@@ -631,4 +631,92 @@ describe("useSidebarContextMenus", () => {
     )
     expect(toast.error).not.toHaveBeenCalled()
   })
+
+  it("opens from point coordinates (touch long-press) and wires projects, skills, and section moves", () => {
+    const onOpenProjects = vi.fn()
+    const onOpenSkills = vi.fn()
+    const onNewSection = vi.fn()
+    const onMoveSection = vi.fn()
+    const queryClient = new QueryClient()
+
+    function PointHarness() {
+      const menus = useSidebarContextMenus()
+      return (
+        <button
+          type="button"
+          data-testid="point-agent-btn"
+          onClick={(event) =>
+            menus.openAgentContextMenu(
+              {
+                x: 84,
+                y: 164,
+                returnFocusTo: event.currentTarget,
+              },
+              sampleAgent,
+              {
+                onOpenProjects,
+                onOpenSkills,
+                sections: [
+                  { id: "sec-1", name: "Work" },
+                  { id: "sec-2", name: "Home" },
+                ],
+                sectionId: "sec-1",
+                onNewSection,
+                onMoveSection,
+              }
+            )
+          }
+        >
+          Long press agent
+        </button>
+      )
+    }
+
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <ContextMenuProvider>
+          <PointHarness />
+        </ContextMenuProvider>
+      </QueryClientProvider>
+    ))
+
+    const trigger = screen.getByTestId("point-agent-btn")
+    fireEvent.click(trigger)
+    flush()
+    expect(screen.getByTestId("ditto-context-menu")).toBeVisible()
+    expect(screen.queryByRole("menuitem", { name: "Move to Work" })).toBeNull()
+    expect(
+      screen.getByRole("menuitem", { name: "Move to Home" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("menuitem", { name: "Move to unassigned" })
+    ).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("menuitem", { name: "Projects…" }))
+    expect(onOpenProjects).toHaveBeenCalledOnce()
+
+    fireEvent.click(trigger)
+    flush()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Skills…" }))
+    expect(onOpenSkills).toHaveBeenCalledOnce()
+
+    fireEvent.click(trigger)
+    flush()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Move to Home" }))
+    expect(onMoveSection).toHaveBeenCalledWith("sec-2")
+
+    fireEvent.click(trigger)
+    flush()
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Move to unassigned" })
+    )
+    expect(onMoveSection).toHaveBeenCalledWith(null)
+
+    fireEvent.click(trigger)
+    flush()
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Move to new section" })
+    )
+    expect(onNewSection).toHaveBeenCalledOnce()
+  })
 })

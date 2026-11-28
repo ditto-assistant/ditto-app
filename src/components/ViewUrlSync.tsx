@@ -23,7 +23,11 @@ import {
   deferSurfaceLeave,
 } from "@/lib/surfaceLeaveGuard"
 import { takeWebPushLaunchSurface } from "@/lib/webPush"
-import { planSettingsHistoryStep } from "@/lib/settingsHistory"
+import {
+  isMobileHomeHistoryState,
+  mobileHomeOpen,
+  planMobileAwareHistoryStep,
+} from "@/lib/mobileHomeHistory"
 import { cardSurfaceView } from "@/components/files/cardSurfaceState"
 
 declare global {
@@ -247,6 +251,14 @@ export default function ViewUrlSync() {
         // Somewhere else (a link, Back/Forward): it supersedes every write.
         reflectionsInFlight.length = 0
 
+        // On phones, popping back to the mobile home history entry re-opens
+        // the Agents home screen in Shell without switching or flashing the
+        // hidden background chat behind it.
+        if (fromTraversal && isMobileHomeHistoryState(window.history.state)) {
+          replaceNormalization = false
+          return
+        }
+
         // Legacy `?openModal=…`/`?openTab=…` deep links are handled by
         // HomeScreen on mount; don't clobber them with the home surface
         // before that runs. The reflect effect normalizes the URL afterward
@@ -272,9 +284,12 @@ export default function ViewUrlSync() {
     () => {
       // Hydrate an incoming router location before reflecting the previous
       // surface over it. Also keep simulator navigation state-owned after launch.
+      // While mobile home is open, keep the home history entry intact instead of
+      // overwriting it with the hidden background surface.
       if (
         simulatorDrivesSurfaces() ||
         !hydrated() ||
+        mobileHomeOpen() ||
         appliedPath() !== location.pathname + location.search
       )
         return
@@ -317,11 +332,12 @@ export default function ViewUrlSync() {
       // router alone missed a switch back (A, B, A) while B was in flight.
       const current = reflectionsInFlight.at(-1) ?? plan.current
       if (desired !== current && desired !== pendingTraversal) {
-        const step = planSettingsHistoryStep({
+        const step = planMobileAwareHistoryStep({
           current,
           desired,
           normalize: replaceNormalization,
           entryState: window.history.state,
+          mobileHomeVisible: false,
         })
         reflectionsInFlight.push(desired)
         reflecting = true

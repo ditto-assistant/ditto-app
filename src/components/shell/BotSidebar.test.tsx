@@ -1,9 +1,12 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import BotSidebar from "./BotSidebar"
+import { ContextMenuProvider } from "@/components/ui/context-menu"
+import { MOBILE_LONG_PRESS_MS } from "@/lib/mobileLongPress"
 import {
   clearPendingAgentThread,
   startNewAgentThread,
@@ -103,6 +106,7 @@ vi.mock("@/hooks/activeGraphParam", async (importOriginal) => ({
 }))
 
 vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => mocks.graphState?.kgID ?? "",
   useActiveGraphState: () => () =>
     mocks.graphState ??
     (mocks.graphAlias === "main"
@@ -255,6 +259,11 @@ vi.mock("./AgentRowMenu", () => ({
       </>
     )
   },
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => ({ uid: "u1" }),
+  }),
 }))
 vi.mock("@/hooks/useChatAgents", () => ({
   useUpdateChatAgent: () => ({ mutate: mocks.updateAgent }),
@@ -1939,10 +1948,121 @@ describe("BotSidebar", () => {
     expect(
       screen.getByRole("button", { name: /^ops-today/ })
     ).not.toHaveAttribute("aria-current")
-    fireEvent.click(screen.getByRole("button", { name: "Ops agent chats" }))
+    setSidebarDrill({ kind: "agent", agent: mocks.agents()[1]! })
     flush()
     expect(
       screen.getByRole("button", { name: /Ops today/ })
     ).not.toHaveAttribute("aria-current")
+  })
+
+  it("replaces per-row three-dots menus with touch long-press menus on mobile", () => {
+    vi.useFakeTimers()
+    try {
+      mocks.agentsAvailable = true
+      mocks.sections = [
+        { id: "s1", name: "Work", position: 0, agentIds: [], threadIds: [] },
+      ]
+      mocks.counts = {
+        providers: [{ provider: "telegram", total: 3, unread: 2 }],
+      }
+      mocks.sessions = [
+        thread("ops-today", {
+          agentId: "ops",
+          lastActivityAt: new Date(Date.now() - 3_600_000).toISOString(),
+        }),
+      ]
+      const queryClient = new QueryClient()
+      render(() => (
+        <QueryClientProvider client={queryClient}>
+          <ContextMenuProvider>
+            <BotSidebar mobile />
+          </ContextMenuProvider>
+        </QueryClientProvider>
+      ))
+
+      // Per-row three-dots triggers are absent on mobile home.
+      expect(
+        screen.queryByRole("button", { name: "Ditto actions for Ditto" })
+      ).toBeNull()
+      expect(
+        screen.queryByRole("button", { name: "Ditto actions for Ops agent" })
+      ).toBeNull()
+
+      const makeTouchPointer = (
+        type: string,
+        init: { pointerId?: number; clientX?: number; clientY?: number } = {}
+      ) => {
+        const event = new Event(type, {
+          bubbles: true,
+          cancelable: true,
+        }) as PointerEvent
+        Object.defineProperties(event, {
+          pointerId: { value: init.pointerId ?? 1 },
+          pointerType: { value: "touch" },
+          isPrimary: { value: true },
+          clientX: { value: init.clientX ?? 120 },
+          clientY: { value: init.clientY ?? 180 },
+        })
+        return event
+      }
+
+      // Long-pressing an agent row opens its context menu (including Projects,
+      // Skills, and section moves) and suppresses the trailing click.
+      const ops = screen.getByRole("button", { name: /^Ops agent Keeps/ })
+      ops.dispatchEvent(makeTouchPointer("pointerdown", { pointerId: 1 }))
+      vi.advanceTimersByTime(MOBILE_LONG_PRESS_MS)
+      flush()
+      expect(screen.getByTestId("ditto-context-menu")).toBeVisible()
+      expect(
+        screen.getByRole("menuitem", { name: "Projects…" })
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole("menuitem", { name: "Skills…" })
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole("menuitem", { name: "Move to Work" })
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole("menuitem", { name: "Archive agent" })
+      ).toBeInTheDocument()
+
+      window.dispatchEvent(makeTouchPointer("pointerup", { pointerId: 1 }))
+      fireEvent.click(ops)
+      expect(mocks.openThread).not.toHaveBeenCalled()
+
+      // Long-pressing Main Ditto opens its menu with Customize / Rename / Projects / Skills.
+      const ditto = screen.getByRole("button", { name: "Ditto" })
+      ditto.dispatchEvent(makeTouchPointer("pointerdown", { pointerId: 2 }))
+      vi.advanceTimersByTime(MOBILE_LONG_PRESS_MS)
+      flush()
+      expect(
+        screen.getByRole("menu", { name: "Ditto actions for Ditto" })
+      ).toBeVisible()
+      expect(
+        screen.getByRole("menuitem", { name: "Customize appearance" })
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole("menuitem", { name: "Projects…" })
+      ).toBeInTheDocument()
+      window.dispatchEvent(makeTouchPointer("pointerup", { pointerId: 2 }))
+      fireEvent.click(ditto)
+      expect(mocks.openMainAgent).not.toHaveBeenCalled()
+
+      // Long-pressing a Chat app row opens its actions menu without drilling in.
+      const telegram = screen.getByRole("button", { name: /^Telegram/ })
+      telegram.dispatchEvent(makeTouchPointer("pointerdown", { pointerId: 3 }))
+      vi.advanceTimersByTime(MOBILE_LONG_PRESS_MS)
+      flush()
+      expect(
+        screen.getByRole("menu", { name: "Telegram actions" })
+      ).toBeVisible()
+      window.dispatchEvent(makeTouchPointer("pointerup", { pointerId: 3 }))
+      fireEvent.click(telegram)
+      expect(
+        screen.queryByRole("button", { name: "Back to agents" })
+      ).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

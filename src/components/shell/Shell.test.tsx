@@ -1325,6 +1325,65 @@ describe("Shell desktop sidebar", () => {
     }
   })
 
+  it("returns to the mobile Agents home screen on hardware/browser Back instead of cycling through chats", async () => {
+    setIsDesktop(false)
+    setMainSurface("chat")
+    const priorPath = window.location.pathname
+    window.history.replaceState({}, "", "/")
+    const backSpy = vi
+      .spyOn(window.history, "back")
+      .mockImplementation(() => {})
+    try {
+      render(() => <Shell landOnMobileHome chatFeed={<div>Chat canvas</div>} />)
+      expect(screen.getByRole("dialog", { name: "App menu" })).toBeVisible()
+      expect(
+        (window.history.state as { dittoMobileNav?: string } | null)
+          ?.dittoMobileNav
+      ).toBe("home")
+
+      // Leaving mobile home pushes a single stage entry above home.
+      announceSurfaceNavigation()
+      flush()
+      expect(
+        (window.history.state as { dittoMobileNav?: string } | null)
+          ?.dittoMobileNav
+      ).toBe("stage")
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+      )
+
+      // Hardware/browser Back pops back to the home entry and re-opens mobile home.
+      window.history.replaceState({ dittoMobileNav: "home" }, "", "/")
+      window.dispatchEvent(
+        new PopStateEvent("popstate", { state: { dittoMobileNav: "home" } })
+      )
+      flush()
+      expect(screen.getByRole("dialog", { name: "App menu" })).toBeVisible()
+
+      // Entering another chat and tapping the in-app Back button pops the stage entry.
+      announceSurfaceNavigation()
+      flush()
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+      )
+      expect(
+        (window.history.state as { dittoMobileNav?: string } | null)
+          ?.dittoMobileNav
+      ).toBe("stage")
+
+      const header = document.querySelector<HTMLElement>(".shell-header")!
+      fireEvent.click(
+        within(header).getByRole("button", { name: "Open app menu" })
+      )
+      flush()
+      expect(screen.getByRole("dialog", { name: "App menu" })).toBeVisible()
+      expect(backSpy).toHaveBeenCalledTimes(1)
+    } finally {
+      backSpy.mockRestore()
+      window.history.replaceState({}, "", priorPath)
+    }
+  })
+
   it("keeps the phone home open when the surface or chat changes by itself", async () => {
     // A deleted or unreadable chat falls back to Main, a pending chat takes
     // its saved id: none of that is the person navigating, so home stays.

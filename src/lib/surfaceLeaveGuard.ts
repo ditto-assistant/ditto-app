@@ -69,6 +69,11 @@ async function finishLeave(transaction: LeaveTransaction): Promise<void> {
   }
 }
 
+export function hasBlockingSurfaceLeaveGuard(): boolean {
+  if (replaying) return false
+  return [...registrations].some((guard) => guard.shouldBlock())
+}
+
 /** Returns true when the caller must defer its entire navigation operation. */
 export function deferSurfaceLeave(action: () => void): boolean {
   if (replaying) return false
