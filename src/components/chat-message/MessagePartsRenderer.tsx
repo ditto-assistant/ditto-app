@@ -3140,8 +3140,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             typeof parsedOutput?.console === "string"
               ? parsedOutput.console
               : ""
+          // The sandbox writes a string; a boolean or object error (an MCP
+          // envelope a script returned as-is) still names its failure.
           const runErr =
-            typeof parsedOutput?.error === "string" ? parsedOutput.error : ""
+            typeof parsedOutput?.error === "string"
+              ? parsedOutput.error
+              : (getToolResultError(parsedOutput, t)?.message ?? "")
           // A script that drove the remote browser gets the same card a direct
           // browser tool call does; the envelope stays below it. Search the
           // whole envelope, not just `return`: a script that replied with only

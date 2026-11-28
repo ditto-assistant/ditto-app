@@ -3203,8 +3203,9 @@ describe("MessagePartsRenderer run_code rendering", () => {
       // "browser ready" card.
       fireEvent.click(screen.getByRole("button", { name: "Output" }))
       flush()
-      if (typeof failure.error === "string")
-        expect(screen.getByText(failure.error)).toBeInTheDocument()
+      expect(
+        screen.getByText("TypeError: element not found")
+      ).toBeInTheDocument()
     })
   }
 
