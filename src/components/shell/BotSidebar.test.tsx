@@ -1880,4 +1880,69 @@ describe("BotSidebar", () => {
       expect(pendingPixelStage()).toBeNull()
     })
   })
+
+  it("leaves no agent selected or departed into the MemoryOrb on mobile home", async () => {
+    // Fresh mobile launch: Main Ditto is staged underneath the full-screen
+    // mobile inbox, yet no agent row should be selected or show the MemoryOrb.
+    claimPixelStage("main")
+    mocks.sessions = [
+      thread("ops-today", {
+        agentId: "ops",
+        lastActivityAt: new Date(Date.now() - 3_600_000).toISOString(),
+      }),
+    ]
+    render(() => <BotSidebar mobile />)
+
+    const ditto = screen.getByRole("button", { name: "Ditto" })
+    const ops = screen.getByRole("button", { name: /^Ops agent Keeps/ })
+    expect(ditto).not.toHaveAttribute("aria-current")
+    expect(ops).not.toHaveAttribute("aria-current")
+    expect(ditto.querySelector('[data-testid="sidebar-memory-orb"]')).toBeNull()
+    expect(ditto.querySelector(".pixel-avatar--departed")).toBeNull()
+    expect(ditto.querySelector(".pixel-avatar--active")).toBeNull()
+    expect(ditto.querySelector(".pixel-avatar")).not.toBeNull()
+    expect(ops.querySelector('[data-testid="sidebar-memory-orb"]')).toBeNull()
+
+    // Tapping an agent from mobile home still opens it without flashing a
+    // selected highlight or MemoryOrb on the inbox row.
+    fireEvent.click(ops)
+    flush()
+    expect(ops).not.toHaveAttribute("aria-current")
+    expect(ops.querySelector('[data-testid="sidebar-memory-orb"]')).toBeNull()
+    expect(pendingPixelStage()?.agentKey).toBe("ops")
+    await vi.waitFor(() => {
+      flush()
+      expect(mocks.openThread).toHaveBeenCalledWith("ops-main")
+      expect(pendingPixelStage()).toBeNull()
+    })
+    cleanup()
+
+    // Returning to mobile home after chatting with a custom agent or recent
+    // thread also leaves every row unselected with its Pixel avatar visible.
+    mocks.activeThreadId = "ops-main"
+    claimPixelStage("ops")
+    render(() => <BotSidebar mobile />)
+    const returnedOps = screen.getByRole("button", { name: /^Ops agent Keeps/ })
+    const returnedDitto = screen.getByRole("button", { name: "Ditto" })
+    expect(returnedOps).not.toHaveAttribute("aria-current")
+    expect(returnedDitto).not.toHaveAttribute("aria-current")
+    expect(
+      returnedOps.querySelector('[data-testid="sidebar-memory-orb"]')
+    ).toBeNull()
+    expect(returnedOps.querySelector(".pixel-avatar--departed")).toBeNull()
+    expect(returnedOps.querySelector(".pixel-avatar")).not.toBeNull()
+    cleanup()
+
+    mocks.activeThreadId = "ops-today"
+    mocks.laneRows = [thread("ops-today", { title: "Ops today" })]
+    render(() => <BotSidebar mobile />)
+    expect(
+      screen.getByRole("button", { name: /^ops-today/ })
+    ).not.toHaveAttribute("aria-current")
+    fireEvent.click(screen.getByRole("button", { name: "Ops agent chats" }))
+    flush()
+    expect(
+      screen.getByRole("button", { name: /Ops today/ })
+    ).not.toHaveAttribute("aria-current")
+  })
 })

@@ -97,12 +97,25 @@
 .studio-sidebar.is-mobile-home .bot-primary__card[aria-current="page"]:hover {
   border-color: var(--app-line);
   background: var(--app-surface);
+  box-shadow: none;
+}
+.studio-sidebar.is-mobile-home .bot-row__line:has(> [aria-current="page"]),
+.studio-sidebar.is-mobile-home
+  .bot-row__line:has(> [aria-current="page"]):hover,
+.studio-sidebar.is-mobile-home .bot-thread:has([aria-current="page"]),
+.studio-sidebar.is-mobile-home .bot-thread:has([aria-current="page"]):hover {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
 }
 .studio-sidebar.is-mobile-home .bot-row__open[aria-current="page"] {
   background: transparent;
   box-shadow: none;
 }
 .studio-sidebar.is-mobile-home .bot-primary__card[aria-current="page"]::before,
+.studio-sidebar.is-mobile-home
+  .bot-row__line:has(> [aria-current="page"])::before,
+.studio-sidebar.is-mobile-home .bot-thread:has([aria-current="page"])::before,
 .studio-sidebar.is-mobile-home .bot-row__open[aria-current="page"]::before {
   display: none;
 }

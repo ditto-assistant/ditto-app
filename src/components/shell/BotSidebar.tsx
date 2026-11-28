@@ -543,8 +543,13 @@ export default function BotSidebar(props: {
     }
   })
 
-  /** The row's selection: a click not yet opened wins over the open chat. */
+  /**
+   * The row's selection: a click not yet opened wins over the open chat.
+   * Phone home is a full-screen inbox (not a pane beside an open chat), so no
+   * agent row is marked selected or departed there.
+   */
   const isShownActive = (agent: ChatAgent): boolean => {
+    if (props.mobile) return false
     const pending = pendingAgentId()
     return pending !== null ? pending === agent.id : isActive(agent)
   }
@@ -568,6 +573,7 @@ export default function BotSidebar(props: {
       : agent.name
 
   const isDeparted = (agent: ChatAgent): boolean => {
+    if (props.mobile) return false
     if (
       typeof agent.metadata.logoKey === "string" &&
       agent.metadata.logoKey.length > 0
@@ -792,7 +798,9 @@ export default function BotSidebar(props: {
                 class="bot-thread__open"
                 data-chat-thread-id={session().id}
                 aria-current={
-                  onChat() && threads.activeThreadId() === session().id
+                  !props.mobile &&
+                  onChat() &&
+                  threads.activeThreadId() === session().id
                     ? "page"
                     : undefined
                 }
@@ -854,6 +862,7 @@ export default function BotSidebar(props: {
           {(current) => (
             <BotThreads
               drill={current()}
+              mobile={props.mobile}
               onBack={() => setSidebarDrill(null)}
               onBeforeOpen={dropPendingOpen}
               onNavigate={props.onNavigate}
@@ -1311,6 +1320,7 @@ function LocalChatPane(props: {
 
 function BotThreads(props: {
   drill: SidebarDrill
+  mobile?: boolean
   onBack: () => void
   /** Drops an agent open of the parent pane still waiting for the paint. */
   onBeforeOpen?: () => void
@@ -1505,7 +1515,7 @@ function BotThreads(props: {
                   class="bot-thread__open"
                   data-chat-thread-id={session().id}
                   aria-current={
-                    threads.activeThreadId() === session().id
+                    !props.mobile && threads.activeThreadId() === session().id
                       ? "page"
                       : undefined
                   }
