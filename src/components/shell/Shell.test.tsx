@@ -112,6 +112,9 @@ const mocks = vi.hoisted(() => ({
   activeThreadID: null as string | null,
   sessions: [] as Array<Record<string, unknown>>,
   agents: [] as ChatAgent[],
+  sidebarProviders: undefined as
+    | Array<{ provider: string; total: number; unread?: number }>
+    | undefined,
   openMainAgent: vi.fn(),
   openNewChat: vi.fn(),
   openPrimary: vi.fn(),
@@ -550,6 +553,10 @@ vi.mock("@/hooks/useThreads", () => ({
     activeThreadId: () => mocks.activeThreadID,
     sessions: () => mocks.sessions,
     sidebarAgents: () => mocks.agents,
+    sidebarCounts: () =>
+      mocks.sidebarProviders
+        ? { providers: mocks.sidebarProviders }
+        : undefined,
     setActiveThreadId: vi.fn(),
     isThreadUnread: () => false,
     isPending: () => false,
@@ -1504,6 +1511,143 @@ describe("Shell desktop sidebar", () => {
       removeSpy.mockRestore()
     } finally {
       unregister()
+      window.history.replaceState({}, "", priorPath)
+    }
+  })
+
+  it("pushes a mobile drill history entry for Chat Apps so hardware Back returns home and chat Back returns to the app list", async () => {
+    setIsDesktop(false)
+    setMainSurface("chat")
+    const priorPath = window.location.pathname
+    window.history.replaceState({}, "", "/")
+    const { setSidebarDrill, sidebarDrill } = await import("./agentPane")
+    setSidebarDrill(null)
+    const backSpy = vi
+      .spyOn(window.history, "back")
+      .mockImplementation(() => {})
+    try {
+      render(() => <Shell landOnMobileHome chatFeed={<div>Chat canvas</div>} />)
+      flush()
+      expect(
+        (window.history.state as { dittoMobileNav?: string } | null)
+          ?.dittoMobileNav
+      ).toBe("home")
+
+      // Tapping a Chat App (e.g. Telegram) pushes a single drill entry above home.
+      setSidebarDrill({ kind: "app", provider: "telegram" })
+      flush()
+      expect(
+        (window.history.state as { dittoMobileNav?: string } | null)
+          ?.dittoMobileNav
+      ).toBe("drill")
+
+      // Hardware/browser Back from the Chat App list returns directly to mobile home.
+      window.history.replaceState({ dittoMobileNav: "home" }, "", "/")
+      window.dispatchEvent(
+        new PopStateEvent("popstate", { state: { dittoMobileNav: "home" } })
+      )
+      flush()
+      expect(sidebarDrill()).toBeNull()
+      expect(screen.getByRole("dialog", { name: "App menu" })).toBeVisible()
+      expect(backSpy).not.toHaveBeenCalled()
+
+      // Tapping Telegram again pushes drill, and opening a Telegram chat pushes stage above drill.
+      setSidebarDrill({ kind: "app", provider: "telegram" })
+      flush()
+      expect(
+        (window.history.state as { dittoMobileNav?: string } | null)
+          ?.dittoMobileNav
+      ).toBe("drill")
+
+      announceSurfaceNavigation()
+      flush()
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+      )
+      expect(
+        (window.history.state as { dittoMobileNav?: string } | null)
+          ?.dittoMobileNav
+      ).toBe("stage")
+
+      // Hardware Back from the Telegram chat returns to the Telegram chat list (drill),
+      // and a second hardware Back returns to mobile home.
+      window.history.replaceState({ dittoMobileNav: "drill" }, "", "/")
+      window.dispatchEvent(
+        new PopStateEvent("popstate", { state: { dittoMobileNav: "drill" } })
+      )
+      flush()
+      expect(screen.getByRole("dialog", { name: "App menu" })).toBeVisible()
+      expect(sidebarDrill()).toEqual({ kind: "app", provider: "telegram" })
+
+      // Tapping in-app "< All agents" clears the drill and pops the drill entry.
+      setSidebarDrill(null)
+      flush()
+      expect(backSpy).toHaveBeenCalledTimes(1)
+    } finally {
+      setSidebarDrill(null)
+      backSpy.mockRestore()
+      window.history.replaceState({}, "", priorPath)
+    }
+  })
+
+  it("preserves drill history across a pending stage pop and skips restoring disconnected app drills", async () => {
+    setIsDesktop(false)
+    setMainSurface("chat")
+    const priorPath = window.location.pathname
+    window.history.replaceState({}, "", "/")
+    const { setSidebarDrill, sidebarDrill } = await import("./agentPane")
+    setSidebarDrill(null)
+    mocks.sidebarProviders = [{ provider: "telegram", total: 3, unread: 1 }]
+    const backSpy = vi
+      .spyOn(window.history, "back")
+      .mockImplementation(() => {})
+    try {
+      render(() => <Shell landOnMobileHome chatFeed={<div>Chat canvas</div>} />)
+      flush()
+      // Open a chat from home (pushes stage), then tap header Back (starts pending stage pop).
+      announceSurfaceNavigation()
+      flush()
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+      )
+      fireEvent.click(screen.getByRole("button", { name: "All agents" }))
+      flush()
+      expect(backSpy).toHaveBeenCalledTimes(1)
+
+      // Before the stage pop lands on home, select a Chat App drill.
+      setSidebarDrill({ kind: "app", provider: "telegram" })
+      flush()
+      // Now the stage pop lands on home: Shell must push the deferred drill entry.
+      window.history.replaceState({ dittoMobileNav: "home" }, "", "/")
+      window.dispatchEvent(
+        new PopStateEvent("popstate", { state: { dittoMobileNav: "home" } })
+      )
+      flush()
+      expect(
+        (window.history.state as { dittoMobileNav?: string } | null)
+          ?.dittoMobileNav
+      ).toBe("drill")
+
+      // Open a chat from that drill, disconnect Telegram, then press Back to drill:
+      // the disconnected app drill must be cleared instead of restored.
+      announceSurfaceNavigation()
+      flush()
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+      )
+      setSidebarDrill(null)
+      mocks.sidebarProviders = []
+      window.history.replaceState({ dittoMobileNav: "drill" }, "", "/")
+      window.dispatchEvent(
+        new PopStateEvent("popstate", { state: { dittoMobileNav: "drill" } })
+      )
+      flush()
+      expect(screen.getByRole("dialog", { name: "App menu" })).toBeVisible()
+      expect(sidebarDrill()).toBeNull()
+    } finally {
+      mocks.sidebarProviders = undefined
+      setSidebarDrill(null)
+      backSpy.mockRestore()
       window.history.replaceState({}, "", priorPath)
     }
   })

@@ -77,13 +77,18 @@ import {
 } from "@/lib/surfaceLeaveGuard"
 import {
   clearMobileNavHistoryEntry,
+  isMobileDrillHistoryState,
   isMobileHomeHistoryState,
+  isMobileSidebarHistoryState,
   isMobileStageHistoryState,
   markMobileHomeHistoryEntry,
+  pushMobileDrillHistoryEntry,
   pushMobileStageHistoryEntry,
   setMobileHomeOpen,
   setMobileNavDisabledForDesktop,
 } from "@/lib/mobileHomeHistory"
+import { setSidebarDrill, sidebarDrill, type SidebarDrill } from "./agentPane"
+import { normalizeChatSidebarProvider } from "@/lib/chatSidebarProviders"
 import { interfaceSpatialMotionAllowed } from "@/lib/interfaceMotion"
 import { useFilesDirectory } from "../files/FilesDirectory"
 import {
@@ -221,8 +226,20 @@ export default function Shell(props: ShellProps) {
       setMobileHomeOpen(open)
     }
   )
-  let pendingProgrammaticHomePop = false
-  let reopenStageAfterHomePop = false
+  let pendingProgrammaticStagePop = false
+  let pendingProgrammaticDrillPop = false
+  let reopenStageAfterPop = false
+  let reopenDrillAfterPop = false
+  let lastMobileDrill: SidebarDrill | null = null
+  const commitMobileStageFromSidebar = (): void => {
+    if (isDesktop() || typeof window === "undefined") return
+    if (pendingProgrammaticStagePop || pendingProgrammaticDrillPop) {
+      reopenStageAfterPop = mainSurface() !== "settings"
+      reopenDrillAfterPop = false
+    } else if (mainSurface() !== "settings") {
+      pushMobileStageHistoryEntry()
+    }
+  }
   const [contactContext, setContactContext] = createSignal<{
     contactId: string
     threadId: string
@@ -231,11 +248,17 @@ export default function Shell(props: ShellProps) {
   const [sidebarDragging, setSidebarDragging] = createSignal(false)
   const [sidebarDragOffset, setSidebarDragOffset] = createSignal(0)
   const { user } = useAuth()
+  const { sidebarCounts } = useThreads()
   const activeKgID = useActiveGraphKgID()
   createEffect(
     () => [user()?.uid, activeKgID(), isDesktop()] as const,
-    () => {
+    ([uid, _kg, desktop], prev) => {
       setContactContext(null)
+      if (desktop || (prev && prev[0] !== uid)) {
+        lastMobileDrill = null
+      } else if (lastMobileDrill?.kind === "agent") {
+        lastMobileDrill = null
+      }
     }
   )
   const shellSurfaces = useSurfaceCoordinator()
@@ -272,13 +295,7 @@ export default function Shell(props: ShellProps) {
       setSidebarClosing(false)
       setSidebarOpen(false)
       setMobileHomeOpen(false)
-      if (!isDesktop() && typeof window !== "undefined") {
-        if (pendingProgrammaticHomePop) {
-          reopenStageAfterHomePop = mainSurface() !== "settings"
-        } else if (mainSurface() !== "settings") {
-          pushMobileStageHistoryEntry()
-        }
-      }
+      commitMobileStageFromSidebar()
       sidebarReturnFocus = null
     }
     setQuickSearchOpen(true)
@@ -361,10 +378,10 @@ export default function Shell(props: ShellProps) {
     setMobileHomeOpen(true)
     if (!options?.fromHistory && !wasOpen && typeof window !== "undefined") {
       if (isMobileStageHistoryState(window.history.state)) {
-        pendingProgrammaticHomePop = true
-        reopenStageAfterHomePop = false
+        pendingProgrammaticStagePop = true
+        reopenStageAfterPop = false
         window.history.back()
-      } else if (!isMobileHomeHistoryState(window.history.state)) {
+      } else if (!isMobileSidebarHistoryState(window.history.state)) {
         markMobileHomeHistoryEntry()
       }
     }
@@ -381,16 +398,8 @@ export default function Shell(props: ShellProps) {
     setSidebarClosing(true)
     setSidebarOpen(false)
     setMobileHomeOpen(false)
-    if (
-      !options?.fromHistory &&
-      !isDesktop() &&
-      typeof window !== "undefined"
-    ) {
-      if (pendingProgrammaticHomePop) {
-        reopenStageAfterHomePop = mainSurface() !== "settings"
-      } else if (mainSurface() !== "settings") {
-        pushMobileStageHistoryEntry()
-      }
+    if (!options?.fromHistory) {
+      commitMobileStageFromSidebar()
     }
     sidebarCloseTimer = setTimeout(() => {
       sidebarCloseTimer = undefined
@@ -745,70 +754,200 @@ export default function Shell(props: ShellProps) {
     setSidebarClosing(false)
     setSidebarDragging(false)
     setSidebarDragOffset(0)
-    pendingProgrammaticHomePop = false
-    reopenStageAfterHomePop = false
+    pendingProgrammaticStagePop = false
+    pendingProgrammaticDrillPop = false
+    reopenStageAfterPop = false
+    reopenDrillAfterPop = false
+    lastMobileDrill = null
     sidebarTouchOpenGesture = null
     sidebarReturnFocus = null
   })
 
+  // Keep mobile sidebar drill views (Chat Apps, agent history) in browser
+  // history as a single `drill` entry above `home` so Android/browser Back
+  // returns to the mobile Agents home screen instead of exiting the app.
+  createEffect(
+    () => [!isDesktop(), sidebarOpen(), sidebarDrill()] as const,
+    ([mobile, open, drill]) => {
+      if (!mobile || !open || typeof window === "undefined") return
+      if (drill) {
+        lastMobileDrill = drill
+        if (pendingProgrammaticDrillPop || pendingProgrammaticStagePop) {
+          reopenDrillAfterPop = true
+          return
+        }
+        if (isMobileHomeHistoryState(window.history.state)) {
+          pushMobileDrillHistoryEntry()
+        } else if (!isMobileDrillHistoryState(window.history.state)) {
+          markMobileHomeHistoryEntry()
+          pushMobileDrillHistoryEntry()
+        }
+        return
+      }
+      if (isMobileDrillHistoryState(window.history.state)) {
+        pendingProgrammaticDrillPop = true
+        reopenDrillAfterPop = false
+        reopenStageAfterPop = false
+        window.history.back()
+      }
+    }
+  )
+
   // Hardware/browser Back on phones pops the single stage entry back to the
-  // mobile Agents home entry instead of cycling through previous chats.
+  // mobile Agents home or drilled Chat App list instead of cycling through
+  // previous chats, and pops a drilled list back to the mobile Agents home.
   if (typeof window !== "undefined") {
+    const isAppDrillProviderAvailable = (provider: string): boolean => {
+      const providers = sidebarCounts?.()?.providers
+      if (!providers) return true
+      const target = normalizeChatSidebarProvider(provider)
+      return providers.some(
+        (row) =>
+          normalizeChatSidebarProvider(row.provider) === target && row.total > 0
+      )
+    }
+
+    const restoreLastMobileDrillIfAvailable = (): void => {
+      const current = sidebarDrill()
+      if (current) {
+        if (
+          current.kind === "app" &&
+          !isAppDrillProviderAvailable(current.provider)
+        ) {
+          if (
+            lastMobileDrill?.kind === "app" &&
+            normalizeChatSidebarProvider(lastMobileDrill.provider) ===
+              normalizeChatSidebarProvider(current.provider)
+          ) {
+            lastMobileDrill = null
+          }
+          setSidebarDrill(null)
+        }
+        return
+      }
+      if (!lastMobileDrill) return
+      if (
+        lastMobileDrill.kind === "app" &&
+        !isAppDrillProviderAvailable(lastMobileDrill.provider)
+      ) {
+        lastMobileDrill = null
+        return
+      }
+      setSidebarDrill(lastMobileDrill)
+    }
+
+    const reopenSidebarFromHistory = (prepare: () => void): void => {
+      if (!hasBlockingSurfaceLeaveGuard()) {
+        prepare()
+        openSidebar(undefined, { fromHistory: true })
+        return
+      }
+      if (
+        afterPendingSurfaceLeave(
+          () => {
+            if (!isDesktop() && sidebarShown() && !sidebarOpen()) {
+              prepare()
+              openSidebar(undefined, { fromHistory: true })
+            }
+          },
+          () => {
+            if (
+              !isDesktop() &&
+              !sidebarOpen() &&
+              isMobileSidebarHistoryState(window.history.state)
+            ) {
+              pushMobileStageHistoryEntry()
+            }
+          }
+        )
+      ) {
+        // Router owns this URL-changing Back; once its deferred leave is
+        // approved and retried, open the mobile sidebar without re-popping.
+        return
+      }
+      // Same-URL Back (no router useBeforeLeave) with a blocking guard:
+      // restore the stage entry so a later Back retries instead of leaving the
+      // app, and defer opening the mobile sidebar through the guard.
+      pushMobileStageHistoryEntry()
+      deferSurfaceLeave(() => {
+        if (!isDesktop() && sidebarShown() && !sidebarOpen()) {
+          prepare()
+          openSidebar()
+        }
+      })
+    }
+
     const onPopState = () => {
       if (isDesktop() || !sidebarShown()) return
       const state = window.history.state
       if (isMobileHomeHistoryState(state)) {
-        if (reopenStageAfterHomePop) {
-          pendingProgrammaticHomePop = false
-          reopenStageAfterHomePop = false
+        if (reopenStageAfterPop) {
+          pendingProgrammaticStagePop = false
+          pendingProgrammaticDrillPop = false
+          reopenStageAfterPop = false
+          reopenDrillAfterPop = false
           if (!sidebarOpen() && mainSurface() !== "settings") {
             pushMobileStageHistoryEntry()
           }
           return
         }
-        if (pendingProgrammaticHomePop) {
-          pendingProgrammaticHomePop = false
+        if (reopenDrillAfterPop) {
+          pendingProgrammaticStagePop = false
+          pendingProgrammaticDrillPop = false
+          reopenDrillAfterPop = false
+          if (sidebarOpen() && sidebarDrill()) {
+            pushMobileDrillHistoryEntry()
+          }
           return
         }
-        if (!sidebarOpen()) {
-          if (!hasBlockingSurfaceLeaveGuard()) {
-            openSidebar(undefined, { fromHistory: true })
-          } else if (
-            afterPendingSurfaceLeave(
-              () => {
-                if (!isDesktop() && sidebarShown() && !sidebarOpen()) {
-                  openSidebar(undefined, { fromHistory: true })
-                }
-              },
-              () => {
-                if (
-                  !isDesktop() &&
-                  !sidebarOpen() &&
-                  isMobileHomeHistoryState(window.history.state)
-                ) {
-                  pushMobileStageHistoryEntry()
-                }
-              }
-            )
-          ) {
-            // Router owns this URL-changing Back; once its deferred leave is
-            // approved and retried, open mobile home without re-popping.
-          } else {
-            // Same-URL Back (no router useBeforeLeave) with a blocking guard:
-            // restore the stage entry so a later Back retries instead of
-            // leaving the app, and defer opening mobile home through the guard.
-            pushMobileStageHistoryEntry()
-            deferSurfaceLeave(() => {
-              if (!isDesktop() && sidebarShown() && !sidebarOpen()) {
-                openSidebar()
-              }
-            })
+        if (pendingProgrammaticDrillPop) {
+          pendingProgrammaticDrillPop = false
+          return
+        }
+        if (pendingProgrammaticStagePop) {
+          pendingProgrammaticStagePop = false
+          return
+        }
+        if (sidebarOpen()) {
+          if (sidebarDrill()) {
+            setSidebarDrill(null)
           }
+        } else {
+          reopenSidebarFromHistory(() => {
+            if (sidebarDrill()) setSidebarDrill(null)
+          })
         }
         return
       }
-      pendingProgrammaticHomePop = false
-      reopenStageAfterHomePop = false
+      if (isMobileDrillHistoryState(state)) {
+        if (reopenStageAfterPop) {
+          pendingProgrammaticStagePop = false
+          reopenStageAfterPop = false
+          if (!sidebarOpen() && mainSurface() !== "settings") {
+            pushMobileStageHistoryEntry()
+          }
+          return
+        }
+        if (pendingProgrammaticStagePop) {
+          pendingProgrammaticStagePop = false
+          reopenDrillAfterPop = false
+          if (sidebarOpen() && !sidebarDrill()) {
+            pendingProgrammaticDrillPop = true
+            window.history.back()
+          }
+          return
+        }
+        if (sidebarOpen()) {
+          restoreLastMobileDrillIfAvailable()
+        } else {
+          reopenSidebarFromHistory(restoreLastMobileDrillIfAvailable)
+        }
+        return
+      }
+      pendingProgrammaticStagePop = false
+      pendingProgrammaticDrillPop = false
+      reopenStageAfterPop = false
+      reopenDrillAfterPop = false
       if (sidebarOpen()) {
         closeSidebar({ fromHistory: true })
       }

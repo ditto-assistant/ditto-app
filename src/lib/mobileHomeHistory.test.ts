@@ -1,11 +1,14 @@
 import { afterEach, describe, expect, it } from "vitest"
 import {
   clearMobileNavHistoryEntry,
+  isMobileDrillHistoryState,
   isMobileHomeHistoryState,
+  isMobileSidebarHistoryState,
   isMobileStageHistoryState,
   markMobileHomeHistoryEntry,
   MOBILE_NAV_STATE_KEY,
   planMobileAwareHistoryStep,
+  pushMobileDrillHistoryEntry,
   pushMobileStageHistoryEntry,
 } from "./mobileHomeHistory"
 
@@ -99,5 +102,51 @@ describe("mobileHomeHistory", () => {
     clearMobileNavHistoryEntry()
     expect(isMobileHomeHistoryState(window.history.state)).toBe(false)
     expect((window.history.state as { _depth?: number })._depth).toBe(1)
+  })
+
+  it("supports a drill layer between home and stage for chat apps and agent history", () => {
+    window.history.replaceState({ _depth: 1 }, "", "/")
+    markMobileHomeHistoryEntry()
+    expect(isMobileSidebarHistoryState(window.history.state)).toBe(true)
+
+    expect(pushMobileDrillHistoryEntry()).toBe(true)
+    expect(isMobileDrillHistoryState(window.history.state)).toBe(true)
+    expect(isMobileSidebarHistoryState(window.history.state)).toBe(true)
+    expect((window.history.state as { _depth?: number })._depth).toBe(2)
+
+    // Pushing drill again while already drilled is a no-op.
+    expect(pushMobileDrillHistoryEntry()).toBe(false)
+
+    // Opening a chat from a drilled list pushes stage above drill.
+    expect(pushMobileStageHistoryEntry()).toBe(true)
+    expect(isMobileStageHistoryState(window.history.state)).toBe(true)
+    expect((window.history.state as { _depth?: number })._depth).toBe(3)
+
+    // URL normalization on drill preserves drill; normal navigation pushes stage.
+    expect(
+      planMobileAwareHistoryStep({
+        current: "/?graph=main",
+        desired: "/",
+        normalize: true,
+        entryState: { [MOBILE_NAV_STATE_KEY]: "drill", _depth: 2 },
+      })
+    ).toEqual({
+      kind: "navigate",
+      replace: true,
+      state: { [MOBILE_NAV_STATE_KEY]: "drill" },
+    })
+
+    expect(
+      planMobileAwareHistoryStep({
+        current: "/",
+        desired: "/chat/tg-1",
+        normalize: false,
+        entryState: { [MOBILE_NAV_STATE_KEY]: "drill", _depth: 2 },
+      })
+    ).toEqual({
+      kind: "navigate",
+      replace: false,
+      state: { [MOBILE_NAV_STATE_KEY]: "stage" },
+    })
   })
 })
