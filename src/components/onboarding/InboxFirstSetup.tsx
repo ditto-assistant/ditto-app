@@ -1,6 +1,6 @@
 import { createEffect, Show } from "solid-js"
 import { FLAG_INBOX_FIRST_SETUP } from "@/api/features"
-import { ENCRYPTION_OFFER, INBOX_DECLINED } from "@/api/onboardingNotifications"
+import { INBOX_DECLINED } from "@/api/onboardingNotifications"
 import type { OnboardingStepResolution } from "@/api/onboardingProfile"
 import {
   ChatAppConnectionsCard,
@@ -13,8 +13,8 @@ import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { usePatchOnboardingProfile } from "@/hooks/useOnboardingProfile"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { msg, T, useT } from "@/i18n"
-import { SETUP_APPS_STEP } from "@/lib/conversationalOnboarding"
 import { useSetupSteps } from "./conversationalOnboardingState"
+import { inboxConnectedAnswer } from "./inboxConnectedAnswer"
 import { reportSetupWrite } from "./reportSetupWrite"
 import {
   answerSetupStep,
@@ -45,13 +45,9 @@ const FOLLOW_UP = {
   // Ditto's reply to the new connection (with Gmail's inbox suggestions when
   // Gmail was connected, DITTO-2780) is already on its way; optional memory
   // encryption comes next (DITTO-2779).
-  connected: {
-    steps: { [SETUP_APPS_STEP]: "completed", inbox: "completed" },
-    then: ENCRYPTION_OFFER,
-    where: "Setup chat › Email & calendar",
-    question: "inbox",
-    ifUnavailable: { encryption: "skipped" },
-  },
+  // ConversationalOnboardingController records the same answer when the
+  // connection lands after this card has gone (inboxConnectedAnswer).
+  connected: inboxConnectedAnswer([]),
   // Ditto offers the chat apps instead, as a card in Main; that card's own
   // answer brings the encryption offer.
   declined: {
@@ -61,7 +57,7 @@ const FOLLOW_UP = {
     question: "inbox",
     ifUnavailable: { messaging: "skipped", encryption: "skipped" },
   },
-} as const satisfies Record<string, SetupFollowUp>
+} satisfies Record<string, SetupFollowUp>
 
 export function connectedStarterCopy(
   steps: Readonly<Record<string, OnboardingStepResolution>>
