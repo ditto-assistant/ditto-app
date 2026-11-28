@@ -3079,6 +3079,68 @@ describe("MessagePartsRenderer run_code rendering", () => {
     expect(screen.getAllByText("DittoBench")).toHaveLength(2)
   })
 
+  // FB-113: in a chat reply the browser card is the only thing a browser
+  // script puts in the answer; its envelope (session id, view ticket,
+  // console, /results paths) is tool detail the person never sees.
+  for (const hideToolDetails of [true, false]) {
+    it(`shows only the browser card for a Code Mode envelope in a chat reply (hideToolDetails=${hideToolDetails})`, () => {
+      const session = {
+        id: "session-fb113",
+        viewUrl: "/api/v5/browser/sessions/session-fb113/view/?ticket=secret-t",
+        page: { title: "Example Domain", url: "https://example.com" },
+      }
+      const parts: ContentV2[] = [
+        {
+          type: "tool_call",
+          content: "",
+          toolCall: {
+            id: "rc-fb113",
+            name: "run_code",
+            args: JSON.stringify({
+              code: "const r = mcp.browser_navigate({}); return r.page.title;",
+            }),
+          },
+        },
+        {
+          type: "tool_result",
+          content: "",
+          toolCallResponse: {
+            id: "rc-fb113",
+            output: JSON.stringify({
+              return: { files: ["/results/screenshot-1.png"] },
+              console: "navigated to example.com",
+              browser: session,
+            }),
+          },
+        },
+        { type: "text", content: "I opened the page for you." },
+      ]
+
+      const { container } = render(() => (
+        <MessagePartsRenderer
+          parts={parts}
+          keyPrefix="run-code-fb113"
+          compactAssistant
+          hideToolDetails={hideToolDetails}
+        />
+      ))
+
+      expect(screen.getByText("Remote browser ready")).toBeInTheDocument()
+      expect(
+        screen.getByRole("button", { name: "Open browser" })
+      ).toBeInTheDocument()
+      expect(screen.getByText("I opened the page for you.")).toBeInTheDocument()
+      expect(
+        screen.queryByRole("button", { name: "Output" })
+      ).not.toBeInTheDocument()
+      const text = container.textContent ?? ""
+      expect(text).not.toContain("/results/")
+      expect(text).not.toContain("navigated to example.com")
+      expect(text).not.toContain("ticket=")
+      expect(text).not.toContain("session-fb113")
+    })
+  }
+
   it("surfaces run_code errors", () => {
     const parts: ContentV2[] = [
       {
