@@ -46,10 +46,7 @@ import {
 } from "@/hooks/usePendingAgentThread"
 import type { ParsedView } from "@/lib/viewRoutes"
 import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
-import {
-  navigationCommand,
-  withoutAnnouncing,
-} from "@/lib/surfaceNavigation"
+import { navigationCommand, withoutAnnouncing } from "@/lib/surfaceNavigation"
 import { studioPreviewEnabled } from "@/lib/studioPreview"
 import { settingsHeld } from "@/lib/settingsHold"
 
@@ -475,7 +472,10 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     mainDraftMainThread,
     openChatDirectory: navigation(openChatDirectory),
     openMainAgent: navigation(openMainAgent),
-    openMainLaunch: navigation(openMainLaunch),
+    // Initial cold-launch hydration from ViewUrlSync mirrors default boot state
+    // rather than an explicit user navigation command, so it must not announce
+    // and dismiss the mobile Agents home screen (DITTO-3169).
+    openMainLaunch: guarded(() => withoutAnnouncing(openMainLaunch)),
     openThread: navigation(openThread),
     openFiles: navigation(openFiles),
     openStudio: navigation(openStudio),

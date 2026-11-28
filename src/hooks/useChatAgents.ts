@@ -59,11 +59,16 @@ import {
 import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import {
-  type ChatSidebarList,
   chatSidebarItemUrl,
+  type ChatSidebarList,
   ChatSidebarSelectedItemSchema,
 } from "@/api/chatSidebar"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { getActiveAuth } from "@/lib/firebase"
+import {
+  agentsHomeSnapshotClearGeneration,
+  patchAgentInHomeSnapshot,
+} from "@/lib/agentsHomeSnapshot"
 
 export const CHAT_AGENTS_QUERY_KEY = "chatAgents"
 export const CHAT_AGENT_THREADS_QUERY_KEY = "chatAgentThreads"
@@ -281,13 +286,19 @@ export function useCreateChatAgent() {
  */
 export function applyUpdatedChatAgentToCache(
   queryClient: QueryClient,
-  updated: ChatAgent
+  updated: ChatAgent,
+  uid?: string,
+  options?: { skipSnapshot?: boolean }
 ): void {
   const targetKg = updated.kgId || ""
   const isMain =
     updated.kind === "main" || (!!targetKg && updated.id === `main:${targetKg}`)
   const normalizedUpdated: ChatAgent =
     isMain && updated.kind !== "main" ? { ...updated, kind: "main" } : updated
+
+  const snapshotUids = new Set<string>()
+  const explicitUid = uid?.trim() || ""
+  if (explicitUid) snapshotUids.add(explicitUid)
 
   const matchesAgent = (candidate: ChatAgent): boolean => {
     if ((candidate.kgId || "") !== targetKg) return false
@@ -331,6 +342,10 @@ export function applyUpdatedChatAgentToCache(
   })) {
     const keyKg = typeof query.queryKey[1] === "string" ? query.queryKey[1] : ""
     if (keyKg !== targetKg) continue
+    const keyUid =
+      typeof query.queryKey[2] === "string" ? query.queryKey[2] : ""
+    if (explicitUid && keyUid && keyUid !== explicitUid) continue
+    if (!explicitUid && keyUid) snapshotUids.add(keyUid)
     const data = queryClient.getQueryData<InfiniteData<ChatSidebarList>>(
       query.queryKey
     )
@@ -433,23 +448,51 @@ export function applyUpdatedChatAgentToCache(
       })
     }
   }
+
+  // Persist renames / avatar customizations / status changes synchronously to
+  // the local Agents home snapshot so the next cold launch paints the updated
+  // identity on frame 0 without waiting for a directory refetch.
+  if (!options?.skipSnapshot) {
+    for (const targetUid of snapshotUids) {
+      patchAgentInHomeSnapshot(targetUid, normalizedUpdated)
+    }
+  }
 }
 
 export function useUpdateChatAgent() {
   const t = useT()
   const queryClient = useQueryClient()
+  const capturedScopes = new WeakMap<
+    object,
+    { uid: string; clearGeneration: number }
+  >()
   return useMutation(() => ({
     mutationFn: async (vars: {
       agentId: string
       input: UpdateChatAgentInput
       kg?: string
-    }) =>
-      unwrap(
+    }) => {
+      const uid = getActiveAuth().currentUser?.uid ?? ""
+      capturedScopes.set(vars, {
+        uid,
+        clearGeneration: uid ? agentsHomeSnapshotClearGeneration(uid) : 0,
+      })
+      return unwrap(
         await updateChatAgent(vars.agentId, vars.input, vars.kg || undefined),
         "Failed to update agent"
-      ),
-    onSuccess: (updated) => {
-      applyUpdatedChatAgentToCache(queryClient, updated)
+      )
+    },
+    onSuccess: (updated, vars) => {
+      const captured = capturedScopes.get(vars)
+      capturedScopes.delete(vars)
+      const clearedSinceStart = Boolean(
+        captured?.uid &&
+        agentsHomeSnapshotClearGeneration(captured.uid) !==
+          captured.clearGeneration
+      )
+      applyUpdatedChatAgentToCache(queryClient, updated, captured?.uid, {
+        skipSnapshot: clearedSinceStart,
+      })
       queryClient.invalidateQueries({ queryKey: [CHAT_AGENTS_QUERY_KEY] })
       queryClient.invalidateQueries({ queryKey: ["sessions"] })
     },

@@ -22,7 +22,18 @@ import {
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { getActiveAuth } from "@/lib/firebase"
 import { timestampMs } from "@/lib/chatTimeDistance"
+import {
+  agentsHomeAgentPatchEpoch,
+  agentsHomeDirectoryEpoch,
+  agentsHomeSnapshotClearGeneration,
+  bumpAgentsHomeDirectoryEpoch,
+  clearAgentUnreadInHomeSnapshot,
+  patchAgentReadInHomeSnapshot,
+  readAgentsHomeSnapshot,
+  writeAgentsHomeDirectorySnapshot,
+} from "@/lib/agentsHomeSnapshot"
 
 /**
  * Agents per directory page. The first page stays small: it is what the pane
@@ -40,7 +51,7 @@ export const AGENT_DIRECTORY_NEXT_PAGE = 500
 export const isAgentDirectoryKey = (key: QueryKey): boolean =>
   key[0] === "sessions" && key[3] === "agent-directory"
 
-function fetchAgentDirectoryPage(
+export async function fetchAgentDirectoryPage(
   key: QueryKey,
   cursor: string
 ): Promise<ChatSidebarList> {
@@ -49,7 +60,9 @@ function fetchAgentDirectoryPage(
   if (typeof uid !== "string" || !uid || typeof kg !== "string")
     return Promise.reject(new Error("Agent scope is not resolved"))
   const q = typeof key[4] === "string" ? key[4] : ""
-  return fetchDittoAPIOrThrow(
+  const clearGen = agentsHomeSnapshotClearGeneration(uid)
+  const dirEpoch = agentsHomeDirectoryEpoch(uid, kg)
+  const result = await fetchDittoAPIOrThrow(
     () =>
       chatSidebarListUrl(uid, {
         kgID: kg,
@@ -63,6 +76,18 @@ function fetchAgentDirectoryPage(
     ChatSidebarListSchema,
     { expectedUserID: uid }
   )
+  if (
+    !cursor &&
+    !q &&
+    Array.isArray(result?.agents) &&
+    headRefreshesInFlight === 0 &&
+    agentsHomeSnapshotClearGeneration(uid) === clearGen &&
+    agentsHomeDirectoryEpoch(uid, kg) === dirEpoch &&
+    getActiveAuth().currentUser?.uid === uid
+  ) {
+    writeAgentsHomeDirectorySnapshot(uid, kg, result)
+  }
+  return result
 }
 
 /**
@@ -170,6 +195,11 @@ async function refreshDirectoryHead(
   query: Query<unknown, Error, unknown, QueryKey>
 ): Promise<void> {
   const key = query.queryKey
+  const keyKg = typeof key[1] === "string" ? key[1] : ""
+  const keyUid = typeof key[2] === "string" ? key[2] : ""
+  const keyQ = typeof key[4] === "string" ? key[4] : ""
+  const clearGen = keyUid ? agentsHomeSnapshotClearGeneration(keyUid) : 0
+  const agentPatchEpoch = keyUid ? agentsHomeAgentPatchEpoch(keyUid, keyKg) : 0
   const readsBefore = localReadSeq
   // Settled now so a failure cannot go unhandled while the merge waits.
   const page = await fetchAgentDirectoryPage(key, "").catch(() => undefined)
@@ -179,15 +209,34 @@ async function refreshDirectoryHead(
     if (!(await directorySettled(client, query))) break
     const loaded = client.getQueryData<InfiniteData<ChatSidebarList>>(key)
     if (!loaded?.pages.length) break
-    client.setQueryData<InfiniteData<ChatSidebarList>>(
+    // A local rename or agent mutation landed while the head request was in
+    // flight: skip merging the pre-mutation page and let invalidation refetch.
+    if (keyUid && agentsHomeAgentPatchEpoch(keyUid, keyKg) !== agentPatchEpoch)
+      break
+    const next = keepLocalReads(
+      mergeAgentDirectoryHead(loaded, page),
+      loaded,
       key,
-      keepLocalReads(
-        mergeAgentDirectoryHead(loaded, page),
-        loaded,
-        key,
-        readsBefore
-      )
+      readsBefore
     )
+    client.setQueryData<InfiniteData<ChatSidebarList>>(key, next)
+    if (
+      !keyQ &&
+      keyUid &&
+      agentsHomeSnapshotClearGeneration(keyUid) === clearGen &&
+      getActiveAuth().currentUser?.uid === keyUid &&
+      Array.isArray(page.agents) &&
+      Array.isArray(next.pages[0]?.agents)
+    ) {
+      bumpAgentsHomeDirectoryEpoch(keyUid, keyKg)
+      const mergedById = new Map(
+        next.pages[0]!.agents.map((current) => [current.id, current])
+      )
+      writeAgentsHomeDirectorySnapshot(keyUid, keyKg, {
+        ...page,
+        agents: page.agents.map((agent) => mergedById.get(agent.id) ?? agent),
+      })
+    }
     if (query.state.fetchStatus === "idle") return
   }
   await client.invalidateQueries({ queryKey: key, exact: true })
@@ -343,6 +392,7 @@ export function markAgentDirectoryChatRead(
       }
     }
   )
+  patchAgentReadInHomeSnapshot(scope.uid, scope.kgID, agentId, unreadMessages)
 }
 
 /**
@@ -402,6 +452,7 @@ export function clearAgentDirectoryUnread(
       }
     }
   )
+  clearAgentUnreadInHomeSnapshot(scope.uid, scope.kgID, options)
 }
 
 /** Query actions that can change a directory's data or reset its status. */
@@ -416,7 +467,8 @@ export function useChatAgentDirectory(
   enabled: Accessor<boolean>,
   search: Accessor<string>
 ) {
-  const { user } = useAuth()
+  const auth = useAuth()
+  const { user } = auth
   const kgID = useActiveGraphKgID()
   const client = useQueryClient()
   const [queryText, setQueryText] = createSignal("")
@@ -476,26 +528,59 @@ export function useChatAgentDirectory(
       setRevision((value) => value + 1)
     })
   )
+  // During cold boot while Firebase Auth is restoring from IndexedDB, the
+  // active account registry in localStorage already knows the signed-in uid.
+  // Use it strictly for read-only local snapshot display until auth settles;
+  // once auth settles signed-out, it immediately clears.
+  const bootSnapshotUid = (): string => {
+    const liveUid = user()?.uid
+    if (liveUid) return liveUid
+    if (!auth.isLoading?.()) return ""
+    const activeID = auth.activeAccountID?.()
+    if (!activeID) return ""
+    return (
+      auth.accountSessions?.().find((account) => account.id === activeID)
+        ?.uid ?? ""
+    )
+  }
   let retained:
     | { scope: string; data: InfiniteData<ChatSidebarList> }
     | undefined
   const agents = createMemo(() => {
     revision()
     const key = queryKey()
+    const kg = kgID()
+    const liveUid = user()?.uid ?? ""
     const scope = JSON.stringify(key)
-    if (retained?.scope !== scope || kgID() === undefined || !user()?.uid)
+    if (retained?.scope !== scope || kg === undefined || !liveUid)
       retained = undefined
-    const data = client.getQueryData<InfiniteData<ChatSidebarList>>(key)
-    if (data) retained = { scope, data }
-    // A reset clears the cache before Solid Query's pending flag changes.
-    // Keep same-scope settled rows through that transient; never retain an
-    // authoritative empty response or leak rows across users/spaces/searches.
-    const visible =
-      data ??
-      (client.getQueryState(key)?.status === "pending"
-        ? retained?.data
-        : undefined)
-    return dedupeAgents(visible?.pages.flatMap((page) => page.agents) ?? [])
+    if (liveUid && kg !== undefined) {
+      const data = client.getQueryData<InfiniteData<ChatSidebarList>>(key)
+      if (data) {
+        retained = { scope, data }
+        return dedupeAgents(data.pages.flatMap((page) => page.agents))
+      }
+      // A reset clears the cache before Solid Query's pending flag changes.
+      // Keep same-scope settled rows through that transient; never retain an
+      // authoritative empty response or leak rows across users/spaces/searches.
+      const status = client.getQueryState(key)?.status
+      if (status === "pending" && retained?.data) {
+        return dedupeAgents(retained.data.pages.flatMap((page) => page.agents))
+      }
+      if (!queryText() && status !== "error") {
+        const snapshot = readAgentsHomeSnapshot(liveUid, kg)
+        if (snapshot?.agents) return dedupeAgents(snapshot.agents)
+      }
+      return []
+    }
+    if (!liveUid && kg !== undefined && !queryText()) {
+      const uid = bootSnapshotUid()
+      if (uid) {
+        const snapshot = readAgentsHomeSnapshot(uid, kg)
+        if (snapshot?.agents) return dedupeAgents(snapshot.agents)
+      }
+    }
+    return []
   })
   return {
     agents,

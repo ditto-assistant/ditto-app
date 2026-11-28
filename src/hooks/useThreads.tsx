@@ -52,6 +52,7 @@ import {
 } from "@/api/sessions"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
+import { getActiveAuth } from "@/lib/firebase"
 import { optimisticMutate } from "@/lib/optimisticMutate"
 import { untrackedSettled } from "@/lib/untrackedQueryData"
 import { notifyError } from "@/lib/errors"
@@ -69,6 +70,13 @@ import { sessionAgentId } from "@/components/threads/agentFolders"
 import { clearChatSurfaceReturn } from "@/lib/chat/scrollController"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { clearThreadTitlePending } from "@/hooks/useThreadTitlePending"
+import {
+  agentsHomeCountsEpoch,
+  agentsHomeSnapshotClearGeneration,
+  bumpAgentsHomeCountsEpoch,
+  readAgentsHomeSnapshot,
+  writeAgentsHomeCountsSnapshot,
+} from "@/lib/agentsHomeSnapshot"
 import type { JSX } from "@solidjs/web"
 
 const RECENT_PAGE_SIZE = 50
@@ -344,7 +352,19 @@ export function ThreadProvider(props: {
   const settledLanes = new Map<string, unknown>()
   const queryClient = useQueryClient()
   const t = useT()
-  const { user, accountScopedStateVersion } = useAuth()
+  const auth = useAuth()
+  const { user, accountScopedStateVersion } = auth
+  const bootSnapshotUid = (): string => {
+    const liveUid = user()?.uid
+    if (liveUid) return liveUid
+    if (!auth.isLoading?.()) return ""
+    const activeID = auth.activeAccountID?.()
+    if (!activeID) return ""
+    return (
+      auth.accountSessions?.().find((account) => account.id === activeID)
+        ?.uid ?? ""
+    )
+  }
   const activeKgID = useActiveGraphKgID()
   const readRequestsInFlight = new Map<string, Promise<boolean>>()
   // A successful mark-read can clear unread without moving the read token, so a
@@ -528,17 +548,30 @@ export function ThreadProvider(props: {
     const principal = user()
     return {
       queryKey: countsKey(activeKgID() ?? "", principal?.uid ?? ""),
-      queryFn: async () => {
+      queryFn: async ({ signal }) => {
         const uid = principal?.uid
         if (!uid) throw new Error("Not authenticated")
         const kgID = activeKgID()
         if (kgID === undefined)
           throw new Error("Workspace scope is not resolved")
-        return fetchDittoAPIOrThrow(
+        const clearGen = agentsHomeSnapshotClearGeneration(uid)
+        const epochAtStart = agentsHomeCountsEpoch(uid, kgID)
+        const counts = await fetchDittoAPIOrThrow(
           () => chatSidebarCountsUrl(uid, kgID),
           ChatSidebarCountsSchema,
-          { user: principal ?? undefined }
+          { user: principal ?? undefined, signal }
         )
+        if (
+          !signal?.aborted &&
+          agentsHomeSnapshotClearGeneration(uid) === clearGen &&
+          agentsHomeCountsEpoch(uid, kgID) === epochAtStart &&
+          getActiveAuth().currentUser?.uid === uid &&
+          counts &&
+          Array.isArray(counts.providers)
+        ) {
+          writeAgentsHomeCountsSnapshot(uid, kgID, counts)
+        }
+        return counts
       },
       enabled:
         !props.directoryOnly && !!principal?.uid && activeKgID() !== undefined,
@@ -1313,6 +1346,7 @@ export function ThreadProvider(props: {
           exact: true,
         })
         if (user()?.uid !== uid || activeKgID() !== kgID) {
+          queryClient.invalidateQueries({ queryKey: countsKey(kgID, uid) })
           return true
         }
         // The server persisted this read even if the user switched chats while
@@ -1321,8 +1355,14 @@ export function ThreadProvider(props: {
         const latest = cachedSessionById(sessionId)
         if (latest?.readToken !== readToken) {
           // The chat moved on during the request, so how much of it is still
-          // unread is the server's to say: re-read the directory's head rather
-          // than subtract the count captured before it.
+          // unread is the server's to say: cancel any pre-ack counts fetch and
+          // re-read the directory's head rather than subtract the count
+          // captured before it.
+          bumpAgentsHomeCountsEpoch(uid, kgID)
+          await queryClient.cancelQueries({
+            queryKey: countsKey(kgID, uid),
+            exact: true,
+          })
           void refreshAgentDirectoryHeads(queryClient)
           queryClient.invalidateQueries({
             queryKey: selectedSessionKey(kgID, uid, sessionId),
@@ -1333,12 +1373,59 @@ export function ThreadProvider(props: {
           })
           return true
         }
+        bumpAgentsHomeCountsEpoch(uid, kgID)
+        await queryClient.cancelQueries({
+          queryKey: countsKey(kgID, uid),
+          exact: true,
+        })
+        if (user()?.uid !== uid || activeKgID() !== kgID) {
+          queryClient.invalidateQueries({ queryKey: countsKey(kgID, uid) })
+          return true
+        }
         markAgentDirectoryChatRead(
           queryClient,
           { kgID, uid },
           agentId,
           unreadBefore
         )
+        if (unreadBefore > 0) {
+          const providerKey = provider?.trim().toLowerCase() ?? ""
+          queryClient.setQueryData<ChatSidebarCounts>(
+            countsKey(kgID, uid),
+            (old) => {
+              if (!old) return old
+              const providers = providerKey
+                ? old.providers.map((entry) =>
+                    entry.provider.toLowerCase() === providerKey
+                      ? {
+                          ...entry,
+                          unread: Math.max(0, (entry.unread ?? 0) - 1),
+                          unreadMessages: Math.max(
+                            0,
+                            (entry.unreadMessages ?? 0) - unreadBefore
+                          ),
+                        }
+                      : entry
+                  )
+                : old.providers
+              return {
+                ...old,
+                providers,
+                unreadTotal: Math.max(0, (old.unreadTotal ?? 0) - 1),
+                unreadMessages: Math.max(
+                  0,
+                  (old.unreadMessages ?? 0) - unreadBefore
+                ),
+              }
+            }
+          )
+          const updatedCounts = queryClient.getQueryData<ChatSidebarCounts>(
+            countsKey(kgID, uid)
+          )
+          if (updatedCounts && getActiveAuth().currentUser?.uid === uid) {
+            writeAgentsHomeCountsSnapshot(uid, kgID, updatedCounts)
+          }
+        }
         const rowKey = selectedRowKey(uid, kgID, sessionId)
         const updatedAgent = cachedDirectoryAgentFor(kgID, uid, session)
         if (
@@ -1557,11 +1644,18 @@ export function ThreadProvider(props: {
     const uid = user()?.uid
     const kgID = activeKgID()
     void countsQuery.dataUpdatedAt
-    if (!uid || kgID === undefined || countsQuery.status !== "success")
-      return null
-    return (
-      queryClient.getQueryData<ChatSidebarCounts>(countsKey(kgID, uid)) ?? null
-    )
+    if (kgID === undefined) return null
+    if (uid && countsQuery.status === "success") {
+      return (
+        queryClient.getQueryData<ChatSidebarCounts>(countsKey(kgID, uid)) ??
+        null
+      )
+    }
+    const snapshotUid = uid || bootSnapshotUid()
+    if (snapshotUid) {
+      return readAgentsHomeSnapshot(snapshotUid, kgID)?.counts ?? null
+    }
+    return null
   })
 
   const selectedReadState = createMemo(() => {
@@ -1943,6 +2037,13 @@ export function ThreadProvider(props: {
       }
     )
 
+    const clearGen = agentsHomeSnapshotClearGeneration(uid)
+    bumpAgentsHomeCountsEpoch(uid, kgID)
+    await queryClient.cancelQueries({
+      queryKey: countsKey(kgID, uid),
+      exact: true,
+    })
+
     // Optimistically zero matching provider counts without losing unrepresented totals (e.g. Router).
     queryClient.setQueryData<ChatSidebarCounts>(countsKey(kgID, uid), (old) => {
       if (!old) return old
@@ -1991,6 +2092,12 @@ export function ThreadProvider(props: {
         ),
       }
     })
+    const updatedCounts = queryClient.getQueryData<ChatSidebarCounts>(
+      countsKey(kgID, uid)
+    )
+    if (updatedCounts && agentsHomeSnapshotClearGeneration(uid) === clearGen) {
+      writeAgentsHomeCountsSnapshot(uid, kgID, updatedCounts)
+    }
 
     if (request.scope === "all") {
       clearAgentDirectoryUnread(queryClient, { kgID, uid })
@@ -2015,9 +2122,21 @@ export function ThreadProvider(props: {
     return parsed
   }
 
-  const unreadCount = (): number =>
-    sidebarCounts()?.unreadTotal ??
-    unreadSessions().filter((session) => isThreadUnread(session)).length
+  const unreadCount = (): number => {
+    // Prefer live authoritative counts when available. If /counts fails while
+    // the live unread lane succeeded, trust the live unread lane instead of an
+    // older persisted snapshot; otherwise fall back to snapshot counts on cold
+    // or offline boot.
+    if (user()?.uid && countsQuery.status === "success") {
+      const liveCounts = sidebarCounts()
+      if (liveCounts) return liveCounts.unreadTotal
+    }
+    if (unreadQuery.status === "success") {
+      return unreadSessions().filter((session) => isThreadUnread(session))
+        .length
+    }
+    return sidebarCounts()?.unreadTotal ?? 0
+  }
 
   const threadActivityAt = (sessionID: string): string | undefined =>
     cachedSessionById(sessionID)?.lastActivityAt
