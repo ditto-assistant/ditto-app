@@ -77,17 +77,6 @@
   height: 36px;
 }
 
-.mobile-home__title {
-  flex: none;
-  margin: 0;
-  padding: 6px 20px 4px;
-  color: var(--app-ink);
-  font-size: 34px;
-  font-weight: 800;
-  line-height: 1.15;
-  letter-spacing: -0.01em;
-}
-
 .studio-sidebar.is-mobile-home .studio-sidebar-scroll {
   flex: 1;
   min-height: 0;
