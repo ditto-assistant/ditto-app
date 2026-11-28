@@ -779,6 +779,17 @@ describe("BrowserSurface computer desktop mode", () => {
     )
     expect(screen.queryByText(/Switching to a healthy computer/)).toBeNull()
 
+    // Trusted reconnecting state shows Ditto reconnecting banner and amber dot.
+    fireEvent(
+      window,
+      new MessageEvent("message", {
+        data: { type: "ditto-desktop-state", state: "reconnecting" },
+        origin: window.location.origin,
+        source: iframe.contentWindow,
+      })
+    )
+    await screen.findByText(/Reconnecting to live computer/)
+
     // Trusted recovering state shows clean Ditto status banner.
     fireEvent(
       window,
@@ -835,5 +846,22 @@ describe("BrowserSurface computer desktop mode", () => {
     expect(section.style.top).toContain("3.5rem")
     expect(section.style.bottom).toBe("")
     expect(screen.getByText(/Live computer/)).toBeInTheDocument()
+
+    // Clearing soft keyboard on a wide viewport reactively returns minimized pill to bottom.
+    const origWidth = window.innerWidth
+    Object.defineProperty(window, "innerWidth", {
+      value: 1024,
+      configurable: true,
+    })
+    fireEvent(window, new Event("resize"))
+    document.body.classList.remove("kb-open")
+    await waitFor(() => {
+      expect(section.style.bottom).toBe("1.5rem")
+      expect(section.style.top).toBe("")
+    })
+    Object.defineProperty(window, "innerWidth", {
+      value: origWidth,
+      configurable: true,
+    })
   })
 })

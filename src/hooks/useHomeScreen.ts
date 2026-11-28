@@ -62,7 +62,12 @@ export type FilesMemoryView = "closed" | "list" | "graph"
 
 const [mainSurface, setMainSurfaceSignal] = createSignal<MainSurface>("chat")
 const [browserOpen, setBrowserOpen] = createSignal(false)
-const [browserMinimized, setBrowserMinimized] = createSignal(false)
+const [browserMinimized, setBrowserMinimizedSignal] = createSignal(false)
+let browserAutoMinimized = false
+const setBrowserMinimized = (next: boolean) => {
+  browserAutoMinimized = false
+  setBrowserMinimizedSignal(next)
+}
 const [requestedBrowserSession, setRequestedBrowserSession] = createSignal<
   BrowserSession | undefined
 >(undefined)
@@ -202,12 +207,14 @@ const clearRequestedBrowserSession = () => {
 const requestBrowser = (session?: BrowserSession) => {
   applyRequestedBrowserSession(session, false)
   setBrowserAutoOpenSuppressed(false)
-  setBrowserMinimized(false)
+  browserAutoMinimized = false
+  setBrowserMinimizedSignal(false)
   setBrowserOpen(true)
 }
 const closeBrowser = () => {
   setBrowserOpen(false)
-  setBrowserMinimized(false)
+  browserAutoMinimized = false
+  setBrowserMinimizedSignal(false)
   requestedBrowserSessionFreshFlag = false
   setRequestedBrowserSession(undefined)
   setBrowserAutoOpenSuppressed(true)
@@ -216,9 +223,15 @@ const closeBrowser = () => {
 const autoOpenBrowser = (session?: BrowserSession) => {
   if (browserAutoOpenSuppressed()) return
   const alreadyOpen = browserOpen()
+  const typing = isUserActivelyTyping()
   applyRequestedBrowserSession(session, true)
   if (!alreadyOpen) {
-    setBrowserMinimized(isUserActivelyTyping())
+    browserAutoMinimized = typing
+    setBrowserMinimizedSignal(typing)
+  } else if (browserAutoMinimized && !typing) {
+    // Only expand if minimization was originally due to typing (respect manual minimize).
+    browserAutoMinimized = false
+    setBrowserMinimizedSignal(false)
   }
   setBrowserOpen(true)
 }
@@ -285,7 +298,10 @@ const openAgentTasksView = (view: AgentTasksView) => {
   setMainSurface("agent-tasks")
 }
 const requestAgentTasksRaw = () => {
-  if (mainSurface() !== "agent-tasks" && deferSurfaceLeave(requestAgentTasksRaw))
+  if (
+    mainSurface() !== "agent-tasks" &&
+    deferSurfaceLeave(requestAgentTasksRaw)
+  )
     return
   openAgentTasksView("tasks")
 }

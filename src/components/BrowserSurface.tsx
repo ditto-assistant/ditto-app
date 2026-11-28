@@ -60,8 +60,21 @@ export default function BrowserSurface() {
   let sessionRequestSeq = 0
   const [generation, setGeneration] = createSignal(1)
   const [disconnected, setDisconnected] = createSignal(false)
-  const [recovering, setRecovering] = createSignal(false)
+  const [streamState, setStreamState] = createSignal<
+    | "idle"
+    | "connecting"
+    | "connected"
+    | "reconnecting"
+    | "recovering"
+    | "disconnected"
+  >("idle")
   const [connectionError, setConnectionError] = createSignal(false)
+  const [isCompactViewport, setIsCompactViewport] = createSignal(
+    typeof window !== "undefined" && window.innerWidth < 768
+  )
+  const [isKeyboardOpen, setIsKeyboardOpen] = createSignal(
+    typeof document !== "undefined" && softKeyboardOpen()
+  )
   const [viewSession, setViewSession] = createSignal<BrowserSession>()
   const [tabs, setTabs] = createSignal<BrowserTab[]>([])
   const [selectedTabID, setSelectedTabID] = createSignal("")
@@ -152,7 +165,7 @@ export default function BrowserSurface() {
       setSelectedTabID("")
       setKnownTabIDs(new Set<string>())
       setDisconnected(false)
-      setRecovering(false)
+      setStreamState("idle")
       setConnectionError(false)
       return
     }
@@ -160,7 +173,9 @@ export default function BrowserSurface() {
     if (result.value) {
       setViewSession(result.value)
       setDisconnected(false)
-      setRecovering(false)
+      setStreamState(
+        isDesktopBrowserSession(result.value) ? "connecting" : "idle"
+      )
     }
   })
 
@@ -262,7 +277,7 @@ export default function BrowserSurface() {
     }
     setConnectionError(false)
     setDisconnected(false)
-    setRecovering(false)
+    setStreamState(isDesktop() ? "connecting" : "idle")
     setGeneration((value) => value + 1)
   }
 
@@ -428,26 +443,38 @@ export default function BrowserSurface() {
       return
     }
     if (!allowedOrigins.has(event.origin)) return
+    setStreamState(state)
     if (state === "disconnected") {
-      setRecovering(false)
       setDisconnected(true)
-    } else if (state === "recovering") {
-      setDisconnected(false)
-      setRecovering(true)
     } else if (state === "connected") {
-      setRecovering(false)
       setDisconnected(false)
       setConnectionError(false)
     } else {
-      setRecovering(false)
       setDisconnected(false)
     }
   }
 
   onSettled(() => {
     window.addEventListener("message", handleMessage)
+    const syncViewport = () => setIsCompactViewport(window.innerWidth < 768)
+    syncViewport()
+    window.addEventListener("resize", syncViewport)
+    const syncKeyboard = () => setIsKeyboardOpen(softKeyboardOpen())
+    syncKeyboard()
+    const observer =
+      typeof MutationObserver !== "undefined" && document.body
+        ? new MutationObserver(syncKeyboard)
+        : undefined
+    observer?.observe(document.body, {
+      attributes: true,
+      attributeFilter: ["class"],
+    })
     const interval = window.setInterval(refreshTabs, 3_000)
-    return () => window.clearInterval(interval)
+    return () => {
+      window.clearInterval(interval)
+      window.removeEventListener("resize", syncViewport)
+      observer?.disconnect()
+    }
   })
   onCleanup(() => {
     disposed = true
@@ -488,10 +515,18 @@ export default function BrowserSurface() {
       : desktopHeaderLabel() || "Browser"
 
   const desktopStatusDotClass = () => {
-    if (disconnected() || connectionError()) {
+    if (
+      disconnected() ||
+      connectionError() ||
+      streamState() === "disconnected"
+    ) {
       return "size-2 shrink-0 rounded-full bg-destructive"
     }
-    if (recovering()) {
+    if (
+      streamState() === "connecting" ||
+      streamState() === "reconnecting" ||
+      streamState() === "recovering"
+    ) {
       return "size-2 shrink-0 rounded-full bg-amber-500 animate-pulse"
     }
     return "size-2 shrink-0 rounded-full bg-emerald-500"
@@ -506,10 +541,7 @@ export default function BrowserSurface() {
     }
     const current = position()
     const dockMinimizedTop =
-      !current &&
-      minimized() &&
-      (softKeyboardOpen() ||
-        (typeof window !== "undefined" && window.innerWidth < 768))
+      !current && minimized() && (isKeyboardOpen() || isCompactViewport())
     return {
       ...shadow,
       left: current ? `${current.x}px` : undefined,
@@ -753,13 +785,22 @@ export default function BrowserSurface() {
         </div>
       </div>
 
-      <Show when={!minimized() && recovering()}>
+      <Show
+        when={
+          !minimized() &&
+          (streamState() === "recovering" || streamState() === "reconnecting")
+        }
+      >
         <div
           class="flex shrink-0 items-center gap-2 bg-muted/60 px-3 py-1.5 text-xs text-muted-foreground"
           role="status"
         >
           <Loader2 size={13} class="shrink-0 animate-spin" />
-          <span>Switching to a healthy computer… Your session is safe.</span>
+          <span>
+            {streamState() === "recovering"
+              ? "Switching to a healthy computer… Your session is safe."
+              : "Reconnecting to live computer… Your session is safe."}
+          </span>
         </div>
       </Show>
 

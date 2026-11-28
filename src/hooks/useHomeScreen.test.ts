@@ -41,6 +41,7 @@ import {
   returnFromFiles,
   returnFromSettings,
   setActiveSubject,
+  setBrowserMinimized,
   setMainSurface,
   setMemoriesTab,
   setSettingsSurfaceTab,
@@ -568,12 +569,26 @@ describe("useHomeScreen browser auto-open", () => {
       expect(browserOpen()).toBe(true)
       expect(browserMinimized()).toBe(true)
 
-      // Subsequent progress events while already open keep it minimized.
+      // Subsequent progress events while still typing keep it minimized.
+      autoOpenBrowser()
+      flush()
+      expect(browserMinimized()).toBe(true)
+
+      // Once the user finishes typing, an idle follow-up auto-open expands it.
+      textarea.blur()
+      autoOpenBrowser()
+      flush()
+      expect(browserMinimized()).toBe(false)
+
+      // Manual minimize is respected on subsequent idle auto-opens.
+      setBrowserMinimized(true)
+      flush()
       autoOpenBrowser()
       flush()
       expect(browserMinimized()).toBe(true)
 
       // Explicit Take control (requestBrowser) always opens expanded immediately.
+      textarea.focus()
       requestBrowser()
       flush()
       expect(browserOpen()).toBe(true)
