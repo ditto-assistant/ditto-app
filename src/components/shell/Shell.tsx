@@ -88,6 +88,7 @@ import {
   setMobileNavDisabledForDesktop,
 } from "@/lib/mobileHomeHistory"
 import { setSidebarDrill, sidebarDrill, type SidebarDrill } from "./agentPane"
+import { normalizeChatSidebarProvider } from "@/lib/chatSidebarProviders"
 import { interfaceSpatialMotionAllowed } from "@/lib/interfaceMotion"
 import { useFilesDirectory } from "../files/FilesDirectory"
 import {
@@ -247,6 +248,7 @@ export default function Shell(props: ShellProps) {
   const [sidebarDragging, setSidebarDragging] = createSignal(false)
   const [sidebarDragOffset, setSidebarDragOffset] = createSignal(0)
   const { user } = useAuth()
+  const { sidebarCounts } = useThreads()
   const activeKgID = useActiveGraphKgID()
   createEffect(
     () => [user()?.uid, activeKgID(), isDesktop()] as const,
@@ -770,11 +772,10 @@ export default function Shell(props: ShellProps) {
       if (!mobile || !open || typeof window === "undefined") return
       if (drill) {
         lastMobileDrill = drill
-        if (pendingProgrammaticDrillPop) {
+        if (pendingProgrammaticDrillPop || pendingProgrammaticStagePop) {
           reopenDrillAfterPop = true
           return
         }
-        if (pendingProgrammaticStagePop) return
         if (isMobileHomeHistoryState(window.history.state)) {
           pushMobileDrillHistoryEntry()
         } else if (!isMobileDrillHistoryState(window.history.state)) {
@@ -796,6 +797,45 @@ export default function Shell(props: ShellProps) {
   // mobile Agents home or drilled Chat App list instead of cycling through
   // previous chats, and pops a drilled list back to the mobile Agents home.
   if (typeof window !== "undefined") {
+    const isAppDrillProviderAvailable = (provider: string): boolean => {
+      const providers = sidebarCounts?.()?.providers
+      if (!providers) return true
+      const target = normalizeChatSidebarProvider(provider)
+      return providers.some(
+        (row) =>
+          normalizeChatSidebarProvider(row.provider) === target && row.total > 0
+      )
+    }
+
+    const restoreLastMobileDrillIfAvailable = (): void => {
+      const current = sidebarDrill()
+      if (current) {
+        if (
+          current.kind === "app" &&
+          !isAppDrillProviderAvailable(current.provider)
+        ) {
+          if (
+            lastMobileDrill?.kind === "app" &&
+            normalizeChatSidebarProvider(lastMobileDrill.provider) ===
+              normalizeChatSidebarProvider(current.provider)
+          ) {
+            lastMobileDrill = null
+          }
+          setSidebarDrill(null)
+        }
+        return
+      }
+      if (!lastMobileDrill) return
+      if (
+        lastMobileDrill.kind === "app" &&
+        !isAppDrillProviderAvailable(lastMobileDrill.provider)
+      ) {
+        lastMobileDrill = null
+        return
+      }
+      setSidebarDrill(lastMobileDrill)
+    }
+
     const reopenSidebarFromHistory = (prepare: () => void): void => {
       if (!hasBlockingSurfaceLeaveGuard()) {
         prepare()
@@ -852,6 +892,7 @@ export default function Shell(props: ShellProps) {
           return
         }
         if (reopenDrillAfterPop) {
+          pendingProgrammaticStagePop = false
           pendingProgrammaticDrillPop = false
           reopenDrillAfterPop = false
           if (sidebarOpen() && sidebarDrill()) {
@@ -889,23 +930,17 @@ export default function Shell(props: ShellProps) {
         }
         if (pendingProgrammaticStagePop) {
           pendingProgrammaticStagePop = false
+          reopenDrillAfterPop = false
           if (sidebarOpen() && !sidebarDrill()) {
             pendingProgrammaticDrillPop = true
-            reopenDrillAfterPop = false
             window.history.back()
           }
           return
         }
         if (sidebarOpen()) {
-          if (!sidebarDrill() && lastMobileDrill) {
-            setSidebarDrill(lastMobileDrill)
-          }
+          restoreLastMobileDrillIfAvailable()
         } else {
-          reopenSidebarFromHistory(() => {
-            if (!sidebarDrill() && lastMobileDrill) {
-              setSidebarDrill(lastMobileDrill)
-            }
-          })
+          reopenSidebarFromHistory(restoreLastMobileDrillIfAvailable)
         }
         return
       }
