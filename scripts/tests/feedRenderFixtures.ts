@@ -1305,7 +1305,7 @@ export const FEED_FIXTURES: FeedFixture[] = [
     covers: ["tool:browser_*", "result:browser-session"],
     note: "FB-112: two replies open the same computer (takeover, then a refresh); only the newest card shows.",
     items: [
-      // Newest first: the refresh reply, then the first takeover.
+      // Newest first: the refresh reply (13:05), then the first takeover (13:00).
       pair(
         "qa-rc-2",
         "I can't see the desktop",
@@ -1319,7 +1319,8 @@ export const FEED_FIXTURES: FeedFixture[] = [
             mode: "desktop",
             page: { title: "QA refreshed takeover", url: "https://x.com/login" },
           }
-        )
+        ),
+        { timestamp: "2026-10-30T13:05:00.000Z" }
       ),
       pair(
         "qa-rc-1",
@@ -1334,7 +1335,8 @@ export const FEED_FIXTURES: FeedFixture[] = [
             mode: "desktop",
             page: { title: "QA first takeover", url: "https://x.com/login" },
           }
-        )
+        ),
+        { timestamp: "2026-10-30T13:00:00.000Z" }
       ),
     ],
     expect: {
