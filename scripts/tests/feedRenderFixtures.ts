@@ -1301,6 +1301,49 @@ export const FEED_FIXTURES: FeedFixture[] = [
     expect: { rows: 1, asUI: ["QA browser page"] },
   },
   {
+    id: "remote-computer-repeat",
+    covers: ["tool:browser_*", "result:browser-session"],
+    note: "FB-112: two replies open the same computer (takeover, then a refresh); only the newest card shows.",
+    items: [
+      // Newest first: the refresh reply, then the first takeover.
+      pair(
+        "qa-rc-2",
+        "I can't see the desktop",
+        tool(
+          "qa-rc-2",
+          "computer_browser",
+          { action: "takeover" },
+          {
+            id: "ditto-c-qa-repeat",
+            viewUrl: "/api/v5/browser/sessions/ditto-c-qa-repeat/view/?ticket=2",
+            mode: "desktop",
+            page: { title: "QA refreshed takeover", url: "https://x.com/login" },
+          }
+        )
+      ),
+      pair(
+        "qa-rc-1",
+        "Open the computer and log me in",
+        tool(
+          "qa-rc-1",
+          "computer_browser",
+          { action: "takeover" },
+          {
+            id: "ditto-c-qa-repeat",
+            viewUrl: "/api/v5/browser/sessions/ditto-c-qa-repeat/view/?ticket=1",
+            mode: "desktop",
+            page: { title: "QA first takeover", url: "https://x.com/login" },
+          }
+        )
+      ),
+    ],
+    expect: {
+      rows: 2,
+      text: ["QA refreshed takeover"],
+      absentText: ["QA first takeover"],
+    },
+  },
+  {
     id: "chat-app-discovery",
     covers: ["tool:discover_apps", "result:chat-discovery"],
     note: "App discovery offer (flag chat_app_discovery).",
