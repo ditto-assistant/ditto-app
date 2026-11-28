@@ -1360,8 +1360,14 @@ export function ThreadProvider(props: {
         const latest = cachedSessionById(sessionId)
         if (latest?.readToken !== readToken) {
           // The chat moved on during the request, so how much of it is still
-          // unread is the server's to say: re-read the directory's head rather
-          // than subtract the count captured before it.
+          // unread is the server's to say: cancel any pre-ack counts fetch and
+          // re-read the directory's head rather than subtract the count
+          // captured before it.
+          bumpCountsSnapshotEpoch(uid, kgID)
+          await queryClient.cancelQueries({
+            queryKey: countsKey(kgID, uid),
+            exact: true,
+          })
           void refreshAgentDirectoryHeads(queryClient)
           queryClient.invalidateQueries({
             queryKey: selectedSessionKey(kgID, uid, sessionId),
@@ -1372,12 +1378,6 @@ export function ThreadProvider(props: {
           })
           return true
         }
-        markAgentDirectoryChatRead(
-          queryClient,
-          { kgID, uid },
-          agentId,
-          unreadBefore
-        )
         bumpCountsSnapshotEpoch(uid, kgID)
         await queryClient.cancelQueries({
           queryKey: countsKey(kgID, uid),
@@ -1386,6 +1386,12 @@ export function ThreadProvider(props: {
         if (user()?.uid !== uid || activeKgID() !== kgID) {
           return true
         }
+        markAgentDirectoryChatRead(
+          queryClient,
+          { kgID, uid },
+          agentId,
+          unreadBefore
+        )
         if (unreadBefore > 0) {
           const providerKey = provider?.trim().toLowerCase() ?? ""
           queryClient.setQueryData<ChatSidebarCounts>(
@@ -2040,7 +2046,7 @@ export function ThreadProvider(props: {
       queryKey: countsKey(kgID, uid),
       exact: true,
     })
-    if (user()?.uid !== uid || activeKgID() !== kgID) return parsed
+    if (user()?.uid !== uid) return parsed
 
     // Optimistically zero matching provider counts without losing unrepresented totals (e.g. Router).
     queryClient.setQueryData<ChatSidebarCounts>(countsKey(kgID, uid), (old) => {
@@ -2120,9 +2126,21 @@ export function ThreadProvider(props: {
     return parsed
   }
 
-  const unreadCount = (): number =>
-    sidebarCounts()?.unreadTotal ??
-    unreadSessions().filter((session) => isThreadUnread(session)).length
+  const unreadCount = (): number => {
+    // Prefer live authoritative counts when available. If /counts fails while
+    // the live unread lane succeeded, trust the live unread lane instead of an
+    // older persisted snapshot; otherwise fall back to snapshot counts on cold
+    // or offline boot.
+    if (user()?.uid && countsQuery.status === "success") {
+      const liveCounts = sidebarCounts()
+      if (liveCounts) return liveCounts.unreadTotal
+    }
+    if (unreadQuery.status === "success") {
+      return unreadSessions().filter((session) => isThreadUnread(session))
+        .length
+    }
+    return sidebarCounts()?.unreadTotal ?? 0
+  }
 
   const threadActivityAt = (sessionID: string): string | undefined =>
     cachedSessionById(sessionID)?.lastActivityAt

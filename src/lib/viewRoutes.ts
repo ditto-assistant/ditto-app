@@ -70,7 +70,7 @@ export interface ParsedView {
 /** The app root and the bare Main chat path open on the mobile agents home. */
 export function isMobileHomePath(pathname: string): boolean {
   const path = pathname.replace(/\/+$/, "") || "/"
-  return path === "/" || path === "/chat" || path === "/chats"
+  return path === "/" || path === "/chat"
 }
 
 /** Only an ordinary app entry selects the default personal Main chat.

@@ -414,4 +414,19 @@ describe("agentsHomeSnapshot", () => {
     ])
     expect(loaded?.agentNextCursor).toBe("cursor-page-2")
   })
+
+  it("refreshes savedAt on identical refreshes so the 7-day TTL does not expire while active", () => {
+    const page = {
+      agents: [makeMainAgent({ name: "Jarvis" })],
+      agentsTotal: 1,
+      agentNextCursor: "",
+    }
+    writeAgentsHomeDirectorySnapshot("alice", "", page, NOW)
+    const sixDaysLater = NOW + 6 * 24 * 60 * 60 * 1000
+    writeAgentsHomeDirectorySnapshot("alice", "", page, sixDaysLater)
+    const eightDaysAfterOriginal = NOW + 8 * 24 * 60 * 60 * 1000
+    const loaded = readAgentsHomeSnapshot("alice", "", eightDaysAfterOriginal)
+    expect(loaded?.savedAt).toBe(sixDaysLater)
+    expect(loaded?.agents?.[0]?.name).toBe("Jarvis")
+  })
 })

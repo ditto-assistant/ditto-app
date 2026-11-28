@@ -8,7 +8,7 @@ import ConversationSkeleton from "./ConversationSkeleton"
  * App skeleton shown during initial load.
  * Smart skeleton that adapts to screen size:
  * - Widescreen (>=1280px): Shows TopBar, ChatFeed, SendMessage + Sidebar
- * - Mobile home paths (<1024px at /, /chat, /chats): Shows Agents home layout
+ * - Mobile home paths (<1024px at /, /chat): Shows Agents home layout
  * - Mobile/Tablet deep links: Shows TopBar, ChatFeed, SendMessage
  */
 const AppSkeleton: Component = () => {

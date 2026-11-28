@@ -4539,6 +4539,9 @@ describe("ThreadProvider Agents home counts snapshot", () => {
 
     expect(threads().sidebarCounts()?.unreadMessages).toBe(9)
     expect(threads().sidebarCounts()?.providers[0]?.provider).toBe("slack")
+    // Live unread lane succeeded with 0 unread sessions, so unreadCount()
+    // trusts the live unread lane over the stale snapshot total (4).
+    expect(threads().unreadCount()).toBe(0)
   })
 
   it("does not let a stale counts fetch overwrite snapshot counts cleared by markAllSidebarRead", async () => {

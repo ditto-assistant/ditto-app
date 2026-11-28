@@ -99,12 +99,16 @@ export function useProfileIdentity() {
   const initials = createMemo(() => identityInitials(name(), "D"))
 
   // The uploaded Ditto avatar, else the sign-in provider's photo; undefined
-  // leaves callers on the initials.
+  // leaves callers on the initials. Remembered photos fill only while auth or
+  // profile is still loading so removing an avatar takes effect once settled.
   const avatarURL = createMemo(() => {
     const saved = remembered()
+    const stillLoading =
+      Boolean(auth.isLoading?.()) || profile.isPending || profile.isLoading
     return userAvatarSrc(
-      queryData(profile)?.avatarURL ?? saved?.profile?.avatarURL,
-      user()?.photoURL ?? saved?.photoURL
+      queryData(profile)?.avatarURL ??
+        (stillLoading ? saved?.profile?.avatarURL : undefined),
+      user()?.photoURL ?? (stillLoading ? saved?.photoURL : undefined)
     )
   })
 

@@ -326,7 +326,40 @@ function writeSnapshotRecord(
     ) {
       try {
         const storedRaw = localStorage.getItem(key)
-        if (storedRaw && storedRaw.length <= MAX_SNAPSHOT_BYTES) return
+        if (storedRaw && storedRaw.length <= MAX_SNAPSHOT_BYTES) {
+          let stored: Partial<StoredAgentsHomeSnapshot> | null = null
+          try {
+            stored = JSON.parse(storedRaw) as Partial<StoredAgentsHomeSnapshot>
+          } catch {
+            // Fall through and attempt to rewrite invalid stored data.
+          }
+          if (
+            stored?.version === 1 &&
+            typeof stored.savedAt === "number" &&
+            Number.isFinite(stored.savedAt)
+          ) {
+            if (next.savedAt <= stored.savedAt) return
+            try {
+              const refreshed = JSON.stringify({
+                ...stored,
+                savedAt: next.savedAt,
+                ...(next.agentsSavedAt !== undefined
+                  ? { agentsSavedAt: next.agentsSavedAt }
+                  : {}),
+                ...(next.countsSavedAt !== undefined
+                  ? { countsSavedAt: next.countsSavedAt }
+                  : {}),
+              })
+              if (refreshed.length <= MAX_SNAPSHOT_BYTES) {
+                localStorage.setItem(key, refreshed)
+                parsedCache.delete(key)
+                return
+              }
+            } catch {
+              // Fall through and attempt to rewrite.
+            }
+          }
+        }
       } catch {
         // Fall through and attempt to rewrite.
       }

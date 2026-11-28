@@ -74,6 +74,7 @@ export async function fetchAgentDirectoryPage(
     !cursor &&
     !q &&
     Array.isArray(result?.agents) &&
+    headRefreshesInFlight === 0 &&
     getActiveAuth().currentUser?.uid === uid
   ) {
     writeAgentsHomeDirectorySnapshot(uid, kg, result)
@@ -195,15 +196,24 @@ async function refreshDirectoryHead(
     if (!(await directorySettled(client, query))) break
     const loaded = client.getQueryData<InfiniteData<ChatSidebarList>>(key)
     if (!loaded?.pages.length) break
-    client.setQueryData<InfiniteData<ChatSidebarList>>(
+    const next = keepLocalReads(
+      mergeAgentDirectoryHead(loaded, page),
+      loaded,
       key,
-      keepLocalReads(
-        mergeAgentDirectoryHead(loaded, page),
-        loaded,
-        key,
-        readsBefore
-      )
+      readsBefore
     )
+    client.setQueryData<InfiniteData<ChatSidebarList>>(key, next)
+    const keyKg = typeof key[1] === "string" ? key[1] : ""
+    const keyUid = typeof key[2] === "string" ? key[2] : ""
+    const keyQ = typeof key[4] === "string" ? key[4] : ""
+    if (
+      !keyQ &&
+      keyUid &&
+      getActiveAuth().currentUser?.uid === keyUid &&
+      Array.isArray(next.pages[0]?.agents)
+    ) {
+      writeAgentsHomeDirectorySnapshot(keyUid, keyKg, next.pages[0]!)
+    }
     if (query.state.fetchStatus === "idle") return
   }
   await client.invalidateQueries({ queryKey: key, exact: true })

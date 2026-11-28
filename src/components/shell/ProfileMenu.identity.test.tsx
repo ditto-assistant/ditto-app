@@ -157,4 +157,37 @@ describe("useProfileIdentity (DITTO-1795)", () => {
     expect(signedOut.name).toBe("Your account")
     expect(signedOut.avatarURL).toBeUndefined()
   })
+
+  it("stops falling back to a remembered avatar after the profile query settles without one", () => {
+    state.user = {
+      uid: "uid-1",
+      displayName: "Peyton Spencer",
+      email: "peyton@omniaura.ai",
+      photoURL: null,
+    }
+    state.isLoading = false
+    state.profile = {
+      data: { firstName: "Peyton", lastName: "Spencer", avatarURL: undefined },
+      isPending: false,
+      isLoading: false,
+    }
+    state.accountSessions = [
+      {
+        id: "default",
+        uid: "uid-1",
+        email: "peyton@omniaura.ai",
+        displayName: "Peyton Spencer",
+        photoURL: "https://example.com/old-provider.jpg",
+        lastActiveAt: Date.now(),
+        profile: {
+          name: "Peyton Spencer",
+          handle: "peyton",
+          avatarURL: "https://example.com/removed-avatar.jpg",
+        },
+      },
+    ]
+
+    const settled = identity()
+    expect(settled.avatarURL).toBeUndefined()
+  })
 })
