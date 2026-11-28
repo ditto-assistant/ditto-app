@@ -5442,6 +5442,53 @@ describe.each([true, false])(
       ).toBeInTheDocument()
     })
 
+    it("draws one card when a reply opens the same computer twice (FB-112)", async () => {
+      const takeover = (id: string, title: string): ContentV2[] => [
+        {
+          type: "tool_result",
+          content: "",
+          toolCallResponse: {
+            id,
+            originToolName: "computer_browser",
+            output: JSON.stringify({
+              id: "ditto-c-same",
+              viewUrl: `/api/v5/browser/sessions/ditto-c-same/view/?ticket=${id}`,
+              mode: "desktop",
+              page: { title, url: "https://x.com/login" },
+            }),
+          },
+        },
+      ]
+      const parts = [
+        ...takeover("cm-open", "Opened"),
+        ...takeover("cm-refresh", "Refreshed"),
+      ]
+      const client = new QueryClient()
+      const { container } = render(() => (
+        <QueryClientProvider client={client}>
+          <div class="messages-scroll-view">
+            <MessagePartsRenderer
+              parts={parts.map((part) => ContentV2Schema.parse(part))}
+              keyPrefix="comp-session-twice"
+              genUIEnabled
+              compactAssistant={compact}
+            />
+          </div>
+        </QueryClientProvider>
+      ))
+      const cardEls = () =>
+        Array.from(
+          container.querySelectorAll<HTMLElement>(
+            '[data-browser-session-card="ditto-c-same"]'
+          )
+        )
+      await vi.waitFor(() =>
+        expect(cardEls().filter((el) => !el.hidden)).toHaveLength(1)
+      )
+      expect(cardEls()).toHaveLength(2)
+      expect(screen.getByText("Refreshed")).toBeVisible()
+    })
+
     it("draws a direct call's result that has no live view", () => {
       const parts: ContentV2[] = [
         {
