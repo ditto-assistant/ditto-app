@@ -284,7 +284,6 @@ import {
   isTerminalQueueMessage,
   MAIN_SESSION_ID,
   planQueueMessage,
-  promptStatusAttribution,
   promptStatusComposerIntent,
   promptStatusThreadWaiting,
   STOPPED_REPLY_MESSAGE,
@@ -3963,6 +3962,14 @@ export default function SendMessage(props: SendMessageProps) {
     () => chatSocket.client(),
     (client) => {
       if (!client) return
+      let disposed = false
+      const pendingSyncStatusChecks = new Set<string>()
+      const syncCheckGeneration = new Map<string, number>()
+      const bumpSyncCheckGeneration = (sessionID: string, graphID: string) => {
+        if (!sessionID) return
+        const key = `${graphID}\0${sessionID}`
+        syncCheckGeneration.set(key, (syncCheckGeneration.get(key) ?? 0) + 1)
+      }
       const dispose = client.onEvent((event) => {
         // Socket callbacks run outside any reactive scope; these signal reads
         // are point-in-time snapshots, not subscriptions.
@@ -3985,12 +3992,17 @@ export default function SendMessage(props: SendMessageProps) {
           graphID: string,
           excludeEvent?: ChatSocketEvent
         ) => {
-          const queueState =
+          const isActiveThread =
             sessionID === activeAgentId() && graphID === activeKgID()
-              ? activeQueueState()
-              : queryClient.getQueryData<ChatQueueState>(
-                  chatQueueKey(graphID, sessionID)
-                )
+          const queueState = isActiveThread
+            ? activeQueueState()
+            : queryClient.getQueryData<ChatQueueState>(
+                chatQueueKey(graphID, sessionID)
+              )
+          // For a background thread whose queue has never been cached, absence
+          // from the cache means unknown rather than idle — preserve waiting
+          // state until its queue is known.
+          if (!queueState && !isActiveThread) return true
           return (queueState?.items ?? []).some(
             (row) =>
               row.status === "running" &&
@@ -4004,6 +4016,12 @@ export default function SendMessage(props: SendMessageProps) {
         // composer lock below (which filters to same-session self-authored).
         const threadWaiting = promptStatusThreadWaiting(event)
         if (threadWaiting) {
+          if (threadWaiting.waiting) {
+            bumpSyncCheckGeneration(
+              threadWaiting.sessionId,
+              threadWaiting.graphID ?? ""
+            )
+          }
           setThreadWaiting(
             threadWaiting.sessionId,
             threadWaiting.waiting,
@@ -4012,24 +4030,29 @@ export default function SendMessage(props: SendMessageProps) {
           )
           flush()
           if (!threadWaiting.waiting) {
-            const selfUid = authUser()?.uid ?? ""
-            const { authorUID } =
-              event.type === "prompt.status"
-                ? promptStatusAttribution(event)
-                : { authorUID: "" }
-            const authoredByOther =
-              !!authorUID && !!selfUid && authorUID !== selfUid
             // Clearing the last waiting thread on stream.done / stream.error or
-            // an off-thread prompt.status(false) would otherwise leave the
-            // legacy global isWaitingForResponse flag latched while
-            // !isAnyThreadWaitingInAnyGraph(), sticking every idle composer in
-            // Stop/busy state.
-            if (!authoredByOther) clearGlobalWaitingIfIdle()
+            // an off-thread prompt.status(false) (from any author) would
+            // otherwise leave the legacy global isWaitingForResponse flag
+            // latched while !isAnyThreadWaitingInAnyGraph(), sticking every
+            // idle composer in Stop/busy state. clearGlobalWaitingIfIdle()
+            // already guards against active local/artifact streams and any
+            // remaining waiting thread.
+            clearGlobalWaitingIfIdle()
           }
         }
 
         const eventSessionID = event.threadID || event.agentID
         const eventTurnID = event.turnID || event.messageID
+        if (
+          event.type === "stream.start" ||
+          (event.type === "message" &&
+            (event.status === "running" || event.status === "queued"))
+        ) {
+          bumpSyncCheckGeneration(
+            streamSessionIDForEvent(event) || eventSessionID || "",
+            eventGraphID(event)
+          )
+        }
         if (
           usesBackendQueueScheduler() &&
           event.type === "stream.start" &&
@@ -4118,9 +4141,8 @@ export default function SendMessage(props: SendMessageProps) {
         }
 
         // Reconnect after a turn finished while disconnected: resume.miss means
-        // the server no longer holds that stream, and sync.required precedes
-        // any still-active stream replay. Clear stale waiting flags when no
-        // stream or running queue row holds the thread.
+        // the server no longer holds that stream, so clear stale waiting flags
+        // when no stream or running queue row holds the thread.
         if (event.type === "resume.miss") {
           const missSessionID = streamSessionIDForEvent(event) || eventSessionID
           const missGraphID = eventGraphID(event)
@@ -4138,19 +4160,64 @@ export default function SendMessage(props: SendMessageProps) {
           }
           return
         }
+        // sync.required arrives before any still-active stream replay on
+        // reconnect. Never clear waiting eagerly (that would briefly expose an
+        // idle composer while a server turn is still running); instead verify
+        // with an authoritative getStreamStatus check and clear only if the
+        // server confirms no stream is running and no new activity arrived.
         if (event.type === "sync.required") {
           const eventSession = streamSessionIDForEvent(event)
+          if (!eventSession && !activeGraph().ready) return
           const syncSessionID = eventSession || activeAgentId()
           const syncGraphID = eventSession ? eventGraphID(event) : activeKgID()
+          const uid = authUser()?.uid ?? ""
+          const needsCheck =
+            !!uid &&
+            !!syncSessionID &&
+            (isThreadWaiting(syncSessionID, syncGraphID) ||
+              isWaitingForResponse())
           if (
-            syncSessionID &&
+            needsCheck &&
             !isSessionStreaming(syncSessionID, syncGraphID) &&
             !isLocalStreamFor(syncSessionID, syncGraphID) &&
+            !isArtifactAssistantStreamActive() &&
             !queueHasOtherRunningRow(syncSessionID, syncGraphID)
           ) {
-            setThreadWaiting(syncSessionID, false, undefined, syncGraphID)
-            flush()
-            clearGlobalWaitingIfIdle()
+            const scopeKey = `${syncGraphID}\0${syncSessionID}`
+            const inflightKey = `${uid}\0${scopeKey}`
+            if (!pendingSyncStatusChecks.has(inflightKey)) {
+              pendingSyncStatusChecks.add(inflightKey)
+              const checkGen = syncCheckGeneration.get(scopeKey) ?? 0
+              const checkSubmitSeq = submittingTokenSeq
+              void (async () => {
+                try {
+                  const status = await getStreamStatus(uid, {
+                    sessionId: syncSessionID,
+                    kgID: syncGraphID,
+                  })
+                  if (
+                    disposed ||
+                    authUser()?.uid !== uid ||
+                    status.isStreaming ||
+                    (syncCheckGeneration.get(scopeKey) ?? 0) !== checkGen ||
+                    submittingTokenSeq !== checkSubmitSeq ||
+                    isSessionStreaming(syncSessionID, syncGraphID) ||
+                    isLocalStreamFor(syncSessionID, syncGraphID) ||
+                    isArtifactAssistantStreamActive() ||
+                    queueHasOtherRunningRow(syncSessionID, syncGraphID)
+                  ) {
+                    return
+                  }
+                  setThreadWaiting(syncSessionID, false, undefined, syncGraphID)
+                  flush()
+                  clearGlobalWaitingIfIdle()
+                } catch {
+                  // Keep waiting state intact on transient status check errors.
+                } finally {
+                  pendingSyncStatusChecks.delete(inflightKey)
+                }
+              })()
+            }
           }
           return
         }
@@ -4181,7 +4248,11 @@ export default function SendMessage(props: SendMessageProps) {
           setIsWaitingForResponse(false)
         }
       })
-      return dispose
+      return () => {
+        disposed = true
+        pendingSyncStatusChecks.clear()
+        dispose()
+      }
     }
   )
 

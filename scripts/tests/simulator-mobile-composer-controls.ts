@@ -202,6 +202,18 @@ try {
           throw Error("Stop stayed visible beside a non-empty draft")
         if ((await send.innerText()).trim().length > 0)
           throw Error("Busy Send button rendered text label instead of icon")
+        await frame.evaluate((el) =>
+          Promise.all(
+            el
+              .getAnimations({ subtree: true })
+              .filter((animation) =>
+                Number.isFinite(
+                  animation.effect?.getComputedTiming().endTime ?? Infinity
+                )
+              )
+              .map((animation) => animation.finished.catch(() => {}))
+          )
+        )
         for (const control of [
           plus,
           send,
@@ -211,11 +223,13 @@ try {
           const box = await control.boundingBox()
           if (
             !box ||
-            box.width < 43.5 ||
-            box.height < 43.5 ||
+            box.width < 43.99 ||
+            box.height < 43.99 ||
             box.x + box.width > item.width + 1
           )
-            throw Error("Busy controls overflow or lose their touch target")
+            throw Error(
+              `Busy controls overflow or lose their touch target (${JSON.stringify(box)})`
+            )
         }
         await field.fill("")
         await stop.waitFor({ state: "visible" })

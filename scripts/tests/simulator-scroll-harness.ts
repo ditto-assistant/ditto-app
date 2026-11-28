@@ -9816,7 +9816,7 @@ async function main() {
             )
           }
           const sendText = (await send.innerText()).trim()
-          if (/queue|interrupt/i.test(sendText) || sendText.length > 0) {
+          if (sendText.length > 0) {
             throw new Error(
               `busy send control must be icon-only (got "${sendText}")`
             )

@@ -9374,43 +9374,243 @@ describe("SendMessage", () => {
       expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
     })
 
-    it.each(["resume.miss", "sync.required"] as const)(
-      "clears stale busy/Stop state on reconnect %s when no stream or running row holds the thread",
-      async (eventType) => {
-        mockSocketStatus[1]("open")
-        mockCommandProtocolEnabled[1](true)
-        mockThreadWaiting[1]({ main: true })
-        mockIsWaitingForResponse[1](true)
-        renderSendMessage()
+    it("clears stale global waiting state when another author's off-thread prompt.status(false) ends the last waiting thread", async () => {
+      mockSocketStatus[1]("open")
+      mockCommandProtocolEnabled[1](true)
+      mockActiveThreadId[1]("thread-b")
+      mockThreadWaiting[1]({ "thread-a": true })
+      mockIsWaitingForResponse[1](true)
+      renderSendMessage()
 
-        await waitFor(() => {
-          expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
-        })
+      emitSocketEvent({
+        type: "prompt.status",
+        data: {
+          isStreaming: false,
+          authorUID: "other-member-uid",
+          sessionID: "thread-a",
+        },
+      })
 
-        emitSocketEvent({
-          type: eventType,
-          topic: "thread:test-user-123\x00main",
-          threadID: "main",
-        })
+      await waitFor(() => {
+        expect(mockSetThreadWaiting).toHaveBeenCalledWith(
+          "thread-a",
+          false,
+          undefined,
+          ""
+        )
+        expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(false)
+      })
+      expect(document.querySelector(".composer-send-slot")).toHaveAttribute(
+        "data-composer-turn",
+        "idle"
+      )
+      expect(screen.queryByLabelText("Stop generation")).not.toBeInTheDocument()
+    })
 
-        await waitFor(() => {
-          expect(mockSetThreadWaiting).toHaveBeenCalledWith(
-            "main",
-            false,
-            undefined,
-            ""
-          )
-          expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(false)
-          expect(document.querySelector(".composer-send-slot")).toHaveAttribute(
-            "data-composer-turn",
-            "idle"
-          )
-        })
-        expect(
-          screen.queryByLabelText("Stop generation")
-        ).not.toBeInTheDocument()
-      }
-    )
+    it("preserves waiting state for an uncached background thread on terminal queue message and clears it when cached empty", async () => {
+      mockSocketStatus[1]("open")
+      mockCommandProtocolEnabled[1](true)
+      mockActiveThreadId[1]("main")
+      mockThreadWaiting[1]({ "bg-thread": true })
+      mockIsWaitingForResponse[1](true)
+      mockQueryClient.getQueryData.mockReturnValue(undefined)
+      renderSendMessage()
+
+      // Background thread queue is uncached -> unknown, so do not clear.
+      emitSocketEvent({
+        type: "message",
+        id: "bg-turn-1",
+        messageID: "bg-turn-1",
+        turnID: "bg-turn-1",
+        agentID: "bg-thread",
+        threadID: "bg-thread",
+        status: "completed",
+      })
+
+      expect(mockSetThreadWaiting).not.toHaveBeenCalledWith(
+        "bg-thread",
+        false,
+        undefined,
+        ""
+      )
+      expect(mockThreadWaiting[0]()["bg-thread"]).toBe(true)
+
+      // Once the background queue is cached with only that row, terminal event clears it.
+      mockQueryClient.getQueryData.mockReturnValue({
+        agentID: "bg-thread",
+        items: [
+          queueRow({
+            id: "bg-turn-1",
+            messageID: "bg-turn-1",
+            status: "running",
+          }),
+        ],
+      })
+      emitSocketEvent({
+        type: "message",
+        id: "bg-turn-1",
+        messageID: "bg-turn-1",
+        turnID: "bg-turn-1",
+        agentID: "bg-thread",
+        threadID: "bg-thread",
+        status: "completed",
+      })
+
+      await waitFor(() => {
+        expect(mockSetThreadWaiting).toHaveBeenCalledWith(
+          "bg-thread",
+          false,
+          undefined,
+          ""
+        )
+        expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(false)
+      })
+    })
+
+    it("clears stale busy/Stop state on reconnect resume.miss when no stream or running row holds the thread", async () => {
+      mockSocketStatus[1]("open")
+      mockCommandProtocolEnabled[1](true)
+      mockThreadWaiting[1]({ main: true })
+      mockIsWaitingForResponse[1](true)
+      renderSendMessage()
+
+      await waitFor(() => {
+        expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+      })
+
+      emitSocketEvent({
+        type: "resume.miss",
+        topic: "thread:test-user-123\x00main",
+        threadID: "main",
+      })
+
+      await waitFor(() => {
+        expect(mockSetThreadWaiting).toHaveBeenCalledWith(
+          "main",
+          false,
+          undefined,
+          ""
+        )
+        expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(false)
+        expect(document.querySelector(".composer-send-slot")).toHaveAttribute(
+          "data-composer-turn",
+          "idle"
+        )
+      })
+      expect(screen.queryByLabelText("Stop generation")).not.toBeInTheDocument()
+    })
+
+    it("keeps composer busy on sync.required until getStreamStatus confirms idle, and stays busy if still streaming", async () => {
+      mockSocketStatus[1]("open")
+      mockCommandProtocolEnabled[1](true)
+      mockThreadWaiting[1]({ main: true })
+      mockIsWaitingForResponse[1](true)
+      const firstStatus = createDeferred<{ isStreaming: boolean }>()
+      const secondStatus = createDeferred<{ isStreaming: boolean }>()
+      mockGetStreamStatus
+        .mockReturnValueOnce(firstStatus.promise)
+        .mockReturnValueOnce(secondStatus.promise)
+      renderSendMessage()
+
+      await waitFor(() => {
+        expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+      })
+
+      // First sync.required: composer must stay busy while status check is pending.
+      emitSocketEvent({
+        type: "sync.required",
+        topic: "thread:test-user-123\x00main",
+        threadID: "main",
+      })
+
+      expect(mockGetStreamStatus).toHaveBeenCalledWith("test-user-123", {
+        sessionId: "main",
+        kgID: "",
+      })
+      expect(mockSetThreadWaiting).not.toHaveBeenCalledWith(
+        "main",
+        false,
+        undefined,
+        ""
+      )
+      expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+
+      // Server confirms stream is still running -> stay busy.
+      firstStatus.resolve({ isStreaming: true })
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(mockSetThreadWaiting).not.toHaveBeenCalledWith(
+        "main",
+        false,
+        undefined,
+        ""
+      )
+      expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+
+      // Next sync.required after the turn finished while disconnected -> clears once server confirms idle.
+      emitSocketEvent({
+        type: "sync.required",
+        topic: "thread:test-user-123\x00main",
+        threadID: "main",
+      })
+      expect(mockGetStreamStatus).toHaveBeenCalledTimes(2)
+      secondStatus.resolve({ isStreaming: false })
+
+      await waitFor(() => {
+        expect(mockSetThreadWaiting).toHaveBeenCalledWith(
+          "main",
+          false,
+          undefined,
+          ""
+        )
+        expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(false)
+        expect(document.querySelector(".composer-send-slot")).toHaveAttribute(
+          "data-composer-turn",
+          "idle"
+        )
+      })
+      expect(screen.queryByLabelText("Stop generation")).not.toBeInTheDocument()
+    })
+
+    it("ignores a stale sync.required idle response if a new stream started before getStreamStatus resolved", async () => {
+      mockSocketStatus[1]("open")
+      mockCommandProtocolEnabled[1](true)
+      mockThreadWaiting[1]({ main: true })
+      mockIsWaitingForResponse[1](true)
+      const statusCheck = createDeferred<{ isStreaming: boolean }>()
+      mockGetStreamStatus.mockReturnValueOnce(statusCheck.promise)
+      renderSendMessage()
+
+      await waitFor(() => {
+        expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+      })
+
+      emitSocketEvent({
+        type: "sync.required",
+        topic: "thread:test-user-123\x00main",
+        threadID: "main",
+      })
+
+      // Replay/new stream arrives before getStreamStatus settles.
+      emitSocketEvent({
+        type: "stream.start",
+        topic: "thread:test-user-123\x00main",
+        threadID: "main",
+        turnID: "turn-replayed",
+      })
+
+      statusCheck.resolve({ isStreaming: false })
+      await Promise.resolve()
+      await Promise.resolve()
+
+      expect(mockSetThreadWaiting).not.toHaveBeenCalledWith(
+        "main",
+        false,
+        undefined,
+        ""
+      )
+      expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+    })
 
     it("returns to normal send when a local prompt completes after a latched thread waiting flag", async () => {
       mockSocketStatus[1]("open")
