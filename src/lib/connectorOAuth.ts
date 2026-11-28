@@ -7,6 +7,7 @@ import {
   parseSlackOAuthCallbackURL,
   SLACK_NATIVE_HTTPS_CALLBACK_URL,
 } from "./slackOAuth"
+import { isDesktopApp } from "./platform"
 
 const KEY_PREFIX = "connector-oauth:"
 const NATIVE_KEY_PREFIX = "connector-oauth-native:"
@@ -237,11 +238,11 @@ export type ConnectorOAuthPopupOutcome = "connected" | "failed"
 /**
  * Opens the pop-out inside the click's own call stack, so popup blockers see
  * it as the person's. The URL is assigned once the backend has minted it.
- * Null in the native app (it opens the system browser instead) and when the
- * browser blocked it.
+ * Native opens the system browser. Desktop opens its popup at the validated
+ * provider URL after the challenge is ready.
  */
 export function openConnectorOAuthPopup(provider: string): Window | null {
-  if (Capacitor.isNativePlatform()) return null
+  if (Capacitor.isNativePlatform() || isDesktopApp()) return null
   const popup = window.open(
     "",
     `ditto-connector-oauth-${window.location.host}-${provider}`,
@@ -281,6 +282,14 @@ export function savePopupConnectorOAuth(
     return true
   } catch {
     return false
+  }
+}
+
+export function clearPopupConnectorOAuth(provider: string): void {
+  try {
+    localStorage.removeItem(POPUP_KEY_PREFIX + provider)
+  } catch {
+    // Storage may be unavailable.
   }
 }
 

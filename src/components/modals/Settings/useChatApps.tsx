@@ -25,11 +25,15 @@ import { notifyError } from "@/lib/errors"
 import { track } from "@/lib/analytics"
 import { announceConnectionBonus } from "@/lib/connectionBonus"
 import {
+  clearPopupConnectorOAuth,
   savePendingConnectorOAuth,
   savePendingNativeConnectorOAuth,
   savePopupConnectorOAuth,
+  takePendingConnectorOAuth,
   usesNativeConnectorOAuth,
 } from "@/lib/connectorOAuth"
+import { CONNECTOR_SETUP_WINDOW_PREFIX } from "@/lib/connectorOAuthWindow"
+import { isDesktopApp } from "@/lib/platform"
 import type { BotKind, ChatApp, ConnectStep } from "./ChatAppDialog"
 
 // Apps whose Ditto bot lives inside the chat app itself, in the order they
@@ -39,6 +43,11 @@ const BOT_APPS: { id: string; kind: BotKind; name: string }[] = [
   { id: "slack", kind: "slack", name: "Slack" },
   { id: "discord", kind: "discord", name: "Discord" },
 ]
+
+const connectorAuthorizationPopups = new Map<
+  string,
+  { window: Window; setup: boolean }
+>()
 
 /**
  * The chat-app half of Settings → Apps: the connector catalog, the user's live
@@ -256,8 +265,8 @@ export function useChatApps(
     signal?: AbortSignal,
     connectOptions: {
       /**
-       * A pop-out opened in the person's click (openConnectorOAuthPopup). An
-       * OAuth step loads there instead of leaving this tab (DITTO-2778).
+       * Setup authorization uses a pop-out (DITTO-2778). Web passes the window
+       * it reserved during the click. Desktop opens it when consent is ready.
        */
       oauthWindow?: Window | null
     } = {}
@@ -318,28 +327,63 @@ export function useChatApps(
       }
     }
     if (challenge) {
-      // An "oauth" challenge is a redirect, not an input: stash the encrypted
-      // state for the callback screen, then leave for the authorize page.
-      // Same-tab on purpose, since popups are unreliable on mobile and the
-      // callback lands the user back on this tab's Apps view.
-      if (challenge.kind === "oauth") {
-        const popup = connectOptions.oauthWindow
-        if (
-          popup &&
-          !popup.closed &&
-          savePopupConnectorOAuth(provider, challenge.prompt, {
-            state: challenge.state,
-          })
-        ) {
-          popup.location.href = challenge.prompt
-          return { kind: "oauth-opened" }
+      if (challenge.kind !== "oauth") return { kind: "challenge", challenge }
+
+      const pending = { state: challenge.state }
+      if ((provider === "slack" || provider === "discord") && isDesktopApp()) {
+        const setup = connectOptions.oauthWindow !== undefined
+        const active = connectorAuthorizationPopups.get(provider)
+        const opened: ConnectStep = setup
+          ? { kind: "oauth-opened", popup: true }
+          : { kind: "challenge", challenge, oauthInPopup: true }
+        if (active && !active.window.closed) {
+          if (active.setup === setup) {
+            active.window.focus()
+            return opened
+          }
+          active.window.close()
         }
-        // The pop-out could not take the trip: this tab does, and the
-        // pop-out must not stay behind on its blank page.
-        if (popup && !popup.closed) popup.close()
-        savePendingConnectorOAuth(provider, { state: challenge.state })
-        window.location.href = challenge.prompt
+
+        if (
+          !setup ||
+          savePopupConnectorOAuth(provider, challenge.prompt, pending)
+        ) {
+          if (!setup) savePendingConnectorOAuth(provider, pending)
+          const popup = window.open(
+            challenge.prompt,
+            setup ? CONNECTOR_SETUP_WINDOW_PREFIX + provider : "_blank",
+            "popup,width=600,height=700"
+          )
+          if (popup) {
+            connectorAuthorizationPopups.set(provider, { window: popup, setup })
+            return opened
+          }
+          if (setup) clearPopupConnectorOAuth(provider)
+          else takePendingConnectorOAuth(provider)
+        }
+        const name = provider === "slack" ? "Slack" : "Discord"
+        toast.error(
+          t(msg("Couldn't open {{provider}} authorization. Try again."), {
+            provider: name,
+          })
+        )
+        return { kind: "error" }
       }
+
+      const popup = connectOptions.oauthWindow
+      if (
+        popup &&
+        !popup.closed &&
+        savePopupConnectorOAuth(provider, challenge.prompt, pending)
+      ) {
+        popup.location.href = challenge.prompt
+        return { kind: "oauth-opened" }
+      }
+
+      // When a browser cannot open a popup, its callback stays in this tab.
+      if (popup && !popup.closed) popup.close()
+      savePendingConnectorOAuth(provider, pending)
+      window.location.href = challenge.prompt
       return { kind: "challenge", challenge }
     }
     // Both fields are optional on ConnectOutcome: no challenge AND no connection

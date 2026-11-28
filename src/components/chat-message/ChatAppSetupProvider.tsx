@@ -108,14 +108,15 @@ export default function ChatAppSetupProvider(props: { children: JSX.Element }) {
     oauth: boolean,
     step: ConnectStep
   ): ConnectStep => {
-    if (step.kind === "oauth-opened" && popup) setWaiting(provider)
+    const popupOpened = step.kind === "oauth-opened" && (popup || step.popup)
+    if (popupOpened) setWaiting(provider)
     else popup?.close()
     // The trip has left: this tab for the authorize page (no pop-out, or one
     // closed before the page was ready), or (native app) the system browser,
     // whose return reopens the app on the callback route.
     const leaving =
       (step.kind === "challenge" && step.challenge.kind === "oauth") ||
-      (step.kind === "oauth-opened" && !popup)
+      (step.kind === "oauth-opened" && !popupOpened)
     if (oauth && !leaving) clearOnboardingReturn()
     if (step.kind === "done") {
       chat.refreshConnections()

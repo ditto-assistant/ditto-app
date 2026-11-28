@@ -39,6 +39,7 @@ import {
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import nativeColors from "../public/assets/brand-kit/themes-hex.json"
+import { CONNECTOR_SETUP_WINDOW_PREFIX } from "../src/lib/connectorOAuthWindow"
 import { formatDesktopLogDetail, sanitizeDesktopLogValue } from "./logging"
 import { installDesktopUpdater } from "./update"
 import {
@@ -49,8 +50,10 @@ import {
 import {
   classifyNavigationURL,
   classifyWindowOpenURL,
+  type ConnectorAuthorizationProvider,
   createSecureWebPreferences,
   DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS,
+  getConnectorAuthorizationCallback,
   isAllowedExternalURL,
   resolveDesktopAppURL,
   shouldGrantDesktopPermissionCheck,
@@ -84,6 +87,10 @@ const desktopAppURL = resolveDesktopAppURL({
 const authNavigationWebContents = new WeakSet<WebContents>()
 const desktopAppWebContents = new WeakSet<WebContents>()
 const guardedWebContents = new WeakSet<WebContents>()
+const connectorAuthorizationPopups = new WeakMap<
+  WebContents,
+  ConnectorAuthorizationProvider
+>()
 const nativeRequire = createRequire(import.meta.url)
 let localRuntime:
   | {
@@ -545,6 +552,70 @@ function handleWindowOpen(url: string) {
   return { action: "deny" as const }
 }
 
+function installConnectorAuthorizationGuards(
+  opener: WebContents,
+  popup: BrowserWindow,
+  {
+    callback,
+    provider,
+    returnToOpener,
+  }: NonNullable<ReturnType<typeof getConnectorAuthorizationCallback>>
+): void {
+  const child = popup.webContents
+  connectorAuthorizationPopups.set(child, provider)
+
+  let returning = false
+  const returnHistoryCallback = (
+    event: Electron.Event,
+    value: string
+  ): boolean => {
+    if (!returnToOpener) return false
+    const url = URL.parse(value)
+    if (
+      !url ||
+      url.origin !== callback.origin ||
+      url.pathname !== callback.pathname ||
+      url.username ||
+      url.password
+    ) {
+      return false
+    }
+
+    event.preventDefault()
+    if (returning) return true
+    returning = true
+    // Consume the pending connector challenge in the originating app window.
+    setImmediate(() => {
+      if (
+        !opener.isDestroyed() &&
+        desktopAppWebContents.has(opener) &&
+        URL.parse(opener.getURL())?.origin === callback.origin
+      ) {
+        void opener.loadURL(url.href).catch(() => {
+          logDesktopError("Could not return connector authorization to Ditto")
+        })
+      }
+      if (!popup.isDestroyed()) popup.close()
+    })
+    return true
+  }
+
+  if (returnToOpener) child.on("will-navigate", returnHistoryCallback)
+  child.on("will-redirect", (event, url, _isInPlace, isMainFrame) => {
+    if (
+      isMainFrame &&
+      !returnHistoryCallback(event, url) &&
+      classifyNavigationURL(url, desktopAppURL.origin, {
+        allowAuthNavigation: true,
+        allowConnectorAuthorizationNavigation: provider,
+      }) !== "allow-in-app"
+    ) {
+      event.preventDefault()
+      logDesktopError("Blocked connector authorization popup redirect")
+    }
+  })
+}
+
 function installNavigationGuards(contents: WebContents): void {
   if (guardedWebContents.has(contents)) return
   guardedWebContents.add(contents)
@@ -557,6 +628,22 @@ function installNavigationGuards(contents: WebContents): void {
       "allow-auth-popup"
     ) {
       authNavigationWebContents.add(window.webContents)
+      const authorization = getConnectorAuthorizationCallback(
+        new URL(details.url),
+        desktopAppURL.origin
+      )
+      if (authorization) {
+        const setupWindow =
+          desktopAppWebContents.has(contents) &&
+          URL.parse(contents.getURL())?.origin ===
+            authorization.callback.origin &&
+          details.frameName ===
+            CONNECTOR_SETUP_WINDOW_PREFIX + authorization.provider
+        installConnectorAuthorizationGuards(contents, window, {
+          ...authorization,
+          returnToOpener: authorization.returnToOpener && !setupWindow,
+        })
+      }
     }
   })
 
@@ -566,6 +653,8 @@ function installNavigationGuards(contents: WebContents): void {
       desktopAppURL.origin,
       {
         allowAuthNavigation: authNavigationWebContents.has(contents),
+        allowConnectorAuthorizationNavigation:
+          connectorAuthorizationPopups.get(contents),
       }
     )
 

@@ -82,10 +82,10 @@ export interface ChatApp {
 }
 
 export type ConnectStep =
-  | { kind: "challenge"; challenge: Challenge }
+  | { kind: "challenge"; challenge: Challenge; oauthInPopup?: boolean }
   | { kind: "done" }
   | { kind: "error"; error?: Error }
-  | { kind: "oauth-opened" }
+  | { kind: "oauth-opened"; popup?: true }
 
 /**
  * One app's settings: history sync on top, the in-app /ditto bot underneath.
@@ -886,7 +886,7 @@ export const ConnectForm: Component<{
     try {
       const step = await props.onConnect(props.connector.id, creds)
       if (step.kind === "challenge" && step.challenge.kind === "oauth") {
-        redirecting = true
+        redirecting = !step.oauthInPopup
         return
       }
       acceptStep(step)

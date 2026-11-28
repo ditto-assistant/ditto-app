@@ -78,8 +78,11 @@ export type WindowOpenPolicyDecision =
   | "block"
   | "open-external"
 
+export type ConnectorAuthorizationProvider = "slack" | "discord"
+
 interface NavigationPolicyOptions {
   allowAuthNavigation?: boolean
+  allowConnectorAuthorizationNavigation?: ConnectorAuthorizationProvider
 }
 
 interface DesktopAppURLOptions {
@@ -114,7 +117,10 @@ interface DesktopPermissionCheckPolicyOptions extends DesktopPermissionPolicyBas
 
 type ResponseHeaders = Record<string, string | string[]>
 
+const DISCORD_ORIGIN = "https://discord.com"
+
 export const DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS = [
+  DISCORD_ORIGIN,
   "https://accounts.google.com",
   "https://github.com",
   "https://appleid.apple.com",
@@ -122,6 +128,7 @@ export const DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS = [
   "https://api.x.com",
   "https://twitter.com",
   "https://x.com",
+  "https://slack.com",
 ] as const
 
 const DESKTOP_CONTENT_SECURITY_POLICY = [
@@ -235,6 +242,102 @@ function isFirebaseAuthWidgetURL(url: URL, desktopAppOrigin: string): boolean {
     AUTH_CALLBACK_PATH_PREFIXES.some((pathPrefix) =>
       url.pathname.startsWith(pathPrefix)
     )
+  )
+}
+
+export function getConnectorAuthorizationCallback(
+  url: URL,
+  desktopAppOrigin: string
+): {
+  callback: URL
+  provider: ConnectorAuthorizationProvider
+  returnToOpener: boolean
+} | null {
+  const slack =
+    url.origin === "https://slack.com" && url.pathname === "/oauth/v2/authorize"
+  const discord =
+    url.origin === DISCORD_ORIGIN && url.pathname === "/oauth2/authorize"
+  if ((!slack && !discord) || url.username || url.password || url.hash)
+    return null
+
+  const params = url.searchParams
+  const [redirect, duplicateRedirect] = params.getAll("redirect_uri")
+  const callback = redirect ? parseURL(redirect) : null
+  if (
+    !params.get("state")?.trim() ||
+    duplicateRedirect !== undefined ||
+    !callback ||
+    !isAllowedDesktopAppURL(callback) ||
+    (callback.origin !== desktopAppOrigin &&
+      (callback.protocol !== "https:" || callback.port)) ||
+    callback.username ||
+    callback.password ||
+    callback.search ||
+    callback.hash
+  ) {
+    return null
+  }
+
+  const clientID = params.get("client_id") ?? ""
+  const scope = params.get("scope")?.trim()
+  if (slack && /^\d+\.\d+$/.test(clientID)) {
+    if (callback.pathname === "/slack/callback" && scope)
+      return { callback, provider: "slack", returnToOpener: false }
+
+    if (
+      callback.pathname === "/connect/oauth/slack" &&
+      !scope &&
+      params.get("user_scope")?.trim()
+    ) {
+      return { callback, provider: "slack", returnToOpener: true }
+    }
+  }
+
+  if (
+    discord &&
+    callback.pathname === "/connect/oauth/discord" &&
+    /^\d+$/.test(clientID) &&
+    params.get("response_type") === "code" &&
+    !params.has("permissions") &&
+    (scope === "identify guilds" || scope === "guilds identify")
+  ) {
+    return { callback, provider: "discord", returnToOpener: true }
+  }
+  return null
+}
+
+function isConnectorAuthorizationNavigationURL(
+  value: string,
+  desktopAppOrigin: string,
+  provider: ConnectorAuthorizationProvider
+): boolean {
+  const url = parseURL(value)
+  if (
+    !url ||
+    url.protocol !== "https:" ||
+    url.port ||
+    url.username ||
+    url.password
+  ) {
+    return false
+  }
+
+  if (provider === "slack")
+    return (
+      hostMatchesDomain(url.hostname, "slack.com") &&
+      /^\/(?:oauth\/?$|sign_?in(?:\/|$))/.test(url.pathname)
+    )
+
+  if (url.origin !== DISCORD_ORIGIN || url.pathname !== "/login") return false
+  const [target, duplicateTarget] = url.searchParams.getAll("redirect_to")
+  if (!target || duplicateTarget !== undefined) return false
+  const authorization = parseURL(
+    target.startsWith("/") ? url.origin + target : target
+  )
+  return (
+    !!authorization &&
+    getConnectorAuthorizationCallback(authorization, desktopAppOrigin)
+      ?.provider === "discord"
   )
 }
 
@@ -364,7 +467,7 @@ export function isAuthPopupURL(
     )
   }
 
-  return false
+  return getConnectorAuthorizationCallback(url, desktopAppOrigin) !== null
 }
 
 export function isAuthPopupNavigationURL(
@@ -397,15 +500,24 @@ export function isAllowedExternalURL(value: string): boolean {
 export function classifyNavigationURL(
   value: string,
   desktopAppOrigin: string,
-  { allowAuthNavigation = false }: NavigationPolicyOptions = {}
+  {
+    allowAuthNavigation = false,
+    allowConnectorAuthorizationNavigation,
+  }: NavigationPolicyOptions = {}
 ): NavigationPolicyDecision {
   if (isTrustedAppURL(value, desktopAppOrigin)) {
     return "allow-in-app"
   }
 
   if (
-    allowAuthNavigation &&
-    isAuthPopupNavigationURL(value, desktopAppOrigin)
+    (allowAuthNavigation &&
+      isAuthPopupNavigationURL(value, desktopAppOrigin)) ||
+    (allowConnectorAuthorizationNavigation &&
+      isConnectorAuthorizationNavigationURL(
+        value,
+        desktopAppOrigin,
+        allowConnectorAuthorizationNavigation
+      ))
   ) {
     return "allow-in-app"
   }

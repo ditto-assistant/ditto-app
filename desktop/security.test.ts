@@ -281,6 +281,167 @@ describe("desktop security policy", () => {
     ).toBe("open-external")
   })
 
+  describe("Slack bot installation", () => {
+    const authorization = (callback: string) =>
+      new URL(
+        "https://slack.com/oauth/v2/authorize?" +
+          new URLSearchParams({
+            client_id: "123456789.987654321",
+            scope: "commands,chat:write",
+            user_scope: "search:read",
+            redirect_uri: callback,
+            state: "fixture-state",
+          })
+      )
+
+    it.each([hostedOrigin, "https://app.heyditto.ai", "http://localhost:3000"])(
+      "opens workspace authorization for an app callback on %s",
+      (origin) => {
+        const url = authorization(origin + "/slack/callback")
+        expect(classifyWindowOpenURL(url.href, origin)).toBe("allow-auth-popup")
+        expect(classifyNavigationURL(url.href, origin)).toBe("block")
+      }
+    )
+
+    it.each([
+      "https://example.com/slack/callback",
+      "https://assistant.heyditto.ai.evil.example/slack/callback",
+      "https://assistant.heyditto.ai:444/slack/callback",
+      "https://user@assistant.heyditto.ai/slack/callback",
+      hostedOrigin + "/connect/oauth/slack",
+      hostedOrigin + "/slack/callback?next=unauthorized",
+      "http://localhost:9999/slack/callback",
+    ])("blocks a Slack install popup with callback %s", (callback) => {
+      expect(
+        classifyWindowOpenURL(authorization(callback).href, hostedOrigin)
+      ).toBe("block")
+    })
+
+    it.each([hostedOrigin, "https://app.heyditto.ai", "http://localhost:3000"])(
+      "opens Slack history authorization on %s when it requests user scopes",
+      (origin) => {
+        const url = authorization(origin + "/connect/oauth/slack")
+        url.searchParams.delete("scope")
+        expect(classifyWindowOpenURL(url.href, origin)).toBe("allow-auth-popup")
+        expect(classifyNavigationURL(url.href, origin)).toBe("block")
+        url.searchParams.delete("user_scope")
+        expect(classifyWindowOpenURL(url.href, origin)).toBe("block")
+      }
+    )
+
+    it("requires state and an unambiguous redirect URL", () => {
+      const url = authorization(hostedOrigin + "/slack/callback")
+      url.searchParams.delete("state")
+      expect(classifyWindowOpenURL(url.href, hostedOrigin)).toBe("block")
+      url.searchParams.set("state", "fixture-state")
+      url.searchParams.append(
+        "redirect_uri",
+        "https://example.com/slack/callback"
+      )
+      expect(classifyWindowOpenURL(url.href, hostedOrigin)).toBe("block")
+    })
+
+    it.each([
+      "https://workspace.slack.com/oauth?selected_team_id=T0TEST",
+      "https://slack.com/signin",
+      "https://workspace.slack.com/sign_in",
+    ])("keeps %s in an active Slack install popup", (url) => {
+      expect(classifyWindowOpenURL(url, hostedOrigin)).toBe("block")
+      expect(
+        classifyNavigationURL(url, hostedOrigin, {
+          allowAuthNavigation: true,
+        })
+      ).toBe("block")
+      expect(
+        classifyNavigationURL(url, hostedOrigin, {
+          allowAuthNavigation: true,
+          allowConnectorAuthorizationNavigation: "slack",
+        })
+      ).toBe("allow-in-app")
+    })
+
+    it.each([
+      "http://workspace.slack.com/oauth",
+      "https://workspace.slack.com:444/oauth",
+      "https://user@workspace.slack.com/oauth",
+      "https://workspace.slack.com.example.com/oauth",
+      "https://workspace.slack.com/archives",
+      "https://example.com/signin",
+    ])("blocks %s even inside a Slack install popup", (url) => {
+      expect(
+        classifyNavigationURL(url, hostedOrigin, {
+          allowAuthNavigation: true,
+          allowConnectorAuthorizationNavigation: "slack",
+        })
+      ).toBe("block")
+    })
+  })
+
+  describe("Discord chat history authorization", () => {
+    const authorize = (callback: string, scope = "identify guilds"): URL =>
+      new URL(
+        "https://discord.com/oauth2/authorize?" +
+          new URLSearchParams({
+            client_id: "1533995187397722212",
+            response_type: "code",
+            scope,
+            state: "fixture-state",
+            redirect_uri: callback,
+          })
+      )
+
+    it.each([hostedOrigin, "https://app.heyditto.ai", "http://localhost:3000"])(
+      "allows a clean Discord chat history callback on %s",
+      (origin) => {
+        const url = authorize(origin + "/connect/oauth/discord")
+        expect(classifyWindowOpenURL(url.href, origin)).toBe("allow-auth-popup")
+        expect(classifyNavigationURL(url.href, origin)).toBe("block")
+      }
+    )
+
+    it.each([
+      ["identify", hostedOrigin + "/connect/oauth/discord"],
+      ["identify guilds bot", hostedOrigin + "/connect/oauth/discord"],
+      ["identify guilds", hostedOrigin + "/connect/oauth/slack"],
+      ["identify guilds", hostedOrigin + "/connect/oauth/discord?next=bad"],
+      ["identify guilds", "https://example.test/connect/oauth/discord"],
+    ])(
+      "blocks Discord history authorization for scope %s and callback %s",
+      (scope, callback) => {
+        expect(
+          classifyWindowOpenURL(authorize(callback, scope).href, hostedOrigin)
+        ).toBe("block")
+      }
+    )
+
+    it("follows a matching Discord login only inside the Discord history window", () => {
+      const expected = authorize(hostedOrigin + "/connect/oauth/discord")
+      const login = new URL("https://discord.com/login")
+      login.searchParams.set("redirect_to", expected.pathname + expected.search)
+      expect(classifyWindowOpenURL(login.href, hostedOrigin)).toBe("block")
+      expect(
+        classifyNavigationURL(login.href, hostedOrigin, {
+          allowAuthNavigation: true,
+          allowConnectorAuthorizationNavigation: "slack",
+        })
+      ).toBe("block")
+      expect(
+        classifyNavigationURL(login.href, hostedOrigin, {
+          allowConnectorAuthorizationNavigation: "discord",
+        })
+      ).toBe("allow-in-app")
+      login.searchParams.set(
+        "redirect_to",
+        "https://example.test/oauth2/authorize"
+      )
+      expect(
+        classifyNavigationURL(login.href, hostedOrigin, {
+          allowConnectorAuthorizationNavigation: "discord",
+        })
+      ).toBe("block")
+    })
+  })
+
   it("allowlists trusted HTTPS external domains and subdomains", () => {
     for (const url of [
       "https://checkout.stripe.com/session/test",
@@ -567,6 +728,7 @@ describe("desktop security policy", () => {
 
   it("enumerates only OAuth provider origins for desktop sign-out cleanup", () => {
     expect(DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS).toEqual([
+      "https://discord.com",
       "https://accounts.google.com",
       "https://github.com",
       "https://appleid.apple.com",
@@ -574,6 +736,7 @@ describe("desktop security policy", () => {
       "https://api.x.com",
       "https://twitter.com",
       "https://x.com",
+      "https://slack.com",
     ])
     expect(DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS).not.toContain(hostedOrigin)
   })

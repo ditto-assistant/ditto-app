@@ -151,6 +151,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   setConversationalOnboarding(null)
   flush()
   setTestFlags({})
@@ -203,60 +204,70 @@ describe("connecting a chat app during setup", () => {
     ).toBeTruthy()
   })
 
-  it("signs in to Slack in a pop-out and comes back to the same chat", async () => {
-    const popup = {
-      closed: false,
-      close: vi.fn(),
-      location: { href: "" },
-      opener: {},
-    } as unknown as Window
-    const open = vi.spyOn(window, "open").mockReturnValue(popup)
-    handleConnect.mockResolvedValue({ kind: "oauth-opened" })
-    const before = window.location.href
+  it.each(["web", "desktop"])(
+    "%s signs in to Slack in a pop-out and comes back to the same chat",
+    async (platform) => {
+      const desktop = platform === "desktop"
+      if (desktop) vi.stubGlobal("dittoDesktop", { platform: "electron" })
+      const popup = {
+        closed: false,
+        close: vi.fn(),
+        location: { href: "" },
+        opener: {},
+      } as unknown as Window
+      const open = vi.spyOn(window, "open").mockReturnValue(popup)
+      handleConnect.mockResolvedValue(
+        desktop
+          ? { kind: "oauth-opened", popup: true }
+          : { kind: "oauth-opened" }
+      )
+      const before = window.location.href
 
-    render(() => <ChatAppConnectionsCard apps={[tile("slack", "Slack")]} />)
-    await fireEvent.click(await readyTile("Slack"))
-    flush()
-    await fireEvent.click(await screen.findByTestId("connect-form-submit"))
-    flush()
+      render(() => <ChatAppConnectionsCard apps={[tile("slack", "Slack")]} />)
+      await fireEvent.click(await readyTile("Slack"))
+      flush()
+      await fireEvent.click(await screen.findByTestId("connect-form-submit"))
+      flush()
 
-    // Opened inside the click, and handed to the connect step.
-    expect(open).toHaveBeenCalledTimes(1)
-    expect(handleConnect).toHaveBeenCalledWith("slack", {}, undefined, {
-      oauthWindow: popup,
-    })
-    await screen.findByText(
-      "Finish signing in to Slack in the window that opened. This chat updates when you're done."
-    )
-    expect(window.location.href).toBe(before)
-    expect(popup.close).not.toHaveBeenCalled()
-    // The trip stayed in the pop-out: no return is left armed for this tab.
-    expect(takeOnboardingReturn()).toBe("")
-
-    // Start over, then the pop-out finishes anyway: the card still refreshes.
-    await fireEvent.click(screen.getByRole("button", { name: "Start over" }))
-    flush()
-    refreshConnections.mockClear()
-
-    // The pop-out's callback reports back; the card catches up.
-    setApps([chatApp("slack", "Slack", true)])
-    window.dispatchEvent(
-      new StorageEvent("storage", {
-        key: CONNECTOR_OAUTH_POPUP_DONE_KEY,
-        newValue: JSON.stringify({
-          provider: "slack",
-          outcome: "connected",
-          nonce: "n-1",
-        }),
+      expect(open).toHaveBeenCalledTimes(desktop ? 0 : 1)
+      expect(handleConnect).toHaveBeenCalledWith("slack", {}, undefined, {
+        oauthWindow: desktop ? null : popup,
       })
-    )
-    flush()
-    expect(refreshConnections).toHaveBeenCalled()
-    await waitFor(() =>
-      expect(screen.queryByTestId("chat-app-inline-connect")).toBeNull()
-    )
-    expect(screen.getByRole("group", { name: "Slack, connected" })).toBeTruthy()
-  })
+      await screen.findByText(
+        "Finish signing in to Slack in the window that opened. This chat updates when you're done."
+      )
+      expect(window.location.href).toBe(before)
+      expect(popup.close).not.toHaveBeenCalled()
+      // The trip stayed in the pop-out: no return is left armed for this tab.
+      expect(takeOnboardingReturn()).toBe("")
+
+      // Start over, then the pop-out finishes anyway: the card still refreshes.
+      await fireEvent.click(screen.getByRole("button", { name: "Start over" }))
+      flush()
+      refreshConnections.mockClear()
+
+      // The pop-out's callback reports back; the card catches up.
+      setApps([chatApp("slack", "Slack", true)])
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: CONNECTOR_OAUTH_POPUP_DONE_KEY,
+          newValue: JSON.stringify({
+            provider: "slack",
+            outcome: "connected",
+            nonce: "n-1",
+          }),
+        })
+      )
+      flush()
+      expect(refreshConnections).toHaveBeenCalled()
+      await waitFor(() =>
+        expect(screen.queryByTestId("chat-app-inline-connect")).toBeNull()
+      )
+      expect(
+        screen.getByRole("group", { name: "Slack, connected" })
+      ).toBeTruthy()
+    }
+  )
 
   it("brings a blocked pop-out's trip back to the chat, not Settings", async () => {
     vi.spyOn(window, "open").mockReturnValue(null)
