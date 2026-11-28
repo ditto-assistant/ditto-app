@@ -346,9 +346,42 @@ describe("agentsHomeSnapshot", () => {
     expect(readAgentsHomeSnapshot("bob", "", NOW)?.agents?.[0]?.name).toBe(
       "Bob Ditto"
     )
+
+    // Punctuation-distinct API hosts must never collide on storage key.
+    mocks.apiBaseURL = "https://api-a.example.com"
+    writeAgentsHomeDirectorySnapshot(
+      "alice",
+      "",
+      {
+        agents: [makeMainAgent({ name: "Hyphen Host" })],
+        agentsTotal: 1,
+        agentNextCursor: "",
+      },
+      NOW
+    )
+    mocks.apiBaseURL = "https://api.a.example.com"
+    expect(readAgentsHomeSnapshot("alice", "", NOW)).toBeNull()
+    writeAgentsHomeDirectorySnapshot(
+      "alice",
+      "",
+      {
+        agents: [makeMainAgent({ name: "Dot Host" })],
+        agentsTotal: 1,
+        agentNextCursor: "",
+      },
+      NOW
+    )
+    mocks.apiBaseURL = "https://api-a.example.com"
+    expect(readAgentsHomeSnapshot("alice", "", NOW)?.agents?.[0]?.name).toBe(
+      "Hyphen Host"
+    )
+    mocks.apiBaseURL = "https://api.a.example.com"
+    expect(readAgentsHomeSnapshot("alice", "", NOW)?.agents?.[0]?.name).toBe(
+      "Dot Host"
+    )
   })
 
-  it("drops expired or corrupted snapshots", () => {
+  it("drops expired, oversized, or corrupted snapshots", () => {
     writeAgentsHomeDirectorySnapshot(
       "alice",
       "",
@@ -358,11 +391,14 @@ describe("agentsHomeSnapshot", () => {
     const eightDaysLater = NOW + 8 * 24 * 60 * 60 * 1000
     expect(readAgentsHomeSnapshot("alice", "", eightDaysLater)).toBeNull()
 
-    localStorage.setItem(
-      "ditto:agents-home:v1:https-api-heyditto-ai:alice:",
-      "{corrupted"
-    )
+    const aliceKey = `ditto:agents-home:v1:${encodeURIComponent("https://api.heyditto.ai")}:alice:`
+    localStorage.setItem(aliceKey, "{corrupted")
     expect(readAgentsHomeSnapshot("alice", "", NOW)).toBeNull()
+    expect(localStorage.getItem(aliceKey)).toBeNull()
+
+    localStorage.setItem(aliceKey, "x".repeat(200 * 1024))
+    expect(readAgentsHomeSnapshot("alice", "", NOW)).toBeNull()
+    expect(localStorage.getItem(aliceKey)).toBeNull()
   })
 
   it("rewrites an identical snapshot if the stored entry was removed or expired", () => {
@@ -378,7 +414,9 @@ describe("agentsHomeSnapshot", () => {
 
     // External storage removal (or eviction) leaves in-memory dedupe stale
     // unless writeSnapshotRecord checks storage before skipping.
-    localStorage.removeItem("ditto:agents-home:v1:https-api-heyditto-ai:alice:")
+    localStorage.removeItem(
+      `ditto:agents-home:v1:${encodeURIComponent("https://api.heyditto.ai")}:alice:`
+    )
     writeAgentsHomeDirectorySnapshot("alice", "", page, NOW + 1000)
     expect(
       readAgentsHomeSnapshot("alice", "", NOW + 1000)?.agents?.[0]?.name

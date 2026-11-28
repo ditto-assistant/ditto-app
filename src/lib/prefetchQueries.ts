@@ -30,6 +30,9 @@ import { AGENT_DIRECTORY_FIRST_PAGE } from "@/hooks/useChatAgentDirectory"
 import { memoryCountBaseQueryKey } from "@/hooks/useMemoryCount"
 import { USER_PROFILE_STALE_TIME_MS } from "@/hooks/useUser"
 import {
+  agentsHomeCountsEpoch,
+  agentsHomeDirectoryEpoch,
+  agentsHomeSnapshotClearGeneration,
   readAgentsHomeSnapshot,
   snapshotToAgentDirectoryData,
   writeAgentsHomeCountsSnapshot,
@@ -123,6 +126,8 @@ export function prefetchQueries(_uidAtAuthEvent: string) {
       queryKey: agentDirectoryKey,
       queryFn: async ({ pageParam }) => {
         const cursor = typeof pageParam === "string" ? pageParam : ""
+        const clearGen = agentsHomeSnapshotClearGeneration(uid)
+        const dirEpoch = agentsHomeDirectoryEpoch(uid, "")
         const page = await fetchDittoAPIOrThrow(
           () =>
             chatSidebarListUrl(uid, {
@@ -137,7 +142,12 @@ export function prefetchQueries(_uidAtAuthEvent: string) {
         if (getActiveAuth().currentUser?.uid !== uid) {
           throw new Error("Active account changed during directory prefetch")
         }
-        if (!cursor && Array.isArray(page?.agents)) {
+        if (
+          !cursor &&
+          Array.isArray(page?.agents) &&
+          agentsHomeSnapshotClearGeneration(uid) === clearGen &&
+          agentsHomeDirectoryEpoch(uid, "") === dirEpoch
+        ) {
           writeAgentsHomeDirectorySnapshot(uid, "", page)
         }
         return page
@@ -151,6 +161,8 @@ export function prefetchQueries(_uidAtAuthEvent: string) {
     void queryClient.prefetchQuery({
       queryKey: sidebarCountsKey,
       queryFn: async ({ signal }) => {
+        const clearGen = agentsHomeSnapshotClearGeneration(uid)
+        const countsEpoch = agentsHomeCountsEpoch(uid, "")
         const counts = await fetchDittoAPIOrThrow(
           () => chatSidebarCountsUrl(uid, ""),
           ChatSidebarCountsSchema,
@@ -159,7 +171,13 @@ export function prefetchQueries(_uidAtAuthEvent: string) {
         if (getActiveAuth().currentUser?.uid !== uid) {
           throw new Error("Active account changed during counts prefetch")
         }
-        if (!signal?.aborted && counts && Array.isArray(counts.providers)) {
+        if (
+          !signal?.aborted &&
+          agentsHomeSnapshotClearGeneration(uid) === clearGen &&
+          agentsHomeCountsEpoch(uid, "") === countsEpoch &&
+          counts &&
+          Array.isArray(counts.providers)
+        ) {
           writeAgentsHomeCountsSnapshot(uid, "", counts)
         }
         return counts

@@ -25,6 +25,9 @@ import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { getActiveAuth } from "@/lib/firebase"
 import { timestampMs } from "@/lib/chatTimeDistance"
 import {
+  agentsHomeDirectoryEpoch,
+  agentsHomeSnapshotClearGeneration,
+  bumpAgentsHomeDirectoryEpoch,
   clearAgentUnreadInHomeSnapshot,
   patchAgentReadInHomeSnapshot,
   readAgentsHomeSnapshot,
@@ -56,6 +59,8 @@ export async function fetchAgentDirectoryPage(
   if (typeof uid !== "string" || !uid || typeof kg !== "string")
     return Promise.reject(new Error("Agent scope is not resolved"))
   const q = typeof key[4] === "string" ? key[4] : ""
+  const clearGen = agentsHomeSnapshotClearGeneration(uid)
+  const dirEpoch = agentsHomeDirectoryEpoch(uid, kg)
   const result = await fetchDittoAPIOrThrow(
     () =>
       chatSidebarListUrl(uid, {
@@ -75,6 +80,8 @@ export async function fetchAgentDirectoryPage(
     !q &&
     Array.isArray(result?.agents) &&
     headRefreshesInFlight === 0 &&
+    agentsHomeSnapshotClearGeneration(uid) === clearGen &&
+    agentsHomeDirectoryEpoch(uid, kg) === dirEpoch &&
     getActiveAuth().currentUser?.uid === uid
   ) {
     writeAgentsHomeDirectorySnapshot(uid, kg, result)
@@ -187,6 +194,10 @@ async function refreshDirectoryHead(
   query: Query<unknown, Error, unknown, QueryKey>
 ): Promise<void> {
   const key = query.queryKey
+  const keyKg = typeof key[1] === "string" ? key[1] : ""
+  const keyUid = typeof key[2] === "string" ? key[2] : ""
+  const keyQ = typeof key[4] === "string" ? key[4] : ""
+  const clearGen = keyUid ? agentsHomeSnapshotClearGeneration(keyUid) : 0
   const readsBefore = localReadSeq
   // Settled now so a failure cannot go unhandled while the merge waits.
   const page = await fetchAgentDirectoryPage(key, "").catch(() => undefined)
@@ -203,16 +214,15 @@ async function refreshDirectoryHead(
       readsBefore
     )
     client.setQueryData<InfiniteData<ChatSidebarList>>(key, next)
-    const keyKg = typeof key[1] === "string" ? key[1] : ""
-    const keyUid = typeof key[2] === "string" ? key[2] : ""
-    const keyQ = typeof key[4] === "string" ? key[4] : ""
     if (
       !keyQ &&
       keyUid &&
+      agentsHomeSnapshotClearGeneration(keyUid) === clearGen &&
       getActiveAuth().currentUser?.uid === keyUid &&
       Array.isArray(page.agents) &&
       Array.isArray(next.pages[0]?.agents)
     ) {
+      bumpAgentsHomeDirectoryEpoch(keyUid, keyKg)
       const mergedById = new Map(
         next.pages[0]!.agents.map((current) => [current.id, current])
       )

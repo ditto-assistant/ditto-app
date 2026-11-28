@@ -71,6 +71,9 @@ import { clearChatSurfaceReturn } from "@/lib/chat/scrollController"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { clearThreadTitlePending } from "@/hooks/useThreadTitlePending"
 import {
+  agentsHomeCountsEpoch,
+  agentsHomeSnapshotClearGeneration,
+  bumpAgentsHomeCountsEpoch,
   readAgentsHomeSnapshot,
   writeAgentsHomeCountsSnapshot,
 } from "@/lib/agentsHomeSnapshot"
@@ -363,17 +366,6 @@ export function ThreadProvider(props: {
     )
   }
   const activeKgID = useActiveGraphKgID()
-  const countsSnapshotEpoch = new Map<string, number>()
-  const countsEpochKey = (uid: string, kgID: string): string =>
-    `${uid}\u0000${kgID}`
-  const readCountsSnapshotEpoch = (uid: string, kgID: string): number =>
-    countsSnapshotEpoch.get(countsEpochKey(uid, kgID)) ?? 0
-  const bumpCountsSnapshotEpoch = (uid: string, kgID: string): number => {
-    const key = countsEpochKey(uid, kgID)
-    const next = (countsSnapshotEpoch.get(key) ?? 0) + 1
-    countsSnapshotEpoch.set(key, next)
-    return next
-  }
   const readRequestsInFlight = new Map<string, Promise<boolean>>()
   // A successful mark-read can clear unread without moving the read token, so a
   // metadata response that left the server before the ack carries that same
@@ -562,7 +554,8 @@ export function ThreadProvider(props: {
         const kgID = activeKgID()
         if (kgID === undefined)
           throw new Error("Workspace scope is not resolved")
-        const epochAtStart = readCountsSnapshotEpoch(uid, kgID)
+        const clearGen = agentsHomeSnapshotClearGeneration(uid)
+        const epochAtStart = agentsHomeCountsEpoch(uid, kgID)
         const counts = await fetchDittoAPIOrThrow(
           () => chatSidebarCountsUrl(uid, kgID),
           ChatSidebarCountsSchema,
@@ -570,7 +563,8 @@ export function ThreadProvider(props: {
         )
         if (
           !signal?.aborted &&
-          readCountsSnapshotEpoch(uid, kgID) === epochAtStart &&
+          agentsHomeSnapshotClearGeneration(uid) === clearGen &&
+          agentsHomeCountsEpoch(uid, kgID) === epochAtStart &&
           getActiveAuth().currentUser?.uid === uid &&
           counts &&
           Array.isArray(counts.providers)
@@ -1364,7 +1358,7 @@ export function ThreadProvider(props: {
           // unread is the server's to say: cancel any pre-ack counts fetch and
           // re-read the directory's head rather than subtract the count
           // captured before it.
-          bumpCountsSnapshotEpoch(uid, kgID)
+          bumpAgentsHomeCountsEpoch(uid, kgID)
           await queryClient.cancelQueries({
             queryKey: countsKey(kgID, uid),
             exact: true,
@@ -1379,7 +1373,7 @@ export function ThreadProvider(props: {
           })
           return true
         }
-        bumpCountsSnapshotEpoch(uid, kgID)
+        bumpAgentsHomeCountsEpoch(uid, kgID)
         await queryClient.cancelQueries({
           queryKey: countsKey(kgID, uid),
           exact: true,
@@ -2043,12 +2037,12 @@ export function ThreadProvider(props: {
       }
     )
 
-    bumpCountsSnapshotEpoch(uid, kgID)
+    const clearGen = agentsHomeSnapshotClearGeneration(uid)
+    bumpAgentsHomeCountsEpoch(uid, kgID)
     await queryClient.cancelQueries({
       queryKey: countsKey(kgID, uid),
       exact: true,
     })
-    if (user()?.uid !== uid) return parsed
 
     // Optimistically zero matching provider counts without losing unrepresented totals (e.g. Router).
     queryClient.setQueryData<ChatSidebarCounts>(countsKey(kgID, uid), (old) => {
@@ -2101,7 +2095,7 @@ export function ThreadProvider(props: {
     const updatedCounts = queryClient.getQueryData<ChatSidebarCounts>(
       countsKey(kgID, uid)
     )
-    if (updatedCounts && getActiveAuth().currentUser?.uid === uid) {
+    if (updatedCounts && agentsHomeSnapshotClearGeneration(uid) === clearGen) {
       writeAgentsHomeCountsSnapshot(uid, kgID, updatedCounts)
     }
 

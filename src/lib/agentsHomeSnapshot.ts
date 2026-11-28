@@ -50,7 +50,7 @@ const parsedCache = new Map<string, ParsedCacheEntry>()
 const lastWrittenStates = new Map<string, LastWrittenState>()
 
 function storageKeyFor(uid: string, kgID = ""): string {
-  const apiScope = getAPIBaseURL().replace(/[^a-z0-9]+/gi, "-")
+  const apiScope = encodeURIComponent(getAPIBaseURL())
   return `${SNAPSHOT_KEY_PREFIX}${apiScope}:${encodeURIComponent(uid)}:${encodeURIComponent(kgID)}`
 }
 
@@ -198,8 +198,18 @@ export function readAgentsHomeSnapshot(
   } catch {
     return null
   }
-  if (!raw || raw.length > MAX_SNAPSHOT_BYTES) {
+  if (!raw) {
     parsedCache.delete(key)
+    return null
+  }
+  if (raw.length > MAX_SNAPSHOT_BYTES) {
+    parsedCache.delete(key)
+    lastWrittenStates.delete(key)
+    try {
+      localStorage.removeItem(key)
+    } catch {
+      // Ignore restricted storage cleanup failure.
+    }
     return null
   }
   const cached = parsedCache.get(key)
@@ -567,6 +577,7 @@ export function patchAgentInHomeSnapshot(
     }
   }
 
+  bumpAgentsHomeDirectoryEpoch(uid, kgID)
   writeSnapshotRecord(uid, kgID, {
     savedAt,
     agentsSavedAt: existing?.agentsSavedAt ?? savedAt,
@@ -605,6 +616,7 @@ export function patchAgentReadInHomeSnapshot(
     }
   })
   if (!changed) return
+  bumpAgentsHomeDirectoryEpoch(uid, kgID)
   writeSnapshotRecord(uid, kgID, {
     savedAt,
     agentsSavedAt: existing.agentsSavedAt ?? savedAt,
@@ -638,6 +650,7 @@ export function clearAgentUnreadInHomeSnapshot(
     return { ...agent, unreadChats: 0, unreadMessages: 0 }
   })
   if (!changed) return
+  bumpAgentsHomeDirectoryEpoch(uid, kgID)
   writeSnapshotRecord(uid, kgID, {
     savedAt,
     agentsSavedAt: existing.agentsSavedAt ?? savedAt,
@@ -651,14 +664,51 @@ export function clearAgentUnreadInHomeSnapshot(
 
 const clearGenerationsByUid = new Map<string, number>()
 let clearAllGeneration = 0
+const countsEpochsByScope = new Map<string, number>()
+const directoryEpochsByScope = new Map<string, number>()
+
+function epochScopeKey(uid: string, kgID: string): string {
+  return `${uid}\u0000${kgID}`
+}
 
 /**
  * Monotonic generation bumped whenever snapshots for `uid` (or all accounts)
- * are cleared, so in-flight mutations started before sign-out do not recreate
- * a cleared snapshot when they resolve.
+ * are cleared, so in-flight fetches or mutations started before sign-out do
+ * not recreate a cleared snapshot when they resolve.
  */
 export function agentsHomeSnapshotClearGeneration(uid: string): number {
   return clearAllGeneration + (clearGenerationsByUid.get(uid) ?? 0)
+}
+
+/**
+ * Shared counts write epoch across `useThreads` and `prefetchQueries` so a
+ * counts fetch started before a local mark-read never overwrites the snapshot.
+ */
+export function agentsHomeCountsEpoch(uid: string, kgID = ""): number {
+  return countsEpochsByScope.get(epochScopeKey(uid, kgID)) ?? 0
+}
+
+export function bumpAgentsHomeCountsEpoch(uid: string, kgID = ""): number {
+  const key = epochScopeKey(uid, kgID)
+  const next = (countsEpochsByScope.get(key) ?? 0) + 1
+  countsEpochsByScope.set(key, next)
+  return next
+}
+
+/**
+ * Shared directory write epoch across `useChatAgentDirectory` and
+ * `prefetchQueries` so an older directory fetch never overwrites a newer head
+ * refresh, local read patch, or agent rename.
+ */
+export function agentsHomeDirectoryEpoch(uid: string, kgID = ""): number {
+  return directoryEpochsByScope.get(epochScopeKey(uid, kgID)) ?? 0
+}
+
+export function bumpAgentsHomeDirectoryEpoch(uid: string, kgID = ""): number {
+  const key = epochScopeKey(uid, kgID)
+  const next = (directoryEpochsByScope.get(key) ?? 0) + 1
+  directoryEpochsByScope.set(key, next)
+  return next
 }
 
 /**

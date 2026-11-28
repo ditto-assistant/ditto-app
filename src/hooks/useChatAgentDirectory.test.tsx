@@ -404,8 +404,8 @@ describe("agent directory and owned chats", () => {
 
     await waitFor(() => expect(resolveNetwork).toBeTypeOf("function"))
 
-    // Simulate sign-out clearing snapshots while the fetch is still in flight.
-    mocks.activeAuthUser = null
+    // Simulate sign-out clearing snapshots while the fetch is still in flight
+    // (even if activeAuthUser has not flipped yet).
     clearAgentsHomeSnapshot("user")
     resolveNetwork(page("StaleAgent"))
     await screen.findByText("1")
