@@ -1322,6 +1322,27 @@ body.platform-native .settings-apps-content {
 }
 
 @media (max-width: 767px) {
+  /* Tuck the floating Pixel mascot away whenever Jump to latest is visible on
+     mobile so the two overlays never collide on narrow phones or cover
+     scrolled transcript text and action buttons. */
+  .chat-feed-container:has(.chat-jump-latest) .pixel-companion-clip,
+  .chat-feed-container:has(.chat-jump-latest) .pixel-companion-ledge {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  /* Keep the latest message cleanly above the floating Pixel mascot even when
+     a multiline draft grows the mobile composer upward over the feed. */
+  .product-shell.studio-shell .messages-container .messages-list {
+    --chat-feed-mobile-base-padding: 124px;
+    --chat-feed-list-bottom-padding: max(
+      calc(var(--chat-feed-mobile-base-padding) + var(--composer-growth, 0px)),
+      var(--app-mobile-bottom-clearance, 0px),
+      var(--chat-feed-bottom-reserve, 0px)
+    );
+  }
+
   .main-surface-shell[data-main-surface="files"] {
     background: var(--files-surface-canvas);
   }

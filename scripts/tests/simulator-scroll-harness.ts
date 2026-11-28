@@ -25,6 +25,12 @@ import {
 } from "./simulator-queue-panel-flash"
 import { runMobileKeyboardDock } from "./simulator-mobile-keyboard-dock"
 import {
+  prepareMobileKeyboardBottomPin,
+  prepareQueuedTurnOrdering,
+  runMobileKeyboardBottomPinAndPixelClearance,
+  runQueuedTurnOrderingDuringStreaming,
+} from "./simulator-mobile-chatfeed-fixes"
+import {
   prepareFeedRenderCoverage,
   runFeedRenderCoverage,
 } from "./simulator-feed-render-coverage"
@@ -2561,6 +2567,20 @@ async function main() {
         android: true,
         pwa: true,
         run: () => runMobileKeyboardDock(page, viewport.id),
+      },
+      {
+        id: "v2-mobile-keyboard-keeps-bottom-pin-and-clears-pixel",
+        android: true,
+        pwa: true,
+        prepare: () => prepareMobileKeyboardBottomPin(page),
+        run: () =>
+          runMobileKeyboardBottomPinAndPixelClearance(page, viewport.id),
+      },
+      {
+        id: "v2-queued-turns-keep-chronological-order-during-streaming",
+        skipLongThread: true,
+        prepare: () => prepareQueuedTurnOrdering(page),
+        run: () => runQueuedTurnOrderingDuringStreaming(page, viewport.id),
       },
       {
         id: "v2-ios-keyboard-scroll-keeps-composer-docked",
