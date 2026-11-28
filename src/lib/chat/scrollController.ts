@@ -442,7 +442,7 @@ export function createChatScrollController(
     const shrinkPx =
       lastClientHeight > 0 && nextHeight > 0 ? lastClientHeight - nextHeight : 0
     lastClientHeight = nextHeight
-    if (shrinkPx > 0 && pinnedToLatest) {
+    if (shrinkPx > 0 && (pinnedToLatest || lifted)) {
       if (shrinkPx >= KEYBOARD_SHRINK_MIN_PX) {
         endLift()
       }

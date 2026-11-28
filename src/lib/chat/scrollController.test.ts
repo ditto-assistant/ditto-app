@@ -427,6 +427,33 @@ describe("Lifted (a send's turn held at the top while its reply grows)", () => {
     controller.dispose()
   })
 
+  it("releases an active lift and returns to latest on a keyboard-sized viewport shrink even after holdLift scrolled away from 0", () => {
+    const resize = withResizeObserver()
+    const { el, content, state } = feed({ height: 3000, viewport: 600 })
+    let turnHeight = 300
+    latestTurn(content, state, () => turnHeight)
+    const controller = createChatScrollController(el, content)
+    controller.toLatest({ reason: "send" })
+    controller.liftLatest()
+
+    // Long reply outgrows viewport, so holdLift moves scrollTop outside
+    // AT_LATEST_TOLERANCE_PX while lift remains active.
+    turnHeight = 900
+    resize()
+    expect(controller.isLifted()).toBe(true)
+    expect(state.top).toBe(-312)
+    expect(controller.metrics().atLatest).toBe(false)
+
+    // Mobile keyboard opens (shrink >= 80px): release lift and return to latest.
+    state.viewport = 260
+    resize()
+    expect(controller.isLifted()).toBe(false)
+    expect(state.top).toBe(0)
+    expect(controller.metrics().atLatest).toBe(true)
+    expect(window.__dittoChatScrollWrites?.latest).toBe(1)
+    controller.dispose()
+  })
+
   it("snaps back to latest when a viewport shrink shifts a near-bottom scrollTop via native anchoring", () => {
     const resize = withResizeObserver()
     const { el, content, state } = feed({ height: 3000, viewport: 600 })
