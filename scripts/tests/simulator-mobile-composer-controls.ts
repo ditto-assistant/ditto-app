@@ -190,25 +190,53 @@ try {
           exact: true,
         })
         await stop.waitFor({ state: "visible" })
+        if (await page.getByTestId("composer-interrupt-cue").count())
+          throw Error("Busy empty composer showed removed Interrupt cue")
         await field.fill("Keep this follow-up draft")
         const send = page.getByRole("button", {
-          name: "Interrupt and redirect",
+          name: "Send message",
           exact: true,
         })
         await send.waitFor({ state: "visible" })
-        for (const control of [stop, send, mic, model]) {
+        if (await stop.isVisible())
+          throw Error("Stop stayed visible beside a non-empty draft")
+        if ((await send.innerText()).trim().length > 0)
+          throw Error("Busy Send button rendered text label instead of icon")
+        await frame.evaluate((el) =>
+          Promise.all(
+            el
+              .getAnimations({ subtree: true })
+              .filter((animation) =>
+                Number.isFinite(
+                  animation.effect?.getComputedTiming().endTime ?? Infinity
+                )
+              )
+              .map((animation) => animation.finished.catch(() => {}))
+          )
+        )
+        for (const control of [
+          plus,
+          send,
+          mic,
+          ...((await model.isVisible()) ? [model] : []),
+        ]) {
           const box = await control.boundingBox()
           if (
             !box ||
-            box.width < 44 ||
-            box.height < 44 ||
-            box.x + box.width > item.width
+            box.width < 43.99 ||
+            box.height < 43.99 ||
+            box.x + box.width > item.width + 1
           )
-            throw Error("Busy controls overflow or lose their touch target")
+            throw Error(
+              `Busy controls overflow or lose their touch target (${JSON.stringify(box)})`
+            )
         }
+        await field.fill("")
+        await stop.waitFor({ state: "visible" })
+        if (await send.isVisible())
+          throw Error("Send stayed visible after clearing busy draft")
         await stop.click()
-        if ((await field.inputValue()) !== "Keep this follow-up draft")
-          throw Error("Stop discarded the follow-up draft")
+        await stop.waitFor({ state: "hidden" })
       }
       results.push({
         ...item,

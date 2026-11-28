@@ -351,11 +351,7 @@ async function main(): Promise<void> {
   await page.waitForTimeout(800)
   const firstFrame = frames.length
   await start(page)
-  await send(
-    page,
-    'Then reply with the single word "done".',
-    "Interrupt and redirect"
-  )
+  await send(page, 'Then reply with the single word "done".', "Send message")
   await page.waitForTimeout(2_000)
   const steered = await stop(page)
   const steeredSummary = {
