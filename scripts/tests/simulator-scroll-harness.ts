@@ -766,9 +766,7 @@ async function sendMessage(page: Page, text: string) {
   trace("sendMessage: filling textarea")
   await textarea.fill(text)
   trace("sendMessage: waiting for send button")
-  const sendButton = page.locator(
-    'button[aria-label="Send message"], button[aria-label="Interrupt and redirect"]'
-  )
+  const sendButton = page.locator('button[aria-label="Send message"]')
   await sendButton.waitFor({ state: "visible", timeout: 45_000 })
   trace("sendMessage: dismissing overlays")
   await dismissBlockingOverlays(page)
@@ -9769,7 +9767,7 @@ async function main() {
             exact: true,
           })
           const send = page.getByRole("button", {
-            name: "Interrupt and redirect",
+            name: "Send message",
             exact: true,
           })
           const composer = page.getByTestId("chat-composer-textarea")
@@ -9777,31 +9775,18 @@ async function main() {
           if ((await stop.count()) !== 1 || (await send.count()) !== 0) {
             throw new Error("empty streaming composer must expose one Stop")
           }
-
-          const draft = `Keep this follow-up draft on ${viewport.id}`
-          await composer.fill(draft)
-          await send.waitFor({ state: "visible", timeout: 10_000 })
-          await stop.waitFor({ state: "visible", timeout: 10_000 })
-          if ((await stop.count()) !== 1 || (await send.count()) !== 1) {
-            throw new Error("draft must expose separate Stop and Send controls")
+          if (
+            (await page.getByTestId("composer-interrupt-cue").count()) !== 0
+          ) {
+            throw new Error("empty streaming composer must not show Interrupt")
           }
-          if ((await send.innerText()).includes("Queue")) {
-            throw new Error("busy send control must not show a Queue label")
-          }
-          if (await stop.isDisabled()) {
-            throw new Error("Stop became disabled while composing a follow-up")
-          }
-
-          const metrics = await composer.evaluate((element) => {
+          const stopMetrics = await composer.evaluate((element) => {
             const form = element.closest(".composer-form-body")
             const stopButton = form?.querySelector(
               'button[aria-label="Stop generation"]'
             )
-            const sendButton = form?.querySelector(
-              'button[aria-label="Interrupt and redirect"]'
-            )
-            if (!form || !stopButton || !sendButton) {
-              throw new Error("composer controls are missing")
+            if (!form || !stopButton) {
+              throw new Error("empty streaming Stop control is missing")
             }
             const rect = (node: Element) => {
               const box = node.getBoundingClientRect()
@@ -9817,6 +9802,47 @@ async function main() {
             return {
               input: rect(element),
               stop: rect(stopButton),
+              form: rect(form),
+            }
+          })
+
+          const draft = `Keep this follow-up draft on ${viewport.id}`
+          await composer.fill(draft)
+          await send.waitFor({ state: "visible", timeout: 10_000 })
+          await stop.waitFor({ state: "hidden", timeout: 10_000 })
+          if ((await stop.count()) !== 0 || (await send.count()) !== 1) {
+            throw new Error(
+              "busy draft must expose a single Send button (no separate Stop)"
+            )
+          }
+          const sendText = (await send.innerText()).trim()
+          if (/queue|interrupt/i.test(sendText) || sendText.length > 0) {
+            throw new Error(
+              `busy send control must be icon-only (got "${sendText}")`
+            )
+          }
+
+          const metrics = await composer.evaluate((element) => {
+            const form = element.closest(".composer-form-body")
+            const sendButton = form?.querySelector(
+              'button[aria-label="Send message"]'
+            )
+            if (!form || !sendButton) {
+              throw new Error("composer send control is missing")
+            }
+            const rect = (node: Element) => {
+              const box = node.getBoundingClientRect()
+              return {
+                left: box.left,
+                right: box.right,
+                top: box.top,
+                bottom: box.bottom,
+                width: box.width,
+                height: box.height,
+              }
+            }
+            return {
+              input: rect(element),
               queue: rect(sendButton),
               form: rect(form),
               viewportWidth: window.innerWidth,
@@ -9824,9 +9850,10 @@ async function main() {
               documentWidth: document.documentElement.scrollWidth,
             }
           })
-          const details = JSON.stringify(metrics)
+          const combinedMetrics = { ...metrics, stop: stopMetrics.stop }
+          const details = JSON.stringify(combinedMetrics)
           for (const [name, box] of Object.entries({
-            stop: metrics.stop,
+            stop: stopMetrics.stop,
             queue: metrics.queue,
           })) {
             if (box.width < 43.5 || box.height < 43.5) {
@@ -9835,7 +9862,7 @@ async function main() {
               )
             }
           }
-          const boxes = [metrics.input, metrics.stop, metrics.queue]
+          const boxes = [metrics.input, metrics.queue]
           for (let i = 0; i < boxes.length; i += 1) {
             const box = boxes[i]
             if (
@@ -9864,21 +9891,23 @@ async function main() {
             throw new Error(`composer caused horizontal overflow: ${details}`)
           }
 
+          await composer.fill("")
+          await stop.waitFor({ state: "visible", timeout: 10_000 })
+          if (await stop.isDisabled()) {
+            throw new Error("Stop became disabled after clearing draft")
+          }
           await stop.click()
           await stop.waitFor({ state: "hidden", timeout: 10_000 })
           // Let cancellation and one already-scheduled stream chunk settle.
           await page.waitForTimeout(150)
-          if ((await composer.inputValue()) !== draft) {
-            throw new Error("Stop replaced or cleared the follow-up draft")
-          }
           if (leakedApiRequests.length > 0) {
             throw new Error(
               `simulator leaked backend requests: ${leakedApiRequests.join(", ")}`
             )
           }
           return {
-            ...metrics,
-            retainedDraft: true,
+            ...combinedMetrics,
+            singleActionButton: true,
             visibleSendControlHasNoQueueLabel: true,
             leakedApiRequests,
           }

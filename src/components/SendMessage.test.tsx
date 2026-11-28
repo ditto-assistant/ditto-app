@@ -1508,7 +1508,6 @@ vi.mock("@/components/ui/tooltip", () => ({
     disabled?: boolean
     "aria-label"?: string
     "data-testid"?: string
-    "data-composer-interrupt"?: string
     class?: string
     onClick?: () => void
     onPointerDown?: () => void
@@ -1524,7 +1523,6 @@ vi.mock("@/components/ui/tooltip", () => ({
         disabled={props.disabled}
         aria-label={props["aria-label"]}
         data-testid={props["data-testid"]}
-        data-composer-interrupt={props["data-composer-interrupt"]}
         class={props.class}
         onClick={props.onClick}
         onPointerDown={props.onPointerDown}
@@ -2260,7 +2258,7 @@ describe("prompt autocomplete in the real composer", () => {
     mockThreadWaiting[1]({ main: true })
     mockMessage[1]("Summarize the decisions.")
     renderSendMessage()
-    fireEvent.click(screen.getByLabelText("Interrupt and redirect"))
+    fireEvent.click(screen.getByLabelText("Send message"))
     await waitFor(() => expect(mockSocketExecuteCommand).toHaveBeenCalledOnce())
     await waitFor(() => expect(mockAddCommandMessage).toHaveBeenCalledOnce())
     await waitFor(() => expect(mockMessage[0]()).toBe(""))
@@ -6392,35 +6390,23 @@ describe("SendMessage", () => {
   // Placeholder States
   // --------------------------------------------------------------------------
   describe("placeholder states", () => {
-    it("shows interrupt placeholder and cue when waiting for response in a writable chat", () => {
+    it("shows 'Ditto is typing...' and a single Stop button (no Interrupt button or copy) when waiting with an empty composer", () => {
       mockIsWaitingForResponse[1](true)
       renderSendMessage()
       const textarea = screen.getByTestId("chat-composer-textarea")
-      expect(textarea).toHaveAttribute(
-        "placeholder",
-        "Type to interrupt or redirect..."
-      )
-      const cue = screen.getByTestId("composer-interrupt-cue")
-      expect(cue).toHaveAttribute(
-        "aria-label",
-        "Focus composer to type a message to interrupt and redirect"
-      )
-      expect(within(cue).getByText("Interrupt")).toBeInTheDocument()
-      expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+      expect(textarea).toHaveAttribute("placeholder", "Ditto is typing...")
+      expect(
+        screen.queryByTestId("composer-interrupt-cue")
+      ).not.toBeInTheDocument()
+      expect(screen.queryByText(/interrupt/i)).not.toBeInTheDocument()
+      expect(screen.getAllByLabelText("Stop generation")).toHaveLength(1)
+      expect(screen.queryByLabelText("Send message")).not.toBeInTheDocument()
+      expect(
+        screen.queryByLabelText("Interrupt and redirect")
+      ).not.toBeInTheDocument()
     })
 
-    it("focuses the composer when clicking the streaming Interrupt cue", () => {
-      mockIsWaitingForResponse[1](true)
-      renderSendMessage()
-      const textarea = screen.getByTestId(
-        "chat-composer-textarea"
-      ) as HTMLTextAreaElement
-      const focusSpy = vi.spyOn(textarea, "focus")
-      fireEvent.click(screen.getByTestId("composer-interrupt-cue"))
-      expect(focusSpy).toHaveBeenCalled()
-    })
-
-    it("does not advertise interruption while a turn is still submitting before server acceptance", async () => {
+    it("switches from Stop to a single icon-only Send button when typing while busy, with no separate Stop or Interrupt copy", async () => {
       mockCommandProtocolEnabled[1](true)
       mockMessage[1]("Pending prompt")
       const pendingAck = createDeferred<unknown>()
@@ -6443,14 +6429,17 @@ describe("SendMessage", () => {
       expect(
         screen.queryByTestId("composer-interrupt-cue")
       ).not.toBeInTheDocument()
+      expect(screen.getAllByLabelText("Stop generation")).toHaveLength(1)
 
       fireEvent.input(textarea, { target: { value: "Draft while submitting" } })
       await waitFor(() =>
         expect(screen.getByLabelText("Send message")).toBeInTheDocument()
       )
+      expect(screen.queryByLabelText("Stop generation")).not.toBeInTheDocument()
       expect(
         screen.queryByLabelText("Interrupt and redirect")
       ).not.toBeInTheDocument()
+      expect(screen.getByLabelText("Send message").textContent?.trim()).toBe("")
 
       pendingAck.resolve({
         type: "command.ack",
@@ -6462,7 +6451,7 @@ describe("SendMessage", () => {
       })
     })
 
-    it("falls back to 'Ditto is typing...' and hides Interrupt cue in read-only workspaces", () => {
+    it("shows 'Ditto is typing...' with no Interrupt cue in read-only workspaces", () => {
       Object.assign(mockActiveGraph.state, {
         alias: "company-space",
         kgID: "app_company_original-owner",
@@ -8448,15 +8437,17 @@ describe("SendMessage", () => {
       expect(screen.queryByRole("status")).not.toBeInTheDocument()
     })
 
-    it("preserves a follow-up and its attachments when cancellation is rejected", async () => {
-      mockCancelPrompt.mockResolvedValue(false)
+    it("preserves a follow-up and its attachments typed while cancellation is rejected", async () => {
+      const stopResult = createDeferred<boolean>()
+      mockCancelPrompt.mockImplementationOnce(() => stopResult.promise)
       mockIsWaitingForResponse[1](true)
       mockIsThreadWaiting.mockReturnValue(true)
+      renderSendMessage()
+      fireEvent.click(screen.getByLabelText("Stop generation"))
       const file = createTestFile("follow-up.pdf", "application/pdf")
       mockMessage[1]("Keep this follow-up")
       mockDocuments[1]([file])
-      renderSendMessage()
-      fireEvent.click(screen.getByLabelText("Stop generation"))
+      stopResult.resolve(false)
       await waitFor(() =>
         expect(toast.error).toHaveBeenCalledWith(
           expect.stringContaining("Couldn't confirm cancellation")
@@ -8466,7 +8457,12 @@ describe("SendMessage", () => {
       expect(mockDocuments[0]()).toEqual([file])
       expect(mockIsWaitingForResponse[0]()).toBe(true)
       expect(mockRollbackOptimisticMessage).not.toHaveBeenCalled()
-      expect(screen.getByLabelText("Cancellation unconfirmed")).toBeDisabled()
+      // Clearing the draft surfaces the unconfirmed Stop state again.
+      mockMessage[1]("")
+      mockDocuments[1]([])
+      await waitFor(() =>
+        expect(screen.getByLabelText("Cancellation unconfirmed")).toBeDisabled()
+      )
     })
 
     it("finalizes partial output on a terminal SSE cancellation instead of deleting it", async () => {
@@ -8555,7 +8551,7 @@ describe("SendMessage", () => {
         mockImages[1]([createTestFile("original.png", "image/png")])
         mockDocuments[1]([createTestFile("original.pdf", "application/pdf")])
         renderSendMessage()
-        fireEvent.click(screen.getByLabelText("Interrupt and redirect"))
+        fireEvent.click(screen.getByLabelText("Send message"))
         await waitFor(() =>
           expect(mockEnsureAIDataConsent).toHaveBeenCalledOnce()
         )
@@ -8609,11 +8605,7 @@ describe("SendMessage", () => {
         mockDocuments[1]([document])
         mockAudios[1]([audio])
         renderSendMessage()
-        fireEvent.click(
-          screen.getByLabelText(
-            useCommands ? "Interrupt and redirect" : "Send message"
-          )
-        )
+        fireEvent.click(screen.getByLabelText("Send message"))
         await waitFor(() =>
           expect(
             useCommands ? mockSocketExecuteCommand : mockPrompt
@@ -8657,21 +8649,23 @@ describe("SendMessage", () => {
       ...over,
     })
 
-    it("keeps Stop beside an Interrupt submit action while streaming with a follow-up (no queue label or placeholder)", () => {
+    it("replaces Stop with a single icon-only Send action while streaming with a follow-up (no separate Stop, Interrupt, or Queue)", () => {
       mockIsThreadWaiting.mockReturnValue(true)
       mockMessage[1]("follow up")
       renderSendMessage()
 
-      const send = screen.getByLabelText("Interrupt and redirect")
-      const stop = screen.getByLabelText("Stop generation")
+      const send = screen.getByLabelText("Send message")
       expect(send).toBeEnabled()
-      expect(within(send).getByText("Interrupt")).toBeInTheDocument()
+      expect(send.textContent?.trim()).toBe("")
+      expect(within(send).queryByText(/interrupt/i)).not.toBeInTheDocument()
       expect(within(send).queryByText("Queue")).not.toBeInTheDocument()
       expect(
         screen.queryByTestId("composer-interrupt-cue")
       ).not.toBeInTheDocument()
-      expect(stop).toBeEnabled()
-      expect(stop).not.toBe(send)
+      expect(screen.queryByLabelText("Stop generation")).not.toBeInTheDocument()
+      expect(
+        screen.queryByLabelText("Interrupt and redirect")
+      ).not.toBeInTheDocument()
       expect(screen.getByTestId("chat-composer-textarea")).toHaveAttribute(
         "placeholder",
         "Message Ditto"
@@ -8679,7 +8673,7 @@ describe("SendMessage", () => {
       expect(screen.queryByTestId("chat-queue-panel")).not.toBeInTheDocument()
     })
 
-    it("keeps Interrupt enabled for a writable company workspace while streaming", () => {
+    it("keeps Send enabled for a writable company workspace while streaming", () => {
       Object.assign(mockActiveGraph.state, {
         alias: "company-space",
         kgID: "app_company_original-owner",
@@ -8693,7 +8687,8 @@ describe("SendMessage", () => {
       mockMessage[1]("must not shadow into main")
       renderSendMessage()
 
-      expect(screen.getByLabelText("Interrupt and redirect")).toBeEnabled()
+      expect(screen.getByLabelText("Send message")).toBeEnabled()
+      expect(screen.queryByLabelText("Stop generation")).not.toBeInTheDocument()
       expect(mockSocketEnqueue).not.toHaveBeenCalled()
       expect(mockPrompt).not.toHaveBeenCalled()
     })
@@ -8913,7 +8908,7 @@ describe("SendMessage", () => {
         writable: true,
       })
       fireEvent.input(documentInput)
-      fireEvent.click(screen.getByLabelText("Interrupt and redirect"))
+      fireEvent.click(screen.getByLabelText("Send message"))
       await vi.waitFor(() => expect(mockUploadFile).toHaveBeenCalledOnce())
 
       mockActiveThreadId[1]("thread-b")
@@ -8955,16 +8950,19 @@ describe("SendMessage", () => {
         () => mockAudios[1]([createTestFile("follow-up.mp3", "audio/mpeg")]),
       ],
     ] as const)(
-      "shows separate Stop and Interrupt for an attachment-only %s draft",
+      "replaces Stop with a single icon-only Send button for an attachment-only %s draft",
       (_kind, attach) => {
         mockIsThreadWaiting.mockReturnValue(true)
         attach()
         renderSendMessage()
 
-        expect(screen.getAllByLabelText("Stop generation")).toHaveLength(1)
-        const send = screen.getByLabelText("Interrupt and redirect")
+        expect(
+          screen.queryByLabelText("Stop generation")
+        ).not.toBeInTheDocument()
+        const send = screen.getByLabelText("Send message")
         expect(send).toBeEnabled()
-        expect(within(send).getByText("Interrupt")).toBeInTheDocument()
+        expect(send.textContent?.trim()).toBe("")
+        expect(within(send).queryByText(/interrupt/i)).not.toBeInTheDocument()
         expect(within(send).queryByText("Queue")).not.toBeInTheDocument()
         expect(send.closest(".composer-send-slot")).toHaveAttribute(
           "data-composer-mode",
@@ -8980,7 +8978,7 @@ describe("SendMessage", () => {
       mockDocuments[1]([createTestFile("follow-up.pdf", "application/pdf")])
       renderSendMessage()
 
-      fireEvent.click(screen.getByLabelText("Interrupt and redirect"))
+      fireEvent.click(screen.getByLabelText("Send message"))
 
       await waitFor(() =>
         expect(mockSocketExecuteCommand).toHaveBeenCalledOnce()
@@ -8998,7 +8996,7 @@ describe("SendMessage", () => {
       mockMessage[1]("queued follow-up")
       renderSendMessage()
 
-      fireEvent.click(screen.getByLabelText("Interrupt and redirect"))
+      fireEvent.click(screen.getByLabelText("Send message"))
 
       await vi.waitFor(() => {
         expect(mockSocketExecuteCommand).toHaveBeenCalledOnce()
@@ -9034,10 +9032,8 @@ describe("SendMessage", () => {
       mockMessage[1]("stream-slot follow-up")
       renderSendMessage()
 
-      expect(
-        screen.getByLabelText("Interrupt and redirect")
-      ).toBeInTheDocument()
-      fireEvent.click(screen.getByLabelText("Interrupt and redirect"))
+      expect(screen.getByLabelText("Send message")).toBeInTheDocument()
+      fireEvent.click(screen.getByLabelText("Send message"))
 
       await waitFor(() => {
         expect(mockSocketExecuteCommand).toHaveBeenCalledOnce()
@@ -9075,7 +9071,7 @@ describe("SendMessage", () => {
       mockMessage[1]("legacy busy follow-up")
       renderSendMessage()
 
-      fireEvent.click(screen.getByLabelText("Interrupt and redirect"))
+      fireEvent.click(screen.getByLabelText("Send message"))
 
       await waitFor(() => {
         expect(mockPrompt).toHaveBeenCalledTimes(1)
@@ -9142,7 +9138,7 @@ describe("SendMessage", () => {
       mockMessage[1]("main direct send")
       renderSendMessage()
 
-      fireEvent.click(screen.getByLabelText("Interrupt and redirect"))
+      fireEvent.click(screen.getByLabelText("Send message"))
 
       await waitFor(() => {
         expect(mockPrompt).toHaveBeenCalledTimes(1)
@@ -9162,7 +9158,7 @@ describe("SendMessage", () => {
       mockMessage[1]("agent direct send")
       renderSendMessage()
 
-      fireEvent.click(screen.getByLabelText("Interrupt and redirect"))
+      fireEvent.click(screen.getByLabelText("Send message"))
 
       await waitFor(() => {
         expect(mockPrompt).toHaveBeenCalledTimes(1)
@@ -9176,7 +9172,7 @@ describe("SendMessage", () => {
       )
     })
 
-    it("returns to normal send when stream.done clears a latched thread waiting flag", async () => {
+    it("returns to idle and normal send when stream.done clears a latched thread waiting flag without prompt.status(false)", async () => {
       mockSocketStatus[1]("open")
       renderSendMessage()
 
@@ -9188,13 +9184,20 @@ describe("SendMessage", () => {
           sessionID: "main",
         },
       })
+      await waitFor(() => {
+        expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+      })
       mockMessage[1]("after terminal frame")
 
       await waitFor(() => {
-        expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
         expect(
-          screen.getByLabelText("Interrupt and redirect")
-        ).toBeInTheDocument()
+          screen.queryByLabelText("Stop generation")
+        ).not.toBeInTheDocument()
+        expect(screen.getByLabelText("Send message")).toBeInTheDocument()
+        expect(document.querySelector(".composer-send-slot")).toHaveAttribute(
+          "data-composer-turn",
+          "waiting"
+        )
       })
 
       emitSocketEvent({
@@ -9209,8 +9212,13 @@ describe("SendMessage", () => {
           undefined,
           ""
         )
+        expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(false)
+        expect(document.querySelector(".composer-send-slot")).toHaveAttribute(
+          "data-composer-turn",
+          "idle"
+        )
       })
-      fireEvent.click(screen.getByLabelText("Interrupt and redirect"))
+      fireEvent.click(screen.getByLabelText("Send message"))
 
       await waitFor(() => {
         expect(mockPrompt).toHaveBeenCalledTimes(1)
@@ -9223,6 +9231,186 @@ describe("SendMessage", () => {
         })
       )
     })
+
+    it("does not stick an idle chat in Stop state when another thread finishes via prompt.status(false)", async () => {
+      mockSocketStatus[1]("open")
+      mockCommandProtocolEnabled[1](true)
+      mockActiveThreadId[1]("thread-a")
+      mockThreadWaiting[1]({ "thread-a": true })
+      mockIsWaitingForResponse[1](true)
+      renderSendMessage()
+
+      // User switches to an idle thread before thread-a finishes.
+      mockActiveThreadId[1]("thread-b")
+      await waitFor(() => {
+        expect(document.querySelector(".composer-send-slot")).toHaveAttribute(
+          "data-composer-turn",
+          "idle"
+        )
+      })
+
+      // thread-a finishes while user is viewing thread-b.
+      emitSocketEvent({
+        type: "prompt.status",
+        data: {
+          isStreaming: false,
+          authorUID: "test-user-123",
+          sessionID: "thread-a",
+        },
+      })
+
+      await waitFor(() => {
+        expect(mockSetThreadWaiting).toHaveBeenCalledWith(
+          "thread-a",
+          false,
+          undefined,
+          ""
+        )
+        expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(false)
+      })
+      expect(document.querySelector(".composer-send-slot")).toHaveAttribute(
+        "data-composer-turn",
+        "idle"
+      )
+      expect(screen.queryByLabelText("Stop generation")).not.toBeInTheDocument()
+
+      // Switching back to thread-a also sees an idle composer (no Stop).
+      mockActiveThreadId[1]("thread-a")
+      await waitFor(() => {
+        expect(document.querySelector(".composer-send-slot")).toHaveAttribute(
+          "data-composer-turn",
+          "idle"
+        )
+      })
+      expect(screen.queryByLabelText("Stop generation")).not.toBeInTheDocument()
+    })
+
+    it("clears stuck busy/Stop state when a durable terminal queue message arrives without stream.done or prompt.status(false)", async () => {
+      mockSocketStatus[1]("open")
+      mockCommandProtocolEnabled[1](true)
+      mockThreadWaiting[1]({ main: true })
+      mockIsWaitingForResponse[1](true)
+      mockChatQueueState = {
+        agentID: "main",
+        items: [
+          queueRow({
+            id: "turn-done-1",
+            messageID: "turn-done-1",
+            status: "running",
+          }),
+        ],
+      }
+      renderSendMessage()
+
+      await waitFor(() => {
+        expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+      })
+
+      // stream.done and prompt.status(false) were dropped; only the durable
+      // completed queue row arrives.
+      emitSocketEvent({
+        type: "message",
+        id: "turn-done-1",
+        messageID: "turn-done-1",
+        turnID: "turn-done-1",
+        agentID: "main",
+        threadID: "main",
+        status: "completed",
+      })
+
+      await waitFor(() => {
+        expect(mockSetThreadWaiting).toHaveBeenCalledWith(
+          "main",
+          false,
+          undefined,
+          ""
+        )
+        expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(false)
+        expect(document.querySelector(".composer-send-slot")).toHaveAttribute(
+          "data-composer-turn",
+          "idle"
+        )
+      })
+      expect(screen.queryByLabelText("Stop generation")).not.toBeInTheDocument()
+    })
+
+    it("keeps busy state when an older turn's terminal queue message arrives while a newer row is running", async () => {
+      mockSocketStatus[1]("open")
+      mockCommandProtocolEnabled[1](true)
+      mockThreadWaiting[1]({ main: true })
+      mockIsWaitingForResponse[1](true)
+      mockChatQueueState = {
+        agentID: "main",
+        items: [
+          queueRow({
+            id: "turn-newer",
+            messageID: "turn-newer",
+            status: "running",
+          }),
+        ],
+      }
+      renderSendMessage()
+
+      await waitFor(() => {
+        expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+      })
+
+      emitSocketEvent({
+        type: "message",
+        id: "turn-older",
+        messageID: "turn-older",
+        turnID: "turn-older",
+        agentID: "main",
+        threadID: "main",
+        status: "completed",
+      })
+
+      expect(mockSetThreadWaiting).not.toHaveBeenCalledWith(
+        "main",
+        false,
+        undefined,
+        ""
+      )
+      expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+    })
+
+    it.each(["resume.miss", "sync.required"] as const)(
+      "clears stale busy/Stop state on reconnect %s when no stream or running row holds the thread",
+      async (eventType) => {
+        mockSocketStatus[1]("open")
+        mockCommandProtocolEnabled[1](true)
+        mockThreadWaiting[1]({ main: true })
+        mockIsWaitingForResponse[1](true)
+        renderSendMessage()
+
+        await waitFor(() => {
+          expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+        })
+
+        emitSocketEvent({
+          type: eventType,
+          topic: "thread:test-user-123\x00main",
+          threadID: "main",
+        })
+
+        await waitFor(() => {
+          expect(mockSetThreadWaiting).toHaveBeenCalledWith(
+            "main",
+            false,
+            undefined,
+            ""
+          )
+          expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(false)
+          expect(document.querySelector(".composer-send-slot")).toHaveAttribute(
+            "data-composer-turn",
+            "idle"
+          )
+        })
+        expect(
+          screen.queryByLabelText("Stop generation")
+        ).not.toBeInTheDocument()
+      }
+    )
 
     it("returns to normal send when a local prompt completes after a latched thread waiting flag", async () => {
       mockSocketStatus[1]("open")
@@ -9276,7 +9464,7 @@ describe("SendMessage", () => {
       mockMessage[1]("queued without automatic recall")
       renderSendMessage()
 
-      fireEvent.click(screen.getByLabelText("Interrupt and redirect"))
+      fireEvent.click(screen.getByLabelText("Send message"))
 
       await vi.waitFor(() => {
         expect(mockSocketExecuteCommand).toHaveBeenCalledOnce()
@@ -9302,7 +9490,7 @@ describe("SendMessage", () => {
       )
       renderSendMessage()
 
-      fireEvent.click(screen.getByLabelText("Interrupt and redirect"))
+      fireEvent.click(screen.getByLabelText("Send message"))
 
       await vi.waitFor(() => {
         expect(filedErrors().length).toBeGreaterThan(0)
@@ -9390,7 +9578,7 @@ describe("SendMessage", () => {
       )
       renderSendMessage()
 
-      fireEvent.click(screen.getByLabelText("Interrupt and redirect"))
+      fireEvent.click(screen.getByLabelText("Send message"))
 
       await waitFor(() => {
         expect(mockSocketExecuteCommand).toHaveBeenCalledWith(
@@ -9901,11 +10089,9 @@ describe("SendMessage", () => {
           // A newer send starts before the first turn is named.
           mockMessage[1]("Second question")
           await waitFor(() =>
-            expect(
-              screen.queryByLabelText("Interrupt and redirect")
-            ).not.toBeNull()
+            expect(screen.queryByLabelText("Send message")).not.toBeNull()
           )
-          fireEvent.click(screen.getByLabelText("Interrupt and redirect"))
+          fireEvent.click(screen.getByLabelText("Send message"))
           await waitFor(() =>
             expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(2)
           )
@@ -9968,11 +10154,9 @@ describe("SendMessage", () => {
           await new Promise((resolve) => setTimeout(resolve, 20))
           mockMessage[1]("Second question")
           await waitFor(() =>
-            expect(
-              screen.queryByLabelText("Interrupt and redirect")
-            ).not.toBeNull()
+            expect(screen.queryByLabelText("Send message")).not.toBeNull()
           )
-          fireEvent.click(screen.getByLabelText("Interrupt and redirect"))
+          fireEvent.click(screen.getByLabelText("Send message"))
           await waitFor(() =>
             expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(2)
           )
@@ -10908,7 +11092,7 @@ describe("SendMessage", () => {
     })
 
     it.each([false, true])(
-      "stops a queued command turn in place without touching the composer (%s)",
+      "stops a queued command turn in place without touching the composer (follow-up typed while stopping=%s)",
       async (hasFollowUp) => {
         mockCommandProtocolEnabled[1](true)
         const image = "data:image/png;base64,abc"
@@ -10918,27 +11102,35 @@ describe("SendMessage", () => {
         mockImages[1]([image])
         mockDocuments[1]([document])
         mockAudios[1]([audio])
+        const cancelDeferred = createDeferred<unknown>()
         mockSocketExecuteCommand.mockImplementation(
           async (command: {
             name: string
             payload: Record<string, unknown>
-          }) => ({
-            type: "command.ack",
-            data: {
-              turnID: "turn-command-stop",
-              messageID: "turn-command-stop",
-              disposition:
-                command.name === "turn.submit" ? "starting" : "canceled",
-              revision: 1,
-              message: queueRow({
-                id: "turn-command-stop",
+          }) => {
+            if (command.name === "turn.cancel" && hasFollowUp)
+              return cancelDeferred.promise
+            return {
+              type: "command.ack",
+              data: {
+                turnID: "turn-command-stop",
                 messageID: "turn-command-stop",
-                clientMessageID: String(command.payload.clientMessageID ?? ""),
-                content: "restore this command prompt",
-                status: command.name === "turn.submit" ? "running" : "canceled",
-              }),
-            },
-          })
+                disposition:
+                  command.name === "turn.submit" ? "starting" : "canceled",
+                revision: 1,
+                message: queueRow({
+                  id: "turn-command-stop",
+                  messageID: "turn-command-stop",
+                  clientMessageID: String(
+                    command.payload.clientMessageID ?? ""
+                  ),
+                  content: "restore this command prompt",
+                  status:
+                    command.name === "turn.submit" ? "running" : "canceled",
+                }),
+              },
+            }
+          }
         )
         renderSendMessage()
 
@@ -10951,14 +11143,34 @@ describe("SendMessage", () => {
           "new-follow-up.pdf",
           "application/pdf"
         )
+        fireEvent.click(screen.getByLabelText("Stop generation"))
         if (hasFollowUp) {
           mockMessage[1]("Keep this command follow-up")
           mockImages[1]([])
           mockDocuments[1]([followUpDocument])
           mockAudios[1]([])
+          flush()
+          expect(
+            screen.queryByLabelText("Stop generation")
+          ).not.toBeInTheDocument()
+          expect(screen.getByLabelText("Send message")).toBeInTheDocument()
+          cancelDeferred.resolve({
+            type: "command.ack",
+            data: {
+              turnID: "turn-command-stop",
+              messageID: "turn-command-stop",
+              disposition: "canceled",
+              revision: 1,
+              message: queueRow({
+                id: "turn-command-stop",
+                messageID: "turn-command-stop",
+                clientMessageID: "",
+                content: "restore this command prompt",
+                status: "canceled",
+              }),
+            },
+          })
         }
-        flush()
-        fireEvent.click(screen.getByLabelText("Stop generation"))
 
         await waitFor(() => {
           expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(2)
@@ -15214,57 +15426,72 @@ describe("local card submission", () => {
 })
 
 describe("local provider context races", () => {
-  it.each([false, true])(
-    "recovers a consumed prompt and removes its pending row when stopped during lookup (newer draft=%s)",
-    async (newerDraft) => {
-      localCards.enabled = true
-      const lookupResult = createDeferred<null>()
-      const lookup = vi.fn(() => lookupResult.promise)
-      const unregister = registerCardProvider(lookup)
-      mockAddOptimisticMessage.mockReturnValueOnce("local-lookup-pair")
-      mockMessage[1]("show my tasks")
+  it("recovers a consumed prompt and removes its pending row when stopped during lookup", async () => {
+    localCards.enabled = true
+    const lookupResult = createDeferred<null>()
+    const lookup = vi.fn(() => lookupResult.promise)
+    const unregister = registerCardProvider(lookup)
+    mockAddOptimisticMessage.mockReturnValueOnce("local-lookup-pair")
+    mockMessage[1]("show my tasks")
+    flush()
+    const version = mockAccountStateVersion[0]()
+    try {
+      renderSendMessage()
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await waitFor(() => expect(lookup).toHaveBeenCalledOnce())
+      expect(mockMessage[0]()).toBe("")
       flush()
-      const version = mockAccountStateVersion[0]()
-      const file = createTestFile("next-draft.pdf", "application/pdf")
-      try {
-        renderSendMessage()
-        fireEvent.click(screen.getByLabelText("Send message"))
-        await waitFor(() => expect(lookup).toHaveBeenCalledOnce())
-        expect(mockMessage[0]()).toBe("")
-        if (newerDraft) {
-          mockMessage[1]("A newer follow-up")
-          mockDocuments[1]([file])
-        }
-        flush()
-        fireEvent.click(screen.getByLabelText("Stop generation"))
-        expect(mockRollbackOptimisticMessage).toHaveBeenCalledWith({
-          uid: "test-user-123",
-          accountVersion: version,
-          sessionId: "main",
-          graphID: "",
-          pendingMessageID: "local-lookup-pair",
-        })
-        expect(mockMessage[0]()).toBe(
-          newerDraft ? "A newer follow-up" : "show my tasks"
-        )
-        expect(mockDocuments[0]()).toEqual(newerDraft ? [file] : [])
-        if (newerDraft)
-          expect(
-            screen.getByText("Message kept for recovery")
-          ).toBeInTheDocument()
-        lookupResult.resolve(null)
-        await lookupResult.promise
-        await Promise.resolve()
-        expect(mockIsWaitingForResponse[0]()).toBe(false)
-        expect(mockPrompt).not.toHaveBeenCalled()
-        expect(mockCancelPrompt).not.toHaveBeenCalled()
-        expect(mockSocketEnqueue).not.toHaveBeenCalled()
-        expect(mockFinalizeOptimisticMessage).not.toHaveBeenCalled()
-      } finally {
-        unregister()
-      }
+      fireEvent.click(screen.getByLabelText("Stop generation"))
+      expect(mockRollbackOptimisticMessage).toHaveBeenCalledWith({
+        uid: "test-user-123",
+        accountVersion: version,
+        sessionId: "main",
+        graphID: "",
+        pendingMessageID: "local-lookup-pair",
+      })
+      expect(mockMessage[0]()).toBe("show my tasks")
+      expect(mockDocuments[0]()).toEqual([])
+      lookupResult.resolve(null)
+      await lookupResult.promise
+      await Promise.resolve()
+      expect(mockIsWaitingForResponse[0]()).toBe(false)
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(mockCancelPrompt).not.toHaveBeenCalled()
+      expect(mockSocketEnqueue).not.toHaveBeenCalled()
+      expect(mockFinalizeOptimisticMessage).not.toHaveBeenCalled()
+    } finally {
+      unregister()
     }
-  )
+  })
+
+  it("replaces Stop with Send when a newer draft is typed during local lookup", async () => {
+    localCards.enabled = true
+    const lookupResult = createDeferred<null>()
+    const lookup = vi.fn(() => lookupResult.promise)
+    const unregister = registerCardProvider(lookup)
+    mockAddOptimisticMessage.mockReturnValueOnce("local-lookup-pair")
+    mockMessage[1]("show my tasks")
+    flush()
+    const file = createTestFile("next-draft.pdf", "application/pdf")
+    try {
+      renderSendMessage()
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await waitFor(() => expect(lookup).toHaveBeenCalledOnce())
+      expect(mockMessage[0]()).toBe("")
+      expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+      mockMessage[1]("A newer follow-up")
+      mockDocuments[1]([file])
+      flush()
+      expect(screen.queryByLabelText("Stop generation")).not.toBeInTheDocument()
+      expect(screen.getByLabelText("Send message")).toBeInTheDocument()
+      expect(mockMessage[0]()).toBe("A newer follow-up")
+      expect(mockDocuments[0]()).toEqual([file])
+      lookupResult.resolve(null)
+      await lookupResult.promise
+    } finally {
+      unregister()
+    }
+  })
 
   it.each(["stop", "workspace"])(
     "does not publish a local answer after %s during lookup",

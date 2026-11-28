@@ -70,7 +70,6 @@ import {
   draftStateFor,
   removeAttachment,
   sendControlFor,
-  turnIsBusy,
   turnStateFor,
 } from "@/lib/chat/composerMachines"
 import { createComposerField } from "@/lib/chat/composerField"
@@ -281,12 +280,15 @@ import {
   chatHistoryToQueueState,
   chatQueueKey,
   type ChatQueueState,
+  eventGraphID,
   isTerminalQueueMessage,
   MAIN_SESSION_ID,
   planQueueMessage,
+  promptStatusAttribution,
   promptStatusComposerIntent,
   promptStatusThreadWaiting,
   STOPPED_REPLY_MESSAGE,
+  streamSessionIDForEvent,
 } from "@/lib/chatSocketBridge"
 import {
   clearTurnStopRequested,
@@ -3699,32 +3701,16 @@ export default function SendMessage(props: SendMessageProps) {
   const composerSendControl = createMemo(() =>
     sendControlFor(composerDraftState(), composerTurnState())
   )
-  const showStopInSendSlot = () => composerSendControl().action === "stop"
-  const showSeparateStop = () =>
-    turnIsBusy(composerTurnState()) && composerDraftState() !== "empty"
-  // Active turns in writable chats can be steered mid-flight by typing and
-  // sending a new message (backend auto-steers turn.submit; temporary chats
-  // supersede the running turn). Surface this explicitly in the composer so
-  // users see they can redirect a running agent without stopping first.
-  const canInterruptRunningTurn = () =>
-    turnIsBusy(composerTurnState()) &&
-    composerTurnState() !== "submitting" &&
-    !stoppingHere() &&
-    !showSalesPitch() &&
-    !isUploading() &&
-    !isAuthLoading() &&
-    !codeComposerActive() &&
-    !editingMessage() &&
-    !composerWriteBlockedReason() &&
-    !codeThreadReplyBlockedReason() &&
-    (temporaryComposerActive() || canUseThreadQueue())
-  const showInterruptCue = () =>
-    canInterruptRunningTurn() && showStopInSendSlot()
-  const isInterruptSubmit = () =>
-    canInterruptRunningTurn() && !showStopInSendSlot()
+  // Stop occupies the single primary action slot only when busy with an empty
+  // draft (or while an in-flight send is still uploading its attachments and
+  // the textarea is disabled).
+  const showStopInSendSlot = () =>
+    composerSendControl().action === "stop" ||
+    (isUploading() && composerTurnState() !== "idle")
   // What the device capture and the stylesheet read: a projection of the
   // two machines, with the values they had before the machines existed.
-  const composerVisualMode = () => composerModeFor(composerSendControl())
+  const composerVisualMode = () =>
+    showStopInSendSlot() ? "stop" : composerModeFor(composerSendControl())
   let compactAttachAction: (() => void) | undefined
   const compactMobileComposer = () =>
     !isDesktopViewport() && !codeChromeActive()
@@ -3740,8 +3726,9 @@ export default function SendMessage(props: SendMessageProps) {
   // Multipurpose primary action button: when the draft is empty and idle, it
   // renders LiveModeButton ("Start live mode" when idle, or "Show live mode" to
   // return to an active call/meeting when no minimized orb owns voice per
-  // DITTO-3042); the moment text or an attachment is added (or an edit,
-  // blocked state, or busy turn is active), it becomes Send (or Stop/Interrupt).
+  // DITTO-3042); when busy and empty it renders Stop; the moment text or an
+  // attachment is added (or an edit or blocked state is active), it becomes
+  // Send.
   const showComposerLiveAction = () =>
     !codeChromeActive() &&
     !liveDockOwnsVoice() &&
@@ -3929,11 +3916,9 @@ export default function SendMessage(props: SendMessageProps) {
     return mainCustomName()
   })
   const typingPlaceholder = (): string =>
-    canInterruptRunningTurn()
-      ? t(msg("Type to interrupt or redirect..."))
-      : activeBotName()
-        ? t(msg("{{name}} is typing..."), { name: activeBotName() })
-        : t(msg("Ditto is typing..."))
+    activeBotName()
+      ? t(msg("{{name}} is typing..."), { name: activeBotName() })
+      : t(msg("Ditto is typing..."))
   const defaultComposerPlaceholder = (): string =>
     codeComposerActive()
       ? t(msg("What should Ditto Code do?"))
@@ -3981,6 +3966,37 @@ export default function SendMessage(props: SendMessageProps) {
       const dispose = client.onEvent((event) => {
         // Socket callbacks run outside any reactive scope; these signal reads
         // are point-in-time snapshots, not subscriptions.
+        const clearGlobalWaitingIfIdle = () => {
+          if (
+            isWaitingForResponse() &&
+            !isLocalStreamActive() &&
+            !isArtifactAssistantStreamActive() &&
+            !isAnyThreadWaitingInAnyGraph()
+          ) {
+            setIsWaitingForResponse(false)
+          }
+        }
+        const isLocalStreamFor = (sessionID: string, graphID: string) =>
+          isLocalStreamActive() &&
+          localStreamAgentID() === sessionID &&
+          localStreamGraphID() === graphID
+        const queueHasOtherRunningRow = (
+          sessionID: string,
+          graphID: string,
+          excludeEvent?: ChatSocketEvent
+        ) => {
+          const queueState =
+            sessionID === activeAgentId() && graphID === activeKgID()
+              ? activeQueueState()
+              : queryClient.getQueryData<ChatQueueState>(
+                  chatQueueKey(graphID, sessionID)
+                )
+          return (queueState?.items ?? []).some(
+            (row) =>
+              row.status === "running" &&
+              (!excludeEvent || !queueRowsMatch(row, excludeEvent))
+          )
+        }
 
         // Per-thread ("agent") waiting: reflect ANY author's stream on the frame's
         // own session so background threads light up their "Streaming" pill even
@@ -3995,6 +4011,21 @@ export default function SendMessage(props: SendMessageProps) {
             threadWaiting.graphID
           )
           flush()
+          if (!threadWaiting.waiting) {
+            const selfUid = authUser()?.uid ?? ""
+            const { authorUID } =
+              event.type === "prompt.status"
+                ? promptStatusAttribution(event)
+                : { authorUID: "" }
+            const authoredByOther =
+              !!authorUID && !!selfUid && authorUID !== selfUid
+            // Clearing the last waiting thread on stream.done / stream.error or
+            // an off-thread prompt.status(false) would otherwise leave the
+            // legacy global isWaitingForResponse flag latched while
+            // !isAnyThreadWaitingInAnyGraph(), sticking every idle composer in
+            // Stop/busy state.
+            if (!authoredByOther) clearGlobalWaitingIfIdle()
+          }
         }
 
         const eventSessionID = event.threadID || event.agentID
@@ -4055,6 +4086,72 @@ export default function SendMessage(props: SendMessageProps) {
           if (activeCommandTurnID() === eventTurnID) setActiveCommandTurnID("")
           if (isWaitingForResponse())
             setIsWaitingForResponse(isAnyThreadWaiting())
+          return
+        }
+
+        // Durable queue completion/failure/cancellation is the fallback when
+        // stream.done and prompt.status(false) were dropped or missed. Settle
+        // waiting state whenever no live stream or other running row remains on
+        // that thread so the composer cannot stay stuck on Stop after Ditto
+        // finishes.
+        if (rowEnded && !codeThreadComposerActive()) {
+          const rowSessionID = streamSessionIDForEvent(event) || eventSessionID
+          const rowGraphID = eventGraphID(event)
+          if (
+            rowSessionID &&
+            !isSessionStreaming(rowSessionID, rowGraphID) &&
+            !isLocalStreamFor(rowSessionID, rowGraphID) &&
+            !queueHasOtherRunningRow(rowSessionID, rowGraphID, event)
+          ) {
+            setThreadWaiting(
+              rowSessionID,
+              false,
+              event.chatAgentID || undefined,
+              rowGraphID
+            )
+            flush()
+            if (eventTurnID && activeCommandTurnID() === eventTurnID)
+              setActiveCommandTurnID("")
+            clearGlobalWaitingIfIdle()
+          }
+          return
+        }
+
+        // Reconnect after a turn finished while disconnected: resume.miss means
+        // the server no longer holds that stream, and sync.required precedes
+        // any still-active stream replay. Clear stale waiting flags when no
+        // stream or running queue row holds the thread.
+        if (event.type === "resume.miss") {
+          const missSessionID = streamSessionIDForEvent(event) || eventSessionID
+          const missGraphID = eventGraphID(event)
+          if (
+            missSessionID &&
+            !isSessionStreaming(missSessionID, missGraphID) &&
+            !isLocalStreamFor(missSessionID, missGraphID) &&
+            !queueHasOtherRunningRow(missSessionID, missGraphID)
+          ) {
+            setThreadWaiting(missSessionID, false, undefined, missGraphID)
+            flush()
+            if (eventTurnID && activeCommandTurnID() === eventTurnID)
+              setActiveCommandTurnID("")
+            clearGlobalWaitingIfIdle()
+          }
+          return
+        }
+        if (event.type === "sync.required") {
+          const eventSession = streamSessionIDForEvent(event)
+          const syncSessionID = eventSession || activeAgentId()
+          const syncGraphID = eventSession ? eventGraphID(event) : activeKgID()
+          if (
+            syncSessionID &&
+            !isSessionStreaming(syncSessionID, syncGraphID) &&
+            !isLocalStreamFor(syncSessionID, syncGraphID) &&
+            !queueHasOtherRunningRow(syncSessionID, syncGraphID)
+          ) {
+            setThreadWaiting(syncSessionID, false, undefined, syncGraphID)
+            flush()
+            clearGlobalWaitingIfIdle()
+          }
           return
         }
 
@@ -4122,15 +4219,20 @@ export default function SendMessage(props: SendMessageProps) {
   // - Handles completion for streams detected via polling
   createEffect(
     () => {
-      if (streamStatusQuery.isPending) return false
+      if (streamStatusQuery.isPending) return null
       void streamStatusQuery.dataUpdatedAt
-      return latestQueryData(streamStatusQuery)
+      const data = latestQueryData(streamStatusQuery)
+      if (!data) return null
+      return {
+        isStreaming: Boolean(data.isStreaming),
+        isPlaceholderData: streamStatusQuery.isPlaceholderData,
+      }
     },
     (status, previous) => {
       if (previous === undefined) return
       if (!status) return
       // Skip placeholder data - only react to real backend responses
-      if (streamStatusQuery.isPlaceholderData) return
+      if (status.isPlaceholderData) return
       if (isArtifactAssistantStreamActive()) return
       // Detect active stream (started on this or another device)
       if (status.isStreaming && !isWaitingForResponse()) {
@@ -4871,8 +4973,6 @@ export default function SendMessage(props: SendMessageProps) {
       (!accountTransitionMasked() && failedSubmissionsHere().length > 0) ||
       !!composerWriteBlockedReason() ||
       !!codeThreadReplyBlockedReason() ||
-      showSeparateStop() ||
-      showInterruptCue() ||
       codeComposerActive() ||
       (!isDesktopViewport() &&
         (isContextMenuOpen() || isMobileModelPickerOpen()))
@@ -9434,9 +9534,7 @@ export default function SendMessage(props: SendMessageProps) {
                   placeholder={
                     !accountTransitionMasked() && promptSuggestions.suggestion()
                       ? ""
-                      : (canInterruptRunningTurn() ||
-                            isVisibleAgentStreaming()) &&
-                          !composerHasText()
+                      : isVisibleAgentStreaming() && !composerHasText()
                         ? typingPlaceholder()
                         : defaultComposerPlaceholder()
                   }
@@ -9461,9 +9559,7 @@ export default function SendMessage(props: SendMessageProps) {
                           : undefined,
                     opacity: isUploading()
                       ? 0.6
-                      : isVisibleAgentStreaming() &&
-                          !canInterruptRunningTurn() &&
-                          !composerHasText()
+                      : isVisibleAgentStreaming() && !composerHasText()
                         ? 0.85
                         : 1,
                     cursor: isUploading() ? "not-allowed" : "text",
@@ -10331,89 +10427,18 @@ export default function SendMessage(props: SendMessageProps) {
                           </Tooltip>
                         </Show>
 
-                        {/* Keep Stop reachable beside a follow-up or file draft.
-                            An empty streaming composer retains its single Stop. */}
+                        {/* Single primary action button: Live Mode when idle
+                            and empty, Stop only when busy and empty, and Send
+                            whenever the composer has text or an attachment
+                            (submitting while busy steers normally). */}
                         <div
                           class="composer-send-slot"
                           data-composer-mode={composerVisualMode()}
                           data-composer-draft={composerDraftState()}
                           data-composer-turn={composerTurnState()}
-                          data-composer-interrupt={
-                            canInterruptRunningTurn() ? "true" : undefined
-                          }
-                          data-has-separate-stop={
-                            showSeparateStop() ? "true" : undefined
-                          }
                         >
                           <div class="composer-submit-actions flex items-center gap-2">
-                            <Show when={showSeparateStop()}>
-                              <Tooltip>
-                                <TooltipTrigger
-                                  type="button"
-                                  class="composer-stop-button inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-destructive p-0 text-destructive-foreground transition-colors"
-                                  aria-label={stopButtonLabel()}
-                                  disabled={stoppingHere()}
-                                  onClick={handleStopGeneration}
-                                  onPointerDown={vibrateLight}
-                                >
-                                  <Square class="h-5 w-5" />
-                                </TooltipTrigger>
-                                <TooltipContent>
-                                  <T>Stop generation</T>
-                                </TooltipContent>
-                              </Tooltip>
-                            </Show>
-                            <Show when={showInterruptCue()}>
-                              <Tooltip>
-                                <TooltipTrigger
-                                  type="button"
-                                  data-testid="composer-interrupt-cue"
-                                  class="composer-interrupt-cue inline-flex h-12 shrink-0 items-center justify-center gap-1.5 rounded-full px-3.5 text-sm font-medium transition-colors"
-                                  aria-label={t(
-                                    msg(
-                                      "Focus composer to type a message to interrupt and redirect"
-                                    )
-                                  )}
-                                  onClick={() => {
-                                    textAreaRef?.focus()
-                                    scheduleTextareaFocusBurst()
-                                  }}
-                                  onPointerDown={vibrateLight}
-                                >
-                                  <svg
-                                    class="composer-interrupt-icon h-4 w-4 shrink-0"
-                                    viewBox="0 0 24 24"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    stroke-width="2"
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                    aria-hidden="true"
-                                  >
-                                    <polyline points="15 10 20 15 15 20" />
-                                    <path d="M4 4v7a4 4 0 0 0 4 4h12" />
-                                  </svg>
-                                  <span class="composer-interrupt-label">
-                                    <T>Interrupt</T>
-                                  </span>
-                                </TooltipTrigger>
-                                <TooltipContent>
-                                  <T>
-                                    Type a message to interrupt and redirect
-                                  </T>
-                                </TooltipContent>
-                              </Tooltip>
-                            </Show>
-                            {/* Multipurpose primary action: Live Mode while the
-                                draft is empty and idle, morphing into Send the
-                                moment text or an attachment is present. */}
-                            <Show
-                              when={
-                                !showSeparateStop() &&
-                                !showInterruptCue() &&
-                                showComposerLiveAction()
-                              }
-                            >
+                            <Show when={showComposerLiveAction()}>
                               <LiveModeButton
                                 placement="composer"
                                 class="composer-primary-action-button"
@@ -10428,9 +10453,6 @@ export default function SendMessage(props: SendMessageProps) {
                               <Tooltip>
                                 <TooltipTrigger
                                   type="button"
-                                  data-composer-interrupt={
-                                    isInterruptSubmit() ? "true" : undefined
-                                  }
                                   onClick={() => {
                                     if (showStopInSendSlot()) {
                                       handleStopGeneration()
@@ -10461,13 +10483,7 @@ export default function SendMessage(props: SendMessageProps) {
                                               ? `${composerWriteBlockedReason()}. Switch workspaces to send.`
                                               : editingMessage()
                                                 ? "Save message edit"
-                                                : isInterruptSubmit()
-                                                  ? t(
-                                                      msg(
-                                                        "Interrupt and redirect"
-                                                      )
-                                                    )
-                                                  : t(msg("Send message"))
+                                                : t(msg("Send message"))
                                   }
                                   class={cn(
                                     "composer-submit-button composer-primary-action-button inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full p-0 transition-colors disabled:opacity-50 disabled:cursor-not-allowed",
@@ -10489,39 +10505,18 @@ export default function SendMessage(props: SendMessageProps) {
                                       <Show
                                         when={codeTaskStartPending()}
                                         fallback={
-                                          <Show
-                                            when={isInterruptSubmit()}
-                                            fallback={
-                                              <svg
-                                                class="brand-icon composer-send-arrow"
-                                                viewBox="0 0 24 24"
-                                                fill="none"
-                                                stroke="currentColor"
-                                                stroke-width="2.2"
-                                                stroke-linecap="round"
-                                                stroke-linejoin="round"
-                                                aria-hidden="true"
-                                              >
-                                                <path d="M12 19V5M6 11l6-6 6 6" />
-                                              </svg>
-                                            }
+                                          <svg
+                                            class="brand-icon composer-send-arrow"
+                                            viewBox="0 0 24 24"
+                                            fill="none"
+                                            stroke="currentColor"
+                                            stroke-width="2.2"
+                                            stroke-linecap="round"
+                                            stroke-linejoin="round"
+                                            aria-hidden="true"
                                           >
-                                            <svg
-                                              class="composer-interrupt-icon h-4 w-4 shrink-0"
-                                              viewBox="0 0 24 24"
-                                              fill="none"
-                                              stroke="currentColor"
-                                              stroke-width="2"
-                                              stroke-linecap="round"
-                                              stroke-linejoin="round"
-                                              aria-hidden="true"
-                                            >
-                                              <path d="M12 19V5M6 11l6-6 6 6" />
-                                            </svg>
-                                            <span class="composer-interrupt-label">
-                                              <T>Interrupt</T>
-                                            </span>
-                                          </Show>
+                                            <path d="M12 19V5M6 11l6-6 6 6" />
+                                          </svg>
                                         }
                                       >
                                         <Loader2
@@ -10553,9 +10548,6 @@ export default function SendMessage(props: SendMessageProps) {
                                     </Match>
                                     <Match when={editingMessage()}>
                                       <T>Save message edit</T>
-                                    </Match>
-                                    <Match when={isInterruptSubmit()}>
-                                      <T>Interrupt and redirect</T>
                                     </Match>
                                   </Switch>
                                 </TooltipContent>

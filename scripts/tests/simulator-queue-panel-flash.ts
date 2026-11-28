@@ -364,7 +364,7 @@ export async function runQueuePanelFlash(
   await page.waitForTimeout(400)
   await typeDraft(page, `Steer behind the reply on ${viewportId}`)
   await startSampling(page)
-  await clickSubmit(page, "Interrupt and redirect")
+  await clickSubmit(page, "Send message")
   await page.waitForTimeout(1_200)
   const steered = await stopSampling(page)
   const steeredSummary = summarize(
