@@ -14,6 +14,7 @@ import { openInstructionScope } from "@/lib/settingsDeepLinks"
 import InstructionExtensionsSection from "./InstructionExtensionsSection"
 
 const mocks = vi.hoisted(() => ({
+  queryOptions: null as any,
   save: vi.fn(),
   data: null as any,
   scopeData: null as null | ((agentId: string) => any),
@@ -51,20 +52,23 @@ vi.mock("@/hooks/useChatAgents", () => ({
   useChatAgents: () => ({ isPending: false, data: { agents: [] } }),
 }))
 vi.mock("@/lib/useDittoQuery", () => ({
-  useDittoQuery: (options: any) => ({
-    get data() {
-      return mocks.scopeData
-        ? mocks.scopeData(options.queryKey()[1])
-        : mocks.data
-    },
-    isPending: false,
-    isError: false,
-    get dataUpdatedAt() {
-      return mocks.stamp()
-    },
-    status: "success",
-    refetch: vi.fn(),
-  }),
+  useDittoQuery: (options: any) => {
+    mocks.queryOptions = options
+    return {
+      get data() {
+        return mocks.scopeData
+          ? mocks.scopeData(options.queryKey()[1])
+          : mocks.data
+      },
+      isPending: false,
+      isError: false,
+      get dataUpdatedAt() {
+        return mocks.stamp()
+      },
+      status: "success",
+      refetch: vi.fn(),
+    }
+  },
 }))
 vi.mock("@/api/instructionExtensions", async (original) => ({
   ...(await original<object>()),
@@ -716,4 +720,81 @@ it("tells an agent scope its account pauses it when its own switch is on", async
   expect(
     screen.getByText(/Main Ditto learns this agent's preferences/)
   ).toHaveTextContent("Pausing learning on Your account pauses it here too")
+})
+
+it("revalidates the saved status on every open instead of trusting the persisted cache", () => {
+  mount()
+  // The global default (minutes) would keep a reload on the cached,
+  // pre-worker view; this query alone opts out, without focus refetching.
+  expect(mocks.queryOptions.staleTime).toBe(0)
+  expect(mocks.queryOptions.refetchOnWindowFocus).toBe(false)
+  expect(mocks.queryOptions.retry).toBe(false)
+})
+
+it("shows the worker's new result when revalidation lands on a clean form", async () => {
+  const [stamp, setStamp] = createSignal(1)
+  mocks.stamp = stamp
+  // Cached before the worker ran.
+  mocks.data = {
+    ...initial(),
+    learning: {
+      state: "scheduled",
+      nextCheckAt: "2026-11-29T21:00:00Z",
+      lastRun: null,
+      sources: 0,
+    },
+  }
+  mount()
+  const status = await screen.findByTestId("instruction-learning-status")
+  expect(status).toHaveTextContent("No check has run yet.")
+  // The refetch on open returns the run the worker just saved.
+  mocks.data = {
+    ...initial(),
+    revision: 2,
+    learning: {
+      state: "scheduled",
+      nextCheckAt: "2026-11-30T21:46:54Z",
+      lastRun: {
+        at: "2026-11-29T21:46:54Z",
+        outcome: "abstained",
+        reason: "no_evidence",
+      },
+      sources: 0,
+    },
+  }
+  setStamp(2)
+  flush()
+  await waitFor(() =>
+    expect(screen.getByTestId("instruction-learning-status")).toHaveTextContent(
+      "Ditto found no direct preference in your recent memories."
+    )
+  )
+  expect(
+    screen.getByTestId("instruction-learning-status")
+  ).not.toHaveTextContent("No check has run yet.")
+})
+
+it("keeps a restored unsaved draft when revalidation lands", async () => {
+  const [stamp, setStamp] = createSignal(1)
+  mocks.stamp = stamp
+  const draft = initial()
+  draft.settings.extensions[0].text = "My unsaved draft"
+  localStorage.setItem("ditto:instruction-draft:u:", JSON.stringify(draft))
+  mount()
+  const input = await screen.findByRole("textbox", { name: "Style" })
+  expect(input).toHaveValue("My unsaved draft")
+  const fresh = initial()
+  fresh.revision = 2
+  fresh.settings.extensions[0].text = "Server text after the worker ran"
+  mocks.data = fresh
+  setStamp(2)
+  flush()
+  await Promise.resolve()
+  expect(screen.getByRole("textbox", { name: "Style" })).toHaveValue(
+    "My unsaved draft"
+  )
+  expect(
+    JSON.parse(localStorage.getItem("ditto:instruction-draft:u:")!).settings
+      .extensions[0].text
+  ).toBe("My unsaved draft")
 })

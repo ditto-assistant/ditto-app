@@ -75,6 +75,12 @@ export default function InstructionExtensionsSection() {
     enabled: () => !dittoCodeScope(),
     retry: false,
     refetchOnWindowFocus: false,
+    // The scheduled worker changes this view (last check, next check,
+    // revision) with no client action, and the cache is persisted across
+    // reloads. Revalidate on every open so a reload shows its result and a
+    // quick edit does not start from a stale revision. A dirty draft is
+    // never overwritten by the refetch (see the hydration effect).
+    staleTime: 0,
   })
   const storageKey = () =>
     "ditto:instruction-draft:" + (auth.user()?.uid ?? "") + ":" + agentId()
