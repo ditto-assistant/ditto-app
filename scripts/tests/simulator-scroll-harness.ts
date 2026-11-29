@@ -4600,7 +4600,12 @@ async function main() {
           await drawer.waitFor({ state: "hidden", timeout: 15_000 })
           await page
             .waitForFunction(
-              () => document.activeElement?.matches(".composer-model-chip"),
+              // Closing hands focus back to the draft: the chip is
+              // disabled once the composer collapses.
+              () =>
+                document.activeElement?.matches(
+                  'textarea[data-testid="chat-composer-textarea"]'
+                ),
               undefined,
               { timeout: 5000 }
             )

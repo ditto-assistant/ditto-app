@@ -484,9 +484,10 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     )
 
   // Select model without closing — used when family has multiple flavors
-  const selectModel = (model: LLMModel) => {
-    if (!canWriteScope() || autoOnly()) return
-    if (model.name === currentModelName()) return
+  // Returns whether a new model was applied.
+  const selectModel = (model: LLMModel): boolean => {
+    if (!canWriteScope() || autoOnly()) return false
+    if (model.name === currentModelName()) return false
     track("settings", { action: "update", context: "model" })
     triggerHaptic(VibrationPatterns.Success)
     modelPrefs.updatePreferences({
@@ -508,6 +509,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     } else {
       setJustSelected(null)
     }
+    return true
   }
 
   const requestModelSelection = (
@@ -516,10 +518,10 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   ) => {
     if (!canWriteScope() || autoOnly()) return
     maybeWarnBeforeModelSelect(model, () => {
-      selectModel(model)
+      const applied = selectModel(model)
       // The composer's sheet is in the way of the draft, so picking a model
       // is the end of the errand. Callers decide what counts as a choice.
-      if (options.close && isDrawer()) props.onClose()
+      if (applied && options.close && isDrawer()) props.onClose()
     })
   }
 

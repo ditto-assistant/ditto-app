@@ -14191,9 +14191,11 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
     --app-mobile-model-drawer-height: min(240px, calc(52dvh - 52px));
     /* The picker reaches up from the card to just under the top bar.
        --app-picker-space is the measured room above the card (SendMessage);
-       the fallback assumes a one-line composer. */
+       the fallback assumes a one-line composer. It never grows past that
+       room, so the close button and search stay on screen when a keyboard or
+       a tall draft leaves little of it. */
     --app-mobile-picker-height: max(
-      160px,
+      0px,
       min(
         720px,
         calc(
@@ -14368,7 +14370,7 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
       transparent
     );
     mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
-    padding-right: 24px;
+    padding-right: 28px;
     scrollbar-width: none;
   }
 

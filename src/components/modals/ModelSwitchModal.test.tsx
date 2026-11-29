@@ -871,6 +871,28 @@ describe("ModelSwitchModal keyboard search navigation", () => {
     expect(onClose).toHaveBeenCalledOnce()
   })
 
+  it("keeps the mobile sheet open when a confirmed pick turns out to change nothing", () => {
+    mocks.platformInfo.isMobile = true
+    let confirm: (() => void) | undefined
+    mocks.maybeWarnBeforeModelSelect.mockImplementationOnce(
+      (_model: LLMModel, select: () => void) => {
+        confirm = select
+      }
+    )
+    const onClose = vi.fn()
+    render(() => (
+      <ModelSwitchModal isOpen onClose={onClose} presentation="drawer" />
+    ))
+    fireEvent.click(screen.getByRole("button", { name: "Select Model Beta" }))
+    flush()
+    // Another surface switched to the same model while the warning was up.
+    mocks.preferences.mainModel = "openrouter/model-beta"
+    confirm?.()
+    flush()
+    expect(mocks.updatePreferences).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
   it("keeps the mobile sheet open when adjusting the family already in use", () => {
     mocks.platformInfo.isMobile = true
     mocks.preferences.mainModel = "openrouter/model-beta"
