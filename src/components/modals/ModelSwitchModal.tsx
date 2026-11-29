@@ -509,9 +509,17 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     }
   }
 
-  const requestModelSelection = (model: LLMModel) => {
+  const requestModelSelection = (
+    model: LLMModel,
+    options: { close?: boolean } = {}
+  ) => {
     if (!canWriteScope() || autoOnly()) return
-    maybeWarnBeforeModelSelect(model, () => selectModel(model))
+    maybeWarnBeforeModelSelect(model, () => {
+      selectModel(model)
+      // The composer's sheet is in the way of the draft, so picking a model
+      // is the end of the errand. Callers decide what counts as a choice.
+      if (options.close && isDrawer()) props.onClose()
+    })
   }
 
   // The OpenRouter slug used as a model's identity in a fusion panel. Matches
@@ -602,10 +610,12 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
       return
     }
     if (isExpensiveModel(best)) {
-      confirmExpensiveModel(best, () => requestModelSelection(best))
+      confirmExpensiveModel(best, () =>
+        requestModelSelection(best, { close: true })
+      )
       return
     }
-    requestModelSelection(best)
+    requestModelSelection(best, { close: true })
   }
 
   const scrollKeyboardHighlightIntoView = (index: number) => {
@@ -1118,13 +1128,19 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                                     toggleFusionModel(model)
                                     return
                                   }
+                                  // A model from another family is a new
+                                  // choice; a flavor of the one in use is
+                                  // an adjustment, so the sheet stays.
+                                  const close = !family.flavors.some(
+                                    (f) => f.name === currentModelName()
+                                  )
                                   if (isExpensiveModel(model)) {
                                     confirmExpensiveModel(model, () =>
-                                      requestModelSelection(model)
+                                      requestModelSelection(model, { close })
                                     )
                                     return
                                   }
-                                  requestModelSelection(model)
+                                  requestModelSelection(model, { close })
                                 }}
                                 onSelectDefault={() =>
                                   requestFamilySelection(family)

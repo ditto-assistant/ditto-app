@@ -282,7 +282,12 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
 
           <div class="min-w-0 flex-1">
             <div class="model-family-heading">
-              <span class="model-family-name">{props.family.name}</span>
+              {/* The in-use row names the exact model, as the composer chip
+                  does, so "GPT-5.6" here and "GPT-5.6 Luna" there do not read
+                  as two different choices. */}
+              <span class="model-family-name">
+                {activeFlavor()?.displayName || props.family.name}
+              </span>
               <Show when={isRecommendedFamily()}>
                 <span class="model-family-recommendation">
                   {props.recommendationLabel || <T>Recommended</T>}

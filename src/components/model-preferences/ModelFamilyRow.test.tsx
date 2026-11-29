@@ -342,6 +342,25 @@ describe("ModelFamilyRow", () => {
     ).toHaveAttribute("aria-pressed", "false")
   })
 
+  it("names the exact model in use, as the composer chip does", () => {
+    const luna = { ...model("GPT-5.6 Luna", 1, 6), modelFamilyDisplayName: "GPT-5.6" }
+    const family = groupIntoFamilies([luna])[0]
+    const [current, setCurrent] = createSignal<string | undefined>(luna.name)
+    const { container } = render(() => (
+      <ModelFamilyRow
+        {...rowProps}
+        family={family}
+        currentModelName={current()}
+        onSelectDefault={() => undefined}
+      />
+    ))
+    const title = () => container.querySelector(".model-family-name")
+    expect(title()).toHaveTextContent(/^GPT-5\.6 Luna$/)
+    setCurrent(undefined)
+    flush()
+    expect(title()).toHaveTextContent(/^GPT-5\.6$/)
+  })
+
   it("renders price-sorted base variants and maps them through Pro mode", () => {
     const family = groupIntoFamilies([
       model("GPT-5.6 Sol", 3, 18),

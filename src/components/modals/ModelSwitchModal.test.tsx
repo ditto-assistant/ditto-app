@@ -817,8 +817,9 @@ describe("ModelSwitchModal keyboard search navigation", () => {
 
   it("searches and selects from the inline mobile catalog through existing safeguards", () => {
     mocks.platformInfo.isMobile = true
+    const onClose = vi.fn()
     render(() => (
-      <ModelSwitchModal isOpen onClose={vi.fn()} presentation="drawer" />
+      <ModelSwitchModal isOpen onClose={onClose} presentation="drawer" />
     ))
     const picker = screen.getByRole("region", { name: "Models" })
     const input = within(picker).getByPlaceholderText("Search models")
@@ -839,8 +840,59 @@ describe("ModelSwitchModal keyboard search navigation", () => {
       mainModel: "openrouter/model-beta",
       reasoningEffort: "",
     })
+    // Picking a model ends the errand: the sheet gets out of the draft's way.
+    expect(onClose).toHaveBeenCalledOnce()
     expect(within(picker).getByPlaceholderText("Search models")).toBe(input)
     expect(input).toHaveValue("Beta")
+  })
+
+  it("keeps the mobile sheet open until a deferred data-policy warning confirms", () => {
+    mocks.platformInfo.isMobile = true
+    let confirm: (() => void) | undefined
+    mocks.maybeWarnBeforeModelSelect.mockImplementationOnce(
+      (_model: LLMModel, select: () => void) => {
+        confirm = select
+      }
+    )
+    const onClose = vi.fn()
+    render(() => (
+      <ModelSwitchModal isOpen onClose={onClose} presentation="drawer" />
+    ))
+    const picker = screen.getByRole("region", { name: "Models" })
+    fireEvent.click(
+      within(picker).getByRole("button", { name: "Select Model Beta" })
+    )
+    flush()
+    expect(mocks.updatePreferences).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
+    confirm?.()
+    flush()
+    expect(mocks.updatePreferences).toHaveBeenCalledOnce()
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it("keeps the mobile sheet open when adjusting the family already in use", () => {
+    mocks.platformInfo.isMobile = true
+    mocks.preferences.mainModel = "openrouter/model-beta"
+    const onClose = vi.fn()
+    render(() => (
+      <ModelSwitchModal isOpen onClose={onClose} presentation="drawer" />
+    ))
+    const picker = screen.getByRole("region", { name: "Models" })
+    fireEvent.click(
+      within(picker).getByRole("button", { name: "Select Model Beta" })
+    )
+    flush()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it("keeps the desktop dialog open after a selection", () => {
+    const onClose = vi.fn()
+    render(() => <ModelSwitchModal isOpen onClose={onClose} />)
+    fireEvent.click(screen.getByRole("button", { name: "Select Model Beta" }))
+    flush()
+    expect(mocks.updatePreferences).toHaveBeenCalledOnce()
+    expect(onClose).not.toHaveBeenCalled()
   })
 
   it("paginates from the drawer's outer scroll area", () => {

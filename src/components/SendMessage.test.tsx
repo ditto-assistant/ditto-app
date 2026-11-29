@@ -5905,7 +5905,7 @@ describe("SendMessage", () => {
       }
 
       it.each(["", "Keep this draft"])(
-        "opens the picker in one tap and restores its trigger with draft %j",
+        "opens the picker in one tap and hands focus back to the draft %j",
         async (draft) => {
           mockMessage[1](draft)
           const { textarea, deck, trigger } = renderChip()
@@ -5941,7 +5941,9 @@ describe("SendMessage", () => {
           textarea.blur()
           fireEvent.click(picker)
           expect(deck).toHaveAttribute("data-layout", "context")
-          await waitFor(() => expect(trigger).toHaveFocus())
+          // The chip is disabled once the composer collapses, so focus goes
+          // back to the draft rather than falling to the body.
+          await waitFor(() => expect(textarea).toHaveFocus())
           expect(screen.getByTestId("chat-composer-textarea")).toBe(textarea)
           expect(textarea).toHaveValue(draft)
         }
@@ -5954,7 +5956,7 @@ describe("SendMessage", () => {
         expect(deck).toHaveAttribute("data-layout", "picker")
         fireEvent.keyDown(document, { key: "Escape" })
         expect(deck).toHaveAttribute("data-layout", "context")
-        await waitFor(() => expect(trigger).toHaveFocus())
+        await waitFor(() => expect(textarea).toHaveFocus())
 
         fireEvent.click(trigger)
         expect(deck).toHaveAttribute("data-layout", "picker")
