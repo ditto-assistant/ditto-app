@@ -127,9 +127,13 @@ function appendMessageToCache(
       nextItems[idx] = msg
       queryClient.setQueryData(queryKey, { ...existing, items: nextItems })
     } else {
+      const nextItems = [...existing.items, msg].sort((a, b) => {
+        const diff = Date.parse(a.createdAt) - Date.parse(b.createdAt)
+        return diff !== 0 ? diff : a.id.localeCompare(b.id)
+      })
       queryClient.setQueryData(queryKey, {
         ...existing,
-        items: [...existing.items, msg],
+        items: nextItems,
       })
     }
   }

@@ -234,11 +234,30 @@ export default function GroupChatSurface(props: {
       <div class="group-chat-body" style={{ position: "relative" }}>
         <div class="group-chat-main">
           <Show
-            when={!groupChatQuery.isError}
+            when={
+              !(
+                (groupChatQuery.isError && !groupChat()) ||
+                (messagesQuery.isError && !queryData(messagesQuery))
+              )
+            }
             fallback={
               <div class="group-chat-empty" role="alert">
-                You don’t have access to this group chat, or it no longer
-                exists.
+                <span>
+                  {messagesQuery.isError && !queryData(messagesQuery)
+                    ? "Could not load this conversation’s messages."
+                    : "Could not load this group chat."}
+                </span>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    void groupChatQuery.refetch()
+                    void messagesQuery.refetch()
+                  }}
+                >
+                  Retry
+                </Button>
               </div>
             }
           >

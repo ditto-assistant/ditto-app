@@ -72,19 +72,28 @@ export default function GroupChatParticipantsPanel(props: {
     if (identifiers.length === 0) return
     let addedCount = 0
     const failed: string[] = []
-    for (const identifier of identifiers) {
-      try {
-        await addParticipant.mutate({
-          participantType: "human",
-          human: identifier,
-        })
+    const results = await Promise.all(
+      identifiers.map(async (identifier) => {
+        try {
+          await addParticipant.mutate({
+            participantType: "human",
+            human: identifier,
+          })
+          return { identifier, ok: true as const }
+        } catch (err) {
+          return { identifier, ok: false as const, err }
+        }
+      })
+    )
+    for (const result of results) {
+      if (result.ok) {
         addedCount++
-      } catch (err) {
-        failed.push(identifier)
+      } else {
+        failed.push(result.identifier)
         toast.error(
-          err instanceof Error
-            ? `${identifier}: ${err.message}`
-            : `Could not add ${identifier}`
+          result.err instanceof Error
+            ? `${result.identifier}: ${result.err.message}`
+            : `Could not add ${result.identifier}`
         )
       }
     }

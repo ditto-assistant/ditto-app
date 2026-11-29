@@ -86,7 +86,49 @@ export type GroupChatSummary = z.infer<typeof GroupChatSummarySchema>
 
 export const GroupChatsListResponseSchema = z.object({
   items: z.array(GroupChatSummarySchema).default([]),
+  nextCursor: z.string().optional().default(""),
 })
+
+export type GroupChatsListResponse = z.infer<
+  typeof GroupChatsListResponseSchema
+>
+
+/**
+ * Fetches all keyset-paginated group chat pages for the signed-in user.
+ * Cursors are plain server strings so no Solid reactive proxy is ever fed
+ * back into query options.
+ */
+export async function listAllGroupChats(
+  pageSize = 50,
+  maxPages = 20
+): Promise<GroupChatsListResponse> {
+  const items: GroupChatSummary[] = []
+  const seenIds = new Set<string>()
+  const seenCursors = new Set<string>()
+  let cursor = ""
+  for (let pageIndex = 0; pageIndex < maxPages; pageIndex++) {
+    const query = cursor
+      ? `/api/v5/group-chats?limit=${pageSize}&cursor=${encodeURIComponent(cursor)}`
+      : `/api/v5/group-chats?limit=${pageSize}`
+    const parsed = await fetchDittoAPIOrThrow(
+      query,
+      GroupChatsListResponseSchema
+    )
+    for (const item of parsed.items) {
+      if (!seenIds.has(item.id)) {
+        seenIds.add(item.id)
+        items.push(item)
+      }
+    }
+    const next = parsed.nextCursor.trim()
+    if (!next || seenCursors.has(next)) {
+      return { items, nextCursor: "" }
+    }
+    seenCursors.add(next)
+    cursor = next
+  }
+  return { items, nextCursor: cursor }
+}
 
 export const GroupChatMessagesResponseSchema = z.object({
   items: z.array(GroupChatMessageSchema).default([]),

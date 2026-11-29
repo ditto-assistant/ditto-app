@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/solid-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
 import type { Accessor } from "solid-js"
 import { FLAG_AGENT_GROUP_CHATS } from "@/api/features"
 import {
@@ -7,12 +7,13 @@ import {
   createGroupChat,
   type CreateGroupChatInput,
   GroupChatMessagesResponseSchema,
-  GroupChatsListResponseSchema,
   GroupChatSummarySchema,
+  listAllGroupChats,
   postGroupChatMessage,
   type PostGroupChatMessageInput,
   removeGroupChatParticipant,
 } from "@/api/groupChats"
+import { useAuth } from "@/hooks/useAuth"
 import { useFeature } from "@/hooks/useFeatures"
 import {
   GROUP_CHAT_MESSAGES_QUERY_KEY,
@@ -26,15 +27,20 @@ export function useGroupChatsEnabled(): Accessor<boolean> {
 }
 
 export function useGroupChats(options: { enabled?: Accessor<boolean> } = {}) {
+  const auth = useAuth()
   const featureEnabled = useGroupChatsEnabled()
-  return useDittoQuery({
-    queryKey: () => [GROUP_CHATS_QUERY_KEY],
-    url: "/api/v5/group-chats?limit=50",
-    schema: GroupChatsListResponseSchema,
-    enabled: () =>
-      featureEnabled() && (options.enabled ? options.enabled() : true),
-    staleTime: 15 * 1000,
-    retry: false,
+  return useQuery(() => {
+    const uid = auth.user()?.uid ?? ""
+    return {
+      queryKey: [GROUP_CHATS_QUERY_KEY, uid] as const,
+      queryFn: () => listAllGroupChats(50),
+      enabled:
+        featureEnabled() &&
+        !!uid &&
+        (options.enabled ? options.enabled() : true),
+      staleTime: 15 * 1000,
+      retry: false,
+    }
   })
 }
 

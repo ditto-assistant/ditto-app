@@ -60,6 +60,7 @@ vi.mock("@/api/groupChats", async (importOriginal) => {
 })
 
 import GroupChatSurface from "./GroupChatSurface"
+import { useGroupChats } from "@/hooks/useGroupChats"
 
 const sampleGroupChat: GroupChatSummary = {
   id: "group:gc-1",
@@ -375,6 +376,84 @@ describe("GroupChatSurface", () => {
     expect(cached?.items.map((m) => m.id)).toEqual(["m-1", "m-2", "m-3"])
     expect(invalidateSpy).toHaveBeenCalledWith({
       queryKey: [GROUP_CHAT_MESSAGES_QUERY_KEY, "group:gc-other"],
+    })
+  })
+
+  it("inserts late group.message events in chronological createdAt order", () => {
+    const queryClient = new QueryClient()
+    queryClient.setQueryData([GROUP_CHAT_MESSAGES_QUERY_KEY, "group:gc-1"], {
+      items: [sampleMessages[0]!, sampleMessages[2]!],
+    })
+    applyGroupChatRealtimeEvent(
+      {
+        type: "group.message",
+        topic: "thread:user-alice\x00group:gc-1",
+        eventID: "12",
+        id: "m-2",
+        clientMessageID: "",
+        threadID: "group:gc-1",
+        agentID: "group:gc-1",
+        data: sampleMessages[1]!,
+      } as never,
+      queryClient
+    )
+    const cached = queryClient.getQueryData<{ items: GroupChatMessage[] }>([
+      GROUP_CHAT_MESSAGES_QUERY_KEY,
+      "group:gc-1",
+    ])
+    expect(cached?.items.map((m) => m.id)).toEqual(["m-1", "m-2", "m-3"])
+  })
+
+  it("shows a truthful error with Retry when transcript loading fails", async () => {
+    mockFetchDittoAPIOrThrow.mockImplementation(async (url: string) => {
+      if (url.includes("/messages")) throw new Error("network down")
+      if (url.includes("/api/v5/group-chats/")) return sampleGroupChat
+      return { items: [sampleGroupChat], nextCursor: "" }
+    })
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <GroupChatSurface threadId="group:gc-1" />
+      </QueryClientProvider>
+    ))
+    await waitFor(() => {
+      expect(
+        screen.getByText("Could not load this conversation’s messages.")
+      ).toBeTruthy()
+    })
+    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy()
+  })
+
+  it("paginates useGroupChats across multiple pages beyond 50 chats", async () => {
+    const allChats = Array.from({ length: 60 }, (_, idx) => ({
+      ...sampleGroupChat,
+      id: `group:gc-${idx + 1}`,
+      title: `Crew ${idx + 1}`,
+    }))
+    mockFetchDittoAPIOrThrow.mockImplementation(async (url: string) => {
+      if (url.includes("cursor=page-2")) {
+        return { items: allChats.slice(50), nextCursor: "" }
+      }
+      return { items: allChats.slice(0, 50), nextCursor: "page-2" }
+    })
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    function Harness() {
+      const q = useGroupChats()
+      return (
+        <div data-testid="count">{q.isSuccess ? q.data.items.length : 0}</div>
+      )
+    }
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <Harness />
+      </QueryClientProvider>
+    ))
+    await waitFor(() => {
+      expect(screen.getByTestId("count").textContent).toBe("60")
     })
   })
 })

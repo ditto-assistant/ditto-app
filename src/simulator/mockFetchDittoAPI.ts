@@ -4268,10 +4268,26 @@ const handleSimulatorRequest = (
     groupChatPath.startsWith("/api/v5/group-chats/")
   ) {
     if (method === "GET" && groupChatPath === "/api/v5/group-chats") {
+      const qs = path.includes("?") ? path.slice(path.indexOf("?") + 1) : ""
+      const params = new URLSearchParams(qs)
+      const parsedLimit = Number.parseInt(params.get("limit") ?? "50", 10)
+      const limit =
+        Number.isFinite(parsedLimit) && parsedLimit > 0
+          ? Math.min(parsedLimit, 100)
+          : 50
+      const cursor = params.get("cursor") ?? ""
+      let start = 0
+      if (cursor) {
+        const idx = simulatorGroupChats.findIndex((gc) => gc.id === cursor)
+        start = idx >= 0 ? idx + 1 : simulatorGroupChats.length
+      }
+      const slice = simulatorGroupChats.slice(start, start + limit)
+      const hasMore = start + limit < simulatorGroupChats.length
+      const nextCursor = hasMore ? (slice[slice.length - 1]?.id ?? "") : ""
       return {
         handled: true,
         status: 200,
-        body: { items: simulatorGroupChats },
+        body: { items: slice, nextCursor },
       }
     }
     if (method === "POST" && groupChatPath === "/api/v5/group-chats") {
