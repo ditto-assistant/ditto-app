@@ -1,4 +1,9 @@
-import { isInferenceSession, isMCPSession, type Session } from "@/api/sessions"
+import {
+  isInferenceSession,
+  isMCPSession,
+  isSearchCardSession,
+  type Session,
+} from "@/api/sessions"
 
 /**
  * One of an agent's other chats, drawn as a pill in its main chat at the time
@@ -24,9 +29,13 @@ export function isFoldedChat(thread: Session): boolean {
   return (
     thread.threadKind === "normal" &&
     thread.type === "chat" &&
+    thread.visibility !== "private" &&
     PILL_STATUSES.has(thread.status) &&
     !isMCPSession(thread) &&
-    !isInferenceSession(thread)
+    !isInferenceSession(thread) &&
+    !thread.metadata?.codeTask &&
+    !thread.metadata?.remoteControl &&
+    !isSearchCardSession(thread)
   )
 }
 
