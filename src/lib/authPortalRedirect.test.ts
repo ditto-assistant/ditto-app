@@ -75,16 +75,17 @@ describe("authPortalRedirect", () => {
     expect(safeAppReturnPath("/ok\r\nSet-Cookie: bad=1")).toBe("/")
   })
 
-  it("builds portal login and signup URLs preserving appReturn and add flag", () => {
+  it("builds portal login and signup URLs preserving appReturn, add, and method", () => {
     expect(
       buildAuthPortalLoginURL({
         authOrigin: "https://auth.heyditto.ai",
         pathname: "/signup",
         appReturn: "/device?intent=claude",
         add: true,
+        method: "email",
       })
     ).toBe(
-      "https://auth.heyditto.ai/signup?appReturn=%2Fdevice%3Fintent%3Dclaude&add=1"
+      "https://auth.heyditto.ai/signup?appReturn=%2Fdevice%3Fintent%3Dclaude&add=1&method=email"
     )
   })
 

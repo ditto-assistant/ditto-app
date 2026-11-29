@@ -18,6 +18,10 @@ import { withActionCodeSettingsFallback } from "@/lib/authActionCodeSettings"
 import { mapCredentialError } from "@/lib/authCredentials"
 import { SETUP_EMAIL_STEP } from "@/lib/conversationalOnboarding"
 import {
+  readOnboardingEmail,
+  rememberOnboardingEmail,
+} from "@/lib/onboardingLocalState"
+import {
   useSetupSteps,
   useSetupStepsReady,
 } from "./conversationalOnboardingState"
@@ -134,7 +138,11 @@ export function useSetupEmailStep(): SetupEmailStepState {
 
   const holding = createMemo(() => pending() || awaiting())
 
-  const completedEmail = createMemo(() => submittedEmail() ?? persistedEmail())
+  const completedEmail = createMemo(
+    () =>
+      submittedEmail() ??
+      (persistedEmail() || readOnboardingEmail(user()?.uid ?? ""))
+  )
 
   const showCompleted = createMemo(() => {
     if (submittedEmail() !== null) return true
@@ -164,6 +172,7 @@ export function useSetupEmailStep(): SetupEmailStepState {
       )
       if (user()?.uid !== submitUID || activeSubmitId !== runId) return
       setSubmittedEmail(trimmed)
+      rememberOnboardingEmail(submitUID, trimmed)
       void patch
         .mutate({ steps: { [SETUP_EMAIL_STEP]: "completed" } })
         .catch(() => undefined)

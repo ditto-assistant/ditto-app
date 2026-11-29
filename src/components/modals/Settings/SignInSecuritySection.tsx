@@ -861,39 +861,48 @@ export const SignInSecuritySection: Component<{
                         change.
                       </T>
                     </p>
-                    <PasswordInput
-                      id="reauth-current-password"
-                      label={t(msg("Current password"))}
-                      placeholder={t(msg("Your current password"))}
-                      value={reauthPassword()}
-                      onInput={(e) => setReauthPassword(e.currentTarget.value)}
-                      showPassword={showCurrent()}
-                      togglePasswordVisibility={() =>
-                        setShowCurrent(!showCurrent())
-                      }
-                      autoComplete="current-password"
-                      required
-                    />
-                    <div class="flex flex-wrap gap-2">
-                      <Button
-                        type="button"
-                        size="sm"
-                        class="min-h-11"
-                        disabled={!reauthPassword()}
-                        onClick={confirmReauth}
-                      >
-                        <T>Continue</T>
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        class="min-h-11"
-                        onClick={cancelReauth}
-                      >
-                        <T>Not now</T>
-                      </Button>
-                    </div>
+                    <form
+                      class="space-y-2"
+                      onSubmit={(e) => {
+                        e.preventDefault()
+                        confirmReauth()
+                      }}
+                    >
+                      <PasswordInput
+                        id="reauth-current-password"
+                        label={t(msg("Current password"))}
+                        placeholder={t(msg("Your current password"))}
+                        value={reauthPassword()}
+                        onInput={(e) =>
+                          setReauthPassword(e.currentTarget.value)
+                        }
+                        showPassword={showCurrent()}
+                        togglePasswordVisibility={() =>
+                          setShowCurrent(!showCurrent())
+                        }
+                        autoComplete="current-password"
+                        required
+                      />
+                      <div class="flex flex-wrap gap-2">
+                        <Button
+                          type="submit"
+                          size="sm"
+                          class="min-h-11"
+                          disabled={!reauthPassword()}
+                        >
+                          <T>Continue</T>
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          class="min-h-11"
+                          onClick={cancelReauth}
+                        >
+                          <T>Not now</T>
+                        </Button>
+                      </div>
+                    </form>
                   </Show>
                 </div>
               )

@@ -671,6 +671,7 @@ const LoginForm = (props: LoginFormProps) => {
           return
         }
         if (canAccessAuthenticatedRoutes(authUser())) {
+          portalRedirectChecked = false
           return
         }
         const params = new URLSearchParams(search)
@@ -681,6 +682,7 @@ const LoginForm = (props: LoginFormProps) => {
             pathname,
             appReturn: redirectTo(),
             add: params.get("add") === "1",
+            method: params.get("method") === "email" ? "email" : undefined,
           })
         )
       })

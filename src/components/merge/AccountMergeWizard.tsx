@@ -645,7 +645,7 @@ export function AccountMergeWizard(props: {
       setRunNotice(noticeFor(blocked))
       return
     }
-    const deleted = sourceLabel() || sourceName()
+    const deleted = sourceName() || sourceLabel()
     // With only this account here the run only asks the other account (even
     // a retry of an earlier request, which waits for its approval again);
     // nothing is deleted until it approves, so say that rather than

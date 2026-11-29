@@ -81,11 +81,13 @@ export function buildAuthPortalLoginURL(options: {
   pathname: string
   appReturn?: string
   add?: boolean
+  method?: "email"
 }): string {
   const path = options.pathname.startsWith("/signup") ? "/signup" : "/login"
   const url = new URL(path, options.authOrigin)
   url.searchParams.set("appReturn", safeAppReturnPath(options.appReturn))
   if (options.add) url.searchParams.set("add", "1")
+  if (options.method === "email") url.searchParams.set("method", "email")
   return url.href
 }
 
@@ -111,11 +113,16 @@ export function shouldRedirectToAuthPortal(options: {
   return true
 }
 
+const CONFIG_FETCH_TIMEOUT_MS = 4_000
+
 async function loadAuthPortalConfig(base: string): Promise<boolean> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), CONFIG_FETCH_TIMEOUT_MS)
   try {
     const response = await fetch(`${base}/api/v5/auth/portal-config`, {
       headers: { Accept: "application/json" },
       cache: "no-store",
+      signal: controller.signal,
     })
     if (!response.ok) return false
     const body = (await response.json().catch(() => null)) as {
@@ -124,6 +131,8 @@ async function loadAuthPortalConfig(base: string): Promise<boolean> {
     return body?.webAuthPortalRedirect === true
   } catch {
     return false
+  } finally {
+    clearTimeout(timer)
   }
 }
 

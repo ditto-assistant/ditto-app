@@ -129,6 +129,19 @@ export function wireAuthLoginForm(form: HTMLFormElement): () => void {
     "[data-auth-reset-cancel]"
   )
 
+  try {
+    const url = new URL(window.location.href)
+    if (url.searchParams.get("method") === "email") {
+      if (url.pathname.startsWith("/signup")) {
+        const signupDetails = form.querySelector<HTMLDetailsElement>("details")
+        if (signupDetails) signupDetails.open = true
+      }
+      emailInput?.focus()
+    }
+  } catch {
+    // Ignore non-standard synthetic locations.
+  }
+
   const formFields = () => {
     const fields = new FormData(form)
     if (form.dataset.authApiUrl) fields.set("apiURL", form.dataset.authApiUrl)
@@ -375,12 +388,21 @@ export function wireAuthLoginForm(form: HTMLFormElement): () => void {
           )
           pendingIncomingEmailLinkHref = null
         } catch (error) {
-          if (emailLinkPanel) {
-            emailLinkPanel.hidden = false
-            if (emailLinkInput && !emailLinkInput.value) {
-              emailLinkInput.value = storedEmail
+          const code =
+            error && typeof error === "object" && "code" in error
+              ? String((error as { code?: unknown }).code)
+              : ""
+          if (code === "auth/invalid-email") {
+            if (emailLinkPanel) {
+              emailLinkPanel.hidden = false
+              if (emailLinkInput && !emailLinkInput.value) {
+                emailLinkInput.value = storedEmail
+              }
+              emailLinkInput?.focus()
             }
-            emailLinkInput?.focus()
+          } else {
+            pendingIncomingEmailLinkHref = null
+            if (emailLinkPanel) emailLinkPanel.hidden = true
           }
           throw error
         }

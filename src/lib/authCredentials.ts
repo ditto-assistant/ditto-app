@@ -409,7 +409,7 @@ async function reauthenticateBittensorWallet(user: User): Promise<void> {
     } catch (error) {
       if (error instanceof ActiveAccountChangedError) throw error
       assertStillActive()
-      verified = null
+      throw error
     }
   }
 

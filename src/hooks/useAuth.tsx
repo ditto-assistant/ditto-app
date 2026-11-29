@@ -311,8 +311,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
             if (
               storedAccount &&
               (!storedAccount.uid || storedAccount.uid === firebaseUser.uid) &&
-              firebaseUser.email &&
-              firebaseUser.email !== (storedEmail ?? "")
+              (firebaseUser.email ?? "") !== (storedEmail ?? "")
             ) {
               void reconcileChangedEmail(firebaseUser)
             }
@@ -826,7 +825,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
       setUser(current, { force: true })
       const storedEmail = account?.email ?? null
       syncActiveAccountSession(current, accountID)
-      if (account && current.email && current.email !== (storedEmail ?? "")) {
+      if (account && (current.email ?? "") !== (storedEmail ?? "")) {
         void reconcileChangedEmail(current)
       }
       return
