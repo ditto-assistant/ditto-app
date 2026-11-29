@@ -2,11 +2,14 @@
 
 ## Temporary CI cost pause (DITTO-843)
 
-Automatic validation is paused; retained workflows have `.yml.disabled`
-extensions. Run the affected lint/tests locally (or on an Omni Aura Boat
-sandbox) and record their scope/results in the PR. Keep Ditto Review and
-user-visible manual QA. Do not routinely substitute Depot preflights for the
-paused jobs. See
+Heavy automatic validation (unit tests, simulators, native mobile, knip,
+faircopy) remains paused; retained full workflows have `.yml.disabled`
+extensions. A minimal Depot fast gate (`.depot/workflows/ci-fast.yml` —
+`oxfmt --check`, `oxlint`, `tsgo` on one 2-vCPU runner) runs automatically on
+PRs to keep the core static baseline green. Run the affected unit/contract
+tests on an Omni Aura Boat sandbox and record their scope/results in the PR.
+Keep Ditto Review and user-visible manual QA. Do not routinely substitute Depot
+preflights for the paused heavy jobs. See
 [the canonical cost audit and pause policy](https://github.com/ditto-assistant/backend/blob/main/docs/ci-cost-pause.md).
 Keep preview, release, migration-numbering and cleanup workflows active.
 
