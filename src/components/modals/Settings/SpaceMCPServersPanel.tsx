@@ -217,7 +217,10 @@ export function SpaceMCPServersPanel(props: { appId: Accessor<string> }) {
   const visible = createMemo(
     () =>
       props.appId().length > 0 &&
-      (sharedServers().length > 0 || canShare() || listQuery.isPending)
+      (sharedServers().length > 0 ||
+        canShare() ||
+        listQuery.isPending ||
+        listQuery.isError)
   )
 
   const handleShare = () => {
@@ -302,29 +305,38 @@ export function SpaceMCPServersPanel(props: { appId: Accessor<string> }) {
           }
         >
           <Show
-            when={sharedServers().length > 0}
+            when={!listQuery.isError || sharedServers().length > 0}
             fallback={
-              <p class="text-sm text-muted-foreground">
-                <T>No custom MCP connections shared with this Space yet.</T>
+              <p class="text-sm text-destructive">
+                <T>Could not load shared MCP connections.</T>
               </p>
             }
           >
-            <ul
-              class="space-y-2"
-              aria-label={t(msg("Shared MCP connections"))}
-              data-testid="space-mcp-servers-list"
+            <Show
+              when={sharedServers().length > 0}
+              fallback={
+                <p class="text-sm text-muted-foreground">
+                  <T>No custom MCP connections shared with this Space yet.</T>
+                </p>
+              }
             >
-              <For each={sharedServers()} keyed={(item) => item.grantId}>
-                {(server) => (
-                  <SpaceMCPServerRow
-                    appId={props.appId}
-                    server={server()}
-                    revoking={revokeMutation.isPending}
-                    onRevoke={confirmRevoke}
-                  />
-                )}
-              </For>
-            </ul>
+              <ul
+                class="space-y-2"
+                aria-label={t(msg("Shared MCP connections"))}
+                data-testid="space-mcp-servers-list"
+              >
+                <For each={sharedServers()} keyed={(item) => item.grantId}>
+                  {(server) => (
+                    <SpaceMCPServerRow
+                      appId={props.appId}
+                      server={server()}
+                      revoking={revokeMutation.isPending}
+                      onRevoke={confirmRevoke}
+                    />
+                  )}
+                </For>
+              </ul>
+            </Show>
           </Show>
         </Show>
       </SettingsGroup>

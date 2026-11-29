@@ -151,9 +151,27 @@ function spaceMemberForMcp(
   }
   const actingUid = text(headers?.[SIMULATOR_UID_HEADER]) || SIMULATOR_USER_ID
   if (actingUid !== SIMULATOR_USER_ID) {
+    if (app.companyId) {
+      const companyMember = (workspace.members[app.companyId] ?? []).find(
+        (m) => m.userUid === actingUid
+      )
+      if (companyMember) {
+        return {
+          app,
+          uid: actingUid,
+          canManage:
+            companyMember.role === "owner" || companyMember.role === "admin",
+        }
+      }
+    }
     const shares = workspace.graphShares[app.appID] ?? []
     const isSharedMember = shares.some(
-      (s) => s.subjectType === "user" && s.subjectId === actingUid
+      (s) =>
+        (s.subjectType === "user" && s.subjectId === actingUid) ||
+        (s.subjectType === "company" &&
+          (workspace.members[s.subjectId] ?? []).some(
+            (m) => m.userUid === actingUid
+          ))
     )
     if (!isSharedMember) {
       return { error: failure(404, "Space not found") }
@@ -746,7 +764,20 @@ export const workspaceGraphRoutes: SimulatorRoute[] = [
       const appId = access.app.appID
       const list = simSpaceMcpServers.get(appId) ?? []
       const existing = list.find((s) => s.serverId === serverId)
-      if (existing) return { server: { ...existing } }
+      if (existing) {
+        if (existing.ownerUid !== access.uid) {
+          return failure(
+            403,
+            "Only the owner of this MCP connection can share it"
+          )
+        }
+        return {
+          server: {
+            ...existing,
+            canRevoke: access.canManage && existing.ownerUid === access.uid,
+          },
+        }
+      }
       const created = {
         grantId: `sim-mcp-grant-${nextWorkspaceId()}`,
         spaceAppId: appId,
