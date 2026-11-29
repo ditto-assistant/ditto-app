@@ -312,7 +312,12 @@ describe("live controls on Pixel", () => {
     expect(
       screen.getByTestId("pixel-live-controls").querySelectorAll("button")
     ).toHaveLength(3)
-    fireEvent.click(screen.getByRole("button", { name: "Expand live mode" }))
+    // Its accessible name carries the visible status, then the action.
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /^Listening\.\.\..*Expand live mode$/,
+      })
+    )
     flush()
     expect(mocks.setLiveView).toHaveBeenCalledWith("expanded")
     expect(screen.queryByTestId("pixel-live-controls")).not.toBeInTheDocument()

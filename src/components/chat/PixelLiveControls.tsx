@@ -66,7 +66,6 @@ export function PixelLiveControls(props: {
         type="button"
         class="pixel-live-status"
         onClick={() => returnToCall()}
-        aria-label={t(msg("Expand live mode"))}
       >
         <span class="pixel-live-dot" aria-hidden="true" />
         <span
@@ -88,6 +87,9 @@ export function PixelLiveControls(props: {
             </>
           )}
         </Show>
+        {/* No aria-label: the name is the visible status and timer plus the
+          action, so a screen reader hears what is on screen. */}
+        <span class="sr-only"> {t(msg("Expand live mode"))}</span>
         <Maximize2 class="pixel-live-expand-glyph" aria-hidden="true" />
       </button>
       <Show
