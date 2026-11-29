@@ -12,6 +12,7 @@ import {
   setGraphSubjectTextEncryption,
   unsealGraphEncryption,
 } from "@/api/memoryEncryption"
+import type { WalletUnlockProof } from "@/api/secrets"
 import { memoryEncryptionErrorMessage } from "@/api/memoryEncryptionErrors"
 import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
@@ -77,11 +78,20 @@ function useEncryptionMutation<TVars extends { kgID: string }>(
   }))
 }
 
+export type GraphEncryptionUnlockVars =
+  | { kgID: string; passphrase: string; walletProof?: never }
+  | { kgID: string; walletProof: WalletUnlockProof; passphrase?: never }
+
 export function useEnrolGraphEncryption() {
   const t = useT()
   return useEncryptionMutation(
-    (vars: { kgID: string; passphrase: string }) =>
-      enrolGraphEncryption(vars.kgID, vars.passphrase),
+    (vars: GraphEncryptionUnlockVars) =>
+      enrolGraphEncryption(
+        vars.kgID,
+        vars.walletProof
+          ? { walletProof: vars.walletProof }
+          : { passphrase: vars.passphrase ?? "" }
+      ),
     () => t(msg("Encryption is on for this graph"))
   )
 }
@@ -89,8 +99,13 @@ export function useEnrolGraphEncryption() {
 export function useEnableGraphEncryption() {
   const t = useT()
   return useEncryptionMutation(
-    (vars: { kgID: string; passphrase: string }) =>
-      enableGraphEncryption(vars.kgID, vars.passphrase),
+    (vars: GraphEncryptionUnlockVars) =>
+      enableGraphEncryption(
+        vars.kgID,
+        vars.walletProof
+          ? { walletProof: vars.walletProof }
+          : { passphrase: vars.passphrase ?? "" }
+      ),
     () => t(msg("Encryption started. You can keep using this Memory."))
   )
 }

@@ -8,6 +8,7 @@ import {
   Switch,
 } from "solid-js"
 import { useAuth } from "@/hooks/useAuth"
+import { useBittensorSignInIdentities } from "@/hooks/useBittensorSignIn"
 import {
   secretFormRequest,
   setSecretFormRequest,
@@ -47,6 +48,7 @@ import SecretFormDialog from "./secrets/SecretFormDialog"
 import RenameSecretDialog from "./secrets/RenameSecretDialog"
 import SecretsList from "./secrets/SecretsList"
 import VaultSetupCard from "./secrets/VaultSetupCard"
+import WalletVaultSetupCard from "./secrets/WalletVaultSetupCard"
 import DestroyVaultDialog, {
   type VaultDestructionBlock,
 } from "./secrets/DestroyVaultDialog"
@@ -63,9 +65,11 @@ const SecretsTabContent: Component = () => {
   const { user } = useAuth()
   const t = useT()
   const keyringQuery = useSecretsKeyring()
+  const walletIdentities = useBittensorSignInIdentities()
   const secretsQuery = useSecretsList()
   const deleteSecret = useDeleteSecret()
   const destroyVault = useDestroyVault()
+  const [preferPassphraseSetup, setPreferPassphraseSetup] = createSignal(false)
 
   const [formOpen, setFormOpen] = createSignal(false)
   const [initialProvider, setInitialProvider] = createSignal<"discord">()
@@ -160,14 +164,51 @@ const SecretsTabContent: Component = () => {
 
       <Switch>
         <Match when={setupActive() || configured() === false}>
-          <VaultSetupCard
-            onSetupStarted={() => setSetupActive(true)}
-            onSetupFailed={() => setSetupActive(false)}
-            onCreated={() => {
-              setSetupActive(false)
-              void keyringQuery.refetch()
-            }}
-          />
+          <Show
+            when={
+              walletIdentities.identities().length > 0 &&
+              !preferPassphraseSetup()
+            }
+            fallback={
+              <div class="space-y-2">
+                <VaultSetupCard
+                  onSetupStarted={() => setSetupActive(true)}
+                  onSetupFailed={() => setSetupActive(false)}
+                  onCreated={() => {
+                    setSetupActive(false)
+                    void keyringQuery.refetch()
+                  }}
+                />
+                <Show
+                  when={
+                    walletIdentities.identities().length > 0 && !setupActive()
+                  }
+                >
+                  <div class="mx-auto max-w-lg text-center">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setPreferPassphraseSetup(false)}
+                    >
+                      <T>Use your TAO wallet instead</T>
+                    </Button>
+                  </div>
+                </Show>
+              </div>
+            }
+          >
+            <WalletVaultSetupCard
+              identities={walletIdentities.identities()}
+              onSetupStarted={() => setSetupActive(true)}
+              onSetupFailed={() => setSetupActive(false)}
+              onUsePassphrase={() => setPreferPassphraseSetup(true)}
+              onCreated={() => {
+                setSetupActive(false)
+                void keyringQuery.refetch()
+              }}
+            />
+          </Show>
         </Match>
         <Match when={keyringQuery.isError}>
           <ErrorState

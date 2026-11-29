@@ -44,14 +44,47 @@ export function getSecretsVocabulary(): Promise<Result<SecretsVocabulary>> {
 
 // --- Keyring ----------------------------------------------------------------
 
+export const WalletUnlockModeSchema = z.enum([
+  "ed25519_hkdf",
+  "wallet_challenge",
+])
+export type WalletUnlockMode = z.infer<typeof WalletUnlockModeSchema>
+
+export interface WalletUnlockProof {
+  challengeId: string
+  signature: string
+}
+
+export const KeyringWalletSchema = z.object({
+  mode: WalletUnlockModeSchema,
+  address: z.string().min(1),
+  publicKey: z.string().min(1),
+  cryptoType: z.enum(["sr25519", "ed25519"]),
+})
+export type KeyringWallet = z.infer<typeof KeyringWalletSchema>
+
 export const KeyringSchema = z.object({
   configured: z.boolean(),
   /** False when the vault is sealed: no server wrapping, so no 3am workflow. */
   unattendedAvailable: z.boolean(),
   rotatedAt: z.string().optional().nullable(),
   envTag: z.string().optional(),
+  hasPassphrase: z.boolean().optional(),
+  wallet: KeyringWalletSchema.optional(),
 })
 export type Keyring = z.infer<typeof KeyringSchema>
+
+export const VerifyWalletUnlockResponseSchema = z.object({
+  unlocked: z.boolean(),
+  mode: WalletUnlockModeSchema,
+  address: z.string().min(1),
+  cryptoType: z.enum(["sr25519", "ed25519"]),
+  verifiedAt: z.string(),
+  graphKeyOpened: z.boolean(),
+})
+export type VerifyWalletUnlockResponse = z.infer<
+  typeof VerifyWalletUnlockResponseSchema
+>
 
 export const SetupKeyringResponseSchema = z.object({
   recoveryCode: z.string(),
@@ -96,6 +129,47 @@ export function setupKeyring(
     method: "POST",
     body: { passphrase },
   })
+}
+
+export interface SetupWalletKeyringInput {
+  challengeId: string
+  signature: string
+  mode?: WalletUnlockMode
+  confirmSignature?: string
+}
+
+/**
+ * First-time vault setup backed by a linked Bittensor coldkey. Returns the
+ * one-time recovery code shown exactly once.
+ */
+export function setupKeyringWithWallet(
+  input: SetupWalletKeyringInput
+): Promise<Result<SetupKeyringResponse>> {
+  return fetchDittoAPI(
+    "/api/v5/secrets/keyring/wallet",
+    SetupKeyringResponseSchema,
+    {
+      method: "POST",
+      body: input,
+    }
+  )
+}
+
+/**
+ * Verifies a live Bittensor wallet unlock round-trip against the vault DEK
+ * and any enrolled main memory graph key. Returns no key material.
+ */
+export function verifyWalletVaultUnlock(
+  walletProof: WalletUnlockProof
+): Promise<Result<VerifyWalletUnlockResponse>> {
+  return fetchDittoAPI(
+    "/api/v5/secrets/keyring/wallet/unlock",
+    VerifyWalletUnlockResponseSchema,
+    {
+      method: "POST",
+      body: { walletProof },
+    }
+  )
 }
 
 export function rotatePassphrase(

@@ -19,12 +19,36 @@ const [server, setServer] = createSignal<GraphEncryption | undefined>()
 const mocks = vi.hoisted(() => ({
   enable: vi.fn().mockResolvedValue(undefined),
   setup: vi.fn(),
+  setupWallet: vi.fn(),
+  verifyWallet: vi.fn().mockResolvedValue({
+    unlocked: true,
+    mode: "wallet_challenge",
+    address: "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY",
+    cryptoType: "sr25519",
+    verifiedAt: "2026-11-29T20:00:00Z",
+    graphKeyOpened: true,
+  }),
+  identities: [] as Array<{
+    id: string
+    address: string
+    publicKey: string
+    cryptoType: string
+    kind: string
+    createdAt: string
+  }>,
   invalidate: vi.fn(),
   unseal: vi.fn(),
   confirm: vi.fn(),
   refetch: vi.fn(),
   error: false,
   pending: false,
+}))
+vi.mock("@/hooks/useBittensorSignIn", () => ({
+  useBittensorSignInIdentities: () => ({
+    identities: () => mocks.identities,
+    isPending: () => false,
+  }),
+  useInjectedBittensorWallets: () => () => [],
 }))
 vi.mock("@/hooks/useMemoryEncryption", () => ({
   useGraphEncryption: () => ({
@@ -50,6 +74,14 @@ vi.mock("@/hooks/useMemoryEncryption", () => ({
 }))
 vi.mock("@/hooks/useSecrets", () => ({
   useSetupVault: () => ({ mutate: mocks.setup, isPending: false }),
+  useSetupVaultWithWallet: () => ({
+    mutate: mocks.setupWallet,
+    isPending: false,
+  }),
+  useVerifyWalletVaultUnlock: () => ({
+    mutate: mocks.verifyWallet,
+    isPending: false,
+  }),
 }))
 vi.mock("@/hooks/useConfirmationDialog", () => ({
   useConfirmationDialog: () => ({ showConfirmationDialog: mocks.confirm }),
@@ -126,9 +158,12 @@ afterEach(() => {
   flush()
   mocks.error = false
   mocks.pending = false
+  mocks.identities = []
   for (const f of [
     mocks.enable,
     mocks.setup,
+    mocks.setupWallet,
+    mocks.verifyWallet,
     mocks.invalidate,
     mocks.unseal,
     mocks.confirm,
@@ -136,6 +171,14 @@ afterEach(() => {
   ])
     f.mockReset()
   mocks.enable.mockResolvedValue(undefined)
+  mocks.verifyWallet.mockResolvedValue({
+    unlocked: true,
+    mode: "wallet_challenge",
+    address: "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY",
+    cryptoType: "sr25519",
+    verifiedAt: "2026-11-29T20:00:00Z",
+    graphKeyOpened: true,
+  })
 })
 
 describe("one Memory encryption flow", async () => {
@@ -459,5 +502,60 @@ describe("truthful completion", async () => {
     typePass()
     confirm()
     expect(mocks.enable).toHaveBeenCalledOnce()
+  })
+
+  it("offers TAO wallet setup for linked coldkey users and allows switching to passphrase", async () => {
+    mocks.identities = [
+      {
+        id: "tao-1",
+        address: "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY",
+        publicKey: `0x${"11".repeat(32)}`,
+        cryptoType: "sr25519",
+        kind: "sign-in",
+        createdAt: "2026-11-29T00:00:00Z",
+      },
+    ]
+    setServer(
+      graph({
+        vaultConfigured: false,
+        canEnableEncryption: false,
+        enableBlockedReason: "vault_not_configured",
+      })
+    )
+    flush()
+    mount()
+    begin()
+    expect(screen.getByTestId("wallet-vault-setup-card")).toBeTruthy()
+    expect(screen.getByTestId("wallet-vault-mode-badge").textContent).toContain(
+      "SR25519 wallet challenge"
+    )
+    // User can still switch to passphrase setup if they prefer.
+    fireEvent.click(screen.getByTestId("wallet-vault-switch-passphrase"))
+    flush()
+    expect(screen.getByLabelText("Choose a passphrase")).toBeTruthy()
+  })
+
+  it("shows TAO wallet unlock status and verify action on an encrypted wallet-backed graph", async () => {
+    setServer(
+      graph({
+        enrolled: true,
+        subjectTextMode: "encrypted",
+        embeddingMode: "encrypted",
+        backfillState: "done",
+        walletUnlockMode: "wallet_challenge",
+        walletAddress: "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY",
+        walletCryptoType: "sr25519",
+      })
+    )
+    flush()
+    mount()
+    const statusBox = screen.getByTestId("memory-encryption-wallet-status")
+    expect(statusBox.textContent).toContain("Protected by TAO wallet")
+    expect(statusBox.textContent).toContain("SR25519 wallet challenge")
+    fireEvent.click(screen.getByTestId("memory-encryption-verify-wallet-open"))
+    flush()
+    expect(
+      screen.getByTestId("memory-encryption-verify-wallet-prompt")
+    ).toBeTruthy()
   })
 })

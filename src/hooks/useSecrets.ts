@@ -27,9 +27,14 @@ import {
   SecretMetadataSchema,
   SecretsVocabularySchema,
   setupKeyring,
+  setupKeyringWithWallet,
   type SetupKeyringResponse,
+  type SetupWalletKeyringInput,
   type UnlockInput,
   unlockSecrets,
+  verifyWalletVaultUnlock,
+  type VerifyWalletUnlockResponse,
+  type WalletUnlockProof,
 } from "@/api/secrets"
 import { toast } from "@/lib/toast"
 import { useAuth } from "@/hooks/useAuth"
@@ -158,6 +163,42 @@ export function useSetupVault() {
     onError: (error: Error) =>
       toast.error(error.message || t(msg("Couldn't create your vault"))),
   }))
+}
+
+export function useSetupVaultWithWallet() {
+  const t = useT()
+  const queryClient = useQueryClient()
+  const invalidate = useInvalidateSecrets()
+  return useMutation<SetupKeyringResponse, Error, SetupWalletKeyringInput>(
+    () => ({
+      mutationFn: async (input) => {
+        const result = await setupKeyringWithWallet(input)
+        if (result.err) throw result.err
+        return result.ok
+      },
+      onSuccess: () => {
+        invalidate()
+        void queryClient.invalidateQueries({ queryKey: ["graphEncryption"] })
+        toast.success(t(msg("TAO wallet vault created")))
+      },
+    })
+  )
+}
+
+export function useVerifyWalletVaultUnlock() {
+  const t = useT()
+  return useMutation<VerifyWalletUnlockResponse, Error, WalletUnlockProof>(
+    () => ({
+      mutationFn: async (walletProof) => {
+        const result = await verifyWalletVaultUnlock(walletProof)
+        if (result.err) throw result.err
+        return result.ok
+      },
+      onSuccess: () => {
+        toast.success(t(msg("TAO wallet unlock verified")))
+      },
+    })
+  )
 }
 
 export function useRotatePassphrase() {

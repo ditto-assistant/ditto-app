@@ -246,10 +246,29 @@ const seedGrants = (): Grant[] => {
   ]
 }
 
+type SimulatorVaultWallet = {
+  mode: "ed25519_hkdf" | "wallet_challenge"
+  address: string
+  publicKey: string
+  cryptoType: "sr25519" | "ed25519"
+}
+
+type SimulatorWalletChallenge = {
+  challengeId: string
+  address: string
+  cryptoType: "sr25519" | "ed25519"
+  purpose: string
+  message: string
+  mode?: "ed25519_hkdf" | "wallet_challenge"
+  consumed: boolean
+}
+
 type Vault = {
   configured: boolean
   /** null: the seeded vault, which accepts any non-empty passphrase. */
   passphrase: string | null
+  hasPassphrase: boolean
+  wallet: SimulatorVaultWallet | null
   recoveryCode: string | null
   rotatedAt: string | null
   entries: VaultEntry[]
@@ -260,6 +279,8 @@ type Vault = {
 const initialVault = (): Vault => ({
   configured: !isNewUserScenario(),
   passphrase: null,
+  hasPassphrase: !isNewUserScenario(),
+  wallet: null,
   recoveryCode: null,
   rotatedAt: isNewUserScenario() ? null : "2026-08-12T17:38:00.000Z",
   entries: isNewUserScenario() ? [] : seedEntries(),
@@ -270,12 +291,166 @@ const initialVault = (): Vault => ({
 let vault = initialVault()
 let grantCounter = 2
 let recoveryCounter = 0
+let challengeCounter = 0
+const walletChallenges = new Map<string, SimulatorWalletChallenge>()
 
 /** Test hook: return the vault to its first-load state. */
 export function resetSimulatorVault(): void {
   vault = initialVault()
   grantCounter = 2
   recoveryCounter = 0
+  challengeCounter = 0
+  walletChallenges.clear()
+}
+
+export function createSimulatorWalletChallenge(input: {
+  address: string
+  cryptoType: "sr25519" | "ed25519"
+  purpose: string
+}): {
+  challengeId: string
+  message: string
+  expiresAt: string
+  mode?: "ed25519_hkdf" | "wallet_challenge"
+} {
+  challengeCounter += 1
+  const challengeId = `00000000-0000-4000-8000-${String(challengeCounter).padStart(12, "0")}`
+  const mode: "ed25519_hkdf" | "wallet_challenge" | undefined =
+    input.purpose === "vault-setup"
+      ? input.cryptoType === "ed25519"
+        ? "ed25519_hkdf"
+        : "wallet_challenge"
+      : input.purpose === "vault-unlock"
+        ? (vault.wallet?.mode ??
+          (input.cryptoType === "ed25519"
+            ? "ed25519_hkdf"
+            : "wallet_challenge"))
+        : undefined
+  const message =
+    mode === "ed25519_hkdf"
+      ? `Unlock encrypted Ditto vault (simulator.heyditto.ai) | purpose: vault-key-derivation-v1 | account: sim-user | address: ${input.address} | salt: 0123456789abcdef0123456789abcdef | no transaction, no fee`
+      : `Unlock encrypted Ditto vault for account sim-user on simulator.heyditto.ai | purpose: ${input.purpose} | address: ${input.address} | nonce: sim-${challengeCounter} | no transaction, no fee`
+  walletChallenges.set(challengeId, {
+    challengeId,
+    address: input.address,
+    cryptoType: input.cryptoType,
+    purpose: input.purpose,
+    message,
+    mode,
+    consumed: false,
+  })
+  return {
+    challengeId,
+    message,
+    expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+    ...(mode ? { mode } : {}),
+  }
+}
+
+function consumeSimulatorWalletChallenge(
+  challengeId: string,
+  signature: string,
+  wantPurpose: string
+):
+  | { ok: SimulatorWalletChallenge; err?: never }
+  | { ok?: never; err: ReturnType<typeof reply> } {
+  if (!/^0x[0-9a-fA-F]{128}$/.test(signature.trim())) {
+    return {
+      err: reply(
+        {
+          code: "bittensor_signature_malformed",
+          message: "The signature isn't a valid 64-byte hex signature.",
+          status: 400,
+        },
+        400
+      ),
+    }
+  }
+  const ch = walletChallenges.get(challengeId)
+  if (!ch || ch.consumed) {
+    return {
+      err: reply(
+        {
+          code: "bittensor_challenge_expired",
+          message: "This wallet request expired or was already used.",
+          status: 410,
+        },
+        410
+      ),
+    }
+  }
+  if (ch.purpose !== wantPurpose) {
+    return {
+      err: reply(
+        {
+          code: "invalid_request",
+          message: "Wrong challenge purpose.",
+          status: 400,
+        },
+        400
+      ),
+    }
+  }
+  if (signature.toLowerCase().endsWith("dead")) {
+    return {
+      err: reply(
+        {
+          code: "bittensor_signature_invalid",
+          message: "The wallet signature doesn't match this request.",
+          status: 403,
+        },
+        403
+      ),
+    }
+  }
+  ch.consumed = true
+  return { ok: ch }
+}
+
+export const simulatorVaultWallet = () => vault.wallet
+
+export function simulatorVerifyWalletProof(proof?: {
+  challengeId?: string
+  signature?: string
+}): { ok: true } | { ok: false; status: number; code: string; detail: string } {
+  if (!vault.configured || !vault.wallet) {
+    return {
+      ok: false,
+      status: 409,
+      code: "wallet_not_configured",
+      detail: "This vault uses a passphrase rather than a Bittensor wallet.",
+    }
+  }
+  const consumed = consumeSimulatorWalletChallenge(
+    str(proof?.challengeId),
+    str(proof?.signature),
+    "vault-unlock"
+  )
+  if (consumed.err) {
+    const body = consumed.err.body as {
+      code?: string
+      message?: string
+      status?: number
+    }
+    return {
+      ok: false,
+      status: consumed.err.status,
+      code: body.code ?? "bittensor_signature_invalid",
+      detail: body.message ?? "Wallet signature verification failed.",
+    }
+  }
+  if (
+    consumed.ok.address !== vault.wallet.address ||
+    consumed.ok.cryptoType !== vault.wallet.cryptoType
+  ) {
+    return {
+      ok: false,
+      status: 403,
+      code: "wallet_mismatch",
+      detail: "That coldkey doesn't match the wallet protecting your vault.",
+    }
+  }
+  return { ok: true }
 }
 
 /** Encryption and Secrets must share one vault, including recovery/rotation. */
@@ -303,6 +478,8 @@ const keyringView = () => ({
     vault.entries.length === 0 ||
     vault.entries.some((entry) => entry.tier === "standard"),
   rotatedAt: vault.rotatedAt,
+  ...(vault.configured ? { hasPassphrase: vault.hasPassphrase } : {}),
+  ...(vault.wallet ? { wallet: vault.wallet } : {}),
 })
 
 const secretView = (entry: VaultEntry) => ({
@@ -454,6 +631,8 @@ export const secretsRoutes: SimulatorRoute[] = [
     vault = {
       configured: true,
       passphrase,
+      hasPassphrase: true,
+      wallet: null,
       recoveryCode,
       rotatedAt: nowIso(),
       entries: [],
@@ -461,6 +640,89 @@ export const secretsRoutes: SimulatorRoute[] = [
       accessLog: [],
     }
     return { recoveryCode, keyring: keyringView() }
+  }),
+  route("POST", "/api/v5/secrets/keyring/wallet", ({ body }) => {
+    if (vault.configured) return failure(409, "Your vault already exists")
+    const consumed = consumeSimulatorWalletChallenge(
+      str(body.challengeId),
+      str(body.signature),
+      "vault-setup"
+    )
+    if (consumed.err) return consumed.err
+    const requestedMode = str(body.mode)
+    const mode: "ed25519_hkdf" | "wallet_challenge" =
+      requestedMode === "ed25519_hkdf" || requestedMode === "wallet_challenge"
+        ? requestedMode
+        : consumed.ok.cryptoType === "ed25519"
+          ? "ed25519_hkdf"
+          : "wallet_challenge"
+    if (mode === "ed25519_hkdf" && consumed.ok.cryptoType !== "ed25519") {
+      return reply(
+        {
+          code: "wallet_sr25519_not_deterministic",
+          message:
+            "SR25519 signatures use randomized nonces and can't derive an encryption key directly.",
+          status: 400,
+        },
+        400
+      )
+    }
+    const confirmSig = str(body.confirmSignature)
+    if (
+      mode === "ed25519_hkdf" &&
+      confirmSig &&
+      confirmSig.toLowerCase() !== str(body.signature).toLowerCase()
+    ) {
+      return reply(
+        {
+          code: "wallet_non_deterministic_signature",
+          message:
+            "Your wallet produced a different signature for the same derivation message.",
+          status: 409,
+        },
+        409
+      )
+    }
+    const recoveryCode = nextRecoveryCode()
+    vault = {
+      configured: true,
+      passphrase: null,
+      hasPassphrase: false,
+      wallet: {
+        mode,
+        address: consumed.ok.address,
+        publicKey: `0x${"ab".repeat(32)}`,
+        cryptoType: consumed.ok.cryptoType,
+      },
+      recoveryCode,
+      rotatedAt: null,
+      entries: [],
+      grants: [],
+      accessLog: [],
+    }
+    return { recoveryCode, keyring: keyringView() }
+  }),
+  route("POST", "/api/v5/secrets/keyring/wallet/unlock", ({ body }) => {
+    const proof = (body.walletProof ?? {}) as {
+      challengeId?: string
+      signature?: string
+    }
+    const check = simulatorVerifyWalletProof(proof)
+    if (!check.ok) {
+      return reply(
+        { code: check.code, message: check.detail, status: check.status },
+        check.status
+      )
+    }
+    const wallet = vault.wallet!
+    return {
+      unlocked: true,
+      mode: wallet.mode,
+      address: wallet.address,
+      cryptoType: wallet.cryptoType,
+      verifiedAt: nowIso(),
+      graphKeyOpened: true,
+    }
   }),
   route("POST", "/api/v5/secrets/keyring/rotate", ({ body }) => {
     if (!vault.configured) return noVault()
@@ -545,6 +807,8 @@ export const secretsRoutes: SimulatorRoute[] = [
     vault = {
       configured: false,
       passphrase: null,
+      hasPassphrase: false,
+      wallet: null,
       recoveryCode: null,
       rotatedAt: null,
       entries: [],

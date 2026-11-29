@@ -9,7 +9,11 @@ import { fetchDittoAPI, fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 const BASE = "/api/v5/auth/bittensor"
 
 export type BittensorCryptoType = "sr25519" | "ed25519"
-export type BittensorPurpose = "sign-in" | "link"
+export type BittensorPurpose =
+  | "sign-in"
+  | "link"
+  | "vault-setup"
+  | "vault-unlock"
 
 const CryptoTypeSchema = z.enum(["sr25519", "ed25519"])
 
@@ -29,6 +33,8 @@ export const BittensorChallengeSchema = z.object({
   /** One line. Sign its exact UTF-8 bytes. */
   message: z.string().min(1),
   expiresAt: z.string(),
+  /** Vault unlock mode selected by the backend for vault-setup/vault-unlock. */
+  mode: z.enum(["ed25519_hkdf", "wallet_challenge"]).optional(),
 })
 export type BittensorChallenge = z.infer<typeof BittensorChallengeSchema>
 
@@ -98,10 +104,12 @@ export function createBittensorChallenge(request: {
   /** base64url(sha256(verifier)); sign-in from the desktop app only. */
   codeChallenge?: string
 }): Promise<BittensorChallenge> {
-  // Linking is bound to the signed-in account, so it must carry its token:
-  // the function-form URL refuses to send without one.
+  // Linking and vault challenges are bound to the signed-in account, so they
+  // must carry its token: the function-form URL refuses to send without one.
   const url =
-    request.purpose === "link" ? () => `${BASE}/challenge` : `${BASE}/challenge`
+    request.purpose !== "sign-in"
+      ? () => `${BASE}/challenge`
+      : `${BASE}/challenge`
   return fetchDittoAPIOrThrow(url, BittensorChallengeSchema, {
     method: "POST",
     body: request,

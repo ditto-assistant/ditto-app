@@ -137,8 +137,11 @@ import {
 import { withSimulatorComposioAliases } from "./routes/connectionsAppsState"
 import { handleSimulatorRoutes } from "./routes"
 import {
+  createSimulatorWalletChallenge,
   simulatorVaultConfigured,
   simulatorVaultPassphraseMatches,
+  simulatorVaultWallet,
+  simulatorVerifyWalletProof,
 } from "./routes/connectionsSecrets"
 import simulatorWorkflowTemplates from "./fixtures/workflowTemplates.json"
 import { simulatorFlagOverrides, WORKFLOW_FLAGS } from "./simulatorFlags"
@@ -2487,6 +2490,7 @@ const advanceSimulatorBackfill = (kgId: string) => {
 
 const simulatorEncryptionBody = (kgId: string) => {
   const st = simulatorEncryptionState(kgId)
+  const wallet = simulatorVaultWallet()
   const enrolBlockedReason = st.enrolled
     ? "already_enrolled"
     : simulatorVaultConfigured()
@@ -2509,6 +2513,13 @@ const simulatorEncryptionBody = (kgId: string) => {
     enableBlockedReason: simulatorVaultConfigured()
       ? ""
       : "vault_not_configured",
+    ...(wallet
+      ? {
+          walletUnlockMode: wallet.mode,
+          walletAddress: wallet.address,
+          walletCryptoType: wallet.cryptoType,
+        }
+      : {}),
     privateSearchIndexAvailable: true,
     canEnrol: enrolBlockedReason === "",
     enrolBlockedReason,
@@ -3846,6 +3857,7 @@ const handleSimulatorRequest = (
     const action = encryptionMatch[2]
     const body = (options.body ?? {}) as {
       passphrase?: string
+      walletProof?: { challengeId?: string; signature?: string }
       tier?: string
       acknowledgedAnnLoss?: boolean
     }
@@ -3863,12 +3875,22 @@ const handleSimulatorRequest = (
           "vault_not_configured",
           "Set up your secrets vault first."
         )
-      if (!simulatorVaultPassphraseMatches(body.passphrase ?? ""))
+      if (body.walletProof) {
+        const walletCheck = simulatorVerifyWalletProof(body.walletProof)
+        if (!walletCheck.ok) {
+          return simulatorEncryptionProblem(
+            walletCheck.status,
+            walletCheck.code,
+            walletCheck.detail
+          )
+        }
+      } else if (!simulatorVaultPassphraseMatches(body.passphrase ?? "")) {
         return simulatorEncryptionProblem(
           403,
           "bad_passphrase",
           "That isn't your vault passphrase."
         )
+      }
       if (body.tier !== undefined)
         return simulatorEncryptionProblem(
           400,
@@ -4061,7 +4083,34 @@ const handleSimulatorRequest = (
     return { handled: true, status: 200, body: { enabled: false } }
   }
   if (method === "GET" && path === "/api/v5/auth/bittensor/identities") {
-    return { handled: true, status: 200, body: { identities: [] } }
+    const custom =
+      typeof window !== "undefined"
+        ? (
+            window as unknown as {
+              __dittoSimBittensorIdentities?: unknown[]
+            }
+          ).__dittoSimBittensorIdentities
+        : undefined
+    return {
+      handled: true,
+      status: 200,
+      body: { identities: Array.isArray(custom) ? custom : [] },
+    }
+  }
+  if (method === "POST" && path === "/api/v5/auth/bittensor/challenge") {
+    const body = (options.body ?? {}) as {
+      address?: string
+      cryptoType?: "sr25519" | "ed25519"
+      purpose?: string
+    }
+    const address = typeof body.address === "string" ? body.address : ""
+    const cryptoType = body.cryptoType === "ed25519" ? "ed25519" : "sr25519"
+    const purpose = typeof body.purpose === "string" ? body.purpose : "sign-in"
+    return {
+      handled: true,
+      status: 200,
+      body: createSimulatorWalletChallenge({ address, cryptoType, purpose }),
+    }
   }
   // Settings → Referrals, the Billing tab's invite note, the post-sign-in claim
   // and the public code lookup.

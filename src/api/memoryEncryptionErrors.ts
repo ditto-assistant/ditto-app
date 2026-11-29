@@ -59,6 +59,57 @@ const CODE_COPY: Record<string, string> = {
   kdf_busy: msg(
     "Ditto is busy checking passphrases. Wait a few seconds and try again."
   ),
+  passphrase_not_configured: msg(
+    "This vault uses your TAO wallet instead of a passphrase. Sign with your wallet to continue."
+  ),
+  wallet_not_configured: msg(
+    "This vault uses a passphrase rather than a TAO wallet."
+  ),
+  wallet_mismatch: msg(
+    "That coldkey doesn't match the wallet protecting your encrypted vault. Switch to the linked coldkey and try again."
+  ),
+  bittensor_wallet_not_linked: msg(
+    "Link this TAO coldkey to your account before using it for encryption."
+  ),
+  bittensor_signature_invalid: msg(
+    "That wallet signature didn't match. Approve the exact request with your linked coldkey and try again."
+  ),
+  bittensor_challenge_expired: msg(
+    "That wallet approval expired. Start again and sign the fresh request."
+  ),
+  wallet_sr25519_not_deterministic: msg(
+    "SR25519 wallets use randomized signatures and can't derive a key directly. Ditto uses wallet-challenge unlock for SR25519 coldkeys."
+  ),
+  wallet_non_deterministic_signature: msg(
+    "Your wallet produced a different signature for the same derivation message. Use your recovery kit to recover access."
+  ),
+  bittensor_wallet_no_extension: msg(
+    "No Bittensor wallet extension was found in this browser. Install Crucible, Taostats, Talisman, SubWallet, or Polkadot.js and try again."
+  ),
+  bittensor_wallet_no_accounts: msg(
+    "Your wallet didn't share a coldkey with Ditto. Allow Ditto to see your coldkey and try again."
+  ),
+  bittensor_wallet_rejected: msg(
+    "Signature request declined in your wallet. Try again when you're ready."
+  ),
+  bittensor_wallet_connect_failed: msg(
+    "Couldn't connect to your wallet. Unlock it or reload this page and try again."
+  ),
+  bittensor_wallet_unsupported: msg(
+    "This wallet can't sign plain messages. Try Crucible, Taostats, Talisman, SubWallet, or Polkadot.js."
+  ),
+  bittensor_wallet_bad_signature: msg(
+    "Your wallet returned an unreadable signature. Try again."
+  ),
+  bittensor_signature_unreadable: msg(
+    "Paste the 64-byte signature btcli printed, then try again."
+  ),
+  bittensor_device_wallet_unavailable: msg(
+    "This computer's local Bittensor key isn't available right now."
+  ),
+  bittensor_device_wallet_failed: msg(
+    "Couldn't sign with this computer's local Bittensor key. Try again."
+  ),
 }
 
 const GENERIC = msg(

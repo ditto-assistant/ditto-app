@@ -214,6 +214,7 @@ describe("bittensorWallet", () => {
     expect(polkadot.enable).not.toHaveBeenCalled()
     expect(taostats.enable).not.toHaveBeenCalled()
     expect(talisman.enable).not.toHaveBeenCalled()
+    expect(walletDisplayName("crucible-wallet")).toBe("Crucible")
     expect(walletDisplayName("subwallet-js")).toBe("SubWallet")
   })
 

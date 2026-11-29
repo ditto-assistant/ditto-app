@@ -1,12 +1,27 @@
-import { type Accessor, createEffect, createSignal, onCleanup } from "solid-js"
-import { type BittensorStatus, fetchBittensorStatus } from "@/api/bittensorAuth"
+import {
+  type Accessor,
+  createEffect,
+  createMemo,
+  createSignal,
+  onCleanup,
+} from "solid-js"
+import {
+  type BittensorIdentity,
+  type BittensorStatus,
+  fetchBittensorStatus,
+  listBittensorIdentities,
+} from "@/api/bittensorAuth"
 import { getAPIBaseURL } from "@/firebaseConfig"
-import { bittensorSignInSurface } from "@/lib/bittensorSignIn"
+import {
+  BITTENSOR_SIGN_IN_FLAG,
+  bittensorSignInSurface,
+} from "@/lib/bittensorSignIn"
 import {
   type InjectedWalletInfo,
   listInjectedWallets,
   watchInjectedWallets,
 } from "@/lib/bittensorWallet"
+import { useFeature } from "@/hooks/useFeatures"
 import { isDesktopApp } from "@/lib/platform"
 
 const STATUS_TTL_MS = 60_000
@@ -99,4 +114,64 @@ export function useBittensorSignInAvailable(): Accessor<boolean> {
 /** Tests: forget the cached answer. */
 export function resetBittensorSignInStatus(): void {
   cached = null
+}
+
+/**
+ * Signed-in account's active Bittensor `sign-in` coldkeys, fetched only on
+ * Bittensor-capable surfaces when `sign_in_with_bittensor` (or `desktop_instant_start`)
+ * is enabled. Returns an empty list otherwise without issuing a network call.
+ */
+export function useBittensorSignInIdentities(
+  extraEnabled: Accessor<boolean> = () => true
+): {
+  identities: Accessor<BittensorIdentity[]>
+  isPending: Accessor<boolean>
+} {
+  const surface = bittensorSignInSurface()
+  const signInEnabled = useFeature(BITTENSOR_SIGN_IN_FLAG)
+  const instantStartEnabled = useFeature("desktop_instant_start")
+  const enabled = () =>
+    surface && (signInEnabled() || instantStartEnabled()) && extraEnabled()
+
+  const [raw, setRaw] = createSignal<BittensorIdentity[]>([])
+  const [pending, setPending] = createSignal(false)
+  let disposed = false
+  let requestSeq = 0
+  onCleanup(() => {
+    disposed = true
+  })
+
+  createEffect(
+    () => enabled(),
+    (isEnabled) => {
+      if (!isEnabled) {
+        setRaw([])
+        setPending(false)
+        return
+      }
+      const seq = ++requestSeq
+      setPending(true)
+      void listBittensorIdentities()
+        .then((items) => {
+          if (disposed || seq !== requestSeq) return
+          setRaw(items)
+        })
+        .catch(() => {
+          if (disposed || seq !== requestSeq) return
+          setRaw([])
+        })
+        .finally(() => {
+          if (!disposed && seq === requestSeq) setPending(false)
+        })
+    }
+  )
+
+  const identities = createMemo(() =>
+    raw().filter((id) => id.kind === "sign-in")
+  )
+
+  return {
+    identities,
+    isPending: () => enabled() && pending(),
+  }
 }

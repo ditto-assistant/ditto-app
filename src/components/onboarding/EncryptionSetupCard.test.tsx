@@ -29,6 +29,23 @@ vi.mock("@/hooks/useAuth", () => ({
     },
   }),
 }))
+const walletIdState = vi.hoisted(() => ({
+  identities: [] as Array<{
+    id: string
+    address: string
+    publicKey: string
+    cryptoType: string
+    kind: string
+    createdAt: string
+  }>,
+}))
+vi.mock("@/hooks/useBittensorSignIn", () => ({
+  useBittensorSignInIdentities: () => ({
+    identities: () => walletIdState.identities,
+    isPending: () => false,
+  }),
+  useInjectedBittensorWallets: () => () => [],
+}))
 
 const setup = vi.hoisted(() => ({
   publish: (_steps: Record<string, "completed" | "skipped">) => {},
