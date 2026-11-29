@@ -4140,7 +4140,16 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         </Show>
       }
     >
-      {(roster) => <AgentRosterCard card={roster()} />}
+      {(roster) => (
+        <CardOutcomeProvider
+          scope={{
+            kind: "agent_roster",
+            toolCallId: bodyProps.part.toolCallResponse?.id,
+          }}
+        >
+          <AgentRosterCard card={roster()} />
+        </CardOutcomeProvider>
+      )}
     </Show>
   )
 
