@@ -687,7 +687,14 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
             <T>Dispatching...</T>
           </span>
         </Show>
-        <Show when={local() === "applied" && isDocx() && docxRun.isError}>
+        <Show
+          when={
+            local() === "applied" &&
+            isDocx() &&
+            docxRun.isError &&
+            docxStatus() !== "completed"
+          }
+        >
           <Button
             size="sm"
             variant="outline"

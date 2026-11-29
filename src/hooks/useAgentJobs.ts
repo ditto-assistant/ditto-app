@@ -112,7 +112,7 @@ export function useAgentJobArtifacts(
   kgIDOverride?: () => string | undefined
 ) {
   const activeKgID = useActiveGraphKgID()
-  const resolvedKgID = () => (kgIDOverride ? kgIDOverride() : activeKgID())
+  const resolvedKgID = () => kgIDOverride?.() ?? activeKgID()
   return useDittoQuery({
     queryKey: () => ["agent-job-artifacts", jobId() ?? "", resolvedKgID()],
     url: (userId) =>

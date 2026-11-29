@@ -44,7 +44,7 @@ const DOCX_PREVIEW_SRCDOC = [
   HTML_OPEN +
     "meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src data: blob:; connect-src 'none'; media-src 'none'; frame-src 'none'; form-action 'none'\">",
   HTML_OPEN +
-    "style>html,body{margin:0;background:transparent}body{padding:0}.docx-wrapper{background:transparent!important;padding:0!important}section.docx{margin:0 auto 20px!important;box-shadow:0 1px 3px rgba(0,0,0,.16)!important}" +
+    "style>html,body{margin:0;background:transparent;overflow:hidden}body{padding:0}.docx-wrapper{background:transparent!important;padding:0!important}section.docx{margin:0 auto 20px!important;box-shadow:0 1px 3px rgba(0,0,0,.16)!important}" +
     HTML_OPEN +
     "/style>",
   HTML_OPEN +
@@ -196,7 +196,6 @@ export default function DocxArtifactViewer(props: Props) {
   let loadGeneration = 0
   let previewGeneration = 0
   let previewFrame: HTMLIFrameElement | undefined
-  let scrollContainer: HTMLDivElement | undefined
   let previewResizeObserver: ResizeObserver | undefined
   let lastRenderedBytes: Uint8Array | undefined
   let lastRenderedDoc: Document | undefined
@@ -214,10 +213,7 @@ export default function DocxArtifactViewer(props: Props) {
       frameDocument.querySelector<HTMLElement>(".docx-wrapper") ??
       frameDocument.body
     const firstPage = frameDocument.querySelector<HTMLElement>("section.docx")
-    const availableWidth = Math.max(
-      0,
-      (scrollContainer?.clientWidth ?? frame.clientWidth) - 16
-    )
+    const availableWidth = Math.max(0, frame.clientWidth)
     const naturalPageWidth = firstPage?.offsetWidth ?? 0
     if (wrapper && availableWidth > 0 && naturalPageWidth > availableWidth) {
       const scale = Math.max(0.25, availableWidth / naturalPageWidth)
@@ -624,7 +620,6 @@ export default function DocxArtifactViewer(props: Props) {
             </Show>
             <div
               ref={(element) => {
-                scrollContainer = element
                 previewResizeObserver?.disconnect()
                 if (typeof ResizeObserver !== "undefined") {
                   previewResizeObserver = new ResizeObserver(() => {

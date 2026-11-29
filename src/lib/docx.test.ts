@@ -415,6 +415,11 @@ describe("real-world OOXML compatibility and hardening", () => {
       "word/embeddings/oleObject1.bin": new Uint8Array([1, 2, 3, 4]),
     })
     expect(() => parseDocx(withOleBin)).toThrow(/Macro-enabled and embedded/)
+
+    const withLegacyXls = fixture({
+      "word/embeddings/legacy.xls": new Uint8Array([0xd0, 0xcf, 0x11, 0xe0]),
+    })
+    expect(() => parseDocx(withLegacyXls)).toThrow(/Macro-enabled and embedded/)
   })
 
   it("skips embedded SVG images safely instead of rejecting the entire document", () => {
@@ -444,6 +449,19 @@ describe("real-world OOXML compatibility and hardening", () => {
     const imageBlock = model.blocks.at(-1)
     expect(
       imageBlock?.type === "paragraph" && imageBlock.paragraph.image?.dataUrl
+    ).toMatch(/^data:image\/png;base64,/)
+
+    const wordRootedRels = relationships.replace(
+      "media/image1.png",
+      "word/media/image1.png"
+    )
+    const wordRootedModel = parseDocx(
+      fixture({ "word/_rels/document.xml.rels": strToU8(wordRootedRels) })
+    )
+    const wordRootedImage = wordRootedModel.blocks.at(-1)
+    expect(
+      wordRootedImage?.type === "paragraph" &&
+        wordRootedImage.paragraph.image?.dataUrl
     ).toMatch(/^data:image\/png;base64,/)
 
     const badRels = relationships.replace(

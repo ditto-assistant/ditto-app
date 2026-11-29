@@ -162,7 +162,7 @@ const normalizeDirectoryPath = (rawPath: string) =>
 const DOCX_MAX_ZIP_RATIO = 100
 
 const isAllowedEmbeddingPath = (path: string) =>
-  /^word\/embeddings\/[^/]+\.(?:xlsx|xls|csv)$/i.test(path)
+  /^word\/embeddings\/[^/]+\.(?:xlsx|csv)$/i.test(path)
 
 const normalizeEntryPath = (path: string) => {
   const normalized = path.replace(/\\/g, "/").replace(/^\/+/, "")
@@ -310,7 +310,7 @@ const relationshipTargetPath = (target: string) => {
     throw new DocxValidationError(`Unsafe DOCX package path: ${target}`)
   }
   const rooted = cleaned.startsWith("/")
-  const baseSegments = rooted ? [] : ["word"]
+  const baseSegments = rooted || cleaned.startsWith("word/") ? [] : ["word"]
   const rawSegments = cleaned.replace(/^\/+/, "").split("/")
   const resolved: string[] = [...baseSegments]
   for (const segment of rawSegments) {

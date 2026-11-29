@@ -498,4 +498,36 @@ describe("DocxArtifactViewer", () => {
     setCurrent({ ...artifact, revision: 4 })
     await waitFor(() => expect(fetchContent).toHaveBeenCalledTimes(3))
   })
+
+  it("scales wide pages to fit narrow mobile viewports using iframe clientWidth", async () => {
+    renderPreview.mockImplementationOnce(
+      async (_data: Blob, container: HTMLElement) => {
+        const wrapper = document.createElement("div")
+        wrapper.className = "docx-wrapper"
+        const page = document.createElement("section")
+        page.className = "docx"
+        page.textContent = "Wide page"
+        Object.defineProperty(page, "offsetWidth", { value: 800 })
+        Object.defineProperty(wrapper, "scrollHeight", { value: 1200 })
+        wrapper.append(page)
+        container.append(wrapper)
+      }
+    )
+    render(() => <DocxArtifactViewer artifact={artifact} canEdit={true} />)
+    const preview = (await screen.findByTitle(
+      "Local Word document preview"
+    )) as HTMLIFrameElement
+    Object.defineProperty(preview, "clientWidth", {
+      value: 400,
+      configurable: true,
+    })
+    await waitFor(() => expect(renderPreview).toHaveBeenCalledTimes(1))
+    await waitFor(() => {
+      const wrapper =
+        preview.contentDocument?.querySelector<HTMLElement>(".docx-wrapper")
+      expect(wrapper?.style.transform).toBe("scale(0.5)")
+    })
+    expect(preview.style.height).toBe("616px")
+    expect(preview.getAttribute("srcdoc")).toContain("overflow:hidden")
+  })
 })
