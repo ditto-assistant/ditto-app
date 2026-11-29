@@ -164,6 +164,7 @@ export function buildDesktopContextMenuTemplate({
       { enabled: canCut, role: "cut" },
       { enabled: canCopy || hasSelection, role: "copy" },
       { enabled: canPaste, role: "paste" },
+      { enabled: canPaste, role: "pasteAndMatchStyle" },
       { enabled: canDelete, role: "delete" },
       { type: "separator" },
       { enabled: canSelectAll, role: "selectAll" }
