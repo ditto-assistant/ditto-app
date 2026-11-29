@@ -72,8 +72,11 @@ jobs:
           oauth-client-id: ${{ vars.TS_APP_PREVIEW_CLIENT_ID }}
           audience: ${{ vars.TS_APP_PREVIEW_AUDIENCE }}
           tags: tag:preview-ci
-          args: --accept-dns=false --accept-routes=false
+          args: --accept-dns=false
           use-cache: "false"
+      - name: Disable advertised subnet routes
+        if: steps.owner.outputs.run == 'true'
+        run: sudo tailscale set --accept-routes=false
       - id: inventory
         if: steps.owner.outputs.run == 'true'
         run: python3 scripts/ci/scheduled-preview-cleanup.py discover
@@ -110,8 +113,10 @@ jobs:
           oauth-client-id: ${{ vars.TS_APP_PREVIEW_CLIENT_ID }}
           audience: ${{ vars.TS_APP_PREVIEW_AUDIENCE }}
           tags: tag:preview-ci
-          args: --accept-dns=false --accept-routes=false
+          args: --accept-dns=false
           use-cache: "false"
+      - name: Disable advertised subnet routes
+        run: sudo tailscale set --accept-routes=false
       - run: python3 scripts/ci/scheduled-preview-cleanup.py cleanup
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

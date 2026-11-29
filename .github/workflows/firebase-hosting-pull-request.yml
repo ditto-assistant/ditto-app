@@ -218,10 +218,12 @@ jobs:
           oauth-client-id: ${{ vars.TS_APP_PREVIEW_CLIENT_ID }}
           audience: ${{ vars.TS_APP_PREVIEW_AUDIENCE }}
           tags: tag:preview-ci
-          args: --accept-dns=false --accept-routes=false
+          args: --accept-dns=false
           use-cache: "false"
       - name: Install job-local preview SSH route and host pin
-        run: python3 .preview-control/scripts/ci/install-preview-transport.py --output "$RUNNER_TEMP/preview-ssh"
+        run: |
+          sudo tailscale set --accept-routes=false
+          python3 .preview-control/scripts/ci/install-preview-transport.py --output "$RUNNER_TEMP/preview-ssh"
 
       - name: Provision selected backend
         id: backend_alias

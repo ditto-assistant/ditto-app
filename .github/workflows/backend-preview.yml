@@ -162,10 +162,12 @@ jobs:
           oauth-client-id: ${{ vars.TS_APP_PREVIEW_CLIENT_ID }}
           audience: ${{ vars.TS_APP_PREVIEW_AUDIENCE }}
           tags: tag:preview-ci
-          args: --accept-dns=false --accept-routes=false
+          args: --accept-dns=false
           use-cache: "false"
       - name: Install job-local preview SSH route and host pin
-        run: python3 scripts/ci/install-preview-transport.py --output "$RUNNER_TEMP/preview-ssh"
+        run: |
+          sudo tailscale set --accept-routes=false
+          python3 scripts/ci/install-preview-transport.py --output "$RUNNER_TEMP/preview-ssh"
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22.23.4
