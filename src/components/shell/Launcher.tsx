@@ -197,13 +197,20 @@ export default function Launcher(props: {
             </Show>
           </div>
         </DropdownMenuGroup>
-        <Show when={window.dittoDesktop?.channels && localServices.length}>
+        <Show
+          when={
+            window.dittoDesktop?.channels &&
+            localServices.some((service) => service !== "discord")
+          }
+        >
           <DropdownMenuGroup class="launcher__group">
             <DropdownMenuLabel class="launcher__heading">
               <T>On this Mac</T>
             </DropdownMenuLabel>
             <div class="launcher__grid">
-              <For each={localServices}>
+              <For
+                each={localServices.filter((service) => service !== "discord")}
+              >
                 {(service) => (
                   <Cell
                     label={t(msg("{{service}} on this Mac"), {
