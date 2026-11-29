@@ -587,6 +587,101 @@
   justify-content: center;
   gap: 8px;
 }
+.ditto-discord-account-switcher {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px 8px 2px;
+}
+.ditto-discord-account-chip {
+  border: 1px solid color-mix(in oklch, var(--ditto-ink) 14%, transparent);
+  border-radius: 999px;
+  padding: 2px 8px;
+  background: transparent;
+  color: var(--ditto-muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ditto-discord-account-chip.is-active {
+  color: var(--ditto-ink);
+  border-color: color-mix(in oklch, var(--primary) 55%, transparent);
+  background: color-mix(in oklch, var(--primary) 14%, transparent);
+  font-weight: 600;
+}
+.ditto-discord-account-pill {
+  flex: none;
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.4;
+  padding: 0 5px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in oklch, var(--primary) 35%, transparent);
+  background: color-mix(in oklch, var(--primary) 10%, transparent);
+  color: var(--ditto-muted);
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ditto-local-accounts-list {
+  width: 100%;
+  max-width: 440px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 4px 0;
+}
+.ditto-local-account-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in oklch, var(--ditto-ink) 12%, transparent);
+  border-radius: 10px;
+  background: var(--ditto-raised);
+  text-align: left;
+}
+.ditto-local-account-card-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  gap: 2px;
+}
+.ditto-local-account-card-copy strong {
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ditto-local-account-card-copy span {
+  font-size: 11px;
+  color: var(--ditto-muted);
+}
+.ditto-discord-dm-account-picker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  font-size: 11px;
+  color: var(--ditto-muted);
+}
+.ditto-discord-dm-account-picker select {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 6px;
+  border: 1px solid color-mix(in oklch, var(--ditto-ink) 14%, transparent);
+  border-radius: 6px;
+  background: var(--ditto-canvas);
+  color: var(--ditto-ink);
+  font: inherit;
+  font-size: 11px;
+}
 .ditto-inbox-qr {
   width: 220px;
   max-width: 100%;

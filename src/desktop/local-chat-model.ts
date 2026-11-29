@@ -64,6 +64,7 @@ export interface LocalGuildEmoji {
 
 export interface LocalConversation {
   id: string
+  accountId?: string
   title: string
   kind: string
   topic?: string
@@ -105,6 +106,7 @@ export interface DiscordCategoryGroup {
 
 export interface DiscordServerGroup {
   guildId: string
+  accountId?: string
   guildName: string
   guildAvatarUrl: string
   guildPosition: number
@@ -128,23 +130,87 @@ export function discordConversationURLs(conversation: LocalConversation) {
   const path = `channels/${guild}/${conversation.id}`
   return { app: `discord://-/${path}`, web: `https://discord.com/${path}` }
 }
+export interface LocalAccountUser {
+  id?: string
+  displayName?: string
+  handle?: string
+  avatarUrl?: string
+}
+export interface LocalAccountStatus {
+  accountId: string
+  connected: boolean
+  user?: LocalAccountUser
+  detail?: string
+}
 export interface LocalStatus {
   connected: boolean
   configured?: boolean
   restoring?: boolean
   loginPending?: boolean
+  addAccountPending?: boolean
+  multiAccountSupported?: boolean
+  multiAccountEnabled?: boolean
   qrDataUrl?: string
   qrExpiresAt?: string
   detail?: string
-  user?: {
-    id?: string
-    displayName?: string
-    handle?: string
-    avatarUrl?: string
+  user?: LocalAccountUser
+  accounts?: LocalAccountStatus[]
+}
+export function connectedLocalAccounts(
+  status?: LocalStatus
+): LocalAccountStatus[] {
+  if (!status) return []
+  if (Array.isArray(status.accounts)) {
+    return status.accounts.filter(
+      (acct) => acct && acct.connected && Boolean(acct.accountId || acct.user?.id)
+    )
   }
+  if (status.connected && status.user?.id) {
+    return [
+      {
+        accountId: status.user.id,
+        connected: true,
+        user: status.user,
+        detail: status.detail,
+      },
+    ]
+  }
+  return []
+}
+export function localAccountLabel(
+  account?: LocalAccountStatus | LocalAccountUser | null
+): string {
+  if (!account) return ""
+  const user: LocalAccountUser | undefined =
+    "accountId" in account ? account.user : account
+  const fallbackId = "accountId" in account ? account.accountId : user?.id || ""
+  const displayName = user?.displayName?.trim() || ""
+  const handle = user?.handle?.trim() || ""
+  if (
+    displayName &&
+    handle &&
+    displayName.toLowerCase() !== handle.toLowerCase()
+  ) {
+    return `${displayName} (@${handle})`
+  }
+  if (displayName) return displayName
+  if (handle) return `@${handle}`
+  return fallbackId
+}
+export function localAccountShortLabel(
+  account?: LocalAccountStatus | LocalAccountUser | null
+): string {
+  if (!account) return ""
+  const user: LocalAccountUser | undefined =
+    "accountId" in account ? account.user : account
+  const fallbackId = "accountId" in account ? account.accountId : user?.id || ""
+  const handle = user?.handle?.trim() || ""
+  if (handle) return `@${handle}`
+  return user?.displayName?.trim() || fallbackId
 }
 export interface LocalMessage {
   id: string
+  accountId?: string
   channelId?: string
   guildId?: string
   content?: string
@@ -175,21 +241,34 @@ export interface LocalSelection {
   conversation?: LocalConversation
 }
 // Local identifiers never enter cloud session APIs or collide with provider ids.
-export const localSessionID = (service: LocalService, id: string) =>
-  `desktop-local:${service}:${encodeURIComponent(id)}`
+export const localSessionID = (
+  service: LocalService,
+  id: string,
+  accountId?: string
+) =>
+  accountId
+    ? `desktop-local:${service}:acct:${encodeURIComponent(accountId)}:${encodeURIComponent(id)}`
+    : `desktop-local:${service}:${encodeURIComponent(id)}`
 export const isLocalSessionID = (id: string) => id.startsWith("desktop-local:")
 export const localMessagePrefix = (
   service: LocalService,
-  conversationID: string
-) => `${localSessionID(service, conversationID)}:message:`
+  conversationID: string,
+  accountId?: string
+) => `${localSessionID(service, conversationID, accountId)}:message:`
 
 export function extractLocalMessageId(
   service: LocalService,
   conversationID: string,
-  value: string
+  value: string,
+  accountId?: string
 ): string {
-  const prefix = localMessagePrefix(service, conversationID)
-  return value.startsWith(prefix) ? value.slice(prefix.length) : value
+  const prefix = localMessagePrefix(service, conversationID, accountId)
+  if (value.startsWith(prefix)) return value.slice(prefix.length)
+  if (accountId) {
+    const legacy = localMessagePrefix(service, conversationID)
+    if (value.startsWith(legacy)) return value.slice(legacy.length)
+  }
+  return value
 }
 
 export const localError = (error: unknown) =>
@@ -274,6 +353,7 @@ export function organizeDiscordDirectory(
     string,
     {
       guildId: string
+      accountId?: string
       guildName: string
       guildAvatarUrl: string
       guildPosition: number
@@ -288,17 +368,19 @@ export function organizeDiscordDirectory(
       if (matchesQuery(row)) dms.push(row)
       continue
     }
-    let guild = byGuild.get(guildId)
+    const guildKey = row.accountId ? `${row.accountId}::${guildId}` : guildId
+    let guild = byGuild.get(guildKey)
     if (!guild) {
       guild = {
         guildId,
+        ...(row.accountId ? { accountId: row.accountId } : {}),
         guildName: row.guildName || "Discord server",
         guildAvatarUrl: safeRemoteURL(row.guildAvatarUrl),
         guildPosition: row.guildPosition ?? 0,
         channels: [],
         threads: [],
       }
-      byGuild.set(guildId, guild)
+      byGuild.set(guildKey, guild)
     } else {
       if (!guild.guildAvatarUrl && row.guildAvatarUrl)
         guild.guildAvatarUrl = safeRemoteURL(row.guildAvatarUrl)
@@ -417,6 +499,7 @@ export function organizeDiscordDirectory(
 
     servers.push({
       guildId: guild.guildId,
+      ...(guild.accountId ? { accountId: guild.accountId } : {}),
       guildName: guild.guildName,
       guildAvatarUrl: guild.guildAvatarUrl,
       guildPosition: guild.guildPosition,
@@ -609,9 +692,10 @@ function formatEmbedsText(
 export function localConnectorMessage(
   service: LocalService,
   conversationID: string,
-  message: LocalMessage
+  message: LocalMessage,
+  accountId?: string
 ) {
-  const prefix = localMessagePrefix(service, conversationID)
+  const prefix = localMessagePrefix(service, conversationID, accountId)
   const rawText = message.content ?? ""
   const displayText =
     service === "discord"
@@ -768,7 +852,12 @@ export async function sendLocalMessage(
   }
 
   const replyToId = options?.replyToMessageId
-    ? extractLocalMessageId(service, conversation!.id, options.replyToMessageId)
+    ? extractLocalMessageId(
+        service,
+        conversation!.id,
+        options.replyToMessageId,
+        conversation!.accountId
+      )
     : undefined
 
   const extraOptions: {
@@ -787,7 +876,7 @@ export async function sendLocalMessage(
     content,
     conversation!.handle,
     options?.retryActionId || crypto.randomUUID(),
-    options?.localAccountId,
+    options?.localAccountId || conversation!.accountId,
     Object.keys(extraOptions).length > 0 ? extraOptions : undefined
   )
 }

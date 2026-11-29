@@ -1,0 +1,313 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/bwmarrin/discordgo"
+	"github.com/gorilla/websocket"
+)
+
+func newMockAccountSession(t *testing.T, token string, accountID string, username string, sentLog *[]string, mu *sync.Mutex) (*discordgo.Session, *discordgo.User) {
+	t.Helper()
+	session, err := discordgo.New(token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session.Client = guardWrites(&http.Client{Transport: directoryTransport(func(req *http.Request) (*http.Response, error) {
+		var body []byte
+		if req.Body != nil {
+			body, _ = io.ReadAll(req.Body)
+		}
+		switch {
+		case req.Method == http.MethodGet && strings.HasSuffix(req.URL.Path, "/users/@me/channels"):
+			return jsonResponse(req, 200, `[{"id":"dm-`+accountID+`","type":1,"recipients":[{"id":"peer-`+accountID+`","username":"peer_`+accountID+`"}]}]`), nil
+		case req.Method == http.MethodGet && strings.HasSuffix(req.URL.Path, "/users/@me/guilds"):
+			return jsonResponse(req, 200, `[]`), nil
+		case req.Method == http.MethodGet && strings.Contains(req.URL.Path, "/messages"):
+			return jsonResponse(req, 200, `[{"id":"msg-`+accountID+`","channel_id":"chan-shared","content":"hello from `+username+`","timestamp":"2026-11-28T12:00:00Z","author":{"id":"`+accountID+`","username":"`+username+`"}}]`), nil
+		case req.Method == http.MethodGet && strings.Contains(req.URL.Path, "/channels/"):
+			return jsonResponse(req, 200, `{"id":"chan-shared","type":1}`), nil
+		case req.Method == http.MethodPost && strings.Contains(req.URL.Path, "/messages"):
+			var payload struct {
+				Content   string `json:"content"`
+				Reference *struct {
+					MessageID string `json:"message_id"`
+				} `json:"message_reference"`
+			}
+			_ = json.Unmarshal(body, &payload)
+			mu.Lock()
+			entry := accountID + ":" + payload.Content
+			if payload.Reference != nil && payload.Reference.MessageID != "" {
+				entry += ":reply=" + payload.Reference.MessageID
+			}
+			*sentLog = append(*sentLog, entry)
+			mu.Unlock()
+			replyJSON := ""
+			if payload.Reference != nil && payload.Reference.MessageID != "" {
+				replyJSON = `,"message_reference":{"message_id":"` + payload.Reference.MessageID + `"}`
+			}
+			return jsonResponse(req, 200, `{"id":"sent-`+accountID+`","channel_id":"chan-shared","content":`+mustJSON(payload.Content)+`,"timestamp":"2026-11-28T12:05:00Z","author":{"id":"`+accountID+`","username":"`+username+`"}`+replyJSON+`}`), nil
+		}
+		t.Fatalf("unexpected request for %s: %s %s", accountID, req.Method, req.URL.Path)
+		return nil, nil
+	})})
+	return session, &discordgo.User{ID: accountID, Username: username, GlobalName: strings.ToUpper(username[:1]) + username[1:]}
+}
+
+func mustJSON(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
+}
+
+func startFakeRemoteAuthServer(t *testing.T, accountID, username, secretToken string) *httptest.Server {
+	t.Helper()
+	upgrader := websocket.Upgrader{}
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_ = conn.WriteJSON(map[string]any{"op": "hello", "heartbeat_interval": 30000, "timeout_ms": 60000})
+		var initFrame struct {
+			Op               string `json:"op"`
+			EncodedPublicKey string `json:"encoded_public_key"`
+		}
+		if err := conn.ReadJSON(&initFrame); err != nil || initFrame.Op != "init" {
+			return
+		}
+		pubBytes, err := base64.RawStdEncoding.DecodeString(initFrame.EncodedPublicKey)
+		if err != nil {
+			return
+		}
+		pubAny, err := x509.ParsePKIXPublicKey(pubBytes)
+		if err != nil {
+			return
+		}
+		pubKey := pubAny.(*rsa.PublicKey)
+
+		nonce := []byte("qr-nonce-" + accountID)
+		encNonce, _ := rsa.EncryptOAEP(sha256.New(), rand.Reader, pubKey, nonce, nil)
+		_ = conn.WriteJSON(map[string]any{"op": "nonce_proof", "encrypted_nonce": base64.StdEncoding.EncodeToString(encNonce)})
+
+		var proofFrame struct {
+			Op    string `json:"op"`
+			Proof string `json:"proof"`
+		}
+		if err := conn.ReadJSON(&proofFrame); err != nil || proofFrame.Op != "nonce_proof" {
+			return
+		}
+		_ = conn.WriteJSON(map[string]any{"op": "pending_remote_init", "fingerprint": "fp-" + accountID})
+
+		encUser, _ := rsa.EncryptOAEP(sha256.New(), rand.Reader, pubKey, []byte(accountID+":0:avatar:"+username), nil)
+		_ = conn.WriteJSON(map[string]any{"op": "pending_ticket", "encrypted_user_payload": base64.StdEncoding.EncodeToString(encUser)})
+
+		encTok, _ := rsa.EncryptOAEP(sha256.New(), rand.Reader, pubKey, []byte(secretToken), nil)
+		_ = conn.WriteJSON(map[string]any{"op": "pending_login", "ticket": base64.StdEncoding.EncodeToString(encTok)})
+		time.Sleep(100 * time.Millisecond)
+	}))
+}
+
+func TestMultiAccountQRLoginRoutingNoDefaultAndEncryptedStorage(t *testing.T) {
+	stateDir := t.TempDir()
+	keys := newMemoryKeyStore()
+	vault := newSessionVault(stateDir, keys)
+
+	const tokA = "synthetic-discord-token-acct-A-secret-999"
+	const tokB = "synthetic-discord-token-acct-B-secret-888"
+
+	var sentMu sync.Mutex
+	var sent []string
+	var wireOut bytes.Buffer
+
+	srvA := startFakeRemoteAuthServer(t, "111111", "alice", tokA)
+	defer srvA.Close()
+	srvB := startFakeRemoteAuthServer(t, "222222", "bob", tokB)
+	defer srvB.Close()
+
+	qrServers := []*httptest.Server{srvA, srvB}
+	qrIdx := 0
+
+	app := &sidecar{
+		ctx:      context.Background(),
+		out:      &output{encoder: json.NewEncoder(&wireOut)},
+		accounts: make(map[string]*discordAccount),
+		receipts: make(map[string]sendReceipt),
+		vault:    vault,
+		remoteAuthFactory: func() (*remoteAuthClient, error) {
+			key, err := rsa.GenerateKey(rand.Reader, 2048)
+			if err != nil {
+				return nil, err
+			}
+			wsURL := "ws" + strings.TrimPrefix(qrServers[qrIdx].URL, "http")
+			qrIdx++
+			return &remoteAuthClient{
+				key:     key,
+				gateway: wsURL,
+				header:  http.Header{},
+				// Fake server places the RSA-encrypted token directly in the ticket field.
+				exchange: func(ticket string) (string, error) { return ticket, nil },
+			}, nil
+		},
+		sessionOpener: func(token string) (*discordgo.Session, *discordgo.User, error) {
+			if token == tokA {
+				sess, user := newMockAccountSession(t, token, "111111", "alice", &sent, &sentMu)
+				return sess, user, nil
+			}
+			if token == tokB {
+				sess, user := newMockAccountSession(t, token, "222222", "bob", &sent, &sentMu)
+				return sess, user, nil
+			}
+			t.Fatalf("unexpected token in sessionOpener")
+			return nil, nil, nil
+		},
+	}
+
+	// 1. QR login Account A (initial login).
+	resA, err := app.dispatch("login.start", nil)
+	if err != nil {
+		t.Fatalf("login.start A: %v", err)
+	}
+	qrA, _ := resA.(map[string]any)["qrUrl"].(string)
+	if !strings.HasPrefix(qrA, remoteAuthQRPrefix+"fp-111111") {
+		t.Fatalf("unexpected QR URL for A: %q", qrA)
+	}
+	waitForAccounts(t, app, 1)
+
+	// Without addAccount:true, login.start stays idempotent/backward-compatible.
+	idempotent, err := app.dispatch("login.start", nil)
+	if err != nil {
+		t.Fatalf("idempotent login.start: %v", err)
+	}
+	if connected, _ := idempotent.(map[string]any)["connected"].(bool); !connected {
+		t.Fatalf("expected connected=true when addAccount is omitted: %#v", idempotent)
+	}
+
+	// 2. QR login Account B while Account A stays connected (addAccount:true).
+	resB, err := app.dispatch("login.start", json.RawMessage(`{"addAccount":true}`))
+	if err != nil {
+		t.Fatalf("login.start B: %v", err)
+	}
+	qrB, _ := resB.(map[string]any)["qrUrl"].(string)
+	if !strings.HasPrefix(qrB, remoteAuthQRPrefix+"fp-222222") {
+		t.Fatalf("unexpected QR URL for B: %q", qrB)
+	}
+	waitForAccounts(t, app, 2)
+
+	// Verify both accounts reported by status & accounts.list.
+	st := app.status()
+	if !st.Connected || len(st.Accounts) != 2 {
+		t.Fatalf("expected 2 connected accounts, got %+v", st)
+	}
+	if st.User != nil {
+		t.Fatalf("status.User should be nil when >1 accounts connected (no implicit default), got %+v", st.User)
+	}
+
+	// 3. Omitting accountId MUST be rejected with account_required when >1 accounts connected!
+	for _, tc := range []struct {
+		method string
+		params string
+	}{
+		{"conversations.list", `{}`},
+		{"messages.list", `{"channelId":"chan-shared","limit":20}`},
+		{"message.send", `{"channelId":"chan-shared","content":"hi","idempotencyKey":"k-omit"}`},
+		{"logout", `{}`},
+	} {
+		_, callErr := app.dispatch(tc.method, json.RawMessage(tc.params))
+		if callErr == nil || errorCode(callErr) != "account_required" {
+			t.Fatalf("%s without accountId: got err=%v (code=%q), want account_required", tc.method, callErr, errorCode(callErr))
+		}
+	}
+
+	// Unknown accountId must be rejected cleanly (no silent fallback).
+	if _, err := app.dispatch("messages.list", json.RawMessage(`{"accountId":"999999","channelId":"chan-shared","limit":10}`)); errorCode(err) != "account_not_found" {
+		t.Fatalf("unknown accountId got err=%v code=%q, want account_not_found", err, errorCode(err))
+	}
+
+	// 4. Explicit accountId reads and sends route strictly to the chosen account.
+	convsA, err := app.dispatch("conversations.list", json.RawMessage(`{"accountId":"111111"}`))
+	if err != nil {
+		t.Fatalf("conversations A: %v", err)
+	}
+	if rows := convsA.([]wireConversation); len(rows) != 1 || rows[0].ID != "dm-111111" || rows[0].AccountID != "111111" {
+		t.Fatalf("unexpected conversations A: %+v", rows)
+	}
+	convsB, err := app.dispatch("conversations.list", json.RawMessage(`{"accountId":"222222"}`))
+	if err != nil {
+		t.Fatalf("conversations B: %v", err)
+	}
+	if rows := convsB.([]wireConversation); len(rows) != 1 || rows[0].ID != "dm-222222" || rows[0].AccountID != "222222" {
+		t.Fatalf("unexpected conversations B: %+v", rows)
+	}
+
+	msgsB, err := app.dispatch("messages.list", json.RawMessage(`{"accountId":"222222","channelId":"chan-shared","limit":10}`))
+	if err != nil {
+		t.Fatalf("messages B: %v", err)
+	}
+	if rows := msgsB.([]wireMessage); len(rows) != 1 || rows[0].AccountID != "222222" || !rows[0].Author.IsSelf {
+		t.Fatalf("unexpected messages B: %+v", rows)
+	}
+
+	// Send as A and Reply as B.
+	if _, err := app.dispatch("message.send", json.RawMessage(`{"accountId":"111111","channelId":"chan-shared","content":"from alice","idempotencyKey":"intent-a"}`)); err != nil {
+		t.Fatalf("send A: %v", err)
+	}
+	if _, err := app.dispatch("message.send", json.RawMessage(`{"accountId":"222222","channelId":"chan-shared","content":"reply from bob","replyToId":"msg-111111","idempotencyKey":"intent-b"}`)); err != nil {
+		t.Fatalf("reply B: %v", err)
+	}
+	sentMu.Lock()
+	gotSent := append([]string(nil), sent...)
+	sentMu.Unlock()
+	if len(gotSent) != 2 || gotSent[0] != "111111:from alice" || gotSent[1] != "222222:reply from bob:reply=msg-111111" {
+		t.Fatalf("unexpected routed sends: %v", gotSent)
+	}
+
+	// 5. Encrypted vault on disk AND stdout wire output must never contain raw tokens.
+	vaultRaw, err := os.ReadFile(filepath.Join(stateDir, vaultFileName))
+	if err != nil {
+		t.Fatalf("vault file missing: %v", err)
+	}
+	if strings.Contains(string(vaultRaw), tokA) || strings.Contains(string(vaultRaw), tokB) {
+		t.Fatal("raw Discord token leaked in encrypted vault file")
+	}
+	if strings.Contains(wireOut.String(), tokA) || strings.Contains(wireOut.String(), tokB) {
+		t.Fatal("raw Discord token leaked in sidecar stdout events")
+	}
+
+	// 6. Logout only Account A; Account B remains connected.
+	if _, err := app.dispatch("logout", json.RawMessage(`{"accountId":"111111"}`)); err != nil {
+		t.Fatalf("logout A: %v", err)
+	}
+	afterLogout := app.status()
+	if !afterLogout.Connected || len(afterLogout.Accounts) != 1 || afterLogout.Accounts[0].AccountID != "222222" {
+		t.Fatalf("expected only Account B after logging out A, got %+v", afterLogout)
+	}
+}
+
+func waitForAccounts(t *testing.T, app *sidecar, want int) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if len(app.listAccounts()) == want {
+			return
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %d connected accounts; have %+v", want, app.status())
+}

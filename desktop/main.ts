@@ -290,6 +290,43 @@ registerDesktopCapabilities({
   trustedSender,
   isAppContents: (contents) => desktopAppWebContents.has(contents),
   logError: logDesktopError,
+  getChannelRuntime,
+  approveChannelAction: async (details, signal) => {
+    const window =
+      BrowserWindow.getFocusedWindow() ??
+      BrowserWindow.getAllWindows().find(
+        (candidate) =>
+          !candidate.isDestroyed() &&
+          desktopAppWebContents.has(candidate.webContents)
+      )
+    if (!window || !desktopAppWebContents.has(window.webContents))
+      return "decline"
+    const accountSummary = details.accountLabel
+      ? `${details.accountLabel} (${details.accountId})`
+      : details.accountId
+    const lines = [
+      `Account: ${accountSummary}`,
+      `Channel: ${details.channelId}`,
+      ...(details.replyToId ? [`Replying to: ${details.replyToId}`] : []),
+      "",
+      details.content,
+    ]
+    const result = await dialog.showMessageBox(window, {
+      type: "question",
+      title: "Approve Discord message",
+      message:
+        details.action === `${details.service}.reply`
+          ? "Allow Ditto to reply to this Discord message?"
+          : "Allow Ditto to send this Discord message?",
+      detail: lines.join("\n").slice(0, 12000),
+      buttons: ["Deny", "Send message"],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+      signal,
+    })
+    return result.response === 1 ? "accept" : "decline"
+  },
 })
 
 registerComputerLive({

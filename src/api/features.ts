@@ -102,6 +102,10 @@ export const FLAG_SPACE_TEMPLATES = "space_templates"
 // granted per tester from Backroom. The node stays off until the person turns
 // it on, and a node that is on always shows its switch, flag or not.
 export const FLAG_DITTO_EDGE = "ditto_edge"
+// Multi-account local chat in Ditto Desktop (DITTO-3237): allows signing into
+// multiple Discord accounts simultaneously via QR-code login with explicit
+// per-account routing. Ships off globally (omniaura.ai override); fails closed.
+export const FLAG_DESKTOP_MULTI_ACCOUNT_CHAT = "desktop_multi_account_chat"
 
 // Backend capability (DITTO-2489): a consent that asks for no expiry gets
 // none. While false (the rollout is off, or an older backend) the connection

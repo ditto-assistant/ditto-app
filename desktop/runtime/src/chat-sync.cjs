@@ -2,6 +2,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const { DatabaseSync } = require("node:sqlite");
+const { normalizeAccounts, resolveTargetAccount } = require("./account-mux.cjs");
 const CONSENT_VERSION = "2026-10-desktop-chat-v1";
 const digest = (value) => crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const allowed = (provider) => provider === "discord";
@@ -87,20 +88,26 @@ class DesktopChatSync {
       queued: !!pending && !pending.cancelled,
     }));
   }
-  async select(uid, provider, conversationId, enabled) {
+  async select(uid, provider, conversationId, enabled, accountId = "") {
     if (!allowed(provider) || typeof enabled !== "boolean")
       throw new Error("Unsupported chat sync selection.");
     this.all(uid);
     const status = await this.channels.status(provider);
-    if (!status.connected || !status.user?.id)
-      throw new Error("Connect this chat account on this Mac first.");
-    const key = digest([uid, provider, status.user.id]);
+    let target;
+    try {
+      target = resolveTargetAccount(provider, accountId, status);
+    } catch (error) {
+      if (!status?.connected)
+        throw new Error("Connect this chat account on this Mac first.");
+      throw error;
+    }
+    const key = digest([uid, provider, target.accountId]);
     const source = this.get(uid, key) || {
       key,
       uid,
       provider,
-      accountId: status.user.id,
-      displayName: status.user.displayName || "",
+      accountId: target.accountId,
+      displayName: target.displayName || "",
       cursor: "",
       sourceId: "",
       chats: [],
@@ -109,9 +116,10 @@ class DesktopChatSync {
     let chat = source.chats.find((c) => c.id === conversationId);
     if (!chat) {
       if (!enabled) return this.status(uid);
-      const conversation = (await this.channels.conversations(provider)).find(
-        (c) => c.id === conversationId,
-      );
+      const conversations = accountId
+        ? await this.channels.conversations(provider, target.accountId)
+        : await this.channels.conversations(provider);
+      const conversation = conversations.find((c) => c.id === conversationId);
       if (!conversation) throw new Error("This conversation is no longer available.");
       chat = {
         id: conversation.id,
@@ -157,7 +165,11 @@ class DesktopChatSync {
           continue;
         }
         const status = await this.channels.status(source.provider);
-        if (!status.connected || status.user?.id !== source.accountId) continue;
+        const connectedAccounts = normalizeAccounts(source.provider, status).filter(
+          (acct) => acct.connected,
+        );
+        if (!status.connected || !connectedAccounts.some((a) => a.accountId === source.accountId))
+          continue;
         source = this.get(uid, source.key);
         if (!source || !source.chats.some((c) => c.enabled)) continue;
         if (!source.sourceId || source.needsRegistration)
@@ -187,15 +199,19 @@ class DesktopChatSync {
           conversation.id,
           100,
           conversation.before,
+          connectedAccounts.length > 1 ? source.accountId : undefined,
         );
         // Recheck consent and identity after asynchronous provider work.
         const currentStatus = await this.channels.status(source.provider);
+        const currentConnected = normalizeAccounts(source.provider, currentStatus).filter(
+          (acct) => acct.connected,
+        );
         const current = this.get(uid, source.key);
         const currentChat = current?.chats.find((c) => c.id === conversation.id);
         if (
           !currentChat?.enabled ||
           !currentStatus.connected ||
-          currentStatus.user?.id !== source.accountId
+          !currentConnected.some((a) => a.accountId === source.accountId)
         )
           continue;
         let messages;

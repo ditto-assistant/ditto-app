@@ -9,6 +9,7 @@ const { spawnSandboxedPi } = require("./src/pi-sandbox.cjs")
 const { wasLocalTaskCancelled } = require("./src/local-task.cjs")
 const { startAgentBrowser } = require("./src/browser-agent.cjs")
 const { startOmniSynthAgent } = require("./src/omnisynth-agent.cjs")
+const { startChannelAgent } = require("./src/channel-agent.cjs")
 
 const SESSION = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/
 const SYSTEM = (defaultWorkspace, workspace) =>
@@ -30,12 +31,15 @@ async function startPiTask({
   harness,
   browser,
   omnisynth,
+  channelRuntime = null,
+  approveChannelAction,
   onEvent,
   onBrowserOpen = () => {},
   check = () => {},
   spawnPi = spawnSandboxedPi,
   browserAgent = startAgentBrowser,
   omnisynthAgent = startOmniSynthAgent,
+  channelAgent = startChannelAgent,
 }) {
   if (
     typeof question !== "string" ||
@@ -110,6 +114,14 @@ async function startPiTask({
     if (browserBridge) bridges.push(browserBridge)
     const omnisynthBridge = omnisynth ? await omnisynthAgent(omnisynth) : null
     if (omnisynthBridge) bridges.push(omnisynthBridge)
+    const channelBridge = channelRuntime
+      ? await channelAgent({
+          channelRuntime,
+          approve: approveChannelAction,
+          services: ["discord"],
+        })
+      : null
+    if (channelBridge) bridges.push(channelBridge)
     check()
     fs.mkdirSync(sessions, { recursive: true, mode: 0o700 })
     const here = path.join(__dirname, "src")
@@ -132,6 +144,9 @@ async function startPiTask({
           : []),
         ...(omnisynthBridge
           ? ["--extension", path.join(here, "pi-omnisynth-extension.mjs")]
+          : []),
+        ...(channelBridge
+          ? ["--extension", path.join(here, "pi-channel-extension.mjs")]
           : []),
         "--approve",
         ...(model.localModel
@@ -159,6 +174,12 @@ async function startPiTask({
             ? {
                 DITTO_OMNISYNTH_PORT: String(omnisynthBridge.port),
                 DITTO_OMNISYNTH_TOKEN: omnisynthBridge.token,
+              }
+            : {}),
+          ...(channelBridge
+            ? {
+                DITTO_CHANNEL_AGENT_PORT: String(channelBridge.port),
+                DITTO_CHANNEL_AGENT_TOKEN: channelBridge.token,
               }
             : {}),
         },
