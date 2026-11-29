@@ -21,7 +21,7 @@ import {
   useInvalidateGraphEncryption,
   useUnsealGraph,
 } from "@/hooks/useMemoryEncryption"
-import { msg, T, useAppLocale, useT } from "@/i18n"
+import { msg, T, useAppLocale, useT, Var } from "@/i18n"
 
 /** One storage policy. Never call a partial or unfinished conversion encrypted. */
 export function memoryEncryptionStatus(
@@ -39,6 +39,35 @@ export function memoryEncryptionStatus(
   return "done"
 }
 
+/**
+ * What the progress bar may honestly claim while converting. `percent` is null
+ * when nothing is measurable (an older backend, an empty graph), and the bar
+ * is then indeterminate. It stops at 99: after the last counted row the
+ * backfill still seals derived copies and verifies, and only "done" ends that.
+ */
+export function encryptionProgress(s: GraphEncryption): {
+  percent: number | null
+  memories?: { done: number; total: number }
+  searchData?: { done: number; total: number }
+  verifying: boolean
+} {
+  const p = s.conversionProgress
+  if (!p) return { percent: null, verifying: false }
+  const memories = Math.min(p.memoriesEncrypted, p.memoriesTotal)
+  const searchData = Math.min(p.searchDataEncrypted, p.searchDataTotal)
+  const total = p.memoriesTotal + p.searchDataTotal
+  const done = memories + searchData
+  return {
+    percent: total > 0 ? Math.min(99, Math.floor((done * 100) / total)) : null,
+    memories: { done: memories, total: p.memoriesTotal },
+    searchData:
+      p.searchDataTotal > 0
+        ? { done: searchData, total: p.searchDataTotal }
+        : undefined,
+    verifying: done === total,
+  }
+}
+
 export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
   const t = useT()
   const { locale } = useAppLocale()
@@ -50,6 +79,7 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
   const headingID = createUniqueId()
   const passphraseID = createUniqueId()
   const consentID = createUniqueId()
+  const progressID = createUniqueId()
   const [passphrase, setPassphrase] = createSignal("")
   const [draft, setDraft] = createSignal<{
     kgID: string
@@ -77,6 +107,11 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
     const s = state()
     return s ? memoryEncryptionStatus(s) : "off"
   }
+  const progress = () => {
+    const s = state()
+    return s ? encryptionProgress(s) : { percent: null, verifying: false }
+  }
+  const n = (v: number) => v.toLocaleString(locale())
   const needsVault = (s: GraphEncryption) =>
     s.unifiedEncryptionAvailable === true &&
     s.enableBlockedReason === "vault_not_configured"
@@ -172,17 +207,70 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
         {(s) => (
           <>
             <Show when={status() === "working"}>
-              <p class="text-sm text-muted-foreground">
-                <T>You can keep using Ditto while we encrypt your memories.</T>{" "}
-                <Show when={s().unencryptedMemories > 0}>
+              <div class="space-y-2">
+                <div
+                  class="h-2 overflow-hidden rounded-full bg-muted"
+                  role="progressbar"
+                  aria-label={t(msg("Encryption progress"))}
+                  aria-describedby={progressID}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={progress().percent ?? undefined}
+                  data-testid="memory-encryption-progress"
+                >
+                  <div
+                    class={[
+                      "h-full bg-primary transition-[width] duration-300",
+                      {
+                        "motion-safe:animate-pulse":
+                          progress().percent === null,
+                      },
+                    ]}
+                    style={{ width: `${progress().percent ?? 100}%` }}
+                  />
+                </div>
+                <p id={progressID} class="text-xs text-muted-foreground">
+                  <Show
+                    when={progress().memories}
+                    fallback={
+                      <Show when={s().unencryptedMemories > 0}>
+                        <T>
+                          <span>{n(s().unencryptedMemories)}</span> memories
+                          remaining.
+                        </T>
+                      </Show>
+                    }
+                  >
+                    {(m) => (
+                      <Show
+                        when={!progress().verifying}
+                        fallback={<T>Checking that everything is protected…</T>}
+                      >
+                        <T>
+                          Saved memories: <Var>{n(m().done)}</Var> of{" "}
+                          <Var>{n(m().total)}</Var>
+                        </T>
+                        <Show when={progress().searchData}>
+                          {(d) => (
+                            <>
+                              {" · "}
+                              <T>
+                                Search data: <Var>{n(d().done)}</Var> of{" "}
+                                <Var>{n(d().total)}</Var>
+                              </T>
+                            </>
+                          )}
+                        </Show>
+                      </Show>
+                    )}
+                  </Show>
+                </p>
+                <p class="text-sm text-muted-foreground">
                   <T>
-                    <span>
-                      {s().unencryptedMemories.toLocaleString(locale())}
-                    </span>{" "}
-                    memories remaining.
+                    You can keep using Ditto while we encrypt your memories.
                   </T>
-                </Show>
-              </p>
+                </p>
+              </div>
             </Show>
             <Show when={status() === "partial"}>
               <p class="text-sm text-muted-foreground">

@@ -11,6 +11,7 @@ import { createSignal } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { GraphEncryption } from "@/api/memoryEncryption"
 import {
+  encryptionProgress,
   GraphEncryptionPanel,
   memoryEncryptionStatus,
 } from "./GraphEncryptionPanel"
@@ -459,5 +460,116 @@ describe("truthful completion", async () => {
     typePass()
     confirm()
     expect(mocks.enable).toHaveBeenCalledOnce()
+  })
+})
+
+describe("conversion progress", () => {
+  const converting = (
+    conversionProgress?: GraphEncryption["conversionProgress"],
+    backfillState: GraphEncryption["backfillState"] = "running"
+  ) =>
+    graph({
+      enrolled: true,
+      subjectTextMode: "encrypted",
+      embeddingMode: "encrypted",
+      backfillState,
+      unencryptedMemories: 6,
+      conversionProgress,
+    })
+  const bar = () =>
+    screen.getByRole("progressbar", { name: "Encryption progress" })
+
+  it("shows both phases from the server's counts", () => {
+    setServer(
+      converting({
+        memoriesTotal: 10,
+        memoriesEncrypted: 4,
+        searchDataTotal: 8,
+        searchDataEncrypted: 0,
+      })
+    )
+    flush()
+    mount()
+    expect(bar().getAttribute("aria-valuenow")).toBe("22")
+    expect(screen.getByText(/Saved memories: 4 of 10/)).toBeTruthy()
+    expect(screen.getByText(/Search data: 0 of 8/)).toBeTruthy()
+    expect(
+      screen.getByText(
+        "You can keep using Ditto while we encrypt your memories."
+      )
+    ).toBeTruthy()
+    expect(screen.getByRole("status").textContent).toBe("Encrypting…")
+  })
+
+  it("never shows 100% before the server records done", () => {
+    const all = {
+      memoriesTotal: 10,
+      memoriesEncrypted: 10,
+      searchDataTotal: 8,
+      searchDataEncrypted: 8,
+    }
+    expect(encryptionProgress(converting(all))).toMatchObject({
+      percent: 99,
+      verifying: true,
+    })
+    setServer(converting(all))
+    flush()
+    mount()
+    expect(bar().getAttribute("aria-valuenow")).toBe("99")
+    expect(
+      screen.getByText("Checking that everything is protected…")
+    ).toBeTruthy()
+    expect(screen.getByRole("status").textContent).toBe("Encrypting…")
+  })
+
+  it("is indeterminate when nothing is measurable", () => {
+    // An older backend sends no counts: keep its remaining-memories line.
+    setServer(converting(undefined))
+    flush()
+    mount()
+    expect(bar().hasAttribute("aria-valuenow")).toBe(false)
+    expect(
+      document.getElementById(bar().getAttribute("aria-describedby") ?? "")
+        ?.textContent
+    ).toBe("6 memories remaining.")
+    cleanup()
+    const empty = {
+      memoriesTotal: 0,
+      memoriesEncrypted: 0,
+      searchDataTotal: 0,
+      searchDataEncrypted: 0,
+    }
+    expect(encryptionProgress(converting(empty)).percent).toBeNull()
+  })
+
+  it("omits a search-data phase the graph does not have", () => {
+    expect(
+      encryptionProgress(
+        converting({
+          memoriesTotal: 3,
+          memoriesEncrypted: 1,
+          searchDataTotal: 0,
+          searchDataEncrypted: 0,
+        })
+      )
+    ).toEqual({
+      percent: 33,
+      memories: { done: 1, total: 3 },
+      searchData: undefined,
+      verifying: false,
+    })
+  })
+
+  it("drops the bar on completion and on failure", () => {
+    setServer(converting(undefined, "done"))
+    flush()
+    mount()
+    expect(screen.queryByRole("progressbar")).toBeNull()
+    cleanup()
+    setServer(converting(undefined, "failed"))
+    flush()
+    mount()
+    expect(screen.queryByRole("progressbar")).toBeNull()
+    expect(screen.getByRole("status").textContent).toBe("Needs attention")
   })
 })
