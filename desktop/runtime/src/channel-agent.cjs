@@ -82,7 +82,7 @@ async function startChannelAgent({
           result = {
             service,
             accounts,
-            requiresExplicitAccountId: accounts.length > 1,
+            requiresExplicitAccountId: accounts.filter((a) => a.connected).length > 1,
           }
           break
         }
@@ -188,6 +188,7 @@ async function startChannelAgent({
             replyToId,
             content: input.content,
           })
+          if (closed) throw new Error("This local agent task has ended.")
           const actionId =
             typeof input.actionId === "string" && /^[a-f0-9-]{36}$/i.test(input.actionId)
               ? input.actionId

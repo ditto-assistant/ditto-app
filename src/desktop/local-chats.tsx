@@ -254,7 +254,8 @@ function DiscordOrganizedDirectory(props: {
       ? accountBadgeMap().get(accountId)
       : undefined
   const filteredRows = createMemo(() => {
-    if (props.activeAccountFilter === "all") return props.rows
+    if (!hasMultipleAccounts() || props.activeAccountFilter === "all")
+      return props.rows
     return props.rows.filter(
       (row) => row.accountId === props.activeAccountFilter
     )
@@ -328,18 +329,23 @@ function DiscordOrganizedDirectory(props: {
     writeExpandedGuilds(next)
   }
 
+  let dmFriendsReqSeq = 0
+
   const loadFriendsForAccount = async (targetAccountId: string) => {
     if (!bridge()?.channelFriends) return
+    const seq = ++dmFriendsReqSeq
+    const isCurrent = () =>
+      dmFriendsReqSeq === seq && dmPickerOpen() && dmAccountId() === targetAccountId
     setDmLoading(true)
     try {
       const list = hasMultipleAccounts()
         ? await bridge().channelFriends?.("discord", targetAccountId)
         : await bridge().channelFriends?.("discord")
-      setDmFriends(Array.isArray(list) ? list : [])
+      if (isCurrent()) setDmFriends(Array.isArray(list) ? list : [])
     } catch (error) {
-      toast.error(localError(error))
+      if (isCurrent()) toast.error(localError(error))
     } finally {
-      setDmLoading(false)
+      if (isCurrent()) setDmLoading(false)
     }
   }
 

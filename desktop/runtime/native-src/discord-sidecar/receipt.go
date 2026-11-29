@@ -36,6 +36,17 @@ func (s *sidecar) readSendReceiptForAccount(accountID, channelID, key string) (m
 	if err != nil {
 		return nil, err
 	}
+	// For legacy single-account receipts that predate AccountID tagging, verify
+	// that this account actually authored the message before adopting it so
+	// multiple accounts can never cross-match a legacy receipt.
+	if receipt.AccountID == "" && resolvedID != "" {
+		if message == nil || message.Author == nil || message.Author.ID != resolvedID {
+			return map[string]any{"receipt": nil}, nil
+		}
+		receipt.AccountID = resolvedID
+		s.receipts[receiptStorageKey(resolvedID, key)] = receipt
+		_ = s.saveReceipts()
+	}
 	return map[string]any{"receipt": s.messageForAccount(acct, message)}, nil
 }
 
@@ -49,16 +60,8 @@ func (s *sidecar) lookupReceiptLocked(accountID, key string) (sendReceipt, bool)
 		}
 	}
 	if r, ok := s.receipts[key]; ok {
-		if accountID == "" || r.AccountID == accountID {
+		if accountID == "" || r.AccountID == accountID || r.AccountID == "" {
 			return r, true
-		}
-		if r.AccountID == "" {
-			s.mu.RLock()
-			singleOrLegacy := len(s.accounts) <= 1
-			s.mu.RUnlock()
-			if singleOrLegacy {
-				return r, true
-			}
 		}
 	}
 	return sendReceipt{}, false

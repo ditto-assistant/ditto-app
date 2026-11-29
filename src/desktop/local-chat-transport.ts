@@ -75,14 +75,15 @@ export function useLocalConnectorMessages(
     conversation: { ...selection.conversation },
   }
   const isDiscord = destination.service === "discord"
+  const explicitConvAccountId = destination.conversation.accountId || ""
   const convAccountId =
-    destination.conversation.accountId ||
+    explicitConvAccountId ||
     resolveConversationAccountId(destination.service, destination.conversation)
   const pageSize = isDiscord ? DISCORD_PAGE_SIZE : DEFAULT_PAGE_SIZE
   const id = localSessionID(
     destination.service,
     destination.conversation.id,
-    destination.conversation.accountId
+    explicitConvAccountId || undefined
   )
   const { user } = useAuth()
   const [messages, setMessages] = createSignal<ConnectorMessage[]>([])
@@ -105,7 +106,7 @@ export function useLocalConnectorMessages(
       destination.service,
       destination.conversation.id,
       row,
-      convAccountId || undefined
+      explicitConvAccountId || undefined
     )
 
   const ackLatest = (rows: readonly LocalMessage[]) => {
@@ -243,7 +244,11 @@ export function useLocalConnectorMessages(
         event.data?.channelId !== destination.conversation.id
       )
         return
-      if (convAccountId && eventAccountId !== convAccountId) return
+      if (explicitConvAccountId) {
+        if (eventAccountId !== explicitConvAccountId) return
+      } else if (convAccountId && eventAccountId && eventAccountId !== convAccountId) {
+        return
+      }
       if (event.event === "message.created") {
         if (event.data.id && typeof event.data.timestamp === "string") {
           const incoming = toConnector(event.data as LocalMessage)
@@ -416,7 +421,7 @@ export function useLocalConnectorMessages(
         destination.service,
         destination.conversation.id,
         messageID,
-        convAccountId || undefined
+        explicitConvAccountId || undefined
       )
       const target = messages().find((m) => m.messageId === messageID)
       let resolvedEmoji = emoji
@@ -467,7 +472,7 @@ export function useLocalConnectorMessages(
         destination.service,
         destination.conversation.id,
         messageID,
-        convAccountId || undefined
+        explicitConvAccountId || undefined
       )
       setMutating(true)
       try {
@@ -502,7 +507,7 @@ export function useLocalConnectorMessages(
         destination.service,
         destination.conversation.id,
         messageID,
-        convAccountId || undefined
+        explicitConvAccountId || undefined
       )
       const previous = messages()
       setMessages((current) =>

@@ -124,6 +124,23 @@ func startFakeRemoteAuthServer(t *testing.T, accountID, username, secretToken st
 	}))
 }
 
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
 func TestMultiAccountQRLoginRoutingNoDefaultAndEncryptedStorage(t *testing.T) {
 	stateDir := t.TempDir()
 	keys := newMemoryKeyStore()
@@ -134,7 +151,7 @@ func TestMultiAccountQRLoginRoutingNoDefaultAndEncryptedStorage(t *testing.T) {
 
 	var sentMu sync.Mutex
 	var sent []string
-	var wireOut bytes.Buffer
+	var wireOut syncBuffer
 
 	srvA := startFakeRemoteAuthServer(t, "111111", "alice", tokA)
 	defer srvA.Close()

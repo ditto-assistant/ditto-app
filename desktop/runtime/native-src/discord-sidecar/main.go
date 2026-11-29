@@ -710,10 +710,13 @@ func (s *sidecar) restore() statusResult {
 			}
 		} else if connErr == nil && acct != nil && acct.id != "" {
 			// Best-effort migration of the legacy default entry into the
-			// encrypted vault while keeping the legacy slot intact until logout.
-			s.credMu.Lock()
-			_ = s.sessionVault().Save(acct.id, legacyToken)
-			s.credMu.Unlock()
+			// encrypted vault only if no newer credential is already saved for
+			// this account, keeping the legacy slot intact until logout.
+			if saved[acct.id] == "" {
+				s.credMu.Lock()
+				_ = s.sessionVault().Save(acct.id, legacyToken)
+				s.credMu.Unlock()
+			}
 		}
 	}
 
@@ -871,6 +874,10 @@ func (s *sidecar) logout(accountID string, all bool) (map[string]any, error) {
 	}
 
 	if accountID == "" {
+		// Reject implicit logout if multiple saved accounts exist in the vault.
+		if savedMap, _, loadErr := s.sessionVault().LoadAll(); loadErr == nil && len(savedMap) > 1 {
+			return nil, errAccountRequired
+		}
 		// No tracked multi-account entry (either disconnected or legacy single session).
 		s.closeAllSessions()
 		if err := s.sessionVault().DeleteAll(); err != nil {
@@ -1230,7 +1237,7 @@ func (s *sidecar) closeAccountSessionWithStatus(accountID string) (string, bool)
 		token = acct.token
 		delete(s.accounts, accountID)
 		s.syncLegacyFieldsLocked()
-	} else if len(s.accounts) == 0 && s.session != nil {
+	} else if len(s.accounts) == 0 && s.session != nil && (accountID == "" || (s.self != nil && s.self.ID == accountID)) {
 		existed = true
 		s.authGeneration++
 		session = s.session
