@@ -4,6 +4,7 @@ import {
   createMemo,
   createSignal,
   onCleanup,
+  snapshot,
 } from "solid-js"
 import { useBrandedConnectors } from "@/api/brandedConnectors"
 import type { MCPServer } from "@/api/mcpServers"
@@ -24,6 +25,12 @@ import { track } from "@/lib/analytics"
 import { brandedConnectorLogoURL } from "@/lib/brandedConnectors"
 import { openURLForCurrentPlatform } from "@/lib/desktop"
 import { watchOAuthCompletion } from "@/lib/oauthCompletionWatch"
+import {
+  openSignInPopup,
+  requireSafeAuthorizationURL,
+  severOpener,
+  UnsafeAuthorizationURLError,
+} from "@/lib/oauthNavigation"
 import { isDesktopApp } from "@/lib/platform"
 import { bundleForApp, installForApp } from "@/lib/pluginSkills"
 import { queryData } from "@/lib/queryData"
@@ -235,9 +242,10 @@ export function useOfficialMcpApps(options: {
     const popup = desktop
       ? undefined
       : request.popup === undefined
-        ? (window.open("about:blank", "_blank", "width=600,height=720") ??
-          undefined)
+        ? (openSignInPopup() ?? undefined)
         : (request.popup ?? undefined)
+    // A caller's window may have been opened without this.
+    severOpener(popup)
     setBusy(app.id, "connecting")
     const wasConnected = officialMcpAppStatus(existing) === "connected"
     try {
@@ -252,10 +260,13 @@ export function useOfficialMcpApps(options: {
       }
       if (desktop && (!mounted || user()?.uid !== owner)) return
       const result = await startOAuth.mutate(server.id)
+      const authorizationURL = requireSafeAuthorizationURL(
+        result.authorization_url
+      )
       if (desktop) {
         if (!mounted || user()?.uid !== owner) return
         try {
-          await openURLForCurrentPlatform(result.authorization_url)
+          await openURLForCurrentPlatform(authorizationURL)
         } catch {
           if (mounted && user()?.uid === owner)
             toast.error(t(msg("Could not open the sign-in window. Try again.")))
@@ -264,14 +275,23 @@ export function useOfficialMcpApps(options: {
         if (mounted && user()?.uid === owner)
           watch(app, server.id, wasConnected)
       } else if (popup && !popup.closed) {
-        popup.location.href = result.authorization_url
+        popup.location.href = authorizationURL
         watch(app, server.id, wasConnected)
       } else {
         rememberOfficialMcpRedirect(app.id)
-        window.location.assign(result.authorization_url)
+        window.location.assign(authorizationURL)
       }
-    } catch {
-      // The mutation hooks already showed the error.
+    } catch (error) {
+      // The mutation hooks already showed their errors; an unsafe sign-in
+      // URL never reaches them (DITTO-3203).
+      if (error instanceof UnsafeAuthorizationURLError)
+        toast.error(
+          t(
+            msg(
+              "This server's sign-in page isn't a secure https address, so Ditto didn't open it."
+            )
+          )
+        )
       popup?.close()
     } finally {
       setBusy(app.id, undefined)
@@ -346,7 +366,7 @@ export function useOfficialMcpApps(options: {
           ? {
               vendor: app.name,
               installed: !!installForApp(app.id, listed?.installs ?? []),
-              onAdd: () => setSkillsReview(app),
+              onAdd: () => setSkillsReview(snapshot(app)),
             }
           : undefined,
       }

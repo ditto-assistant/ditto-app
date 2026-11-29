@@ -2,6 +2,7 @@ const fs = require("node:fs")
 const fsp = require("node:fs/promises")
 const os = require("node:os")
 const path = require("node:path")
+const { randomUUID } = require("node:crypto")
 const { spawn } = require("node:child_process")
 const { accountKey } = require("./account-key.cjs")
 const { MemoryStore } = require("./src/memory.cjs")
@@ -16,6 +17,12 @@ const { EngineMaintenance } = require("./src/maintenance.cjs")
 const { DesktopTerminal } = require("./src/terminal.cjs")
 const { OmniSynth } = require("./src/omnisynth.cjs")
 const { OmniSynthRelay } = require("./src/omnisynth-relay.cjs")
+const { detectLocalEnvironment } = require("./src/local-env.cjs")
+const {
+  LocalChatController,
+  listLocalChatHistory,
+} = require("./src/local-chat.cjs")
+const { T3CliClient } = require("./src/t3-cli.cjs")
 const { startPiTask } = require("./pi-runner.cjs")
 
 const LOGIN_ARGS = {
@@ -150,6 +157,8 @@ class CapabilityRuntime {
     createTerminal = (onEvent) => new DesktopTerminal({ onEvent }),
     maintenance,
     omnisynth = new OmniSynth(),
+    getChannelRuntime = () => null,
+    approveChannelAction,
     externalBusy = () => false,
     resolveBinary = binaryFor,
     writeCommand = (file, text) => fsp.writeFile(file, text, { mode: 0o700 }),
@@ -167,6 +176,8 @@ class CapabilityRuntime {
       runPi,
       createBrowser,
       omnisynth,
+      getChannelRuntime,
+      approveChannelAction,
       externalBusy,
       resolveBinary,
       writeCommand,
@@ -188,6 +199,14 @@ class CapabilityRuntime {
         busy: () => Boolean(this.task) || this.externalBusy(),
         onStatus: (status) => this.emit({ scope: "engines", ...status }),
       })
+    this.localChat = new LocalChatController({
+      emit: (event) => {
+        if (event.accountKey && event.accountKey !== this.active?.key) return
+        const { accountKey: _acct, ...publicEvent } = event
+        this.emit(publicEvent)
+      },
+    })
+    this.t3 = new T3CliClient()
   }
   account(uid) {
     const key = accountKey(uid)
@@ -240,6 +259,7 @@ class CapabilityRuntime {
       this.task.cancelled = true
       cancelLocalTask(this.task.child)
     }
+    this.localChat.cancel(undefined, context.key)
     for (const key of [...this.terminal.sessions.keys()])
       if (key.startsWith(`${context.key.slice(0, 12)}:`))
         this.terminal.close(key)
@@ -249,7 +269,10 @@ class CapabilityRuntime {
     context.harness ||= this.openHarness(
       this.harnessBinding,
       context.dir
-    ).catch(() => null)
+    ).catch(() => {
+      context.harness = null
+      return null
+    })
     return context.harness
   }
   browser(context) {
@@ -279,7 +302,8 @@ class CapabilityRuntime {
       if (typeof method !== "string")
         throw new Error("Unsupported local operation.")
       if (method === "omnisynth.unlink") {
-        if (this.active?.key === accountKey(uid)) this.active.omnisynthRelay?.stop()
+        if (this.active?.key === accountKey(uid))
+          this.active.omnisynthRelay?.stop()
         return true
       }
       return this.perform(method, this.account(uid), ...args)
@@ -479,11 +503,13 @@ class CapabilityRuntime {
         return {
           ...(await this.omnisynth.status({ includeTools: false })),
           access: this.setting(context, "omnisynthAccess", false) === true,
-          chatAccess: this.setting(context, "omnisynthChatAccess", false) === true,
+          chatAccess:
+            this.setting(context, "omnisynthChatAccess", false) === true,
           cloudConnected: Boolean(context.omnisynthRelay?.status().connected),
         }
       case "omnisynth.set-chat-access":
-        if (typeof args[0] !== "boolean") throw new Error("Choose whether chat agents may use Strudel.")
+        if (typeof args[0] !== "boolean")
+          throw new Error("Choose whether chat agents may use Strudel.")
         store.get().setSetting("omnisynthChatAccess", args[0])
         if (!args[0]) context.omnisynthRelay?.stop()
         this.emit({ scope: "omnisynth", type: "access", enabled: args[0] })
@@ -491,8 +517,14 @@ class CapabilityRuntime {
       case "omnisynth.link":
         context.omnisynthRelay ||= new OmniSynthRelay({
           omnisynth: this.omnisynth,
-          enabled: () => !this.closing && this.active === context && this.setting(context, "omnisynthChatAccess", false) === true,
-          onChange: (status) => { if (this.active === context) this.emit({ scope: "omnisynth", type: "relay", ...status }) },
+          enabled: () =>
+            !this.closing &&
+            this.active === context &&
+            this.setting(context, "omnisynthChatAccess", false) === true,
+          onChange: (status) => {
+            if (this.active === context)
+              this.emit({ scope: "omnisynth", type: "relay", ...status })
+          },
         })
         return context.omnisynthRelay.link(context.uid, args[0], args[1])
       case "omnisynth.set-access":
@@ -501,9 +533,106 @@ class CapabilityRuntime {
         store.get().setSetting("omnisynthAccess", args[0])
         return args[0]
       case "omnisynth.launch":
-        if (this.setting(context, "omnisynthAccess", false) !== true && this.setting(context, "omnisynthChatAccess", false) !== true)
+        if (
+          this.setting(context, "omnisynthAccess", false) !== true &&
+          this.setting(context, "omnisynthChatAccess", false) !== true
+        )
           throw new Error("Turn on OmniSynth access first.")
         return this.omnisynth.launch()
+      case "localChat.env":
+        return detectLocalEnvironment({
+          harnessAvailable: Boolean(
+            this.harnessBinding && fs.existsSync(this.harnessBinding)
+          ),
+        })
+      case "localChat.history":
+        return context.exists
+          ? listLocalChatHistory(store.get(), args[0])
+          : { sessions: [], activeSession: null, messages: [] }
+      case "localChat.send": {
+        const req = args[0] && typeof args[0] === "object" ? args[0] : {}
+        const harness = await this.harness(context)
+        return this.localChat.send({
+          accountKey: context.key,
+          store: store.get(),
+          harness,
+          workspace: this.workspace(context),
+          stateDir: path.join(context.dir, "provider-runtime"),
+          sessionId: req.sessionId,
+          prompt: req.prompt,
+          engineId: req.engineId,
+          trialSession: req.trialSession,
+        })
+      }
+      case "localChat.cancel":
+        return this.localChat.cancel(args[0], context.key)
+      case "localChat.save-memory": {
+        const note = args[0] && typeof args[0] === "object" ? args[0] : {}
+        const prompt = typeof note.prompt === "string" ? note.prompt.trim() : ""
+        const response =
+          typeof note.response === "string" ? note.response.trim() : ""
+        if (!prompt || prompt.length > 8000 || response.length > 16000)
+          throw new Error("Enter a valid memory note.")
+        const engine = await this.harness(context)
+        if (engine) {
+          try {
+            return await engine.saveMemory({
+              userId: "local",
+              sessionId:
+                typeof note.sessionId === "string" ? note.sessionId : "notes",
+              prompt,
+              response: response || prompt,
+              source: "desktop-local-note",
+            })
+          } catch {
+            // Fall through to the local SQLite store so the note is not lost.
+          }
+        }
+        const saved = store
+          .get()
+          .addDoc(
+            "local-note",
+            `note:${randomUUID()}`,
+            0,
+            "user",
+            prompt.slice(0, 80),
+            response ? `${prompt}\n\n${response}` : prompt,
+            new Date().toISOString()
+          )
+        return { saved: Boolean(saved), fallback: true }
+      }
+      case "t3.status":
+        return this.t3.status()
+      case "t3.threads":
+        // Always scope to the account's main-process-validated workspace folder;
+        // the renderer never picks arbitrary filesystem paths.
+        return this.t3.listThreads({ project: this.workspace(context) })
+      case "t3.start": {
+        const req = args[0] && typeof args[0] === "object" ? args[0] : {}
+        return this.t3.startThread({
+          project: this.workspace(context),
+          message: req.message,
+          title: req.title,
+          worktree: req.worktree,
+          branch: req.branch,
+        })
+      }
+      case "t3.send": {
+        const req = args[0] && typeof args[0] === "object" ? args[0] : {}
+        return this.t3.sendThread({
+          project: this.workspace(context),
+          threadId: req.threadId,
+          message: req.message,
+        })
+      }
+      case "t3.show": {
+        const req = args[0] && typeof args[0] === "object" ? args[0] : {}
+        return this.t3.showThread({
+          project: this.workspace(context),
+          threadId: req.threadId,
+          messages: req.messages,
+        })
+      }
       default:
         throw new Error("Unsupported local operation.")
     }
@@ -581,6 +710,11 @@ class CapabilityRuntime {
           this.setting(context, "omnisynthAccess", false) === true
             ? this.omnisynth
             : null,
+        channelRuntime:
+          typeof this.getChannelRuntime === "function"
+            ? this.getChannelRuntime()
+            : null,
+        approveChannelAction: this.approveChannelAction,
         check,
         onBrowserOpen: () => this.emit({ scope: "browser", type: "open" }),
         onEvent: (event) => {

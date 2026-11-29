@@ -5,6 +5,9 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  Errored,
+  lazy,
+  Loading,
   Match,
   onSettled,
   Show,
@@ -13,6 +16,7 @@ import {
 import { toast } from "@/lib/toast"
 import ChatFeed from "@/components/ChatFeed"
 import { ChatFeedErrorBoundary } from "@/components/ChatFeedErrorBoundary"
+import MissingSpaceNotice from "@/components/MissingSpaceNotice"
 import CameraModal from "@/components/modals/CameraModal"
 import NativeNotificationPermissionPrompt from "@/components/NativeNotificationPermissionPrompt"
 import {
@@ -22,13 +26,12 @@ import {
 } from "@/components/onboarding/conversationalOnboardingState"
 import TermsReadHint from "@/components/onboarding/TermsReadHint"
 import OnboardingGate from "@/components/onboarding/OnboardingGate"
-import RemoteControlComposer from "@/components/RemoteControlComposer"
 import SendMessage from "@/components/SendMessage"
 import { Eye } from "@/components/shell/AppIcons"
 import { BrandIcon } from "@/components/shell/Brand"
 import { FilesDirectoryProvider } from "@/components/files/FilesDirectory"
 import Shell from "@/components/shell/Shell"
-import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { activeGraphCanChat, useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
@@ -36,6 +39,7 @@ import { useRemoteSession } from "@/hooks/useRemoteSession"
 import { useThreads } from "@/hooks/useThreads"
 import { useTOSCheck } from "@/hooks/useTOSCheck"
 import {
+  mainSurface,
   normalizeSettingsSurfaceTab,
   requestSettings,
   setSettingsSurfaceTab,
@@ -48,6 +52,12 @@ import { isNativePlatform } from "@/lib/platform"
 import { prefetchModals } from "@/lib/prefetchModals"
 import { remoteSessionId } from "@/lib/remoteSessions"
 import { noteSubscriptionCheckoutReturn } from "@/lib/billingHandoff"
+import { settingsHeld } from "@/lib/settingsHold"
+
+// Only on screen while this browser drives a remote session (DITTO-2802).
+const RemoteControlComposer = lazy(
+  () => import("@/components/RemoteControlComposer")
+)
 
 export default function HomeScreen() {
   const location = useLocation()
@@ -262,22 +272,30 @@ export default function HomeScreen() {
     <>
       <FilesDirectoryProvider>
         <Shell
+          landOnMobileHome
           chatFeed={
             <div class="flex h-full min-h-0 flex-col">
-              <Show when={location.pathname === "/"}>
+              {/* Each one links to /onboarding, out of the setup chat:
+                  not while it holds (DITTO-2778). */}
+              <Show
+                when={
+                  (location.pathname === "/" ||
+                    location.pathname === "/chat" ||
+                    location.pathname === "/chats" ||
+                    (location.pathname.startsWith("/chat/") &&
+                      !/^\/chat\/archive(?:\/|$)/.test(location.pathname))) &&
+                  !settingsHeld()
+                }
+              >
                 <div class="shrink-0 px-4">
                   <PendingOnboardingSetups />
                 </div>
               </Show>
               <div class="min-h-0 flex-1">
-                <ChatFeedErrorBoundary>
+                <ChatFeedErrorBoundary
+                  resetKey={`${activeGraph().alias ?? ""}:${activeGraph().kgID ?? ""}:${activeThreadId() ?? ""}:${mainSurface()}`}
+                >
                   <ChatFeed
-                    composerSupportsCompactionDrawer={
-                      activeGraph().ready &&
-                      activeGraph().canWrite &&
-                      !isCameraOpen() &&
-                      !remoteControlled()
-                    }
                     sendMessage={
                       <Switch>
                         <Match when={consentInChat()}>
@@ -301,6 +319,9 @@ export default function HomeScreen() {
                             </span>
                           </div>
                         </Match>
+                        <Match when={activeGraph().status === "missing"}>
+                          <MissingSpaceNotice />
+                        </Match>
                         <Match when={!activeGraph().ready}>
                           <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">
                             <Eye class="h-4 w-4 shrink-0" />
@@ -313,14 +334,37 @@ export default function HomeScreen() {
                           </div>
                         </Match>
                         <Match when={remoteControlled()}>
-                          <RemoteControlComposer
-                            threadId={activeThreadId() ?? ""}
-                            controlId={controlId() ?? ""}
-                            session={activeSession()}
-                            remote={remote}
-                          />
+                          <Errored
+                            fallback={
+                              <div
+                                class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground"
+                                role="alert"
+                              >
+                                <T>
+                                  Couldn't load remote control. Reload to try
+                                  again.
+                                </T>
+                              </div>
+                            }
+                          >
+                            <Loading
+                              fallback={
+                                <div
+                                  class="min-h-14 w-full border-t border-border"
+                                  aria-hidden="true"
+                                />
+                              }
+                            >
+                              <RemoteControlComposer
+                                threadId={activeThreadId() ?? ""}
+                                controlId={controlId() ?? ""}
+                                session={activeSession()}
+                                remote={remote}
+                              />
+                            </Loading>
+                          </Errored>
                         </Match>
-                        <Match when={!activeGraph().canWrite}>
+                        <Match when={!activeGraphCanChat(activeGraph())}>
                           <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">
                             <Eye class="h-4 w-4 shrink-0" />
                             <span>
@@ -332,7 +376,7 @@ export default function HomeScreen() {
                             </span>
                           </div>
                         </Match>
-                        <Match when={activeGraph().canWrite}>
+                        <Match when={activeGraphCanChat(activeGraph())}>
                           <div
                             style={{
                               display: isCameraOpen() ? "none" : "block",

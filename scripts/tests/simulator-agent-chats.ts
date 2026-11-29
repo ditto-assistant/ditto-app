@@ -9,6 +9,9 @@ import { chromium, type Locator, type Page } from "playwright"
 import { version } from "../../package.json"
 import { handleMockChatSidebar } from "../../src/simulator/mockChatSidebar"
 import { SIMULATOR_USER_ID } from "../../src/simulator/simulatorConfig"
+import { openMobileAppMenu } from "./simulator-app-menu"
+
+export { openMobileAppMenu } from "./simulator-app-menu"
 
 const root = (page: Page) =>
   page
@@ -104,33 +107,6 @@ export async function selectChatFilter(
   await contacts
     .getByRole("button", { name: `Filter chats: ${value}`, exact: true })
     .waitFor()
-}
-
-/** Every narrow surface, Home included, exposes one dedicated app-menu control. */
-export async function openMobileAppMenu(page: Page) {
-  const menu = page.getByRole("dialog", { name: "App menu", exact: true })
-  // A closing drawer is briefly visible but no longer interactive. Wait for
-  // its real close before reopening, rather than clicking its outgoing rows.
-  if (await menu.isVisible()) {
-    if (await page.locator(".product-shell.is-mobile-sidebar-open").count())
-      return
-    await menu.waitFor({ state: "detached" })
-  }
-  const navigation = page.locator(".header-navigation, .studio-header-leading")
-  const trigger = navigation.getByRole("button", {
-    name: /^(Open navigation|Open app menu)$/,
-  })
-  await trigger.waitFor({ state: "visible" })
-  assert(
-    (await trigger.count()) === 1,
-    "Narrow header must expose one dedicated app-menu control"
-  )
-  await trigger.click()
-  await menu.waitFor()
-  await page.waitForFunction(() => {
-    const drawer = document.querySelector<HTMLElement>("#mobile-sidebar")
-    return !!drawer && drawer.getBoundingClientRect().left >= -0.1
-  })
 }
 
 export async function navigateMobilePrimary(
@@ -1627,23 +1603,29 @@ export async function runSpaceMainAgentChat(page: Page) {
   const name = "Writing partner"
   const description = "Keep drafts concise and preserve the author's voice."
   const chooseSpace = async (label: string) => {
+    // The space switcher heads the agents: the desktop pane, or the phone's
+    // app menu. Its choices open in a portaled menu of radio items.
     const mobile = (page.viewportSize()?.width ?? 1440) < 1024
-    if (mobile) await closeMobileAppMenu(page)
-    const scope = mobile ? page.locator(".shell-header") : page
+    if (mobile) await openMobileAppMenu(page)
+    const scope = page.locator(
+      mobile ? "#mobile-sidebar" : ".studio-panel-head"
+    )
     const trigger = scope.getByRole("button", {
       name: /^Memory: .*Activate to switch memories\.$/,
     })
     if (
       (await trigger.getAttribute("aria-label"))?.includes(`Memory: ${label}.`)
-    )
+    ) {
+      if (mobile) await closeMobileAppMenu(page)
       return
+    }
     await trigger.click()
-    const choice = page
-      .getByRole("menu", { name: "Choose memory", exact: true })
-      .getByRole("menuitemradio", {
-        name: new RegExp(`^${label}`),
-      })
-    await choice.click()
+    const choice = page.locator(".workspace-menu").getByRole("menuitemradio", {
+      name: new RegExp(`^${label}`),
+    })
+    // The menu enters with a scale animation; keyboard activation selects
+    // without chasing the moving item (as the chat filter above does).
+    await choice.press("Enter")
     try {
       await scope
         .getByRole("button", {
@@ -1656,6 +1638,7 @@ export async function runSpaceMainAgentChat(page: Page) {
           ? !url.searchParams.has("graph")
           : url.searchParams.get("graph") === "writing"
       )
+      if (mobile) await closeMobileAppMenu(page)
     } catch (error) {
       const state = await page.evaluate(() => ({
         url: location.href,

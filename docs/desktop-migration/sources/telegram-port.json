@@ -20,14 +20,15 @@
     "source": "apps/desktop/native/local-channels/telegram-sidecar/go.mod",
     "destination": "desktop/runtime/native-src/telegram-sidecar/go.mod",
     "sourceSha256": "6a79f9dbdc68919f7c5c258aa375c310c47f8f415627612ba37928c7d30f4c2f",
-    "destinationSha256": "6a79f9dbdc68919f7c5c258aa375c310c47f8f415627612ba37928c7d30f4c2f",
+    "destinationSha256": "7eee9473e3f6bd888fbc593e1cb296e6195710a802fd26be93be8b31cdec0db9",
     "disposition": "Bounded standalone native helper; login/session/Keychain integration not activated.",
     "supersedes": {
       "source": "native/telegram-sidecar/go.mod",
       "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
       "sourceSha256": "6a79f9dbdc68919f7c5c258aa375c310c47f8f415627612ba37928c7d30f4c2f",
       "reason": "Active native build uses apps/desktop/native/local-channels, which includes additional login recovery, Discord directory/cache/error handling and tests."
-    }
+    },
+    "adaptation": "Security: bump go.opentelemetry.io/otel{,/metric,/trace} 1.44.0 -> 1.47.0 (GHSA for AttributeValueLengthLimit bypass); otel 1.47 requires go 1.26, matching the 1.26.x desktop-release toolchain."
   },
   {
     "repository": "ditto-assistant/ditto-desktop",
@@ -35,14 +36,15 @@
     "source": "apps/desktop/native/local-channels/telegram-sidecar/go.sum",
     "destination": "desktop/runtime/native-src/telegram-sidecar/go.sum",
     "sourceSha256": "1fc6f91859eec048d48b5a2cabd8c0d7b66c86f7296e85bfed8fc70d05ed4b5a",
-    "destinationSha256": "1fc6f91859eec048d48b5a2cabd8c0d7b66c86f7296e85bfed8fc70d05ed4b5a",
+    "destinationSha256": "154fad8039b8813552a320ada369b7bf47c6f147be06f87f6955ee70de5a9ca0",
     "disposition": "Bounded standalone native helper; login/session/Keychain integration not activated.",
     "supersedes": {
       "source": "native/telegram-sidecar/go.sum",
       "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
       "sourceSha256": "1fc6f91859eec048d48b5a2cabd8c0d7b66c86f7296e85bfed8fc70d05ed4b5a",
       "reason": "Active native build uses apps/desktop/native/local-channels, which includes additional login recovery, Discord directory/cache/error handling and tests."
-    }
+    },
+    "adaptation": "Security: bump go.opentelemetry.io/otel{,/metric,/trace} 1.44.0 -> 1.47.0 (GHSA for AttributeValueLengthLimit bypass); otel 1.47 requires go 1.26, matching the 1.26.x desktop-release toolchain."
   },
   {
     "repository": "ditto-assistant/ditto-desktop",

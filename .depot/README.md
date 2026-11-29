@@ -32,7 +32,9 @@ lifecycle to Depot CI: change detection, exact-head builds, Firebase publication
 backend selection/linking, deterministic test accounts, and shared-session QA.
 `.depot/workflows/preview-cleanup.yml` owns cleanup after close or stack merge. Builds use 4 CPU / 16 GB; routing, changes, and cleanup use
 2 CPU / 8 GB. Fresh Linux workers install Chromium's system dependencies.
-Production deploys and the daily orphan sweep remain on GitHub.
+The production web deploy and standalone auth artifact build run on standard
+GitHub Actions runners. Android, iOS and release notes receive the production
+workflow's GitHub `workflow_run` event. The daily orphan sweep remains on GitHub.
 
 ### Deployment gate
 
@@ -92,7 +94,7 @@ migration:
 
 - `DITTOBOX_SSH_KEY`
 - `FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV`
-- `PREVIEW_TEST_ACCOUNT_SECRET` (must match the existing preview-account seed)
+- `PREVIEW_LOGIN_SECRET` (the preview-account seed; renamed from `PREVIEW_TEST_ACCOUNT_SECRET` at the DITTO-2431 rotation and equal to Backroom's `PREVIEW_TEST_ACCOUNT_SECRET` Worker secret)
 - `PREVIEW_SOURCES_APP_ID`, `PREVIEW_SOURCES_APP_PRIVATE_KEY`
 - `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`,
   `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`,
@@ -108,6 +110,12 @@ using Depot's one-shot secrets migration (GitHub run `35778789044`); all three
 names now appear in Depot. Values were not printed or rotated. Presence does
 not prove remote access: the canary preview must still publish and mint accounts.
 Recheck with `depot ci secrets list --repo ditto-assistant/ditto-app`.
+
+### Repository variables
+
+The preview workflow reads the Depot CI `MICROSOFT_SIGN_IN` variable and passes it
+as `VITE_MICROSOFT_SIGN_IN` to its auth SSR build. Production release workflows
+use the GitHub Actions repository variables.
 
 ### Test one PR on Depot
 

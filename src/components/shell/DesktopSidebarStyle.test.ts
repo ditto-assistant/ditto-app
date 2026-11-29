@@ -38,7 +38,6 @@ const responsiveSources = [
   "src/components/files/FileDirectoryControls.tsx",
   "src/components/files/FilesSurface.tsx",
   "src/components/shell/FriendsSurface.tsx",
-  "src/components/shell/HomeSurface.tsx",
   "src/components/shell/Shell.tsx",
 ].map((path) => readFileSync(resolve(path), "utf8"))
 
@@ -93,7 +92,7 @@ describe("V2 desktop sidebar style contract", () => {
       /<MobileAppMenu\s+onClose=\{props\.onClose\}\s*\/>/
     )
     expect(shellSource).toMatch(
-      /<StudioSidebar\s+collapsed=\{props\.collapsed\}\s+onToggle=\{props\.onToggle\}\s*\/>/
+      /<StudioSidebar\s+collapsed=\{props\.collapsed\}\s+rail=\{props\.rail\}\s+onToggle=\{props\.onToggle\}\s*\/>/
     )
     expect(mobileMenuSource).toMatch(
       /<StudioSidebar\s+mobile\s+onToggle=\{props\.onClose\}\s+onNavigate=\{navigate\}\s*\/>/
@@ -106,16 +105,22 @@ describe("V2 desktop sidebar style contract", () => {
     expect(styles).toContain(".desktop-global-rail")
   })
 
-  it("folds the desktop sidebar to nothing, with no icon rail track, and keeps the destinations in the launcher", () => {
-    // DITTO-1753: the rail is gone; the destinations are in the launcher in
-    // the panel header and, while folded, in the shell's top-bar controls.
+  it("folds the desktop sidebar to an icon rail track and keeps the destinations in the launcher", () => {
+    // DITTO-1753 moved the destinations into the launcher in the panel
+    // header. Folded, the pane is an icon rail (StudioRail) that carries the
+    // launcher, Search, New chat and the agents; the top bar keeps only the
+    // toggle.
     expect(studioSidebarSource).not.toContain("PRIMARY_DESTINATIONS")
     expect(studioSidebarSource).not.toContain("studio-primary-nav")
     expect(studioSidebarSource).toContain('"studio-sidebar is-paned"')
     expect(studioSidebarSource).toContain("<Launcher")
-    expect(shellSource).toContain("<Launcher")
+    expect(studioSidebarSource).toContain("<StudioRail")
+    expect(shellSource).not.toContain("<Launcher")
     expect(studioStyles).toMatch(/--app-desktop-rail-width: 0px;/)
-    expect(studioStyles).not.toMatch(/--app-desktop-rail-width: [1-9]/)
+    expect(studioStyles).toMatch(/--app-desktop-icon-rail-width: 60px;/)
+    expect(studioStyles).toMatch(
+      /\.is-desktop-rail-only\.is-desktop-icon-rail \{\s*grid-template-columns: var\(--app-desktop-icon-rail-width\) minmax\(0, 1fr\);/
+    )
     expect(studioStyles).not.toContain(".v2-studio-rail")
     expect(studioStyles).not.toContain(".is-railed")
     expect(studioStyles).toMatch(

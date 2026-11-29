@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Continue inbox setup smoothly",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Pick up saved inbox answers",
+          "description": "For accounts with access to inbox-first setup, Ditto now asks the next setup question when a saved inbox answer arrives after the chat opens."
+        }
+      ]
+    }
+  ]
+}

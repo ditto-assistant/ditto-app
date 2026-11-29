@@ -1,5 +1,5 @@
 import { ExternalLink, MailCheck } from "lucide-solid"
-import { createSignal, For, onCleanup } from "solid-js"
+import { createSignal, For, onCleanup, Show } from "solid-js"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { msg, T, useT } from "@/i18n"
@@ -67,6 +67,11 @@ export function EmailLinkSent(props: {
   /** Analytics event for an inbox shortcut, named for the flow that sent it. */
   inboxEvent: string
   busy?: boolean
+  /**
+   * Whether password sign-in (and "Forgot your password?") is available on
+   * this host; defaults to true when omitted so callers explicitly opt out.
+   */
+  showPasswordResetHint?: boolean
 }) {
   const t = useT()
   const countdown = createCountdown(EMAIL_LINK_RESEND_COOLDOWN_S)
@@ -139,13 +144,25 @@ export function EmailLinkSent(props: {
           the link removes one set on an address that was never confirmed
           (Firebase's anti-takeover rule), so say so before it is lost
           unawares. */}
-      <p class="text-xs leading-5 text-muted-foreground">
-        <T>
-          If you set a password but never confirmed this email, the link
-          replaces that password. You can set a new one with "Forgot your
-          password?".
-        </T>
-      </p>
+      <Show
+        when={props.showPasswordResetHint !== false}
+        fallback={
+          <p class="text-xs leading-5 text-muted-foreground">
+            <T>
+              If you set a password before confirming this email, the link
+              replaces that password and verifies your address automatically.
+            </T>
+          </p>
+        }
+      >
+        <p class="text-xs leading-5 text-muted-foreground">
+          <T>
+            If you set a password but never confirmed this email, the link
+            replaces that password. You can set a new one with "Forgot your
+            password?".
+          </T>
+        </p>
+      </Show>
       <Button
         type="button"
         variant="outline"

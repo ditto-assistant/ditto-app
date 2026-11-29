@@ -38,6 +38,11 @@ export const FLAG_CHAT_ONBOARDING = "chat_onboarding"
 // cards instead of the welcome modal. Ships off; with it off the first run is
 // exactly the welcome modal. Fails closed while flags are unresolved.
 export const FLAG_CONVERSATIONAL_ONBOARDING = "conversational_onboarding"
+// Inbox-first setup (DITTO-2777): right after the Terms, Ditto asks to help
+// with the inbox and offers Gmail in its chat; a "No, I'm good" gets the chat
+// apps instead, and the suggested agents come last. Needs conversational
+// onboarding. Ships off (omniaura.ai override); fails closed while unresolved.
+export const FLAG_INBOX_FIRST_SETUP = "inbox_first_setup"
 // Gates the generated in-chat UI tool and the V2 Cards attention surface.
 // Backroom owns rollout; the frontend fails closed while flags are unresolved.
 export const FLAG_GEN_UI = "gen_ui"
@@ -97,6 +102,10 @@ export const FLAG_SPACE_TEMPLATES = "space_templates"
 // granted per tester from Backroom. The node stays off until the person turns
 // it on, and a node that is on always shows its switch, flag or not.
 export const FLAG_DITTO_EDGE = "ditto_edge"
+// Multi-account local chat in Ditto Desktop (DITTO-3237): allows signing into
+// multiple Discord accounts simultaneously via QR-code login with explicit
+// per-account routing. Ships off globally (omniaura.ai override); fails closed.
+export const FLAG_DESKTOP_MULTI_ACCOUNT_CHAT = "desktop_multi_account_chat"
 
 // Backend capability (DITTO-2489): a consent that asks for no expiry gets
 // none. While false (the rollout is off, or an older backend) the connection
@@ -105,6 +114,11 @@ export const CAPABILITY_OAUTH_CONNECTIONS_UNTIL_REVOKED =
   "oauth_connections_until_revoked"
 
 // GET /api/v5/features → the caller's resolved {key: bool} map.
+// Pay with TAO (DITTO-2803): the Settings → Usage card that mints SN118
+// chain gamma with a wallet and spends it at Ditto for usage credits. The
+// chain-gamma endpoints answer 404 while it is off for the caller.
+export const FLAG_CHAIN_GAMMA_CREDITS = "chain_gamma_credits"
+
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),
 })

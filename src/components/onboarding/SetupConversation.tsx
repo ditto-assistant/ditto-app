@@ -1,0 +1,142 @@
+import { createEffect, createUniqueId, lazy, Loading, Show } from "solid-js"
+import { BrandIcon } from "@/components/shell/Brand"
+import { Button } from "@/components/ui/button"
+import { useComposioConnectionCompletion } from "@/hooks/useComposioConnectionCompletion"
+import { msg, T, useT } from "@/i18n"
+import {
+  closeSetupAside,
+  setupAside,
+  takeSetupAsideFocus,
+} from "@/lib/setupAside"
+import InboxFirstSetup from "./InboxFirstSetup"
+import SetupEmailStep, { useSetupEmailStep } from "./SetupEmailStep"
+import SetupNameStep, { useSetupNameStep } from "./SetupNameStep"
+
+// Only a provider-key request in setup loads the keys form.
+const APIKeysTabContent = lazy(
+  () => import("@/components/modals/Settings/APIKeysTabContent")
+)
+
+/**
+ * The setup chat after the person agrees (DITTO-2778), behind
+ * `inbox_first_setup` like everything after consent: everything setup asks
+ * happens here, in Ditto's own chat, and nothing in it leaves the chat.
+ *
+ * - The inbox question (InboxFirstSetup, DITTO-2777): Ditto asks to help with
+ *   the inbox, offers Gmail in the chat, and carries on in Main.
+ * - Provider keys, when something asks for them (the model picker's "Add a
+ *   provider key"): Settings › Models' keys as a card at the end of the chat.
+ * - Skip setup, always last.
+ */
+export default function SetupConversation(props: { onSkip: () => void }) {
+  // A Gmail connection started in the chat may ask for no reply, so its
+  // verification is this chat's to finish: this keeps checking the attempt
+  // (it polls only while one is pending), after the card folds away too.
+  useComposioConnectionCompletion()
+  const nameStep = useSetupNameStep()
+  const emailStep = useSetupEmailStep()
+
+  return (
+    <>
+      <div class="ditto-welcome__reply" data-testid="consent-agreed">
+        <p class="ditto-welcome__bubble is-user is-last">
+          <BrandIcon name="check" size={16} />
+          <T>I agree</T>
+        </p>
+      </div>
+
+      <SetupNameStep state={nameStep} />
+
+      <Show when={!nameStep.holding()}>
+        <SetupEmailStep state={emailStep} />
+      </Show>
+
+      <Show when={!nameStep.holding() && !emailStep.holding()}>
+        <InboxFirstSetup />
+      </Show>
+
+      <Show when={setupAside()?.kind === "provider-keys" && setupAside()}>
+        {(aside) => (
+          <SetupProviderKeys
+            request={aside().request}
+            onDone={closeSetupAside}
+          />
+        )}
+      </Show>
+
+      <button
+        type="button"
+        class="ditto-welcome__skip"
+        data-testid="onboarding-skip"
+        onClick={() => props.onSkip()}
+      >
+        <T>Skip setup</T>
+      </button>
+    </>
+  )
+}
+
+/**
+ * Settings › Models' provider keys, in the setup chat. Each request brings
+ * the card into view and moves focus to it, since it was asked for from
+ * somewhere else (the model picker, which has closed).
+ */
+function SetupProviderKeys(props: { request: number; onDone: () => void }) {
+  const t = useT()
+  const regionId = createUniqueId()
+  createEffect(
+    () => props.request,
+    (request) => {
+      // Once per ask: the setup chat remounting with the card still open is
+      // not one, and must not pull focus or scroll here.
+      if (!takeSetupAsideFocus(request)) return
+      // After the card is drawn and whatever asked for it has closed.
+      const frame = requestAnimationFrame(() => {
+        const region = document.getElementById(regionId)
+        if (!region) return
+        region.scrollIntoView({ block: "nearest" })
+        region.focus({ preventScroll: true })
+      })
+      return () => cancelAnimationFrame(frame)
+    }
+  )
+  return (
+    <div class="ditto-welcome__group" data-testid="setup-provider-keys">
+      <span class="ditto-welcome__avatar" role="img" aria-label="Ditto" />
+      <div class="ditto-welcome__bubbles is-full">
+        <p class="ditto-welcome__bubble">
+          <T>
+            Add your own model provider key here. Anything that runs on it is
+            free in Ditto: no credits and no markup.
+          </T>
+        </p>
+        <section
+          id={regionId}
+          class="ditto-welcome__attachment"
+          aria-label={t(msg("Your model provider keys"))}
+          tabindex={-1}
+        >
+          <Loading
+            fallback={
+              <p class="ditto-welcome__loading" role="status">
+                <T>Loading your keys…</T>
+              </p>
+            }
+          >
+            <APIKeysTabContent embedded />
+          </Loading>
+          <div class="ditto-welcome__actions mt-3">
+            <Button
+              type="button"
+              variant="secondary"
+              data-testid="setup-provider-keys-done"
+              onClick={() => props.onDone()}
+            >
+              <T>Done</T>
+            </Button>
+          </div>
+        </section>
+      </div>
+    </div>
+  )
+}

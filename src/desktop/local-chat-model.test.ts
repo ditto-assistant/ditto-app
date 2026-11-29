@@ -1,0 +1,425 @@
+import { describe, expect, it, vi } from "vitest"
+import {
+  connectedLocalAccounts,
+  discordConversationURLs,
+  extractLocalMessageId,
+  formatDiscordMentionsForDisplay,
+  formatDiscordMentionsForSend,
+  localConnectorMessage,
+  type LocalConversation,
+  localMessagePrefix,
+  localSessionID,
+  organizeDiscordDirectory,
+  sendLocalMessage,
+} from "./local-chat-model"
+
+describe("Discord local conversation links", () => {
+  it("opens a direct message in Discord with a web fallback", () => {
+    expect(
+      discordConversationURLs({
+        id: "12345678901234567",
+        title: "DM",
+        kind: "direct",
+      })
+    ).toEqual({
+      app: "discord://-/channels/@me/12345678901234567",
+      web: "https://discord.com/channels/@me/12345678901234567",
+    })
+  })
+
+  it("opens a server thread by its own channel ID", () => {
+    expect(
+      discordConversationURLs({
+        id: "12345678901234569",
+        title: "Thread",
+        kind: "thread",
+        guildId: "12345678901234567",
+        parentId: "12345678901234568",
+      })?.web
+    ).toBe("https://discord.com/channels/12345678901234567/12345678901234569")
+  })
+
+  it("rejects untrusted channel IDs", () => {
+    expect(
+      discordConversationURLs({ id: "../evil", title: "Bad", kind: "direct" })
+    ).toBeUndefined()
+    expect(
+      discordConversationURLs({
+        id: "12345678901234567",
+        title: "Thread",
+        kind: "thread",
+      })
+    ).toBeUndefined()
+    expect(
+      discordConversationURLs({
+        id: "12345678901234567",
+        title: "Channel",
+        kind: "channel",
+      })
+    ).toBeUndefined()
+  })
+})
+
+describe("organizeDiscordDirectory", () => {
+  const sampleRows: LocalConversation[] = [
+    {
+      id: "dm-old",
+      title: "Alice",
+      kind: "direct",
+      lastMessageId: "100",
+    },
+    {
+      id: "dm-new",
+      title: "Team Group",
+      kind: "group",
+      lastMessageId: "999",
+      hasUnread: true,
+      mentionCount: 2,
+    },
+    {
+      id: "ch-beta",
+      title: "beta-general",
+      kind: "channel",
+      guildId: "g-beta",
+      guildName: "Beta Server",
+      guildPosition: 2,
+      position: 0,
+    },
+    {
+      id: "ch-top",
+      title: "welcome",
+      kind: "channel",
+      guildId: "g-alpha",
+      guildName: "Alpha Server",
+      guildAvatarUrl: "https://cdn.discordapp.com/icons/g-alpha/icon.png",
+      guildPosition: 1,
+      position: 0,
+    },
+    {
+      id: "ch-eng-2",
+      title: "deployments",
+      kind: "channel",
+      guildId: "g-alpha",
+      guildName: "Alpha Server",
+      guildPosition: 1,
+      categoryId: "cat-eng",
+      categoryName: "Engineering",
+      categoryPosition: 1,
+      position: 2,
+      hasUnread: true,
+      mentionCount: 1,
+    },
+    {
+      id: "ch-eng-1",
+      title: "backend",
+      kind: "channel",
+      guildId: "g-alpha",
+      guildName: "Alpha Server",
+      guildPosition: 1,
+      categoryId: "cat-eng",
+      categoryName: "Engineering",
+      categoryPosition: 1,
+      position: 1,
+    },
+    {
+      id: "th-1",
+      title: "release-notes",
+      kind: "thread",
+      guildId: "g-alpha",
+      guildName: "Alpha Server",
+      parentId: "ch-eng-1",
+      parentName: "backend",
+      lastMessageId: "555",
+      hasUnread: true,
+      mentionCount: 3,
+    },
+    {
+      id: "th-forum",
+      title: "Forum Post",
+      kind: "thread",
+      guildId: "g-alpha",
+      guildName: "Alpha Server",
+      parentId: "forum-999",
+      parentName: "Showcase",
+      lastMessageId: "777",
+    },
+  ]
+
+  it("separates DMs sorted by recency and organizes servers -> categories -> channels -> threads", () => {
+    const dir = organizeDiscordDirectory(sampleRows)
+    expect(dir.directMessages.map((d) => d.id)).toEqual(["dm-new", "dm-old"])
+    expect(dir.servers.map((s) => s.guildId)).toEqual(["g-alpha", "g-beta"])
+
+    const alpha = dir.servers[0]
+    expect(alpha.guildAvatarUrl).toBe(
+      "https://cdn.discordapp.com/icons/g-alpha/icon.png"
+    )
+    expect(alpha.unreadCount).toBe(2)
+    expect(alpha.mentionCount).toBe(4)
+    expect(alpha.channelCount).toBe(5)
+
+    // Uncategorized channel first, then Engineering category, then forum orphan thread group
+    expect(alpha.categories.map((c) => c.categoryName)).toEqual([
+      "",
+      "Engineering",
+      "Showcase",
+    ])
+    const eng = alpha.categories.find((c) => c.categoryId === "cat-eng")!
+    expect(eng.channels.map((n) => n.channel.id)).toEqual([
+      "ch-eng-1",
+      "ch-eng-2",
+    ])
+    expect(eng.channels[0].threads.map((t) => t.id)).toEqual(["th-1"])
+    expect(alpha.categories[2].channels.map((n) => n.channel.id)).toEqual([
+      "th-forum",
+    ])
+    expect(dir.totalCount).toBe(8)
+  })
+
+  it("filters across DMs, servers, channels, and nested threads while preserving parent channels for matching threads", () => {
+    const byThread = organizeDiscordDirectory(sampleRows, "release-notes")
+    expect(byThread.directMessages).toHaveLength(0)
+    expect(byThread.servers).toHaveLength(1)
+    expect(byThread.servers[0].categories[0].channels[0].channel.id).toBe(
+      "ch-eng-1"
+    )
+    expect(
+      byThread.servers[0].categories[0].channels[0].threads.map((t) => t.id)
+    ).toEqual(["th-1"])
+
+    const byDM = organizeDiscordDirectory(sampleRows, "alice")
+    expect(byDM.directMessages.map((d) => d.id)).toEqual(["dm-old"])
+    expect(byDM.servers).toHaveLength(0)
+  })
+})
+
+describe("Discord mentions, embeds, and message conversion", () => {
+  it("converts Discord wire mentions to readable display names and back on send", () => {
+    expect(
+      formatDiscordMentionsForDisplay("Hi <@1234567890> and <@!9876543210>", [
+        { id: "1234567890", displayName: "Maya" },
+        { id: "9876543210", handle: "bob" },
+      ])
+    ).toBe("Hi @Maya and @bob")
+
+    expect(
+      formatDiscordMentionsForSend("Hey @maya and @maya_2!", [
+        { userId: "1234567890", label: "@maya" },
+        { userId: "9876543210", label: "@maya_2" },
+      ])
+    ).toBe("Hey <@1234567890> and <@9876543210>!")
+
+    // Email addresses must not be mangled by fallback @-mention matching.
+    expect(
+      formatDiscordMentionsForSend("email@bob.com ping @bob", [
+        { userId: "1234567890", label: "@bob" },
+      ])
+    ).toBe("email@bob.com ping <@1234567890>")
+
+    // Positioned offsets measured against a draft with leading whitespace stay aligned.
+    expect(
+      formatDiscordMentionsForSend("  @bob hi", [
+        { id: "1234567890", offset: 2, length: 4 },
+      ]).trim()
+    ).toBe("<@1234567890> hi")
+
+    // Overlapping positioned spans skip the intersecting earlier span instead of corrupting text.
+    expect(
+      formatDiscordMentionsForSend("hello @bob world", [
+        { id: "1111111111", offset: 0, length: 10 },
+        { id: "2222222222", offset: 6, length: 4 },
+      ])
+    ).toBe("hello <@2222222222> world")
+
+    // Mixed positioned and labeled mentions convert both.
+    expect(
+      formatDiscordMentionsForSend("hi @alice and @bob", [
+        { id: "1111111111", offset: 3, length: 6 },
+        { userId: "2222222222", label: "@bob" },
+      ])
+    ).toBe("hi <@1111111111> and <@2222222222>")
+  })
+
+  it("maps reactions, embeds, mentions, and reply references in localConnectorMessage", () => {
+    const mapped = localConnectorMessage("discord", "chan-1", {
+      id: "msg-2",
+      content: "Ping <@1234567890>",
+      timestamp: "2026-10-09T14:22:31Z",
+      editedAt: "2026-10-09T14:23:00Z",
+      replyToId: "msg-1",
+      author: {
+        id: "55555",
+        displayName: "Alex",
+        avatarUrl: "https://cdn.discordapp.com/avatars/55555/a.png",
+        isSelf: true,
+      },
+      mentions: [{ id: "1234567890", displayName: "Maya" }],
+      reactions: [
+        { emoji: "🔥", count: 2, byMe: true },
+        {
+          emoji: "",
+          customEmojiId: "discord:party:111222333444",
+          count: 1,
+          byMe: false,
+        },
+      ],
+      embeds: [
+        {
+          title: "Deploy Summary",
+          description: "All checks green",
+          url: "https://example.com/deploy",
+          imageUrl: "https://cdn.example.com/chart.png",
+          fields: [{ name: "Branch", value: "main", inline: true }],
+        },
+      ],
+    })
+
+    expect(mapped.text).toContain("Ping @Maya")
+    expect(mapped.text).toContain(
+      "[Deploy Summary](https://example.com/deploy)"
+    )
+    expect(mapped.text).toContain("All checks green")
+    expect(mapped.text).toContain("**Branch**: main")
+    expect(mapped.replyToMessageId).toBe(
+      `${localMessagePrefix("discord", "chan-1")}msg-1`
+    )
+    expect(extractLocalMessageId("discord", "chan-1", mapped.messageId)).toBe(
+      "msg-2"
+    )
+    expect(mapped.reactions).toEqual([
+      { emoji: "🔥", customEmojiId: "", count: 2, byMe: true },
+      {
+        emoji: "",
+        customEmojiId: "discord:party:111222333444",
+        count: 1,
+        byMe: false,
+      },
+    ])
+    expect(mapped.attachments).toContainEqual({
+      type: "image",
+      name: "Deploy Summary",
+      url: "https://cdn.example.com/chart.png",
+    })
+  })
+})
+
+describe("sendLocalMessage for Discord vs non-Discord", () => {
+  it("supports Discord replies, mentions, and attachment-only sends", async () => {
+    const channelSend = vi.fn().mockResolvedValue({ id: "sent-1" })
+    const file = new File(["hello"], "note.txt", { type: "text/plain" })
+    const selection = {
+      service: "discord" as const,
+      conversation: {
+        id: "chan-9",
+        title: "general",
+        kind: "channel",
+        guildId: "guild-9",
+      },
+    }
+
+    await sendLocalMessage({ channelSend }, selection, "Hey @maya", {
+      files: [file],
+      replyToMessageId: `${localMessagePrefix("discord", "chan-9")}orig-1`,
+      mentions: [{ userId: "1234567890", label: "@maya" }],
+      localAccountId: "me-1",
+    })
+
+    expect(channelSend).toHaveBeenCalledTimes(1)
+    const call = channelSend.mock.calls[0]
+    expect(call[0]).toBe("discord")
+    expect(call[1]).toBe("chan-9")
+    expect(call[2]).toBe("Hey <@1234567890>")
+    expect(call[5]).toBe("me-1")
+    expect(call[6]).toMatchObject({
+      guildId: "guild-9",
+      replyToId: "orig-1",
+    })
+    expect(call[6].attachments).toHaveLength(1)
+    expect(call[6].attachments[0].name).toBe("note.txt")
+    expect(new TextDecoder().decode(call[6].attachments[0].bytes)).toBe("hello")
+
+    // Attachment-only Discord message succeeds with empty text.
+    await sendLocalMessage({ channelSend }, selection, "   ", {
+      files: [file],
+      localAccountId: "me-1",
+    })
+    expect(channelSend).toHaveBeenCalledTimes(2)
+    expect(channelSend.mock.calls[1][2]).toBe("")
+  })
+})
+
+describe("Multi-account Discord session scoping and directory separation", () => {
+  it("scopes session and message IDs per accountId while keeping legacy single-account IDs intact", () => {
+    expect(localSessionID("discord", "chan-1")).toBe(
+      "desktop-local:discord:chan-1"
+    )
+    expect(localSessionID("discord", "chan-1", "acct-a")).toBe(
+      "desktop-local:discord:acct:acct-a:chan-1"
+    )
+    expect(localSessionID("discord", "chan-1", "acct-b")).toBe(
+      "desktop-local:discord:acct:acct-b:chan-1"
+    )
+    const msgA = localConnectorMessage(
+      "discord",
+      "chan-1",
+      { id: "m-1", content: "hi", timestamp: "2026-11-28T00:00:00Z" },
+      "acct-a"
+    )
+    expect(
+      extractLocalMessageId("discord", "chan-1", msgA.messageId, "acct-a")
+    ).toBe("m-1")
+  })
+
+  it("keeps identical guildIds separated per account in organizeDiscordDirectory", () => {
+    const dir = organizeDiscordDirectory([
+      {
+        id: "ch-1",
+        accountId: "acct-a",
+        title: "general",
+        kind: "channel",
+        guildId: "g-shared",
+        guildName: "Shared HQ",
+      },
+      {
+        id: "ch-1",
+        accountId: "acct-b",
+        title: "general",
+        kind: "channel",
+        guildId: "g-shared",
+        guildName: "Shared HQ",
+      },
+    ])
+    expect(dir.servers).toHaveLength(2)
+    expect(dir.servers.map((s) => s.accountId).sort()).toEqual([
+      "acct-a",
+      "acct-b",
+    ])
+  })
+
+  it("normalizes both multi-account status.accounts and legacy single-account status.user", () => {
+    expect(
+      connectedLocalAccounts({
+        connected: true,
+        accounts: [
+          {
+            accountId: "a1",
+            connected: true,
+            user: { id: "a1", displayName: "A1" },
+          },
+          {
+            accountId: "a2",
+            connected: true,
+            user: { id: "a2", displayName: "A2" },
+          },
+        ],
+      }).map((a) => a.accountId)
+    ).toEqual(["a1", "a2"])
+
+    expect(
+      connectedLocalAccounts({
+        connected: true,
+        user: { id: "legacy-1", displayName: "Legacy" },
+      }).map((a) => a.accountId)
+    ).toEqual(["legacy-1"])
+  })
+})

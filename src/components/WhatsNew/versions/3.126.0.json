@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Set up apps in chat",
+      "features": [
+        {
+          "type": "new",
+          "title": "Connect apps during setup",
+          "description": "If your account has access to the updated setup experience, you can connect apps and add provider keys right in the setup chat."
+        }
+      ]
+    }
+  ]
+}

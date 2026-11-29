@@ -407,6 +407,35 @@ describe("shared header card motion lifecycle", () => {
     }
   )
 
+  it("leaves desktop chat details, a pane at the side, out of the bar's edge", async () => {
+    const view = fixture()
+    await flush()
+    await view.activate("context")
+    await finishAnimations()
+    expect(view.header.dataset.studioCardVisible).toBe("true")
+    expect(view.drawers.context.dataset.headerMotionPanel).toBe("true")
+
+    // Desktop presents the same details as a pane down the right edge: it
+    // neither reserves clearance above the conversation nor keeps the
+    // drawer's motion styles.
+    view.drawers.context.dataset.presentation = "side"
+    await flush()
+    await finishAnimations()
+    expect(view.header.dataset.studioCardVisible).toBe("false")
+    expect(parseFloat(getComputedStyle(view.header).marginBottom)).toBe(0)
+    expect(view.drawers.context.dataset.headerMotionPanel).toBeUndefined()
+    expect(view.drawers.context.style.opacity).toBe("")
+    expect(view.drawers.context.style.clipPath).toBe("")
+
+    // Another drawer still hangs from the bar while the pane is at the side.
+    await view.activate("notifications")
+    await finishAnimations()
+    expect(view.header.dataset.studioCardVisible).toBe("true")
+    expect(parseFloat(getComputedStyle(view.header).marginBottom)).toBe(
+      clearanceFor("notifications", view)
+    )
+  })
+
   it("observes drawers inserted after mount and retargets when their contents grow", async () => {
     const view = fixture()
     await flush()

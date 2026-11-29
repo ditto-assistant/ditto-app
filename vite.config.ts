@@ -15,8 +15,50 @@ import {
   releaseNotesChunkFileName,
   releaseNotesPrecache,
 } from "./scripts/build/release-notes-cache"
+import {
+  type BundleChunk,
+  chunksContaining,
+  isPayWithTaoEntry,
+  lazyOnlyChunks,
+  POLKADOT_MODULE,
+} from "./scripts/build/lazy-only-chunks"
 
 const isSimulator = process.env.VITE_SIMULATOR === "true"
+
+/**
+ * Pay with TAO's chain client (@polkadot/api + util-crypto, ~1.7 MB, split
+ * into several hashed chunks) loads only from its Settings card. This
+ * plugin records every chunk only that lazy graph reaches, so the service
+ * worker leaves them out of its precache; a chunk name glob cannot find the
+ * shared ones. It also fails the build if a precached chunk still carries
+ * Polkadot code, so a new import path cannot quietly undo the exclusion.
+ */
+const payWithTaoChunks = new Set<string>()
+const payWithTaoLazyChunks = (): Plugin => ({
+  name: "ditto:pay-with-tao-lazy-chunks",
+  apply: "build",
+  generateBundle(_options, bundle) {
+    payWithTaoChunks.clear()
+    const items = bundle as unknown as Record<
+      string,
+      BundleChunk | { type: "asset"; fileName: string }
+    >
+    for (const name of lazyOnlyChunks(items, isPayWithTaoEntry)) {
+      payWithTaoChunks.add(name)
+    }
+    const leaked = chunksContaining(items, POLKADOT_MODULE, payWithTaoChunks)
+    if (leaked.length > 0) {
+      this.error(
+        `${leaked.join(", ")} would be precached but hold @polkadot modules; keep @polkadot behind import()`
+      )
+    }
+  },
+})
+// A simulator build normally drops the service worker. The PWA update harness
+// (scripts/tests/simulator-pwa-update.ts) keeps the real Workbox worker so the
+// update prompt can be exercised across two builds with no backend.
+const simulatorKeepsPwa =
+  isSimulator && process.env.VITE_SIMULATOR_PWA === "true"
 
 /** Status-bar / splash color of the dark palette (THEMES.dark in src/lib/appearance.ts). */
 const DARK_MANIFEST_COLOR = "#08090c"
@@ -151,6 +193,7 @@ export default defineConfig(({ mode }) => ({
     },
   },
   plugins: [
+    payWithTaoLazyChunks(),
     tailwindcss(),
     // Dev-server-only devtools (both plugins are `apply: "serve"`): solid-pulse
     // mounts the agent bridge at /__pulse; solid-grab injects data-solid-source
@@ -171,7 +214,7 @@ export default defineConfig(({ mode }) => ({
       translate: false,
     }),
     // Disable PWA in simulator mode
-    ...(isSimulator
+    ...(isSimulator && !simulatorKeepsPwa
       ? []
       : [
           VitePWA({
@@ -214,7 +257,10 @@ export default defineConfig(({ mode }) => ({
                     ? injectedVersion
                     : packageVersion
                   return {
-                    manifest: releaseNotesPrecache(entries, currentVersion),
+                    manifest: releaseNotesPrecache(
+                      entries,
+                      currentVersion
+                    ).filter((entry) => !payWithTaoChunks.has(entry.url)),
                     warnings: [],
                   }
                 },
@@ -239,12 +285,17 @@ export default defineConfig(({ mode }) => ({
                 // download it for every user on install. Runtime-cached below.
                 "assets/katex-*.{js,css}",
                 "assets/math-*.css",
+                // Pay with TAO's chunks are dropped in manifestTransforms
+                // (payWithTaoLazyChunks): their shared chunks have no fixed
+                // names for a glob to match.
               ],
               cleanupOutdatedCaches: true,
               // Web push for the installed app: `push` shows FCM messages as
               // system notifications and `notificationclick` routes the tap
               // back into the app (src/lib/webPush.ts).
-              importScripts: ["push-sw.js"],
+              // update-sw.js lets a requested update abort this worker's
+              // open fetches instead of waiting for them (see that file).
+              importScripts: ["push-sw.js", "update-sw.js"],
               // A freshly-installed worker WAITS instead of taking over. This
               // is what makes deferring an update safe: the running page keeps
               // the exact asset set it booted with, so a lazy import after
@@ -271,6 +322,9 @@ export default defineConfig(({ mode }) => ({
                 /^\/oauth\//,
                 // Returnable app-consent links must reach Hosting redirects too.
                 /^\/apps\/consent(?:\/|$)/,
+                // Branded Firebase Auth action handler: never serve a stale
+                // cached PWA shell that could drop one-time `oobCode` params.
+                /^\/auth\/action(?:\/|$)/,
                 // Firebase Hosting's reserved auth handler and helpers. The
                 // app shell must never answer them, or a sign-in that returns
                 // through this origin lands on "This link doesn't go anywhere".
@@ -348,6 +402,10 @@ export default defineConfig(({ mode }) => ({
                 // older module graph after Cloudflare Pages swaps deployments,
                 // which leaves Vite dynamic imports requesting stale chunks.
                 {
+                  // Cross-origin too: this serves useUserAvatar's offline
+                  // avatars. A slow image here no longer holds an update up;
+                  // Update now aborts this worker's open fetches
+                  // (public/update-sw.js).
                   urlPattern: ({ request }) => request.destination === "image",
                   handler: "CacheFirst",
                   options: {
@@ -462,13 +520,17 @@ export default defineConfig(({ mode }) => ({
                 "src/simulator/mockFirebaseApp.ts"
               ),
             },
-            {
-              find: "virtual:pwa-register",
-              replacement: resolve(
-                __dirname,
-                "src/simulator/mockPwaRegister.ts"
-              ),
-            },
+            ...(simulatorKeepsPwa
+              ? []
+              : [
+                  {
+                    find: "virtual:pwa-register",
+                    replacement: resolve(
+                      __dirname,
+                      "src/simulator/mockPwaRegister.ts"
+                    ),
+                  },
+                ]),
           ]
         : []),
       // Outside the simulator, the simulator's window hooks are a no-op, so
@@ -498,8 +560,11 @@ export default defineConfig(({ mode }) => ({
     // dev hooks (component/computation instrumentation) work in the built
     // simulator, exactly as they do under `vite dev`. Performance probes set
     // SIMULATOR_SOLID_BUILD=production to time Solid's production build.
+    // Setting `conditions` replaces Vite's client defaults, so keep "module"
+    // and "browser" from them: packages that publish only browser/node
+    // entries (@polkadot/x-*, used by Pay with TAO) fail to resolve without.
     ...(isSimulator && process.env.SIMULATOR_SOLID_BUILD !== "production"
-      ? { conditions: ["development"] }
+      ? { conditions: ["module", "browser", "development"] }
       : {}),
   },
   publicDir: "public",

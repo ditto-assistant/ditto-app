@@ -62,6 +62,8 @@ vi.mock("@/hooks/useActiveGraph", () => ({
     canWrite: true,
     kgID: "app_team",
   }),
+  activeGraphCanChat: (graph: { canWrite: boolean; canChat?: boolean }) =>
+    graph.canChat ?? graph.canWrite,
 }))
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
@@ -125,7 +127,7 @@ vi.mock("@/components/onboarding/OnboardingGate", () => ({
 }))
 
 afterEach(cleanup)
-it("shows a connecting state while remote control is loading", () => {
+it("shows a connecting state while remote control is loading", async () => {
   mocks.row = {
     id: "pending-remote",
     metadata: { inference: { session: "launch-pending" } },
@@ -137,7 +139,8 @@ it("shows a connecting state while remote control is loading", () => {
       <HomeScreen />
     </TranslationProvider>
   ))
-  expect(screen.getByTestId("remote-control-connecting")).toBeTruthy()
+  // The remote composer loads on demand (DITTO-2802).
+  expect(await screen.findByTestId("remote-control-connecting")).toBeTruthy()
   expect(screen.queryByTestId("remote-control-unavailable")).toBeNull()
   expect(screen.queryByTestId("ditto-composer")).toBeNull()
   mocks.pending = false
@@ -149,7 +152,7 @@ const row = {
     inference: { session: "host-launch" },
   },
 }
-it("uses the host launch id for lookup and turn delivery", () => {
+it("uses the host launch id for lookup and turn delivery", async () => {
   mocks.row = row
   mocks.control = { placement: { kind: "local" } }
   render(() => (
@@ -162,10 +165,12 @@ it("uses the host launch id for lookup and turn delivery", () => {
     graphKgId: "app_team",
     controlId: "host-launch",
   })
-  expect(screen.getByTestId("remote-composer").textContent).toBe("host-launch")
+  expect((await screen.findByTestId("remote-composer")).textContent).toBe(
+    "host-launch"
+  )
   expect(screen.queryByTestId("ditto-composer")).toBeNull()
 })
-it("never falls through to Ditto chat while remote control is unavailable", () => {
+it("never falls through to Ditto chat while remote control is unavailable", async () => {
   mocks.row = row
   mocks.control = undefined
   render(() => (
@@ -173,7 +178,7 @@ it("never falls through to Ditto chat while remote control is unavailable", () =
       <HomeScreen />
     </TranslationProvider>
   ))
-  expect(screen.getByTestId("remote-control-unavailable")).toBeTruthy()
+  expect(await screen.findByTestId("remote-control-unavailable")).toBeTruthy()
   expect(screen.queryByTestId("ditto-composer")).toBeNull()
 })
 it("keeps ordinary chats writable", () => {
@@ -206,7 +211,7 @@ it("keeps passive MCP history out of Router control", () => {
   expect(screen.getByTestId("ditto-composer")).toBeTruthy()
   expect(screen.queryByTestId("remote-composer")).toBeNull()
 })
-it("controls a native MCP session with explicit launch identity", () => {
+it("controls a native MCP session with explicit launch identity", async () => {
   mocks.row = {
     id: "native-mcp",
     threadKind: "mcp_session",
@@ -231,7 +236,7 @@ it("controls a native MCP session with explicit launch identity", () => {
     graphKgId: "app_team",
     controlId: "native-launch",
   })
-  expect(screen.getByTestId("remote-composer").textContent).toBe(
+  expect((await screen.findByTestId("remote-composer")).textContent).toBe(
     "native-launch"
   )
   expect(screen.queryByTestId("ditto-composer")).toBeNull()

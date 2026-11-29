@@ -22,7 +22,8 @@
  * sent to a real third party.
  *
  * Runs in the preview workflow after the test accounts are minted; the
- * password is derived from the workflow secret and never printed. Errors are
+ * password comes from QA_PASSWORD_FILE (written by a trusted step; this script
+ * never sees the preview secret) and is never printed. Errors are
  * reported by stage only, and screenshots mask the password field.
  */
 import {
@@ -34,7 +35,7 @@ import {
 } from "node:fs"
 import { chromium, type Page, type Request } from "playwright"
 import {
-  derivePassword,
+  previewQAPassword,
   parseRoster,
   previewTestEmail,
   previewTestUID,
@@ -45,11 +46,11 @@ import { passOnboardingIfShown } from "./onboardingFlow"
 
 const pr = Number(process.env.PR_NUMBER)
 const scope = prScope(pr)
-const secret = process.env.PREVIEW_TEST_ACCOUNT_SECRET
+const password = previewQAPassword(scope)
 const previewURL = process.env.PREVIEW_URL
 const api = process.env.API_URL?.replace(/\/+$/, "")
-if (!secret || !previewURL || !api)
-  throw new Error("Missing preview secret, preview URL or API URL")
+if (!password || !previewURL || !api)
+  throw new Error("Missing preview QA password, preview URL or API URL")
 
 const rosterFile = process.env.PREVIEW_ROSTER_FILE
 const roster =
@@ -92,7 +93,6 @@ if (!handles.has("hero") || !handles.has("friend")) {
   report()
   process.exit(0)
 }
-const password = derivePassword(secret, scope)
 const hero = {
   email: previewTestEmail(scope, "hero"),
   uid: previewTestUID(scope, "hero"),

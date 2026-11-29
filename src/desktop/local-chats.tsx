@@ -1,60 +1,153 @@
 import {
   bridge,
   channels,
+  clearLocalSelection,
+  clearPendingAddAccountRequest,
+  DISCORD_BOT_ACCOUNT_FILTER,
+  discordAccountFilter,
   initializeLocalChannels,
   localSelection,
   localSessions,
+  openLocalConversation,
   openLocalSession,
+  pendingAddAccountRequest,
   refreshChannel,
+  requestAddLocalAccount,
+  resolveConversationAccountId,
+  setDiscordAccountFilter,
   setLocalSelection,
 } from "./local-chat-state"
+import { useCloudDiscordBot } from "./useCloudDiscordBot"
 import "./local-chats.css"
 import {
+  type Accessor,
   createEffect,
   createMemo,
   createSignal,
   For,
+  onCleanup,
   onSettled,
   Show,
   untrack,
 } from "solid-js"
 import { LocalChatCloudSync } from "./chat-sync"
+import { FLAG_DESKTOP_MULTI_ACCOUNT_CHAT } from "@/api/features"
+import { useFeature } from "@/hooks/useFeatures"
 import { toast } from "@/lib/toast"
+import type { ConnectorMessage } from "@/api/connectors"
 import type { Session } from "@/api/sessions"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import type ConnectorChatSurfaceComponent from "@/components/shell/ConnectorChatSurface"
 import {
   canSendLocally,
+  connectedLocalAccounts,
+  discordConversationURLs,
+  type DiscordServerGroup,
+  extractLocalMessageId,
   isLocalSessionID,
+  localAccountLabel,
+  localAccountShortLabel,
+  type LocalAccountStatus,
   type LocalConversation,
   localError,
+  type LocalMessage,
+  type LocalParticipant,
   type LocalService,
   localServiceName,
   localServices,
   localSessionID,
+  organizeDiscordDirectory,
 } from "./local-chat-model"
 export { isLocalSessionID, localServices, localServiceName }
+
+function useMultiAccountChatEnabled(): Accessor<boolean> {
+  try {
+    return useFeature(FLAG_DESKTOP_MULTI_ACCOUNT_CHAT)
+  } catch {
+    // Fail closed when rendered outside QueryClientProvider (e.g. isolated unit tests).
+    return () => false
+  }
+}
+
+const DISCORD_EXPANDED_GUILDS_KEY = "ditto.desktop.discord.expandedGuilds"
+
+function readExpandedGuilds(): Set<string> {
+  try {
+    const raw = localStorage.getItem(DISCORD_EXPANDED_GUILDS_KEY)
+    const parsed: unknown = raw ? JSON.parse(raw) : []
+    return new Set(
+      Array.isArray(parsed)
+        ? parsed.filter((id): id is string => typeof id === "string")
+        : []
+    )
+  } catch {
+    return new Set()
+  }
+}
+
+function writeExpandedGuilds(ids: ReadonlySet<string>): void {
+  try {
+    localStorage.setItem(DISCORD_EXPANDED_GUILDS_KEY, JSON.stringify([...ids]))
+  } catch {
+    // Ignore storage errors in restricted contexts.
+  }
+}
+
+function serverInitials(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean)
+  if (words.length === 0) return "?"
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase()
+  return `${words[0][0]}${words[1][0]}`.toUpperCase()
+}
+
+function channelPrefix(kind: string): string {
+  if (kind === "announcement") return "📢"
+  if (kind === "thread") return "↳"
+  return "#"
+}
 
 export function LocalChatRow(props: {
   session: Session
   onNavigate?: () => void
+  conversation?: LocalConversation
+  compact?: boolean
+  accountBadge?: string
 }) {
   const surfaces = useSurfaceCoordinator()
   const selected = () => {
     const current = localSelection()
     return (
       !!current?.conversation &&
-      localSessionID(current.service, current.conversation.id) ===
-        props.session.id
+      localSessionID(
+        current.service,
+        current.conversation.id,
+        current.conversation.accountId
+      ) === props.session.id
     )
   }
+  const conv = () => props.conversation
+  const isDiscordGuildChannel = () =>
+    props.session.metadata?.provider === "discord" && !!conv()?.guildId
+  const labelText = () =>
+    isDiscordGuildChannel()
+      ? conv()?.title || props.session.title || "Untitled channel"
+      : props.session.title || "Untitled chat"
   return (
-    <div class={["studio-recent-row", { "is-selected": selected() }]}>
+    <div
+      class={[
+        "studio-recent-row",
+        {
+          "is-selected": selected(),
+          "ditto-discord-row--unread": conv()?.hasUnread === true,
+          "ditto-discord-row--thread": conv()?.kind === "thread",
+        },
+      ]}
+    >
       <button
         type="button"
-        class="studio-recent"
-        aria-label={`${props.session.title}, Local ${props.session.metadata?.connector}`}
+        class="studio-recent ditto-discord-row-btn"
+        aria-label={`${props.session.title}${props.accountBadge ? ` (${props.accountBadge})` : ""}, Local ${props.session.metadata?.connector}`}
         aria-current={selected() ? "page" : undefined}
         onClick={() => {
           surfaces.openChatDirectory()
@@ -62,32 +155,819 @@ export function LocalChatRow(props: {
           props.onNavigate?.()
         }}
       >
-        <ConnectorLogo provider={props.session.metadata?.provider} size={17} />
-        <span>{props.session.title || "Untitled chat"}</span>
-        <span class="ditto-local-badge">Local</span>
+        <Show
+          when={isDiscordGuildChannel()}
+          fallback={
+            <Show
+              when={conv()?.avatarUrl}
+              fallback={
+                <ConnectorLogo
+                  provider={props.session.metadata?.provider}
+                  size={17}
+                />
+              }
+            >
+              {(url) => (
+                <img
+                  class="ditto-discord-avatar"
+                  src={url()}
+                  alt=""
+                  loading="lazy"
+                />
+              )}
+            </Show>
+          }
+        >
+          <span class="ditto-discord-channel-prefix" aria-hidden="true">
+            {channelPrefix(conv()?.kind || "channel")}
+          </span>
+        </Show>
+        <span class="ditto-discord-row-title">{labelText()}</span>
+        <Show when={props.accountBadge}>
+          <span
+            class="ditto-discord-account-pill"
+            title={`Account ${props.accountBadge}`}
+          >
+            {props.accountBadge}
+          </span>
+        </Show>
+        <Show when={(conv()?.mentionCount ?? 0) > 0}>
+          <span
+            class="ditto-discord-mention-badge"
+            aria-label={`${conv()!.mentionCount} unread mentions`}
+          >
+            {conv()!.mentionCount! > 99 ? "99+" : conv()!.mentionCount}
+          </span>
+        </Show>
+        <Show
+          when={
+            conv()?.hasUnread &&
+            !(conv()?.mentionCount && conv()!.mentionCount! > 0)
+          }
+        >
+          <span class="ditto-discord-unread-dot" aria-label="Unread" />
+        </Show>
+        <Show when={!props.compact}>
+          <span class="ditto-local-badge">Local</span>
+        </Show>
       </button>
     </div>
   )
 }
+
+function DiscordOrganizedDirectory(props: {
+  rows: LocalConversation[]
+  accounts: LocalAccountStatus[]
+  localConnected?: boolean
+  activeAccountFilter: string
+  onSelectAccountFilter: (accountId: string) => void
+  search: string
+  onNavigate?: () => void
+  botSessions?: Session[]
+  hasCloudBot?: boolean
+  botLoading?: boolean
+  botHasMore?: boolean
+  botLoadingMore?: boolean
+  onLoadMoreBotSessions?: () => void
+  activeBotThreadId?: string | null
+  onOpenBotSession?: (session: Session) => void
+}) {
+  const surfaces = useSurfaceCoordinator()
+  const [expandedGuilds, setExpandedGuilds] =
+    createSignal<ReadonlySet<string>>(readExpandedGuilds())
+  const [dmPickerOpen, setDmPickerOpen] = createSignal(false)
+  const [dmAccountId, setDmAccountId] = createSignal("")
+  const [dmFriends, setDmFriends] = createSignal<LocalParticipant[]>([])
+  const [dmLoading, setDmLoading] = createSignal(false)
+  const [dmQuery, setDmQuery] = createSignal("")
+  const [dmBusyId, setDmBusyId] = createSignal("")
+  const [dmLimit, setDmLimit] = createSignal(50)
+  const [serverLimit, setServerLimit] = createSignal(25)
+
+  createEffect(
+    () => props.activeAccountFilter,
+    () => {
+      ++dmFriendsReqSeq
+      setDmPickerOpen(false)
+      setDmLoading(false)
+      setDmAccountId("")
+      setDmFriends([])
+      setDmQuery("")
+    }
+  )
+
+  const hasBotAccount = () =>
+    Boolean(props.hasCloudBot || (props.botSessions?.length ?? 0) > 0)
+  const hasMultipleLocalAccounts = () => props.accounts.length > 1
+  const totalAccounts = () => props.accounts.length + (hasBotAccount() ? 1 : 0)
+  const showAccountSwitcher = () => totalAccounts() > 1
+  const effectiveFilter = () =>
+    props.activeAccountFilter === DISCORD_BOT_ACCOUNT_FILTER && !hasBotAccount()
+      ? "all"
+      : props.activeAccountFilter
+  const showingBotOnly = () => effectiveFilter() === DISCORD_BOT_ACCOUNT_FILTER
+  const showingLocal = () =>
+    !showingBotOnly() &&
+    (props.localConnected !== false || props.rows.length > 0)
+  const showingBot = () =>
+    hasBotAccount() && (effectiveFilter() === "all" || showingBotOnly())
+
+  const accountBadgeMap = createMemo(() => {
+    const map = new Map<string, string>()
+    for (const acct of props.accounts) {
+      map.set(acct.accountId, localAccountShortLabel(acct))
+    }
+    return map
+  })
+  const badgeFor = (accountId?: string) =>
+    hasMultipleLocalAccounts() && effectiveFilter() === "all" && accountId
+      ? accountBadgeMap().get(accountId)
+      : undefined
+  const filteredRows = createMemo(() => {
+    const filter = effectiveFilter()
+    if (filter === DISCORD_BOT_ACCOUNT_FILTER) return []
+    if (filter === "all") return props.rows
+    if (props.accounts.length === 1 && filter === props.accounts[0].accountId) {
+      return props.rows.filter(
+        (row) => !row.accountId || row.accountId === filter
+      )
+    }
+    return props.rows.filter((row) => row.accountId === filter)
+  })
+  const filteredBotSessions = createMemo(() => {
+    const list = props.botSessions ?? []
+    const q = props.search.trim().toLowerCase()
+    if (!q) return list
+    return list.filter((session) =>
+      `${session.title || ""} ${session.metadata?.chat || ""}`
+        .toLowerCase()
+        .includes(q)
+    )
+  })
+  const directory = createMemo(() =>
+    organizeDiscordDirectory(filteredRows(), props.search)
+  )
+  const sessionById = createMemo(
+    () => new Map(localSessions().map((s) => [s.id, s]))
+  )
+  const sessionFor = (row: LocalConversation): Session =>
+    sessionById().get(localSessionID("discord", row.id, row.accountId)) ?? {
+      id: localSessionID("discord", row.id, row.accountId),
+      type: "external",
+      title: [row.title || "Untitled chat", row.guildName]
+        .filter(Boolean)
+        .join(" · "),
+      status: "active",
+      pinned: false,
+      createdAt: row.latestMessageAt || "",
+      updatedAt: row.latestMessageAt || "",
+      metadata: {
+        provider: "discord",
+        connector: "Discord",
+        source: "desktop-local",
+        threadId: row.id,
+        threadKind: row.kind,
+        chat: row.title,
+        ...(row.accountId ? { accountId: row.accountId } : {}),
+      },
+    }
+
+  const serverKey = (server: DiscordServerGroup) =>
+    server.accountId ? `${server.accountId}::${server.guildId}` : server.guildId
+
+  const isServerExpanded = (server: DiscordServerGroup): boolean => {
+    if (props.search.trim().length > 0) return true
+    const key = serverKey(server)
+    if (expandedGuilds().has(`!${key}`)) return false
+    if (expandedGuilds().has(key)) return true
+    if (
+      localSelection()?.conversation?.guildId === server.guildId &&
+      (!server.accountId ||
+        localSelection()?.conversation?.accountId === server.accountId)
+    )
+      return true
+    return directory().servers.length <= 2
+  }
+
+  const toggleServer = (server: DiscordServerGroup) => {
+    if (props.search.trim().length > 0) return
+    const key = serverKey(server)
+    const current = expandedGuilds()
+    const next = new Set(current)
+    const collapsedId = `!${key}`
+    const currentlyExpanded =
+      current.has(key) ||
+      (!current.has(collapsedId) &&
+        ((localSelection()?.conversation?.guildId === server.guildId &&
+          (!server.accountId ||
+            localSelection()?.conversation?.accountId === server.accountId)) ||
+          directory().servers.length <= 2))
+    if (currentlyExpanded) {
+      next.delete(key)
+      next.add(collapsedId)
+    } else {
+      next.delete(collapsedId)
+      next.add(key)
+    }
+    setExpandedGuilds(next)
+    writeExpandedGuilds(next)
+  }
+
+  let dmFriendsReqSeq = 0
+
+  const loadFriendsForAccount = async (targetAccountId: string) => {
+    if (!bridge()?.channelFriends) return
+    const seq = ++dmFriendsReqSeq
+    const isCurrent = () =>
+      dmFriendsReqSeq === seq &&
+      dmPickerOpen() &&
+      dmAccountId() === targetAccountId
+    setDmLoading(true)
+    try {
+      const list = hasMultipleLocalAccounts()
+        ? await bridge().channelFriends?.("discord", targetAccountId)
+        : await bridge().channelFriends?.("discord")
+      if (isCurrent()) setDmFriends(Array.isArray(list) ? list : [])
+    } catch (error) {
+      if (isCurrent()) toast.error(localError(error))
+    } finally {
+      if (isCurrent()) setDmLoading(false)
+    }
+  }
+
+  const openDmPicker = async () => {
+    if (dmPickerOpen()) {
+      setDmPickerOpen(false)
+      return
+    }
+    setDmPickerOpen(true)
+    setDmQuery("")
+    setDmFriends([])
+    if (hasMultipleLocalAccounts()) {
+      const filter = effectiveFilter()
+      const explicit =
+        filter !== "all" && filter !== DISCORD_BOT_ACCOUNT_FILTER ? filter : ""
+      setDmAccountId(explicit)
+      if (explicit) await loadFriendsForAccount(explicit)
+      return
+    }
+    const soleId =
+      props.accounts[0]?.accountId || channels().discord?.status?.user?.id || ""
+    setDmAccountId(soleId)
+    await loadFriendsForAccount(soleId)
+  }
+
+  const filteredFriends = createMemo(() => {
+    const q = dmQuery().trim().toLowerCase()
+    if (!q) return dmFriends()
+    return dmFriends().filter((f) =>
+      `${f.displayName || ""} ${f.handle || ""}`.toLowerCase().includes(q)
+    )
+  })
+
+  const startDm = async (friend: LocalParticipant) => {
+    const accountId = hasMultipleLocalAccounts()
+      ? dmAccountId()
+      : dmAccountId() ||
+        props.accounts[0]?.accountId ||
+        channels().discord?.status?.user?.id ||
+        ""
+    if (!friend.id || !accountId || !bridge()?.channelOpenDm) return
+    const selectionAtStart = localSelection()
+    setDmBusyId(friend.id)
+    try {
+      const conv = await bridge().channelOpenDm!(
+        "discord",
+        friend.id,
+        accountId
+      )
+      const scopedConv: LocalConversation = hasMultipleLocalAccounts()
+        ? { ...conv, accountId: conv.accountId || accountId }
+        : conv
+      const selectionNow = localSelection()
+      if (
+        selectionNow?.service !== selectionAtStart?.service ||
+        selectionNow?.conversation?.id !== selectionAtStart?.conversation?.id ||
+        selectionNow?.conversation?.accountId !==
+          selectionAtStart?.conversation?.accountId
+      ) {
+        void refreshChannel("discord")
+        return
+      }
+      surfaces.openChatDirectory()
+      openLocalConversation("discord", scopedConv)
+      setDmPickerOpen(false)
+      props.onNavigate?.()
+    } catch (error) {
+      toast.error(localError(error))
+    } finally {
+      setDmBusyId("")
+    }
+  }
+
+  return (
+    <div class="ditto-discord-directory" data-testid="discord-directory">
+      <Show when={showAccountSwitcher()}>
+        <div
+          class="ditto-discord-account-switcher"
+          role="group"
+          aria-label="Filter Discord accounts"
+        >
+          <button
+            type="button"
+            class={[
+              "ditto-discord-account-chip",
+              { "is-active": effectiveFilter() === "all" },
+            ]}
+            aria-pressed={effectiveFilter() === "all" ? "true" : "false"}
+            onClick={() => props.onSelectAccountFilter("all")}
+          >
+            All ({totalAccounts()})
+          </button>
+          <For each={props.accounts}>
+            {(acct) => (
+              <button
+                type="button"
+                class={[
+                  "ditto-discord-account-chip",
+                  {
+                    "is-active": effectiveFilter() === acct.accountId,
+                  },
+                ]}
+                aria-pressed={
+                  effectiveFilter() === acct.accountId ? "true" : "false"
+                }
+                title={localAccountLabel(acct)}
+                onClick={() => props.onSelectAccountFilter(acct.accountId)}
+              >
+                {localAccountShortLabel(acct)}
+              </button>
+            )}
+          </For>
+          <Show when={hasBotAccount()}>
+            <button
+              type="button"
+              class={[
+                "ditto-discord-account-chip",
+                {
+                  "is-active": effectiveFilter() === DISCORD_BOT_ACCOUNT_FILTER,
+                },
+              ]}
+              data-testid="discord-account-chip-bot"
+              aria-pressed={
+                effectiveFilter() === DISCORD_BOT_ACCOUNT_FILTER
+                  ? "true"
+                  : "false"
+              }
+              title="Ditto Bot · Cloud bot (limited channel access)"
+              onClick={() =>
+                props.onSelectAccountFilter(DISCORD_BOT_ACCOUNT_FILTER)
+              }
+            >
+              <span>Ditto Bot</span>
+              <span class="ditto-discord-chip-tag">Bot</span>
+            </button>
+          </Show>
+        </div>
+      </Show>
+      <Show when={showingLocal()}>
+        <section
+          class="ditto-discord-section"
+          aria-label="Discord Direct Messages"
+        >
+          <div class="ditto-discord-section-head">
+            <span class="ditto-discord-section-title">
+              Direct Messages
+              <Show when={directory().directMessages.length > 0}>
+                {" "}
+                ({directory().directMessages.length})
+              </Show>
+            </span>
+            <Show when={bridge()?.channelOpenDm}>
+              <button
+                type="button"
+                class="ditto-discord-mini-btn"
+                onClick={() => void openDmPicker()}
+                aria-expanded={dmPickerOpen() ? "true" : "false"}
+                aria-label="Start a Discord direct message"
+              >
+                {dmPickerOpen() ? "Close" : "+ New DM"}
+              </button>
+            </Show>
+          </div>
+
+          <Show when={dmPickerOpen()}>
+            <div class="ditto-discord-dm-picker">
+              <Show when={hasMultipleLocalAccounts()}>
+                <label class="ditto-discord-dm-account-picker">
+                  <span>From:</span>
+                  <select
+                    aria-label="Choose Discord account for new DM"
+                    value={dmAccountId()}
+                    onChange={(e) => {
+                      const nextId = e.currentTarget.value
+                      setDmAccountId(nextId)
+                      setDmFriends([])
+                      if (nextId) void loadFriendsForAccount(nextId)
+                    }}
+                  >
+                    <option value="">Choose an account…</option>
+                    <For each={props.accounts}>
+                      {(acct) => (
+                        <option value={acct.accountId}>
+                          {localAccountLabel(acct)}
+                        </option>
+                      )}
+                    </For>
+                  </select>
+                </label>
+              </Show>
+              <Show
+                when={!hasMultipleLocalAccounts() || dmAccountId()}
+                fallback={
+                  <p class="studio-sidebar-status">
+                    Select which Discord account to message from.
+                  </p>
+                }
+              >
+                <input
+                  type="search"
+                  class="ditto-chat-search ditto-discord-dm-search"
+                  placeholder="Find a Discord contact…"
+                  aria-label="Find a Discord contact"
+                  value={dmQuery()}
+                  onInput={(e) => setDmQuery(e.currentTarget.value)}
+                />
+                <Show when={dmLoading()}>
+                  <p class="studio-sidebar-status">Loading contacts…</p>
+                </Show>
+                <Show when={!dmLoading() && filteredFriends().length === 0}>
+                  <p class="studio-sidebar-status">
+                    No Discord contacts found. Open a server channel to message
+                    its members.
+                  </p>
+                </Show>
+                <div class="ditto-discord-dm-candidates">
+                  <For each={filteredFriends().slice(0, 20)}>
+                    {(friend) => (
+                      <button
+                        type="button"
+                        class="ditto-discord-dm-candidate"
+                        disabled={dmBusyId() === friend.id}
+                        onClick={() => void startDm(friend)}
+                      >
+                        <Show
+                          when={friend.avatarUrl}
+                          fallback={
+                            <span class="ditto-discord-avatar-fallback">
+                              {serverInitials(
+                                friend.displayName || friend.handle || "?"
+                              )}
+                            </span>
+                          }
+                        >
+                          {(url) => (
+                            <img
+                              class="ditto-discord-avatar"
+                              src={url()}
+                              alt=""
+                              loading="lazy"
+                            />
+                          )}
+                        </Show>
+                        <span class="ditto-discord-dm-name">
+                          {friend.displayName || friend.handle}
+                          <Show
+                            when={
+                              friend.handle &&
+                              friend.handle !== friend.displayName
+                            }
+                          >
+                            <small>@{friend.handle}</small>
+                          </Show>
+                        </span>
+                      </button>
+                    )}
+                  </For>
+                </div>
+              </Show>
+            </div>
+          </Show>
+
+          <Show when={directory().directMessages.length > 0}>
+            <div class="ditto-discord-dm-list">
+              <For each={directory().directMessages.slice(0, dmLimit())}>
+                {(row) => (
+                  <LocalChatRow
+                    session={sessionFor(row)}
+                    conversation={row}
+                    accountBadge={badgeFor(row.accountId)}
+                    onNavigate={props.onNavigate}
+                    compact
+                  />
+                )}
+              </For>
+              <Show when={directory().directMessages.length > dmLimit()}>
+                <button
+                  type="button"
+                  class="studio-sidebar-retry"
+                  onClick={() => setDmLimit((value) => value + 50)}
+                >
+                  Show more DMs ({directory().directMessages.length - dmLimit()}{" "}
+                  more)
+                </button>
+              </Show>
+            </div>
+          </Show>
+        </section>
+
+        <Show when={directory().servers.length > 0}>
+          <section class="ditto-discord-section" aria-label="Discord Servers">
+            <div class="ditto-discord-section-head">
+              <span class="ditto-discord-section-title">
+                Servers ({directory().servers.length})
+              </span>
+            </div>
+            <div class="ditto-discord-servers">
+              <For each={directory().servers.slice(0, serverLimit())}>
+                {(server) => {
+                  const expanded = () => isServerExpanded(server)
+                  return (
+                    <div
+                      class="ditto-discord-server"
+                      data-discord-guild-id={server.guildId}
+                    >
+                      <button
+                        type="button"
+                        class={[
+                          "ditto-discord-server-header",
+                          { "is-expanded": expanded() },
+                        ]}
+                        aria-expanded={expanded() ? "true" : "false"}
+                        onClick={() => toggleServer(server)}
+                      >
+                        <Show
+                          when={server.guildAvatarUrl}
+                          fallback={
+                            <span
+                              class="ditto-discord-server-icon ditto-discord-server-initials"
+                              aria-hidden="true"
+                            >
+                              {serverInitials(server.guildName)}
+                            </span>
+                          }
+                        >
+                          {(url) => (
+                            <img
+                              class="ditto-discord-server-icon"
+                              src={url()}
+                              alt=""
+                              loading="lazy"
+                            />
+                          )}
+                        </Show>
+                        <span class="ditto-discord-server-name">
+                          {server.guildName}
+                        </span>
+                        <Show when={badgeFor(server.accountId)}>
+                          <span class="ditto-discord-account-pill">
+                            {badgeFor(server.accountId)}
+                          </span>
+                        </Show>
+                        <Show when={server.mentionCount > 0}>
+                          <span class="ditto-discord-mention-badge">
+                            {server.mentionCount > 99
+                              ? "99+"
+                              : server.mentionCount}
+                          </span>
+                        </Show>
+                        <Show
+                          when={
+                            server.unreadCount > 0 && server.mentionCount === 0
+                          }
+                        >
+                          <span
+                            class="ditto-discord-unread-dot"
+                            aria-label="Unread channels"
+                          />
+                        </Show>
+                        <span class="ditto-discord-chevron" aria-hidden="true">
+                          {expanded() ? "▾" : "▸"}
+                        </span>
+                      </button>
+
+                      <Show when={expanded()}>
+                        <div class="ditto-discord-server-channels">
+                          <For each={server.categories}>
+                            {(category) => (
+                              <div class="ditto-discord-category">
+                                <Show when={category.categoryName}>
+                                  <div class="ditto-discord-category-label">
+                                    {category.categoryName}
+                                  </div>
+                                </Show>
+                                <For each={category.channels}>
+                                  {(node) => (
+                                    <>
+                                      <LocalChatRow
+                                        session={sessionFor(node.channel)}
+                                        conversation={node.channel}
+                                        onNavigate={props.onNavigate}
+                                        compact
+                                      />
+                                      <Show when={node.threads.length > 0}>
+                                        <div class="ditto-discord-thread-children">
+                                          <For each={node.threads}>
+                                            {(thread) => (
+                                              <LocalChatRow
+                                                session={sessionFor(thread)}
+                                                conversation={thread}
+                                                onNavigate={props.onNavigate}
+                                                compact
+                                              />
+                                            )}
+                                          </For>
+                                        </div>
+                                      </Show>
+                                    </>
+                                  )}
+                                </For>
+                              </div>
+                            )}
+                          </For>
+                        </div>
+                      </Show>
+                    </div>
+                  )
+                }}
+              </For>
+              <Show when={directory().servers.length > serverLimit()}>
+                <button
+                  type="button"
+                  class="studio-sidebar-retry"
+                  onClick={() => setServerLimit((value) => value + 25)}
+                >
+                  Show more servers (
+                  {directory().servers.length - serverLimit()} more)
+                </button>
+              </Show>
+            </div>
+          </section>
+        </Show>
+      </Show>
+
+      <Show when={showingBot()}>
+        <section
+          class="ditto-discord-section"
+          data-testid="discord-bot-section"
+          aria-label="Ditto Bot chats"
+        >
+          <div class="ditto-discord-section-head">
+            <span class="ditto-discord-section-title">
+              Ditto Bot
+              <Show when={filteredBotSessions().length > 0}>
+                {" "}
+                ({filteredBotSessions().length})
+              </Show>
+            </span>
+            <span class="ditto-discord-bot-badge">Bot</span>
+          </div>
+          <Show when={showingBotOnly() || !props.localConnected}>
+            <p class="ditto-discord-bot-subtitle">
+              Cloud bot · limited channel access
+            </p>
+          </Show>
+          <Show when={props.botLoading && filteredBotSessions().length === 0}>
+            <p class="studio-sidebar-status" role="status">
+              Loading Ditto Bot chats…
+            </p>
+          </Show>
+          <Show
+            when={
+              !props.botLoading &&
+              filteredBotSessions().length === 0 &&
+              !props.search.trim()
+            }
+          >
+            <p class="studio-sidebar-status" role="status">
+              No Ditto Bot chats yet.
+            </p>
+          </Show>
+          <Show when={filteredBotSessions().length > 0}>
+            <div class="ditto-discord-bot-list">
+              <For each={filteredBotSessions()}>
+                {(session) => {
+                  const isSelected = () =>
+                    !localSelection() && props.activeBotThreadId === session.id
+                  return (
+                    <div
+                      class={[
+                        "studio-recent-row",
+                        { "is-selected": isSelected() },
+                      ]}
+                    >
+                      <button
+                        type="button"
+                        class="studio-recent ditto-discord-row-btn"
+                        data-chat-thread-id={session.id}
+                        aria-current={isSelected() ? "page" : undefined}
+                        aria-label={`${session.title || "Untitled chat"}, Ditto Bot`}
+                        onClick={() => {
+                          clearLocalSelection()
+                          props.onOpenBotSession?.(session)
+                        }}
+                      >
+                        <ConnectorLogo provider="discord" size={16} />
+                        <span class="ditto-discord-row-title">
+                          {session.title || "Untitled chat"}
+                        </span>
+                        <Show when={effectiveFilter() === "all"}>
+                          <span class="ditto-discord-bot-badge">Bot</span>
+                        </Show>
+                      </button>
+                    </div>
+                  )
+                }}
+              </For>
+              <Show when={props.botHasMore && props.onLoadMoreBotSessions}>
+                <button
+                  type="button"
+                  class="studio-sidebar-retry"
+                  disabled={props.botLoadingMore}
+                  onClick={() => props.onLoadMoreBotSessions?.()}
+                >
+                  {props.botLoadingMore
+                    ? "Loading more…"
+                    : "Show more Ditto Bot chats"}
+                </button>
+              </Show>
+            </div>
+          </Show>
+        </section>
+      </Show>
+
+      <Show
+        when={
+          props.search.trim() &&
+          (!showingLocal() || directory().totalCount === 0) &&
+          (!showingBot() || filteredBotSessions().length === 0)
+        }
+      >
+        <p class="studio-sidebar-status" role="status">
+          No Discord channels or DMs match "{props.search.trim()}".
+        </p>
+      </Show>
+    </div>
+  )
+}
+
 export function LocalChatRows(props: {
   provider?: string
   search?: string
+  onSearchChange?: (value: string) => void
   onNavigate?: () => void
   showSetup?: boolean
   showConversations?: boolean
+  botSessions?: Session[]
+  hasCloudBot?: boolean
+  botLoading?: boolean
+  botHasMore?: boolean
+  botLoadingMore?: boolean
+  onLoadMoreBotSessions?: () => void
+  activeBotThreadId?: string | null
+  onOpenBotSession?: (session: Session) => void
 }) {
   const surfaces = useSurfaceCoordinator()
+  const multiAccountFlag = useMultiAccountChatEnabled()
   onSettled(() => {
     initializeLocalChannels()
   })
+  createEffect(multiAccountFlag, (enabled) => {
+    void bridge()
+      ?.channelSetMultiAccount?.(enabled)
+      ?.catch?.(() => {})
+  })
   const service = () => localServices.find((row) => row === props.provider)
   const state = () => (service() ? channels()[service()!] : undefined)
+  const connectedAccounts = createMemo(() =>
+    connectedLocalAccounts(state()?.status)
+  )
+  const hasCloudBot = () =>
+    service() === "discord" &&
+    Boolean(props.hasCloudBot || (props.botSessions?.length ?? 0) > 0)
   const [limit, setLimit] = createSignal(100)
+  const [localSearch, setLocalSearch] = createSignal("")
+  const effectiveSearch = () =>
+    props.search !== undefined ? props.search : localSearch()
+  const updateSearch = (value: string) => {
+    if (props.onSearchChange) props.onSearchChange(value)
+    else setLocalSearch(value)
+  }
   const rows = createMemo(() =>
     (state()?.rows ?? []).filter((row) =>
       `${row.title} ${row.guildName || ""}`
         .toLowerCase()
-        .includes((props.search || "").toLowerCase())
+        .includes(effectiveSearch().toLowerCase())
     )
   )
   const open = (conversation?: LocalConversation) => {
@@ -97,24 +977,122 @@ export function LocalChatRows(props: {
     setLocalSelection({ service: provider, conversation })
     props.onNavigate?.()
   }
+  const openAddDiscordAccount = () => {
+    surfaces.openChatDirectory()
+    requestAddLocalAccount("discord")
+    props.onNavigate?.()
+  }
+  const connectionLabel = () => {
+    if (!state()?.status?.connected) {
+      return service() === "discord"
+        ? "Connect your Discord account"
+        : "Connect on this Mac"
+    }
+    if (connectedAccounts().length > 1) {
+      return `${connectedAccounts().length} accounts connected`
+    }
+    const single = connectedAccounts()[0]?.user ?? state()?.status?.user
+    if (
+      service() === "discord" &&
+      multiAccountFlag() &&
+      connectedAccounts().length === 1
+    ) {
+      return single?.displayName
+        ? `${single.displayName} · 1 account`
+        : "1 account connected"
+    }
+    return single?.displayName
+      ? `${single.displayName} · Connected`
+      : "Connected on this Mac"
+  }
   return (
     <Show when={service()}>
       <Show when={props.showSetup !== false}>
-        <button
-          type="button"
-          class="studio-recent ditto-local-connection"
-          onClick={() => open()}
-          aria-label={`Manage ${localServiceName(service()!)} on this Mac`}
+        <div class="ditto-local-setup-bar">
+          <button
+            type="button"
+            class="studio-recent ditto-local-connection"
+            onClick={() => open()}
+            aria-label={
+              service() === "discord"
+                ? "Manage Discord accounts"
+                : `Manage ${localServiceName(service()!)} on this Mac`
+            }
+          >
+            <span>{connectionLabel()}</span>
+            <span class="ditto-local-badge">
+              {service() === "discord" ? "Accounts" : "Local"}
+            </span>
+          </button>
+          <Show when={state()?.status?.connected}>
+            <button
+              type="button"
+              class="ditto-discord-mini-btn"
+              disabled={state()?.loading}
+              onClick={() => void refreshChannel(service()!)}
+              aria-label={`Refresh ${localServiceName(service()!)}`}
+              title="Refresh servers and chats"
+            >
+              ↻
+            </button>
+          </Show>
+        </div>
+        <Show
+          when={
+            service() === "discord" &&
+            state()?.status?.connected &&
+            multiAccountFlag()
+          }
         >
-          <span>
-            {state()?.status?.connected
-              ? "Connected on this Mac"
-              : "Connect on this Mac"}
-          </span>
-          <span class="ditto-local-badge">Local</span>
-        </button>
+          <button
+            type="button"
+            class="ditto-local-add-account-sidebar-btn"
+            data-testid="sidebar-add-discord-account"
+            aria-label={
+              connectedAccounts().length > 1
+                ? "Add Discord account"
+                : "Add another Discord account"
+            }
+            onClick={openAddDiscordAccount}
+          >
+            <span class="ditto-local-add-account-plus" aria-hidden="true">
+              +
+            </span>
+            <span>
+              {connectedAccounts().length > 1
+                ? "Add Discord account"
+                : "Add another Discord account"}
+            </span>
+          </button>
+        </Show>
       </Show>
-      <Show when={state()?.loading && !rows().length}>
+      <Show
+        when={
+          service() === "discord" &&
+          props.showConversations !== false &&
+          (props.search === undefined || props.onSearchChange !== undefined) &&
+          ((state()?.status?.connected && (state()?.rows?.length ?? 0) > 0) ||
+            hasCloudBot())
+        }
+      >
+        <input
+          type="search"
+          class="ditto-chat-search"
+          placeholder={
+            state()?.status?.connected
+              ? "Search servers, channels, and DMs…"
+              : "Search Discord chats…"
+          }
+          aria-label={
+            state()?.status?.connected
+              ? "Search Discord servers, channels, and DMs"
+              : "Search Discord chats"
+          }
+          value={effectiveSearch()}
+          onInput={(e) => updateSearch(e.currentTarget.value)}
+        />
+      </Show>
+      <Show when={state()?.loading && !(state()?.rows?.length ?? 0)}>
         <p class="studio-sidebar-status" role="status">
           Checking local chats…
         </p>
@@ -125,26 +1103,57 @@ export function LocalChatRows(props: {
         </p>
       </Show>
       <Show when={props.showConversations !== false}>
-        <For each={rows().slice(0, limit())}>
-          {(row) => (
-            <LocalChatRow
-              session={
-                localSessions().find(
-                  (session) => session.id === localSessionID(service()!, row.id)
-                )!
-              }
-              onNavigate={props.onNavigate}
-            />
-          )}
-        </For>
-        <Show when={rows().length > limit()}>
-          <button
-            type="button"
-            class="studio-sidebar-retry"
-            onClick={() => setLimit((value) => value + 100)}
-          >
-            Show more chats
-          </button>
+        <Show
+          when={
+            service() === "discord" &&
+            ((state()?.rows?.length ?? 0) > 0 || hasCloudBot())
+          }
+          fallback={
+            <>
+              <For each={rows().slice(0, limit())}>
+                {(row) => (
+                  <LocalChatRow
+                    session={
+                      localSessions().find(
+                        (session) =>
+                          session.id ===
+                          localSessionID(service()!, row.id, row.accountId)
+                      )!
+                    }
+                    conversation={row}
+                    onNavigate={props.onNavigate}
+                  />
+                )}
+              </For>
+              <Show when={rows().length > limit()}>
+                <button
+                  type="button"
+                  class="studio-sidebar-retry"
+                  onClick={() => setLimit((value) => value + 100)}
+                >
+                  Show more chats
+                </button>
+              </Show>
+            </>
+          }
+        >
+          <DiscordOrganizedDirectory
+            rows={state()?.rows ?? []}
+            accounts={connectedAccounts()}
+            localConnected={Boolean(state()?.status?.connected)}
+            activeAccountFilter={discordAccountFilter()}
+            onSelectAccountFilter={setDiscordAccountFilter}
+            search={effectiveSearch()}
+            onNavigate={props.onNavigate}
+            botSessions={props.botSessions}
+            hasCloudBot={hasCloudBot()}
+            botLoading={props.botLoading}
+            botHasMore={props.botHasMore}
+            botLoadingMore={props.botLoadingMore}
+            onLoadMoreBotSessions={props.onLoadMoreBotSessions}
+            activeBotThreadId={props.activeBotThreadId}
+            onOpenBotSession={props.onOpenBotSession}
+          />
         </Show>
       </Show>
     </Show>
@@ -157,45 +1166,163 @@ export function LocalChatRows(props: {
 export function LocalChatSurface(props: {
   surface: typeof ConnectorChatSurfaceComponent
 }) {
+  return (
+    <Show when={Boolean(localSelection())}>
+      <LocalChatSurfaceInner surface={props.surface} />
+    </Show>
+  )
+}
+
+function LocalChatSurfaceInner(props: {
+  surface: typeof ConnectorChatSurfaceComponent
+}) {
   const ConnectorChatSurface = props.surface
-  const selection = () => localSelection()!
-  const service = () => selection().service
+  const selection = () => localSelection() ?? { service: "discord" as const }
+  const service = createMemo(() => selection().service)
   const state = () => channels()[service()]
   const surfaces = useSurfaceCoordinator()
+  const multiAccountFlag = useMultiAccountChatEnabled()
+  const cloudDiscordBot = useCloudDiscordBot(() => service() === "discord")
+  type MultiAccountRuntimeState =
+    | "disabled"
+    | "checking"
+    | "ready"
+    | "needs-update"
+  const [runtimeMultiAccountState, setRuntimeMultiAccountState] =
+    createSignal<MultiAccountRuntimeState>(
+      untrack(multiAccountFlag)
+        ? typeof bridge()?.channelSetMultiAccount === "function"
+          ? "checking"
+          : "needs-update"
+        : "disabled"
+    )
+  let runtimeSyncGen = 0
+  onCleanup(() => {
+    ++runtimeSyncGen
+  })
+  createEffect(multiAccountFlag, (enabled) => {
+    const gen = ++runtimeSyncGen
+    if (!enabled) {
+      setRuntimeMultiAccountState("disabled")
+      void bridge()
+        ?.channelSetMultiAccount?.(false)
+        ?.catch?.(() => {})
+      return
+    }
+    const setMulti = bridge()?.channelSetMultiAccount
+    if (typeof setMulti !== "function") {
+      setRuntimeMultiAccountState("needs-update")
+      return
+    }
+    setRuntimeMultiAccountState("checking")
+    void Promise.resolve(setMulti(true)).then(
+      (res) => {
+        if (gen !== runtimeSyncGen) return
+        setRuntimeMultiAccountState(
+          res?.multiAccountEnabled !== false ? "ready" : "needs-update"
+        )
+      },
+      () => {
+        if (gen !== runtimeSyncGen) return
+        setRuntimeMultiAccountState("needs-update")
+      }
+    )
+  })
+  const connectedAccounts = createMemo(() =>
+    connectedLocalAccounts(state()?.status)
+  )
+  const activeConvAccountId = () =>
+    resolveConversationAccountId(service(), selection().conversation)
+  const activeConvAccount = createMemo(() => {
+    const id = activeConvAccountId()
+    return id
+      ? connectedAccounts().find((acct) => acct.accountId === id)
+      : undefined
+  })
+  const canAddDiscordAccount = () =>
+    service() === "discord" &&
+    multiAccountFlag() &&
+    runtimeMultiAccountState() === "ready" &&
+    state()?.status?.configured !== false
+  const discordRuntimeNeedsUpdate = () =>
+    service() === "discord" &&
+    multiAccountFlag() &&
+    runtimeMultiAccountState() === "needs-update" &&
+    state()?.status?.configured !== false
   const [busy, setBusy] = createSignal(false)
+  const [addingAccount, setAddingAccount] = createSignal(false)
   const [error, setError] = createSignal("")
   const [packetBusy, setPacketBusy] = createSignal(false)
   const [qr, setQR] = createSignal("")
+  const [activePanel, setActivePanel] = createSignal<
+    null | "pins" | "members" | "threads"
+  >(null)
+  const [pins, setPins] = createSignal<LocalMessage[]>([])
+  const [pinsLoading, setPinsLoading] = createSignal(false)
+  const [pinsError, setPinsError] = createSignal("")
+  const [members, setMembers] = createSignal<LocalParticipant[]>([])
+  const [membersLoading, setMembersLoading] = createSignal(false)
+  const [memberQuery, setMemberQuery] = createSignal("")
+  const [threadDraftOpen, setThreadDraftOpen] = createSignal(false)
+  const [threadName, setThreadName] = createSignal("")
+  const [threadSourceMsgId, setThreadSourceMsgId] = createSignal("")
+  const [threadBusy, setThreadBusy] = createSignal(false)
   let loginTimer: ReturnType<typeof setTimeout> | undefined
+  let memberSearchTimer: ReturnType<typeof setTimeout> | undefined
   let loginGeneration = 0
+  onCleanup(() => {
+    ++loginGeneration
+    clearTimeout(loginTimer)
+    clearTimeout(memberSearchTimer)
+  })
+
   const pollLogin = async (
     provider: LocalService,
     generation: number,
-    deadline: number
+    deadline: number,
+    isAddAccount = false,
+    previousAccountIds: ReadonlySet<string> = new Set()
   ) => {
     await refreshChannel(provider)
     if (generation !== loginGeneration) return
     const status = channels()[provider]?.status
+    const connected = connectedLocalAccounts(status)
     setQR(status?.qrDataUrl || "")
-    if (status?.connected) {
+    const completed = isAddAccount
+      ? connected.some((acct) => !previousAccountIds.has(acct.accountId))
+      : Boolean(status?.connected)
+    if (completed) {
       setBusy(false)
+      setAddingAccount(false)
       setQR("")
       return
     }
     if (status?.loginPending || status?.restoring) {
       if (Date.now() < deadline)
         loginTimer = setTimeout(
-          () => void pollLogin(provider, generation, deadline),
+          () =>
+            void pollLogin(
+              provider,
+              generation,
+              deadline,
+              isAddAccount,
+              previousAccountIds
+            ),
           2500
         )
       else {
         setBusy(false)
+        setAddingAccount(false)
         setQR("")
         setError("Sign-in expired. Connect again to retry.")
       }
     } else {
       setBusy(false)
+      setAddingAccount(false)
       setQR("")
+      if (isAddAccount) {
+        setError(status?.detail || "Sign-in ended before an account was added.")
+      }
     }
   }
   createEffect(service, (provider) => {
@@ -203,6 +1330,7 @@ export function LocalChatSurface(props: {
     const generation = ++loginGeneration
     setError("")
     setBusy(false)
+    setAddingAccount(false)
     setQR("")
     // Account events and explicit Refresh update the directory. Merely opening
     // another conversation must not refetch every Discord server/channel.
@@ -215,36 +1343,99 @@ export function LocalChatSurface(props: {
       if (generation !== loginGeneration) return
       const status = channels()[provider]?.status
       if (status?.loginPending || status?.restoring) {
+        const isAdd = Boolean(status.addAccountPending)
         setBusy(true)
-        void pollLogin(provider, generation, Date.now() + 180000)
+        setAddingAccount(isAdd)
+        void pollLogin(
+          provider,
+          generation,
+          Date.now() + 180000,
+          isAdd,
+          new Set(connectedLocalAccounts(status).map((acct) => acct.accountId))
+        )
       }
     })
   })
+  // Reset side panels when switching conversations.
+  createEffect(
+    () =>
+      `${selection().conversation?.accountId || ""}::${selection().conversation?.id || ""}`,
+    () => {
+      clearTimeout(memberSearchTimer)
+      setActivePanel(null)
+      setPins([])
+      setPinsError("")
+      setMembers([])
+      setMemberQuery("")
+      setThreadDraftOpen(false)
+      setThreadName("")
+      setThreadSourceMsgId("")
+    }
+  )
   onSettled(() => () => {
     ++loginGeneration
     clearTimeout(loginTimer)
   })
-  const connect = async () => {
+  const connect = async (addAccount = false) => {
     const provider = service(),
       generation = ++loginGeneration
+    const previousAccountIds = new Set(
+      connectedAccounts().map((acct) => acct.accountId)
+    )
     setBusy(true)
+    setAddingAccount(addAccount)
     setError("")
     try {
-      const result = await bridge().channelLogin(provider)
+      const result = addAccount
+        ? await bridge().channelLogin(provider, { addAccount: true })
+        : await bridge().channelLogin(provider)
       if (generation !== loginGeneration) return
       setQR(result.qrDataUrl || "")
       void pollLogin(
         provider,
         generation,
-        Date.now() + (result.expiresInSeconds || 180) * 1000
+        Date.now() + (result.expiresInSeconds || 180) * 1000,
+        addAccount,
+        previousAccountIds
       )
     } catch (failure) {
       if (generation === loginGeneration) {
         setError(localError(failure))
         setBusy(false)
+        setAddingAccount(false)
       }
     }
   }
+  createEffect(
+    () => ({
+      req: pendingAddAccountRequest(),
+      svc: service(),
+      connected: Boolean(state()?.status?.connected),
+      runtime: runtimeMultiAccountState(),
+      flag: multiAccountFlag(),
+      isBusy: busy(),
+      hasConv: Boolean(selection().conversation),
+    }),
+    (next) => {
+      if (!next.req) return
+      if (next.req.service !== next.svc || next.hasConv) {
+        clearPendingAddAccountRequest(next.req.seq)
+        return
+      }
+      if (!next.flag || !next.connected) {
+        clearPendingAddAccountRequest(next.req.seq)
+        return
+      }
+      if (next.runtime === "checking" || next.runtime === "disabled") return
+      if (next.runtime === "ready" && next.isBusy) return
+      clearPendingAddAccountRequest(next.req.seq)
+      if (next.runtime === "ready") {
+        untrack(() => {
+          void connect(true)
+        })
+      }
+    }
+  )
   const cancelLogin = async () => {
     const provider = service()
     ++loginGeneration
@@ -258,14 +1449,16 @@ export function LocalChatSurface(props: {
       if (service() === provider) setError(localError(failure))
     } finally {
       setBusy(false)
+      setAddingAccount(false)
     }
   }
-  const disconnect = async () => {
+  const disconnect = async (accountId?: string) => {
     const provider = service()
     setBusy(true)
     setError("")
     try {
-      await bridge().channelLogout(provider)
+      if (accountId) await bridge().channelLogout(provider, accountId)
+      else await bridge().channelLogout(provider)
       await refreshChannel(provider)
     } catch (failure) {
       if (service() === provider) setError(localError(failure))
@@ -278,10 +1471,17 @@ export function LocalChatSurface(props: {
     if (!destination.conversation) return
     setPacketBusy(true)
     try {
-      const result = await bridge().createPacket(
-        destination.service,
-        destination.conversation.id
-      )
+      const acct = activeConvAccountId()
+      const result = acct
+        ? await bridge().createPacket(
+            destination.service,
+            destination.conversation.id,
+            acct
+          )
+        : await bridge().createPacket(
+            destination.service,
+            destination.conversation.id
+          )
       surfaces.openPrimary("code")
       window.dispatchEvent(
         new CustomEvent("ditto-desktop-local-packet", { detail: result })
@@ -292,6 +1492,242 @@ export function LocalChatSurface(props: {
       setPacketBusy(false)
     }
   }
+  const openInDiscord = async () => {
+    const urls =
+      selection().conversation &&
+      discordConversationURLs(selection().conversation!)
+    if (!urls) return
+    try {
+      const result = await window.dittoDesktop?.openExternal(urls.app)
+      if (result?.ok) return
+    } catch {
+      /* The Discord app may not be installed. */
+    }
+    try {
+      const result = await window.dittoDesktop?.openExternal(urls.web)
+      if (!result?.ok)
+        toast.error("Could not open this conversation in Discord.")
+    } catch {
+      toast.error("Could not open this conversation in Discord.")
+    }
+  }
+
+  let pinsReqSeq = 0
+  let membersReqSeq = 0
+
+  const loadPins = async () => {
+    const conv = selection().conversation
+    if (!conv || !bridge()?.channelPins) return
+    const seq = ++pinsReqSeq
+    const isCurrent = () =>
+      pinsReqSeq === seq &&
+      selection().service === "discord" &&
+      selection().conversation?.id === conv.id &&
+      selection().conversation?.accountId === conv.accountId
+    setPinsLoading(true)
+    setPinsError("")
+    try {
+      const acct = conv.accountId || undefined
+      const list = acct
+        ? await bridge().channelPins!("discord", conv.id, acct)
+        : await bridge().channelPins!("discord", conv.id)
+      if (isCurrent()) setPins(Array.isArray(list) ? list : [])
+    } catch (failure) {
+      if (isCurrent()) {
+        const message = localError(failure)
+        setPinsError(message)
+        toast.error(message)
+      }
+    } finally {
+      if (isCurrent()) setPinsLoading(false)
+    }
+  }
+
+  const togglePinsPanel = async () => {
+    if (activePanel() === "pins") {
+      setActivePanel(null)
+      return
+    }
+    const conv = selection().conversation
+    if (!conv || !bridge()?.channelPins) return
+    setActivePanel("pins")
+    await loadPins()
+  }
+
+  const unpinMessage = async (msgId: string) => {
+    const conv = selection().conversation
+    const accountId = activeConvAccountId()
+    if (!conv || !accountId || !bridge()?.channelPin) return
+    try {
+      await bridge().channelPin!(
+        "discord",
+        conv.id,
+        msgId,
+        false,
+        accountId,
+        conv.guildId
+      )
+      if (
+        selection().conversation?.id !== conv.id ||
+        selection().conversation?.accountId !== conv.accountId
+      )
+        return
+      setPins((current) => current.filter((m) => m.id !== msgId))
+      toast.success("Message unpinned")
+    } catch (failure) {
+      toast.error(localError(failure))
+    }
+  }
+
+  const loadMembers = async (query = "") => {
+    const conv = selection().conversation
+    if (!conv || !bridge()?.channelMembers) return
+    const seq = ++membersReqSeq
+    const isCurrent = () =>
+      membersReqSeq === seq &&
+      selection().service === "discord" &&
+      selection().conversation?.id === conv.id &&
+      selection().conversation?.accountId === conv.accountId &&
+      memberQuery() === query
+    setMembersLoading(true)
+    try {
+      const acct = conv.accountId || undefined
+      const list = acct
+        ? await bridge().channelMembers!(
+            "discord",
+            conv.id,
+            conv.guildId,
+            query,
+            60,
+            acct
+          )
+        : await bridge().channelMembers!(
+            "discord",
+            conv.id,
+            conv.guildId,
+            query,
+            60
+          )
+      if (isCurrent()) setMembers(Array.isArray(list) ? list : [])
+    } catch (failure) {
+      if (isCurrent()) toast.error(localError(failure))
+    } finally {
+      if (isCurrent()) setMembersLoading(false)
+    }
+  }
+
+  const toggleMembersPanel = () => {
+    if (activePanel() === "members") {
+      setActivePanel(null)
+      return
+    }
+    setActivePanel("members")
+    void loadMembers(memberQuery())
+  }
+
+  const openMemberDm = async (member: LocalParticipant) => {
+    const accountId = activeConvAccountId()
+    if (!member.id || !accountId || !bridge()?.channelOpenDm) return
+    const selectionAtStart = selection()
+    try {
+      const conv = await bridge().channelOpenDm!(
+        "discord",
+        member.id,
+        accountId
+      )
+      const scopedConv: LocalConversation =
+        connectedAccounts().length > 1
+          ? { ...conv, accountId: conv.accountId || accountId }
+          : conv
+      const selectionNow = localSelection()
+      if (
+        selectionNow?.service !== selectionAtStart.service ||
+        selectionNow?.conversation?.id !== selectionAtStart.conversation?.id ||
+        selectionNow?.conversation?.accountId !==
+          selectionAtStart.conversation?.accountId
+      ) {
+        void refreshChannel("discord")
+        return
+      }
+      openLocalConversation("discord", scopedConv)
+      setActivePanel(null)
+    } catch (failure) {
+      toast.error(localError(failure))
+    }
+  }
+
+  const channelThreads = createMemo(() => {
+    const conv = selection().conversation
+    if (service() !== "discord" || !conv?.guildId) return []
+    const parentId = conv.kind === "thread" ? conv.parentId : conv.id
+    if (!parentId) return []
+    return (state()?.rows ?? []).filter(
+      (row) =>
+        row.kind === "thread" &&
+        row.parentId === parentId &&
+        (!conv.accountId || !row.accountId || row.accountId === conv.accountId)
+    )
+  })
+
+  const beginCreateThread = (source?: ConnectorMessage) => {
+    const conv = selection().conversation
+    if (!conv) return
+    setThreadSourceMsgId(
+      source
+        ? extractLocalMessageId(
+            "discord",
+            conv.id,
+            source.messageId,
+            conv.accountId
+          )
+        : ""
+    )
+    setThreadName(source?.text ? source.text.trim().slice(0, 60) : "")
+    setThreadDraftOpen(true)
+  }
+
+  const submitCreateThread = async (event: Event) => {
+    event.preventDefault()
+    const conv = selection().conversation
+    const accountId = activeConvAccountId()
+    const name = threadName().trim()
+    if (!conv || !accountId || !name || !bridge()?.channelCreateThread) return
+    const selectionAtStart = localSelection()
+    setThreadBusy(true)
+    try {
+      const created = await bridge().channelCreateThread!(
+        "discord",
+        conv.id,
+        name,
+        threadSourceMsgId() || undefined,
+        accountId,
+        conv.guildId
+      )
+      const scopedCreated: LocalConversation =
+        connectedAccounts().length > 1
+          ? { ...created, accountId: created.accountId || accountId }
+          : created
+      const selectionNow = localSelection()
+      if (
+        selectionNow?.service !== selectionAtStart?.service ||
+        selectionNow?.conversation?.id !== selectionAtStart?.conversation?.id ||
+        selectionNow?.conversation?.accountId !==
+          selectionAtStart?.conversation?.accountId
+      ) {
+        void refreshChannel("discord")
+        return
+      }
+      setThreadDraftOpen(false)
+      setThreadName("")
+      setThreadSourceMsgId("")
+      openLocalConversation("discord", scopedCreated)
+    } catch (failure) {
+      toast.error(localError(failure))
+    } finally {
+      setThreadBusy(false)
+    }
+  }
+
   return (
     <section
       class="ditto-integrated-chat"
@@ -299,7 +1735,7 @@ export function LocalChatSurface(props: {
     >
       <LocalChatCloudSync
         selection={selection()}
-        accountId={state()?.status?.user?.id}
+        accountId={activeConvAccountId() || undefined}
       />
       <Show when={!selection().conversation}>
         <header class="ditto-integrated-chat-head">
@@ -311,11 +1747,420 @@ export function LocalChatSurface(props: {
         </header>
       </Show>
       <Show
+        when={
+          selection().conversation &&
+          state()?.status?.connected &&
+          service() === "discord"
+        }
+      >
+        {(_) => {
+          const conv = () => selection().conversation!
+          return (
+            <header class="ditto-discord-channel-bar">
+              <div class="ditto-discord-channel-meta">
+                <Show
+                  when={conv().guildId}
+                  fallback={
+                    <Show
+                      when={conv().avatarUrl}
+                      fallback={<ConnectorLogo provider="discord" size={20} />}
+                    >
+                      {(url) => (
+                        <img class="ditto-discord-avatar" src={url()} alt="" />
+                      )}
+                    </Show>
+                  }
+                >
+                  <span class="ditto-discord-channel-hash" aria-hidden="true">
+                    {channelPrefix(conv().kind)}
+                  </span>
+                </Show>
+                <div class="ditto-discord-channel-titles">
+                  <div class="ditto-discord-channel-name-row">
+                    <strong>{conv().title || "Untitled channel"}</strong>
+                    <Show when={conv().guildName}>
+                      <span class="ditto-discord-guild-pill">
+                        <Show when={conv().guildAvatarUrl}>
+                          {(url) => (
+                            <img
+                              class="ditto-discord-guild-pill-icon"
+                              src={url()}
+                              alt=""
+                            />
+                          )}
+                        </Show>
+                        <span>{conv().guildName}</span>
+                      </span>
+                    </Show>
+                    <Show
+                      when={
+                        connectedAccounts().length > 1 && activeConvAccount()
+                      }
+                    >
+                      <span
+                        class="ditto-discord-guild-pill"
+                        title={`Signed-in account: ${localAccountLabel(activeConvAccount())}`}
+                      >
+                        As {localAccountShortLabel(activeConvAccount())}
+                      </span>
+                    </Show>
+                    <Show when={conv().parentName && conv().kind === "thread"}>
+                      <span class="ditto-discord-topic">
+                        in #{conv().parentName}
+                      </span>
+                    </Show>
+                  </div>
+                  <Show when={conv().topic}>
+                    <p class="ditto-discord-topic" title={conv().topic}>
+                      {conv().topic}
+                    </p>
+                  </Show>
+                </div>
+              </div>
+              <div class="ditto-discord-channel-actions">
+                <Show when={bridge()?.channelPins}>
+                  <button
+                    type="button"
+                    class={{ "is-active": activePanel() === "pins" }}
+                    onClick={() => void togglePinsPanel()}
+                    aria-pressed={activePanel() === "pins" ? "true" : "false"}
+                  >
+                    Pins
+                  </button>
+                </Show>
+                <Show when={conv().guildId && conv().kind !== "thread"}>
+                  <button
+                    type="button"
+                    class={{ "is-active": activePanel() === "threads" }}
+                    onClick={() =>
+                      setActivePanel(
+                        activePanel() === "threads" ? null : "threads"
+                      )
+                    }
+                    aria-pressed={
+                      activePanel() === "threads" ? "true" : "false"
+                    }
+                  >
+                    Threads
+                    <Show when={channelThreads().length > 0}>
+                      {" "}
+                      ({channelThreads().length})
+                    </Show>
+                  </button>
+                </Show>
+                <Show
+                  when={
+                    (conv().guildId || conv().kind === "group") &&
+                    bridge()?.channelMembers
+                  }
+                >
+                  <button
+                    type="button"
+                    class={{ "is-active": activePanel() === "members" }}
+                    onClick={toggleMembersPanel}
+                    aria-pressed={
+                      activePanel() === "members" ? "true" : "false"
+                    }
+                  >
+                    Members
+                  </button>
+                </Show>
+                <Show when={discordConversationURLs(conv())}>
+                  <button type="button" onClick={() => void openInDiscord()}>
+                    Open in Discord
+                  </button>
+                </Show>
+                <button
+                  type="button"
+                  onClick={() => setLocalSelection({ service: "discord" })}
+                >
+                  {connectedAccounts().length > 1 || multiAccountFlag()
+                    ? `Accounts (${connectedAccounts().length})`
+                    : "Account"}
+                </button>
+                <Show when={multiAccountFlag()}>
+                  <button
+                    type="button"
+                    class="ditto-discord-header-add-btn"
+                    onClick={() => requestAddLocalAccount("discord")}
+                  >
+                    + Add account
+                  </button>
+                </Show>
+              </div>
+            </header>
+          )
+        }}
+      </Show>
+
+      <Show when={threadDraftOpen() && service() === "discord"}>
+        <form
+          class="ditto-discord-inline-drawer"
+          onSubmit={(e) => void submitCreateThread(e)}
+        >
+          <div class="ditto-discord-drawer-head">
+            <strong>
+              {threadSourceMsgId()
+                ? "Create thread from message"
+                : "New thread in #" + (selection().conversation?.title || "")}
+            </strong>
+            <button
+              type="button"
+              onClick={() => setThreadDraftOpen(false)}
+              aria-label="Close thread form"
+            >
+              ✕
+            </button>
+          </div>
+          <div class="ditto-discord-thread-form">
+            <input
+              type="text"
+              maxlength={100}
+              placeholder="Thread name…"
+              aria-label="Thread name"
+              value={threadName()}
+              onInput={(e) => setThreadName(e.currentTarget.value)}
+            />
+            <button
+              type="submit"
+              disabled={threadBusy() || !threadName().trim()}
+            >
+              {threadBusy() ? "Creating…" : "Create thread"}
+            </button>
+          </div>
+        </form>
+      </Show>
+
+      <Show when={activePanel() === "pins" && service() === "discord"}>
+        <div
+          class="ditto-discord-inline-drawer"
+          role="region"
+          aria-label="Pinned messages"
+        >
+          <div class="ditto-discord-drawer-head">
+            <strong>Pinned messages</strong>
+            <button
+              type="button"
+              onClick={() => setActivePanel(null)}
+              aria-label="Close pinned messages"
+            >
+              ✕
+            </button>
+          </div>
+          <Show when={pinsLoading()}>
+            <p class="ditto-discord-drawer-empty">Loading pins…</p>
+          </Show>
+          <Show when={!pinsLoading() && pinsError()}>
+            <p class="ditto-discord-drawer-empty" role="alert">
+              {pinsError()}{" "}
+              <button
+                type="button"
+                class="ditto-discord-mini-btn"
+                onClick={() => void loadPins()}
+              >
+                Retry
+              </button>
+            </p>
+          </Show>
+          <Show when={!pinsLoading() && !pinsError() && pins().length === 0}>
+            <p class="ditto-discord-drawer-empty">
+              No pinned messages in this channel.
+            </p>
+          </Show>
+          <div class="ditto-discord-drawer-list">
+            <For each={pins()}>
+              {(pin) => (
+                <div class="ditto-discord-pin-item">
+                  <div class="ditto-discord-pin-meta">
+                    <strong>{pin.author?.displayName || "Unknown"}</strong>
+                    <span>
+                      {pin.timestamp
+                        ? new Date(pin.timestamp).toLocaleString()
+                        : ""}
+                    </span>
+                    <button
+                      type="button"
+                      class="ditto-discord-mini-btn"
+                      onClick={() => void unpinMessage(pin.id)}
+                    >
+                      Unpin
+                    </button>
+                  </div>
+                  <p class="ditto-discord-pin-body">
+                    {pin.content || "(attachment)"}
+                  </p>
+                </div>
+              )}
+            </For>
+          </div>
+        </div>
+      </Show>
+
+      <Show when={activePanel() === "threads" && service() === "discord"}>
+        <div
+          class="ditto-discord-inline-drawer"
+          role="region"
+          aria-label="Channel threads"
+        >
+          <div class="ditto-discord-drawer-head">
+            <strong>Threads</strong>
+            <div class="ditto-discord-drawer-head-actions">
+              <Show when={bridge()?.channelCreateThread}>
+                <button
+                  type="button"
+                  class="ditto-discord-mini-btn"
+                  onClick={() => {
+                    setActivePanel(null)
+                    beginCreateThread()
+                  }}
+                >
+                  + New thread
+                </button>
+              </Show>
+              <button
+                type="button"
+                onClick={() => setActivePanel(null)}
+                aria-label="Close threads"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+          <Show
+            when={channelThreads().length > 0}
+            fallback={
+              <p class="ditto-discord-drawer-empty">
+                No active threads in this channel yet.
+              </p>
+            }
+          >
+            <div class="ditto-discord-drawer-list">
+              <For each={channelThreads()}>
+                {(thread) => (
+                  <button
+                    type="button"
+                    class="ditto-discord-thread-item"
+                    onClick={() => {
+                      setActivePanel(null)
+                      openLocalConversation("discord", thread)
+                    }}
+                  >
+                    <span>↳ {thread.title}</span>
+                  </button>
+                )}
+              </For>
+            </div>
+          </Show>
+        </div>
+      </Show>
+
+      <Show when={activePanel() === "members" && service() === "discord"}>
+        <div
+          class="ditto-discord-inline-drawer"
+          role="region"
+          aria-label="Channel members"
+        >
+          <div class="ditto-discord-drawer-head">
+            <strong>Members</strong>
+            <button
+              type="button"
+              onClick={() => setActivePanel(null)}
+              aria-label="Close members"
+            >
+              ✕
+            </button>
+          </div>
+          <div class="ditto-discord-member-search-row">
+            <input
+              type="search"
+              placeholder="Search server members…"
+              aria-label="Search server members"
+              value={memberQuery()}
+              onInput={(e) => {
+                const value = e.currentTarget.value
+                setMemberQuery(value)
+                clearTimeout(memberSearchTimer)
+                memberSearchTimer = setTimeout(() => {
+                  void loadMembers(value)
+                }, 200)
+              }}
+            />
+          </div>
+          <Show when={membersLoading()}>
+            <p class="ditto-discord-drawer-empty">Loading members…</p>
+          </Show>
+          <Show when={!membersLoading() && members().length === 0}>
+            <p class="ditto-discord-drawer-empty">
+              No members found. Try typing a username to search this server.
+            </p>
+          </Show>
+          <div class="ditto-discord-drawer-list">
+            <For each={members()}>
+              {(member) => (
+                <div class="ditto-discord-member-item">
+                  <Show
+                    when={member.avatarUrl}
+                    fallback={
+                      <span class="ditto-discord-avatar-fallback">
+                        {serverInitials(
+                          member.displayName || member.handle || "?"
+                        )}
+                      </span>
+                    }
+                  >
+                    {(url) => (
+                      <img
+                        class="ditto-discord-avatar"
+                        src={url()}
+                        alt=""
+                        loading="lazy"
+                      />
+                    )}
+                  </Show>
+                  <div class="ditto-discord-member-copy">
+                    <strong>
+                      {member.displayName || member.handle}
+                      <Show when={member.isBot}>
+                        <span class="ditto-local-badge">BOT</span>
+                      </Show>
+                    </strong>
+                    <Show when={member.handle}>
+                      <span>@{member.handle}</span>
+                    </Show>
+                  </div>
+                  <Show
+                    when={
+                      !member.isSelf &&
+                      !member.isBot &&
+                      member.id &&
+                      bridge()?.channelOpenDm
+                    }
+                  >
+                    <button
+                      type="button"
+                      class="ditto-discord-mini-btn"
+                      onClick={() => void openMemberDm(member)}
+                    >
+                      Message
+                    </button>
+                  </Show>
+                </div>
+              )}
+            </For>
+          </div>
+        </div>
+      </Show>
+
+      <Show
         when={selection().conversation && state()?.status?.connected}
         fallback={
           <div class="ditto-local-setup">
             <ConnectorLogo provider={service()} size={42} />
-            <h2>{localServiceName(service())} on this Mac</h2>
+            <h2>
+              {service() === "discord"
+                ? "Discord"
+                : `${localServiceName(service())} on this Mac`}
+            </h2>
             <p role="status">
               {error() ||
                 state()?.error ||
@@ -325,31 +2170,266 @@ export function LocalChatSurface(props: {
             <Show
               when={state()?.status?.connected}
               fallback={
-                <p>
-                  {service() === "imessage"
-                    ? "Allow Ditto Desktop in System Settings → Privacy & Security → Full Disk Access to read Messages."
-                    : state()?.status?.configured === false
-                      ? "This build needs the local chat component configured before sign-in is available."
-                      : "Connect your account on this Mac to read chats and send messages as yourself. Your cloud chats stay in the same app group."}
-                </p>
+                <>
+                  <p>
+                    {service() === "imessage"
+                      ? "Allow Ditto Desktop in System Settings → Privacy & Security → Full Disk Access to read Messages."
+                      : state()?.status?.configured === false
+                        ? "This build needs the local chat component configured before sign-in is available."
+                        : service() === "discord"
+                          ? "Connect your Discord account to browse all servers and DMs, read chats, react, edit, upload files, and send messages as yourself."
+                          : "Connect your account on this Mac to browse servers and DMs, read chats, react, edit, upload files, and send messages as yourself."}
+                  </p>
+                  <Show
+                    when={
+                      service() === "discord" && cloudDiscordBot().connected
+                    }
+                  >
+                    <div class="ditto-local-accounts-section">
+                      <div class="ditto-local-accounts-section-head">
+                        <span>Connected Discord accounts (1)</span>
+                      </div>
+                      <div
+                        class="ditto-local-accounts-list"
+                        data-testid="discord-connected-accounts"
+                      >
+                        <div
+                          class="ditto-local-account-card"
+                          data-testid="discord-bot-account-card"
+                        >
+                          <ConnectorLogo provider="discord" size={22} />
+                          <div class="ditto-local-account-card-copy">
+                            <strong class="ditto-local-account-card-title">
+                              <span>Ditto Bot</span>
+                              <span class="ditto-discord-bot-badge">Bot</span>
+                            </strong>
+                            <span>
+                              Cloud bot · limited channel access
+                              {cloudDiscordBot().threadCount > 0
+                                ? ` · ${cloudDiscordBot().threadCount} ${cloudDiscordBot().threadCount === 1 ? "chat" : "chats"}`
+                                : ""}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => surfaces.openSettings?.("apps")}
+                          >
+                            Settings
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </Show>
+                </>
               }
             >
-              <p>
-                Signed in as {state()?.status?.user?.displayName || "you"}.
-                Choose a conversation in the sidebar.
-              </p>
+              <Show
+                when={
+                  service() === "discord" &&
+                  (multiAccountFlag() || connectedAccounts().length > 1)
+                }
+                fallback={
+                  <>
+                    <p>
+                      Signed in as {state()?.status?.user?.displayName || "you"}
+                      . Choose a server channel or DM in the sidebar.
+                    </p>
+                    <Show
+                      when={
+                        service() === "discord" && cloudDiscordBot().connected
+                      }
+                    >
+                      <div class="ditto-local-accounts-section">
+                        <div class="ditto-local-accounts-section-head">
+                          <span>Bot account</span>
+                        </div>
+                        <div class="ditto-local-accounts-list">
+                          <div
+                            class="ditto-local-account-card"
+                            data-testid="discord-bot-account-card"
+                          >
+                            <ConnectorLogo provider="discord" size={22} />
+                            <div class="ditto-local-account-card-copy">
+                              <strong class="ditto-local-account-card-title">
+                                <span>Ditto Bot</span>
+                                <span class="ditto-discord-bot-badge">Bot</span>
+                              </strong>
+                              <span>
+                                Cloud bot · limited channel access
+                                {cloudDiscordBot().threadCount > 0
+                                  ? ` · ${cloudDiscordBot().threadCount} ${cloudDiscordBot().threadCount === 1 ? "chat" : "chats"}`
+                                  : ""}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => surfaces.openSettings?.("apps")}
+                            >
+                              Settings
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </Show>
+                  </>
+                }
+              >
+                <div class="ditto-local-accounts-section">
+                  <div class="ditto-local-accounts-section-head">
+                    <span>
+                      Connected Discord accounts (
+                      {connectedAccounts().length +
+                        (cloudDiscordBot().connected ? 1 : 0)}
+                      )
+                    </span>
+                  </div>
+                  <div
+                    class="ditto-local-accounts-list"
+                    data-testid="discord-connected-accounts"
+                  >
+                    <For each={connectedAccounts()}>
+                      {(acct) => (
+                        <div class="ditto-local-account-card">
+                          <Show
+                            when={acct.user?.avatarUrl}
+                            fallback={
+                              <span class="ditto-discord-avatar-fallback">
+                                {serverInitials(localAccountLabel(acct))}
+                              </span>
+                            }
+                          >
+                            {(url) => (
+                              <img
+                                class="ditto-discord-avatar"
+                                src={url()}
+                                alt=""
+                                loading="lazy"
+                              />
+                            )}
+                          </Show>
+                          <div class="ditto-local-account-card-copy">
+                            <strong>
+                              {acct.user?.displayName || acct.accountId}
+                            </strong>
+                            <span>
+                              {acct.user?.handle
+                                ? `@${acct.user.handle}`
+                                : acct.accountId}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={busy()}
+                            aria-label={`Disconnect ${localAccountLabel(acct)}`}
+                            onClick={() => void disconnect(acct.accountId)}
+                          >
+                            Disconnect
+                          </button>
+                        </div>
+                      )}
+                    </For>
+                    <Show when={cloudDiscordBot().connected}>
+                      <div
+                        class="ditto-local-account-card"
+                        data-testid="discord-bot-account-card"
+                      >
+                        <ConnectorLogo provider="discord" size={22} />
+                        <div class="ditto-local-account-card-copy">
+                          <strong class="ditto-local-account-card-title">
+                            <span>Ditto Bot</span>
+                            <span class="ditto-discord-bot-badge">Bot</span>
+                          </strong>
+                          <span>
+                            Cloud bot · limited channel access
+                            {cloudDiscordBot().threadCount > 0
+                              ? ` · ${cloudDiscordBot().threadCount} ${cloudDiscordBot().threadCount === 1 ? "chat" : "chats"}`
+                              : ""}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => surfaces.openSettings?.("apps")}
+                        >
+                          Settings
+                        </button>
+                      </div>
+                    </Show>
+                  </div>
+                  <Show when={canAddDiscordAccount() && !busy()}>
+                    <div class="ditto-local-add-account-cta">
+                      <button
+                        type="button"
+                        class="ditto-local-primary-action"
+                        data-testid="add-discord-account-btn"
+                        disabled={state()?.loading}
+                        onClick={() => void connect(true)}
+                      >
+                        {connectedAccounts().length > 1
+                          ? "+ Add Discord account (QR code)"
+                          : "+ Add another Discord account (QR code)"}
+                      </button>
+                      <p class="ditto-local-add-account-hint">
+                        Scan a QR code with the Discord mobile app on your phone
+                        — no token pasting required.
+                      </p>
+                    </div>
+                  </Show>
+                  <Show
+                    when={
+                      service() === "discord" &&
+                      multiAccountFlag() &&
+                      runtimeMultiAccountState() === "checking" &&
+                      !busy()
+                    }
+                  >
+                    <button
+                      type="button"
+                      class="ditto-local-primary-action"
+                      disabled
+                    >
+                      Checking desktop runtime…
+                    </button>
+                  </Show>
+                  <Show when={discordRuntimeNeedsUpdate() && !busy()}>
+                    <div
+                      class="ditto-local-update-callout"
+                      role="note"
+                      data-testid="discord-multi-account-update-notice"
+                    >
+                      <strong>
+                        Update Ditto Desktop to connect multiple Discord
+                        accounts
+                      </strong>
+                      <p>
+                        Your Ditto Desktop app is running an older local runtime
+                        that only supports one Discord account. Update and
+                        restart Ditto Desktop to add more accounts via QR code.
+                      </p>
+                    </div>
+                  </Show>
+                </div>
+              </Show>
             </Show>
             <Show when={qr()}>
-              <img
-                class="ditto-inbox-qr"
-                src={qr()}
-                alt={`Scan with ${localServiceName(service())} on your phone`}
-              />
-              <p>
-                {service() === "discord"
-                  ? "Discord → You → Scan QR Code"
-                  : "Telegram → Settings → Devices → Link Desktop Device"}
-              </p>
+              <div class="ditto-local-qr-card">
+                <Show when={addingAccount() && service() === "discord"}>
+                  <strong>Scan to add another Discord account</strong>
+                </Show>
+                <div class="ditto-inbox-qr-frame">
+                  <img
+                    class="ditto-inbox-qr"
+                    src={qr()}
+                    alt={`Scan with ${localServiceName(service())} on your phone`}
+                  />
+                </div>
+                <p>
+                  {service() === "discord"
+                    ? addingAccount()
+                      ? "Open Discord on your phone (signed into the account you want to add) → You → Settings → Scan QR Code"
+                      : "Open Discord on your phone → You → Settings → Scan QR Code"
+                    : "Telegram → Settings → Devices → Link Desktop Device"}
+                </p>
+              </div>
             </Show>
             <div class="ditto-local-setup-actions">
               <Show
@@ -361,19 +2441,18 @@ export function LocalChatSurface(props: {
               >
                 <button
                   type="button"
+                  class="ditto-local-primary-action"
                   disabled={busy() || state()?.loading}
-                  onClick={() => void connect()}
+                  onClick={() => void connect(false)}
                 >
-                  {busy() ? "Waiting for sign-in…" : "Connect on this Mac"}
+                  {busy()
+                    ? "Waiting for sign-in…"
+                    : service() === "discord"
+                      ? "Connect Discord account (QR code)"
+                      : "Connect on this Mac"}
                 </button>
               </Show>
-              <Show
-                when={
-                  busy() &&
-                  service() === "discord" &&
-                  !state()?.status?.connected
-                }
-              >
+              <Show when={busy() && service() === "discord"}>
                 <button type="button" onClick={() => void cancelLogin()}>
                   Cancel sign-in
                 </button>
@@ -396,7 +2475,14 @@ export function LocalChatSurface(props: {
                 Refresh
               </button>
               <Show
-                when={service() !== "imessage" && state()?.status?.connected}
+                when={
+                  service() !== "imessage" &&
+                  state()?.status?.connected &&
+                  !(
+                    service() === "discord" &&
+                    (multiAccountFlag() || connectedAccounts().length > 1)
+                  )
+                }
               >
                 <button
                   type="button"
@@ -411,7 +2497,11 @@ export function LocalChatSurface(props: {
         }
       >
         <Show
-          when={localSessionID(service(), selection().conversation!.id)}
+          when={localSessionID(
+            service(),
+            selection().conversation!.id,
+            selection().conversation!.accountId
+          )}
           keyed
         >
           {(id) => (
@@ -430,8 +2520,14 @@ export function LocalChatSurface(props: {
                     connector: localServiceName(service()),
                     threadKind: selection().conversation!.kind,
                     chat: selection().conversation!.title,
+                    ...(selection().conversation!.accountId
+                      ? { accountId: selection().conversation!.accountId }
+                      : {}),
                   },
                 }
+              }
+              onStartLocalThread={
+                service() === "discord" ? beginCreateThread : undefined
               }
             />
           )}

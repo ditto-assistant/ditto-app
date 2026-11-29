@@ -1099,9 +1099,8 @@ try {
       ])
       check(logout.status() === 303, `decline signs out: ${logout.status()}`)
       check(
-        new URLSearchParams(logout.request().postData() || "").get(
-          "userID"
-        ) === "person-a",
+        new URLSearchParams(logout.request().postData() || "").get("userID") ===
+          "person-a",
         "decline signs out the account the step was shown for"
       )
       const after = mutationCalls().slice(before)

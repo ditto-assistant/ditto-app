@@ -135,6 +135,7 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
       ? docxProposalMatchesActiveGraph(graph, kgID)
       : graph.ready && kgID !== undefined && graph.kgID === kgID
   }
+  const canMutateScope = () => scopeReady() && activeGraph().canWrite === true
 
   // Self-heal from live status when this card was left actionable: if the job
   // was approved/cancelled elsewhere (jobs pane, another device) since this
@@ -280,8 +281,12 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
       return
     }
     const kgID = proposalKgID()
-    if (!scopeReady() || kgID === undefined) {
-      setErrorMsg(t(msg("Open the task's workspace before approving")))
+    if (!canMutateScope() || kgID === undefined) {
+      setErrorMsg(
+        !scopeReady()
+          ? t(msg("Open the task's workspace before approving"))
+          : t(msg("You do not have write permission in this workspace"))
+      )
       setOverride("error")
       return
     }
@@ -334,8 +339,10 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
   const openCompletedDocx = () => {
     const artifact = completedDocx()
     if (!artifact) return
-    // Files lists cached before the run finished do not hold the new DOCX.
+    // Files lists and detail caches populated before the run finished do not
+    // hold the new DOCX revision.
     queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
+    queryClient.invalidateQueries({ queryKey: ["agent-artifact"] })
     viewArtifact(artifact.id, artifact.agentId)
   }
 
@@ -358,8 +365,12 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
       return
     }
     const kgID = proposalKgID()
-    if (!scopeReady() || kgID === undefined) {
-      setErrorMsg(t(msg("Open the task's workspace before cancelling")))
+    if (!canMutateScope() || kgID === undefined) {
+      setErrorMsg(
+        !scopeReady()
+          ? t(msg("Open the task's workspace before cancelling"))
+          : t(msg("You do not have write permission in this workspace"))
+      )
       setOverride("error")
       return
     }
@@ -634,11 +645,13 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
               <Button
                 size="sm"
                 onClick={onApply}
-                disabled={!scopeReady()}
+                disabled={!canMutateScope()}
                 title={
                   !scopeReady()
                     ? t(msg("Open this task's workspace to approve"))
-                    : undefined
+                    : !canMutateScope()
+                      ? t(msg("Write permission required to approve"))
+                      : undefined
                 }
               >
                 <T>Approve &amp; run</T>
@@ -656,11 +669,13 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
             size="sm"
             variant="outline"
             onClick={onCancel}
-            disabled={!scopeReady()}
+            disabled={!canMutateScope()}
             title={
               !scopeReady()
                 ? t(msg("Open this task's workspace to cancel"))
-                : undefined
+                : !canMutateScope()
+                  ? t(msg("Write permission required to cancel"))
+                  : undefined
             }
           >
             <T>Cancel</T>
@@ -672,27 +687,60 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
             <T>Dispatching...</T>
           </span>
         </Show>
-        <Show when={local() === "applied" && docxStatus() === "completed"}>
+        <Show
+          when={
+            local() === "applied" &&
+            isDocx() &&
+            docxRun.isError &&
+            docxStatus() !== "completed"
+          }
+        >
           <Button
             size="sm"
-            onClick={openCompletedDocx}
-            disabled={docxArtifacts.isPending || !completedDocx()}
-            aria-busy={docxArtifacts.isPending ? "true" : "false"}
+            variant="outline"
+            onClick={() => void docxRun.refetch()}
             class="min-h-11 gap-1.5"
           >
-            <FileText size={14} />
-            <Show
-              when={!docxArtifacts.isPending}
-              fallback={<T>Finding document…</T>}
-            >
-              <Show
-                when={completedDocx()}
-                fallback={<T>Document unavailable</T>}
-              >
-                <T>Open document</T>
-              </Show>
-            </Show>
+            <AlertTriangle size={14} />
+            <T>Retry status</T>
           </Button>
+        </Show>
+        <Show when={local() === "applied" && docxStatus() === "completed"}>
+          <Show
+            when={!docxArtifacts.isError}
+            fallback={
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => void docxArtifacts.refetch()}
+                class="min-h-11 gap-1.5"
+              >
+                <AlertTriangle size={14} />
+                <T>Retry finding document</T>
+              </Button>
+            }
+          >
+            <Button
+              size="sm"
+              onClick={openCompletedDocx}
+              disabled={docxArtifacts.isPending || !completedDocx()}
+              aria-busy={docxArtifacts.isPending ? "true" : "false"}
+              class="min-h-11 gap-1.5"
+            >
+              <FileText size={14} />
+              <Show
+                when={!docxArtifacts.isPending}
+                fallback={<T>Finding document…</T>}
+              >
+                <Show
+                  when={completedDocx()}
+                  fallback={<T>Document unavailable</T>}
+                >
+                  <T>Open document</T>
+                </Show>
+              </Show>
+            </Button>
+          </Show>
         </Show>
         <Show when={local() === "applied"}>
           <Button

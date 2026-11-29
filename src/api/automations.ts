@@ -236,7 +236,7 @@ export function automationToolSection(tool: AutomationTool): {
 // backend (automations.SystemLimits); these defaults only apply pre-fetch.
 export const AutomationLimitsSchema = z.object({
   minCronIntervalSeconds: z.number().default(600),
-  maxAutomationsPerUser: z.number().default(100),
+  maxAutomationsPerUser: z.number().default(10000),
   maxTimeoutSeconds: z.number().default(1800),
   maxToolCalls: z.number().default(200),
   maxTurns: z.number().default(30),

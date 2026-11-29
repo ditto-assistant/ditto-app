@@ -13,7 +13,10 @@ import TermsOfServiceDialog from "./TermsOfServiceDialog"
 const { acceptTOS } = vi.hoisted(() => ({ acceptTOS: vi.fn() }))
 vi.mock("@solidjs/router", () => ({ useNavigate: () => vi.fn() }))
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "signup-qa" }), signOut: vi.fn() }),
+  useAuth: () => ({
+    user: () => ({ uid: "signup-qa", email: "signup-qa@example.com" }),
+    signOut: vi.fn(),
+  }),
 }))
 vi.mock("@/hooks/useConfirmationDialog", () => ({
   useConfirmationDialog: () => ({ showConfirmationDialog: vi.fn() }),

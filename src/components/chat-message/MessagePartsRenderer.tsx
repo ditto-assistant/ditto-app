@@ -1,3 +1,6 @@
+import type { ChatProgressState } from "@/lib/chatProgress"
+import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
+import AgentProgressLine from "./AgentProgressLine"
 import { useFeature } from "@/hooks/useFeatures"
 import type { DittoAppIcon } from "@/components/shell/AppIcons"
 import {
@@ -53,6 +56,8 @@ import {
   createMemo,
   createSignal,
   For,
+  lazy,
+  Loading,
   onSettled,
   Show,
 } from "solid-js"
@@ -99,10 +104,17 @@ import { MemoryResultCard } from "./MemoryResultCard"
 import { SubjectResultCard } from "./SubjectResultCard"
 import {
   findBrowserSessionInToolResult,
+  isAboutBlankBrowserSession,
   isBrowserToolName,
+  isSuppressedBlankBrowserResult,
   parseBrowserToolResult,
 } from "@/lib/browserToolResult"
 import { BrowserSessionCard } from "./BrowserSessionCard"
+import {
+  BrowserLoginCard,
+  isBrowserLoginOutput,
+  parseBrowserLoginResult,
+} from "./BrowserLoginCard"
 import {
   BrowserActionApprovalCard,
   parseBrowserActionProposal,
@@ -153,8 +165,6 @@ import {
   hasAndroidExplicitContentSafety,
 } from "@/lib/androidModeration"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
-import { parseTurnCompaction } from "@/api/turnCompaction"
-import { TurnCompactionPart } from "./TurnCompactionPart"
 import ConnectorTranscript from "./ConnectorTranscript"
 import { parseConnectorToolMessages } from "@/lib/connectorToolMessages"
 import { useThinkingAgentName } from "./thinkingAgentContext"
@@ -175,6 +185,22 @@ import {
   FeedTextTail,
   keptIndices,
 } from "./FeedLazy"
+import {
+  isEncryptionSetupCard,
+  messagingAppsCardApps,
+} from "@/lib/systemNotificationEvent"
+import { homeTurnCardRecord } from "@/lib/homeTurnCard"
+import { homeAnswerText } from "@/lib/homeAnswerText"
+
+// Drawn only during inbox-first setup (DITTO-2777, DITTO-2779), so they stay
+// out of the chat bundle.
+const HomeTurnCards = lazy(() => import("./HomeTurnCards"))
+const MessagingAppsCard = lazy(
+  () => import("@/components/onboarding/MessagingAppsCard")
+)
+const EncryptionSetupCard = lazy(
+  () => import("@/components/onboarding/EncryptionSetupCard")
+)
 
 /** User-friendly metadata for each tool */
 const TOOL_META: Record<
@@ -215,6 +241,11 @@ const TOOL_META: Record<
     icon: Plug,
     activeLabel: msg("Disconnecting account..."),
     doneLabel: msg("Disconnect account"),
+  },
+  connect_mcp_server: {
+    icon: Plug,
+    activeLabel: msg("Preparing MCP sign-in..."),
+    doneLabel: msg("Offered an MCP sign-in"),
   },
   discover_capabilities: {
     icon: FileText,
@@ -716,6 +747,18 @@ interface MessagePartsRendererProps {
   /** Assistant transcript: execution Details above output, pricing beneath it. */
   compactAssistant?: boolean
   /**
+   * Consumer main-chat mode: hide expandable developer tool-call/reasoning
+   * Details disclosures and show clean typing dots while waiting on output.
+   * Primary interactive cards (approvals, questions, GenUI, images, artifacts)
+   * stay directly visible.
+   */
+  hideToolDetails?: boolean
+  /**
+   * Live single-line rolling progress summary (`chat.progress`) for this
+   * streaming consumer-chat reply. Replaces plain typing dots when present.
+   */
+  liveProgress?: ChatProgressState
+  /**
    * Frame the reply's answer, its final prose, as a chat bubble below every
    * card; memories, Details and cards stay unframed above it (compact only).
    */
@@ -773,11 +816,34 @@ const ACTIVITY_PART_TYPES = new Set([
   "tool_result",
 ])
 
-const isOtherGenerativeToolResult = (part: ContentV2) => {
+const hasLoginShapedPayload = (output: unknown, depth = 0): boolean => {
+  if (depth > 4 || output === null || output === undefined) return false
+  if (typeof output === "string") {
+    if (!output.includes("browser_login")) return false
+    if (isBrowserLoginOutput(output)) return true
+    try {
+      return hasLoginShapedPayload(JSON.parse(output), depth + 1)
+    } catch {
+      return false
+    }
+  }
+  if (typeof output !== "object") return false
+  if (isBrowserLoginOutput(output)) return true
+  return Object.values(output).some((child) =>
+    hasLoginShapedPayload(child, depth + 1)
+  )
+}
+
+const hasPromotedBrowserSession = (output: unknown) => {
+  if (hasLoginShapedPayload(output)) return false
+  const session = findBrowserSessionInToolResult(output)
+  return !!session && !isSuppressedBlankBrowserResult(output, session)
+}
+
+const isNonBrowserGenerativeToolResult = (part: ContentV2) => {
   if (part.type !== "tool_result") return false
   return (
     isGenerativeCardOutput(part.toolCallResponse?.output) ||
-    !!findBrowserSessionInToolResult(part.toolCallResponse?.output) ||
     isAskUserQuestionResult(part.toolCallResponse?.output)
   )
 }
@@ -937,12 +1003,31 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     const result = rosterToolOf(part)
     return result ? parseAgentRosterUpdate(result.name, result.output) : null
   }
-  const isGenerativeToolResult = (part: ContentV2) =>
-    isOtherGenerativeToolResult(part) ||
-    hasConnectionOffers(part) ||
-    hasAccountAction(part) ||
-    !!agentRosterOf(part) ||
-    !!agentRosterUpdateOf(part)
+  const isBrowserLoginToolResult = (part: ContentV2) => {
+    if (part.type !== "tool_result" || !part.toolCallResponse) return false
+    const resolved =
+      toolCallNames().get(part.toolCallResponse.id) ??
+      part.toolCallResponse.originToolName
+    return (
+      (resolved === "browser_login" || resolved === "computer_browser") &&
+      isBrowserLoginOutput(part.toolCallResponse.output)
+    )
+  }
+  const isGenerativeToolResult = (part: ContentV2, partIndex: number) => {
+    const browserPromoted =
+      part.type === "tool_result" &&
+      !suppressedBlankBrowserIndices().has(partIndex) &&
+      hasPromotedBrowserSession(part.toolCallResponse?.output)
+    return (
+      isNonBrowserGenerativeToolResult(part) ||
+      browserPromoted ||
+      isBrowserLoginToolResult(part) ||
+      hasConnectionOffers(part) ||
+      hasAccountAction(part) ||
+      !!agentRosterOf(part) ||
+      !!agentRosterUpdateOf(part)
+    )
+  }
 
   const { handleImageClick } = useImageViewerHandler()
   const { viewArtifact } = useArtifactViewer()
@@ -969,9 +1054,73 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   const imageParts = createMemo(() =>
     props.parts.filter((p) => p.type === "image")
   )
+  // A turn asked on Home carries its cards (DITTO-3053). They are the
+  // answer; the text part that spells the same answer out (kept for the
+  // agent and search) is not drawn a second time. Any other text stays.
+  const homeAnswer = createMemo(() => {
+    for (const part of props.parts)
+      if (part.type === "ditto_card") {
+        const record = homeTurnCardRecord(part.content)
+        if (record) return homeAnswerText(record.plan).trim()
+      }
+    return null
+  })
   const nonImageParts = createMemo(() =>
-    props.parts.filter((p) => p.type !== "image")
+    props.parts.filter(
+      (p) =>
+        p.type !== "image" &&
+        !(
+          p.type === "text" &&
+          homeAnswer() !== null &&
+          p.content?.trim() === homeAnswer()
+        )
+    )
   )
+  const nonImagePartIndexByPart = createMemo(() => {
+    const map = new Map<ContentV2, number>()
+    nonImageParts().forEach((part, index) => map.set(part, index))
+    return map
+  })
+
+  // Suppress cold-start `about:blank` browser cards when the tool reported
+  // `rendered: false` or when a subsequent navigated browser card exists in
+  // the same message (FB-112).
+  const suppressedBlankBrowserIndices = createMemo(() => {
+    const parts = nonImageParts()
+    const suppressed = new Set<number>()
+    const blankIndices: number[] = []
+    let lastNonBlankIndex = -1
+    parts.forEach((part, index) => {
+      if (!part.toolCallResponse) return
+      const output = part.toolCallResponse.output
+      const session =
+        part.type === "tool_result"
+          ? findBrowserSessionInToolResult(output)
+          : part.type === "tool_result_image"
+            ? parseBrowserToolResult(output)
+            : null
+      if (!session) return
+      if (isSuppressedBlankBrowserResult(output, session)) {
+        suppressed.add(index)
+        return
+      }
+      if (isAboutBlankBrowserSession(session)) {
+        blankIndices.push(index)
+        return
+      }
+      if (
+        part.type === "tool_result" &&
+        getToolResultError(parseStructuredRecord(output), t)
+      ) {
+        return
+      }
+      lastNonBlankIndex = index
+    })
+    for (const idx of blankIndices) {
+      if (idx < lastNonBlankIndex) suppressed.add(idx)
+    }
+    return suppressed
+  })
 
   // A deferred feed part keeps its place: it is a placeholder for something
   // the feed chose to show (usually a card), not a Details step.
@@ -1184,7 +1333,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       // the generic "Worked" disclosure creates a second shell, hides its
       // controls, and makes the card feel like tool-log chrome instead of part
       // of the conversation.
-      if (isGenerativeToolResult(part)) {
+      if (isGenerativeToolResult(part, index)) {
         flushActivity()
         items.push({
           type: "part",
@@ -1267,7 +1416,15 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         const isRefusedView =
           !!refusedViewCallId &&
           viewResult().refusedCallIds.has(refusedViewCallId)
+        const isFailedToolResult =
+          part.type === "tool_result" &&
+          !!getToolResultError(
+            parseStructuredRecord(part.toolCallResponse?.output),
+            t,
+            toolName
+          )
         const isOnlyToolOutput =
+          (!props.hideToolDetails || isFailedToolResult) &&
           !props.isMessageStreaming &&
           !hasAnswer &&
           !isCodeExecution &&
@@ -1302,8 +1459,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     const answerCandidates = textParts.filter(
       (item) => item.type === "part" && !!item.part.content?.trim()
     )
+    // In consumer chat (hideToolDetails), keep the latest interleaved prose
+    // visible while tools run instead of abruptly clearing it to loading dots;
+    // it swaps out once a newer text part arrives after the tool step.
     const keptAnswer =
-      !props.isMessageStreaming &&
+      (!props.isMessageStreaming || props.hideToolDetails) &&
       !answerCandidates.some(
         (item) => item.type === "part" && item.index > lastDetailAt
       )
@@ -1367,13 +1527,40 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       ? displayItems().find((item) => item.type === "activity")
       : undefined
   )
+  // True while streaming when the latest visible text came BEFORE a later
+  // tool/activity detail step (interleaved prose kept readable while tools run).
+  // Kept unbubbled so only the final reply gets the SMS answer bubble, and
+  // allows liveProgress to stay visible underneath it during tool execution.
+  const hasStreamingIntermediateText = createMemo(() => {
+    if (!props.isMessageStreaming || !props.compactAssistant) return false
+    const details = compactDetails()
+    if (!details || details.type !== "activity") return false
+    const lastDetailAt = details.items.reduce(
+      (latest, entry) => Math.max(latest, entry.index),
+      -1
+    )
+    if (lastDetailAt < 0) return false
+    const items = displayItems()
+    const latestText = items.findLast(
+      (item) =>
+        item.type === "part" &&
+        item.part.type === "text" &&
+        !item.part.deferred &&
+        !!item.part.content?.trim()
+    )
+    return (
+      !!latestText &&
+      latestText.type === "part" &&
+      latestText.index < lastDetailAt
+    )
+  })
   // The answer is the reply's last prose, and in a bubbled chat it is the
   // only thing in a bubble (DITTO-2635). While the turn streams, prose that a
-  // card has already followed may still be an introduction to that card, so
-  // it waits for the turn to settle rather than jumping below the card and
-  // back again when more prose arrives.
+  // card or tool step has already followed is intermediate narration, so it
+  // stays unbubbled rather than jumping in and out of the final answer bubble.
   const answerBubbleKey = createMemo(() => {
     if (!props.answerBubble || !props.compactAssistant) return undefined
+    if (hasStreamingIntermediateText()) return undefined
     const items = displayItems()
     const answer = items.findLast(
       (item) =>
@@ -1408,6 +1595,14 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     if (at < 0 || at === items.length - 1) return items
     return [...items.slice(0, at), ...items.slice(at + 1), items[at]]
   })
+  const hasVisibleAnswerItem = createMemo(() =>
+    answerItems().some(
+      (item) =>
+        item.type !== "part" ||
+        item.part.type !== "text" ||
+        (!item.part.deferred && !!item.part.content?.trim())
+    )
+  )
   const compactUsageItems = createMemo(() =>
     props.compactAssistant
       ? displayItems().filter(
@@ -1516,19 +1711,36 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   // rendering (search/memory cards, artifacts, run_code, generative cards).
   // Generic MCP payloads and error envelopes read better as the call row's
   // status + expandable detail than as a second, near-identical card.
-  const isAbsorbedToolResult = (part: ContentV2): boolean => {
+  const isAbsorbedToolResult = (
+    part: ContentV2,
+    partIndex: number,
+    inAnswer = false
+  ): boolean => {
     if (part.type !== "tool_result" || !part.toolCallResponse?.id) return false
     const originToolName = toolCallNames().get(part.toolCallResponse.id)
     // Orphan results (call missing from this message) keep their own card.
     if (!originToolName) return false
-    if (isGenerativeToolResult(part)) return false
+    if (isGenerativeToolResult(part, partIndex)) return false
     // Approval cards outside the generative registry (tool approval,
     // browser action, feedback follow-up) are answered here: absorbed, they
     // rendered as a JSON "Result" under the call and could not be approved.
     if (getInteractiveToolResultRecord(part.toolCallResponse?.output))
       return false
     const { parsedOutput, isStringFallback } = parseToolResultOutput(part)
-    if (getToolResultError(parsedOutput, t, originToolName)) return true
+    // The saved-login card waits on the person, with or without a live view.
+    const loginToolName =
+      originToolName ?? part.toolCallResponse?.originToolName
+    if (
+      (loginToolName === "browser_login" ||
+        loginToolName === "computer_browser") &&
+      parseBrowserLoginResult(parsedOutput)
+    )
+      return false
+    if (getToolResultError(parsedOutput, t, originToolName)) {
+      // In consumer chat answers the matching tool_call row is hidden inside
+      // Details, so a promoted failure must render its own sanitized error card.
+      return !(inAnswer && props.hideToolDetails)
+    }
     if (originToolName === "artifacts" && !isStringFallback) return false
     if (originToolName === "run_code" && !isStringFallback) return false
     // Tool search results have their own card (ToolSearchResultsCard).
@@ -1708,29 +1920,73 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       ? part.content
       : removeInlineGeneratedImageArtifactLinks(part.content)
 
+  // The live browser a promoted tool result carries, when the browser is the
+  // only reason it is in the answer. Login, question, approval and generative
+  // cards keep their own rendering, and a failed result keeps its error: a
+  // stale session must not read as "browser ready" over a script failure.
+  const answerBrowserSessionOf = (part: ContentV2, index: number) => {
+    if (!props.compactAssistant || part.type !== "tool_result") return null
+    if (suppressedBlankBrowserIndices().has(index)) return null
+    const output = part.toolCallResponse?.output
+    if (
+      isGenerativeCardOutput(output) ||
+      hasLoginShapedPayload(output) ||
+      isBrowserLoginToolResult(part) ||
+      isAskUserQuestionResult(output) ||
+      getInteractiveToolResultRecord(output)
+    )
+      return null
+    // No tool name: run_code is exempt from the generic error box, but any
+    // truthy error (a string, `true` with a message, an object) still means
+    // the run failed, and it takes the ordinary path that shows it.
+    const { parsedOutput } = parseToolResultOutput(part)
+    if (getToolResultError(parsedOutput, t)) return null
+    const session = findBrowserSessionInToolResult(output)
+    return session && !isSuppressedBlankBrowserResult(output, session)
+      ? session
+      : null
+  }
+
   const renderPart = (
     part: ContentV2,
     index: number,
-    isVisible = () => true
+    isVisible = () => true,
+    inAnswer = false
   ) => {
     const key = `${props.keyPrefix}-${index}`
 
     switch (part.type) {
-      case "compaction": {
-        const snapshot = parseTurnCompaction(part.content)
-        if (!snapshot) return null
+      case "compaction":
+        return null
+      // A system notification's card (DITTO-2784). Only the chat apps card
+      // of inbox-first setup (DITTO-2777) is drawn; any other kind is
+      // skipped, and the text part before it carries the message.
+      case "ditto_card": {
+        const home = homeTurnCardRecord(part.content)
+        if (home)
+          return (
+            <OptionalLazyBoundary name="HomeTurnCards">
+              <Loading fallback={null}>
+                <HomeTurnCards record={home} />
+              </Loading>
+            </OptionalLazyBoundary>
+          )
+        if (isEncryptionSetupCard(part.content))
+          return (
+            <OptionalLazyBoundary name="EncryptionSetupCard">
+              <Loading fallback={null}>
+                <EncryptionSetupCard />
+              </Loading>
+            </OptionalLazyBoundary>
+          )
+        const apps = messagingAppsCardApps(part.content)
+        if (!apps) return null
         return (
-          <TurnCompactionPart
-            snapshot={snapshot}
-            open={collapsedStates()[snapshot.id] ?? false}
-            onOpenChange={(open) => setOpenState(snapshot.id, open)}
-            superseded={nonImageParts()
-              .slice(index + 1)
-              .some(
-                (p) =>
-                  p.type === "compaction" && !!parseTurnCompaction(p.content)
-              )}
-          />
+          <OptionalLazyBoundary name="MessagingAppsCard">
+            <Loading fallback={null}>
+              <MessagingAppsCard apps={apps} />
+            </Loading>
+          </OptionalLazyBoundary>
         )
       }
       case "text":
@@ -1812,7 +2068,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           const result = part.toolCall
             ? toolResultPartsById().get(part.toolCall.id)
             : undefined
-          return result && isAbsorbedToolResult(result) ? result : undefined
+          if (!result) return undefined
+          const resultIndex = nonImagePartIndexByPart().get(result) ?? -1
+          return isAbsorbedToolResult(result, resultIndex) ? result : undefined
         }
         const resultError = () => {
           const result = absorbedResult()
@@ -2075,9 +2333,18 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           part.toolCallResponse.output
         )
         if (browserSession) {
+          const showSessionCard =
+            !suppressedBlankBrowserIndices().has(index) &&
+            !isSuppressedBlankBrowserResult(
+              part.toolCallResponse.output,
+              browserSession
+            )
+          if (!showSessionCard && !part.content) return null
           return (
             <div class="space-y-3">
-              <BrowserSessionCard session={browserSession} />
+              <Show when={showSessionCard}>
+                <BrowserSessionCard session={browserSession} />
+              </Show>
               <Show when={part.content}>
                 <img
                   src={part.content!}
@@ -2220,7 +2487,15 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         if (!part.toolCallResponse) return null
         // Generic and error results render inside their tool call row (status
         // + disclosure); a second standalone card would just duplicate it.
-        if (isAbsorbedToolResult(part)) return null
+        if (isAbsorbedToolResult(part, index, inAnswer)) return null
+        // In the answer, a result promoted because it carries a live browser
+        // is that browser and nothing else. Its envelope (session id, view
+        // ticket, console, /results paths) is tool detail (FB-113).
+        if (inAnswer) {
+          const answerSession = answerBrowserSessionOf(part, index)
+          if (answerSession)
+            return <BrowserSessionCard session={answerSession} />
+        }
         const { rawOutput, output, parsedOutput, isStringFallback } =
           parseToolResultOutput(part)
 
@@ -2233,8 +2508,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         }
 
         // Huge generic payloads are deferred until asked for; rendering them
-        // inline stalls the transcript.
-        if (isOversizedToolResult(output)) {
+        // inline stalls the transcript. In consumer chat answers, skip the raw
+        // fallback dump so cards/errors can still run without leaking JSON.
+        if (
+          isOversizedToolResult(output) &&
+          !(inAnswer && props.hideToolDetails)
+        ) {
           const oversizedResultKey = `${key}-tool-result-oversized`
           const getOversizedOpen = () =>
             collapsedStates()[oversizedResultKey] ?? false
@@ -2360,9 +2639,40 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           }
         }
 
-        if (isBrowserToolName(originToolName)) {
+        // In Code Mode the result has a synthetic call id, so the tool name is
+        // only on its backend-stamped transport (DITTO-3080).
+        const resolvedToolName =
+          originToolName ?? part.toolCallResponse?.originToolName
+        if (
+          resolvedToolName === "browser_login" ||
+          resolvedToolName === "computer_browser"
+        ) {
+          const login = parseBrowserLoginResult(parsedOutput)
+          if (login) {
+            return (
+              <CardOutcomeProvider
+                scope={{
+                  kind: "browser_login_unlock",
+                  toolCallId: part.toolCallResponse?.id,
+                }}
+              >
+                <BrowserLoginCard result={login} raw={parsedOutput} />
+              </CardOutcomeProvider>
+            )
+          }
+        }
+
+        if (isBrowserToolName(resolvedToolName)) {
           const session = parseBrowserToolResult(parsedOutput)
-          if (session) return <BrowserSessionCard session={session} />
+          if (session) {
+            if (
+              suppressedBlankBrowserIndices().has(index) ||
+              isSuppressedBlankBrowserResult(parsedOutput, session)
+            ) {
+              return null
+            }
+            return <BrowserSessionCard session={session} />
+          }
         }
 
         // The connected-account card is bound to the one tool allowed to
@@ -2962,17 +3272,50 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             typeof parsedOutput?.console === "string"
               ? parsedOutput.console
               : ""
+          // The sandbox writes a string; a boolean or object error (an MCP
+          // envelope a script returned as-is) still names its failure, by a
+          // text field only: the object itself is never serialized here.
+          const runErrValue: unknown = parsedOutput?.error
+          const runErrText = (...values: unknown[]) =>
+            values.find(
+              (value): value is string =>
+                typeof value === "string" && !!value.trim()
+            )
+          const runErrRecord = parseStructuredRecord(runErrValue)
           const runErr =
-            typeof parsedOutput?.error === "string" ? parsedOutput.error : ""
+            typeof runErrValue === "string"
+              ? runErrValue
+              : runErrValue === false || runErrValue == null
+                ? ""
+                : (runErrText(
+                    runErrRecord?.message,
+                    runErrRecord?.detail,
+                    parsedOutput?.message,
+                    parsedOutput?.detail
+                  ) ?? t(msg("The script failed without details.")))
           // A script that drove the remote browser gets the same card a direct
           // browser tool call does; the envelope stays below it. Search the
           // whole envelope, not just `return`: a script that replied with only
           // a page title leaves the session in the backend's `browser` field
           // (ditto-assistant/backend#2659).
-          const runBrowserSession = findBrowserSessionInToolResult(parsedOutput)
+          const rawRunBrowserSession = hasLoginShapedPayload(parsedOutput)
+            ? null
+            : findBrowserSessionInToolResult(parsedOutput)
+          const runBrowserSession =
+            rawRunBrowserSession &&
+            !suppressedBlankBrowserIndices().has(index) &&
+            !isSuppressedBlankBrowserResult(parsedOutput, rawRunBrowserSession)
+              ? rawRunBrowserSession
+              : null
+          const hideRawCodeDetails = inAnswer && !!props.hideToolDetails
+          if (hideRawCodeDetails && !runErr) {
+            return runBrowserSession ? (
+              <BrowserSessionCard session={runBrowserSession} />
+            ) : null
+          }
           const getRunOpen = () => collapsedStates()[toolResultKey] ?? false
           const jsonOutputText = () => {
-            if (!hasReturn) return null
+            if (!hasReturn || hideRawCodeDetails) return null
             try {
               const value = typeof ret === "string" ? JSON.parse(ret) : ret
               const serialized = JSON.stringify(value, null, 2)
@@ -3030,7 +3373,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                         {runErr}
                       </div>
                     </Show>
-                    <Show when={hasReturn}>
+                    <Show when={hasReturn && !hideRawCodeDetails}>
                       <div class="space-y-1">
                         <div class="text-xs font-medium text-muted-foreground">
                           <T>Result</T>
@@ -3067,7 +3410,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                         </Show>
                       </div>
                     </Show>
-                    <Show when={consoleText}>
+                    <Show when={consoleText && !hideRawCodeDetails}>
                       <div class="space-y-1">
                         <div class="text-xs font-medium text-muted-foreground">
                           <T>Console</T>
@@ -3077,7 +3420,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                         </pre>
                       </div>
                     </Show>
-                    <Show when={!hasReturn && !consoleText && !runErr}>
+                    <Show
+                      when={
+                        (!hasReturn || hideRawCodeDetails) &&
+                        (!consoleText || hideRawCodeDetails) &&
+                        !runErr
+                      }
+                    >
                       <div class="text-xs text-muted-foreground italic">
                         <T>No output.</T>
                       </div>
@@ -3088,6 +3437,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             </div>
           )
         }
+
+        // Consumer chat answers never render raw fallback tool JSON blocks
+        // (FB-113); legitimate cards and errors have already returned above.
+        if (inAnswer && props.hideToolDetails) return null
 
         // Fallback for old formats, plain text, or MCP tool results
         const isXML = isStringFallback && output.trim().startsWith("<")
@@ -3438,7 +3791,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     const hasInteractiveToolResult = createMemo(() =>
       groupProps.items.some(
         (item) =>
-          isGenerativeToolResult(item.part) ||
+          isGenerativeToolResult(item.part, item.index) ||
           (item.part.type === "tool_call" &&
             isAskUserQuestionTool(item.part.toolCall?.name ?? ""))
       )
@@ -3751,7 +4104,14 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     part: ContentV2
     index: number
     isVisible: () => boolean
-  }) => renderPart(bodyProps.part, bodyProps.index, bodyProps.isVisible)
+    inAnswer?: boolean
+  }) =>
+    renderPart(
+      bodyProps.part,
+      bodyProps.index,
+      bodyProps.isVisible,
+      bodyProps.inAnswer
+    )
 
   // A suggested team (or a change to one) is chosen here, reactively, so a
   // result drawn before the suggest_agents flag loaded becomes the card once
@@ -3760,6 +4120,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     part: ContentV2
     index: number
     isVisible: () => boolean
+    inAnswer?: boolean
   }) => (
     <Show
       when={agentRosterOf(bodyProps.part)}
@@ -3771,6 +4132,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               part={bodyProps.part}
               index={bodyProps.index}
               isVisible={bodyProps.isVisible}
+              inAnswer={bodyProps.inAnswer}
             />
           }
         >
@@ -3778,7 +4140,16 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         </Show>
       }
     >
-      {(roster) => <AgentRosterCard card={roster()} />}
+      {(roster) => (
+        <CardOutcomeProvider
+          scope={{
+            kind: "agent_roster",
+            toolCallId: bodyProps.part.toolCallResponse?.id,
+          }}
+        >
+          <AgentRosterCard card={roster()} />
+        </CardOutcomeProvider>
+      )}
     </Show>
   )
 
@@ -3786,6 +4157,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     part: ContentV2
     index: number
     isVisible?: () => boolean
+    /** Drawn as part of the answer, outside the Details disclosure. */
+    inAnswer?: boolean
   }) => {
     if (props.feed && partProps.part.deferred)
       return (
@@ -3798,6 +4171,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               part={full}
               index={partProps.index}
               isVisible={partProps.isVisible ?? (() => true)}
+              inAnswer={partProps.inAnswer}
             />
           )}
         />
@@ -3807,6 +4181,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         part={partProps.part}
         index={partProps.index}
         isVisible={partProps.isVisible ?? (() => true)}
+        inAnswer={partProps.inAnswer}
       />
     )
   }
@@ -3871,6 +4246,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       keyPrefix={`${props.keyPrefix}-earlier-${parts[0]?.index ?? 0}`}
       genUIEnabled={props.genUIEnabled}
       compactAssistant={props.compactAssistant}
+      // Earlier parts of a chat reply are still the reply: tool detail stays
+      // hidden there too (FB-113).
+      hideToolDetails={props.hideToolDetails}
       feed={props.feed ? { ...props.feed, earlier: true } : undefined}
     />
   )
@@ -3986,17 +4364,53 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               />
             )}
           </Show>
+          <Show when={!props.hideToolDetails}>
+            <Show
+              when={feedActivity()}
+              fallback={
+                <Show when={compactDetails()}>
+                  {(group) => (
+                    <ActivityGroup
+                      groupKey={group().key}
+                      items={group().items}
+                    />
+                  )}
+                </Show>
+              }
+            >
+              {(activity) => renderFeedDetails(activity)}
+            </Show>
+          </Show>
           <Show
-            when={feedActivity()}
-            fallback={
-              <Show when={compactDetails()}>
-                {(group) => (
-                  <ActivityGroup groupKey={group().key} items={group().items} />
-                )}
-              </Show>
+            when={
+              props.hideToolDetails &&
+              props.isMessageStreaming &&
+              !hasVisibleAnswerItem() &&
+              imageParts().length === 0
             }
           >
-            {(activity) => renderFeedDetails(activity)}
+            <Show
+              when={props.liveProgress}
+              fallback={
+                <div
+                  class="chat-typing-dots not-prose"
+                  data-testid="chat-typing-dots"
+                  role="status"
+                  aria-label={t(msg("Ditto is replying"))}
+                >
+                  <span />
+                  <span />
+                  <span />
+                </div>
+              }
+            >
+              {(progress) => (
+                <AgentProgressLine
+                  progress={progress()}
+                  ariaLabel={t(msg("Ditto is replying"))}
+                />
+              )}
+            </Show>
           </Show>
           {/* Render images: carousel for multiple, single image otherwise */}
           <Show when={imageParts().length > 0}>
@@ -4022,7 +4436,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               const standalonePart = () => {
                 const value = item()
                 return value.type === "part" ? (
-                  <RenderedPart part={value.part} index={value.index} />
+                  <RenderedPart
+                    part={value.part}
+                    index={value.index}
+                    inAnswer
+                  />
                 ) : null
               }
               // A text part is the answer: it keeps ONE MarkdownRenderer for
@@ -4098,6 +4516,25 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               )
             }}
           </For>
+          <Show
+            when={
+              props.hideToolDetails &&
+              props.isMessageStreaming &&
+              hasVisibleAnswerItem() &&
+              imageParts().length === 0 &&
+              (props.liveProgress?.resumedAfterContent ||
+                hasStreamingIntermediateText())
+                ? props.liveProgress
+                : undefined
+            }
+          >
+            {(progress) => (
+              <AgentProgressLine
+                progress={progress()}
+                ariaLabel={t(msg("Ditto is replying"))}
+              />
+            )}
+          </Show>
           <Show when={viewFallback()}>
             {(fallback) => (
               <div

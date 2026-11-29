@@ -1,0 +1,615 @@
+/* Desktop local-first shell adjustments on top of the universal Studio shell
+   (.product-shell.studio-shell, StudioShell.css, StudioTheme.css, StudioChat.css,
+   StudioSidebar.css, StudioRail.css). Only local-specific affordances live here. */
+
+.desktop-local-shell {
+  --app-desktop-sidebar-width: 288px;
+}
+
+/* Electron's minimum window width is 900px, below the web shell's 1024px desktop
+   breakpoint. Keep the desktop Studio grid, sidebar, and floating composer card
+   intact down to Electron's minimum window width instead of switching to phone
+   chrome inside a macOS window. */
+@media (max-width: 1023px) {
+  .desktop-local-shell.studio-shell.product-shell {
+    --app-desktop-header-height: 44px;
+    --app-desktop-rail-width: 0px;
+    --app-desktop-icon-rail-width: 60px;
+    --app-bar-pill-height: 34px;
+    --app-bar-side-reserve: 140px;
+    --app-shell-corner-radius: 16px;
+    grid-template-columns: var(--app-desktop-sidebar-width, 288px) minmax(
+        0,
+        1fr
+      );
+  }
+
+  .desktop-local-shell.studio-shell.product-shell.is-desktop-rail-only.is-desktop-icon-rail {
+    grid-template-columns: var(--app-desktop-icon-rail-width) minmax(0, 1fr);
+  }
+
+  .desktop-local-shell.studio-shell .desktop-sidebar {
+    display: block;
+    min-height: 0;
+    overflow: hidden;
+    border: 0;
+    border-radius: 0 0 var(--app-shell-corner-radius) 0;
+    margin: 0;
+    background: var(--app-studio-sidebar, var(--app-raised));
+  }
+
+  .desktop-local-shell.studio-shell .studio-sidebar.is-paned {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+  }
+
+  .desktop-local-shell.studio-shell .studio-panel {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    padding: 0 12px 8px;
+  }
+
+  .desktop-local-shell.studio-shell .studio-panel[hidden] {
+    display: none;
+  }
+
+  .desktop-local-shell.studio-shell .studio-panel-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+    height: var(--app-desktop-header-height);
+    padding-left: 44px;
+    margin-inline-end: -4px;
+  }
+
+  .desktop-local-shell.studio-shell .shell-sidebar-controls {
+    position: absolute;
+    z-index: 45;
+    top: calc((var(--app-desktop-header-height) - 36px) / 2);
+    left: 12px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .desktop-local-shell.studio-shell .shell-header[data-device="desktop"] {
+    height: var(--app-desktop-header-height);
+    min-height: var(--app-desktop-header-height);
+    padding-inline: 16px;
+    border-color: transparent;
+    background: var(--app-canvas);
+  }
+
+  .desktop-local-shell.studio-shell
+    .shell-header[data-device="desktop"]
+    .studio-breadcrumbs {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    z-index: 1;
+    max-width: calc(100% - 2 * var(--app-bar-side-reserve));
+    transform: translate(-50%, -50%);
+  }
+
+  .desktop-local-shell.studio-shell
+    .shell-header[data-device="desktop"]
+    > .header-actions {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 2px;
+    height: var(--app-bar-pill-height);
+    padding: 0 3px;
+    border: 1px solid var(--app-line);
+    border-radius: 999px;
+    background: var(--app-surface);
+  }
+
+  .desktop-local-shell.studio-shell .shell-stage {
+    background: var(--app-canvas) !important;
+  }
+
+  .desktop-local-shell.studio-shell .primary-compose-shell {
+    padding: 0 var(--app-chat-gutter) var(--app-command-inset);
+  }
+
+  .desktop-local-shell.studio-shell .composer-form-body {
+    width: min(100%, var(--app-message-rail-max)) !important;
+    min-height: 56px;
+    grid-template-columns: var(--app-composer-control) minmax(0, 1fr) auto;
+    gap: 4px;
+    border: 1px solid var(--app-bar-border);
+    border-top-color: transparent;
+    border-radius: 0 0 28px 28px;
+    padding: 5px 7px !important;
+    background: var(--app-header-surface) !important;
+    box-shadow: none !important;
+  }
+
+  .desktop-local-shell.studio-shell .composer-form-body::before {
+    display: none;
+  }
+
+  .desktop-local-shell.studio-shell .composer-message-box-row {
+    grid-column: 2;
+  }
+
+  .desktop-local-shell.studio-shell .composer-message-box-row textarea,
+  html.dark
+    .desktop-local-shell.studio-shell
+    .composer-message-box-row
+    textarea {
+    border: 0 !important;
+    border-radius: 0 !important;
+    padding: 13px 4px !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    line-height: 22px !important;
+  }
+
+  .desktop-local-shell.studio-shell .composer-send-slot {
+    grid-column: 3;
+  }
+
+  .desktop-local-shell.studio-shell .composer-context-deck {
+    right: -1px;
+    bottom: calc(100% - 6px);
+    left: -1px;
+    height: 61px;
+    border-color: var(--app-bar-border);
+    border-bottom: 0;
+    border-radius: 28px 28px 0 0;
+    padding: 5px 7px 11px;
+    background: var(--app-header-surface);
+  }
+}
+
+.desktop-local-shell .studio-panel-foot {
+  padding: 10px 0 8px;
+}
+
+/* Sidebar brand + local mode badge */
+.desktop-local-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.desktop-local-brand .wordmark {
+  height: 18px;
+  width: auto;
+  color: var(--app-ink);
+}
+
+.desktop-local-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border: 1px solid var(--app-line);
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--app-raised) 65%, transparent);
+  color: var(--app-muted);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+/* Compact sidebar sections & fields styled on Studio tokens */
+.desktop-local-sidebar-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.desktop-local-section-divider {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in oklch, var(--app-line) 75%, transparent);
+}
+
+/* Keep section actions visible so Index folder / Refresh stay discoverable
+   without needing hover discovery in the local sidebar. */
+.desktop-local-shell .studio-section-head .studio-section-actions {
+  opacity: 1;
+}
+
+.desktop-local-search {
+  height: 36px;
+  padding-inline: 10px;
+  gap: 8px;
+  margin-top: 6px;
+  border-radius: 8px;
+  background: var(--app-canvas);
+}
+
+.desktop-local-search > .brand-icon {
+  width: 15px;
+  height: 15px;
+}
+
+.desktop-local-search input {
+  height: 34px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.desktop-local-meta-note {
+  margin: 6px 8px 0;
+  color: var(--app-muted);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.desktop-local-memory-results {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.desktop-local-memory-card {
+  padding: 8px 10px;
+  border: 1px solid var(--app-line);
+  border-radius: 8px;
+  background: var(--app-canvas);
+}
+
+.desktop-local-memory-title {
+  color: var(--app-ink);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desktop-local-memory-excerpt {
+  margin-top: 2px;
+  color: var(--app-muted);
+  font-size: 12px;
+  line-height: 16px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.desktop-local-t3-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.desktop-local-t3-input {
+  height: 34px;
+  padding-inline: 10px;
+  border-radius: 8px;
+  border-color: var(--app-line);
+  background: var(--app-canvas);
+  color: var(--app-ink);
+  font-size: 12px;
+}
+
+.desktop-local-t3-threads {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 6px;
+}
+
+.desktop-local-t3-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  color: var(--app-muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.desktop-local-t3-row-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--app-ink);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desktop-local-t3-row-state {
+  flex: none;
+  color: var(--app-muted);
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.desktop-local-cloud-row .desktop-local-cloud-lock {
+  margin-left: auto;
+  width: 14px;
+  height: 14px;
+  color: var(--app-muted);
+  opacity: 0.65;
+  flex: none;
+}
+
+.desktop-local-pairing-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--app-line);
+  border-radius: 12px;
+  background: var(--app-canvas);
+  text-align: center;
+}
+
+.desktop-local-pairing-hint {
+  margin: 0;
+  color: var(--app-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.desktop-local-pairing-code {
+  margin: 0;
+  color: var(--app-ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: 0.24em;
+}
+
+/* Main stage chat container matching ChatFeed's layout */
+.desktop-local-feed {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  position: relative;
+}
+
+.desktop-local-feed .messages-container {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.desktop-local-feed .chat-scroll-content.is-empty {
+  justify-content: center;
+}
+
+.desktop-local-welcome {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  max-width: 440px;
+  margin: 0 auto;
+  padding: 32px 16px;
+}
+
+.desktop-local-welcome-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  margin-bottom: 18px;
+  border: 1px solid var(--app-line);
+  border-radius: 16px;
+  background: var(--app-surface);
+  color: var(--app-ink);
+}
+
+.desktop-local-welcome h2 {
+  margin: 0;
+  color: var(--app-ink);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.025em;
+}
+
+.desktop-local-welcome p {
+  margin: 10px 0 0;
+  color: var(--app-muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.desktop-local-btcli-pill {
+  margin-top: 14px;
+}
+
+/* Inline Ditto Cloud feature prompt styled on Studio surface tokens */
+.desktop-local-cloud-stage {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: 32px 24px;
+  overflow-y: auto;
+}
+
+.desktop-local-cloud-card {
+  width: 100%;
+  max-width: 420px;
+  border: 1px solid var(--app-line);
+  border-radius: 20px;
+  background: var(--app-surface);
+  color: var(--app-ink);
+  box-shadow: var(--app-elevation-float);
+}
+
+.desktop-local-cloud-card-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 28px 24px;
+  text-align: center;
+}
+
+.desktop-local-cloud-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border: 1px solid var(--app-line);
+  border-radius: 14px;
+  background: var(--app-raised);
+  color: var(--app-ink);
+}
+
+.desktop-local-cloud-card-body h2 {
+  margin: 0;
+  color: var(--app-ink);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.desktop-local-cloud-desc {
+  margin: 0;
+  color: var(--app-muted);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.desktop-local-cloud-note {
+  margin: 0;
+  color: var(--app-muted);
+  font-size: 12px;
+  line-height: 1.5;
+  opacity: 0.9;
+}
+
+.desktop-local-cloud-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  padding-top: 8px;
+}
+
+/* Error alert inside the chat rail */
+.desktop-local-error {
+  width: min(100%, var(--app-message-rail-max));
+  margin: 8px auto 0;
+  padding: 12px 16px;
+  border: 1px solid color-mix(in oklch, var(--app-danger) 45%, transparent);
+  border-radius: 14px;
+  background: color-mix(in oklch, var(--app-danger) 12%, transparent);
+  color: var(--app-danger);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+/* Assistant message hover copy action matching web message meta */
+.desktop-local-message-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.desktop-local-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--app-muted);
+  cursor: pointer;
+}
+
+.desktop-local-copy-btn:hover,
+.desktop-local-copy-btn:focus-visible {
+  background: var(--app-control-hover);
+  color: var(--app-ink);
+}
+
+/* Composer context shelf adjustments for engine switcher + t3 status */
+.desktop-local-composer .composer-context-panel {
+  justify-content: space-between;
+  gap: 8px;
+  padding-inline: 4px;
+}
+
+.desktop-local-engine-chip {
+  max-width: min(72%, 380px);
+  color: var(--app-ink);
+  font-weight: 500;
+}
+
+.desktop-local-engine-chip > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desktop-local-t3-ready {
+  margin-right: 6px;
+}
+
+.desktop-local-engine-menu {
+  width: min(340px, calc(100vw - 32px));
+}
+
+.desktop-local-engine-option {
+  display: flex !important;
+  align-items: flex-start !important;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.desktop-local-engine-option-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.desktop-local-engine-option-label {
+  color: var(--app-ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.desktop-local-engine-option-detail {
+  color: var(--app-muted);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.35;
+}
+
+.desktop-local-composer-form {
+  width: 100%;
+}
+
+/* Header sign-in CTA inside the liquid-glass bar when sidebar is folded */
+.desktop-local-header-badge {
+  margin-left: 2px;
+}

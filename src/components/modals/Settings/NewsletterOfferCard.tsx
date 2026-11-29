@@ -141,10 +141,20 @@ function WebNewsletterOfferCard() {
             }
           >
             <p role="status">
-              <T>
-                This offer is unavailable for this account. Check your email
-                preferences.
-              </T>
+              <Show
+                when={Boolean(user()?.email?.trim())}
+                fallback={
+                  <T>
+                    Add an email address in Account settings to check newsletter
+                    offer eligibility.
+                  </T>
+                }
+              >
+                <T>
+                  This offer is unavailable for this account. Check your email
+                  preferences.
+                </T>
+              </Show>
             </p>
           </Show>
           <Show when={offerStatus()?.claimed || applied()}>

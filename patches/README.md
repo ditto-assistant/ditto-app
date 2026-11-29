@@ -115,13 +115,22 @@ menu or its trigger. The desktop scroll harness covers the immediate animated
 handoff without inserting an artificial delay. Remove this patch when an
 upstream upgrade includes the same behavior.
 
-## Non-modal menu focus restoration
+## Non-modal menu focus restoration and open autofocus
 
 Kobalte 2 only activates its focus trap for modal menus, leaving non-modal
-menus without close-autofocus callbacks or trigger restoration. The menu-base
-patch adds `createFocusRestore` for non-modal open menus in both published
-runtime variants, without trapping Tab navigation. The direct-primitive tests
-cover callback cancellation and ordinary Escape restoration.
+menus without close-autofocus callbacks or trigger restoration. In addition,
+`MenuContentBase` runs `createSelectableList`'s deferred `tryAutoFocus`
+unconditionally — ignoring `onOpenAutoFocus` preventDefault for both modal and
+non-modal root menus, which steals focus from an active composer textarea and
+collapses the mobile soft keyboard when tapping the composer attach menu.
+
+The menu-base patch adds `createFocusRestore` for non-modal open menus and
+gates `createSelectableList`'s `autoFocus` (and modal `createFocusTrap`
+`onInitialFocus`) on `onOpenAutoFocus` in both published runtime variants,
+without trapping Tab navigation or affecting submenus. The direct-primitive
+tests (`src/lib/kobalte-dropdown-focus.test.tsx`) cover open-autofocus
+cancellation for modal and non-modal menus, close-autofocus cancellation, and
+ordinary Escape restoration.
 
 ## lucide-solid on Solid 2
 

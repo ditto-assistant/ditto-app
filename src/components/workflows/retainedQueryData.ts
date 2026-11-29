@@ -30,8 +30,11 @@ export function retainedQueryData<D>(
 ): Accessor<D | undefined> {
   const [value, setValue] = createSignal<D>()
   let uid = accountUID()
-  // What the previous account last saw, while an account switch settles.
+  // What the previous scope last saw, while a scope switch settles.
   let previousAccountData: string | undefined
+  let previousUpdatedAt: number | undefined
+  let lastUpdatedAt: number | undefined
+  let sawPendingSinceSwitch = false
   createEffect(
     () => ({
       nextUID: accountUID(),
@@ -40,12 +43,18 @@ export function retainedQueryData<D>(
       placeholder: !!query.isPlaceholderData,
       data: query.isSuccess ? snapshot(queryData(query)) : undefined,
     }),
-    ({ nextUID, error, placeholder, data }) => {
+    ({ nextUID, updatedAt, error, placeholder, data }) => {
       if (!nextUID || nextUID !== uid) {
         uid = nextUID
         const shown = untrack(value)
-        previousAccountData =
-          shown === undefined ? undefined : JSON.stringify(shown)
+        if (shown !== undefined) {
+          previousAccountData = JSON.stringify(shown)
+          previousUpdatedAt = lastUpdatedAt
+        } else if (!nextUID) {
+          previousAccountData = undefined
+          previousUpdatedAt = undefined
+        }
+        sawPendingSinceSwitch = false
         setValue(undefined)
       }
       if (!nextUID) return
@@ -55,15 +64,25 @@ export function retainedQueryData<D>(
       }
       // Placeholder data is another key's answer, possibly another
       // account's; only a settled answer for this key is published.
-      if (placeholder || data === undefined) return
-      // Query data reconciles in place across key changes, so right after
-      // an account switch it can still be the previous account's. Never
-      // republish exactly what that account saw; anything else is this
-      // account's own answer.
-      if (previousAccountData !== undefined) {
-        if (JSON.stringify(data) === previousAccountData) return
-        previousAccountData = undefined
+      if (placeholder || data === undefined) {
+        sawPendingSinceSwitch = true
+        return
       }
+      // Query data reconciles in place across key changes, so right after
+      // a scope switch it can still be the previous scope's. Suppress an
+      // identical payload only while the query has neither gone pending nor
+      // produced a different dataUpdatedAt; once the new scope settles, an
+      // equal payload (such as two empty spaces returning `[]`) is real.
+      if (previousAccountData !== undefined) {
+        const samePayload = JSON.stringify(data) === previousAccountData
+        const stillSameSnapshot =
+          !sawPendingSinceSwitch &&
+          (updatedAt === previousUpdatedAt || updatedAt === 0)
+        if (samePayload && stillSameSnapshot) return
+        previousAccountData = undefined
+        previousUpdatedAt = undefined
+      }
+      lastUpdatedAt = updatedAt
       setValue(() => data)
     }
   )

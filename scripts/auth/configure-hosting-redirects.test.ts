@@ -116,14 +116,9 @@ test("existing unrelated redirects survive and conflicting consent rules fail cl
 })
 
 test("production workflow gates generation immediately before live Hosting deploy; previews never invoke it", () => {
+  const workflowPath = "../../.github/workflows/firebase-hosting-merge.yml"
   const workflow = Bun.YAML.parse(
-    readFileSync(
-      new URL(
-        "../../.github/workflows/firebase-hosting-merge.yml",
-        import.meta.url
-      ),
-      "utf8"
-    )
+    readFileSync(new URL(workflowPath, import.meta.url), "utf8")
   ) as {
     jobs: {
       build_and_deploy: {
@@ -140,10 +135,18 @@ test("production workflow gates generation immediately before live Hosting deplo
   const index = steps.findIndex(
     (step) => step.name === "Configure production consent redirects"
   )
-  assert.ok(index >= 0)
-  assert.equal(steps[index].if, "vars.AUTH_CONSENT_ENABLED == 'true'")
-  assert.match(steps[index].run!, /configure-hosting-redirects/)
-  assert.match(steps[index + 1].uses!, /firebase-action-hosting-deploy/)
+  assert.ok(index >= 0, `${workflowPath}: missing consent redirect step`)
+  assert.equal(
+    steps[index].if,
+    "vars.AUTH_CONSENT_ENABLED == 'true'",
+    workflowPath
+  )
+  assert.match(steps[index].run!, /configure-hosting-redirects/, workflowPath)
+  assert.match(
+    steps[index + 1].uses!,
+    /firebase-action-hosting-deploy/,
+    workflowPath
+  )
   const preview = readFileSync(
     new URL(
       "../../.depot/workflows/firebase-hosting-pull-request.yml",

@@ -15,9 +15,9 @@ export const ONBOARDING_STAGES = [
   { id: "consent", steps: [] },
   // Consent given: the chat itself, with its own controls.
   { id: "chat", steps: ["terms"] },
-  // The inbox, messaging and AI-app decisions made: navigation opens up.
-  { id: "connect", steps: ["inbox", "messaging", "ai-apps"] },
-  // Encryption and agents decided: the rest of the tools.
+  // Email/calendar decided (plus chat apps if declined): navigation opens up.
+  { id: "connect", steps: ["inbox", "messaging"] },
+  // Encryption (or legacy agents) decided: the rest of the tools.
   { id: "agents", steps: ["encryption", "agents"] },
 ] as const satisfies readonly {
   id: string
@@ -48,6 +48,11 @@ export type ShellChrome =
   | "tools"
   /** The Space switcher ("Personal Space"). */
   | "workspace"
+  /**
+   * Every way into Settings: the sidebar's Settings and Connect apps, the
+   * account menu, the launcher's Connect apps (DITTO-2778).
+   */
+  | "settings"
 
 /** The stage at which each piece of chrome appears. */
 export const CHROME_STAGE: Readonly<Record<ShellChrome, OnboardingStage>> = {
@@ -57,6 +62,7 @@ export const CHROME_STAGE: Readonly<Record<ShellChrome, OnboardingStage>> = {
   navigation: "connect",
   tools: "agents",
   workspace: "complete",
+  settings: "complete",
 }
 
 const resolved = (
@@ -81,9 +87,26 @@ export function onboardingStage(input: {
     // Consent is recorded (checked above), so it stands in for the chat
     // stage's Terms step even when that step's write failed; later recorded
     // decisions can still reveal their chrome.
-    const satisfied =
-      candidate.id === "chat" ||
-      candidate.steps.every((id) => resolved(input.steps, id))
+    let satisfied = false
+    switch (candidate.id) {
+      case "consent":
+      case "chat":
+        satisfied = true
+        break
+      case "connect":
+        // Messaging is only on the path when Gmail/Calendar was declined.
+        satisfied =
+          resolved(input.steps, "inbox") &&
+          (input.steps.inbox !== "skipped" ||
+            resolved(input.steps, "messaging"))
+        break
+      case "agents":
+        // Optional memory encryption finishes the two-step setup; legacy
+        // accounts mid-setup that resolved agents also advance cleanly.
+        satisfied =
+          resolved(input.steps, "encryption") || resolved(input.steps, "agents")
+        break
+    }
     if (!satisfied) break
     stage = candidate.id
   }

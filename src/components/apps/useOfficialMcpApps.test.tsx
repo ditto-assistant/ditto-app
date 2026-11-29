@@ -156,7 +156,12 @@ function Harness() {
   )
 }
 
-let popup: { closed: boolean; location: { href: string }; close: () => void }
+let popup: {
+  opener: Window | null
+  closed: boolean
+  location: { href: string }
+  close: () => void
+}
 
 const netlifyBundle = {
   app: "netlify",
@@ -175,6 +180,7 @@ beforeEach(() => {
   mocks.refetchError = false
   localStorage.clear()
   mocks.toastSuccess.mockReset()
+  mocks.toastError.mockReset()
   mocks.refetch.mockReset()
   mocks.refetch.mockResolvedValue(undefined)
   mocks.createServer.mockReset()
@@ -185,7 +191,12 @@ beforeEach(() => {
   mocks.updateServer.mockResolvedValue(undefined)
   mocks.deleteServer.mockReset()
   mocks.deleteServer.mockResolvedValue(undefined)
-  popup = { closed: false, location: { href: "about:blank" }, close: vi.fn() }
+  popup = {
+    opener: window,
+    closed: false,
+    location: { href: "about:blank" },
+    close: vi.fn(),
+  }
   vi.spyOn(window, "open").mockReturnValue(popup as unknown as Window)
   mocks.startOAuth.mockResolvedValue({
     authorization_url: "https://mcp-auth.granola.ai/oauth2/authorize?x=1",
@@ -430,6 +441,52 @@ describe("useOfficialMcpApps", () => {
     expect(window.open).not.toHaveBeenCalled()
     expect(mocks.startOAuth).not.toHaveBeenCalled()
   })
+
+  it.each(["web", "desktop"])(
+    "%s refuses unsafe provider URLs before any navigation or handoff",
+    async (platform) => {
+      const openExternal = vi.fn().mockResolvedValue({ ok: true })
+      if (platform === "desktop")
+        vi.stubGlobal("dittoDesktop", { platform: "electron", openExternal })
+      mocks.servers = [granolaServer()]
+      render(() => <Harness />)
+      const app = official.catalog().find((item) => item.id === "granola")!
+      for (const url of [
+        "javascript:void(0)",
+        "data:text/html,owned-unsafe-fixture",
+        "http://provider.example/authorize",
+      ]) {
+        mocks.startOAuth.mockResolvedValueOnce({ authorization_url: url })
+        await official.connect(app, { popup: popup as unknown as Window })
+        expect(mocks.toastError).toHaveBeenLastCalledWith(
+          "This server's sign-in page isn't a secure https address, so Ditto didn't open it."
+        )
+        expect(popup.location.href).toBe("about:blank")
+        expect(official.busy(app)).toBe(false)
+      }
+      expect(mocks.toastError).toHaveBeenCalledTimes(3)
+      expect(openExternal).not.toHaveBeenCalled()
+      expect(popup.close).toHaveBeenCalled()
+      expect(mocks.toastSuccess).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each([false, true])(
+    "severs the web sign-in window's opener (handed in=%s)",
+    async (handedIn) => {
+      mocks.servers = [granolaServer()]
+      render(() => <Harness />)
+      const app = official.catalog().find((item) => item.id === "granola")!
+      await official.connect(
+        app,
+        handedIn ? { popup: popup as unknown as Window } : undefined
+      )
+      expect(popup.opener).toBeNull()
+      expect(popup.location.href).toBe(
+        "https://mcp-auth.granola.ai/oauth2/authorize?x=1"
+      )
+    }
+  )
 
   it("hands sign-in to the desktop browser and watches the server receipt", async () => {
     const openExternal = vi.fn().mockResolvedValue({ ok: true })

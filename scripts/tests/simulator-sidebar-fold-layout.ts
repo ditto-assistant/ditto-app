@@ -3,17 +3,19 @@ import { join } from "node:path"
 import type { Page } from "playwright"
 
 /**
- * Folding the desktop pane reclaims all of its width and changes nothing
- * else: the top-bar sidebar toggle keeps its exact geometry, New chat and the
- * launcher stay beside it, and the page's content keeps its vertical
- * position (no strip is inserted above it). There is no icon rail
- * (DITTO-1753); pages are reached through the launcher.
+ * Folding the desktop pane leaves an icon rail and changes nothing else: the
+ * top-bar sidebar toggle keeps its exact geometry and sits on the rail's
+ * centre line with every rail button under it, Search, New chat and the
+ * launcher are on the rail, and the page's content keeps its vertical
+ * position (no strip is inserted above it).
  *
- * Regressions this pins: folding left a strip or a horizontal scrollbar
- * where the pane was; Settings and Customize inserted a section picker above
- * the page while folded, moving every row down 50-64px; the folded launcher
- * covered the chat title.
+ * Regressions this pins: folding added a horizontal scrollbar; the rail's
+ * buttons drifted off the toggle's centre line or overflowed the rail;
+ * Settings and Customize inserted a section picker above the page while
+ * folded, moving every row down 50-64px; the folded controls covered the
+ * chat title.
  */
+const RAIL_WIDTH = 60
 export async function runSidebarFoldLayout(page: Page, viewport: string) {
   if (viewport !== "desktop") return { skipped: "desktop sidebar panel" }
   const toggle = page.locator(".shell-sidebar-toggle")
@@ -71,7 +73,43 @@ export async function runSidebarFoldLayout(page: Page, viewport: string) {
       const content =
         visible("#studio-settings-content") ?? visible("#main-content")
       const lastControl = controls.at(-1)?.getBoundingClientRect().right ?? 0
+      const rail = document.querySelector<HTMLElement>(".studio-rail")
+      const toggleRect = controls[0]?.getBoundingClientRect()
+      const toggleCentre = toggleRect
+        ? toggleRect.x + toggleRect.width / 2
+        : null
+      const railButtons = rail
+        ? [
+            ...rail.querySelectorAll<HTMLElement>(
+              ".studio-rail__item, .launcher__trigger, .studio-account, .studio-footer-settings-icon, .studio-settings-link"
+            ),
+          ].filter((element) => element.getClientRects().length > 0)
+        : []
+      const offCentre =
+        toggleCentre === null
+          ? null
+          : Math.max(
+              0,
+              ...railButtons.map((element) => {
+                const rect = element.getBoundingClientRect()
+                return (
+                  Math.round(
+                    Math.abs(rect.x + rect.width / 2 - toggleCentre) * 10
+                  ) / 10
+                )
+              })
+            )
       return {
+        rail: rail
+          ? {
+              buttons: railButtons.length,
+              tools: rail.querySelectorAll(
+                ".studio-rail__tools > *:is(button, [role=button])"
+              ).length,
+              offCentre,
+              overflowX: rail.scrollWidth - rail.clientWidth,
+            }
+          : null,
         toggle: box(controls[0] ?? null),
         controls: controls.length,
         sidebarWidth: box(sidebar)?.[2] ?? null,
@@ -145,8 +183,22 @@ export async function runSidebarFoldLayout(page: Page, viewport: string) {
         JSON.stringify(left) === JSON.stringify(right)
       const failures = [
         !same(expanded.toggle, collapsed.toggle) && "sidebar toggle moved",
-        collapsed.controls < 3 && "folded controls lost New chat or launcher",
-        collapsed.sidebarWidth !== 0 && "folded pane kept a strip",
+        expanded.rail !== null && "expanded pane kept the rail",
+        !collapsed.rail && "folded pane shows no rail",
+        collapsed.rail &&
+          collapsed.rail.tools < 2 &&
+          "rail lost Search or the launcher",
+        collapsed.rail &&
+          collapsed.rail.buttons < 5 &&
+          "rail shows too few buttons",
+        collapsed.rail &&
+          (collapsed.rail.offCentre ?? 99) > 1 &&
+          "rail buttons are off the toggle's centre line",
+        collapsed.rail &&
+          collapsed.rail.overflowX > 0 &&
+          "rail overflows horizontally",
+        collapsed.sidebarWidth !== RAIL_WIDTH &&
+          `folded pane is not the ${RAIL_WIDTH}px rail`,
         collapsed.pageScrollbar > 0 && "folding added a horizontal scrollbar",
         collapsed.titleCovered && "folded controls cover the chat title",
         expanded.contentTop !== collapsed.contentTop && "content moved down",
@@ -159,7 +211,11 @@ export async function runSidebarFoldLayout(page: Page, viewport: string) {
         throw new Error(
           `${entry.name}: ${failures.join(", ")} ${JSON.stringify({ expanded, collapsed, restored })}`
         )
-      results.push({ page: entry.name, contentTop: expanded.contentTop })
+      results.push({
+        page: entry.name,
+        contentTop: expanded.contentTop,
+        rail: collapsed.rail,
+      })
     }
   } catch (error) {
     await page.screenshot({

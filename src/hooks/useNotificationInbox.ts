@@ -51,6 +51,8 @@ export const notificationInboxKey = ["notifications", "inbox"] as const
 export const decidableApprovalsKey = ["toolApprovals", "decidable"] as const
 const notificationPreferencesKey = ["notifications", "preferences"] as const
 
+export const PREF_APP_UPDATES = "app_updates" as const
+
 /** The kinds the settings UI exposes, in the order it lists them. */
 export const NOTIFICATION_KINDS = [
   {
@@ -141,6 +143,16 @@ export const NOTIFICATION_KINDS = [
     kind: "agent_transfer_requested",
     label: "Agent transfers",
     hint: "Someone offered you ownership of an agent.",
+  },
+  {
+    // An OPT-IN preference rather than a server kind: UpdateNotification reads
+    // it with an absent-row default of OFF, so routine What's New update
+    // notices only appear once turned on. Required stale-chunk recovery updates
+    // still appear regardless of this setting.
+    kind: PREF_APP_UPDATES,
+    label: "App updates",
+    hint: "When Ditto updates with new release notes. Off unless you turn it on.",
+    defaultEnabled: false,
   },
   {
     kind: "error",

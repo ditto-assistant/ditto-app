@@ -23,7 +23,12 @@ import {
   deferSurfaceLeave,
 } from "@/lib/surfaceLeaveGuard"
 import { takeWebPushLaunchSurface } from "@/lib/webPush"
-import { planSettingsHistoryStep } from "@/lib/settingsHistory"
+import {
+  isMobileSidebarHistoryState,
+  mobileHomeOpen,
+  mobileNavDisabledForDesktop,
+  planMobileAwareHistoryStep,
+} from "@/lib/mobileHomeHistory"
 import { cardSurfaceView } from "@/components/files/cardSurfaceState"
 
 declare global {
@@ -62,6 +67,42 @@ const simulatorDrivesSurfaces = () =>
  * The simulator shares initial URL hydration, then drives surfaces directly.
  * Snapshot routes keep their dedicated controller and never reflect the URL.
  */
+/**
+ * Writes the address bar now, keeping the router's history bookkeeping: its
+ * `_depth` on each entry (used to block Back/Forward behind a leave guard)
+ * the way the router's own write would leave it. The router later replaces
+ * the same entry with the same URL.
+ */
+function writeAddressBar(
+  url: string,
+  replace: boolean,
+  state?: unknown
+): boolean {
+  const base =
+    state && typeof state === "object" ? { ...(state as object) } : {}
+  try {
+    if (replace) {
+      const depth = (window.history.state as { _depth?: number } | null)?._depth
+      window.history.replaceState({ ...base, _depth: depth }, "", url)
+      return true
+    }
+    window.history.pushState(base, "", url)
+  } catch {
+    // History is unavailable (a sandboxed frame) or rate limited: the caller
+    // lets the router's own write land it, with the step's push or replace.
+    return false
+  }
+  try {
+    window.history.replaceState(
+      { ...base, _depth: window.history.length - 1 },
+      ""
+    )
+  } catch {
+    // The entry is pushed; only its depth bookkeeping is missing.
+  }
+  return true
+}
+
 export default function ViewUrlSync() {
   const location = useLocation()
   const navigate = useNavigate()
@@ -78,7 +119,34 @@ export default function ViewUrlSync() {
   // the path has been hydrated into signals (guards against effect-order races
   // and a deep link being clobbered by the default surface on first paint).
   const [hydrated, setHydrated] = createSignal(false)
-  let reflectedPath: string | undefined
+  // Every path this component wrote that the router has not landed yet, oldest
+  // first. The router commits a navigation after navigate() returns, so a
+  // second chat opened before the first lands has TWO writes in flight. Only
+  // remembering the last one made the first look like a link the person
+  // followed when it landed: it reopened the chat they had just left and left
+  // the address bar a click behind (DITTO-2997).
+  const reflectionsInFlight: string[] = []
+  // A location the browser itself moved to (Back/Forward) is the person's
+  // navigation even when it matches one of our writes: those entries are
+  // real history now that the address bar is written up front.
+  // Only a move to another path counts: a hash-only Back/Forward never
+  // reaches the path effect, so a flag it set would linger and misread the
+  // next URL we write as the person's navigation.
+  let traversedTo: string | undefined
+  let poppedToMobileHome = false
+  const onPopState = () => {
+    const to = window.location.pathname + window.location.search
+    const at = reflectionsInFlight.at(-1) ?? location.pathname + location.search
+    traversedTo = to === at ? undefined : to
+    poppedToMobileHome =
+      !mobileNavDisabledForDesktop() &&
+      isMobileSidebarHistoryState(window.history.state)
+  }
+  window.addEventListener("popstate", onPopState)
+  onCleanup(() => window.removeEventListener("popstate", onPopState))
+  createEffect(mobileHomeOpen, () => {
+    poppedToMobileHome = false
+  })
   let reflecting = false
   let replaceNormalization = false
   // Leaving Settings pops its entry; until the router lands there, the
@@ -128,6 +196,8 @@ export default function ViewUrlSync() {
         // Reset the old graph exactly once before hydrating the new route.
         projectActiveGraphLocation(location.search)
         setAppliedPath(destination)
+        const fromTraversal = traversedTo === destination
+        traversedTo = undefined
         replaceNormalization = true
 
         if (consumeCanonicalGraphNavigation(destination) && hydrated()) return
@@ -152,9 +222,9 @@ export default function ViewUrlSync() {
           return
         }
         if (initialLaunch && isDefaultHomeLaunch(location)) {
-          // Home resumes the current workspace without creating a draft or
-          // server thread. Existing pending targets are preserved above.
-          surfaces.openChatDirectory()
+          // Open Main Ditto's conversation immediately without creating a draft
+          // or showing any intermediate home screen.
+          surfaces.openMainLaunch()
           setHydrated(true)
           return
         }
@@ -175,9 +245,28 @@ export default function ViewUrlSync() {
         // A URL we just wrote reflects state that is already authoritative.
         // Re-applying it would discard state not encoded in the URL, such as
         // the chosen agent for an unsent chat (all such drafts share "/").
-        const isReflection = destination === reflectedPath
-        reflectedPath = undefined
-        if (isReflection) {
+        // A URL we wrote: the latest one is the current state; an earlier one
+        // was overtaken by a newer write still on its way, so it is stale.
+        // Either way the signals already hold what it says, or newer.
+        const written = fromTraversal
+          ? -1
+          : reflectionsInFlight.indexOf(destination)
+        if (written !== -1) {
+          reflectionsInFlight.splice(0, written + 1)
+          replaceNormalization = false
+          return
+        }
+        // Somewhere else (a link, Back/Forward): it supersedes every write.
+        reflectionsInFlight.length = 0
+
+        // On phones, popping back to the mobile home or drilled sidebar entry
+        // re-opens the overlay in Shell without switching or flashing the
+        // hidden background chat behind it.
+        if (
+          fromTraversal &&
+          !mobileNavDisabledForDesktop() &&
+          isMobileSidebarHistoryState(window.history.state)
+        ) {
           replaceNormalization = false
           return
         }
@@ -207,12 +296,25 @@ export default function ViewUrlSync() {
     () => {
       // Hydrate an incoming router location before reflecting the previous
       // surface over it. Also keep simulator navigation state-owned after launch.
+      // While mobile home is open, keep the home history entry intact instead of
+      // overwriting it with the hidden background surface, but clear any pending
+      // normalization flag so later navigations push normally.
       if (
         simulatorDrivesSurfaces() ||
         !hydrated() ||
         appliedPath() !== location.pathname + location.search
       )
         return
+      if (
+        !mobileNavDisabledForDesktop() &&
+        (mobileHomeOpen() ||
+          (poppedToMobileHome &&
+            isMobileSidebarHistoryState(window.history.state)))
+      )
+        return {
+          suppressedByMobileHome: true as const,
+          consumePoppedHome: !mobileHomeOpen(),
+        }
       const desiredPath = buildViewPath({
         surface: surfaces.surface(),
         threadId: surfaces.activeThreadId(),
@@ -246,15 +348,25 @@ export default function ViewUrlSync() {
     },
     (plan) => {
       if (!plan) return
-      const { desired, current, hash } = plan
+      if ("suppressedByMobileHome" in plan) {
+        if (plan.consumePoppedHome) poppedToMobileHome = false
+        replaceNormalization = false
+        return
+      }
+      const { desired, hash } = plan
+      // Where the address bar already is: our latest write still on its way
+      // to the router, else the router's location. Comparing against the
+      // router alone missed a switch back (A, B, A) while B was in flight.
+      const current = reflectionsInFlight.at(-1) ?? plan.current
       if (desired !== current && desired !== pendingTraversal) {
-        const step = planSettingsHistoryStep({
+        const step = planMobileAwareHistoryStep({
           current,
           desired,
           normalize: replaceNormalization,
           entryState: window.history.state,
+          mobileViewport: !mobileNavDisabledForDesktop(),
         })
-        reflectedPath = desired
+        reflectionsInFlight.push(desired)
         reflecting = true
         try {
           if (step.kind === "back") {
@@ -285,11 +397,22 @@ export default function ViewUrlSync() {
               writeFallback()
             }, 1500)
           } else {
+            // The router commits a navigation to history only when the
+            // transition carrying it settles: when everything reading the new
+            // location has loaded and rendered. The chat already shows the
+            // selected agent, so the address bar must say so now, not after
+            // that (a throttled or slow tab held it a click behind, and two
+            // agents showed one URL: DITTO-2997). Write it here, from the
+            // selection, and let the router follow with a replace of the same
+            // entry so it adds no second one.
+            // If the write failed, the router's write is the only one, so it
+            // keeps the step's own push or replace (Back must still work).
+            const replace =
+              writeAddressBar(desired + hash, step.replace, step.state) ||
+              step.replace
             navigate(
               desired + hash,
-              step.state
-                ? { replace: step.replace, state: step.state }
-                : { replace: step.replace }
+              step.state ? { replace, state: step.state } : { replace }
             )
           }
         } finally {

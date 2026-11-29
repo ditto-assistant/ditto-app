@@ -5,15 +5,44 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
-import { Errored, flush, omit } from "solid-js"
+import { createSignal, Errored, flush, omit } from "solid-js"
 import type { ComponentProps } from "@solidjs/web"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import BrowserSurface from "./BrowserSurface"
 import {
+  activateBrowserTab,
   createBrowserSession,
   listBrowserTabs,
+  suspendBrowserSession,
   transferBrowserClipboard,
 } from "@/api/browserSessions"
+import {
+  clearRequestedBrowserSession,
+  closeBrowser,
+} from "@/hooks/useHomeScreen"
+
+const browserOpenState = vi.hoisted(() => ({ current: true }))
+const browserMinimizedState = vi.hoisted(() => ({ current: false }))
+const [minimizedSig, setMinimizedSig] = createSignal(false)
+
+const requestedSessionState = vi.hoisted(() => ({
+  current: undefined as
+    | {
+        id: string
+        viewUrl: string
+        mode?: "browser" | "desktop"
+        egress?: {
+          mode: "desktop" | "cloud"
+          fallback?: boolean
+          reason?: string
+          timezone?: string
+          locale?: string
+        }
+        page: { title: string; url: string }
+      }
+    | undefined,
+  fresh: false,
+}))
 
 const feedback = vi.hoisted(() => ({
   info: vi.fn(),
@@ -34,12 +63,37 @@ vi.mock("@/components/notifications/notificationList", () => ({
 
 vi.mock("@/api/browserSessions", () => ({
   createBrowserSession: vi.fn(),
+  isDesktopBrowserSession: (s?: { id?: string; mode?: string }) => {
+    if (!s) return false
+    if (s.mode === "desktop") return true
+    if (s.mode === "browser") return false
+    return s.id?.startsWith("ditto-c-") ?? false
+  },
   listBrowserTabs: vi.fn().mockResolvedValue([]),
   activateBrowserTab: vi.fn(),
   browserViewURL: (path: string) => path,
+  suspendBrowserSession: vi.fn().mockResolvedValue(undefined),
   transferBrowserClipboard: vi.fn(),
 }))
-vi.mock("@/hooks/useHomeScreen", () => ({ closeBrowser: vi.fn() }))
+vi.mock("@/hooks/useHomeScreen", () => ({
+  browserOpen: () => browserOpenState.current,
+  browserMinimized: () => minimizedSig(),
+  setBrowserMinimized: (next: boolean) => {
+    browserMinimizedState.current = next
+    setMinimizedSig(next)
+  },
+  clearRequestedBrowserSession: vi.fn(() => {
+    requestedSessionState.current = undefined
+    requestedSessionState.fresh = false
+  }),
+  closeBrowser: vi.fn(),
+  requestedBrowserSession: () => requestedSessionState.current,
+  consumeRequestedBrowserSessionFresh: () => {
+    if (!requestedSessionState.fresh) return false
+    requestedSessionState.fresh = false
+    return true
+  },
+}))
 // Keep these window tests independent of the separately migrated UI primitives.
 vi.mock("@/components/ui/button", () => ({
   Button: (
@@ -50,15 +104,27 @@ vi.mock("@/lib/liveDockObstacles", () => ({
   registerComposerOccluder: vi.fn(),
 }))
 
-const disconnectLiveView = () =>
+const disconnectLiveView = () => {
+  const iframe = document.querySelector("iframe") as HTMLIFrameElement | null
   fireEvent(
     window,
-    new MessageEvent("message", { data: "browserbase-disconnected" })
+    new MessageEvent("message", {
+      data: "browserbase-disconnected",
+      origin: "https://www.browserbase.com",
+      source: iframe?.contentWindow ?? null,
+    })
   )
+}
 
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+  browserOpenState.current = true
+  browserMinimizedState.current = false
+  setMinimizedSig(false)
+  document.body.classList.remove("kb-open", "ios-keyboard-open")
+  requestedSessionState.current = undefined
+  requestedSessionState.fresh = false
   vi.mocked(listBrowserTabs).mockResolvedValue([])
   vi.mocked(transferBrowserClipboard).mockReset()
   feedback.scope = 0
@@ -95,6 +161,49 @@ describe("BrowserSurface connection failures", () => {
     await screen.findByTitle("Remote browser control")
     expect(screen.getByRole("textbox", { name: "Chat draft" })).toBe(draft)
     expect(document.activeElement).toBe(draft)
+  })
+
+  it("shows boot and connect progress instead of a black window", async () => {
+    const desktopSession = {
+      id: "ditto-c-booting",
+      viewUrl: "/api/v5/browser/sessions/ditto-c-booting/view/?ticket=t1",
+      mode: "desktop" as const,
+      page: { title: "Desktop", url: "https://example.com" },
+    }
+    requestedSessionState.current = { ...desktopSession, viewUrl: "" }
+    let resolve!: (
+      session: Awaited<ReturnType<typeof createBrowserSession>>
+    ) => void
+    vi.mocked(createBrowserSession).mockReturnValueOnce(
+      new Promise((done) => {
+        resolve = done
+      })
+    )
+    render(() => <BrowserSurface />)
+    flush()
+    expect(screen.getByText("Starting your computer…")).toBeInTheDocument()
+    expect(
+      screen.getByText(/a fresh computer can take up to a minute/)
+    ).toBeInTheDocument()
+
+    resolve(desktopSession)
+    const iframe = (await screen.findByTitle(
+      "Remote computer desktop"
+    )) as HTMLIFrameElement
+    expect(screen.queryByText("Starting your computer…")).toBeNull()
+    expect(screen.getByText("Connecting to the desktop…")).toBeInTheDocument()
+
+    fireEvent(
+      window,
+      new MessageEvent("message", {
+        data: { type: "ditto-desktop-state", state: "connected" },
+        origin: window.location.origin,
+        source: iframe.contentWindow,
+      })
+    )
+    await waitFor(() =>
+      expect(screen.queryByText("Connecting to the desktop…")).toBeNull()
+    )
   })
 
   it("stops polling tabs when the browser window unmounts", async () => {
@@ -378,4 +487,467 @@ describe("BrowserSurface clipboard drawer feedback", () => {
       expect(feedback.error).not.toHaveBeenCalled()
     }
   )
+})
+
+describe("BrowserSurface computer desktop mode", () => {
+  it("attaches to the requested computer desktop session and hands back with checkpoint", async () => {
+    const desktopSession = {
+      id: "ditto-c-testdesktop",
+      viewUrl: "/api/v5/browser/sessions/ditto-c-testdesktop/view/?ticket=t1",
+      mode: "desktop" as const,
+      page: { title: "Telegram Web", url: "https://web.telegram.org/k/" },
+    }
+    requestedSessionState.current = desktopSession
+    vi.mocked(createBrowserSession).mockResolvedValueOnce(desktopSession)
+
+    render(() => <BrowserSurface />)
+    await screen.findByTitle("Remote computer desktop")
+
+    expect(createBrowserSession).toHaveBeenCalledWith({
+      computerSessionId: "ditto-c-testdesktop",
+    })
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Save session and hand control back to Ditto",
+      })
+    )
+    await waitFor(() =>
+      expect(suspendBrowserSession).toHaveBeenCalledWith({
+        computerSessionId: "ditto-c-testdesktop",
+      })
+    )
+    expect(closeBrowser).toHaveBeenCalled()
+  })
+
+  it("reports a checkpoint failure before closing on hand-back", async () => {
+    const desktopSession = {
+      id: "ditto-c-failcheckpoint",
+      viewUrl:
+        "/api/v5/browser/sessions/ditto-c-failcheckpoint/view/?ticket=t2",
+      mode: "desktop" as const,
+      page: { title: "Example", url: "https://example.com" },
+    }
+    requestedSessionState.current = desktopSession
+    vi.mocked(createBrowserSession).mockResolvedValueOnce(desktopSession)
+    vi.mocked(suspendBrowserSession).mockRejectedValueOnce(
+      new Error("checkpoint timeout")
+    )
+
+    render(() => <BrowserSurface />)
+    await screen.findByTitle("Remote computer desktop")
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Save session and hand control back to Ditto",
+      })
+    )
+    await waitFor(() =>
+      expect(feedback.error).toHaveBeenCalledWith(
+        "Couldn’t save browser session",
+        expect.objectContaining({
+          description:
+            "Control returned to Ditto, but recent page state may not have been saved.",
+        })
+      )
+    )
+    expect(closeBrowser).toHaveBeenCalled()
+  })
+
+  it("does not provision a new session when browserOpen is false", async () => {
+    browserOpenState.current = false
+    render(() => <BrowserSurface />)
+    flush()
+    await Promise.resolve()
+    expect(createBrowserSession).not.toHaveBeenCalled()
+  })
+
+  it("ignores spoofed ditto-desktop-disconnected messages from untrusted frames or origins", async () => {
+    const desktopSession = {
+      id: "ditto-c-origincheck",
+      viewUrl: "/api/v5/browser/sessions/ditto-c-origincheck/view/?ticket=t3",
+      mode: "desktop" as const,
+      page: { title: "Desktop", url: "https://example.com" },
+    }
+    requestedSessionState.current = desktopSession
+    vi.mocked(createBrowserSession).mockResolvedValueOnce(desktopSession)
+
+    render(() => <BrowserSurface />)
+    const iframe = (await screen.findByTitle(
+      "Remote computer desktop"
+    )) as HTMLIFrameElement
+
+    // Wrong source / wrong origin must not mark disconnected for either event.
+    for (const data of [
+      "ditto-desktop-disconnected",
+      "browserbase-disconnected",
+    ]) {
+      fireEvent(
+        window,
+        new MessageEvent("message", {
+          data,
+          origin: "https://evil.example",
+          source: window,
+        })
+      )
+    }
+    expect(screen.queryByRole("button", { name: "Reconnect" })).toBeNull()
+
+    // Exact iframe source + expected origin marks disconnected.
+    fireEvent(
+      window,
+      new MessageEvent("message", {
+        data: "ditto-desktop-disconnected",
+        origin: window.location.origin,
+        source: iframe.contentWindow,
+      })
+    )
+    await screen.findByRole("button", { name: "Reconnect" })
+  })
+
+  it("renders a freshly auto-opened desktop stream immediately without refetching, and refetches on reconnect", async () => {
+    const desktopSession = {
+      id: "ditto-c-freshstream",
+      viewUrl: "/api/v5/browser/sessions/ditto-c-freshstream/view/?ticket=t0",
+      mode: "desktop" as const,
+      page: { title: "X Login", url: "https://x.com/i/flow/login" },
+    }
+    const reconnectedSession = {
+      ...desktopSession,
+      viewUrl: "/api/v5/browser/sessions/ditto-c-freshstream/view/?ticket=t1",
+    }
+    requestedSessionState.current = desktopSession
+    requestedSessionState.fresh = true
+    vi.mocked(createBrowserSession).mockResolvedValueOnce(reconnectedSession)
+
+    render(() => <BrowserSurface />)
+    const iframe = (await screen.findByTitle(
+      "Remote computer desktop"
+    )) as HTMLIFrameElement
+    expect(iframe.getAttribute("src")).toBe(desktopSession.viewUrl)
+    expect(createBrowserSession).not.toHaveBeenCalled()
+    expect(screen.getByText("Live computer")).toBeInTheDocument()
+
+    // Disconnecting and clicking Reconnect must mint a fresh ticket via POST.
+    fireEvent(
+      window,
+      new MessageEvent("message", {
+        data: "ditto-desktop-disconnected",
+        origin: window.location.origin,
+        source: iframe.contentWindow,
+      })
+    )
+    fireEvent.click(await screen.findByRole("button", { name: "Reconnect" }))
+    await waitFor(() =>
+      expect(createBrowserSession).toHaveBeenCalledWith({
+        computerSessionId: "ditto-c-freshstream",
+      })
+    )
+  })
+
+  it("does not reload desktop stream on initial tab poll and preserves binding on tab-switch retry", async () => {
+    vi.useFakeTimers()
+    try {
+      const desktopSession = {
+        id: "ditto-c-tabretry",
+        viewUrl: "/api/v5/browser/sessions/ditto-c-tabretry/view/?ticket=t4",
+        mode: "desktop" as const,
+        page: { title: "Desktop", url: "https://example.com" },
+      }
+      requestedSessionState.current = desktopSession
+      vi.mocked(createBrowserSession).mockResolvedValue(desktopSession)
+      vi.mocked(listBrowserTabs).mockResolvedValue([
+        { id: "0", url: "https://example.com", title: "Tab 1", active: true },
+        { id: "1", url: "https://x.com", title: "Tab 2", active: false },
+      ])
+      vi.mocked(activateBrowserTab).mockRejectedValueOnce(
+        new Error("transient tab error")
+      )
+
+      render(() => <BrowserSurface />)
+      await Promise.resolve()
+      await Promise.resolve()
+      flush()
+      expect(screen.getByTitle("Remote computer desktop")).toBeInTheDocument()
+
+      await vi.advanceTimersByTimeAsync(3_100)
+      await Promise.resolve()
+      await Promise.resolve()
+      flush()
+
+      // Initial baseline poll on desktop mode must NOT call activateBrowserTab.
+      expect(activateBrowserTab).not.toHaveBeenCalled()
+
+      // Explicitly clicking Tab 2 triggers activateBrowserTab; its error shows Try again.
+      fireEvent.click(screen.getByRole("tab", { name: "Tab 2" }))
+      await Promise.resolve()
+      await Promise.resolve()
+      flush()
+
+      const retryBtn = screen.getByRole("button", { name: "Try again" })
+      fireEvent.click(retryBtn)
+      await Promise.resolve()
+      await Promise.resolve()
+      flush()
+
+      expect(createBrowserSession).toHaveBeenLastCalledWith({
+        computerSessionId: "ditto-c-tabretry",
+      })
+      expect(clearRequestedBrowserSession).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("shows Via Desktop badge when routing through Ditto Desktop and Cloud egress badge on fallback", async () => {
+    const desktopEgressSession = {
+      id: "ditto-c-egress",
+      viewUrl: "/api/v5/browser/sessions/ditto-c-egress/view/?ticket=t5",
+      mode: "desktop" as const,
+      egress: {
+        mode: "desktop" as const,
+        timezone: "America/New_York",
+        locale: "en-US",
+      },
+      page: { title: "X", url: "https://x.com" },
+    }
+    requestedSessionState.current = desktopEgressSession
+    requestedSessionState.fresh = true
+    vi.mocked(createBrowserSession).mockResolvedValue(desktopEgressSession)
+
+    const view = render(() => <BrowserSurface />)
+    const badge = await screen.findByTestId("browser-egress-badge")
+    expect(badge.textContent).toBe("Via Desktop")
+    view.unmount()
+
+    const fallbackSession = {
+      ...desktopEgressSession,
+      id: "ditto-c-egress-fb",
+      egress: {
+        mode: "cloud" as const,
+        fallback: true,
+        reason: "desktop_disconnected",
+      },
+    }
+    requestedSessionState.current = fallbackSession
+    requestedSessionState.fresh = true
+    vi.mocked(createBrowserSession).mockResolvedValue(fallbackSession)
+
+    render(() => <BrowserSurface />)
+    const fbBadge = await screen.findByTestId("browser-egress-badge")
+    expect(fbBadge.textContent).toBe("Cloud egress")
+  })
+
+  it("shows Saving feedback and pauses tab polling while handing control back to Ditto", async () => {
+    vi.useFakeTimers()
+    try {
+      let resolveSuspend!: () => void
+      vi.mocked(suspendBrowserSession).mockImplementationOnce(
+        () =>
+          new Promise<undefined>((resolve) => {
+            resolveSuspend = () => resolve(undefined)
+          })
+      )
+      const desktopSession = {
+        id: "ditto-c-handback",
+        viewUrl: "/api/v5/browser/sessions/ditto-c-handback/view/?ticket=t6",
+        mode: "desktop" as const,
+        page: { title: "Wikipedia", url: "https://en.wikipedia.org" },
+      }
+      requestedSessionState.current = desktopSession
+      requestedSessionState.fresh = true
+
+      render(() => <BrowserSurface />)
+      await Promise.resolve()
+      await Promise.resolve()
+      flush()
+
+      const handBackBtn = screen.getByRole("button", {
+        name: "Save session and hand control back to Ditto",
+      }) as HTMLButtonElement
+      expect(handBackBtn.textContent).toContain("Hand back")
+      expect(handBackBtn.disabled).toBe(false)
+
+      fireEvent.click(handBackBtn)
+      flush()
+
+      expect(handBackBtn.disabled).toBe(true)
+      expect(handBackBtn.getAttribute("aria-busy")).toBe("true")
+      expect(handBackBtn.textContent).toContain("Saving…")
+      expect(suspendBrowserSession).toHaveBeenCalledWith({
+        computerSessionId: "ditto-c-handback",
+      })
+
+      // Tab polling must pause while handing back so it does not compete on the sandbox.
+      await vi.advanceTimersByTimeAsync(6_500)
+      expect(listBrowserTabs).not.toHaveBeenCalled()
+
+      resolveSuspend()
+      await Promise.resolve()
+      await Promise.resolve()
+      flush()
+
+      expect(closeBrowser).toHaveBeenCalledTimes(1)
+      expect(feedback.success).toHaveBeenCalledWith(
+        "Session saved — Ditto can continue",
+        expect.anything()
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("shows Ditto recovery status and clears disconnect banner on structured desktop state messages", async () => {
+    const desktopSession = {
+      id: "ditto-c-recovering",
+      viewUrl: "/api/v5/browser/sessions/ditto-c-recovering/view/?ticket=t7",
+      mode: "desktop" as const,
+      page: { title: "Desktop", url: "https://example.com" },
+    }
+    requestedSessionState.current = desktopSession
+    vi.mocked(createBrowserSession).mockResolvedValueOnce(desktopSession)
+
+    render(() => <BrowserSurface />)
+    const iframe = (await screen.findByTitle(
+      "Remote computer desktop"
+    )) as HTMLIFrameElement
+
+    // Spoofed origin must be ignored for structured state messages too.
+    fireEvent(
+      window,
+      new MessageEvent("message", {
+        data: { type: "ditto-desktop-state", state: "recovering" },
+        origin: "https://evil.example",
+        source: iframe.contentWindow,
+      })
+    )
+    expect(screen.queryByText(/Switching to a healthy computer/)).toBeNull()
+
+    // Trusted reconnecting state shows Ditto reconnecting banner and amber dot.
+    fireEvent(
+      window,
+      new MessageEvent("message", {
+        data: { type: "ditto-desktop-state", state: "reconnecting" },
+        origin: window.location.origin,
+        source: iframe.contentWindow,
+      })
+    )
+    await screen.findByText(/Reconnecting to live computer/)
+
+    // Trusted recovering state shows clean Ditto status banner.
+    fireEvent(
+      window,
+      new MessageEvent("message", {
+        data: { type: "ditto-desktop-state", state: "recovering" },
+        origin: window.location.origin,
+        source: iframe.contentWindow,
+      })
+    )
+    await screen.findByText(/Switching to a healthy computer/)
+
+    // Trusted connected state clears recovering & disconnected banners.
+    fireEvent(
+      window,
+      new MessageEvent("message", {
+        data: { type: "ditto-desktop-state", state: "connected" },
+        origin: window.location.origin,
+        source: iframe.contentWindow,
+      })
+    )
+    await waitFor(() =>
+      expect(screen.queryByText(/Switching to a healthy computer/)).toBeNull()
+    )
+
+    // Trusted disconnected state shows Ditto reconnect banner.
+    fireEvent(
+      window,
+      new MessageEvent("message", {
+        data: { type: "ditto-desktop-state", state: "disconnected" },
+        origin: window.location.origin,
+        source: iframe.contentWindow,
+      })
+    )
+    await screen.findByRole("button", { name: "Reconnect" })
+
+    // Connecting after a disconnect keeps the reconnecting banner visible until connected.
+    fireEvent(
+      window,
+      new MessageEvent("message", {
+        data: { type: "ditto-desktop-state", state: "connecting" },
+        origin: window.location.origin,
+        source: iframe.contentWindow,
+      })
+    )
+    await screen.findByText(/Reconnecting to live computer/)
+
+    // A successful tab switch after disconnect clears the red status dot.
+    fireEvent(
+      window,
+      new MessageEvent("message", {
+        data: { type: "ditto-desktop-state", state: "disconnected" },
+        origin: window.location.origin,
+        source: iframe.contentWindow,
+      })
+    )
+    await screen.findByRole("button", { name: "Reconnect" })
+    expect(document.querySelector(".bg-destructive")).not.toBeNull()
+    vi.mocked(listBrowserTabs).mockResolvedValueOnce([
+      { id: "0", url: "https://example.com", title: "Tab 1", active: true },
+      { id: "1", url: "https://x.com", title: "Tab 2", active: false },
+    ])
+    vi.mocked(activateBrowserTab).mockResolvedValueOnce(desktopSession)
+    fireEvent.click(
+      await screen.findByRole("tab", { name: "Tab 2" }, { timeout: 4000 })
+    )
+    await waitFor(() =>
+      expect(document.querySelector(".bg-destructive")).toBeNull()
+    )
+  })
+
+  it("docks minimized at the top and hides the iframe when opened minimized with mobile keyboard open", async () => {
+    const desktopSession = {
+      id: "ditto-c-mobile-min",
+      viewUrl: "/api/v5/browser/sessions/ditto-c-mobile-min/view/?ticket=t8",
+      mode: "desktop" as const,
+      page: { title: "Desktop", url: "https://example.com" },
+    }
+    document.body.classList.add("kb-open")
+    browserMinimizedState.current = true
+    setMinimizedSig(true)
+    requestedSessionState.current = desktopSession
+    requestedSessionState.fresh = true
+
+    render(() => <BrowserSurface />)
+    const section = await screen.findByLabelText("Remote browser")
+    const panel = document.getElementById("remote-browser-panel") as HTMLElement
+    expect(panel.style.display).toBe("none")
+    expect(section.style.top).toContain("3.5rem")
+    expect(section.style.bottom).toBe("")
+    expect(screen.getByText(/Live computer/)).toBeInTheDocument()
+
+    // Restoring while the mobile keyboard is still open keeps the window docked at the top above the keyboard.
+    browserMinimizedState.current = false
+    setMinimizedSig(false)
+    await waitFor(() => {
+      expect(panel.style.display).not.toBe("none")
+      expect(section.style.top).toContain("3.5rem")
+      expect(section.style.bottom).toBe("")
+    })
+
+    // Clearing soft keyboard on a wide viewport reactively returns the window to bottom.
+    const origWidth = window.innerWidth
+    Object.defineProperty(window, "innerWidth", {
+      value: 1024,
+      configurable: true,
+    })
+    fireEvent(window, new Event("resize"))
+    document.body.classList.remove("kb-open")
+    await waitFor(() => {
+      expect(section.style.bottom).toBe("1.5rem")
+      expect(section.style.top).toBe("")
+    })
+    Object.defineProperty(window, "innerWidth", {
+      value: origWidth,
+      configurable: true,
+    })
+  })
 })

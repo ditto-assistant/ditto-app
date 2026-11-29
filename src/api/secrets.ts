@@ -66,11 +66,18 @@ export const RotatePassphraseResponseSchema = z.object({
 export const RecoverPassphraseResponseSchema = z.object({
   status: z.literal("recovered"),
 })
+export const ReissueRecoveryKitResponseSchema = z.object({
+  recoveryCode: z.string(),
+  issuedAt: z.string(),
+})
 export type RotatePassphraseResponse = z.infer<
   typeof RotatePassphraseResponseSchema
 >
 export type RecoverPassphraseResponse = z.infer<
   typeof RecoverPassphraseResponseSchema
+>
+export type ReissueRecoveryKitResponse = z.infer<
+  typeof ReissueRecoveryKitResponseSchema
 >
 
 export function getKeyring(): Promise<Result<Keyring>> {
@@ -115,6 +122,24 @@ export function recoverPassphrase(
     {
       method: "POST",
       body: { recoveryCode, newPassphrase },
+    }
+  )
+}
+
+/**
+ * Issues a replacement recovery kit using the current passphrase, immediately
+ * invalidating the previous recovery code. The new code is shown EXACTLY once
+ * and is never retrievable again.
+ */
+export function reissueRecoveryKit(
+  currentPassphrase: string
+): Promise<Result<ReissueRecoveryKitResponse>> {
+  return fetchDittoAPI(
+    "/api/v5/secrets/keyring/recovery-kit",
+    ReissueRecoveryKitResponseSchema,
+    {
+      method: "POST",
+      body: { currentPassphrase },
     }
   )
 }

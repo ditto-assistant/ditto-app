@@ -157,7 +157,7 @@ describe("Apps tab consolidation", () => {
     for (const panel of ["SlackBotPanel", "DiscordBotPanel"]) {
       expect(chatDialog).toMatch(
         new RegExp(
-          `<${panel}\\s+paidPlanRequired=\\{props\\.paidPlanRequired\\}\\s+billingChecking=\\{\\s*props\\.billingChecking\\s*\\|\\|\\s*props\\.billingError\\s*\\}\\s*/>`
+          `<${panel}(?:\\s+[^>]*?)?\\s+paidPlanRequired=\\{props\\.paidPlanRequired\\}\\s+billingChecking=\\{\\s*props\\.billingChecking\\s*\\|\\|\\s*props\\.billingError\\s*\\}\\s*/>`
         )
       )
     }
@@ -227,21 +227,5 @@ describe("Switch contrast", () => {
     expect(switchControl).toContain("border-border bg-muted")
     expect(switchControl).toContain("bg-foreground")
     expect(switchControl).toContain("data-[checked]:bg-primary")
-  })
-})
-
-describe("Header temporary-chat toggle", () => {
-  it("reads as toggled on inside Temporary Chats", () => {
-    expect(shellSource).toContain(
-      'aria-pressed={temporaryActive() ? "true" : "false"}'
-    )
-    expect(shellSource).toContain(
-      'data-active={temporaryActive() ? "true" : undefined}'
-    )
-    // Toggled on = a filled pill, so "you are here; press to leave" reads at
-    // a glance rather than as a slightly darker glyph.
-    expect(styles).toMatch(
-      /\.header-temporary-toggle\[data-active="true"\] \{\s*background: var\(--app-ink\) !important;\s*color: var\(--app-surface, var\(--app-bg\)\) !important;/
-    )
   })
 })

@@ -1,4 +1,9 @@
 import { createMemo, For, Show } from "solid-js"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { msg, useT } from "@/i18n"
 import { focusSettingsNavigationItem } from "@/components/modals/Settings/MobileSettingsSections"
@@ -25,17 +30,19 @@ interface StudioSettingsNavProps {
  */
 export default function StudioSettingsNav(props: StudioSettingsNavProps) {
   const t = useT()
+  const items = createMemo(() => props.items)
   const groups = createMemo(() =>
     SETTINGS_SECTION_ORDER.filter((section) =>
-      props.items.some((item) => item.section === section)
+      items().some((item) => item.section === section)
     )
   )
   // The list holds pages; any tab of a page selects that page's entry.
-  const activeId = () =>
-    settingsPageIdForTab(props.activeTab, props.items) ?? props.activeTab
+  const activeId = createMemo(
+    () => settingsPageIdForTab(props.activeTab, items()) ?? props.activeTab
+  )
   const orderedItems = createMemo(() =>
     groups().flatMap((section) =>
-      props.items.filter((item) => item.section === section)
+      items().filter((item) => item.section === section)
     )
   )
   const selectWithKeyboard = (event: KeyboardEvent) => {
@@ -68,31 +75,44 @@ export default function StudioSettingsNav(props: StudioSettingsNavProps) {
     )
   }
   const SectionLink = (linkProps: { id: SettingsSurfaceTab }) => {
-    const item = () => props.items.find((entry) => entry.id === linkProps.id)
+    const item = () => items().find((entry) => entry.id === linkProps.id)
+    const label = () => t(item()?.label ?? "")
+    // Folded to icons, a section is named by a tooltip to its right, as the
+    // rail's agents are. Spelled out, the row names itself: no tooltip.
     return (
-      <button
-        id={`studio-settings-tab-${linkProps.id}`}
-        type="button"
-        title={props.collapsed ? t(item()?.label ?? "") : undefined}
-        aria-label={props.collapsed ? t(item()?.label ?? "") : undefined}
-        role="tab"
-        aria-selected={activeId() === linkProps.id ? "true" : "false"}
-        aria-controls="studio-settings-content"
-        tabindex={activeId() === linkProps.id ? 0 : -1}
-        class={[
-          "studio-settings-link",
-          { "is-danger": item()?.customClass === "danger" },
-        ]}
-        onClick={() => props.onSelect(linkProps.id)}
+      <Tooltip
+        placement="right"
+        gutter={10}
+        open={props.collapsed ? undefined : false}
       >
-        <span class="studio-settings-link-icon" aria-hidden="true">
-          {item()?.icon}
-        </span>
-        <span>{t(item()?.label ?? "")}</span>
-        <Show when={!props.collapsed}>
-          <SettingsNavCount tab={linkProps.id} />
+        <TooltipTrigger
+          id={`studio-settings-tab-${linkProps.id}`}
+          type="button"
+          aria-label={props.collapsed ? label() : undefined}
+          role="tab"
+          aria-selected={activeId() === linkProps.id ? "true" : "false"}
+          aria-controls="studio-settings-content"
+          tabindex={activeId() === linkProps.id ? 0 : -1}
+          class={[
+            "studio-settings-link",
+            { "is-danger": item()?.customClass === "danger" },
+          ]}
+          onClick={() => props.onSelect(linkProps.id)}
+        >
+          <span class="studio-settings-link-icon" aria-hidden="true">
+            {item()?.icon}
+          </span>
+          <span>{label()}</span>
+          <Show when={!props.collapsed}>
+            <SettingsNavCount tab={linkProps.id} />
+          </Show>
+        </TooltipTrigger>
+        <Show when={props.collapsed}>
+          <TooltipContent class="studio-rail__tooltip">
+            {label()}
+          </TooltipContent>
         </Show>
-      </button>
+      </Tooltip>
     )
   }
   return (
@@ -113,7 +133,7 @@ export default function StudioSettingsNav(props: StudioSettingsNavProps) {
               {t(settingsSectionLabel(section))}
             </span>
             <For
-              each={props.items
+              each={items()
                 .filter((item) => item.section === section)
                 .map((item) => item.id)}
             >

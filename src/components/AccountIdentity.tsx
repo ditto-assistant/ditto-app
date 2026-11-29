@@ -13,14 +13,14 @@ export type AccountIdentity = Pick<
 
 /** Display name, else email, else a translatable placeholder (wrap with t()). */
 export const accountLabel = (account: AccountIdentity): string =>
-  account.displayName?.trim() || account.email || msg("Ditto account")
+  account.displayName?.trim() || account.email?.trim() || msg("Ditto account")
 
 export const accountInitial = (account: AccountIdentity): string =>
   accountLabel(account).charAt(0).toUpperCase() || "D"
 
 /** Secondary line (email or uid) when it adds something beyond the label. */
 export const accountDetail = (account: AccountIdentity): string => {
-  const detail = account.email || account.uid
+  const detail = account.email?.trim() || account.uid
   return detail === accountLabel(account) ? "" : detail
 }
 
@@ -30,7 +30,9 @@ export function endedSessionMessage(
   account: AccountIdentity
 ): string {
   return t(msg("{{account}} was signed out on this device. Sign in again."), {
-    account: account.email ?? t(accountLabel(account)),
+    account:
+      account.email?.trim() ||
+      t(account.displayName?.trim() || msg("Ditto account")),
   })
 }
 

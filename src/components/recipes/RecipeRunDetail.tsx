@@ -34,7 +34,6 @@ import {
   foundNothing,
   type OutlineBlock,
   pendingQuestion,
-  PERSONAL_MAIN_RECIPE_KG_ID,
   type RecipeProposedAction,
   type RecipeRun,
   type RecipeRunEvent,
@@ -283,7 +282,7 @@ export const RecipeRunDetail: Component<{
     rerun
       .mutate({
         id: r.recipeId,
-        kgId: PERSONAL_MAIN_RECIPE_KG_ID,
+        kgId: r.kgId || recipeData()?.kgId || "",
         inputs: runInputs(r),
       })
       .then((next) => props.onOpenRun?.(next.id))

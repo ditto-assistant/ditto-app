@@ -14,7 +14,6 @@ import { chromium, type Locator, type Page } from "playwright"
 import { runPersonalSettingsLayout } from "./simulator-personal-settings-layout"
 import { runDesktopSettingsSidebar } from "./simulator-settings-sidebar"
 import { runSidebarCreateActions } from "./simulator-sidebar-create-actions"
-import { runMobileCompactionDrawer } from "./simulator-mobile-compaction-drawer"
 import { runComposerOverlayFeedHeight } from "./simulator-composer-overlay-feed-height"
 import {
   prepareComposerSendMachines,
@@ -25,6 +24,12 @@ import {
   runQueuePanelFlash,
 } from "./simulator-queue-panel-flash"
 import { runMobileKeyboardDock } from "./simulator-mobile-keyboard-dock"
+import {
+  prepareMobileKeyboardBottomPin,
+  prepareQueuedTurnOrdering,
+  runMobileKeyboardBottomPinAndPixelClearance,
+  runQueuedTurnOrderingDuringStreaming,
+} from "./simulator-mobile-chatfeed-fixes"
 import {
   prepareFeedRenderCoverage,
   runFeedRenderCoverage,
@@ -497,7 +502,6 @@ async function verifyHeaderSearchPreservesReading(
         returnFocusSelector,
         { timeout: 15_000 }
       )
-      await header.locator(".workspace-trigger").waitFor({ state: "visible" })
       await header
         .locator(".card-indicator-toggle")
         .waitFor({ state: "visible" })
@@ -529,7 +533,26 @@ async function prepareSimulatorContext(page: Page) {
   }, APP_VERSION)
 }
 
+/**
+ * Phones and tablets open on the agents home (DITTO-3169) when launched at
+ * the app root, which covers the chat these scenarios measure. Leave it the
+ * way a keyboard user would (Escape), so the scenario starts in Main's chat
+ * exactly as it did before the home screen existed. A no-op on desktop.
+ */
+async function leaveMobileHome(page: Page) {
+  const home = page.locator('#mobile-sidebar[data-sidebar-state="app-menu"]')
+  const opened = await home
+    .waitFor({ state: "visible", timeout: 2_000 })
+    .then(() => true)
+    .catch(() => false)
+  if (!opened) return
+  trace("leaveMobileHome: closing the agents home")
+  await page.keyboard.press("Escape")
+  await home.waitFor({ state: "detached", timeout: 5_000 })
+}
+
 async function dismissBlockingOverlays(page: Page) {
+  await leaveMobileHome(page)
   for (let attempt = 0; attempt < 4; attempt += 1) {
     const tosDialog = page.getByRole("alertdialog").filter({
       hasText: "Terms of Service",
@@ -880,27 +903,83 @@ async function clickStudioDestination(
   await launch(label === "Temporary" ? "Temporary chat" : label)
 }
 
-/** Top edge of the newest prompt row, relative to the top of the scroll view. */
-async function readPromptTop(page: Page): Promise<number> {
-  const top = await page.evaluate(() => {
-    const scrollView = document.querySelector(".messages-scroll-view")
+type LatestTurnLayout = {
+  promptTop: number
+  turnTop: number
+  turnHeight: number
+  turnMinHeight: number
+  viewportHeight: number
+  listPaddingBottom: number
+}
+
+/** Geometry of the newest turn relative to the scroll view. */
+async function readLatestTurnLayout(page: Page): Promise<LatestTurnLayout> {
+  const layout = await page.evaluate(() => {
+    const scrollView = document.querySelector<HTMLElement>(
+      ".messages-scroll-view"
+    )
+    const list = scrollView?.querySelector<HTMLElement>(".messages-list")
+    const pair = scrollView?.querySelector<HTMLElement>(
+      ".message-pair[data-latest-turn]"
+    )
     const rows = scrollView?.querySelectorAll(".chat-message-row.is-user")
     const row = rows?.[rows.length - 1]
-    if (!scrollView || !row) return null
-    return (
-      row.getBoundingClientRect().top - scrollView.getBoundingClientRect().top
-    )
+    if (!scrollView || !list || !pair || !row) return null
+    const viewRect = scrollView.getBoundingClientRect()
+    const pairRect = pair.getBoundingClientRect()
+    const rowRect = row.getBoundingClientRect()
+    return {
+      promptTop: rowRect.top - viewRect.top,
+      turnTop: pairRect.top - viewRect.top,
+      turnHeight: pairRect.height,
+      turnMinHeight: parseFloat(getComputedStyle(pair).minHeight) || 0,
+      viewportHeight: scrollView.clientHeight,
+      listPaddingBottom: parseFloat(getComputedStyle(list).paddingBottom) || 0,
+    }
   })
-  if (top === null) throw new Error("prompt row not found")
-  return top
+  if (layout === null) throw new Error("latest turn layout not found")
+  return layout
 }
 
 const PROMPT_TOP_INSET_PX = 12
+const MAX_SEND_BUFFER_PX = 220
 
-function assertPromptLifted(label: string, promptTop: number) {
-  if (Math.abs(promptTop - PROMPT_TOP_INSET_PX) > 6) {
+function assertCompactSendBuffer(
+  label: string,
+  layout: LatestTurnLayout,
+  options: {
+    expectHistoryVisible?: boolean
+    expectTopOfEmptyFeed?: boolean
+  } = {}
+) {
+  if (layout.promptTop < PROMPT_TOP_INSET_PX - 2) {
     throw new Error(
-      `${label}: prompt row sits ${promptTop.toFixed(1)}px from the top of the feed, expected ~${PROMPT_TOP_INSET_PX}px`
+      `${label}: prompt row clipped above top edge (${layout.promptTop.toFixed(1)}px < ${PROMPT_TOP_INSET_PX}px; ${JSON.stringify(layout)})`
+    )
+  }
+  if (layout.promptTop > layout.viewportHeight - 60) {
+    throw new Error(
+      `${label}: prompt row sits off the bottom (${layout.promptTop.toFixed(1)}px in ${layout.viewportHeight}px viewport)`
+    )
+  }
+  if (layout.turnMinHeight > MAX_SEND_BUFFER_PX + 1) {
+    throw new Error(
+      `${label}: send buffer min-height ${layout.turnMinHeight.toFixed(1)}px exceeds ${MAX_SEND_BUFFER_PX}px cap`
+    )
+  }
+  if (layout.turnMinHeight > layout.viewportHeight * 0.35 + 1) {
+    throw new Error(
+      `${label}: send buffer min-height ${layout.turnMinHeight.toFixed(1)}px exceeds 35% of ${layout.viewportHeight}px viewport`
+    )
+  }
+  if (options.expectTopOfEmptyFeed && layout.promptTop > 120) {
+    throw new Error(
+      `${label}: first prompt in empty feed sits ${layout.promptTop.toFixed(1)}px from top, expected <= 120px`
+    )
+  }
+  if (options.expectHistoryVisible && layout.promptTop <= 100) {
+    throw new Error(
+      `${label}: prior history was pushed off-screen (promptTop ${layout.promptTop.toFixed(1)}px in ${layout.viewportHeight}px viewport)`
     )
   }
 }
@@ -1278,7 +1357,7 @@ async function startConnectorScrollRecorder(page: Page) {
           return
         }
         const drawer = header?.querySelector<HTMLElement>(
-          ".header-memory-drawer[data-active='true']"
+          ".header-context-drawer[data-active='true']"
         )
         record.frames.push({
           f,
@@ -2443,12 +2522,6 @@ async function main() {
         },
       },
       {
-        id: "v2-mobile-compaction-uses-bottom-drawer",
-        android: true,
-        pwa: true,
-        run: () => runMobileCompactionDrawer(page, viewport.id),
-      },
-      {
         id: "v2-mobile-composer-overlays-keep-feed-height",
         android: true,
         pwa: true,
@@ -2494,6 +2567,20 @@ async function main() {
         android: true,
         pwa: true,
         run: () => runMobileKeyboardDock(page, viewport.id),
+      },
+      {
+        id: "v2-mobile-keyboard-keeps-bottom-pin-and-clears-pixel",
+        android: true,
+        pwa: true,
+        prepare: () => prepareMobileKeyboardBottomPin(page),
+        run: () =>
+          runMobileKeyboardBottomPinAndPixelClearance(page, viewport.id),
+      },
+      {
+        id: "v2-queued-turns-keep-chronological-order-during-streaming",
+        skipLongThread: true,
+        prepare: () => prepareQueuedTurnOrdering(page),
+        run: () => runQueuedTurnOrderingDuringStreaming(page, viewport.id),
       },
       {
         id: "v2-ios-keyboard-scroll-keeps-composer-docked",
@@ -2567,102 +2654,6 @@ async function main() {
             }
           }
           return metrics
-        },
-      },
-      {
-        id: "compaction-summary-routes-to-notifications-bell",
-        run: async () => {
-          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
-            return { skipped: "V2-only notification bell" }
-          }
-
-          await page.waitForFunction(
-            () =>
-              window
-                .__dittoSimulator!.queryStates()
-                .some(
-                  (query) =>
-                    query.queryKey[0] === "notifications" &&
-                    query.queryKey[1] === "inbox" &&
-                    query.status === "success"
-                ),
-            undefined,
-            { timeout: 15_000 }
-          )
-          const bell = page.locator(".card-indicator-toggle")
-          await bell.waitFor({ state: "visible", timeout: 15_000 })
-          const unreadCount = async (): Promise<number> => {
-            const label = (await bell.getAttribute("aria-label")) ?? ""
-            return Number(label.match(/(\d+) unread/)?.[1] ?? 0)
-          }
-          const unreadBefore = await unreadCount()
-          const before = await setScrollFraction(page, 0.45)
-
-          const emitted = await page.evaluate(() =>
-            window.__dittoSimulator!.emitChatFrame({
-              type: "compaction.status",
-              topic: "user:simulator-user",
-              eventID: "compaction-summary-notification-901",
-              graphID: "",
-              threadID: "sim-history-long",
-              agentID: "sim-history-long",
-              status: "completed",
-              createdAt: "2026-09-11T15:00:00Z",
-              data: {
-                sessionID: "sim-history-long",
-                status: "completed",
-                foldedPairs: 12,
-                compactionID: 901,
-                anchorPairID: "sim-long-20",
-                anchorTimestamp: "2025-01-01T12:20:00Z",
-                lastCompactedAt: "2026-09-11T15:00:00Z",
-                compactedState: {
-                  currentObjective: "Keep the reader's place",
-                  knowledgeDiff: "Summary updates now land in Notifications",
-                  activeConstraints: "Do not cover the conversation",
-                  summary: "The earlier conversation was compacted safely.",
-                },
-              },
-            })
-          )
-          if (!emitted) throw new Error("simulator chat socket was not ready")
-
-          await page.waitForFunction(
-            (expected) => {
-              const label =
-                document
-                  .querySelector(".card-indicator-toggle")
-                  ?.getAttribute("aria-label") ?? ""
-              return Number(label.match(/(\d+) unread/)?.[1] ?? 0) === expected
-            },
-            unreadBefore + 1,
-            { timeout: 15_000 }
-          )
-
-          if ((await page.getByTestId("compaction-scroll-pill").count()) > 0) {
-            throw new Error("conversation summary still mounted a top pill")
-          }
-          const after = await readScroll(page)
-          assertAnchorPreserved(before, after)
-
-          await bell.click()
-          const notification = page
-            .locator(".notification-row")
-            .filter({ hasText: "Conversation summarized" })
-          await notification.waitFor({ state: "visible", timeout: 15_000 })
-          if (
-            !(await notification.innerText()).includes(
-              "Ditto folded 12 earlier turns into a working summary."
-            )
-          ) {
-            throw new Error("bell entry is missing the compaction summary copy")
-          }
-
-          return {
-            unreadBefore,
-            unreadAfter: await unreadCount(),
-            scrollDelta: Math.abs(after.scrollTop - before.scrollTop),
-          }
         },
       },
       {
@@ -3440,7 +3431,8 @@ async function main() {
           const resizer = page.getByRole("separator", {
             name: "Resize sidebar",
           })
-          const memory = header.locator(".workspace-trigger")
+          // Notifications is the drawer that still hangs from the bar.
+          const memory = header.locator(".card-indicator-toggle")
           const textarea = page.getByTestId("chat-composer-textarea")
           const draft = "Keep this draft through compact desktop shell changes"
           await textarea.fill(draft)
@@ -3584,7 +3576,9 @@ async function main() {
                   height: Number.parseFloat(edge.height),
                   stageHeight: stageBox.height,
                   color: edge.backgroundColor,
+                  // Idle, the bar draws no stroke of its own to match.
                   matchesHeaderStroke:
+                    headerStyle.borderRightColor === "rgba(0, 0, 0, 0)" ||
                     edge.backgroundColor === headerStyle.borderRightColor,
                   zIndex: Number.parseFloat(edge.zIndex),
                   headerZIndex: Number.parseFloat(headerStyle.zIndex),
@@ -3783,15 +3777,16 @@ async function main() {
             await assertStable("resized-expanded")
 
             await memory.click()
-            await header
-              .locator('.header-memory-drawer[data-active="true"]')
+            // Notifications render in the top-drawer layer, not the bar.
+            await page
+              .locator('.header-notifications-drawer[data-active="true"]')
               .waitFor({ state: "visible" })
             await settle()
             await assertStable("memory-open")
             const open = await probe.evaluate((probe) => probe.measure())
             if (open.cardVisible !== "true" || open.cardHeight < 80)
               throw new Error(
-                `Memory did not expand its header card: ${JSON.stringify(open)}`
+                `Notifications did not expand its header card: ${JSON.stringify(open)}`
               )
             await page.keyboard.press("Escape")
             await settle()
@@ -3800,13 +3795,16 @@ async function main() {
                 (element) => document.activeElement === element
               ))
             )
-              throw new Error("Escape did not restore the Memory trigger")
+              throw new Error(
+                "Escape did not restore the notifications trigger"
+              )
             await assertStable("memory-closed")
 
             // Trigger through the pointer to retain normal motion, then reverse
             // before it settles. Locator actionability must not wait out motion.
             const memoryBox = await memory.boundingBox()
-            if (!memoryBox) throw new Error("Memory trigger bounds missing")
+            if (!memoryBox)
+              throw new Error("Notifications trigger bounds missing")
             const toggleMemory = () =>
               page.mouse.click(
                 memoryBox.x + memoryBox.width / 2,
@@ -3819,7 +3817,7 @@ async function main() {
             await toggleMemory()
             await settle()
             if ((await memory.getAttribute("aria-expanded")) !== "true")
-              throw new Error("Memory reversal did not finish open")
+              throw new Error("Notifications reversal did not finish open")
             await assertStable("memory-reversed")
             const screenshot =
               "/private/tmp/ditto-desktop-compact-shell-memory.png"
@@ -3854,7 +3852,7 @@ async function main() {
             const broken = samples.filter(
               (sample) =>
                 Math.abs(sample.joinDelta) > 1 ||
-                Math.abs(sample.headerHeight - 48) > 1 ||
+                Math.abs(sample.headerHeight - 44) > 1 ||
                 Math.abs(sample.headerTop) > 1 ||
                 Math.abs(sample.headerRight - sample.viewportWidth) > 1 ||
                 sample.headerLeftBorder !== 0 ||
@@ -3879,7 +3877,7 @@ async function main() {
               !samples.some((sample) => sample.cardVisible === "true")
             )
               throw new Error(
-                "compact shell sampler missed the rail or open Memory drawer"
+                "compact shell sampler missed the rail or open Notifications drawer"
               )
             const movingFrames = samples.filter(
               (sample) =>
@@ -4246,8 +4244,7 @@ async function main() {
             window.__dittoSimulator!.openThread("sim-agent-ops-main")
           )
           const trigger = page.getByRole("button", {
-            name: "Show chat details",
-            exact: true,
+            name: /chat details$/i,
           })
           await trigger.waitFor({ state: "visible", timeout: 15_000 })
           await trigger.click()
@@ -4270,7 +4267,8 @@ async function main() {
               headerBottom: headerBounds.bottom,
               right: bounds.right,
               viewportWidth: document.documentElement.clientWidth,
-              attached: Math.abs(bounds.top - headerBounds.bottom) <= 1,
+              // Desktop details is a pane just under the bar (6px seam).
+              attached: Math.abs(bounds.top - headerBounds.bottom - 6) <= 1,
               hasChatDirectory: !!element.querySelector(
                 ".chat-contacts__directory, .chat-contact-panel"
               ),
@@ -4436,9 +4434,11 @@ async function main() {
             )
           }
 
-          const drawer = deck.getByRole("menu", {
-            name: "Model context options",
-          })
+          // On a phone the chip opens the full picker in one tap; the
+          // reasoning drawer is a desktop shortcut.
+          const drawer = deck.locator(
+            '.composer-model-picker-panel[data-active="true"]'
+          )
           await drawer.waitFor({ state: "visible", timeout: 15_000 })
           await page
             .waitForFunction(
@@ -4475,17 +4475,17 @@ async function main() {
                   }))
               )
               throw new Error(
-                `model drawer did not settle: ${String(error)}; animations=${JSON.stringify(animations)}`
+                `model picker did not settle: ${String(error)}; animations=${JSON.stringify(animations)}`
               )
             })
           const drawerMetrics = await page.evaluate(() => {
             const command = document.querySelector(".mobile-command-region")
             const form = command?.querySelector(".composer-form-body")
             const deck = form?.querySelector(".composer-context-deck")
-            const drawer = deck?.querySelector(".composer-model-drawer-panel")
+            const drawer = deck?.querySelector(".composer-model-picker-panel")
             const context = deck?.querySelector(".composer-context-panel")
             if (!command || !form || !deck || !drawer || !context) {
-              throw new Error("mobile model drawer is incomplete")
+              throw new Error("mobile model picker is incomplete")
             }
             const bounds = (element: Element) => {
               const box = element.getBoundingClientRect()
@@ -4510,9 +4510,13 @@ async function main() {
               layout: deck.getAttribute("data-layout"),
               owned: form.contains(drawer) && command.contains(deck),
               horizontalOverflow: drawer.scrollWidth - drawer.clientWidth,
-              optionTargets: Array.from(drawer.querySelectorAll("button")).map(
-                bounds
-              ),
+              optionTargets: Array.from(
+                drawer.querySelectorAll(".model-picker-header button")
+              ).map(bounds),
+              reasoningDrawerActive:
+                deck
+                  .querySelector(".composer-model-drawer-panel")
+                  ?.getAttribute("data-active") === "true",
               portalCount: document.querySelectorAll(
                 ".composer-context-menu, .composer-context-submenu"
               ).length,
@@ -4529,12 +4533,13 @@ async function main() {
             drawerMetrics.feedHeight !== feedHeightBefore
           ) {
             throw new Error(
-              `opening the model drawer resized the feed: ${feedHeightBefore} -> ${drawerMetrics.feedHeight}`
+              `opening the model picker resized the feed: ${feedHeightBefore} -> ${drawerMetrics.feedHeight}`
             )
           }
           if (
             !drawerMetrics.owned ||
-            drawerMetrics.layout !== "model" ||
+            drawerMetrics.layout !== "picker" ||
+            drawerMetrics.reasoningDrawerActive ||
             drawerMetrics.portalCount !== 0 ||
             // The deck sits in the card's action line and stays static, so
             // the drawer anchors to the card, not the chips (DITTO-2180).
@@ -4545,7 +4550,7 @@ async function main() {
             Math.abs(drawerMetrics.deck.width - contextBox.width) > 1
           ) {
             throw new Error(
-              `model settings escaped the attached mobile drawer: ${JSON.stringify(drawerMetrics)}`
+              `the model picker escaped the attached mobile overlay: ${JSON.stringify(drawerMetrics)}`
             )
           }
           if (
@@ -4562,7 +4567,7 @@ async function main() {
                 box.right > drawerMetrics.viewportWidth + 1 ||
                 box.bottom > drawerMetrics.viewportHeight + 1
             ) ||
-            // The drawer opens above the card, never over the field.
+            // The picker opens above the card, never over the field.
             drawerMetrics.drawer.bottom > drawerMetrics.form.top + 1 ||
             drawerMetrics.drawer.bottom > drawerMetrics.deck.top + 1 ||
             drawerMetrics.drawer.bottom > drawerMetrics.context.top + 1 ||
@@ -4572,41 +4577,35 @@ async function main() {
             drawerMetrics.horizontalOverflow > 1
           ) {
             throw new Error(
-              `mobile model drawer clips or leaves the bottom card: ${JSON.stringify(drawerMetrics)}`
+              `mobile model picker clips or leaves the bottom card: ${JSON.stringify(drawerMetrics)}`
             )
           }
           if (
-            drawerMetrics.optionTargets.length < 2 ||
+            drawerMetrics.optionTargets.length < 1 ||
             drawerMetrics.optionTargets.some(
               (box) => box.width < 44 || box.height < 44
             )
           ) {
             throw new Error(
-              `model options lost their 44px touch targets: ${JSON.stringify(drawerMetrics.optionTargets)}`
+              `the picker's close control lost its 44px touch target: ${JSON.stringify(drawerMetrics.optionTargets)}`
             )
           }
-          const lastOption = drawer.locator("button").last()
-          await lastOption.scrollIntoViewIfNeeded()
-          const lastBox = await lastOption.boundingBox()
-          const drawerBox = await drawer.boundingBox()
-          if (
-            !lastBox ||
-            !drawerBox ||
-            lastBox.y < drawerBox.y - 1 ||
-            lastBox.y + lastBox.height > drawerBox.y + drawerBox.height + 1
-          ) {
-            throw new Error(
-              "the last model option cannot be reached inside the drawer"
-            )
-          }
+          const closeButton = drawer.getByRole("button", {
+            name: "Close model picker",
+          })
 
           // Exercise dismissal without changing the account's model preferences.
-          await lastOption.focus()
+          await closeButton.focus()
           await page.keyboard.press("Escape")
           await drawer.waitFor({ state: "hidden", timeout: 15_000 })
           await page
             .waitForFunction(
-              () => document.activeElement?.matches(".composer-model-chip"),
+              // Closing hands focus back to the draft: the chip is
+              // disabled once the composer collapses.
+              () =>
+                document.activeElement?.matches(
+                  'textarea[data-testid="chat-composer-textarea"]'
+                ),
               undefined,
               { timeout: 5000 }
             )
@@ -4621,7 +4620,7 @@ async function main() {
                   ?.getAttribute("data-layout"),
               }))
               throw new Error(
-                `model drawer did not restore focus: ${String(error)}; state=${JSON.stringify(focus)}`
+                `model picker did not restore focus: ${String(error)}; state=${JSON.stringify(focus)}`
               )
             })
           const afterClose = await page.evaluate(() => ({
@@ -4646,7 +4645,7 @@ async function main() {
             (await textarea.inputValue()) !== draftBefore
           ) {
             throw new Error(
-              `model drawer dismissal changed the composer or its preferences: ${JSON.stringify(afterClose)}`
+              `model picker dismissal changed the composer or its preferences: ${JSON.stringify(afterClose)}`
             )
           }
 
@@ -4656,11 +4655,7 @@ async function main() {
             modelExpandedBefore,
             modelExpandedAfter,
             ...metrics,
-            drawer: `${drawerMetrics.deck.width}×${drawerMetrics.deck.height}`,
-            optionCount: drawerMetrics.optionTargets.length,
-            minOptionHeight: Math.min(
-              ...drawerMetrics.optionTargets.map((box) => box.height)
-            ),
+            picker: `${drawerMetrics.drawer.width}×${drawerMetrics.drawer.height}`,
             focusReturned: true,
             ...afterClose,
           }
@@ -4764,11 +4759,8 @@ async function main() {
             bottomGaps[stage] = after.distanceFromBottom
           }
           try {
+            // One tap: the chip opens the picker itself on a phone.
             await trigger.click()
-            await page
-              .getByRole("menu", { name: "Model context options" })
-              .getByRole("menuitem", { name: /^Choose model/ })
-              .click()
             await panel.waitFor({ state: "visible" })
             const search = panel.getByPlaceholder("Search models", {
               exact: true,
@@ -5110,98 +5102,6 @@ async function main() {
             measurements.push({ phase, ...metrics, shellGap })
           }
           return { measurements }
-        },
-      },
-      {
-        id: "v2-mobile-queued-panel-spans-composer",
-        prepare: async () => {
-          if (viewport.id !== "mobile") return
-
-          await page.addInitScript(() => {
-            localStorage.setItem(
-              "ditto-simulator-endpoint-overrides",
-              JSON.stringify([
-                {
-                  matcher: "/api/v5/agents/sim-history-long/chat/messages",
-                  override: {
-                    status: 200,
-                    method: "GET",
-                    body: {
-                      items: [
-                        {
-                          type: "message",
-                          id: "sim-queued-message",
-                          messageID: "sim-queued-message",
-                          clientMessageID: "sim-queued-message",
-                          agentID: "sim-history-long",
-                          role: "user",
-                          status: "queued",
-                          content: "Queued mobile follow-up",
-                          createdAt: "2026-08-31T10:00:00.000Z",
-                          updatedAt: "2026-08-31T10:00:00.000Z",
-                        },
-                      ],
-                    },
-                  },
-                },
-              ])
-            )
-          })
-        },
-        run: async () => {
-          if (viewport.id !== "mobile") {
-            return { skipped: "390x844 mobile queue geometry" }
-          }
-          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
-            return { skipped: "V2-only queue geometry" }
-          }
-
-          const panel = page.getByTestId("chat-queue-panel")
-          await panel.waitFor({ state: "visible", timeout: 15_000 })
-          const metrics = await panel.evaluate((element) => {
-            const composer = element.closest(".composer-form-body")
-            if (!composer) throw new Error("queue panel composer is missing")
-
-            const panelRect = element.getBoundingClientRect()
-            const composerRect = composer.getBoundingClientRect()
-            return {
-              viewportWidth: window.innerWidth,
-              panelLeft: panelRect.left,
-              panelRight: panelRect.right,
-              panelWidth: panelRect.width,
-              composerLeft: composerRect.left,
-              composerRight: composerRect.right,
-              composerWidth: composerRect.width,
-            }
-          })
-          const tolerance = 1
-          const widthDelta = Math.abs(
-            metrics.panelWidth - metrics.composerWidth
-          )
-          const leftDelta = Math.abs(metrics.panelLeft - metrics.composerLeft)
-          const rightDelta = Math.abs(
-            metrics.panelRight - metrics.composerRight
-          )
-
-          if (
-            widthDelta > tolerance ||
-            leftDelta > tolerance ||
-            rightDelta > tolerance
-          ) {
-            throw new Error(
-              `queued panel does not span the composer: ${JSON.stringify(metrics)}`
-            )
-          }
-          if (
-            metrics.panelLeft < -tolerance ||
-            metrics.panelRight > metrics.viewportWidth + tolerance
-          ) {
-            throw new Error(
-              `queued panel overflows the viewport: ${JSON.stringify(metrics)}`
-            )
-          }
-
-          return metrics
         },
       },
       {
@@ -5860,7 +5760,9 @@ async function main() {
         },
       },
       {
-        id: "v2-folders-header-memory-selector",
+        // The space is chosen in the sidebar, above its agents; the bar keeps
+        // only the page's title and one capsule of actions at its right edge.
+        id: "v2-folders-header-actions",
         run: async () => {
           if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
             return { skipped: "V2-only Folders header contract" }
@@ -5872,14 +5774,9 @@ async function main() {
           if (!header || !main) {
             throw new Error("Folders shell identity nodes are missing")
           }
-
-          const memoryTrigger = page.locator(".shell-header .workspace-trigger")
-          await memoryTrigger.waitFor({ state: "visible", timeout: 45_000 })
-          await memoryTrigger.click()
           await page
-            .getByRole("menu", { name: "Choose memory" })
-            .waitFor({ state: "visible", timeout: 15_000 })
-          await page.keyboard.press("Escape")
+            .locator(".shell-header .card-indicator-toggle")
+            .waitFor({ state: "visible", timeout: 45_000 })
 
           const state = await page.evaluate(
             ({ header, main, desktop }) => {
@@ -5889,36 +5786,30 @@ async function main() {
               const result: {
                 sameHeader: boolean
                 sameMain: boolean
-                memoryBellGap?: number
-                bellEdgeGap?: number
+                headerSpaceSwitchers: number
+                actionsEdgeGap?: number
                 verticalDelta?: number
               } = {
                 sameHeader: currentHeader === header,
                 sameMain: currentMain === main,
+                headerSpaceSwitchers:
+                  currentHeader?.querySelectorAll(".workspace-context")
+                    .length ?? -1,
               }
 
               if (!desktop || !currentHeader) return result
-              const memory =
-                currentHeader.querySelector<HTMLElement>(".workspace-trigger")
-              const bell = currentHeader.querySelector<HTMLElement>(
-                ".card-indicator-toggle"
-              )
-              if (!memory || !bell) {
-                throw new Error("desktop Folders header assets are incomplete")
+              const actions =
+                currentHeader.querySelector<HTMLElement>(".header-actions")
+              if (!actions) {
+                throw new Error("desktop Folders header actions are missing")
               }
-              const memoryBox = memory.getBoundingClientRect()
-              const bellBox = bell.getBoundingClientRect()
+              const actionsBox = actions.getBoundingClientRect()
               const headerBox = currentHeader.getBoundingClientRect()
-              const center = (box: DOMRect) => ({
-                x: box.left + box.width / 2,
-                y: box.top + box.height / 2,
-              })
-              const memoryCenter = center(memoryBox)
-              const bellCenter = center(bellBox)
-              result.memoryBellGap = bellBox.left - memoryBox.right
-              result.bellEdgeGap = headerBox.right - bellBox.right
-              result.verticalDelta = Math.max(
-                Math.abs(bellCenter.y - memoryCenter.y)
+              result.actionsEdgeGap = headerBox.right - actionsBox.right
+              result.verticalDelta = Math.abs(
+                actionsBox.top +
+                  actionsBox.height / 2 -
+                  (headerBox.top + headerBox.height / 2)
               )
               return result
             },
@@ -5927,22 +5818,24 @@ async function main() {
 
           if (!state.sameHeader || !state.sameMain) {
             throw new Error(
-              `Folders Memory selector remounted the shell: ${JSON.stringify(state)}`
+              `Folders header remounted the shell: ${JSON.stringify(state)}`
+            )
+          }
+          if (state.headerSpaceSwitchers !== 0) {
+            throw new Error(
+              `the space switcher returned to the bar: ${JSON.stringify(state)}`
             )
           }
           if (
             viewport.id === "desktop" &&
-            (state.memoryBellGap === undefined ||
-              state.bellEdgeGap === undefined ||
+            (state.actionsEdgeGap === undefined ||
               state.verticalDelta === undefined ||
-              state.memoryBellGap < 4 ||
-              state.memoryBellGap > 48 ||
-              state.bellEdgeGap < 8 ||
-              state.bellEdgeGap > 20 ||
+              state.actionsEdgeGap < 8 ||
+              state.actionsEdgeGap > 20 ||
               state.verticalDelta > 1)
           ) {
             throw new Error(
-              `desktop memory and notification controls are misaligned: ${JSON.stringify(state)}`
+              `desktop header actions are misaligned: ${JSON.stringify(state)}`
             )
           }
 
@@ -7115,10 +7008,11 @@ async function main() {
             await pulse.run("features.set", { name: "queryOverlay", on: false })
           })
           const header = page.locator(".shell-header")
-          const trigger = header.locator(".studio-context-toggle")
+          // The chat's name in the bar is the details button.
+          const trigger = header.locator(".header-title-pill")
           const drawer = header.locator(".header-context-drawer")
           const activeDrawers = header.locator(
-            ".header-context-drawer[data-active='true'], .header-memory-drawer[data-active='true'], .header-notifications-drawer[data-active='true']"
+            ".header-context-drawer[data-active='true'], .header-notifications-drawer[data-active='true']"
           )
           const composer = page.getByTestId("chat-composer-textarea")
           const draft = `Keep this ${viewport.id} draft through header details`
@@ -7229,9 +7123,7 @@ async function main() {
             scrollDeltas[stage] = after.scrollTop - before.scrollTop
           }
           const openDetails = async () => {
-            await header
-              .getByRole("button", { name: "Show chat details", exact: true })
-              .click()
+            await trigger.click()
             await header
               .locator('.header-context-drawer[data-active="true"]')
               .waitFor({ state: "visible" })
@@ -7251,25 +7143,41 @@ async function main() {
               const a = header.getBoundingClientRect()
               const b = element.getBoundingClientRect()
               return {
+                presentation: element.getAttribute("data-presentation"),
                 leftDelta: Math.abs(a.left - b.left),
                 rightDelta: Math.abs(a.right - b.right),
+                width: b.width,
                 seam: b.top - a.bottom,
+                bottomGap: innerHeight - b.bottom,
                 layout: header.getAttribute("data-header-drawer-layout"),
                 role: element.getAttribute("role"),
                 paneCount: document.querySelectorAll("#v2-context-right-pane")
                   .length,
               }
             })
+            // Desktop: a pane down the right edge under the bar. Narrower:
+            // the sheet attached to the bar's lower edge.
+            const side = geometry.presentation === "side"
+            if (side !== viewport.width >= 1024)
+              throw new Error(
+                `Chat details chose the wrong presentation: ${JSON.stringify(geometry)}`
+              )
             if (
-              geometry.leftDelta > 2 ||
-              geometry.rightDelta > 2 ||
-              Math.abs(geometry.seam + 6) > 1 ||
+              (side
+                ? Math.abs(geometry.rightDelta - 12) > 2 ||
+                  geometry.width > 401 ||
+                  Math.abs(geometry.seam - 6) > 1 ||
+                  geometry.bottomGap < 0 ||
+                  geometry.bottomGap > 24
+                : geometry.leftDelta > 2 ||
+                  geometry.rightDelta > 2 ||
+                  Math.abs(geometry.seam + 6) > 1) ||
               geometry.layout !== "context" ||
               geometry.role !== "region" ||
               geometry.paneCount !== 1
             )
               throw new Error(
-                `Chat details is not attached to the header: ${JSON.stringify(geometry)}`
+                `Chat details is not placed under the header: ${JSON.stringify(geometry)}`
               )
             await assertStable("opened")
             const screenshot = `/private/tmp/ditto-chat-details-header-${viewport.id}.png`
@@ -7292,7 +7200,6 @@ async function main() {
             await assertStable("toggle-reopened")
 
             for (const [name, selector] of [
-              ["memory", ".workspace-trigger"],
               ["notifications", ".card-indicator-toggle"],
             ] as const) {
               await header.locator(selector).click()
@@ -7352,8 +7259,7 @@ async function main() {
             throw new Error("Chat continuity nodes missing")
 
           const trigger = page.getByRole("button", {
-            name: "Show chat details",
-            exact: true,
+            name: /chat details$/i,
           })
           if ((await trigger.count()) !== 1)
             throw new Error("Chat must expose one details trigger")
@@ -7398,11 +7304,14 @@ async function main() {
                 "#v2-context-right-pane"
               )!
               return {
+                side: pane.getAttribute("data-presentation") === "side",
                 stageWidth: stage.getBoundingClientRect().width,
                 headerWidth: header.getBoundingClientRect().width,
                 paneWidth: pane.getBoundingClientRect().width,
                 paneLeft: pane.getBoundingClientRect().left,
+                paneRight: pane.getBoundingClientRect().right,
                 headerLeft: header.getBoundingClientRect().left,
+                headerRight: header.getBoundingClientRect().right,
                 headerSeam:
                   pane.getBoundingClientRect().top -
                   header.getBoundingClientRect().bottom,
@@ -7413,10 +7322,17 @@ async function main() {
                 viewportWidth: window.innerWidth,
               }
             })
+            // Desktop details is a pane at the right edge; narrower widths
+            // keep the sheet attached across the bar.
             if (
-              Math.abs(geometry.paneWidth - geometry.headerWidth) > 2 ||
-              Math.abs(geometry.paneLeft - geometry.headerLeft) > 2 ||
-              Math.abs(geometry.headerSeam + 6) > 1 ||
+              (geometry.side
+                ? geometry.paneWidth > 401 ||
+                  Math.abs(geometry.headerRight - geometry.paneRight - 12) >
+                    2 ||
+                  Math.abs(geometry.headerSeam - 6) > 1
+                : Math.abs(geometry.paneWidth - geometry.headerWidth) > 2 ||
+                  Math.abs(geometry.paneLeft - geometry.headerLeft) > 2 ||
+                  Math.abs(geometry.headerSeam + 6) > 1) ||
               !geometry.attachedToHeader ||
               geometry.stageScrollWidth > geometry.stageClientWidth + 2 ||
               geometry.pageScrollWidth > geometry.viewportWidth + 2
@@ -7426,8 +7342,7 @@ async function main() {
               )
           }
           const openTrigger = page.getByRole("button", {
-            name: "Hide chat details",
-            exact: true,
+            name: /chat details$/i,
           })
           if ((await openTrigger.getAttribute("aria-expanded")) !== "true")
             throw new Error(
@@ -7738,22 +7653,18 @@ async function main() {
         // scroll-to-bottom that overrode the send-time prompt lift.
         id: "new-chat-send-lifts-prompt-to-top",
         run: async () => {
-          if (viewport.id === "desktop") {
-            await page.keyboard.press("Alt+n")
-          } else {
-            await openMobileAppMenu(page)
-            await page
-              .getByRole("dialog", { name: "App menu", exact: true })
-              .getByRole("button", { name: "New chat", exact: true })
-              .click()
-          }
+          // The phone home has no New chat button (DITTO-3169); the shortcut
+          // reaches the same openNewChat on every viewport.
+          await page.keyboard.press("Alt+n")
           await page
             .getByRole("region", { name: "Chats home" })
             .waitFor({ state: "visible", timeout: 15_000 })
           await sendMessage(page, `new-chat lift ${viewport.id}`)
           await page.waitForTimeout(1400)
-          const promptTop = await readPromptTop(page)
-          assertPromptLifted("after first send", promptTop)
+          const layout = await readLatestTurnLayout(page)
+          assertCompactSendBuffer("after first send", layout, {
+            expectTopOfEmptyFeed: true,
+          })
           await page
             .locator('[data-streaming="true"]')
             .waitFor({ state: "hidden", timeout: 15_000 })
@@ -7774,44 +7685,61 @@ async function main() {
             )
           }
           return {
-            promptTop,
+            promptTop: layout.promptTop,
+            turnMinHeight: layout.turnMinHeight,
             switchedThreadAtBottom: afterThreadSwitch.wasAtBottom,
             switchedThreadFraction: afterThreadSwitch.fractionFromTop,
           }
         },
       },
       {
-        // The ChatGPT-style send: the just-sent prompt is lifted to the top of
-        // the feed so the whole viewport below it is free for the reply. This
-        // regressed silently on the V2 shell when its list padding overwrote
-        // the gesture buffer that supplies the room to scroll that far.
+        // Sending a message keeps a compact send buffer on the latest turn
+        // instead of reserving the full viewport; when a long reply outgrows
+        // the viewport, liftLatest holds the prompt at the top inset without
+        // clipping it above the feed.
         id: "send-lifts-prompt-to-top",
         run: async () => {
           await sendMessage(page, `lift ${viewport.id}`)
           await page.waitForTimeout(1400)
-          const promptTop = await readPromptTop(page)
-          assertPromptLifted("after send", promptTop)
-          return { promptTop }
+          const layout = await readLatestTurnLayout(page)
+          const remainingAboveTurn =
+            layout.viewportHeight - layout.listPaddingBottom - layout.turnHeight
+          assertCompactSendBuffer("after send", layout, {
+            expectHistoryVisible: remainingAboveTurn > 120,
+          })
+          if (
+            remainingAboveTurn <= PROMPT_TOP_INSET_PX &&
+            Math.abs(layout.promptTop - PROMPT_TOP_INSET_PX) > 12
+          ) {
+            throw new Error(
+              `after long reply: prompt row sits ${layout.promptTop.toFixed(1)}px from top, expected ~${PROMPT_TOP_INSET_PX}px`
+            )
+          }
+          return layout
         },
       },
       {
-        // A reply that finalizes within the first frames (and a late usage
-        // delta that re-finalizes the pair) used to cancel the slide-up
-        // mid-animation, and the stream-end collapse then dragged the short
-        // exchange down to the composer. It must stay parked at the top. The
-        // --gesture-buffer that used to supply the room is gone: the latest
-        // turn's reservation is CSS (100cqh) and the controller holds it
-        // Lifted, so the buffer assertion went with it.
+        // A fast short reply must settle cleanly with no collapse jump and
+        // without leaving an overly large full-viewport empty buffer below it.
         id: "short-reply-stays-lifted",
         run: async () => {
           await sendMessage(page, "usage footer race")
           await page.waitForTimeout(1400)
-          const lifted = await readPromptTop(page)
-          assertPromptLifted("after fast finalize", lifted)
-          // Stream-end grace (1400ms) + collapse animation + settle.
+          const lifted = await readLatestTurnLayout(page)
+          assertCompactSendBuffer("after fast finalize", lifted, {
+            expectHistoryVisible: true,
+          })
+          // Stream-end grace (1400ms) + settle.
           await page.waitForTimeout(2600)
-          const settled = await readPromptTop(page)
-          assertPromptLifted("after buffer collapse", settled)
+          const settled = await readLatestTurnLayout(page)
+          assertCompactSendBuffer("after settle", settled, {
+            expectHistoryVisible: true,
+          })
+          if (Math.abs(settled.promptTop - lifted.promptTop) > 6) {
+            throw new Error(
+              `short reply shifted after settle (${lifted.promptTop.toFixed(1)}px -> ${settled.promptTop.toFixed(1)}px)`
+            )
+          }
           return { lifted, settled }
         },
       },
@@ -7987,16 +7915,19 @@ async function main() {
         run: async () => {
           const header = page.locator(".shell-header")
           const bell = header.locator(".card-indicator-toggle")
-          const memory = header.locator(".workspace-trigger")
-          const drawer = header.locator(".header-notifications-drawer")
+          // Chat details (the chat's name) is the other drawer the bell
+          // exchanges with.
+          const details = header.locator(".header-title-pill")
+          // Notifications render in the top-drawer layer, not inside the bar.
+          const drawer = page.locator(".header-notifications-drawer")
           await page.evaluate(() => window.__dittoSetChatScrollTop?.(24))
           const before = await readScroll(page)
           const main = await page.locator("#main-content").elementHandle()
-          await memory.click()
+          await details.click()
           await bell.click()
           await drawer.waitFor({ state: "visible" })
           const metrics = await drawer.evaluate((element) => {
-            const header = element.closest(".shell-header")!
+            const header = document.querySelector(".shell-header")!
             const a = header.getBoundingClientRect()
             const b = element.getBoundingClientRect()
             return {
@@ -8007,8 +7938,8 @@ async function main() {
                 getComputedStyle(header).backgroundColor ===
                 getComputedStyle(element).backgroundColor,
               layout: header.getAttribute("data-header-drawer-layout"),
-              memoryOpen: header
-                .querySelector(".workspace-trigger")
+              detailsOpen: header
+                .querySelector(".header-title-pill")
                 ?.getAttribute("aria-expanded"),
             }
           })
@@ -8018,7 +7949,7 @@ async function main() {
             Math.abs(metrics.seam - 6) > 1 ||
             !metrics.sameBackground ||
             metrics.layout !== "notifications" ||
-            metrics.memoryOpen !== "false"
+            metrics.detailsOpen !== "false"
           ) {
             throw new Error(
               `Notifications are not attached to the header: ${JSON.stringify(metrics)}`
@@ -8042,7 +7973,7 @@ async function main() {
           )
             throw new Error("Escape did not return focus to the bell")
           await bell.click()
-          await memory.click()
+          await details.click()
           await page.waitForFunction(
             () =>
               document
@@ -8051,8 +7982,8 @@ async function main() {
             undefined,
             { timeout: 5_000 }
           )
-          if ((await memory.getAttribute("aria-expanded")) !== "true")
-            throw new Error("Memory did not replace notifications")
+          if ((await details.getAttribute("aria-expanded")) !== "true")
+            throw new Error("Chat details did not replace notifications")
           await bell.click()
           if (viewport.id === "desktop") {
             await header.locator(".header-search-trigger").click()
@@ -8093,91 +8024,6 @@ async function main() {
             throw new Error("Notifications remounted the main surface")
           assertScrollTopStable(before, await readScroll(page), 2)
           return metrics
-        },
-      },
-      {
-        id: "v2-mobile-attached-header-memory-drawer",
-        run: async () => {
-          if (viewport.id === "desktop") {
-            return { skipped: "mobile full-width Memory drawer" }
-          }
-          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
-            return { skipped: "V2-only attached drawer" }
-          }
-
-          await page.evaluate(() => window.__dittoSetChatScrollTop?.(24))
-          const before = await readScroll(page)
-          const memoryTrigger = page.locator(".shell-header .workspace-trigger")
-          await memoryTrigger.click()
-          const drawer = page.locator(
-            '.shell-header[data-device="mobile"][data-header-drawer-layout="memory"] .header-memory-drawer[data-active="true"]'
-          )
-          await drawer.waitFor({ state: "visible", timeout: 15_000 })
-          await page.waitForFunction(() => {
-            const header = document.querySelector(".shell-header")
-            const memoryDrawer = header?.querySelector(".header-memory-drawer")
-            if (!header || !memoryDrawer) return false
-            const headerBox = header.getBoundingClientRect()
-            const drawerBox = memoryDrawer.getBoundingClientRect()
-            return Math.abs(headerBox.bottom - drawerBox.top - 6) <= 1
-          })
-
-          const metrics = await page.evaluate(() => {
-            const header = document.querySelector(".shell-header")
-            const memoryDrawer = header?.querySelector(".header-memory-drawer")
-            if (!header || !memoryDrawer) {
-              throw new Error("mobile header Memory drawer is incomplete")
-            }
-            const headerBox = header.getBoundingClientRect()
-            const drawerBox = memoryDrawer.getBoundingClientRect()
-            const headerStyle = getComputedStyle(header)
-            const drawerStyle = getComputedStyle(memoryDrawer)
-            return {
-              headerWidth: headerBox.width,
-              drawerWidth: drawerBox.width,
-              leftDelta: Math.abs(headerBox.left - drawerBox.left),
-              rightDelta: Math.abs(headerBox.right - drawerBox.right),
-              seamOverlap: headerBox.bottom - drawerBox.top,
-              headerRadius: headerStyle.borderRadius,
-              drawerRadius: drawerStyle.borderRadius,
-              sameBackground:
-                headerStyle.backgroundColor === drawerStyle.backgroundColor,
-              drawerOwnedByHeader: header.contains(memoryDrawer),
-              portaledMenus:
-                document.querySelectorAll(".workspace-menu").length,
-            }
-          })
-
-          if (
-            Math.abs(metrics.headerWidth - metrics.drawerWidth) > 1 ||
-            metrics.leftDelta > 1 ||
-            metrics.rightDelta > 1 ||
-            Math.abs(metrics.seamOverlap - 6) > 1
-          ) {
-            throw new Error(
-              "mobile Memory drawer does not span the header card"
-            )
-          }
-          if (
-            metrics.headerRadius !== "0px" ||
-            metrics.drawerRadius !== "0px 0px 20px 20px" ||
-            !metrics.sameBackground ||
-            !metrics.drawerOwnedByHeader ||
-            metrics.portaledMenus !== 0
-          ) {
-            throw new Error("mobile Memory choices escaped the header card")
-          }
-
-          const during = await readScroll(page)
-          assertScrollTopStable(before, during, 2)
-          await page.keyboard.press("Escape")
-
-          return {
-            headerWidth: metrics.headerWidth,
-            drawerWidth: metrics.drawerWidth,
-            seam: metrics.seamOverlap,
-            scrollDelta: Math.abs(during.scrollTop - before.scrollTop),
-          }
         },
       },
       {
@@ -8577,16 +8423,12 @@ async function main() {
                 const appMenu = header?.querySelector<HTMLElement>(
                   '.studio-header-leading button[aria-label="Open app menu"]'
                 )
-                const memory =
-                  header?.querySelector<HTMLElement>(".workspace-trigger")
+                // The chat's name is its details button; the space is chosen
+                // in the app menu, not the bar.
+                const details =
+                  header?.querySelector<HTMLElement>(".header-title-pill")
                 const notifications = header?.querySelector<HTMLElement>(
                   ".card-indicator-toggle"
-                )
-                const memoryLabel = memory?.querySelector<HTMLElement>(
-                  ".workspace-trigger-label"
-                )
-                const memoryCaret = memory?.querySelector<SVGElement>(
-                  ".workspace-trigger-caret"
                 )
                 const identity = header?.querySelector<HTMLElement>(
                   ".header-connector-identity"
@@ -8607,9 +8449,8 @@ async function main() {
                   !header ||
                   !appMenu ||
                   back ||
-                  !memory ||
-                  !memoryLabel ||
-                  !memoryCaret ||
+                  !details ||
+                  header.querySelector(".workspace-context") ||
                   !notifications ||
                   !heading ||
                   !scroll ||
@@ -8618,7 +8459,7 @@ async function main() {
                   throw new Error("mobile connector header is incomplete")
                 }
 
-                const controls = [appMenu, memory, notifications]
+                const controls = [appMenu, details, notifications]
                 const controlRects = controls.map((control) => {
                   const box = control.getBoundingClientRect()
                   return {
@@ -8657,32 +8498,18 @@ async function main() {
                   sameMain: document.querySelector("#main-content") === main,
                   title: heading.textContent?.trim(),
                   hasConnectorIdentity: !!identity,
-                  memoryLabelVisible:
-                    memoryLabel.getBoundingClientRect().width > 0 &&
-                    memoryLabel.scrollWidth <= memoryLabel.clientWidth + 1,
-                  memoryScopeAccessible:
-                    !!memoryLabel.textContent?.trim() &&
-                    memory
+                  detailsNamesChat:
+                    details
                       .getAttribute("aria-label")
-                      ?.includes(memoryLabel.textContent.trim()),
-                  memoryLabelAccommodated:
-                    (getComputedStyle(memoryLabel).display === "none" &&
-                      !!memory
-                        .getAttribute("aria-label")
-                        ?.includes(memoryLabel.textContent?.trim() ?? "")) ||
-                    (memoryLabel.getBoundingClientRect().width > 0 &&
-                      (memoryLabel.scrollWidth <= memoryLabel.clientWidth + 1 ||
-                        getComputedStyle(memoryLabel).textOverflow ===
-                          "ellipsis")),
-                  memoryCaretVisible:
-                    memoryCaret.getBoundingClientRect().width > 0,
-                  memoryCenterOffset: Math.abs(
-                    memory.getBoundingClientRect().left +
-                      memory.getBoundingClientRect().width / 2 -
+                      ?.startsWith(`${title},`) === true &&
+                    heading.contains(details),
+                  detailsCenterOffset: Math.abs(
+                    details.getBoundingClientRect().left +
+                      details.getBoundingClientRect().width / 2 -
                       (header.getBoundingClientRect().left +
                         header.getBoundingClientRect().width / 2)
                   ),
-                  memoryShouldBeCentered: window.innerWidth >= 1024,
+                  detailsShouldBeCentered: window.innerWidth >= 1024,
                   visibleMatchingTitles,
                   hasInnerHeader: !!innerHeader,
                   controlsInsideViewport: controlRects.every(
@@ -8728,11 +8555,9 @@ async function main() {
             if (
               !metrics.controlsInsideViewport ||
               !metrics.controlsMeetTouchTarget ||
-              !metrics.memoryScopeAccessible ||
-              !metrics.memoryLabelAccommodated ||
-              !metrics.memoryCaretVisible ||
-              (metrics.memoryShouldBeCentered &&
-                metrics.memoryCenterOffset > 1) ||
+              !metrics.detailsNamesChat ||
+              (metrics.detailsShouldBeCentered &&
+                metrics.detailsCenterOffset > 1) ||
               !metrics.composerFocused
             ) {
               throw new Error(
@@ -8754,12 +8579,14 @@ async function main() {
               )
             }
 
+            // Chat details, opened from the chat's name, is the sheet that
+            // hangs from the bar and reserves its height above the history.
             const scrollBeforeMemory = Number(metrics.scrollTop)
             await markConnectorScrollRecorder(page, "click")
-            await page.locator(".shell-header .workspace-trigger").click()
+            await page.locator(".shell-header .header-title-pill").click()
             await page
               .locator(
-                '.shell-header .header-memory-drawer[data-active="true"]'
+                '.shell-header .header-context-drawer[data-active="true"]'
               )
               .waitFor({ state: "visible", timeout: 15_000 })
             const scrollDuringMemory = await page
@@ -8772,7 +8599,7 @@ async function main() {
               await page.waitForTimeout(400)
               const trace = await stopConnectorScrollRecorder(page)
               throw new Error(
-                `${connector.provider} Memory drawer moved connector history: ${JSON.stringify({ before: metrics, during: scrollDuringMemory, trace })}`
+                `${connector.provider} Chat details drawer moved connector history: ${JSON.stringify({ before: metrics, during: scrollDuringMemory, trace })}`
               )
             }
             // The same 2px limit, held over every painted frame from the click
@@ -8791,12 +8618,12 @@ async function main() {
             // painted, or a truncated record, did not observe the resize.
             if (!trace || !clearanceSeen || trace.truncated) {
               throw new Error(
-                `${connector.provider} Memory drawer frames did not cover its clearance: ${JSON.stringify({ before: metrics, during: scrollDuringMemory, clearanceSeen, trace })}`
+                `${connector.provider} Chat details drawer frames did not cover its clearance: ${JSON.stringify({ before: metrics, during: scrollDuringMemory, clearanceSeen, trace })}`
               )
             }
             if (movedFrames.length > 0) {
               throw new Error(
-                `${connector.provider} Memory drawer moved connector history after opening: ${JSON.stringify({ before: metrics, during: scrollDuringMemory, clearanceSeen, trace })}`
+                `${connector.provider} Chat details drawer moved connector history after opening: ${JSON.stringify({ before: metrics, during: scrollDuringMemory, clearanceSeen, trace })}`
               )
             }
             await page.keyboard.press("Escape")
@@ -8824,7 +8651,7 @@ async function main() {
                 .evaluate((header) => {
                   const selectors = [
                     '.studio-header-leading button[aria-label="Open app menu"]',
-                    ".workspace-trigger",
+                    ".header-title-pill",
                     ".card-indicator-toggle",
                   ]
                   const bounds = selectors.map((selector) => {
@@ -8840,20 +8667,9 @@ async function main() {
                   )
                   if (!title || title.getBoundingClientRect().width < 32)
                     throw new Error("320px header hides the chat title")
-                  const label = header.querySelector<HTMLElement>(
-                    ".workspace-trigger-label"
-                  )
-                  const memory =
-                    header.querySelector<HTMLElement>(".workspace-trigger")
                   if (
-                    !label ||
-                    !label.textContent?.trim() ||
-                    !memory
-                      ?.getAttribute("aria-label")
-                      ?.includes(label.textContent.trim()) ||
-                    (label.clientWidth > 0 &&
-                      label.scrollWidth > label.clientWidth + 1 &&
-                      getComputedStyle(label).textOverflow !== "ellipsis") ||
+                    (title.scrollWidth > title.clientWidth + 1 &&
+                      getComputedStyle(title).textOverflow !== "ellipsis") ||
                     bounds.some(
                       (box, index) =>
                         box.width < 44 ||
@@ -8864,7 +8680,7 @@ async function main() {
                     )
                   ) {
                     throw new Error(
-                      `320px header clips a control or the default Memory label: ${JSON.stringify(
+                      `320px header clips a control or the chat title: ${JSON.stringify(
                         {
                           bounds: bounds.map((box) => ({
                             left: box.left,
@@ -8872,20 +8688,18 @@ async function main() {
                             width: box.width,
                             height: box.height,
                           })),
-                          label: label
-                            ? {
-                                width: label.clientWidth,
-                                scrollWidth: label.scrollWidth,
-                              }
-                            : null,
+                          title: {
+                            width: title.clientWidth,
+                            scrollWidth: title.scrollWidth,
+                          },
                         }
                       )}`
                     )
                   }
                   return {
                     controls: bounds.length,
-                    labelWidth: label.clientWidth,
-                    labelScrollWidth: label.scrollWidth,
+                    titleWidth: title.clientWidth,
+                    titleScrollWidth: title.scrollWidth,
                   }
                 })
             } finally {
@@ -9087,16 +8901,21 @@ async function main() {
           await page.evaluate(() => window.__dittoSetChatScrollTop?.(24))
           const beforeHeaderDrawer = await readScroll(page)
 
-          const memoryTrigger = page.locator(".shell-header .workspace-trigger")
-          await memoryTrigger.click()
+          // Notifications is the drawer that still hangs from the bar: the bar
+          // turns back into the sheet while it is open.
+          await page.locator(".shell-header .card-indicator-toggle").click()
           await page
-            .locator(
-              '.shell-header[data-header-drawer-layout="memory"] .header-memory-drawer[data-active="true"]'
-            )
+            .locator('.shell-header[data-header-drawer-layout="notifications"]')
+            .waitFor({ state: "attached", timeout: 15_000 })
+          // Notifications render in the top-drawer layer, not inside the bar.
+          await page
+            .locator('.header-notifications-drawer[data-active="true"]')
             .waitFor({ state: "visible", timeout: 15_000 })
           await page.waitForFunction(() => {
             const header = document.querySelector(".shell-header")
-            const drawer = header?.querySelector(".header-memory-drawer")
+            const drawer = document.querySelector(
+              ".header-notifications-drawer"
+            )
             if (!header || !drawer) return false
             const headerBox = header.getBoundingClientRect()
             const drawerBox = drawer.getBoundingClientRect()
@@ -9105,9 +8924,11 @@ async function main() {
 
           const headerMetrics = await page.evaluate(() => {
             const header = document.querySelector(".shell-header")
-            const drawer = header?.querySelector(".header-memory-drawer")
+            const drawer = document.querySelector(
+              ".header-notifications-drawer"
+            )
             if (!header || !drawer) {
-              throw new Error("header memory drawer is incomplete")
+              throw new Error("header notifications drawer is incomplete")
             }
             const headerBox = header.getBoundingClientRect()
             const drawerBox = drawer.getBoundingClientRect()
@@ -9117,41 +8938,37 @@ async function main() {
               headerWidth: headerBox.width,
               drawerWidth: drawerBox.width,
               seamOverlap: headerBox.bottom - drawerBox.top,
-              headerRadius: headerStyle.borderRadius,
-              drawerRadius: drawerStyle.borderRadius,
               drawerTopBorder: Number.parseFloat(drawerStyle.borderTopWidth),
               sameBackground:
                 headerStyle.backgroundColor === drawerStyle.backgroundColor,
               headerDrawerLayout: header.getAttribute(
                 "data-header-drawer-layout"
               ),
-              portaledMemoryMenus:
-                document.querySelectorAll(".workspace-menu").length,
-              drawerOwnedByHeader: header.contains(drawer),
             }
           })
 
           if (
-            Math.abs(headerMetrics.headerWidth - headerMetrics.drawerWidth) > 1
+            Math.abs(headerMetrics.headerWidth - headerMetrics.drawerWidth) > 2
           ) {
-            throw new Error("memory drawer does not match the header width")
+            throw new Error(
+              `notifications drawer does not match the header width: ${JSON.stringify(headerMetrics)}`
+            )
           }
           if (
             Math.abs(headerMetrics.seamOverlap - 6) > 1 ||
-            headerMetrics.drawerTopBorder !== 0 ||
-            headerMetrics.drawerRadius !== "0px 0px 28px 28px"
+            headerMetrics.drawerTopBorder !== 0
           ) {
-            throw new Error("memory drawer is not attached to the header edge")
+            throw new Error(
+              `notifications drawer is not attached to the header edge: ${JSON.stringify(headerMetrics)}`
+            )
           }
-          if (
-            !headerMetrics.sameBackground ||
-            !headerMetrics.drawerOwnedByHeader ||
-            headerMetrics.portaledMemoryMenus !== 0
-          ) {
-            throw new Error("memory choices escaped the header card")
+          if (!headerMetrics.sameBackground) {
+            throw new Error(
+              `notifications escaped the header sheet: ${JSON.stringify(headerMetrics)}`
+            )
           }
-          if (headerMetrics.headerDrawerLayout !== "memory") {
-            throw new Error("Memory drawer did not own the header")
+          if (headerMetrics.headerDrawerLayout !== "notifications") {
+            throw new Error("Notifications did not own the header")
           }
 
           const duringHeaderDrawer = await readScroll(page)
@@ -9958,47 +9775,32 @@ async function main() {
               chunkMs: 90,
             }
           })
-          await sendMessage(page, `stop-and-queue ${viewport.id}`)
+          await sendMessage(page, `stop-and-send ${viewport.id}`)
           const stop = page.getByRole("button", {
             name: "Stop generation",
             exact: true,
           })
-          const queue = page.getByRole("button", {
-            name: "Queue message",
+          const send = page.getByRole("button", {
+            name: "Send message",
             exact: true,
           })
           const composer = page.getByTestId("chat-composer-textarea")
           await stop.waitFor({ state: "visible", timeout: 15_000 })
-          if ((await stop.count()) !== 1 || (await queue.count()) !== 0) {
+          if ((await stop.count()) !== 1 || (await send.count()) !== 0) {
             throw new Error("empty streaming composer must expose one Stop")
           }
-
-          const draft = `Keep this follow-up draft on ${viewport.id}`
-          await composer.fill(draft)
-          await queue.waitFor({ state: "visible", timeout: 10_000 })
-          await stop.waitFor({ state: "visible", timeout: 10_000 })
-          if ((await stop.count()) !== 1 || (await queue.count()) !== 1) {
-            throw new Error(
-              "draft must expose separate Stop and Queue controls"
-            )
+          if (
+            (await page.getByTestId("composer-interrupt-cue").count()) !== 0
+          ) {
+            throw new Error("empty streaming composer must not show Interrupt")
           }
-          if (!(await queue.innerText()).includes("Queue")) {
-            throw new Error("busy send control must visibly identify Queue")
-          }
-          if (await stop.isDisabled()) {
-            throw new Error("Stop became disabled while composing a follow-up")
-          }
-
-          const metrics = await composer.evaluate((element) => {
+          const stopMetrics = await composer.evaluate((element) => {
             const form = element.closest(".composer-form-body")
             const stopButton = form?.querySelector(
               'button[aria-label="Stop generation"]'
             )
-            const queueButton = form?.querySelector(
-              'button[aria-label="Queue message"]'
-            )
-            if (!form || !stopButton || !queueButton) {
-              throw new Error("composer controls are missing")
+            if (!form || !stopButton) {
+              throw new Error("empty streaming Stop control is missing")
             }
             const rect = (node: Element) => {
               const box = node.getBoundingClientRect()
@@ -10014,16 +9816,58 @@ async function main() {
             return {
               input: rect(element),
               stop: rect(stopButton),
-              queue: rect(queueButton),
+              form: rect(form),
+            }
+          })
+
+          const draft = `Keep this follow-up draft on ${viewport.id}`
+          await composer.fill(draft)
+          await send.waitFor({ state: "visible", timeout: 10_000 })
+          await stop.waitFor({ state: "hidden", timeout: 10_000 })
+          if ((await stop.count()) !== 0 || (await send.count()) !== 1) {
+            throw new Error(
+              "busy draft must expose a single Send button (no separate Stop)"
+            )
+          }
+          const sendText = (await send.innerText()).trim()
+          if (sendText.length > 0) {
+            throw new Error(
+              `busy send control must be icon-only (got "${sendText}")`
+            )
+          }
+
+          const metrics = await composer.evaluate((element) => {
+            const form = element.closest(".composer-form-body")
+            const sendButton = form?.querySelector(
+              'button[aria-label="Send message"]'
+            )
+            if (!form || !sendButton) {
+              throw new Error("composer send control is missing")
+            }
+            const rect = (node: Element) => {
+              const box = node.getBoundingClientRect()
+              return {
+                left: box.left,
+                right: box.right,
+                top: box.top,
+                bottom: box.bottom,
+                width: box.width,
+                height: box.height,
+              }
+            }
+            return {
+              input: rect(element),
+              queue: rect(sendButton),
               form: rect(form),
               viewportWidth: window.innerWidth,
               viewportHeight: window.innerHeight,
               documentWidth: document.documentElement.scrollWidth,
             }
           })
-          const details = JSON.stringify(metrics)
+          const combinedMetrics = { ...metrics, stop: stopMetrics.stop }
+          const details = JSON.stringify(combinedMetrics)
           for (const [name, box] of Object.entries({
-            stop: metrics.stop,
+            stop: stopMetrics.stop,
             queue: metrics.queue,
           })) {
             if (box.width < 43.5 || box.height < 43.5) {
@@ -10032,7 +9876,7 @@ async function main() {
               )
             }
           }
-          const boxes = [metrics.input, metrics.stop, metrics.queue]
+          const boxes = [metrics.input, metrics.queue]
           for (let i = 0; i < boxes.length; i += 1) {
             const box = boxes[i]
             if (
@@ -10061,22 +9905,24 @@ async function main() {
             throw new Error(`composer caused horizontal overflow: ${details}`)
           }
 
+          await composer.fill("")
+          await stop.waitFor({ state: "visible", timeout: 10_000 })
+          if (await stop.isDisabled()) {
+            throw new Error("Stop became disabled after clearing draft")
+          }
           await stop.click()
           await stop.waitFor({ state: "hidden", timeout: 10_000 })
           // Let cancellation and one already-scheduled stream chunk settle.
           await page.waitForTimeout(150)
-          if ((await composer.inputValue()) !== draft) {
-            throw new Error("Stop replaced or cleared the follow-up draft")
-          }
           if (leakedApiRequests.length > 0) {
             throw new Error(
               `simulator leaked backend requests: ${leakedApiRequests.join(", ")}`
             )
           }
           return {
-            ...metrics,
-            retainedDraft: true,
-            visibleQueueLabel: true,
+            ...combinedMetrics,
+            singleActionButton: true,
+            visibleSendControlHasNoQueueLabel: true,
             leakedApiRequests,
           }
         },
@@ -11660,6 +11506,7 @@ async function main() {
           qaUrl.searchParams.set("whatsappQA", "1")
           await page.goto(qaUrl.toString())
           await page.waitForFunction(() => !!window.__dittoSimulator)
+          await leaveMobileHome(page)
           const providers = [
             ["Telegram", "external:telegram-sim-1"],
             ["Slack", "external:slack-sim-frontend"],

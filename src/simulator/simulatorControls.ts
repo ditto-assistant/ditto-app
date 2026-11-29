@@ -4,6 +4,7 @@ import {
   type ConnectorMessagesPage,
 } from "@/api/connectors"
 import { mergeConnectorMessagePages } from "@/lib/connectorChat"
+import { navigationCommand } from "@/lib/surfaceNavigation"
 import {
   type RehearsalOutcome,
   setSimulatorRehearsalScript,
@@ -66,6 +67,7 @@ import {
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
 import {
   createSimulatorSession,
+  hasSimulatorStoredExchange,
   simulatorConversationsBySession,
 } from "./mockChatState"
 import type { Memory } from "@/types/memory"
@@ -170,6 +172,7 @@ declare global {
       invalidateConversations: () => Promise<void>
       resetConversations: () => Promise<void>
       refetchConversations: () => Promise<void>
+      hasStoredExchange: (prompt: string, reply: string) => boolean
       refetchAdminFeatureFlags: () => Promise<void>
       resetAdminFeatureFlags: () => Promise<void>
       /**
@@ -559,21 +562,22 @@ export function installSimulatorControls(
   if (!import.meta.env.VITE_SIMULATOR || typeof window === "undefined") return
 
   window.__dittoSimulator = {
-    openThread: (threadId) => {
+    hasStoredExchange: hasSimulatorStoredExchange,
+    openThread: navigationCommand((threadId: string | null) => {
       clearPendingAgentThread()
       requestMainAgent()
       threads.setActiveThreadId(threadId === "main" ? null : threadId)
-    },
-    openMainThread: () => {
+    }),
+    openMainThread: navigationCommand(() => {
       clearPendingAgentThread()
       requestMainAgent()
       threads.setActiveThreadId(null)
-    },
-    openNewChat: () => {
+    }),
+    openNewChat: navigationCommand(() => {
       clearPendingAgentThread()
       requestNewChat()
       threads.setActiveThreadId(null, { invalidateConversations: false })
-    },
+    }),
     openFilesSurface: () => {
       requestFiles()
       threads.setActiveThreadId(null, { invalidateConversations: false })

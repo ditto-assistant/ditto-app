@@ -115,6 +115,79 @@ describe("benchmark transport fidelity", () => {
     expect(record.aborted).toBe(true)
     expect(record.end).toBeGreaterThanOrEqual(record.start)
   })
+  it("waits the latency before the answer is built, then only its transfer", async () => {
+    const {
+      awaitSimulatorLatency,
+      beginSimulatorRequest,
+      encodeSimulatorBody,
+      finishSimulatorRequest,
+    } = await import("./simulatorLatency")
+    vi.useFakeTimers()
+    try {
+      setSearch("?simWire=1&simLatency=1000&simBytesPerSecond=1000")
+      const record = beginSimulatorRequest("/api/test", "GET")!
+      let arrived = false
+      const waiting = awaitSimulatorLatency(record).then(() => {
+        arrived = true
+      })
+      await vi.advanceTimersByTimeAsync(999)
+      expect(arrived).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      await waiting
+      expect(arrived).toBe(true)
+      // 1,000 bytes at 1,000 B/s: one second of transfer, and no second wait
+      // for the latency already paid.
+      encodeSimulatorBody(record, { text: "x".repeat(989) })
+      expect(record.bodyBytes).toBe(1000)
+      let finished = false
+      const finishing = finishSimulatorRequest(record).then(() => {
+        finished = true
+      })
+      await vi.advanceTimersByTimeAsync(999)
+      expect(finished).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      await finishing
+      expect(finished).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+  it("leaves the latency to finishSimulatorRequest without the benchmark transport", async () => {
+    const {
+      awaitSimulatorLatency,
+      beginSimulatorRequest,
+      finishSimulatorRequest,
+    } = await import("./simulatorLatency")
+    vi.useFakeTimers()
+    try {
+      setSearch("?simLatency=1000")
+      const record = beginSimulatorRequest("/api/test", "GET")!
+      // Resolves without any timer: nothing waits before the answer.
+      await awaitSimulatorLatency(record)
+      let finished = false
+      const finishing = finishSimulatorRequest(record).then(() => {
+        finished = true
+      })
+      await vi.advanceTimersByTimeAsync(999)
+      expect(finished).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      await finishing
+      expect(finished).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+  it("cancels a request still waiting for its latency", async () => {
+    const { awaitSimulatorLatency, beginSimulatorRequest } =
+      await import("./simulatorLatency")
+    setSearch("?simWire=1&simLatency=10000")
+    const record = beginSimulatorRequest("/api/test", "GET")!
+    const controller = new AbortController()
+    const waiting = awaitSimulatorLatency(record, controller.signal)
+    controller.abort()
+    await expect(waiting).rejects.toMatchObject({ name: "AbortError" })
+    expect(record.aborted).toBe(true)
+  })
   it("records native text-path JSON parsing against the original response", async () => {
     const {
       beginSimulatorRequest,

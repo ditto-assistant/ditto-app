@@ -1,11 +1,18 @@
+import { navigationCommand } from "@/lib/surfaceNavigation"
 import type { FileCategory } from "@/components/files/filesState"
 import { createSignal } from "solid-js"
+import {
+  type BrowserSession,
+  isDesktopBrowserSession,
+} from "@/api/browserSessions"
 import { setSecretFormRequest } from "@/lib/secretFormRequest"
+import { noteHeldSettingsRequest, settingsHeld } from "@/lib/settingsHold"
 import { rememberChatSurfaceDeparture } from "@/lib/chat/scrollController"
 import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { studioPreviewEnabled } from "@/lib/studioPreview"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { DEFAULT_SETTINGS_TAB, isSettingsTab } from "@/lib/navigationSpaces"
+import { softKeyboardOpen } from "@/lib/chat/jumpLatestPress"
 
 export type MainSurface =
   | "new-chat"
@@ -53,9 +60,75 @@ export interface FileSuggestionReviewRequest {
 
 export type FilesMemoryView = "closed" | "list" | "graph"
 
-const [mainSurface, setMainSurfaceSignal] =
-  createSignal<MainSurface>("new-chat")
+const [mainSurface, setMainSurfaceSignal] = createSignal<MainSurface>("chat")
 const [browserOpen, setBrowserOpen] = createSignal(false)
+const [browserMinimized, setBrowserMinimizedSignal] = createSignal(false)
+let browserAutoMinimized = false
+let browserAutoExpanded = false
+const setBrowserMinimized = (next: boolean) => {
+  browserAutoMinimized = false
+  browserAutoExpanded = false
+  setBrowserMinimizedSignal(next)
+}
+const [requestedBrowserSession, setRequestedBrowserSession] = createSignal<
+  BrowserSession | undefined
+>(undefined)
+
+const NON_TEXT_INPUT_TYPES = new Set([
+  "button",
+  "checkbox",
+  "color",
+  "date",
+  "datetime-local",
+  "file",
+  "hidden",
+  "image",
+  "month",
+  "radio",
+  "range",
+  "reset",
+  "submit",
+  "time",
+  "week",
+])
+
+/**
+ * True while the user is actively composing text (an editable field outside the
+ * browser overlay is focused, or the mobile soft keyboard is open). Agent-driven
+ * auto-opens open minimized so they never pop over the keyboard or composer.
+ */
+const isUserActivelyTyping = (): boolean => {
+  if (typeof document === "undefined") return false
+  const active = document.activeElement
+  if (
+    active instanceof HTMLElement &&
+    active.closest('[data-main-surface="browser"]')
+  ) {
+    return false
+  }
+  if (softKeyboardOpen()) return true
+  if (!(active instanceof HTMLElement)) return false
+  const editableHost = active.closest("[contenteditable]")
+  if (
+    active.matches("textarea") ||
+    active.isContentEditable ||
+    (editableHost !== null &&
+      editableHost.getAttribute("contenteditable") !== "false")
+  ) {
+    return true
+  }
+  if (active.tagName === "INPUT") {
+    const type = ((active as HTMLInputElement).type || "text").toLowerCase()
+    return !NON_TEXT_INPUT_TYPES.has(type)
+  }
+  return false
+}
+let requestedBrowserSessionFreshFlag = false
+const consumeRequestedBrowserSessionFresh = (): boolean => {
+  if (!requestedBrowserSessionFreshFlag) return false
+  requestedBrowserSessionFreshFlag = false
+  return true
+}
 
 /**
  * Every surface change funnels through here, which makes it the one place that
@@ -85,11 +158,11 @@ const [browserAutoOpenSuppressed, setBrowserAutoOpenSuppressed] =
 // one configuration surface (DITTO-2472), so a hop between its pages cannot
 // leave Back pointing at another configuration page.
 const [settingsReturnSurface, setSettingsReturnSurface] =
-  createSignal<SettingsReturnSurface>("new-chat")
+  createSignal<SettingsReturnSurface>("chat")
 const [filesReturnSurface, setFilesReturnSurface] =
-  createSignal<FilesReturnSurface>("new-chat")
+  createSignal<FilesReturnSurface>("chat")
 const [agentTasksReturnSurface, setAgentTasksReturnSurface] =
-  createSignal<AgentTasksReturnSurface>("new-chat")
+  createSignal<AgentTasksReturnSurface>("chat")
 /**
  * Which page the `agent-tasks` surface shows. `"code"` is Ditto Code mode
  * (`/code`): repositories, the start-a-task composer and tasks grouped by
@@ -112,32 +185,88 @@ const [filesMemoryView, setFilesMemoryView] =
   createSignal<FilesMemoryView>("closed")
 const isHomeVisible = () => mainSurface() === "new-chat"
 
-const requestNewChat = () => setMainSurface("new-chat")
-const requestMainAgent = () => setMainSurface("chat")
-const requestFriends = () => setMainSurface("friends")
-const requestStudio = () =>
+const requestNewChatRaw = () => setMainSurface("new-chat")
+const requestMainAgentRaw = () => setMainSurface("chat")
+const requestFriendsRaw = () => setMainSurface("friends")
+const requestStudioRaw = () =>
   studioPreviewEnabled ? setMainSurface("studio") : mainSurface()
-const requestTemporaryChats = () => setMainSurface("temporary")
-const requestBrowser = () => {
+const requestTemporaryChatsRaw = () => setMainSurface("temporary")
+const applyRequestedBrowserSession = (
+  session?: BrowserSession,
+  freshTicket = false
+) => {
+  if (session && typeof session === "object" && "id" in session) {
+    const alreadyOpenSameDesktop =
+      browserOpen() &&
+      requestedBrowserSession()?.id === session.id &&
+      isDesktopBrowserSession(requestedBrowserSession()) &&
+      isDesktopBrowserSession(session)
+    if (alreadyOpenSameDesktop) return
+    requestedBrowserSessionFreshFlag = freshTicket
+    setRequestedBrowserSession((prev) =>
+      prev &&
+      prev.id === session.id &&
+      prev.viewUrl === session.viewUrl &&
+      isDesktopBrowserSession(prev) === isDesktopBrowserSession(session)
+        ? prev
+        : session
+    )
+  } else {
+    requestedBrowserSessionFreshFlag = false
+    setRequestedBrowserSession(undefined)
+  }
+}
+const clearRequestedBrowserSession = () => {
+  requestedBrowserSessionFreshFlag = false
+  setRequestedBrowserSession(undefined)
+}
+const requestBrowser = (session?: BrowserSession) => {
+  applyRequestedBrowserSession(session, false)
   setBrowserAutoOpenSuppressed(false)
+  browserAutoMinimized = false
+  browserAutoExpanded = false
+  setBrowserMinimizedSignal(false)
   setBrowserOpen(true)
 }
 const closeBrowser = () => {
-  setBrowserAutoOpenSuppressed(true)
   setBrowserOpen(false)
+  browserAutoMinimized = false
+  browserAutoExpanded = false
+  setBrowserMinimizedSignal(false)
+  requestedBrowserSessionFreshFlag = false
+  setRequestedBrowserSession(undefined)
+  setBrowserAutoOpenSuppressed(true)
 }
-/** Open the live browser for an agent-driven browser tool call. */
-const autoOpenBrowser = () => {
+/** Open the live browser/computer desktop for an agent-driven tool call. */
+const autoOpenBrowser = (session?: BrowserSession) => {
   if (browserAutoOpenSuppressed()) return
+  const alreadyOpen = browserOpen()
+  const typing = isUserActivelyTyping()
+  applyRequestedBrowserSession(session, true)
+  if (!alreadyOpen) {
+    browserAutoMinimized = typing
+    browserAutoExpanded = !typing
+    setBrowserMinimizedSignal(typing)
+  } else if (browserAutoMinimized && !typing) {
+    // Only expand if minimization was originally due to typing (respect manual minimize).
+    browserAutoMinimized = false
+    browserAutoExpanded = true
+    setBrowserMinimizedSignal(false)
+  } else if (browserAutoExpanded && typing) {
+    // Only re-minimize if expansion was automatic (respect explicit user expand/request).
+    browserAutoExpanded = false
+    browserAutoMinimized = true
+    setBrowserMinimizedSignal(true)
+  }
   setBrowserOpen(true)
 }
 /** A new user turn earns a fresh auto-open. */
 const rearmBrowserAutoOpen = () => setBrowserAutoOpenSuppressed(false)
-const requestFiles = (options: RequestFilesOptions = {}) => {
-  if (deferSurfaceLeave(() => requestFiles(options))) return
+const requestFilesRaw = (options: RequestFilesOptions = {}) => {
+  if (deferSurfaceLeave(() => requestFilesRaw(options))) return
   const currentSurface = mainSurface()
   if (options.navigation === "browse") {
-    setFilesReturnSurface("new-chat")
+    setFilesReturnSurface("chat")
   } else if (currentSurface !== "files") {
     setFilesReturnSurface(currentSurface)
   }
@@ -159,17 +288,20 @@ const requestFileSuggestionReview = (request: FileSuggestionReviewRequest) => {
 }
 const clearFileSuggestionReviewRequest = () =>
   setFileSuggestionReviewRequest(null)
-const requestArchive = () => setMainSurface("archived")
+const requestArchiveRaw = () => setMainSurface("archived")
 // The default reads the last tab WRITTEN, not the signal: in Solid 2 a write
 // is not visible until the next flush, so `setSettingsSurfaceTab("apps");
 // requestSettings()` would otherwise open the previous tab.
-const requestSettings = (tab: SettingsSurfaceTab = latestSettingsTab) => {
+const requestSettingsRaw = (tab: SettingsSurfaceTab = latestSettingsTab) => {
+  // Friends and Archive are their own surfaces, not Settings tabs.
   if (tab === "friends") return requestFriends()
   if (tab === "archived") return requestArchive()
+  // Conversational onboarding stays in the chat (src/lib/settingsHold.ts).
+  if (settingsHeld()) return noteHeldSettingsRequest(tab)
   const next = isSettingsTab(tab) ? tab : DEFAULT_SETTINGS_TAB
   if (
     (mainSurface() !== "settings" || next !== settingsSurfaceTab()) &&
-    deferSurfaceLeave(() => requestSettings(next))
+    deferSurfaceLeave(() => requestSettingsRaw(next))
   )
     return
   const currentSurface = mainSurface()
@@ -190,16 +322,19 @@ const openAgentTasksView = (view: AgentTasksView) => {
   setAgentTasksView(view)
   setMainSurface("agent-tasks")
 }
-const requestAgentTasks = () => {
-  if (mainSurface() !== "agent-tasks" && deferSurfaceLeave(requestAgentTasks))
+const requestAgentTasksRaw = () => {
+  if (
+    mainSurface() !== "agent-tasks" &&
+    deferSurfaceLeave(requestAgentTasksRaw)
+  )
     return
   openAgentTasksView("tasks")
 }
 /** Open Ditto Code mode (`/code`). */
-const requestCode = () => {
+const requestCodeRaw = () => {
   if (
     (mainSurface() !== "agent-tasks" || agentTasksView() !== "code") &&
-    deferSurfaceLeave(requestCode)
+    deferSurfaceLeave(requestCodeRaw)
   )
     return
   openAgentTasksView("code")
@@ -212,18 +347,19 @@ const returnFromAgentTasks = () => {
   }
 }
 // Workflows (formerly Automations + Recipes) is a Settings page.
-const requestAutomations = () => {
+const requestAutomationsRaw = () => {
   requestSettings("workflows")
 }
 // Entering Memories from another primary surface starts at its requested tab.
 // In-surface tab changes and Settings return preserve the subject being read.
-const requestMemories = () => {
-  if (deferSurfaceLeave(requestMemories)) return
+const requestMemoriesRaw = () => {
+  if (deferSurfaceLeave(requestMemoriesRaw)) return
   if (mainSurface() !== "memories") setActiveSubjectData(null)
   setMainSurface("memories")
 }
-const requestHome = requestNewChat
-const requestThreadView = requestMainAgent
+const requestThreadView = (): void => {
+  requestMainAgent()
+}
 
 /**
  * A conversation a notification wants opened, as {graphId, sessionId}.
@@ -246,8 +382,8 @@ const [requestedThread, setRequestedThread] =
 // Taking a command must be synchronous even though its reactive notification
 // commits later, otherwise two consumers can open the same request.
 let pendingThreadRequest: RequestedThread | null = null
-const requestThread = (target: RequestedThread) => {
-  if (deferSurfaceLeave(() => requestThread(target))) return
+const requestThreadRaw = (target: RequestedThread) => {
+  if (deferSurfaceLeave(() => requestThreadRaw(target))) return
   pendingThreadRequest = target
   setRequestedThread(target)
   setMainSurface("chat")
@@ -282,12 +418,30 @@ const [activeSubjectData, setActiveSubjectData] =
 // Open a subject in the Memories surface's "Subjects" tab. Subjects always
 // live inside the Memories surface now; there is no separate full-page subject
 // view. Used by external entry points (quick search, chat subject links).
-const requestSubjectView = (subject: ActiveSubjectData) => {
-  if (deferSurfaceLeave(() => requestSubjectView(subject))) return
+const requestSubjectViewRaw = (subject: ActiveSubjectData) => {
+  if (deferSurfaceLeave(() => requestSubjectViewRaw(subject))) return
   setActiveSubjectData(subject)
   setMemoriesTab("subjects")
   setMainSurface("memories")
 }
+
+// Explicit navigation requests are commands that announce once, so the phone home
+// (DITTO-3169) steps aside for a notification, live action or quick search.
+// requestBrowser is left out: Ditto opens the browser by itself during runs.
+const requestNewChat = navigationCommand(requestNewChatRaw)
+const requestMainAgent = navigationCommand(requestMainAgentRaw)
+const requestFriends = navigationCommand(requestFriendsRaw)
+const requestStudio = navigationCommand(requestStudioRaw)
+const requestTemporaryChats = navigationCommand(requestTemporaryChatsRaw)
+const requestFiles = navigationCommand(requestFilesRaw)
+const requestArchive = navigationCommand(requestArchiveRaw)
+const requestSettings = navigationCommand(requestSettingsRaw)
+const requestAgentTasks = navigationCommand(requestAgentTasksRaw)
+const requestCode = navigationCommand(requestCodeRaw)
+const requestAutomations = navigationCommand(requestAutomationsRaw)
+const requestMemories = navigationCommand(requestMemoriesRaw)
+const requestThread = navigationCommand(requestThreadRaw)
+const requestSubjectView = navigationCommand(requestSubjectViewRaw)
 
 // Select a subject without leaving the current surface (used by the Memories
 // "Subjects" subtab, where the browser is embedded rather than full-screen).
@@ -563,6 +717,11 @@ export {
   requestBrowser,
   autoOpenBrowser,
   browserOpen,
+  browserMinimized,
+  setBrowserMinimized,
+  requestedBrowserSession,
+  consumeRequestedBrowserSessionFresh,
+  clearRequestedBrowserSession,
   closeBrowser,
   rearmBrowserAutoOpen,
   requestFiles,
@@ -570,7 +729,6 @@ export {
   clearFileSuggestionReviewRequest,
   requestFriends,
   requestStudio,
-  requestHome,
   requestMainAgent,
   requestMemories,
   requestNewChat,

@@ -95,12 +95,6 @@ export const ALLOWED: Allowed[] = [
     reason: "a horizontal image carousel inside a message",
   },
   {
-    file: "src/components/chat/ThreadCompactionGhost.tsx",
-    kind: "scrollTop=",
-    receiver: "summaryBody",
-    reason: "the compaction summary's own body",
-  },
-  {
     file: "src/components/modals/ModelSwitchModal.tsx",
     kind: "scrollIntoView",
     receiver: "document.getElementById(keyboardFamilyId(index))",
@@ -163,12 +157,6 @@ export const ALLOWED: Allowed[] = [
     kind: "scrollTop=",
     receiver: "notesRef",
     reason: "Live mode's notes panel",
-  },
-  {
-    file: "src/components/LiveMode.tsx",
-    kind: "scrollTop=",
-    receiver: "transcriptContainerRef",
-    reason: "Live mode's own transcript",
   },
   {
     file: "src/lib/scroll-reset-guard.ts",

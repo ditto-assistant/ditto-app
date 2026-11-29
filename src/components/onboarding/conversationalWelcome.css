@@ -16,6 +16,14 @@
   text-align: left;
   color: var(--app-ink, var(--foreground));
 }
+.ditto-welcome.is-persisted {
+  max-width: none;
+  padding: 8px 0 12px;
+}
+.ditto-welcome.is-persisted .ditto-welcome__bubble,
+.ditto-welcome.is-persisted .ditto-welcome__attachment {
+  animation: none;
+}
 
 .ditto-welcome__group {
   display: flex;
@@ -67,6 +75,36 @@
 }
 .ditto-welcome__bubbles > .ditto-welcome__bubble:nth-child(2) {
   animation-delay: 60ms;
+}
+
+/* A group that carries a card under Ditto's line (the inbox question's
+   Gmail, the provider keys): the card takes the column's width, so its tiles do
+   not reflow as their labels change. The keys form takes the whole rail. */
+.ditto-welcome__bubbles.is-wide {
+  width: min(84%, 34rem);
+}
+.ditto-welcome__bubbles.is-full {
+  flex: 1 1 0;
+  max-width: none;
+}
+/* Only the card takes the rail; Ditto's line keeps a bubble's measure. */
+.ditto-welcome__bubbles.is-full > .ditto-welcome__bubble {
+  max-width: min(84%, 34rem);
+}
+.ditto-welcome__attachment {
+  width: 100%;
+  min-width: 0;
+  margin-top: 3px;
+  animation: ditto-welcome-in 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.ditto-welcome__attachment:focus-visible {
+  border-radius: 16px;
+}
+.ditto-welcome__loading {
+  margin: 0;
+  padding: 12px 2px;
+  color: var(--app-muted, var(--muted-foreground));
+  font-size: 0.9375rem;
 }
 
 .ditto-welcome__reply {
@@ -183,6 +221,12 @@
 }
 
 /* Right-sized and left-aligned: a reply, not a modal's full-width CTA. */
+.ditto-welcome__input {
+  min-height: 44px;
+  border-radius: 10px;
+  background: var(--app-surface, var(--background));
+}
+
 .ditto-welcome__actions {
   display: flex;
   flex-wrap: wrap;
@@ -250,7 +294,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ditto-welcome__bubble {
+  .ditto-welcome__bubble,
+  .ditto-welcome__attachment {
     animation: none;
   }
 }
@@ -259,7 +304,18 @@
   .ditto-welcome {
     padding: 16px 14px 12px;
   }
-  .ditto-welcome__bubbles {
+  .ditto-welcome__bubbles,
+  .ditto-welcome__bubbles.is-wide {
     max-width: calc(100% - 36px);
+  }
+  .ditto-welcome__bubbles.is-wide {
+    width: calc(100% - 36px);
+  }
+  .ditto-welcome__bubbles.is-full > .ditto-welcome__bubble {
+    max-width: 100%;
+  }
+  /* Two tiles a row on a phone: one a row made five apps a long scroll. */
+  .ditto-welcome__attachment .chat-app-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

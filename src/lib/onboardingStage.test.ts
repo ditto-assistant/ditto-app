@@ -62,7 +62,6 @@ describe("onboardingStage", () => {
         steps: {
           inbox: "skipped",
           messaging: "completed",
-          "ai-apps": "skipped",
         },
       })
     ).toBe("connect")
@@ -71,20 +70,23 @@ describe("onboardingStage", () => {
         ...member,
         steps: {
           inbox: "completed",
-          messaging: "completed",
-          "ai-apps": "completed",
           encryption: "skipped",
-          agents: "completed",
         },
       })
     ).toBe("agents")
   })
 
-  it("advances one stage per group of resolved steps, skipped or done", () => {
+  it("advances to connect on Gmail/Calendar, or after messaging when declined, then agents on encryption", () => {
     expect(
       onboardingStage({
         ...member,
         steps: { terms: "completed", inbox: "completed" },
+      })
+    ).toBe("connect")
+    expect(
+      onboardingStage({
+        ...member,
+        steps: { terms: "completed", inbox: "skipped" },
       })
     ).toBe("chat")
     expect(
@@ -94,7 +96,6 @@ describe("onboardingStage", () => {
           terms: "completed",
           inbox: "skipped",
           messaging: "completed",
-          "ai-apps": "skipped",
         },
       })
     ).toBe("connect")
@@ -104,17 +105,24 @@ describe("onboardingStage", () => {
         steps: {
           terms: "completed",
           inbox: "completed",
-          messaging: "completed",
-          "ai-apps": "completed",
           encryption: "skipped",
-          agents: "skipped",
+        },
+      })
+    ).toBe("agents")
+    // Legacy accounts mid-setup that resolved agents also advance cleanly.
+    expect(
+      onboardingStage({
+        ...member,
+        steps: {
+          terms: "completed",
+          inbox: "completed",
+          agents: "completed",
         },
       })
     ).toBe("agents")
   })
 
-  it("holds tools until encryption is decided too, and navigation until AI apps", () => {
-    // Every listed step resolved except encryption: no tools yet.
+  it("holds tools until encryption (or legacy agents) is decided", () => {
     expect(
       onboardingStage({
         ...member,
@@ -122,16 +130,13 @@ describe("onboardingStage", () => {
           terms: "completed",
           inbox: "completed",
           messaging: "completed",
-          "ai-apps": "completed",
-          agents: "completed",
         },
       })
     ).toBe("connect")
-    // AI apps still open: no navigation yet.
     expect(
       onboardingStage({
         ...member,
-        steps: { terms: "completed", inbox: "completed", messaging: "skipped" },
+        steps: { terms: "completed", inbox: "skipped" },
       })
     ).toBe("chat")
   })
@@ -190,6 +195,7 @@ describe("shell chrome by stage", () => {
   it("shows everything, Personal Space included, once setup ends", () => {
     expect(shown("complete")).toEqual([...all].sort())
     expect(chromeShows("agents", "workspace")).toBe(false)
+    expect(chromeShows("agents", "settings")).toBe(false)
   })
 
   it("names exactly what a stage change reveals", () => {
@@ -197,11 +203,15 @@ describe("shell chrome by stage", () => {
       "chat-tools",
       "notifications",
     ])
-    expect(chromeRevealed("agents", "complete")).toEqual(["workspace"])
+    expect(chromeRevealed("agents", "complete").sort()).toEqual([
+      "settings",
+      "workspace",
+    ])
     expect(chromeRevealed("chat", "chat")).toEqual([])
     // Skipping setup reveals the rest at once.
     expect(chromeRevealed("chat", "complete").sort()).toEqual([
       "navigation",
+      "settings",
       "sidebar",
       "tools",
       "workspace",

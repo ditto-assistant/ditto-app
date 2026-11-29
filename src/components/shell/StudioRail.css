@@ -1,0 +1,273 @@
+/* The folded desktop sidebar: an icon rail (StudioRail.tsx). It fills the
+   sidebar track (--app-desktop-icon-rail-width, StudioShell.css). Its first
+   48px band belongs to the top-bar sidebar toggle, which floats over it at
+   the rail's centre line, so every control below shares that line. */
+.studio-rail {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  min-height: 0;
+  width: 100%;
+  padding-top: calc(
+    var(--app-desktop-header-height, 48px) + var(--app-desktop-safe-top, 0px)
+  );
+}
+
+.studio-rail__tools,
+.studio-rail__foot {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 4px 0;
+}
+
+.studio-rail__tools {
+  border-bottom: 1px solid var(--app-line);
+  padding-bottom: 8px;
+}
+
+.studio-rail__foot {
+  border-top: 1px solid var(--app-line);
+  padding-block: 8px;
+}
+
+.studio-rail__scroll {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-height: 0;
+  padding: 8px 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.studio-rail__scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* One button size for every rail item, tools and faces alike. */
+.studio-rail__item,
+.studio-rail .launcher__trigger,
+.studio-rail .studio-footer-settings-icon {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  min-height: 40px;
+  border: 0;
+  border-radius: 10px;
+  padding: 0;
+  color: var(--app-muted);
+  background: transparent;
+  cursor: pointer;
+  transition:
+    background var(--app-motion-state, 120ms)
+      var(--app-ease-out-quart, ease-out),
+    box-shadow var(--app-motion-state, 120ms)
+      var(--app-ease-out-quart, ease-out),
+    color var(--app-motion-state, 120ms) var(--app-ease-out-quart, ease-out),
+    border-radius var(--app-motion-state, 120ms)
+      var(--app-ease-out-quart, ease-out);
+}
+.studio-rail__item:hover,
+.studio-rail .launcher__trigger:hover,
+.studio-rail .studio-footer-settings-icon:hover {
+  background: var(--app-studio-hover, var(--app-raised));
+  color: var(--app-ink);
+}
+.studio-rail__item:focus-visible,
+.studio-rail .launcher__trigger:focus-visible,
+.studio-rail .studio-footer-settings-icon:focus-visible,
+.studio-rail .studio-account:focus-visible {
+  outline: 2px solid var(--app-focus, var(--app-action));
+  outline-offset: 1px;
+}
+.studio-rail__item > .brand-icon,
+.studio-rail .launcher__trigger > .brand-icon,
+.studio-rail .studio-footer-settings-icon > .brand-icon {
+  width: 19px;
+  height: 19px;
+}
+
+/* The open agent: unmistakable bold active tile with elevated accent fill,
+   crisp luminous ring, and a prominent edge pill so it reads at a single glance
+   beside a column of faces across every theme and mode. */
+.studio-rail__item[aria-current="page"] {
+  border-radius: 12px;
+  background: color-mix(
+    in oklch,
+    var(--app-studio-accent, var(--app-action)) 26%,
+    var(--app-studio-sidebar, var(--app-raised))
+  );
+  color: var(--app-ink);
+  box-shadow:
+    inset 0 0 0 1.5px
+      color-mix(
+        in oklch,
+        var(--app-studio-accent, var(--app-action)) 85%,
+        transparent
+      ),
+    0 0 0 1px
+      color-mix(
+        in oklch,
+        var(--app-studio-accent, var(--app-action)) 24%,
+        transparent
+      ),
+    0 4px 14px
+      color-mix(
+        in oklch,
+        var(--app-studio-accent, var(--app-action)) 28%,
+        transparent
+      );
+}
+.studio-rail__item[aria-current="page"]:hover {
+  background: color-mix(
+    in oklch,
+    var(--app-studio-accent, var(--app-action)) 32%,
+    var(--app-studio-sidebar, var(--app-raised))
+  );
+}
+.studio-rail__item[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  left: -10px;
+  width: 4px;
+  border-radius: 0 4px 4px 0;
+  background: var(--app-studio-accent, var(--app-action));
+  box-shadow: 0 0 10px
+    color-mix(
+      in oklch,
+      var(--app-studio-accent, var(--app-action)) 55%,
+      transparent
+    );
+}
+
+.studio-rail__agent .agent-avatar {
+  flex: none;
+}
+
+/* Unread and waiting-on-you counts sit on the button's corner, as on the
+   pane's rows: the action colour for unread, the warning colour (and the
+   pane's pulse) when an agent cannot go on without you. */
+.studio-rail__badge {
+  position: absolute;
+  top: -2px;
+  right: -4px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  box-shadow: 0 0 0 2px var(--app-studio-sidebar, var(--app-raised));
+  background: var(--app-action, #4c8dff);
+  color: var(--app-action-ink, #fff);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  line-height: 16px;
+  pointer-events: none;
+}
+.studio-rail__badge[data-kind="needs-you"] {
+  background: var(--app-warning, #f5a524);
+  color: var(--app-warning-ink, #1f1400);
+  animation: bot-live 1.4s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .studio-rail__badge[data-kind="needs-you"] {
+    animation: none;
+  }
+}
+
+.studio-rail__divider {
+  flex: none;
+  width: 24px;
+  height: 1px;
+  margin: 4px 0;
+  background: var(--app-line);
+}
+
+.studio-rail__new-agent {
+  margin-top: 4px;
+  border: 1px dashed var(--app-line);
+}
+
+.studio-rail__end {
+  flex: none;
+  width: 1px;
+  height: 1px;
+}
+
+/* The account menu trigger is the avatar alone on the rail. */
+.studio-rail .studio-account {
+  justify-content: center;
+  width: 40px;
+  min-height: 40px;
+  padding: 0;
+  border-radius: 10px;
+}
+.studio-rail .studio-account > :not(.studio-avatar) {
+  display: none;
+}
+
+/* Settings' sections, icons only, while Settings is open. The panel's
+   collapsed-nav inset would pull them off the rail's centre line. */
+.studio-shell .studio-rail .studio-sidebar-settings-nav.is-collapsed {
+  margin-inline: 0;
+}
+.studio-rail .studio-sidebar-settings-nav {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+}
+.studio-rail .studio-settings-nav-group {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.studio-rail .studio-settings-nav-group + .studio-settings-nav-group {
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--app-line);
+}
+.studio-rail .studio-settings-link {
+  width: 40px;
+  min-height: 40px;
+  border-radius: 10px;
+}
+
+.studio-rail__skeleton {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.studio-rail__skeleton > span {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--app-ink) 8%, transparent);
+}
+
+.studio-rail__tooltip {
+  pointer-events: none;
+}

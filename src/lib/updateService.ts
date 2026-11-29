@@ -6,6 +6,7 @@ import {
 } from "@/lib/draftFlushRegistry"
 import { APP_VERSION as appVersion } from "@/lib/appVersion"
 import { activateWorker } from "@/lib/pwaActivation"
+import { installImageRetry } from "@/lib/retryBrokenImages"
 
 // Configure update check intervals and retry parameters
 const CONFIG = {
@@ -35,6 +36,10 @@ const CONFIG = {
   // Recovery before registration finished: how long the plugin gets to hand
   // over to a waiting worker before the page reloads onto the network build.
   UNREGISTERED_RELOAD_MS: 5000,
+  // How long a broken-build recovery waits for a worker to activate before it
+  // reloads anyway. A requested update has no per-worker deadline: its
+  // ACTIVATION_TIMEOUT_MS covers the whole attempt (see activateWorker).
+  RECOVERY_ACTIVATION_MS: 10_000,
 }
 
 /**
@@ -143,6 +148,8 @@ const UPDATE_ACTIVATION_ERROR =
 let activationAttempt = 0
 let activationTimeout: ReturnType<typeof setTimeout> | undefined
 let reviewActivation: "ready" | "applying" | "error" | undefined
+/** The outgoing worker this page told to drop its fetches, if any. */
+let abandonedWorker: ServiceWorker | undefined
 
 const clearActivationTimeout = (): void => {
   if (activationTimeout !== undefined) clearTimeout(activationTimeout)
@@ -155,6 +162,7 @@ const failActivation = (attempt: number, error?: unknown): void => {
   activationAttempt += 1
   clearActivationTimeout()
   if (error) logger.error("Update activation did not complete", error)
+  resumeAbandonedFetches()
   setApplyError(UPDATE_ACTIVATION_ERROR)
   setApplying(false)
 }
@@ -357,6 +365,39 @@ type ActivationReason = "consent" | "recovery"
  */
 const stateOf = (worker: ServiceWorker): ServiceWorkerState => worker.state
 
+/**
+ * Asks the outgoing worker to drop the fetches it still has open
+ * (public/update-sw.js). Chromium activates the new worker only once the old
+ * one has answered every request in every window, so one slow image used to
+ * hold the update until it failed. What is dropped is asked for again: this
+ * page reloads, and other windows retry their images on `controllerchange`.
+ */
+const abandonOutgoingFetches = (
+  registration: ServiceWorkerRegistration,
+  incoming: ServiceWorker
+): void => {
+  const outgoing = registration.active
+  if (!outgoing || outgoing === incoming) return
+  try {
+    outgoing.postMessage({ type: "DITTO_ABANDON_FETCHES" })
+    abandonedWorker = outgoing
+  } catch (error) {
+    // Best effort: without it the update waits for those fetches instead.
+    logger.warn("Could not ask the outgoing worker to drop its fetches", error)
+  }
+}
+
+/** A failed attempt leaves the old worker in charge; let it fetch again. */
+const resumeAbandonedFetches = (): void => {
+  const worker = abandonedWorker
+  abandonedWorker = undefined
+  try {
+    worker?.postMessage({ type: "DITTO_RESUME_FETCHES" })
+  } catch {
+    // The worker is gone; its refusal window ends on its own anyway.
+  }
+}
+
 /** Resolves once `worker` has finished installing (or was discarded). */
 const waitUntilInstalled = (worker: ServiceWorker): Promise<void> =>
   new Promise((resolve) => {
@@ -392,7 +433,8 @@ const waitUntilInstalled = (worker: ServiceWorker): Promise<void> =>
  * Returns false when there is no newer worker at all.
  */
 const activateNewestWorker = async (
-  registration: ServiceWorkerRegistration
+  registration: ServiceWorkerRegistration,
+  timeoutMs: number | undefined
 ): Promise<boolean> => {
   for (let hop = 0; hop < CONFIG.MAX_WORKER_HOPS; hop++) {
     const worker = registration.waiting ?? registration.installing
@@ -403,9 +445,14 @@ const activateNewestWorker = async (
       // Message THIS worker. The plugin's updateSW(true) messages whatever is
       // `registration.waiting` at call time, which is how a stale reference
       // and a fresh worker got crossed.
-      await activateWorker(worker, async () => {
-        worker.postMessage({ type: "SKIP_WAITING" })
-      })
+      await activateWorker(
+        worker,
+        async () => {
+          worker.postMessage({ type: "SKIP_WAITING" })
+          abandonOutgoingFetches(registration, worker)
+        },
+        timeoutMs
+      )
       return true
     } catch (error) {
       if (stateOf(worker) === "redundant") continue
@@ -463,6 +510,8 @@ export const initUpdateService = () => {
     }
 
     const runningWorker = navigator.serviceWorker?.controller
+    // Normally already installed by bootstrapUpdateService; idempotent.
+    installImageRetry()
     let workerRegistration: ServiceWorkerRegistration | undefined
     // Register service worker with update detection
     const updateSW = registerSW({
@@ -561,6 +610,10 @@ export const initUpdateService = () => {
       // The running build is known to be stale, so "nothing to activate" is
       // not an answer: the page must end up on the current deploy.
       const mustLeave = reason === "recovery" || state.status === "outdated"
+      // A consented attempt is bounded by ACTIVATION_TIMEOUT_MS in
+      // applyUpdate. Recovery has no such timer, so it bounds each wait here.
+      const workerTimeout =
+        reason === "recovery" ? CONFIG.RECOVERY_ACTIVATION_MS : undefined
       const registration = workerRegistration
       if (!registration) {
         // With no worker to take over (none waiting, or no service worker at
@@ -575,13 +628,13 @@ export const initUpdateService = () => {
         await updateSW(true)
         return
       }
-      if (await activateNewestWorker(registration)) {
+      if (await activateNewestWorker(registration, workerTimeout)) {
         reloadIfCurrent()
         return
       }
       // Another client may already have activated the offered worker.
       if (registration.active && registration.active !== runningWorker) {
-        await activateWorker(registration.active, async () => {})
+        await activateWorker(registration.active, async () => {}, workerTimeout)
         reloadIfCurrent()
         return
       }
@@ -590,7 +643,7 @@ export const initUpdateService = () => {
         // browser has not discovered yet. Ask for it once; reload either way,
         // because a page stuck on "Updating…" is the failure being fixed.
         await checkForUpdateOnce(registration)
-        if (await activateNewestWorker(registration)) {
+        if (await activateNewestWorker(registration, workerTimeout)) {
           reloadIfCurrent()
           return
         }
@@ -743,7 +796,12 @@ const activateNow = async (
     if (attempt !== undefined && attempt !== activationAttempt) return
     logger.error("Failed to apply update", error)
     if (attempt !== undefined) failActivation(attempt, error)
-    else window.location.reload()
+    else {
+      // Recovery reloads onto whichever worker is still in charge; it must not
+      // be one still refusing images for an abandoned attempt.
+      resumeAbandonedFetches()
+      window.location.reload()
+    }
   }
 }
 

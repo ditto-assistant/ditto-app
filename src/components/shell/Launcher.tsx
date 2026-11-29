@@ -1,4 +1,4 @@
-import { For, Show } from "solid-js"
+import { createSignal, For, Show } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import type { ChatAgent } from "@/api/chatAgents"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { localServiceName, localServices } from "@/desktop/local-chat-state"
+import { useShellChrome } from "@/components/onboarding/conversationalOnboardingState"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { msg, T, useT } from "@/i18n"
 import {
@@ -21,6 +22,7 @@ import {
 } from "@/lib/shell"
 import AgentAvatar from "./AgentAvatar"
 import { BrandIcon, type IconName } from "./Brand"
+import { useSidebarContextMenus } from "./contextMenus/useSidebarContextMenus"
 import { destinationIcon } from "./MobileNavigation"
 import {
   APP_LABELS,
@@ -50,10 +52,15 @@ export default function Launcher(props: {
   onNavigate?: () => void
   /** Where the menu opens: beside the pane, or below it on a phone. */
   placement?: "bottom-start" | "bottom-end" | "right-start"
+  /** After an app's or client's chats open in the pane: the folded rail
+      unfolds it, since the pane is where they show. */
+  onDrill?: () => void
 }) {
   const t = useT()
   const surfaces = useSurfaceCoordinator()
+  const chrome = useShellChrome()
   const pane = useAgentPaneDirectory()
+  const contextMenus = useSidebarContextMenus()
   const tools = () =>
     TOOL_DESTINATIONS.filter((id) =>
       ALL_DESTINATIONS.some((item) => item.id === id)
@@ -76,6 +83,7 @@ export default function Launcher(props: {
     if (!shouldShowChatHistory(mainSurface()) || mainSurface() === "temporary")
       surfaces.openPrimary("chats")
     setSidebarDrill(next)
+    props.onDrill?.()
   }
   // An inbox made before DITTO-2192 is still titled "MCP Inbox".
   const clientName = (agent: ChatAgent) =>
@@ -86,11 +94,16 @@ export default function Launcher(props: {
   const Cell = (cell: {
     label: string
     onSelect: () => void
+    onContextMenu?: (event: MouseEvent) => void
     icon: () => JSX.Element
     badge?: number
     live?: boolean
   }) => (
-    <DropdownMenuItem class="launcher__cell" onSelect={cell.onSelect}>
+    <DropdownMenuItem
+      class="launcher__cell"
+      onSelect={cell.onSelect}
+      onContextMenu={cell.onContextMenu}
+    >
       <span class="launcher__icon" aria-hidden="true">
         {cell.icon()}
       </span>
@@ -107,8 +120,12 @@ export default function Launcher(props: {
     </DropdownMenuItem>
   )
 
+  const [menuOpen, setMenuOpen] = createSignal(false)
+
   return (
     <DropdownMenu
+      open={menuOpen()}
+      onOpenChange={setMenuOpen}
       modal={false}
       placement={props.placement ?? "bottom-start"}
       gutter={6}
@@ -123,6 +140,15 @@ export default function Launcher(props: {
             : t(msg("Apps, code and tools"))
         }
         title={t(msg("Apps, code and tools"))}
+        onContextMenu={(event: MouseEvent) => {
+          contextMenus.openLauncherContextMenu(event, {
+            unreadApps: pane.unreadApps(),
+            onNavigate: props.onNavigate,
+          })
+          if (event.defaultPrevented) {
+            setMenuOpen(false)
+          }
+        }}
       >
         <BrandIcon name="grid" />
         <Show when={pane.unreadApps() > 0}>
@@ -148,23 +174,43 @@ export default function Launcher(props: {
                   onSelect={() =>
                     drillInto({ kind: "app", provider: app().provider })
                   }
+                  onContextMenu={(event) => {
+                    contextMenus.openAppContextMenu(event, app(), {
+                      onOpen: () =>
+                        drillInto({ kind: "app", provider: app().provider }),
+                      onNavigate: props.onNavigate,
+                    })
+                    if (event.defaultPrevented) {
+                      setMenuOpen(false)
+                    }
+                  }}
                 />
               )}
             </For>
-            <Cell
-              label={t(msg("Connect apps"))}
-              icon={() => <BrandIcon name="plus" size={18} />}
-              onSelect={() => go(() => surfaces.openSettings("apps"))}
-            />
+            {/* Settings stays shut during conversational onboarding. */}
+            <Show when={chrome.shows("settings")}>
+              <Cell
+                label={t(msg("Connect apps"))}
+                icon={() => <BrandIcon name="plus" size={18} />}
+                onSelect={() => go(() => surfaces.openSettings("apps"))}
+              />
+            </Show>
           </div>
         </DropdownMenuGroup>
-        <Show when={window.dittoDesktop?.channels && localServices.length}>
+        <Show
+          when={
+            window.dittoDesktop?.channels &&
+            localServices.some((service) => service !== "discord")
+          }
+        >
           <DropdownMenuGroup class="launcher__group">
             <DropdownMenuLabel class="launcher__heading">
               <T>On this Mac</T>
             </DropdownMenuLabel>
             <div class="launcher__grid">
-              <For each={localServices}>
+              <For
+                each={localServices.filter((service) => service !== "discord")}
+              >
                 {(service) => (
                   <Cell
                     label={t(msg("{{service}} on this Mac"), {

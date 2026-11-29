@@ -16,12 +16,17 @@ import { registerDesktopCapabilities } from "./capabilities"
 import { registerDesktopIdentity } from "./identity/register"
 import { registerComputerLive } from "./computerLive"
 import { registerEdgeNode } from "./edgeNode"
+import { registerEgressTunnel } from "./egressTunnel"
 import { btcliAvailable } from "./btcli"
+import { registerLocalWallet } from "./localWallet"
 import {
   type BrowserSignInHandle,
+  type DittoAuthSignInHandle,
   isBrowserSignInProvider,
   PAIRING_CODE_PATTERN,
+  resolveDesktopAuthOrigin,
   startBrowserSignIn,
+  startDittoAuthSignIn,
 } from "./browserSignIn"
 import {
   appendFileSync,
@@ -285,6 +290,52 @@ registerDesktopCapabilities({
   trustedSender,
   isAppContents: (contents) => desktopAppWebContents.has(contents),
   logError: logDesktopError,
+  getChannelRuntime,
+  approveChannelAction: async (details, signal) => {
+    const focused = BrowserWindow.getFocusedWindow()
+    const window =
+      focused &&
+      !focused.isDestroyed() &&
+      desktopAppWebContents.has(focused.webContents)
+        ? focused
+        : BrowserWindow.getAllWindows().find(
+            (candidate) =>
+              !candidate.isDestroyed() &&
+              desktopAppWebContents.has(candidate.webContents)
+          )
+    if (!window) return "decline"
+    const accountSummary = details.accountLabel
+      ? `${details.accountLabel} (${details.accountId})`
+      : details.accountId
+    const lines = [
+      `Account: ${accountSummary}`,
+      `Channel: ${details.channelId}`,
+      ...(details.replyToId ? [`Replying to: ${details.replyToId}`] : []),
+      "",
+      details.content,
+    ]
+    const serviceLabel =
+      details.service === "discord"
+        ? "Discord"
+        : details.service === "telegram"
+          ? "Telegram"
+          : details.service
+    const result = await dialog.showMessageBox(window, {
+      type: "question",
+      title: `Approve ${serviceLabel} message`,
+      message:
+        details.action === `${details.service}.reply`
+          ? `Allow Ditto to reply to this ${serviceLabel} message?`
+          : `Allow Ditto to send this ${serviceLabel} message?`,
+      detail: lines.join("\n").slice(0, 12000),
+      buttons: ["Deny", "Send message"],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+      signal,
+    })
+    return result.response === 1 ? "accept" : "decline"
+  },
 })
 
 registerComputerLive({
@@ -300,6 +351,22 @@ registerEdgeNode({
   nativeRequire,
   trustedSender,
   isAppContents: (contents) => desktopAppWebContents.has(contents),
+  logError: logDesktopError,
+})
+
+registerEgressTunnel({
+  desktopMainDir,
+  nativeRequire,
+  trustedSender,
+  isAppContents: (contents) => desktopAppWebContents.has(contents),
+  logError: logDesktopError,
+})
+
+// Desktop instant start (DITTO-3077). Registered before any window loads, so
+// its fresh-install answer reads userData as this launch found it.
+registerLocalWallet({
+  trustedSender,
+  isQuitting: () => quitting,
   logError: logDesktopError,
 })
 
@@ -460,6 +527,24 @@ async function openExternalAllowlisted(url: string): Promise<boolean> {
   }
 
   if (recordExternalOpenForSmoke(url)) {
+    return true
+  }
+
+  if (/^discord:\/\//i.test(url)) {
+    const parsed = new URL(url)
+    const web = `https://discord.com${parsed.pathname}`
+    if (
+      !(await Promise.resolve(app.getApplicationNameForProtocol(parsed.href)))
+    ) {
+      await shell.openExternal(web)
+      return true
+    }
+    try {
+      await shell.openExternal(parsed.href)
+    } catch (error) {
+      logDesktopError("Failed to open Discord app link", error)
+      await shell.openExternal(web)
+    }
     return true
   }
 
@@ -730,6 +815,61 @@ ipcMain.handle("desktop:clear-auth-session", async (event) => {
 })
 
 let pendingBrowserSignIn: BrowserSignInHandle | null = null
+let pendingDittoSignIn: DittoAuthSignInHandle | null = null
+
+// Single-button "Sign in with Ditto" runs through auth.heyditto.ai in the
+// default browser so Desktop never duplicates OAuth providers or login forms.
+ipcMain.handle("desktop:ditto-sign-in", async (event, options: unknown) => {
+  if (!trustedSender(event)) return { ok: false, code: "failed" }
+  const request =
+    typeof options === "object" && options !== null
+      ? (options as { pairingCode?: unknown })
+      : {}
+  const { pairingCode } = request
+  if (
+    typeof pairingCode !== "string" ||
+    !PAIRING_CODE_PATTERN.test(pairingCode)
+  ) {
+    return { ok: false, code: "failed" }
+  }
+
+  pendingBrowserSignIn?.cancel()
+  pendingDittoSignIn?.cancel()
+  const authOrigin = resolveDesktopAuthOrigin(
+    desktopAppURL.origin,
+    process.env.DITTO_DESKTOP_AUTH_URL
+  )
+  const handle = startDittoAuthSignIn({
+    authOrigin,
+    pairingCode,
+    openExternal: async (url) => {
+      if (!recordExternalOpenForSmoke(url)) await shell.openExternal(url)
+    },
+  })
+  pendingDittoSignIn = handle
+  const result = await handle.result
+  if (pendingDittoSignIn === handle) pendingDittoSignIn = null
+
+  if (result.ok) {
+    const window = BrowserWindow.fromWebContents(event.sender)
+    if (window && !window.isDestroyed()) {
+      if (window.isMinimized()) window.restore()
+      window.show()
+    }
+    app.focus({ steal: true })
+  } else if (result.code === "failed") {
+    logDesktopError(
+      "Ditto auth.heyditto.ai sign-in in the default browser failed"
+    )
+  }
+  return result
+})
+
+ipcMain.handle("desktop:ditto-sign-in-cancel", (event) => {
+  if (!trustedSender(event)) return { ok: false }
+  pendingDittoSignIn?.cancel()
+  return { ok: true }
+})
 
 // Social sign-in happens in the default browser so it reuses the person's
 // existing provider session; see browserSignIn.ts.
@@ -749,6 +889,7 @@ ipcMain.handle("desktop:browser-sign-in", async (event, options: unknown) => {
   }
 
   pendingBrowserSignIn?.cancel()
+  pendingDittoSignIn?.cancel()
   const handle = startBrowserSignIn({
     appOrigin: desktopAppURL.origin,
     provider,

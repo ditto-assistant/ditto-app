@@ -18,7 +18,11 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphState: () => () => ({ ready: true, kgID: "graph-1" }),
+  useActiveGraphState: () => () => ({
+    ready: true,
+    canWrite: true,
+    kgID: "graph-1",
+  }),
 }))
 vi.mock("@/hooks/useAgentJobs", () => ({
   invalidateAgentJobScope: vi.fn(),

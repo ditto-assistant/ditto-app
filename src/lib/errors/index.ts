@@ -5,6 +5,9 @@ export {
   workflowInvalidReason,
   handleRefusalMessage,
   isExpectedConnectorConflict,
+  isOutOfCreditsErrorCode,
+  isSpendLimitErrorCode,
+  OUT_OF_CREDITS_ERROR_CODES,
   type UserFacingError,
   type UserErrorAction,
 } from "./userFacingError"

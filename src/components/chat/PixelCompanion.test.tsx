@@ -1,0 +1,410 @@
+import { createSignal, flush } from "solid-js"
+import { render, screen } from "@solidjs/testing-library"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  applyChatEmoteEvent,
+  beginDraftEmoteRequest,
+  invalidateDraftEmote,
+  resetChatEmotes,
+} from "@/lib/chatEmote"
+import {
+  announceSidebarBurrow,
+  resetPixelStage,
+  stagedPixelAgentId,
+} from "@/lib/pixelStage"
+import { PixelCompanion } from "./PixelCompanion"
+import { computePixelRenderVals } from "./pixelEngine"
+
+describe("PixelCompanion", () => {
+  beforeEach(() => {
+    resetChatEmotes()
+    resetPixelStage()
+    flush()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it("peeks bashfully on an empty unfocused chat and warms up on focus", () => {
+    const { unmount } = render(() => (
+      <PixelCompanion
+        graphId=""
+        sessionId="main"
+        composerFocused={false}
+        draftText=""
+        isStreaming={false}
+        hasMessages={false}
+      />
+    ))
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-mood",
+      "bashful"
+    )
+    unmount()
+
+    render(() => (
+      <PixelCompanion
+        graphId=""
+        sessionId="main"
+        composerFocused={true}
+        draftText=""
+        isStreaming={false}
+        hasMessages={false}
+      />
+    ))
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-mood",
+      "warm"
+    )
+  })
+
+  it("acts out a minimized live call hosted beside it", () => {
+    const [liveState, setLiveState] = createSignal<
+      "listening" | "speaking" | "tool_calling" | null
+    >("listening")
+    render(() => (
+      <PixelCompanion
+        graphId=""
+        sessionId="main"
+        composerFocused={false}
+        draftText=""
+        isStreaming={false}
+        hasMessages={false}
+        liveState={liveState()}
+      />
+    ))
+    const pixel = screen.getByTestId("pixel-companion")
+    expect(pixel).toHaveAttribute("data-pixel-mood", "curious")
+    setLiveState("speaking")
+    flush()
+    expect(pixel).toHaveAttribute("data-pixel-mood", "chatty")
+    setLiveState("tool_calling")
+    flush()
+    expect(pixel).toHaveAttribute("data-pixel-mood", "thinking")
+    setLiveState(null)
+    flush()
+    expect(pixel).toHaveAttribute("data-pixel-mood", "bashful")
+  })
+
+  it("reacts live to server chat.emote frames streamed over WebSocket", () => {
+    render(() => (
+      <PixelCompanion
+        graphId=""
+        sessionId="main"
+        composerFocused={false}
+        draftText=""
+        isStreaming={true}
+        hasMessages={true}
+      />
+    ))
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-mood",
+      "thinking"
+    )
+
+    applyChatEmoteEvent("main", "", {
+      mood: "determined",
+      phase: "response",
+      confidence: 0.91,
+    })
+    flush()
+
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-mood",
+      "determined"
+    )
+  })
+
+  it("computes 3D projected SVG paths for every key mood including focused book/math", () => {
+    const focused = computePixelRenderVals({
+      mood: "focused",
+      yaw: -14,
+      pitch: 6,
+      size: 112,
+      uid: "test-px",
+      animPhaseSeconds: 1.2,
+    })
+    expect(focused.bookOn).toBe(true)
+    expect(focused.mathBits.length).toBeGreaterThan(0)
+    expect(focused.gridFront.length).toBeGreaterThan(0)
+
+    const cool = computePixelRenderVals({
+      mood: "cool",
+      yaw: 0,
+      pitch: 0,
+      size: 112,
+      uid: "test-px2",
+      animPhaseSeconds: 0.5,
+    })
+    expect(cool.fxFace.length).toBeGreaterThan(0)
+  })
+
+  it("claims the Pixel stage and runs the burrowed -> zooting -> ready handoff on agent switch", () => {
+    vi.useFakeTimers()
+    const [agentKey, setAgentKey] = createSignal("main")
+    const [shape, setShape] = createSignal<"round" | "ears">("round")
+    const [tint, setTint] = createSignal("#5CE1E6")
+
+    const { unmount } = render(() => (
+      <PixelCompanion
+        graphId=""
+        sessionId={agentKey()}
+        agentKey={agentKey()}
+        shape={shape()}
+        tint={tint()}
+        composerFocused={false}
+        draftText=""
+        isStreaming={false}
+        hasMessages={true}
+      />
+    ))
+    expect(stagedPixelAgentId()).toBe("main")
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-stage",
+      "ready"
+    )
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-shape",
+      "round"
+    )
+
+    // Phase 1 ("zup!"): user clicks another agent in the sidebar.
+    announceSidebarBurrow("agent-ops")
+    setAgentKey("agent-ops")
+    setShape("ears")
+    setTint("#F5C451")
+    flush()
+
+    expect(stagedPixelAgentId()).toBe("agent-ops")
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-stage",
+      "burrowed"
+    )
+
+    // Phase 2 ("zoot!"): after the sidebar dive finishes, Pixel springs up
+    // with the newly selected agent's matching head shape.
+    vi.advanceTimersByTime(180)
+    flush()
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-stage",
+      "zooting"
+    )
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-shape",
+      "ears"
+    )
+
+    // Settles back to ready after the spring overshoot completes.
+    vi.advanceTimersByTime(460)
+    flush()
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-stage",
+      "ready"
+    )
+
+    unmount()
+    flush()
+    expect(stagedPixelAgentId()).toBeNull()
+  })
+
+  it("swaps immediately on rapid switches while already burrowed without accumulating full delays", () => {
+    vi.useFakeTimers()
+    const [agentKey, setAgentKey] = createSignal("main")
+    const [shape, setShape] = createSignal<"round" | "ears" | "tall">("round")
+    const [tint, setTint] = createSignal("#5CE1E6")
+
+    render(() => (
+      <PixelCompanion
+        graphId=""
+        sessionId={agentKey()}
+        agentKey={agentKey()}
+        shape={shape()}
+        tint={tint()}
+        composerFocused={false}
+        draftText=""
+        isStreaming={false}
+        hasMessages={true}
+      />
+    ))
+
+    // First click: ducks down while keeping the previous agent's silhouette briefly.
+    announceSidebarBurrow("agent-ops")
+    setAgentKey("agent-ops")
+    setShape("ears")
+    setTint("#F5C451")
+    flush()
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-stage",
+      "burrowed"
+    )
+
+    // Second click 40ms later while still burrowed: swaps immediately to the
+    // newest agent's shape and pops up promptly instead of waiting another 170ms.
+    vi.advanceTimersByTime(40)
+    announceSidebarBurrow("agent-code")
+    setAgentKey("agent-code")
+    setShape("tall")
+    setTint("#5AE89A")
+    flush()
+
+    expect(stagedPixelAgentId()).toBe("agent-code")
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-shape",
+      "tall"
+    )
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-stage",
+      "burrowed"
+    )
+
+    vi.advanceTimersByTime(60)
+    flush()
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-stage",
+      "zooting"
+    )
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-shape",
+      "tall"
+    )
+  })
+
+  it("displays live phase=draft emotes while typing, holds them while draft text stays, and resets when cleared", () => {
+    vi.useFakeTimers()
+    const [draftText, setDraftText] = createSignal("I am feeling really sad")
+    const [focused, setFocused] = createSignal(true)
+
+    render(() => (
+      <PixelCompanion
+        graphId=""
+        sessionId="main"
+        composerFocused={focused()}
+        draftText={draftText()}
+        isStreaming={false}
+        hasMessages={true}
+      />
+    ))
+
+    // Before a draft emote arrives, Pixel leans in curiously while typing.
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-mood",
+      "curious"
+    )
+
+    const seq1 = beginDraftEmoteRequest("", "main")
+    applyChatEmoteEvent(
+      "main",
+      "",
+      { mood: "sad", phase: "draft", confidence: 0.94 },
+      { draftSeq: seq1 }
+    )
+    flush()
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-mood",
+      "sad"
+    )
+
+    // Draft emote does not expire after the 7.5s post-turn hold window while
+    // the unsent draft remains in the composer.
+    vi.advanceTimersByTime(10_000)
+    flush()
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-mood",
+      "sad"
+    )
+
+    // Switching sentiment while typing updates Pixel live (e.g. angry -> stern, motivational -> determined).
+    setDraftText("I am furious that this keeps breaking")
+    const seq2 = beginDraftEmoteRequest("", "main")
+    applyChatEmoteEvent(
+      "main",
+      "",
+      { mood: "stern", phase: "draft", confidence: 0.91 },
+      { draftSeq: seq2 }
+    )
+    flush()
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-mood",
+      "stern"
+    )
+
+    setDraftText("Let's crush this workout and win today!")
+    const seq3 = beginDraftEmoteRequest("", "main")
+    applyChatEmoteEvent(
+      "main",
+      "",
+      { mood: "determined", phase: "draft", confidence: 0.93 },
+      { draftSeq: seq3 }
+    )
+    flush()
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-mood",
+      "determined"
+    )
+
+    // Emptying the composer clears the draft mood back to warm (focused).
+    setDraftText("")
+    invalidateDraftEmote("", "main")
+    flush()
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-mood",
+      "warm"
+    )
+
+    setFocused(false)
+    flush()
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-mood",
+      "happy"
+    )
+  })
+
+  it("re-arms the 7.5s turn hold when a second stream finishes without a new emote seq", () => {
+    vi.useFakeTimers()
+    const [streaming, setStreaming] = createSignal(false)
+
+    render(() => (
+      <PixelCompanion
+        graphId=""
+        sessionId="main"
+        composerFocused={false}
+        draftText=""
+        isStreaming={streaming()}
+        hasMessages={true}
+      />
+    ))
+
+    applyChatEmoteEvent("main", "", { mood: "proud", phase: "response" })
+    flush()
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-mood",
+      "proud"
+    )
+
+    // First turn hold expires after 7.5s.
+    vi.advanceTimersByTime(7600)
+    flush()
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-mood",
+      "happy"
+    )
+
+    // Next stream starts and finishes without emitting a new emote seq -> hold
+    // must still expire after 7.5s rather than staying stuck on "proud".
+    setStreaming(true)
+    flush()
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-mood",
+      "proud"
+    )
+    setStreaming(false)
+    flush()
+    vi.advanceTimersByTime(7600)
+    flush()
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-mood",
+      "happy"
+    )
+  })
+})

@@ -1,6 +1,6 @@
 import { flush } from "solid-js"
 /// <reference lib="dom" />
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
   track: vi.fn(),
   showConfirmationDialog: vi.fn(),
   createKey: vi.fn(),
+  copyTextToClipboard: vi.fn(),
+  toastError: vi.fn(),
   providerData: [] as { providerId: string }[],
 }))
 
@@ -48,6 +50,17 @@ vi.mock("@/lib/brand-icons", () => {
 vi.mock("@/lib/analytics", () => ({
   track: mocks.track,
   ANALYTICS_DOMAIN: "test",
+}))
+
+vi.mock("@/lib/clipboard", () => ({
+  copyTextToClipboard: mocks.copyTextToClipboard,
+}))
+
+vi.mock("@/lib/toast", () => ({
+  toast: {
+    success: vi.fn(),
+    error: mocks.toastError,
+  },
 }))
 
 vi.mock("@/lib/mcpUrls", () => ({
@@ -96,12 +109,74 @@ describe("MCPKeysTabContent", () => {
     vi.clearAllMocks()
     mocks.providerData = []
     mocks.createKey.mockResolvedValue({ key: "ditto_mcp_test_key" })
+    mocks.copyTextToClipboard.mockResolvedValue(true)
+  })
+
+  it("places the primary MCP Server URL hero above the provider setup instructions", () => {
+    renderTab()
+
+    const urlHero = screen.getByTestId("mcp-url-hero")
+    const urlCode = screen.getByTestId("mcp-server-url")
+    const copyButton = screen.getByTestId("mcp-copy-url-button")
+    const setupRegion = screen.getByRole("region", {
+      name: "Setup Instructions",
+    })
+    const claudeButton = screen.getByRole("button", { name: "Claude" })
+
+    expect(urlHero).toBeInTheDocument()
+    expect(urlCode.tagName).toBe("CODE")
+    expect(urlCode).toHaveTextContent("https://api.heyditto.ai/mcp")
+    expect(copyButton).toHaveTextContent("Copy URL")
+
+    // The MCP URL hero must precede Setup Instructions and every provider tab.
+    expect(
+      urlHero.compareDocumentPosition(setupRegion) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(
+      urlHero.compareDocumentPosition(claudeButton) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+  })
+
+  it("copies the MCP URL from the hero button and shows copied feedback", async () => {
+    renderTab()
+
+    const copyButton = screen.getByTestId("mcp-copy-url-button")
+    fireEvent.click(copyButton)
+
+    await waitFor(() => {
+      expect(mocks.copyTextToClipboard).toHaveBeenCalledWith(
+        "https://api.heyditto.ai/mcp"
+      )
+      expect(copyButton).toHaveAttribute("data-copied", "true")
+      expect(copyButton).toHaveTextContent("Copied")
+    })
+    expect(mocks.track).toHaveBeenCalledWith("mcp_keys", {
+      action: "copy",
+      context: "mcp_url",
+    })
+  })
+
+  it("reports a clipboard error when copying the MCP URL fails", async () => {
+    mocks.copyTextToClipboard.mockResolvedValue(false)
+    renderTab()
+
+    const copyButton = screen.getByTestId("mcp-copy-url-button")
+    fireEvent.click(copyButton)
+
+    await waitFor(() => {
+      expect(mocks.toastError).toHaveBeenCalledWith(
+        "Failed to copy to clipboard"
+      )
+    })
+    expect(copyButton).toHaveAttribute("data-copied", "false")
   })
 
   it("renders setup instructions expanded by default on the Claude / Web surface", () => {
     renderTab()
 
-    // Setup card is visible without being toggled open.
+    // Setup instructions are visible without being toggled open.
     expect(screen.getByText("Setup Instructions")).toBeInTheDocument()
 
     // The Claude provider is selected by default, defaulting to its first
@@ -109,11 +184,12 @@ describe("MCPKeysTabContent", () => {
     const webTab = screen.getByRole("button", { name: "Web" })
     expect(webTab).toHaveAttribute("aria-pressed", "true")
 
-    // The Web surface surfaces the MCP URL as a copyable field.
+    // The MCP URL is surfaced prominently in the hero above the providers,
+    // without a redundant copy box inside Claude Web.
     const urlValues = screen
       .getAllByText("https://api.heyditto.ai/mcp")
       .filter((el) => el.tagName === "CODE")
-    expect(urlValues.length).toBeGreaterThan(0)
+    expect(urlValues).toHaveLength(1)
   })
 
   it("switches Claude surfaces via the segmented control", () => {
@@ -291,7 +367,7 @@ describe("MCPKeysTabContent", () => {
     expect(screen.getByText("ditto_mcp_test_key")).toBeInTheDocument()
 
     // It lives in the Manage API Keys card — the container the user acted in —
-    // not the Setup Instructions card at the top of the page.
+    // not the Setup Instructions card.
     let node: HTMLElement | null = banner.parentElement
     while (node && !node.textContent?.includes("Manage API Keys")) {
       node = node.parentElement
@@ -449,12 +525,11 @@ describe("MCPKeysTabContent", () => {
       screen.getByText(/Open ChatGPT Plugins on the web, select \+/)
     ).toBeInTheDocument()
     expect(
-      screen.getByText(/paste the Ditto MCP URL as the Server URL/)
+      screen.getByText(/paste the Ditto MCP URL above as the Server URL/)
     ).toBeInTheDocument()
     expect(
       screen.getByText(/Availability depends on your ChatGPT plan/)
     ).toBeInTheDocument()
-    expect(screen.getByText("Server URL")).toBeInTheDocument()
     const urlValues = screen
       .getAllByText("https://api.heyditto.ai/mcp")
       .filter((el) => el.tagName === "CODE")
