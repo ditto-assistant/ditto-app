@@ -35,6 +35,7 @@
     "ditto-solid-query/require-guarded-jsx-query-data": "error",
     "ditto-solid-query/no-static-accessor-query-key": "error",
     "ditto-solid-query/no-unstable-keyed-show": "error",
+    "ditto-solid-query/no-unsnapshotted-query-signal": "error",
     "sort-imports": [
       "warn",
       {

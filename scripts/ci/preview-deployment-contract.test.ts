@@ -191,7 +191,9 @@ test("deployment and cleanup are gated together, including forks and close event
     const checkouts = build.steps.filter((step) =>
       step.uses?.startsWith("actions/checkout@")
     )
-    assert.equal(checkouts.length, 2)
+    // Third: the trusted default branch again, after the candidate checkout's
+    // clean removed the first, so the secret-holding steps run main's code.
+    assert.equal(checkouts.length, 3)
     // The current trusted default branch supplies transport for old events and
     // v2 targets too. The app itself still builds its exact candidate head.
     assert.equal(
@@ -210,6 +212,25 @@ test("deployment and cleanup are gated together, including forks and close event
     assert.ok(transport > build.steps.indexOf(checkouts[0]))
     assert.ok(transport < build.steps.indexOf(checkouts[1]))
     assert.ok(build.steps[transport].run!.includes("$RUNNER_TEMP/preview-ssh"))
+    // ditto-app is public (DITTO-2431): the steps that hold the preview secret
+    // run the default branch's code from the re-checkout, and PR-head smoke
+    // tests get only this preview's password, in a file.
+    assert.equal(
+      checkouts[2].with!.ref,
+      "${{ github.event.repository.default_branch }}"
+    )
+    assert.equal(checkouts[2].with!.path, ".preview-control")
+    assert.equal(checkouts[2].with!["persist-credentials"], false)
+    const holdsSecret = build.steps.filter((step) =>
+      Object.values(step.env ?? {}).some((value) =>
+        String(value).includes("secrets.PREVIEW_LOGIN_SECRET")
+      )
+    )
+    assert.ok(holdsSecret.length >= 2)
+    for (const step of holdsSecret) {
+      assert.ok(step.run!.startsWith("bun .preview-control/scripts/"))
+      assert.ok(build.steps.indexOf(step) > build.steps.indexOf(checkouts[2]))
+    }
     if (cleanup)
       assert.equal(
         cleanup.steps.find((step) =>

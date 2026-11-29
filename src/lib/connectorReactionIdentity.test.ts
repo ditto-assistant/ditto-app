@@ -1,7 +1,9 @@
 import { expect, it } from "vitest"
 import {
   connectorReactionCanAdd,
+  discordReactionImageUrl,
   groupMeReactionSprite,
+  parseDiscordReactionKey,
   parseGroupMeReactionKey,
 } from "./connectorReactionIdentity"
 
@@ -67,3 +69,41 @@ it.each([
     expect(sprite(-1)).toBeUndefined()
   }
 )
+
+it("parses and validates Discord custom emoji keys", () => {
+  expect(
+    parseDiscordReactionKey("discord:party_parrot:123456789012345678")
+  ).toEqual({
+    name: "party_parrot",
+    id: "123456789012345678",
+    animated: false,
+  })
+  expect(parseDiscordReactionKey("discord:a:wave:123456789012345678")).toEqual({
+    name: "wave",
+    id: "123456789012345678",
+    animated: true,
+  })
+  expect(
+    parseDiscordReactionKey("discord:../bad:123456789012345678")
+  ).toBeUndefined()
+  expect(parseDiscordReactionKey("discord:bad:notanumber")).toBeUndefined()
+
+  expect(
+    discordReactionImageUrl({
+      customEmojiId: "discord:party:123456789012345678",
+    })
+  ).toBe("https://cdn.discordapp.com/emojis/123456789012345678.webp?size=48")
+  expect(
+    discordReactionImageUrl({
+      customEmojiId: "discord:a:party:123456789012345678",
+    })
+  ).toBe("https://cdn.discordapp.com/emojis/123456789012345678.gif?size=48")
+  expect(
+    connectorReactionCanAdd({
+      emoji: "",
+      customEmojiId: "discord:party:123456789012345678",
+      count: 1,
+      byMe: false,
+    })
+  ).toBe(true)
+})

@@ -1,5 +1,3 @@
-import { FLAG_FOLD_THREADS } from "@/api/features"
-import { useFeature } from "@/hooks/useFeatures"
 import { LogOut, Megaphone, Moon, Sun, UserRound } from "lucide-solid"
 import { useAppearance } from "@/components/appearance-provider"
 import { brandPaletteFor, type Theme } from "@/lib/appearance"
@@ -20,7 +18,7 @@ import {
 } from "@/components/ui/tooltip"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { useHasConnectedApps } from "@/hooks/useHasConnectedApps"
-import { AppMark, BrandIcon, Wordmark } from "./Brand"
+import { AppMark, BrandIcon } from "./Brand"
 import TemporaryChatsSidebar from "./TemporaryChatsSidebar"
 import { useProfileIdentity } from "./ProfileMenu"
 import {
@@ -44,16 +42,19 @@ import { useShellChrome } from "@/components/onboarding/conversationalOnboarding
 import { settingsReturnLabel } from "@/lib/settingsReturnLabel"
 import { destinationForSurface, shouldShowChatHistory } from "@/lib/shell"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
-import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { useAuth } from "@/hooks/useAuth"
 import { useStartFeedbackReport } from "@/hooks/useStartFeedbackReport"
 import { msg, T, useT } from "@/i18n"
 import { useStudioSettingsItems } from "./StudioSettingsLayout"
 import StudioSettingsNav from "./StudioSettingsNav"
 import BotSidebar from "./BotSidebar"
+import MobileHomeSearch from "./MobileHomeSearch"
+import { sidebarDrill } from "./agentPane"
 import Launcher from "./Launcher"
 import StudioRail from "./StudioRail"
+import { SidebarSpaceSwitcher } from "./WorkspaceStrip"
 import "./StudioSidebar.css"
+import "./MobileHome.css"
 
 // DITTO-2802: the Files module (and the document editor behind it) loads
 // when the Files panel opens, not with the shell.
@@ -94,78 +95,55 @@ export default function StudioSidebar(props: {
       />
     )
   const t = useT()
-  const threadsFolded = useFeature(FLAG_FOLD_THREADS)
   const surfaces = useSurfaceCoordinator()
-  const navigation = useShellNavigation()
-  const settingsActive = () => mainSurface() === "settings"
   const showChatHistory = () => shouldShowChatHistory(mainSurface())
-  // Home is the new-chat surface with no agent draft pending (Shell's
-  // isContinueHome).
-  const onHome = () => mainSurface() === "new-chat" && !pendingAgentThread()
   const navigate = (action: () => void) => {
     action()
     props.onNavigate?.()
   }
+  const [searchOpen, setSearchOpen] = createSignal(false)
+  // The "Agents" heading (screen readers only) heads the list itself, not an
+  // app's chats or a history drilled into from it.
+  const onAgentsList = () =>
+    showChatHistory() && mainSurface() !== "temporary" && !sidebarDrill()
   return (
-    <div class="studio-sidebar is-mobile">
-      <header class="studio-brand-row">
-        <button
-          class="studio-brand"
-          type="button"
-          aria-label={t(msg("Ditto home"))}
-          onClick={() => navigate(surfaces.openChatDirectory)}
+    <div class="studio-sidebar is-mobile is-mobile-home">
+      {/* Phones have no drawer: this is the home screen (option A inbox).
+          The space you are in heads it, with the launcher and your account
+          beside it; search sits at the bottom, within thumb reach. */}
+      <header class="mobile-home__bar">
+        <Show
+          when={chrome.shows("workspace")}
+          fallback={
+            <button
+              class="studio-brand"
+              type="button"
+              aria-label={t(msg("Ditto home"))}
+              onClick={() => navigate(surfaces.openMainAgent)}
+            >
+              <AppMark size={28} />
+            </button>
+          }
         >
-          <Wordmark label="Ditto" />
-          <AppMark size={28} />
-        </button>
-        <button
-          type="button"
-          class="studio-icon-button"
-          aria-label={t(msg("Search"))}
-          title={t(msg("Search Ditto"))}
-          onClick={navigation.openQuickSearch}
-        >
-          <BrandIcon name="search" />
-        </button>
-        <Launcher onNavigate={props.onNavigate} placement="bottom-end" />
-        <button
-          type="button"
-          class="studio-icon-button studio-sidebar-toggle"
-          aria-label={t(msg("Close app menu"))}
-          onClick={props.onToggle}
-        >
-          {/* The same glyph as the header button that opened the drawer, in
-              the same spot: it is one toggle, not an open and a close. */}
-          <BrandIcon name="sidebar" />
-        </button>
+          <div class="mobile-home__space">
+            <SidebarSpaceSwitcher onNavigate={props.onNavigate} />
+          </div>
+        </Show>
+        <div class="mobile-home__actions">
+          <Launcher onNavigate={props.onNavigate} placement="bottom-end" />
+          <Loading
+            fallback={
+              <div class="studio-account-placeholder" aria-hidden="true" />
+            }
+          >
+            <StudioAccount compact onNavigate={props.onNavigate} />
+          </Loading>
+        </div>
       </header>
-      {/* Inside a chat on a phone the header has no Home control, so the
-          pane is the way back (DITTO-2665). Same action as the wordmark. */}
-      <button
-        type="button"
-        class="studio-create studio-home-entry"
-        aria-label={t(msg("Home"))}
-        aria-current={onHome() ? "page" : undefined}
-        onClick={() => navigate(surfaces.openChatDirectory)}
-      >
-        <BrandIcon name="home" />
-        <span>
-          <T>Home</T>
-        </span>
-      </button>
-      {/* One chat per agent under fold_threads (DITTO-2110). */}
-      <Show when={!threadsFolded()}>
-        <button
-          type="button"
-          class="studio-create"
-          title={t(msg("New chat"))}
-          onClick={() => navigate(() => surfaces.openNewChat())}
-        >
-          <BrandIcon name="chat-plus" />
-          <span>
-            <T>New chat</T>
-          </span>
-        </button>
+      <Show when={onAgentsList()}>
+        <h1 class="sr-only">
+          <T>Agents</T>
+        </h1>
       </Show>
       <div class="studio-sidebar-scroll">
         <Show when={!showChatHistory()}>
@@ -180,33 +158,40 @@ export default function StudioSidebar(props: {
         >
           <Show
             when={mainSurface() === "temporary"}
-            fallback={<BotSidebar onNavigate={props.onNavigate} />}
+            fallback={<BotSidebar mobile onNavigate={props.onNavigate} />}
           >
             <BackToAgents onNavigate={props.onNavigate} />
             <TemporaryChatsSidebar onNavigate={props.onNavigate} />
           </Show>
         </Loading>
-      </div>
-      <footer class="studio-sidebar-footer studio-pane-foot">
         <Show when={chrome.shows("settings")}>
-          <ConnectAppsCard onNavigate={props.onNavigate} />
+          <div class="mobile-home__connect">
+            <ConnectAppsCard onNavigate={props.onNavigate} />
+          </div>
         </Show>
-        <div class="studio-pane-account">
-          <Loading
-            fallback={
-              <div class="studio-account-placeholder" aria-hidden="true" />
-            }
+      </div>
+      <Show when={chrome.shows("navigation")}>
+        <div class="mobile-home__search-dock">
+          <button
+            type="button"
+            class="mobile-home__search"
+            aria-haspopup="dialog"
+            aria-expanded={searchOpen() ? "true" : "false"}
+            onClick={() => setSearchOpen(true)}
           >
-            <StudioAccount onNavigate={props.onNavigate} />
-          </Loading>
-          <Show when={chrome.shows("settings")}>
-            <SettingsButton
-              active={settingsActive()}
-              onNavigate={props.onNavigate}
-            />
-          </Show>
+            <BrandIcon name="search" aria-hidden="true" />
+            <span>
+              <T>Search agents and chats</T>
+            </span>
+          </button>
         </div>
-      </footer>
+      </Show>
+      <Show when={searchOpen()}>
+        <MobileHomeSearch
+          onClose={() => setSearchOpen(false)}
+          onNavigate={props.onNavigate}
+        />
+      </Show>
     </div>
   )
 }
@@ -272,13 +257,25 @@ function StudioDesktopSidebar(props: {
         inert={props.collapsed}
       >
         <header class="studio-panel-head">
-          <h2>{panelTitle()}</h2>
+          {/* Agents live in a space, so the agents pane is headed by the
+              space you are in, and that title is where you change it. */}
+          <Show
+            when={
+              agentsActive() &&
+              destination() !== "friends" &&
+              chrome.shows("workspace")
+            }
+            fallback={<h2>{panelTitle()}</h2>}
+          >
+            <h2 class="sr-only">{panelTitle()}</h2>
+            <SidebarSpaceSwitcher onNavigate={props.onNavigate} />
+          </Show>
           <button
             type="button"
             class="studio-icon-button studio-panel-search"
             aria-label={t(msg("Search"))}
             title={`${t(msg("Search Ditto"))} ${shortcutDisplayParts(keyboardShortcut("quick-search")).join("")}`}
-            onClick={navigation.openQuickSearch}
+            onClick={() => navigation.openQuickSearch()}
           >
             <BrandIcon name="search" />
           </button>
@@ -295,6 +292,15 @@ function StudioDesktopSidebar(props: {
             <BrandIcon name="back" />
             <span>{configurationExitLabel()}</span>
           </button>
+        </Show>
+        <Show
+          when={
+            settingsActive() && !props.collapsed && chrome.shows("workspace")
+          }
+        >
+          <div class="studio-settings-space">
+            <SidebarSpaceSwitcher />
+          </div>
         </Show>
         {/* Folded, the rail carries the sections (one tablist, one set of
             tab ids). */}
@@ -390,6 +396,15 @@ function StudioDesktopSidebar(props: {
       </section>
       <Show when={props.collapsed && props.rail}>
         <StudioRail
+          space={
+            chrome.shows("workspace") ? (
+              <SidebarSpaceSwitcher
+                iconOnly
+                placement="right-start"
+                onNavigate={props.onNavigate}
+              />
+            ) : undefined
+          }
           account={
             <Loading
               fallback={
@@ -548,6 +563,8 @@ function StudioSidebarSettings(props: {
  */
 function StudioAccount(props: {
   collapsed?: boolean
+  /** The phone home's header: just the avatar, its menu dropping down. */
+  compact?: boolean
   onNavigate?: () => void
 }) {
   // Settings stays shut during conversational onboarding (DITTO-2778).
@@ -571,6 +588,12 @@ function StudioAccount(props: {
   // started: a leave guard's prompt, or a cancel, still gets the trigger.
   let focusingComposer = false
   const dark = () => appearance.effectiveTheme() === "dark"
+  // A plain accessor, not a ternary in JSX: Kobalte reads placement inside
+  // its positioning effect, where a compiled memo may not be created.
+  const menuPlacement = () => {
+    if (props.compact) return "bottom-end" as const
+    return props.collapsed ? ("right-end" as const) : ("top-start" as const)
+  }
   const go = (action: () => void) => {
     action()
     props.onNavigate?.()
@@ -580,13 +603,13 @@ function StudioAccount(props: {
       modal={false}
       open={menuOpen()}
       onOpenChange={setMenuOpen}
-      placement={props.collapsed ? "right-end" : "top-start"}
+      placement={menuPlacement()}
       // On the rail the menu clears the rail's edge (40px trigger centred
       // in the 60px rail: 10px to the edge, then the usual 4px).
       gutter={props.collapsed ? 14 : 6}
     >
       <DropdownMenuTrigger
-        class="studio-account"
+        class={props.compact ? "studio-account is-compact" : "studio-account"}
         aria-label={t(msg("Account menu for {{name}}"), {
           name: identity.name(),
         })}

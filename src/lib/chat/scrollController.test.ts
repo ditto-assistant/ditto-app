@@ -381,6 +381,202 @@ describe("Lifted (a send's turn held at the top while its reply grows)", () => {
     controller.toLatest()
     expect(controller.isLifted()).toBe(false)
   })
+
+  it("stays pinned to the latest and releases lift when the viewport shrinks for a mobile keyboard", () => {
+    vi.stubGlobal("innerWidth", 390)
+    const resize = withResizeObserver()
+    const { el, content, state } = feed({ height: 3000, viewport: 600 })
+    const turnHeight = 450
+    latestTurn(content, state, () => turnHeight)
+    const controller = createChatScrollController(el, content)
+    controller.toLatest({ reason: "send" })
+    controller.liftLatest()
+    expect(controller.isLifted()).toBe(true)
+    expect(state.top).toBe(0)
+
+    // Soft keyboard shrinks viewport from 600px to 260px: the latest turn now
+    // exceeds the shorter viewport, but shrinking the viewport must NOT trigger
+    // lift to pull the reader away from the bottom.
+    state.viewport = 260
+    resize()
+
+    expect(controller.isLifted()).toBe(false)
+    expect(state.top).toBe(0)
+    expect(window.__dittoChatScrollWrites?.lift).toBeUndefined()
+    controller.dispose()
+  })
+
+  it("keeps lift active when a desktop window shrinks by >= 80px without a mobile keyboard", () => {
+    vi.stubGlobal("innerWidth", 1280)
+    const resize = withResizeObserver()
+    const { el, content, state } = feed({ height: 3000, viewport: 600 })
+    let turnHeight = 300
+    latestTurn(content, state, () => turnHeight)
+    const controller = createChatScrollController(el, content)
+    controller.toLatest({ reason: "send" })
+    controller.liftLatest()
+
+    turnHeight = 900
+    resize()
+    expect(controller.isLifted()).toBe(true)
+    expect(state.top).toBe(-312)
+
+    // Resizing a desktop browser window must not release lift or snap to latest.
+    state.viewport = 450
+    resize()
+    expect(controller.isLifted()).toBe(true)
+    expect(state.top).toBeLessThanOrEqual(-312)
+    expect(window.__dittoChatScrollWrites?.latest).toBeUndefined()
+    controller.dispose()
+  })
+
+  it("keeps lift active through minor composer/chrome height jitter (<80px) so long replies stay anchored", () => {
+    vi.stubGlobal("innerWidth", 390)
+    const resize = withResizeObserver()
+    const { el, content, state } = feed({ height: 3000, viewport: 600 })
+    let turnHeight = 300
+    latestTurn(content, state, () => turnHeight)
+    const controller = createChatScrollController(el, content)
+    controller.toLatest({ reason: "send" })
+    controller.liftLatest()
+
+    // Small 12px composer/chrome settle after clicking Send must not release lift.
+    state.viewport = 588
+    resize()
+    expect(controller.isLifted()).toBe(true)
+
+    // Reply outgrows viewport: lift still holds prompt at LIFT_TOP_INSET_PX.
+    turnHeight = 900
+    resize()
+    expect(state.top).toBe(-324)
+    expect(window.__dittoChatScrollWrites?.lift).toBe(1)
+    controller.dispose()
+  })
+
+  it("releases an active lift and returns to latest on a keyboard-sized viewport shrink even after holdLift scrolled away from 0", () => {
+    vi.stubGlobal("innerWidth", 390)
+    const resize = withResizeObserver()
+    const { el, content, state } = feed({ height: 3000, viewport: 600 })
+    let turnHeight = 300
+    latestTurn(content, state, () => turnHeight)
+    const controller = createChatScrollController(el, content)
+    controller.toLatest({ reason: "send" })
+    controller.liftLatest()
+
+    // Long reply outgrows viewport, so holdLift moves scrollTop outside
+    // AT_LATEST_TOLERANCE_PX while lift remains active.
+    turnHeight = 900
+    resize()
+    expect(controller.isLifted()).toBe(true)
+    expect(state.top).toBe(-312)
+    expect(controller.metrics().atLatest).toBe(false)
+
+    // Mobile keyboard opens (shrink >= 80px): release lift and return to latest.
+    state.viewport = 260
+    resize()
+    expect(controller.isLifted()).toBe(false)
+    expect(state.top).toBe(0)
+    expect(controller.metrics().atLatest).toBe(true)
+    expect(window.__dittoChatScrollWrites?.latest).toBe(1)
+    controller.dispose()
+  })
+
+  it("accumulates sub-threshold shrink frames for an animated keyboard and resets on growth", () => {
+    vi.stubGlobal("innerWidth", 390)
+    const resize = withResizeObserver()
+    const { el, content, state } = feed({ height: 3000, viewport: 600 })
+    const turnHeight = 450
+    latestTurn(content, state, () => turnHeight)
+    const controller = createChatScrollController(el, content)
+    controller.toLatest({ reason: "send" })
+    controller.liftLatest()
+
+    // Partial sub-threshold shrink (50px), then growth back to 600 resets accumulator.
+    state.viewport = 550
+    resize()
+    expect(controller.isLifted()).toBe(true)
+    state.viewport = 600
+    resize()
+    expect(controller.isLifted()).toBe(true)
+
+    // Another single 50px shrink stays below 80px because growth reset the total.
+    state.viewport = 550
+    resize()
+    expect(controller.isLifted()).toBe(true)
+
+    // Animated keyboard continues shrinking in 30px steps (50 + 30 = 80px >= threshold).
+    state.viewport = 520
+    resize()
+    expect(controller.isLifted()).toBe(false)
+    expect(state.top).toBe(0)
+    expect(window.__dittoChatScrollWrites?.lift).toBeUndefined()
+    controller.dispose()
+  })
+
+  it("does not accumulate spaced-out composer shrink deltas across typing pauses", () => {
+    vi.useFakeTimers()
+    try {
+      vi.stubGlobal("innerWidth", 390)
+      const resize = withResizeObserver()
+      const { el, content, state } = feed({ height: 3000, viewport: 600 })
+      const turnHeight = 450
+      latestTurn(content, state, () => turnHeight)
+      const controller = createChatScrollController(el, content)
+      controller.toLatest({ reason: "send" })
+      controller.liftLatest()
+
+      // First line wrap shrinks feed by 45px, then user pauses 1s before next line.
+      state.viewport = 555
+      resize()
+      expect(controller.isLifted()).toBe(true)
+
+      vi.advanceTimersByTime(1000)
+      state.viewport = 510
+      resize()
+      expect(controller.isLifted()).toBe(true)
+      controller.dispose()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("snaps back to latest when a viewport shrink shifts a near-bottom scrollTop via native anchoring", () => {
+    const resize = withResizeObserver()
+    const { el, content, state } = feed({ height: 3000, viewport: 600 })
+    const controller = createChatScrollController(el, content)
+    // Within AT_LATEST_TOLERANCE_PX (24px): reader is still at latest.
+    state.top = -10
+    el.dispatchEvent(new Event("scroll"))
+    expect(controller.metrics().atLatest).toBe(true)
+
+    // Keyboard opens; Chromium overflow-anchor shifts scrollTop by -Δviewport
+    // and fires scroll before ResizeObserver.
+    state.viewport = 260
+    state.top = -350
+    el.dispatchEvent(new Event("scroll"))
+    resize()
+
+    expect(state.top).toBe(0)
+    expect(controller.metrics().atLatest).toBe(true)
+    expect(window.__dittoChatScrollWrites?.latest).toBe(1)
+    controller.dispose()
+  })
+
+  it("does not jump to latest on viewport shrink when the reader was intentionally scrolled up", () => {
+    const resize = withResizeObserver()
+    const { el, content, state } = feed({ height: 3000, viewport: 600 })
+    const controller = createChatScrollController(el, content)
+    state.top = -500
+    el.dispatchEvent(new Event("scroll"))
+    expect(controller.metrics().atLatest).toBe(false)
+
+    state.viewport = 260
+    resize()
+
+    expect(state.top).toBe(-500)
+    expect(window.__dittoChatScrollWrites?.latest).toBeUndefined()
+    controller.dispose()
+  })
 })
 
 describe("WebKit fallback (no native scroll anchoring)", () => {

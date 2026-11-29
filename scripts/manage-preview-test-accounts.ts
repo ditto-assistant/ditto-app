@@ -1201,7 +1201,6 @@ async function seed() {
     previewURL,
     backendBranch,
     backendSHA,
-    password: accounts[0].password,
     outcomes,
     loginURL,
     rosterSource,
@@ -1227,16 +1226,9 @@ async function seed() {
     }
   }
   if (process.env.GITHUB_STEP_SUMMARY) {
-    // The summary is visible to anyone with Actions access; the comment (or
-    // the artifact) already carries the password, so keep the summary to the
-    // status table.
-    appendFileSync(
-      process.env.GITHUB_STEP_SUMMARY,
-      comment.replace(
-        /```\n[^\n]+\n```/,
-        "```\n(see PR comment or the preview-test-accounts artifact)\n```"
-      ) + "\n"
-    )
+    // The comment carries no password (staff read it in Backroom), so the
+    // summary can repeat it verbatim.
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, comment + "\n")
   }
   const failed = outcomes.filter((o) => o.status === "failed")
   if (failed.length) {

@@ -666,4 +666,39 @@ describe("steps come back as authored", () => {
     expect(result.repairNote).toMatch(/^[A-Z][^.\n]*\.$/)
     expect(result.repairNote.length).toBeLessThanOrEqual(120)
   })
+
+  it("ignores ?kg= for chat-originated creates and scopes by space for manual creates", async () => {
+    const { simulatorSessions } = await import("../mockChatState")
+    const spaceKg = `app_work_${uid}`
+    const chatSessionId = "sim-space-chat-origin-session"
+    simulatorSessions.push({
+      ...simulatorSessions[0]!,
+      id: chatSessionId,
+      kgID: spaceKg,
+    })
+    try {
+      const fromChat = await createRecipe(
+        uid,
+        {
+          ...digest,
+          name: "From space chat",
+          source: { sessionId: chatSessionId, pairIds: [PAIR] },
+        },
+        { kgId: `app_other_${uid}` }
+      )
+      if (fromChat.err) throw fromChat.err
+      expect(fromChat.ok.kgId).toBe(spaceKg)
+
+      const inSpace = await listRecipes(uid, spaceKg)
+      if (inSpace.err) throw inSpace.err
+      expect(inSpace.ok.recipes.map((r) => r.id)).toContain(fromChat.ok.id)
+
+      const inOther = await listRecipes(uid, `app_other_${uid}`)
+      if (inOther.err) throw inOther.err
+      expect(inOther.ok.recipes.map((r) => r.id)).not.toContain(fromChat.ok.id)
+    } finally {
+      const idx = simulatorSessions.findIndex((s) => s.id === chatSessionId)
+      if (idx >= 0) simulatorSessions.splice(idx, 1)
+    }
+  })
 })

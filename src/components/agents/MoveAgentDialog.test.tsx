@@ -1,0 +1,297 @@
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { createSignal, flush } from "solid-js"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
+import type { ChatAgent } from "@/api/chatAgents"
+
+const mocks = vi.hoisted(() => ({
+  mutate: vi.fn(),
+  setActiveGraphAlias: vi.fn(),
+  openMainAgent: vi.fn(),
+  activeThreadId: "agent-1" as string | null,
+  sessions: [{ id: "agent-1", agentId: "agent-1" }] as Array<{
+    id: string
+    agentId?: string
+  }>,
+  graphs: [] as AccessibleKnowledgeGraph[],
+}))
+
+vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
+  useAccessibleKnowledgeGraphs: () => ({
+    isPending: false,
+    isSuccess: true,
+    data: { knowledgeGraphs: mocks.graphs },
+  }),
+}))
+
+vi.mock("@/hooks/useChatAgents", () => ({
+  useMoveChatAgent: () => ({
+    mutate: mocks.mutate,
+    isPending: false,
+  }),
+}))
+
+vi.mock("@/hooks/activeGraphParam", () => ({
+  setActiveGraphAlias: mocks.setActiveGraphAlias,
+}))
+
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({
+    activeThreadId: () => mocks.activeThreadId,
+    sessions: () => mocks.sessions,
+  }),
+}))
+
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => ({
+    openMainAgent: mocks.openMainAgent,
+  }),
+}))
+
+import { MoveAgentDialog, MoveAgentModalHost } from "./MoveAgentDialog"
+import {
+  closeMoveAgentModal,
+  moveAgentTarget,
+  openMoveAgentModal,
+} from "./moveAgentModalState"
+
+const customAgent: ChatAgent = {
+  id: "agent-1",
+  kind: "chat",
+  name: "Researcher",
+  mainThreadId: "agent-1",
+  kgId: "",
+  status: "active",
+  pinned: false,
+  threadCount: 2,
+  lastActivityAt: null,
+  metadata: {},
+  connections: [],
+}
+
+const personalSpace: AccessibleKnowledgeGraph = {
+  alias: "main",
+  kgID: "user_memories_u1",
+  isMain: true,
+  isCompanyMain: false,
+  appID: "",
+  graphSlug: "",
+  mode: "personal",
+  role: "owner",
+  canRead: true,
+  canWrite: true,
+  name: "Personal Space",
+  owned: true,
+}
+
+const workSpace: AccessibleKnowledgeGraph = {
+  alias: "work",
+  kgID: "app_work_u1",
+  isMain: false,
+  isCompanyMain: false,
+  appID: "work",
+  graphSlug: "work",
+  mode: "personal",
+  role: "owner",
+  canRead: true,
+  canWrite: true,
+  name: "Work Space",
+  owned: true,
+}
+
+const readOnlySpace: AccessibleKnowledgeGraph = {
+  alias: "readonly",
+  kgID: "app_ro_u2",
+  isMain: false,
+  isCompanyMain: false,
+  appID: "ro",
+  graphSlug: "ro",
+  mode: "shared",
+  role: "viewer",
+  canRead: true,
+  canWrite: false,
+  name: "Read Only",
+  owned: false,
+}
+
+describe("MoveAgentDialog & MoveAgentModalHost", () => {
+  beforeEach(() => {
+    mocks.graphs = [personalSpace, workSpace, readOnlySpace]
+    mocks.mutate.mockReset()
+    mocks.mutate.mockResolvedValue({
+      agent: { ...customAgent, kgId: workSpace.kgID },
+      moved: {
+        agents: 1,
+        threads: 2,
+        pairs: 4,
+        artifacts: 0,
+        jobs: 0,
+        subjectsMoved: 0,
+        subjectsCloned: 0,
+        endpoints: 0,
+        keys: 0,
+      },
+    })
+    mocks.setActiveGraphAlias.mockReset()
+    mocks.openMainAgent.mockReset()
+    mocks.activeThreadId = "agent-1"
+    mocks.sessions = [{ id: "agent-1", agentId: "agent-1" }]
+    closeMoveAgentModal()
+  })
+
+  afterEach(() => {
+    closeMoveAgentModal()
+  })
+
+  it("lists only writable non-current Spaces and moves the agent on confirm", async () => {
+    const onOpenChange = vi.fn()
+    const onMoved = vi.fn()
+    render(() => (
+      <MoveAgentDialog
+        agent={customAgent}
+        currentKgID=""
+        open
+        onOpenChange={onOpenChange}
+        onMoved={onMoved}
+      />
+    ))
+
+    expect(
+      screen.getByTestId("move-agent-destination-work")
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByTestId("move-agent-destination-main")
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByTestId("move-agent-destination-readonly")
+    ).not.toBeInTheDocument()
+
+    const confirm = screen.getByTestId("move-agent-confirm")
+    expect(confirm).toBeDisabled()
+
+    fireEvent.click(screen.getByTestId("move-agent-destination-work"))
+    flush()
+    expect(confirm).not.toBeDisabled()
+
+    fireEvent.click(confirm)
+    flush()
+    await waitFor(() => expect(mocks.mutate).toHaveBeenCalledOnce())
+    expect(mocks.mutate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agentId: "agent-1",
+        input: { targetKg: "app_work_u1" },
+        kg: undefined,
+        destinationLabel: "Work Space",
+      })
+    )
+    expect(onMoved).toHaveBeenCalledWith(workSpace)
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  it("closes the dialog even if onMoved throws after the move succeeds", async () => {
+    const onOpenChange = vi.fn()
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {})
+    render(() => (
+      <MoveAgentDialog
+        agent={customAgent}
+        currentKgID=""
+        open
+        onOpenChange={onOpenChange}
+        onMoved={() => {
+          throw new Error("boom")
+        }}
+      />
+    ))
+
+    fireEvent.click(screen.getByTestId("move-agent-destination-work"))
+    flush()
+    fireEvent.click(screen.getByTestId("move-agent-confirm"))
+    flush()
+
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+    expect(errorSpy).toHaveBeenCalledWith(
+      "onMoved handler failed",
+      expect.any(Error)
+    )
+    errorSpy.mockRestore()
+  })
+
+  it("resets the selected destination when a mounted controlled dialog reopens", () => {
+    const [open, setOpen] = createSignal(true)
+    render(() => (
+      <MoveAgentDialog
+        agent={customAgent}
+        currentKgID=""
+        open={open()}
+        onOpenChange={setOpen}
+      />
+    ))
+
+    const confirm = screen.getByTestId("move-agent-confirm")
+    expect(confirm).toBeDisabled()
+    fireEvent.click(screen.getByTestId("move-agent-destination-work"))
+    flush()
+    expect(confirm).not.toBeDisabled()
+
+    setOpen(false)
+    flush()
+    setOpen(true)
+    flush()
+    expect(screen.getByTestId("move-agent-confirm")).toBeDisabled()
+  })
+
+  it("navigates back to Main Agent, invokes caller onMoved, and closes when MoveAgentModalHost moves the active chat's agent", async () => {
+    const onMoved = vi.fn()
+    render(() => <MoveAgentModalHost />)
+    openMoveAgentModal(customAgent, "", { onMoved })
+    flush()
+
+    const dest = await screen.findByTestId("move-agent-destination-work")
+    fireEvent.click(dest)
+    flush()
+    fireEvent.click(screen.getByTestId("move-agent-confirm"))
+    flush()
+
+    await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
+    expect(onMoved).toHaveBeenCalledWith(workSpace)
+    expect(moveAgentTarget()).toBeNull()
+  })
+
+  it("still navigates back to Main Agent when a moved secondary child chat has already been removed from sessions() before onMoved runs", async () => {
+    mocks.activeThreadId = "child-chat-99"
+    mocks.sessions = [
+      { id: "agent-1", agentId: "agent-1" },
+      { id: "child-chat-99", agentId: "agent-1" },
+    ]
+    mocks.mutate.mockImplementationOnce(async () => {
+      // Simulate the move mutation's cache refetch pruning moved child chats before onMoved executes.
+      mocks.sessions = []
+      return {
+        agent: { ...customAgent, kgId: workSpace.kgID },
+        moved: {
+          agents: 1,
+          threads: 2,
+          pairs: 4,
+          artifacts: 0,
+          jobs: 0,
+          subjectsMoved: 0,
+          subjectsCloned: 0,
+          endpoints: 0,
+          keys: 0,
+        },
+      }
+    })
+
+    render(() => <MoveAgentModalHost />)
+    openMoveAgentModal(customAgent, "")
+    flush()
+
+    fireEvent.click(await screen.findByTestId("move-agent-destination-work"))
+    flush()
+    fireEvent.click(screen.getByTestId("move-agent-confirm"))
+    flush()
+
+    await waitFor(() => expect(mocks.openMainAgent).toHaveBeenCalledOnce())
+    expect(moveAgentTarget()).toBeNull()
+  })
+})

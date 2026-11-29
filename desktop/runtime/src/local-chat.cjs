@@ -1,0 +1,719 @@
+const { randomUUID } = require("node:crypto")
+const { ENV_KEY_MAP } = require("./local-env.cjs")
+const { startProvider } = require("./code-providers.cjs")
+const { cancelLocalTask } = require("./local-task.cjs")
+
+const MAX_PROMPT_CHARS = 32_000
+const MAX_RESPONSE_CHARS = 200_000
+const MAX_HISTORY_TURNS = 12
+
+const TRUSTED_DITTO_API_HOSTS = new Set([
+  "api.heyditto.ai",
+  "staging-api.heyditto.ai",
+])
+const PREVIEW_API_HOST = /^(pr|be|br)-([1-9][0-9]*)-api\.heyditto\.ai$/
+
+function isTrustedDittoRouterBaseUrl(raw) {
+  if (typeof raw !== "string" || !raw.trim()) return false
+  try {
+    const parsed = new URL(raw)
+    if (parsed.username || parsed.password) return false
+    if (
+      parsed.protocol === "https:" &&
+      (TRUSTED_DITTO_API_HOSTS.has(parsed.hostname) ||
+        PREVIEW_API_HOST.test(parsed.hostname))
+    ) {
+      if (parsed.port && parsed.port !== "443") return false
+      return parsed.pathname === "/v1" || parsed.pathname === "/v1/"
+    }
+    if (
+      parsed.protocol === "http:" &&
+      (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost")
+    ) {
+      return parsed.pathname === "/v1" || parsed.pathname === "/v1/"
+    }
+    return false
+  } catch {
+    return false
+  }
+}
+
+function ensureLocalChatTable(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS local_chat_messages (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL,
+      role TEXT NOT NULL,
+      content TEXT NOT NULL,
+      engine_id TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_local_chat_session
+      ON local_chat_messages (session_id, created_at);
+  `)
+}
+
+function listLocalChatHistory(store, sessionId) {
+  ensureLocalChatTable(store.db)
+  const sessions = store.db
+    .prepare(
+      `SELECT session_id,
+              MIN(created_at) AS started_at,
+              MAX(created_at) AS updated_at,
+              COUNT(*) AS message_count,
+              (SELECT content FROM local_chat_messages m2
+               WHERE m2.session_id = m1.session_id AND m2.role = 'user'
+               ORDER BY m2.created_at ASC LIMIT 1) AS title
+       FROM local_chat_messages m1
+       GROUP BY session_id
+       ORDER BY updated_at DESC
+       LIMIT 30`
+    )
+    .all()
+  const activeSession = sessionId || sessions[0]?.session_id || null
+  const messages = activeSession
+    ? store.db
+        .prepare(
+          `SELECT id, session_id, role, content, engine_id, created_at
+           FROM local_chat_messages
+           WHERE session_id = ?
+           ORDER BY created_at ASC, rowid ASC
+           LIMIT 200`
+        )
+        .all(activeSession)
+    : []
+  return { sessions, activeSession, messages }
+}
+
+function insertLocalChatMessage(store, { id, sessionId, role, content, engineId }) {
+  ensureLocalChatTable(store.db)
+  const createdAt = new Date().toISOString()
+  store.db
+    .prepare(
+      `INSERT INTO local_chat_messages (id, session_id, role, content, engine_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    )
+    .run(id, sessionId, role, content, engineId || "", createdAt)
+  return { id, session_id: sessionId, role, content, engine_id: engineId || "", created_at: createdAt }
+}
+
+async function recallLocalMemories(store, harness, prompt) {
+  const lines = []
+  if (harness) {
+    try {
+      const results = await harness.searchMemories("local", prompt, {
+        limit: 6,
+        minSimilarity: 0.1,
+      })
+      if (Array.isArray(results)) {
+        for (const item of results.slice(0, 6)) {
+          const text = item?.summary || item?.prompt || item?.response || ""
+          if (text) lines.push(`- ${String(text).slice(0, 400)}`)
+        }
+      }
+    } catch {
+      // Fall back cleanly to SQLite keyword index below.
+    }
+  }
+  if (lines.length === 0 && store) {
+    try {
+      const matches = store.search(prompt, 4)
+      for (const match of matches) {
+        const excerpt = String(match.body || "").slice(0, 300)
+        if (excerpt) lines.push(`- [${match.title || match.source}] ${excerpt}`)
+      }
+    } catch {
+      // Ignore search failure on empty DB.
+    }
+  }
+  return lines
+}
+
+async function persistLocalMemory(harness, { sessionId, prompt, response }) {
+  if (!harness || !response.trim()) return
+  try {
+    await harness.saveMemory({
+      userId: "local",
+      sessionId,
+      prompt: prompt.slice(0, 8000),
+      response: response.slice(0, 16000),
+      source: "desktop-local",
+    })
+  } catch {
+    // Non-fatal: chat history is already durably saved in SQLite.
+  }
+}
+
+function buildSystemPrompt(memoryLines) {
+  const base =
+    "You are Ditto running locally on the user's computer. Be concise, direct, and helpful."
+  if (!memoryLines.length) return base
+  return `${base}\n\nRelevant local memories:\n${memoryLines.join("\n")}`
+}
+
+async function streamOpenAICompatible({
+  baseUrl,
+  apiKey,
+  model,
+  messages,
+  signal,
+  onDelta,
+  fetchImpl = fetch,
+  extraHeaders = {},
+}) {
+  const url = `${baseUrl.replace(/\/+$/, "")}/chat/completions`
+  const headers = {
+    "Content-Type": "application/json",
+    Accept: "text/event-stream",
+    ...extraHeaders,
+  }
+  if (apiKey) headers.Authorization = `Bearer ${apiKey}`
+  const response = await fetchImpl(url, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      model,
+      messages,
+      stream: true,
+    }),
+    signal,
+  })
+  if (!response.ok) {
+    const status = response.status
+    await response.body?.cancel?.().catch(() => {})
+    if (status === 401 || status === 403) {
+      throw new Error("The selected provider rejected its API key (HTTP " + status + "). Switch engines or check your key.")
+    }
+    if (status === 402) {
+      throw new Error("Credits exhausted for this provider (HTTP 402). Sign in to Ditto or switch to a local CLI / API key.")
+    }
+    throw new Error(`Provider request failed (HTTP ${status}).`)
+  }
+  if (!response.body) {
+    const data = await response.json().catch(() => null)
+    const text = data?.choices?.[0]?.message?.content || ""
+    if (text) onDelta(text)
+    return text
+  }
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ""
+  let full = ""
+  const processLine = (rawLine) => {
+    const line = rawLine.trim()
+    if (!line.startsWith("data:")) return
+    const payload = line.slice(5).trim()
+    if (!payload || payload === "[DONE]") return
+    let parsed
+    try {
+      parsed = JSON.parse(payload)
+    } catch {
+      return
+    }
+    const delta = parsed?.choices?.[0]?.delta?.content
+    if (typeof delta === "string" && delta) {
+      const chunk = delta.slice(0, Math.max(0, MAX_RESPONSE_CHARS - full.length))
+      if (chunk) {
+        full += chunk
+        onDelta(chunk)
+      }
+    }
+  }
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      const lines = buffer.split("\n")
+      buffer = lines.pop() || ""
+      for (const rawLine of lines) processLine(rawLine)
+    }
+    buffer += decoder.decode()
+    if (buffer.trim()) processLine(buffer)
+  } finally {
+    reader.releaseLock()
+  }
+  return full
+}
+
+async function streamAnthropicMessages({
+  baseUrl,
+  apiKey,
+  model,
+  system,
+  messages,
+  signal,
+  onDelta,
+  fetchImpl = fetch,
+}) {
+  const url = `${baseUrl.replace(/\/+$/, "")}/messages`
+  const response = await fetchImpl(url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "text/event-stream",
+      "x-api-key": apiKey,
+      "anthropic-version": "2023-06-01",
+    },
+    body: JSON.stringify({
+      model,
+      max_tokens: 4096,
+      system,
+      messages,
+      stream: true,
+    }),
+    signal,
+  })
+  if (!response.ok) {
+    const status = response.status
+    await response.body?.cancel?.().catch(() => {})
+    if (status === 401 || status === 403) {
+      throw new Error("ANTHROPIC_API_KEY was rejected (HTTP " + status + "). Check your key or switch engines.")
+    }
+    throw new Error(`Anthropic request failed (HTTP ${status}).`)
+  }
+  if (!response.body) {
+    const data = await response.json().catch(() => null)
+    const text = Array.isArray(data?.content)
+      ? data.content.map((b) => b?.text || "").join("")
+      : ""
+    if (text) onDelta(text)
+    return text
+  }
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ""
+  let full = ""
+  const processLine = (rawLine) => {
+    const line = rawLine.trim()
+    if (!line.startsWith("data:")) return
+    const payload = line.slice(5).trim()
+    if (!payload) return
+    let parsed
+    try {
+      parsed = JSON.parse(payload)
+    } catch {
+      return
+    }
+    if (
+      parsed?.type === "content_block_delta" &&
+      parsed?.delta?.type === "text_delta" &&
+      typeof parsed.delta.text === "string"
+    ) {
+      const chunk = parsed.delta.text.slice(
+        0,
+        Math.max(0, MAX_RESPONSE_CHARS - full.length)
+      )
+      if (chunk) {
+        full += chunk
+        onDelta(chunk)
+      }
+    }
+  }
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      const lines = buffer.split("\n")
+      buffer = lines.pop() || ""
+      for (const rawLine of lines) processLine(rawLine)
+    }
+    buffer += decoder.decode()
+    if (buffer.trim()) processLine(buffer)
+  } finally {
+    reader.releaseLock()
+  }
+  return full
+}
+
+/**
+ * Executes a single local-first chat turn using either:
+ * - Local CLI (`cli:claude` / `cli:codex`),
+ * - Environment API key (`env:<VAR>` read strictly in main process),
+ * - Local Ollama (`ollama:<model>`), or
+ * - Ditto Router `$1` free trial (`free-trial`, backed by silent #4394 wallet).
+ *
+ * Local memories are recalled from Turso (`ditto-harness`) before the turn and
+ * persisted back into Turso + SQLite on completion.
+ */
+class LocalChatController {
+  constructor({
+    emit = () => {},
+    env = process.env,
+    fetchImpl = fetch,
+    startCliProvider = startProvider,
+  } = {}) {
+    this.emit = emit
+    this.env = env
+    this.fetchImpl = fetchImpl
+    this.startCliProvider = startCliProvider
+    this.active = new Map()
+  }
+
+  async send({
+    accountKey,
+    store,
+    harness,
+    workspace,
+    stateDir,
+    sessionId,
+    prompt,
+    engineId,
+    trialSession,
+  }) {
+    if (
+      typeof prompt !== "string" ||
+      !prompt.trim() ||
+      prompt.length > MAX_PROMPT_CHARS
+    ) {
+      throw new Error("Enter a message under 32,000 characters.")
+    }
+    if (typeof engineId !== "string" || !engineId.trim()) {
+      throw new Error("Choose an inference engine.")
+    }
+
+    // Validate engine & credentials before reserving or writing a user message
+    // so invalid requests never leave orphaned user rows in local history.
+    let resolvedEnvSpec = null
+    let resolvedEnvKey = ""
+    let resolvedOllamaModel = ""
+    if (engineId === "cli:claude" || engineId === "cli:codex") {
+      // Validated by startCliProvider below.
+    } else if (engineId.startsWith("env:")) {
+      const envVar = engineId.slice(4)
+      resolvedEnvSpec = ENV_KEY_MAP.get(envVar)
+      if (!resolvedEnvSpec) throw new Error("Unsupported environment API key.")
+      resolvedEnvKey = String(this.env[resolvedEnvSpec.envVar] || "").trim()
+      if (!resolvedEnvKey) {
+        throw new Error(
+          `${resolvedEnvSpec.envVar} is not set in this environment.`
+        )
+      }
+    } else if (engineId.startsWith("ollama:")) {
+      resolvedOllamaModel = engineId.slice(7).trim()
+      if (!resolvedOllamaModel || resolvedOllamaModel.length > 128)
+        throw new Error("Choose an Ollama model.")
+    } else if (engineId === "free-trial") {
+      if (
+        !trialSession ||
+        typeof trialSession !== "object" ||
+        !isTrustedDittoRouterBaseUrl(trialSession.baseUrl) ||
+        typeof trialSession.apiKey !== "string" ||
+        !trialSession.apiKey.startsWith("ditto_inf_") ||
+        typeof trialSession.model !== "string" ||
+        !trialSession.model.trim()
+      ) {
+        throw new Error(
+          "Free trial session is not ready. Retry or switch to a local engine."
+        )
+      }
+    } else {
+      throw new Error("Unsupported local chat engine.")
+    }
+
+    const sid =
+      typeof sessionId === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(sessionId)
+        ? sessionId
+        : randomUUID()
+    const acct =
+      typeof accountKey === "string" && accountKey ? accountKey : "default"
+    const activeKey = `${acct}:${sid}`
+    if (this.active.has(activeKey)) {
+      throw new Error("Wait for the current reply to finish.")
+    }
+
+    const runId = randomUUID()
+    const controller = new AbortController()
+    let cliChild = null
+    let accumulated = ""
+
+    // Reserve the session synchronously before any DB write or awaited recall
+    // so two concurrent sends for the same session can never race.
+    const record = {
+      runId,
+      accountKey: acct,
+      sessionId: sid,
+      cancelled: false,
+      cancel: () => {
+        record.cancelled = true
+        controller.abort()
+        if (cliChild) cancelLocalTask(cliChild)
+      },
+    }
+    this.active.set(activeKey, record)
+
+    let userMsg = null
+    let memoryLines = []
+    try {
+      userMsg = insertLocalChatMessage(store, {
+        id: randomUUID(),
+        sessionId: sid,
+        role: "user",
+        content: prompt.trim(),
+        engineId,
+      })
+
+      const prior = store.db
+        .prepare(
+          `SELECT role, content FROM local_chat_messages
+           WHERE session_id = ?
+           ORDER BY created_at DESC, rowid DESC
+           LIMIT ?`
+        )
+        .all(sid, MAX_HISTORY_TURNS * 2)
+        .reverse()
+
+      memoryLines = await recallLocalMemories(store, harness, prompt)
+      if (record.cancelled) {
+        this.emit({
+          scope: "local-chat",
+          accountKey: acct,
+          type: "cancelled",
+          runId,
+          sessionId: sid,
+        })
+        return {
+          runId,
+          sessionId: sid,
+          userMessage: userMsg,
+          assistantMessage: null,
+          recalledCount: memoryLines.length,
+          cancelled: true,
+        }
+      }
+      const systemPrompt = buildSystemPrompt(memoryLines)
+
+      const emitDelta = (delta) => {
+        accumulated += delta
+        this.emit({
+          scope: "local-chat",
+          accountKey: acct,
+          type: "delta",
+          runId,
+          sessionId: sid,
+          delta,
+        })
+      }
+
+      let finalText = ""
+      if (engineId === "cli:claude" || engineId === "cli:codex") {
+        const provider = engineId.slice(4)
+        const promptWithMemories = memoryLines.length
+          ? `Relevant local memories:\n${memoryLines.join("\n")}\n\nUser: ${prompt.trim()}`
+          : prompt.trim()
+        const resumeKey = `local-chat-resume:${sid}:${provider}`
+        const run = this.startCliProvider(
+          provider,
+          promptWithMemories,
+          workspace,
+          (delta) => emitDelta(delta),
+          {
+            stateDir,
+            sessionId: sid,
+            resumeCursor: store.getSetting(resumeKey, null),
+            onResumeCursor: (cursor) => store.setSetting(resumeKey, cursor),
+          }
+        )
+        cliChild = run.child
+        const outcome = await run.result
+        if (outcome.resumeCursor) {
+          store.setSetting(resumeKey, outcome.resumeCursor)
+        }
+        finalText = outcome.text || accumulated
+      } else if (resolvedEnvSpec) {
+        if (resolvedEnvSpec.wire === "anthropic") {
+          // Coalesce adjacent same-role turns (e.g. after a cancelled/failed
+          // turn) because Anthropic requires alternating user/assistant roles.
+          const coalesced = []
+          for (const m of prior) {
+            const last = coalesced[coalesced.length - 1]
+            if (last && last.role === m.role) {
+              last.content += `\n\n${m.content}`
+            } else {
+              coalesced.push({ role: m.role, content: m.content })
+            }
+          }
+          // Anthropic requires the conversation to begin with a user message.
+          while (coalesced.length > 0 && coalesced[0].role !== "user") {
+            coalesced.shift()
+          }
+          finalText = await streamAnthropicMessages({
+            baseUrl: resolvedEnvSpec.baseUrl,
+            apiKey: resolvedEnvKey,
+            model: resolvedEnvSpec.defaultModel,
+            system: systemPrompt,
+            messages: coalesced,
+            signal: controller.signal,
+            onDelta: emitDelta,
+            fetchImpl: this.fetchImpl,
+          })
+        } else {
+          finalText = await streamOpenAICompatible({
+            baseUrl: resolvedEnvSpec.baseUrl,
+            apiKey: resolvedEnvKey,
+            model: resolvedEnvSpec.defaultModel,
+            messages: [
+              { role: "system", content: systemPrompt },
+              ...prior.map((m) => ({ role: m.role, content: m.content })),
+            ],
+            signal: controller.signal,
+            onDelta: emitDelta,
+            fetchImpl: this.fetchImpl,
+            extraHeaders:
+              resolvedEnvSpec.provider === "openrouter"
+                ? { "HTTP-Referer": "https://heyditto.ai", "X-Title": "Ditto" }
+                : {},
+          })
+        }
+      } else if (resolvedOllamaModel) {
+        finalText = await streamOpenAICompatible({
+          baseUrl: "http://127.0.0.1:11434/v1",
+          apiKey: "ollama",
+          model: resolvedOllamaModel,
+          messages: [
+            { role: "system", content: systemPrompt },
+            ...prior.map((m) => ({ role: m.role, content: m.content })),
+          ],
+          signal: controller.signal,
+          onDelta: emitDelta,
+          fetchImpl: this.fetchImpl,
+        })
+      } else if (engineId === "free-trial") {
+        finalText = await streamOpenAICompatible({
+          baseUrl: trialSession.baseUrl,
+          apiKey: trialSession.apiKey,
+          model: trialSession.model.trim(),
+          messages: [
+            { role: "system", content: systemPrompt },
+            ...prior.map((m) => ({ role: m.role, content: m.content })),
+          ],
+          signal: controller.signal,
+          onDelta: emitDelta,
+          fetchImpl: this.fetchImpl,
+        })
+      }
+
+      if (record.cancelled) {
+        this.emit({
+          scope: "local-chat",
+          accountKey: acct,
+          type: "cancelled",
+          runId,
+          sessionId: sid,
+        })
+        return {
+          runId,
+          sessionId: sid,
+          userMessage: userMsg,
+          assistantMessage: null,
+          recalledCount: memoryLines.length,
+          cancelled: true,
+        }
+      }
+      const assistantContent = finalText.trim()
+      if (!assistantContent) {
+        throw new Error("The selected provider returned an empty reply. Try again or switch engines.")
+      }
+      const assistantMsg = insertLocalChatMessage(store, {
+        id: randomUUID(),
+        sessionId: sid,
+        role: "assistant",
+        content: assistantContent,
+        engineId,
+      })
+      await persistLocalMemory(harness, {
+        sessionId: sid,
+        prompt: prompt.trim(),
+        response: assistantContent,
+      })
+      this.emit({
+        scope: "local-chat",
+        accountKey: acct,
+        type: "done",
+        runId,
+        sessionId: sid,
+        message: assistantMsg,
+        recalledCount: memoryLines.length,
+      })
+      return {
+        runId,
+        sessionId: sid,
+        userMessage: userMsg,
+        assistantMessage: assistantMsg,
+        recalledCount: memoryLines.length,
+      }
+    } catch (error) {
+      if (record.cancelled || controller.signal.aborted) {
+        this.emit({
+          scope: "local-chat",
+          accountKey: acct,
+          type: "cancelled",
+          runId,
+          sessionId: sid,
+        })
+        return {
+          runId,
+          sessionId: sid,
+          userMessage: userMsg,
+          assistantMessage: null,
+          recalledCount: memoryLines.length,
+          cancelled: true,
+        }
+      }
+      // Remove the failed user row so a transient error does not leave an
+      // orphaned prompt that duplicates context on retry.
+      if (userMsg?.id) {
+        try {
+          store.db
+            .prepare(`DELETE FROM local_chat_messages WHERE id = ?`)
+            .run(userMsg.id)
+        } catch {
+          // Best-effort cleanup.
+        }
+      }
+      const message =
+        error instanceof Error ? error.message : "Local chat turn failed."
+      this.emit({
+        scope: "local-chat",
+        accountKey: acct,
+        type: "error",
+        runId,
+        sessionId: sid,
+        message,
+      })
+      throw error
+    } finally {
+      if (this.active.get(activeKey) === record) {
+        this.active.delete(activeKey)
+      }
+    }
+  }
+
+  cancel(sessionId, accountKey) {
+    const acct =
+      typeof accountKey === "string" && accountKey ? accountKey : "default"
+    if (typeof sessionId === "string" && sessionId.trim()) {
+      const key = `${acct}:${sessionId}`
+      const entry = this.active.get(key)
+      if (!entry) return false
+      entry.cancel()
+      return true
+    }
+    let stopped = false
+    for (const entry of this.active.values()) {
+      if (!accountKey || entry.accountKey === acct) {
+        entry.cancel()
+        stopped = true
+      }
+    }
+    return stopped
+  }
+}
+
+module.exports = {
+  LocalChatController,
+  isTrustedDittoRouterBaseUrl,
+  listLocalChatHistory,
+  ensureLocalChatTable,
+}

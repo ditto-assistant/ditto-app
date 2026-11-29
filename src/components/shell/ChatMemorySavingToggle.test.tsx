@@ -314,7 +314,9 @@ describe("ChatMemorySavingToggle account scope", () => {
     renderToggle(telegram(true))
     fireEvent.click(memorySwitch())
     await waitFor(() => expect(mocks.setMemorySaving).toHaveBeenCalledTimes(1))
-    expect(mocks.setMemorySaving.mock.calls[0]?.[2]).toMatchObject({ uid: "user-a" })
+    expect(mocks.setMemorySaving.mock.calls[0]?.[2]).toMatchObject({
+      uid: "user-a",
+    })
     switchAccount("user-b")
     answer(ok(false))
     await waitFor(() => expect(invalidate).toHaveBeenCalled())
@@ -322,7 +324,10 @@ describe("ChatMemorySavingToggle account scope", () => {
     expect(mocks.toastSuccess).not.toHaveBeenCalled()
     // Only the initiating account's cache is marked stale, without a refetch.
     expect(invalidate).toHaveBeenCalledWith(
-      expect.objectContaining({ queryKey: ["sessions", "", "user-a"], refetchType: "none" })
+      expect.objectContaining({
+        queryKey: ["sessions", "", "user-a"],
+        refetchType: "none",
+      })
     )
   })
 

@@ -207,6 +207,24 @@ describe("resource credit usage", () => {
     expect(screen.queryByRole("progressbar", { name: "Spaces" })).toBeNull()
   })
 
+  it("shows saved and active workflows as unlimited, with no progress toward a cap", () => {
+    mocks.snapshot = resourcesFixture({
+      capacities: [
+        { resource: "active_workflow", limit: -1, used: 140, reserved: 0 },
+        { resource: "saved_workflow", limit: -1, used: 260, reserved: 0 },
+      ],
+    })
+    render(() => <ResourceUsageCard />)
+    expect(screen.getByText(/140 \/\s*Unlimited/)).toBeTruthy()
+    expect(screen.getByText(/260 \/\s*Unlimited/)).toBeTruthy()
+    expect(
+      screen.queryByRole("progressbar", { name: "Active workflows" })
+    ).toBeNull()
+    expect(
+      screen.queryByRole("progressbar", { name: "Saved workflows" })
+    ).toBeNull()
+  })
+
   it("hides unavailable allowances without inventing a quota", () => {
     mocks.snapshot = resourcesFixture({
       status: "unavailable",

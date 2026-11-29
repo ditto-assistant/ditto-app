@@ -140,9 +140,7 @@ describe("EmailLinkSent", () => {
     "warns that the link replaces an unconfirmed password (%s)",
     (inboxEvent) => {
       renderSent(async () => 60, inboxEvent)
-      expect(
-        screen.getByText(/the link replaces that password/)
-      ).toBeVisible()
+      expect(screen.getByText(/the link replaces that password/)).toBeVisible()
     }
   )
 
@@ -151,6 +149,23 @@ describe("EmailLinkSent", () => {
     expect(screen.getByRole("status")).not.toHaveTextContent(
       /replaces that password/
     )
+  })
+
+  it("omits the Forgot your password reference when password sign-in is disabled", () => {
+    render(() => (
+      <EmailLinkSent
+        email="pat@gmail.com"
+        onResend={async () => 60}
+        onUseDifferentEmail={() => {}}
+        inboxEvent="login_open_inbox"
+        showPasswordResetHint={false}
+      />
+    ))
+
+    expect(screen.queryByText(/Forgot your password/i)).not.toBeInTheDocument()
+    expect(
+      screen.getByText(/verifies your address automatically/i)
+    ).toBeVisible()
   })
 
   it("stays available when the resend sent nothing", async () => {

@@ -78,10 +78,10 @@ jobs:
           path: artifacts/native-android/
 
   ios-native:
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 40
     env:
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:

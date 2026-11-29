@@ -1,7 +1,10 @@
 import { ArrowRightLeft, GitMerge, MoreHorizontal, Send } from "lucide-solid"
 import { type Component, createMemo, createSignal, Show } from "solid-js"
 import type { ChatAgent } from "@/api/chatAgents"
-import { mergeCandidates } from "@/components/agents/agentMoveMerge"
+import {
+  canMoveChatAgent,
+  mergeCandidates,
+} from "@/components/agents/agentMoveMerge"
 import MergeAgentsDialog from "@/components/agents/MergeAgentsDialog"
 import MoveAgentDialog from "@/components/agents/MoveAgentDialog"
 import TransferAgentDialog from "@/components/agents/TransferAgentDialog"
@@ -16,7 +19,6 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { MAIN_AGENT_ID } from "@/components/threads/agentFolders"
 import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 
@@ -47,8 +49,7 @@ export const AgentActionsMenu: Component<{
 }> = (props) => {
   const t = useT()
   const [dialog, setDialog] = createSignal<AgentDialog | null>(null)
-  const agent = () =>
-    props.agent && props.agent.id !== MAIN_AGENT_ID ? props.agent : undefined
+  const agent = () => (canMoveChatAgent(props.agent) ? props.agent : undefined)
   const candidates = createMemo(() => {
     // Sorting every agent for every closed row magnifies sidebar updates.
     // The merge dialog is the only consumer of these candidates.

@@ -1,0 +1,48 @@
+import { createSignal, flush } from "solid-js"
+import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { describe, expect, it, vi } from "vitest"
+import CloudComputerRow from "./CloudComputerRow"
+
+const mocks = vi.hoisted(() => ({
+  browserOpen: vi.fn(() => false),
+  requestBrowser: vi.fn(),
+}))
+
+vi.mock("@/hooks/useHomeScreen", () => ({
+  browserOpen: () => mocks.browserOpen(),
+  requestBrowser: (...args: unknown[]) => mocks.requestBrowser(...args),
+}))
+
+describe("CloudComputerRow", () => {
+  it("opens the person's cloud computer from chat details and steps aside", async () => {
+    const onOpen = vi.fn()
+    render(() => <CloudComputerRow onOpen={onOpen} />)
+
+    const row = screen.getByRole("region", { name: "Cloud computer" })
+    expect(row).toHaveTextContent("Watch Ditto work, or take control")
+    const open = screen.getByRole("button", { name: "Open" })
+    // The hint, not the row's own title, describes the button.
+    expect(open).toHaveAccessibleDescription(
+      "Watch Ditto work, or take control"
+    )
+    await fireEvent.click(open)
+
+    // No session argument: the backend resumes the person's own computer.
+    expect(mocks.requestBrowser).toHaveBeenCalledWith()
+    expect(onOpen).toHaveBeenCalledOnce()
+  })
+
+  it("says the computer is already open in its window", () => {
+    const [open, setOpen] = createSignal(false)
+    mocks.browserOpen.mockImplementation(open)
+    render(() => <CloudComputerRow />)
+    expect(screen.getByRole("button", { name: "Open" })).toBeVisible()
+
+    setOpen(true)
+    flush()
+    expect(screen.getByRole("button", { name: "Show" })).toBeVisible()
+    expect(
+      screen.getByRole("region", { name: "Cloud computer" })
+    ).toHaveTextContent("Open in a window")
+  })
+})

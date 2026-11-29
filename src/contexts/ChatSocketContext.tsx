@@ -53,19 +53,25 @@ import type { ChatSidebarList } from "@/api/chatSidebar"
 import type { ConnectorMessagesPage } from "@/api/connectors"
 import type { Session } from "@/api/sessions"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
-import { msg, useT } from "@/i18n"
 import {
+  ACCOUNT_MERGE_REQUESTS_KEY,
+  invalidateAfterAccountMerge,
+  isPostMoveMergeState,
+} from "@/hooks/useAccountMerge"
+import { msg, type TranslateFn, useT } from "@/i18n"
+import {
+  errorPrimaryAction,
   fileErrorNotification,
+  isOutOfCreditsErrorCode,
   notifyError,
   toUserFacingError,
 } from "@/lib/errors"
+import { requestSettings } from "@/hooks/useHomeScreen"
+import { openProviderKeys } from "@/lib/providerKeys"
+import { toggleNotificationsPopover } from "@/components/notifications/notificationList"
 import { useAuth } from "@/hooks/useAuth"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { handleNotificationEvent } from "@/hooks/useNotifications"
-import {
-  handleCompactionStatusEvent,
-  resetLiveCompaction,
-} from "@/hooks/useThreadCompaction"
 import { useThreads } from "@/hooks/useThreads"
 import {
   activeThreadChatTopicForGraph,
@@ -76,6 +82,7 @@ import {
   connectorMessageEventUpdates,
   connectorTypingEventNotices,
   createQueryInvalidationQueue,
+  eventGraphID,
   finalizedEventScope,
   invalidateConnectorQuery,
   isPairFinalizedEvent,
@@ -86,6 +93,7 @@ import {
   planStreamEvent,
   type QueueSnapshotPatch,
   SESSIONS_HEAD_REFRESH,
+  streamSessionIDForEvent,
   workflowSuggestionFromChatEvent,
 } from "@/lib/chatSocketBridge"
 import {
@@ -99,6 +107,14 @@ import { recordConnectorTyping } from "@/lib/connectorTyping"
 import { shouldToastFailedMessage } from "@/lib/chatTimeline"
 import { wasTurnStopRequested } from "@/lib/stopRequestedTurns"
 import { announceStrongestModel } from "@/lib/strongestModelNotice"
+import { applyChatEmoteEvent, notifyMemoryOrbPulse } from "@/lib/chatEmote"
+import {
+  applyChatProgressEvent,
+  beginChatProgressTurn,
+  clearChatProgress,
+  pauseChatProgressForContent,
+} from "@/lib/chatProgress"
+import { recordBackgroundTaskStatus } from "@/lib/backgroundTaskStatus"
 import { activeCodeThreadId, codeThreadJobId } from "@/lib/codeThreads"
 import type { JSX } from "@solidjs/web"
 
@@ -134,6 +150,122 @@ export function useChatSocket(): ChatSocketContextValue {
 
 interface ChatSocketProviderProps {
   children: JSX.Element
+}
+
+/**
+ * Surface a live durable message failure (toast + notification drawer) and
+ * deduplicate user/thread-topic deliveries and history replays per failure
+ * attempt (`messageID`, `failedAt`, `revision`).
+ *
+ * Keying by failure attempt rather than clearing state on `queued`/`running`
+ * ensures replayed progress frames can never re-arm an already-surfaced
+ * failure while a genuinely new retry attempt (new `failedAt`/`revision`)
+ * still surfaces a fresh toast if it fails again.
+ */
+export function surfaceFailedMessageEvent(
+  event: ChatSocketEvent,
+  uid: string,
+  failedMessageToasts: Set<string>,
+  t: TranslateFn
+): void {
+  if (!shouldToastFailedMessage(event, uid)) return
+  const messageID = event.messageID || event.id || event.clientMessageID
+  if (!messageID) return
+  const dedupKey = `${messageID}:${event.failedAt ?? ""}:${event.revision ?? 0}`
+  if (failedMessageToasts.has(dedupKey)) return
+  failedMessageToasts.add(dedupKey)
+  const failure = toUserFacingError(
+    { code: event.code ?? "generation_failed", ref: event.ref },
+    t
+  )
+  const title = t(msg("Message not sent"))
+  const openBilling = () => {
+    toggleNotificationsPopover(false)
+    requestSettings("usage")
+  }
+  const openKeys = () => {
+    toggleNotificationsPopover(false)
+    openProviderKeys()
+  }
+  if (isOutOfCreditsErrorCode(event.code)) {
+    const addCreditsLabel = t(msg("Add credits"))
+    const connectKeyLabel = t(msg("Connect API key"))
+    toast.error(title, {
+      description: failure.message,
+      duration: 10_000,
+      action: { label: addCreditsLabel, onClick: openBilling },
+      cancel: { label: connectKeyLabel, onClick: openKeys },
+    })
+    fileErrorNotification(
+      { ...failure, title },
+      {
+        where: "Chat",
+        actions: [
+          { id: "add_credits", label: addCreditsLabel, role: "primary" },
+          {
+            id: "connect_api_key",
+            label: connectKeyLabel,
+            role: "secondary",
+          },
+        ],
+        runtime: {
+          actions: {
+            add_credits: openBilling,
+            connect_api_key: openKeys,
+          },
+        },
+      }
+    )
+    return
+  }
+  if (
+    event.code === "provider_insufficient_credits" ||
+    event.code === "provider_authentication_failed"
+  ) {
+    const manageKeysLabel = t(msg("Manage API keys"))
+    const notificationFailure =
+      event.code === "provider_insufficient_credits"
+        ? {
+            ...failure,
+            message: t(
+              msg(
+                "Your selected AI provider is out of credits. Add provider credits, switch models, or remove your API key to use Ditto billing. Your message is saved."
+              )
+            ),
+          }
+        : failure
+    toast.error(title, {
+      description: notificationFailure.message,
+      duration: 10_000,
+      action: { label: manageKeysLabel, onClick: openKeys },
+    })
+    fileErrorNotification(
+      { ...notificationFailure, title },
+      {
+        where: "Chat",
+        actions: [
+          { id: "manage_keys", label: manageKeysLabel, role: "primary" },
+        ],
+        runtime: {
+          actions: {
+            manage_keys: openKeys,
+          },
+        },
+      }
+    )
+    return
+  }
+  const primary =
+    failure.action && failure.action !== "retry" && failure.action !== "wait"
+      ? errorPrimaryAction(failure, t, { where: "Chat" })
+      : undefined
+  toast.error(title, {
+    description: failure.message,
+    duration: 10_000,
+    ...(primary ? { action: primary } : {}),
+  })
+  // The toast is brief; the drawer keeps it, with its reference.
+  fileErrorNotification({ ...failure, title }, { where: "Chat" })
 }
 
 /**
@@ -213,6 +345,36 @@ export function applyConnectorRealtimeEvent(
   }
   if (event.topic !== userTopic(uid)) return false
   publishConnectorProjectionUpdated()
+  return true
+}
+
+/**
+ * Apply account-merge realtime frames on the user's own topic (DITTO-3163).
+ * Pending requests, approvals, stage advances, cancellations and failures
+ * refresh the active Merge requests query immediately without a manual reload;
+ * once data has moved (stage === "data_moved") or the merge completes, all
+ * target-account caches (Spaces, memories, files, credits) invalidate too.
+ */
+export function applyAccountMergeRealtimeEvent(
+  event: ChatSocketEvent,
+  uid: string,
+  queryClient: Pick<QueryClient, "invalidateQueries">
+): boolean {
+  if (event.type !== "account_merge.updated") return false
+  if (event.topic !== userTopic(uid)) return false
+  const payload =
+    event.data && typeof event.data === "object" && !Array.isArray(event.data)
+      ? (event.data as Record<string, unknown>)
+      : undefined
+  const status = typeof payload?.status === "string" ? payload.status : ""
+  const stage = typeof payload?.stage === "string" ? payload.stage : ""
+  if (isPostMoveMergeState(status, stage)) {
+    void invalidateAfterAccountMerge(queryClient as QueryClient)
+  } else {
+    void queryClient.invalidateQueries({
+      queryKey: [ACCOUNT_MERGE_REQUESTS_KEY],
+    })
+  }
   return true
 }
 
@@ -414,27 +576,10 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
   }
 
   function surfaceFailedMessage(event: ChatSocketEvent, uid: string) {
-    if (!shouldToastFailedMessage(event, uid)) return
-    const messageID = event.messageID || event.id || event.clientMessageID
-    if (!messageID || failedMessageToasts.has(messageID)) return
-    failedMessageToasts.add(messageID)
-    const failure = toUserFacingError(
-      { code: event.code ?? "generation_failed", ref: event.ref },
-      t
-    )
-    toast.error(t(msg("Message not sent")), {
-      description: failure.message,
-      duration: 10_000,
-    })
-    // The toast is brief; the drawer keeps it, with its reference.
-    fileErrorNotification(
-      { ...failure, title: t(msg("Message not sent")) },
-      { where: "Chat" }
-    )
+    surfaceFailedMessageEvent(event, uid, failedMessageToasts, t)
   }
 
   function teardownClient() {
-    resetLiveCompaction()
     disposeStatus?.()
     disposeStatus = null
     disposeEvents?.()
@@ -475,12 +620,6 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         // Mirror open/closed health to the module-level signal so background
         // pollers can back off while the socket delivers realtime updates.
         publishChatSocketConnected(nextStatus === "open")
-        if (nextStatus === "open") {
-          void queryClient.invalidateQueries({
-            queryKey: ["threadCompactions", "scope-v2"],
-            predicate: (query) => query.queryKey.at(-1) === uid,
-          })
-        }
       })
       disposeEvents = next.onEvent((event) => {
         // Socket callbacks run outside any reactive scope; these reads are
@@ -508,12 +647,26 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           handleNotificationEvent(event, activeThreadId() ?? MAIN_SESSION_ID)
           return
         }
-        // Background thread compaction progress (pending → running → completed |
-        // skipped | failed) rides the user topic; the hook owns the live
-        // indicator store and, on completion, the summary cache write.
+        // Compaction is an internal backend detail; ignore status frames silently.
         if (event.type === "compaction.status") {
-          if (auth.user()?.uid !== uid) return
-          handleCompactionStatusEvent(event, uid)
+          return
+        }
+        // Subtle thread-level indicator while Ditto has work running in the
+        // background for this conversation (DITTO-3155).
+        if (event.type === "background.task.status") {
+          const sessionID =
+            streamSessionIDForEvent(event) || event.threadID || event.agentID
+          if (sessionID) {
+            recordBackgroundTaskStatus(
+              sessionID,
+              eventGraphID(event),
+              event.data
+            )
+          }
+          return
+        }
+
+        if (applyAccountMergeRealtimeEvent(event, uid, queryClient)) {
           return
         }
 
@@ -527,7 +680,14 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         const ownUserSubscriptionReady =
           event.type === "subscribed" && event.topic === userTopic(uid)
         if (ownUserSubscriptionReady && connectorUserTopicHydrated) return
-        if (ownUserSubscriptionReady) connectorUserTopicHydrated = true
+        if (ownUserSubscriptionReady) {
+          connectorUserTopicHydrated = true
+          // Catch up any merge request created or updated while disconnected.
+          void queryClient.invalidateQueries({
+            queryKey: [ACCOUNT_MERGE_REQUESTS_KEY],
+            refetchType: "active",
+          })
+        }
 
         // Connector events have their own serialized invalidation queue. Do not
         // route their sessions refresh through the 1.5s queued-turn debounce:
@@ -620,8 +780,41 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         // The worker only marks a row completed after PromptV2 persisted the
         // conversation pair, so a matching live slot can safely hydrate from the
         // feed now. Keep the synthetic row visible until that refetch succeeds.
+        const progressTurnKeys = (
+          ev: {
+            streamID?: string
+            turnID?: string
+            clientMessageID?: string
+            messageID?: string
+            id?: string
+          },
+          identity?: {
+            streamID?: string
+            turnID?: string
+          }
+        ) => {
+          const keys = [
+            identity?.streamID,
+            ev.streamID,
+            identity?.turnID,
+            ev.turnID,
+            ev.clientMessageID,
+            ev.messageID,
+            ev.id,
+          ].filter((value): value is string => Boolean(value))
+          return keys.length > 0 ? keys : undefined
+        }
+
         if (event.type === "message" && event.status === "completed") {
           const sessionID = event.agentID || event.threadID
+          const progressSessionID = streamSessionIDForEvent(event) || sessionID
+          const completedTurnKeys = progressTurnKeys(event)
+          if (progressSessionID) {
+            clearChatProgress(progressSessionID, event.graphID, {
+              suppressUntilStart: true,
+              turnKey: completedTurnKeys,
+            })
+          }
           if (sessionID) {
             conversation.confirmRemoteStreamCompletion(
               sessionID,
@@ -637,6 +830,14 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           // Canceled or failed before its turn streamed: no stream terminal
           // will come for the placeholder its send opened.
           const sessionID = event.agentID || event.threadID
+          const progressSessionID = streamSessionIDForEvent(event) || sessionID
+          const terminalTurnKeys = progressTurnKeys(event)
+          if (progressSessionID) {
+            clearChatProgress(progressSessionID, event.graphID, {
+              suppressUntilStart: true,
+              turnKey: terminalTurnKeys,
+            })
+          }
           if (sessionID) {
             conversation.settleUnstartedRemoteStream(
               sessionID,
@@ -656,6 +857,21 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           }
         }
 
+        // Realtime Pixel emote frames classified by Jev on the backend stream
+        // on the thread/userstream topics. Always apply them (even on local
+        // turns) so Pixel reacts immediately without waiting for SSE fallback.
+        if (event.type === "chat.emote") {
+          const emoteSessionID =
+            event.threadID ||
+            event.agentID ||
+            activeThreadId() ||
+            MAIN_SESSION_ID
+          applyChatEmoteEvent(emoteSessionID, event.graphID, event.data, {
+            draftSeq: event.seq || undefined,
+          })
+          return
+        }
+
         // 2. Stream frames → per-thread streaming store. Suppress echoes of THIS
         // device's own in-flight turn (the local optimistic/finalize path owns
         // them); render a REMOTE stream LIVE on the thread the user is viewing;
@@ -672,7 +888,13 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         if (streamPlan.kind === "stream") {
           // Live token rendering for a queued turn on the active thread. The WS
           // stream mirrors the SSE surface, including visible reasoning deltas.
+          const turnKey = progressTurnKeys(event, streamPlan.identity)
           if (streamPlan.phase === "start") {
+            beginChatProgressTurn(
+              streamPlan.sessionId,
+              streamPlan.graphId,
+              turnKey
+            )
             conversation.startRemoteStream(
               streamPlan.sessionId,
               streamPlan.content,
@@ -681,6 +903,13 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
               streamPlan.input
             )
           } else if (streamPlan.phase === "content") {
+            if (streamPlan.content.trim().length > 0) {
+              pauseChatProgressForContent(
+                streamPlan.sessionId,
+                streamPlan.graphId,
+                turnKey
+              )
+            }
             conversation.appendRemoteStream(
               streamPlan.sessionId,
               streamPlan.content,
@@ -695,11 +924,25 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
               streamPlan.identity
             )
           } else if (streamPlan.phase === "seed-memories") {
+            notifyMemoryOrbPulse(streamPlan.graphId, streamPlan.sessionId)
             conversation.addRemoteSeedMemories(
               streamPlan.sessionId,
               streamPlan.data,
               streamPlan.graphId,
               streamPlan.identity
+            )
+          } else if (streamPlan.phase === "chat-emote") {
+            applyChatEmoteEvent(
+              streamPlan.sessionId,
+              streamPlan.graphId,
+              streamPlan.data
+            )
+          } else if (streamPlan.phase === "chat-progress") {
+            applyChatProgressEvent(
+              streamPlan.sessionId,
+              streamPlan.graphId,
+              streamPlan.data,
+              turnKey
             )
           } else if (streamPlan.phase === "prompt-moderation") {
             conversation.flagRemoteInputForAndroidModeration(
@@ -790,6 +1033,10 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           return
         }
         if (streamPlan.kind === "rehydrate") {
+          clearChatProgress(streamPlan.sessionId, streamPlan.graphId, {
+            suppressUntilStart: true,
+            turnKey: progressTurnKeys(event, streamPlan.identity),
+          })
           // Clear any live slot we were rendering for this session so the
           // refetched durable pair replaces the stream with no ghost/dupe (no-op
           // for a background session that never had a live slot).

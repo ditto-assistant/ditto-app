@@ -6,11 +6,20 @@ import {
   untrack,
 } from "solid-js"
 import { FLAG_INBOX_FIRST_SETUP } from "@/api/features"
-import type { OnboardingStepResolution } from "@/api/onboardingProfile"
+import {
+  ENCRYPTION_OFFER,
+  postOnboardingNotification,
+} from "@/api/onboardingNotifications"
+import {
+  type OnboardingStepResolution,
+  patchOnboardingProfile,
+} from "@/api/onboardingProfile"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
+import { useOptionalConversationHistory } from "@/hooks/useConversationHistory"
 import { useFeature } from "@/hooks/useFeatures"
 import { usePatchOnboardingProfile } from "@/hooks/useOnboardingProfile"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { forgetLanding, readLanding } from "@/lib/landingNote"
 import { onboardingStage } from "@/lib/onboardingStage"
 import { clearOnboardingReturn } from "@/lib/onboardingReturn"
 import { onPromptSent } from "@/lib/promptSent"
@@ -26,7 +35,15 @@ import {
   setConversationalOnboarding,
   useProviderKeysInSetup,
 } from "./conversationalOnboardingState"
-import { inboxFirstSetupAnswered, SUGGEST_AGENTS_FLAG } from "./inboxFirstSteps"
+import {
+  inboxFirstSetupAnswered,
+  needsEncryptionOffer,
+} from "./inboxFirstSteps"
+import { reportSetupWrite } from "./reportSetupWrite"
+import { claimSetupFollowUp } from "./setupFollowUp"
+
+/** Waits between tries to send the landing context. */
+const LANDING_RETRY_MS = [2_000, 10_000, 30_000] as const
 
 /**
  * Runs conversational onboarding for the account OnboardingGate met in
@@ -59,10 +76,10 @@ export default function ConversationalOnboardingController(props: {
   const t = useT()
   const surfaces = useSurfaceCoordinator()
   const patch = usePatchOnboardingProfile()
+  const conversation = useOptionalConversationHistory()
   const aiConsent = useAIDataConsent()
   // The setup chat (and its keys card) ships behind its flag.
   const inboxFirst = useFeature(FLAG_INBOX_FIRST_SETUP)
-  const agentsOffered = useFeature(SUGGEST_AGENTS_FLAG)
 
   // Fixed for this mount: the gate decides once.
   const reconsent = untrack(() => props.mode) === "reconsent"
@@ -146,6 +163,47 @@ export default function ConversationalOnboardingController(props: {
   // Unmounting (sign-out, account switch) is not setup ending.
   onCleanup(() => setConversationalOnboarding(null, { teardown: true }))
 
+  // The landing context this account signed up from, noted by /onboarding
+  // (DITTO-3132): sent once both consents are on record. Not through the
+  // profile mutation, whose response would replace the cached record and
+  // could undo a step written at the same moment. A failed send is retried
+  // a few times while setup is open, and keeps the note for the next visit.
+  let landingSent = false
+  let landingRetry: ReturnType<typeof setTimeout> | undefined
+  let landingMounted = true
+  onCleanup(() => {
+    landingMounted = false
+    clearTimeout(landingRetry)
+  })
+  const sendLanding = (
+    uid: string,
+    landing: Record<string, string>,
+    delays: readonly number[]
+  ) => {
+    void patchOnboardingProfile({ acquisition: landing }, uid)
+      .then(() => forgetLanding(uid))
+      .catch(() => {
+        const [delay, ...rest] = delays
+        if (delay === undefined || !landingMounted) return
+        landingRetry = setTimeout(() => sendLanding(uid, landing, rest), delay)
+      })
+  }
+  createEffect(
+    () =>
+      !reconsent &&
+      props.termsAccepted() &&
+      !aiConsent.isLoading() &&
+      aiConsent.hasAccepted(),
+    (agreed) => {
+      if (!agreed || landingSent) return
+      const uid = untrack(() => props.uid)
+      const landing = readLanding(uid)
+      if (!landing) return
+      landingSent = true
+      sendLanding(uid, landing, LANDING_RETRY_MS)
+    }
+  )
+
   // Same rule as the phase. The notice only fires once the server has the
   // turn, which it accepts only from an account with both consents.
   // Inbox-first setup is not finished by a message: it is not over until its
@@ -169,10 +227,60 @@ export default function ConversationalOnboardingController(props: {
     }
   )
 
-  // Inbox-first setup (DITTO-2777) ends once its last answer is in: the
-  // inbox, the chat apps after a no, and the suggested agents when they are
-  // offered. Effects rerun on every change, so a plain flag keeps it to one
-  // write per mount.
+  // Accounts resuming mid-setup in Main (for example, legacy accounts that
+  // answered inbox/messaging before encryption existed and were not offered
+  // agents) no longer have InboxFirstSetup mounted. Deliver the idempotent
+  // encryption offer once so they can either set up/skip encryption or settle
+  // immediately if the notification is unavailable on the server.
+  const askedEncryption = new Set<string>()
+  createEffect(
+    () =>
+      !reconsent &&
+      inboxFirst() &&
+      !props.setupFinished() &&
+      props.termsAccepted() &&
+      (aiConsent.isLoading() || aiConsent.hasAccepted()) &&
+      needsEncryptionOffer(props.steps())
+        ? props.uid
+        : "",
+    (uid) => {
+      if (!uid || askedEncryption.has(uid)) return
+      const release = claimSetupFollowUp(uid, ENCRYPTION_OFFER)
+      if (!release) return
+      askedEncryption.add(uid)
+      void postOnboardingNotification(ENCRYPTION_OFFER)
+        .then((delivery) => {
+          release(true)
+          if (untrack(() => props.uid) !== uid) return
+          conversation?.invalidateConversation(delivery.threadId || "main")
+        })
+        .catch(() => {
+          release(false)
+          // Encryption is optional and can always be turned on later in
+          // Settings. If the offer cannot be delivered (unavailable or
+          // transient error), settle the step as skipped so setup never
+          // stalls waiting on a card the user never received.
+          if (untrack(() => props.uid) !== uid) return
+          const body = { steps: { encryption: "skipped" as const } }
+          reportSetupWrite(
+            patch.mutate(body),
+            body,
+            t,
+            {
+              operation: t(msg("Couldn't save your answer")),
+              where: "Setup chat › Memory encryption",
+            },
+            { uid, current: () => untrack(() => props.uid) }
+          )
+        })
+    }
+  )
+
+  // Inbox-first setup (DITTO-2777, DITTO-2779) ends once its last answer is
+  // in: email/calendar (plus chat apps after a no), then optional memory
+  // encryption (or legacy suggested agents for accounts already mid-setup).
+  // Effects rerun on every change, so a plain flag keeps it to one write per
+  // mount.
   let finishing = false
   createEffect(
     () =>
@@ -181,9 +289,7 @@ export default function ConversationalOnboardingController(props: {
       !props.setupFinished() &&
       props.termsAccepted() &&
       (aiConsent.isLoading() || aiConsent.hasAccepted()) &&
-      inboxFirstSetupAnswered(props.steps(), {
-        agentsOffered: agentsOffered(),
-      }),
+      inboxFirstSetupAnswered(props.steps()),
     (answered) => {
       if (!answered || finishing) return
       finishing = true

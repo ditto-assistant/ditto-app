@@ -5,6 +5,7 @@ import type { TokenUsage } from "@/api/LLM"
 import { msg, T, type TranslateFn, useT, Var } from "@/i18n"
 import { formatCompactTokens, formatMessageCost } from "@/lib/billingFormat"
 import { autoEffortName, autoTierLevel, autoTierName } from "@/lib/autoDecision"
+import { bittensorProviderLabel } from "@/lib/bittensorProviders"
 import { cn } from "@/lib/utils"
 import type { JSX } from "@solidjs/web"
 
@@ -64,6 +65,7 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
 
   const breakdown = () => props.usage.estimatedInputBreakdown
   const execution = () => props.usage.execution
+  const timings = () => props.usage.timings
   // Only a turn whose model Auto chose. Routing metadata in any other mode is
   // not Auto's and is not labelled as such.
   const routing = () => {
@@ -174,6 +176,52 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
   const answeredModel = () => execution()?.finalModel ?? props.usage.model
   const seconds = (ms: number) =>
     t(msg("{{seconds}} s"), { seconds: (ms / 1000).toFixed(1) })
+  const formatDuration = (ms: number) =>
+    ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`
+  const timingSummaryPhases = createMemo(() => {
+    const tm = timings()
+    if (!tm) return []
+    const phases: { label: string; value: string }[] = []
+    if ((tm.queueWaitMs ?? 0) > 0)
+      phases.push({
+        label: t(msg("queue")),
+        value: formatDuration(tm.queueWaitMs!),
+      })
+    if ((tm.preModelMs ?? 0) > 0)
+      phases.push({
+        label: t(msg("prep")),
+        value: formatDuration(tm.preModelMs!),
+      })
+    if ((tm.ttftTotalMs ?? 0) > 0)
+      phases.push({
+        label: t(msg("TTFT")),
+        value: formatDuration(tm.ttftTotalMs!),
+      })
+    if ((tm.reasoningMs ?? 0) > 0)
+      phases.push({
+        label: t(msg("reasoning")),
+        value: formatDuration(tm.reasoningMs!),
+      })
+    if ((tm.decodeMs ?? 0) > 0)
+      phases.push({
+        label: t(msg("decode")),
+        value: formatDuration(tm.decodeMs!),
+      })
+    if ((tm.toolMs ?? 0) > 0)
+      phases.push({
+        label: t(msg("tools")),
+        value: formatDuration(tm.toolMs!),
+      })
+    if ((tm.postStreamMs ?? 0) > 0)
+      phases.push({
+        label: t(msg("save")),
+        value: formatDuration(tm.postStreamMs!),
+      })
+    return phases
+  })
+  const topTimingStages = createMemo(() =>
+    [...(timings()?.stages ?? [])].sort((a, b) => b.ms - a.ms).slice(0, 4)
+  )
 
   return (
     <div
@@ -278,9 +326,25 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
                   </Show>
                 }
               >
-                {(provider) => (
-                  <span class="text-muted-foreground/60"> · {provider()}</span>
-                )}
+                {(provider) => {
+                  // Factual provenance, so shown whatever the flags: a
+                  // reply a Bittensor provider served says so.
+                  const bittensor = () => bittensorProviderLabel(provider())
+                  return (
+                    <span
+                      class="text-muted-foreground/60"
+                      data-testid="token-usage-provider"
+                      data-network={bittensor() ? "bittensor" : undefined}
+                    >
+                      {" · "}
+                      {bittensor()
+                        ? t(msg("On Bittensor · {{provider}}"), {
+                            provider: bittensor() ?? "",
+                          })
+                        : provider()}
+                    </span>
+                  )
+                }}
               </Show>
             </DetailRow>
             <Show when={routing()}>
@@ -449,12 +513,55 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
           </Show>
           <div class="space-y-1">
             {/* A measured 0ms is still a time; only a turn with none is hidden. */}
-            <Show when={totalDurationMs() !== undefined}>
+            <Show
+              when={timings() !== undefined || totalDurationMs() !== undefined}
+            >
               <DetailRow label={t(msg("Time"))} testId="token-usage-time">
                 <span class="tabular-nums">
-                  {seconds(totalDurationMs() ?? 0)}
+                  {seconds(timings()?.wallMs ?? totalDurationMs() ?? 0)}
+                  <Show when={(timings()?.firstVisibleTextMs ?? 0) > 0}>
+                    <span class="text-muted-foreground/60">
+                      {" · "}
+                      {t(msg("first text"))}{" "}
+                      {formatDuration(timings()!.firstVisibleTextMs!)}
+                    </span>
+                  </Show>
+                  <Show when={(timings()?.tokensPerSec ?? 0) > 0}>
+                    <span class="text-muted-foreground/60">
+                      {" · "}
+                      {timings()!.tokensPerSec!.toFixed(1)} tok/s
+                    </span>
+                  </Show>
                 </span>
               </DetailRow>
+            </Show>
+            <Show when={timingSummaryPhases().length > 0}>
+              <div
+                class="pt-0.5 text-muted-foreground/60"
+                data-testid="token-usage-pipeline-timings"
+              >
+                <div class="flex flex-wrap gap-x-3 gap-y-0.5 tabular-nums">
+                  <For each={timingSummaryPhases()}>
+                    {(phase) => (
+                      <span>
+                        {phase.label} {phase.value}
+                      </span>
+                    )}
+                  </For>
+                </div>
+                <Show when={topTimingStages().length > 0}>
+                  <div class="mt-0.5 flex flex-wrap gap-x-2.5 gap-y-0.5 text-[10px] text-muted-foreground/50 tabular-nums">
+                    <For each={topTimingStages()}>
+                      {(stage) => (
+                        <span>
+                          {stage.name} {formatDuration(stage.ms)}
+                          {(stage.calls ?? 1) > 1 ? ` (×${stage.calls})` : ""}
+                        </span>
+                      )}
+                    </For>
+                  </div>
+                </Show>
+              </div>
             </Show>
             <UsageRow label={t(msg("Total tokens"))} value={totalTokens()} />
             <UsageRow

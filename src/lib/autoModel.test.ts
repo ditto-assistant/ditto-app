@@ -2,6 +2,7 @@ import type { TranslateFn } from "@/i18n"
 import { describe, expect, it } from "vitest"
 import type { LLMModel } from "@/api/schemas/model"
 import {
+  AUTO_BASE_MODEL,
   AUTO_LEVELS,
   autoLevelOf,
   autoModelDetails,
@@ -13,6 +14,10 @@ import {
 } from "./autoModel"
 
 describe("auto model ids", () => {
+  it("uses Haiku 5.5 as the backend fast rung", () => {
+    expect(AUTO_BASE_MODEL).toBe("anthropic/claude-haiku-5.5")
+  })
+
   it("round-trips every level through its model id", () => {
     for (const level of AUTO_LEVELS) {
       expect(autoLevelOf(autoModelId(level))).toBe(level)
@@ -42,9 +47,9 @@ describe("auto model ids", () => {
 
 describe("autoModelDetails", () => {
   const base = {
-    name: "openai/gpt-6-luna",
-    openrouterName: "openai/gpt-6-luna",
-    displayName: "GPT-6 Luna",
+    name: "anthropic/claude-haiku-5.5",
+    openrouterName: "anthropic/claude-haiku-5.5",
+    displayName: "Claude Haiku 5.5",
     catalogLabel: "OpenRouter",
     attachableImageCount: 10,
     maxReasoningLevel: 3,

@@ -132,8 +132,8 @@ describe("V2 shell destination registry", () => {
     }
   })
 
-  it("gives the narrow Chats directory sole ownership of its lower viewport", () => {
-    expect(shouldShowComposer("new-chat", "list", false)).toBe(false)
+  it("keeps the prompt composer visible on chat and new-chat surfaces at every viewport", () => {
+    expect(shouldShowComposer("new-chat", "list", false)).toBe(true)
     expect(shouldShowComposer("new-chat", "list", false, true)).toBe(true)
     expect(shouldShowComposer("new-chat", "list", true)).toBe(true)
     expect(shouldShowComposer("chat", "list", false)).toBe(true)

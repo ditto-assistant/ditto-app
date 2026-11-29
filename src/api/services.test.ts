@@ -492,5 +492,37 @@ describe("API functions", () => {
       )
       expect(mockFetchDittoAPI.mock.calls[1][0]).toBe("/api/v4/models")
     })
+
+    it("filters non-TEE models before collapsing providers and paginating on the v4 fallback when teeOnly is true", async () => {
+      const olderTee = makeLLMModel({
+        name: "gm/glm-5.3-flash-tee",
+        provider: "gm",
+        tee: true,
+        releaseTimestamp: 100,
+      })
+      const newerNonTee = makeLLMModel({
+        name: "gm/claude-haiku-5-5",
+        provider: "gm",
+        tee: false,
+        releaseTimestamp: 200,
+      })
+      mockFetchDittoAPI
+        .mockResolvedValueOnce({ err: "not deployed" })
+        .mockResolvedValueOnce({
+          ok: makeModelsV4Response([newerNonTee, olderTee]),
+        })
+
+      const result = await getPromptModels({
+        page: 1,
+        pageSize: 1,
+        teeOnly: true,
+      })
+
+      expect(result.ok?.items).toEqual([olderTee])
+      expect(result.ok?.nextPage).toBe(0)
+      expect(mockFetchDittoAPI.mock.calls[0][0]).toBe(
+        "/api/v5/models/prompt-catalog?page=1&pageSize=1&includeLegacy=false&sort=release_desc&tee=true"
+      )
+    })
   })
 })

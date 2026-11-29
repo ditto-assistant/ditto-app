@@ -110,7 +110,7 @@ it("renders every real notification kind exactly once and writes only the chosen
       <NotificationsTabContent />
     </TranslationProvider>
   ))
-  expect(NOTIFICATION_KINDS).toHaveLength(18)
+  expect(NOTIFICATION_KINDS).toHaveLength(19)
   expect(
     NOTIFICATION_KINDS.some(
       (entry) => entry.kind === "connector_reconnect_required"
@@ -157,9 +157,9 @@ it("offers device notifications in an installed web app and explains a block", (
   mocks.pwa = false
 })
 
-// DITTO-2251: questions from workflows started in a chat are opt-in. An absent
-// row must read as off for that preference and as on for every mute.
-it("reads the chat-question opt-in as off until it is turned on", () => {
+// DITTO-2251: opt-in preferences (chat workflow questions and app updates) must
+// read as off until turned on, while per-kind mutes default to on.
+it("reads opt-in preferences as off until they are turned on", () => {
   expect(resolveNotificationPreference({}, "workflow_needs_you_in_chat")).toBe(
     false
   )
@@ -169,6 +169,10 @@ it("reads the chat-question opt-in as off until it is turned on", () => {
       "workflow_needs_you_in_chat"
     )
   ).toBe(true)
+  expect(resolveNotificationPreference({}, "app_updates")).toBe(false)
+  expect(
+    resolveNotificationPreference({ app_updates: true }, "app_updates")
+  ).toBe(true)
   expect(resolveNotificationPreference({}, "workflow_needs_you")).toBe(true)
   expect(resolveNotificationPreference({}, "turn_completed")).toBe(true)
   expect(
@@ -177,5 +181,5 @@ it("reads the chat-question opt-in as off until it is turned on", () => {
   const optIns = NOTIFICATION_KINDS.filter(
     (item) => "defaultEnabled" in item && item.defaultEnabled === false
   ).map((item) => item.kind)
-  expect(optIns).toEqual(["workflow_needs_you_in_chat"])
+  expect(optIns).toEqual(["workflow_needs_you_in_chat", "app_updates"])
 })

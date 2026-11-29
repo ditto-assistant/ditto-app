@@ -189,6 +189,14 @@ export const onboardingProfileRoutes: SimulatorRoute[] = [
     profile = next
     return reply(view())
   }),
+  route("POST", "/api/v5/onboarding/notifications", ({ body }) =>
+    reply({
+      kind: typeof body.kind === "string" ? body.kind : "",
+      messageId: "sim-onboarding-notification",
+      threadId: "main",
+      created: true,
+    })
+  ),
 ]
 
 /** The cross-tool intent the simulated account arrived with, if any. */
