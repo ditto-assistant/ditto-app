@@ -58,6 +58,7 @@ export default function BrowserSurface() {
   let refreshingTabs = false
   let disposed = false
   let sessionRequestSeq = 0
+  let expiredReconnects = 0
   const [generation, setGeneration] = createSignal(1)
   const [disconnected, setDisconnected] = createSignal(false)
   const [streamState, setStreamState] = createSignal<
@@ -439,6 +440,7 @@ export default function BrowserSurface() {
     | "reconnecting"
     | "recovering"
     | "disconnected"
+    | "expired"
     | null => {
     if (
       data === "browserbase-disconnected" ||
@@ -457,7 +459,8 @@ export default function BrowserSurface() {
         state === "connected" ||
         state === "reconnecting" ||
         state === "recovering" ||
-        state === "disconnected"
+        state === "disconnected" ||
+        state === "expired"
       ) {
         return state
       }
@@ -480,6 +483,23 @@ export default function BrowserSurface() {
       return
     }
     if (!allowedOrigins.has(event.origin)) return
+    if (state === "expired") {
+      // The single-use view ticket was already spent (a window restored or
+      // remounted after its ticket was used or timed out). Mint a fresh one
+      // instead of leaving a dead frame; give up after two tries.
+      if (expiredReconnects < 2) {
+        expiredReconnects += 1
+        setDisconnected(false)
+        setConnectionError(false)
+        setStreamState("reconnecting")
+        setGeneration((value) => value + 1)
+      } else {
+        setStreamState("disconnected")
+        setDisconnected(true)
+      }
+      return
+    }
+    if (state === "connected") expiredReconnects = 0
     const prevState = streamState()
     const effectiveState =
       state === "connecting" &&

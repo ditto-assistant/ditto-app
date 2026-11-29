@@ -18,7 +18,7 @@ import {
   PIXEL_SHAPES,
   type PixelAvatarCustomization,
   storedPixelLook,
-} from "@/components/shell/PixelAvatar"
+} from "@/lib/pixelAvatarCustomization"
 import {
   createSimulatorSession,
   deleteSimulatorSession,
