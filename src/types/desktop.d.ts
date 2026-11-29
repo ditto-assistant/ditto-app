@@ -35,6 +35,15 @@ export type DittoDesktopDittoSignInResult =
   | { ok: true; customToken: string }
   | { ok: false; code: "cancelled" | "timeout" | "failed" }
 
+export type DittoDesktopGoogleMessagesSignInResult =
+  | { ok: true; cookies: Record<string, string> }
+  | { ok: false; code: "closed" | "timeout" | "superseded" | "failed" }
+
+export interface DittoDesktopGoogleMessagesAPI {
+  signIn(): Promise<DittoDesktopGoogleMessagesSignInResult>
+  cancelSignIn(): Promise<{ ok: boolean }>
+}
+
 export interface DittoDesktopAuthAPI {
   /** Single-button sign-in through auth.heyditto.ai in the default browser. */
   dittoSignIn?(options: {
@@ -150,6 +159,7 @@ export interface DittoDesktopAPI {
   computerLive?: DittoDesktopComputerLiveAPI
   edgeNode?: DittoDesktopEdgeNodeAPI
   egressTunnel?: DittoDesktopEgressTunnelAPI
+  googleMessages?: DittoDesktopGoogleMessagesAPI
   auth?: DittoDesktopAuthAPI
   clearAuthSession(): Promise<DittoDesktopAuthSessionClearResult>
   openExternal(url: string): Promise<DittoDesktopOpenExternalResult>

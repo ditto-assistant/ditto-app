@@ -181,6 +181,11 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
   computerLive: computerLivePreload,
   edgeNode: edgeNodePreload,
   egressTunnel: egressTunnelPreload,
+  googleMessages: {
+    signIn: () => ipcRenderer.invoke("desktop:google-messages-sign-in"),
+    cancelSignIn: () =>
+      ipcRenderer.invoke("desktop:google-messages-sign-in-cancel"),
+  },
   auth: {
     dittoSignIn: (options: { pairingCode: string }) =>
       ipcRenderer.invoke("desktop:ditto-sign-in", {
