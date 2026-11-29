@@ -10,7 +10,7 @@ on:
   issue_comment:
     types: [created, edited]
   workflow_run:
-    workflows: ["Release Notes", "PR Title"]
+    workflows: ["Release Notes", "PR Title", "Firebase Preview Deployment"]
     types: [completed]
   # Periodic reconciler: picks up PRs if any review/check webhook was missed,
   # delayed past the bounded wait, or resolved externally. No-ops in ~3s when
@@ -32,6 +32,9 @@ permissions:
   issues: read
   checks: read
   statuses: read
+
+env:
+  APP_PREVIEW_CANARY_PR: ${{ vars.APP_PREVIEW_CANARY_PR }}
 
 jobs:
   auto-merge:

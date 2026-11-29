@@ -674,7 +674,8 @@ interface GitHubComment {
 class GitHubError extends Error {
   constructor(
     public readonly status: number,
-    message: string
+    message: string,
+    public readonly rateLimited: boolean
   ) {
     super(message)
   }
@@ -695,16 +696,18 @@ async function github<T>(
       ...(init.headers ?? {}),
     },
   })
-  if (!response.ok)
+  if (!response.ok) {
+    const detail = await response.text()
     throw new GitHubError(
       response.status,
-      "github " +
-        path +
-        " failed: " +
-        response.status +
-        " " +
-        (await response.text())
+      `github ${path} failed: ${response.status} ${detail}`,
+      response.status === 429 ||
+        (response.status === 403 &&
+          (response.headers.get("x-ratelimit-remaining") === "0" ||
+            response.headers.has("retry-after") ||
+            /rate limit/i.test(detail)))
     )
+  }
   return (await response.json()) as T
 }
 
@@ -713,16 +716,23 @@ async function findStickyComment(
   repo: string,
   pr: number
 ): Promise<GitHubComment | null> {
+  let latest: GitHubComment | null = null
   for (let page = 1; page <= 10; page++) {
     const comments = await github<GitHubComment[]>(
       token,
       "/repos/" + repo + "/issues/" + pr + "/comments?per_page=100&page=" + page
     )
-    const hit = comments.find((c) => c.body?.startsWith(COMMENT_MARKER))
-    if (hit) return hit
+    for (const comment of comments) {
+      if (
+        comment.body?.startsWith(COMMENT_MARKER) &&
+        (!latest || comment.id > latest.id)
+      ) {
+        latest = comment
+      }
+    }
     if (comments.length < 100) break
   }
-  return null
+  return latest
 }
 
 async function upsertStickyComment(
@@ -733,22 +743,33 @@ async function upsertStickyComment(
 ) {
   const existing = await findStickyComment(token, repo, pr)
   if (existing) {
-    await github(token, "/repos/" + repo + "/issues/comments/" + existing.id, {
-      method: "PATCH",
-      body: JSON.stringify({ body }),
-    })
-  } else {
-    await github(token, "/repos/" + repo + "/issues/" + pr + "/comments", {
-      method: "POST",
-      body: JSON.stringify({ body }),
-    })
+    try {
+      await github(
+        token,
+        "/repos/" + repo + "/issues/comments/" + existing.id,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ body }),
+        }
+      )
+      return
+    } catch (error) {
+      // A comment from the previous CI app may be visible but not editable.
+      // The current identity can still publish a newer receipt.
+      if (!isAccessDenied(error)) throw error
+    }
   }
+  await github(token, "/repos/" + repo + "/issues/" + pr + "/comments", {
+    method: "POST",
+    body: JSON.stringify({ body }),
+  })
 }
 
 /** True when the token simply cannot see or write the target, not a bug. */
 function isAccessDenied(error: unknown): boolean {
   return (
     error instanceof GitHubError &&
+    !error.rateLimited &&
     (error.status === 401 || error.status === 403 || error.status === 404)
   )
 }

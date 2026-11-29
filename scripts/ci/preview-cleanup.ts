@@ -22,7 +22,15 @@ type Event = {
 }
 const repository = "ditto-assistant/ditto-app"
 const root = `repos/${repository}`
-const marker = "<!-- depot-preview-cleanup-v2 -->"
+const depotMarker = "<!-- depot-preview-cleanup-v2 -->"
+const githubMarker = "<!-- github-preview-cleanup-v1 -->"
+
+function cleanupProvider() {
+  const provider = process.env.PREVIEW_CLEANUP_PROVIDER ?? "depot"
+  if (provider !== "depot" && provider !== "github")
+    throw new Error("Invalid cleanup runner provider")
+  return provider
+}
 
 async function pages<T>(api: API, route: string): Promise<T[]> {
   const all: T[] = []
@@ -115,41 +123,34 @@ export async function eligibleCleanupPR(
   ) as { provider: string }
   if (!["github", "depot", "paused"].includes(provider))
     throw new Error("Invalid preview owner")
+  let owner = provider
   if (
-    provider === "paused" ||
-    (provider === "github" &&
-      !pr.labels.some((label) => label.name === "depot-preview"))
+    provider === "depot" &&
+    String(number) === process.env.APP_PREVIEW_CANARY_PR
   )
-    return null
-  // Older PR heads still carry their original GitHub deploy/cleanup workflow.
-  // During a GitHub-owned rollout, only routed heads can opt in. Once Depot
-  // owns cleanup globally, reconcile legacy heads as well.
-  if (provider === "github") {
-    let legacy: string
-    try {
-      legacy = await content(
-        api,
-        ".github/workflows/firebase-hosting-pull-request.yml",
-        pr.head.sha
-      )
-    } catch (error) {
-      if ((error as { status?: number }).status === 404) return null
-      throw error
-    }
-    if (!legacy.includes("needs.route.outputs.provider")) return null
-  }
+    owner = "github"
+  else if (
+    provider === "github" &&
+    pr.labels.some(({ name }) => name === "depot-preview")
+  )
+    owner = "depot"
+  if (owner !== cleanupProvider()) return null
   if (reconcile) return pr
   const comments = await pages<{
     body: string
     performed_via_github_app?: { id: number } | null
+    user?: { id: number }
   }>(api, `${root}/issues/${number}/comments`)
-  const receipt = `${marker}\n${pr.head.sha} ${pr.closed_at}`
+  const close = `\n${pr.head.sha} ${pr.closed_at}\n`
   if (
-    comments.some(
-      (comment) =>
-        comment.performed_via_github_app?.id === 219785 &&
-        comment.body.startsWith(receipt)
-    )
+    comments.some((comment) => {
+      const app = comment.performed_via_github_app?.id
+      return (
+        (app === 219785 && comment.body.startsWith(depotMarker + close)) ||
+        ((app === 15368 || comment.user?.id === 41898282) &&
+          comment.body.startsWith(githubMarker + close))
+      )
+    })
   )
     return null
   return pr
@@ -177,8 +178,9 @@ export async function cleanupPreview(
   }
   if (failures.length)
     throw new Error(`Preview cleanup failed: ${failures.join(", ")}`)
+  const marker = cleanupProvider() === "github" ? githubMarker : depotMarker
   await api(`${root}/issues/${number}/comments`, {
-    body: `${marker}\n${pr.head.sha} ${pr.closed_at}\n\nDepot removed this closed PR's preview accounts, Firebase Hosting channels, Firebase Auth domain, and ephemeral backend.`,
+    body: `${marker}\n${pr.head.sha} ${pr.closed_at}\n\nRemoved this closed PR's preview accounts, Firebase Hosting channels, Firebase Auth domain, and ephemeral backend.`,
   })
   return true
 }

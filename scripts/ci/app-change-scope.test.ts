@@ -21,14 +21,29 @@ test("tooling and preview-only edits skip browser jobs", () => {
     js: "true",
     browser: "false",
   })
-  assert.deepEqual(classify([".depot/workflows/preview-cleanup.yml"]), {
-    js: "true",
-    browser: "false",
-  })
+  for (const name of ["backend-preview", "backroom-preview", "preview-cleanup"])
+    assert.deepEqual(classify([`.depot/workflows/${name}.yml`]), {
+      js: "true",
+      browser: "false",
+    })
   assert.deepEqual(classify(["scripts/lint/ditto-solid-query-plugin.mjs"]), {
     js: "true",
     browser: "false",
   })
+})
+
+test("GitHub preview workflow and ownership edits run the static gate", () => {
+  for (const file of [
+    ".github/preview-deployer.json",
+    ...[
+      "backend-preview",
+      "backroom-preview",
+      "preview-cleanup",
+      "scheduled-preview-cleanup",
+      "firebase-hosting-pull-request",
+    ].map((name) => `.github/workflows/${name}.yml`),
+  ])
+    assert.deepEqual(classify([file]), { js: "true", browser: "false" }, file)
 })
 
 test("shell, composer, scroll, simulator and unknown edits keep full coverage", () => {

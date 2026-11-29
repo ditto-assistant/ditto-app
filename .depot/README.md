@@ -4,9 +4,9 @@ Automatic app validation and its GitHub dispatch-only mirror are paused under
 DITTO-843; both definitions are retained as `ci.yml.disabled`.
 The cost audit and pause policy live in one place:
 [backend/docs/ci-cost-pause.md](https://github.com/ditto-assistant/backend/blob/main/docs/ci-cost-pause.md).
-Depot owns PR preview deployment and stack cleanup. The obsolete GitHub Actions
-preview workflow is removed, so it no longer starts a runner just to route to
-Depot. The owner switch and historical migration procedure are described below.
+Depot runs previews until the GitHub Actions verification and ownership change
+recorded below. Production web deploy and the standalone auth artifact build
+use standard GitHub Actions runners.
 The pause also covers overnight validation. Preview, release,
 migration-numbering, and cleanup workflows remain active where present.
 Use a focused preflight only for an active workflow changed by the task, after
@@ -27,32 +27,31 @@ emits a successful result.
 
 ## Firebase PR previews
 
-`.depot/workflows/firebase-hosting-pull-request.yml` moves the entire PR preview
-lifecycle to Depot CI: change detection, exact-head builds, Firebase publication,
-backend selection/linking, deterministic test accounts, and shared-session QA.
-`.depot/workflows/preview-cleanup.yml` owns cleanup after close or stack merge. Builds use 4 CPU / 16 GB; routing, changes, and cleanup use
-2 CPU / 8 GB. Fresh Linux workers install Chromium's system dependencies.
-The production web deploy and standalone auth artifact build run on standard
-GitHub Actions runners. Android, iOS and release notes receive the production
-workflow's GitHub `workflow_run` event. The daily orphan sweep remains on GitHub.
+The default branch's `.github/preview-deployer.json` selects the provider for
+frontend preview builds, backend-only and Backroom-only dispatches, and cleanup.
+Keep `provider: depot` until the GitHub-hosted route is verified. A same-repository
+PR containing both routing workflows can canary GitHub by setting
+`APP_PREVIEW_CANARY_PR` to its number in both providers' repository variables.
+Wait for any running deploy for that PR to finish before setting or removing
+the variables. Edit its title to rerun preview against an explicitly selected
+backend. The `paused` setting takes precedence.
 
-### Deployment gate
+GitHub preview jobs join the omniaura tailnet through workload identity
+federation with the existing `tag:preview-ci` access to the preview host's
+SSH port. Configure `TS_APP_PREVIEW_CLIENT_ID` and `TS_APP_PREVIEW_AUDIENCE`
+as repository variables for the ditto-app identity. It limits Auth Keys write
+to that tag and matches the app repository ID, organization ID and visibility.
+The SSH host still uses the job-local pin. GitHub uses its own copy of
+`PREVIEW_LOGIN_SECRET`, matching the Backroom seed. See AGENTS.md for the
+remaining preview credentials and account access.
 
-Depot reads `.github/preview-deployer.json` from the trusted default branch.
-Keep `provider: depot` for normal operation and use `paused` to stop deployment
-and cleanup. The `github` value and `depot-preview` label remain understood for
-older PR heads; they are migration compatibility, not a working rollback after
-the GitHub workflow's removal. Fork and superseded-head guards, exact-head
-builds, test-account minting, and Depot cleanup remain unchanged.
-
-The retired GitHub workflow is also disabled in repository Actions settings,
-which stops older PR heads from starting its `route` job. A legacy PR head
-without the Depot workflow must rebase onto current main before its next preview
-deployment. Depot's trusted default-branch cleanup handles closed legacy heads.
-
-Restoring GitHub preview deployment requires restoring its workflow from Git
-history and re-enabling it in Actions settings. Pause and drain both providers
-before any ownership change; their concurrency locks do not span providers.
+Once the GitHub frontend canary succeeds, use a reviewed change to pause both
+providers and drain in-flight previews, standalone dispatches and cleanup.
+Then set `provider: github` through a reviewed change. Reissue any requests
+that arrived during the pause. Test backend-only and Backroom-only deploy and
+destroy via the existing GitHub workflow inputs, and verify frontend close
+and scheduled reconciliation. Keep the Depot definitions until the GitHub
+runs have verified their replacements.
 
 ### Native mobile cost pause
 
@@ -113,9 +112,21 @@ Recheck with `depot ci secrets list --repo ditto-assistant/ditto-app`.
 
 ### Repository variables
 
-The preview workflow reads the Depot CI `MICROSOFT_SIGN_IN` variable and passes it
-as `VITE_MICROSOFT_SIGN_IN` to its auth SSR build. Production release workflows
-use the GitHub Actions repository variables.
+Depot CI variables (`vars.*`) are also separate from GitHub Actions repository
+variables. An unset variable silently evaluates to empty in Depot expressions
+and env blocks, which skips `Configure production consent redirects`, bakes an
+empty `VITE_GOOGLE_REDIRECT_HOSTS`, skips `desktop_release`, and disables the
+automatic `ios-release.yml` dispatch. Keep these non-secret repository-scoped
+variables synced with GitHub (`gh variable list --repo ditto-assistant/ditto-app`):
+
+- `AUTH_CONSENT_ENABLED` (enables the production `/oauth/consent` and `/apps/consent/:id` redirects to `auth.heyditto.ai`)
+- `GOOGLE_REDIRECT_HOSTS` (baked into `VITE_GOOGLE_REDIRECT_HOSTS` on production builds)
+- `DESKTOP_RELEASE_AUTOMATION_ENABLED` (enables `desktop_release` dispatch on new releases)
+- `IOS_RELEASE_ENABLED`, `IOS_TESTFLIGHT_UPLOAD_ENABLED`, `IOS_AUTOMATIC_RELEASE_ENABLED` (match `ios-release.yml`'s automatic path in `mobile_release`)
+- `MICROSOFT_SIGN_IN` (passed as `VITE_MICROSOFT_SIGN_IN` to `build:auth` in PR previews)
+
+Inspect with `depot ci vars list --repo ditto-assistant/ditto-app` and update
+with `depot ci vars set <NAME> --repo ditto-assistant/ditto-app --value <VALUE>`.
 
 ### Test one PR on Depot
 

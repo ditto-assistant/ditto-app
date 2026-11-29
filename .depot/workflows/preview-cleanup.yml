@@ -17,6 +17,8 @@ on:
 permissions:
   contents: read
   pull-requests: read
+env:
+  APP_PREVIEW_CANARY_PR: ${{ vars.APP_PREVIEW_CANARY_PR }}
 jobs:
   discover:
     runs-on: depot-ubuntu-24.04
