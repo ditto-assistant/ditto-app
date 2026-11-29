@@ -1,4 +1,4 @@
-import { Show } from "solid-js"
+import { createSignal, Show } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -465,3 +465,52 @@ it.each(["bin", "wav"])(
     expect(fixture.download).not.toHaveBeenCalled()
   }
 )
+
+it("tracks saved audio identity through removal and replacement", async () => {
+  const display = {
+    ...file("hippius:bucket:clip.wav", "Clip"),
+    fileType: "wav",
+    contentType: "audio/wav",
+  }
+  const saved = { ...display, id: "saved-audio-first", agentId: "main" }
+  const replacement = {
+    ...saved,
+    id: "saved-audio-second",
+    agentId: "agent-second",
+  }
+  const [source, setSource] = createSignal<AgentArtifact | null>(saved)
+  render(() => (
+    <QueryClientProvider client={new QueryClient()}>
+      <ArtifactBody
+        artifact={display}
+        downloadSource={source()}
+        readLoading={false}
+        readError={null}
+        viewMode="preview"
+        content=""
+        setContent={vi.fn()}
+        onSave={vi.fn()}
+        canEdit={false}
+        canDownloadAudio={true}
+        editorRestoreToken={0}
+        imageHydrationToken={0}
+        editorFocusToken={0}
+        twoPane
+      />
+    </QueryClientProvider>
+  ))
+  expect(screen.getByTestId("audio-target")).toHaveTextContent(
+    "main/saved-audio-first"
+  )
+  setSource(null)
+  await waitFor(() => expect(screen.queryByTestId("audio-target")).toBeNull())
+  expect(fixture.download).not.toHaveBeenCalled()
+  setSource(replacement)
+  await waitFor(() =>
+    expect(screen.getByTestId("audio-target")).toHaveTextContent(
+      "agent-second/saved-audio-second"
+    )
+  )
+  await fireEvent.click(screen.getByRole("button", { name: "Download" }))
+  expect(fixture.download).toHaveBeenCalledExactlyOnceWith(replacement)
+})

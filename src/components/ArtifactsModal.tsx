@@ -12602,23 +12602,25 @@ export const ArtifactBody: Component<{
           displayKind() === "audio" &&
           !props.readLoading &&
           !props.readError &&
-          !!downloadSource()
+          downloadSource()
         }
       >
-        <ArtifactAudioPlayer
-          agentId={downloadSource()!.agentId}
-          artifactId={downloadSource()!.id}
-          kg={activeKgID()}
-          kgReady={activeKgID() !== undefined}
-          filename={audioFilename()}
-          contentType={
-            props.attachment?.contentType || props.artifact.contentType
-          }
-          canDownload={canDownloadAudio()}
-          onCanDownloadChange={props.onAudioCanDownloadChange}
-          downloading={downloading()}
-          onDownload={() => void downloadFile()}
-        />
+        {(source) => (
+          <ArtifactAudioPlayer
+            agentId={source().agentId}
+            artifactId={source().id}
+            kg={activeKgID()}
+            kgReady={activeKgID() !== undefined}
+            filename={audioFilename()}
+            contentType={
+              props.attachment?.contentType || props.artifact.contentType
+            }
+            canDownload={canDownloadAudio()}
+            onCanDownloadChange={props.onAudioCanDownloadChange}
+            downloading={downloading()}
+            onDownload={() => void downloadFile()}
+          />
+        )}
       </Match>
       <Match when={displayKind() === "audio" && props.readLoading}>
         <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
