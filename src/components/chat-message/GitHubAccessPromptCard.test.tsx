@@ -1,7 +1,10 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { resetGitHubAccessResolutionForTests } from "@/lib/interactiveToolResults"
+import {
+  isUnresolvedInteractiveResult,
+  resetGitHubAccessResolutionForTests,
+} from "@/lib/interactiveToolResults"
 import {
   GitHubAccessPromptCard,
   safeGitHubActionUrl,
@@ -69,21 +72,19 @@ afterEach(() => {
 
 describe("GitHubAccessPromptCard", () => {
   it("prompts to connect GitHub scoped to the chosen repositories and reacts to OAuth completion", async () => {
-    render(() => (
-      <GitHubAccessPromptCard
-        prompt={{
-          kind: "github_access_prompt",
-          status: "action_required",
-          state: "not_connected",
-          configureUrl:
-            "https://github.com/organizations/example-org/settings/installations/77",
-          repositories: [
-            { repository: "example-org/private-app", state: "not_connected" },
-          ],
-        }}
-      />
-    ))
+    const prompt = {
+      kind: "github_access_prompt" as const,
+      status: "action_required",
+      state: "not_connected" as const,
+      configureUrl:
+        "https://github.com/organizations/example-org/settings/installations/77",
+      repositories: [
+        { repository: "example-org/private-app", state: "not_connected" },
+      ],
+    }
+    render(() => <GitHubAccessPromptCard prompt={prompt} />)
 
+    expect(isUnresolvedInteractiveResult(prompt)).toBe(true)
     expect(
       screen.getByRole("heading", { name: "Connect GitHub for Ditto Code" })
     ).toBeVisible()
@@ -93,13 +94,14 @@ describe("GitHubAccessPromptCard", () => {
     await fireEvent.click(connectBtn)
     expect(mocks.connect).toHaveBeenCalledOnce()
 
-    // Once OAuth succeeds and query data updates, the card updates reactively
-    // and preserves the prompt's configuration URL.
+    // Once OAuth succeeds and query data updates, the card updates reactively,
+    // resolves the activity-note prompt state, and preserves the config URL.
     setStatusData({
       connected: true,
       reauthorizationRequired: false,
       connection: { githubLogin: "octocat" },
     })
+    expect(isUnresolvedInteractiveResult(prompt)).toBe(false)
     expect(
       screen.getByRole("heading", { name: "GitHub connected" })
     ).toBeVisible()
@@ -125,7 +127,7 @@ describe("GitHubAccessPromptCard", () => {
             {
               repository: "example-org/private-app",
               owner: "example-org",
-              ownerType: "Organization",
+              ownerType: "organization",
               state: "repository_not_selected",
               admin: false,
             },
@@ -177,14 +179,19 @@ describe("GitHubAccessPromptCard", () => {
     )
   })
 
-  it("rejects non-GitHub action URLs and falls back safely for not_installed", () => {
+  it("rejects non-GitHub and non-installation action URLs and falls back safely for not_installed", () => {
     expect(
       safeGitHubActionUrl("https://evil.example.com/install")
+    ).toBeUndefined()
+    expect(
+      safeGitHubActionUrl(
+        "https://github.com/login/oauth/authorize?client_id=attacker"
+      )
     ).toBeUndefined()
     expect(safeGitHubActionUrl("javascript:alert(1)")).toBeUndefined()
     expect(
       safeGitHubActionUrl(
-        "https://evil.example.com/install",
+        "https://github.com/login/oauth/authorize?client_id=attacker",
         "https://github.com/apps/ditto-code/installations/new"
       )
     ).toBe("https://github.com/apps/ditto-code/installations/new")

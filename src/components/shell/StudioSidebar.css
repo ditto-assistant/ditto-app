@@ -52,7 +52,7 @@
   color: var(--app-ink);
 }
 
-.studio-mode-tab[aria-selected="true"] {
+.studio-mode-tab[aria-pressed="true"] {
   background: var(--app-surface);
   color: var(--app-ink);
   box-shadow:

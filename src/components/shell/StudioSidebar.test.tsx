@@ -613,6 +613,9 @@ describe("Studio sidebar: the agents pane", () => {
       await within(pane).findByRole("navigation", { name: "File folders" })
     ).toBeVisible()
     expect(within(pane).queryByRole("button", { name: "New chat" })).toBeNull()
+    expect(
+      within(pane).queryByRole("group", { name: "Workspace mode" })
+    ).toBeNull()
     await fireEvent.click(
       within(pane).getByRole("button", { name: "Back to agents" })
     )
@@ -629,32 +632,34 @@ describe("Studio sidebar: the agents pane", () => {
     expect(
       await within(code).findByRole("navigation", { name: "Code tasks" })
     ).toBeVisible()
-    // Top-level Chat | Code tabs switch directly between modes without a
-    // redundant "Back to agents" bar on Code, and support arrow-key navigation.
-    const tabs = within(code).getByRole("tablist", { name: "Workspace mode" })
-    const codeTab = within(tabs).getByRole("tab", { name: "Code" })
-    const chatTab = within(tabs).getByRole("tab", { name: "Chat" })
-    expect(codeTab).toHaveAttribute("aria-selected", "true")
-    expect(codeTab).toHaveAttribute("tabindex", "0")
-    expect(chatTab).toHaveAttribute("aria-selected", "false")
-    expect(chatTab).toHaveAttribute("tabindex", "-1")
+    // Top-level Chat | Code mode toggle switches directly between modes without
+    // a redundant "Back to agents" bar on Code, and supports arrow keys.
+    const modeGroup = within(code).getByRole("group", {
+      name: "Workspace mode",
+    })
+    const codeBtn = within(modeGroup).getByRole("button", { name: "Code" })
+    const chatBtn = within(modeGroup).getByRole("button", { name: "Chat" })
+    expect(codeBtn).toHaveAttribute("aria-pressed", "true")
+    expect(chatBtn).toHaveAttribute("aria-pressed", "false")
     expect(
       within(code).queryByRole("button", { name: "Back to agents" })
     ).toBeNull()
-    await fireEvent.keyDown(tabs, { key: "ArrowLeft" })
+    await fireEvent.keyDown(modeGroup, { key: "ArrowLeft" })
     flush()
     expect(mocks.openPrimary).toHaveBeenLastCalledWith("chats")
     cleanup()
 
-    // Mobile home exposes the same Chat | Code tabs, invokes onNavigate, and renders Code tasks inline.
+    // Mobile home exposes the same Chat | Code toggle, invokes onNavigate, and renders Code tasks inline.
     const mobileNavigate = vi.fn()
     mocks.surface = "chat"
     render(() => <StudioSidebar mobile onNavigate={mobileNavigate} />)
-    const mobileTabs = screen.getByRole("tablist", { name: "Workspace mode" })
+    const mobileModes = screen.getByRole("group", { name: "Workspace mode" })
     expect(
-      within(mobileTabs).getByRole("tab", { name: "Chat" })
-    ).toHaveAttribute("aria-selected", "true")
-    await fireEvent.click(within(mobileTabs).getByRole("tab", { name: "Code" }))
+      within(mobileModes).getByRole("button", { name: "Chat" })
+    ).toHaveAttribute("aria-pressed", "true")
+    await fireEvent.click(
+      within(mobileModes).getByRole("button", { name: "Code" })
+    )
     flush()
     expect(mocks.openPrimary).toHaveBeenLastCalledWith("code")
     expect(mobileNavigate).toHaveBeenCalledOnce()

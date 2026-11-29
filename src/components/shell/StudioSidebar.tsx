@@ -145,7 +145,9 @@ export default function StudioSidebar(props: {
           </Loading>
         </div>
       </header>
-      <Show when={chrome.shows("navigation")}>
+      <Show
+        when={(showChatHistory() || codeActive()) && chrome.shows("navigation")}
+      >
         <WorkspaceModeTabs
           mode={codeActive() ? "code" : "chat"}
           mobile
@@ -316,7 +318,13 @@ function StudioDesktopSidebar(props: {
           </button>
           <Launcher onNavigate={props.onNavigate} />
         </header>
-        <Show when={!settingsActive() && chrome.shows("navigation")}>
+        <Show
+          when={
+            (agentsActive() || codeActive()) &&
+            destination() !== "friends" &&
+            chrome.shows("navigation")
+          }
+        >
           <WorkspaceModeTabs
             mode={codeActive() ? "code" : "chat"}
             onSelectChat={() => navigate(() => surfaces.openPrimary("chats"))}
@@ -479,8 +487,8 @@ function WorkspaceModeTabs(props: {
   onSelectCode: () => void
 }) {
   const t = useT()
-  const [chatTabRef, setChatTabRef] = createSignal<HTMLButtonElement>()
-  const [codeTabRef, setCodeTabRef] = createSignal<HTMLButtonElement>()
+  const [chatBtnRef, setChatBtnRef] = createSignal<HTMLButtonElement>()
+  const [codeBtnRef, setCodeBtnRef] = createSignal<HTMLButtonElement>()
   const onKeyDown = (event: KeyboardEvent) => {
     let target: "chat" | "code" | null = null
     switch (event.key) {
@@ -499,27 +507,25 @@ function WorkspaceModeTabs(props: {
     }
     event.preventDefault()
     if (target === "chat") {
-      chatTabRef()?.focus()
+      chatBtnRef()?.focus()
       props.onSelectChat()
     } else {
-      codeTabRef()?.focus()
+      codeBtnRef()?.focus()
       props.onSelectCode()
     }
   }
   return (
     <div
       class={["studio-mode-tabs", { "is-mobile": !!props.mobile }]}
-      role="tablist"
+      role="group"
       aria-label={t(msg("Workspace mode"))}
       onKeyDown={onKeyDown}
     >
       <button
-        ref={setChatTabRef}
+        ref={setChatBtnRef}
         type="button"
-        role="tab"
         class="studio-mode-tab"
-        tabIndex={props.mode === "chat" ? 0 : -1}
-        aria-selected={props.mode === "chat" ? "true" : "false"}
+        aria-pressed={props.mode === "chat" ? "true" : "false"}
         data-mode="chat"
         onClick={() => props.onSelectChat()}
       >
@@ -529,12 +535,10 @@ function WorkspaceModeTabs(props: {
         </span>
       </button>
       <button
-        ref={setCodeTabRef}
+        ref={setCodeBtnRef}
         type="button"
-        role="tab"
         class="studio-mode-tab"
-        tabIndex={props.mode === "code" ? 0 : -1}
-        aria-selected={props.mode === "code" ? "true" : "false"}
+        aria-pressed={props.mode === "code" ? "true" : "false"}
         data-mode="code"
         onClick={() => props.onSelectCode()}
       >

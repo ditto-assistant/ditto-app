@@ -45,7 +45,13 @@ export const GitHubAccessPromptSchema = z.object({
 
 export type GitHubAccessPrompt = z.infer<typeof GitHubAccessPromptSchema>
 
-/** Only allow GitHub HTTPS URLs for external installation/configuration links. */
+const ALLOWED_GITHUB_ACTION_PATH =
+  /^\/(?:apps\/[A-Za-z0-9._-]+\/installations\/new|settings\/installations(?:\/\d+)?|organizations\/[A-Za-z0-9._-]+\/settings\/installations(?:\/\d+)?)\/?$/
+
+/**
+ * Only allow GitHub HTTPS URLs pointing at a GitHub App installation page or
+ * installation settings route (never arbitrary GitHub pages like OAuth flows).
+ */
 export function safeGitHubActionUrl(
   candidate: string | undefined,
   fallback?: string
@@ -54,7 +60,11 @@ export function safeGitHubActionUrl(
     if (!raw) continue
     try {
       const parsed = new URL(raw)
-      if (parsed.protocol === "https:" && parsed.hostname === "github.com") {
+      if (
+        parsed.protocol === "https:" &&
+        parsed.hostname === "github.com" &&
+        ALLOWED_GITHUB_ACTION_PATH.test(parsed.pathname)
+      ) {
         return parsed.toString()
       }
     } catch {
@@ -137,9 +147,12 @@ export function GitHubAccessPromptCard(props: { prompt: GitHubAccessPrompt }) {
     return !!data?.connected && !data.reauthorizationRequired
   })
 
-  createEffect(liveConnected, (connected) => {
-    if (connected) reportGitHubOAuthConnected(true)
-  })
+  createEffect(
+    () => liveConnected(),
+    (connected) => {
+      if (connected) reportGitHubOAuthConnected(true)
+    }
+  )
 
   const liveLogin = createMemo(() => {
     if (status.status !== "success" || status.isPlaceholderData) return ""
@@ -154,7 +167,7 @@ export function GitHubAccessPromptCard(props: { prompt: GitHubAccessPrompt }) {
     props.prompt.repositories.some(
       (repo) =>
         repo.state === "repository_not_selected" &&
-        repo.ownerType === "Organization" &&
+        repo.ownerType?.toLowerCase() === "organization" &&
         repo.admin === false
     )
   )
