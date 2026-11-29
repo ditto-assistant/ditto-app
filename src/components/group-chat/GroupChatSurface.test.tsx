@@ -221,7 +221,7 @@ describe("GroupChatSurface", () => {
       sampleGroupChat
     )
     queryClient.setQueryData(
-      [GROUP_CHAT_MESSAGES_QUERY_KEY, "group:gc-1", "user-alice"],
+      [GROUP_CHAT_MESSAGES_QUERY_KEY, "group:gc-1", 200, "user-alice"],
       { items: sampleMessages }
     )
 

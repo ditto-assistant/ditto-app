@@ -377,6 +377,12 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   const featuresQuery = useFeatures()
   const genUIEnabled = useFeature(FLAG_GEN_UI)
   const groupChatsEnabled = useFeature(FLAG_AGENT_GROUP_CHATS)
+  createEffect(
+    () => groupChatsEnabled(),
+    (enabled) => {
+      if (!enabled && activeGroupChatId()) clearActiveGroupChat()
+    }
+  )
   // Conversation → workflow ships behind flags; with one off, its part of the
   // chat is simply not there (useFeature reads the cache and fails closed, so
   // it can never suspend the shell).

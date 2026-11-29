@@ -51,13 +51,14 @@ export function useGroupChat(threadId: Accessor<string | null | undefined>) {
 }
 
 export function useGroupChatMessages(
-  threadId: Accessor<string | null | undefined>
+  threadId: Accessor<string | null | undefined>,
+  limit: Accessor<number> = () => 200
 ) {
   const featureEnabled = useGroupChatsEnabled()
   return useDittoQuery({
-    queryKey: () => [GROUP_CHAT_MESSAGES_QUERY_KEY, threadId() ?? ""],
+    queryKey: () => [GROUP_CHAT_MESSAGES_QUERY_KEY, threadId() ?? "", limit()],
     url: () =>
-      `/api/v5/group-chats/${encodeURIComponent(threadId() ?? "")}/messages?limit=100`,
+      `/api/v5/group-chats/${encodeURIComponent(threadId() ?? "")}/messages?limit=${limit()}`,
     schema: GroupChatMessagesResponseSchema,
     enabled: () => featureEnabled() && !!threadId(),
     staleTime: 5 * 1000,

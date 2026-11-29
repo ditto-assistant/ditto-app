@@ -60,7 +60,7 @@ export default function GroupChatParticipantsPanel(props: {
     const raw = queryData(agentsQuery)?.agents ?? []
     return raw.filter(
       (agent) =>
-        agent.kind !== "main" &&
+        agent.kind === "chat" &&
         agent.status === "active" &&
         !existingIds.has(agent.id)
     )

@@ -4,6 +4,8 @@ import type { GroupChatSummary } from "@/api/groupChats"
 import { clearLocalSelection } from "@/desktop/local-chat-state"
 import { useGroupChats, useGroupChatsEnabled } from "@/hooks/useGroupChats"
 import { mainSurface, setMainSurface } from "@/hooks/useHomeScreen"
+import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
+import { useThreads } from "@/hooks/useThreads"
 import { activeGroupChatId, selectGroupChat } from "@/lib/groupChatState"
 import { queryData } from "@/lib/queryData"
 import CreateGroupChatDialog from "./CreateGroupChatDialog"
@@ -27,12 +29,15 @@ function GroupChatsSectionContent(props: {
   onNavigate?: () => void
 }) {
   const groupChatsQuery = useGroupChats()
+  const threads = useThreads()
   const [createOpen, setCreateOpen] = createSignal(false)
 
   const items = createMemo(() => queryData(groupChatsQuery)?.items ?? [])
 
   const openGroup = (threadId: string) => {
     clearLocalSelection()
+    clearPendingAgentThread()
+    threads.setActiveThreadId(null)
     selectGroupChat(threadId)
     setMainSurface("chat")
     props.onNavigate?.()

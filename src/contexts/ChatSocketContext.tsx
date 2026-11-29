@@ -39,7 +39,10 @@ import {
   useContext,
 } from "solid-js"
 import { toast } from "@/lib/toast"
-import { applyGroupChatRealtimeEvent } from "@/lib/groupChatState"
+import {
+  applyGroupChatRealtimeEvent,
+  clearGroupChatStreams,
+} from "@/lib/groupChatState"
 import {
   type ChatSocketClient,
   type ChatSocketEvent,
@@ -617,7 +620,10 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
       })
       disposeStatus = next.onStatus((nextStatus) => {
         setStatus(nextStatus)
-        if (nextStatus !== "open") connectorUserTopicHydrated = false
+        if (nextStatus !== "open") {
+          connectorUserTopicHydrated = false
+          clearGroupChatStreams()
+        }
         // Mirror open/closed health to the module-level signal so background
         // pollers can back off while the socket delivers realtime updates.
         publishChatSocketConnected(nextStatus === "open")

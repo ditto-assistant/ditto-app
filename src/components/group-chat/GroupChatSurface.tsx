@@ -83,6 +83,16 @@ export default function GroupChatSurface(props: {
   const [selectedAgentIds, setSelectedAgentIds] = createSignal<string[]>([])
   let scrollerRef: HTMLDivElement | undefined
 
+  // Reset per-thread transient composer/panel state when switching group chats.
+  createEffect(
+    () => props.threadId,
+    () => {
+      setDraft("")
+      setSelectedAgentIds([])
+      setPanelOpen(false)
+    }
+  )
+
   const groupChat = createMemo(() => queryData(groupChatQuery))
   const messages = createMemo(() => queryData(messagesQuery)?.items ?? [])
   const activeStreams = createMemo(() => groupChatStreamsFor(threadId()))
@@ -163,6 +173,7 @@ export default function GroupChatSurface(props: {
   }
 
   const handleKeyDown = (event: KeyboardEvent) => {
+    if (event.isComposing || event.keyCode === 229) return
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault()
       void handleSend()

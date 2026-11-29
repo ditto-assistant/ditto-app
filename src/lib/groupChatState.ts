@@ -16,7 +16,10 @@ export interface GroupChatActiveStream {
   agentId: string
   agentName: string
   content: string
+  updatedAt: number
 }
+
+const STREAM_STALE_MS = 2 * 60 * 1000
 
 const [activeGroupChatId, setActiveGroupChatIdSignal] = createSignal<
   string | null
@@ -39,7 +42,8 @@ export function clearActiveGroupChat(): void {
 export function groupChatStreamsFor(threadId: string): GroupChatActiveStream[] {
   const byStream = groupChatStreams()[threadId]
   if (!byStream) return []
-  return Object.values(byStream)
+  const cutoff = Date.now() - STREAM_STALE_MS
+  return Object.values(byStream).filter((s) => s.updatedAt >= cutoff)
 }
 
 export function clearGroupChatStreams(threadId?: string): void {
@@ -109,15 +113,19 @@ export function applyGroupChatRealtimeEvent(
     if (parsed.success) {
       const msg = parsed.data
       appendMessageToCache(queryClient, msg)
-      // Remove any live stream for this agent now that the durable message landed.
-      if (msg.authorType === "agent" && msg.authorAgentId) {
+      // Remove the matching live stream now that the durable message landed.
+      if (msg.authorType === "agent") {
         setGroupChatStreams((prev) => {
           const threadStreams = prev[msg.threadId]
           if (!threadStreams) return prev
           const remaining: Record<string, GroupChatActiveStream> = {}
           let changed = false
+          const targetStreamId = event.streamID || ""
           for (const [sid, stream] of Object.entries(threadStreams)) {
-            if (stream.agentId === msg.authorAgentId) {
+            const matches = targetStreamId
+              ? sid === targetStreamId
+              : !!msg.authorAgentId && stream.agentId === msg.authorAgentId
+            if (matches) {
               changed = true
             } else {
               remaining[sid] = stream
@@ -137,6 +145,10 @@ export function applyGroupChatRealtimeEvent(
       void queryClient.invalidateQueries({
         queryKey: [GROUP_CHAT_MESSAGES_QUERY_KEY, threadId],
       })
+    } else {
+      void queryClient.invalidateQueries({
+        queryKey: [GROUP_CHAT_MESSAGES_QUERY_KEY],
+      })
     }
     void queryClient.invalidateQueries({ queryKey: [GROUP_CHATS_QUERY_KEY] })
     return true
@@ -145,6 +157,7 @@ export function applyGroupChatRealtimeEvent(
   if (event.type === "group.stream.start") {
     const streamId = event.streamID || event.chatAgentID || ""
     if (!threadId || !streamId) return true
+    const now = Date.now()
     setGroupChatStreams((prev) => ({
       ...prev,
       [threadId]: {
@@ -155,6 +168,7 @@ export function applyGroupChatRealtimeEvent(
           agentId: event.chatAgentID || "",
           agentName: event.agentTitle || "Agent",
           content: "",
+          updatedAt: now,
         },
       },
     }))
@@ -165,6 +179,7 @@ export function applyGroupChatRealtimeEvent(
     const streamId = event.streamID || event.chatAgentID || ""
     const delta = event.content || ""
     if (!threadId || !streamId || !delta) return true
+    const now = Date.now()
     setGroupChatStreams((prev) => {
       const threadStreams = prev[threadId] ?? {}
       const existing = threadStreams[streamId] ?? {
@@ -173,6 +188,7 @@ export function applyGroupChatRealtimeEvent(
         agentId: event.chatAgentID || "",
         agentName: event.agentTitle || "Agent",
         content: "",
+        updatedAt: now,
       }
       return {
         ...prev,
@@ -181,6 +197,7 @@ export function applyGroupChatRealtimeEvent(
           [streamId]: {
             ...existing,
             content: existing.content + delta,
+            updatedAt: now,
           },
         },
       }

@@ -4202,14 +4202,22 @@ const handleSimulatorRequest = (
       body: { features: resolvedSimulatorFeatures() },
     }
   }
-  if (path === "/api/v5/group-chats" || path.startsWith("/api/v5/group-chats/")) {
-    if (method === "GET" && path === "/api/v5/group-chats") {
+  const groupChatPath = path.split("?")[0] ?? path
+  if (
+    groupChatPath === "/api/v5/group-chats" ||
+    groupChatPath.startsWith("/api/v5/group-chats/")
+  ) {
+    if (method === "GET" && groupChatPath === "/api/v5/group-chats") {
       return { handled: true, status: 200, body: { items: [] } }
     }
-    if (method === "GET" && path.endsWith("/messages")) {
+    if (method === "GET" && groupChatPath.endsWith("/messages")) {
       return { handled: true, status: 200, body: { items: [] } }
     }
-    return { handled: true, status: 404, body: { error: "Group chat not found." } }
+    return {
+      handled: true,
+      status: 404,
+      body: { error: "Group chat not found." },
+    }
   }
   // Sign in with Bittensor (DITTO-2803). The simulator is always signed in
   // and has no wallet extension, so wallet sign-in reads as off and the

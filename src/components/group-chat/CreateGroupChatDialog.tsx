@@ -28,7 +28,7 @@ export default function CreateGroupChatDialog(props: {
 
   const availableAgents = createMemo(() => {
     const raw = queryData(agentsQuery)?.agents ?? []
-    return raw.filter((a) => a.kind !== "main" && a.status === "active")
+    return raw.filter((a) => a.kind === "chat" && a.status === "active")
   })
 
   const toggleAgent = (id: string) => {
