@@ -12,6 +12,7 @@ import {
   utf8ToHex,
   walletDisplayName,
   WalletError,
+  walletTransactionSigner,
   watchInjectedWallets,
 } from "./bittensorWallet"
 
@@ -190,6 +191,65 @@ describe("bittensorWallet", () => {
     expect(sameWalletKey(ALICE, ALICE_POLKADOT)).toBe(true)
     expect(sameWalletKey(ALICE, BOB)).toBe(false)
     expect(publicKeyHex("not-an-address")).toBeNull()
+  })
+
+  describe("walletTransactionSigner", () => {
+    const account = {
+      address: ALICE,
+      name: "Alice",
+      source: "talisman",
+      cryptoType: "sr25519" as const,
+    }
+    function withSignPayload(signPayload?: ReturnType<typeof vi.fn>) {
+      const enable = vi.fn(async () => ({
+        accounts: { get: vi.fn(async () => []) },
+        signer: { signPayload },
+      }))
+      window.injectedWeb3 = {
+        talisman: { enable, version: "1" },
+      } as unknown as NonNullable<Window["injectedWeb3"]>
+    }
+
+    it("passes the payload to the extension and returns its signature", async () => {
+      const signPayload = vi.fn(async () => ({ id: 7, signature: SIG }))
+      withSignPayload(signPayload)
+      const signer = await walletTransactionSigner(account)
+      const payload = { address: ALICE, method: "0x0700", nonce: "0x00" }
+      await expect(signer.signPayload(payload)).resolves.toEqual({
+        id: 7,
+        signature: SIG,
+      })
+      expect(signPayload).toHaveBeenCalledWith(payload)
+    })
+
+    it("refuses an extension without signPayload", async () => {
+      withSignPayload(undefined)
+      await expect(walletTransactionSigner(account)).rejects.toMatchObject({
+        kind: "unsupported",
+      })
+    })
+
+    it("never signs for another address", async () => {
+      const signPayload = vi.fn(async () => ({ id: 1, signature: SIG }))
+      withSignPayload(signPayload)
+      const signer = await walletTransactionSigner(account)
+      await expect(signer.signPayload({ address: BOB })).rejects.toBeInstanceOf(
+        WalletError
+      )
+      expect(signPayload).not.toHaveBeenCalled()
+    })
+
+    it("reads a decline as rejected", async () => {
+      withSignPayload(
+        vi.fn(async () => {
+          throw new Error("Cancelled")
+        })
+      )
+      const signer = await walletTransactionSigner(account)
+      await expect(
+        signer.signPayload({ address: ALICE })
+      ).rejects.toMatchObject({ kind: "rejected" })
+    })
   })
 
   it("passively detects Substrate extensions with Taostats prioritized without calling enable()", () => {
