@@ -23,7 +23,8 @@
   min-height: 46px;
   align-items: center;
   gap: 0;
-  padding: 1px calc(var(--px-right) + var(--px-w)) 0 16px;
+  /* Room for Pixel on the right; only its chin overlaps the strip. */
+  padding: 1px calc(var(--px-right) + var(--px-w) * 0.8) 0 16px;
   border: 1px solid var(--pixel-live-line);
   border-bottom: 0;
   border-radius: 26px 26px 0 0;
@@ -104,9 +105,9 @@ html:is(.dark, :not(.dark))
   min-height: 44px;
   flex: 1 1 auto;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   margin: 0 4px 0 -8px;
-  padding: 0 10px 0 8px;
+  padding: 0 8px 0 6px;
   border: 0;
   border-radius: 999px;
   background: transparent;
@@ -209,6 +210,14 @@ html:is(.dark, :not(.dark))
     var(--status-danger, var(--destructive)) 16%,
     transparent
   );
+}
+
+/* Phones: the whole status line is the tap target, so the expand glyph
+   goes first; every status label then fits at 375px. */
+@media (max-width: 399px) {
+  .pixel-live-expand-glyph {
+    display: none;
+  }
 }
 
 /* Narrow phones: drop the timer before squeezing the controls. */
