@@ -55,6 +55,22 @@ describe("lastRunText", () => {
     expect(text("something_new")).toBe(`Last check (${local}): nothing saved.`)
   })
 
+  it("stays neutral when a completed run carries no source count", () => {
+    expect(
+      lastRunText({ state: "scheduled", lastRun: { at, outcome: "completed" } })
+    ).toBe(`Last check (${local}): finished.`)
+  })
+
+  it("never says nothing saved for an outcome this client does not know", () => {
+    const text = lastRunText({
+      state: "scheduled",
+      lastRun: { at, outcome: "partially_applied", reason: "no_evidence" },
+      sources: 0,
+    })
+    expect(text).toBe(`Last check (${local}): finished.`)
+    expect(text).not.toContain("nothing saved")
+  })
+
   it("says a failed run retries and kept earlier results", () => {
     expect(
       lastRunText({

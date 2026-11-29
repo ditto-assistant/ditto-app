@@ -37,13 +37,18 @@ export function lastRunText(learning: InstructionLearning): string {
   if (run.outcome === "completed") {
     // `sources` is what is in use now, not a tally of that run: an opt-out
     // or an excerpt that no longer opens lowers it.
-    const sources = learning.sources ?? 0
+    // A payload without a count says nothing about what is in use.
+    const sources = learning.sources
+    if (sources === undefined) return `${prefix}: finished.`
     return sources > 0
       ? `${prefix}: finished. Learned preferences in use come from ${sources} ${sources === 1 ? "memory" : "memories"}.`
       : `${prefix}: finished. No learned preferences are in use right now.`
   }
   if (run.outcome === "error")
     return `${prefix} didn't finish. Ditto will try again soon and kept what it had already learned.`
+  // Only an abstention saved nothing; an outcome this client does not know
+  // gets neutral copy rather than a guess.
+  if (run.outcome !== "abstained") return `${prefix}: finished.`
   const reason = ABSTENTION_REASONS[run.reason ?? ""]
   return reason
     ? `${prefix}: nothing saved. ${reason}`

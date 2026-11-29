@@ -675,7 +675,10 @@ it("keeps the older status line when the backend sends no learning field", async
   mount()
   await screen.findByRole("textbox", { name: "Style" })
   expect(screen.queryByTestId("instruction-learning-status")).toBeNull()
-  expect(screen.getByText(/Sync: pending\. Next check:/)).toBeInTheDocument()
+  const line = screen.getByText(/Sync: pending\. Next check:/)
+  // Announced like the newer status region.
+  expect(line).toHaveAttribute("role", "status")
+  expect(line).toHaveAttribute("id", "instruction-learning-status")
 })
 
 it("says Main Ditto owns the account workflow across personal agents", async () => {

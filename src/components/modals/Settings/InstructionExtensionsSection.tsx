@@ -710,6 +710,7 @@ export default function InstructionExtensionsSection() {
                     fallback={
                       <p
                         id="instruction-learning-status"
+                        role="status"
                         class="text-sm text-muted-foreground"
                       >
                         Sync: {view().status}. Next check:{" "}
