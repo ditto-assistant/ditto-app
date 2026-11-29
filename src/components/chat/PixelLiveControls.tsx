@@ -33,10 +33,9 @@ export function PixelLiveControls(props: {
   const agent = useLiveAgentLabel()
   const callLabel = () => {
     const name = agent()
-    const label = t(msg("Live mode"))
     return name
-      ? `${label} ${t(msg("with {{agent}}"), { agent: name })}`
-      : label
+      ? t(msg("Live mode with {{agent}}"), { agent: name })
+      : t(msg("Live mode"))
   }
   const elapsed = useLiveCallElapsed()
   const notice = useLiveSessionNotice()

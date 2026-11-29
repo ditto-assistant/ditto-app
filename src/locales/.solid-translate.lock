@@ -53921,6 +53921,14 @@
     "Your recovery kit was replaced, but the new code wasn't shown. Replace your recovery kit again from that account to get a new code.": {
       "hash": "52ff33db173ab59f",
       "source": "Your recovery kit was replaced, but the new code wasn't shown. Replace your recovery kit again from that account to get a new code."
+    },
+    "Back to chat with {{agent}}": {
+      "hash": "49460aa95f8c1073",
+      "source": "Back to chat with {{agent}}"
+    },
+    "Live mode with {{agent}}": {
+      "hash": "b8c0a675683611e7",
+      "source": "Live mode with {{agent}}"
     }
   }
 }

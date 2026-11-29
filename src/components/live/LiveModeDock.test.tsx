@@ -532,7 +532,7 @@ describe("LiveModeDock", () => {
     mocks.setActiveThreadId.mockClear()
 
     fireEvent.click(
-      screen.getByRole("button", { name: "with Codex · Back to chat" })
+      screen.getByRole("button", { name: "Back to chat with Codex" })
     )
     flush()
     expect(mocks.setMainSurface).toHaveBeenCalledWith("chat")
@@ -564,7 +564,7 @@ describe("LiveModeDock", () => {
     mocks.setActiveThreadId.mockClear()
 
     fireEvent.click(
-      screen.getByRole("button", { name: "with Codex · Back to chat" })
+      screen.getByRole("button", { name: "Back to chat with Codex" })
     )
     flush()
     expect(mocks.setActiveGraphAlias).toHaveBeenCalledWith("main")
@@ -604,7 +604,7 @@ describe("LiveModeDock", () => {
       flush()
 
       fireEvent.click(
-        screen.getByRole("button", { name: "with Codex · Back to chat" })
+        screen.getByRole("button", { name: "Back to chat with Codex" })
       )
       flush()
       // Nothing moves while the editor is asked.
@@ -644,7 +644,7 @@ describe("LiveModeDock", () => {
       mocks.setActiveThreadId.mockClear()
 
       fireEvent.click(
-        screen.getByRole("button", { name: "with Codex · Back to chat" })
+        screen.getByRole("button", { name: "Back to chat with Codex" })
       )
       flush()
       // The call ends while the editor is asked.

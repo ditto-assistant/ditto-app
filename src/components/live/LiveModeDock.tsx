@@ -114,7 +114,9 @@ export function LiveOrbView(props: LiveOrbViewProps): JSX.Element {
                     type="button"
                     class="live-dock-agent underline underline-offset-2"
                     data-testid="live-orb-agent"
-                    aria-label={`${t(msg("with {{agent}}"), { agent: agent() })} · ${t(msg("Back to chat"))}`}
+                    aria-label={t(msg("Back to chat with {{agent}}"), {
+                      agent: agent(),
+                    })}
                     onClick={() => props.onReturnToCall?.()}
                   >
                     {t(msg("with {{agent}}"), { agent: agent() })}
