@@ -300,11 +300,21 @@ export interface DesktopCapabilitiesBridge {
   ): Call<{ leaseID: string; connected: boolean }>
   omnisynthRelayUnlink?(uid: string): Call<unknown>
   obsidianStatus?(uid: string): Call<DesktopObsidianStatus>
-  obsidianSetEnabled?(uid: string, enabled: boolean, mode?: "auto" | "cli" | "filesystem"): Call<boolean>
-  obsidianInstallCli?(uid: string): Call<{ installed: boolean; cliPath: string; message: string }>
+  obsidianSetEnabled?(
+    uid: string,
+    enabled: boolean,
+    mode?: "auto" | "cli" | "filesystem"
+  ): Call<boolean>
+  obsidianInstallCli?(
+    uid: string
+  ): Call<{ installed: boolean; cliPath: string; message: string }>
   obsidianChooseVault?(uid: string): Call<boolean | null>
   obsidianRemoveVault?(uid: string, vaultId: string): Call<boolean>
-  obsidianRelayLink?(uid: string, token: string, apiBase: string): Call<{ leaseID: string; connected: boolean }>
+  obsidianRelayLink?(
+    uid: string,
+    token: string,
+    apiBase: string
+  ): Call<{ leaseID: string; connected: boolean }>
   obsidianRelayUnlink?(uid: string): Call<unknown>
   onEvent(callback: (event: DesktopCapabilityEvent) => void): () => void
 }

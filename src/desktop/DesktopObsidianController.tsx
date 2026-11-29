@@ -74,7 +74,10 @@ export default function DesktopObsidianController() {
           return
         if ("connected" in event && event.connected === false)
           clearDesktopObsidianLease(user.uid)
-        if ("type" in event && (event.type === "access" || event.type === "vaults"))
+        if (
+          "type" in event &&
+          (event.type === "access" || event.type === "vaults")
+        )
           void connect()
       })
       void connect()

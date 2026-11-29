@@ -1,4 +1,11 @@
-import { Component, createEffect, createSignal, For, onCleanup, Show } from "solid-js"
+import {
+  Component,
+  createEffect,
+  createSignal,
+  For,
+  onCleanup,
+  Show,
+} from "solid-js"
 import {
   BookOpen,
   Cloud,
@@ -65,7 +72,9 @@ export const ObsidianAppDialog: Component<ObsidianAppDialogProps> = (props) => {
   const [mfaCode, setMfaCode] = createSignal("")
   const [sessionToken, setSessionToken] = createSignal("")
   const [accountEmail, setAccountEmail] = createSignal("")
-  const [remoteVaults, setRemoteVaults] = createSignal<ObsidianAuthVaultOption[]>([])
+  const [remoteVaults, setRemoteVaults] = createSignal<
+    ObsidianAuthVaultOption[]
+  >([])
   const [selectedVaultId, setSelectedVaultId] = createSignal("")
   const [vaultPassword, setVaultPassword] = createSignal("")
   const [cloudBusy, setCloudBusy] = createSignal(false)
@@ -75,7 +84,8 @@ export const ObsidianAppDialog: Component<ObsidianAppDialogProps> = (props) => {
   const [cloudNotice, setCloudNotice] = createSignal<string | null>(null)
 
   // Local Desktop adapter state.
-  const [localStatus, setLocalStatus] = createSignal<DesktopObsidianStatus | null>(null)
+  const [localStatus, setLocalStatus] =
+    createSignal<DesktopObsidianStatus | null>(null)
   const [localBusy, setLocalBusy] = createSignal(false)
   const [localNotice, setLocalNotice] = createSignal<string | null>(null)
   const [localError, setLocalError] = createSignal<string | null>(null)
@@ -130,8 +140,14 @@ export const ObsidianAppDialog: Component<ObsidianAppDialogProps> = (props) => {
 
   const overallStatus = (): SettingsAppStatus => {
     const hasCloud = props.connections.length > 0
-    const hasLocal = Boolean(localStatus()?.enabled && localStatus()?.cloudConnected)
-    if (props.connections.some((c) => c.status === "error" || c.status === "needs_reauth")) {
+    const hasLocal = Boolean(
+      localStatus()?.enabled && localStatus()?.cloudConnected
+    )
+    if (
+      props.connections.some(
+        (c) => c.status === "error" || c.status === "needs_reauth"
+      )
+    ) {
       return "attention"
     }
     if (hasCloud || hasLocal) return "connected"
@@ -158,7 +174,9 @@ export const ObsidianAppDialog: Component<ObsidianAppDialogProps> = (props) => {
       }
       if (res.ok.mfaRequired) {
         setMfaRequired(true)
-        setCloudNotice(t(msg("Enter the 2FA code from your authenticator app.")))
+        setCloudNotice(
+          t(msg("Enter the 2FA code from your authenticator app."))
+        )
         return
       }
       setPassword("")
@@ -262,7 +280,11 @@ export const ObsidianAppDialog: Component<ObsidianAppDialogProps> = (props) => {
     setLocalBusy(true)
     setLocalError(null)
     try {
-      const res = await desktopApi.obsidianSetEnabled(uid, enabled, localStatus()?.mode)
+      const res = await desktopApi.obsidianSetEnabled(
+        uid,
+        enabled,
+        localStatus()?.mode
+      )
       await refreshLocal()
       if (auth.user()?.uid === uid && !res.ok) {
         setLocalError(t(msg("Could not update local Obsidian access.")))
@@ -462,7 +484,10 @@ export const ObsidianAppDialog: Component<ObsidianAppDialogProps> = (props) => {
         </Show>
 
         <Show when={step() === "signin"}>
-          <form class="space-y-3 rounded-lg border border-border p-3" onSubmit={handleSignIn}>
+          <form
+            class="space-y-3 rounded-lg border border-border p-3"
+            onSubmit={handleSignIn}
+          >
             <div class="space-y-1">
               <label class="text-xs font-medium" for="obsidian-email">
                 <T>Obsidian account email</T>
@@ -529,11 +554,19 @@ export const ObsidianAppDialog: Component<ObsidianAppDialogProps> = (props) => {
         </Show>
 
         <Show when={step() === "vault"}>
-          <form class="space-y-3 rounded-lg border border-border p-3" onSubmit={handleConnectVault}>
+          <form
+            class="space-y-3 rounded-lg border border-border p-3"
+            onSubmit={handleConnectVault}
+          >
             <p class="text-xs text-muted-foreground">
-              {t(msg("Signed in as {{email}}. Choose a synced vault to connect."), {
-                email: accountEmail(),
-              })}
+              {t(
+                msg(
+                  "Signed in as {{email}}. Choose a synced vault to connect."
+                ),
+                {
+                  email: accountEmail(),
+                }
+              )}
             </p>
             <Show
               when={remoteVaults().length > 0}
@@ -569,9 +602,14 @@ export const ObsidianAppDialog: Component<ObsidianAppDialogProps> = (props) => {
                   </For>
                 </select>
               </div>
-              <Show when={selectedVault() && !selectedVault()!.managedEncryption}>
+              <Show
+                when={selectedVault() && !selectedVault()!.managedEncryption}
+              >
                 <div class="space-y-1">
-                  <label class="text-xs font-medium" for="obsidian-vault-password">
+                  <label
+                    class="text-xs font-medium"
+                    for="obsidian-vault-password"
+                  >
                     <T>Vault encryption password</T>
                   </label>
                   <Input
@@ -698,7 +736,11 @@ export const ObsidianAppDialog: Component<ObsidianAppDialogProps> = (props) => {
           </div>
 
           <div class="flex flex-wrap items-center gap-2">
-            <Show when={!localStatus()?.cliInstalled || localStatus()?.canInstallCli}>
+            <Show
+              when={
+                !localStatus()?.cliInstalled || localStatus()?.canInstallCli
+              }
+            >
               <Button
                 type="button"
                 size="sm"

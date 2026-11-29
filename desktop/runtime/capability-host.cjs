@@ -310,7 +310,8 @@ class CapabilityRuntime {
         return true
       }
       if (method === "obsidian.unlink") {
-        if (this.active?.key === accountKey(uid)) this.active.obsidianRelay?.stop()
+        if (this.active?.key === accountKey(uid))
+          this.active.obsidianRelay?.stop()
         return true
       }
       return this.perform(method, this.account(uid), ...args)
@@ -554,20 +555,29 @@ class CapabilityRuntime {
           ...this.localObsidian.detect(),
           enabled: this.setting(context, "obsidianLocalAccess", false) === true,
           mode,
-          vaults: this.localObsidian.listVaults(customVaults).map(({ id, name, path: vPath, open, source }) => ({
-            id,
-            name,
-            path: vPath,
-            open,
-            source,
-          })),
+          vaults: this.localObsidian
+            .listVaults(customVaults)
+            .map(({ id, name, path: vPath, open, source }) => ({
+              id,
+              name,
+              path: vPath,
+              open,
+              source,
+            })),
           cloudConnected: Boolean(context.obsidianRelay?.status().connected),
         }
       }
       case "obsidian.set-enabled": {
-        if (typeof args[0] !== "boolean") throw new Error("Choose whether chat agents may access local Obsidian vaults.")
+        if (typeof args[0] !== "boolean")
+          throw new Error(
+            "Choose whether chat agents may access local Obsidian vaults."
+          )
         store.get().setSetting("obsidianLocalAccess", args[0])
-        if (args[1] === "auto" || args[1] === "cli" || args[1] === "filesystem") {
+        if (
+          args[1] === "auto" ||
+          args[1] === "cli" ||
+          args[1] === "filesystem"
+        ) {
           store.get().setSetting("obsidianMode", args[1])
         }
         if (!args[0]) context.obsidianRelay?.stop()
@@ -583,14 +593,21 @@ class CapabilityRuntime {
       case "obsidian.add-vault": {
         const folder = projectFolder(args[0])
         if (!folder) {
-          throw new Error("Choose an existing vault folder instead of your home or root directory.")
+          throw new Error(
+            "Choose an existing vault folder instead of your home or root directory."
+          )
         }
         const existing = this.setting(context, "obsidianCustomVaults", [])
         if (!existing.some((v) => v.path === folder)) {
           if (existing.length >= MAX_ROOTS) {
-            throw new Error(`You can add at most ${MAX_ROOTS} custom Obsidian vault folders.`)
+            throw new Error(
+              `You can add at most ${MAX_ROOTS} custom Obsidian vault folders.`
+            )
           }
-          const next = [...existing, { id: randomUUID(), name: path.basename(folder), path: folder }]
+          const next = [
+            ...existing,
+            { id: randomUUID(), name: path.basename(folder), path: folder },
+          ]
           store.get().setSetting("obsidianCustomVaults", next)
         }
         this.emit({ scope: "obsidian", type: "vaults" })
@@ -608,13 +625,17 @@ class CapabilityRuntime {
         this.localObsidian ||= new LocalObsidian()
         context.obsidianRelay ||= new ObsidianRelay({
           obsidian: this.localObsidian,
-          enabled: () => !this.closing && this.active === context && this.setting(context, "obsidianLocalAccess", false) === true,
+          enabled: () =>
+            !this.closing &&
+            this.active === context &&
+            this.setting(context, "obsidianLocalAccess", false) === true,
           getConfig: () => ({
             customVaults: this.setting(context, "obsidianCustomVaults", []),
             mode: this.setting(context, "obsidianMode", "auto"),
           }),
           onChange: (status) => {
-            if (this.active === context) this.emit({ scope: "obsidian", type: "relay", ...status })
+            if (this.active === context)
+              this.emit({ scope: "obsidian", type: "relay", ...status })
           },
         })
         return context.obsidianRelay.link(context.uid, args[0], args[1])

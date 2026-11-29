@@ -51,7 +51,12 @@ export default function DesktopObsidianPanel() {
       if (!uid || !api?.obsidianStatus) return
       void refresh(uid)
       return api.onEvent((event) => {
-        if (event && typeof event === "object" && "scope" in event && event.scope === "obsidian") {
+        if (
+          event &&
+          typeof event === "object" &&
+          "scope" in event &&
+          event.scope === "obsidian"
+        ) {
           void refresh(uid)
         }
       })
@@ -160,7 +165,9 @@ export default function DesktopObsidianPanel() {
             }
             action={
               <Switch
-                aria-label={t(msg("Expose local Obsidian vaults to chat agents"))}
+                aria-label={t(
+                  msg("Expose local Obsidian vaults to chat agents")
+                )}
                 checked={status()?.enabled ?? false}
                 disabled={busy()}
                 class="min-h-11 min-w-11 justify-center"

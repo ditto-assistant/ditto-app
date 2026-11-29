@@ -34,7 +34,9 @@ export const ObsidianAuthVaultOptionSchema = z.looseObject({
   managedEncryption: z.boolean().optional().default(false),
   shared: z.boolean().optional().default(false),
 })
-export type ObsidianAuthVaultOption = z.infer<typeof ObsidianAuthVaultOptionSchema>
+export type ObsidianAuthVaultOption = z.infer<
+  typeof ObsidianAuthVaultOptionSchema
+>
 
 export const ObsidianAuthResultSchema = z.looseObject({
   mfaRequired: z.boolean().optional().default(false),
@@ -57,7 +59,9 @@ const ObsidianDeleteResponseSchema = z.looseObject({
   deleted: z.boolean(),
 })
 
-export function listObsidianConnections(): Promise<Result<ObsidianConnection[]>> {
+export function listObsidianConnections(): Promise<
+  Result<ObsidianConnection[]>
+> {
   return fetchDittoAPI(
     () => "/api/v5/obsidian/connections",
     ObsidianConnectionsListSchema
