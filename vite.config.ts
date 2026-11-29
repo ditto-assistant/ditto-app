@@ -164,7 +164,8 @@ export default defineConfig(({ mode }) => ({
       .VITE_PULSE_ENABLED === "false"
       ? []
       : [solidPulse({ panel: false })]),
-    solidGrab(),
+    // HTML strings in tests are fixtures, not JSX to annotate for devtools.
+    ...(mode === "test" ? [] : [solidGrab()]),
     solidPlugin(),
     // Serve-only mode: virtual translation modules come from the committed
     // JSON in src/locales/. Extraction + AI translation run exclusively via

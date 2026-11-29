@@ -220,6 +220,8 @@ export interface FilePreviewTarget {
   /** `ALL_AGENT_ARTIFACTS_ID` when the caller did not know the owning agent. */
   agentId: string
   artifact: AgentArtifact | null
+  /** The request opened the file inside the Chat details drawer. */
+  inChatDetails?: boolean
 }
 
 const FilesDirectoryContext = createContext<FilesDirectory>()
@@ -1063,6 +1065,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     const id = artifactId.trim()
     if (!id) return
     if (deferSurfaceLeave(() => openArtifactById(id, agentId))) return
+    const inChatDetails = rightSidebarOpen()
     invalidateProjectOpen()
     persistSelection({ artifactId: id, agentId })
     publishRoute(id, agentId)
@@ -1073,9 +1076,10 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
       artifactId: id,
       agentId: agentId?.trim() || ALL_AGENT_ARTIFACTS_ID,
       artifact: null,
+      inChatDetails,
     })
     setView("editor")
-    if (rightSidebarOpen()) {
+    if (inChatDetails) {
       setRightPaneTab("files")
     } else {
       surfaces.openFiles({
@@ -1117,7 +1121,9 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
       if (
         category() === route.category &&
         (route.artifactId
-          ? target?.artifactId === route.artifactId && target?.agentId === owner
+          ? target?.artifactId === route.artifactId &&
+            target?.agentId === owner &&
+            !target.inChatDetails
           : !target)
       )
         return

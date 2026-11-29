@@ -20,6 +20,8 @@ import {
   it,
   vi,
 } from "vitest"
+import { useLocation } from "@solidjs/router"
+import { TestRouter } from "@/test/renderWithRouter"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import { DittoHTTPError } from "@/types/errors"
 import { readFileDraft, writeFileDraft } from "@/lib/fileDrafts"
@@ -2301,6 +2303,63 @@ describe("FilePreview", () => {
   // A file preview must never run artifact HTML as the app: with
   // allow-scripts, allow-same-origin on an app-origin frame would let the file
   // read the app's storage, including the Firebase refresh token.
+  it.each([
+    { fallback: false, editable: false, shouldNavigate: true },
+    { fallback: true, editable: false, shouldNavigate: true },
+    { fallback: false, editable: true, shouldNavigate: false },
+  ])(
+    "follows Ditto links inside the desktop document reader (%j)",
+    async ({ fallback, editable, shouldNavigate }) => {
+      vi.stubGlobal("dittoDesktop", { platform: "electron" })
+      try {
+        const file = { ...artifact, editable }
+        const href = "/chat?graph=team#answer"
+        const content =
+          (fallback ? "<p><mark>Preserve this highlight</mark></p>\n\n" : "") +
+          `[Read related chat](${href})`
+        mocks.read.data = { artifact: file, content, revision: 3 }
+
+        function Reader() {
+          const location = useLocation()
+          return (
+            <>
+              <FilePreview
+                target={{
+                  artifactId: file.id,
+                  agentId: file.agentId,
+                  artifact: file,
+                }}
+                onBack={vi.fn()}
+                focusDocument
+              />
+              <output data-testid="reader-location">
+                {location.pathname + location.search + location.hash}
+              </output>
+            </>
+          )
+        }
+        render(() => (
+          <TestRouter
+            url="/files"
+            routes={[{ path: "*", component: Reader }]}
+          />
+        ))
+        const link = await screen.findByRole("link", {
+          name: "Read related chat",
+        })
+        expect(link.closest(".tiptap") === null).toBe(fallback)
+        await fireEvent.click(link)
+        await waitFor(() =>
+          expect(screen.getByTestId("reader-location").textContent).toBe(
+            shouldNavigate ? href : "/files"
+          )
+        )
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    }
+  )
+
   describe("HTML frame origin (DITTO-400)", () => {
     const htmlFile = (
       previewURL: string,

@@ -1,4 +1,7 @@
 /// <reference lib="dom" />
+// @vitest-environment-options {"url":"https://assistant.heyditto.ai/"}
+import { useLocation } from "@solidjs/router"
+import { TestRouter } from "@/test/renderWithRouter"
 import { createSignal, flush } from "solid-js"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -77,6 +80,7 @@ import MarkdownRenderer, {
   renderMarkdownBlocks,
   renderSafeStyledHtml,
 } from "./MarkdownRenderer"
+import { getAPIBaseURL } from "@/lib/apiBase"
 
 describe("persisted editor formatting", () => {
   it.each(["1", "1.15", "1.5", "2", "3"])(
@@ -571,6 +575,253 @@ describe("MarkdownRenderer link text formatting", () => {
     expect(link).toHaveAttribute("rel", "noopener noreferrer")
     expect(viewArtifactMock).not.toHaveBeenCalled()
   })
+
+  it.each([
+    { desktop: true, href: "/chat?graph=team#answer", follow: true },
+    { desktop: true, href: "/chat/", follow: true },
+    { desktop: true, href: "/chat/thread-42/edit", follow: false },
+    { desktop: false, href: "/chat", follow: false },
+    {
+      desktop: true,
+      href: "https://app.heyditto.ai/chat?graph=team#answer",
+      follow: true,
+    },
+    { desktop: true, href: "/chat/thread-42?graph=team#answer", follow: true },
+    {
+      desktop: false,
+      href: "/chat/thread-42?graph=team#answer",
+      follow: false,
+    },
+    {
+      desktop: true,
+      href: "https://app.heyditto.ai/chat/thread-42?graph=team#answer",
+      follow: true,
+    },
+    {
+      desktop: false,
+      href: "https://app.heyditto.ai/chat/thread-42",
+      follow: false,
+    },
+    {
+      desktop: true,
+      href: "https://staging-app.heyditto.ai/chat/thread-42",
+      follow: false,
+    },
+    {
+      desktop: true,
+      href: "https://example.com/chat/thread-42",
+      follow: false,
+    },
+    {
+      desktop: true,
+      href: "https://app.heyditto.ai/files/docs?artifact=file-42&owner=main#notes",
+      follow: true,
+    },
+    {
+      desktop: false,
+      href: "/files/docs?artifact=file-42&owner=main",
+      follow: false,
+    },
+    {
+      desktop: true,
+      href: "/files/tasks?artifact=file-42",
+      follow: false,
+    },
+    { desktop: true, href: "/files/docs", follow: false },
+    { desktop: true, href: "/settings/apps", follow: false },
+    {
+      desktop: true,
+      href: "/connections/apps?connect=notion&connectSource=composio#review",
+      follow: true,
+    },
+    {
+      desktop: true,
+      href: "https://app.heyditto.ai/settings/apps?connect=notion&connectSource=composio#review",
+      follow: true,
+    },
+    {
+      desktop: false,
+      href: "/connections/apps?connect=notion&connectSource=composio",
+      follow: false,
+    },
+    {
+      desktop: true,
+      href: "https://staging-app.heyditto.ai/settings/apps?connect=notion&connectSource=composio",
+      follow: false,
+    },
+    {
+      desktop: true,
+      href: "/settings/apps?connect=notion&connectSource=composio&composio_connection=complete",
+      follow: false,
+    },
+    {
+      desktop: true,
+      href: "/connections/apps?connect=mcp-linear&connectSource=ditto",
+      follow: false,
+    },
+    {
+      desktop: true,
+      href: "/connections/apps?connect=notion%2Fother&connectSource=composio",
+      follow: false,
+    },
+    {
+      desktop: true,
+      href: "/settings/apps?connect=notion&connectSource=composio&connectSource=ditto",
+      follow: false,
+    },
+    {
+      desktop: true,
+      href: "/settings/apps?connect=notion&connectSource=composio&connect=gmail",
+      follow: false,
+    },
+    {
+      desktop: true,
+      href: "/settings/workflows?r=weekly&run=run-42#review",
+      follow: true,
+    },
+    {
+      desktop: true,
+      href: "https://app.heyditto.ai/ai/workflows?draft=weekly",
+      follow: true,
+    },
+    {
+      desktop: true,
+      href: "/settings/recipes?r=weekly&run=run-42",
+      follow: true,
+    },
+    {
+      desktop: true,
+      href: "/customize/workflows?r=weekly",
+      follow: true,
+    },
+    {
+      desktop: false,
+      href: "/settings/workflows?r=weekly&run=run-42",
+      follow: false,
+    },
+    {
+      desktop: true,
+      href: "https://staging-app.heyditto.ai/settings/workflows?r=weekly",
+      follow: false,
+    },
+    {
+      desktop: true,
+      href: "/settings/workflows/edit",
+      follow: false,
+    },
+    {
+      desktop: true,
+      href: "https://app.heyditto.ai/talk/@peyton/agent_main?ref=share#agent",
+      follow: true,
+    },
+    { desktop: true, href: "/talk/@peyton", follow: true },
+    { desktop: true, href: "/talk/@peyton/agent_main/edit", follow: false },
+    { desktop: false, href: "/talk/@peyton/agent_main", follow: false },
+    {
+      desktop: true,
+      href: "https://share.heyditto.ai/talk/@peyton/agent_main",
+      follow: false,
+    },
+    {
+      desktop: true,
+      href: "/companies/join/team-42#invite",
+      follow: true,
+    },
+    {
+      desktop: true,
+      href: `https://app.heyditto.ai/companies/join/team-42?apiBase=${encodeURIComponent(getAPIBaseURL())}`,
+      follow: true,
+    },
+    {
+      desktop: true,
+      href: `/companies/join/team-42?apiBase=${getAPIBaseURL() === "https://api.heyditto.ai" ? "https://staging-api.heyditto.ai" : "https://api.heyditto.ai"}`,
+      follow: false,
+    },
+    {
+      desktop: false,
+      href: "/companies/join/team-42",
+      follow: false,
+    },
+    {
+      desktop: true,
+      href: "https://staging-app.heyditto.ai/companies/join/team-42",
+      follow: false,
+    },
+    { desktop: true, href: "/companies/join", follow: false },
+    { desktop: true, href: "/companies/join/team-42/extra", follow: false },
+    ...[
+      "/chat",
+      "/chat/thread-42",
+      "/files/docs?artifact=file-42&owner=main",
+      "/talk/@peyton/agent_main",
+      "/settings/workflows?recipe=weekly-review",
+      "/connections/apps?connect=notion&connectSource=composio",
+    ].map((path) => ({
+      desktop: true,
+      href: `${path}${path.includes("?") ? "&" : "?"}apiBase=${encodeURIComponent(getAPIBaseURL() === "https://api.heyditto.ai" ? "https://staging-api.heyditto.ai" : "https://api.heyditto.ai")}`,
+      follow: false,
+      deploymentChange: true,
+    })),
+    {
+      desktop: true,
+      href: `/chat?apiBase=${encodeURIComponent(getAPIBaseURL())}`,
+      follow: true,
+    },
+    { desktop: true, href: "/chat/thread-42", metaKey: true, follow: false },
+  ])(
+    "routes supported plain desktop link clicks in the current deployment (%j)",
+    async ({
+      desktop,
+      href,
+      follow,
+      metaKey,
+      deploymentChange,
+    }: {
+      desktop: boolean
+      href: string
+      follow: boolean
+      metaKey?: boolean
+      deploymentChange?: boolean
+    }) => {
+      vi.stubGlobal(
+        "dittoDesktop",
+        desktop ? { platform: "electron" } : undefined
+      )
+      try {
+        const Harness = () => {
+          const location = useLocation()
+          return (
+            <>
+              <MarkdownRenderer>{`[Open destination](${href})`}</MarkdownRenderer>
+              <output data-testid="location">
+                {location.pathname + location.search + location.hash}
+              </output>
+            </>
+          )
+        }
+        render(() => (
+          <TestRouter url="/" routes={[{ path: "*", component: Harness }]} />
+        ))
+        const link = screen.getByRole("link", { name: "Open destination" })
+        expect(link).toHaveAttribute("target", "_blank")
+        const defaultAllowed = fireEvent.click(link, { metaKey })
+        if (deploymentChange) expect(defaultAllowed).toBe(true)
+        if (follow) {
+          expect(defaultAllowed).toBe(false)
+          const { pathname, search, hash } = new URL(href, window.location.href)
+          await waitFor(() =>
+            expect(screen.getByTestId("location")).toHaveTextContent(
+              pathname + search + hash
+            )
+          )
+        } else {
+          expect(screen.getByTestId("location").textContent).toBe("/")
+        }
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    }
+  )
 
   it("blurs Ditto protocol artifact links before opening side panels", () => {
     render(() => (

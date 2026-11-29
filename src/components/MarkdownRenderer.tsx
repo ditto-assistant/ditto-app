@@ -22,6 +22,7 @@ import {
 import { toast } from "@/lib/toast"
 import { msg, useT } from "@/i18n"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
+import { useDesktopAppLink } from "@/hooks/useDesktopAppLink"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { useSubjectViewer } from "@/hooks/useSubjectViewer"
 import { copyTextToClipboard } from "@/lib/clipboard"
@@ -1058,6 +1059,7 @@ interface MarkdownRendererBodyProps extends MarkdownRendererProps {
 
 const MarkdownRendererBody = (props: MarkdownRendererBodyProps) => {
   const t = useT()
+  const followDesktopLink = useDesktopAppLink()
   const cssClass = () => props.class || props.className || ""
 
   // Coalesce parses with a leading+trailing throttle. `marked.parse` runs over
@@ -1140,6 +1142,8 @@ const MarkdownRendererBody = (props: MarkdownRendererBodyProps) => {
   // Handle copy button clicks via event delegation
   const handleClick = async (e: MouseEvent) => {
     const target = e.target as HTMLElement
+
+    if (followDesktopLink(e)) return
 
     // Check for artifact link button
     const artifactButton = target.closest(
