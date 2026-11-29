@@ -3,6 +3,74 @@
   display: none;
 }
 
+/* Top-level Chat | Code segmented switcher (DITTO-3091). */
+.studio-mode-tabs {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  margin: 4px 0 8px;
+  padding: 3px;
+  border: 1px solid var(--app-line);
+  border-radius: 12px;
+  background: var(--app-raised);
+}
+
+.studio-mode-tabs.is-mobile {
+  margin: 6px 14px 4px;
+}
+
+.studio-mode-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--app-muted);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  cursor: pointer;
+  transition:
+    background var(--app-motion-state, 120ms)
+      var(--app-ease-out-quart, ease-out),
+    color var(--app-motion-state, 120ms) var(--app-ease-out-quart, ease-out),
+    box-shadow var(--app-motion-state, 120ms)
+      var(--app-ease-out-quart, ease-out);
+}
+
+.studio-mode-tabs.is-mobile .studio-mode-tab {
+  min-height: 38px;
+  font-size: 14px;
+}
+
+.studio-mode-tab:hover {
+  color: var(--app-ink);
+}
+
+.studio-mode-tab[aria-selected="true"] {
+  background: var(--app-surface);
+  color: var(--app-ink);
+  box-shadow:
+    0 1px 2px color-mix(in srgb, #000 10%, transparent),
+    inset 0 0 0 1px var(--app-line);
+}
+
+.studio-mode-tab:focus-visible {
+  outline: 2px solid var(--app-focus, var(--app-action));
+  outline-offset: -2px;
+}
+
+.studio-mode-tab > .brand-icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+
 .studio-sidebar .files-sidebar-directory {
   gap: 8px;
   margin-bottom: 16px;

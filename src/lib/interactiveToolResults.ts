@@ -14,6 +14,7 @@ export const INTERACTIVE_TOOL_RESULT_KINDS: ReadonlySet<string> = new Set([
   "composio_action_proposal",
   "feedback_followup_proposal",
   "feedback_proposal",
+  "github_access_prompt",
   "job_approval_proposal",
   "recipe_proposal",
   "recipe_run_proposal",

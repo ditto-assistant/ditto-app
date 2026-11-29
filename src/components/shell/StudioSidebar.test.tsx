@@ -629,6 +629,43 @@ describe("Studio sidebar: the agents pane", () => {
     expect(
       await within(code).findByRole("navigation", { name: "Code tasks" })
     ).toBeVisible()
+    // Top-level Chat | Code tabs switch directly between modes without a
+    // redundant "Back to agents" bar on Code.
+    const tabs = within(code).getByRole("tablist", { name: "Workspace mode" })
+    expect(within(tabs).getByRole("tab", { name: "Code" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    )
+    expect(within(tabs).getByRole("tab", { name: "Chat" })).toHaveAttribute(
+      "aria-selected",
+      "false"
+    )
+    expect(
+      within(code).queryByRole("button", { name: "Back to agents" })
+    ).toBeNull()
+    await fireEvent.click(within(tabs).getByRole("tab", { name: "Chat" }))
+    flush()
+    expect(mocks.openPrimary).toHaveBeenLastCalledWith("chats")
+    cleanup()
+
+    // Mobile home exposes the same Chat | Code tabs and renders Code tasks inline.
+    mocks.surface = "chat"
+    render(() => <StudioSidebar mobile />)
+    const mobileTabs = screen.getByRole("tablist", { name: "Workspace mode" })
+    expect(
+      within(mobileTabs).getByRole("tab", { name: "Chat" })
+    ).toHaveAttribute("aria-selected", "true")
+    await fireEvent.click(within(mobileTabs).getByRole("tab", { name: "Code" }))
+    flush()
+    expect(mocks.openPrimary).toHaveBeenLastCalledWith("code")
+    cleanup()
+
+    mocks.surface = "agent-tasks"
+    codeView.value = "code"
+    render(() => <StudioSidebar mobile />)
+    expect(
+      await screen.findByRole("navigation", { name: "Code tasks" })
+    ).toBeVisible()
     cleanup()
 
     // A former Customize page is a Settings page: same panel, same way out.
