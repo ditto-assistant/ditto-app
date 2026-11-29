@@ -32,14 +32,9 @@ lifecycle to Depot CI: change detection, exact-head builds, Firebase publication
 backend selection/linking, deterministic test accounts, and shared-session QA.
 `.depot/workflows/preview-cleanup.yml` owns cleanup after close or stack merge. Builds use 4 CPU / 16 GB; routing, changes, and cleanup use
 2 CPU / 8 GB. Fresh Linux workers install Chromium's system dependencies.
-The production web deploy also runs on Depot
-(`.depot/workflows/firebase-hosting-merge.yml`, DITTO-3174): GitHub-hosted jobs
-stopped starting once the organisation's Actions budget ran out. The GitHub copy
-(`.github/workflows/firebase-hosting-merge.yml`) is kept for manual dispatch only;
-never give both a push trigger. GitHub workflows that wait on its `workflow_run`
-do not see Depot runs: the Depot job `mobile_release` dispatches the Android and
-iOS releases for each new release, and release notes catch up on their schedule.
-The daily orphan sweep remains on GitHub.
+The production web deploy and standalone auth artifact build run on standard
+GitHub Actions runners. Android, iOS and release notes receive the production
+workflow's GitHub `workflow_run` event. The daily orphan sweep remains on GitHub.
 
 ### Deployment gate
 
@@ -118,21 +113,9 @@ Recheck with `depot ci secrets list --repo ditto-assistant/ditto-app`.
 
 ### Repository variables
 
-Depot CI variables (`vars.*`) are also separate from GitHub Actions repository
-variables. An unset variable silently evaluates to empty in Depot expressions
-and env blocks, which skips `Configure production consent redirects`, bakes an
-empty `VITE_GOOGLE_REDIRECT_HOSTS`, skips `desktop_release`, and disables the
-automatic `ios-release.yml` dispatch. Keep these non-secret repository-scoped
-variables synced with GitHub (`gh variable list --repo ditto-assistant/ditto-app`):
-
-- `AUTH_CONSENT_ENABLED` (enables the production `/oauth/consent` and `/apps/consent/:id` redirects to `auth.heyditto.ai`)
-- `GOOGLE_REDIRECT_HOSTS` (baked into `VITE_GOOGLE_REDIRECT_HOSTS` on production builds)
-- `DESKTOP_RELEASE_AUTOMATION_ENABLED` (enables `desktop_release` dispatch on new releases)
-- `IOS_RELEASE_ENABLED`, `IOS_TESTFLIGHT_UPLOAD_ENABLED`, `IOS_AUTOMATIC_RELEASE_ENABLED` (match `ios-release.yml`'s automatic path in `mobile_release`)
-- `MICROSOFT_SIGN_IN` (passed as `VITE_MICROSOFT_SIGN_IN` to `build:auth` in PR previews)
-
-Inspect with `depot ci vars list --repo ditto-assistant/ditto-app` and update
-with `depot ci vars set <NAME> --repo ditto-assistant/ditto-app --value <VALUE>`.
+The preview workflow reads the Depot CI `MICROSOFT_SIGN_IN` variable and passes it
+as `VITE_MICROSOFT_SIGN_IN` to its auth SSR build. Production release workflows
+use the GitHub Actions repository variables.
 
 ### Test one PR on Depot
 

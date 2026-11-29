@@ -43,8 +43,7 @@ even when the app inside is notarized (DITTO-2435). Check a DMG with
 1. Run **Actions → Desktop Release** with the ref to ship. `signed` defaults to
    true.
 2. The workflow builds, signs, notarizes, staples and verifies the app and the
-   DMG that contains it. It then
-   runs the packaged default-deny smoke and creates a **draft** release named
+   DMG that contains it. It then runs the packaged default-deny smoke and creates a **draft** release named
    `desktop-v<version>-<sha>` on the public
    [ditto-desktop-releases](https://github.com/ditto-assistant/ditto-desktop-releases)
    repository. The DMG, ZIP and `SHA256SUMS.txt` are attached. Signed stable
@@ -73,14 +72,21 @@ even when the app inside is notarized (DITTO-2435). Check a DMG with
    draft in any case, because the publisher never publishes a version older than
    the latest stable one.
 
+   A signing job that never started leaves the public feed on its preceding
+   stable release. Check the failed job’s annotations for an Actions budget or
+   runner error before investigating signer output. Once the runner can start,
+   recover a missed release by dispatching **Desktop Release** from `main` with
+   the reviewed source commit and its published semantic release version.
+
 4. Nothing to edit on the website. The publisher dispatches
    `desktop-release-published` to landing-astro, whose check fails if the
    downloads page would refuse the release. The page resolves the latest stable
    release each time the site builds and again in the visitor's browser; the
    committed `src/site/data/desktop-release.json` there is only a fallback floor.
 
-ditto-app is private, so its own release assets cannot be downloaded
-anonymously. That is why the download host is a separate public repository.
+The signed download and update feed use the separate public release repository.
+Existing installed apps resolve that repository directly, independently of the
+visibility of the app source repository.
 
 ## Desktop updates
 

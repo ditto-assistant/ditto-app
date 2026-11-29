@@ -116,41 +116,37 @@ test("existing unrelated redirects survive and conflicting consent rules fail cl
 })
 
 test("production workflow gates generation immediately before live Hosting deploy; previews never invoke it", () => {
-  for (const workflowPath of [
-    "../../.github/workflows/firebase-hosting-merge.yml",
-    "../../.depot/workflows/firebase-hosting-merge.yml",
-  ]) {
-    const workflow = Bun.YAML.parse(
-      readFileSync(new URL(workflowPath, import.meta.url), "utf8")
-    ) as {
-      jobs: {
-        build_and_deploy: {
-          steps: Array<{
-            name?: string
-            if?: string
-            run?: string
-            uses?: string
-          }>
-        }
+  const workflowPath = "../../.github/workflows/firebase-hosting-merge.yml"
+  const workflow = Bun.YAML.parse(
+    readFileSync(new URL(workflowPath, import.meta.url), "utf8")
+  ) as {
+    jobs: {
+      build_and_deploy: {
+        steps: Array<{
+          name?: string
+          if?: string
+          run?: string
+          uses?: string
+        }>
       }
     }
-    const steps = workflow.jobs.build_and_deploy.steps
-    const index = steps.findIndex(
-      (step) => step.name === "Configure production consent redirects"
-    )
-    assert.ok(index >= 0, `${workflowPath}: missing consent redirect step`)
-    assert.equal(
-      steps[index].if,
-      "vars.AUTH_CONSENT_ENABLED == 'true'",
-      workflowPath
-    )
-    assert.match(steps[index].run!, /configure-hosting-redirects/, workflowPath)
-    assert.match(
-      steps[index + 1].uses!,
-      /firebase-action-hosting-deploy/,
-      workflowPath
-    )
   }
+  const steps = workflow.jobs.build_and_deploy.steps
+  const index = steps.findIndex(
+    (step) => step.name === "Configure production consent redirects"
+  )
+  assert.ok(index >= 0, `${workflowPath}: missing consent redirect step`)
+  assert.equal(
+    steps[index].if,
+    "vars.AUTH_CONSENT_ENABLED == 'true'",
+    workflowPath
+  )
+  assert.match(steps[index].run!, /configure-hosting-redirects/, workflowPath)
+  assert.match(
+    steps[index + 1].uses!,
+    /firebase-action-hosting-deploy/,
+    workflowPath
+  )
   const preview = readFileSync(
     new URL(
       "../../.depot/workflows/firebase-hosting-pull-request.yml",
