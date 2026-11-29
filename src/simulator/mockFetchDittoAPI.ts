@@ -5505,6 +5505,11 @@ const handleSimulatorRequest = (
       view.learning = {
         ...view.learning,
         state: learning ? "scheduled" : "paused",
+        pausedBy: learning
+          ? undefined
+          : view.settings.enabled
+            ? "learning_off"
+            : "instructions_off",
         nextCheckAt: learning ? simulatorTimestamp : null,
       }
       instructionViews.set(agentId, view)

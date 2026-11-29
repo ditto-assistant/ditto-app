@@ -661,9 +661,9 @@ export default function InstructionExtensionsSection() {
                 </summary>
                 <div class="space-y-3 pt-3">
                   <p class="text-sm text-muted-foreground">
-                    Ditto checks your memories on a schedule and keeps
-                    preferences updated from clear evidence (Hero and Legend).
-                    Your own edits take priority.
+                    {agentId()
+                      ? "Main Ditto learns this agent's preferences from its conversations on this schedule (Hero and Legend). Pausing learning on Your account pauses it here too. Your own edits take priority."
+                      : "Main Ditto checks your memories on a schedule and keeps your preferences updated from clear evidence (Hero and Legend). This applies across your personal agents; each agent can still turn learning off or add its own instructions. Your own edits take priority."}
                   </p>
                   <label class="flex min-h-11 items-center gap-3 text-sm">
                     <SettingsSwitch

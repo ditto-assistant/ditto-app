@@ -17,7 +17,21 @@ describe("lastRunText", () => {
         lastRun: { at, outcome: "completed" },
         sources: 2,
       })
-    ).toBe(`Last check (${local}): learned from 2 memories.`)
+    ).toBe(
+      `Last check (${local}): finished. Learned preferences in use come from 2 memories.`
+    )
+  })
+
+  it("never reports learning when nothing learned is in use any more", () => {
+    const text = lastRunText({
+      state: "scheduled",
+      lastRun: { at, outcome: "completed" },
+      sources: 0,
+    })
+    expect(text).toBe(
+      `Last check (${local}): finished. No learned preferences are in use right now.`
+    )
+    expect(text).not.toContain("learned from")
   })
 
   it("gives the concrete reason a run saved nothing", () => {
@@ -28,7 +42,10 @@ describe("lastRunText", () => {
         sources: 0,
       })
     expect(text("no_evidence")).toContain("Ditto found no direct preference")
-    expect(text("conflicting")).toContain("disagreed")
+    // The run clears earlier inferred excerpts on a conflict, so the copy
+    // must not claim the previous value survived.
+    expect(text("conflicting")).toContain("left this preference blank")
+    expect(text("conflicting")).not.toContain("unchanged")
     expect(text("personal_data_unavailable")).toContain(
       "encryption that background learning"
     )
@@ -59,8 +76,8 @@ describe("lastRunText", () => {
 
 describe("nextCheckText", () => {
   it("shows no next date while paused, ineligible or running", () => {
-    expect(nextCheckText({ state: "paused", nextCheckAt: null })).toContain(
-      "Paused"
+    expect(nextCheckText({ state: "paused", nextCheckAt: null })).toBe(
+      "Paused."
     )
     expect(nextCheckText({ state: "ineligible" })).toContain("Hero and Legend")
     expect(nextCheckText({ state: "running" })).toBe(
@@ -100,5 +117,26 @@ describe("InstructionViewSchema", () => {
       },
     })
     expect(parsed.success).toBe(true)
+  })
+})
+
+describe("paused copy", () => {
+  const paused = (pausedBy: string) =>
+    nextCheckText({ state: "paused", nextCheckAt: null, pausedBy })
+  it("names the switch that is actually off", () => {
+    expect(paused("learning_off")).toContain(
+      "Turn on Learn preferences from memories"
+    )
+    expect(paused("instructions_off")).toContain("Use custom instructions")
+    // An agent whose own switches are on, paused by the account: the copy
+    // must not ask for the agent's switch, which is already on.
+    expect(paused("account_learning_off")).toContain("Paused by Your account")
+    expect(paused("account_learning_off")).not.toContain(
+      "Turn on Learn preferences from memories"
+    )
+    expect(paused("account_instructions_off")).toContain(
+      "custom instructions are off there"
+    )
+    expect(paused("future_code")).toBe("Paused.")
   })
 })

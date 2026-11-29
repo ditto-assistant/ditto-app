@@ -10,6 +10,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal } from "solid-js"
 import { createStore } from "solid-js"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import { openInstructionScope } from "@/lib/settingsDeepLinks"
 import InstructionExtensionsSection from "./InstructionExtensionsSection"
 
 const mocks = vi.hoisted(() => ({
@@ -636,6 +637,7 @@ it("shows a paused workflow, carried over from an archived keeper, with no next 
     status: "disabled",
     learning: {
       state: "paused",
+      pausedBy: "learning_off",
       nextCheckAt: null,
       lastRun: null,
       sources: 0,
@@ -666,7 +668,7 @@ it("names learned sources after a completed check", async () => {
   mount()
   expect(
     await screen.findByTestId("instruction-learning-status")
-  ).toHaveTextContent("learned from 1 memory.")
+  ).toHaveTextContent("Learned preferences in use come from 1 memory.")
 })
 
 it("keeps the older status line when the backend sends no learning field", async () => {
@@ -674,4 +676,41 @@ it("keeps the older status line when the backend sends no learning field", async
   await screen.findByRole("textbox", { name: "Style" })
   expect(screen.queryByTestId("instruction-learning-status")).toBeNull()
   expect(screen.getByText(/Sync: pending\. Next check:/)).toBeInTheDocument()
+})
+
+it("says Main Ditto owns the account workflow across personal agents", async () => {
+  mount()
+  await screen.findByRole("textbox", { name: "Style" })
+  expect(
+    screen.getByText(/Main Ditto checks your memories on a schedule/)
+  ).toHaveTextContent("This applies across your personal agents")
+})
+
+it("tells an agent scope its account pauses it when its own switch is on", async () => {
+  mocks.scopeData = (agentId: string) => ({
+    ...initial(),
+    scope: { userId: "u", agentId },
+    status: "pending",
+    learning: {
+      state: "paused",
+      pausedBy: "account_learning_off",
+      nextCheckAt: null,
+      lastRun: null,
+      sources: 0,
+    },
+  })
+  openInstructionScope("main")
+  mount()
+  const status = await screen.findByTestId("instruction-learning-status")
+  expect(status).toHaveTextContent("Paused by Your account")
+  expect(status).not.toHaveTextContent(
+    "Turn on Learn preferences from memories"
+  )
+  // The agent's own switch is on; the copy points at Your account instead.
+  expect(
+    screen.getByRole("switch", { name: "Learn preferences from memories" })
+  ).toBeChecked()
+  expect(
+    screen.getByText(/Main Ditto learns this agent's preferences/)
+  ).toHaveTextContent("Pausing learning on Your account pauses it here too")
 })

@@ -48,6 +48,16 @@ export const InstructionSettingsSchema = z.object({
  * now (DITTO-3245): the agent is never offered, though its history is kept.
  */
 export const LEGACY_INSTRUCTION_KEEPER_ID = "ditto-instruction-sync"
+/** A session that belongs to the legacy keeper: its main thread or any of its threads. */
+export function isLegacyInstructionKeeperSession(session: {
+  id: string
+  agentId?: string | null
+}): boolean {
+  return (
+    session.id === LEGACY_INSTRUCTION_KEEPER_ID ||
+    session.agentId === LEGACY_INSTRUCTION_KEEPER_ID
+  )
+}
 /**
  * The scheduled preference-learning workflow. Codes are strings, not enums,
  * so a newer backend's code falls back to generic copy instead of failing
@@ -55,6 +65,7 @@ export const LEGACY_INSTRUCTION_KEEPER_ID = "ditto-instruction-sync"
  */
 export const InstructionLearningSchema = z.object({
   state: z.string(),
+  pausedBy: z.string().optional(),
   nextCheckAt: z.string().nullable().optional(),
   lastRun: z
     .object({

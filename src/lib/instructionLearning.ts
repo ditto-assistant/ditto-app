@@ -5,7 +5,8 @@ import type { InstructionLearning } from "@/api/instructionExtensions"
 
 const ABSTENTION_REASONS: Record<string, string> = {
   no_evidence: "Ditto found no direct preference in your recent memories.",
-  conflicting: "Your memories disagreed, so Ditto left this unchanged.",
+  conflicting:
+    "Your memories disagreed, so Main Ditto left this preference blank.",
   personal_data_unavailable:
     "Your memories use encryption that background learning can't open.",
   shared_scope:
@@ -34,10 +35,12 @@ export function lastRunText(learning: InstructionLearning): string {
   const at = when(run.at)
   const prefix = at ? `Last check (${at})` : "Last check"
   if (run.outcome === "completed") {
+    // `sources` is what is in use now, not a tally of that run: an opt-out
+    // or an excerpt that no longer opens lowers it.
     const sources = learning.sources ?? 0
     return sources > 0
-      ? `${prefix}: learned from ${sources} ${sources === 1 ? "memory" : "memories"}.`
-      : `${prefix}: up to date.`
+      ? `${prefix}: finished. Learned preferences in use come from ${sources} ${sources === 1 ? "memory" : "memories"}.`
+      : `${prefix}: finished. No learned preferences are in use right now.`
   }
   if (run.outcome === "error")
     return `${prefix} didn't finish. Ditto will try again soon and kept what it had already learned.`
@@ -53,12 +56,29 @@ export function nextCheckText(learning: InstructionLearning): string {
     case "ineligible":
       return "Not scheduled: learning is available on Hero and Legend."
     case "paused":
-      return "Paused. Turn on Learn preferences from memories and save to resume."
+      return pausedText(learning.pausedBy)
     case "running":
       return "Checking your memories now."
   }
   const at = when(learning.nextCheckAt)
   return at ? `Next check: ${at}.` : "Not scheduled."
+}
+
+// Each names the switch that is actually off, so the copy never asks for a
+// switch that is already on.
+const PAUSE_REASONS: Record<string, string> = {
+  instructions_off:
+    "Paused because Use custom instructions is off here. Turn it on and save to resume.",
+  learning_off:
+    "Paused. Turn on Learn preferences from memories and save to resume.",
+  account_instructions_off:
+    "Paused by Your account: custom instructions are off there. Turn them on in Your account to resume.",
+  account_learning_off:
+    "Paused by Your account: learning is off there. Turn it on in Your account to resume.",
+}
+
+function pausedText(pausedBy: string | undefined): string {
+  return PAUSE_REASONS[pausedBy ?? ""] ?? "Paused."
 }
 
 /** A topic's maintenance status in words; unknown codes read as pending. */
