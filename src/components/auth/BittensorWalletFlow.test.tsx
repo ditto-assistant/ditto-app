@@ -22,6 +22,7 @@ const api = vi.hoisted(() => ({
 vi.mock("@/api/bittensorAuth", () => api)
 
 const { BittensorWalletFlow } = await import("./BittensorWalletFlow")
+const { resetWalletConnections } = await import("@/lib/bittensorWallet")
 
 function desktopShell(options: { btcli: boolean | Promise<boolean> }) {
   const openExternal = vi.fn(
@@ -259,5 +260,107 @@ describe("BittensorWalletFlow on Ditto Desktop", () => {
       screen.getByText(/To link a coldkey from the desktop app, install btcli/)
     ).toBeInTheDocument()
     expect(api.createBittensorChallenge).not.toHaveBeenCalled()
+  })
+})
+
+describe("BittensorWalletFlow in the browser", () => {
+  const BOB = "5FHneW46xGXgs5mUiveU4sbTyGBzmstUspZC92UhjJM694ty"
+
+  function makeExtension(accounts: { address: string; name?: string }[]) {
+    const signRaw = vi.fn(async () => ({ id: 1, signature: SIG }))
+    const enable = vi.fn(async () => ({
+      accounts: { get: vi.fn(async () => accounts) },
+      signer: { signRaw },
+    }))
+    return { enable, signRaw }
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    resetWalletConnections()
+    delete window.injectedWeb3
+    delete (window as { dittoDesktop?: unknown }).dittoDesktop
+    api.createBittensorChallenge.mockResolvedValue({
+      challengeId: "3f2a9c41-7b1d-4e8a-9c3e-2d1f0a6b5c4d",
+      message: MESSAGE,
+      expiresAt: new Date(Date.now() + 300_000).toISOString(),
+    })
+    api.verifyBittensorChallenge.mockResolvedValue({
+      userID: "uid-tao",
+      customToken: "token-from-taostats",
+      newAccount: true,
+    })
+  })
+
+  afterEach(() => {
+    cleanup()
+    resetWalletConnections()
+    delete window.injectedWeb3
+  })
+
+  it("auto-connects and signs when a single wallet with one coldkey is installed", async () => {
+    const taostats = makeExtension([{ address: ALICE, name: "Main Coldkey" }])
+    window.injectedWeb3 = {
+      taostats: { enable: taostats.enable, version: "1.0.0" },
+    } as unknown as NonNullable<Window["injectedWeb3"]>
+    const onSession = vi.fn()
+
+    render(() => (
+      <BittensorWalletFlow purpose="sign-in" onSession={onSession} />
+    ))
+
+    await waitFor(() =>
+      expect(onSession).toHaveBeenCalledWith({
+        customToken: "token-from-taostats",
+        newAccount: true,
+      })
+    )
+    expect(taostats.enable).toHaveBeenCalledWith("Ditto")
+    expect(taostats.signRaw).toHaveBeenCalledTimes(1)
+  })
+
+  it("lets the user pick one wallet when multiple Substrate extensions are installed", async () => {
+    const taostats = makeExtension([
+      { address: ALICE, name: "Coldkey A" },
+      { address: BOB, name: "Coldkey B" },
+    ])
+    const talisman = makeExtension([{ address: BOB, name: "Talisman Key" }])
+    window.injectedWeb3 = {
+      talisman: { enable: talisman.enable, version: "1.0.0" },
+      taostats: { enable: taostats.enable, version: "1.0.0" },
+    } as unknown as NonNullable<Window["injectedWeb3"]>
+    const onSession = vi.fn()
+
+    render(() => (
+      <BittensorWalletFlow purpose="sign-in" onSession={onSession} />
+    ))
+
+    // Neither extension is prompted before the user chooses.
+    const walletList = screen.getByLabelText("Wallet extensions")
+    const buttons = Array.from(walletList.querySelectorAll("button"))
+    expect(buttons.map((b) => b.textContent?.trim())).toEqual([
+      "Taostats",
+      "Talisman",
+    ])
+    expect(taostats.enable).not.toHaveBeenCalled()
+    expect(talisman.enable).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByText("Taostats"))
+    expect(await screen.findByText("Coldkey A")).toBeInTheDocument()
+    expect(screen.getByText("Coldkey B")).toBeInTheDocument()
+    expect(talisman.enable).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByText("Coldkey B"))
+    await waitFor(() =>
+      expect(onSession).toHaveBeenCalledWith({
+        customToken: "token-from-taostats",
+        newAccount: true,
+      })
+    )
+    expect(api.createBittensorChallenge).toHaveBeenCalledWith({
+      address: BOB,
+      cryptoType: "sr25519",
+      purpose: "sign-in",
+    })
   })
 })

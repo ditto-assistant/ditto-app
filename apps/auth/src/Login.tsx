@@ -8,10 +8,33 @@ import {
   SiGithub,
   SiGoogle,
   SiMicrosoft,
+  SiTao,
   SiTwitter,
 } from "@/lib/brand-icons"
+import { bittensorRefusal } from "@/lib/errors/bittensorRefusal"
 import { oauthClientDisplayName } from "@/lib/oauthConsent"
 import type { AuthPageData } from "./contracts"
+
+const BITTENSOR_SIGN_IN_ERROR_CODES = [
+  "bittensor_wallet_no_extension",
+  "bittensor_wallet_no_accounts",
+  "bittensor_wallet_rejected",
+  "bittensor_wallet_connect_failed",
+  "bittensor_wallet_unsupported",
+  "bittensor_wallet_bad_signature",
+  "bittensor_signature_invalid",
+  "bittensor_hotkey_not_allowed",
+  "bittensor_address_invalid",
+  "bittensor_crypto_type_unsupported",
+  "bittensor_crypto_type_mismatch",
+  "bittensor_challenge_expired",
+  "bittensor_rate_limited",
+  "bittensor_signup_rate_limited",
+  "bittensor_key_in_use",
+  "bittensor_key_not_sign_in",
+  "bittensor_key_registered_other_use",
+  "bittensor_unavailable",
+] as const
 
 /** The auth target's provider order. The client entry dispatches on
  *  `data-auth-provider`; Microsoft is offered only when enabled. */
@@ -25,6 +48,14 @@ const PROVIDERS = [
 
 export default function Login(props: { page: AuthPageData }) {
   const t = useT()
+  const taoErrors = () => {
+    const map: Record<string, string> = {}
+    for (const code of BITTENSOR_SIGN_IN_ERROR_CODES) {
+      const verdict = bittensorRefusal(code, t)
+      if (verdict) map[code] = `${verdict.title}. ${verdict.message}`
+    }
+    return JSON.stringify(map)
+  }
   const appName = () =>
     props.page.oauth
       ? props.page.oauth.profile?.name ||
@@ -73,6 +104,7 @@ export default function Login(props: { page: AuthPageData }) {
         method="post"
         action="/auth/login"
         data-auth-login
+        data-auth-api-url={props.page.apiURL || ""}
         data-auth-failure={t(
           msg(
             "Sign-in could not be completed. Check your sign-in method and try again."
@@ -87,10 +119,31 @@ export default function Login(props: { page: AuthPageData }) {
           msg("Enter your first and last name to create an account.")
         )}
         data-auth-reference={t(msg("Reference"))}
+        data-auth-tao-choose-wallet={t(
+          msg("Choose a wallet extension to continue:")
+        )}
+        data-auth-tao-choose-account={t(msg("Choose your Bittensor coldkey:"))}
+        data-auth-tao-cancel={t(msg("Cancel"))}
+        data-auth-tao-errors={taoErrors()}
       >
         <input type="hidden" name="csrfToken" value={props.page.csrfToken} />
         <input type="hidden" name="returnTo" value={props.page.returnTo} />
         <div class="grid gap-2 sm:gap-3">
+          <Button
+            variant="outline"
+            class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none [&[hidden]]:hidden"
+            type="button"
+            data-auth-bittensor
+            hidden
+          >
+            <SiTao class="h-4 w-4" aria-hidden="true" />
+            <T>Sign in with TAO</T>
+          </Button>
+          <div
+            data-auth-bittensor-panel
+            hidden
+            class="space-y-2 rounded-md border border-border bg-muted/35 p-3 [&[hidden]]:hidden"
+          />
           <For
             each={PROVIDERS.filter(
               (provider) =>
