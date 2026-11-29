@@ -119,9 +119,11 @@ default. `[backend:prod]` explicitly selects the same behavior.
 For backend changes or isolated test data, add `[backend:main]` or
 `[backend:feature/my-branch]`. The workflow deploys that backend branch at
 `https://pr-N-api.heyditto.ai` with a tester database, links it to the Firebase
-preview, and publishes a Backroom link for staff test logins. Rerun the preview
-after a backend push. Retrying the same backend commit preserves its healthy
-database, and closing the owning frontend PR removes the backend and database.
+preview, and publishes a Backroom link for staff test logins. If no fresh
+allowlisted template is available, the backend starts from a clean database
+with synthetic test accounts. Rerun the preview after a backend push. Retrying
+the same backend commit preserves its healthy database. Closing the owning
+frontend PR removes the backend and database.
 
 Use `[backend:preview/pr-N]` to share an existing frontend PR backend.
 The old `qa` and `staging` markers are retired. Pinned builds lock the Dev
