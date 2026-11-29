@@ -13,7 +13,7 @@ import type { PendingWorkflowDraft } from "./workflowDraft"
  * workflow's run, which follows through to the multi-step run it dispatched.
  * `draft` opens the editor on a new, unsaved workflow ("Save as workflow" in
  * chat); the other fields are ignored then. `recommendationId` opens the list
- * with that suggested workflow brought into view (the chat home's starter).
+ * with that suggested workflow brought into view.
  * `fixRecipeId` opens that workflow's editor asking what should change,
  * prefilled for a run that found nothing ("Fix it").
  */
@@ -26,9 +26,6 @@ export interface WorkflowTarget {
   // "draft ready" notification).
   draftRecipeId?: string
   recommendationId?: string
-  // The suggested workflow was reached from the chat home's starter prompt,
-  // so a draft made from it now records that as where it started.
-  fromStarter?: boolean
   fixRecipeId?: string
 }
 

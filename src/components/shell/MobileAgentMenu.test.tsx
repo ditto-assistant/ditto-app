@@ -21,7 +21,6 @@ describe("MobileAgentMenu", () => {
         onSearch={vi.fn()}
         onNotifications={vi.fn()}
         onDetails={vi.fn()}
-        onHome={vi.fn()}
         onTemporaryChat={vi.fn()}
       />
     ))

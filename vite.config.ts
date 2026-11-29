@@ -164,7 +164,8 @@ export default defineConfig(({ mode }) => ({
       .VITE_PULSE_ENABLED === "false"
       ? []
       : [solidPulse({ panel: false })]),
-    solidGrab(),
+    // HTML strings in tests are fixtures, not JSX to annotate for devtools.
+    ...(mode === "test" ? [] : [solidGrab()]),
     solidPlugin(),
     // Serve-only mode: virtual translation modules come from the committed
     // JSON in src/locales/. Extraction + AI translation run exclusively via
@@ -278,6 +279,9 @@ export default defineConfig(({ mode }) => ({
                 /^\/oauth\//,
                 // Returnable app-consent links must reach Hosting redirects too.
                 /^\/apps\/consent(?:\/|$)/,
+                // Branded Firebase Auth action handler: never serve a stale
+                // cached PWA shell that could drop one-time `oobCode` params.
+                /^\/auth\/action(?:\/|$)/,
                 // Firebase Hosting's reserved auth handler and helpers. The
                 // app shell must never answer them, or a sign-in that returns
                 // through this origin lands on "This link doesn't go anywhere".

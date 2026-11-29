@@ -67,8 +67,9 @@ const advance = async (ms: number) => {
 }
 const answer = () => screen.getByTestId("answer").textContent
 const callsFor = (account: string) =>
-  fetchFlags.mock.calls.filter(([, , options]) => options?.user?.uid === account)
-    .length
+  fetchFlags.mock.calls.filter(
+    ([, , options]) => options?.user?.uid === account
+  ).length
 
 beforeEach(() => {
   vi.useFakeTimers()

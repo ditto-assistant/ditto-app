@@ -36,6 +36,10 @@ import {
 import { persistSimulatorSessionTitle } from "./simulatorSessionTitles"
 import { persistSimulatorSessionMemorySaving } from "./simulatorSessionMemorySaving"
 import { persistSimulatorSessionMetadata } from "./simulatorSessionMetadata"
+import {
+  normalizeSimulatorPixelAvatar,
+  persistSimulatorAgentCustomization,
+} from "./simulatorAgentCustomizations"
 import servedViews from "@/components/chat-message/served-views.json"
 
 export const simulatorTimestamp = "2026-04-30T00:00:00.000Z"
@@ -644,8 +648,8 @@ export const simulatorSessions: Session[] = [
     updatedAt: "2026-04-30T01:31:00.000Z",
   },
   {
-    // DITTO-2489: a long run of agent traffic and compaction markers between
-    // two human turns, which the feed collapses into one group row.
+    // DITTO-2489: a long run of agent traffic between two human turns,
+    // which the feed collapses into one group row.
     id: "sim-agent-activity-run",
     type: "chat",
     title: "Agent Activity Run QA",
@@ -1957,6 +1961,12 @@ export const createSimulatorSession = (params: {
   }
   simulatorSessions.unshift(session)
   simulatorConversationsBySession.set(session.id, [])
+  const initialAvatar = normalizeSimulatorPixelAvatar(params.metadata?.avatar)
+  if (initialAvatar) {
+    persistSimulatorAgentCustomization(session.agentId ?? session.id, {
+      avatar: initialAvatar,
+    })
+  }
   return session
 }
 
@@ -2079,6 +2089,20 @@ export const deleteSimulatorConversation = (pairID: string) => {
     }
   }
   return false
+}
+
+/** Simulator-only probe for a saved exchange, independent of the query cache. */
+export const hasSimulatorStoredExchange = (prompt: string, reply: string) => {
+  const store = isNewUserScenario()
+    ? newUserConversations
+    : simulatorConversationsBySession
+  return [...store.values()].some((conversations) =>
+    conversations.some(
+      (conversation) =>
+        conversation.input?.some((part) => part.content === prompt) &&
+        conversation.output?.some((part) => part.content === reply)
+    )
+  )
 }
 
 let simulatorPairCounter = 0
@@ -3263,9 +3287,8 @@ if (isEmptyAccountScenario()) {
 /**
  * DITTO-2489 fixture, newest first: a trailing saved memory (the latest turn,
  * which stays outside any group), a human turn, then twelve agent rows
- * (connection-named saves, client-named MCP exchanges and one peer message)
- * that the compaction history interleaves with three markers, then the human
- * turn that opened the thread.
+ * (connection-named saves, client-named MCP exchanges and one peer message),
+ * then the human turn that opened the thread.
  */
 function simulatorAgentActivityRun(): Memory[] {
   const at = (minute: number) =>
@@ -3361,39 +3384,4 @@ function simulatorAgentActivityRun(): Memory[] {
       at(5)
     ),
   ]
-}
-
-/** Compaction markers interleaved with the run above (anchored by pair). */
-// Newest first, as GET .../compactions returns them (ListThreadCompactions).
-export const simulatorAgentActivityCompactions = [
-  {
-    id: 903,
-    createdAt: at26("23"),
-    foldedPairs: 4,
-    anchorPairID: "run-10",
-    compactedState: { summary: "Agent activity folded (pass 3)." },
-    anchorTimestamp: at26("22"),
-  },
-  {
-    id: 902,
-    createdAt: at26("17"),
-    foldedPairs: 5,
-    anchorPairID: "run-06",
-    compactedState: { summary: "Agent activity folded (pass 2)." },
-    anchorTimestamp: at26("16"),
-  },
-  {
-    id: 901,
-    createdAt: at26("10"),
-    // Each pass folds the pairs since the previous one, up to its anchor:
-    // the opening human turn and run-01 here; run-02..06 (5) and run-07..10
-    // (4) for the later passes.
-    foldedPairs: 2,
-    anchorPairID: "run-01",
-    compactedState: { summary: "Agent activity folded (pass 1)." },
-    anchorTimestamp: at26("09"),
-  },
-]
-function at26(minute: string) {
-  return `2026-04-30T02:${minute}:00.000Z`
 }

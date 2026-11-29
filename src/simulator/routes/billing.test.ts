@@ -231,7 +231,8 @@ describe("resource billing simulator", () => {
       "Plus",
       "Pro",
     ])
-    for (const [index, plan] of (result.ok?.plans ?? []).entries()) {
+    // Saved and active workflows are unlimited (-1) on every plan.
+    for (const plan of result.ok?.plans ?? []) {
       expect(
         plan.resources.some((resource) =>
           ["memory_read", "memory_save"].includes(resource.resource)
@@ -241,12 +242,12 @@ describe("resource billing simulator", () => {
         plan.capacities.find(
           (capacity) => capacity.resource === "saved_workflow"
         )?.limit
-      ).toBe([5, 5, 10, 100][index])
+      ).toBe(-1)
       expect(
         plan.capacities.find(
           (capacity) => capacity.resource === "active_workflow"
         )?.limit
-      ).toBe([1, 1, 5, 25][index])
+      ).toBe(-1)
     }
   })
   it.each(["", "?companyId=demo-company"])(

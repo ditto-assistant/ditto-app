@@ -15,6 +15,8 @@ import { msg } from "@/i18n"
 import { PASSWORD_PROVIDER_ID } from "@/lib/authAccess"
 import { firebaseErrorCode } from "@/lib/firebaseErrors"
 import { getPlatformInfo } from "@/lib/platform"
+import { previewEnvironmentID } from "@/lib/previewEnvironment"
+import { remintActiveSession } from "@/lib/sharedSession"
 
 /**
  * Passwordless sign-in by emailed link (DITTO-2680).
@@ -52,27 +54,101 @@ const EMAIL_LINK_PARAMS = [
   "tenantId",
 ] as const
 
+export type EmailLinkProvider =
+  | "google"
+  | "github"
+  | "twitter"
+  | "apple"
+  | "microsoft"
+
+const EMAIL_LINK_PROVIDERS = new Set<string>([
+  "google",
+  "github",
+  "twitter",
+  "apple",
+  "microsoft",
+])
+
 export type PendingEmailLink = {
   email: string
   firstName?: string
   lastName?: string
+  /** Non-secret social provider link intent awaiting email verification. */
+  linkMethod?: EmailLinkProvider
   at: number
 }
 
 /**
- * Email links are offered in a browser tab only. A native shell, the desktop
- * app or an installed web app would receive the link in the system browser,
- * which would then hold the session instead of the app: an iOS home-screen
- * app keeps storage apart from Safari, where Mail opens links. The one-time
- * code (a later phase) covers those.
+ * Apple installed web apps (iOS home-screen apps and macOS Safari "Add to
+ * Dock" apps) keep cookies, IndexedDB, and localStorage apart from Safari,
+ * where Mail opens emailed sign-in links. Chromium desktop and Android
+ * installed web apps share storage with the host browser and capture links
+ * directly.
+ */
+function isIsolatedApplePWA(): boolean {
+  const { isPWA, isIOS, isSafari } = getPlatformInfo()
+  return isPWA && (isIOS || isSafari)
+}
+
+/**
+ * Email links are offered where the browser receiving the link shares storage
+ * with the app. Native shells, the desktop app, and Apple installed web apps
+ * (iOS home-screen apps and macOS Safari "Add to Dock" apps) keep storage apart
+ * from the system browser where Mail opens links, so opening a link there would
+ * leave the app signed out. Chromium desktop and Android installed web apps
+ * share storage with the host browser and can capture links directly, so they
+ * offer email links. The one-time code (a later phase) covers isolated shells.
  */
 export function emailLinkSignInAvailable(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    !Capacitor.isNativePlatform() &&
-    !window.dittoDesktop &&
-    !getPlatformInfo().isPWA
-  )
+  if (
+    typeof window === "undefined" ||
+    Capacitor.isNativePlatform() ||
+    window.dittoDesktop
+  ) {
+    return false
+  }
+  return !isIsolatedApplePWA()
+}
+
+export const FIREBASE_PR_PREVIEW_HOST =
+  /^(?:ditto-app-dev|ditto-v2)--pr[1-9]\d*-[a-z0-9-]+\.web\.app$/
+const PASSWORD_SIGNIN_EXACT_HOSTS = new Set([
+  "localhost",
+  "127.0.0.1",
+  "[::1]",
+  "staging-app.heyditto.ai",
+])
+
+/**
+ * True for preview, staging, and local development origins where deterministic
+ * `@preview-test.heyditto.ai` QA accounts (which have no real email inbox)
+ * sign in with email and password.
+ */
+export function isNonProductionAuthHost(hostname?: string): boolean {
+  const raw =
+    hostname ?? (typeof window !== "undefined" ? window.location.hostname : "")
+  const host = raw.trim().toLowerCase()
+  if (!host) return false
+  if (previewEnvironmentID(host)) return true
+  if (PASSWORD_SIGNIN_EXACT_HOSTS.has(host)) return true
+  return FIREBASE_PR_PREVIEW_HOST.test(host)
+}
+
+/**
+ * Password sign-in is retired on production web and Chromium/Android PWAs in
+ * favor of passwordless email links. It remains available only in environments
+ * where email-link sign-in cannot return to the app's session (iOS home-screen
+ * and macOS Safari installed web apps, native mobile shells, desktop shell
+ * fallback) and on non-production preview / staging / local hosts for minted QA
+ * test accounts.
+ */
+export function passwordSignInAvailable(hostname?: string): boolean {
+  if (typeof window === "undefined") return false
+  if (Capacitor.isNativePlatform()) return true
+  if (window.dittoDesktop) return true
+  if (isIsolatedApplePWA()) return true
+  if (import.meta.env.VITE_SIMULATOR === "true") return true
+  return isNonProductionAuthHost(hostname)
 }
 
 /**
@@ -134,6 +210,11 @@ export function readPendingEmailLink(): PendingEmailLink | null {
       firstName:
         typeof value.firstName === "string" ? value.firstName : undefined,
       lastName: typeof value.lastName === "string" ? value.lastName : undefined,
+      linkMethod:
+        typeof value.linkMethod === "string" &&
+        EMAIL_LINK_PROVIDERS.has(value.linkMethod)
+          ? (value.linkMethod as EmailLinkProvider)
+          : undefined,
       at: value.at,
     }
   } catch {
@@ -174,7 +255,12 @@ function rememberPendingEmailLink(pending: PendingEmailLink): void {
 export async function sendEmailSignInLink(
   auth: Auth,
   email: string,
-  options: { returnTo?: string; firstName?: string; lastName?: string } = {}
+  options: {
+    returnTo?: string
+    firstName?: string
+    lastName?: string
+    linkMethod?: EmailLinkProvider
+  } = {}
 ): Promise<{ email: string }> {
   const address = email.trim()
   const settings = emailLinkActionCodeSettings(options.returnTo)
@@ -194,6 +280,7 @@ export async function sendEmailSignInLink(
     email: address,
     firstName: options.firstName?.trim() || undefined,
     lastName: options.lastName?.trim() || undefined,
+    linkMethod: options.linkMethod,
     at: Date.now(),
   })
   return { email: address }
@@ -230,6 +317,8 @@ export type EmailLinkCompletion = {
   /** Names typed at sign-up on this device, if any. */
   firstName?: string
   lastName?: string
+  /** Non-secret social provider link intent persisted before sending the link. */
+  linkMethod?: EmailLinkProvider
 }
 
 /**
@@ -253,9 +342,13 @@ export async function completeEmailLinkSignIn(
 ): Promise<EmailLinkCompletion> {
   const address = email.trim()
   const pending = readPendingEmailLink()
-  const names =
+  const pendingMeta =
     pending && isSameEmail(pending.email, address)
-      ? { firstName: pending.firstName, lastName: pending.lastName }
+      ? {
+          firstName: pending.firstName,
+          lastName: pending.lastName,
+          linkMethod: pending.linkMethod,
+        }
       : {}
 
   const current = auth.currentUser
@@ -269,25 +362,47 @@ export async function completeEmailLinkSignIn(
     } else {
       await linkWithCredential(current, credential)
     }
-    // The ID token still says unverified until it is refreshed.
-    await current.reload()
-    await current.getIdToken(true)
+    // The ID token still says unverified until it is refreshed. After the link
+    // has been consumed, treat refresh failures as non-fatal so pending state
+    // is still cleared and the caller does not report a failed sign-in.
+    try {
+      await current.reload()
+      await current.getIdToken(true)
+    } catch (error) {
+      console.warn("[email-link] post-sign-in refresh failed", error)
+    }
+    // Firebase mutates the same User in place without firing onAuthStateChanged,
+    // so re-mint the shared cookie with the newly verified token directly.
+    await remintActiveSession(current, { forceRefresh: false }).catch(
+      () => undefined
+    )
     clearPendingEmailLink()
     return {
       user: current,
       isNewUser: false,
       outcome: hasEmailSignIn ? "reauthenticated" : "linked",
-      ...names,
+      ...pendingMeta,
     }
   }
 
   const result = await signInWithEmailLink(auth, address, href)
+  // Opening a sign-in link proves ownership of the address. Ensure the user
+  // record and ID token carry `emailVerified: true` before any route gate or
+  // backend request runs so no secondary verification prompt can appear.
+  if (!result.user.emailVerified) {
+    try {
+      await result.user.reload?.()
+      await result.user.getIdToken?.(true)
+    } catch (error) {
+      console.warn("[email-link] post-sign-in refresh failed", error)
+    }
+  }
   clearPendingEmailLink()
   return {
     user: result.user,
     isNewUser: getAdditionalUserInfo(result)?.isNewUser ?? false,
     outcome: "signed-in",
-    ...names,
+    ...pendingMeta,
   }
 }
 

@@ -1,10 +1,6 @@
 import { createMemo, createSignal, untrack } from "solid-js"
 import { notificationEventData } from "@/api/notifications"
 import { plainText } from "@/lib/plainText"
-import {
-  CompactionStatusPayloadSchema,
-  hasCompactedContent,
-} from "@/api/threadCompaction"
 import type { AgentTaskTarget } from "@/hooks/useAgentTaskNavigation"
 import {
   isVisibleNotificationThread,
@@ -20,9 +16,9 @@ import type { JSX } from "@solidjs/web"
  *
  * Sources (v1, kept deliberately simple — see the Aug 28 meeting decision):
  * - Gen UI cards that need a decision, pushed by ChatFeed's collector.
- * - Live `notification`, `agent.job`, and completed `compaction.status` events
- *   riding the existing chat WebSocket user topic (the same pipeline
- *   agent_job_realtime.go already publishes on) — no new transport or table.
+ * - Live `notification` and `agent.job` events riding the existing chat
+ *   WebSocket user topic (the same pipeline agent_job_realtime.go already
+ *   publishes on) — no new transport or table.
  *
  * Read state is per-browser (localStorage), scoped by user id. Cross-device
  * read sync is an explicit later step, not a prerequisite.
@@ -727,6 +723,11 @@ function persistSeen(): void {
   }
 }
 
+/** The signed-in uid the store is bound to; "" before an account is known. */
+export function notificationScopeUserId(): string {
+  return seenScope
+}
+
 /** Bind read-state to a user. Switching accounts swaps the seen set. */
 export function setNotificationScope(scope: string): void {
   if (scope === seenScope) return
@@ -1009,49 +1010,6 @@ export function ingestSocketNotification(
   taskScope?: { userId: string }
 ): void {
   const at = event.createdAt ? new Date(event.createdAt).getTime() : Date.now()
-  if (event.type === "compaction.status") {
-    const parsed = CompactionStatusPayloadSchema.safeParse(event.data ?? {})
-    if (!parsed.success) return
-    const data = parsed.data
-    const status = data.status || event.status || ""
-    const threadID = data.sessionID || event.threadID || event.agentID || ""
-    if (
-      status !== "completed" ||
-      !threadID ||
-      !hasCompactedContent(data.compactedState)
-    ) {
-      return
-    }
-    const compactedAt = Date.parse(data.lastCompactedAt ?? "")
-    const timestamp = Number.isFinite(compactedAt)
-      ? compactedAt
-      : Number.isFinite(at)
-        ? at
-        : Date.now()
-    const identity =
-      (data.compactionID > 0 && String(data.compactionID)) ||
-      data.anchorPairID ||
-      data.lastCompactedAt ||
-      event.eventID ||
-      event.id ||
-      String(timestamp)
-    const count = data.foldedPairs
-    const graphId = notificationGraphId(event.graphID ?? "", taskScope?.userId)
-    upsertNotification({
-      id: `compaction:${event.graphID ?? ""}:${threadID}:${identity}`,
-      kind: "memory",
-      serverKind: "thread_compacted",
-      title: "Conversation summarized",
-      body:
-        count > 0
-          ? `Ditto folded ${count} earlier ${count === 1 ? "turn" : "turns"} into a working summary.`
-          : "Ditto folded the earlier conversation into a working summary.",
-      threadKey: `${graphId}:${threadID}`,
-      thread: { graphId, sessionId: threadID },
-      timestamp,
-    })
-    return
-  }
   if (event.type === "notification") {
     const data = (notificationEventData(event) ?? {}) as {
       notificationId?: string

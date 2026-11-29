@@ -184,6 +184,10 @@ vi.mock("@/hooks/useAuth", () => ({
 
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => mocks.scope().kgID,
+  useActiveGraphState: () => () => ({
+    kgID: mocks.scope().kgID,
+    canAdminister: true,
+  }),
 }))
 
 vi.mock("@/hooks/useHippiusStorage", () => ({

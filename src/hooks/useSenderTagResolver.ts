@@ -1,5 +1,5 @@
 import { queryData } from "@/lib/queryData"
-import { type Accessor, createMemo } from "solid-js"
+import { type Accessor, createMemo, deep } from "solid-js"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import type { CompanyMember } from "@/api/companies"
 import { activeGraphAlias } from "@/hooks/activeGraphParam"
@@ -89,7 +89,7 @@ export function useSenderTagResolver(): Accessor<SenderResolver> {
     }
     const map = new Map<string, CompanyMember>()
     for (const m of queryData(members)?.members ?? []) {
-      if (m.userUid) map.set(m.userUid, m)
+      if (m.userUid) map.set(m.userUid, deep(m))
     }
     return map
   })

@@ -46,6 +46,105 @@ for (const service of ["discord", "telegram"]) {
   });
 }
 
+test("discord: full desktop actions, attachment staging cleanup, pagination, and account fencing", async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-channel-host-discord-"))
+  const bin = path.join(root, "bin")
+  fs.mkdirSync(bin)
+  const peer = path.join(__dirname, "fixtures/channel-sidecar.cjs")
+  fs.writeFileSync(
+    path.join(bin, "ditto-discord-sidecar"),
+    `#!/bin/sh\nexport DITTO_CHANNEL_FIXTURE_SERVICE=discord\nexec ${quote(process.execPath)} ${quote(peer)} "$@"\n`,
+    { mode: 0o700 }
+  )
+  const events = []
+  const stateDir = path.join(root, "state")
+  const host = new ChannelRuntime({ home: stateDir, binaryDir: bin, emit: e => events.push(e) })
+  t.after(async () => {
+    await host.close()
+    fs.rmSync(root, { recursive: true, force: true })
+  })
+
+  assert.equal((await host.call("status", "discord")).connected, true)
+
+  // Send with replyToId + staged attachment bytes (never raw renderer paths).
+  const sendIntent = randomUUID()
+  const sent = await host.call(
+    "send",
+    "discord",
+    "fixture-chat",
+    "with attachment",
+    sendIntent,
+    "discord-fixture",
+    undefined,
+    {
+      replyToId: "fixture-original",
+      attachments: [{ name: "hello.txt", bytes: new Uint8Array(Buffer.from("payload")) }],
+    }
+  )
+  assert.ok(sent.id)
+  assert.equal(sent.replyToId, "fixture-original")
+
+  // Ensure temporary staged upload directories are cleaned up after send.
+  const remaining = fs.readdirSync(stateDir).filter(entry => entry.startsWith(".upload-"))
+  assert.equal(remaining.length, 0, "staged upload temp directory must be removed after send")
+
+  // Pagination with beforeId.
+  const older = await host.call("messages", "discord", "fixture-chat", 50, sent.id)
+  assert.equal(older.length, 1)
+  assert.equal(older[0].id, "fixture-original")
+
+  // Edit, react, unreact, pin, list pins, unpin, delete.
+  const edited = await host.call("edit", "discord", "fixture-chat", sent.id, "edited content", "discord-fixture")
+  assert.equal(edited.content, "edited content")
+  await assert.rejects(
+    host.call("edit", "discord", "fixture-chat", sent.id, "hijack", "wrong-account"),
+    /account changed/
+  )
+
+  await host.call("react", "discord", "fixture-chat", sent.id, "🔥", false, "discord-fixture")
+  await host.call("react", "discord", "fixture-chat", sent.id, "🔥", true, "discord-fixture")
+
+  await host.call("pin", "discord", "fixture-chat", sent.id, true, "discord-fixture")
+  const pins = await host.call("pins", "discord", "fixture-chat")
+  assert.equal(pins.length, 1)
+  assert.equal(pins[0].id, sent.id)
+  await host.call("pin", "discord", "fixture-chat", sent.id, false, "discord-fixture")
+  assert.equal((await host.call("pins", "discord", "fixture-chat")).length, 0)
+
+  // Typing, ack, members, friends, open-dm, create-thread, emojis.
+  await host.call("typing", "discord", "fixture-chat", "discord-fixture")
+  await assert.rejects(
+    host.call("typing", "discord", "fixture-chat", "wrong-account"),
+    /account changed/
+  )
+  await host.call("ack", "discord", "fixture-chat", sent.id, "discord-fixture")
+  await assert.rejects(
+    host.call("ack", "discord", "fixture-chat", sent.id, "wrong-account"),
+    /account changed/
+  )
+  const members = await host.call("members", "discord", "fixture-chat", undefined, "fix", 25)
+  assert.ok(Array.isArray(members) && members.length >= 1)
+  const friends = await host.call("friends", "discord")
+  assert.ok(Array.isArray(friends) && friends.length >= 1)
+  const dm = await host.call("open-dm", "discord", "friend-1", "discord-fixture")
+  assert.equal(dm.kind, "direct")
+  const thread = await host.call("create-thread", "discord", "fixture-chat", "Release Thread", sent.id, "discord-fixture")
+  assert.equal(thread.kind, "thread")
+  assert.equal(thread.title, "Release Thread")
+  const emojis = await host.call("emojis", "discord")
+  assert.ok(Array.isArray(emojis))
+
+  await host.call("delete", "discord", "fixture-chat", sent.id, "discord-fixture")
+  const afterDelete = await host.call("messages", "discord", "fixture-chat", 50)
+  assert.equal(afterDelete.some(m => m.id === sent.id), false)
+
+  // Non-discord services must reject Discord-only mutations cleanly.
+  await assert.rejects(
+    host.call("edit", "telegram", "fixture-chat", "msg-1", "nope", "telegram-fixture"),
+    /Discord/
+  )
+})
+
 test("Google Messages is not a desktop service (AGPL bridge excluded)", async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-channel-host-"))
   const host = new ChannelRuntime({ home: root, binaryDir: root, Channels: class { clients = {}; close() {} }, Sync: class { close() {} } })

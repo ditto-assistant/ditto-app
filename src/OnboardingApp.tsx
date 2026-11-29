@@ -6,9 +6,11 @@ import Layout from "@/components/ui/Layout"
 import ConsentGate from "@/components/onboarding/ConsentGate"
 import AuthenticatedRoute from "@/hooks/AuthenticatedRoute"
 import { AIDataConsentProvider } from "@/hooks/useAIDataConsent"
+import { ProfileNameSync } from "@/hooks/useProfileNameSync"
 
 const TermsConsentRequest = lazy(() => import("@/screens/TermsConsentRequest"))
 const Login = lazy(() => import("@/components/Login"))
+const AuthAction = lazy(() => import("@/screens/AuthAction"))
 const MCPSettings = lazy(() => import("@/screens/MCPSettings"))
 const OpenClawConnect = lazy(() => import("@/screens/OpenClawConnect"))
 const HermesConnect = lazy(() => import("@/screens/HermesConnect"))
@@ -243,6 +245,17 @@ const OnboardingRouter = createRouter({
       ),
     },
 
+    {
+      path: "/auth/action",
+      component: () => (
+        <Layout class="login-layout">
+          <Loading fallback={<PageLoader />}>
+            <AuthAction />
+          </Loading>
+        </Layout>
+      ),
+    },
+
     { path: "*", component: HardReloadFallback },
   ],
 })
@@ -256,6 +269,7 @@ const OnboardingApp = () => {
   // provider; FullApp mounts its own.
   return (
     <AIDataConsentProvider>
+      <ProfileNameSync />
       <OnboardingRouter />
     </AIDataConsentProvider>
   )

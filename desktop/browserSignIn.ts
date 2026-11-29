@@ -27,6 +27,7 @@ import {
  */
 
 export const DESKTOP_SIGN_IN_PATH = "/oauth/desktop-sign-in"
+export const DESKTOP_AUTH_SIGN_IN_PATH = "/desktop-sign-in"
 const CALLBACK_PATH = "/callback"
 const MAX_BODY_BYTES = 64 * 1024
 const MAX_FIELD_LENGTH = 16 * 1024
@@ -238,6 +239,174 @@ export function startBrowserSignIn(
           state,
           options.pairingCode
         )
+      )
+      .catch(() => settle({ ok: false, code: "failed" }))
+  })
+
+  return {
+    result,
+    cancel: () => settle({ ok: false, code: "cancelled" }),
+  }
+}
+
+export type DittoAuthSignInResult =
+  | { ok: true; customToken: string }
+  | { ok: false; code: "cancelled" | "timeout" | "failed" }
+
+export type DittoAuthSignInOptions = {
+  /** Origin of auth.heyditto.ai (or staging/preview/local equivalent). */
+  authOrigin: string
+  pairingCode: string
+  openExternal(url: string): Promise<void>
+  timeoutMs?: number
+  /** Overridable for tests. */
+  createState?: () => string
+}
+
+export type DittoAuthSignInHandle = {
+  result: Promise<DittoAuthSignInResult>
+  cancel(): void
+}
+
+const PREVIEW_APP_HOST = /^(pr|be|br)-([1-9][0-9]*)-app\.heyditto\.ai$/
+
+/**
+ * Resolves the canonical auth.heyditto.ai origin for a desktop app origin so
+ * Desktop sign-in always routes through the single hosted Ditto auth surface
+ * rather than duplicating OAuth providers in Electron.
+ */
+export function resolveDesktopAuthOrigin(
+  appOrigin: string,
+  envOverride?: string
+): string {
+  if (envOverride) {
+    try {
+      const parsed = new URL(envOverride)
+      const isHttpsDitto =
+        parsed.protocol === "https:" &&
+        (parsed.hostname === "auth.heyditto.ai" ||
+          parsed.hostname === "staging-auth.heyditto.ai" ||
+          /^(pr|be|br)-[1-9][0-9]*-auth\.heyditto\.ai$/.test(parsed.hostname))
+      const isLoopback =
+        parsed.protocol === "http:" &&
+        (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost")
+      if (isHttpsDitto || isLoopback) return parsed.origin
+    } catch {
+      // Ignore malformed override and fall back to derived origin.
+    }
+  }
+  const parsed = new URL(appOrigin)
+  if (parsed.hostname === "staging-app.heyditto.ai") {
+    return "https://staging-auth.heyditto.ai"
+  }
+  const preview = PREVIEW_APP_HOST.exec(parsed.hostname)
+  if (preview) {
+    return `https://${preview[1]}-${preview[2]}-auth.heyditto.ai`
+  }
+  return "https://auth.heyditto.ai"
+}
+
+export function buildDittoAuthSignInURL(
+  authOrigin: string,
+  port: number,
+  state: string,
+  pairingCode: string
+): string {
+  const url = new URL(DESKTOP_AUTH_SIGN_IN_PATH, authOrigin)
+  url.searchParams.set("port", String(port))
+  url.searchParams.set("state", state)
+  url.searchParams.set("code", pairingCode)
+  return url.toString()
+}
+
+function readCustomToken(form: URLSearchParams): string | null {
+  const token = form.get("customToken")
+  if (!token || token.length > MAX_FIELD_LENGTH || /\s/.test(token)) return null
+  return token
+}
+
+/**
+ * Single-button "Sign in with Ditto" browser handoff via auth.heyditto.ai.
+ * Opens the person's default browser to `<authOrigin>/desktop-sign-in`,
+ * verifies the pairing code on auth.heyditto.ai, and receives a one-time
+ * Firebase custom token on this loopback callback.
+ */
+export function startDittoAuthSignIn(
+  options: DittoAuthSignInOptions
+): DittoAuthSignInHandle {
+  const state = options.createState?.() ?? randomBytes(32).toString("base64url")
+  const authOrigin = new URL(options.authOrigin).origin
+  if (!PAIRING_CODE_PATTERN.test(options.pairingCode)) {
+    throw new Error("Sign-in needs a six-digit pairing code.")
+  }
+  let settle: (result: DittoAuthSignInResult) => void = () => undefined
+  let settled = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let server: Server | undefined
+  let claimed = false
+
+  const result = new Promise<DittoAuthSignInResult>((resolve) => {
+    settle = (value) => {
+      if (settled) return
+      settled = true
+      if (timer) clearTimeout(timer)
+      server?.close()
+      server?.closeAllConnections()
+      resolve(value)
+    }
+  })
+
+  server = createServer(async (request, response) => {
+    const url = new URL(request.url ?? "/", "http://127.0.0.1")
+    if (request.method !== "POST" || url.pathname !== CALLBACK_PATH) {
+      reply(response, 404, "Not found")
+      return
+    }
+    const origin = request.headers.origin
+    if (origin !== authOrigin && origin !== "null") {
+      reply(response, 403, "Forbidden")
+      return
+    }
+    const body = await readBody(request)
+    if (body === null) {
+      reply(response, 413, "Request too large")
+      return
+    }
+    const form = new URLSearchParams(body)
+    if (!sameSecret(state, form.get("state") ?? "")) {
+      reply(response, 403, "This sign-in link has expired. Try again in Ditto.")
+      return
+    }
+    if (settled || claimed) {
+      reply(response, 409, "This sign-in has already finished.")
+      return
+    }
+    claimed = true
+    const customToken = readCustomToken(form)
+    if (!customToken) {
+      const fail = () => settle({ ok: false, code: "failed" })
+      response.once("finish", fail).once("close", fail)
+      reply(response, 400, "The sign-in did not return a session token.")
+      if (response.destroyed) fail()
+      return
+    }
+    const succeed = () => settle({ ok: true, customToken })
+    response.once("finish", succeed).once("close", succeed)
+    reply(response, 200, DONE_PAGE)
+    if (response.destroyed) succeed()
+  })
+
+  server.on("error", () => settle({ ok: false, code: "failed" }))
+  server.listen(0, "127.0.0.1", () => {
+    if (settled) return
+    const { port } = server!.address() as AddressInfo
+    timer = setTimeout(
+      () => settle({ ok: false, code: "timeout" }),
+      options.timeoutMs ?? BROWSER_SIGN_IN_TIMEOUT_MS
+    )
+    options
+      .openExternal(
+        buildDittoAuthSignInURL(authOrigin, port, state, options.pairingCode)
       )
       .catch(() => settle({ ok: false, code: "failed" }))
   })

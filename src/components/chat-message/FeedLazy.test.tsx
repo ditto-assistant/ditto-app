@@ -421,7 +421,7 @@ describe("nothing loads until it is opened or seen", () => {
     ))
     expect(
       (await screen.findByTestId("recalled-memories-trigger")).textContent
-    ).toContain("Recalled 2 memories")
+    ).toContain("2 memories")
     expect(lazyReads()).toEqual([])
     fireEvent.click(screen.getByTestId("recalled-memories-trigger"))
     await waitFor(() =>

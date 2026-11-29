@@ -4,8 +4,9 @@ import type { Result } from "@/types/common"
 
 // Space merge (DITTO-2669): fold one of your own Spaces into another one you
 // own (or into your personal Space). The source Space is deleted; there is no
-// undo. Both Spaces must belong to you personally: team Spaces and encrypted
-// Spaces are refused.
+// undo. Both Spaces must belong to you personally: team Spaces are refused.
+// An encrypted Space stays encrypted, and the Space it merges into becomes
+// encrypted too (DITTO-3024).
 //
 //   GET  /api/v5/graphs/{app_id}/merge?into=main|<appId> → SpaceMergePreview
 //   POST /api/v5/graphs/{app_id}/merge {into, confirmName} → SpaceMergeResult

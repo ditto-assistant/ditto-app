@@ -6,6 +6,7 @@ import {
   onCleanup,
   onSettled,
   Show,
+  snapshot,
   Switch,
   untrack,
 } from "solid-js"
@@ -188,7 +189,9 @@ export default function DocxArtifactViewer(props: Props) {
   const contentIdentity = () =>
     `${props.artifact.agentId || "main"}/${props.artifact.id}?kg=${graph().kgID}`
   const [loadedIdentity, setLoadedIdentity] = createSignal(contentIdentity())
-  const [sourceArtifact, setSourceArtifact] = createSignal(props.artifact)
+  const [sourceArtifact, setSourceArtifact] = createSignal(
+    snapshot(props.artifact)
+  )
   const [sourceKG, setSourceKG] = createSignal(graph().kgID)
   const [previewFrameReady, setPreviewFrameReady] = createSignal(0)
   let loadGeneration = 0
@@ -347,11 +350,12 @@ export default function DocxArtifactViewer(props: Props) {
         identity === untrack(loadedIdentity)
       )
         return
-      setSourceArtifact(artifact)
+      const detached = snapshot(artifact)
+      setSourceArtifact(detached)
       setSourceKG(kg)
       setLoadedIdentity(identity)
       setRevision(nextRevision)
-      void load(artifact, kg)
+      void load(detached, kg)
     }
   )
 

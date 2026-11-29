@@ -1386,3 +1386,51 @@ it("limits GroupMe edits to owned text within fifteen minutes", () => {
     ).canEdit
   ).toBe(true)
 })
+
+it("enables full reply, reaction, edit, and delete actions for local Discord messages only", () => {
+  const selfDiscord = message({
+    messageId: "desktop-local:discord:12345:message:999",
+    isFromSelf: true,
+    text: "hello",
+  })
+  const peerDiscord = message({
+    messageId: "desktop-local:discord:12345:message:998",
+    isFromSelf: false,
+    text: "hi there",
+  })
+  const localTelegram = message({
+    messageId: "desktop-local:telegram:12345:message:997",
+    isFromSelf: true,
+    text: "telegram local",
+  })
+
+  expect(connectorMessageActions(selfDiscord, "discord")).toEqual({
+    canReply: true,
+    canReact: true,
+    canEdit: true,
+    canDelete: false,
+    canDeleteForEveryone: true,
+  })
+  // Local Discord messages remain editable well past 15 minutes.
+  expect(
+    connectorMessageActions(
+      { ...selfDiscord, sentAt: "2026-08-29T10:00:00Z" },
+      "discord",
+      Date.parse("2026-08-29T18:00:00Z")
+    ).canEdit
+  ).toBe(true)
+  expect(connectorMessageActions(peerDiscord, "discord")).toEqual({
+    canReply: true,
+    canReact: true,
+    canEdit: false,
+    canDelete: false,
+    canDeleteForEveryone: false,
+  })
+  expect(connectorMessageActions(localTelegram, "telegram")).toEqual({
+    canReply: false,
+    canReact: false,
+    canEdit: false,
+    canDelete: false,
+    canDeleteForEveryone: false,
+  })
+})

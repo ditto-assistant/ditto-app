@@ -7,6 +7,7 @@ import {
   createMemo,
   createSignal,
   onCleanup,
+  snapshot,
   useContext,
 } from "solid-js"
 import { toast } from "@/lib/toast"
@@ -609,7 +610,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
   createEffect(
     () => ({
       scope: `${user()?.uid ?? ""}:${activeGraphKgID() ?? ""}`,
-      nextArtifacts: fetchedArtifacts(),
+      nextArtifacts: fetchedArtifacts().map((artifact) => snapshot(artifact)),
     }),
     ({ scope, nextArtifacts }) => {
       if (scope !== folderArtifactScope) {
@@ -1031,11 +1032,12 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     noteOpenedArtifact(artifact)
     persistSelection({ artifactId: artifact.id, agentId: artifact.agentId })
     publishRoute(artifact.id, artifact.agentId)
-    setSelectedArtifact(artifact)
+    const detached = snapshot(artifact)
+    setSelectedArtifact(detached)
     setPreviewTarget({
-      artifactId: artifact.id,
-      agentId: artifact.agentId,
-      artifact,
+      artifactId: detached.id,
+      agentId: detached.agentId,
+      artifact: detached,
     })
     setView("editor")
     surfaces.openFiles({

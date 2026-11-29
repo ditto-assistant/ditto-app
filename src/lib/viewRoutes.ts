@@ -67,19 +67,31 @@ export interface ParsedView {
   memoriesTab: MemoriesTab | null
 }
 
-/** Only an ordinary app entry selects the default personal Home.
+/** The app root and the bare Main chat path open on the mobile agents home. */
+export function isMobileHomePath(pathname: string): boolean {
+  const path = pathname.replace(/\/+$/, "") || "/"
+  return path === "/" || path === "/chat" || path === "/chats"
+}
+
+/** Only an ordinary app entry selects the default personal Main chat.
  * Graph, onboarding, notification, legacy modal and unknown query parameters
  * are intentional destinations. Presentation-only simulator flags are safe.
- * `/chat` is not an entry: it is the canonical path of the Main chat itself
- * (see `buildViewPath`), so a refresh or shared link reopens Main's history.
- * This is a launch policy, not the meaning of navigating back to the directory.
+ * Both `/` and its canonical no-thread path `/chat` count as default launches
+ * so remounting after URL canonicalization preserves pending drafts and open
+ * notifications identically.
  */
 export function isDefaultHomeLaunch(location: {
   pathname: string
   search: string
   hash: string
 }): boolean {
-  if (location.pathname !== "/" || location.hash) return false
+  const normalizedPath =
+    location.pathname.length > 1
+      ? location.pathname.replace(/\/+$/, "")
+      : location.pathname
+  if ((normalizedPath !== "/" && normalizedPath !== "/chat") || location.hash) {
+    return false
+  }
   const params = new URLSearchParams(location.search)
   return [...params.keys()].every((key) =>
     ["shell", "snapshotTheme"].includes(key)
@@ -216,7 +228,7 @@ export function parsePathToView(pathname: string, search = ""): ParsedView {
       }
     case "studio":
       return {
-        surface: studioPreviewEnabled ? "studio" : "new-chat",
+        surface: studioPreviewEnabled ? "studio" : "chat",
         threadId: null,
         settingsTab: null,
         memoriesTab: null,
@@ -330,15 +342,18 @@ export function parsePathToView(pathname: string, search = ""): ParsedView {
         }
       }
       return {
-        surface: "new-chat",
+        surface: "chat",
         threadId: null,
         settingsTab: null,
         memoriesTab: null,
       }
     default:
-      // "" (root) and any unrecognized path resolve to the home surface.
+      // Root "/" preserves the new-chat / chat-directory surface on replay and
+      // browser navigation (initial app launch at "/" is routed to Main by
+      // ViewUrlSync via openMainLaunch). Legacy aliases such as "/chats" and
+      // unrecognized non-root paths open Main Ditto's conversation.
       return {
-        surface: "new-chat",
+        surface: pathname.replace(/\/+$/, "") === "" ? "new-chat" : "chat",
         threadId: null,
         settingsTab: null,
         memoriesTab: null,
