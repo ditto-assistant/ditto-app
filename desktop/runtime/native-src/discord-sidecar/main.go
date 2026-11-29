@@ -710,13 +710,16 @@ func (s *sidecar) restore() statusResult {
 			}
 		} else if connErr == nil && acct != nil && acct.id != "" {
 			// Best-effort migration of the legacy default entry into the
-			// encrypted vault only if no newer credential is already saved for
-			// this account, keeping the legacy slot intact until logout.
+			// encrypted vault while recording legacy ownership so logout still
+			// cleans up the legacy slot even after re-authentication with a new
+			// token.
+			s.credMu.Lock()
 			if saved[acct.id] == "" {
-				s.credMu.Lock()
-				_ = s.sessionVault().Save(acct.id, legacyToken)
-				s.credMu.Unlock()
+				_ = s.sessionVault().SaveMigratedLegacy(acct.id, legacyToken)
+			} else {
+				_ = s.sessionVault().RecordLegacyOwner(acct.id, legacyToken)
 			}
+			s.credMu.Unlock()
 		}
 	}
 
@@ -848,10 +851,10 @@ func (s *sidecar) logout(accountID string, all bool) (map[string]any, error) {
 	defer s.credMu.Unlock()
 
 	if all {
-		s.closeAllSessions()
 		if err := s.sessionVault().DeleteAll(); err != nil {
 			return nil, fmt.Errorf("remove Discord credentials: %w", err)
 		}
+		s.closeAllSessions()
 		return map[string]any{"loggedOut": true, "all": true, "accounts": s.listAccounts()}, nil
 	}
 
@@ -879,14 +882,14 @@ func (s *sidecar) logout(accountID string, all bool) (map[string]any, error) {
 			return nil, errAccountRequired
 		}
 		// No tracked multi-account entry (either disconnected or legacy single session).
-		s.closeAllSessions()
 		if err := s.sessionVault().DeleteAll(); err != nil {
 			return nil, fmt.Errorf("remove Discord credential: %w", err)
 		}
+		s.closeAllSessions()
 		return map[string]any{"loggedOut": true, "accounts": s.listAccounts()}, nil
 	}
 
-	matchingToken, existedActive := s.closeAccountSessionWithStatus(accountID)
+	matchingToken, existedActive := s.accountTokenAndStatus(accountID)
 	existedSaved := false
 	if matchingToken == "" {
 		if savedMap, _, loadErr := s.sessionVault().LoadAll(); loadErr == nil {
@@ -902,6 +905,7 @@ func (s *sidecar) logout(accountID string, all bool) (map[string]any, error) {
 	if err := s.sessionVault().Delete(accountID, matchingToken); err != nil {
 		return nil, fmt.Errorf("remove Discord credential: %w", err)
 	}
+	s.closeAccountSession(accountID)
 	return map[string]any{
 		"loggedOut": true,
 		"accountId": accountID,
@@ -1220,6 +1224,18 @@ func (s *sidecar) syncLegacyFieldsLocked() {
 	s.readyUsers = nil
 }
 
+func (s *sidecar) accountTokenAndStatus(accountID string) (string, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if acct, ok := s.accounts[accountID]; ok && acct != nil {
+		return acct.token, true
+	}
+	if len(s.accounts) == 0 && s.session != nil && (accountID == "" || (s.self != nil && s.self.ID == accountID)) {
+		return "", true
+	}
+	return "", false
+}
+
 func (s *sidecar) closeAccountSession(accountID string) string {
 	token, _ := s.closeAccountSessionWithStatus(accountID)
 	return token
@@ -1516,7 +1532,7 @@ func (s *sidecar) sendMessageForAccount(accountID, channelID, guildID, content, 
 			} else {
 				return s.messageForAccount(acct, message), nil
 			}
-		} else if receipt.AccountID != "" || resolvedID == "" {
+		} else {
 			return wireMessage{}, fmt.Errorf("verify previous Discord send receipt: %w", fetchErr)
 		}
 	}

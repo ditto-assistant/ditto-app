@@ -19,11 +19,12 @@ import (
 )
 
 const (
-	vaultKeyAccount = "vault-key-v1"
-	vaultIndexKey   = "account-index-v1"
-	vaultFileName   = "discord-sessions.enc"
-	vaultAAD        = "ai.heyditto.discord:sessions:v1"
-	vaultVersion    = 1
+	vaultKeyAccount     = "vault-key-v1"
+	vaultIndexKey       = "account-index-v1"
+	vaultLegacyOwnerKey = "legacy-owner-v1"
+	vaultFileName       = "discord-sessions.enc"
+	vaultAAD            = "ai.heyditto.discord:sessions:v1"
+	vaultVersion        = 1
 )
 
 // keyStore abstracts the OS credential store (macOS Keychain, Secret Service,
@@ -52,9 +53,16 @@ type storedSession struct {
 	AddedAt string `json:"addedAt,omitempty"`
 }
 
+type legacyAssociation struct {
+	AccountID string `json:"accountId"`
+	Token     string `json:"token"`
+}
+
 type vaultPayload struct {
-	Version  int                      `json:"v"`
-	Accounts map[string]storedSession `json:"accounts"`
+	Version     int                      `json:"v"`
+	Accounts    map[string]storedSession `json:"accounts"`
+	LegacyOwner string                   `json:"legacyOwner,omitempty"`
+	LegacyToken string                   `json:"legacyToken,omitempty"`
 }
 
 type encryptedEnvelope struct {
@@ -175,20 +183,108 @@ func (v *sessionVault) Save(accountID, token string) error {
 	return nil
 }
 
-// Delete removes one account's stored credential and clears the legacy
-// "default" slot if it holds the same token (or when clearing the last legacy
-// account).
-func (v *sessionVault) Delete(accountID, matchingToken string) error {
+// SaveMigratedLegacy stores a migrated legacy token in the encrypted vault and
+// records which account owns the legacy "default" keychain slot so logging out
+// that account still removes the legacy slot even after re-authentication with
+// a new token.
+func (v *sessionVault) SaveMigratedLegacy(accountID, legacyToken string) error {
 	accountID = strings.TrimSpace(accountID)
+	if accountID == "" || legacyToken == "" {
+		return errors.New("accountId and credential are required")
+	}
 	if v.vaultPath != "" {
 		payload, err := v.readEncryptedFile()
 		if err != nil {
 			return err
 		}
+		if payload.Accounts == nil {
+			payload.Accounts = make(map[string]storedSession)
+		}
+		addedAt := time.Now().UTC().Format(time.RFC3339)
+		if existing, ok := payload.Accounts[accountID]; ok && existing.AddedAt != "" {
+			addedAt = existing.AddedAt
+		}
+		payload.Accounts[accountID] = storedSession{Token: legacyToken, AddedAt: addedAt}
+		payload.LegacyOwner = accountID
+		payload.LegacyToken = legacyToken
+		return v.writeEncryptedFile(payload)
+	}
+	if err := v.Save(accountID, legacyToken); err != nil {
+		return err
+	}
+	return v.saveLegacyAssociation(legacyAssociation{AccountID: accountID, Token: legacyToken})
+}
+
+// RecordLegacyOwner records which account owns the legacy "default" keychain
+// slot without overwriting a newer saved credential for that account.
+func (v *sessionVault) RecordLegacyOwner(accountID, legacyToken string) error {
+	accountID = strings.TrimSpace(accountID)
+	if accountID == "" || legacyToken == "" {
+		return errors.New("accountId and credential are required")
+	}
+	if v.vaultPath != "" {
+		payload, err := v.readEncryptedFile()
+		if err != nil {
+			return err
+		}
+		if payload.LegacyOwner == accountID && payload.LegacyToken == legacyToken {
+			return nil
+		}
+		payload.LegacyOwner = accountID
+		payload.LegacyToken = legacyToken
+		return v.writeEncryptedFile(payload)
+	}
+	return v.saveLegacyAssociation(legacyAssociation{AccountID: accountID, Token: legacyToken})
+}
+
+// Delete removes one account's stored credential and clears the legacy
+// "default" slot if it holds the matching token or belongs to this account via
+// an earlier migration.
+func (v *sessionVault) Delete(accountID, matchingToken string) error {
+	accountID = strings.TrimSpace(accountID)
+	var payload vaultPayload
+	var legacyOwner string
+	var legacyAssocToken string
+	if v.vaultPath != "" {
+		var err error
+		payload, err = v.readEncryptedFile()
+		if err != nil {
+			return err
+		}
+		legacyOwner = payload.LegacyOwner
+		legacyAssocToken = payload.LegacyToken
+	} else {
+		assoc := v.loadLegacyAssociation()
+		legacyOwner = assoc.AccountID
+		legacyAssocToken = assoc.Token
+	}
+
+	// Clean up legacy single-account credential when its token matches the
+	// account being logged out OR when this account owns the migrated legacy
+	// slot (even if the account was later re-authenticated with a new token).
+	// Delete the legacy slot before removing vault metadata so a keychain
+	// deletion error leaves ownership intact for retry.
+	legacy, legacyErr := v.keys.Get(v.service, keyringAccount)
+	if legacyErr != nil && !errors.Is(legacyErr, keyring.ErrNotFound) {
+		return errors.New("could not inspect the legacy Discord credential")
+	}
+	matchesDirect := matchingToken != "" && legacy == matchingToken
+	matchesMigrated := accountID != "" && legacyOwner == accountID && legacyAssocToken != "" && legacy == legacyAssocToken
+	if legacyErr == nil && legacy != "" && (matchesDirect || matchesMigrated) {
+		if delErr := v.keys.Delete(v.service, keyringAccount); delErr != nil && !errors.Is(delErr, keyring.ErrNotFound) {
+			return errors.New("could not remove the legacy Discord credential")
+		}
+	}
+
+	if v.vaultPath != "" {
 		if accountID != "" {
 			delete(payload.Accounts, accountID)
+			if payload.LegacyOwner == accountID {
+				payload.LegacyOwner = ""
+				payload.LegacyToken = ""
+			}
 		}
-		if len(payload.Accounts) == 0 {
+		if len(payload.Accounts) == 0 && payload.LegacyOwner == "" {
 			if rmErr := os.Remove(v.vaultPath); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
 				return errors.New("could not remove the local Discord session vault")
 			}
@@ -205,16 +301,8 @@ func (v *sessionVault) Delete(accountID, matchingToken string) error {
 		} else {
 			_ = v.saveKeyringIndex(ids)
 		}
-	}
-
-	// Clean up legacy single-account credential only when its token explicitly
-	// matches the account being logged out. Never delete an unrelated legacy
-	// credential when matchingToken is empty.
-	if matchingToken != "" {
-		if legacy, err := v.keys.Get(v.service, keyringAccount); err == nil && legacy == matchingToken {
-			if delErr := v.keys.Delete(v.service, keyringAccount); delErr != nil && !errors.Is(delErr, keyring.ErrNotFound) {
-				return errors.New("could not remove the legacy Discord credential")
-			}
+		if legacyOwner == accountID {
+			_ = v.keys.Delete(v.service, vaultLegacyOwnerKey)
 		}
 	}
 	return nil
@@ -222,6 +310,9 @@ func (v *sessionVault) Delete(accountID, matchingToken string) error {
 
 // DeleteAll removes every saved Discord session from the vault and legacy slot.
 func (v *sessionVault) DeleteAll() error {
+	if err := v.keys.Delete(v.service, keyringAccount); err != nil && !errors.Is(err, keyring.ErrNotFound) {
+		return errors.New("could not remove the legacy Discord credential")
+	}
 	if v.vaultPath != "" {
 		if err := os.Remove(v.vaultPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return errors.New("could not remove the local Discord session vault")
@@ -231,9 +322,30 @@ func (v *sessionVault) DeleteAll() error {
 			_ = v.keys.Delete(v.service, "account:"+id)
 		}
 		_ = v.keys.Delete(v.service, vaultIndexKey)
+		_ = v.keys.Delete(v.service, vaultLegacyOwnerKey)
 	}
-	if err := v.keys.Delete(v.service, keyringAccount); err != nil && !errors.Is(err, keyring.ErrNotFound) {
-		return errors.New("could not remove the legacy Discord credential")
+	return nil
+}
+
+func (v *sessionVault) loadLegacyAssociation() legacyAssociation {
+	raw, err := v.keys.Get(v.service, vaultLegacyOwnerKey)
+	if err != nil || raw == "" {
+		return legacyAssociation{}
+	}
+	var assoc legacyAssociation
+	if err := json.Unmarshal([]byte(raw), &assoc); err != nil {
+		return legacyAssociation{}
+	}
+	return assoc
+}
+
+func (v *sessionVault) saveLegacyAssociation(assoc legacyAssociation) error {
+	raw, err := json.Marshal(assoc)
+	if err != nil {
+		return err
+	}
+	if err := v.keys.Set(v.service, vaultLegacyOwnerKey, string(raw)); err != nil {
+		return errors.New("could not record legacy Discord credential ownership")
 	}
 	return nil
 }
@@ -391,6 +503,10 @@ func (v *sessionVault) writeEncryptedFile(payload vaultPayload) error {
 	if _, err := tmpFile.Write(encoded); err != nil {
 		_ = tmpFile.Close()
 		return errors.New("could not write encrypted Discord session vault")
+	}
+	if err := tmpFile.Sync(); err != nil {
+		_ = tmpFile.Close()
+		return errors.New("could not flush encrypted Discord session vault")
 	}
 	if err := tmpFile.Close(); err != nil {
 		return errors.New("could not finalize encrypted Discord session vault")

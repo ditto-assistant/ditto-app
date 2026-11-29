@@ -156,3 +156,80 @@ func TestSessionVaultPreservesLegacyDefaultKeychainEntry(t *testing.T) {
 		t.Fatalf("expected legacy keychain slot deleted, got err=%v", err)
 	}
 }
+
+func TestSessionVaultLogoutClearsMigratedLegacyAfterReauthAndPreservesUnrelatedLegacy(t *testing.T) {
+	for _, mode := range []struct {
+		name      string
+		useDir    bool
+	}{
+		{name: "encrypted-file-vault", useDir: true},
+		{name: "keyring-only", useDir: false},
+	} {
+		t.Run(mode.name, func(t *testing.T) {
+			dir := ""
+			if mode.useDir {
+				dir = t.TempDir()
+			}
+			keys := newMemoryKeyStore()
+			const legacyTokA = "synthetic-legacy-token-acct-A-old"
+			const newTokA = "synthetic-new-token-acct-A-reauthed"
+			const tokB = "synthetic-token-acct-B"
+
+			// Seed legacy "default" keychain slot for account A.
+			_ = keys.Set(keyringService, keyringAccount, legacyTokA)
+			vault := newSessionVault(dir, keys)
+
+			// 1. Migrate legacy token into vault for account A, add account B.
+			if err := vault.SaveMigratedLegacy("acct-A", legacyTokA); err != nil {
+				t.Fatalf("SaveMigratedLegacy: %v", err)
+			}
+			if err := vault.Save("acct-B", tokB); err != nil {
+				t.Fatalf("Save B: %v", err)
+			}
+
+			// 2. Re-authenticate account A with a brand new token.
+			if err := vault.Save("acct-A", newTokA); err != nil {
+				t.Fatalf("Save re-auth A: %v", err)
+			}
+
+			// 3. Logging out unrelated account B MUST preserve A's legacy slot.
+			if err := vault.Delete("acct-B", tokB); err != nil {
+				t.Fatalf("Delete B: %v", err)
+			}
+			if got, err := keys.Get(keyringService, keyringAccount); err != nil || got != legacyTokA {
+				t.Fatalf("logging out unrelated account B modified legacy slot: err=%v match=%v", err, got == legacyTokA)
+			}
+
+			// 4. Logging out account A with newTokA MUST ALSO remove the migrated legacy slot.
+			if err := vault.Delete("acct-A", newTokA); err != nil {
+				t.Fatalf("Delete A: %v", err)
+			}
+			if _, err := keys.Get(keyringService, keyringAccount); err != keyring.ErrNotFound {
+				t.Fatalf("expected migrated legacy slot removed after re-authed logout, got err=%v", err)
+			}
+
+			// 5. Reloading from a fresh vault instance must NOT restore account A.
+			reloaded := newSessionVault(dir, keys)
+			accounts, legacy, err := reloaded.LoadAll()
+			if err != nil {
+				t.Fatalf("LoadAll after logout: %v", err)
+			}
+			if len(accounts) != 0 || legacy != "" {
+				t.Fatalf("expected empty vault and empty legacy after logout, got accounts=%d legacyEmpty=%v", len(accounts), legacy == "")
+			}
+
+			// 6. Unrelated legacy token belonging to another account is NOT deleted when logging out acct-X.
+			const unrelatedLegacy = "synthetic-unrelated-legacy-other-user"
+			_ = keys.Set(keyringService, keyringAccount, unrelatedLegacy)
+			if err := reloaded.Save("acct-X", "synthetic-token-X"); err != nil {
+				t.Fatalf("Save X: %v", err)
+			}
+			if err := reloaded.Delete("acct-X", "synthetic-token-X"); err != nil {
+				t.Fatalf("Delete X: %v", err)
+			}
+			if got, err := keys.Get(keyringService, keyringAccount); err != nil || got != unrelatedLegacy {
+				t.Fatalf("unrelated legacy slot should be preserved, got err=%v match=%v", err, got == unrelatedLegacy)
+			}
+		})
+	}
+}

@@ -84,20 +84,38 @@ export async function refreshChannel(service: LocalService): Promise<void> {
         setDiscordAccountFilter("all")
       }
       let rows: LocalConversation[] = []
+      let partialError = ""
       if (status.connected) {
         if (service === "discord" && connected.length > 1) {
+          const cachedRows = channels()[service]?.rows ?? []
+          let failedCount = 0
+          let firstError: unknown = null
           const perAccount = await Promise.all(
             connected.map(async (acct) => {
-              const list = await bridge().channelConversations(
-                service,
-                acct.accountId
-              )
-              return (Array.isArray(list) ? list : []).map((row) => ({
-                ...row,
-                accountId: row.accountId || acct.accountId,
-              }))
+              try {
+                const list = await bridge().channelConversations(
+                  service,
+                  acct.accountId
+                )
+                return (Array.isArray(list) ? list : []).map((row) => ({
+                  ...row,
+                  accountId: row.accountId || acct.accountId,
+                }))
+              } catch (err) {
+                failedCount += 1
+                if (firstError === null) firstError = err
+                return cachedRows.filter(
+                  (row) => row.accountId === acct.accountId
+                )
+              }
             })
           )
+          if (failedCount === connected.length && firstError !== null) {
+            throw firstError
+          }
+          if (firstError !== null) {
+            partialError = localError(firstError)
+          }
           rows = perAccount.flat()
         } else {
           rows = await bridge().channelConversations(service)
@@ -135,7 +153,10 @@ export async function refreshChannel(service: LocalService): Promise<void> {
         }
       }
       const nextRows = rows.map(preserveRead)
-      update(service, { rows: nextRows })
+      update(service, {
+        rows: nextRows,
+        ...(partialError ? { error: partialError } : {}),
+      })
       if (activeConversation) {
         const refreshed = nextRows.find((r) =>
           sameConversation(

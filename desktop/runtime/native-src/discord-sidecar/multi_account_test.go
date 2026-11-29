@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -327,4 +328,103 @@ func waitForAccounts(t *testing.T, app *sidecar, want int) {
 		time.Sleep(15 * time.Millisecond)
 	}
 	t.Fatalf("timed out waiting for %d connected accounts; have %+v", want, app.status())
+}
+
+type failingDeleteKeyStore struct {
+	*memoryKeyStore
+	failDelete bool
+}
+
+func (f *failingDeleteKeyStore) Delete(service, account string) error {
+	if f.failDelete {
+		return errors.New("simulated keychain delete error")
+	}
+	return f.memoryKeyStore.Delete(service, account)
+}
+
+func TestLogoutKeepsActiveSessionWhenVaultDeleteFails(t *testing.T) {
+	keys := &failingDeleteKeyStore{memoryKeyStore: newMemoryKeyStore(), failDelete: true}
+	// Keyring-only vault so Delete hits keys.Delete("account:111111").
+	vault := newSessionVault("", keys)
+	const tokA = "synthetic-logout-fail-token-A"
+	if err := vault.Save("111111", tokA); err != nil {
+		t.Fatalf("save A: %v", err)
+	}
+
+	var sentMu sync.Mutex
+	var sent []string
+	var wireOut syncBuffer
+	sessA, userA := newMockAccountSession(t, tokA, "111111", "alice", &sent, &sentMu)
+
+	app := &sidecar{
+		ctx:      context.Background(),
+		out:      &output{encoder: json.NewEncoder(&wireOut)},
+		accounts: map[string]*discordAccount{"111111": {id: "111111", session: sessA, self: userA, token: tokA}},
+		receipts: make(map[string]sendReceipt),
+		vault:    vault,
+	}
+
+	// 1. When vault deletion fails, logout returns an error and the active account stays connected.
+	if _, err := app.dispatch("logout", json.RawMessage(`{"accountId":"111111"}`)); err == nil {
+		t.Fatal("expected logout error when vault deletion fails")
+	}
+	if !app.isAccountConnected("111111") {
+		t.Fatal("active account was closed even though vault deletion failed")
+	}
+
+	// 2. Once vault deletion succeeds, logout closes the active session cleanly.
+	keys.failDelete = false
+	if _, err := app.dispatch("logout", json.RawMessage(`{"accountId":"111111"}`)); err != nil {
+		t.Fatalf("retry logout after clearing error: %v", err)
+	}
+	if app.isAccountConnected("111111") {
+		t.Fatal("expected account to be closed after successful vault deletion")
+	}
+}
+
+func TestSendFailsClosedWhenLegacyReceiptVerificationFails(t *testing.T) {
+	const tokA = "synthetic-receipt-fail-token-A"
+	sendCalls := 0
+	session, err := discordgo.New(tokA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session.Client = guardWrites(&http.Client{Transport: directoryTransport(func(req *http.Request) (*http.Response, error) {
+		switch {
+		case req.Method == http.MethodGet && strings.Contains(req.URL.Path, "/messages/legacy-msg-1"):
+			return jsonResponse(req, 500, `{"message":"internal error"}`), nil
+		case req.Method == http.MethodPost && strings.Contains(req.URL.Path, "/messages"):
+			sendCalls++
+			return jsonResponse(req, 200, `{"id":"dup-msg","channel_id":"chan-1","content":"dup","timestamp":"2026-11-28T12:00:00Z","author":{"id":"111111","username":"alice"}}`), nil
+		}
+		t.Fatalf("unexpected request: %s %s", req.Method, req.URL.Path)
+		return nil, nil
+	})})
+
+	app := &sidecar{
+		ctx: context.Background(),
+		accounts: map[string]*discordAccount{
+			"111111": {
+				id:      "111111",
+				session: session,
+				self:    &discordgo.User{ID: "111111", Username: "alice"},
+				token:   tokA,
+			},
+		},
+		// Legacy receipt with empty AccountID stored under bare nonce key.
+		receipts: map[string]sendReceipt{
+			"nonce-legacy-1": {AccountID: "", ChannelID: "chan-1", MessageID: "legacy-msg-1"},
+		},
+	}
+
+	_, sendErr := app.sendMessageForAccount("111111", "chan-1", "", "hello", "", "nonce-legacy-1", nil)
+	if sendErr == nil {
+		t.Fatal("expected send to fail closed when legacy receipt verification fails")
+	}
+	if !strings.Contains(sendErr.Error(), "verify previous Discord send receipt") {
+		t.Fatalf("unexpected error: %v", sendErr)
+	}
+	if sendCalls != 0 {
+		t.Fatalf("duplicate POST /messages sent (%d calls) after receipt lookup failed", sendCalls)
+	}
 }

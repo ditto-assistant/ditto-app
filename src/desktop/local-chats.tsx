@@ -990,15 +990,15 @@ function LocalChatSurfaceInner(props: {
     generation: number,
     deadline: number,
     isAddAccount = false,
-    previousAccountCount = 0
+    previousAccountIds: ReadonlySet<string> = new Set()
   ) => {
     await refreshChannel(provider)
     if (generation !== loginGeneration) return
     const status = channels()[provider]?.status
-    const count = connectedLocalAccounts(status).length
+    const connected = connectedLocalAccounts(status)
     setQR(status?.qrDataUrl || "")
     const completed = isAddAccount
-      ? count > previousAccountCount
+      ? connected.some((acct) => !previousAccountIds.has(acct.accountId))
       : Boolean(status?.connected)
     if (completed) {
       setBusy(false)
@@ -1015,7 +1015,7 @@ function LocalChatSurfaceInner(props: {
               generation,
               deadline,
               isAddAccount,
-              previousAccountCount
+              previousAccountIds
             ),
           2500
         )
@@ -1062,7 +1062,7 @@ function LocalChatSurfaceInner(props: {
           generation,
           Date.now() + 180000,
           isAdd,
-          connectedLocalAccounts(status).length
+          new Set(connectedLocalAccounts(status).map((acct) => acct.accountId))
         )
       }
     })
@@ -1090,7 +1090,9 @@ function LocalChatSurfaceInner(props: {
   const connect = async (addAccount = false) => {
     const provider = service(),
       generation = ++loginGeneration
-    const previousCount = connectedAccounts().length
+    const previousAccountIds = new Set(
+      connectedAccounts().map((acct) => acct.accountId)
+    )
     setBusy(true)
     setAddingAccount(addAccount)
     setError("")
@@ -1105,7 +1107,7 @@ function LocalChatSurfaceInner(props: {
         generation,
         Date.now() + (result.expiresInSeconds || 180) * 1000,
         addAccount,
-        previousCount
+        previousAccountIds
       )
     } catch (failure) {
       if (generation === loginGeneration) {

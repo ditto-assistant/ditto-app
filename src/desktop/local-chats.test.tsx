@@ -120,6 +120,7 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
 }))
 
 import {
+  channels,
   clearLocalSelection,
   localSelection,
   refreshChannel,
@@ -328,5 +329,136 @@ describe("Local Discord organized directory UI", () => {
     await waitFor(() => {
       expect(channelLogout).toHaveBeenCalledWith("discord", "acct-alpha")
     })
+  })
+
+  it("retains failed account rows while refreshing healthy accounts during multi-account directory refresh", async () => {
+    setTestFlags({ desktop_multi_account_chat: true })
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      multiAccountSupported: true,
+      multiAccountEnabled: true,
+      accounts: [
+        {
+          accountId: "acct-alpha",
+          connected: true,
+          user: { id: "acct-alpha", displayName: "Alpha", handle: "alpha_dev" },
+        },
+        {
+          accountId: "acct-beta",
+          connected: true,
+          user: { id: "acct-beta", displayName: "Beta", handle: "beta_ops" },
+        },
+      ],
+    })
+    channelConversations.mockImplementation(
+      async (_service: string, acctId?: string) => {
+        if (acctId === "acct-alpha") {
+          return [
+            {
+              id: "dm-alpha",
+              accountId: "acct-alpha",
+              title: "Alpha Cached",
+              kind: "direct",
+            },
+          ]
+        }
+        return [
+          {
+            id: "dm-beta",
+            accountId: "acct-beta",
+            title: "Beta Initial",
+            kind: "direct",
+          },
+        ]
+      }
+    )
+
+    await refreshChannel("discord")
+    expect(channels().discord?.rows.map((r) => r.title)).toEqual([
+      "Alpha Cached",
+      "Beta Initial",
+    ])
+
+    // On next refresh, acct-alpha fails while acct-beta succeeds with new data.
+    channelConversations.mockImplementation(
+      async (_service: string, acctId?: string) => {
+        if (acctId === "acct-alpha") {
+          throw new Error("Discord temporary network error")
+        }
+        return [
+          {
+            id: "dm-beta",
+            accountId: "acct-beta",
+            title: "Beta Refreshed",
+            kind: "direct",
+          },
+        ]
+      }
+    )
+
+    await refreshChannel("discord")
+    expect(channels().discord?.rows.map((r) => r.title)).toEqual([
+      "Alpha Cached",
+      "Beta Refreshed",
+    ])
+    expect(channels().discord?.error).toContain("Discord temporary network error")
+  })
+
+  it("detects add-account completion by identity when an existing account disconnects while a new one connects", async () => {
+    setTestFlags({ desktop_multi_account_chat: true })
+    channelStatus.mockResolvedValueOnce({
+      connected: true,
+      configured: true,
+      multiAccountSupported: true,
+      multiAccountEnabled: true,
+      accounts: [
+        {
+          accountId: "acct-alpha",
+          connected: true,
+          user: { id: "acct-alpha", displayName: "Alpha", handle: "alpha_dev" },
+        },
+      ],
+    })
+    channelConversations.mockResolvedValue([])
+    await refreshChannel("discord")
+
+    // During add-account polling, acct-alpha disconnects at the same time
+    // acct-gamma connects so total connected account count remains 1.
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      multiAccountSupported: true,
+      multiAccountEnabled: true,
+      loginPending: false,
+      accounts: [
+        {
+          accountId: "acct-gamma",
+          connected: true,
+          user: { id: "acct-gamma", displayName: "Gamma", handle: "gamma_new" },
+        },
+      ],
+    })
+
+    setLocalSelection({ service: "discord" })
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+
+    await waitFor(() => {
+      expect(surface.getByText("+ Add Discord account")).toBeTruthy()
+    })
+    await fireEvent.click(surface.getByText("+ Add Discord account"))
+
+    await waitFor(() => {
+      expect(surface.getByLabelText("Disconnect Gamma (@gamma_new)")).toBeTruthy()
+      expect(
+        surface.queryByAltText("Scan with Discord on your phone")
+      ).toBeNull()
+    })
+    expect(
+      surface.queryByText(/Sign-in ended before an account was added/i)
+    ).toBeNull()
   })
 })

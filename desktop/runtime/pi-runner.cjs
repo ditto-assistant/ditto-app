@@ -104,8 +104,11 @@ async function startPiTask({
     resumed: Boolean(sessionFile && fs.existsSync(sessionFile)),
   })
   const bridges = []
-  const closeBridges = () =>
-    Promise.allSettled(bridges.map((bridge) => bridge.close()))
+  const channelAbort = new AbortController()
+  const closeBridges = () => {
+    channelAbort.abort()
+    return Promise.allSettled(bridges.map((bridge) => bridge.close()))
+  }
   let child
   try {
     const browserBridge = browser
@@ -119,6 +122,7 @@ async function startPiTask({
           channelRuntime,
           approve: approveChannelAction,
           services: ["discord"],
+          signal: channelAbort.signal,
         })
       : null
     if (channelBridge) bridges.push(channelBridge)

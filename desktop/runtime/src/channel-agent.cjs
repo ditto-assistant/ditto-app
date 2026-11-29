@@ -27,6 +27,9 @@ async function startChannelAgent({
   let closing
 
   async function requireApproval(details) {
+    if (closed || signal?.aborted) {
+      throw new Error("This local agent task has ended.")
+    }
     if (typeof approve !== "function") {
       throw new Error("Outbound chat sends require explicit user approval.")
     }
@@ -34,10 +37,16 @@ async function startChannelAgent({
     try {
       decision = await approve(details, signal)
     } catch (error) {
+      if (closed || signal?.aborted) {
+        throw new Error("This local agent task has ended.")
+      }
       const reason = error instanceof Error ? error.message : String(error)
       throw new Error(
         `Could not complete send approval dialog; message was not sent (${reason || "approval unavailable"}).`,
       )
+    }
+    if (closed || signal?.aborted) {
+      throw new Error("This local agent task has ended.")
     }
     if (decision !== "accept") {
       throw new Error("Message send was declined by the user.")

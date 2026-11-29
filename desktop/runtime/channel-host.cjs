@@ -155,9 +155,15 @@ class ChannelRuntime {
         }
         if (safeAcctArg) tailKey = this.mux.writeTailKey(service, safeAcctArg)
       }
-      operation = (this.tails.get(tailKey) || Promise.resolve())
-        .catch(() => {})
-        .then(() => this.perform(method, service, ...args))
+      const waits =
+        tailKey === service
+          ? [...this.tails.entries()]
+              .filter(([k]) => k === service || k.startsWith(`${service}:`))
+              .map(([, p]) => p)
+          : [this.tails.get(tailKey), this.tails.get(service)].filter(Boolean)
+      operation = Promise.allSettled(waits).then(() =>
+        this.perform(method, service, ...args)
+      )
       this.tails.set(tailKey, operation)
       const done = () => {
         if (this.tails.get(tailKey) === operation) this.tails.delete(tailKey)

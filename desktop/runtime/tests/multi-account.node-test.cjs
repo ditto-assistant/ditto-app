@@ -12,6 +12,9 @@ const {
   supportsMultiAccount,
 } = require("../src/account-mux.cjs")
 const { startChannelAgent } = require("../src/channel-agent.cjs")
+const { startPiTask } = require("../pi-runner.cjs")
+const { EventEmitter } = require("node:events")
+const { PassThrough } = require("node:stream")
 
 const quote = (text) => `'${text.replaceAll("'", "'\\''")}'`
 
@@ -487,4 +490,248 @@ test("channel-agent bridge requires explicit accountId when >1 connected and enf
   assert.equal(repliedB.body.sent, true)
   assert.equal(repliedB.body.accountId, "acct-beta")
   assert.equal(repliedB.body.message.replyToId, "m-b1")
+})
+
+test("ChannelRuntime serializes account-less logout behind in-flight account-scoped send and queues subsequent account ops behind logout", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-tail-order-"))
+  const stateDir = path.join(root, "state")
+  const events = []
+  let releaseSend
+  let releaseLogout
+  const sendStarted = new Promise((resolve) => {
+    var notify = resolve
+    releaseSend = { notify }
+  })
+  const logoutStarted = new Promise((resolve) => {
+    var notify = resolve
+    releaseLogout = { notify }
+  })
+  let finishSend
+  let finishLogout
+
+  class ControlledChannels {
+    constructor() {
+      this.clients = {}
+    }
+    async status() {
+      return {
+        connected: true,
+        configured: true,
+        accounts: [
+          {
+            accountId: "acct-alpha",
+            connected: true,
+            user: { id: "acct-alpha", displayName: "Alpha", handle: "alpha" },
+          },
+        ],
+      }
+    }
+    async send(_service, channelId, content) {
+      events.push("send:start")
+      releaseSend.notify()
+      await new Promise((resolve) => {
+        finishSend = resolve
+      })
+      events.push("send:end")
+      return {
+        id: "m-1",
+        accountId: "acct-alpha",
+        channelId,
+        content,
+        timestamp: "2026-11-28T00:00:00Z",
+      }
+    }
+    async logout() {
+      events.push("logout:start")
+      releaseLogout.notify()
+      await new Promise((resolve) => {
+        finishLogout = resolve
+      })
+      events.push("logout:end")
+      return { connected: false, accounts: [] }
+    }
+    async editMessage() {
+      events.push("edit:start")
+      return { id: "m-1", content: "after-logout" }
+    }
+    close() {}
+  }
+
+  class NoopSync {
+    close() {}
+  }
+
+  const host = new ChannelRuntime({
+    home: stateDir,
+    binaryDir: root,
+    Channels: ControlledChannels,
+    Sync: NoopSync,
+  })
+  t.after(async () => {
+    await host.close()
+    fs.rmSync(root, { recursive: true, force: true })
+  })
+
+  // 1. Start account-scoped send and wait until it is in flight.
+  const sendPromise = host.call(
+    "send",
+    "discord",
+    "chan-1",
+    "in-flight",
+    randomUUID(),
+    "acct-alpha"
+  )
+  await sendStarted
+
+  // 2. Start service-wide (account-less) logout while send is still in flight.
+  const logoutPromise = host.call("logout", "discord")
+
+  // 3. Queue a subsequent account-scoped op behind logout.
+  const editPromise = host.call(
+    "edit",
+    "discord",
+    "chan-1",
+    "m-1",
+    "after-logout",
+    "acct-alpha"
+  )
+
+  const flushTurn = () =>
+    new Promise((resolve) => {
+      setImmediate(resolve)
+    })
+
+  // Yield a turn; neither logout nor edit may have started yet.
+  await flushTurn()
+  assert.deepEqual(events, ["send:start"])
+
+  // Complete send -> logout starts, edit still waits.
+  finishSend()
+  await sendPromise
+  await logoutStarted
+  await flushTurn()
+  assert.deepEqual(events, ["send:start", "send:end", "logout:start"])
+
+  // Complete logout -> edit runs afterward.
+  finishLogout()
+  await logoutPromise
+  await editPromise
+  assert.deepEqual(events, [
+    "send:start",
+    "send:end",
+    "logout:start",
+    "logout:end",
+    "edit:start",
+  ])
+})
+
+test("startPiTask aborts pending Discord approval signal when local task closes and blocks late accept", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-pi-abort-"))
+  const bin = path.join(root, "bin")
+  const stateDir = path.join(root, "state")
+  const agentDir = path.join(root, "agent")
+  fs.mkdirSync(bin)
+  fs.mkdirSync(agentDir)
+  writeMultiAccountFixture(bin)
+
+  const host = new ChannelRuntime({
+    home: stateDir,
+    binaryDir: bin,
+    multiAccountEnabled: true,
+  })
+  t.after(async () => {
+    await host.close()
+    fs.rmSync(root, { recursive: true, force: true })
+  })
+
+  let capturedSignal = null
+  let resolveApproval
+  const approvalEntered = new Promise((resolve) => {
+    var notify = resolve
+    resolveApproval = { notify }
+  })
+  let finishApproval
+  let fakeChild
+  let channelPort
+  let channelToken
+
+  const task = await startPiTask({
+    store: {
+      search: () => [],
+      startPiRun: () => "run-1",
+      finishPiRun: () => {},
+    },
+    question: "Send a Discord test message",
+    workspace: root,
+    defaultWorkspace: root,
+    agentDir,
+    dataDir: root,
+    execPath: process.execPath,
+    piScript: "unused.js",
+    model: { ready: true, localModel: "" },
+    channelRuntime: host,
+    approveChannelAction: (_details, signal) => {
+      capturedSignal = signal
+      resolveApproval.notify()
+      return new Promise((resolve) => {
+        finishApproval = resolve
+      })
+    },
+    onEvent: () => {},
+    spawnPi: (_exec, _script, _args, opts) => {
+      channelPort = opts.extraEnv.DITTO_CHANNEL_AGENT_PORT
+      channelToken = opts.extraEnv.DITTO_CHANNEL_AGENT_TOKEN
+      fakeChild = new EventEmitter()
+      fakeChild.stdout = new PassThrough()
+      fakeChild.stderr = new PassThrough()
+      return fakeChild
+    },
+  })
+
+  // Trigger a Discord send through the per-task channel bridge.
+  const sendReq = fetch(`http://127.0.0.1:${channelPort}/channel`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${channelToken}`,
+    },
+    body: JSON.stringify({
+      action: "send_message",
+      service: "discord",
+      accountId: "acct-alpha",
+      channelId: "chan-shared",
+      content: "should never land after close",
+    }),
+  }).catch(() => null)
+
+  await approvalEntered
+  assert.ok(capturedSignal, "approveChannelAction must receive an AbortSignal")
+  assert.equal(capturedSignal.aborted, false)
+
+  // Close the child task while approval is pending.
+  fakeChild.emit("close", 0)
+  await task.result
+  assert.equal(
+    capturedSignal.aborted,
+    true,
+    "closing the local task must abort pending approval signal"
+  )
+
+  // Even if the dialog resolves "accept" late, the message must NOT be sent.
+  finishApproval("accept")
+  await sendReq
+
+  const messagesAfter = await host.call(
+    "messages",
+    "discord",
+    "chan-shared",
+    50,
+    "",
+    "acct-alpha"
+  )
+  assert.equal(
+    messagesAfter.length,
+    1,
+    "late approval after task close must not send any Discord message"
+  )
 })
