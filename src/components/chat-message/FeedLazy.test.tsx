@@ -20,7 +20,7 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
-import { Show } from "solid-js"
+import { createSignal, Errored, Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const sim = vi.hoisted(() => {
@@ -97,9 +97,12 @@ import {
 import MessagePartsRenderer from "./MessagePartsRenderer"
 import RecalledMemories from "./RecalledMemories"
 import {
+  FeedDeferredPart,
+  FeedDetails,
   FeedExpandedSide,
   FeedInferenceActivity,
   FeedPartDetail,
+  FeedTextTail,
 } from "./FeedLazy"
 import { projectFeedInferenceTurns } from "@/lib/inferenceTrace"
 import { resetFeedReloads } from "./feedChanged"
@@ -494,6 +497,116 @@ const feedReads = () =>
 const settle = () => new Promise((resolve) => setTimeout(resolve, 50))
 
 describe("failure states", () => {
+  it("reads a compiled conditional address for a deferred result", async () => {
+    const body = JSON.stringify({ kind: "view", rows: "r".repeat(40_000) })
+    const turn = await feedTurn([
+      call("v", "show_table"),
+      result("v", body),
+      text("Done"),
+    ])
+    const part = turn.output!.find((item) => item.deferred)!
+    expect(part).toBeDefined()
+    const address = {
+      pairId: turn.id,
+      graph: "",
+      session,
+      revision: turn.feed!.revision,
+    }
+    const [pending] = createSignal(false)
+    render(() => (
+      <QueryClientProvider client={client()}>
+        <Errored fallback={<p>Deferred result failed</p>}>
+          <FeedDeferredPart
+            address={pending() ? { ...address, revision: "pending" } : address}
+            part={part}
+            side="output"
+            render={(full) => (
+              <p data-testid="restored-result">
+                {full.toolCallResponse?.output}
+              </p>
+            )}
+          />
+        </Errored>
+      </QueryClientProvider>
+    ))
+    await screen.findByTestId("feed-deferred-part")
+    scrollIntoView('[data-testid="feed-deferred-part"]')
+    await waitFor(() =>
+      expect(screen.getByTestId("restored-result").textContent).toBe(body)
+    )
+    expect(screen.queryByText("Deferred result failed")).toBeNull()
+  })
+
+  it("reads a compiled conditional address for a text tail", async () => {
+    const body = "long answer ".repeat(3000)
+    const turn = await feedTurn([text(body)])
+    const part = turn.output!.find((item) => item.truncated)!
+    expect(part).toBeDefined()
+    const address = {
+      pairId: turn.id,
+      graph: "",
+      session,
+      revision: turn.feed!.revision,
+    }
+    const [pending] = createSignal(false)
+    const [tail, setTail] = createSignal("")
+    render(() => (
+      <QueryClientProvider client={client()}>
+        <Errored fallback={<p>Text tail failed</p>}>
+          <FeedTextTail
+            address={pending() ? { ...address, revision: "pending" } : address}
+            part={part}
+            side="output"
+            onText={setTail}
+          />
+          <p data-testid="restored-tail">{tail()}</p>
+        </Errored>
+      </QueryClientProvider>
+    ))
+    await screen.findByTestId("feed-text-tail")
+    scrollIntoView('[data-testid="feed-text-tail"]')
+    await waitFor(() =>
+      expect(screen.getByTestId("restored-tail").textContent).toBe(
+        body.slice(part.truncated!.shownBytes)
+      )
+    )
+    expect(screen.queryByText("Text tail failed")).toBeNull()
+  })
+
+  it("reads a compiled conditional address in the owned phase", async () => {
+    const turn = await feedTurn([...work(30), text("Done")])
+    const address = {
+      pairId: turn.id,
+      graph: "",
+      session,
+      revision: turn.feed!.revision,
+    }
+    const [pending] = createSignal(false)
+    render(() => (
+      <QueryClientProvider client={client()}>
+        <Errored fallback={<p>Activity failed</p>}>
+          <FeedDetails
+            compact={false}
+            // ChatFeed supplies a conditional feed prop. Its compiled getter
+            // may create a memo, so it cannot be read in an effect's apply phase.
+            address={pending() ? { ...address, revision: "pending" } : address}
+            summary={turn.feed!.activity!}
+            skip={new Set()}
+            toolLabel={(name) => name}
+            renderParts={() => null}
+          />
+        </Errored>
+      </QueryClientProvider>
+    ))
+    fireEvent.click(screen.getByRole("button", { name: /^Details/ }))
+    await waitFor(() =>
+      expect(screen.getAllByTestId("feed-activity-row")).toHaveLength(20)
+    )
+    expect(
+      screen.getByRole("button", { name: "Show more activity" })
+    ).toBeTruthy()
+  })
+
   it("a failed activity page can be retried in place", async () => {
     const turn = await feedTurn([...work(30), text("Done")])
     const real = sim.api.fetchDittoAPIOrThrow!
