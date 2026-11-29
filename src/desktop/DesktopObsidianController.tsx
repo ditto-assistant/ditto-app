@@ -15,18 +15,20 @@ export default function DesktopObsidianController() {
   const obsidianEnabled = useFeature(FLAG_OBSIDIAN)
 
   createEffect(
-    () => ({ user: auth.user(), enabled: obsidianEnabled() }),
-    ({ user, enabled }) => {
-      if (!user || !enabled) {
-        if (user) {
-          clearDesktopObsidianLease(user.uid)
-          void api.obsidianRelayUnlink?.(user.uid)?.catch(() => {})
+    () => (obsidianEnabled() && auth.user()?.uid ? auth.user()!.uid : ""),
+    (uid) => {
+      if (!uid) {
+        const currentUid = auth.user()?.uid
+        if (currentUid) {
+          clearDesktopObsidianLease(currentUid)
+          void api.obsidianRelayUnlink?.(currentUid)?.catch(() => {})
         }
         return
       }
       let disposed = false
       let connecting = false
       let reconnect = false
+      let linkGeneration = 0
 
       async function connect() {
         if (disposed) return
@@ -34,27 +36,43 @@ export default function DesktopObsidianController() {
           reconnect = true
           return
         }
+        const currentUser = auth.user()
+        if (!currentUser || currentUser.uid !== uid || !obsidianEnabled()) {
+          return
+        }
         connecting = true
+        const gen = ++linkGeneration
         try {
           const base = getAPIBaseURL()
-          const token = await user!.getIdToken()
-          if (disposed || auth.user()?.uid !== user!.uid || !obsidianEnabled())
+          const token = await currentUser.getIdToken()
+          if (
+            disposed ||
+            gen !== linkGeneration ||
+            auth.user()?.uid !== uid ||
+            !obsidianEnabled()
+          )
             return
-          const result = await api!.obsidianRelayLink!(user!.uid, token, base)
-          if (disposed || auth.user()?.uid !== user!.uid || !obsidianEnabled())
+          const result = await api!.obsidianRelayLink!(uid, token, base)
+          if (
+            disposed ||
+            gen !== linkGeneration ||
+            auth.user()?.uid !== uid ||
+            !obsidianEnabled()
+          )
             return
           if (result.ok && result.value.connected) {
             setDesktopObsidianLease(
-              user!.uid,
+              uid,
               result.value.leaseID,
               base,
               () => auth.user()?.uid ?? ""
             )
           } else {
-            clearDesktopObsidianLease(user!.uid)
+            clearDesktopObsidianLease(uid)
           }
         } catch {
-          if (!disposed) clearDesktopObsidianLease(user!.uid)
+          if (!disposed && gen === linkGeneration)
+            clearDesktopObsidianLease(uid)
         } finally {
           connecting = false
           if (reconnect && !disposed) {
@@ -72,8 +90,10 @@ export default function DesktopObsidianController() {
           event.scope !== "obsidian"
         )
           return
-        if ("connected" in event && event.connected === false)
-          clearDesktopObsidianLease(user.uid)
+        if ("connected" in event && event.connected === false) {
+          linkGeneration++
+          clearDesktopObsidianLease(uid)
+        }
         if (
           "type" in event &&
           (event.type === "access" || event.type === "vaults")
@@ -84,10 +104,11 @@ export default function DesktopObsidianController() {
       const timer = setInterval(() => void connect(), 30000)
       return () => {
         disposed = true
+        linkGeneration++
         clearInterval(timer)
         off()
-        clearDesktopObsidianLease(user.uid)
-        void api.obsidianRelayUnlink?.(user.uid)?.catch(() => {})
+        clearDesktopObsidianLease(uid)
+        void api.obsidianRelayUnlink?.(uid)?.catch(() => {})
       }
     }
   )

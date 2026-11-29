@@ -123,5 +123,5 @@ export function deleteObsidianConnection(id: string): Promise<Result<boolean>> {
     () => `/api/v5/obsidian/connections/${encodeURIComponent(id)}`,
     ObsidianDeleteResponseSchema,
     { method: "DELETE" }
-  ).then((r) => (r.err ? r : { ok: r.ok.deleted }))
+  ).then((r) => (r.err ? r : { ok: r.ok === undefined ? true : r.ok.deleted }))
 }

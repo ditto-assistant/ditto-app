@@ -192,19 +192,22 @@ class ObsidianRelay {
     try {
       for (const [turn, expiry] of this.turns) if (expiry < Date.now()) this.turns.delete(turn)
       if (frame.method === "open") {
-        if (this.turns.size >= 6 || this.turns.has(frame.turnID)) {
+        const alreadyActive = this.turns.has(frame.turnID)
+        if (this.turns.size >= 6 && !alreadyActive) {
           throw new Error("Too many active Obsidian turns.")
         }
-        this.turns.set(frame.turnID, Date.now() + 120000)
-        reserved = true
+        if (!alreadyActive) {
+          this.turns.set(frame.turnID, Date.now() + 120000)
+          reserved = true
+        }
         const cfg = this.getConfig()
         const vaults = this.obsidian.listVaults(cfg.customVaults)
         if (vaults.length === 0) {
-          this.turns.delete(frame.turnID)
+          if (reserved) this.turns.delete(frame.turnID)
           throw new Error("No local Obsidian vaults are available.")
         }
         if (this.socket !== socket || !this.enabled()) {
-          this.turns.delete(frame.turnID)
+          if (reserved) this.turns.delete(frame.turnID)
           return
         }
         this.turns.set(frame.turnID, Date.now() + 120000)
@@ -239,7 +242,11 @@ class ObsidianRelay {
         this.pending.delete(frame.id)
         this.seen.set(frame.id, frame.deadline)
         for (const [id, deadline] of this.seen) if (deadline * 1000 < Date.now()) this.seen.delete(id)
-        if (this.seen.size > 4096) this.stop()
+        while (this.seen.size > 4096) {
+          const oldest = this.seen.keys().next().value
+          if (oldest === undefined) break
+          this.seen.delete(oldest)
+        }
       }
     }
     if (this.socket !== socket || this.leaseID !== lease || !this.enabled()) return

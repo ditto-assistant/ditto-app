@@ -23,9 +23,10 @@ function makeTempVault(t) {
 
 test("LocalObsidian discovers vaults from obsidian.json and executes core MCP actions", async (t) => {
   const vaultDir = makeTempVault(t)
-  const cfgPath = path.join(os.tmpdir(), `obsidian-cfg-${Date.now()}.json`)
+  const cfgDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-obsidian-cfg-"))
+  const cfgPath = path.join(cfgDir, "obsidian.json")
   fs.writeFileSync(cfgPath, JSON.stringify({ vaults: { v1: { path: vaultDir, open: true } } }))
-  t.after(() => fs.rmSync(cfgPath, { force: true }))
+  t.after(() => fs.rmSync(cfgDir, { recursive: true, force: true }))
 
   const obs = new LocalObsidian({ configPath: cfgPath })
   const listed = await obs.callTool("vaults", { action: "list" })
@@ -125,11 +126,13 @@ test("LocalObsidian discovers vaults from obsidian.json and executes core MCP ac
     /symlink|escapes/i
   )
 
-  // 6) Oversized file is rejected before read_note loads it into memory, and skipped by bulk search.
+  // 6) Oversized file is rejected before read_note loads it into memory, and reported as skipped by bulk search.
   fs.writeFileSync(path.join(vaultDir, "Huge.md"), "needle-huge " + "x".repeat(130 * 1024))
   await assert.rejects(() => obs.callTool("read_note", { path: "Huge.md" }), /exceeding/i)
   const hugeSearch = await obs.callTool("search", { query: "needle-huge" })
   assert.equal(hugeSearch.total, 0)
+  assert.equal(hugeSearch.partial, true)
+  assert.equal(hugeSearch.skipped_files, 1)
 
   // 7) Frontmatter property injection via newlines is rejected.
   await assert.rejects(

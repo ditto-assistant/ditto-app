@@ -179,14 +179,25 @@ function runBinary(binary, args, { cwd, timeoutMs = CLI_TIMEOUT_MS } = {}) {
     const errDecoder = new StringDecoder("utf8")
     const appendText = (isErr, text) => {
       if (!text) return
-      if (isErr) {
-        if (stderr.length < MAX_OUTPUT_BYTES) stderr += text.slice(0, MAX_OUTPUT_BYTES - stderr.length)
+      const current = isErr ? stderr : stdout
+      const currentBytes = Buffer.byteLength(current, "utf8")
+      const textBytes = Buffer.byteLength(text, "utf8")
+      if (!isErr && currentBytes + textBytes > MAX_OUTPUT_BYTES) truncated = true
+      if (currentBytes >= MAX_OUTPUT_BYTES) return
+      let remaining = MAX_OUTPUT_BYTES - currentBytes
+      let kept = ""
+      if (textBytes <= remaining) {
+        kept = text
       } else {
-        if (stdout.length + text.length > MAX_OUTPUT_BYTES) truncated = true
-        if (stdout.length < MAX_OUTPUT_BYTES) {
-          stdout += text.slice(0, MAX_OUTPUT_BYTES - stdout.length)
+        for (const char of text) {
+          const charBytes = Buffer.byteLength(char, "utf8")
+          if (charBytes > remaining) break
+          kept += char
+          remaining -= charBytes
         }
       }
+      if (isErr) stderr += kept
+      else stdout += kept
     }
     child.stdout.on("data", (chunk) => appendText(false, outDecoder.write(chunk)))
     child.stderr.on("data", (chunk) => appendText(true, errDecoder.write(chunk)))
@@ -539,13 +550,15 @@ function removeFrontmatterProp(content, name) {
       continue
     }
     if (skipping) {
-      if (lines[i].trim().startsWith("- ")) continue
+      if (/^[ \t]/.test(lines[i]) || lines[i].trim().startsWith("- ")) continue
       skipping = false
     }
-    const colon = lines[i].indexOf(":")
-    if (colon > 0 && lines[i].slice(0, colon).trim() === name) {
-      if (!lines[i].slice(colon + 1).trim()) skipping = true
-      continue
+    if (!/^[ \t]/.test(lines[i])) {
+      const colon = lines[i].indexOf(":")
+      if (colon > 0 && lines[i].slice(0, colon).trim() === name) {
+        if (!lines[i].slice(colon + 1).trim()) skipping = true
+        continue
+      }
     }
     out.push(lines[i])
   }
@@ -797,32 +810,152 @@ class LocalObsidian {
   }
 
   async executeOnFilesystem(name, args, vault) {
-    const { files, folders } = await walkVault(vault.path)
-    const fileSizes = new Map(files.map((f) => [f.path, f.size]))
-    const readText = async (rel) => {
-      const { clean, full } = resolveInsideVault(vault.path, rel)
-      const knownSize = fileSizes.get(clean)
-      if (knownSize !== undefined) {
-        if (knownSize > MAX_READ_FILE_BYTES) {
-          throw new Error(`File ${clean} is ${knownSize} bytes, exceeding the ${MAX_READ_FILE_BYTES}-byte local read limit.`)
-        }
-      } else {
-        const st = await fsp.stat(full)
-        if (st.size > MAX_READ_FILE_BYTES) {
-          throw new Error(`File ${clean} is ${st.size} bytes, exceeding the ${MAX_READ_FILE_BYTES}-byte local read limit.`)
+    const statExplicitFile = async (exactPath) => {
+      const candidates = [String(exactPath || "").trim()]
+      if (candidates[0] && !candidates[0].toLowerCase().endsWith(".md")) {
+        candidates.push(`${candidates[0]}.md`)
+      }
+      for (const candidate of candidates) {
+        if (!candidate) continue
+        const { clean, full } = resolveInsideVault(vault.path, candidate)
+        try {
+          const st = await fsp.stat(full)
+          if (st.isFile()) {
+            return {
+              path: clean,
+              size: st.size,
+              created: Math.round(st.birthtimeMs || st.ctimeMs),
+              modified: Math.round(st.mtimeMs),
+            }
+          }
+        } catch {
+          // try next candidate
         }
       }
-      return fsp.readFile(full, "utf8")
-    }
-    const readScanText = async (fileEntry) => {
-      if (fileEntry.size > MAX_READ_FILE_BYTES) return ""
-      return readText(fileEntry.path).catch(() => "")
+      throw new Error(`File not found: ${sanitizeRelPath(exactPath)}`)
     }
     const writeText = async (rel, content) => {
       const { full } = resolveInsideVault(vault.path, rel)
-      await fsp.mkdir(path.dirname(full), { recursive: true })
-      await fsp.writeFile(full, content, "utf8")
+      const dir = path.dirname(full)
+      await fsp.mkdir(dir, { recursive: true })
+      let mode
+      try {
+        mode = (await fsp.stat(full)).mode & 0o777
+      } catch (err) {
+        if (err.code !== "ENOENT") throw err
+      }
+      const tmpDir = await fsp.mkdtemp(path.join(dir, ".ditto-write-"))
+      const tmp = path.join(tmpDir, path.basename(full))
+      try {
+        await fsp.writeFile(tmp, content, { encoding: "utf8", mode })
+        await fsp.rename(tmp, full)
+      } finally {
+        await fsp.rm(tmpDir, { recursive: true, force: true }).catch(() => {})
+      }
     }
+    const readBoundedDirect = async (rel, knownSize) => {
+      const { clean, full } = resolveInsideVault(vault.path, rel)
+      const size = knownSize !== undefined ? knownSize : (await fsp.stat(full)).size
+      if (size > MAX_READ_FILE_BYTES) {
+        throw new Error(`File ${clean} is ${size} bytes, exceeding the ${MAX_READ_FILE_BYTES}-byte local read limit.`)
+      }
+      return fsp.readFile(full, "utf8")
+    }
+
+    // Fast path for explicit-path single-file operations: avoid walking the entire vault.
+    if (name === "read_note" && !args.random && args.path && String(args.path).trim()) {
+      const target = await statExplicitFile(args.path)
+      const content = await readBoundedDirect(target.path, target.size)
+      return {
+        path: target.path,
+        name: path.posix.basename(target.path, path.posix.extname(target.path)),
+        extension: path.posix.extname(target.path).slice(1),
+        size: Buffer.byteLength(content, "utf8"),
+        created: target.created,
+        modified: target.modified,
+        content,
+      }
+    }
+    if (name === "write_note" && !args.template) {
+      let targetRel = String(args.path || "").trim()
+      const isGeneratedUnique = Boolean(args.unique && !targetRel)
+      if (!targetRel) {
+        let base = String(args.name || "").trim() || (args.unique ? formatDateYMD().replaceAll("-", "") : "Untitled")
+        if (!base.toLowerCase().endsWith(".md")) base += ".md"
+        targetRel = base
+      } else if (!path.posix.basename(targetRel).includes(".")) {
+        targetRel += ".md"
+      }
+      let resolved = resolveInsideVault(vault.path, targetRel)
+      if (isGeneratedUnique && fs.existsSync(resolved.full)) {
+        const ext = path.posix.extname(resolved.clean)
+        const stem = ext ? resolved.clean.slice(0, -ext.length) : resolved.clean
+        for (let i = 1; i <= 1000; i++) {
+          const candidate = resolveInsideVault(vault.path, `${stem}-${i}${ext}`)
+          if (!fs.existsSync(candidate.full)) {
+            resolved = candidate
+            break
+          }
+        }
+      }
+      const { clean, full } = resolved
+      if (!args.overwrite && fs.existsSync(full)) {
+        throw new Error(`File already exists: ${clean} (pass overwrite=true to replace)`)
+      }
+      const body = String(args.content || "")
+      await writeText(clean, body)
+      return { path: clean, bytes: Buffer.byteLength(body, "utf8"), status: "created" }
+    }
+    if (name === "edit_note" && args.path && String(args.path).trim()) {
+      const mode = String(args.mode || "")
+      if (mode !== "append" && mode !== "prepend") throw new Error("mode must be 'append' or 'prepend'.")
+      const target = await statExplicitFile(args.path)
+      const existing = await readBoundedDirect(target.path, target.size)
+      const insert = String(args.content || "")
+      const sep = args.inline ? "" : "\n"
+      let updated
+      if (mode === "append") {
+        updated = existing ? (existing.endsWith("\n") || args.inline ? existing + insert : `${existing}\n${insert}`) : insert
+      } else {
+        const [fm, rest] = splitFrontmatter(existing)
+        updated = rest ? `${fm}${insert}${sep}${rest}` : `${fm}${insert}`
+      }
+      await writeText(target.path, updated)
+      return { path: target.path, mode, bytes: Buffer.byteLength(updated, "utf8") }
+    }
+    if (name === "daily_note") {
+      const dailyPath = await this.dailyNotePath(vault.path)
+      const action = String(args.action || "read")
+      if (action === "path") return { path: dailyPath }
+      if (action === "read") return this.executeOnFilesystem("read_note", { path: dailyPath }, vault)
+      if (action === "append" || action === "prepend") {
+        const { full } = resolveInsideVault(vault.path, dailyPath)
+        if (!fs.existsSync(full)) {
+          await writeText(dailyPath, String(args.content || ""))
+          return { path: dailyPath, mode: action, created: true }
+        }
+        return this.executeOnFilesystem("edit_note", { mode: action, path: dailyPath, content: args.content, inline: args.inline }, vault)
+      }
+      throw new Error(`Unsupported daily_note action: ${action}`)
+    }
+
+    const { files, folders } = await walkVault(vault.path)
+    const fileSizes = new Map(files.map((f) => [f.path, f.size]))
+    const readText = async (rel) => readBoundedDirect(rel, fileSizes.get(sanitizeRelPath(rel)))
+    let skippedFiles = 0
+    const readScanText = async (fileEntry) => {
+      if (fileEntry.size > MAX_READ_FILE_BYTES) {
+        skippedFiles++
+        return ""
+      }
+      try {
+        return await readText(fileEntry.path)
+      } catch {
+        skippedFiles++
+        return ""
+      }
+    }
+    const partialMeta = () => (skippedFiles > 0 ? { partial: true, skipped_files: skippedFiles } : {})
 
     switch (name) {
       case "vaults": {
@@ -1042,8 +1175,8 @@ class LocalObsidian {
           }
         }
         return args.context
-          ? { query, total: matchedFiles.length, files: matchedFiles, matches, ...(truncated ? { truncated: true } : {}) }
-          : { query, total: matchedFiles.length, files: matchedFiles, ...(truncated ? { truncated: true } : {}) }
+          ? { query, total: matchedFiles.length, files: matchedFiles, matches, ...(truncated ? { truncated: true } : {}), ...partialMeta() }
+          : { query, total: matchedFiles.length, files: matchedFiles, ...(truncated ? { truncated: true } : {}), ...partialMeta() }
       }
       case "tags": {
         const targets = args.path || args.file
@@ -1065,11 +1198,11 @@ class LocalObsidian {
         }
         if (args.tag) {
           const want = String(args.tag).trim().replace(/^#/, "")
-          return { tag: want, count: counts.get(want) || 0, files: tagFiles.get(want) || [] }
+          return { tag: want, count: counts.get(want) || 0, files: tagFiles.get(want) || [], ...partialMeta() }
         }
         const list = [...counts.entries()].map(([tag, count]) => ({ tag, count }))
         list.sort((a, b) => (args.sort === "count" && b.count !== a.count ? b.count - a.count : a.tag.localeCompare(b.tag)))
-        return { total: list.length, tags: list }
+        return { total: list.length, tags: list, ...partialMeta() }
       }
       case "properties": {
         const action = String(args.action || "list")
@@ -1086,7 +1219,7 @@ class LocalObsidian {
               counts[k] = (counts[k] || 0) + 1
             }
           }
-          return { total: Object.keys(counts).length, counts }
+          return { total: Object.keys(counts).length, counts, ...partialMeta() }
         }
         if (action === "aliases") {
           const aliases = []
@@ -1098,7 +1231,7 @@ class LocalObsidian {
               for (const a of arr) aliases.push({ alias: a, path: f.path })
             }
           }
-          return { total: aliases.length, aliases }
+          return { total: aliases.length, aliases, ...partialMeta() }
         }
         const target = resolveVaultFile(files, args.path, args.file)
         const content = await readText(target.path)
@@ -1143,25 +1276,25 @@ class LocalObsidian {
         if (action === "links") {
           const t = resolveVaultFile(files, args.path, args.file)
           const list = outgoing.get(t.path) || []
-          return { path: t.path, total: list.length, links: list }
+          return { path: t.path, total: list.length, links: list, ...partialMeta() }
         }
         if (action === "backlinks") {
           const t = resolveVaultFile(files, args.path, args.file)
           const m = incoming.get(t.path) || new Map()
           const list = [...m.entries()].map(([p, count]) => ({ path: p, count }))
-          return { path: t.path, total: list.length, backlinks: list }
+          return { path: t.path, total: list.length, backlinks: list, ...partialMeta() }
         }
         if (action === "unresolved") {
           const list = [...unresolved.entries()].map(([link, sources]) => ({ link, count: sources.length, sources }))
-          return { total: list.length, unresolved: list }
+          return { total: list.length, unresolved: list, ...partialMeta() }
         }
         if (action === "orphans") {
           const list = mdFiles.filter((f) => !(incoming.get(f.path)?.size > 0)).map((f) => f.path)
-          return { total: list.length, orphans: list }
+          return { total: list.length, orphans: list, ...partialMeta() }
         }
         if (action === "deadends") {
           const list = mdFiles.filter((f) => !(outgoing.get(f.path)?.length > 0)).map((f) => f.path)
-          return { total: list.length, deadends: list }
+          return { total: list.length, deadends: list, ...partialMeta() }
         }
         throw new Error(`Unsupported links action: ${action}`)
       }
@@ -1194,7 +1327,7 @@ class LocalObsidian {
               tasks.push({ path: f.path, line: i + 1, ref: `${f.path}:${i + 1}`, status: ch, done, text: m[4].trim() })
             }
           }
-          return { total: tasks.length, tasks }
+          return { total: tasks.length, tasks, ...partialMeta() }
         }
         const target = resolveVaultFile(files, exactPath, args.file)
         const lines = (await readText(target.path)).split("\n")
@@ -1330,6 +1463,10 @@ class LocalObsidian {
       target = resolveVaultFile(files, name, name)
     }
     const { full } = resolveInsideVault(vaultRoot, target.path)
+    const { size } = await fsp.stat(full)
+    if (size > MAX_READ_FILE_BYTES) {
+      throw new Error(`Template ${target.path} is ${size} bytes, exceeding the ${MAX_READ_FILE_BYTES}-byte local read limit.`)
+    }
     let body = await fsp.readFile(full, "utf8")
     if (resolve) {
       const now = new Date()

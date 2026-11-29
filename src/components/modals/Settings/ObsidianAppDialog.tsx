@@ -233,11 +233,13 @@ export const ObsidianAppDialog: Component<ObsidianAppDialogProps> = (props) => {
   }
 
   const handleTest = async (id: string) => {
+    const startUid = auth.user()?.uid
     setTestingId(id)
     setCloudError(null)
     setCloudNotice(null)
     try {
       const res = await testObsidianConnection(id)
+      if (auth.user()?.uid !== startUid) return
       if (res.err) {
         setCloudError(toUserFacingError(res.err).message)
         return
@@ -250,25 +252,31 @@ export const ObsidianAppDialog: Component<ObsidianAppDialogProps> = (props) => {
       )
       await props.onRefresh()
     } catch (err) {
-      setCloudError(toUserFacingError(err).message)
+      if (auth.user()?.uid === startUid) {
+        setCloudError(toUserFacingError(err).message)
+      }
     } finally {
       setTestingId(null)
     }
   }
 
   const handleDelete = async (id: string) => {
+    const startUid = auth.user()?.uid
     setRemovingId(id)
     setCloudError(null)
     setCloudNotice(null)
     try {
       const res = await deleteObsidianConnection(id)
+      if (auth.user()?.uid !== startUid) return
       if (res.err) {
         setCloudError(toUserFacingError(res.err).message)
         return
       }
       await props.onRefresh()
     } catch (err) {
-      setCloudError(toUserFacingError(err).message)
+      if (auth.user()?.uid === startUid) {
+        setCloudError(toUserFacingError(err).message)
+      }
     } finally {
       setRemovingId(null)
     }
