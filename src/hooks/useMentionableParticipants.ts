@@ -69,6 +69,7 @@ export function useMentionableParticipants(
   return createMemo(() => {
     if (!enabled()) return []
     const selfUid = user()?.uid ?? ""
+    if (!selfUid) return []
     const out: MentionablePerson[] = []
     for (const m of projectedMembers()) {
       if (!m.userUid || m.userUid === selfUid) continue

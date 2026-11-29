@@ -64,7 +64,7 @@ describe("agent and user mentions", () => {
     const tokenLong = agentMentionToken("Research Assistant", "a-long")
     const tokenAlice = userMentionToken("@alice", "u-alice")
     const found = rehydrateDisplayMentions(
-      "Please ask @Research Assistant. Ignore @alice-2 and @alice.smith!",
+      "Please ask @Research Assistant，then @Research. Ignore @alice-2 and @alice.smith!",
       [
         {
           displayToken: "@Research",
@@ -80,8 +80,31 @@ describe("agent and user mentions", () => {
         },
       ]
     )
-    expect(found).toHaveLength(1)
-    expect(found[0]?.mention.id).toBe("a-long")
+    expect(found.map((m) => m.mention.id)).toEqual(["a-long", "a-short"])
+
+    // Agent and user mentions sharing an exact display token replace each other.
+    const merged = addComposerMention(
+      [
+        {
+          displayToken: "@Alex",
+          mention: {
+            type: "agent",
+            id: "agent-alex",
+            token: "@agent:alex--agent-alex",
+          },
+        },
+      ],
+      {
+        displayToken: "@Alex",
+        mention: {
+          type: "user",
+          id: "uid-alex",
+          token: "@user:alex--uid-alex",
+        },
+      }
+    )
+    expect(merged).toHaveLength(1)
+    expect(merged[0]?.mention.type).toBe("user")
   })
 
   it("serializes overlapping display mentions longest-first regardless of pick order", () => {
@@ -128,18 +151,19 @@ describe("agent and user mentions", () => {
     expect(display.accessibleLabel).toBe("Agent: Researcher")
 
     const withColons = splitSerializedContextMentions(
-      "@agent:main-agent--main:app_123: check @agent:ns--org/agent-9: and @app:github:status"
+      "@agent:main-agent--main:app_123: check @agent:ns--org/team+ops. and @user:alice--u-42. plus @app:github:status"
     )
     const colonMentions = withColons
       .filter((s) => s.mention)
       .map((s) => ({ kind: s.mention?.kind, id: s.mention?.id }))
     expect(colonMentions).toEqual([
       { kind: "agent", id: "main-agent--main:app_123" },
-      { kind: "agent", id: "ns--org/agent-9" },
+      { kind: "agent", id: "ns--org/team+ops" },
+      { kind: "user", id: "alice--u-42" },
       { kind: "app", id: "github" },
     ])
     expect(withColons.map((s) => s.text).join("")).toBe(
-      "@agent:main-agent--main:app_123: check @agent:ns--org/agent-9: and @app:github:status"
+      "@agent:main-agent--main:app_123: check @agent:ns--org/team+ops. and @user:alice--u-42. plus @app:github:status"
     )
   })
 

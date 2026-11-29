@@ -2542,11 +2542,12 @@ export default function SendMessage(props: SendMessageProps) {
   const [mentionActive, setMentionActive] = createSignal(false)
   const [skillPickerActive, setSkillPickerActive] = createSignal(false)
   const contextPickerActive = () => mentionActive() && !skillPickerActive()
+  const hasMentionTriggerToken = (text: string) => /(?:^|[^\w.-])@/.test(text)
   const agentMentionCatalogEnabled = () =>
     agentMentionsEnabled() &&
     !codeChromeActive() &&
     !temporaryComposerActive() &&
-    (contextPickerActive() || composerText().includes("@"))
+    (contextPickerActive() || hasMentionTriggerToken(composerText()))
   const mentionAgents = useChatAgents({
     enabled: agentMentionCatalogEnabled,
   })
@@ -5849,6 +5850,20 @@ export default function SendMessage(props: SendMessageProps) {
       audios: [...audios()],
     }
     const submittedMentions = [...composerMentions()]
+    // If a restored draft containing an `@mention` is submitted before the
+    // lazy agent catalog has finished loading on a cold cache, wait briefly
+    // for it so rehydration resolves structured mention IDs instead of sending
+    // literal `@Name` text.
+    if (
+      agentMentionsEnabled() &&
+      hasMentionTriggerToken(submittedMessageText) &&
+      mentionAgents.status === "pending"
+    ) {
+      await Promise.race([
+        mentionAgents.refetch().catch(() => undefined),
+        new Promise<void>((resolve) => setTimeout(resolve, 1500)),
+      ])
+    }
     const liveAddressableCatalog = addressableMentionOptions()
     const seenCatalogKeys = new Set(liveAddressableCatalog.map((i) => i.key))
     const submittedMentionCatalog = [

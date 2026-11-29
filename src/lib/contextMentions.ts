@@ -66,14 +66,15 @@ export const rehydrateDisplayMentions = (
       const before = idx > 0 ? message[idx - 1] : ""
       const after = message[end] ?? ""
       const afterNext = message[end + 1] ?? ""
-      const validBefore = !before || !/[A-Za-z0-9_.-]/.test(before)
-      // Reject slug-continuation characters (`-`, `_`, alnum, `/`, or mid-token `.`)
-      // so `@alice` does not match inside `@alice-2` or `@alice.smith`, while
-      // still matching sentence-ending punctuation like `Ask @Researcher.`.
+      const validBefore = !before || !/[\p{L}\p{N}_.-]/u.test(before)
+      // Reject slug-continuation characters (letters, digits, `_`, `-`, `/`, or
+      // mid-token `.`) so `@alice` does not match inside `@alice-2` or
+      // `@alice.smith`, while accepting ASCII and Unicode/CJK punctuation
+      // (`，`, `。`, `—`) and sentence-ending `.`.
       const validAfter =
         !after ||
-        /[\s,;:!?)\]}"']/.test(after) ||
-        (after === "." && (!afterNext || /[\s,;:!?)\]}"']/.test(afterNext)))
+        (!/[\p{L}\p{N}_/.-]/u.test(after) && after !== "+") ||
+        (after === "." && (!afterNext || !/[\p{L}\p{N}_.-]/u.test(afterNext)))
       if (validBefore && validAfter) {
         seen.add(key)
         occupied.push([idx, end])
@@ -126,20 +127,27 @@ export const composerMentionDisplayToken = (label: string) =>
 export const addComposerMention = (
   current: readonly ComposerContextMention[],
   added: ComposerContextMention
-): ComposerContextMention[] => [
-  ...current.filter(
-    ({ mention, displayToken }) =>
-      mention.type !== added.mention.type ||
-      (mention.id !== added.mention.id &&
-        !(
-          (mention.type === "workflow" ||
-            mention.type === "agent" ||
-            mention.type === "user") &&
-          displayToken === added.displayToken
-        ))
-  ),
-  added,
-]
+): ComposerContextMention[] => {
+  const isEntity = (type: PromptContextMention["type"]) =>
+    type === "agent" || type === "user"
+  return [
+    ...current.filter(({ mention, displayToken }) => {
+      if (
+        isEntity(mention.type) &&
+        isEntity(added.mention.type) &&
+        displayToken === added.displayToken
+      ) {
+        return false
+      }
+      return (
+        mention.type !== added.mention.type ||
+        (mention.id !== added.mention.id &&
+          !(mention.type === "workflow" && displayToken === added.displayToken))
+      )
+    }),
+    added,
+  ]
+}
 
 export const activeComposerContextMentions = (
   message: string,

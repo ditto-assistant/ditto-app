@@ -1881,6 +1881,7 @@ function createSimulatorChatSocketClient(
         status: "queued",
         content: input.content,
         metadata: input.metadata,
+        ...(input.mentions?.length ? { mentions: input.mentions } : {}),
       })
       return true
     },
