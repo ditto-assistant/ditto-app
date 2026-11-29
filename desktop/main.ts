@@ -194,10 +194,6 @@ for (const [channel, mode] of [
   )
 }
 
-powerMonitor.on("suspend", () => {
-  channelRuntime?.stopRelayForSuspend?.()
-})
-
 function trustedSender(event: Electron.IpcMainInvokeEvent): boolean {
   return (
     desktopAppWebContents.has(event.sender) &&
@@ -973,6 +969,9 @@ app.whenReady().then(async () => {
   app.setAppLogsPath(join(app.getPath("userData"), "logs"))
 
   installCrashLogging()
+  powerMonitor.on("suspend", () => {
+    channelRuntime?.stopRelayForSuspend?.()
+  })
   // Before any window can start a local runtime that opens these databases.
   await legacyImport.runPending()
   installSessionGuards()

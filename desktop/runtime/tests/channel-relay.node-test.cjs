@@ -278,6 +278,64 @@ test("ChannelRelay enforces explicit accountId when multiple Discord accounts ar
   relay.stop()
 })
 
+test("ChannelRelay reuses frame ID as send actionId across reconnect retries", async () => {
+  FakeWebSocket.instances = []
+  const runtime = makeRuntime([
+    { accountId: "acct-1", displayName: "Peyton", handle: "peyton" },
+  ])
+  const relay = new ChannelRelay({
+    channelRuntime: runtime,
+    WebSocketImpl: FakeWebSocket,
+    allowLocal: true,
+  })
+  const frameId = crypto.randomUUID()
+  const deadline = Math.floor(Date.now() / 1000) + 60
+
+  const firstLink = relay.link("uid-retry", fakeJwt("uid-retry"), "http://127.0.0.1:8080")
+  const socket1 = FakeWebSocket.instances[0]
+  socket1.emit("message", JSON.stringify({ type: "ready", leaseID: crypto.randomUUID() }))
+  await firstLink
+
+  const reply1 = socket1.waitFor((m) => m.id === frameId)
+  socket1.emit(
+    "message",
+    JSON.stringify({
+      id: frameId,
+      service: "discord",
+      action: "send_message",
+      params: { channelId: "ch-1", content: "idempotent retry" },
+      deadline,
+    }),
+  )
+  await reply1
+
+  // Simulate relay disconnect/new lease clearing frame-level seen cache, then retry same frameId.
+  relay.stop()
+  const secondLink = relay.link("uid-retry", fakeJwt("uid-retry"), "http://127.0.0.1:8080")
+  const socket2 = FakeWebSocket.instances[1]
+  socket2.emit("message", JSON.stringify({ type: "ready", leaseID: crypto.randomUUID() }))
+  await secondLink
+
+  const reply2 = socket2.waitFor((m) => m.id === frameId)
+  socket2.emit(
+    "message",
+    JSON.stringify({
+      id: frameId,
+      service: "discord",
+      action: "send_message",
+      params: { channelId: "ch-1", content: "idempotent retry" },
+      deadline,
+    }),
+  )
+  await reply2
+
+  const sends = runtime.calls.filter((c) => c.method === "send")
+  assert.equal(sends.length, 2)
+  assert.equal(sends[0].args[2], frameId)
+  assert.equal(sends[1].args[2], frameId)
+  relay.stop()
+})
+
 test("ChannelRelay rejects mismatched JWT uid", async () => {
   const runtime = makeRuntime([])
   const relay = new ChannelRelay({

@@ -1,6 +1,5 @@
 "use strict"
 
-const crypto = require("node:crypto")
 const WebSocket = require("ws")
 const { normalizeAccounts, resolveTargetAccount } = require("./account-mux.cjs")
 
@@ -288,7 +287,7 @@ class ChannelRelay {
         frame.params && typeof frame.params === "object" && !Array.isArray(frame.params)
           ? frame.params
           : {}
-      result = await this.dispatch(service, frame.action, params)
+      result = await this.dispatch(service, frame.action, params, frame.id)
     } catch (error) {
       errorMessage = String(
         error instanceof Error ? error.message : error || "Local Discord call failed.",
@@ -319,7 +318,7 @@ class ChannelRelay {
     }
   }
 
-  async dispatch(service, action, params) {
+  async dispatch(service, action, params, frameId) {
     switch (action) {
       case "list_accounts": {
         const status = await this.channelRuntime.call("status", service)
@@ -428,7 +427,7 @@ class ChannelRelay {
         const actionId =
           typeof params.actionId === "string" && UUID.test(params.actionId)
             ? params.actionId
-            : crypto.randomUUID()
+            : frameId
         const sent = await this.channelRuntime.call(
           "send",
           service,
