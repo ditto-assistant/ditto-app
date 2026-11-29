@@ -1669,6 +1669,7 @@ export function createChatSocketClient(
         topic,
         clientMessageID: input.clientMessageID,
         content: input.content,
+        ...(input.mentions?.length ? { mentions: input.mentions } : {}),
         metadata: withDesktopObsidianMetadata(
           withDesktopMusicMetadata(
             input.metadata,

@@ -3024,9 +3024,18 @@ const MessageRow: Component<MessageRowProps> = (props) => {
                   class="mt-1.5 inline-flex items-center rounded-md bg-muted/60 px-2 py-0.5 text-[11px] text-muted-foreground"
                   data-testid="mention-hop-cap-notice"
                 >
-                  Mention chain paused at hop limit (
-                  {props.message.metadata?.mentionChain?.hop ?? 3}/
-                  {props.message.metadata?.mentionChain?.maxHops ?? 3})
+                  {(props.message.metadata?.mentionChain?.hop ?? 0) > 0
+                    ? t(
+                        msg(
+                          "Mention chain paused at hop limit ({hop}/{maxHops})"
+                        ),
+                        {
+                          hop: props.message.metadata?.mentionChain?.hop ?? 0,
+                          maxHops:
+                            props.message.metadata?.mentionChain?.maxHops ?? 3,
+                        }
+                      )
+                    : t(msg("Mention chain paused at hop limit"))}
                 </div>
               </Show>
               <Show when={!isPending() && workflowSuggestion()}>

@@ -2550,13 +2550,7 @@ export default function SendMessage(props: SendMessageProps) {
   const mentionAgents = useChatAgents({
     enabled: agentMentionCatalogEnabled,
   })
-  const mentionPeople = useMentionableParticipants(
-    () =>
-      agentMentionsEnabled() &&
-      contextPickerActive() &&
-      !codeChromeActive() &&
-      !temporaryComposerActive()
-  )
+  const mentionPeople = useMentionableParticipants(agentMentionCatalogEnabled)
   const skillTarget = () =>
     pendingAgentThread()?.agentId ?? activeThreadId() ?? MAIN_SESSION_ID
   const skillCatalog = useDittoQuery({
@@ -3095,7 +3089,7 @@ export default function SendMessage(props: SendMessageProps) {
               : [
                   {
                     id: MAIN_SESSION_ID,
-                    name: "Main Agent",
+                    name: t(msg("Main Agent")),
                     kind: "main",
                     mainThreadId: MAIN_SESSION_ID,
                     status: "active",
@@ -3110,7 +3104,7 @@ export default function SendMessage(props: SendMessageProps) {
                 const bCurrent =
                   b.id === currentAgentThreadId ||
                   b.mainThreadId === currentAgentThreadId
-                if (aCurrent !== bCurrent) return aCurrent ? 1 : -1
+                if (aCurrent !== bCurrent) return aCurrent ? -1 : 1
                 return a.name.localeCompare(b.name)
               })
               .map((agent) => {

@@ -1208,7 +1208,11 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                             >
                                               {(by) => (
                                                 <span class="text-[11px] font-normal text-muted-foreground">
-                                                  · mentioned by {by()}
+                                                  ·{" "}
+                                                  <T>
+                                                    mentioned by{" "}
+                                                    <Var>{by()}</Var>
+                                                  </T>
                                                 </span>
                                               )}
                                             </Show>

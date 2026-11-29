@@ -233,8 +233,14 @@ export const resolveContextMentionDisplay = (
   }
 }
 
+// Agent/user IDs may contain internal colons (e.g. `main:app_123`), so allow
+// colons only between word/dot/hyphen segments — never trailing punctuation
+// like `@agent:main--main: quick question` — and keep legacy kinds (`app`,
+// `mcp`, `file`, `workflow`) strictly colon-free.
+const entityMentionSlugPattern = "[\\w.-]+(?::[\\w.-]+)*"
+
 export const serializedContextMentionPattern = new RegExp(
-  `@repo:([\\w.-]+\\/[\\w.-]+)|@(app|mcp|file|workflow|agent|user):([\\w.:-]+)|${memoryMentionPattern.source}`,
+  `@repo:([\\w.-]+\\/[\\w.-]+)|@(app|mcp|file|workflow):([\\w.-]+)|@(agent|user):(${entityMentionSlugPattern})|${memoryMentionPattern.source}`,
   "g"
 )
 
@@ -246,15 +252,17 @@ const markdownCodePattern =
 export const decorateContextMentionsForMarkdown = (markdown: string) =>
   markdown.replace(
     new RegExp(
-      `(${markdownCodePattern})|(?:^|\\s)(?:@(?:repo:)?([\\w.-]+\\/[\\w.-]+)|@(app|mcp|file|workflow|agent|user):([\\w.:-]+)|${memoryMentionTokenSource})`,
+      `(${markdownCodePattern})|(?:^|\\s)(?:@(?:repo:)?([\\w.-]+\\/[\\w.-]+)|@(app|mcp|file|workflow):([\\w.-]+)|@(agent|user):(${entityMentionSlugPattern})|${memoryMentionTokenSource})`,
       "g"
     ),
     (
       match,
       code: string | undefined,
       repo: string | undefined,
-      integrationKind: string,
-      slug: string,
+      integrationKind: string | undefined,
+      integrationSlug: string | undefined,
+      entityKind: string | undefined,
+      entitySlug: string | undefined,
       memoryShareId: string | undefined
     ) => {
       if (code) return code
@@ -262,6 +270,10 @@ export const decorateContextMentionsForMarkdown = (markdown: string) =>
       if (repo) return `${prefix}[${repo}](ditto-context://github_repo/${repo})`
       if (memoryShareId)
         return `${prefix}[Memory](ditto-context://memory/${memoryShareId})`
+      if (entityKind && entitySlug) {
+        return `${prefix}[${entitySlug}](ditto-context://${entityKind}/${entitySlug})`
+      }
+      const slug = integrationSlug ?? ""
       const kind =
         integrationKind === "file"
           ? "artifact"
@@ -269,11 +281,7 @@ export const decorateContextMentionsForMarkdown = (markdown: string) =>
             ? "app"
             : integrationKind === "workflow"
               ? "workflow"
-              : integrationKind === "agent"
-                ? "agent"
-                : integrationKind === "user"
-                  ? "user"
-                  : "mcp_server"
+              : "mcp_server"
       return `${prefix}[${slug}](ditto-context://${kind}/${slug})`
     }
   )

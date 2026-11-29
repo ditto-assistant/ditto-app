@@ -102,6 +102,20 @@ describe("agent and user mentions", () => {
     const display = resolveContextMentionDisplay("agent", "researcher--agent-1")
     expect(display.label).toBe("@Researcher")
     expect(display.accessibleLabel).toBe("Agent: Researcher")
+
+    const withColons = splitSerializedContextMentions(
+      "@agent:main-agent--main:app_123: check @app:github:status"
+    )
+    const colonMentions = withColons
+      .filter((s) => s.mention)
+      .map((s) => ({ kind: s.mention?.kind, id: s.mention?.id }))
+    expect(colonMentions).toEqual([
+      { kind: "agent", id: "main-agent--main:app_123" },
+      { kind: "app", id: "github" },
+    ])
+    expect(withColons.map((s) => s.text).join("")).toBe(
+      "@agent:main-agent--main:app_123: check @app:github:status"
+    )
   })
 
   it("always allows agent and user mentions under restricted tool policies", () => {
