@@ -1,0 +1,77 @@
+name: Contributor License Agreement
+
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, synchronize, edited]
+  issue_comment:
+    types: [created, edited, deleted]
+  workflow_dispatch:
+    inputs:
+      pull_request:
+        description: Open pull request number
+        required: true
+        type: number
+
+permissions:
+  pull-requests: read
+  statuses: write
+
+concurrency:
+  group: cla-${{ github.event.pull_request.number || github.event.issue.number || inputs.pull_request }}
+
+jobs:
+  update-cla-status:
+    if: >-
+      github.event_name != 'issue_comment' ||
+      (github.event.issue.pull_request &&
+       github.event.comment.user.id == github.event.issue.user.id &&
+       (github.event.comment.body == 'I agree to the Ditto Contributor License Agreement (v1).' ||
+        github.event.changes.body.from == 'I agree to the Ditto Contributor License Agreement (v1).'))
+    runs-on: ubuntu-latest
+    steps:
+      # The status is written to the pull request's head using only GitHub API data.
+      - uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        with:
+          script: |
+            const pullNumber = Number(
+              context.payload.pull_request?.number ??
+              context.payload.issue?.number ??
+              context.payload.inputs?.pull_request
+            );
+            if (!Number.isSafeInteger(pullNumber) || pullNumber < 1) {
+              core.setFailed("An open pull request number is required.");
+              return;
+            }
+
+            const repo = context.repo;
+            const { data: pull } = await github.rest.pulls.get({ ...repo, pull_number: pullNumber });
+            if (pull.state !== "open" || pull.base.ref !== "main") return;
+
+            const statement = "I agree to the Ditto Contributor License Agreement (v1).";
+            const trustedBots = new Set(["dependabot[bot]", "github-actions[bot]"]);
+            const exempt = ["MEMBER", "OWNER"].includes(pull.author_association) ||
+              (pull.user.type === "Bot" && trustedBots.has(pull.user.login));
+
+            let accepted = exempt;
+            if (!accepted) {
+              for await (const page of github.paginate.iterator(github.rest.issues.listComments, {
+                ...repo, issue_number: pullNumber, per_page: 100,
+              })) {
+                if (page.data.some(comment =>
+                  comment.user?.id === pull.user.id && comment.body === statement
+                )) {
+                  accepted = true;
+                  break;
+                }
+              }
+            }
+
+            await github.rest.repos.createCommitStatus({
+              ...repo,
+              sha: pull.head.sha,
+              context: "cla/accepted",
+              state: accepted ? "success" : "failure",
+              description: accepted ? "CLA requirement satisfied" : "See CLA.md to sign on this pull request",
+              target_url: `${pull.base.repo.html_url}/blob/main/CLA.md`,
+            });
