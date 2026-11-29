@@ -710,6 +710,23 @@ function buildUploadFailureToast(failures: UploadFailure[]): string {
 
 /** Max time to wait for the server to ack an enqueue before treating it failed. */
 const ENQUEUE_ACK_TIMEOUT_MS = 10_000
+// Room above the composer card the phone model picker needs for its title
+// and search: about 128px of sheet plus the 72px it keeps clear of the top bar.
+const MIN_MOBILE_PICKER_ROOM_PX = 200
+
+// Drops the click a touch tap sends after its pointerup, when the pointerup
+// already acted and moved something new under the finger.
+function swallowNextClick(windowMs = 400): void {
+  const stop = (event: MouseEvent) => {
+    event.preventDefault()
+    event.stopPropagation()
+  }
+  document.addEventListener("click", stop, { capture: true, once: true })
+  setTimeout(
+    () => document.removeEventListener("click", stop, { capture: true }),
+    windowMs
+  )
+}
 
 const MEMORY_RECALL_STORAGE_KEY = "ditto-memory-recall"
 const MEMORY_RECALL_ON_MESSAGE = msg("Automatic memory recall is on")
@@ -9024,6 +9041,14 @@ export default function SendMessage(props: SendMessageProps) {
           data-composer-mode={composerVisualMode()}
           data-v2-composer-layout={composerLayout()}
           data-v2-composer-flow={composerFlowLayout()}
+          // A tall draft on a short screen leaves too little room above the
+          // card for the picker's title and search, so it covers the card.
+          data-picker-cramped={
+            isMobileModelPickerOpen() &&
+            (composerPickerSpace() ?? Infinity) < MIN_MOBILE_PICKER_ROOM_PX
+              ? "true"
+              : undefined
+          }
           data-voice-recording={isVoiceRecording() ? "true" : undefined}
           style={{
             "--app-picker-space":
@@ -9867,6 +9892,11 @@ export default function SendMessage(props: SendMessageProps) {
                               !isDesktopViewport() &&
                               completeComposerContextTap(event)
                             ) {
+                              // The tap's click follows this pointerup. When
+                              // the picker opens over the card (a cramped
+                              // screen) that click would land inside it.
+                              if (!isMobileModelPickerOpen())
+                                swallowNextClick()
                               toggleModelDrawer()
                             }
                           }}

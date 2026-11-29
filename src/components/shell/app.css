@@ -14318,6 +14318,28 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
     outline: none;
   }
 
+  /* Too little room above the card (SendMessage sets data-picker-cramped):
+     the picker runs from under the top bar down over the card, so its title,
+     close button and search stay on screen. */
+  .product-shell
+    .mobile-command-region
+    .composer-form-body[data-picker-cramped="true"]
+    .composer-model-picker-panel {
+    top: calc(
+      72px + env(safe-area-inset-top, 0px) - var(--app-picker-space, 0px)
+    );
+    bottom: 0;
+    height: auto;
+  }
+  /* The send control shares the deck's layer; covering the card means the
+     picker must sit above it. */
+  .product-shell
+    .mobile-command-region
+    .composer-form-body[data-picker-cramped="true"]
+    .composer-context-deck {
+    z-index: 3;
+  }
+
   .product-shell .mobile-command-region .model-picker {
     display: block;
     height: 100%;

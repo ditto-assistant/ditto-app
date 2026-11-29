@@ -5949,6 +5949,26 @@ describe("SendMessage", () => {
         }
       )
 
+      it("lets the picker cover the card when the room above it is too small", () => {
+        const { deck, trigger } = renderChip()
+        const body = deck.closest(".composer-form-body") as HTMLElement
+        const rect = vi
+          .spyOn(body, "getBoundingClientRect")
+          .mockReturnValue({ top: 150 } as DOMRect)
+        try {
+          fireEvent.click(trigger)
+          flush()
+          expect(deck).toHaveAttribute("data-layout", "picker")
+          expect(body).toHaveAttribute("data-picker-cramped", "true")
+          rect.mockReturnValue({ top: 600 } as DOMRect)
+          window.dispatchEvent(new Event("resize"))
+          flush()
+          expect(body).not.toHaveAttribute("data-picker-cramped")
+        } finally {
+          rect.mockRestore()
+        }
+      })
+
       it("returns focus to whatever opened the picker with the hotkey", async () => {
         mockMessage[1]("Keep this draft")
         const { textarea, deck } = renderChip()
