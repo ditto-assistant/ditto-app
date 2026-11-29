@@ -67,20 +67,29 @@ vi.mock("@/lib/fetch", () => {
 const {
   accountForChallenge,
   approvalCode,
+  approvalURL,
   approveDesktopChallenge,
+  bittensorApprovalTarget,
+  bittensorNativeCallbackURL,
   bittensorSignInSurface,
   btcliSignCommand,
+  clearPendingMobileApproval,
   cmdQuote,
   createPkcePair,
+  desktopLocalWallet,
   finishPastedSignatureSignIn,
   linkBrowserWallet,
+  parseBittensorNativeCallbackURL,
   parsePastedSignature,
   pollRedeem,
+  readPendingMobileApproval,
   RedeemCancelledError,
   RedeemTimeoutError,
+  savePendingMobileApproval,
   signInWithBrowserWallet,
   startBrowserApproval,
   startPastedSignatureSignIn,
+  subWalletApprovalURL,
   walletKeyTypeMismatch,
 } = await import("./bittensorSignIn")
 
@@ -577,13 +586,139 @@ describe("redeem polling", () => {
       })
     ).rejects.toBeInstanceOf(RedeemCancelledError)
   })
+  it("wakes early from sleep when the wake callback fires and cleans up after", async () => {
+    let fireWake: (() => void) | null = null
+    const cleanupWake = vi.fn()
+    const firstRedeemDone = Promise.withResolvers<void>()
+    let calls = 0
+    const redeem = vi.fn(async () => {
+      calls += 1
+      if (calls === 1) {
+        firstRedeemDone.resolve()
+        throw notYet()
+      }
+      return { userID: "u", customToken: "woken-token" }
+    })
+
+    const promise = pollRedeem({
+      challengeId: CHALLENGE_ID,
+      verifier: "v".repeat(43),
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      intervalMs: 30_000,
+      redeem,
+      wake: (onWake) => {
+        fireWake = onWake
+        return cleanupWake
+      },
+    })
+
+    // Wait for the first redeem attempt to settle into sleep before waking.
+    await firstRedeemDone.promise
+    await Promise.resolve()
+    expect(fireWake).not.toBeNull()
+    fireWake!()
+
+    const session = await promise
+    expect(session.customToken).toBe("woken-token")
+    expect(redeem).toHaveBeenCalledTimes(2)
+    expect(cleanupWake).toHaveBeenCalledOnce()
+  })
 })
 
-describe("native gating", () => {
-  it("offers wallet sign-in on the web, PWA and desktop only", () => {
+describe("native mobile approval helpers", () => {
+  afterEach(() => {
+    mocks.native = false
+    clearPendingMobileApproval()
+  })
+
+  it("exposes wallet sign-in on all surfaces while keeping desktopLocalWallet off native", () => {
     mocks.native = false
     expect(bittensorSignInSurface()).toBe(true)
     mocks.native = true
-    expect(bittensorSignInSurface()).toBe(false)
+    expect(bittensorSignInSurface()).toBe(true)
+    expect(desktopLocalWallet()).toBeNull()
+  })
+
+  it("maps native API hosts to their hosted approval origin and never capacitor://", () => {
+    mocks.native = true
+    expect(bittensorApprovalTarget("https://api.heyditto.ai")).toEqual({
+      origin: "https://app.heyditto.ai",
+    })
+    expect(bittensorApprovalTarget("https://staging-api.heyditto.ai")).toEqual({
+      origin: "https://staging-app.heyditto.ai",
+    })
+    expect(bittensorApprovalTarget("https://pr-4550-api.heyditto.ai")).toEqual({
+      origin: "https://pr-4550-app.heyditto.ai",
+    })
+    expect(bittensorApprovalTarget("https://be-5120-api.heyditto.ai")).toEqual({
+      origin: "https://staging-app.heyditto.ai",
+      apiBase: "https://be-5120-api.heyditto.ai",
+    })
+    expect(bittensorApprovalTarget("https://br-42-api.heyditto.ai")).toEqual({
+      origin: "https://staging-app.heyditto.ai",
+      apiBase: "https://br-42-api.heyditto.ai",
+    })
+    mocks.native = false
+    expect(bittensorApprovalTarget("https://api.heyditto.ai")).toEqual({
+      origin: window.location.origin,
+    })
+  })
+
+  it("builds mobile approval, SubWallet Universal Link, and native callback URLs safely", () => {
+    const mobileUrl = approvalURL("https://app.heyditto.ai", CHALLENGE_ID, {
+      client: "mobile",
+    })
+    expect(mobileUrl).toBe(
+      `https://app.heyditto.ai/oauth/bittensor?c=${CHALLENGE_ID}&client=mobile`
+    )
+
+    const swUrl = subWalletApprovalURL(mobileUrl)
+    const parsedSw = new URL(swUrl)
+    expect(parsedSw.origin + parsedSw.pathname).toBe(
+      "https://mobile.subwallet.app/browser"
+    )
+    expect(parsedSw.searchParams.get("url")).toBe(mobileUrl)
+
+    const callback = bittensorNativeCallbackURL(CHALLENGE_ID)
+    expect(callback).toBe(
+      `ai.omniaura.ditto://bittensor/callback?c=${CHALLENGE_ID}`
+    )
+    expect(parseBittensorNativeCallbackURL(callback)).toEqual({
+      challengeId: CHALLENGE_ID,
+    })
+    expect(
+      parseBittensorNativeCallbackURL(
+        `https://app.heyditto.ai/bittensor/callback?c=${CHALLENGE_ID}`
+      )
+    ).toBeNull()
+    expect(
+      parseBittensorNativeCallbackURL(
+        "ai.omniaura.ditto://bittensor/callback?c=not-a-uuid"
+      )
+    ).toBeNull()
+    expect(
+      parseBittensorNativeCallbackURL(
+        `ai.omniaura.ditto://slack/callback?c=${CHALLENGE_ID}`
+      )
+    ).toBeNull()
+  })
+
+  it("persists, expires, and clears pending mobile PKCE approvals", () => {
+    const now = 1_700_000_000_000
+    const pending = {
+      challengeId: CHALLENGE_ID,
+      verifier: "v".repeat(43),
+      expiresAt: new Date(now + 60_000).toISOString(),
+      address: ALICE,
+      url: `https://app.heyditto.ai/oauth/bittensor?c=${CHALLENGE_ID}&client=mobile`,
+    }
+    savePendingMobileApproval(pending)
+    expect(readPendingMobileApproval(() => now)).toEqual(pending)
+    // Clearing with another challengeId leaves the active one intact.
+    clearPendingMobileApproval("00000000-0000-4000-8000-000000000001")
+    expect(readPendingMobileApproval(() => now)).toEqual(pending)
+    // Past expiry + grace window returns null and cleans storage.
+    expect(readPendingMobileApproval(() => now + 120_000)).toBeNull()
+    expect(readPendingMobileApproval(() => now)).toBeNull()
   })
 })
