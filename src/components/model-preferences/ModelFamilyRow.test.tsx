@@ -343,7 +343,10 @@ describe("ModelFamilyRow", () => {
   })
 
   it("names the exact model in use, as the composer chip does", () => {
-    const luna = { ...model("GPT-5.6 Luna", 1, 6), modelFamilyDisplayName: "GPT-5.6" }
+    const luna = {
+      ...model("GPT-5.6 Luna", 1, 6),
+      modelFamilyDisplayName: "GPT-5.6",
+    }
     const family = groupIntoFamilies([luna])[0]
     const [current, setCurrent] = createSignal<string | undefined>(luna.name)
     const { container } = render(() => (
