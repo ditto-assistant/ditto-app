@@ -231,7 +231,7 @@ export function useShareMCPServerWithSpace(appId: Accessor<string>) {
     },
     onSuccess: () => {
       toast.success(t(msg("Shared MCP connection with this Space")))
-      void queryClient.invalidateQueries({
+      return queryClient.invalidateQueries({
         queryKey: ["spaceSharedMCPServers", appId()],
       })
     },
@@ -253,7 +253,7 @@ export function useRevokeSpaceSharedMCPServer(appId: Accessor<string>) {
     },
     onSuccess: () => {
       toast.success(t(msg("Revoked shared MCP connection")))
-      void queryClient.invalidateQueries({
+      return queryClient.invalidateQueries({
         queryKey: ["spaceSharedMCPServers", appId()],
       })
     },

@@ -636,6 +636,26 @@ export const workspace = {
   inferenceKeys: seedInferenceKeys(),
   mcpKeys: seedMcpKeys(),
   keyShares: {} as Record<string, string[]>,
+  spaceMcpServers: {} as Record<
+    string,
+    Array<{
+      grantId: string
+      spaceAppId: string
+      spaceKgId: string
+      serverId: string
+      name: string
+      description: string
+      prefix: string
+      ownerUid: string
+      sharedByHandle: string
+      sharedByName: string
+      enabled: boolean
+      authType: string
+      oauthStatus: string
+      canRevoke: boolean
+      createdAt: string
+    }>
+  >,
 }
 
 /** Restore every seed (tests). */
@@ -664,6 +684,7 @@ export function resetWorkspaceSimulatorState(): void {
   workspace.inferenceKeys = seedInferenceKeys()
   workspace.mcpKeys = seedMcpKeys()
   workspace.keyShares = {}
+  workspace.spaceMcpServers = {}
 }
 
 // ---------------------------------------------------------------------------
