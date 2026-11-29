@@ -306,7 +306,7 @@ export const SignInSecuritySection: Component<{
   const linkProvider = (providerID: FederatedProviderID) =>
     void run(async () => {
       await linkSignInProvider(providerID, resolveLinkReauth)
-      await refreshUser?.().catch(() => undefined)
+      refreshUser?.()
       toast.success(
         t(msg("{{provider}} added as a sign-in method."), {
           provider: providerLabel(providerID),

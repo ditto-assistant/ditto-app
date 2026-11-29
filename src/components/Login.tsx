@@ -263,6 +263,7 @@ const LoginForm = (props: LoginFormProps) => {
   const location = useLocation()
   const {
     user: authUser,
+    isLoading: authLoading,
     signOut,
     addAccount,
     switchAccount,
@@ -638,12 +639,13 @@ const LoginForm = (props: LoginFormProps) => {
   let portalRedirectChecked = false
   createEffect(
     () => ({
+      loading: authLoading?.() ?? false,
       authenticated: canAccessAuthenticatedRoutes(authUser()),
       pathname: location.pathname,
       search: location.search,
     }),
-    ({ authenticated, pathname, search }) => {
-      if (portalRedirectChecked) return
+    ({ loading, authenticated, pathname, search }) => {
+      if (loading || portalRedirectChecked) return
       const origin = window.location.origin
       if (
         !shouldRedirectToAuthPortal({
@@ -660,7 +662,13 @@ const LoginForm = (props: LoginFormProps) => {
       if (!authOrigin) return
       portalRedirectChecked = true
       void fetchAuthPortalRedirectEnabled().then((enabled) => {
-        if (!enabled || canAccessAuthenticatedRoutes(authUser())) return
+        if (
+          !enabled ||
+          (authLoading?.() ?? false) ||
+          canAccessAuthenticatedRoutes(authUser())
+        ) {
+          return
+        }
         const params = new URLSearchParams(search)
         markAuthPortalReturnPending()
         window.location.replace(

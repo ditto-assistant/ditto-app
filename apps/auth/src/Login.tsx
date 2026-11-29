@@ -308,11 +308,11 @@ export default function Login(props: { page: AuthPageData }) {
             required
           />
         </label>
-        <label class="auth-field" for="auth-password">
-          <span class="flex items-center justify-between gap-2">
-            <span>
+        <div class="auth-field">
+          <div class="flex items-center justify-between gap-2">
+            <label for="auth-password">
               <T>Password</T>
-            </span>
+            </label>
             <button
               type="button"
               data-auth-forgot-password
@@ -320,7 +320,7 @@ export default function Login(props: { page: AuthPageData }) {
             >
               <T>Forgot password?</T>
             </button>
-          </span>
+          </div>
           <Input
             id="auth-password"
             class="h-11 px-3 shadow-none"
@@ -331,7 +331,7 @@ export default function Login(props: { page: AuthPageData }) {
             maxlength={4096}
             required
           />
-        </label>
+        </div>
         <div
           data-auth-reset-panel
           hidden

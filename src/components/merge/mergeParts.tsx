@@ -21,8 +21,8 @@ export interface MergeIdentity {
   photoURL: string | null
 }
 
-export const identityLabel = (account: MergeIdentity): string =>
-  account.displayName?.trim() || account.email?.trim() || "Wallet account"
+export const identityLabel = (account: MergeIdentity, fallback = ""): string =>
+  account.displayName?.trim() || account.email?.trim() || fallback
 
 const number = new Intl.NumberFormat()
 
@@ -653,7 +653,7 @@ export function DeletionWarning(props: {
   email: string
   children?: JSX.Element
 }) {
-  const accountName = () => props.email.trim() || "this account"
+  const accountName = () => props.email.trim()
   return (
     <div
       role="note"
@@ -666,9 +666,16 @@ export function DeletionWarning(props: {
       />
       <div class="min-w-0 space-y-1 text-sm">
         <p class="font-semibold text-foreground">
-          <T>
-            <Var name="email">{accountName()}</Var> will be permanently deleted
-          </T>
+          <Show
+            when={accountName()}
+            fallback={<T>This account will be permanently deleted</T>}
+          >
+            {(name) => (
+              <T>
+                <Var name="email">{name()}</Var> will be permanently deleted
+              </T>
+            )}
+          </Show>
         </p>
         <p class="text-muted-foreground">
           <T>

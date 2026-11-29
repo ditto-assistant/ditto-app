@@ -631,8 +631,8 @@ export function AccountMergeWizard(props: {
       case "confirm":
         return {
           title,
-          message: t(msg("Type {{email}} exactly to confirm."), {
-            email: sourceEmail(),
+          message: t(msg("Type {{target}} exactly to confirm."), {
+            target: sourceConfirmTarget(),
           }),
         }
     }
@@ -645,7 +645,7 @@ export function AccountMergeWizard(props: {
       setRunNotice(noticeFor(blocked))
       return
     }
-    const deleted = sourceEmail() || sourceName()
+    const deleted = sourceLabel() || sourceName()
     // With only this account here the run only asks the other account (even
     // a retry of an earlier request, which waits for its approval again);
     // nothing is deleted until it approves, so say that rather than
@@ -702,7 +702,8 @@ export function AccountMergeWizard(props: {
       toast.success(
         t(msg("Merge started. You're now using {{account}}."), {
           account:
-            session.email?.trim() || identityLabel(sessionIdentity(session)),
+            session.email?.trim() ||
+            identityLabel(sessionIdentity(session), t(msg("this account"))),
         })
       )
     } catch (err) {
@@ -710,7 +711,8 @@ export function AccountMergeWizard(props: {
       toast.error(
         t(msg("Switch to {{account}} from the account menu."), {
           account:
-            session.email?.trim() || identityLabel(sessionIdentity(session)),
+            session.email?.trim() ||
+            identityLabel(sessionIdentity(session), t(msg("this account"))),
         })
       )
     } finally {
@@ -1021,7 +1023,10 @@ export function AccountMergeWizard(props: {
                       Continue as{" "}
                       <Var name="account">
                         {session().email?.trim() ||
-                          identityLabel(sessionIdentity(session()))}
+                          identityLabel(
+                            sessionIdentity(session()),
+                            t(msg("this account"))
+                          )}
                       </Var>
                     </T>
                   </Button>

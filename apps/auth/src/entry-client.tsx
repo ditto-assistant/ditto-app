@@ -348,12 +348,23 @@ export function wireAuthLoginForm(form: HTMLFormElement): () => void {
       }
       const storedEmail = client.readPendingAuthEmail()
       if (storedEmail) {
-        await client.completeAuthEmailLinkSignIn(
-          storedEmail,
-          capturedHref,
-          formFields()
-        )
-        pendingIncomingEmailLinkHref = null
+        try {
+          await client.completeAuthEmailLinkSignIn(
+            storedEmail,
+            capturedHref,
+            formFields()
+          )
+          pendingIncomingEmailLinkHref = null
+        } catch (error) {
+          if (emailLinkPanel) {
+            emailLinkPanel.hidden = false
+            if (emailLinkInput && !emailLinkInput.value) {
+              emailLinkInput.value = storedEmail
+            }
+            emailLinkInput?.focus()
+          }
+          throw error
+        }
       } else if (emailLinkPanel) {
         emailLinkPanel.hidden = false
         emailLinkInput?.focus()

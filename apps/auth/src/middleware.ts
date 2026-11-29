@@ -295,7 +295,7 @@ export default async function authMiddleware(
         return finish(
           redirect(
             appReturn
-              ? `/login?appReturn=${encodeURIComponent(appReturn)}`
+              ? `/login?appReturn=${encodeURIComponent(appReturn)}&add=1`
               : target
           )
         )

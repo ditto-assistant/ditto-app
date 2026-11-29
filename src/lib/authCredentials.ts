@@ -440,7 +440,7 @@ async function reauthenticateBittensorWallet(user: User): Promise<void> {
   if (!verified?.customToken) {
     throw new ReauthUnavailableError()
   }
-  if (verified.userID && verified.userID !== user.uid) {
+  if (verified.userID !== user.uid) {
     throw Object.assign(
       new Error("That Bittensor wallet belongs to a different user"),
       { code: "auth/user-mismatch" }

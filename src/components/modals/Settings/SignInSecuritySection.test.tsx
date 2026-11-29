@@ -31,8 +31,12 @@ const mocks = vi.hoisted(() => ({
   ),
   sendPasswordResetToSelf: vi.fn(async () => ({ email: "old@example.com" })),
   sendEmailSignInLinkToSelf: vi.fn(async () => ({ email: "old@example.com" })),
-  linkSignInProvider: vi.fn(async () => ({ email: null })),
-  refreshUser: vi.fn(async () => {}),
+  linkSignInProvider: vi.fn(
+    async (_providerID: string, _resolveReauth: ResolveReauth) => ({
+      email: null as string | null,
+    })
+  ),
+  refreshUser: vi.fn(),
   toastSuccess: vi.fn(),
   toastInfo: vi.fn(),
   unlinkSignInProvider: vi.fn(),

@@ -53,7 +53,10 @@ import {
   requestHandoff,
   sharedSessionSupported,
 } from "../lib/sharedSession"
-import { consumeAuthPortalReturnPending } from "../lib/authPortalRedirect"
+import {
+  consumeAuthPortalReturnPending,
+  isAuthPortalReturnPending,
+} from "../lib/authPortalRedirect"
 import {
   ACCOUNT_SESSIONS_STORAGE_KEY,
   ACTIVE_ACCOUNT_STORAGE_KEY,
@@ -436,10 +439,9 @@ export const AuthProvider = (props: AuthProviderProps) => {
     }
     // Only a browser that never chose a slot adopts a shared account — unless
     // this tab explicitly returned from an auth.heyditto.ai portal sign-in.
-    // After Log out or Add account without a portal return, the active slot is
-    // a fresh empty one and the user picks from the chooser instead of being
-    // signed in silently.
-    const portalReturn = consumeAuthPortalReturnPending()
+    // Keep the marker intact when shared-session hydration failed to yield a
+    // session so a subsequent reload can still complete adoption.
+    const portalReturn = isAuthPortalReturnPending()
     const targetSessionID =
       (shared.userID
         ? listAccountSessions().find((entry) => entry.uid === shared.userID)?.id
@@ -449,6 +451,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
       !getActiveAuth().currentUser &&
       !user()
     if (targetSessionID && canAdopt()) {
+      consumeAuthPortalReturnPending()
       await runAccountTransition(
         () => {
           setActiveAccountSession(targetSessionID)
@@ -459,6 +462,8 @@ export const AuthProvider = (props: AuthProviderProps) => {
           (portalReturn || getActiveAccountID() === DEFAULT_ACCOUNT_ID) &&
           !getActiveAuth().currentUser
       )
+    } else if (portalReturn && (getActiveAuth().currentUser || user())) {
+      consumeAuthPortalReturnPending()
     }
   }
 
@@ -811,7 +816,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
       setUser(current, { force: true })
       const storedEmail = account?.email ?? null
       syncActiveAccountSession(current, accountID)
-      if (storedEmail && current.email !== storedEmail) {
+      if (account && current.email && current.email !== (storedEmail ?? "")) {
         void reconcileChangedEmail(current)
       }
       return

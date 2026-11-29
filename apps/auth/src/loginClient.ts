@@ -96,17 +96,12 @@ function extractConflictEmail(error: unknown): string {
 async function linkPendingConflictIfAny(user: User): Promise<void> {
   if (!pendingConflict) return
   const conflict = pendingConflict
-  if (
-    conflict.email &&
-    user.email &&
-    !isSameEmail(user.email, conflict.email)
-  ) {
-    throw Object.assign(
-      new Error("Sign-in email does not match pending link"),
-      {
-        code: "auth/conflict-email-mismatch",
-      }
-    )
+  pendingConflict = null
+  if (!conflict.email || !user.email) {
+    return
+  }
+  if (!isSameEmail(user.email, conflict.email)) {
+    return
   }
   try {
     await linkWithCredential(user, conflict.credential)
@@ -114,7 +109,6 @@ async function linkPendingConflictIfAny(user: User): Promise<void> {
     const code = firebaseErrorCode(error)
     if (code !== "auth/provider-already-linked") throw error
   }
-  pendingConflict = null
 }
 
 const config: AuthFirebaseConfig = {
@@ -144,6 +138,8 @@ function validReturnContinueURL(fields: FormData): {
   return { url: url.href, handleCodeInApp: false }
 }
 
+const SESSION_MIRROR_TIMEOUT_MS = 4_000
+
 function mirrorSessionToAPI(token: string, apiURL: string): Promise<void> {
   if (!apiURL) return Promise.resolve()
   let origin: string
@@ -153,6 +149,11 @@ function mirrorSessionToAPI(token: string, apiURL: string): Promise<void> {
     return Promise.resolve()
   }
   if (origin === window.location.origin) return Promise.resolve()
+  const controller =
+    typeof AbortController !== "undefined" ? new AbortController() : null
+  const timer = controller
+    ? setTimeout(() => controller.abort(), SESSION_MIRROR_TIMEOUT_MS)
+    : null
   return fetch(new URL("/api/v5/auth/session", origin).toString(), {
     method: "POST",
     credentials: "include",
@@ -161,9 +162,13 @@ function mirrorSessionToAPI(token: string, apiURL: string): Promise<void> {
       Authorization: `Bearer ${token}`,
     },
     cache: "no-store",
+    ...(controller ? { signal: controller.signal } : {}),
   })
     .then(() => undefined)
     .catch(() => undefined)
+    .finally(() => {
+      if (timer !== null) clearTimeout(timer)
+    })
 }
 
 async function saveSession(

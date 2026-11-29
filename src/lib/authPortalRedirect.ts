@@ -164,16 +164,31 @@ export function markAuthPortalReturnPending(now = Date.now()): void {
   }
 }
 
-export function consumeAuthPortalReturnPending(now = Date.now()): boolean {
+export function isAuthPortalReturnPending(now = Date.now()): boolean {
   try {
     const raw = sessionStorage.getItem(PORTAL_RETURN_KEY)
     if (!raw) return false
-    sessionStorage.removeItem(PORTAL_RETURN_KEY)
     const at = Number(raw)
-    return (
-      Number.isFinite(at) && now - at >= 0 && now - at <= PORTAL_RETURN_TTL_MS
-    )
+    if (
+      !Number.isFinite(at) ||
+      now - at < 0 ||
+      now - at > PORTAL_RETURN_TTL_MS
+    ) {
+      sessionStorage.removeItem(PORTAL_RETURN_KEY)
+      return false
+    }
+    return true
   } catch {
     return false
   }
+}
+
+export function consumeAuthPortalReturnPending(now = Date.now()): boolean {
+  const pending = isAuthPortalReturnPending(now)
+  try {
+    sessionStorage.removeItem(PORTAL_RETURN_KEY)
+  } catch {
+    // Storage may be unavailable in private browsing modes.
+  }
+  return pending
 }
