@@ -127,6 +127,8 @@ const [mockCloudConnections, setMockCloudConnections] = createSignal<
 >([])
 const [mockCloudConnectionsSuccess, setMockCloudConnectionsSuccess] =
   createSignal(false)
+const [mockCloudConnectionsError, setMockCloudConnectionsError] =
+  createSignal(false)
 const [mockSidebarProviders, setMockSidebarProviders] = createSignal<
   { provider: string; total: number; unread?: number }[]
 >([])
@@ -138,6 +140,9 @@ vi.mock("@/hooks/useConnectorMessages", () => ({
     },
     get isSuccess() {
       return mockCloudConnectionsSuccess()
+    },
+    get isError() {
+      return mockCloudConnectionsError()
     },
   }),
 }))
@@ -172,6 +177,7 @@ describe("Local Discord organized directory UI", () => {
     setDiscordAccountFilter("all")
     setMockCloudConnections([])
     setMockCloudConnectionsSuccess(false)
+    setMockCloudConnectionsError(false)
     setMockSidebarProviders([])
     vi.clearAllMocks()
     channelStatus.mockResolvedValue({
@@ -1034,6 +1040,54 @@ describe("Local Discord organized directory UI", () => {
       expect(
         surface.getByText("Cloud bot · limited channel access")
       ).toBeTruthy()
+    })
+  })
+
+  it("does not report pending, errored, or failed-query Discord bot connections as connected", async () => {
+    setTestFlags({ desktop_multi_account_chat: true })
+    setMockCloudConnections([{ provider: "discord", status: "pending" }])
+    setMockCloudConnectionsSuccess(true)
+    setMockSidebarProviders([{ provider: "discord", total: 4 }])
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      multiAccountSupported: true,
+      multiAccountEnabled: true,
+      accounts: [
+        {
+          accountId: "acct-alpha",
+          connected: true,
+          user: { id: "acct-alpha", displayName: "Alpha", handle: "alpha_dev" },
+        },
+      ],
+    })
+    await refreshChannel("discord")
+    setLocalSelection({ service: "discord" })
+
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+
+    await waitFor(() => {
+      expect(surface.getByText("Connected Discord accounts (1)")).toBeTruthy()
+    })
+    expect(surface.queryByTestId("discord-bot-account-card")).toBeNull()
+
+    // Errored connection must also not count as connected.
+    setMockCloudConnections([{ provider: "discord", status: "error" }])
+    await waitFor(() => {
+      expect(surface.getByText("Connected Discord accounts (1)")).toBeTruthy()
+      expect(surface.queryByTestId("discord-bot-account-card")).toBeNull()
+    })
+
+    // Query error with cached sidebarCounts must not infer a live connection.
+    setMockCloudConnections([])
+    setMockCloudConnectionsSuccess(false)
+    setMockCloudConnectionsError(true)
+    await waitFor(() => {
+      expect(surface.getByText("Connected Discord accounts (1)")).toBeTruthy()
+      expect(surface.queryByTestId("discord-bot-account-card")).toBeNull()
     })
   })
 })

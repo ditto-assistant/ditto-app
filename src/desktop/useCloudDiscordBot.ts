@@ -42,7 +42,7 @@ export function useCloudDiscordBot(
     const hasActiveConnection = list.some(
       (connection) =>
         normalizeChatSidebarProvider(connection.provider) === "discord" &&
-        connection.status !== "disconnected"
+        connection.status === "active"
     )
     const providers = threads?.sidebarCounts?.()?.providers ?? []
     let threadCount = 0
@@ -52,9 +52,10 @@ export function useCloudDiscordBot(
       }
     }
     return {
-      connected: connections?.isSuccess
-        ? hasActiveConnection
-        : hasActiveConnection || threadCount > 0,
+      connected:
+        connections?.isSuccess || connections?.isError
+          ? hasActiveConnection
+          : hasActiveConnection || threadCount > 0,
       threadCount,
     }
   })
