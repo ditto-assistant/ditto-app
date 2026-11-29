@@ -336,6 +336,73 @@ test("ChannelRelay reuses frame ID as send actionId across reconnect retries", a
   relay.stop()
 })
 
+test("ChannelRelay keeps relay open when dedup cache is full and resumes after expiry", async () => {
+  FakeWebSocket.instances = []
+  let clockMs = Date.now()
+  const runtime = makeRuntime([
+    { accountId: "acct-1", displayName: "Peyton", handle: "peyton" },
+  ])
+  const relay = new ChannelRelay({
+    channelRuntime: runtime,
+    WebSocketImpl: FakeWebSocket,
+    allowLocal: true,
+    maxSeen: 2,
+    now: () => clockMs,
+  })
+  const linkPromise = relay.link("uid-cap", fakeJwt("uid-cap"), "http://127.0.0.1:8080")
+  const socket = FakeWebSocket.instances[0]
+  socket.emit("message", JSON.stringify({ type: "ready", leaseID: crypto.randomUUID() }))
+  await linkPromise
+
+  const deadline = Math.floor(clockMs / 1000) + 10
+  for (let i = 0; i < 2; i += 1) {
+    const id = crypto.randomUUID()
+    const replyPromise = socket.waitFor((m) => m.id === id)
+    socket.emit(
+      "message",
+      JSON.stringify({ id, service: "discord", action: "list_accounts", params: {}, deadline }),
+    )
+    const reply = await replyPromise
+    assert.equal(reply.error, undefined)
+    assert.equal(reply.result.accounts.length, 1)
+  }
+  assert.equal(relay.status().connected, true)
+
+  // Third unique request while dedup cache is at capacity is rejected with busy
+  // without dispatching or disconnecting the relay.
+  const callsBeforeBusy = runtime.calls.length
+  const busyId = crypto.randomUUID()
+  const busyReplyPromise = socket.waitFor((m) => m.id === busyId)
+  socket.emit(
+    "message",
+    JSON.stringify({ id: busyId, service: "discord", action: "list_accounts", params: {}, deadline }),
+  )
+  const busyReply = await busyReplyPromise
+  assert.match(busyReply.error, /busy/i)
+  assert.equal(runtime.calls.length, callsBeforeBusy)
+  assert.equal(relay.status().connected, true)
+
+  // Once prior seen entries expire, new work is admitted again on the same lease.
+  clockMs += 15_000
+  const nextId = crypto.randomUUID()
+  const nextDeadline = Math.floor(clockMs / 1000) + 10
+  const nextReplyPromise = socket.waitFor((m) => m.id === nextId)
+  socket.emit(
+    "message",
+    JSON.stringify({
+      id: nextId,
+      service: "discord",
+      action: "list_accounts",
+      params: {},
+      deadline: nextDeadline,
+    }),
+  )
+  const nextReply = await nextReplyPromise
+  assert.equal(nextReply.error, undefined)
+  assert.equal(nextReply.result.accounts.length, 1)
+  relay.stop()
+})
+
 test("ChannelRelay rejects mismatched JWT uid", async () => {
   const runtime = makeRuntime([])
   const relay = new ChannelRelay({

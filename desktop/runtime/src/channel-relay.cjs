@@ -63,6 +63,8 @@ class ChannelRelay {
     WebSocketImpl = WebSocket,
     allowLocal = false,
     skipJwtClaimCheck = false,
+    maxSeen = 4096,
+    now = () => Date.now(),
   }) {
     if (!channelRuntime) {
       throw new Error("ChannelRuntime is required for ChannelRelay.")
@@ -73,6 +75,8 @@ class ChannelRelay {
     this.WebSocket = WebSocketImpl
     this.allowLocal = Boolean(allowLocal)
     this.skipJwtClaimCheck = Boolean(skipJwtClaimCheck)
+    this.maxSeen = Number.isSafeInteger(maxSeen) && maxSeen > 0 ? maxSeen : 4096
+    this.now = typeof now === "function" ? now : () => Date.now()
     this.socket = null
     this.heartbeat = null
     this.leaseID = ""
@@ -250,18 +254,22 @@ class ChannelRelay {
   }
 
   async handle(socket, frame) {
+    const nowMs = this.now()
+    for (const [id, deadline] of this.seen) {
+      if (deadline * 1000 < nowMs) this.seen.delete(id)
+    }
     if (
       !frame ||
       !UUID.test(frame.id) ||
       !Number.isFinite(frame.deadline) ||
-      frame.deadline * 1000 < Date.now() ||
-      frame.deadline * 1000 > Date.now() + 125_000 ||
+      frame.deadline * 1000 < nowMs ||
+      frame.deadline * 1000 > nowMs + 125_000 ||
       this.pending.has(frame.id) ||
       this.seen.has(frame.id)
     ) {
       return
     }
-    if (this.pending.size >= 8) {
+    if (this.pending.size >= 8 || this.seen.size + this.pending.size >= this.maxSeen) {
       if (socket.readyState === this.WebSocket.OPEN) {
         socket.send(
           JSON.stringify({
@@ -296,10 +304,10 @@ class ChannelRelay {
       if (this.socket === socket && this.leaseID === lease) {
         this.pending.delete(frame.id)
         this.seen.set(frame.id, frame.deadline)
+        const doneMs = this.now()
         for (const [id, deadline] of this.seen) {
-          if (deadline * 1000 < Date.now()) this.seen.delete(id)
+          if (deadline * 1000 < doneMs) this.seen.delete(id)
         }
-        if (this.seen.size > 4096) this.stop()
       }
     }
 
