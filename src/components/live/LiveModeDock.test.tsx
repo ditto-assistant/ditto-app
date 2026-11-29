@@ -124,6 +124,7 @@ const liveModeMock = () => ({
   cameraBusy: () => false,
   cameras: () => [],
   selectedCameraId: () => "",
+  getVideoElement: () => null,
   startLiveMode: mocks.startLiveMode,
   stopLiveMode: mocks.stopLiveMode,
   restartLiveMode: mocks.restartLiveMode,

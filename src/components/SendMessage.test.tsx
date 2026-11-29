@@ -593,6 +593,7 @@ const liveModeTestDouble = () => ({
   cameraAvailable: () => true,
   cameras: () => [],
   selectedCameraId: () => "",
+  getVideoElement: () => null,
   restartLiveMode: vi.fn(),
 })
 vi.mock("@/contexts/LiveModeContext", () => ({

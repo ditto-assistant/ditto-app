@@ -49,6 +49,7 @@ vi.mock("@/contexts/LiveModeContext", () => ({
     cameraAvailable: () => true,
     cameras: () => [],
     selectedCameraId: () => "",
+    getVideoElement: () => null,
   }),
 }))
 
