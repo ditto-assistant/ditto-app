@@ -33,7 +33,23 @@ export const [localSelection, setLocalSelection] =
   createSignal<LocalSelection | null>(null)
 export const [discordAccountFilter, setDiscordAccountFilter] =
   createSignal<string>("all")
-export const clearLocalSelection = () => setLocalSelection(null)
+export const [pendingAddAccountRequest, setPendingAddAccountRequest] =
+  createSignal<{ service: LocalService; seq: number } | null>(null)
+let addAccountRequestSeq = 0
+export function requestAddLocalAccount(service: LocalService): void {
+  addAccountRequestSeq += 1
+  setLocalSelection({ service })
+  setPendingAddAccountRequest({ service, seq: addAccountRequestSeq })
+}
+export function clearPendingAddAccountRequest(seq: number): void {
+  setPendingAddAccountRequest((current) =>
+    current?.seq === seq ? null : current
+  )
+}
+export const clearLocalSelection = () => {
+  setPendingAddAccountRequest(null)
+  setLocalSelection(null)
+}
 const update = (service: LocalService, value: Partial<ChannelState>) =>
   setChannels((current) => ({
     ...current,
@@ -262,6 +278,7 @@ export function openLocalConversation(
   service: LocalService,
   conversation: LocalConversation
 ): void {
+  setPendingAddAccountRequest(null)
   upsertLocalConversation(service, conversation)
   setLocalSelection({ service, conversation })
   const accountId = resolveConversationAccountId(service, conversation)

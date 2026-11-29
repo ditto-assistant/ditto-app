@@ -1,13 +1,16 @@
 import {
   bridge,
   channels,
+  clearPendingAddAccountRequest,
   discordAccountFilter,
   initializeLocalChannels,
   localSelection,
   localSessions,
   openLocalConversation,
   openLocalSession,
+  pendingAddAccountRequest,
   refreshChannel,
+  requestAddLocalAccount,
   resolveConversationAccountId,
   setDiscordAccountFilter,
   setLocalSelection,
@@ -794,12 +797,22 @@ export function LocalChatRows(props: {
     setLocalSelection({ service: provider, conversation })
     props.onNavigate?.()
   }
+  const openAddDiscordAccount = () => {
+    surfaces.openChatDirectory()
+    requestAddLocalAccount("discord")
+    props.onNavigate?.()
+  }
   const connectionLabel = () => {
     if (!state()?.status?.connected) return "Connect on this Mac"
     if (connectedAccounts().length > 1) {
       return `${connectedAccounts().length} accounts connected`
     }
     const single = connectedAccounts()[0]?.user ?? state()?.status?.user
+    if (service() === "discord" && multiAccountFlag()) {
+      return single?.displayName
+        ? `${single.displayName} · 1 account`
+        : "1 account connected"
+    }
     return single?.displayName
       ? `${single.displayName} · Connected`
       : "Connected on this Mac"
@@ -830,6 +843,34 @@ export function LocalChatRows(props: {
             </button>
           </Show>
         </div>
+        <Show
+          when={
+            service() === "discord" &&
+            state()?.status?.connected &&
+            multiAccountFlag()
+          }
+        >
+          <button
+            type="button"
+            class="ditto-local-add-account-sidebar-btn"
+            data-testid="sidebar-add-discord-account"
+            aria-label={
+              connectedAccounts().length > 1
+                ? "Add Discord account"
+                : "Add another Discord account"
+            }
+            onClick={openAddDiscordAccount}
+          >
+            <span class="ditto-local-add-account-plus" aria-hidden="true">
+              +
+            </span>
+            <span>
+              {connectedAccounts().length > 1
+                ? "Add Discord account"
+                : "Add another Discord account"}
+            </span>
+          </button>
+        </Show>
       </Show>
       <Show
         when={
@@ -912,8 +953,8 @@ export function LocalChatSurface(props: {
   surface: typeof ConnectorChatSurfaceComponent
 }) {
   return (
-    <Show when={localSelection()}>
-      {() => <LocalChatSurfaceInner surface={props.surface} />}
+    <Show when={Boolean(localSelection())}>
+      <LocalChatSurfaceInner surface={props.surface} />
     </Show>
   )
 }
@@ -927,20 +968,47 @@ function LocalChatSurfaceInner(props: {
   const state = () => channels()[service()]
   const surfaces = useSurfaceCoordinator()
   const multiAccountFlag = useMultiAccountChatEnabled()
-  const [runtimeMultiAccountReady, setRuntimeMultiAccountReady] =
-    createSignal(false)
+  type MultiAccountRuntimeState =
+    | "disabled"
+    | "checking"
+    | "ready"
+    | "needs-update"
+  const [runtimeMultiAccountState, setRuntimeMultiAccountState] =
+    createSignal<MultiAccountRuntimeState>(
+      untrack(multiAccountFlag)
+        ? typeof bridge()?.channelSetMultiAccount === "function"
+          ? "checking"
+          : "needs-update"
+        : "disabled"
+    )
+  let runtimeSyncGen = 0
+  onCleanup(() => {
+    ++runtimeSyncGen
+  })
   createEffect(multiAccountFlag, (enabled) => {
+    const gen = ++runtimeSyncGen
     if (!enabled) {
-      setRuntimeMultiAccountReady(false)
-    }
-    const syncCall = bridge()?.channelSetMultiAccount?.(enabled)
-    if (!syncCall) {
-      setRuntimeMultiAccountReady(false)
+      setRuntimeMultiAccountState("disabled")
+      void bridge()?.channelSetMultiAccount?.(false)?.catch?.(() => {})
       return
     }
-    void syncCall.then(
-      (res) => setRuntimeMultiAccountReady(Boolean(enabled && res?.multiAccountEnabled !== false)),
-      () => setRuntimeMultiAccountReady(false)
+    const setMulti = bridge()?.channelSetMultiAccount
+    if (typeof setMulti !== "function") {
+      setRuntimeMultiAccountState("needs-update")
+      return
+    }
+    setRuntimeMultiAccountState("checking")
+    void Promise.resolve(setMulti(true)).then(
+      (res) => {
+        if (gen !== runtimeSyncGen) return
+        setRuntimeMultiAccountState(
+          res?.multiAccountEnabled !== false ? "ready" : "needs-update"
+        )
+      },
+      () => {
+        if (gen !== runtimeSyncGen) return
+        setRuntimeMultiAccountState("needs-update")
+      }
     )
   })
   const connectedAccounts = createMemo(() =>
@@ -957,7 +1025,12 @@ function LocalChatSurfaceInner(props: {
   const canAddDiscordAccount = () =>
     service() === "discord" &&
     multiAccountFlag() &&
-    runtimeMultiAccountReady() &&
+    runtimeMultiAccountState() === "ready" &&
+    state()?.status?.configured !== false
+  const discordRuntimeNeedsUpdate = () =>
+    service() === "discord" &&
+    multiAccountFlag() &&
+    runtimeMultiAccountState() === "needs-update" &&
     state()?.status?.configured !== false
   const [busy, setBusy] = createSignal(false)
   const [addingAccount, setAddingAccount] = createSignal(false)
@@ -981,6 +1054,7 @@ function LocalChatSurfaceInner(props: {
   let memberSearchTimer: ReturnType<typeof setTimeout> | undefined
   let loginGeneration = 0
   onCleanup(() => {
+    ++loginGeneration
     clearTimeout(loginTimer)
     clearTimeout(memberSearchTimer)
   })
@@ -1117,6 +1191,31 @@ function LocalChatSurfaceInner(props: {
       }
     }
   }
+  createEffect(
+    () => ({
+      req: pendingAddAccountRequest(),
+      svc: service(),
+      connected: Boolean(state()?.status?.connected),
+      runtime: runtimeMultiAccountState(),
+      flag: multiAccountFlag(),
+      isBusy: busy(),
+      hasConv: Boolean(selection().conversation),
+    }),
+    (next) => {
+      if (!next.req || next.req.service !== next.svc || next.hasConv) return
+      if (!next.flag || !next.connected) {
+        clearPendingAddAccountRequest(next.req.seq)
+        return
+      }
+      if (next.runtime === "checking" || next.runtime === "disabled") return
+      clearPendingAddAccountRequest(next.req.seq)
+      if (next.runtime === "ready" && !next.isBusy) {
+        untrack(() => {
+          void connect(true)
+        })
+      }
+    }
+  )
   const cancelLogin = async () => {
     const provider = service()
     ++loginGeneration
@@ -1556,9 +1655,18 @@ function LocalChatSurfaceInner(props: {
                   onClick={() => setLocalSelection({ service: "discord" })}
                 >
                   {connectedAccounts().length > 1 || multiAccountFlag()
-                    ? "Accounts"
+                    ? `Accounts (${connectedAccounts().length})`
                     : "Account"}
                 </button>
+                <Show when={multiAccountFlag()}>
+                  <button
+                    type="button"
+                    class="ditto-discord-header-add-btn"
+                    onClick={() => requestAddLocalAccount("discord")}
+                  >
+                    + Add account
+                  </button>
+                </Show>
               </div>
             </header>
           )
@@ -1859,72 +1967,133 @@ function LocalChatSurfaceInner(props: {
                   </p>
                 }
               >
-                <p>
-                  {connectedAccounts().length === 1
-                    ? "1 Discord account connected on this Mac. Scan a QR code to add another account."
-                    : `${connectedAccounts().length} Discord accounts connected simultaneously on this Mac. Choose a server channel or DM in the sidebar.`}
-                </p>
-                <div
-                  class="ditto-local-accounts-list"
-                  data-testid="discord-connected-accounts"
-                >
-                  <For each={connectedAccounts()}>
-                    {(acct) => (
-                      <div class="ditto-local-account-card">
-                        <Show
-                          when={acct.user?.avatarUrl}
-                          fallback={
-                            <span class="ditto-discord-avatar-fallback">
-                              {serverInitials(localAccountLabel(acct))}
+                <div class="ditto-local-accounts-section">
+                  <div class="ditto-local-accounts-section-head">
+                    <span>
+                      Connected Discord accounts ({connectedAccounts().length})
+                    </span>
+                  </div>
+                  <div
+                    class="ditto-local-accounts-list"
+                    data-testid="discord-connected-accounts"
+                  >
+                    <For each={connectedAccounts()}>
+                      {(acct) => (
+                        <div class="ditto-local-account-card">
+                          <Show
+                            when={acct.user?.avatarUrl}
+                            fallback={
+                              <span class="ditto-discord-avatar-fallback">
+                                {serverInitials(localAccountLabel(acct))}
+                              </span>
+                            }
+                          >
+                            {(url) => (
+                              <img
+                                class="ditto-discord-avatar"
+                                src={url()}
+                                alt=""
+                                loading="lazy"
+                              />
+                            )}
+                          </Show>
+                          <div class="ditto-local-account-card-copy">
+                            <strong>
+                              {acct.user?.displayName || acct.accountId}
+                            </strong>
+                            <span>
+                              {acct.user?.handle
+                                ? `@${acct.user.handle}`
+                                : acct.accountId}
                             </span>
-                          }
-                        >
-                          {(url) => (
-                            <img
-                              class="ditto-discord-avatar"
-                              src={url()}
-                              alt=""
-                              loading="lazy"
-                            />
-                          )}
-                        </Show>
-                        <div class="ditto-local-account-card-copy">
-                          <strong>
-                            {acct.user?.displayName || acct.accountId}
-                          </strong>
-                          <span>
-                            {acct.user?.handle
-                              ? `@${acct.user.handle}`
-                              : acct.accountId}
-                          </span>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={busy()}
+                            aria-label={`Disconnect ${localAccountLabel(acct)}`}
+                            onClick={() => void disconnect(acct.accountId)}
+                          >
+                            Disconnect
+                          </button>
                         </div>
-                        <button
-                          type="button"
-                          disabled={busy()}
-                          aria-label={`Disconnect ${localAccountLabel(acct)}`}
-                          onClick={() => void disconnect(acct.accountId)}
-                        >
-                          Disconnect
-                        </button>
-                      </div>
-                    )}
-                  </For>
+                      )}
+                    </For>
+                  </div>
+                  <Show when={canAddDiscordAccount() && !busy()}>
+                    <div class="ditto-local-add-account-cta">
+                      <button
+                        type="button"
+                        class="ditto-local-primary-action"
+                        data-testid="add-discord-account-btn"
+                        disabled={state()?.loading}
+                        onClick={() => void connect(true)}
+                      >
+                        {connectedAccounts().length > 1
+                          ? "+ Add Discord account (QR code)"
+                          : "+ Add another Discord account (QR code)"}
+                      </button>
+                      <p class="ditto-local-add-account-hint">
+                        Scan a QR code with the Discord mobile app on your phone
+                        — no token pasting required.
+                      </p>
+                    </div>
+                  </Show>
+                  <Show
+                    when={
+                      service() === "discord" &&
+                      multiAccountFlag() &&
+                      runtimeMultiAccountState() === "checking" &&
+                      !busy()
+                    }
+                  >
+                    <button
+                      type="button"
+                      class="ditto-local-primary-action"
+                      disabled
+                    >
+                      Checking desktop runtime…
+                    </button>
+                  </Show>
+                  <Show when={discordRuntimeNeedsUpdate() && !busy()}>
+                    <div
+                      class="ditto-local-update-callout"
+                      role="note"
+                      data-testid="discord-multi-account-update-notice"
+                    >
+                      <strong>
+                        Update Ditto Desktop to connect multiple Discord
+                        accounts
+                      </strong>
+                      <p>
+                        Your Ditto Desktop app is running an older local runtime
+                        that only supports one Discord account. Update and
+                        restart Ditto Desktop to add more accounts via QR code.
+                      </p>
+                    </div>
+                  </Show>
                 </div>
               </Show>
             </Show>
             <Show when={qr()}>
-              <img
-                class="ditto-inbox-qr"
-                src={qr()}
-                alt={`Scan with ${localServiceName(service())} on your phone`}
-              />
-              <p>
-                {service() === "discord"
-                  ? addingAccount()
-                    ? "Scan with the Discord mobile app for the account you want to add: Discord → You → Scan QR Code"
-                    : "Discord → You → Scan QR Code"
-                  : "Telegram → Settings → Devices → Link Desktop Device"}
-              </p>
+              <div class="ditto-local-qr-card">
+                <Show when={addingAccount() && service() === "discord"}>
+                  <strong>Scan to add another Discord account</strong>
+                </Show>
+                <div class="ditto-inbox-qr-frame">
+                  <img
+                    class="ditto-inbox-qr"
+                    src={qr()}
+                    alt={`Scan with ${localServiceName(service())} on your phone`}
+                  />
+                </div>
+                <p>
+                  {service() === "discord"
+                    ? addingAccount()
+                      ? "Open Discord on your phone (signed into the account you want to add) → You → Settings → Scan QR Code"
+                      : "Open Discord on your phone → You → Settings → Scan QR Code"
+                    : "Telegram → Settings → Devices → Link Desktop Device"}
+                </p>
+              </div>
             </Show>
             <div class="ditto-local-setup-actions">
               <Show
@@ -1936,23 +2105,11 @@ function LocalChatSurfaceInner(props: {
               >
                 <button
                   type="button"
+                  class="ditto-local-primary-action"
                   disabled={busy() || state()?.loading}
                   onClick={() => void connect(false)}
                 >
                   {busy() ? "Waiting for sign-in…" : "Connect on this Mac"}
-                </button>
-              </Show>
-              <Show
-                when={
-                  canAddDiscordAccount() && state()?.status?.connected && !busy()
-                }
-              >
-                <button
-                  type="button"
-                  disabled={state()?.loading}
-                  onClick={() => void connect(true)}
-                >
-                  + Add Discord account
                 </button>
               </Show>
               <Show when={busy() && service() === "discord"}>
