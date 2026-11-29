@@ -79,12 +79,24 @@ jobs:
             // A public PR can report a private organization member as a
             // contributor. For those known internal IDs, check that the
             // author still has write access to this repository.
-            const internalIds = JSON.parse(process.env.CLA_INTERNAL_MEMBER_IDS || "[]");
-            if (author?.type === "User" && !accepted && internalIds.includes(author.id)) {
-              const { data: access } = await github.rest.repos.getCollaboratorPermissionLevel({
-                ...repo, username: author.login,
-              });
-              accepted = ["admin", "maintain", "write"].includes(access.permission);
+            if (author?.type === "User" && !accepted) {
+              let internalIds = [];
+              try {
+                const ids = JSON.parse(process.env.CLA_INTERNAL_MEMBER_IDS || "[]");
+                if (!Array.isArray(ids) || !ids.every(id => Number.isSafeInteger(id) && id > 0)) {
+                  throw new Error("Expected an array of GitHub user IDs.");
+                }
+                internalIds = ids;
+              } catch {
+                core.warning("Invalid CLA_INTERNAL_MEMBER_IDS configuration. The private-member exemption was skipped.");
+              }
+
+              if (internalIds.includes(author.id)) {
+                const { data: access } = await github.rest.repos.getCollaboratorPermissionLevel({
+                  ...repo, username: author.login,
+                });
+                accepted = ["admin", "maintain", "write"].includes(access.permission);
+              }
             }
 
             await github.rest.repos.createCommitStatus({
