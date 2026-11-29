@@ -18,6 +18,8 @@ export const ANALYTICS_PROP_KEYS = [
   "app",
   "attempt",
   "auto_open",
+  // Closed 3-value enum ("x_in_app" | "in_app" | "browser"): spots X WebView auth failures.
+  "browser_context",
   "captureMode",
   "closeCode",
   "component",
@@ -58,6 +60,8 @@ export const ANALYTICS_PROP_KEYS = [
   // Paid-campaign labels (campaignOfDestination, DITTO-2748): which ad, not who.
   "utm_campaign",
   "utm_content",
+  "utm_medium",
+  "utm_source",
   "vendor",
   "verdict",
   "via",
@@ -124,6 +128,8 @@ const CAMPAIGN_TAG = /^[A-Za-z0-9][A-Za-z0-9_. -]{0,119}$/
 const CAMPAIGN_KEYS: ReadonlySet<string> = new Set([
   "utm_campaign",
   "utm_content",
+  "utm_medium",
+  "utm_source",
 ])
 
 /** Whether a campaign value may be sent. */
