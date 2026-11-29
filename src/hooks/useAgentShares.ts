@@ -15,7 +15,6 @@ import {
   beginSharedAgentsLoading,
   createAgentShare,
   deleteAgentShare,
-  finishSharedAgentsLoading,
   setSharedAgentsRegistry,
   SharedAgentsListResponseSchema,
   type SharedAgentSummary,
@@ -82,8 +81,8 @@ export function useSharedAgentsWithMe() {
         return
       }
       if (status === "error") {
+        setSharedAgentsRegistry([])
         releasePendingLoad()
-        finishSharedAgentsLoading()
         return
       }
       setSharedAgentsRegistry(list)

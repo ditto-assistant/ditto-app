@@ -251,6 +251,35 @@ function parseSimulatorPixelAvatar(
   }
 }
 
+type MockAgentSharesBucket = {
+  shares: Array<{
+    id: string
+    userUid: string
+    username: string
+    displayName: string
+    role: string
+    createdAt: string
+  }>
+  invites: Array<{
+    id: string
+    email: string
+    role: string
+    status: string
+    createdAt: string
+  }>
+}
+
+const mockAgentSharesByAgent = new Map<string, MockAgentSharesBucket>()
+
+function getMockAgentSharesBucket(agentId: string): MockAgentSharesBucket {
+  let bucket = mockAgentSharesByAgent.get(agentId)
+  if (!bucket) {
+    bucket = { shares: [], invites: [] }
+    mockAgentSharesByAgent.set(agentId, bucket)
+  }
+  return bucket
+}
+
 export function handleMockChatAgents(
   path: string,
   options: { method?: string; body?: unknown } = {}
@@ -264,11 +293,19 @@ export function handleMockChatAgents(
   ) {
     return { handled: true, status: 200, body: { agents: [] } }
   }
-  if (
-    /^\/api\/v5\/chat-agents\/[^/]+\/shares(?:\/[^/]+)?$/.test(url.pathname)
-  ) {
+  const shareMatch = url.pathname.match(
+    /^\/api\/v5\/chat-agents\/([^/]+)\/shares(?:\/([^/]+))?$/
+  )
+  if (shareMatch) {
+    const agentId = decodeURIComponent(shareMatch[1] ?? "")
+    const shareId = shareMatch[2] ? decodeURIComponent(shareMatch[2]) : ""
+    const bucket = getMockAgentSharesBucket(agentId)
     if (method === "GET") {
-      return { handled: true, status: 200, body: { shares: [], invites: [] } }
+      return {
+        handled: true,
+        status: 200,
+        body: { shares: [...bucket.shares], invites: [...bucket.invites] },
+      }
     }
     if (method === "POST") {
       const reqBody = (options.body ?? {}) as Record<string, unknown>
@@ -284,37 +321,31 @@ export function handleMockChatAgents(
       }
       const nowIso = new Date().toISOString()
       if (target.includes("@") && !target.startsWith("@")) {
-        return {
-          handled: true,
-          status: 201,
-          body: {
-            invite: {
-              id: `sim-invite-${crypto.randomUUID()}`,
-              email: target.toLowerCase(),
-              role: "editor",
-              status: "pending",
-              createdAt: nowIso,
-            },
-          },
+        const invite = {
+          id: `sim-invite-${crypto.randomUUID()}`,
+          email: target.toLowerCase(),
+          role: "editor",
+          status: "pending",
+          createdAt: nowIso,
         }
+        bucket.invites.push(invite)
+        return { handled: true, status: 201, body: { invite } }
       }
       const handle = target.replace(/^@/, "")
-      return {
-        handled: true,
-        status: 201,
-        body: {
-          share: {
-            id: `sim-share-${crypto.randomUUID()}`,
-            userUid: `sim-user-${handle}`,
-            username: handle,
-            displayName: `@${handle}`,
-            role: "editor",
-            createdAt: nowIso,
-          },
-        },
+      const share = {
+        id: `sim-share-${crypto.randomUUID()}`,
+        userUid: `sim-user-${handle}`,
+        username: handle,
+        displayName: `@${handle}`,
+        role: "editor",
+        createdAt: nowIso,
       }
+      bucket.shares.push(share)
+      return { handled: true, status: 201, body: { share } }
     }
     if (method === "DELETE") {
+      bucket.shares = bucket.shares.filter((s) => s.id !== shareId)
+      bucket.invites = bucket.invites.filter((i) => i.id !== shareId)
       return { handled: true, status: 200, body: { revoked: true } }
     }
   }

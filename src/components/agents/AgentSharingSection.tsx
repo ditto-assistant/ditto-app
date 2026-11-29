@@ -1,6 +1,10 @@
 import { type Component, createMemo, createSignal, For, Show } from "solid-js"
 import { Mail, UserPlus, Users, X } from "lucide-solid"
-import type { AgentShare, AgentShareInvite } from "@/api/agentShares"
+import {
+  type AgentShare,
+  type AgentShareInvite,
+  getSharedAgentForThread,
+} from "@/api/agentShares"
 import { FLAG_SHARED_AGENTS } from "@/api/features"
 import { Button } from "@/components/ui/button"
 import {
@@ -35,13 +39,15 @@ export const AgentSharingSection: Component<{
       sharedAgentsEnabled() &&
       !!props.agentId &&
       props.agentId !== "main" &&
-      !(props.kgId ?? "").trim()
+      !(props.kgId ?? "").trim() &&
+      !getSharedAgentForThread(props.agentId)
   )
 
   const sharesQuery = useAgentShares(
     () => props.agentId,
     () => canShare()
   )
+  const showSection = createMemo(() => canShare() && !sharesQuery.isError)
   const shareMutation = useShareAgentMutation()
   const unshareMutation = useUnshareAgentMutation()
 
@@ -95,7 +101,7 @@ export const AgentSharingSection: Component<{
   }
 
   return (
-    <Show when={canShare()}>
+    <Show when={showSection()}>
       <section
         class="space-y-3 rounded-xl border border-border/70 bg-muted/20 p-4"
         aria-labelledby="agent-sharing-heading"

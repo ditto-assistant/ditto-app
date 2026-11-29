@@ -1457,19 +1457,22 @@ export default function BotSidebar(props: {
                         dropPendingOpen()
                         clearLocalSelection()
                         const nowIso = new Date().toISOString()
-                        threads.registerThreadMetadata({
-                          id: s.mainThreadId,
-                          title: s.name,
-                          status: "active",
-                          type: "chat",
-                          pinned: false,
-                          agentId: s.id,
-                          threadKind: "main",
-                          kgID: "",
-                          createdAt: s.createdAt || nowIso,
-                          updatedAt: s.updatedAt || nowIso,
-                          metadata: s.metadata ?? {},
-                        })
+                        threads.registerThreadMetadata(
+                          {
+                            id: s.mainThreadId,
+                            title: s.name,
+                            status: "active",
+                            type: "chat",
+                            pinned: false,
+                            agentId: s.id,
+                            threadKind: "main",
+                            kgID: "",
+                            createdAt: s.createdAt || nowIso,
+                            updatedAt: s.updatedAt || nowIso,
+                            metadata: s.metadata ?? {},
+                          },
+                          [sharedAvatarAgent()]
+                        )
                         surfaces.openThread(s.mainThreadId)
                         props.onNavigate?.()
                       }

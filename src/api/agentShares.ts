@@ -175,24 +175,38 @@ export function finishSharedAgentsLoading(): void {
 }
 
 export async function waitForSharedAgentsRegistry(
-  timeoutMs = 5_000
+  timeoutMs = 5_000,
+  signal?: AbortSignal
 ): Promise<void> {
+  if (signal?.aborted) {
+    throw signal.reason ?? new DOMException("Aborted", "AbortError")
+  }
   const pending = sharedAgentsPending
   if (!pending) return
-  if (timeoutMs <= 0) {
-    await pending
-    return
-  }
   let timer: ReturnType<typeof setTimeout> | undefined
+  let onAbort: (() => void) | undefined
   try {
-    await Promise.race([
-      pending,
-      new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, timeoutMs)
-      }),
-    ])
+    const racers: Promise<void>[] = [pending]
+    if (timeoutMs > 0) {
+      racers.push(
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, timeoutMs)
+        })
+      )
+    }
+    if (signal) {
+      racers.push(
+        new Promise<void>((_resolve, reject) => {
+          onAbort = () =>
+            reject(signal.reason ?? new DOMException("Aborted", "AbortError"))
+          signal.addEventListener("abort", onAbort, { once: true })
+        })
+      )
+    }
+    await Promise.race(racers)
   } finally {
     if (timer !== undefined) clearTimeout(timer)
+    if (signal && onAbort) signal.removeEventListener("abort", onAbort)
   }
 }
 
@@ -222,7 +236,9 @@ export function setSharedAgentsRegistry(
   }
   sharedAgentsMap = next
   setSharedAgentsVersion((v) => v + 1)
-  finishSharedAgentsLoading()
+  if (sharedAgentsLoaders === 0) {
+    finishSharedAgentsLoading()
+  }
 }
 
 export function getSharedAgentForThread(

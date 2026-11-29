@@ -114,7 +114,7 @@ export async function fetchConversationHistoryPage(options: {
 }): Promise<ConversationHistoryPage> {
   const { uid, graphID, sessionID, cursor, signal } = options
   if (needsSharedOwnerWaitForFeed(graphID, sessionID)) {
-    await waitForSharedAgentsRegistry()
+    await waitForSharedAgentsRegistry(undefined, signal)
   }
   const params = new URLSearchParams({ limit: "5" })
   if (cursor) params.set("cursor", cursor)
@@ -234,7 +234,7 @@ export function fetchFeedActivity(
     )
   }
   if (needsSharedOwnerWaitForFeed(address.graph, address.session)) {
-    return waitForSharedAgentsRegistry().then(run)
+    return waitForSharedAgentsRegistry(undefined, signal).then(run)
   }
   return run()
 }
@@ -287,7 +287,7 @@ export function fetchFeedParts(
     )
   }
   if (needsSharedOwnerWaitForFeed(address.graph, address.session)) {
-    return waitForSharedAgentsRegistry().then(run)
+    return waitForSharedAgentsRegistry(undefined, signal).then(run)
   }
   return run()
 }
@@ -328,7 +328,7 @@ export function fetchFeedPart(
     )
   }
   if (needsSharedOwnerWaitForFeed(address.graph, address.session)) {
-    return waitForSharedAgentsRegistry().then(run)
+    return waitForSharedAgentsRegistry(undefined, signal).then(run)
   }
   return run()
 }
@@ -363,7 +363,7 @@ export async function fetchFeedRecall(
   signal?: AbortSignal
 ): Promise<FeedRecall> {
   if (needsSharedOwnerWaitForFeed(address.graph, address.session)) {
-    await waitForSharedAgentsRegistry()
+    await waitForSharedAgentsRegistry(undefined, signal)
   }
   const params = graphParams(address, { revision: address.revision })
   const raw = await fetchDittoAPIOrThrow(
