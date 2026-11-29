@@ -177,6 +177,44 @@ export default function BrowserSurface() {
     }
   })
 
+  // A first boot takes tens of seconds and the live view is black until noVNC
+  // connects, so say what is happening rather than showing an empty window.
+  const startingComputer = () =>
+    !minimized() &&
+    browserOpen?.() !== false &&
+    !viewSession() &&
+    !connectionError()
+  const [startingSeconds, setStartingSeconds] = createSignal(0)
+  createEffect(startingComputer, (starting) => {
+    if (!starting) return
+    const startedAt = Date.now()
+    setStartingSeconds(0)
+    const timer = setInterval(() => {
+      setStartingSeconds(Math.floor((Date.now() - startedAt) / 1000))
+    }, 1000)
+    return () => clearInterval(timer)
+  })
+  // noVNC reports "connected" itself. If a view never reports (an older page),
+  // stop covering it shortly after the frame loads.
+  const [viewFrameStalled, setViewFrameStalled] = createSignal(false)
+  let viewFrameStallTimer: ReturnType<typeof setTimeout> | undefined
+  const armViewFrameFallback = () => {
+    clearTimeout(viewFrameStallTimer)
+    viewFrameStallTimer = setTimeout(() => setViewFrameStalled(true), 20_000)
+  }
+  createEffect(viewSession, () => {
+    setViewFrameStalled(false)
+    return () => clearTimeout(viewFrameStallTimer)
+  })
+  const connectingDesktop = () =>
+    !minimized() &&
+    isDesktop() &&
+    !!viewSession() &&
+    !connectionError() &&
+    !disconnected() &&
+    !viewFrameStalled() &&
+    (streamState() === "idle" || streamState() === "connecting")
+
   const switchToTab = async (tabID: string) => {
     if (!tabID || switchingTab()) return
     const seq = sessionRequestSeq
@@ -834,11 +872,29 @@ export default function BrowserSurface() {
         </div>
       </Show>
 
+      <Show when={startingComputer()}>
+        <div
+          class="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center"
+          role="status"
+          aria-live="polite"
+        >
+          <Loader2 size={28} class="animate-spin text-muted-foreground" />
+          <div>
+            <div class="font-medium">
+              {isDesktop() ? "Starting your computer…" : "Opening the browser…"}
+            </div>
+            <div class="mt-1 text-sm text-muted-foreground tabular-nums">
+              {startingSeconds()}s · a fresh computer can take up to a minute
+            </div>
+          </div>
+        </div>
+      </Show>
+
       <Show when={viewSession()} keyed>
         {(value) => (
           <div
             id="remote-browser-panel"
-            class="min-h-0 flex-1"
+            class="relative min-h-0 flex-1"
             style={{ display: minimized() ? "none" : undefined }}
             role="tabpanel"
             aria-labelledby={
@@ -860,7 +916,18 @@ export default function BrowserSurface() {
                   : "Remote browser control"
               }
               allow={iframeAllow()}
+              onLoad={armViewFrameFallback}
             />
+            <Show when={connectingDesktop()}>
+              <div
+                class="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/80 text-center text-white"
+                role="status"
+                aria-live="polite"
+              >
+                <Loader2 size={24} class="animate-spin opacity-80" />
+                <div class="text-sm">Connecting to the desktop…</div>
+              </div>
+            </Show>
           </div>
         )}
       </Show>

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import {
+  connectedLocalAccounts,
   discordConversationURLs,
   extractLocalMessageId,
   formatDiscordMentionsForDisplay,
@@ -7,6 +8,7 @@ import {
   localConnectorMessage,
   type LocalConversation,
   localMessagePrefix,
+  localSessionID,
   organizeDiscordDirectory,
   sendLocalMessage,
 } from "./local-chat-model"
@@ -343,5 +345,81 @@ describe("sendLocalMessage for Discord vs non-Discord", () => {
     })
     expect(channelSend).toHaveBeenCalledTimes(2)
     expect(channelSend.mock.calls[1][2]).toBe("")
+  })
+})
+
+describe("Multi-account Discord session scoping and directory separation", () => {
+  it("scopes session and message IDs per accountId while keeping legacy single-account IDs intact", () => {
+    expect(localSessionID("discord", "chan-1")).toBe(
+      "desktop-local:discord:chan-1"
+    )
+    expect(localSessionID("discord", "chan-1", "acct-a")).toBe(
+      "desktop-local:discord:acct:acct-a:chan-1"
+    )
+    expect(localSessionID("discord", "chan-1", "acct-b")).toBe(
+      "desktop-local:discord:acct:acct-b:chan-1"
+    )
+    const msgA = localConnectorMessage(
+      "discord",
+      "chan-1",
+      { id: "m-1", content: "hi", timestamp: "2026-11-28T00:00:00Z" },
+      "acct-a"
+    )
+    expect(
+      extractLocalMessageId("discord", "chan-1", msgA.messageId, "acct-a")
+    ).toBe("m-1")
+  })
+
+  it("keeps identical guildIds separated per account in organizeDiscordDirectory", () => {
+    const dir = organizeDiscordDirectory([
+      {
+        id: "ch-1",
+        accountId: "acct-a",
+        title: "general",
+        kind: "channel",
+        guildId: "g-shared",
+        guildName: "Shared HQ",
+      },
+      {
+        id: "ch-1",
+        accountId: "acct-b",
+        title: "general",
+        kind: "channel",
+        guildId: "g-shared",
+        guildName: "Shared HQ",
+      },
+    ])
+    expect(dir.servers).toHaveLength(2)
+    expect(dir.servers.map((s) => s.accountId).sort()).toEqual([
+      "acct-a",
+      "acct-b",
+    ])
+  })
+
+  it("normalizes both multi-account status.accounts and legacy single-account status.user", () => {
+    expect(
+      connectedLocalAccounts({
+        connected: true,
+        accounts: [
+          {
+            accountId: "a1",
+            connected: true,
+            user: { id: "a1", displayName: "A1" },
+          },
+          {
+            accountId: "a2",
+            connected: true,
+            user: { id: "a2", displayName: "A2" },
+          },
+        ],
+      }).map((a) => a.accountId)
+    ).toEqual(["a1", "a2"])
+
+    expect(
+      connectedLocalAccounts({
+        connected: true,
+        user: { id: "legacy-1", displayName: "Legacy" },
+      }).map((a) => a.accountId)
+    ).toEqual(["legacy-1"])
   })
 })

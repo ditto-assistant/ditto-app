@@ -30,7 +30,7 @@ export function telegramApprovalReviewReads(): number {
 }
 
 const LONG_NAME =
-  "Northside Community Garden Volunteers — Saturday Morning Watering Rota (Spring)"
+  "Northside Community Garden Volunteers: Saturday Morning Watering Rota (Spring)"
 
 const DRAFT =
   "Reminder: pick up the dry cleaning before 6, and bring the blue folder to Thursday's meeting."

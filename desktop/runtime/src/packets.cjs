@@ -50,16 +50,34 @@ async function download(url, maxBytes) {
   return Buffer.concat(pieces, size);
 }
 
-async function createKnowledgePacket(dataDir, channels, service, conversationId) {
+async function createKnowledgePacket(
+  dataDir,
+  channels,
+  service,
+  conversationId,
+  accountId = "",
+) {
   if (!["discord", "telegram", "imessage"].includes(service))
     throw new Error("Unsupported chat source.");
-  const conversations = await channels.conversations(service);
+  const conversations = accountId
+    ? await channels.conversations(service, accountId)
+    : await channels.conversations(service);
   const conversation = conversations.find((item) => String(item.id) === conversationId);
   if (!conversation) throw new Error("Conversation is no longer available.");
-  const messages = await channels.messages(service, conversationId, 80);
+  const messages = accountId
+    ? await channels.messages(service, conversationId, 80, "", accountId)
+    : await channels.messages(service, conversationId, 80);
   const digest = crypto
     .createHash("sha256")
-    .update(JSON.stringify({ version: PACKET_VERSION, service, conversationId, messages }))
+    .update(
+      JSON.stringify({
+        version: PACKET_VERSION,
+        service,
+        ...(accountId ? { accountId } : {}),
+        conversationId,
+        messages,
+      }),
+    )
     .digest("hex")
     .slice(0, 16);
   const root = path.join(dataDir, "knowledge-packets");

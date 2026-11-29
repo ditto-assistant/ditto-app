@@ -231,6 +231,7 @@ describe("GenerativeCardRuntime", () => {
       "settings_proposal",
       "workflow_approval_proposal",
       "job_approval_proposal",
+      "github_access_prompt",
       "automation_proposal",
       "workflow_authoring_started",
       "workflow_authoring_proposal",

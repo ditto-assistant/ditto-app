@@ -1,0 +1,219 @@
+/* A live call's controls: the chat composer grows upward into a
+   call strip that Pixel rises out of. The strip spans the composer's full
+   width, matches its 26px radius and border, and the composer squares its
+   own top corners while the strip is there, so composer and strip read as
+   one card with Pixel standing on its right end (Pixel is z-index 4, the
+   strip 3). Geometry mirrors .pixel-companion-clip (PixelCompanion.css). */
+
+.pixel-live-controls {
+  --px-w: 112px;
+  --px-right: 22px;
+  --pixel-live-surface: var(
+    --app-header-surface,
+    var(--app-surface, var(--card))
+  );
+  --pixel-live-line: var(--app-bar-border, var(--app-line, var(--border)));
+  position: absolute;
+  /* Over the composer's own side borders, so the edges run unbroken. */
+  right: -1px;
+  left: -1px;
+  bottom: 100%;
+  z-index: 3;
+  display: flex;
+  min-height: 46px;
+  align-items: center;
+  gap: 0;
+  /* Room for Pixel on the right; only its chin overlaps the strip. */
+  padding: 1px calc(var(--px-right) + var(--px-w) * 0.8) 0 16px;
+  border: 1px solid var(--pixel-live-line);
+  border-bottom: 0;
+  border-radius: 26px 26px 0 0;
+  background: var(--pixel-live-surface);
+  color: var(--ditto-ink, var(--foreground));
+  pointer-events: auto;
+  transition:
+    bottom 0.25s ease,
+    opacity 0.2s ease,
+    visibility 0.2s;
+}
+
+/* The composer hands its top edge to the strip: square, borderless top
+   corners, so the two are one shape. Matches the specificity of the shell's
+   composer rule (StudioChat.css). */
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body:not([data-v2-composer-layout="blocked"]):has(
+    > .pixel-live-controls
+  ) {
+  border-top-color: transparent !important;
+  border-top-left-radius: 0 !important;
+  border-top-right-radius: 0 !important;
+}
+
+@media (max-width: 767px) {
+  .pixel-live-controls {
+    --px-w: 84px;
+    --px-right: 14px;
+  }
+}
+
+/* On phones the composer sits in a rounded command panel; while the strip
+   is up, the composer card is the only shape, so the panel steps back. */
+.mobile-command-region:has(.pixel-live-controls) {
+  border-color: transparent !important;
+  background: transparent !important;
+}
+
+/* Desktop context deck: Pixel rests on top of the deck (PixelCompanion.css),
+   so the strip follows it up as a bar of its own and the composer keeps
+   its corners. */
+@media (min-width: 1024px) {
+  .composer-form-body[data-v2-composer-layout="context"]
+    > .pixel-live-controls {
+    bottom: calc(100% + 55px);
+    border-bottom: 1px solid var(--pixel-live-line);
+    border-radius: 26px;
+  }
+
+  html:is(.dark, :not(.dark))
+    .product-shell.product-shell
+    .composer-form-body[data-v2-composer-layout="context"]:has(
+      > .pixel-live-controls
+    ) {
+    border-top-color: var(--app-bar-border, var(--app-line)) !important;
+    border-top-left-radius: 26px !important;
+    border-top-right-radius: 26px !important;
+  }
+}
+
+/* Step aside with Pixel while a tall composer drawer opens upward. */
+.composer-form-body:is(
+    [data-v2-composer-layout="model"],
+    [data-v2-composer-layout="picker"]
+  )
+  > .pixel-live-controls {
+  /* visibility, not just opacity: hidden controls must leave the tab order
+     and the accessibility tree too. */
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.pixel-live-status {
+  display: flex;
+  min-width: 0;
+  min-height: 44px;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 6px;
+  margin: 0 4px 0 -8px;
+  padding: 0 8px 0 6px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.pixel-live-notice {
+  width: fit-content;
+  max-width: 80%;
+  margin: 0 8px 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--pixel-live-line);
+  border-radius: 14px;
+  background: var(--pixel-live-surface);
+  font-size: 13px;
+}
+
+.pixel-live-state {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pixel-live-timer {
+  flex: none;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--ditto-muted, var(--muted-foreground));
+}
+
+/* The dot breathes with the audio level; only transform animates. */
+.pixel-live-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 999px;
+  background: var(--pixel-live-tint);
+  transform: scale(calc(1 + var(--live-level, 0) * 0.6));
+  transition: transform 90ms linear;
+}
+
+.pixel-live-controls[data-state="connecting"] .pixel-live-dot,
+.pixel-live-controls[data-state="reconnecting"] .pixel-live-dot {
+  background: var(--status-warning, #f59e0b);
+}
+
+.pixel-live-controls[data-state="resume_unavailable"] .pixel-live-dot {
+  background: var(--status-danger, var(--destructive));
+}
+
+.pixel-live-controls[data-muted] .pixel-live-dot {
+  background: var(--ditto-muted, var(--muted-foreground));
+}
+
+.pixel-live-button {
+  display: inline-flex;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ditto-ink, var(--foreground));
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.pixel-live-button:hover,
+.pixel-live-button[data-active] {
+  background: color-mix(in oklch, var(--ditto-ink, black) 9%, transparent);
+}
+
+.pixel-live-button:focus-visible {
+  outline: 2px solid var(--pixel-live-tint);
+  outline-offset: 2px;
+}
+
+/* End is the one coloured control, but tinted rather than a solid disc. */
+.pixel-live-end {
+  color: var(--status-danger, var(--destructive));
+}
+
+.pixel-live-end:hover {
+  background: color-mix(
+    in oklch,
+    var(--status-danger, var(--destructive)) 16%,
+    transparent
+  );
+}
+
+/* Narrow phones: drop the timer before squeezing the controls. */
+@media (max-width: 359px) {
+  .pixel-live-timer {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pixel-live-dot {
+    transform: none;
+    transition: none;
+  }
+}

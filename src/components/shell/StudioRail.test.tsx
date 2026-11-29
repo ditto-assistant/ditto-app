@@ -187,6 +187,7 @@ describe("StudioRail", () => {
       "Search",
       "New chat",
       "Apps, code and tools",
+      "Code",
       "Ditto, 120 unread messages",
       "Telegram, 98 unread messages",
       "GroupMe",
@@ -230,6 +231,8 @@ describe("StudioRail", () => {
       within(rail).getByRole("button", { name: "New agent" })
     )
     expect(mocks.openNewAgent).toHaveBeenCalledOnce()
+    await fireEvent.click(within(rail).getByRole("button", { name: "Code" }))
+    expect(mocks.openPrimary).toHaveBeenCalledWith("code")
   })
 
   it("unfolds the pane onto a chat app's chats, which need its width", async () => {

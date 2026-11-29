@@ -584,6 +584,37 @@ describe("createLiveAudioSession", () => {
     expect(mediaSessionHandlers.get("hangup")).toBeNull()
   })
 
+  it("stops the native session when the call ends while a rejected native start is pending (DITTO-3194)", async () => {
+    mocks.isNative = true
+    mocks.isNativeAndroid = true
+    const pendingStart = Promise.withResolvers<void>()
+    const startCalled = Promise.withResolvers<void>()
+    mocks.plugin.start.mockImplementationOnce(() => {
+      startCalled.resolve()
+      return pendingStart.promise
+    })
+    const session = createLiveAudioSession({
+      onToggleMute: vi.fn(),
+      onEndSession: vi.fn(),
+    })
+
+    const started = session.start({
+      title: "Ditto Live",
+      status: "Listening",
+      muted: false,
+      mode: "live",
+    })
+    await startCalled.promise
+    expect(mocks.plugin.start).toHaveBeenCalledOnce()
+    await session.stop()
+    expect(mocks.plugin.stop).not.toHaveBeenCalled()
+
+    pendingStart.reject(new Error("ForegroundServiceStartNotAllowedException"))
+    await started
+
+    expect(mocks.plugin.stop).toHaveBeenCalledOnce()
+  })
+
   it("keeps web keepalive audio running on native Android while letting the native foreground service own notification controls", async () => {
     mocks.isNative = true
     mocks.isNativeAndroid = true

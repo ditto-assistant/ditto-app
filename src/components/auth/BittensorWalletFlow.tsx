@@ -1,10 +1,19 @@
 import { Check, Copy, ExternalLink, Loader2, Wallet } from "lucide-solid"
-import { createSignal, For, Match, onCleanup, Show, Switch } from "solid-js"
+import {
+  createEffect,
+  createSignal,
+  For,
+  Match,
+  onCleanup,
+  Show,
+  Switch,
+} from "solid-js"
 import type { BittensorIdentity } from "@/api/bittensorAuth"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { useInjectedBittensorWallets } from "@/hooks/useBittensorSignIn"
 import { msg, T, useT, Var } from "@/i18n"
 import {
   approvalCode,
@@ -23,8 +32,11 @@ import {
 } from "@/lib/bittensorSignIn"
 import {
   connectWallets,
+  connectWalletSource,
+  type InjectedWalletInfo,
   shortAddress,
   type WalletAccount,
+  walletDisplayName,
 } from "@/lib/bittensorWallet"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { toUserFacingError, type UserFacingError } from "@/lib/errors"
@@ -63,6 +75,9 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
   const [address, setAddress] = createSignal("")
   const [pasted, setPasted] = createSignal("")
   const [copied, setCopied] = createSignal(false)
+  const detectedWallets = useInjectedBittensorWallets()
+  const [connectingWallet, setConnectingWallet] =
+    createSignal<InjectedWalletInfo | null>(null)
   // Undefined until the desktop shell answers whether btcli is installed:
   // neither the btcli path nor the no-btcli fallback is chosen before that.
   const [btcli, setBtcli] = createSignal<boolean | undefined>(
@@ -92,6 +107,7 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
       setError(ue)
     } finally {
       setBusy(false)
+      setConnectingWallet(null)
     }
   }
 
@@ -105,20 +121,46 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
     await props.onSession?.(result as WalletSignInResult)
   }
 
-  const connect = () =>
+  const signAccount = async (account: WalletAccount) => {
+    await finish(
+      props.purpose === "link"
+        ? await linkBrowserWallet(account)
+        : await signInWithBrowserWallet(account)
+    )
+  }
+
+  const connect = (wallet?: InjectedWalletInfo) =>
     run(async () => {
-      const accounts = await connectWallets()
+      setConnectingWallet(wallet ?? null)
+      const accounts = wallet
+        ? await connectWalletSource(wallet.source)
+        : await connectWallets()
+      if (props.purpose === "sign-in" && accounts.length === 1) {
+        await signAccount(accounts[0]!)
+        return
+      }
       setStep({ kind: "accounts", accounts })
     })
 
-  const useAccount = (account: WalletAccount) =>
-    run(async () => {
-      await finish(
-        props.purpose === "link"
-          ? await linkBrowserWallet(account)
-          : await signInWithBrowserWallet(account)
-      )
-    })
+  const useAccount = (account: WalletAccount) => run(() => signAccount(account))
+
+  // When sign-in opens in a browser with exactly one detected Substrate wallet
+  // (e.g. Taostats), connect it right away instead of making the user click a
+  // second "Connect wallet" button. Uses a reactive effect so a wallet that
+  // injects shortly after mount still triggers auto-connect once.
+  let autoConnected = false
+  createEffect(detectedWallets, (wallets) => {
+    if (
+      autoConnected ||
+      desktop ||
+      props.purpose !== "sign-in" ||
+      wallets.length !== 1
+    ) {
+      return
+    }
+    autoConnected = true
+    void connect(wallets[0])
+  })
 
   const startBtcli = () =>
     run(async () => {
@@ -200,8 +242,13 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
           <p class="text-sm text-muted-foreground">
             {props.purpose === "link" ? (
               <T>
-                Connect your Polkadot-compatible wallet (Talisman, SubWallet or
+                Connect your Bittensor wallet (Taostats, Talisman, SubWallet or
                 Polkadot.js), choose your coldkey and approve the request.
+              </T>
+            ) : detectedWallets().length > 1 ? (
+              <T>
+                Choose a wallet extension to sign in with your Bittensor
+                coldkey. Ditto never sees your keys.
               </T>
             ) : (
               <T>
@@ -210,12 +257,65 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
               </T>
             )}
           </p>
-          <Button class="h-11 w-full" disabled={busy()} onClick={connect}>
-            <Show when={busy()} fallback={<Wallet class="h-4 w-4" />}>
-              <Loader2 class="h-4 w-4 animate-spin" />
-            </Show>
-            <T>Connect wallet</T>
-          </Button>
+          <Show
+            when={detectedWallets().length > 1}
+            fallback={
+              <Button
+                class="h-11 w-full"
+                disabled={busy()}
+                onClick={() => void connect(detectedWallets()[0])}
+              >
+                <Show when={busy()} fallback={<Wallet class="h-4 w-4" />}>
+                  <Loader2 class="h-4 w-4 animate-spin" />
+                </Show>
+                <Show
+                  when={busy() && connectingWallet()?.name}
+                  fallback={
+                    <Show
+                      when={detectedWallets().length === 1}
+                      fallback={<T>Connect wallet</T>}
+                    >
+                      <T>
+                        Connect <Var>{detectedWallets()[0]!.name}</Var>
+                      </T>
+                    </Show>
+                  }
+                >
+                  <T>
+                    Connecting to <Var>{connectingWallet()!.name}</Var>…
+                  </T>
+                </Show>
+              </Button>
+            }
+          >
+            <ul class="space-y-2" aria-label={t(msg("Wallet extensions"))}>
+              <For each={detectedWallets()} keyed={(w) => w.source}>
+                {(wallet) => (
+                  <li>
+                    <Button
+                      variant="outline"
+                      class="h-11 w-full justify-start gap-3 rounded-md border-border bg-input px-3 font-medium shadow-none"
+                      disabled={busy()}
+                      onClick={() => void connect(wallet())}
+                    >
+                      <Show
+                        when={
+                          busy() &&
+                          connectingWallet()?.source === wallet().source
+                        }
+                        fallback={
+                          <Wallet class="h-4 w-4 shrink-0 text-muted-foreground" />
+                        }
+                      >
+                        <Loader2 class="h-4 w-4 shrink-0 animate-spin" />
+                      </Show>
+                      <span>{wallet().name}</span>
+                    </Button>
+                  </li>
+                )}
+              </For>
+            </ul>
+          </Show>
         </Match>
 
         {/* Linking from the desktop app needs btcli: a link challenge is
@@ -332,7 +432,8 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
                               {account().name}
                             </span>
                             <span class="block truncate font-mono text-xs text-muted-foreground">
-                              {shortAddress(account().address)}
+                              {shortAddress(account().address)} ·{" "}
+                              {walletDisplayName(account().source)}
                             </span>
                           </span>
                         </Button>

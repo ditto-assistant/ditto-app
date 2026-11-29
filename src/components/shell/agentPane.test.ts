@@ -3,7 +3,9 @@ import type { ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import {
   fallbackMainAgent,
+  isCodingClient,
   isMainAgentActiveThread,
+  isMCPContainer,
   workingAgentIds,
 } from "./agentPane"
 
@@ -183,5 +185,38 @@ describe("fallbackMainAgent", () => {
         ready: true,
       })
     ).toMatchObject({ id: "main", kind: "main", kgId: "app_work_u1" })
+  })
+})
+
+describe("isMCPContainer and isCodingClient", () => {
+  it("keeps legacy kind=mcp rows out of Your agents even without mcpHarness", () => {
+    const legacy = agent("external:codex-handoff-110bba9a", { kind: "mcp" })
+    expect(isMCPContainer(legacy)).toBe(true)
+    expect(isCodingClient(legacy)).toBe(false)
+  })
+
+  it("lists harness-stamped kind=mcp rows and named mcpConnection containers under coding clients", () => {
+    const harnessMcp = agent("external:claude-code-8ebfa112", {
+      kind: "mcp",
+      metadata: { mcpHarness: { id: "claude-code", evidence: "initialize" } },
+    })
+    expect(isMCPContainer(harnessMcp)).toBe(true)
+    expect(isCodingClient(harnessMcp)).toBe(true)
+
+    const namedConn = agent("d6d56e3c-1ddd-45be-b8b5-b624bf0304b5", {
+      kind: "chat",
+      metadata: { mcpAutoCreated: true, mcpConnection: true },
+    })
+    expect(isMCPContainer(namedConn)).toBe(true)
+    expect(isCodingClient(namedConn)).toBe(true)
+  })
+
+  it("keeps person-made chat agents in Your agents even if stamped by the old adoption bug", () => {
+    const adopted = agent("user-agent-1", {
+      kind: "chat",
+      metadata: { mcpHarness: { id: "claude", evidence: "connection" } },
+    })
+    expect(isMCPContainer(adopted)).toBe(false)
+    expect(isCodingClient(adopted)).toBe(false)
   })
 })
