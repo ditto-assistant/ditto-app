@@ -46,6 +46,7 @@ const mocks = vi.hoisted(() => ({
   googleCustomParameters: vi.fn(),
   hasPendingGoogleRedirect: false,
   platform: {
+    isDesktopApp: false,
     isIOS: false,
     isMac: false,
     isMobile: false,
@@ -338,6 +339,7 @@ describe("Login", () => {
     mocks.googleCustomParameters.mockReset()
     mocks.hasPendingGoogleRedirect = false
     Object.assign(mocks.platform, {
+      isDesktopApp: false,
       isIOS: false,
       isMac: false,
       isMobile: false,
@@ -400,9 +402,11 @@ describe("Login", () => {
     mocks.getAdditionalUserInfo.mockReset().mockReturnValue({ isNewUser: true })
     mocks.reauthenticateWithCredential.mockReset().mockResolvedValue({})
     mocks.authStateReady.mockReset().mockResolvedValue(undefined)
-    mocks.bittensorStatus
-      .mockReset()
-      .mockResolvedValue({ enabled: false, instantStart: false })
+    mocks.bittensorStatus.mockReset().mockResolvedValue({
+      enabled: false,
+      instantStart: false,
+      mobileEnabled: false,
+    })
     mocks.createBittensorChallenge.mockReset()
     mocks.verifyBittensorChallenge.mockReset()
     resetInstantStartAutoForTests()
@@ -2807,6 +2811,7 @@ describe("Login", () => {
       mocks.bittensorStatus.mockResolvedValue({
         enabled: true,
         instantStart: true,
+        mobileEnabled: false,
       })
       mocks.createBittensorChallenge.mockResolvedValue({
         challengeId: "c-1",
@@ -2886,6 +2891,7 @@ describe("Login", () => {
       mocks.bittensorStatus.mockResolvedValue({
         enabled: true,
         instantStart: false,
+        mobileEnabled: false,
       })
       const wallet = desktopWallet(true)
       render(() => <Login />)
@@ -3020,6 +3026,7 @@ describe("Login", () => {
         mocks.bittensorStatus.mockResolvedValue({
           enabled: true,
           instantStart: false,
+          mobileEnabled: false,
         })
         render(() => <Login />)
         await vi.advanceTimersByTimeAsync(3000)
@@ -3033,6 +3040,7 @@ describe("Login", () => {
       mocks.bittensorStatus.mockResolvedValue({
         enabled: true,
         instantStart: false,
+        mobileEnabled: false,
       })
       window.injectedWeb3 = {
         taostats: {

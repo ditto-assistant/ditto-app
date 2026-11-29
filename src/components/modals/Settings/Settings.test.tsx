@@ -62,7 +62,8 @@ vi.mock("@/hooks/useMediaQuery", () => ({
   useMediaQuery: () => () => mocks.isDesktop,
 }))
 
-vi.mock("@/lib/platform", () => ({
+vi.mock("@/lib/platform", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/platform")>()),
   isNativePlatform: () => mocks.isNative,
 }))
 
@@ -1162,54 +1163,40 @@ describe("Studio settings navigation", () => {
     const navigation = screen.getByRole("tablist", {
       name: "Settings sections",
     })
-    const account = within(navigation).getByRole("tab", { name: "Account" })
+    const tabsByName = new Map(
+      within(navigation)
+        .getAllByRole("tab")
+        .map((item) => [item.textContent?.trim() ?? "", item])
+    )
+    const tab = (name: string) => {
+      const match = tabsByName.get(name)
+      expect(match, `expected tab "${name}"`).toBeDefined()
+      return match!
+    }
+    const account = tab("Account")
     account.focus()
     await fireEvent.keyDown(account, { key: "ArrowDown" })
     expect(activeTab()).toBe("usage")
-    await waitFor(() =>
-      expect(
-        within(navigation).getByRole("tab", { name: "Billing" })
-      ).toHaveFocus()
-    )
+    await waitFor(() => expect(tab("Billing")).toHaveFocus())
     // From a later tab of Billing, ArrowDown still leaves Billing.
     setActiveTab("receipts")
     flush()
     await fireEvent.keyDown(navigation, { key: "ArrowDown" })
     expect(activeTab()).toBe("passport")
-    await waitFor(() =>
-      expect(
-        within(navigation).getByRole("tab", { name: "Data controls" })
-      ).toHaveFocus()
-    )
+    await waitFor(() => expect(tab("Data controls")).toHaveFocus())
     await fireEvent.keyDown(navigation, { key: "ArrowDown" })
     expect(activeTab()).toBe("security")
-    await waitFor(() =>
-      expect(
-        within(navigation).getByRole("tab", { name: "Privacy & security" })
-      ).toHaveFocus()
-    )
+    await waitFor(() => expect(tab("Privacy & security")).toHaveFocus())
     // Personal ends with Privacy & security; the Assistant pages follow.
     await fireEvent.keyDown(navigation, { key: "ArrowDown" })
     expect(activeTab()).toBe("instructions")
-    await waitFor(() =>
-      expect(
-        within(navigation).getByRole("tab", { name: "Instructions & style" })
-      ).toHaveFocus()
-    )
+    await waitFor(() => expect(tab("Instructions & style")).toHaveFocus())
     await fireEvent.keyDown(navigation, { key: "ArrowDown" })
     expect(activeTab()).toBe("skills")
-    await waitFor(() =>
-      expect(
-        within(navigation).getByRole("tab", { name: "Skills" })
-      ).toHaveFocus()
-    )
+    await waitFor(() => expect(tab("Skills")).toHaveFocus())
     await fireEvent.keyDown(navigation, { key: "ArrowDown" })
     expect(activeTab()).toBe("models")
-    await waitFor(() =>
-      expect(
-        within(navigation).getByRole("tab", { name: "Models" })
-      ).toHaveFocus()
-    )
+    await waitFor(() => expect(tab("Models")).toHaveFocus())
     // Models → Skills → Instructions → Privacy & security → Data controls →
     // Billing → Account.
     for (let i = 0; i < 6; i++)
@@ -1217,13 +1204,7 @@ describe("Studio settings navigation", () => {
     expect(activeTab()).toBe("general")
     await fireEvent.keyDown(navigation, { key: "ArrowUp" })
     expect(activeTab()).toBe("preferences")
-    await waitFor(() =>
-      expect(
-        within(navigation).getByRole("tab", {
-          name: "General",
-        })
-      ).toHaveFocus()
-    )
+    await waitFor(() => expect(tab("General")).toHaveFocus())
   })
 
   it("preserves the panel navigation and the main element while a cold section suspends", async () => {

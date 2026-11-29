@@ -37,16 +37,10 @@ export async function runDesktopDittoSignIn(
   if (!result || !result.ok) {
     return {
       ok: false,
-      code:
-        result && "code" in result && result.code
-          ? result.code
-          : "failed",
+      code: result && "code" in result && result.code ? result.code : "failed",
     }
   }
-  if (
-    typeof result.customToken !== "string" ||
-    !result.customToken.trim()
-  ) {
+  if (typeof result.customToken !== "string" || !result.customToken.trim()) {
     return { ok: false, code: "failed" }
   }
   try {

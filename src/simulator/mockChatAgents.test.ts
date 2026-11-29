@@ -551,6 +551,8 @@ describe("simulator agent thread filtering", () => {
     const base = {
       userId: SIMULATOR_USER_ID,
       agentId: agent.id,
+      type: "chat" as const,
+      pinned: false,
       createdAt: now,
       updatedAt: now,
     }

@@ -22,6 +22,11 @@ import { getAPIBaseURL } from "@/lib/apiBase"
 import { normalizeConnectSlug } from "@/lib/composioConnectFlow"
 import { notifyError } from "@/lib/errors/notifyError"
 import { watchOAuthCompletion } from "@/lib/oauthCompletionWatch"
+import {
+  openSignInPopup,
+  requireSafeAuthorizationURL,
+  UnsafeAuthorizationURLError,
+} from "@/lib/oauthNavigation"
 import { queryData } from "@/lib/queryData"
 import { findStructuredOutputRecord } from "@/lib/structuredToolOutput"
 import { toast } from "@/lib/toast"
@@ -405,14 +410,16 @@ function McpServerSignInButton(props: {
   const start = async () => {
     if (busy()) return
     // Popup blockers allow a window only inside the click.
-    const popup =
-      window.open("about:blank", "_blank", "width=600,height=720") ?? undefined
+    const popup = openSignInPopup() ?? undefined
     setBusy(true)
     try {
       const result = await startMCPServerOAuth(props.serverId)
       if (result.err || !result.ok) throw result.err ?? new Error("no URL")
+      const authorizationURL = requireSafeAuthorizationURL(
+        result.ok.authorization_url
+      )
       if (popup && !popup.closed) {
-        popup.location.href = result.ok.authorization_url
+        popup.location.href = authorizationURL
         stopWatch?.()
         stopWatch = watchOAuthCompletion({
           refresh: () => void servers.refetch(),
@@ -423,15 +430,25 @@ function McpServerSignInButton(props: {
           },
         })
       } else {
-        window.location.assign(result.ok.authorization_url)
+        window.location.assign(authorizationURL)
       }
     } catch (error) {
       popup?.close()
-      notifyError(error, t, {
-        operation: t(msg("Couldn't start the {{appName}} sign-in"), {
-          appName: props.appName,
-        }),
-      })
+      // An unsafe sign-in URL is an expected refusal, not a failure to report.
+      if (error instanceof UnsafeAuthorizationURLError)
+        toast.error(
+          t(
+            msg(
+              "This server's sign-in page isn't a secure https address, so Ditto didn't open it."
+            )
+          )
+        )
+      else
+        notifyError(error, t, {
+          operation: t(msg("Couldn't start the {{appName}} sign-in"), {
+            appName: props.appName,
+          }),
+        })
     } finally {
       setBusy(false)
     }

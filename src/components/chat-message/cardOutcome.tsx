@@ -67,10 +67,20 @@ function useOptionalActiveGraphKgID(): () => string | undefined {
  * not surfaced — the decision itself already landed, and the person can still
  * type to continue — but it unlatches, so a later call can send it again.
  */
-export function useCardOutcome(): (
+export function useCardOutcome(
+  options: {
+    /**
+     * Report every outcome, not just the first. For a card that can produce
+     * more than one (a suggested team adding one agent, then the rest); the
+     * backend resumes once per distinct outcome, so a repeat of the same one
+     * is a no-op there.
+     */
+    repeatable?: boolean
+  } = {}
+): (
   decision: ChatCardDecision,
   title?: string,
-  fields?: Pick<ChatCardOutcome, "provider" | "binding">
+  fields?: Pick<ChatCardOutcome, "provider" | "binding" | "rosterId">
 ) => void {
   const scope = useContext(CardOutcomeContext)
   // Outside a card scope (a test, a card drawn elsewhere) there is nothing to
@@ -90,7 +100,9 @@ export function useCardOutcome(): (
   return (decision, title, fields) => {
     const uid = auth?.user()?.uid
     if (!uid || reported) return
-    reported = true
+    // A repeatable card never latches: the backend keys its resume by the
+    // outcome itself, so only a new outcome starts a turn.
+    reported = !options.repeatable
     // A report that did not reach the backend may be sent again; one that
     // did is final (the backend resumes once per card).
     const retry = () => {
@@ -104,6 +116,7 @@ export function useCardOutcome(): (
       ...(kgId ? { kgId } : {}),
       ...(fields?.provider ? { provider: fields.provider } : {}),
       ...(fields?.binding ? { binding: fields.binding } : {}),
+      ...(fields?.rosterId ? { rosterId: fields.rosterId } : {}),
     }).then((res) => {
       if (res.err) retry()
     }, retry)

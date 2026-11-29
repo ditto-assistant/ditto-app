@@ -5,7 +5,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 const mocks = vi.hoisted(() => ({
   native: false,
   platform: "web",
-  enabled: vi.fn(async () => ({ enabled: true, instantStart: false })),
+  enabled: vi.fn(async () => ({
+    enabled: true,
+    instantStart: false,
+    mobileEnabled: false,
+  })),
+  appUrlOpenListener: undefined as
+    | ((event: { url: string }) => void)
+    | undefined,
+  redeemBittensorChallenge: vi.fn(),
 }))
 
 vi.mock("@capacitor/core", () => ({
@@ -15,13 +23,44 @@ vi.mock("@capacitor/core", () => ({
   },
 }))
 
+vi.mock("@capacitor/app", () => ({
+  App: {
+    addListener: vi.fn(async (eventName: string, listener: unknown) => {
+      if (eventName === "appUrlOpen") {
+        mocks.appUrlOpenListener = listener as (event: { url: string }) => void
+      }
+      return {
+        remove: vi.fn(async () => {
+          if (
+            eventName === "appUrlOpen" &&
+            mocks.appUrlOpenListener === listener
+          ) {
+            mocks.appUrlOpenListener = undefined
+          }
+        }),
+      }
+    }),
+  },
+}))
+
+vi.mock("@capacitor/inappbrowser", () => ({
+  InAppBrowser: {
+    openInExternalBrowser: vi.fn(async () => undefined),
+  },
+}))
+
 vi.mock("@/api/bittensorAuth", () => ({
   fetchBittensorStatus: mocks.enabled,
+  createBittensorChallenge: vi.fn(),
+  verifyBittensorChallenge: vi.fn(),
+  redeemBittensorChallenge: mocks.redeemBittensorChallenge,
 }))
 
 const { BittensorSignInButton } = await import("./BittensorSignInButton")
 const { resetBittensorSignInStatus } =
   await import("@/hooks/useBittensorSignIn")
+const { clearPendingMobileApproval, savePendingMobileApproval } =
+  await import("@/lib/bittensorSignIn")
 
 function renderButton() {
   return render(() => <BittensorSignInButton onSession={async () => {}} />)
@@ -32,13 +71,21 @@ describe("BittensorSignInButton", () => {
     mocks.native = false
     mocks.platform = "web"
     mocks.enabled.mockReset()
-    mocks.enabled.mockResolvedValue({ enabled: true, instantStart: false })
+    mocks.enabled.mockResolvedValue({
+      enabled: true,
+      instantStart: false,
+      mobileEnabled: false,
+    })
+    mocks.appUrlOpenListener = undefined
+    mocks.redeemBittensorChallenge.mockReset()
     resetBittensorSignInStatus()
+    clearPendingMobileApproval()
     delete window.injectedWeb3
     delete (window as { dittoDesktop?: unknown }).dittoDesktop
   })
   afterEach(() => {
     cleanup()
+    clearPendingMobileApproval()
     delete window.injectedWeb3
     delete (window as { dittoDesktop?: unknown }).dittoDesktop
   })
@@ -99,30 +146,89 @@ describe("BittensorSignInButton", () => {
 
   it("stays hidden when an extension is installed but the backend flag is off", async () => {
     installExtension("taostats")
-    mocks.enabled.mockResolvedValue({ enabled: false, instantStart: false })
+    mocks.enabled.mockResolvedValue({
+      enabled: false,
+      instantStart: false,
+      mobileEnabled: false,
+    })
     renderButton()
     await waitFor(() => expect(mocks.enabled).toHaveBeenCalled())
     expect(screen.queryByTestId("bittensor-sign-in")).toBeNull()
   })
 
   it.each(["ios", "android"])(
-    "is absent on native %s, without even asking the backend",
+    "stays hidden on native %s when mobileEnabled is false (even if web sign-in is on)",
     async (platform) => {
-      vi.useFakeTimers()
-      try {
-        installExtension("taostats")
-        mocks.native = true
-        mocks.platform = platform
-        const { container } = renderButton()
-        await vi.advanceTimersByTimeAsync(3000)
-        expect(screen.queryByTestId("bittensor-sign-in")).toBeNull()
-        expect(container.textContent ?? "").not.toMatch(
-          /bittensor|coldkey|wallet|tao/i
-        )
-        expect(mocks.enabled).not.toHaveBeenCalled()
-      } finally {
-        vi.useRealTimers()
-      }
+      mocks.native = true
+      mocks.platform = platform
+      mocks.enabled.mockResolvedValue({
+        enabled: true,
+        instantStart: false,
+        mobileEnabled: false,
+      })
+      const { container } = renderButton()
+      await waitFor(() => expect(mocks.enabled).toHaveBeenCalled())
+      expect(screen.queryByTestId("bittensor-sign-in")).toBeNull()
+      expect(container.textContent ?? "").not.toMatch(
+        /bittensor|coldkey|wallet|tao/i
+      )
     }
   )
+
+  it.each(["ios", "android"])(
+    "shows Sign in with TAO on native %s when both sign-in and mobile flags are on",
+    async (platform) => {
+      mocks.native = true
+      mocks.platform = platform
+      mocks.enabled.mockResolvedValue({
+        enabled: true,
+        instantStart: false,
+        mobileEnabled: true,
+      })
+      renderButton()
+      const button = await waitFor(() => {
+        const found = screen.getByTestId("bittensor-sign-in")
+        expect(found).toBeInTheDocument()
+        return found
+      })
+      expect(button).toHaveTextContent("Sign in with TAO")
+    }
+  )
+
+  it("restores an unexpired pending mobile approval on native cold start and finishes sign-in", async () => {
+    const challengeId = "3f2a9c41-7b1d-4e8a-9c3e-2d1f0a6b5c4d"
+    const verifier = "v".repeat(43)
+    savePendingMobileApproval({
+      challengeId,
+      verifier,
+      expiresAt: new Date(Date.now() + 120_000).toISOString(),
+      address: "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY",
+      url: `https://app.heyditto.ai/oauth/bittensor?c=${challengeId}&client=mobile`,
+    })
+    mocks.native = true
+    mocks.platform = "ios"
+    mocks.enabled.mockResolvedValue({
+      enabled: true,
+      instantStart: false,
+      mobileEnabled: true,
+    })
+    mocks.redeemBittensorChallenge.mockResolvedValue({
+      userID: "uid-mobile-tao",
+      customToken: "mobile-restored-token",
+      newAccount: false,
+    })
+    const onSession = vi.fn(async () => {})
+    render(() => <BittensorSignInButton onSession={onSession} />)
+
+    await waitFor(() =>
+      expect(onSession).toHaveBeenCalledWith({
+        customToken: "mobile-restored-token",
+        newAccount: false,
+      })
+    )
+    expect(mocks.redeemBittensorChallenge).toHaveBeenCalledWith({
+      challengeId,
+      verifier,
+    })
+  })
 })

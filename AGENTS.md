@@ -2,12 +2,34 @@
 
 ## Temporary CI cost pause (DITTO-843)
 
-Automatic validation is paused; retained workflows have `.yml.disabled`
-extensions. Run the affected lint/tests locally and record their scope/results
-in the PR. Keep Ditto Review and user-visible manual QA. Do not routinely
-substitute Depot preflights for the paused jobs. See
+Heavy automatic validation (unit tests, simulators, native mobile, knip,
+faircopy) remains paused; retained full workflows have `.yml.disabled`
+extensions. A minimal Depot fast gate (`.depot/workflows/ci-fast.yml` —
+`oxfmt --check`, `oxlint`, `tsgo` on one 2-vCPU runner) runs automatically on
+PRs to keep the core static baseline green. Run the affected unit/contract
+tests on an Omni Aura Boat sandbox and record their scope/results in the PR.
+Keep Ditto Review and user-visible manual QA. Do not routinely substitute Depot
+preflights for the paused heavy jobs. See
 [the canonical cost audit and pause policy](https://github.com/ditto-assistant/backend/blob/main/docs/ci-cost-pause.md).
 Keep preview, release, migration-numbering and cleanup workflows active.
+
+### Verified green baseline on `main`
+
+The core validation baseline on `main` is maintained **green** (zero skipped
+or quarantined tests; do not re-prove a clean `origin/main` checkout side by
+side before trusting failures on your branch):
+
+- `bun run typecheck` (`tsgo -p . && tsgo -p apps/auth`)
+- `bun run lint` (`oxlint -c .oxlintrc.json`)
+- `bun run format:check` (`oxfmt --check`)
+- `bun run test` (full Vitest unit suite; never run against a symlinked `node_modules`)
+- `bun run test:lint-rules` and `bun run capabilities:check`
+- `bun test ./scripts/ci ./scripts/tests/ui-stability-mutation-utils.test.ts ./scripts/tests/backroomPreviewOAuth.test.ts ./scripts/tests/sessionCookieScope.test.ts ./scripts/tests/shareBridgeDiagnosis.test.ts`
+
+Separate static/coverage audits that were paused with CI
+(`check:notification-surfaces`, `check:feed-scroll-writers`,
+`check:simulator-coverage`) still carry pre-existing violations on `main` and
+are tracked separately from the core baseline above.
 
 ## Graphs & Companies — GLOSSARY (read this first)
 
@@ -111,66 +133,23 @@ for planning, manual reruns and publication checks.
 
 ## PR Preview Backend Pinning
 
-Firebase PR previews read the backend selection from the PR title. Add a
-bracketed marker to choose the backend compiled into the staging build:
+Firebase PR previews use the production API by default. Testers sign in with
+their own accounts and exercise live production data through the usual API
+permissions. The workflow provisions no backend and mints no QA accounts by
+default. `[backend:prod]` explicitly selects the same behavior.
 
-- `[backend:qa]` or `[backend=qa]` — the QA lane, same as no marker
-- `[backend:prod]`
-- `[backend:staging]` or `[backend:staging-1]` — the same QA lane, spelled out
-- `[backend:feature/my-branch]` for an existing branch in the backend repository
+For backend changes or isolated test data, add `[backend:main]` or
+`[backend:feature/my-branch]`. The workflow deploys that backend branch at
+`https://pr-N-api.heyditto.ai` with a tester database, links it to the Firebase
+preview, and publishes a Backroom link for staff test logins. If no fresh
+allowlisted template is available, the backend starts from a clean database
+with synthetic test accounts. Rerun the preview after a backend push. Retrying
+the same backend commit preserves its healthy database. Closing the owning
+frontend PR removes the backend and database.
 
-**A PR with no marker builds against the QA lane (`qa` = compatibility lane 1,
-`https://staging-api.heyditto.ai`), not production**, so that every preview
-can mint test-account logins: previewctl runs each compatibility lane in preview
-mode, which is what exposes the backend's preview-test-account endpoint.
-Production refuses the reserved email domain, so `[backend:prod]` previews still
-get no accounts. A no-marker preview therefore cannot write to production data;
-pin `[backend:prod]` when you specifically need live production.
-
-`staging-2` through `staging-16` are **decommissioned**: their DNS records are
-gone and previewctl refuses to deploy them, so a `[backend:staging-N]` pin now
-fails the preview build with the alternatives in the error. Previews are
-spawn-and-die — use `[backend:<branch>]` for an isolated backend rather than
-asking for a lane.
-
-The QA lane is shared by every unpinned preview, so the workflow never links it
-to a preview URL (linking rewrites `APP_BASE_URL` and restarts the lane). App
-links the backend generates during QA — share links, emails — point at
-`staging.heyditto.ai`. Pin a backend branch when that matters. If the lane is
-not serving, an unpinned preview falls back to production with minting off and
-says so in the job summary; an explicitly pinned lane fails the build instead of
-silently switching to production.
-
-**The QA lane is canonical staging, so treat it as shared property.** Lane 1 is
-the default `backend_hostname` for both backend staging workflows, which is why
-it is the QA lane: whoever deploys staging by default keeps unpinned previews
-current. It follows that it serves whatever was last deployed there — check the
-commit printed in the sticky test-accounts comment before trusting a QA result,
-and redeploy it from backend `main` (`Deploy to Staging` with the default
-`backend_hostname=staging-api.heyditto.ai`) rather than parking an unrelated
-branch on it. `[backend:staging-1]` names the same host as `[backend:qa]`; the
-workflow therefore skips `link` for both spellings so no single PR can
-repoint the lane's `APP_BASE_URL`.
-
-**Refresh it by hand, not on a schedule or per merge.** `previewctl` only
-preserves a lane's database when the _same_ commit is redeployed
-(`refresh_build`); any new commit restores a fresh snapshot and drops
-provisioning for every open PR, so an automatic refresh would wipe QA accounts
-out from under whoever is mid-session. The sticky comment prints the commit the
-lane is serving, so drift is visible where you read the credentials.
-
-A branch marker provisions `https://pr-N-api.heyditto.ai` on prod-2 with its own
-database cloned from a recent validated production-replica snapshot. Cloudflare
-DNS is managed through Terraform. The workflow builds the frontend against
-that URL, publishes Firebase, then links the backend to the frontend preview.
-Retagging redeploys; closing the frontend PR cleans up its backend and database.
-After another backend push, rerun this frontend's preview workflow. A retry at
-the same backend commit preserves its healthy database. Staging aliases remain
-compatibility targets; new branch previews do not consume a fixed staging slot.
-
-Invalid markers fail the preview build. Pinned builds make the Dev settings tab
-read-only; unpinned local/staging builds keep the Dev tab backend selector
-unlocked.
+Use `[backend:preview/pr-N]` to share an existing frontend PR backend.
+The old `qa` and `staging` markers are retired. Pinned builds lock the Dev
+settings tab's backend selector.
 
 ### Inference host
 

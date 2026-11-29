@@ -4102,7 +4102,11 @@ const handleSimulatorRequest = (
   // and has no wallet extension, so wallet sign-in reads as off and the
   // Settings card (behind its flag) lists no coldkeys.
   if (method === "GET" && path === "/api/v5/auth/bittensor/status") {
-    return { handled: true, status: 200, body: { enabled: false } }
+    return {
+      handled: true,
+      status: 200,
+      body: { enabled: false, instantStart: false, mobileEnabled: false },
+    }
   }
   if (method === "GET" && path === "/api/v5/auth/bittensor/identities") {
     const custom =

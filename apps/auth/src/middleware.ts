@@ -178,9 +178,13 @@ export default async function authMiddleware(
       return finish(json({ service: "ditto-auth", rendering: "solid-2-ssr" }))
     if (event.request.method === "GET") {
       if (
-        !["/", "/login", "/signup", "/oauth/consent", "/desktop-sign-in"].includes(
-          url.pathname
-        ) &&
+        ![
+          "/",
+          "/login",
+          "/signup",
+          "/oauth/consent",
+          "/desktop-sign-in",
+        ].includes(url.pathname) &&
         !/^\/apps\/consent\/[A-Za-z0-9_-]+$/.test(url.pathname)
       )
         return finish(new Response("Not found", { status: 404 }))
@@ -284,7 +288,9 @@ export default async function authMiddleware(
         const page = await loadAuthPage(context, target, initialSession)
         page.path = "/desktop-sign-in"
         page.error = publicError(
-          msg("This desktop sign-in link expired. Start again from Ditto Desktop.")
+          msg(
+            "This desktop sign-in link expired. Start again from Ditto Desktop."
+          )
         )
         return render(page, 400)
       }

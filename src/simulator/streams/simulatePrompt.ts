@@ -303,7 +303,12 @@ export async function simulatePrompt(opts: PromptOptions): Promise<string> {
         ? { mood: "thinking", phase: "prompt", motion: "", confidence: 0.9 }
         : /plan|budget|calculate|code/.test(promptText)
           ? { mood: "focused", phase: "prompt", motion: "", confidence: 0.89 }
-          : { mood: "excited", phase: "prompt", motion: "hop", confidence: 0.91 }
+          : {
+              mood: "excited",
+              phase: "prompt",
+              motion: "hop",
+              confidence: 0.91,
+            }
   opts.onChatEmote?.(promptEmote)
   const routing: ModelRouting = {
     mode: "auto",
@@ -334,10 +339,25 @@ export async function simulatePrompt(opts: PromptOptions): Promise<string> {
       const responseEmote = /oh no|urgent|panic|deadline/.test(promptText)
         ? { mood: "determined", phase: "response", motion: "", confidence: 0.9 }
         : /remember|birthday|save/.test(promptText)
-          ? { mood: "proud", phase: "response", motion: "nod", confidence: 0.92 }
+          ? {
+              mood: "proud",
+              phase: "response",
+              motion: "nod",
+              confidence: 0.92,
+            }
           : /funny|joke|card/.test(promptText)
-            ? { mood: "cool", phase: "response", motion: "hop", confidence: 0.93 }
-            : { mood: "dimples", phase: "response", motion: "", confidence: 0.88 }
+            ? {
+                mood: "cool",
+                phase: "response",
+                motion: "hop",
+                confidence: 0.93,
+              }
+            : {
+                mood: "dimples",
+                phase: "response",
+                motion: "",
+                confidence: 0.88,
+              }
       opts.onChatEmote?.(responseEmote)
     }
     opts.textCallback?.(chunk)

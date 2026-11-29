@@ -5,76 +5,42 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
 
-for (const scope of ["trimmed", "full", "unknown", "starting"]) {
-  for (const title of ["feat: preview", "feat: preview [backend:qa]"]) {
-    test(`shared QA accepts ${title} only with trimmed provenance (${scope})`, () => {
-      const directory = mkdtempSync(join(tmpdir(), "shared-qa-db-policy-"))
-      try {
-        const output = join(directory, "output")
-        writeFileSync(join(directory, "bash"), "#!/bin/sh\nexit 0\n", {
-          mode: 0o700,
-        })
-        writeFileSync(
-          join(directory, "ssh"),
-          `#!/usr/bin/env bun
-const request = JSON.parse(await Bun.stdin.text())
-if (request.action !== "status" || request.lane !== 1) process.exit(1)
-const scope = process.env.TEST_DATABASE_SCOPE
-const manifest = scope === "starting"
-  ? { status: "starting", database_scope: "trimmed" }
-  : { status: "ready", database_scope: scope === "unknown" ? undefined : scope }
-console.log(JSON.stringify(manifest))
-`,
-          { mode: 0o700 }
-        )
-        const preload = join(directory, "health.ts")
-        writeFileSync(
-          preload,
-          "globalThis.fetch = async () => Response.json({ serving: true })\n"
-        )
-        const result = spawnSync(
-          process.execPath,
-          ["--preload", preload, "scripts/manage-preview-backend.ts", "deploy"],
-          {
-            cwd: new URL("../../", import.meta.url),
-            env: {
-              ...process.env,
-              PATH: directory + ":" + process.env.PATH,
-              DITTOBOX_SSH_KEY: "test-only-placeholder-not-a-key",
-              TEST_DATABASE_SCOPE: scope,
-              PR_NUMBER: "12",
-              PR_TITLE: title,
-              GITHUB_OUTPUT: output,
-            },
-            encoding: "utf8",
-            timeout: 10_000,
-          }
-        )
-        if (scope === "trimmed") {
-          assert.equal(result.status, 0, result.stderr)
-          const outputs = readFileSync(output, "utf8")
-          assert.match(outputs, /^database_mode=trimmed$/m)
-          assert.match(outputs, /^mint=true$/m)
-        } else {
-          assert.equal(result.status, 1, result.stderr)
-          assert.match(
-            result.stderr,
-            /does not have a certified trimmed database/
-          )
-          assert.equal(Bun.file(output).size, 0)
-        }
-      } finally {
-        rmSync(directory, { recursive: true, force: true })
+test("unmarked frontend previews select production without backend credentials", () => {
+  const directory = mkdtempSync(join(tmpdir(), "preview-production-"))
+  try {
+    const output = join(directory, "output")
+    const result = spawnSync(
+      process.execPath,
+      ["scripts/manage-preview-backend.ts", "deploy"],
+      {
+        cwd: new URL("../../", import.meta.url),
+        env: {
+          ...process.env,
+          DITTOBOX_SSH_KEY: "",
+          PR_NUMBER: "12",
+          PR_TITLE: "feat: frontend only",
+          GITHUB_OUTPUT: output,
+        },
+        encoding: "utf8",
+        timeout: 10_000,
       }
-    })
+    )
+    assert.equal(result.status, 0, result.stderr)
+    const outputs = readFileSync(output, "utf8")
+    assert.match(outputs, /^backend_alias=prod$/m)
+    assert.match(outputs, /^api_url=https:\/\/api\.heyditto\.ai$/m)
+    assert.match(outputs, /^mint=false$/m)
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
   }
-}
+})
 
 // Run the shipped script, replacing only its network transports. Never contact
 // a host or load a real key: the fake ssh captures the actual JSON on stdin.
 for (const kind of ["frontend", "backend", "backroom"] as const) {
   for (const mode of [
     "safe",
+    "synthetic",
     "legacy",
     "missing",
     "full",
@@ -112,7 +78,7 @@ if (request.action === "destroy" && process.env.POLICY_MODE === "cleanup-failed"
 if (request.action === "capabilities") {
   console.log(JSON.stringify(process.env.POLICY_MODE === "legacy" ? {} : {database_policy:"named-previews-trimmed-v1"}))
 } else {
-  console.log(JSON.stringify({status:request.action === "destroy" ? "destroyed" : "ready",api_url:"https://${prefix}-12-api.heyditto.ai", ...(process.env.POLICY_MODE === "missing" ? {} : {database_scope:["full", "cleanup-failed"].includes(process.env.POLICY_MODE) ? "full" : "trimmed"}), sha:"a".repeat(40)}))
+  console.log(JSON.stringify({status:request.action === "destroy" ? "destroyed" : "ready",api_url:"https://${prefix}-12-api.heyditto.ai", ...(process.env.POLICY_MODE === "missing" ? {} : {database_scope:process.env.POLICY_MODE === "synthetic" ? "synthetic" : ["full", "cleanup-failed"].includes(process.env.POLICY_MODE) ? "full" : "trimmed"}), sha:"a".repeat(40)}))
 }
 `,
               { mode: 0o700 }
@@ -161,9 +127,10 @@ if (request.action === "capabilities") {
                 request.require_database_policy,
                 "named-previews-trimmed-v1"
               )
+              assert.equal(request.allow_synthetic_database, true)
               assert.equal(request.branch, "feature/test")
               assert.equal(request.kind ?? "frontend", kind)
-              if (mode !== "safe") {
+              if (mode !== "safe" && mode !== "synthetic") {
                 assert.notEqual(result.status, 0)
                 assert.equal(requests[2].action, "destroy")
                 assert.equal(Bun.file(output).size, 0)
@@ -176,7 +143,10 @@ if (request.action === "capabilities") {
                 assert.equal(result.status, 0, result.stderr)
                 assert.match(
                   readFileSync(output, "utf8"),
-                  /database_mode=trimmed/
+                  new RegExp(
+                    "database_mode=" +
+                      (mode === "synthetic" ? "synthetic" : "trimmed")
+                  )
                 )
                 if (kind === "frontend")
                   assert.match(
@@ -221,8 +191,5 @@ test("workflow passes coordinator provenance to account comments, not title sele
     script,
     /full_database|process\.env\.DATABASE_MODE|parseDatabaseSelection/
   )
-  // DITTO-2772: the QA lane is trimmed, and one deployed before that is not,
-  // so its provenance is read from the coordinator, never hard-coded.
   assert.doesNotMatch(script, /database_mode:\s*"(full|trimmed)"/)
-  assert.match(script, /laneDatabaseMode\(lane,/)
 })

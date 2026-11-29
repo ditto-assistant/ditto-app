@@ -466,6 +466,20 @@ import {
 import type { Model, Vendor } from "@/types/llm"
 import type { ReasoningEffort } from "@/api/userPreferences"
 
+/**
+ * True when a send targets the Main thread: the bare "main" alias or the
+ * Space-scoped `main:<kgID>` id the sidebar's materialized Main row carries.
+ * The chat-only (student) gate must catch both spellings.
+ */
+export function isMainThreadTarget(
+  threadId: string | null | undefined,
+  kgID: string | null | undefined
+): boolean {
+  if (!threadId) return false
+  if (threadId === MAIN_SESSION_ID) return true
+  return !!kgID && threadId === `main:${kgID}`
+}
+
 declare global {
   interface Window {
     __dittoDesktopInitialComposerAutofocusDone?: boolean
@@ -2095,8 +2109,7 @@ export default function SendMessage(props: SendMessageProps) {
         const space =
           body.getBoundingClientRect().top -
           (window.visualViewport?.offsetTop ?? 0)
-        const cramped =
-          space - readSafeAreaTopPx() < MIN_MOBILE_PICKER_ROOM_PX
+        const cramped = space - readSafeAreaTopPx() < MIN_MOBILE_PICKER_ROOM_PX
         updateModelDrawerLayout(() => {
           setComposerPickerSpace(Math.max(0, Math.round(space)))
           setIsComposerPickerCramped(cramped)
@@ -5552,7 +5565,7 @@ export default function SendMessage(props: SendMessageProps) {
     if (
       !graph.canWrite &&
       ((draftForMainCheck?.main ??
-        effectiveTargetThreadID === MAIN_SESSION_ID) ||
+        isMainThreadTarget(effectiveTargetThreadID, graph.kgID)) ||
         draftForMainCheck?.continueMain)
     ) {
       toast.error(

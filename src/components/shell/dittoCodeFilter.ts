@@ -75,9 +75,7 @@ export function routerEndpointName(agent: ChatAgent): string {
  * Ditto Code endpoint carries no system-kind marker and is known only this
  * way.
  */
-export function dittoCodeAgentIds(
-  sessions: readonly Session[]
-): Set<string> {
+export function dittoCodeAgentIds(sessions: readonly Session[]): Set<string> {
   return new Set(
     sessions
       .filter(isDittoCodeSession)

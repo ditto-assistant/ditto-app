@@ -1610,7 +1610,7 @@ describe("Shell desktop sidebar", () => {
       await waitFor(() =>
         expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
       )
-      fireEvent.click(screen.getByRole("button", { name: "All agents" }))
+      fireEvent.click(screen.getByRole("button", { name: "Open app menu" }))
       flush()
       expect(backSpy).toHaveBeenCalledTimes(1)
 
@@ -3820,6 +3820,7 @@ describe("Shell desktop sidebar", () => {
         "passport",
         "security",
         "instructions",
+        "skills",
         "models",
         "groups",
         "workflows",

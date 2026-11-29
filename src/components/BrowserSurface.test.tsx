@@ -163,6 +163,49 @@ describe("BrowserSurface connection failures", () => {
     expect(document.activeElement).toBe(draft)
   })
 
+  it("shows boot and connect progress instead of a black window", async () => {
+    const desktopSession = {
+      id: "ditto-c-booting",
+      viewUrl: "/api/v5/browser/sessions/ditto-c-booting/view/?ticket=t1",
+      mode: "desktop" as const,
+      page: { title: "Desktop", url: "https://example.com" },
+    }
+    requestedSessionState.current = { ...desktopSession, viewUrl: "" }
+    let resolve!: (
+      session: Awaited<ReturnType<typeof createBrowserSession>>
+    ) => void
+    vi.mocked(createBrowserSession).mockReturnValueOnce(
+      new Promise((done) => {
+        resolve = done
+      })
+    )
+    render(() => <BrowserSurface />)
+    flush()
+    expect(screen.getByText("Starting your computer…")).toBeInTheDocument()
+    expect(
+      screen.getByText(/a fresh computer can take up to a minute/)
+    ).toBeInTheDocument()
+
+    resolve(desktopSession)
+    const iframe = (await screen.findByTitle(
+      "Remote computer desktop"
+    )) as HTMLIFrameElement
+    expect(screen.queryByText("Starting your computer…")).toBeNull()
+    expect(screen.getByText("Connecting to the desktop…")).toBeInTheDocument()
+
+    fireEvent(
+      window,
+      new MessageEvent("message", {
+        data: { type: "ditto-desktop-state", state: "connected" },
+        origin: window.location.origin,
+        source: iframe.contentWindow,
+      })
+    )
+    await waitFor(() =>
+      expect(screen.queryByText("Connecting to the desktop…")).toBeNull()
+    )
+  })
+
   it("stops polling tabs when the browser window unmounts", async () => {
     const clearInterval = vi.spyOn(window, "clearInterval")
     vi.mocked(createBrowserSession).mockResolvedValueOnce({
@@ -700,8 +743,8 @@ describe("BrowserSurface computer desktop mode", () => {
       let resolveSuspend!: () => void
       vi.mocked(suspendBrowserSession).mockImplementationOnce(
         () =>
-          new Promise<void>((resolve) => {
-            resolveSuspend = resolve
+          new Promise<undefined>((resolve) => {
+            resolveSuspend = () => resolve(undefined)
           })
       )
       const desktopSession = {
