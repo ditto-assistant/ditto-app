@@ -438,6 +438,13 @@ describe("real-world OOXML compatibility and hardening", () => {
       "word/embeddings/legacy.xls": new Uint8Array([0xd0, 0xcf, 0x11, 0xe0]),
     })
     expect(() => parseDocx(withLegacyXls)).toThrow(/Macro-enabled and embedded/)
+
+    const withZipDisguisedAsCsv = fixture({
+      "word/embeddings/fake.csv": macroWorkbook,
+    })
+    expect(() => parseDocx(withZipDisguisedAsCsv)).toThrow(
+      /Macro-enabled and embedded/
+    )
   })
 
   it("skips embedded SVG images safely instead of rejecting the entire document", () => {

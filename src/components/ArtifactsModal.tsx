@@ -5279,8 +5279,9 @@ export const ArtifactsWorkspace: Component<{
           item.path.toLowerCase().endsWith(".docx") || isDocxFile(item.file)
         if (isWordDoc && !docxEnabled()) {
           if (!firstError) {
-            firstError =
-              "Word (.docx) documents are not enabled on this account."
+            firstError = t(
+              msg("Word (.docx) documents are not enabled on this account.")
+            )
           }
           skipped += 1
           continue
@@ -6821,7 +6822,7 @@ ${instruction}`
         onToolResult: (result) => toolOutputs.push(result.output),
         onArtifactPresented: handleArtifactAssistantArtifactPresented,
       })
-      if (!artifactAssistantSubmissionContextStillActive(context)) return
+      if (!artifactAssistantSubmissionContextStillActive(context)) return false
       if (isGeneratedPdfArtifact(artifact)) {
         const rewrite = parseGeneratedPdfSourceRewrite([
           ...toolOutputs,

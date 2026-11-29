@@ -164,42 +164,65 @@ const DOCX_MAX_ZIP_RATIO = 100
 const isAllowedEmbeddingPath = (path: string) =>
   /^word\/embeddings\/[^/]+\.(?:xlsx|csv)$/i.test(path)
 
+const hasZipMagic = (bytes: Uint8Array) =>
+  bytes.length >= 4 &&
+  bytes[0] === 0x50 &&
+  bytes[1] === 0x4b &&
+  ((bytes[2] === 0x03 && bytes[3] === 0x04) ||
+    (bytes[2] === 0x05 && bytes[3] === 0x06))
+
 const validateEmbeddedWorkbook = (path: string, bytes: Uint8Array) => {
-  if (bytes.length < 22 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) {
+  if (bytes.length < 22 || !hasZipMagic(bytes)) {
     throw new DocxValidationError(
       `Embedded workbook ${path} is not a valid OOXML ZIP package.`
     )
   }
-  preflightDocxZip(bytes)
-  let nestedEntries: Record<string, Uint8Array>
-  try {
-    nestedEntries = unzipSync(bytes)
-  } catch {
-    throw new DocxValidationError(
-      `Embedded workbook ${path} could not be unpacked safely.`
-    )
-  }
-  for (const [rawNestedPath, nestedBytes] of Object.entries(nestedEntries)) {
-    if (isDirectoryEntry(rawNestedPath, nestedBytes.length)) {
-      normalizeDirectoryPath(rawNestedPath)
-      continue
-    }
-    const nestedPath = normalizeEntryPath(rawNestedPath)
+  const preflight = preflightDocxZip(bytes)
+  for (const nestedPath of preflight.paths) {
     if (/vbaproject|activex|embeddings/i.test(nestedPath)) {
       throw new DocxValidationError(
         "Macro-enabled and embedded executable Word content is not supported. Save a clean .docx file and try again."
       )
     }
-    if (/\.xml$|\.rels$/i.test(nestedPath)) {
-      decodeXmlText(nestedBytes, `${path}!${nestedPath}`)
-      if (
-        nestedPath.toLowerCase() === "[content_types].xml" &&
-        /macroEnabled|vbaProject/i.test(strFromU8(nestedBytes))
-      ) {
-        throw new DocxValidationError(
-          "Macro-enabled embedded workbooks are not supported. Save a clean .docx file and try again."
-        )
-      }
+  }
+  let manifestEntries: Record<string, Uint8Array>
+  try {
+    manifestEntries = unzipSync(bytes, {
+      filter: (file) => {
+        const lower = file.name
+          .replace(/\\/g, "/")
+          .replace(/^\/+/, "")
+          .toLowerCase()
+        return lower === "[content_types].xml" || lower.endsWith(".rels")
+      },
+    })
+  } catch {
+    throw new DocxValidationError(
+      `Embedded workbook ${path} could not be unpacked safely.`
+    )
+  }
+  for (const [rawNestedPath, nestedBytes] of Object.entries(manifestEntries)) {
+    if (isDirectoryEntry(rawNestedPath, nestedBytes.length)) {
+      normalizeDirectoryPath(rawNestedPath)
+      continue
+    }
+    const nestedPath = normalizeEntryPath(rawNestedPath)
+    const xmlText = decodeXmlText(nestedBytes, `${path}!${nestedPath}`)
+    if (
+      nestedPath.toLowerCase() === "[content_types].xml" &&
+      /macroEnabled|vbaProject/i.test(xmlText)
+    ) {
+      throw new DocxValidationError(
+        "Macro-enabled embedded workbooks are not supported. Save a clean .docx file and try again."
+      )
+    }
+    if (
+      nestedPath.toLowerCase().endsWith(".rels") &&
+      /Type="[^"]*(?:vbaProject|activeX|macroEnabled)[^"]*"/i.test(xmlText)
+    ) {
+      throw new DocxValidationError(
+        "Macro-enabled embedded workbooks are not supported. Save a clean .docx file and try again."
+      )
     }
   }
 }
@@ -308,7 +331,7 @@ export const preflightDocxZip = (bytes: Uint8Array) => {
     }
     offset = nextOffset
   }
-  return { totalEntries, compressedBytes, expandedBytes }
+  return { totalEntries, compressedBytes, expandedBytes, paths: [...seen] }
 }
 
 const safeHref = (value: string) => {
@@ -331,7 +354,6 @@ const mimeForImagePath = (path: string) => {
       jpeg: "image/jpeg",
       gif: "image/gif",
       webp: "image/webp",
-      svg: "image/svg+xml",
     }[extension ?? ""] ?? "application/octet-stream"
   )
 }
@@ -497,7 +519,7 @@ const parseParagraph = (
     if (
       imageBytes &&
       imageBytes.length <= DOCX_MAX_ENTRY_BYTES &&
-      imageMime !== "image/svg+xml"
+      imageMime !== "application/octet-stream"
     ) {
       const description = blip
         ? selectedInlineElements(paragraph, "docPr")[0]
@@ -805,6 +827,13 @@ export const validateDocxArchive = (
   for (const [path, value] of Object.entries(entries)) {
     if (/^word\/embeddings\/[^/]+\.xlsx$/i.test(path)) {
       validateEmbeddedWorkbook(path, value)
+    } else if (
+      /^word\/embeddings\/[^/]+\.csv$/i.test(path) &&
+      hasZipMagic(value)
+    ) {
+      throw new DocxValidationError(
+        "Macro-enabled and embedded executable Word content is not supported. Save a clean .docx file and try again."
+      )
     }
   }
   const contentTypes = entries["[Content_Types].xml"]
