@@ -1,10 +1,5 @@
-# Minimal fast PR gate proposed under DITTO-843.
-# Runs formatting, lint, and typecheck in a single 2-vCPU Depot job so PRs
-# catch baseline regressions without paying for multiple VM boots or heavy
-# browser/unit-test runners. Keep .depot/workflows/ci.yml.disabled intact
-# until full CI budget or public-repo GitHub Actions (DITTO-2431) is decided.
-
-name: Depot Fast Gate
+# Keep the static PR baseline running while heavier validation is paused.
+name: Fast Gate
 
 on:
   pull_request:
@@ -20,7 +15,7 @@ permissions:
 jobs:
   fast-gate:
     if: ${{ !cancelled() }}
-    runs-on: depot-ubuntu-24.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - name: Checkout
