@@ -180,6 +180,12 @@ export default function ThreadRowMenu(props: {
     }
   }
 
+  // Kobalte selects on keydown. Prevent the browser's following click from
+  // activating the dialog control that receives focus during that same press.
+  const preventDialogKeyClick = (event: KeyboardEvent) => {
+    if (event.key === "Enter" || event.key === " ") event.preventDefault()
+  }
+
   const title = () => props.session.title?.trim() || t(msg("this chat"))
 
   const unarchive = async (restorePinned: boolean): Promise<void> => {
@@ -249,7 +255,7 @@ export default function ThreadRowMenu(props: {
             if (props.keepFocusOnClose?.()) event.preventDefault()
           }}
         >
-          <DropdownMenuItem onClick={rename}>
+          <DropdownMenuItem onSelect={rename} onKeyDown={preventDialogKeyClick}>
             <T>Rename</T>
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => void togglePinned()}>
@@ -262,7 +268,10 @@ export default function ThreadRowMenu(props: {
             disabled={workflow.working()}
             onSelect={() => void makeWorkflow()}
           />
-          <DropdownMenuItem onClick={() => setConfirming(true)}>
+          <DropdownMenuItem
+            onSelect={() => setConfirming(true)}
+            onKeyDown={preventDialogKeyClick}
+          >
             <T>Archive</T>
           </DropdownMenuItem>
         </DropdownMenuContent>
