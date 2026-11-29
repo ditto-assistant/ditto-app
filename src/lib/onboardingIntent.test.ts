@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest"
 import {
   campaignOfDestination,
+  detectBrowserContext,
+  directAcquisitionDestination,
   isGoogleDocsNotionDestination,
   onboardingDestination,
   onboardingSignupPath,
@@ -73,6 +75,8 @@ describe("campaignOfDestination", () => {
         "/onboarding?intent=tell-once&landing=home-xad-05&utm_source=x&utm_medium=paid_social&utm_campaign=nov26_static&utm_content=xad-05"
       )
     ).toEqual({
+      utm_source: "x",
+      utm_medium: "paid_social",
       utm_campaign: "nov26_static",
       utm_content: "xad-05",
       intent: "tell-once",
@@ -93,5 +97,49 @@ describe("campaignOfDestination", () => {
     expect(
       campaignOfDestination("/onboarding?utm_campaign=%3Cscript%3E")
     ).toEqual({})
+  })
+})
+
+describe("directAcquisitionDestination", () => {
+  it("preserves top-level campaign params on /signup as an /onboarding destination", () => {
+    expect(
+      directAcquisitionDestination(
+        new URLSearchParams(
+          "utm_source=x&utm_medium=paid_social&utm_campaign=nov26_static&utm_content=xad-01"
+        )
+      )
+    ).toBe(
+      "/onboarding?utm_source=x&utm_medium=paid_social&utm_campaign=nov26_static&utm_content=xad-01"
+    )
+    expect(directAcquisitionDestination(new URLSearchParams(""))).toBe("")
+    expect(
+      directAcquisitionDestination(new URLSearchParams("email=a@b.com"))
+    ).toBe("")
+  })
+})
+
+describe("detectBrowserContext", () => {
+  it("classifies X in-app WebView, other mobile in-app browsers, and normal browsers", () => {
+    expect(
+      detectBrowserContext(
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/22B83 Twitter for iPhone"
+      )
+    ).toBe("x_in_app")
+    expect(
+      detectBrowserContext(
+        "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36 TwitterAndroid"
+      )
+    ).toBe("x_in_app")
+    expect(
+      detectBrowserContext(
+        "Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148 Instagram 350.0"
+      )
+    ).toBe("in_app")
+    expect(
+      detectBrowserContext(
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0 Safari/537.36"
+      )
+    ).toBe("browser")
+    expect(detectBrowserContext("")).toBe("browser")
   })
 })
