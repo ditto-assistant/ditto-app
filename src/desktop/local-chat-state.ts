@@ -29,11 +29,48 @@ interface ChannelState {
 export const [channels, setChannels] = createSignal<
   Partial<Record<LocalService, ChannelState>>
 >({})
-export const [localSelection, setLocalSelection] =
+const [localSelection, setLocalSelectionRaw] =
   createSignal<LocalSelection | null>(null)
+export { localSelection }
 export const [discordAccountFilter, setDiscordAccountFilter] =
   createSignal<string>("all")
-export const clearLocalSelection = () => setLocalSelection(null)
+export const [pendingAddAccountRequest, setPendingAddAccountRequest] =
+  createSignal<{ service: LocalService; seq: number } | null>(null)
+let addAccountRequestSeq = 0
+export function setLocalSelection(
+  next:
+    | LocalSelection
+    | null
+    | ((prev: LocalSelection | null) => LocalSelection | null)
+): void {
+  const resolved = typeof next === "function" ? next(localSelection()) : next
+  const pending = pendingAddAccountRequest()
+  if (
+    pending &&
+    (!resolved ||
+      resolved.service !== pending.service ||
+      Boolean(resolved.conversation))
+  ) {
+    setPendingAddAccountRequest(null)
+  }
+  setLocalSelectionRaw(resolved)
+}
+export function requestAddLocalAccount(service: LocalService): void {
+  addAccountRequestSeq += 1
+  const current = localSelection()
+  if (current?.service !== service || current.conversation) {
+    setLocalSelectionRaw({ service })
+  }
+  setPendingAddAccountRequest({ service, seq: addAccountRequestSeq })
+}
+export function clearPendingAddAccountRequest(seq: number): void {
+  setPendingAddAccountRequest((current) =>
+    current?.seq === seq ? null : current
+  )
+}
+export const clearLocalSelection = () => {
+  setLocalSelection(null)
+}
 const update = (service: LocalService, value: Partial<ChannelState>) =>
   setChannels((current) => ({
     ...current,
@@ -262,6 +299,7 @@ export function openLocalConversation(
   service: LocalService,
   conversation: LocalConversation
 ): void {
+  setPendingAddAccountRequest(null)
   upsertLocalConversation(service, conversation)
   setLocalSelection({ service, conversation })
   const accountId = resolveConversationAccountId(service, conversation)
