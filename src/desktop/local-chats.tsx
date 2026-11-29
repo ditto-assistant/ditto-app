@@ -988,8 +988,9 @@ export function LocalChatRows(props: {
         ? "Connect your Discord account"
         : "Connect on this Mac"
     }
-    if (connectedAccounts().length > 1) {
-      return `${connectedAccounts().length} accounts connected`
+    const totalCount = connectedAccounts().length + (hasCloudBot() ? 1 : 0)
+    if (totalCount > 1) {
+      return `${totalCount} accounts connected`
     }
     const single = connectedAccounts()[0]?.user ?? state()?.status?.user
     if (
@@ -1743,7 +1744,9 @@ function LocalChatSurfaceInner(props: {
           <strong>
             {selection().conversation?.title || localServiceName(service())}
           </strong>
-          <span class="ditto-local-badge">Local</span>
+          <Show when={service() !== "discord"}>
+            <span class="ditto-local-badge">Local</span>
+          </Show>
         </header>
       </Show>
       <Show
@@ -1874,9 +1877,14 @@ function LocalChatSurfaceInner(props: {
                   type="button"
                   onClick={() => setLocalSelection({ service: "discord" })}
                 >
-                  {connectedAccounts().length > 1 || multiAccountFlag()
-                    ? `Accounts (${connectedAccounts().length})`
-                    : "Account"}
+                  {(() => {
+                    const total =
+                      connectedAccounts().length +
+                      (cloudDiscordBot().connected ? 1 : 0)
+                    return total > 1 || multiAccountFlag()
+                      ? `Accounts (${total})`
+                      : "Account"
+                  })()}
                 </button>
                 <Show when={multiAccountFlag()}>
                   <button

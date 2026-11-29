@@ -102,9 +102,24 @@ export function resolveConversationAccountId(
   return ""
 }
 
+function isNewerSnowflake(candidate?: string, current?: string): boolean {
+  if (!candidate) return false
+  if (!current) return true
+  if (/^\d+$/.test(candidate) && /^\d+$/.test(current)) {
+    if (candidate.length !== current.length)
+      return candidate.length > current.length
+    return candidate > current
+  }
+  return candidate > current
+}
+
 const flights = new Map<LocalService, Promise<void>>()
+const pendingRefreshes = new Set<LocalService>()
 export async function refreshChannel(service: LocalService): Promise<void> {
-  if (flights.has(service)) return flights.get(service)
+  if (flights.has(service)) {
+    pendingRefreshes.add(service)
+    return flights.get(service)
+  }
   const request = (async () => {
     update(service, { loading: true, error: "" })
     try {
@@ -165,30 +180,59 @@ export async function refreshChannel(service: LocalService): Promise<void> {
           rows = await bridge().channelConversations(service)
         }
       }
-      // Preserve an active conversation's optimistic read state while an
-      // earlier directory fetch resolves.
+      // Preserve an active conversation's optimistic read state and any newer
+      // realtime message activity that arrived while this directory fetch was in flight.
+      const latestRows = channels()[service]?.rows ?? []
       const current = localSelection()
       const activeConversation =
         current?.service === service ? current.conversation : undefined
-      const preserveRead = (row: LocalConversation): LocalConversation => {
+      const preserveLiveState = (row: LocalConversation): LocalConversation => {
+        let merged = row
+        const liveRow = latestRows.find((existing) =>
+          sameConversation(existing, row.id, row.accountId)
+        )
+        if (liveRow) {
+          const liveHasNewerMsg = isNewerSnowflake(
+            liveRow.lastMessageId,
+            merged.lastMessageId
+          )
+          const liveTs = Date.parse(liveRow.latestMessageAt || "") || 0
+          const mergedTs = Date.parse(merged.latestMessageAt || "") || 0
+          if (liveHasNewerMsg || liveTs > mergedTs) {
+            merged = {
+              ...merged,
+              ...(liveHasNewerMsg && liveRow.lastMessageId
+                ? { lastMessageId: liveRow.lastMessageId }
+                : {}),
+              ...(liveTs > mergedTs && liveRow.latestMessageAt
+                ? { latestMessageAt: liveRow.latestMessageAt }
+                : {}),
+              ...(liveRow.hasUnread ? { hasUnread: true } : {}),
+              ...(liveRow.mentionCount &&
+              liveRow.mentionCount > (merged.mentionCount ?? 0)
+                ? { mentionCount: liveRow.mentionCount }
+                : {}),
+            }
+          }
+        }
         if (
           !activeConversation ||
           !sameConversation(
-            row,
+            merged,
             activeConversation.id,
             activeConversation.accountId
           ) ||
           activeConversation.hasUnread !== false
         )
-          return row
+          return merged
         if (
           activeConversation.lastReadMessageId &&
-          row.lastMessageId &&
-          row.lastMessageId !== activeConversation.lastReadMessageId
+          merged.lastMessageId &&
+          merged.lastMessageId !== activeConversation.lastReadMessageId
         )
-          return row
+          return merged
         return {
-          ...row,
+          ...merged,
           hasUnread: false,
           mentionCount: 0,
           ...(activeConversation.lastReadMessageId
@@ -196,7 +240,7 @@ export async function refreshChannel(service: LocalService): Promise<void> {
             : {}),
         }
       }
-      const nextRows = rows.map(preserveRead)
+      const nextRows = rows.map(preserveLiveState)
       update(service, {
         rows: nextRows,
         ...(partialError ? { error: partialError } : {}),
@@ -229,7 +273,91 @@ export async function refreshChannel(service: LocalService): Promise<void> {
     await request
   } finally {
     flights.delete(service)
+    if (pendingRefreshes.delete(service)) {
+      void refreshChannel(service)
+    }
   }
+}
+
+export function touchLocalConversationActivity(
+  service: LocalService,
+  conversationId: string,
+  options: {
+    accountId?: string
+    messageId?: string
+    timestamp?: string
+    isSelf?: boolean
+    isViewing?: boolean
+    isMention?: boolean
+    provisionalDM?: {
+      title?: string
+      avatarUrl?: string
+      handle?: string
+    }
+  }
+): boolean {
+  const { accountId, messageId, isSelf, isViewing, isMention, provisionalDM } =
+    options
+  const ts = options.timestamp || new Date().toISOString()
+  let found = false
+  setChannels((current) => {
+    const existing = current[service]
+    if (!existing) return current
+    found = existing.rows.some((r) =>
+      sameConversation(r, conversationId, accountId)
+    )
+    if (!found) {
+      if (service === "discord" && provisionalDM) {
+        const row: LocalConversation = {
+          id: conversationId,
+          ...(accountId ? { accountId } : {}),
+          title: provisionalDM.title || "Direct Message",
+          kind: "direct",
+          ...(provisionalDM.avatarUrl
+            ? { avatarUrl: provisionalDM.avatarUrl }
+            : {}),
+          ...(provisionalDM.handle ? { handle: provisionalDM.handle } : {}),
+          ...(messageId ? { lastMessageId: messageId } : {}),
+          latestMessageAt: ts,
+          hasUnread: isSelf || isViewing ? false : true,
+          mentionCount: !isSelf && !isViewing && isMention ? 1 : 0,
+        }
+        return {
+          ...current,
+          [service]: {
+            ...existing,
+            rows: [row, ...existing.rows],
+          },
+        }
+      }
+      return current
+    }
+    return {
+      ...current,
+      [service]: {
+        ...existing,
+        rows: existing.rows.map((row) =>
+          sameConversation(row, conversationId, accountId)
+            ? {
+                ...row,
+                ...(messageId && isNewerSnowflake(messageId, row.lastMessageId)
+                  ? { lastMessageId: messageId }
+                  : {}),
+                ...(ts ? { latestMessageAt: ts } : {}),
+                mentionCount:
+                  !isSelf && !isViewing && isMention
+                    ? (row.mentionCount ?? 0) + 1
+                    : isSelf || isViewing
+                      ? 0
+                      : row.mentionCount,
+                hasUnread: isSelf || isViewing ? false : true,
+              }
+            : row
+        ),
+      },
+    }
+  })
+  return found
 }
 
 export function upsertLocalConversation(
@@ -355,7 +483,7 @@ export function initializeLocalChannels() {
       clearTimeout(directoryTimers.get(event.service))
       directoryTimers.set(
         event.service,
-        setTimeout(() => void refreshChannel(event.service), 600)
+        setTimeout(() => void refreshChannel(event.service), 200)
       )
       return
     }
@@ -401,6 +529,9 @@ export function initializeLocalChannels() {
       const ts =
         typeof event.data.timestamp === "string" ? event.data.timestamp : ""
       const isSelf = event.data.author?.isSelf === true
+      const isMention = Boolean(
+        event.data?.mentions?.some((mention) => mention.isSelf)
+      )
       const active = localSelection()
       const isViewing =
         active?.service === event.service &&
@@ -411,44 +542,34 @@ export function initializeLocalChannels() {
           eventAccountId || undefined
         ) &&
         !document.hidden
-      setChannels((current) => {
-        const existing = current[event.service]
-        if (!existing) return current
-        const found = existing.rows.some((r) =>
-          sameConversation(r, channelId, eventAccountId || undefined)
-        )
-        if (!found) {
-          // A brand-new DM or channel arrived that isn't in our directory yet.
-          clearTimeout(directoryTimers.get(event.service))
-          directoryTimers.set(
-            event.service,
-            setTimeout(() => void refreshChannel(event.service), 500)
-          )
-          return current
-        }
-        return {
-          ...current,
-          [event.service]: {
-            ...existing,
-            rows: existing.rows.map((row) =>
-              sameConversation(row, channelId, eventAccountId || undefined)
-                ? {
-                    ...row,
-                    ...(msgId ? { lastMessageId: msgId } : {}),
-                    ...(ts ? { latestMessageAt: ts } : {}),
-                    mentionCount:
-                      !isSelf &&
-                      !isViewing &&
-                      event.data?.mentions?.some((mention) => mention.isSelf)
-                        ? (row.mentionCount ?? 0) + 1
-                        : row.mentionCount,
-                    hasUnread: isSelf || isViewing ? false : true,
-                  }
-                : row
-            ),
-          },
-        }
+      const provisionalDM =
+        event.service === "discord" && !event.data.guildId
+          ? {
+              title:
+                (!isSelf
+                  ? event.data.author?.displayName || event.data.author?.handle
+                  : undefined) || "Direct Message",
+              avatarUrl: !isSelf ? event.data.author?.avatarUrl : undefined,
+              handle: !isSelf ? event.data.author?.handle : undefined,
+            }
+          : undefined
+      const found = touchLocalConversationActivity(event.service, channelId, {
+        accountId: eventAccountId || undefined,
+        messageId: msgId,
+        timestamp: ts || undefined,
+        isSelf,
+        isViewing,
+        isMention,
+        provisionalDM,
       })
+      if (!found) {
+        // Enrich provisional DM or newly created channel metadata quickly in the background.
+        clearTimeout(directoryTimers.get(event.service))
+        directoryTimers.set(
+          event.service,
+          setTimeout(() => void refreshChannel(event.service), 150)
+        )
+      }
     }
   })
 }
