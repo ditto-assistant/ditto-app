@@ -244,6 +244,11 @@ export default defineConfig(({ mode }) => ({
                 // download it for every user on install. Runtime-cached below.
                 "assets/katex-*.{js,css}",
                 "assets/math-*.css",
+                // Pay with TAO's chain client (@polkadot/api + util-crypto,
+                // ~1.7 MB) loads only from that Settings card; precaching it
+                // would push it to every user. Runtime-cached below.
+                "assets/polkadotChain-*.js",
+                "assets/util-crypto-*.js",
               ],
               cleanupOutdatedCaches: true,
               // Web push for the installed app: `push` shows FCM messages as
@@ -329,6 +334,15 @@ export default defineConfig(({ mode }) => ({
                   options: {
                     cacheName: "katex",
                     expiration: { maxEntries: 40 },
+                  },
+                },
+                {
+                  // Pay with TAO's lazily loaded chain client (see globIgnores).
+                  urlPattern: /\/assets\/(polkadotChain|util-crypto)-[^/]+\.js$/,
+                  handler: "CacheFirst",
+                  options: {
+                    cacheName: "pay-with-tao",
+                    expiration: { maxEntries: 8 },
                   },
                 },
                 {
@@ -516,8 +530,11 @@ export default defineConfig(({ mode }) => ({
     // dev hooks (component/computation instrumentation) work in the built
     // simulator, exactly as they do under `vite dev`. Performance probes set
     // SIMULATOR_SOLID_BUILD=production to time Solid's production build.
+    // Setting `conditions` replaces Vite's client defaults, so keep "module"
+    // and "browser" from them: packages that publish only browser/node
+    // entries (@polkadot/x-*, used by Pay with TAO) fail to resolve without.
     ...(isSimulator && process.env.SIMULATOR_SOLID_BUILD !== "production"
-      ? { conditions: ["development"] }
+      ? { conditions: ["module", "browser", "development"] }
       : {}),
   },
   publicDir: "public",

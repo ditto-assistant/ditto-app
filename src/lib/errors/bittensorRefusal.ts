@@ -177,6 +177,54 @@ export function bittensorRefusal(
         t(msg("That coldkey is no longer linked")),
         t(msg("Refresh the list to see your current wallet keys."))
       )
+    // Pay with TAO (chainGamma/chainCodec.ts).
+    case "chain_gamma_rpc_untrusted":
+    case "chain_gamma_wrong_chain":
+    case "chain_gamma_unavailable":
+      return verdict(
+        t(msg("Paying with TAO is unavailable right now")),
+        t(msg("Nothing was charged. Try again in a few minutes.")),
+        "retry",
+        true
+      )
+    case "chain_gamma_quote_failed":
+      return verdict(
+        t(msg("Couldn't get a price")),
+        t(msg("Nothing was charged. Check the amount and try again.")),
+        "retry",
+        true
+      )
+    case "chain_gamma_tx_failed":
+    case "chain_gamma_tx_dropped":
+      return verdict(
+        t(msg("The payment didn't go through")),
+        t(
+          msg(
+            "The network refused it, often because the price moved. Check your wallet, then try again."
+          )
+        ),
+        "retry",
+        true
+      )
+    case "chain_gamma_no_deposit":
+      return verdict(
+        t(msg("Nothing left to finish")),
+        t(msg("This payment key has nothing to spend. Refresh to check."))
+      )
+    case "chain_gamma_spend_too_small":
+      return verdict(
+        t(msg("Too little to finish here")),
+        t(
+          msg(
+            "Ditto takes at least $0.10 at a time. Pay a little more to add to it."
+          )
+        )
+      )
+    case "chain_gamma_key_missing":
+      return verdict(
+        t(msg("This payment key isn't in this browser")),
+        t(msg("Finish from the browser or btcli wallet that made the payment."))
+      )
     // Desktop instant start (DITTO-3077): the key on this computer.
     case "bittensor_device_wallet_unavailable":
       return verdict(

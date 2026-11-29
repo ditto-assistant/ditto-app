@@ -402,15 +402,20 @@ export async function finishPastedSignatureSignIn(
   return sessionFrom(await verifyBittensorChallenge({ challengeId, signature }))
 }
 
+/**
+ * Links the key that signed with btcli: a sign-in coldkey ("link") or a
+ * Pay with TAO payment hotkey ("link-deposit-key").
+ */
 export async function finishPastedSignatureLink(
   challengeId: string,
-  pasted: string
+  pasted: string,
+  purpose: "link" | "link-deposit-key" = "link"
 ): Promise<BittensorIdentity | undefined> {
   const signature = parsePastedSignature(pasted)
   if (!signature) throw new PastedSignatureError()
   const result = await verifyBittensorChallenge(
     { challengeId, signature },
-    { purpose: "link" }
+    { purpose }
   )
   return result.identity
 }

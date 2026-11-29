@@ -114,6 +114,11 @@ export const CAPABILITY_OAUTH_CONNECTIONS_UNTIL_REVOKED =
   "oauth_connections_until_revoked"
 
 // GET /api/v5/features → the caller's resolved {key: bool} map.
+// Pay with TAO (DITTO-2803): the Settings → Usage card that mints SN118
+// chain gamma with a wallet and spends it at Ditto for usage credits. The
+// chain-gamma endpoints answer 404 while it is off for the caller.
+export const FLAG_CHAIN_GAMMA_CREDITS = "chain_gamma_credits"
+
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),
 })
