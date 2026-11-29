@@ -177,6 +177,54 @@ describe("auth.heyditto.ai Login", () => {
       vi.unstubAllGlobals()
     }
   })
+
+  it("retries failed status probes automatically with backoff and reveals button if wallet reappears", async () => {
+    vi.useFakeTimers()
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError("offline"))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ enabled: true }), {
+          headers: { "Content-Type": "application/json" },
+        })
+      )
+    vi.stubGlobal("fetch", fetchMock)
+    window.injectedWeb3 = {
+      taostats: { enable: vi.fn(), version: "1.0.0" },
+    } as unknown as NonNullable<Window["injectedWeb3"]>
+    try {
+      const { container } = render(() => <Login page={makePage()} />)
+      const form = container.querySelector<HTMLFormElement>(
+        "form[data-auth-login]"
+      )!
+      const taoButton = container.querySelector<HTMLButtonElement>(
+        "button[data-auth-bittensor]"
+      )!
+      expect(form.dataset.authTaoErrors).toBeTruthy()
+      const stop = wireAuthLoginForm(form)
+
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+      expect(taoButton.hidden).toBe(false)
+
+      delete window.injectedWeb3
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(taoButton.hidden).toBe(true)
+
+      window.injectedWeb3 = {
+        taostats: { enable: vi.fn(), version: "1.0.0" },
+      } as unknown as NonNullable<Window["injectedWeb3"]>
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(taoButton.hidden).toBe(false)
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+      stop()
+    } finally {
+      delete window.injectedWeb3
+      vi.unstubAllGlobals()
+      vi.useRealTimers()
+    }
+  })
 })
 
 describe("auth.heyditto.ai AccountChooser", () => {

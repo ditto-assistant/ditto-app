@@ -67,17 +67,6 @@ export function bittensorSignInSurface(): boolean {
   return !Capacitor.isNativePlatform()
 }
 
-/**
- * Same desktop check as `isDesktopApp()` in @/lib/platform, without making
- * every screen that mounts the button depend on that module.
- */
-export function isBittensorDesktopSurface(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    window.dittoDesktop?.platform === "electron"
-  )
-}
-
 export type WalletSignInResult = { customToken: string; newAccount: boolean }
 
 function sessionFrom(result: {

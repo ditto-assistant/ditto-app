@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { useInjectedBittensorWallets } from "@/hooks/useBittensorSignIn"
 import { msg, T, useT, Var } from "@/i18n"
 import {
   approvalCode,
@@ -33,7 +34,6 @@ import {
   connectWallets,
   connectWalletSource,
   type InjectedWalletInfo,
-  listInjectedWallets,
   shortAddress,
   type WalletAccount,
   walletDisplayName,
@@ -75,12 +75,9 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
   const [address, setAddress] = createSignal("")
   const [pasted, setPasted] = createSignal("")
   const [copied, setCopied] = createSignal(false)
-  const [detectedWallets] = createSignal<InjectedWalletInfo[]>(
-    desktop ? [] : listInjectedWallets()
-  )
-  const [connectingWallet, setConnectingWallet] = createSignal<string | null>(
-    null
-  )
+  const detectedWallets = useInjectedBittensorWallets()
+  const [connectingWallet, setConnectingWallet] =
+    createSignal<InjectedWalletInfo | null>(null)
   // Undefined until the desktop shell answers whether btcli is installed:
   // neither the btcli path nor the no-btcli fallback is chosen before that.
   const [btcli, setBtcli] = createSignal<boolean | undefined>(
@@ -134,7 +131,7 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
 
   const connect = (wallet?: InjectedWalletInfo) =>
     run(async () => {
-      setConnectingWallet(wallet?.name ?? null)
+      setConnectingWallet(wallet ?? null)
       const accounts = wallet
         ? await connectWalletSource(wallet.source)
         : await connectWallets()
@@ -262,7 +259,7 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
                   <Loader2 class="h-4 w-4 animate-spin" />
                 </Show>
                 <Show
-                  when={busy() && connectingWallet()}
+                  when={busy() && connectingWallet()?.name}
                   fallback={
                     <Show
                       when={detectedWallets().length === 1}
@@ -275,7 +272,7 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
                   }
                 >
                   <T>
-                    Connecting to <Var>{connectingWallet()!}</Var>…
+                    Connecting to <Var>{connectingWallet()!.name}</Var>…
                   </T>
                 </Show>
               </Button>
@@ -292,7 +289,10 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
                       onClick={() => void connect(wallet())}
                     >
                       <Show
-                        when={busy() && connectingWallet() === wallet().name}
+                        when={
+                          busy() &&
+                          connectingWallet()?.source === wallet().source
+                        }
                         fallback={
                           <Wallet class="h-4 w-4 shrink-0 text-muted-foreground" />
                         }

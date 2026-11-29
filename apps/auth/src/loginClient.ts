@@ -219,7 +219,10 @@ const identityTranslate = ((text: string) => text) as Parameters<
 
 export { connectWalletSource, shortAddress, walletDisplayName }
 
-export function formatBittensorAuthError(error: unknown): string | undefined {
+export function formatBittensorAuthError(
+  error: unknown,
+  localizedErrors?: Record<string, string>
+): string | undefined {
   const code =
     error &&
     typeof error === "object" &&
@@ -227,6 +230,10 @@ export function formatBittensorAuthError(error: unknown): string | undefined {
     typeof error.code === "string"
       ? error.code
       : undefined
+  if (code && localizedErrors && Object.hasOwn(localizedErrors, code)) {
+    const localized = localizedErrors[code]
+    if (typeof localized === "string" && localized) return localized
+  }
   const verdict = bittensorRefusal(code, identityTranslate)
   return verdict ? `${verdict.title}. ${verdict.message}` : undefined
 }

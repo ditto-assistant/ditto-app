@@ -16,10 +16,10 @@ import { msg, T, useT } from "@/i18n"
 import {
   BITTENSOR_SIGN_IN_FLAG,
   bittensorSignInSurface,
-  isBittensorDesktopSurface,
 } from "@/lib/bittensorSignIn"
 import { shortAddress } from "@/lib/bittensorWallet"
 import { notifyError } from "@/lib/errors"
+import { isDesktopApp } from "@/lib/platform"
 import { queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
 import { useDittoQuery } from "@/lib/useDittoQuery"
@@ -44,7 +44,7 @@ export function WalletKeysSection() {
 
 function WalletKeysCard() {
   const t = useT()
-  const desktop = isBittensorDesktopSurface()
+  const desktop = isDesktopApp()
   const wallets = useInjectedBittensorWallets()
   const client = useQueryClient()
   const identities = useDittoQuery({

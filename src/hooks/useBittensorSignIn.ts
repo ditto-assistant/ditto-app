@@ -1,15 +1,13 @@
 import { type Accessor, createEffect, createSignal, onCleanup } from "solid-js"
 import { type BittensorStatus, fetchBittensorStatus } from "@/api/bittensorAuth"
 import { getAPIBaseURL } from "@/firebaseConfig"
-import {
-  bittensorSignInSurface,
-  isBittensorDesktopSurface,
-} from "@/lib/bittensorSignIn"
+import { bittensorSignInSurface } from "@/lib/bittensorSignIn"
 import {
   type InjectedWalletInfo,
   listInjectedWallets,
   watchInjectedWallets,
 } from "@/lib/bittensorWallet"
+import { isDesktopApp } from "@/lib/platform"
 
 const STATUS_TTL_MS = 60_000
 const OFF: BittensorStatus = { enabled: false, instantStart: false }
@@ -46,7 +44,7 @@ export function bittensorStatus(): Promise<BittensorStatus> {
  * Never calls `enable()`, and stays empty on native mobile and desktop.
  */
 export function useInjectedBittensorWallets(): Accessor<InjectedWalletInfo[]> {
-  const browser = bittensorSignInSurface() && !isBittensorDesktopSurface()
+  const browser = bittensorSignInSurface() && !isDesktopApp()
   const [wallets, setWallets] = createSignal<InjectedWalletInfo[]>(
     browser ? listInjectedWallets() : []
   )
@@ -72,7 +70,7 @@ export function useInjectedBittensorWallets(): Accessor<InjectedWalletInfo[]> {
  */
 export function useBittensorSignInAvailable(): Accessor<boolean> {
   const surface = bittensorSignInSurface()
-  const desktop = isBittensorDesktopSurface()
+  const desktop = isDesktopApp()
   const wallets = useInjectedBittensorWallets()
   const [enabled, setEnabled] = createSignal(false)
   let probed = false

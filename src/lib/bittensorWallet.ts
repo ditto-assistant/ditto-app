@@ -129,7 +129,9 @@ const KNOWN_WALLET_ORDER = [
 /** Friendly label for an `injectedWeb3` extension key. */
 export function walletDisplayName(source: string): string {
   const lower = source.toLowerCase()
-  if (KNOWN_WALLET_NAMES[lower]) return KNOWN_WALLET_NAMES[lower]
+  if (Object.hasOwn(KNOWN_WALLET_NAMES, lower)) {
+    return KNOWN_WALLET_NAMES[lower]!
+  }
   if (lower.startsWith("taostats")) return "Taostats"
   return source
     .replace(/[-_]+/g, " ")
@@ -271,7 +273,9 @@ export async function connectWalletSource(
   source: string
 ): Promise<WalletAccount[]> {
   if (typeof injectedWeb3()[source]?.enable !== "function") {
-    throw new WalletError("no_extension")
+    throw new WalletError(
+      listInjectedWallets().length > 0 ? "connect_failed" : "no_extension"
+    )
   }
   let accounts: WalletAccount[]
   try {
@@ -295,13 +299,19 @@ export async function connectWalletSource(
 export async function connectWallets(
   options: { waitMs?: number; sources?: string[] } = {}
 ): Promise<WalletAccount[]> {
-  const sources =
-    options.sources && options.sources.length > 0
-      ? options.sources.filter(
-          (source) => typeof injectedWeb3()[source]?.enable === "function"
-        )
-      : await injectedWalletSources(options.waitMs)
-  if (sources.length === 0) throw new WalletError("no_extension")
+  const requested = Boolean(options.sources && options.sources.length > 0)
+  const sources = requested
+    ? options.sources!.filter(
+        (source) => typeof injectedWeb3()[source]?.enable === "function"
+      )
+    : await injectedWalletSources(options.waitMs)
+  if (sources.length === 0) {
+    throw new WalletError(
+      requested && listInjectedWallets().length > 0
+        ? "connect_failed"
+        : "no_extension"
+    )
+  }
   const results = await Promise.allSettled(
     sources.map((source) => accountsFromSource(source))
   )

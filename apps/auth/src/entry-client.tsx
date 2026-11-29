@@ -67,6 +67,17 @@ export function wireAuthLoginForm(form: HTMLFormElement): () => void {
       button.disabled = value
     form.setAttribute("aria-busy", String(value))
   }
+  let localizedTaoErrors: Record<string, string> | undefined
+  if (form.dataset.authTaoErrors) {
+    try {
+      const parsed = JSON.parse(form.dataset.authTaoErrors) as unknown
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        localizedTaoErrors = parsed as Record<string, string>
+      }
+    } catch {
+      localizedTaoErrors = undefined
+    }
+  }
   const showError = (error: unknown, walletMessage?: string) => {
     status.textContent = errorMessageFor(form, error, walletMessage)
     status.hidden = false
@@ -82,7 +93,10 @@ export function wireAuthLoginForm(form: HTMLFormElement): () => void {
       client = await import("./loginClient")
       await run(client)
     } catch (error) {
-      showError(error, client?.formatBittensorAuthError(error))
+      showError(
+        error,
+        client?.formatBittensorAuthError(error, localizedTaoErrors)
+      )
     } finally {
       setPending(false)
     }
@@ -149,8 +163,11 @@ export function wireAuthLoginForm(form: HTMLFormElement): () => void {
   const apiURL = form.dataset.authApiUrl || ""
   if (taoButton && taoPanel && apiURL) {
     let detectedWallets: InjectedWalletInfo[] = []
-    let statusSettled = false
+    let statusKnown: "enabled" | "disabled" | null = null
     let probeInFlight = false
+    let retryCount = 0
+    let retryTimer: number | undefined
+    const RETRY_DELAYS_MS = [2000, 4000, 8000]
 
     const closePanel = () => {
       taoPanel.hidden = true
@@ -230,7 +247,10 @@ export function wireAuthLoginForm(form: HTMLFormElement): () => void {
         client = await import("./loginClient")
         accounts = await client.connectWalletSource(source)
       } catch (error) {
-        showError(error, client?.formatBittensorAuthError(error))
+        showError(
+          error,
+          client?.formatBittensorAuthError(error, localizedTaoErrors)
+        )
         return
       } finally {
         setPending(false)
@@ -269,30 +289,65 @@ export function wireAuthLoginForm(form: HTMLFormElement): () => void {
       }
     })
 
+    const clearRetry = () => {
+      if (retryTimer !== undefined) {
+        window.clearTimeout(retryTimer)
+        retryTimer = undefined
+      }
+    }
+
     const probeStatus = () => {
-      if (detectedWallets.length === 0 || statusSettled || probeInFlight) return
+      if (statusKnown === "enabled") {
+        taoButton.hidden = detectedWallets.length === 0
+        return
+      }
+      if (detectedWallets.length === 0 || statusKnown !== null || probeInFlight)
+        return
+      clearRetry()
       probeInFlight = true
       void fetchBittensorEnabled(apiURL)
         .then((outcome) => {
-          if (outcome === "error") return
-          statusSettled = true
-          if (outcome === "enabled" && detectedWallets.length > 0) {
-            taoButton.hidden = false
+          if (outcome === "error") {
+            if (
+              retryCount < RETRY_DELAYS_MS.length &&
+              detectedWallets.length > 0
+            ) {
+              const delay = RETRY_DELAYS_MS[retryCount++]!
+              retryTimer = window.setTimeout(() => {
+                retryTimer = undefined
+                probeStatus()
+              }, delay)
+            }
+            return
           }
+          statusKnown = outcome
+          taoButton.hidden =
+            outcome !== "enabled" || detectedWallets.length === 0
         })
         .finally(() => {
           probeInFlight = false
         })
     }
 
+    const onOnline = () => {
+      retryCount = 0
+      probeStatus()
+    }
+
     const stopWatch = watchInjectedWallets((wallets) => {
       detectedWallets = wallets
+      if (wallets.length === 0) {
+        taoButton.hidden = true
+        clearRetry()
+        return
+      }
       probeStatus()
     })
-    window.addEventListener("online", probeStatus)
+    window.addEventListener("online", onOnline)
     stopWatchingWallets = () => {
       stopWatch()
-      window.removeEventListener("online", probeStatus)
+      clearRetry()
+      window.removeEventListener("online", onOnline)
     }
   }
   return () => stopWatchingWallets?.()

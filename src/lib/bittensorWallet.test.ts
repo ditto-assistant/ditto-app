@@ -308,4 +308,21 @@ describe("bittensorWallet", () => {
       code: "bittensor_wallet_connect_failed",
     })
   })
+
+  it("ignores Object.prototype keys in walletDisplayName and reports stale selection as connect_failed", async () => {
+    expect(walletDisplayName("constructor")).toBe("Constructor")
+    expect(walletDisplayName("toString")).toBe("ToString")
+
+    install({ talisman: extension([{ address: ALICE }]) })
+    await expect(connectWalletSource("taostats")).rejects.toMatchObject({
+      kind: "connect_failed",
+      code: "bittensor_wallet_connect_failed",
+    })
+    await expect(
+      connectWallets({ sources: ["taostats"] })
+    ).rejects.toMatchObject({
+      kind: "connect_failed",
+      code: "bittensor_wallet_connect_failed",
+    })
+  })
 })

@@ -297,6 +297,7 @@ vi.mock("@/lib/googleAuthRedirect", () => ({
 
 vi.mock("@/lib/platform", () => ({
   getPlatformInfo: () => mocks.platform,
+  isDesktopApp: () => mocks.platform.isDesktopApp,
 }))
 
 vi.mock("@/components/ui/TermsOfServiceDialog", () => ({
