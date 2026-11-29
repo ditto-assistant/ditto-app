@@ -191,18 +191,25 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
     ObsidianConnection[]
   >([])
   const [obsidianLoading, setObsidianLoading] = createSignal(false)
+  const [obsidianLoadError, setObsidianLoadError] = createSignal(false)
   let obsidianFetchGeneration = 0
   const refreshObsidianConnections = async () => {
     const gen = ++obsidianFetchGeneration
     if (!obsidianEnabled()) {
       setObsidianConnections([])
+      setObsidianLoadError(false)
       return
     }
     setObsidianLoading(true)
     try {
       const res = await listObsidianConnections()
       if (gen !== obsidianFetchGeneration || !obsidianEnabled()) return
-      if (res.ok) setObsidianConnections(res.ok)
+      if (res.ok) {
+        setObsidianConnections(res.ok)
+        setObsidianLoadError(false)
+      } else {
+        setObsidianLoadError(true)
+      }
     } finally {
       if (gen === obsidianFetchGeneration) setObsidianLoading(false)
     }
@@ -212,6 +219,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
     else {
       obsidianFetchGeneration++
       setObsidianConnections([])
+      setObsidianLoadError(false)
       setObsidianLoading(false)
     }
   })
@@ -413,14 +421,15 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
       })
     if (obsidianEnabled()) {
       const conns = obsidianConnections()
-      const hasError = conns.some(
-        (c) => c.status === "error" || c.status === "needs_reauth"
-      )
+      const hasError =
+        obsidianLoadError() ||
+        conns.some((c) => c.status === "error" || c.status === "needs_reauth")
       apps.push({
         slug: "obsidian",
         name: "Obsidian",
-        description:
-          conns.length > 0
+        description: obsidianLoadError()
+          ? t(msg("Could not check Obsidian cloud connections. Open to retry."))
+          : conns.length > 0
             ? t(msg("{{count}} cloud vault(s) connected"), {
                 count: String(conns.length),
               })

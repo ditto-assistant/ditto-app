@@ -581,8 +581,10 @@ class CapabilityRuntime {
         return result
       }
       case "obsidian.add-vault": {
-        const folder = typeof args[0] === "string" ? path.resolve(args[0]) : ""
-        if (!folder || !fs.existsSync(folder)) throw new Error("Selected vault folder does not exist.")
+        const folder = projectFolder(args[0])
+        if (!folder) {
+          throw new Error("Choose an existing vault folder instead of your home or root directory.")
+        }
         const existing = this.setting(context, "obsidianCustomVaults", [])
         if (!existing.some((v) => v.path === folder)) {
           if (existing.length >= MAX_ROOTS) {

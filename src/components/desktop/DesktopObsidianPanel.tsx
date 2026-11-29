@@ -28,9 +28,19 @@ export default function DesktopObsidianPanel() {
 
   const refresh = async (uid: string) => {
     if (!api?.obsidianStatus) return
-    const res = await api.obsidianStatus(uid)
-    if (auth.user()?.uid !== uid) return
-    if (res.ok) setStatus(res.value)
+    try {
+      const res = await api.obsidianStatus(uid)
+      if (auth.user()?.uid !== uid) return
+      if (res.ok) {
+        setStatus(res.value)
+      } else {
+        setNotice(res.error || t(msg("Could not read local Obsidian status.")))
+      }
+    } catch {
+      if (auth.user()?.uid === uid) {
+        setNotice(t(msg("Could not read local Obsidian status.")))
+      }
+    }
   }
 
   createEffect(
@@ -55,9 +65,17 @@ export default function DesktopObsidianPanel() {
     const uid = auth.user()?.uid
     if (!uid || !api?.obsidianSetEnabled || busy()) return
     setBusy(true)
+    setNotice(null)
     try {
-      await api.obsidianSetEnabled(uid, enabled, status()?.mode)
+      const res = await api.obsidianSetEnabled(uid, enabled, status()?.mode)
       await refresh(uid)
+      if (auth.user()?.uid === uid && !res.ok) {
+        setNotice(res.error || t(msg("Could not update local Obsidian access.")))
+      }
+    } catch {
+      if (auth.user()?.uid === uid) {
+        setNotice(t(msg("Could not update local Obsidian access.")))
+      }
     } finally {
       setBusy(false)
     }
@@ -72,8 +90,12 @@ export default function DesktopObsidianPanel() {
       const res = await api.obsidianInstallCli(uid)
       if (auth.user()?.uid !== uid) return
       if (res.ok) setNotice(res.value.message)
-      else setNotice(t(msg("Could not register the Obsidian CLI.")))
+      else setNotice(res.error || t(msg("Could not register the Obsidian CLI.")))
       await refresh(uid)
+    } catch {
+      if (auth.user()?.uid === uid) {
+        setNotice(t(msg("Could not register the Obsidian CLI.")))
+      }
     } finally {
       setBusy(false)
     }
@@ -83,9 +105,17 @@ export default function DesktopObsidianPanel() {
     const uid = auth.user()?.uid
     if (!uid || !api?.obsidianChooseVault || busy()) return
     setBusy(true)
+    setNotice(null)
     try {
-      await api.obsidianChooseVault(uid)
+      const res = await api.obsidianChooseVault(uid)
       await refresh(uid)
+      if (auth.user()?.uid === uid && !res.ok) {
+        setNotice(res.error || t(msg("Could not add that Obsidian vault.")))
+      }
+    } catch {
+      if (auth.user()?.uid === uid) {
+        setNotice(t(msg("Could not add that Obsidian vault.")))
+      }
     } finally {
       setBusy(false)
     }
@@ -95,9 +125,17 @@ export default function DesktopObsidianPanel() {
     const uid = auth.user()?.uid
     if (!uid || !api?.obsidianRemoveVault || busy()) return
     setBusy(true)
+    setNotice(null)
     try {
-      await api.obsidianRemoveVault(uid, vaultId)
+      const res = await api.obsidianRemoveVault(uid, vaultId)
       await refresh(uid)
+      if (auth.user()?.uid === uid && !res.ok) {
+        setNotice(res.error || t(msg("Could not remove that Obsidian vault.")))
+      }
+    } catch {
+      if (auth.user()?.uid === uid) {
+        setNotice(t(msg("Could not remove that Obsidian vault.")))
+      }
     } finally {
       setBusy(false)
     }

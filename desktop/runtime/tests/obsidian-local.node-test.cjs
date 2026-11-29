@@ -91,4 +91,41 @@ test("LocalObsidian discovers vaults from obsidian.json and executes core MCP ac
   ])
   const afterConcurrent = await obs.callTool("read_note", { path: "Concurrent.md" })
   assert.equal(afterConcurrent.content, "- [x] one\n- [x] two\n")
+
+  // Round 2 regressions:
+  // 1) Falsy property values (0, false) are preserved.
+  await obs.callTool("properties", { action: "set", path: "Projects/Alpha.md", name: "count", value: 0 })
+  assert.equal((await obs.callTool("properties", { action: "read", path: "Projects/Alpha.md", name: "count" })).value, "0")
+  await obs.callTool("properties", { action: "set", path: "Projects/Alpha.md", name: "published", value: false })
+  assert.equal((await obs.callTool("properties", { action: "read", path: "Projects/Alpha.md", name: "published" })).value, "false")
+
+  // 2) Backslash folder filters work in search and random read_note.
+  await obs.callTool("write_note", { path: "Journal/2026/Entry.md", content: "needle-backslash" })
+  const bsSearch = await obs.callTool("search", { query: "needle-backslash", path: "Journal\\2026" })
+  assert.equal(bsSearch.total, 1)
+  const bsRand = await obs.callTool("read_note", { random: true, folder: "Journal\\2026" })
+  assert.equal(bsRand.path, "Journal/2026/Entry.md")
+
+  // 3) Unique notes never collide when called repeatedly on the same day.
+  const u1 = await obs.callTool("write_note", { unique: true, content: "u1" })
+  const u2 = await obs.callTool("write_note", { unique: true, content: "u2" })
+  assert.notEqual(u1.path, u2.path)
+
+  // 4) Ambiguous basename lookup rejects instead of silently picking a note.
+  await obs.callTool("write_note", { path: "Dir1/Dup.md", content: "d1" })
+  await obs.callTool("write_note", { path: "Dir2/Dup.md", content: "d2" })
+  await assert.rejects(() => obs.callTool("read_note", { file: "Dup" }), /ambiguous/i)
+
+  // 5) Symlink pointing outside the vault cannot be written through.
+  const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-obsidian-outside-"))
+  t.after(() => fs.rmSync(outsideDir, { recursive: true, force: true }))
+  fs.symlinkSync(outsideDir, path.join(vaultDir, "escape-link"))
+  await assert.rejects(
+    () => obs.callTool("write_note", { path: "escape-link/pwn.md", content: "nope" }),
+    /symlink|escapes/i
+  )
+
+  // 6) Oversized file is rejected before read_note loads it into memory.
+  fs.writeFileSync(path.join(vaultDir, "Huge.md"), "x".repeat(130 * 1024))
+  await assert.rejects(() => obs.callTool("read_note", { path: "Huge.md" }), /exceeding/i)
 })

@@ -42,6 +42,7 @@ const RENDERER_METHODS = new Set([
   "obsidian.status",
   "obsidian.set-enabled",
   "obsidian.install-cli",
+  "obsidian.choose-vault",
   "obsidian.remove-vault",
   "obsidian.link",
   "obsidian.unlink",

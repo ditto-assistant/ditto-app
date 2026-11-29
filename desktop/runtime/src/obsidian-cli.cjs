@@ -3,10 +3,14 @@ const fsp = require("node:fs/promises")
 const os = require("node:os")
 const path = require("node:path")
 const { spawn } = require("node:child_process")
+const { StringDecoder } = require("node:string_decoder")
 
 const CLI_TIMEOUT_MS = 15000
 const MAX_OUTPUT_BYTES = 120 * 1024
-const MAX_SEARCH_FILES = 2000
+const MAX_READ_FILE_BYTES = 120 * 1024
+const MAX_CONTEXT_SEARCH_BYTES = 96 * 1024
+const MAX_SEARCH_FILES = 10000
+const CLI_PATH_PARAM_KEYS = new Set(["path", "file", "folder", "to", "from", "template"])
 
 // Safe allowlist for the raw `obsidian_cli` tool. Never allows arbitrary JS
 // execution (`eval`, `dev:cdp`, `dev:debug`, `plugin:install`, etc.).
@@ -171,8 +175,10 @@ function runBinary(binary, args, { cwd, timeoutMs = CLI_TIMEOUT_MS } = {}) {
     let stdout = ""
     let stderr = ""
     let truncated = false
-    const onData = (isErr) => (chunk) => {
-      const text = chunk.toString("utf8")
+    const outDecoder = new StringDecoder("utf8")
+    const errDecoder = new StringDecoder("utf8")
+    const appendText = (isErr, text) => {
+      if (!text) return
       if (isErr) {
         if (stderr.length < MAX_OUTPUT_BYTES) stderr += text.slice(0, MAX_OUTPUT_BYTES - stderr.length)
       } else {
@@ -182,8 +188,8 @@ function runBinary(binary, args, { cwd, timeoutMs = CLI_TIMEOUT_MS } = {}) {
         }
       }
     }
-    child.stdout.on("data", onData(false))
-    child.stderr.on("data", onData(true))
+    child.stdout.on("data", (chunk) => appendText(false, outDecoder.write(chunk)))
+    child.stderr.on("data", (chunk) => appendText(true, errDecoder.write(chunk)))
     const timer = setTimeout(() => {
       child.kill("SIGTERM")
       setTimeout(() => child.kill("SIGKILL"), 2000).unref()
@@ -195,6 +201,8 @@ function runBinary(binary, args, { cwd, timeoutMs = CLI_TIMEOUT_MS } = {}) {
     })
     child.on("close", (code) => {
       clearTimeout(timer)
+      appendText(false, outDecoder.end())
+      appendText(true, errDecoder.end())
       if (code !== 0) {
         reject(new Error((stderr || stdout || `Obsidian CLI exited with code ${code}`).trim().slice(0, 600)))
         return
@@ -293,6 +301,21 @@ function isProtectedVaultPath(clean) {
   return first === ".obsidian" || first === ".trash" || first === ".git"
 }
 
+function isContainedPath(root, target) {
+  const rel = path.relative(root, target)
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel))
+}
+
+function deepestExistingAncestor(targetPath) {
+  let current = targetPath
+  while (!fs.existsSync(current)) {
+    const parent = path.dirname(current)
+    if (parent === current) break
+    current = parent
+  }
+  return current
+}
+
 function resolveInsideVault(vaultRoot, relPath, { allowConfig = false } = {}) {
   const clean = sanitizeRelPath(relPath)
   if (!allowConfig && isProtectedVaultPath(clean)) {
@@ -300,8 +323,20 @@ function resolveInsideVault(vaultRoot, relPath, { allowConfig = false } = {}) {
   }
   const root = path.resolve(vaultRoot)
   const full = path.resolve(root, clean)
-  if (full !== root && !full.startsWith(root + path.sep)) {
+  if (!isContainedPath(root, full)) {
     throw new Error("Path escapes vault root.")
+  }
+  // Verify the real path of the target (or its deepest existing ancestor) stays
+  // inside the vault's real root so symlinks cannot escape the vault.
+  if (fs.existsSync(root)) {
+    const realRoot = fs.realpathSync(root)
+    const ancestor = deepestExistingAncestor(full)
+    if (fs.existsSync(ancestor)) {
+      const realAncestor = fs.realpathSync(ancestor)
+      if (!isContainedPath(realRoot, realAncestor)) {
+        throw new Error("Symlink path escapes vault root.")
+      }
+    }
   }
   return { clean, full }
 }
@@ -312,7 +347,6 @@ async function walkVault(vaultRoot, { includeHidden = false } = {}) {
   const root = path.resolve(vaultRoot)
 
   async function visit(dir, prefix) {
-    if (files.length >= MAX_SEARCH_FILES) return
     let entries
     try {
       entries = await fsp.readdir(dir, { withFileTypes: true })
@@ -330,6 +364,11 @@ async function walkVault(vaultRoot, { includeHidden = false } = {}) {
         folders.push(rel)
         await visit(full, rel)
       } else if (entry.isFile()) {
+        if (files.length >= MAX_SEARCH_FILES) {
+          throw new Error(
+            `Vault exceeds the ${MAX_SEARCH_FILES}-file local scan limit; specify an exact path or use the Obsidian CLI.`
+          )
+        }
         try {
           const st = await fsp.stat(full)
           files.push({
@@ -349,6 +388,13 @@ async function walkVault(vaultRoot, { includeHidden = false } = {}) {
   files.sort((a, b) => a.path.localeCompare(b.path))
   folders.sort()
   return { files, folders }
+}
+
+function normalizeFolderFilter(raw) {
+  return String(raw || "")
+    .trim()
+    .replaceAll("\\", "/")
+    .replace(/^\/|\/$/g, "")
 }
 
 function resolveVaultFile(files, exactPath, fileName) {
@@ -374,7 +420,13 @@ function resolveVaultFile(files, exactPath, fileName) {
     return base === target || baseNoExt === target
   })
   if (matches.length === 0) throw new Error(`File not found: ${fileName}`)
-  matches.sort((a, b) => a.path.length - b.path.length || a.path.localeCompare(b.path))
+  if (matches.length > 1) {
+    const sample = matches
+      .slice(0, 5)
+      .map((m) => m.path)
+      .join(", ")
+    throw new Error(`Ambiguous note name "${fileName}" matches multiple files (${sample}); specify an exact path.`)
+  }
   return matches[0]
 }
 
@@ -647,7 +699,14 @@ class LocalObsidian {
     if (args.params && typeof args.params === "object" && !Array.isArray(args.params)) {
       for (const [k, v] of Object.entries(args.params)) {
         if (!/^[a-zA-Z0-9_-]+$/.test(k)) throw new Error(`Invalid CLI parameter name: ${k}`)
-        cliArgs.push(`${k}=${String(v)}`)
+        let val = String(v)
+        if (CLI_PATH_PARAM_KEYS.has(k.toLowerCase()) && val.trim() !== "") {
+          val = sanitizeRelPath(val)
+          if (isProtectedVaultPath(val)) {
+            throw new Error("Access to .obsidian, .trash, or .git paths is not allowed.")
+          }
+        }
+        cliArgs.push(`${k}=${val}`)
       }
     }
     if (Array.isArray(args.flags)) {
@@ -719,7 +778,7 @@ class LocalObsidian {
         return { name: vault.name, files: files.length, folders: folders.length, size_bytes: totalSize, adapter: "local" }
       }
       case "list_files": {
-        const folderFilter = String(args.folder || "").trim().replaceAll("\\", "/").replace(/^\/|\/$/g, "")
+        const folderFilter = normalizeFolderFilter(args.folder)
         if (args.kind === "folders") {
           const list = folderFilter ? folders.filter((d) => d.startsWith(`${folderFilter}/`)) : folders
           return args.total_only ? { total: list.length } : { total: list.length, folders: list }
@@ -737,7 +796,7 @@ class LocalObsidian {
       case "read_note": {
         let target
         if (args.random) {
-          const folderFilter = String(args.folder || "").trim().replace(/^\/|\/$/g, "")
+          const folderFilter = normalizeFolderFilter(args.folder)
           const md = files.filter(
             (f) => f.path.toLowerCase().endsWith(".md") && (!folderFilter || f.path.startsWith(`${folderFilter}/`))
           )
@@ -745,6 +804,11 @@ class LocalObsidian {
           target = md[Math.floor(Math.random() * md.length)]
         } else {
           target = resolveVaultFile(files, args.path, args.file)
+        }
+        if (target.size > MAX_READ_FILE_BYTES) {
+          throw new Error(
+            `File ${target.path} is ${target.size} bytes, exceeding the ${MAX_READ_FILE_BYTES}-byte local read limit.`
+          )
         }
         const content = await readText(target.path)
         return {
@@ -759,6 +823,7 @@ class LocalObsidian {
       }
       case "write_note": {
         let targetRel = String(args.path || "").trim()
+        const isGeneratedUnique = Boolean(args.unique && !targetRel)
         if (!targetRel) {
           let base = String(args.name || "").trim() || (args.unique ? formatDateYMD().replaceAll("-", "") : "Untitled")
           if (!base.toLowerCase().endsWith(".md")) base += ".md"
@@ -766,7 +831,19 @@ class LocalObsidian {
         } else if (!path.posix.basename(targetRel).includes(".")) {
           targetRel += ".md"
         }
-        const { clean, full } = resolveInsideVault(vault.path, targetRel)
+        let resolved = resolveInsideVault(vault.path, targetRel)
+        if (isGeneratedUnique && fs.existsSync(resolved.full)) {
+          const ext = path.posix.extname(resolved.clean)
+          const stem = ext ? resolved.clean.slice(0, -ext.length) : resolved.clean
+          for (let i = 1; i <= 1000; i++) {
+            const candidate = resolveInsideVault(vault.path, `${stem}-${i}${ext}`)
+            if (!fs.existsSync(candidate.full)) {
+              resolved = candidate
+              break
+            }
+          }
+        }
+        const { clean, full } = resolved
         if (!args.overwrite && fs.existsSync(full)) {
           throw new Error(`File already exists: ${clean} (pass overwrite=true to replace)`)
         }
@@ -840,7 +917,16 @@ class LocalObsidian {
           const dst = resolveInsideVault(vault.path, dstRel)
           if (src.full === dst.full) return { from: src.clean, to: dst.clean, changed: false }
           if (fs.existsSync(dst.full)) {
-            throw new Error(`Destination already exists: ${dst.clean}`)
+            let sameFile = false
+            try {
+              const [srcSt, dstSt] = await Promise.all([fsp.stat(src.full), fsp.stat(dst.full)])
+              sameFile = srcSt.dev === dstSt.dev && srcSt.ino === dstSt.ino
+            } catch {
+              sameFile = false
+            }
+            if (!sameFile) {
+              throw new Error(`Destination already exists: ${dst.clean}`)
+            }
           }
           await fsp.mkdir(path.dirname(dst.full), { recursive: true })
           await fsp.rename(src.full, dst.full)
@@ -867,11 +953,14 @@ class LocalObsidian {
         const query = String(args.query || "").trim()
         if (!query) throw new Error("Search query is required.")
         const limit = Math.min(Math.max(Number(args.limit) || 50, 1), 200)
-        const folderFilter = String(args.path || "").trim().replace(/^\/|\/$/g, "")
+        const maxMatches = limit * 4
+        const folderFilter = normalizeFolderFilter(args.path)
         const needle = args.case_sensitive ? query : query.toLowerCase()
         const matchedFiles = []
         const matches = []
-        for (const f of files) {
+        let matchBytes = 0
+        let truncated = false
+        outerSearch: for (const f of files) {
           if (matchedFiles.length >= limit) break
           if (!f.path.toLowerCase().endsWith(".md")) continue
           if (folderFilter && !f.path.startsWith(`${folderFilter}/`)) continue
@@ -884,13 +973,20 @@ class LocalObsidian {
             for (let i = 0; i < lines.length; i++) {
               const cmp = args.case_sensitive ? lines[i] : lines[i].toLowerCase()
               if (cmp.includes(needle)) {
-                matches.push({ path: f.path, line: i + 1, text: lines[i].trim().slice(0, 300) })
+                const entry = { path: f.path, line: i + 1, text: lines[i].trim().slice(0, 300) }
+                const entryBytes = Buffer.byteLength(JSON.stringify(entry), "utf8") + 2
+                if (matches.length >= maxMatches || matchBytes + entryBytes > MAX_CONTEXT_SEARCH_BYTES) {
+                  truncated = true
+                  break outerSearch
+                }
+                matches.push(entry)
+                matchBytes += entryBytes
               }
             }
           }
         }
         return args.context
-          ? { query, total: matchedFiles.length, files: matchedFiles, matches }
+          ? { query, total: matchedFiles.length, files: matchedFiles, matches, ...(truncated ? { truncated: true } : {}) }
           : { query, total: matchedFiles.length, files: matchedFiles }
       }
       case "tags": {
@@ -955,8 +1051,9 @@ class LocalObsidian {
           return { path: target.path, name: args.name, exists: Object.hasOwn(props, args.name), value: props[args.name] }
         }
         if (action === "set") {
-          await writeText(target.path, setFrontmatterProp(content, String(args.name || ""), String(args.value || "")))
-          return { path: target.path, name: args.name, value: args.value, updated: true }
+          const rawVal = args.value == null ? "" : String(args.value)
+          await writeText(target.path, setFrontmatterProp(content, String(args.name || ""), rawVal))
+          return { path: target.path, name: args.name, value: rawVal, updated: true }
         }
         if (action === "remove") {
           await writeText(target.path, removeFrontmatterProp(content, String(args.name || "")))

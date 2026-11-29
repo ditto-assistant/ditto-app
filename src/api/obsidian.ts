@@ -2,7 +2,7 @@ import { z } from "zod"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import type { Result } from "@/types/common"
 
-export const ObsidianConnectionSchema = z.object({
+export const ObsidianConnectionSchema = z.looseObject({
   id: z.string(),
   vaultId: z.string(),
   vaultName: z.string(),
@@ -18,14 +18,14 @@ export const ObsidianConnectionSchema = z.object({
 })
 export type ObsidianConnection = z.infer<typeof ObsidianConnectionSchema>
 
-const ObsidianConnectionsListSchema = z.object({
+const ObsidianConnectionsListSchema = z.looseObject({
   connections: z
     .array(ObsidianConnectionSchema)
     .nullable()
     .transform((v) => v ?? []),
 })
 
-export const ObsidianAuthVaultOptionSchema = z.object({
+export const ObsidianAuthVaultOptionSchema = z.looseObject({
   id: z.string(),
   name: z.string(),
   region: z.string().optional().default(""),
@@ -36,7 +36,7 @@ export const ObsidianAuthVaultOptionSchema = z.object({
 })
 export type ObsidianAuthVaultOption = z.infer<typeof ObsidianAuthVaultOptionSchema>
 
-export const ObsidianAuthResultSchema = z.object({
+export const ObsidianAuthResultSchema = z.looseObject({
   mfaRequired: z.boolean().optional().default(false),
   sessionToken: z.string().optional().default(""),
   accountName: z.string().optional().default(""),
@@ -49,11 +49,11 @@ export const ObsidianAuthResultSchema = z.object({
 })
 export type ObsidianAuthResult = z.infer<typeof ObsidianAuthResultSchema>
 
-const ObsidianConnectionResponseSchema = z.object({
+const ObsidianConnectionResponseSchema = z.looseObject({
   connection: ObsidianConnectionSchema,
 })
 
-const ObsidianDeleteResponseSchema = z.object({
+const ObsidianDeleteResponseSchema = z.looseObject({
   deleted: z.boolean(),
 })
 

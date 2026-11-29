@@ -134,6 +134,7 @@ export const ObsidianAppDialog: Component<ObsidianAppDialogProps> = (props) => {
   const handleSignIn = async (e: Event) => {
     e.preventDefault()
     if (cloudBusy()) return
+    const startUid = auth.user()?.uid
     setCloudBusy(true)
     setCloudError(null)
     setCloudNotice(null)
@@ -143,6 +144,7 @@ export const ObsidianAppDialog: Component<ObsidianAppDialogProps> = (props) => {
         password: password(),
         mfa: mfaCode().trim(),
       })
+      if (auth.user()?.uid !== startUid) return
       if (res.err) {
         setCloudError(toUserFacingError(res.err).message)
         return
@@ -159,6 +161,7 @@ export const ObsidianAppDialog: Component<ObsidianAppDialogProps> = (props) => {
       setAccountEmail(res.ok.accountEmail || email().trim())
       setRemoteVaults(res.ok.vaults)
       setSelectedVaultId(res.ok.vaults[0]?.id ?? "")
+      setVaultPassword("")
       setStep("vault")
     } finally {
       setCloudBusy(false)
@@ -168,6 +171,7 @@ export const ObsidianAppDialog: Component<ObsidianAppDialogProps> = (props) => {
   const handleConnectVault = async (e: Event) => {
     e.preventDefault()
     if (cloudBusy() || !selectedVaultId()) return
+    const startUid = auth.user()?.uid
     setCloudBusy(true)
     setCloudError(null)
     setCloudNotice(null)
@@ -177,6 +181,7 @@ export const ObsidianAppDialog: Component<ObsidianAppDialogProps> = (props) => {
         vaultId: selectedVaultId(),
         vaultPassword: vaultPassword(),
       })
+      if (auth.user()?.uid !== startUid) return
       if (res.err) {
         setCloudError(toUserFacingError(res.err).message)
         return
@@ -268,8 +273,15 @@ export const ObsidianAppDialog: Component<ObsidianAppDialogProps> = (props) => {
     setLocalBusy(true)
     setLocalError(null)
     try {
-      await desktopApi.obsidianChooseVault(uid)
+      const res = await desktopApi.obsidianChooseVault(uid)
       await refreshLocal()
+      if (auth.user()?.uid === uid && !res.ok) {
+        setLocalError(res.error || t(msg("Could not add that Obsidian vault.")))
+      }
+    } catch {
+      if (auth.user()?.uid === uid) {
+        setLocalError(t(msg("Could not add that Obsidian vault.")))
+      }
     } finally {
       setLocalBusy(false)
     }
@@ -279,9 +291,17 @@ export const ObsidianAppDialog: Component<ObsidianAppDialogProps> = (props) => {
     const uid = auth.user()?.uid
     if (!uid || !desktopApi?.obsidianRemoveVault || localBusy()) return
     setLocalBusy(true)
+    setLocalError(null)
     try {
-      await desktopApi.obsidianRemoveVault(uid, vaultId)
+      const res = await desktopApi.obsidianRemoveVault(uid, vaultId)
       await refreshLocal()
+      if (auth.user()?.uid === uid && !res.ok) {
+        setLocalError(res.error || t(msg("Could not remove that Obsidian vault.")))
+      }
+    } catch {
+      if (auth.user()?.uid === uid) {
+        setLocalError(t(msg("Could not remove that Obsidian vault.")))
+      }
     } finally {
       setLocalBusy(false)
     }
@@ -503,7 +523,10 @@ export const ObsidianAppDialog: Component<ObsidianAppDialogProps> = (props) => {
                   id="obsidian-vault-select"
                   class="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
                   value={selectedVaultId()}
-                  onChange={(e) => setSelectedVaultId(e.currentTarget.value)}
+                  onChange={(e) => {
+                    setSelectedVaultId(e.currentTarget.value)
+                    setVaultPassword("")
+                  }}
                 >
                   <For each={remoteVaults()}>
                     {(v) => (
