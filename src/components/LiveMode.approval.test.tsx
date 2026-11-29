@@ -25,11 +25,6 @@ const mocks = vi.hoisted(() => ({
   stopLiveMode: vi.fn(),
 }))
 
-vi.mock("@/components/LiveModeFace", () => ({ default: () => null }))
-vi.mock("@/components/live/LiveModeDock", () => ({
-  useLiveAgentLabel: () => () => "Codex",
-}))
-vi.mock("@/components/VideoPreview", () => ({ default: () => null }))
 vi.mock("@/contexts/LiveModeContext", () => ({
   useLiveMode: () => ({
     isActive: () => true,
@@ -42,31 +37,30 @@ vi.mock("@/contexts/LiveModeContext", () => ({
     callControlNotice: () => mocks.callControlNoticeAccessor?.() ?? false,
     transcriptMayBeIncomplete: () =>
       mocks.transcriptNoticeAccessor?.() ?? mocks.transcriptMayBeIncomplete,
-    activeToolCall: () => null,
     pendingApproval: () => mocks.pendingApproval,
     approvalResolution: () => mocks.approvalResolution,
     respondToApproval: mocks.respondToApproval,
-    amplitude: () => 0,
-    speechAmplitude: () => 0,
+    stopLiveMode: mocks.stopLiveMode,
     isMuted: () => false,
-    toggleMute: vi.fn(),
+    amplitude: () => 0,
+    callStartedAt: () => null,
     cameraOn: () => false,
     cameraBusy: () => false,
     cameraAvailable: () => true,
     cameras: () => [],
     selectedCameraId: () => "",
-    selectCamera: vi.fn(),
-    flipCamera: vi.fn(),
-    toggleCamera: vi.fn(),
     getVideoElement: () => null,
-    // These suites cover the full-screen view; the orb is LiveModeDock.
-    liveView: () => "expanded",
-    setLiveView: vi.fn(),
-    stopLiveMode: mocks.stopLiveMode,
   }),
 }))
 
+vi.mock("@/components/live/LiveModeDock", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/live/LiveModeDock")>()),
+  useLiveAgentLabel: () => () => "Codex",
+  useLiveCallElapsed: () => () => null,
+}))
+
 import LiveMode from "./LiveMode"
+import { PixelLiveControls } from "./chat/PixelLiveControls"
 
 describe("LiveMode feedback approval UI", () => {
   beforeEach(() => {
@@ -89,7 +83,7 @@ describe("LiveMode feedback approval UI", () => {
   it("renders one translated denied-end notice without suggesting recovery or replacing normal controls", () => {
     const [notice, setNotice] = createSignal(false)
     mocks.callControlNoticeAccessor = notice
-    render(() => <LiveMode />)
+    render(() => <PixelLiveControls />)
     const copy =
       "Call is still active. You can ask a new question or end the call."
     expect(screen.queryByText(copy)).toBeNull()
@@ -162,7 +156,7 @@ describe("LiveMode feedback approval UI", () => {
         [unmute, setUnmute] = createSignal(false)
       mocks.recoveryNoticeAccessor = notice
       mocks.recoveryUnmuteAccessor = unmute
-      render(() => <LiveMode />)
+      render(() => (mode === "live" ? <PixelLiveControls /> : <LiveMode />))
       setNotice(true)
       flush()
       const copy =
@@ -217,7 +211,7 @@ describe("LiveMode feedback approval UI", () => {
       mocks.mode = mode
       const [notice, setNotice] = createSignal(false)
       mocks.transcriptNoticeAccessor = notice
-      render(() => <LiveMode />)
+      render(() => (mode === "live" ? <PixelLiveControls /> : <LiveMode />))
       const copy =
         "Your call can continue, but some speech may be missing from the transcript."
       expect(screen.queryByText(copy)).toBeNull()

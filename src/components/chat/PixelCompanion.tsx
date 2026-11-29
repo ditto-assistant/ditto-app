@@ -20,7 +20,7 @@ import {
   releasePixelStage,
 } from "@/lib/pixelStage"
 import type { PixelShape } from "@/components/shell/PixelAvatar"
-import type { LiveModeFaceState } from "@/components/LiveModeFace"
+import type { LiveModeState } from "@/contexts/LiveModeContext"
 import { pixelLiveHostRef } from "@/lib/pixelLiveHost"
 import { computePixelRenderVals } from "./pixelEngine"
 import "./PixelCompanion.css"
@@ -98,11 +98,11 @@ export interface PixelCompanionProps {
    * The state of a minimized live call whose controls sit beside Pixel, or
    * null with no call there. Pixel stands fully up and acts out the call.
    */
-  liveState?: LiveModeFaceState | null
+  liveState?: LiveModeState | null
 }
 
 /** Pixel's mood for each live call state. */
-function liveMood(state: LiveModeFaceState): ChatEmoteMood {
+function liveMood(state: LiveModeState): ChatEmoteMood {
   switch (state) {
     case "speaking":
       return "chatty"

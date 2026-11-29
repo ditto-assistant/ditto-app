@@ -35430,10 +35430,6 @@
       "hash": "6947171fb748ac63",
       "source": "Exciting New Models"
     },
-    "Expand live mode": {
-      "hash": "93e7b7067042f60c",
-      "source": "Expand live mode"
-    },
     "Expand the file editor to fill the screen from the Files sidebar header. The left navigation stays visible for easy switching.": {
       "hash": "f7eb5b5efac3e17e",
       "source": "Expand the file editor to fill the screen from the Files sidebar header. The left navigation stays visible for easy switching."
@@ -36597,10 +36593,6 @@
     "Messages from Home reach the right chat": {
       "hash": "d94f31fa77b90954",
       "source": "Messages from Home reach the right chat"
-    },
-    "Minimize live mode": {
-      "hash": "395610c01f1fc40e",
-      "source": "Minimize live mode"
     },
     "Minimum monthly limit: {0}, so one refill has room for applicable tax.": {
       "hash": "d040df071ccc7e68",
@@ -37873,10 +37865,6 @@
     "Show fewer apps": {
       "hash": "2e416d183d3a52a6",
       "source": "Show fewer apps"
-    },
-    "Show live mode": {
-      "hash": "13bc358f644c76cb",
-      "source": "Show live mode"
     },
     "Show who voted": {
       "hash": "2c1b07e51057d30a",
@@ -53933,6 +53921,14 @@
     "Your recovery kit was replaced, but the new code wasn't shown. Replace your recovery kit again from that account to get a new code.": {
       "hash": "52ff33db173ab59f",
       "source": "Your recovery kit was replaced, but the new code wasn't shown. Replace your recovery kit again from that account to get a new code."
+    },
+    "Back to chat with {{agent}}": {
+      "hash": "49460aa95f8c1073",
+      "source": "Back to chat with {{agent}}"
+    },
+    "Live mode with {{agent}}": {
+      "hash": "b8c0a675683611e7",
+      "source": "Live mode with {{agent}}"
     }
   }
 }

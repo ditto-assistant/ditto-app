@@ -3714,24 +3714,21 @@ export default function SendMessage(props: SendMessageProps) {
   let compactAttachAction: (() => void) | undefined
   const compactMobileComposer = () =>
     !isDesktopViewport() && !codeChromeActive()
-  // A minimized call's dock already mutes, reopens and ends it, so while the
-  // orb is on screen we avoid duplicating Live and dictation controls inside
-  // the composer (DITTO-3042). Send takes the slot so texting during a call
-  // stays possible.
+  // When the call has its own controls, Send takes the place of the
+  // composer’s Live and dictation buttons so texting stays available.
   const liveDockView = useLiveDockView()
   const liveDockOwnsVoice = () =>
     !codeChromeActive() && liveDockView() !== "none"
   const showDictationButton = () =>
     !codeChromeActive() && hasAudioInput() && !liveDockOwnsVoice()
   // Multipurpose primary action button: when the draft is empty and idle, it
-  // renders LiveModeButton ("Start live mode" when idle, or "Show live mode" to
-  // return to an active call/meeting when no minimized orb owns voice per
-  // DITTO-3042); when busy and empty it renders Stop; the moment text or an
-  // attachment is added (or an edit or blocked state is active), it becomes
-  // Send.
+  // renders LiveModeButton when the call controls are absent. When busy and
+  // empty it renders Stop. Text, attachments, edits, and blocked states
+  // switch the button to Send.
   const showComposerLiveAction = () =>
     !codeChromeActive() &&
     !liveDockOwnsVoice() &&
+    !(liveMode.isActive() && liveMode.mode() === "meeting") &&
     hasAudioInput() &&
     composerDraftState() === "empty" &&
     composerTurnState() === "idle" &&

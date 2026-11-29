@@ -1,4 +1,4 @@
-/* A minimized live call's controls: the chat composer grows upward into a
+/* A live call's controls: the chat composer grows upward into a
    call strip that Pixel rises out of. The strip spans the composer's full
    width, matches its 26px radius and border, and the composer squares its
    own top corners while the strip is there, so composer and strip read as
@@ -113,29 +113,21 @@ html:is(.dark, :not(.dark))
   background: transparent;
   color: inherit;
   text-align: left;
-  cursor: pointer;
-  transition: background-color 140ms ease;
   font-size: 13px;
   font-weight: 600;
   line-height: 18px;
   white-space: nowrap;
 }
 
-.pixel-live-status:hover {
-  background: color-mix(in oklch, var(--ditto-ink, black) 7%, transparent);
-}
-
-.pixel-live-status:focus-visible {
-  outline: 2px solid var(--pixel-live-tint);
-  outline-offset: 2px;
-}
-
-.pixel-live-expand-glyph {
-  width: 14px;
-  height: 14px;
-  flex: none;
-  margin-left: auto;
-  color: var(--ditto-muted, var(--muted-foreground));
+.pixel-live-notice {
+  width: fit-content;
+  max-width: 80%;
+  margin: 0 8px 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--pixel-live-line);
+  border-radius: 14px;
+  background: var(--pixel-live-surface);
+  font-size: 13px;
 }
 
 .pixel-live-state {
@@ -210,14 +202,6 @@ html:is(.dark, :not(.dark))
     var(--status-danger, var(--destructive)) 16%,
     transparent
   );
-}
-
-/* Phones: the whole status line is the tap target, so the expand glyph
-   goes first; every status label then fits at 375px. */
-@media (max-width: 399px) {
-  .pixel-live-expand-glyph {
-    display: none;
-  }
 }
 
 /* Narrow phones: drop the timer before squeezing the controls. */
