@@ -413,6 +413,18 @@ function consumeSimulatorWalletChallenge(
 
 export const simulatorVaultWallet = () => vault.wallet
 
+const recordFailedUnlock = () => {
+  vault.accessLog = [
+    {
+      at: nowIso(),
+      secretName: VAULT_SENTINEL,
+      surface: VAULT_SENTINEL,
+      outcome: "failed_unlock",
+    },
+    ...vault.accessLog,
+  ]
+}
+
 export function simulatorVerifyWalletProof(proof?: {
   challengeId?: string
   signature?: string
@@ -439,6 +451,7 @@ export function simulatorVerifyWalletProof(proof?: {
     "vault-unlock"
   )
   if (consumed.err) {
+    recordFailedUnlock()
     const body = consumed.err.body as {
       code?: string
       message?: string
@@ -455,6 +468,7 @@ export function simulatorVerifyWalletProof(proof?: {
     !sameWalletKey(consumed.ok.address, vault.wallet.address) ||
     consumed.ok.cryptoType !== vault.wallet.cryptoType
   ) {
+    recordFailedUnlock()
     return {
       ok: false,
       status: 403,
@@ -553,15 +567,7 @@ const checkPassphrase = (passphrase: string) => {
     )
   if (!passphrase) return failure(400, "passphrase is required")
   if (vault.passphrase === null || vault.passphrase === passphrase) return null
-  vault.accessLog = [
-    {
-      at: nowIso(),
-      secretName: VAULT_SENTINEL,
-      surface: VAULT_SENTINEL,
-      outcome: "failed_unlock",
-    },
-    ...vault.accessLog,
-  ]
+  recordFailedUnlock()
   return reply(
     {
       message: "incorrect secrets passphrase",

@@ -459,6 +459,15 @@ describe("simulator wallet vault challenge expiry and passphrase isolation", () 
     if (!expired.ok) {
       expect(expired.code).toBe("bittensor_challenge_expired")
     }
+    const accessLog = await simFetchDittoAPI(
+      "/api/v5/secrets/access-log",
+      z.object({
+        entries: z.array(z.object({ outcome: z.string() })),
+      })
+    )
+    expect(
+      accessLog.ok?.entries.some((e) => e.outcome === "failed_unlock")
+    ).toBe(true)
 
     // Fresh challenge succeeds on graph encryption enable.
     const freshChallenge = createSimulatorWalletChallenge({

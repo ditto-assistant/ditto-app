@@ -244,20 +244,30 @@ const UnlockLoginPanel: Component<{ result: BrowserLoginResult }> = (props) => {
           </p>
           <p class="mt-1 text-xs text-muted-foreground">
             <Show
-              when={walletOnly()}
+              when={keyring.isSuccess}
               fallback={
                 <T>
-                  Enter your vault passphrase to let Ditto type it into the page
-                  for this chat. The password never reaches the model or the
-                  transcript.
+                  Unlock your vault to let Ditto type it into the page for this
+                  chat. The password never reaches the model or the transcript.
                 </T>
               }
             >
-              <T>
-                Sign with your TAO wallet to let Ditto type it into the page for
-                this chat. The password never reaches the model or the
-                transcript.
-              </T>
+              <Show
+                when={walletOnly()}
+                fallback={
+                  <T>
+                    Enter your vault passphrase to let Ditto type it into the
+                    page for this chat. The password never reaches the model or
+                    the transcript.
+                  </T>
+                }
+              >
+                <T>
+                  Sign with your TAO wallet to let Ditto type it into the page
+                  for this chat. The password never reaches the model or the
+                  transcript.
+                </T>
+              </Show>
             </Show>
           </p>
           <Show
@@ -270,52 +280,84 @@ const UnlockLoginPanel: Component<{ result: BrowserLoginResult }> = (props) => {
             }
           >
             <Show
-              when={walletOnly() ? vaultWallet() : null}
+              when={keyring.isSuccess}
               fallback={
-                <form
-                  class="mt-3 flex flex-wrap items-center gap-2"
-                  onSubmit={unlock}
+                <Show
+                  when={keyring.isError}
+                  fallback={
+                    <p class="mt-3 flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <Loader2
+                        size={14}
+                        class="animate-spin"
+                        aria-hidden="true"
+                      />
+                      <T>Checking vault…</T>
+                    </p>
+                  }
                 >
-                  <label for={inputId} class="sr-only">
-                    <T>Vault passphrase</T>
-                  </label>
-                  <Input
-                    id={inputId}
-                    type="password"
-                    autocomplete="current-password"
-                    class="h-9 min-w-0 flex-1"
-                    placeholder={t(msg("Vault passphrase"))}
-                    value={passphrase()}
-                    onInput={(e) => setPassphrase(e.currentTarget.value)}
-                  />
-                  <Button
-                    type="submit"
-                    size="sm"
-                    disabled={!passphrase() || state() === "running"}
-                  >
-                    <Show
-                      when={state() !== "running"}
-                      fallback={<Loader2 size={14} class="animate-spin" />}
+                  <div class="mt-3 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                    <span>
+                      <T>Couldn't check your vault unlock method.</T>
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void keyring.refetch()}
                     >
-                      <LockOpen size={14} aria-hidden="true" /> <T>Unlock</T>
-                    </Show>
-                  </Button>
-                </form>
+                      <T>Retry</T>
+                    </Button>
+                  </div>
+                </Show>
               }
             >
-              {(wallet) => (
-                <div class="mt-3">
-                  <WalletUnlockPrompt
-                    address={wallet().address}
-                    cryptoType={wallet().cryptoType}
-                    mode={wallet().mode}
-                    actionLabel={t(msg("Sign with TAO wallet to unlock"))}
-                    pending={state() === "running"}
-                    onProof={(walletProof) => performUnlock({ walletProof })}
-                    testIdPrefix="browser-login-wallet"
-                  />
-                </div>
-              )}
+              <Show
+                when={walletOnly() ? vaultWallet() : null}
+                fallback={
+                  <form
+                    class="mt-3 flex flex-wrap items-center gap-2"
+                    onSubmit={unlock}
+                  >
+                    <label for={inputId} class="sr-only">
+                      <T>Vault passphrase</T>
+                    </label>
+                    <Input
+                      id={inputId}
+                      type="password"
+                      autocomplete="current-password"
+                      class="h-9 min-w-0 flex-1"
+                      placeholder={t(msg("Vault passphrase"))}
+                      value={passphrase()}
+                      onInput={(e) => setPassphrase(e.currentTarget.value)}
+                    />
+                    <Button
+                      type="submit"
+                      size="sm"
+                      disabled={!passphrase() || state() === "running"}
+                    >
+                      <Show
+                        when={state() !== "running"}
+                        fallback={<Loader2 size={14} class="animate-spin" />}
+                      >
+                        <LockOpen size={14} aria-hidden="true" /> <T>Unlock</T>
+                      </Show>
+                    </Button>
+                  </form>
+                }
+              >
+                {(wallet) => (
+                  <div class="mt-3">
+                    <WalletUnlockPrompt
+                      address={wallet().address}
+                      cryptoType={wallet().cryptoType}
+                      mode={wallet().mode}
+                      actionLabel={t(msg("Sign with TAO wallet to unlock"))}
+                      pending={state() === "running"}
+                      onProof={(walletProof) => performUnlock({ walletProof })}
+                      testIdPrefix="browser-login-wallet"
+                    />
+                  </div>
+                )}
+              </Show>
             </Show>
           </Show>
         </div>

@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
       }
     | undefined,
   keyringError: false,
+  keyringRefetch: vi.fn(),
   grants: [] as unknown[],
   requestSettings: vi.fn(),
 }))
@@ -35,6 +36,7 @@ vi.mock("@/hooks/useSecrets", () => ({
     isSuccess: mocks.keyring !== undefined,
     isError: mocks.keyringError,
     data: mocks.keyring,
+    refetch: mocks.keyringRefetch,
   }),
   useSecretGrants: () => ({ isSuccess: true, data: { grants: mocks.grants } }),
   usePutBrowserLogin: () => ({ isPending: false, mutate: vi.fn() }),
@@ -382,5 +384,25 @@ describe("BrowserLoginCard", () => {
       scope: "work",
       names: ["EXAMPLE_LOGIN"],
     })
+  })
+
+  it("does not show the passphrase form while the keyring is still loading", () => {
+    mocks.keyring = undefined
+    mocks.keyringError = false
+    renderCard(unlockResult)
+    expect(screen.queryByLabelText("Vault passphrase")).toBeNull()
+    expect(screen.queryByTestId("browser-login-wallet-sign")).toBeNull()
+    expect(screen.getByText(/checking vault/i)).toBeTruthy()
+  })
+
+  it("offers a retry control instead of a passphrase form when the keyring query fails", () => {
+    mocks.keyring = undefined
+    mocks.keyringError = true
+    mocks.keyringRefetch.mockClear()
+    renderCard(unlockResult)
+    expect(screen.queryByLabelText("Vault passphrase")).toBeNull()
+    expect(screen.queryByTestId("browser-login-wallet-sign")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: /retry/i }))
+    expect(mocks.keyringRefetch).toHaveBeenCalledTimes(1)
   })
 })
