@@ -12,6 +12,7 @@ import { setNotificationScope } from "@/components/notifications/notificationLis
 import { openURLForCurrentPlatform } from "@/lib/desktop"
 import { notifyError } from "@/lib/errors/notifyError"
 import { watchOAuthCompletion } from "@/lib/oauthCompletionWatch"
+import { toast } from "@/lib/toast"
 import {
   ChatAccountConnectionCard,
   type ConnectorAccountAction,
@@ -194,9 +195,39 @@ describe("chat MCP sign-in", () => {
     expect(window.open).not.toHaveBeenCalled()
   })
 
+  it.each([
+    'javascript:window.opener.location="https://attacker.invalid"',
+    "data:text/html,owned-unsafe-fixture",
+    "http://provider.example/authorize",
+  ])("refuses the web authorization URL %s without navigating", async (url) => {
+    vi.stubGlobal("dittoDesktop", undefined)
+    const refused = vi.spyOn(toast, "error").mockReturnValue("owned-refusal")
+    const popup = {
+      opener: window,
+      closed: false,
+      location: { href: "about:blank" },
+      close: vi.fn(),
+    }
+    vi.mocked(window.open).mockReturnValue(popup as unknown as Window)
+    vi.mocked(startMCPServerOAuth).mockResolvedValue({
+      ok: { authorization_url: url },
+    })
+    render(() => <ChatAccountConnectionCard action={card()} />)
+    fireEvent.click(button())
+    await waitFor(() => expect(popup.close).toHaveBeenCalledOnce())
+    expect(popup.location.href).toBe("about:blank")
+    expect(popup.opener).toBeNull()
+    expect(refused).toHaveBeenCalledOnce()
+    expect(notifyError).not.toHaveBeenCalled()
+    expect(watchOAuthCompletion).not.toHaveBeenCalled()
+    expect(startMCPServerOAuth).toHaveBeenCalledExactlyOnceWith(serverId)
+    expect(button()).toBeEnabled()
+  })
+
   it("retains the web popup and starts OAuth only for its own server", async () => {
     vi.stubGlobal("dittoDesktop", undefined)
     const popup = {
+      opener: window,
       closed: false,
       location: { href: "about:blank" },
       close: vi.fn(),
@@ -209,6 +240,7 @@ describe("chat MCP sign-in", () => {
         "https://provider.example/authorize?state=owned#consent"
       )
     )
+    expect(popup.opener).toBeNull()
     expect(startMCPServerOAuth).toHaveBeenCalledExactlyOnceWith(serverId)
     expect(openURLForCurrentPlatform).not.toHaveBeenCalled()
     expect(watchOAuthCompletion).toHaveBeenCalledOnce()

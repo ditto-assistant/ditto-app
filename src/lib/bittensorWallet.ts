@@ -6,8 +6,10 @@
  *
  * This speaks the injected-web3 interface directly rather than loading
  * `@polkadot/extension-dapp`. Sign-in needs two calls, `enable(origin)` and
- * `signer.signRaw` over raw bytes, never a transaction, so the library's
- * keyring, WASM crypto and chain metadata would be dead weight in the bundle.
+ * `signer.signRaw` over raw bytes, so the library's keyring, WASM crypto and
+ * chain metadata would be dead weight in the bundle. Pay with TAO also needs
+ * the extension's `signer.signPayload` for one transaction; that signer is
+ * handed to `@polkadot/api`, which only the payment card loads, lazily.
  * Nothing here reads, stores or exports a key: the extension signs and hands
  * back a signature.
  */
@@ -39,6 +41,24 @@ type InjectedAccount = {
 
 type SignRawPayload = { address: string; data: string; type: "bytes" }
 
+/**
+ * The extrinsic payload `@polkadot/api` asks a signer to sign
+ * (SignerPayloadJSON). Typed loosely here so this module does not import the
+ * library; the payment adapter passes it through untouched.
+ */
+export type WalletSignerPayload = { address: string } & Record<string, unknown>
+
+export type WalletSignerResult = {
+  id: number
+  signature: string
+  signedTransaction?: string
+}
+
+/** What `@polkadot/api` calls to sign a transaction with an extension. */
+export type WalletTransactionSigner = {
+  signPayload(payload: WalletSignerPayload): Promise<WalletSignerResult>
+}
+
 type Injected = {
   accounts: { get(anyType?: boolean): Promise<InjectedAccount[]> }
   /** Some extensions list accounts but inject no signer at all. */
@@ -46,6 +66,11 @@ type Injected = {
     signRaw?(
       payload: SignRawPayload
     ): Promise<{ id?: number; signature: string }>
+    signPayload?(payload: WalletSignerPayload): Promise<{
+      id?: number
+      signature: string
+      signedTransaction?: string
+    }>
   }
 }
 
@@ -394,6 +419,47 @@ export async function signWithWallet(
       : null
   if (!signature) throw new WalletError("bad_signature")
   return signature
+}
+
+let nextSignerRequest = 1
+
+/**
+ * A transaction signer for one wallet account, for `@polkadot/api`'s
+ * `signAndSend(address, { signer })`. The wallet shows the person the call
+ * and asks them to approve it. Refuses to sign for any other address, and
+ * turns a decline into `WalletError("rejected")` like signRaw does.
+ */
+export async function walletTransactionSigner(
+  account: WalletAccount
+): Promise<WalletTransactionSigner> {
+  const injected = await enable(account.source)
+  const signPayload = injected.signer?.signPayload
+  if (typeof signPayload !== "function") {
+    throw new WalletError("unsupported")
+  }
+  return {
+    async signPayload(payload) {
+      if (!sameWalletKey(payload.address, account.address)) {
+        throw new WalletError("unsupported")
+      }
+      let result: Awaited<ReturnType<typeof signPayload>>
+      try {
+        result = await signPayload.call(injected.signer, payload)
+      } catch {
+        throw new WalletError("rejected")
+      }
+      if (typeof result?.signature !== "string" || !result.signature) {
+        throw new WalletError("bad_signature")
+      }
+      return {
+        id: typeof result.id === "number" ? result.id : nextSignerRequest++,
+        signature: result.signature,
+        ...(result.signedTransaction
+          ? { signedTransaction: result.signedTransaction }
+          : {}),
+      }
+    },
+  }
 }
 
 const BASE58_ALPHABET =

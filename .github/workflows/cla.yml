@@ -3,7 +3,7 @@ name: Contributor License Agreement
 on:
   pull_request_target:
     branches: [main]
-    types: [opened, reopened, synchronize, edited]
+    types: [opened, reopened, synchronize, edited, ready_for_review]
   issue_comment:
     types: [created, edited, deleted]
   workflow_dispatch:
@@ -29,6 +29,10 @@ jobs:
        (github.event.comment.body == 'I agree to the Ditto Contributor License Agreement (v1).' ||
         github.event.changes.body.from == 'I agree to the Ditto Contributor License Agreement (v1).'))
     runs-on: ubuntu-latest
+    env:
+      # GitHub user IDs for current internal contributors whose organization
+      # membership is private. Keep this in sync with organization membership.
+      CLA_INTERNAL_MEMBER_IDS: ${{ secrets.CLA_INTERNAL_MEMBER_IDS }}
     steps:
       # The status is written to the pull request's head using only GitHub API data.
       - uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
@@ -54,7 +58,11 @@ jobs:
             const isInternal = author != null && ["MEMBER", "OWNER"].includes(pull.author_association);
             const isTrustedBot = author?.type === "Bot" && trustedBots.has(author.login);
 
-            let accepted = isInternal || isTrustedBot;
+            const isReleasePublisher = author?.type === "Bot" && author.id === 316714704 &&
+              pull.head.repo?.full_name === pull.base.repo.full_name &&
+              pull.head.ref.startsWith("release-notes/");
+
+            let accepted = isInternal || isTrustedBot || isReleasePublisher;
             if (author && !accepted) {
               for await (const page of github.paginate.iterator(github.rest.issues.listComments, {
                 ...repo, issue_number: pullNumber, per_page: 100,
@@ -65,6 +73,29 @@ jobs:
                   accepted = true;
                   break;
                 }
+              }
+            }
+
+            // A public PR can report a private organization member as a
+            // contributor. For those known internal IDs, check that the
+            // author still has write access to this repository.
+            if (author?.type === "User" && !accepted) {
+              let internalIds = [];
+              try {
+                const ids = JSON.parse(process.env.CLA_INTERNAL_MEMBER_IDS || "[]");
+                if (!Array.isArray(ids) || !ids.every(id => Number.isSafeInteger(id) && id > 0)) {
+                  throw new Error("Expected an array of GitHub user IDs.");
+                }
+                internalIds = ids;
+              } catch {
+                core.warning("Invalid CLA_INTERNAL_MEMBER_IDS configuration. The private-member exemption was skipped.");
+              }
+
+              if (internalIds.includes(author.id)) {
+                const { data: access } = await github.rest.repos.getCollaboratorPermissionLevel({
+                  ...repo, username: author.login,
+                });
+                accepted = ["admin", "maintain", "write"].includes(access.permission);
               }
             }
 

@@ -14,8 +14,16 @@ import { getErrorMessage, hasErrorStatus } from "@/types/errors"
 import { notifyError } from "@/lib/errors"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import { closeConnectionWindow } from "@/lib/connectionWindow"
+import {
+  openSignInPopup,
+  requireSafeAuthorizationURL,
+  UnsafeAuthorizationURLError,
+} from "@/lib/oauthNavigation"
 
 export const NATIVE_APPS_QUERY_KEY = "native-apps"
+
+/** Same-origin channel a finished sign-in window uses to wake its tab. */
+export const NATIVE_APP_CALLBACK_CHANNEL = "ditto-native-app-callback"
 
 export function useNativeApps(enabled: Accessor<boolean> = () => true) {
   const { user } = useAuth()
@@ -238,28 +246,50 @@ export function useConnectNativeApp() {
     }, 120_000)
     if (candidate.id) void check(candidate)
   }
-  const onMessage = (event: MessageEvent) => {
-    const candidate = attempt
+  // Wakes the live attempt for appId. It only ever triggers an authenticated
+  // receipt check or an authoritative directory refresh, never an optimistic
+  // account, so a wake from any same-origin source is safe.
+  const wake = (candidate: Attempt | undefined, appId: unknown) => {
     if (
       !candidate ||
       !candidate.ready ||
       !current(candidate) ||
-      event.origin !== new URL(getAPIBaseURL(), window.location.href).origin ||
-      event.source !== candidate.popup ||
-      event.data?.type !== "ditto-connected-app-oauth" ||
-      event.data?.appId !== candidate.appId
+      appId !== candidate.appId
     )
       return
     if (candidate.id) void check(candidate)
     else {
       // Compatibility for connectors that have not adopted attempt receipts.
-      // This wakes an authoritative directory refresh, never an optimistic account.
       forget()
       refresh()
       settle = setTimeout(refresh, 2500)
     }
   }
+  const onMessage = (event: MessageEvent) => {
+    const candidate = attempt
+    if (
+      !candidate ||
+      event.origin !== new URL(getAPIBaseURL(), window.location.href).origin ||
+      event.source !== candidate.popup ||
+      event.data?.type !== "ditto-connected-app-oauth"
+    )
+      return
+    wake(candidate, event.data?.appId)
+  }
   window.addEventListener("message", onMessage)
+  // The sign-in window has no opener (DITTO-3203, and a provider's COOP cuts
+  // it anyway), so a postMessage callback cannot reach this tab. The generic
+  // callback lands back on Ditto's own origin in that window, and
+  // completeNativeAppCallback announces it here instead. Same-origin only.
+  const callbackChannel =
+    typeof BroadcastChannel === "undefined"
+      ? undefined
+      : new BroadcastChannel(NATIVE_APP_CALLBACK_CHANNEL)
+  if (callbackChannel)
+    callbackChannel.onmessage = (event: MessageEvent) => {
+      if (event.data?.type !== "ditto-connected-app-oauth") return
+      wake(attempt, event.data?.appId)
+    }
   createEffect(
     () => user()?.uid ?? "",
     (uid) => {
@@ -270,6 +300,7 @@ export function useConnectNativeApp() {
   onCleanup(() => {
     cleanup()
     window.removeEventListener("message", onMessage)
+    callbackChannel?.close()
   })
 
   const connect = async (
@@ -299,7 +330,7 @@ export function useConnectNativeApp() {
     forget()
     clearTimeout(settle)
     settle = undefined
-    popup = window.open("", "_blank", "popup,width=560,height=760")
+    popup = openSignInPopup("popup,width=560,height=760")
     if (!popup) {
       toast.error(t(msg("Allow pop-ups to connect this app.")))
       return
@@ -339,14 +370,24 @@ export function useConnectNativeApp() {
       candidate.request = undefined
       candidate.id = result.attemptId
       candidate.ready = true
-      candidate.popup.location.href = result.authorizationUrl
+      candidate.popup.location.href = requireSafeAuthorizationURL(
+        result.authorizationUrl
+      )
       start(candidate)
     } catch (error) {
       if (!current(candidate)) return
       closePopup(candidate.popup)
       popup = null
       forget()
-      toast.error(getErrorMessage(error))
+      toast.error(
+        error instanceof UnsafeAuthorizationURLError
+          ? t(
+              msg(
+                "This server's sign-in page isn't a secure https address, so Ditto didn't open it."
+              )
+            )
+          : getErrorMessage(error)
+      )
     }
   }
   return { connect, busyApp, checkApp, isChecking, isConnecting }
@@ -357,9 +398,16 @@ export function useConnectNativeApp() {
 export function completeNativeAppCallback() {
   const url = new URL(window.location.href)
   if (url.searchParams.get("native_connection") !== "complete") return
+  const appId = url.searchParams.get("native_app")
   url.searchParams.delete("native_connection")
   url.searchParams.delete("native_app")
   window.history.replaceState(null, "", url)
+  // Wake the waiting tab without window.opener, which this window lacks.
+  if (appId && typeof BroadcastChannel !== "undefined") {
+    const channel = new BroadcastChannel(NATIVE_APP_CALLBACK_CHANNEL)
+    channel.postMessage({ type: "ditto-connected-app-oauth", appId })
+    channel.close()
+  }
   // Not `if (window.opener)`: the provider's sign-in page usually severs the
   // opener (see closeConnectionWindow), which left this window open.
   closeConnectionWindow()
