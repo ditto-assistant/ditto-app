@@ -119,7 +119,7 @@ def main():
         owner = json.loads(base64.b64decode(payload["content"]))["provider"]
         if owner not in ("github", "depot", "paused"):
             raise ValueError("Unknown preview owner")
-        if owner != "depot":
+        if owner != os.environ.get("PREVIEW_CLEANUP_PROVIDER", "depot"):
             if sys.argv[1] == "discover":
                 with open(os.environ["GITHUB_OUTPUT"], "a") as output:
                     output.write("previews=[]\n")

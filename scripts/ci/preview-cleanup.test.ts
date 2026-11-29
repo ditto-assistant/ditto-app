@@ -190,6 +190,44 @@ test("only a Depot receipt for this exact close suppresses duplicate work", asyn
   )
 })
 
+test("GitHub cleanup uses the same lock and rejects forged close receipts", async () => {
+  const workflow = Bun.YAML.parse(
+    readFileSync(
+      new URL("../../.github/workflows/preview-cleanup.yml", import.meta.url),
+      "utf8"
+    )
+  ) as any
+  assert.equal(workflow.env.PREVIEW_CLEANUP_PROVIDER, "github")
+  assert.match(
+    workflow.jobs.discover.if,
+    /head.repo.full_name == github.repository/
+  )
+  assert.equal(
+    workflow.jobs.cleanup.concurrency.group,
+    "frontend-preview-${{ matrix.pr }}"
+  )
+  assert.equal(workflow.jobs.cleanup["runs-on"], "ubuntu-24.04")
+  const previous = process.env.PREVIEW_CLEANUP_PROVIDER
+  process.env.PREVIEW_CLEANUP_PROVIDER = "github"
+  try {
+    const body = `<!-- github-preview-cleanup-v1 -->\n${sha} ${pr.closed_at}\n\nDone`
+    assert.ok(
+      await eligibleCleanupPR(123, fixture({}, "github", true, [{ body }]).api)
+    )
+    assert.equal(
+      await eligibleCleanupPR(
+        123,
+        fixture({}, "github", true, [{ body, user: { id: 41898282 } }]).api
+      ),
+      null
+    )
+    assert.equal(await eligibleCleanupPR(123, fixture({}, "depot").api), null)
+  } finally {
+    if (previous === undefined) delete process.env.PREVIEW_CLEANUP_PROVIDER
+    else process.env.PREVIEW_CLEANUP_PROVIDER = previous
+  }
+})
+
 test("cleanup uses trusted default-branch code and shares the deployment lock", () => {
   const workflow = Bun.YAML.parse(
     readFileSync(

@@ -123,7 +123,10 @@ for (const kind of ["backend", "backroom"]) {
   })
   test(`${kind}: non-main dispatch fails without relay permissions`, () => {
     const reject = read("github", kind).jobs["reject-non-main"]
-    assert.equal(reject.if, "github.ref != 'refs/heads/main'")
+    assert.equal(
+      reject.if,
+      "github.event_name != 'pull_request' && github.ref != 'refs/heads/main'"
+    )
     assert.deepEqual(reject.permissions, {})
     assert.equal(reject.steps.length, 1)
     const result = spawnSync("bash", ["-c", reject.steps[0].run], {
@@ -144,6 +147,30 @@ for (const kind of ["backend", "backroom"]) {
       await assert.rejects(forward(kind, { ...env, BACKEND_BRANCH: "" }))
     else await assert.rejects(forward(kind, { ...env, BACKROOM_SHA: "bad" }))
   })
+  test(`${kind}: GitHub keeps the dispatch contract and grants OIDC only to main provisioning`, () => {
+    const workflow = read("github", kind)
+    assert.deepEqual(workflow.on.repository_dispatch.types, [`${kind}-preview`])
+    assert.equal(
+      workflow.on.workflow_dispatch.inputs[`${kind}_pr`].required,
+      true
+    )
+    assert.match(
+      workflow.jobs.preview.if,
+      /provider == 'github'.*github.ref == 'refs\/heads\/main'/
+    )
+    assert.equal(workflow.jobs.preview.permissions["id-token"], "write")
+    assert.equal(workflow.jobs.preview["runs-on"], "ubuntu-24.04")
+    assert.equal(workflow.jobs.test.permissions["id-token"], undefined)
+    assert.equal(
+      workflow.jobs.relay.if,
+      "needs.route.outputs.provider == 'depot'"
+    )
+    assert.match(
+      workflow.jobs.preview.steps[1].uses,
+      /^tailscale\/github-action@[0-9a-f]{40}/
+    )
+  })
+
   test(`${kind}: one ingress forwards to one Depot listener without checking out code`, () => {
     const relay = read("github", kind)
     const depot = read("depot", kind)
@@ -152,12 +179,13 @@ for (const kind of ["backend", "backroom"]) {
       `${kind}-preview-depot`,
     ])
     assert.equal(depot.on.workflow_dispatch, undefined)
-    assert.equal(relay.jobs.relay.if, "github.ref == 'refs/heads/main'")
+    assert.match(relay.jobs.route.if, /github.ref == 'refs\/heads\/main'/)
+    assert.equal(relay.jobs.relay.if, "needs.route.outputs.provider == 'depot'")
     assert.deepEqual(relay.permissions, {})
     assert.deepEqual(relay.jobs.relay.permissions, { contents: "write" })
     assert.equal(relay.jobs.relay.steps.length, 1)
     assert.match(relay.jobs.relay.steps[0].uses, /^actions\/github-script@/)
-    assert.equal(JSON.stringify(relay).includes("secrets."), false)
+    assert.equal(JSON.stringify(relay.jobs.relay).includes("secrets."), false)
     assert.ok(
       depot.concurrency.group.includes("github.event.pull_request.number")
     )

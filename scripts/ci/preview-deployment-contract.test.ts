@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert"
-import { existsSync, readFileSync } from "node:fs"
+import { readFileSync } from "node:fs"
 import test from "node:test"
 
 type Step = {
@@ -59,13 +59,15 @@ test("shared-session QA uses the controller-validated companion backlink", () =>
 async function resolveOwner(
   content: unknown,
   status?: number,
-  labels: string[] = []
+  labels: string[] = [],
+  canary?: string
 ) {
   const calls: unknown[] = []
   const fn = new Function(
     "github",
     "context",
     "core",
+    "process",
     `return (async () => { ${routeScript(workflows.depot)} })()`
   )
   const result = await fn(
@@ -92,12 +94,13 @@ async function resolveOwner(
       repo: { owner: "ditto-assistant", repo: "ditto-app" },
       payload: {
         repository: { default_branch: "trusted-default" },
-        pull_request: { labels: labels.map((name) => ({ name })) },
+        pull_request: { number: 42, labels: labels.map((name) => ({ name })) },
       },
       ref: "untrusted-pr",
       sha: "untrusted-head",
     },
-    { info: () => {} }
+    { info: () => {} },
+    { env: { APP_PREVIEW_CANARY_PR: canary } }
   )
   assert.deepEqual(calls, [
     {
@@ -110,26 +113,39 @@ async function resolveOwner(
   return result
 }
 
-test("Depot owns previews without a GitHub Actions routing workflow", () => {
-  assert.equal(
-    existsSync(
-      new URL(
-        "../../.github/workflows/firebase-hosting-pull-request.yml",
-        import.meta.url
-      )
-    ),
-    false
-  )
-  assert.equal(
-    JSON.parse(read(".github/preview-deployer.json")).provider,
-    "depot"
-  )
+test("GitHub preview keeps the fork guard and scopes OIDC to the deploy job", () => {
+  const github = Bun.YAML.parse(
+    read(".github/workflows/firebase-hosting-pull-request.yml")
+  ) as Workflow
+  assert.match(github.jobs.route.if, /head.repo.full_name == github.repository/)
+  const deploy = github.jobs.build_and_preview
+  assert.match(deploy.if, /head.repo.full_name == github.repository/)
+  assert.match(deploy.if, /provider == 'github'/)
+  assert.equal(deploy.permissions?.["id-token"], "write")
+  assert.equal(github.jobs.route.permissions?.["id-token"], undefined)
+  assert.equal(deploy["runs-on"], "ubuntu-24.04")
+  assert.equal(github.concurrency["cancel-in-progress"], false)
 })
 
 test("owner lookup handles activation, pause, and pre-migration absence", async () => {
   for (const provider of ["github", "depot", "paused"])
     assert.equal(await resolveOwner({ provider }), provider)
   assert.equal(await resolveOwner(null, 404), "github")
+})
+
+test("a single configured GitHub canary uses the same gate as Depot", async () => {
+  assert.equal(
+    await resolveOwner({ provider: "depot" }, undefined, [], "42"),
+    "github"
+  )
+  assert.equal(
+    await resolveOwner({ provider: "depot" }, undefined, [], "43"),
+    "depot"
+  )
+  assert.equal(
+    await resolveOwner({ provider: "paused" }, undefined, [], "42"),
+    "paused"
+  )
 })
 
 test("a labeled PR can test Depot before cutover but cannot override a pause", async () => {
