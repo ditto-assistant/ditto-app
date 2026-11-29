@@ -1,4 +1,4 @@
-import { createSignal, createUniqueId, Show } from "solid-js"
+import { createSignal, createUniqueId, onCleanup, Show } from "solid-js"
 import { toast } from "@/lib/toast"
 import { Button } from "@/components/ui/button"
 import {
@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input"
 import { usePutBrowserLogin } from "@/hooks/useSecrets"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
+import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
 import { parseList } from "./secretsFormat"
 
 /**
@@ -31,6 +32,12 @@ export default function SaveBrowserLoginDialog(props: {
   const t = useT()
   const putLogin = usePutBrowserLogin()
   const idPrefix = createUniqueId()
+  // Both callers mount on open, before the dialog moves focus into its form.
+  const returnFocusTo =
+    document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : undefined
+  onCleanup(() => restoreFocusAfterModalClose(returnFocusTo))
   const [name, setName] = createSignal(props.initialName ?? "")
   const [username, setUsername] = createSignal("")
   const [password, setPassword] = createSignal("")
