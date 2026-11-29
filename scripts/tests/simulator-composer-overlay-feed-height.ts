@@ -94,30 +94,15 @@ export async function runComposerOverlayFeedHeight(
     after: contextAfter,
   }
 
-  // Model drawer, opened from the model chip.
+  // Full model picker: on a phone the model chip opens it in one tap.
   await composer.focus()
-  const modelBefore = await settled(page)
-  await chip.tap()
-  await drawer.waitFor({ state: "visible" })
-  const modelOpen = await settled(page)
-  await page.keyboard.press("Escape")
-  await drawer.waitFor({ state: "hidden" })
-  await composer.focus()
-  const modelAfter = await settled(page)
-  results.modelDrawer = {
-    before: modelBefore,
-    open: modelOpen,
-    after: modelAfter,
-  }
-
-  // Full model picker, reached through the drawer's Choose model row.
   const pickerBefore = await settled(page)
   await chip.tap()
-  await drawer.waitFor({ state: "visible" })
-  await drawer.getByRole("menuitem", { name: /^Choose model/ }).tap()
   await picker.waitFor({ state: "visible" })
   await picker.getByPlaceholder("Search models", { exact: true }).waitFor()
   const pickerOpen = await settled(page)
+  if (await drawer.isVisible())
+    throw new Error("the model chip opened the reasoning drawer on a phone")
   await page.keyboard.press("Escape")
   await picker.waitFor({ state: "hidden" })
   await composer.focus()
@@ -242,7 +227,6 @@ export async function runComposerOverlayFeedHeight(
   )
   const expectLayout: Record<string, string> = {
     contextRow: "context",
-    modelDrawer: "model",
     modelPicker: "picker",
     draftGrowth: "context",
   }

@@ -92,6 +92,7 @@ vi.mock("lucide-solid", () => {
   )
   return {
     Check: Icon,
+    ChevronDown: Icon,
     CircleAlert: Icon,
     Info: Icon,
     Layers: Icon,
@@ -777,7 +778,20 @@ describe("ModelSwitchModal keyboard search navigation", () => {
     const input = within(picker).getByPlaceholderText("Search models")
     expect(screen.getByTestId("composer-drawer")).toContainElement(picker)
     expect(screen.queryByTestId("model-picker-dialog")).not.toBeInTheDocument()
-    expect(within(picker).getByTestId("billing-source")).toBeInTheDocument()
+    // Payment and Fusion wait behind one quiet row, so the first model is in
+    // view; expanding it reveals both.
+    const paymentToggle = within(picker).getByRole("button", {
+      name: "Payment and Fusion",
+    })
+    expect(paymentToggle).toHaveAttribute("aria-expanded", "false")
+    expect(within(picker).getByTestId("billing-source")).not.toBeVisible()
+    expect(
+      within(picker).queryByRole("switch", { name: "Toggle Fusion mode" })
+    ).not.toBeInTheDocument()
+    fireEvent.click(paymentToggle)
+    flush()
+    expect(paymentToggle).toHaveAttribute("aria-expanded", "true")
+    expect(within(picker).getByTestId("billing-source")).toBeVisible()
     expect(
       within(picker).getByRole("switch", { name: "Toggle Fusion mode" })
     ).toBeInTheDocument()

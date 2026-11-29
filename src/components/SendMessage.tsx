@@ -1087,6 +1087,13 @@ export default function SendMessage(props: SendMessageProps) {
       closeModelSwitch()
       return
     }
+    // On a phone or tablet the model is one tap away: the chip opens the
+    // picker itself, which carries Auto and the in-use model's reasoning
+    // effort. The reasoning drawer stays a desktop shortcut.
+    if (!isDesktopViewport()) {
+      openComposerModelSwitch()
+      return
+    }
     updateModelDrawerLayout(() => {
       const opening = !isContextMenuOpen()
       if (opening) setIsRecallMenuOpen(false)
@@ -2011,25 +2018,41 @@ export default function SendMessage(props: SendMessageProps) {
     isModelSwitchOpen() && !isDesktopViewport()
   const [isMobileModelPickerMounted, setIsMobileModelPickerMounted] =
     createSignal(false)
-  const [composerDrawerViewportHeight, setComposerDrawerViewportHeight] =
-    createSignal<number | undefined>()
+  // Room between the top of the visible viewport and the composer card, read
+  // while the picker is open. The picker grows up from the card, so a
+  // multi-line draft or an attachment row must shorten it, not push it under
+  // the top bar.
+  const [composerPickerSpace, setComposerPickerSpace] = createSignal<
+    number | undefined
+  >()
   let mobileModelPickerRef: HTMLDivElement | undefined
   createEffect(
     () => isMobileModelPickerOpen(),
     () => {
       if (!isMobileModelPickerOpen()) return
-      // Every expanded bottom drawer uses the visible viewport. Read afresh on
-      // open so a keyboard transition or previous picker cannot leave stale room.
-      const updateViewport = () =>
+      // Measured against the visible viewport, so an open keyboard counts.
+      // Read afresh on open so a keyboard transition or previous picker
+      // cannot leave stale room.
+      const updateViewport = () => {
+        const body = composerBodyRef
+        if (!body) return
+        const space =
+          body.getBoundingClientRect().top -
+          (window.visualViewport?.offsetTop ?? 0)
         updateModelDrawerLayout(() =>
-          setComposerDrawerViewportHeight(
-            window.visualViewport?.height ?? window.innerHeight
-          )
+          setComposerPickerSpace(Math.max(0, Math.round(space)))
         )
+      }
       updateViewport()
+      const resizeObserver =
+        typeof ResizeObserver === "undefined"
+          ? undefined
+          : new ResizeObserver(updateViewport)
+      if (composerBodyRef) resizeObserver?.observe(composerBodyRef)
       window.visualViewport?.addEventListener("resize", updateViewport)
       window.addEventListener("resize", updateViewport)
       return () => {
+        resizeObserver?.disconnect()
         window.visualViewport?.removeEventListener("resize", updateViewport)
         window.removeEventListener("resize", updateViewport)
       }
@@ -8991,9 +9014,10 @@ export default function SendMessage(props: SendMessageProps) {
           data-v2-composer-flow={composerFlowLayout()}
           data-voice-recording={isVoiceRecording() ? "true" : undefined}
           style={{
-            "--app-picker-viewport-height": composerDrawerViewportHeight()
-              ? `${composerDrawerViewportHeight()}px`
-              : undefined,
+            "--app-picker-space":
+              composerPickerSpace() !== undefined
+                ? `${composerPickerSpace()}px`
+                : undefined,
             "--composer-agent-bg": codeChromeActive()
               ? "var(--app-ink)"
               : composerActionPalette().bg,

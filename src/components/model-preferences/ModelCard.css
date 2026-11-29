@@ -435,10 +435,46 @@
   content: none;
 }
 @media (max-width: 640px) {
+  /* On a phone the capabilities take one line and the price the next, so a
+     row keeps one height whatever the model supports, and no wrapped line
+     starts with a stray separator. */
+  [data-model-browser] .model-family-metadata {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   [data-model-browser] .model-family-cost {
-    flex-basis: 100%;
+    display: block;
+    overflow: hidden;
     padding-inline-start: 0;
     margin-inline-start: 0;
+    text-overflow: ellipsis;
+  }
+  [data-model-browser] .model-family-select {
+    min-height: 72px;
+  }
+  /* Compare keeps its accessible name and shows as an icon beside info and
+     favorite. */
+  [data-model-browser]
+    .model-family-row
+    .model-family-main
+    > .model-family-compare {
+    width: 44px;
+  }
+  [data-model-browser]
+    .model-family-row
+    .model-family-main
+    > .model-family-secondary-action:nth-last-child(3) {
+    right: 88px;
+  }
+  [data-model-browser] .model-family-compare > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 

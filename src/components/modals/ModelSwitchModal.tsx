@@ -1,5 +1,6 @@
 import { queryData } from "@/lib/queryData"
 import {
+  ChevronDown,
   CircleAlert,
   Loader2,
   RefreshCw,
@@ -234,6 +235,17 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const [isEagerLoadingModels, setIsEagerLoadingModels] = createSignal(false)
   const [activeProviderFilter, setActiveProviderFilter] =
     createSignal<ProviderFilterID>("openrouter")
+  // The composer's sheet keeps payment and Fusion one tap away instead of
+  // above every model: most people never change them, and on a phone they
+  // pushed the first model below the fold.
+  const isDrawer = () => props.presentation === "drawer"
+  const [paymentOptionsToggled, setPaymentOptionsOpen] = createSignal(false)
+  // Fusion turns every row into a checkbox, so its switch stays in view
+  // while it is on.
+  const paymentOptionsOpen = () =>
+    paymentOptionsToggled() ||
+    (fusion.enabled() && activeProviderFilter() === "openrouter")
+  const paymentOptionsId = "model-picker-payment-options"
 
   const userProfile = () => queryData(userQuery)
   const accessTier = () => effectivePlanTier(userProfile())
@@ -631,6 +643,33 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     requestFamilySelection(family)
   }
 
+  const SearchField = () => (
+    <div class="model-picker-search relative">
+      <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+      <Input
+        value={search()}
+        onInput={(event) => {
+          setSearch(event.currentTarget.value)
+          setKeyboardHighlightIndex(0)
+        }}
+        onKeyDown={handleSearchKeyDown}
+        placeholder={t(msg("Search models"))}
+        autocomplete="off"
+        autocapitalize="none"
+        inputmode="search"
+        enterkeyhint="search"
+        aria-label={t(msg("Search models"))}
+        aria-controls="model-picker-results"
+        aria-activedescendant={
+          highlightedKeyboardFamily()
+            ? keyboardFamilyId(keyboardHighlightIndex())
+            : undefined
+        }
+        class="h-9 pl-9"
+      />
+    </div>
+  )
+
   const PickerSurface = (surfaceProps: { children: JSX.Element }) => (
     <Show
       when={props.presentation === "drawer"}
@@ -687,18 +726,25 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
         class="model-picker h-full min-h-0 w-full overflow-y-auto overscroll-contain"
         aria-label={t(msg("Models"))}
       >
-        <div class="model-picker-header flex shrink-0 items-center justify-between gap-2 px-3">
-          <h2 class="text-base font-semibold">
-            <T>Models</T>
-          </h2>
-          <button
-            type="button"
-            class="inline-flex size-11 shrink-0 items-center justify-center rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            aria-label={t(msg("Close model picker"))}
-            onClick={props.onClose}
-          >
-            <X class="size-4" aria-hidden="true" />
-          </button>
+        <div class="model-picker-header shrink-0 px-3">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="text-base font-semibold">
+              <T>Models</T>
+            </h2>
+            <button
+              type="button"
+              class="inline-flex size-11 shrink-0 items-center justify-center rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              aria-label={t(msg("Close model picker"))}
+              onClick={props.onClose}
+            >
+              <X class="size-4" aria-hidden="true" />
+            </button>
+          </div>
+          {/* Search stays pinned with the title, so it is in reach after
+              scrolling a long list. */}
+          <Show when={resourceBilling.snapshot() && !autoOnly()}>
+            <SearchField />
+          </Show>
         </div>
         {surfaceProps.children}
       </section>
@@ -835,30 +881,15 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
             </p>
           </Show>
           <Show when={!autoOnly()}>
-            <div class="relative">
-              <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                value={search()}
-                onInput={(event) => {
-                  setSearch(event.currentTarget.value)
-                  setKeyboardHighlightIndex(0)
-                }}
-                onKeyDown={handleSearchKeyDown}
-                placeholder={t(msg("Search models"))}
-                autocomplete="off"
-                autocapitalize="none"
-                inputmode="search"
-                aria-controls="model-picker-results"
-                aria-activedescendant={
-                  highlightedKeyboardFamily()
-                    ? keyboardFamilyId(keyboardHighlightIndex())
-                    : undefined
-                }
-                class="h-9 pl-9"
-              />
-            </div>
+            <Show when={!isDrawer()}>
+              <SearchField />
+            </Show>
             <div
-              class="mt-2 flex gap-1.5 overflow-x-auto pb-0.5"
+              class={cn(
+                "model-picker-providers flex gap-1.5 overflow-x-auto pb-0.5",
+                !isDrawer() && "mt-2"
+              )}
+              role="group"
               aria-label={t(msg("Filter models by provider"))}
             >
               <For each={providerFilterOptions()}>
@@ -876,7 +907,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                       "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors",
                       "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
                       activeProviderFilter() === option.id
-                        ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                        ? "border-primary bg-primary/10 text-foreground"
                         : "border-border bg-muted/20 text-muted-foreground hover:bg-muted hover:text-foreground"
                     )}
                   >
@@ -885,12 +916,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                     </span>
                     <span>{option.label}</span>
                     <span
-                      class={cn(
-                        "tabular-nums",
-                        activeProviderFilter() === option.id
-                          ? "text-primary-foreground/75"
-                          : "text-muted-foreground/75"
-                      )}
+                      class={cn("tabular-nums", "text-muted-foreground/75")}
                     >
                       {option.count}
                     </span>
@@ -898,34 +924,63 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                 )}
               </For>
             </div>
-            <ModelBillingSource
-              provider={activeProviderFilter()}
-              class="mt-3"
-              onConfigureKey={props.onClose}
-            />
-            <Show when={!teeOnly() && activeProviderFilter() === "openrouter"}>
-              <FusionModeControl
-                disabled={!canWriteScope() || modelAccess() !== "all"}
-                disabledReason={
-                  !resourceBilling.snapshot()
-                    ? t(msg("Checking model access…"))
-                    : !activeGraph().ready
-                      ? t(msg("Checking workspace access…"))
-                      : !activeGraph().canWrite
-                        ? t(msg("Read-only workspace"))
-                        : modelAccess() !== "all"
-                          ? t(msg("Fusion requires Pro"))
-                          : undefined
-                }
-                class="mt-2"
-                enabled={fusion.enabled()}
-                count={fusion.count()}
-                onToggle={() => {
-                  if (canWriteScope() && modelAccess() === "all")
-                    fusion.setEnabled(!fusion.enabled())
-                }}
-              />
+            <Show when={isDrawer()}>
+              <button
+                type="button"
+                class="model-picker-payment-toggle mt-1.5 flex min-h-11 w-full items-center justify-between gap-2 rounded-md px-1 text-left text-xs text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                aria-expanded={paymentOptionsOpen() ? "true" : "false"}
+                aria-controls={paymentOptionsId}
+                onClick={() => setPaymentOptionsOpen(!paymentOptionsOpen())}
+              >
+                <span class="min-w-0 truncate">
+                  {!teeOnly() && activeProviderFilter() === "openrouter"
+                    ? t(msg("Payment and Fusion"))
+                    : t(msg("Payment"))}
+                </span>
+                <ChevronDown
+                  class={cn(
+                    "size-4 shrink-0 transition-transform",
+                    paymentOptionsOpen() && "rotate-180"
+                  )}
+                  aria-hidden="true"
+                />
+              </button>
             </Show>
+            <div
+              id={paymentOptionsId}
+              hidden={isDrawer() && !paymentOptionsOpen()}
+            >
+              <ModelBillingSource
+                provider={activeProviderFilter()}
+                class={isDrawer() ? "mt-1" : "mt-3"}
+                onConfigureKey={props.onClose}
+              />
+              <Show
+                when={!teeOnly() && activeProviderFilter() === "openrouter"}
+              >
+                <FusionModeControl
+                  disabled={!canWriteScope() || modelAccess() !== "all"}
+                  disabledReason={
+                    !resourceBilling.snapshot()
+                      ? t(msg("Checking model access…"))
+                      : !activeGraph().ready
+                        ? t(msg("Checking workspace access…"))
+                        : !activeGraph().canWrite
+                          ? t(msg("Read-only workspace"))
+                          : modelAccess() !== "all"
+                            ? t(msg("Fusion requires Pro"))
+                            : undefined
+                  }
+                  class="mt-2"
+                  enabled={fusion.enabled()}
+                  count={fusion.count()}
+                  onToggle={() => {
+                    if (canWriteScope() && modelAccess() === "all")
+                      fusion.setEnabled(!fusion.enabled())
+                  }}
+                />
+              </Show>
+            </div>
             <Show when={isEagerLoadingModels() || isFetchingNextPromptModels()}>
               <div class="mt-2 flex items-center gap-1.5 px-1 text-[11px] text-muted-foreground">
                 <Loader2 class="h-3 w-3 animate-spin" />

@@ -127,12 +127,13 @@ try {
       const modelMenuItem = page.getByTestId("composer-attach-model-item")
       await modelMenuItem.waitFor({ state: "visible" })
       await modelMenuItem.tap()
+      // The model item opens the full picker directly on a phone.
       await page
-        .locator('#v2-composer-model-drawer[data-active="true"]')
+        .locator('#v2-composer-model-picker[data-active="true"]')
         .waitFor({ state: "visible" })
       await page.keyboard.press("Escape")
       if ((await field.inputValue()) !== "Help me plan today")
-        throw Error("Model drawer lost the draft")
+        throw Error("Model picker lost the draft")
       await plus.tap()
       await recall.waitFor({ state: "visible" })
       await page.keyboard.press("Escape")
