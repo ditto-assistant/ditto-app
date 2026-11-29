@@ -1,14 +1,19 @@
 import { afterEach, describe, expect, it } from "vitest"
 import {
+  beginSharedAgentsLoading,
+  finishSharedAgentsLoading,
   getSharedAgentForThread,
+  isSharedAgentsLoading,
   setSharedAgentsRegistry,
   SharedAgentSummarySchema,
+  waitForSharedAgentsRegistry,
 } from "@/api/agentShares"
 import { activeThreadChatTopic } from "@/lib/chatSocketBridge"
 
 describe("agentShares registry and topic routing", () => {
   afterEach(() => {
     setSharedAgentsRegistry([])
+    finishSharedAgentsLoading()
   })
 
   it("maps shared agent thread and agent IDs to ownerUid for WS topic routing", () => {
@@ -35,5 +40,24 @@ describe("agentShares registry and topic routing", () => {
     expect(activeThreadChatTopic("", "guest-bob", "my-own-thread")).toBe(
       "thread:guest-bob\0my-own-thread"
     )
+  })
+
+  it("releases loading gate on owner cleanup and bounds waitForSharedAgentsRegistry", async () => {
+    const release = beginSharedAgentsLoading()
+    expect(isSharedAgentsLoading()).toBe(true)
+
+    let resolved = false
+    const waiter = waitForSharedAgentsRegistry(50).then(() => {
+      resolved = true
+    })
+    release()
+    await waiter
+    expect(resolved).toBe(true)
+    expect(isSharedAgentsLoading()).toBe(false)
+
+    // Even if a loader never settles, waitForSharedAgentsRegistry resolves on timeout.
+    const stuckRelease = beginSharedAgentsLoading()
+    await waitForSharedAgentsRegistry(10)
+    stuckRelease()
   })
 })

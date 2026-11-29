@@ -1,5 +1,6 @@
 import {
   getSharedAgentForThread,
+  isSharedAgentsLoading,
   waitForSharedAgentsRegistry,
 } from "@/api/agentShares"
 import { MessageContextSchema } from "@/types/messageContext"
@@ -1944,39 +1945,42 @@ function agentChatMessagesUrl(
   return `${path}?${params}`
 }
 
-async function resolveSharedOwnerForREST(
+function needsSharedOwnerWait(
   agentID: string,
   kgID: string,
   ownerUid?: string
-): Promise<string | undefined> {
-  if (kgID || !agentID || agentID === "main") return undefined
-  if (ownerUid) return ownerUid
-  const current = getSharedAgentForThread(agentID)?.ownerUid
-  if (current) return current
-  await waitForSharedAgentsRegistry()
-  return getSharedAgentForThread(agentID)?.ownerUid
+): boolean {
+  if (kgID || !agentID || agentID === "main" || ownerUid) return false
+  if (getSharedAgentForThread(agentID)?.ownerUid) return false
+  return isSharedAgentsLoading()
 }
 
-export async function enqueueChatMessageREST(
+export function enqueueChatMessageREST(
   agentID: string,
   input: EnqueueChatMessageInput,
   kgID: string,
   ownerUid?: string
 ) {
-  const resolvedOwner = await resolveSharedOwnerForREST(agentID, kgID, ownerUid)
-  return fetchDittoAPIOrThrow(
-    () => agentChatMessagesUrl(agentID, kgID, undefined, resolvedOwner),
-    ChatSocketEventSchema,
-    {
-      method: "POST",
-      body: {
-        ...input,
-        metadata: withDesktopObsidianMetadata(
-          withDesktopMusicMetadata(input.metadata, getAPIBaseURL()),
-          getAPIBaseURL()
-        ),
-      },
-    }
+  const send = (resolvedOwner?: string) =>
+    fetchDittoAPIOrThrow(
+      () => agentChatMessagesUrl(agentID, kgID, undefined, resolvedOwner),
+      ChatSocketEventSchema,
+      {
+        method: "POST",
+        body: {
+          ...input,
+          metadata: withDesktopObsidianMetadata(
+            withDesktopMusicMetadata(input.metadata, getAPIBaseURL()),
+            getAPIBaseURL()
+          ),
+        },
+      }
+    )
+  if (!needsSharedOwnerWait(agentID, kgID, ownerUid)) {
+    return send(ownerUid)
+  }
+  return waitForSharedAgentsRegistry().then(() =>
+    send(getSharedAgentForThread(agentID)?.ownerUid)
   )
 }
 
@@ -1985,7 +1989,11 @@ export async function listChatMessagesREST(
   kgID: string,
   ownerUid?: string
 ): Promise<ChatHistory> {
-  const resolvedOwner = await resolveSharedOwnerForREST(agentID, kgID, ownerUid)
+  let resolvedOwner = ownerUid
+  if (needsSharedOwnerWait(agentID, kgID, ownerUid)) {
+    await waitForSharedAgentsRegistry()
+    resolvedOwner = getSharedAgentForThread(agentID)?.ownerUid
+  }
   const result = await fetchDittoAPI(
     () => agentChatMessagesUrl(agentID, kgID, undefined, resolvedOwner),
     ChatHistorySchema
@@ -1997,18 +2005,24 @@ export async function listChatMessagesREST(
   return result.ok
 }
 
-export async function updateChatMessageStatusREST(
+export function updateChatMessageStatusREST(
   agentID: string,
   messageID: string,
   status: ChatMessageTerminalStatus,
   kgID: string,
   ownerUid?: string
 ) {
-  const resolvedOwner = await resolveSharedOwnerForREST(agentID, kgID, ownerUid)
-  return fetchDittoAPIOrThrow(
-    () => agentChatMessagesUrl(agentID, kgID, messageID, resolvedOwner),
-    ChatSocketEventSchema,
-    { method: "PATCH", body: { status } }
+  const send = (resolvedOwner?: string) =>
+    fetchDittoAPIOrThrow(
+      () => agentChatMessagesUrl(agentID, kgID, messageID, resolvedOwner),
+      ChatSocketEventSchema,
+      { method: "PATCH", body: { status } }
+    )
+  if (!needsSharedOwnerWait(agentID, kgID, ownerUid)) {
+    return send(ownerUid)
+  }
+  return waitForSharedAgentsRegistry().then(() =>
+    send(getSharedAgentForThread(agentID)?.ownerUid)
   )
 }
 

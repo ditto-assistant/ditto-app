@@ -16,7 +16,11 @@
  * selectors and cursors, so a thread can continue across the switch.
  */
 import { z } from "zod"
-import { getSharedAgentForThread } from "@/api/agentShares"
+import {
+  getSharedAgentForThread,
+  isSharedAgentsLoading,
+  waitForSharedAgentsRegistry,
+} from "@/api/agentShares"
 import { MemorySchema } from "@/api/memories"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
@@ -91,6 +95,15 @@ export function isMissingRoute(error: unknown): boolean {
   return !code.startsWith("conversation_")
 }
 
+function needsSharedOwnerWaitForFeed(
+  graphID: string,
+  sessionID: string
+): boolean {
+  if (graphID || !sessionID || sessionID === "main") return false
+  if (getSharedAgentForThread(sessionID)?.ownerUid) return false
+  return isSharedAgentsLoading()
+}
+
 export async function fetchConversationHistoryPage(options: {
   uid: string
   graphID: string
@@ -100,6 +113,9 @@ export async function fetchConversationHistoryPage(options: {
   signal?: AbortSignal
 }): Promise<ConversationHistoryPage> {
   const { uid, graphID, sessionID, cursor, signal } = options
+  if (needsSharedOwnerWaitForFeed(graphID, sessionID)) {
+    await waitForSharedAgentsRegistry()
+  }
   const params = new URLSearchParams({ limit: "5" })
   if (cursor) params.set("cursor", cursor)
   if (sessionID !== "main") params.set("session_id", sessionID)
@@ -207,14 +223,20 @@ export function fetchFeedActivity(
   options: { limit: number; cursor?: string; query?: string },
   signal?: AbortSignal
 ): Promise<FeedActivityPage> {
-  const params = graphParams(address, { limit: String(options.limit) })
-  if (options.cursor) params.set("cursor", options.cursor)
-  if (options.query?.trim()) params.set("q", options.query.trim())
-  return fetchDittoAPIOrThrow(
-    pairPath(address, `/activity?${params}`),
-    ActivityPageSchema,
-    { signal }
-  )
+  const run = () => {
+    const params = graphParams(address, { limit: String(options.limit) })
+    if (options.cursor) params.set("cursor", options.cursor)
+    if (options.query?.trim()) params.set("q", options.query.trim())
+    return fetchDittoAPIOrThrow(
+      pairPath(address, `/activity?${params}`),
+      ActivityPageSchema,
+      { signal }
+    )
+  }
+  if (needsSharedOwnerWaitForFeed(address.graph, address.session)) {
+    return waitForSharedAgentsRegistry().then(run)
+  }
+  return run()
 }
 
 const PartSchema = z
@@ -250,17 +272,24 @@ export function fetchFeedParts(
   options: { side: FeedSide; before?: number; limit?: number },
   signal?: AbortSignal
 ): Promise<FeedPartsPage> {
-  const params = graphParams(address, {
-    side: options.side,
-    limit: String(options.limit ?? 24),
-    revision: address.revision,
-  })
-  if (options.before !== undefined) params.set("before", String(options.before))
-  return fetchDittoAPIOrThrow(
-    pairPath(address, `/parts?${params}`),
-    PartsPageSchema,
-    { signal }
-  )
+  const run = () => {
+    const params = graphParams(address, {
+      side: options.side,
+      limit: String(options.limit ?? 24),
+      revision: address.revision,
+    })
+    if (options.before !== undefined)
+      params.set("before", String(options.before))
+    return fetchDittoAPIOrThrow(
+      pairPath(address, `/parts?${params}`),
+      PartsPageSchema,
+      { signal }
+    )
+  }
+  if (needsSharedOwnerWaitForFeed(address.graph, address.session)) {
+    return waitForSharedAgentsRegistry().then(run)
+  }
+  return run()
 }
 
 const PartReadSchema = z.object({
@@ -286,16 +315,22 @@ export function fetchFeedPart(
   options: { side: FeedSide; offset?: number },
   signal?: AbortSignal
 ): Promise<FeedPartRead> {
-  const params = graphParams(address, {
-    side: options.side,
-    revision: address.revision,
-  })
-  if (options.offset) params.set("offset", String(options.offset))
-  return fetchDittoAPIOrThrow(
-    pairPath(address, `/parts/${index}?${params}`),
-    PartReadSchema,
-    { signal }
-  )
+  const run = () => {
+    const params = graphParams(address, {
+      side: options.side,
+      revision: address.revision,
+    })
+    if (options.offset) params.set("offset", String(options.offset))
+    return fetchDittoAPIOrThrow(
+      pairPath(address, `/parts/${index}?${params}`),
+      PartReadSchema,
+      { signal }
+    )
+  }
+  if (needsSharedOwnerWaitForFeed(address.graph, address.session)) {
+    return waitForSharedAgentsRegistry().then(run)
+  }
+  return run()
 }
 
 /** The body field a part read chunked. */
@@ -327,6 +362,9 @@ export async function fetchFeedRecall(
   address: FeedPairAddress,
   signal?: AbortSignal
 ): Promise<FeedRecall> {
+  if (needsSharedOwnerWaitForFeed(address.graph, address.session)) {
+    await waitForSharedAgentsRegistry()
+  }
   const params = graphParams(address, { revision: address.revision })
   const raw = await fetchDittoAPIOrThrow(
     pairPath(address, `/recall?${params}`),

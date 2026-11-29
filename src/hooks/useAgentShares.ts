@@ -1,15 +1,21 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
-import { type Accessor, createEffect, createMemo, snapshot } from "solid-js"
+import {
+  type Accessor,
+  createEffect,
+  createMemo,
+  onCleanup,
+  snapshot,
+} from "solid-js"
 import {
   type AgentParticipant,
   AgentParticipantsResponseSchema,
   agentParticipantsUrl,
   AgentSharesResponseSchema,
   agentSharesUrl,
+  beginSharedAgentsLoading,
   createAgentShare,
   deleteAgentShare,
   finishSharedAgentsLoading,
-  markSharedAgentsLoading,
   setSharedAgentsRegistry,
   SharedAgentsListResponseSchema,
   type SharedAgentSummary,
@@ -47,6 +53,15 @@ export function useSharedAgentsWithMe() {
     return snapshot(data.agents) as SharedAgentSummary[]
   })
 
+  let releaseLoading: (() => void) | null = null
+  const releasePendingLoad = () => {
+    if (!releaseLoading) return
+    const release = releaseLoading
+    releaseLoading = null
+    release()
+  }
+  onCleanup(releasePendingLoad)
+
   createEffect(
     () => ({
       active: enabled(),
@@ -57,17 +72,22 @@ export function useSharedAgentsWithMe() {
     ({ active, pending, status, list }) => {
       if (!active) {
         setSharedAgentsRegistry([])
+        releasePendingLoad()
         return
       }
       if (pending) {
-        markSharedAgentsLoading()
+        if (!releaseLoading) {
+          releaseLoading = beginSharedAgentsLoading()
+        }
         return
       }
       if (status === "error") {
+        releasePendingLoad()
         finishSharedAgentsLoading()
         return
       }
       setSharedAgentsRegistry(list)
+      releasePendingLoad()
     }
   )
 

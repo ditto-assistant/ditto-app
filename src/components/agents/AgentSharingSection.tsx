@@ -72,6 +72,8 @@ export const AgentSharingSection: Component<{
           ? `@${res.share.username}`
           : res.share.displayName || value
         toast.success(t(msg("Shared agent with {{who}}"), { who }))
+      } else {
+        toast.success(t(msg("Shared agent with {{who}}"), { who: value }))
       }
     } catch (error) {
       notifyError(error, t)
@@ -171,6 +173,9 @@ export const AgentSharingSection: Component<{
                       type="button"
                       variant="ghost"
                       size="sm"
+                      aria-label={t(msg("Revoke access for {{who}}"), {
+                        who: label(),
+                      })}
                       class="h-7 shrink-0 gap-1 px-2 text-xs text-muted-foreground hover:text-destructive"
                       disabled={revokingId() === item().id}
                       onClick={() => void handleRevoke(item().id, label())}
@@ -203,6 +208,9 @@ export const AgentSharingSection: Component<{
                     type="button"
                     variant="ghost"
                     size="sm"
+                    aria-label={t(msg("Revoke pending invite for {{email}}"), {
+                      email: inv().email,
+                    })}
                     class="h-7 shrink-0 gap-1 px-2 text-xs text-muted-foreground hover:text-destructive"
                     disabled={revokingId() === inv().id}
                     onClick={() => void handleRevoke(inv().id, inv().email)}

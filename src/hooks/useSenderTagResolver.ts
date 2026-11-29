@@ -54,17 +54,20 @@ export function useSenderTagResolver(): Accessor<SenderResolver> {
     return findOwningCompanyId(entry, queryData(companies)?.companies ?? [])
   })
 
-  // Shared personal agent detection: either the viewer opened an agent shared
-  // with them, or the owner is chatting in a personal non-main agent that has
-  // other participants.
+  // Shared personal agent detection: only active when the route is on the
+  // personal graph ("main" / empty alias), never while a company/shared graph
+  // is still resolving its accessible-graphs entry.
+  const isPersonalGraph = createMemo(() => {
+    const alias = activeGraphAlias()
+    return !alias || alias === "main"
+  })
   const activeThreadId = () => threads.activeThreadId() ?? ""
   const activeSharedAgent = createMemo(() => {
-    const entry = activeEntry()
-    if (entry) return undefined
+    if (!isPersonalGraph()) return undefined
     return getSharedAgentForThread(activeThreadId())
   })
   const personalAgentId = createMemo(() => {
-    if (activeEntry()) return ""
+    if (!isPersonalGraph()) return ""
     const shared = activeSharedAgent()
     if (shared) return shared.id
     const tid = activeThreadId()
@@ -80,7 +83,7 @@ export function useSenderTagResolver(): Accessor<SenderResolver> {
   const agentParticipants = useAgentParticipants(
     personalAgentId,
     personalAgentOwner,
-    () => !activeEntry() && !!personalAgentId() && !!user()?.uid
+    () => isPersonalGraph() && !!personalAgentId() && !!user()?.uid
   )
 
   // Shared feed = a non-main shared/company graph OR a shared personal agent

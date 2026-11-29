@@ -138,6 +138,11 @@ let sharedAgentsMap: ReadonlyMap<string, SharedAgentSummary> = new Map()
 const [sharedAgentsVersion, setSharedAgentsVersion] = createSignal(0)
 let sharedAgentsPending: Promise<void> | null = null
 let resolveSharedAgentsPending: (() => void) | null = null
+let sharedAgentsLoaders = 0
+
+export function isSharedAgentsLoading(): boolean {
+  return sharedAgentsPending !== null
+}
 
 export function markSharedAgentsLoading(): void {
   if (!sharedAgentsPending) {
@@ -147,16 +152,47 @@ export function markSharedAgentsLoading(): void {
   }
 }
 
+export function beginSharedAgentsLoading(): () => void {
+  sharedAgentsLoaders += 1
+  markSharedAgentsLoading()
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    sharedAgentsLoaders = Math.max(0, sharedAgentsLoaders - 1)
+    if (sharedAgentsLoaders === 0) {
+      finishSharedAgentsLoading()
+    }
+  }
+}
+
 export function finishSharedAgentsLoading(): void {
+  sharedAgentsLoaders = 0
   const resolve = resolveSharedAgentsPending
   resolveSharedAgentsPending = null
   sharedAgentsPending = null
   resolve?.()
 }
 
-export async function waitForSharedAgentsRegistry(): Promise<void> {
-  if (sharedAgentsPending) {
-    await sharedAgentsPending
+export async function waitForSharedAgentsRegistry(
+  timeoutMs = 5_000
+): Promise<void> {
+  const pending = sharedAgentsPending
+  if (!pending) return
+  if (timeoutMs <= 0) {
+    await pending
+    return
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    await Promise.race([
+      pending,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, timeoutMs)
+      }),
+    ])
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
   }
 }
 
