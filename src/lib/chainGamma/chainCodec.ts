@@ -29,6 +29,10 @@ export class ChainGammaError extends Error {
       | "chain_gamma_no_deposit"
       | "chain_gamma_spend_too_small"
       | "chain_gamma_key_missing"
+      | "chain_gamma_nothing_pending"
+      | "chain_gamma_deposit_unreadable"
+      | "chain_gamma_wallet_timeout"
+      | "chain_gamma_tx_pending"
       | "chain_gamma_unavailable",
     readonly detail?: string
   ) {

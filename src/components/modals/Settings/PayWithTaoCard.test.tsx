@@ -18,6 +18,18 @@ vi.mock("@/hooks/useAuth", () => ({
 const notices = vi.hoisted(() => ({ notifyError: vi.fn(), success: vi.fn() }))
 vi.mock("@/lib/errors", () => ({ notifyError: notices.notifyError }))
 vi.mock("@/lib/toast", () => ({ toast: { success: notices.success } }))
+const linking = vi.hoisted(() => ({
+  createBittensorChallenge: vi.fn(),
+  finishPastedSignatureLink: vi.fn(),
+}))
+vi.mock("@/api/bittensorAuth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/bittensorAuth")>()),
+  createBittensorChallenge: linking.createBittensorChallenge,
+}))
+vi.mock("@/lib/bittensorSignIn", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/bittensorSignIn")>()),
+  finishPastedSignatureLink: linking.finishPastedSignatureLink,
+}))
 
 const { PayWithTaoCard } = await import("./PayWithTaoCard")
 
@@ -124,6 +136,7 @@ function renderCard(props: Parameters<typeof PayWithTaoCard>[0]) {
 
 beforeEach(() => {
   api.fetchChainGammaStatus.mockReset()
+  api.unlinkChainGammaKey.mockReset().mockResolvedValue(undefined)
   notices.notifyError.mockReset()
   notices.success.mockReset()
 })
@@ -231,7 +244,7 @@ describe("PayWithTaoCard", () => {
     expect(
       await screen.findByTestId("pay-with-tao-btcli-move")
     ).toHaveTextContent(
-      `btcli gamma move --netuid 118 --origin-hotkey ${ALICE} --destination-hotkey <new key> --amount-gamma all`
+      `btcli gamma move --netuid 118 --origin-hotkey '${ALICE}' --destination-hotkey NEW_KEY_ADDRESS --amount-gamma all`
     )
     // Not offered as Finish: this browser cannot sign for that key.
     expect(screen.queryByTestId("pay-with-tao-pending")).toBeNull()
@@ -286,10 +299,125 @@ describe("PayWithTaoCard", () => {
     const { deps } = fakeDeps()
     renderCard({ deps, desktop: true })
     const spend = await screen.findByTestId("pay-with-tao-btcli-spend")
+    // ALICE is the browser key, not the btcli one: no amount is guessed.
     expect(spend).toHaveTextContent(
-      `btcli gamma spend --netuid 118 --service-hotkey ${SERVICE} --amount-gamma 0.3 -H ditto_pay`
+      `btcli gamma spend --netuid 118 --service-hotkey '${SERVICE}' --amount-gamma SPENDABLE_GAMMA -H ditto_pay`
     )
     // No wallet extension in the desktop app.
     expect(screen.queryByRole("button", { name: "Connect wallet" })).toBeNull()
+  })
+
+  it("shows the spendable amount of the btcli key it linked, not another key's", async () => {
+    const bobKey = {
+      ...pendingKey,
+      id: "k2",
+      address: BOB,
+      cryptoType: "sr25519" as const,
+      deposit: {
+        ...pendingKey.deposit,
+        balanceUnits: "700000000",
+        spendableUnits: "700000000",
+      },
+    }
+    api.fetchChainGammaStatus.mockResolvedValue(
+      status({ keys: [pendingKey, bobKey] })
+    )
+    linking.createBittensorChallenge.mockResolvedValue({
+      challengeId: "c1",
+      message: "Link payment key",
+      expiresAt: "2026-11-29T10:05:00Z",
+    })
+    linking.finishPastedSignatureLink.mockResolvedValue({})
+    const { deps } = fakeDeps()
+    renderCard({ deps, desktop: true })
+    const spend = await screen.findByTestId("pay-with-tao-btcli-spend")
+    expect(spend).toHaveTextContent("--amount-gamma SPENDABLE_GAMMA")
+    fireEvent.input(screen.getByLabelText(/Paste the payment key's address/), {
+      target: { value: BOB },
+    })
+    // Solid 2 applies writes at flush; click once the button shows it.
+    const link = screen.getByRole("button", { name: "Link" })
+    await waitFor(() => expect(link).not.toBeDisabled())
+    fireEvent.click(link)
+    fireEvent.input(await screen.findByLabelText("Signature"), {
+      target: { value: `0x${"ab".repeat(64)}` },
+    })
+    const finishLink = screen.getByRole("button", { name: "Link payment key" })
+    await waitFor(() => expect(finishLink).not.toBeDisabled())
+    fireEvent.click(finishLink)
+    await waitFor(() =>
+      expect(screen.getByTestId("pay-with-tao-btcli-spend")).toHaveTextContent(
+        "--amount-gamma 0.7 -H ditto_pay"
+      )
+    )
+    expect(linking.createBittensorChallenge).toHaveBeenCalledWith({
+      address: BOB,
+      cryptoType: "sr25519",
+      purpose: "link-deposit-key",
+    })
+  })
+
+  it("runs the split-form quote effect's cleanup: only the last amount is quoted", async () => {
+    api.fetchChainGammaStatus.mockResolvedValue(status())
+    const { deps } = fakeDeps()
+    renderCard({ deps, desktop: false })
+    const input = await screen.findByLabelText("Amount in TAO")
+    fireEvent.input(input, { target: { value: "0.5" } })
+    // The effect has run for 0.5 (its timer is armed) before the next edit.
+    expect(await screen.findByText("Getting a price…")).toBeInTheDocument()
+    fireEvent.input(input, { target: { value: "0.7" } })
+    expect(await screen.findByTestId("pay-with-tao-quote")).toHaveTextContent(
+      "$1.40"
+    )
+    // Past the first timer's deadline too: had it survived, it fired by now.
+    await waitFor(() => expect(deps.backendQuote).toHaveBeenCalled())
+    // The first amount's timer was cleared by the effect's returned cleanup.
+    expect(deps.backendQuote).toHaveBeenCalledTimes(1)
+    expect(deps.backendQuote).toHaveBeenCalledWith(700_000_000n)
+  })
+
+  it("does not unlink a payment key while a payment is in flight", async () => {
+    api.fetchChainGammaStatus.mockResolvedValue(status({ keys: [pendingKey] }))
+    const { chain, deps } = fakeDeps()
+    let release: () => void = () => undefined
+    chain.spend = vi.fn(
+      () =>
+        new Promise<{ blockHash: string }>((resolve) => {
+          release = () => resolve({ blockHash: "0x2" })
+        })
+    )
+    renderCard({ deps, desktop: false })
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Remove payment key/ })
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Finish" }))
+    await waitFor(() => expect(chain.spend).toHaveBeenCalled())
+    const confirm = (
+      await screen.findAllByRole("button", { name: "Remove" })
+    ).find((button) => !button.getAttribute("aria-label"))
+    expect(confirm).toBeDisabled()
+    fireEvent.click(confirm!)
+    expect(api.unlinkChainGammaKey).not.toHaveBeenCalled()
+    release()
+    expect(await screen.findByText("Credit added.")).toBeInTheDocument()
+  })
+
+  it("does not start a payment while a payment key is being unlinked", async () => {
+    api.fetchChainGammaStatus.mockResolvedValue(status({ keys: [pendingKey] }))
+    api.unlinkChainGammaKey.mockReturnValue(new Promise(() => undefined))
+    const { chain, deps } = fakeDeps()
+    renderCard({ deps, desktop: false })
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Remove payment key/ })
+    )
+    const confirm = (
+      await screen.findAllByRole("button", { name: "Remove" })
+    ).find((button) => !button.getAttribute("aria-label"))
+    fireEvent.click(confirm!)
+    await waitFor(() => expect(api.unlinkChainGammaKey).toHaveBeenCalled())
+    fireEvent.click(screen.getByRole("button", { name: "Finish" }))
+    await new Promise<void>((resolve) => queueMicrotask(resolve))
+    expect(deps.refresh).not.toHaveBeenCalled()
+    expect(chain.spend).not.toHaveBeenCalled()
   })
 })

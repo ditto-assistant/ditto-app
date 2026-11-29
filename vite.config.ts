@@ -15,8 +15,49 @@ import {
   releaseNotesChunkFileName,
   releaseNotesPrecache,
 } from "./scripts/build/release-notes-cache"
+import {
+  type BundleChunk,
+  isPayWithTaoEntry,
+  lazyOnlyChunks,
+} from "./scripts/build/lazy-only-chunks"
 
 const isSimulator = process.env.VITE_SIMULATOR === "true"
+
+/**
+ * Pay with TAO's chain client (@polkadot/api + util-crypto, ~1.7 MB, split
+ * into several hashed chunks) loads only from its Settings card. This
+ * plugin records every chunk only that lazy graph reaches, so the service
+ * worker leaves them out of its precache; a chunk name glob cannot find the
+ * shared ones. It also fails the build if a precached chunk still carries
+ * Polkadot code, so a new import path cannot quietly undo the exclusion.
+ */
+const payWithTaoChunks = new Set<string>()
+const payWithTaoLazyChunks = (): Plugin => ({
+  name: "ditto:pay-with-tao-lazy-chunks",
+  apply: "build",
+  generateBundle(_options, bundle) {
+    payWithTaoChunks.clear()
+    const items = bundle as unknown as Record<
+      string,
+      (BundleChunk & { code?: string }) | { type: "asset"; fileName: string }
+    >
+    for (const name of lazyOnlyChunks(items, isPayWithTaoEntry)) {
+      payWithTaoChunks.add(name)
+    }
+    for (const item of Object.values(items)) {
+      if (item.type !== "chunk" || payWithTaoChunks.has(item.fileName)) continue
+      if (
+        /["']@polkadot\/(api|util-crypto|keyring|rpc-provider)["']/.test(
+          item.code ?? ""
+        )
+      ) {
+        this.error(
+          `${item.fileName} is precached but holds Polkadot code; keep @polkadot behind import()`
+        )
+      }
+    }
+  },
+})
 // A simulator build normally drops the service worker. The PWA update harness
 // (scripts/tests/simulator-pwa-update.ts) keeps the real Workbox worker so the
 // update prompt can be exercised across two builds with no backend.
@@ -156,6 +197,7 @@ export default defineConfig(({ mode }) => ({
     },
   },
   plugins: [
+    payWithTaoLazyChunks(),
     tailwindcss(),
     // Dev-server-only devtools (both plugins are `apply: "serve"`): solid-pulse
     // mounts the agent bridge at /__pulse; solid-grab injects data-solid-source
@@ -219,7 +261,10 @@ export default defineConfig(({ mode }) => ({
                     ? injectedVersion
                     : packageVersion
                   return {
-                    manifest: releaseNotesPrecache(entries, currentVersion),
+                    manifest: releaseNotesPrecache(
+                      entries,
+                      currentVersion
+                    ).filter((entry) => !payWithTaoChunks.has(entry.url)),
                     warnings: [],
                   }
                 },
@@ -244,11 +289,9 @@ export default defineConfig(({ mode }) => ({
                 // download it for every user on install. Runtime-cached below.
                 "assets/katex-*.{js,css}",
                 "assets/math-*.css",
-                // Pay with TAO's chain client (@polkadot/api + util-crypto,
-                // ~1.7 MB) loads only from that Settings card; precaching it
-                // would push it to every user. Runtime-cached below.
-                "assets/polkadotChain-*.js",
-                "assets/util-crypto-*.js",
+                // Pay with TAO's chunks are dropped in manifestTransforms
+                // (payWithTaoLazyChunks): their shared chunks have no fixed
+                // names for a glob to match.
               ],
               cleanupOutdatedCaches: true,
               // Web push for the installed app: `push` shows FCM messages as
@@ -334,15 +377,6 @@ export default defineConfig(({ mode }) => ({
                   options: {
                     cacheName: "katex",
                     expiration: { maxEntries: 40 },
-                  },
-                },
-                {
-                  // Pay with TAO's lazily loaded chain client (see globIgnores).
-                  urlPattern: /\/assets\/(polkadotChain|util-crypto)-[^/]+\.js$/,
-                  handler: "CacheFirst",
-                  options: {
-                    cacheName: "pay-with-tao",
-                    expiration: { maxEntries: 8 },
                   },
                 },
                 {

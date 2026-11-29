@@ -438,6 +438,65 @@ describe("finishPendingDeposit (resume after a closed tab)", () => {
     ).rejects.toMatchObject({ code: "chain_gamma_key_missing" })
     expect(d.connect).not.toHaveBeenCalled()
   })
+
+  it("says nothing is pending when the key is here but holds nothing", async () => {
+    const chain = fakeChain()
+    const d = deps(chain)
+    await expect(
+      finishPendingDeposit(
+        { uid: "user-1", status: status({ keys: [linkedKey(ALICE)] }) },
+        () => undefined,
+        d
+      )
+    ).rejects.toMatchObject({ code: "chain_gamma_nothing_pending" })
+    expect(d.connect).not.toHaveBeenCalled()
+  })
+})
+
+describe("after a mint, when the deposit can't be read", () => {
+  it("reports it unreadable, never as nothing to spend", async () => {
+    const chain = fakeChain()
+    chain.deposit = vi.fn(async () => {
+      throw new Error("runtime API down")
+    })
+    const d = deps(chain, {
+      refresh: vi.fn(async () => {
+        throw new TypeError("Failed to fetch")
+      }),
+    })
+    await expect(
+      payWithTao(
+        { uid: "user-1", status: status(), account, amountRao: 1n },
+        () => undefined,
+        d
+      )
+    ).rejects.toMatchObject({ code: "chain_gamma_deposit_unreadable" })
+    expect(chain.mint).toHaveBeenCalled()
+    expect(chain.spend).not.toHaveBeenCalled()
+  })
+
+  it("falls back to the deposit the card already knew for this key", async () => {
+    const chain = fakeChain()
+    chain.deposit = vi.fn(async () => null)
+    const d = deps(chain, {
+      refresh: vi.fn(async () => {
+        throw new TypeError("Failed to fetch")
+      }),
+    })
+    const known = status({
+      keys: [
+        linkedKey(ALICE, { balance: "400000000", spendable: "400000000" }),
+      ],
+    })
+    await payWithTao(
+      { uid: "user-1", status: known, account, amountRao: 1n },
+      () => undefined,
+      d
+    )
+    expect(chain.spend).toHaveBeenCalledWith(
+      expect.objectContaining({ units: 400_000_000n })
+    )
+  })
 })
 
 describe("btcli commands (subtensor v497 CLI)", () => {
@@ -452,17 +511,36 @@ describe("btcli commands (subtensor v497 CLI)", () => {
     expect(btcliMintCommand("0.5")).toBe(
       "btcli gamma mint --netuid 118 --hotkey ditto_pay --amount-tao 0.5"
     )
-    expect(btcliSpendCommand(SERVICE, "0.3")).toBe(
-      `btcli gamma spend --netuid 118 --service-hotkey ${SERVICE} --amount-gamma 0.3 -H ditto_pay`
+    expect(btcliMintCommand(null)).toBe(
+      "btcli gamma mint --netuid 118 --hotkey ditto_pay --amount-tao TAO_AMOUNT"
     )
-    expect(btcliMoveCommand(ALICE, BOB)).toBe(
-      `btcli gamma move --netuid 118 --origin-hotkey ${ALICE} --destination-hotkey ${BOB} --amount-gamma all`
+    // Backend-sourced addresses are quoted for the shell.
+    expect(btcliSpendCommand(SERVICE, "0.3", "posix")).toBe(
+      `btcli gamma spend --netuid 118 --service-hotkey '${SERVICE}' --amount-gamma 0.3 -H ditto_pay`
     )
-    expect(btcliMoveCommand(ALICE, null)).toContain(
-      "--destination-hotkey <new key> --amount-gamma all"
+    expect(btcliSpendCommand(SERVICE, "0.3", "cmd")).toBe(
+      `btcli gamma spend --netuid 118 --service-hotkey "${SERVICE}" --amount-gamma 0.3 -H ditto_pay`
     )
-    expect(btcliSpendCommand(SERVICE, null)).toContain(
-      "--amount-gamma <spendable>"
+    expect(btcliMoveCommand(ALICE, BOB, "posix")).toBe(
+      `btcli gamma move --netuid 118 --origin-hotkey '${ALICE}' --destination-hotkey '${BOB}' --amount-gamma all`
+    )
+  })
+
+  it("never puts shell operators in a copied command", () => {
+    const hostile = "5Evil; rm -rf ~ && echo $(id) > /tmp/x"
+    const commands = [
+      btcliMoveCommand(ALICE, null, "posix"),
+      btcliSpendCommand(SERVICE, null, "posix"),
+      btcliMintCommand(null),
+    ]
+    expect(commands[0]).toContain(
+      "--destination-hotkey NEW_KEY_ADDRESS --amount-gamma all"
+    )
+    expect(commands[1]).toContain("--amount-gamma SPENDABLE_GAMMA -H")
+    for (const command of commands) expect(command).not.toMatch(/[<>;&|$`]/)
+    // A hostile service hotkey from the backend stays one quoted argument.
+    expect(btcliSpendCommand(hostile, "1", "posix")).toContain(
+      `--service-hotkey '${hostile}' --amount-gamma 1`
     )
   })
 })

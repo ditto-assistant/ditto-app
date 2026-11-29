@@ -238,24 +238,41 @@ async function spendableNow(
   deps: PaymentDeps,
   chain: ChainGammaChain,
   key: LocalPaymentKey,
-  known: ChainGammaKey | undefined
+  known: ChainGammaKey | undefined,
+  options: { afterMint: boolean }
 ): Promise<bigint> {
-  const fresh = await deps.refresh().catch(() => null)
-  const live = fresh ? linkedKeyFor(fresh, key)?.deposit : undefined
-  if (live) {
+  try {
+    const fresh = await deps.refresh().catch(() => null)
+    const live = fresh ? linkedKeyFor(fresh, key)?.deposit : undefined
+    if (live) {
+      return spendableFrom(
+        parseUnitsString(live.balanceUnits) ?? 0n,
+        parseUnitsString(live.spendableUnits) ?? 0n
+      )
+    }
+    const onChain = await chain.deposit(key.address).catch(() => null)
+    if (onChain) return spendableFrom(onChain.balance, onChain.spendable)
+    // Last, the status the card already had. After a mint it predates the
+    // mint, so it can only be lower than what the deposit holds now:
+    // spending it is safe, and the rest stays for Finish.
+    const deposit = known?.deposit
+    if (!deposit) throw new ChainGammaError("chain_gamma_no_deposit")
     return spendableFrom(
-      parseUnitsString(live.balanceUnits) ?? 0n,
-      parseUnitsString(live.spendableUnits) ?? 0n
+      parseUnitsString(deposit.balanceUnits) ?? 0n,
+      parseUnitsString(deposit.spendableUnits) ?? 0n
     )
+  } catch (error) {
+    // The mint is final, so the TAO is spent and the deposit exists: a
+    // deposit nobody could read is not "nothing to finish".
+    if (
+      options.afterMint &&
+      error instanceof ChainGammaError &&
+      error.code === "chain_gamma_no_deposit"
+    ) {
+      throw new ChainGammaError("chain_gamma_deposit_unreadable")
+    }
+    throw error
   }
-  const onChain = await chain.deposit(key.address).catch(() => null)
-  if (onChain) return spendableFrom(onChain.balance, onChain.spendable)
-  const deposit = known?.deposit
-  if (!deposit) throw new ChainGammaError("chain_gamma_no_deposit")
-  return spendableFrom(
-    parseUnitsString(deposit.balanceUnits) ?? 0n,
-    parseUnitsString(deposit.spendableUnits) ?? 0n
-  )
 }
 
 async function spendAndCredit(
@@ -323,7 +340,13 @@ export async function payWithTao(
       () => onPhase("minting")
     )
     onPhase("minted")
-    const units = await spendableNow(deps, connected, key, undefined)
+    const units = await spendableNow(
+      deps,
+      connected,
+      key,
+      linkedKeyFor(status, key),
+      { afterMint: true }
+    )
     return await spendAndCredit(deps, connected, status, key, units, onPhase)
   } finally {
     await (chain as ChainGammaChain | null)?.disconnect()
@@ -332,7 +355,8 @@ export async function payWithTao(
 
 /**
  * Spend a deposit a closed tab left behind, from this browser's payment key.
- * Throws `chain_gamma_key_missing` when this browser does not hold it.
+ * Throws `chain_gamma_key_missing` when this browser does not hold it and
+ * `chain_gamma_nothing_pending` when it does but nothing waits to be spent.
  */
 export async function finishPendingDeposit(
   input: { uid: string; status: ChainGammaStatus },
@@ -344,11 +368,14 @@ export async function finishPendingDeposit(
     throw new ChainGammaError("chain_gamma_unavailable")
   }
   const key = await deps.loadKey(input.uid)
-  const pending = key ? pendingDeposit(status, key) : undefined
-  if (!key || !pending) throw new ChainGammaError("chain_gamma_key_missing")
+  if (!key) throw new ChainGammaError("chain_gamma_key_missing")
+  const pending = pendingDeposit(status, key)
+  if (!pending) throw new ChainGammaError("chain_gamma_nothing_pending")
   const chain = await deps.connect(endpointOf(status))
   try {
-    const units = await spendableNow(deps, chain, key, pending)
+    const units = await spendableNow(deps, chain, key, pending, {
+      afterMint: false,
+    })
     return await spendAndCredit(deps, chain, status, key, units, onPhase)
   } finally {
     await chain.disconnect()

@@ -38,9 +38,19 @@ export function btcliSignHotkeyCommand(
   return `btcli wallet sign --use-hotkey -H ${BTCLI_PAYMENT_HOTKEY} --message ${quote(message, shell)}`
 }
 
+/**
+ * Placeholders the person replaces before running a command. Plain
+ * uppercase words, never `<...>`: a shell reads angle brackets as
+ * redirection, so a command copied before editing would redirect instead of
+ * failing on an invalid argument.
+ */
+const BTCLI_TAO_PLACEHOLDER = "TAO_AMOUNT"
+const BTCLI_SPENDABLE_PLACEHOLDER = "SPENDABLE_GAMMA"
+const BTCLI_NEW_KEY_PLACEHOLDER = "NEW_KEY_ADDRESS"
+
 /** `amountTao` is the decimal the person typed, already validated. */
-export function btcliMintCommand(amountTao: string): string {
-  return `btcli gamma mint --netuid ${SN118_NETUID} --hotkey ${BTCLI_PAYMENT_HOTKEY} --amount-tao ${amountTao}`
+export function btcliMintCommand(amountTao: string | null): string {
+  return `btcli gamma mint --netuid ${SN118_NETUID} --hotkey ${BTCLI_PAYMENT_HOTKEY} --amount-tao ${amountTao ?? BTCLI_TAO_PLACEHOLDER}`
 }
 
 export function btcliShowCommand(): string {
@@ -48,15 +58,17 @@ export function btcliShowCommand(): string {
 }
 
 /**
- * Spends the deposit at Ditto. `amountGamma` is the deposit's spendable
+ * Spends the deposit at Ditto. `amountGamma` is the btcli key's spendable
  * gamma when known; otherwise a placeholder the person replaces with what
- * `btcli gamma show` prints.
+ * `btcli gamma show` prints. The service hotkey comes from the backend, so
+ * it is quoted for the shell like any value the app did not write itself.
  */
 export function btcliSpendCommand(
   serviceHotkey: string,
-  amountGamma: string | null
+  amountGamma: string | null,
+  shell: BtcliShell = btcliShell()
 ): string {
-  return `btcli gamma spend --netuid ${SN118_NETUID} --service-hotkey ${serviceHotkey} --amount-gamma ${amountGamma ?? "<spendable>"} -H ${BTCLI_PAYMENT_HOTKEY}`
+  return `btcli gamma spend --netuid ${SN118_NETUID} --service-hotkey ${quote(serviceHotkey, shell)} --amount-gamma ${amountGamma ?? BTCLI_SPENDABLE_PLACEHOLDER} -H ${BTCLI_PAYMENT_HOTKEY}`
 }
 
 /**
@@ -66,7 +78,11 @@ export function btcliSpendCommand(
  */
 export function btcliMoveCommand(
   originHotkey: string,
-  destinationHotkey: string | null
+  destinationHotkey: string | null,
+  shell: BtcliShell = btcliShell()
 ): string {
-  return `btcli gamma move --netuid ${SN118_NETUID} --origin-hotkey ${originHotkey} --destination-hotkey ${destinationHotkey ?? "<new key>"} --amount-gamma all`
+  const destination = destinationHotkey
+    ? quote(destinationHotkey, shell)
+    : BTCLI_NEW_KEY_PLACEHOLDER
+  return `btcli gamma move --netuid ${SN118_NETUID} --origin-hotkey ${quote(originHotkey, shell)} --destination-hotkey ${destination} --amount-gamma all`
 }

@@ -31,6 +31,7 @@ import { msg, T, useT, Var } from "@/i18n"
 import { finishPastedSignatureLink } from "@/lib/bittensorSignIn"
 import {
   connectWallets as connectBrowserWallets,
+  sameWalletKey,
   shortAddress,
   type WalletAccount,
 } from "@/lib/bittensorWallet"
@@ -170,6 +171,8 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
 
   const [phase, setPhase] = createSignal<PaymentPhase | null>(null)
   const [busy, setBusy] = createSignal(false)
+  const [confirming, setConfirming] = createSignal<string | null>(null)
+  const [removing, setRemoving] = createSignal<string | null>(null)
   const [lastResult, setLastResult] = createSignal<PaymentResult | null>(null)
 
   // Amount and its live quote.
@@ -289,7 +292,9 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
   ) => {
     const owner = uid()
     const current = status()
-    if (busy() || !owner || !current) return
+    // Never start while a payment key is being unlinked: the refresh that
+    // credits the payment could no longer find that key.
+    if (busy() || removing() || !owner || !current) return
     setBusy(true)
     setLastResult(null)
     try {
@@ -328,10 +333,9 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
     )
 
   // Unlinking a payment key.
-  const [confirming, setConfirming] = createSignal<string | null>(null)
-  const [removing, setRemoving] = createSignal<string | null>(null)
   const unlink = async (key: ChainGammaKey) => {
-    if (removing()) return
+    // An in-flight payment needs its key linked until refresh credits it.
+    if (removing() || busy()) return
     setRemoving(key.id)
     try {
       await unlinkChainGammaKey(key.id)
@@ -649,7 +653,7 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
                                   variant="destructive"
                                   size="sm"
                                   class="min-h-11"
-                                  disabled={removing() !== null}
+                                  disabled={removing() !== null || busy()}
                                   onClick={() => void unlink(key())}
                                 >
                                   <T>Remove</T>
@@ -779,18 +783,25 @@ const BtcliSection: Component<{
   const [challenge, setChallenge] = createSignal<{
     challengeId: string
     message: string
+    address: string
   } | null>(null)
   const [pasted, setPasted] = createSignal("")
   const [busy, setBusy] = createSignal(false)
 
   // The spendable figure of a deposit on a linked key, for the spend line.
+  // The btcli key linked here, so the spend line shows ITS spendable
+  // amount. Another linked key's deposit would be the wrong figure for a
+  // command signed with `-H ditto_pay`; without a match it stays a
+  // placeholder the person fills in from `btcli gamma show`.
+  const [btcliAddress, setBtcliAddress] = createSignal<string | null>(null)
   const spendable = () => {
-    const withDeposit = props.status.keys.find(
-      (key) => unitsOf(key.deposit?.spendableUnits) > 0n
+    const linkedAddress = btcliAddress()
+    if (!linkedAddress) return null
+    const key = props.status.keys.find((candidate) =>
+      sameWalletKey(candidate.address, linkedAddress)
     )
-    return withDeposit
-      ? formatCoinUnits(unitsOf(withDeposit.deposit?.spendableUnits))
-      : null
+    const units = unitsOf(key?.deposit?.spendableUnits)
+    return units > 0n ? formatCoinUnits(units) : null
   }
 
   const start = async (event: SubmitEvent) => {
@@ -806,6 +817,7 @@ const BtcliSection: Component<{
       setChallenge({
         challengeId: created.challengeId,
         message: created.message,
+        address: address().trim(),
       })
     } catch (error) {
       notifyError(error, t, {
@@ -828,6 +840,7 @@ const BtcliSection: Component<{
         pasted(),
         "link-deposit-key"
       )
+      setBtcliAddress(current.address)
       setChallenge(null)
       setPasted("")
       setAddress("")
@@ -938,7 +951,7 @@ const BtcliSection: Component<{
         </p>
         <CommandBlock
           command={btcliMintCommand(
-            props.amount ? formatCoinUnits(props.amount) : "<TAO>"
+            props.amount ? formatCoinUnits(props.amount) : null
           )}
           testId="pay-with-tao-btcli-mint"
         />

@@ -17,6 +17,8 @@ import {
   trustedRpcUrl,
 } from "./chainCodec"
 import type { ChainEndpoint, ChainGammaChain } from "./payment"
+import { sendUntilFinalized } from "./txWait"
+import type { WalletTransactionSigner } from "@/lib/bittensorWallet"
 
 /** A runtime API result; only its codec JSON is read. */
 type RuntimeCall = (...args: unknown[]) => Promise<{ toJSON(): unknown }>
@@ -55,84 +57,25 @@ function failureName(api: ApiPromise, result: SubmittableResult): string {
   return error.type
 }
 
-/**
- * Sends and resolves once the block holding the extrinsic is finalized,
- * rejecting when it failed, was dropped, or was refused before inclusion.
- */
-function sendUntilFinalized(
-  api: ApiPromise,
-  send: (callback: (result: SubmittableResult) => void) => Promise<() => void>,
-  onSubmitted?: () => void
-): Promise<{ blockHash: string }> {
-  return new Promise((resolve, reject) => {
-    let unsubscribe: (() => void) | undefined
-    let settled = false
-    let announced = false
-    const finish = (fn: () => void) => {
-      if (settled) return
-      settled = true
-      unsubscribe?.()
-      fn()
-    }
-    send((result) => {
-      const status = result.status
-      if (
-        !announced &&
-        (status.isReady || status.isBroadcast || status.isInBlock)
-      ) {
-        announced = true
-        onSubmitted?.()
-      }
-      if (result.dispatchError) {
-        finish(() =>
-          reject(
-            new ChainGammaError(
-              "chain_gamma_tx_failed",
-              failureName(api, result)
-            )
-          )
-        )
-        return
-      }
-      if (status.isFinalized) {
-        finish(() => resolve({ blockHash: status.asFinalized.toHex() }))
-        return
-      }
-      if (
-        status.isDropped ||
-        status.isInvalid ||
-        status.isUsurped ||
-        status.isFinalityTimeout
-      ) {
-        finish(() =>
-          reject(new ChainGammaError("chain_gamma_tx_dropped", status.type))
-        )
-      }
-    }).then(
-      (unsub) => {
-        unsubscribe = unsub
-        if (settled) unsub()
-      },
-      (error: unknown) => finish(() => reject(error))
-    )
-  })
-}
-
 export async function connectChainGamma(
   endpoint: ChainEndpoint
 ): Promise<ChainGammaChain> {
   const url = trustedRpcUrl(endpoint.rpcUrl)
-  const provider = new WsProvider(url, false)
-  await provider.connect()
+  // Any failure to reach the node (refused socket, DNS, a handshake that
+  // never completes) is "unavailable" to callers, and leaves no open
+  // socket behind.
+  let provider: WsProvider | undefined
   let api: ApiPromise
   try {
+    provider = new WsProvider(url, false)
+    await provider.connect()
     api = await ApiPromise.create({
       provider,
       noInitWarn: true,
       throwOnConnect: true,
     })
   } catch {
-    await provider.disconnect().catch(() => undefined)
+    await provider?.disconnect().catch(() => undefined)
     throw new ChainGammaError("chain_gamma_unavailable")
   }
   try {
@@ -167,15 +110,29 @@ export async function connectChainGamma(
         input.minAmountOut,
         null
       )
-      return sendUntilFinalized(
-        api,
-        (callback) =>
-          tx.signAndSend(
+      return sendUntilFinalized<SubmittableResult>(
+        (callback, deadline) => {
+          // An approval that arrives after the deadline must not send: the
+          // card has already told the person nothing went out.
+          const signer: WalletTransactionSigner = {
+            async signPayload(payload) {
+              if (deadline.expired()) {
+                throw new ChainGammaError("chain_gamma_wallet_timeout")
+              }
+              const signed = await input.signer.signPayload(payload)
+              if (deadline.expired()) {
+                throw new ChainGammaError("chain_gamma_wallet_timeout")
+              }
+              return signed
+            },
+          }
+          return tx.signAndSend(
             input.coldkey,
-            { signer: input.signer as unknown as Signer },
+            { signer: signer as unknown as Signer },
             callback
-          ),
-        onSubmitted
+          )
+        },
+        { onSubmitted, describeFailure: (result) => failureName(api, result) }
       )
     },
 
@@ -191,10 +148,9 @@ export async function connectChainGamma(
         input.units
       )
       try {
-        return await sendUntilFinalized(
-          api,
+        return await sendUntilFinalized<SubmittableResult>(
           (callback) => tx.signAndSend(pair, callback),
-          onSubmitted
+          { onSubmitted, describeFailure: (result) => failureName(api, result) }
         )
       } finally {
         keyring.removePair(pair.address)

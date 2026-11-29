@@ -177,9 +177,23 @@ export function bittensorRefusal(
         t(msg("That coldkey is no longer linked")),
         t(msg("Refresh the list to see your current wallet keys."))
       )
-    // Pay with TAO (chainGamma/chainCodec.ts).
+    // Pay with TAO (chainGamma/chainCodec.ts, txWait.ts).
+    // The app refused the chain endpoint it was given (not an allowlisted
+    // Opentensor host, or not Finney). Trying again meets the same refusal,
+    // so this is not retryable: the fix is on Ditto's side.
     case "chain_gamma_rpc_untrusted":
     case "chain_gamma_wrong_chain":
+      return {
+        ...verdict(
+          t(msg("Paying with TAO is unavailable")),
+          t(
+            msg(
+              "Nothing was charged. Ditto couldn't connect to the right network. Send feedback so we can fix it."
+            )
+          )
+        ),
+        reportable: true,
+      }
     case "chain_gamma_unavailable":
     case "chain_gamma_chain_unavailable":
       return verdict(
@@ -231,6 +245,39 @@ export function bittensorRefusal(
       return verdict(
         t(msg("This payment key isn't in this browser")),
         t(msg("Finish from the browser or btcli wallet that made the payment."))
+      )
+    case "chain_gamma_nothing_pending":
+      return verdict(
+        t(msg("Nothing to finish")),
+        t(msg("No payment is waiting to be added. Refresh to check."))
+      )
+    case "chain_gamma_deposit_unreadable":
+      // The mint is final: the TAO is spent. Never say "nothing was charged".
+      return verdict(
+        t(msg("Your payment went through")),
+        t(
+          msg(
+            "Ditto couldn't read it yet to add your credit. Use Finish here in a few minutes."
+          )
+        )
+      )
+    case "chain_gamma_wallet_timeout":
+      return verdict(
+        t(msg("Your wallet didn't answer")),
+        t(msg("Nothing was sent. Try again when you're ready.")),
+        "retry",
+        true
+      )
+    case "chain_gamma_tx_pending":
+      // Submitted but not final in time. It may still land, so offering a
+      // retry would invite a second payment.
+      return verdict(
+        t(msg("Your payment may still go through")),
+        t(
+          msg(
+            "It was sent but isn't confirmed yet. Don't pay again: check back in a few minutes and use Finish if it's waiting."
+          )
+        )
       )
     // Desktop instant start (DITTO-3077): the key on this computer.
     case "bittensor_device_wallet_unavailable":
