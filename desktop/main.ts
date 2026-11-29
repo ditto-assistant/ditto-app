@@ -617,6 +617,18 @@ function installNavigationGuards(contents: WebContents): void {
     })
     if (template.length === 0) return
 
+    if (params.isEditable && params.dictionarySuggestions.length > 0) {
+      template.unshift(
+        ...params.dictionarySuggestions.map((suggestion) => ({
+          label: suggestion,
+          click: () => {
+            if (!contents.isDestroyed()) contents.replaceMisspelling(suggestion)
+          },
+        })),
+        { type: "separator" }
+      )
+    }
+
     Menu.buildFromTemplate(template).popup({
       window: BrowserWindow.fromWebContents(contents) ?? undefined,
     })
