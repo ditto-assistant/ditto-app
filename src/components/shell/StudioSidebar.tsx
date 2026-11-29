@@ -487,42 +487,13 @@ function WorkspaceModeTabs(props: {
   onSelectCode: () => void
 }) {
   const t = useT()
-  const [chatBtnRef, setChatBtnRef] = createSignal<HTMLButtonElement>()
-  const [codeBtnRef, setCodeBtnRef] = createSignal<HTMLButtonElement>()
-  const onKeyDown = (event: KeyboardEvent) => {
-    let target: "chat" | "code" | null = null
-    switch (event.key) {
-      case "ArrowLeft":
-      case "ArrowRight":
-        target = props.mode === "chat" ? "code" : "chat"
-        break
-      case "Home":
-        target = "chat"
-        break
-      case "End":
-        target = "code"
-        break
-      default:
-        return
-    }
-    event.preventDefault()
-    if (target === "chat") {
-      chatBtnRef()?.focus()
-      props.onSelectChat()
-    } else {
-      codeBtnRef()?.focus()
-      props.onSelectCode()
-    }
-  }
   return (
     <div
       class={["studio-mode-tabs", { "is-mobile": !!props.mobile }]}
       role="group"
       aria-label={t(msg("Workspace mode"))}
-      onKeyDown={onKeyDown}
     >
       <button
-        ref={setChatBtnRef}
         type="button"
         class="studio-mode-tab"
         aria-pressed={props.mode === "chat" ? "true" : "false"}
@@ -535,7 +506,6 @@ function WorkspaceModeTabs(props: {
         </span>
       </button>
       <button
-        ref={setCodeBtnRef}
         type="button"
         class="studio-mode-tab"
         aria-pressed={props.mode === "code" ? "true" : "false"}

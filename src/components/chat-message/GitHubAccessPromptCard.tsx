@@ -126,6 +126,8 @@ function repoStateLabel(
       return t(msg("Suspended"))
     case "repository_not_visible":
       return t(msg("Not visible"))
+    case "unverified":
+      return t(msg("Couldn't verify"))
     default:
       return null
   }
@@ -136,7 +138,10 @@ function repoStateLabel(
  * connected or that the Ditto Code GitHub App cannot yet reach one or more
  * repositories requested by the user.
  */
-export function GitHubAccessPromptCard(props: { prompt: GitHubAccessPrompt }) {
+export function GitHubAccessPromptCard(props: {
+  prompt: GitHubAccessPrompt
+  toolCallId?: string
+}) {
   const t = useT()
   const oauth = useGitHubOAuth()
   const status = useGitHubStatus()
@@ -395,7 +400,10 @@ export function GitHubAccessPromptCard(props: { prompt: GitHubAccessPrompt }) {
                         event.preventDefault()
                         return
                       }
-                      markGitHubAccessActionTaken(props.prompt)
+                      markGitHubAccessActionTaken(
+                        props.prompt,
+                        props.toolCallId
+                      )
                       oauth.prepareAppInstallation()
                     }}
                   >

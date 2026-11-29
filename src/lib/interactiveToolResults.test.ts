@@ -75,5 +75,20 @@ describe("authoring result compatibility", () => {
     flush()
     expect(isUnresolvedInteractiveResult(repoOnePrompt)).toBe(false)
     expect(isUnresolvedInteractiveResult(repoTwoPrompt)).toBe(true)
+
+    // Two identical prompts with distinct toolCallIds stay independent.
+    expect(isUnresolvedInteractiveResult(repoTwoPrompt, "call-a")).toBe(true)
+    expect(isUnresolvedInteractiveResult(repoTwoPrompt, "call-b")).toBe(true)
+    markGitHubAccessActionTaken(repoTwoPrompt, "call-a")
+    flush()
+    expect(isUnresolvedInteractiveResult(repoTwoPrompt, "call-a")).toBe(false)
+    expect(isUnresolvedInteractiveResult(repoTwoPrompt, "call-b")).toBe(true)
+
+    // Degenerate empty-state/repo-less prompts never resolve each other.
+    const degenerate = { kind: "github_access_prompt" }
+    expect(isUnresolvedInteractiveResult(degenerate)).toBe(true)
+    markGitHubAccessActionTaken(degenerate)
+    flush()
+    expect(isUnresolvedInteractiveResult(degenerate)).toBe(true)
   })
 })

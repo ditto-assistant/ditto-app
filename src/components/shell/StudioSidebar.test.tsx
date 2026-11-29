@@ -633,7 +633,7 @@ describe("Studio sidebar: the agents pane", () => {
       await within(code).findByRole("navigation", { name: "Code tasks" })
     ).toBeVisible()
     // Top-level Chat | Code mode toggle switches directly between modes without
-    // a redundant "Back to agents" bar on Code, and supports arrow keys.
+    // a redundant "Back to agents" bar on Code, using native button activation.
     const modeGroup = within(code).getByRole("group", {
       name: "Workspace mode",
     })
@@ -644,7 +644,11 @@ describe("Studio sidebar: the agents pane", () => {
     expect(
       within(code).queryByRole("button", { name: "Back to agents" })
     ).toBeNull()
+    mocks.openPrimary.mockClear()
     await fireEvent.keyDown(modeGroup, { key: "ArrowLeft" })
+    flush()
+    expect(mocks.openPrimary).not.toHaveBeenCalled()
+    await fireEvent.click(chatBtn)
     flush()
     expect(mocks.openPrimary).toHaveBeenLastCalledWith("chats")
     cleanup()

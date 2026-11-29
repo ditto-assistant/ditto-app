@@ -213,7 +213,10 @@ const CARD_ADAPTERS = [
     GitHubAccessPromptSchema,
     (prompt, context) =>
       context.originToolName === "execute_agent_job" ? (
-        <GitHubAccessPromptCard prompt={prompt} />
+        <GitHubAccessPromptCard
+          prompt={prompt}
+          toolCallId={context.toolCallId}
+        />
       ) : null
   ),
   defineCardAdapter(
