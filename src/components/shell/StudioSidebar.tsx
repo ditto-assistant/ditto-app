@@ -1,4 +1,11 @@
-import { LogOut, Megaphone, Moon, Sun, UserRound } from "lucide-solid"
+import {
+  LogOut,
+  Megaphone,
+  Moon,
+  ScreenShare,
+  Sun,
+  UserRound,
+} from "lucide-solid"
 import { useAppearance } from "@/components/appearance-provider"
 import { brandPaletteFor, type Theme } from "@/lib/appearance"
 import { keyboardShortcut, shortcutDisplayParts } from "@/lib/keyboardShortcuts"
@@ -44,6 +51,12 @@ import { destinationForSurface, shouldShowChatHistory } from "@/lib/shell"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useAuth } from "@/hooks/useAuth"
 import { useStartFeedbackReport } from "@/hooks/useStartFeedbackReport"
+import { computerLiveBridge } from "@/desktop/desktopComputerLive"
+import {
+  computerLiveAvailable,
+  desktopLiveActive,
+  toggleDesktopLive,
+} from "@/desktop/liveLauncherState"
 import { msg, T, useT } from "@/i18n"
 import { useStudioSettingsItems } from "./StudioSettingsLayout"
 import StudioSettingsNav from "./StudioSettingsNav"
@@ -789,6 +802,23 @@ function StudioAccount(props: {
           <Megaphone size={16} aria-hidden="true" />
           <T>Send feedback</T>
         </DropdownMenuItem>
+        {/* Ditto Desktop with `desktop_live_mode`: Live that sees the screen
+            and can use the computer, separate from the composer's Live. */}
+        <Show when={computerLiveAvailable()}>
+          <DropdownMenuItem
+            onSelect={() =>
+              go(() => void toggleDesktopLive(computerLiveBridge()))
+            }
+          >
+            <ScreenShare size={16} aria-hidden="true" />
+            <Show
+              when={desktopLiveActive()}
+              fallback={<T>Computer Use Live</T>}
+            >
+              <T>Stop Computer Use Live</T>
+            </Show>
+          </DropdownMenuItem>
+        </Show>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => void signOut().catch(() => {})}>
           <LogOut size={16} aria-hidden="true" />
