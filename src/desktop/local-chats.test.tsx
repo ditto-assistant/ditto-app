@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { LocalConversation } from "./local-chat-model"
 import { setTestFlags } from "@/test/featureFlags"
@@ -102,8 +103,9 @@ vi.hoisted(() => {
   }
 })
 
-vi.mock("@/hooks/useFeatures", async () =>
-  (await import("@/test/featureFlags")).featuresMock
+vi.mock(
+  "@/hooks/useFeatures",
+  async () => (await import("@/test/featureFlags")).featuresMock
 )
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -116,12 +118,46 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
     openChatDirectory: vi.fn(),
     openLocalChat: vi.fn(),
     openPrimary: vi.fn(),
+    openSettings: vi.fn(),
+  }),
+}))
+
+const [mockCloudConnections, setMockCloudConnections] = createSignal<
+  { provider: string; status: string }[]
+>([])
+const [mockCloudConnectionsSuccess, setMockCloudConnectionsSuccess] =
+  createSignal(false)
+const [mockCloudConnectionsError, setMockCloudConnectionsError] =
+  createSignal(false)
+const [mockSidebarProviders, setMockSidebarProviders] = createSignal<
+  { provider: string; total: number; unread?: number }[]
+>([])
+
+vi.mock("@/hooks/useConnectorMessages", () => ({
+  useConnectorConnections: () => ({
+    get data() {
+      return mockCloudConnections()
+    },
+    get isSuccess() {
+      return mockCloudConnectionsSuccess()
+    },
+    get isError() {
+      return mockCloudConnectionsError()
+    },
+  }),
+}))
+
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({
+    sidebarCounts: () => ({ providers: mockSidebarProviders() }),
   }),
 }))
 
 import {
   channels,
   clearLocalSelection,
+  DISCORD_BOT_ACCOUNT_FILTER,
+  discordAccountFilter,
   localSelection,
   markLocalConversationRead,
   refreshChannel,
@@ -130,6 +166,7 @@ import {
   upsertLocalConversation,
 } from "./local-chat-state"
 import { LocalChatRows, LocalChatSurface } from "./local-chats"
+import type { Session } from "@/api/sessions"
 
 describe("Local Discord organized directory UI", () => {
   afterEach(() => {
@@ -138,6 +175,10 @@ describe("Local Discord organized directory UI", () => {
     setTestFlags({})
     clearLocalSelection()
     setDiscordAccountFilter("all")
+    setMockCloudConnections([])
+    setMockCloudConnectionsSuccess(false)
+    setMockCloudConnectionsError(false)
+    setMockSidebarProviders([])
     vi.clearAllMocks()
     channelStatus.mockResolvedValue({
       connected: true,
@@ -303,7 +344,9 @@ describe("Local Discord organized directory UI", () => {
 
     await waitFor(() => {
       expect(surface.getByTestId("add-discord-account-btn")).toBeTruthy()
-      expect(surface.getByLabelText("Disconnect Alpha (@alpha_dev)")).toBeTruthy()
+      expect(
+        surface.getByLabelText("Disconnect Alpha (@alpha_dev)")
+      ).toBeTruthy()
       expect(surface.getByLabelText("Disconnect Beta (@beta_ops)")).toBeTruthy()
     })
     // No token paste input anywhere in the setup view.
@@ -426,7 +469,9 @@ describe("Local Discord organized directory UI", () => {
     expect(
       channels().discord?.rows.find((r) => r.id === "dm-alpha")?.hasUnread
     ).toBe(false)
-    expect(channels().discord?.error).toContain("Discord temporary network error")
+    expect(channels().discord?.error).toContain(
+      "Discord temporary network error"
+    )
   })
 
   it("detects add-account completion by identity when an existing account disconnects while a new one connects", async () => {
@@ -476,7 +521,9 @@ describe("Local Discord organized directory UI", () => {
     await fireEvent.click(surface.getByTestId("add-discord-account-btn"))
 
     await waitFor(() => {
-      expect(surface.getByLabelText("Disconnect Gamma (@gamma_new)")).toBeTruthy()
+      expect(
+        surface.getByLabelText("Disconnect Gamma (@gamma_new)")
+      ).toBeTruthy()
       expect(
         surface.queryByAltText("Scan with Discord on your phone")
       ).toBeNull()
@@ -537,9 +584,7 @@ describe("Local Discord organized directory UI", () => {
 
     await waitFor(() => {
       expect(channelLogin).toHaveBeenCalledWith("discord", { addAccount: true })
-      expect(
-        view.getByAltText("Scan with Discord on your phone")
-      ).toBeTruthy()
+      expect(view.getByAltText("Scan with Discord on your phone")).toBeTruthy()
     })
   })
 
@@ -793,5 +838,256 @@ describe("Local Discord organized directory UI", () => {
     ))
     expect(getByText("Connected on this Mac")).toBeTruthy()
     expect(queryByText(/1 account/i)).toBeNull()
+  })
+
+  it("folds cloud Ditto Bot into the Discord account switcher alongside a local user account", async () => {
+    await refreshChannel("discord")
+    const botSessions: Session[] = [
+      {
+        id: "bot-thread-1",
+        type: "external",
+        title: "#spec",
+        status: "active",
+        pinned: false,
+        createdAt: "2026-11-20T00:00:00Z",
+        updatedAt: "2026-11-20T00:00:00Z",
+        metadata: { provider: "discord", chat: "#spec" },
+      },
+      {
+        id: "bot-thread-2",
+        type: "external",
+        title: "#mining",
+        status: "active",
+        pinned: false,
+        createdAt: "2026-11-19T00:00:00Z",
+        updatedAt: "2026-11-19T00:00:00Z",
+        metadata: { provider: "discord", chat: "#mining" },
+      },
+    ]
+    const onOpenBotSession = vi.fn()
+    const view = render(() => (
+      <LocalChatRows
+        provider="discord"
+        botSessions={botSessions}
+        hasCloudBot
+        onOpenBotSession={onOpenBotSession}
+      />
+    ))
+
+    await waitFor(() => {
+      // Account switcher shows All (2), @me, and Ditto Bot even with 1 local user account.
+      expect(view.getByText("All (2)")).toBeTruthy()
+      expect(view.getByRole("button", { name: "@me" })).toBeTruthy()
+      expect(view.getByTestId("discord-account-chip-bot")).toBeTruthy()
+      // Both full local directory and Ditto Bot channels appear in All view.
+      expect(view.getByText("Maya Chen")).toBeTruthy()
+      expect(view.getByText("Ditto HQ")).toBeTruthy()
+      expect(view.getByText("#spec")).toBeTruthy()
+      expect(view.getByText("#mining")).toBeTruthy()
+    })
+
+    // Selecting @me filters strictly to the local user account (even when rows lack accountId) and hides Ditto Bot.
+    await fireEvent.click(view.getByRole("button", { name: "@me" }))
+    expect(view.getByText("Maya Chen")).toBeTruthy()
+    expect(view.queryByTestId("discord-bot-section")).toBeNull()
+
+    // Selecting Ditto Bot filters strictly to cloud bot chats and hides local DMs/servers.
+    await fireEvent.click(view.getByTestId("discord-account-chip-bot"))
+    expect(discordAccountFilter()).toBe(DISCORD_BOT_ACCOUNT_FILTER)
+    expect(view.getByText("#spec")).toBeTruthy()
+    expect(view.queryByText("Maya Chen")).toBeNull()
+    expect(view.queryByText("Ditto HQ")).toBeNull()
+
+    // Refreshing local channels must preserve the Ditto Bot filter.
+    await refreshChannel("discord")
+    expect(discordAccountFilter()).toBe(DISCORD_BOT_ACCOUNT_FILTER)
+
+    // Clicking a Ditto Bot chat clears any local selection and delegates to onOpenBotSession.
+    setLocalSelection({
+      service: "discord",
+      conversation: mockConversations[0],
+    })
+    await fireEvent.click(view.getByText("#spec"))
+    expect(localSelection()).toBeNull()
+    expect(onOpenBotSession).toHaveBeenCalledWith(botSessions[0])
+
+    // Unified search in All view filters both local and Ditto Bot chats.
+    await fireEvent.click(view.getByText("All (2)"))
+    const search = view.getByLabelText(
+      "Search Discord servers, channels, and DMs"
+    ) as HTMLInputElement
+    await fireEvent.input(search, { target: { value: "mining" } })
+    expect(view.getByText("#mining")).toBeTruthy()
+    expect(view.queryByText("Maya Chen")).toBeNull()
+    expect(view.queryByText("#spec")).toBeNull()
+  })
+
+  it("shows Ditto Bot chats alongside a Connect your Discord account prompt when no local account is connected", async () => {
+    channelStatus.mockResolvedValue({
+      connected: false,
+      configured: true,
+      accounts: [],
+    })
+    channelConversations.mockResolvedValue([])
+    await refreshChannel("discord")
+
+    const botSessions: Session[] = [
+      {
+        id: "bot-thread-1",
+        type: "external",
+        title: "#feature-requests",
+        status: "active",
+        pinned: false,
+        createdAt: "2026-11-20T00:00:00Z",
+        updatedAt: "2026-11-20T00:00:00Z",
+        metadata: { provider: "discord", chat: "#feature-requests" },
+      },
+    ]
+    const view = render(() => (
+      <LocalChatRows
+        provider="discord"
+        botSessions={botSessions}
+        hasCloudBot
+        onOpenBotSession={vi.fn()}
+      />
+    ))
+
+    await waitFor(() => {
+      expect(view.getByText("Connect your Discord account")).toBeTruthy()
+      expect(view.getByText("#feature-requests")).toBeTruthy()
+      expect(view.getByLabelText("Search Discord chats")).toBeTruthy()
+    })
+    expect(
+      view.queryByLabelText("Search Discord servers, channels, and DMs")
+    ).toBeNull()
+    expect(view.queryByText("Direct Messages")).toBeNull()
+  })
+
+  it("lists Ditto Bot alongside local Discord accounts on the unified Discord accounts screen without mounting BotSidebar and tracks live count updates", async () => {
+    setTestFlags({ desktop_multi_account_chat: true })
+    setMockCloudConnections([{ provider: "discord", status: "active" }])
+    setMockCloudConnectionsSuccess(true)
+    setMockSidebarProviders([{ provider: "discord", total: 7, unread: 1 }])
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      multiAccountSupported: true,
+      multiAccountEnabled: true,
+      accounts: [
+        {
+          accountId: "acct-alpha",
+          connected: true,
+          user: { id: "acct-alpha", displayName: "Alpha", handle: "alpha_dev" },
+        },
+      ],
+    })
+    await refreshChannel("discord")
+    setLocalSelection({ service: "discord" })
+
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+
+    await waitFor(() => {
+      expect(surface.getByRole("heading", { name: "Discord" })).toBeTruthy()
+      expect(surface.getByText("Connected Discord accounts (2)")).toBeTruthy()
+      expect(surface.getByTestId("discord-bot-account-card")).toBeTruthy()
+      expect(
+        surface.getByText(/Cloud bot · limited channel access · 7 chats/i)
+      ).toBeTruthy()
+    })
+    expect(surface.queryByText("Discord on this Mac")).toBeNull()
+
+    // Live sidebarCounts update reflects immediately even without BotSidebar mounted.
+    setMockSidebarProviders([{ provider: "discord", total: 9, unread: 2 }])
+    await waitFor(() => {
+      expect(
+        surface.getByText(/Cloud bot · limited channel access · 9 chats/i)
+      ).toBeTruthy()
+    })
+  })
+
+  it("shows Ditto Bot card and connected count even when the cloud bot is linked with zero chats", async () => {
+    setTestFlags({ desktop_multi_account_chat: true })
+    setMockCloudConnections([{ provider: "discord", status: "active" }])
+    setMockCloudConnectionsSuccess(true)
+    setMockSidebarProviders([])
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      multiAccountSupported: true,
+      multiAccountEnabled: true,
+      accounts: [
+        {
+          accountId: "acct-alpha",
+          connected: true,
+          user: { id: "acct-alpha", displayName: "Alpha", handle: "alpha_dev" },
+        },
+      ],
+    })
+    await refreshChannel("discord")
+    setLocalSelection({ service: "discord" })
+
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+
+    await waitFor(() => {
+      expect(surface.getByText("Connected Discord accounts (2)")).toBeTruthy()
+      expect(surface.getByTestId("discord-bot-account-card")).toBeTruthy()
+      expect(
+        surface.getByText("Cloud bot · limited channel access")
+      ).toBeTruthy()
+    })
+  })
+
+  it("does not report pending, errored, or failed-query Discord bot connections as connected", async () => {
+    setTestFlags({ desktop_multi_account_chat: true })
+    setMockCloudConnections([{ provider: "discord", status: "pending" }])
+    setMockCloudConnectionsSuccess(true)
+    setMockSidebarProviders([{ provider: "discord", total: 4 }])
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      multiAccountSupported: true,
+      multiAccountEnabled: true,
+      accounts: [
+        {
+          accountId: "acct-alpha",
+          connected: true,
+          user: { id: "acct-alpha", displayName: "Alpha", handle: "alpha_dev" },
+        },
+      ],
+    })
+    await refreshChannel("discord")
+    setLocalSelection({ service: "discord" })
+
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+
+    await waitFor(() => {
+      expect(surface.getByText("Connected Discord accounts (1)")).toBeTruthy()
+    })
+    expect(surface.queryByTestId("discord-bot-account-card")).toBeNull()
+
+    // Errored connection must also not count as connected.
+    setMockCloudConnections([{ provider: "discord", status: "error" }])
+    await waitFor(() => {
+      expect(surface.getByText("Connected Discord accounts (1)")).toBeTruthy()
+      expect(surface.queryByTestId("discord-bot-account-card")).toBeNull()
+    })
+
+    // Query error with cached sidebarCounts must not infer a live connection.
+    setMockCloudConnections([])
+    setMockCloudConnectionsSuccess(false)
+    setMockCloudConnectionsError(true)
+    await waitFor(() => {
+      expect(surface.getByText("Connected Discord accounts (1)")).toBeTruthy()
+      expect(surface.queryByTestId("discord-bot-account-card")).toBeNull()
+    })
   })
 })

@@ -55,6 +55,8 @@ const mocks = vi.hoisted(() => ({
   counts: null as null | {
     providers: { provider: string; total: number; unread?: number }[]
   },
+  connectorConnections: [] as { provider: string; status: string }[],
+  connectorConnectionsSuccess: false,
   laneOptions: [] as { agentId?: () => string; enabled?: () => boolean }[],
   laneRows: [] as Session[],
   sessions: [] as Session[],
@@ -166,6 +168,16 @@ vi.mock("@/hooks/useThreads", () => ({
     sidebarCounts: () => mocks.counts,
     registerThreadMetadata: mocks.register,
     setEditingSession: vi.fn(),
+  }),
+}))
+vi.mock("@/hooks/useConnectorMessages", () => ({
+  useConnectorConnections: () => ({
+    get data() {
+      return mocks.connectorConnections
+    },
+    get isSuccess() {
+      return mocks.connectorConnectionsSuccess
+    },
   }),
 }))
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
@@ -2064,6 +2076,58 @@ describe("BotSidebar", () => {
       ).toBeNull()
     } finally {
       vi.useRealTimers()
+    }
+  })
+
+  it("lists a single unified Discord entry in Chat apps on Ditto Desktop and opens the unified Discord pane", async () => {
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+      channels: {
+        channelStatus: vi.fn().mockResolvedValue({ connected: false }),
+        channelConversations: vi.fn().mockResolvedValue([]),
+        onChannelEvent: () => () => {},
+      },
+    }
+    mocks.counts = { providers: [] }
+    mocks.laneRows = [
+      thread("bot-discord-1", {
+        type: "external",
+        title: "#general",
+        metadata: { provider: "discord" },
+      }),
+    ]
+    try {
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      })
+      render(() => (
+        <QueryClientProvider client={client}>
+          <ContextMenuProvider>
+            <BotSidebar />
+          </ContextMenuProvider>
+        </QueryClientProvider>
+      ))
+      flush()
+      const discordBtn = screen.getByRole("button", { name: "Discord" })
+      expect(discordBtn).toBeVisible()
+      fireEvent.click(discordBtn)
+      flush()
+      expect(
+        screen.getByRole("heading", { level: 3, name: "Discord" })
+      ).toBeVisible()
+      expect(screen.queryByText("Discord on this Mac")).toBeNull()
+
+      // Legacy local discord drill also resolves to the unified Discord pane.
+      setSidebarDrill({ kind: "local", service: "discord" })
+      flush()
+      expect(
+        screen.getByRole("heading", { level: 3, name: "Discord" })
+      ).toBeVisible()
+      expect(screen.queryByText("Discord on this Mac")).toBeNull()
+    } finally {
+      setSidebarDrill(null)
+      mocks.connectorConnections = []
+      mocks.connectorConnectionsSuccess = false
+      delete (window as { dittoDesktop?: unknown }).dittoDesktop
     }
   })
 })
