@@ -583,7 +583,16 @@ export default function BrowserSurface() {
   const activeEgress = () =>
     viewSession() ? viewSession()?.egress : requestedBrowserSession?.()?.egress
 
+  // A desktop session streams the whole Chrome window, which already carries
+  // its own tab strip, so a second strip of ours would only duplicate it. A
+  // Browserbase session streams just the page, so there ours is the only one.
+  const showTabStrip = () => !minimized() && !isDesktop() && tabs().length > 1
+
   const desktopHeaderLabel = () => {
+    // With several desktop tabs Chrome's own strip names the page, and a tab
+    // the user clicks there never reaches our selection, so any title we
+    // showed (open or minimized) could name the wrong one.
+    if (isDesktop() && tabs().length > 1) return ""
     const tab = tabs().find((candidate) => candidate.id === selectedTabID())
     const page = viewSession()?.page
     return tab?.title || tab?.url || page?.title || page?.url || ""
@@ -699,7 +708,7 @@ export default function BrowserSurface() {
         onPointerDown={startDrag}
       >
         <Show
-          when={!minimized() && tabs().length > 1}
+          when={showTabStrip()}
           fallback={
             <div class="flex min-w-0 flex-1 items-center gap-2">
               <Show
@@ -936,7 +945,7 @@ export default function BrowserSurface() {
             style={{ display: minimized() ? "none" : undefined }}
             role="tabpanel"
             aria-labelledby={
-              tabs().length > 1 && selectedTabID()
+              showTabStrip() && selectedTabID()
                 ? `browser-tab-${selectedTabID()}`
                 : undefined
             }

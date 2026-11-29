@@ -7,7 +7,7 @@ import {
 } from "@solidjs/testing-library"
 import { createSignal, Errored, flush, omit } from "solid-js"
 import type { ComponentProps } from "@solidjs/web"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest"
 import BrowserSurface from "./BrowserSurface"
 import {
   activateBrowserTab,
@@ -711,6 +711,9 @@ describe("BrowserSurface computer desktop mode", () => {
       }
       requestedSessionState.current = desktopSession
       vi.mocked(createBrowserSession).mockResolvedValue(desktopSession)
+      vi.mocked(listBrowserTabs).mockResolvedValueOnce([
+        { id: "0", url: "https://example.com", title: "Tab 1", active: true },
+      ])
       vi.mocked(listBrowserTabs).mockResolvedValue([
         { id: "0", url: "https://example.com", title: "Tab 1", active: true },
         { id: "1", url: "https://x.com", title: "Tab 2", active: false },
@@ -733,11 +736,14 @@ describe("BrowserSurface computer desktop mode", () => {
       // Initial baseline poll on desktop mode must NOT call activateBrowserTab.
       expect(activateBrowserTab).not.toHaveBeenCalled()
 
-      // Explicitly clicking Tab 2 triggers activateBrowserTab; its error shows Try again.
-      fireEvent.click(screen.getByRole("tab", { name: "Tab 2" }))
+      // A popup opening follows the new tab; its activation error shows Try again.
+      await vi.advanceTimersByTimeAsync(3_000)
       await Promise.resolve()
       await Promise.resolve()
       flush()
+      expect(activateBrowserTab).toHaveBeenCalledWith("1", {
+        computerSessionId: "ditto-c-tabretry",
+      })
 
       const retryBtn = screen.getByRole("button", { name: "Try again" })
       fireEvent.click(retryBtn)
@@ -754,17 +760,19 @@ describe("BrowserSurface computer desktop mode", () => {
     }
   })
 
+  // Our tab strip only renders for a page-only session (on a desktop the
+  // stream's Chrome window has its own), so tab clicks are tested there.
   it("redraws the tabs instead of erroring when the clicked tab had closed", async () => {
     vi.useFakeTimers()
     try {
-      const desktopSession = {
-        id: "ditto-c-tabclosed",
-        viewUrl: "/api/v5/browser/sessions/ditto-c-tabclosed/view/?ticket=t5",
-        mode: "desktop" as const,
-        page: { title: "Desktop", url: "https://x.com" },
+      const browserSession = {
+        id: "bb-tabclosed",
+        viewUrl: "/api/v5/browser/sessions/bb-tabclosed/view/?ticket=t5",
+        mode: "browser" as const,
+        page: { title: "X", url: "https://x.com" },
       }
-      requestedSessionState.current = desktopSession
-      vi.mocked(createBrowserSession).mockResolvedValue(desktopSession)
+      requestedSessionState.current = browserSession
+      vi.mocked(createBrowserSession).mockResolvedValue(browserSession)
       vi.mocked(listBrowserTabs).mockResolvedValue([
         { id: "0", url: "https://x.com", title: "X", active: true },
         {
@@ -774,17 +782,22 @@ describe("BrowserSurface computer desktop mode", () => {
           active: false,
         },
       ])
-      // The popup closed before the click; the backend sends what is left.
-      vi.mocked(activateBrowserTab).mockRejectedValueOnce(
-        new DittoBackendError({
-          status: 409,
-          message: "That tab was closed.",
-          code: "browser_tab_closed",
-          params: {
-            tabs: [{ id: "0", url: "https://x.com", title: "X", active: true }],
-          },
-        })
-      )
+      // The first poll selects the active page; then the popup closes before
+      // the click, and the backend sends what is left.
+      vi.mocked(activateBrowserTab)
+        .mockResolvedValueOnce(browserSession)
+        .mockRejectedValueOnce(
+          new DittoBackendError({
+            status: 409,
+            message: "That tab was closed.",
+            code: "browser_tab_closed",
+            params: {
+              tabs: [
+                { id: "0", url: "https://x.com", title: "X", active: true },
+              ],
+            },
+          })
+        )
 
       render(() => <BrowserSurface />)
       await Promise.resolve()
@@ -792,17 +805,19 @@ describe("BrowserSurface computer desktop mode", () => {
       flush()
       await vi.advanceTimersByTimeAsync(3_100)
       await Promise.resolve()
+      await Promise.resolve()
       flush()
+      expect(activateBrowserTab).toHaveBeenCalledTimes(1)
 
       fireEvent.click(screen.getByRole("tab", { name: "Sign in" }))
       await Promise.resolve()
       await Promise.resolve()
       flush()
 
-      expect(activateBrowserTab).toHaveBeenCalledTimes(1)
+      expect(activateBrowserTab).toHaveBeenCalledTimes(2)
       expect(screen.queryByRole("tab", { name: "Sign in" })).toBeNull()
       expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
-      expect(screen.getByTitle("Remote computer desktop")).toBeInTheDocument()
+      expect(screen.getByTitle("Remote browser control")).toBeInTheDocument()
     } finally {
       vi.useRealTimers()
     }
@@ -811,9 +826,56 @@ describe("BrowserSurface computer desktop mode", () => {
   it("sends one tab switch for two clicks in the same tick", async () => {
     vi.useFakeTimers()
     try {
+      const browserSession = {
+        id: "bb-tabdouble",
+        viewUrl: "/api/v5/browser/sessions/bb-tabdouble/view/?ticket=t6",
+        mode: "browser" as const,
+        page: { title: "Desktop", url: "https://example.com" },
+      }
+      requestedSessionState.current = browserSession
+      vi.mocked(createBrowserSession).mockResolvedValue(browserSession)
+      vi.mocked(listBrowserTabs).mockResolvedValue([
+        { id: "0", url: "https://example.com", title: "Tab 1", active: true },
+        { id: "1", url: "https://x.com", title: "Tab 2", active: false },
+      ])
+      let finish: (value: typeof browserSession) => void = () => {}
+      vi.mocked(activateBrowserTab)
+        .mockResolvedValueOnce(browserSession)
+        .mockImplementationOnce(
+          () => new Promise((resolve) => (finish = resolve))
+        )
+
+      render(() => <BrowserSurface />)
+      await Promise.resolve()
+      await Promise.resolve()
+      flush()
+      await vi.advanceTimersByTimeAsync(3_100)
+      await Promise.resolve()
+      await Promise.resolve()
+      flush()
+      expect(activateBrowserTab).toHaveBeenCalledTimes(1)
+
+      const tab = screen.getByRole("tab", { name: "Tab 2" })
+      fireEvent.click(tab)
+      fireEvent.click(tab)
+      expect(activateBrowserTab).toHaveBeenCalledTimes(2)
+
+      finish(browserSession)
+      await Promise.resolve()
+      await Promise.resolve()
+      flush()
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("leaves tabs to Chrome's own strip on a desktop session", async () => {
+    vi.useFakeTimers()
+    try {
       const desktopSession = {
-        id: "ditto-c-tabdouble",
-        viewUrl: "/api/v5/browser/sessions/ditto-c-tabdouble/view/?ticket=t6",
+        id: "ditto-c-tabs",
+        viewUrl: "/api/v5/browser/sessions/ditto-c-tabs/view/?ticket=t6",
         mode: "desktop" as const,
         page: { title: "Desktop", url: "https://example.com" },
       }
@@ -823,29 +885,53 @@ describe("BrowserSurface computer desktop mode", () => {
         { id: "0", url: "https://example.com", title: "Tab 1", active: true },
         { id: "1", url: "https://x.com", title: "Tab 2", active: false },
       ])
-      let finish: (value: typeof desktopSession) => void = () => {}
-      vi.mocked(activateBrowserTab).mockImplementationOnce(
-        () => new Promise((resolve) => (finish = resolve))
-      )
 
       render(() => <BrowserSurface />)
-      await Promise.resolve()
-      await Promise.resolve()
-      flush()
       await vi.advanceTimersByTimeAsync(3_100)
       await Promise.resolve()
       flush()
 
-      const tab = screen.getByRole("tab", { name: "Tab 2" })
-      fireEvent.click(tab)
-      fireEvent.click(tab)
-      expect(activateBrowserTab).toHaveBeenCalledTimes(1)
+      expect(listBrowserTabs).toHaveBeenCalled()
+      expect(screen.queryByRole("tablist")).toBeNull()
+      expect(screen.queryByRole("tab")).toBeNull()
+      expect(screen.getByText("Live computer")).toBeInTheDocument()
+      // The stream's Chrome window names the page; a second title could lag it.
+      expect(screen.queryByText("Tab 1")).toBeNull()
 
-      finish(desktopSession)
-      await Promise.resolve()
+      // Collapsed, the window names no page either, only that it is live.
+      fireEvent.click(screen.getByRole("button", { name: "Minimize browser" }))
+      flush()
+      expect(screen.getByText("Live computer")).toBeInTheDocument()
+      expect(screen.queryByText(/Tab 1/)).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("keeps its own tab strip for a page-only browser session", async () => {
+    vi.useFakeTimers()
+    try {
+      const browserSession = {
+        id: "bb-tabs",
+        viewUrl: "/api/v5/browser/sessions/bb-tabs/view/?ticket=t7",
+        mode: "browser" as const,
+        page: { title: "Example", url: "https://example.com" },
+      }
+      requestedSessionState.current = browserSession
+      vi.mocked(createBrowserSession).mockResolvedValue(browserSession)
+      vi.mocked(activateBrowserTab).mockResolvedValue(browserSession)
+      vi.mocked(listBrowserTabs).mockResolvedValue([
+        { id: "0", url: "https://example.com", title: "Tab 1", active: true },
+        { id: "1", url: "https://x.com", title: "Tab 2", active: false },
+      ])
+
+      render(() => <BrowserSurface />)
+      await vi.advanceTimersByTimeAsync(3_100)
       await Promise.resolve()
       flush()
-      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
+
+      expect(screen.getByRole("tablist")).toBeInTheDocument()
+      expect(screen.getAllByRole("tab")).toHaveLength(2)
     } finally {
       vi.useRealTimers()
     }
@@ -958,6 +1044,11 @@ describe("BrowserSurface computer desktop mode", () => {
     }
     requestedSessionState.current = desktopSession
     vi.mocked(createBrowserSession).mockResolvedValueOnce(desktopSession)
+    // Real time still passes; the tab poll can also be stepped on demand.
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
 
     render(() => <BrowserSurface />)
     const iframe = (await screen.findByTitle(
@@ -1032,7 +1123,8 @@ describe("BrowserSurface computer desktop mode", () => {
     )
     await screen.findByText(/Reconnecting to live computer/)
 
-    // A successful tab switch after disconnect clears the red status dot.
+    // A successful tab switch after disconnect (here, following a popup the
+    // page opened) clears the red status dot.
     fireEvent(
       window,
       new MessageEvent("message", {
@@ -1043,13 +1135,22 @@ describe("BrowserSurface computer desktop mode", () => {
     )
     await screen.findByRole("button", { name: "Reconnect" })
     expect(document.querySelector(".bg-destructive")).not.toBeNull()
-    vi.mocked(listBrowserTabs).mockResolvedValueOnce([
-      { id: "0", url: "https://example.com", title: "Tab 1", active: true },
-      { id: "1", url: "https://x.com", title: "Tab 2", active: false },
-    ])
+    vi.mocked(listBrowserTabs)
+      .mockResolvedValueOnce([
+        { id: "0", url: "https://example.com", title: "Tab 1", active: true },
+      ])
+      .mockResolvedValueOnce([
+        { id: "0", url: "https://example.com", title: "Tab 1", active: true },
+        { id: "1", url: "https://x.com", title: "Tab 2", active: false },
+      ])
     vi.mocked(activateBrowserTab).mockResolvedValueOnce(desktopSession)
-    fireEvent.click(
-      await screen.findByRole("tab", { name: "Tab 2" }, { timeout: 4000 })
+    // Two tab polls: the first records the baseline, the second sees the popup.
+    await vi.advanceTimersByTimeAsync(3_000)
+    await vi.advanceTimersByTimeAsync(3_000)
+    await waitFor(() =>
+      expect(activateBrowserTab).toHaveBeenCalledWith("1", {
+        computerSessionId: desktopSession.id,
+      })
     )
     await waitFor(() =>
       expect(document.querySelector(".bg-destructive")).toBeNull()
