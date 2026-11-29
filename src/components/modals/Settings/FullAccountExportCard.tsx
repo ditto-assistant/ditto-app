@@ -53,9 +53,12 @@ export default function FullAccountExportCard() {
   const latest = () => list()?.exports[0]
   const view = () => fullExportView(latest())
   const available = () => list()?.available !== false
-  const recipient = () => latest()?.recipientEmail || maskEmail(user()?.email)
+  const hasEmail = () => Boolean(user()?.email?.trim())
+  const recipient = () =>
+    latest()?.recipientEmail ||
+    (hasEmail() ? maskEmail(user()?.email?.trim()) : "")
   const canRequest = () =>
-    available() && view() !== "preparing" && view() !== "sending"
+    available() && hasEmail() && view() !== "preparing" && view() !== "sending"
 
   const handleRequest = async () => {
     setRequestError(null)
@@ -251,7 +254,17 @@ export default function FullAccountExportCard() {
             <Show
               when={recipient()}
               fallback={
-                <T>The link goes to your account's verified email address.</T>
+                <Show
+                  when={hasEmail()}
+                  fallback={
+                    <T>
+                      Add an email address in Sign-in &amp; security to receive
+                      a full account export.
+                    </T>
+                  }
+                >
+                  <T>The link goes to your account's verified email address.</T>
+                </Show>
               }
             >
               <T>

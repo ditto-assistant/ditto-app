@@ -9,6 +9,7 @@ import { EMPTY_SPACE_MERGE_SUMMARY } from "@/api/spaceMerge"
 import {
   buildMergePlan,
   canContinue,
+  confirmTargetForMergeAccount,
   reviewBlockReason,
   defaultSpaceChoices,
   emailsMatch,
@@ -450,5 +451,29 @@ describe("mergeLocks", () => {
         accountMergeOpen: false,
         accountMergeRunning: false,
       })
+  })
+})
+
+describe("confirmTargetForMergeAccount", () => {
+  it("uses email when present, displayName for wallet-only accounts, and DELETE when both are blank", () => {
+    expect(
+      confirmTargetForMergeAccount({
+        email: "user@example.com",
+        displayName: "Peyton",
+      })
+    ).toBe("user@example.com")
+    expect(
+      confirmTargetForMergeAccount({
+        email: "",
+        displayName: "Peyton",
+      })
+    ).toBe("Peyton")
+    expect(
+      confirmTargetForMergeAccount({
+        email: null,
+        displayName: "  ",
+      })
+    ).toBe("DELETE")
+    expect(emailsMatch("delete", confirmTargetForMergeAccount({}))).toBe(true)
   })
 })

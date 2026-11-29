@@ -122,9 +122,27 @@ export function buildMergePlan(
   }
 }
 
-/** The typed confirmation: the source account's email, any letter case. */
-export function emailsMatch(typed: string, email: string): boolean {
-  const want = email.trim().toLowerCase()
+/**
+ * The typed confirmation string required before merging/deleting an account:
+ * the account's email when present, otherwise its display name, otherwise
+ * "DELETE" (matches backend `accountMergeConfirmTarget`).
+ */
+export function confirmTargetForMergeAccount(
+  account:
+    | { email?: string | null; displayName?: string | null }
+    | null
+    | undefined
+): string {
+  const email = account?.email?.trim()
+  if (email) return email
+  const displayName = account?.displayName?.trim()
+  if (displayName) return displayName
+  return "DELETE"
+}
+
+/** The typed confirmation: the source account's confirmation target, any letter case. */
+export function emailsMatch(typed: string, target: string): boolean {
+  const want = target.trim().toLowerCase()
   return want !== "" && typed.trim().toLowerCase() === want
 }
 

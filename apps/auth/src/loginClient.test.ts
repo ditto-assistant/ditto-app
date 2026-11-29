@@ -14,8 +14,13 @@ const sdk = vi.hoisted(() => ({
   customToken: vi.fn(),
   password: vi.fn(),
   signup: vi.fn(),
-  verify: vi.fn(async () => {}),
-  profile: vi.fn(async () => {}),
+  verify: vi.fn(async (..._args: unknown[]) => {}),
+  resetPassword: vi.fn(async (..._args: unknown[]) => {}),
+  sendEmailLink: vi.fn(async (..._args: unknown[]) => {}),
+  isEmailLink: vi.fn((..._args: unknown[]) => false),
+  signInEmailLink: vi.fn(),
+  linkCred: vi.fn(async (..._args: unknown[]) => {}),
+  profile: vi.fn(async (..._args: unknown[]) => {}),
   resolver: class TestPopupResolver {},
   persistence: class TestMemoryPersistence {},
 }))
@@ -34,6 +39,9 @@ vi.mock("firebase/auth", () => {
     }
     setCustomParameters(parameters: Record<string, string>) {
       this.parameters = parameters
+    }
+    static credentialFromError(error: { _cred?: unknown }) {
+      return error?._cred ?? null
     }
   }
   return {
@@ -61,6 +69,11 @@ vi.mock("firebase/auth", () => {
     signInWithEmailAndPassword: sdk.password,
     createUserWithEmailAndPassword: sdk.signup,
     sendEmailVerification: sdk.verify,
+    sendPasswordResetEmail: sdk.resetPassword,
+    sendSignInLinkToEmail: sdk.sendEmailLink,
+    isSignInWithEmailLink: sdk.isEmailLink,
+    signInWithEmailLink: sdk.signInEmailLink,
+    linkWithCredential: sdk.linkCred,
     updateProfile: sdk.profile,
   }
 })
@@ -289,5 +302,100 @@ describe("auth sign-in client", () => {
     })
     expect(message).toContain("Use your coldkey")
     expect(message?.toLowerCase()).not.toContain("hotkey")
+  })
+
+  it("handles account-exists-with-different-credential and links on next matching sign-in", async () => {
+    const pendingCred = { providerId: "github.com" }
+    sdk.popup.mockRejectedValueOnce({
+      code: "auth/account-exists-with-different-credential",
+      customData: { email: "qa@example.com" },
+      _cred: pendingCred,
+    })
+    const client = await import("./loginClient")
+    const outcome = await client.providerSignIn("github", fields())
+    expect(outcome).toEqual({
+      kind: "conflict",
+      email: "qa@example.com",
+      providerLabel: "GitHub",
+    })
+    expect(assign).not.toHaveBeenCalled()
+
+    sdk.popup.mockResolvedValueOnce({ user: sdk.user })
+    await client.providerSignIn("google", fields())
+    expect(sdk.linkCred).toHaveBeenCalledWith(sdk.user, pendingCred)
+    expect(assign).toHaveBeenCalledWith("/oauth/consent?state=qa-state")
+  })
+
+  it("sends email sign-in links preserving appReturn and falls back when linkDomain is rejected", async () => {
+    sdk.sendEmailLink.mockRejectedValueOnce({
+      code: "auth/invalid-hosting-link-domain",
+    })
+    sdk.sendEmailLink.mockResolvedValueOnce(undefined)
+    const storage = new Map<string, string>()
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => storage.get(k) ?? null,
+      setItem: (k: string, v: string) => storage.set(k, v),
+      removeItem: (k: string) => storage.delete(k),
+    })
+
+    const f = fields()
+    f.set("returnTo", "/")
+    f.set("appReturn", "/companies/join/tok")
+    const client = await import("./loginClient")
+    await client.sendAuthEmailSignInLink("qa@example.com", f)
+
+    expect(sdk.sendEmailLink).toHaveBeenCalledTimes(2)
+    expect(sdk.sendEmailLink.mock.calls[0][2]).toMatchObject({
+      url: "https://auth.heyditto.ai/login?appReturn=%2Fcompanies%2Fjoin%2Ftok",
+      handleCodeInApp: true,
+      linkDomain: "app.heyditto.ai",
+    })
+    expect(sdk.sendEmailLink.mock.calls[1][2]).not.toHaveProperty("linkDomain")
+    expect(client.readPendingAuthEmail()).toBe("qa@example.com")
+  })
+
+  it("sends password reset with neutral success on user-not-found and continue-URI fallback", async () => {
+    sdk.resetPassword.mockRejectedValueOnce({
+      code: "auth/unauthorized-continue-uri",
+    })
+    sdk.resetPassword.mockRejectedValueOnce({ code: "auth/user-not-found" })
+    const client = await import("./loginClient")
+    await expect(
+      client.sendAuthPasswordReset("nobody@example.com", fields())
+    ).resolves.toBeUndefined()
+    expect(sdk.resetPassword).toHaveBeenCalledTimes(2)
+  })
+
+  it("mirrors session cookie to paired API origin and redirects to validated appRedirectURL", async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            returnTo: "/",
+            appRedirectURL: "https://pr-42-app.heyditto.ai/chat",
+          }),
+          { headers: { "Content-Type": "application/json" } }
+        )
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+
+    const f = fields()
+    f.set("returnTo", "/")
+    f.set("appReturn", "/chat")
+    f.set("appURL", "https://pr-42-app.heyditto.ai/")
+    f.set("apiURL", "https://pr-42-api.heyditto.ai")
+
+    const client = await import("./loginClient")
+    await client.providerSignIn("google", f)
+
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      "https://pr-42-api.heyditto.ai/api/v5/auth/session",
+      expect.objectContaining({
+        method: "POST",
+        credentials: "include",
+      })
+    )
+    expect(assign).toHaveBeenCalledWith("https://pr-42-app.heyditto.ai/chat")
   })
 })

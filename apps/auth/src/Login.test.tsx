@@ -238,6 +238,101 @@ describe("auth.heyditto.ai Login", () => {
       vi.useRealTimers()
     }
   })
+
+  it("renders contextual headings for invite, CLI, MCP link, and template app returns", () => {
+    const { unmount: u1 } = render(() => (
+      <Login
+        page={makePage({
+          appReturn: "/companies/join/tok",
+          loginContext: { kind: "company_invite", companyName: "Omni Aura" },
+        })}
+      />
+    ))
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "Join Omni Aura"
+    )
+    u1()
+
+    const { unmount: u2 } = render(() => (
+      <Login
+        page={makePage({
+          appReturn: "/device?intent=claude",
+          loginContext: { kind: "cli_connect", label: "Claude Code" },
+        })}
+      />
+    ))
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "Connect Claude Code"
+    )
+    u2()
+
+    const { unmount: u3 } = render(() => (
+      <Login
+        page={makePage({
+          appReturn: "/onboarding?template=google-docs-notion",
+          loginContext: { kind: "template_docs_notion" },
+        })}
+      />
+    ))
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "Set up your Docs to Notion agent"
+    )
+    u3()
+  })
+
+  it("strips incoming email-link oobCode from the URL immediately and opens confirmation panel when no stored email exists", async () => {
+    const replaceSpy = vi.spyOn(window.history, "replaceState")
+    window.history.replaceState(
+      null,
+      "",
+      "/login?mode=signIn&oobCode=secret-oob-123&apiKey=k&appReturn=%2Fchat"
+    )
+    try {
+      const { container } = render(() => <Login page={makePage()} />)
+      const form = container.querySelector<HTMLFormElement>(
+        "form[data-auth-login]"
+      )!
+      const stop = wireAuthLoginForm(form)
+
+      expect(replaceSpy).toHaveBeenCalledWith(
+        null,
+        "",
+        "/login?appReturn=%2Fchat"
+      )
+      expect(window.location.search).not.toContain("oobCode")
+      stop()
+    } finally {
+      replaceSpy.mockRestore()
+      window.history.replaceState(null, "", "/")
+    }
+  })
+
+  it("toggles the inline forgot-password reset panel prefilled from the email field", () => {
+    const { container } = render(() => <Login page={makePage()} />)
+    const form = container.querySelector<HTMLFormElement>(
+      "form[data-auth-login]"
+    )!
+    const stop = wireAuthLoginForm(form)
+    const emailInput = form.querySelector<HTMLInputElement>(
+      "input[name='email']"
+    )!
+    const forgotBtn = form.querySelector<HTMLButtonElement>(
+      "[data-auth-forgot-password]"
+    )!
+    const resetPanel = form.querySelector<HTMLElement>(
+      "[data-auth-reset-panel]"
+    )!
+    const resetEmail = form.querySelector<HTMLInputElement>(
+      "[data-auth-reset-email]"
+    )!
+
+    emailInput.value = "person@example.com"
+    expect(resetPanel.hidden).toBe(true)
+    fireEvent.click(forgotBtn)
+    expect(resetPanel.hidden).toBe(false)
+    expect(resetEmail.value).toBe("person@example.com")
+    stop()
+  })
 })
 
 describe("auth.heyditto.ai AccountChooser", () => {

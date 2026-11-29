@@ -125,7 +125,14 @@ export default function App(props: { page: AuthPageData }) {
                                 <Button
                                   as="a"
                                   class="mt-5 h-11 w-full font-semibold"
-                                  href={props.page.appURL}
+                                  href={
+                                    props.page.appReturn
+                                      ? new URL(
+                                          props.page.appReturn,
+                                          props.page.appURL
+                                        ).href
+                                      : props.page.appURL
+                                  }
                                 >
                                   <T>Open Ditto</T>
                                 </Button>
