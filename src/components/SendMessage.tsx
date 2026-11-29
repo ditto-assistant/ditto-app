@@ -2095,8 +2095,7 @@ export default function SendMessage(props: SendMessageProps) {
         const space =
           body.getBoundingClientRect().top -
           (window.visualViewport?.offsetTop ?? 0)
-        const cramped =
-          space - readSafeAreaTopPx() < MIN_MOBILE_PICKER_ROOM_PX
+        const cramped = space - readSafeAreaTopPx() < MIN_MOBILE_PICKER_ROOM_PX
         updateModelDrawerLayout(() => {
           setComposerPickerSpace(Math.max(0, Math.round(space)))
           setIsComposerPickerCramped(cramped)

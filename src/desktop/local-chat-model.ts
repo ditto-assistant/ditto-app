@@ -162,7 +162,8 @@ export function connectedLocalAccounts(
   if (!status || !status.connected) return []
   if (Array.isArray(status.accounts)) {
     return status.accounts.filter(
-      (acct) => acct && acct.connected && Boolean(acct.accountId || acct.user?.id)
+      (acct) =>
+        acct && acct.connected && Boolean(acct.accountId || acct.user?.id)
     )
   }
   if (status.user?.id) {

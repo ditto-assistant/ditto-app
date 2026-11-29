@@ -186,7 +186,9 @@ export default function RecalledMemories(props: {
                         : t(msg("+{{count}}"), { count: hiddenCount() })}
                   </button>
                 </Show>
-                <Show when={expanded() && recalled().loading && !remote.error()}>
+                <Show
+                  when={expanded() && recalled().loading && !remote.error()}
+                >
                   <span class="chat-memory-card-status" role="status">
                     {t(msg("Loading…"))}
                   </span>

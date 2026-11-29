@@ -302,7 +302,8 @@ class CapabilityRuntime {
       if (typeof method !== "string")
         throw new Error("Unsupported local operation.")
       if (method === "omnisynth.unlink") {
-        if (this.active?.key === accountKey(uid)) this.active.omnisynthRelay?.stop()
+        if (this.active?.key === accountKey(uid))
+          this.active.omnisynthRelay?.stop()
         return true
       }
       return this.perform(method, this.account(uid), ...args)
@@ -502,11 +503,13 @@ class CapabilityRuntime {
         return {
           ...(await this.omnisynth.status({ includeTools: false })),
           access: this.setting(context, "omnisynthAccess", false) === true,
-          chatAccess: this.setting(context, "omnisynthChatAccess", false) === true,
+          chatAccess:
+            this.setting(context, "omnisynthChatAccess", false) === true,
           cloudConnected: Boolean(context.omnisynthRelay?.status().connected),
         }
       case "omnisynth.set-chat-access":
-        if (typeof args[0] !== "boolean") throw new Error("Choose whether chat agents may use Strudel.")
+        if (typeof args[0] !== "boolean")
+          throw new Error("Choose whether chat agents may use Strudel.")
         store.get().setSetting("omnisynthChatAccess", args[0])
         if (!args[0]) context.omnisynthRelay?.stop()
         this.emit({ scope: "omnisynth", type: "access", enabled: args[0] })
@@ -514,8 +517,14 @@ class CapabilityRuntime {
       case "omnisynth.link":
         context.omnisynthRelay ||= new OmniSynthRelay({
           omnisynth: this.omnisynth,
-          enabled: () => !this.closing && this.active === context && this.setting(context, "omnisynthChatAccess", false) === true,
-          onChange: (status) => { if (this.active === context) this.emit({ scope: "omnisynth", type: "relay", ...status }) },
+          enabled: () =>
+            !this.closing &&
+            this.active === context &&
+            this.setting(context, "omnisynthChatAccess", false) === true,
+          onChange: (status) => {
+            if (this.active === context)
+              this.emit({ scope: "omnisynth", type: "relay", ...status })
+          },
         })
         return context.omnisynthRelay.link(context.uid, args[0], args[1])
       case "omnisynth.set-access":
@@ -524,7 +533,10 @@ class CapabilityRuntime {
         store.get().setSetting("omnisynthAccess", args[0])
         return args[0]
       case "omnisynth.launch":
-        if (this.setting(context, "omnisynthAccess", false) !== true && this.setting(context, "omnisynthChatAccess", false) !== true)
+        if (
+          this.setting(context, "omnisynthAccess", false) !== true &&
+          this.setting(context, "omnisynthChatAccess", false) !== true
+        )
           throw new Error("Turn on OmniSynth access first.")
         return this.omnisynth.launch()
       case "localChat.env":
@@ -538,8 +550,7 @@ class CapabilityRuntime {
           ? listLocalChatHistory(store.get(), args[0])
           : { sessions: [], activeSession: null, messages: [] }
       case "localChat.send": {
-        const req =
-          args[0] && typeof args[0] === "object" ? args[0] : {}
+        const req = args[0] && typeof args[0] === "object" ? args[0] : {}
         const harness = await this.harness(context)
         return this.localChat.send({
           accountKey: context.key,
@@ -577,15 +588,17 @@ class CapabilityRuntime {
             // Fall through to the local SQLite store so the note is not lost.
           }
         }
-        const saved = store.get().addDoc(
-          "local-note",
-          `note:${randomUUID()}`,
-          0,
-          "user",
-          prompt.slice(0, 80),
-          response ? `${prompt}\n\n${response}` : prompt,
-          new Date().toISOString()
-        )
+        const saved = store
+          .get()
+          .addDoc(
+            "local-note",
+            `note:${randomUUID()}`,
+            0,
+            "user",
+            prompt.slice(0, 80),
+            response ? `${prompt}\n\n${response}` : prompt,
+            new Date().toISOString()
+          )
         return { saved: Boolean(saved), fallback: true }
       }
       case "t3.status":
