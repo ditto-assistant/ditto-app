@@ -286,6 +286,17 @@ describe("simulator wallet vault challenge expiry and passphrase isolation", () 
       false
     )
 
+    // Passphrase-only destructive/mutation routes reject arbitrary passphrases on wallet-only vaults.
+    const deleteWithPass = await simFetchDittoAPI(
+      "/api/v5/secrets/keyring",
+      z.unknown(),
+      {
+        method: "DELETE",
+        body: { passphrase: "any non-empty passphrase" },
+      }
+    )
+    expect(deleteWithPass.err).toBeDefined()
+
     // Both graph encryption routes reject passphrase without walletProof on wallet-only vault.
     const enrolPass = await simFetchDittoAPI(
       "/api/v5/graphs/kg-wallet-test/encryption",

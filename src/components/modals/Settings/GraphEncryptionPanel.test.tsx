@@ -75,6 +75,7 @@ vi.mock("@/hooks/useMemoryEncryption", () => ({
   useUnsealGraph: () => ({ mutate: mocks.unseal, isPending: false }),
 }))
 vi.mock("@/hooks/useSecrets", () => ({
+  WalletUnlockIncompleteError: class WalletUnlockIncompleteError extends Error {},
   useSetupVault: () => ({ mutate: mocks.setup, isPending: false }),
   useSetupVaultWithWallet: () => ({
     mutate: mocks.setupWallet,

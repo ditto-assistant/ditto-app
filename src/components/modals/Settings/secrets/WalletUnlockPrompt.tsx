@@ -254,41 +254,43 @@ export default function WalletUnlockPrompt(props: WalletUnlockPromptProps) {
           <Show
             when={hasDesktopLocalMatch()}
             fallback={
-              <Show
-                when={!desktop && injectedWallets().length > 1}
-                fallback={
-                  <Button
-                    type="button"
-                    class="min-h-11 w-full sm:w-auto"
-                    data-testid={`${prefix()}-sign`}
-                    disabled={busy()}
-                    aria-busy={busy() ? "true" : "false"}
-                    onClick={() =>
-                      void handleWalletSign(injectedWallets()[0]?.source)
-                    }
-                  >
-                    <Wallet class="mr-1.5 size-4" aria-hidden="true" />
-                    {props.actionLabel}
-                  </Button>
-                }
-              >
-                <div class="flex flex-wrap gap-2">
-                  <For each={injectedWallets()}>
-                    {(wallet) => (
-                      <Button
-                        type="button"
-                        class="min-h-11"
-                        data-testid={`${prefix()}-sign-${wallet.source}`}
-                        disabled={busy()}
-                        aria-busy={busy() ? "true" : "false"}
-                        onClick={() => void handleWalletSign(wallet.source)}
-                      >
-                        <Wallet class="mr-1.5 size-4" aria-hidden="true" />
-                        {wallet.name}
-                      </Button>
-                    )}
-                  </For>
-                </div>
+              <Show when={!desktop || injectedWallets().length > 0}>
+                <Show
+                  when={!desktop && injectedWallets().length > 1}
+                  fallback={
+                    <Button
+                      type="button"
+                      class="min-h-11 w-full sm:w-auto"
+                      data-testid={`${prefix()}-sign`}
+                      disabled={busy()}
+                      aria-busy={busy() ? "true" : "false"}
+                      onClick={() =>
+                        void handleWalletSign(injectedWallets()[0]?.source)
+                      }
+                    >
+                      <Wallet class="mr-1.5 size-4" aria-hidden="true" />
+                      {props.actionLabel}
+                    </Button>
+                  }
+                >
+                  <div class="flex flex-wrap gap-2">
+                    <For each={injectedWallets()}>
+                      {(wallet) => (
+                        <Button
+                          type="button"
+                          class="min-h-11"
+                          data-testid={`${prefix()}-sign-${wallet.source}`}
+                          disabled={busy()}
+                          aria-busy={busy() ? "true" : "false"}
+                          onClick={() => void handleWalletSign(wallet.source)}
+                        >
+                          <Wallet class="mr-1.5 size-4" aria-hidden="true" />
+                          {wallet.name}
+                        </Button>
+                      )}
+                    </For>
+                  </div>
+                </Show>
               </Show>
             }
           >

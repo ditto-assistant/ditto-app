@@ -531,6 +531,16 @@ const noVault = () => failure(409, "Set up your secrets vault first")
 
 /** Refusal for a missing or wrong passphrase, or null when it opens the vault. */
 const checkPassphrase = (passphrase: string) => {
+  if (!vault.hasPassphrase)
+    return reply(
+      {
+        code: "passphrase_not_configured",
+        message:
+          "This vault uses your Bittensor wallet instead of a passphrase.",
+        status: 409,
+      },
+      409
+    )
   if (!passphrase) return failure(400, "passphrase is required")
   if (vault.passphrase === null || vault.passphrase === passphrase) return null
   vault.accessLog = [
@@ -736,6 +746,7 @@ export const secretsRoutes: SimulatorRoute[] = [
     const weak = checkNewPassphrase(next)
     if (weak) return weak
     vault.passphrase = next
+    vault.hasPassphrase = true
     vault.rotatedAt = nowIso()
     vault.grants = []
     return { status: "rotated" }
@@ -771,6 +782,7 @@ export const secretsRoutes: SimulatorRoute[] = [
     if (weak) return weak
     const now = nowIso()
     vault.passphrase = next
+    vault.hasPassphrase = true
     vault.rotatedAt = now
     vault.grants = []
     vault.accessLog = [
@@ -806,8 +818,22 @@ export const secretsRoutes: SimulatorRoute[] = [
   }),
   route("DELETE", "/api/v5/secrets/keyring", ({ body }) => {
     if (!vault.configured) return noVault()
-    const refused = checkPassphrase(str(body.passphrase))
-    if (refused) return refused
+    const walletProof =
+      body.walletProof && typeof body.walletProof === "object"
+        ? (body.walletProof as { challengeId?: string; signature?: string })
+        : undefined
+    if (walletProof) {
+      const check = simulatorVerifyWalletProof(walletProof)
+      if (!check.ok) {
+        return reply(
+          { code: check.code, message: check.detail, status: check.status },
+          check.status
+        )
+      }
+    } else {
+      const refused = checkPassphrase(str(body.passphrase))
+      if (refused) return refused
+    }
     vault = {
       configured: false,
       passphrase: null,

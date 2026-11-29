@@ -166,6 +166,18 @@ const SecretsTabContent: Component = () => {
       />
 
       <Switch>
+        <Match
+          when={
+            !setupActive() &&
+            configured() === false &&
+            walletIdentities.isPending()
+          }
+        >
+          <div class="space-y-3 p-4">
+            <Skeleton class="h-20 w-full" />
+            <Skeleton class="h-20 w-full" />
+          </div>
+        </Match>
         <Match when={setupActive() || configured() === false}>
           <Show
             when={

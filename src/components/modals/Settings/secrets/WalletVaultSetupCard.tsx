@@ -436,7 +436,11 @@ export default function WalletVaultSetupCard(props: WalletVaultSetupCardProps) {
                         type="button"
                         class="min-h-11 w-full"
                         data-testid="wallet-vault-setup-sign"
-                        disabled={busy() || !selectedIdentity()}
+                        disabled={
+                          busy() ||
+                          !selectedIdentity() ||
+                          (desktop && injectedWallets().length === 0)
+                        }
                         aria-busy={busy() ? "true" : "false"}
                         onClick={() =>
                           void handleWalletSign(injectedWallets()[0]?.source)

@@ -31,7 +31,10 @@ import {
   useInvalidateGraphEncryption,
   useUnsealGraph,
 } from "@/hooks/useMemoryEncryption"
-import { useVerifyWalletVaultUnlock } from "@/hooks/useSecrets"
+import {
+  useVerifyWalletVaultUnlock,
+  WalletUnlockIncompleteError,
+} from "@/hooks/useSecrets"
 import { msg, T, useAppLocale, useT } from "@/i18n"
 import { shortAddress } from "@/lib/bittensorWallet"
 
@@ -156,10 +159,16 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
     if (disposed || kgID !== props.kg() || enable.isPending) return
     const s = state()
     if (!s || s.kgId !== kgID || !canStart(s)) return
-    await enable.mutate({ kgID, walletProof })
-    if (!disposed) {
-      setDraft(null)
-      setHoldRecovery(false)
+    try {
+      await enable.mutate({ kgID, walletProof })
+      if (!disposed) {
+        setDraft(null)
+        setHoldRecovery(false)
+      }
+    } catch {
+      // useEnableGraphEncryption already reports the refusal toast; do not
+      // propagate backend enable failures back into WalletUnlockPrompt as
+      // wallet-signing errors, and keep the draft open for retry.
     }
   }
   const verifyWalletUnlock = async (walletProof: WalletUnlockProof) => {
@@ -175,7 +184,11 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
     } catch (caught) {
       if (!disposed && props.kg() === targetKg) {
         setVerifySuccess(false)
-        setVerifyError(memoryEncryptionErrorMessage(caught, t))
+        setVerifyError(
+          caught instanceof WalletUnlockIncompleteError
+            ? caught.message
+            : memoryEncryptionErrorMessage(caught, t)
+        )
       }
     }
   }

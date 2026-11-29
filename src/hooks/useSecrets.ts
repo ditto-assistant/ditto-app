@@ -185,6 +185,13 @@ export function useSetupVaultWithWallet() {
   )
 }
 
+export class WalletUnlockIncompleteError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = "WalletUnlockIncompleteError"
+  }
+}
+
 export function useVerifyWalletVaultUnlock() {
   const t = useT()
   return useMutation<VerifyWalletUnlockResponse, Error, WalletUnlockProof>(
@@ -193,7 +200,7 @@ export function useVerifyWalletVaultUnlock() {
         const result = await verifyWalletVaultUnlock(walletProof)
         if (result.err) throw result.err
         if (!result.ok.unlocked || !result.ok.graphKeyOpened) {
-          throw new Error(
+          throw new WalletUnlockIncompleteError(
             t(
               msg(
                 "Wallet signature verified, but Ditto couldn't unlock your encrypted memories. Try again or use your recovery kit."
