@@ -1,3 +1,4 @@
+import { snapshot } from "solid-js"
 import type { Automation, AutomationWriteSpec } from "@/api/automations"
 import type { InputParam, Recipe, RecipeWriteSpec } from "@/api/recipes"
 import { keptStepLimits, type SimpleSeedStep } from "./simpleStepSpec"
@@ -34,7 +35,10 @@ export interface WorkflowEditSeed {
   // The workflow is a guide: it runs as a conversation in a chat.
   runsInChat?: boolean
   schedule: EditorSchedule
-  existing: WorkflowBacking & { keepAutomation?: AutomationWriteSpec }
+  existing: WorkflowBacking & {
+    kgId?: string
+    keepAutomation?: AutomationWriteSpec
+  }
 }
 
 // A live recipe's full graph → a write spec the editor's inline graph editor
@@ -82,6 +86,7 @@ export const recipeToWriteSpec = (r: Recipe): RecipeWriteSpec => ({
 export const automationToSpec = (a: Automation): AutomationWriteSpec => ({
   name: a.name,
   description: a.description,
+  kgId: a.kgId,
   triggerType: a.triggerType,
   cronExpr: a.cronExpr,
   timezone: a.timezone,
@@ -160,9 +165,11 @@ export function simpleSeedSteps(recipe: Recipe): SimpleSeedStep[] | undefined {
  * a step that only runs when a condition holds is still part of that list.
  */
 export function workflowEditSeed(
-  recipe: Recipe,
-  automation?: Automation
+  rawRecipe: Recipe,
+  rawAutomation?: Automation
 ): WorkflowEditSeed {
+  const recipe = snapshot(rawRecipe)
+  const automation = rawAutomation ? snapshot(rawAutomation) : undefined
   const base = {
     name: automation?.name || recipe.name,
     runsInChat: recipe.runsInChat === true,
@@ -172,6 +179,7 @@ export function workflowEditSeed(
     existing: {
       recipeId: recipe.id,
       automationId: automation?.id,
+      kgId: recipe.kgId,
       keepAutomation: automation && automationToSpec(automation),
     },
   }

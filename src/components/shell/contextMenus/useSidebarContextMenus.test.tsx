@@ -1,5 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ChatAgent } from "@/api/chatAgents"
@@ -10,6 +16,10 @@ import {
   closeCustomizeAgentModal,
   customizeAgentTarget,
 } from "@/components/agents/customizeAgentModalState"
+import {
+  closeMoveAgentModal,
+  moveAgentTarget,
+} from "@/components/agents/moveAgentModalState"
 import { useSidebarContextMenus } from "./useSidebarContextMenus"
 
 const markAllSidebarRead = vi.fn(async () => ({
@@ -22,6 +32,8 @@ const markAllSidebarRead = vi.fn(async () => ({
 }))
 const markSidebarThreadRead = vi.fn(async () => true)
 const updateThread = vi.fn(async () => {})
+let pinWriteSeq = 0
+let captureScopeReturnsUndefined = false
 const openSettings = vi.fn()
 const openMemories = vi.fn()
 const openArchive = vi.fn()
@@ -35,6 +47,7 @@ const setConnectorThreadMemorySaving = vi.fn(
 )
 
 vi.mock("@/hooks/useThreads", () => ({
+  isSupersededPinError: () => false,
   useThreads: () => ({
     unreadCount: () => 12,
     activeThreadId: () => null,
@@ -43,14 +56,18 @@ vi.mock("@/hooks/useThreads", () => ({
     markSidebarThreadRead,
     markAllSidebarRead,
     updateThread,
+    pinWriteSequence: () => pinWriteSeq,
     registerThreadMetadata: vi.fn(),
     setEditingSession: vi.fn(),
-    captureThreadWriteScope: () => ({
-      uid: "u1",
-      kgID: "",
-      inScope: () => true,
-      patch: vi.fn(),
-    }),
+    captureThreadWriteScope: () =>
+      captureScopeReturnsUndefined
+        ? undefined
+        : {
+            uid: "u1",
+            kgID: "",
+            inScope: () => true,
+            patch: vi.fn(),
+          },
   }),
 }))
 
@@ -84,8 +101,17 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),
 }))
 
+let canWriteSpace = true
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => "",
+  useActiveGraphState: () => () => ({
+    alias: "main",
+    kgID: "",
+    status: "main",
+    label: "Personal Space",
+    canWrite: canWriteSpace,
+    ready: true,
+  }),
 }))
 
 vi.mock("@/lib/clipboard", () => ({
@@ -104,6 +130,7 @@ vi.mock("@/lib/toast", () => ({
   toast: {
     success: vi.fn(),
     error: vi.fn(),
+    dismiss: vi.fn(),
   },
 }))
 
@@ -155,6 +182,8 @@ const sampleConnectorSession: Session = {
 describe("useSidebarContextMenus", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    pinWriteSeq = 0
+    captureScopeReturnsUndefined = false
   })
 
   afterEach(() => {
@@ -163,8 +192,36 @@ describe("useSidebarContextMenus", () => {
 
   function renderHarness() {
     const queryClient = new QueryClient()
+    queryClient.setQueryData(["accessibleKnowledgeGraphs", "u1"], {
+      knowledgeGraphs: [
+        {
+          alias: "other",
+          kgID: "app_other_u1",
+          isMain: false,
+          canWrite: true,
+        },
+        {
+          alias: "readonly",
+          kgID: "app_ro_u2",
+          isMain: false,
+          canWrite: false,
+        },
+      ],
+    })
     const onOpenApp = vi.fn()
     const onOpenAgent = vi.fn()
+    const onNavigateAgent = vi.fn()
+    const onMovedAgent = vi.fn()
+    const otherSpaceAgent: ChatAgent = {
+      ...sampleAgent,
+      id: "agent-other-space",
+      kgId: "app_other_u1",
+    }
+    const readOnlySpaceAgent: ChatAgent = {
+      ...sampleAgent,
+      id: "agent-readonly-space",
+      kgId: "app_ro_u2",
+    }
 
     function Harness() {
       const menus = useSidebarContextMenus()
@@ -209,10 +266,36 @@ describe("useSidebarContextMenus", () => {
             onContextMenu={(e) =>
               menus.openAgentContextMenu(e, sampleAgent, {
                 onOpen: onOpenAgent,
+                onNavigate: onNavigateAgent,
               })
             }
           >
             Agent
+          </button>
+          <button
+            type="button"
+            data-testid="other-space-agent-btn"
+            onContextMenu={(e) =>
+              menus.openAgentContextMenu(e, otherSpaceAgent, {
+                onOpen: onOpenAgent,
+                onNavigate: onNavigateAgent,
+                onMoved: onMovedAgent,
+              })
+            }
+          >
+            Other Space Agent
+          </button>
+          <button
+            type="button"
+            data-testid="readonly-space-agent-btn"
+            onContextMenu={(e) =>
+              menus.openAgentContextMenu(e, readOnlySpaceAgent, {
+                onOpen: onOpenAgent,
+                onNavigate: onNavigateAgent,
+              })
+            }
+          >
+            Read-only Space Agent
           </button>
           <button
             type="button"
@@ -238,7 +321,13 @@ describe("useSidebarContextMenus", () => {
     ))
     flush()
 
-    return { onOpenApp, onOpenAgent }
+    return {
+      onOpenApp,
+      onOpenAgent,
+      onNavigateAgent,
+      onMovedAgent,
+      otherSpaceAgent,
+    }
   }
 
   it("marks a connector provider read from the Slack sidebar item context menu", () => {
@@ -392,5 +481,242 @@ describe("useSidebarContextMenus", () => {
       focusField: "name",
     })
     closeCustomizeAgentModal()
+  })
+
+  it("offers Move to another Space in right-click menu only for movable agents in writable spaces", () => {
+    closeMoveAgentModal()
+    canWriteSpace = true
+    const { onNavigateAgent, onMovedAgent, otherSpaceAgent } = renderHarness()
+
+    // Main Ditto must NOT offer Move to another Space…
+    fireEvent.contextMenu(screen.getByTestId("main-agent-btn"), {
+      clientX: 40,
+      clientY: 120,
+    })
+    flush()
+    expect(
+      screen.queryByRole("menuitem", { name: "Move to another Space…" })
+    ).toBeNull()
+
+    // Custom agent offers Move to another Space…, opens the modal, and forwards onNavigate as onMoved.
+    fireEvent.contextMenu(screen.getByTestId("agent-btn"), {
+      clientX: 40,
+      clientY: 260,
+    })
+    flush()
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Move to another Space…" })
+    )
+    flush()
+    expect(moveAgentTarget()?.agent).toEqual(sampleAgent)
+    expect(moveAgentTarget()?.currentKgID).toBe("")
+    expect(moveAgentTarget()?.onMoved).toBe(onNavigateAgent)
+    closeMoveAgentModal()
+
+    // Prefers the agent's own kgId over activeKgID when writable, and forwards explicit onMoved.
+    fireEvent.contextMenu(screen.getByTestId("other-space-agent-btn"), {
+      clientX: 40,
+      clientY: 260,
+    })
+    flush()
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Move to another Space…" })
+    )
+    flush()
+    expect(moveAgentTarget()?.agent).toEqual(otherSpaceAgent)
+    expect(moveAgentTarget()?.currentKgID).toBe("app_other_u1")
+    expect(moveAgentTarget()?.onMoved).toBe(onMovedAgent)
+    closeMoveAgentModal()
+
+    // Agent in a read-only Space hides Move even while the active Space is writable.
+    fireEvent.contextMenu(screen.getByTestId("readonly-space-agent-btn"), {
+      clientX: 40,
+      clientY: 260,
+    })
+    flush()
+    expect(
+      screen.queryByRole("menuitem", { name: "Move to another Space…" })
+    ).toBeNull()
+
+    // Revoking write permission while the context menu is open prevents opening the move modal.
+    fireEvent.contextMenu(screen.getByTestId("agent-btn"), {
+      clientX: 40,
+      clientY: 260,
+    })
+    flush()
+    canWriteSpace = false
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Move to another Space…" })
+    )
+    flush()
+    expect(moveAgentTarget()).toBeNull()
+
+    // Read-only Space hides Move to another Space… even for custom agents.
+    fireEvent.contextMenu(screen.getByTestId("agent-btn"), {
+      clientX: 40,
+      clientY: 260,
+    })
+    flush()
+    expect(
+      screen.queryByRole("menuitem", { name: "Move to another Space…" })
+    ).toBeNull()
+    canWriteSpace = true
+  })
+
+  it("reports a pin failure when updateThread rejects before advancing pinWriteSequence", async () => {
+    const { toast } = await import("@/lib/toast")
+    captureScopeReturnsUndefined = true
+    updateThread.mockRejectedValueOnce(
+      new Error("Workspace scope is not resolved")
+    )
+    renderHarness()
+
+    fireEvent.contextMenu(screen.getByTestId("thread-btn"), {
+      clientX: 120,
+      clientY: 200,
+    })
+    flush()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Pin" }))
+    flush()
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "Pin did not stick. Try again.",
+        {
+          id: "thread-pin-error-slack-general",
+        }
+      )
+    )
+  })
+
+  it("suppresses stale error toasts when a newer pin write supersedes the first", async () => {
+    const { toast } = await import("@/lib/toast")
+    const pending: Array<{
+      resolve: () => void
+      reject: (error: Error) => void
+    }> = []
+    updateThread.mockImplementation(() => {
+      pinWriteSeq += 1
+      return new Promise<void>((resolve, reject) => {
+        pending.push({ resolve, reject })
+      })
+    })
+    renderHarness()
+
+    fireEvent.contextMenu(screen.getByTestId("thread-btn"), {
+      clientX: 120,
+      clientY: 200,
+    })
+    flush()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Pin" }))
+    flush()
+
+    fireEvent.contextMenu(screen.getByTestId("thread-btn"), {
+      clientX: 120,
+      clientY: 200,
+    })
+    flush()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Pin" }))
+    flush()
+    expect(pending).toHaveLength(2)
+
+    pending[0]!.reject(new Error("stale PATCH 500"))
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(toast.error).not.toHaveBeenCalled()
+
+    pending[1]!.resolve()
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith("Chat pinned")
+    )
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it("opens from point coordinates (touch long-press) and wires projects, skills, and section moves", () => {
+    const onOpenProjects = vi.fn()
+    const onOpenSkills = vi.fn()
+    const onNewSection = vi.fn()
+    const onMoveSection = vi.fn()
+    const queryClient = new QueryClient()
+
+    function PointHarness() {
+      const menus = useSidebarContextMenus()
+      return (
+        <button
+          type="button"
+          data-testid="point-agent-btn"
+          onClick={(event) =>
+            menus.openAgentContextMenu(
+              {
+                x: 84,
+                y: 164,
+                returnFocusTo: event.currentTarget,
+              },
+              sampleAgent,
+              {
+                onOpenProjects,
+                onOpenSkills,
+                sections: [
+                  { id: "sec-1", name: "Work" },
+                  { id: "sec-2", name: "Home" },
+                ],
+                sectionId: "sec-1",
+                onNewSection,
+                onMoveSection,
+              }
+            )
+          }
+        >
+          Long press agent
+        </button>
+      )
+    }
+
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <ContextMenuProvider>
+          <PointHarness />
+        </ContextMenuProvider>
+      </QueryClientProvider>
+    ))
+
+    const trigger = screen.getByTestId("point-agent-btn")
+    fireEvent.click(trigger)
+    flush()
+    expect(screen.getByTestId("ditto-context-menu")).toBeVisible()
+    expect(screen.queryByRole("menuitem", { name: "Move to Work" })).toBeNull()
+    expect(
+      screen.getByRole("menuitem", { name: "Move to Home" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("menuitem", { name: "Move to unassigned" })
+    ).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("menuitem", { name: "Projects…" }))
+    expect(onOpenProjects).toHaveBeenCalledOnce()
+
+    fireEvent.click(trigger)
+    flush()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Skills…" }))
+    expect(onOpenSkills).toHaveBeenCalledOnce()
+
+    fireEvent.click(trigger)
+    flush()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Move to Home" }))
+    expect(onMoveSection).toHaveBeenCalledWith("sec-2")
+
+    fireEvent.click(trigger)
+    flush()
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Move to unassigned" })
+    )
+    expect(onMoveSection).toHaveBeenCalledWith(null)
+
+    fireEvent.click(trigger)
+    flush()
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Move to new section" })
+    )
+    expect(onNewSection).toHaveBeenCalledOnce()
   })
 })

@@ -16,6 +16,11 @@ import { DittoBackendError, DittoHTTPError } from "@/types/errors"
 import RemoteSessions from "@/components/shell/RemoteSessions"
 import { chatHeaderTitle } from "@/components/shell/chatHeaderTitle"
 import {
+  clearAllAgentsHomeSnapshots,
+  readAgentsHomeSnapshot,
+  writeAgentsHomeCountsSnapshot,
+} from "@/lib/agentsHomeSnapshot"
+import {
   CONNECTOR_SESSIONS_RECOVERY_POLL_MS,
   connectorSessionsRecoveryInterval,
   ThreadProvider,
@@ -83,6 +88,10 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 vi.mock("@/lib/fetch", () => ({
   fetchWithDittoHeaders: (...args: unknown[]) =>
     threadMocks.fetchWithDittoHeaders(...args),
+}))
+
+vi.mock("@/lib/firebase", () => ({
+  getActiveAuth: () => ({ currentUser: authMocks.user() }),
 }))
 
 vi.mock("@/firebaseConfig", () => ({
@@ -204,6 +213,8 @@ function renderThreadProvider(
 }
 
 beforeEach(() => {
+  localStorage.clear()
+  clearAllAgentsHomeSnapshots()
   publishChatSocketCapabilities([])
   publishChatSocketConnected(false)
   queryClient = new QueryClient({
@@ -4166,5 +4177,534 @@ describe("ThreadProvider", () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it("updates pinned state optimistically before PATCH returns and confirms on success (DITTO-3142)", async () => {
+    let finishPatch!: (res: { ok: boolean }) => void
+    threadMocks.fetchWithDittoHeaders.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finishPatch = resolve
+        })
+    )
+    const threads = renderThreadProvider(() => true)
+    threads().registerThreadMetadata({
+      ...makeSession("pin-ok"),
+      pinned: false,
+    })
+    flush()
+
+    const pending = threads().updateThread("pin-ok", { pinned: true })
+    // Painted immediately before the PATCH resolves.
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "pin-ok")?.pinned
+    ).toBe(true)
+    expect(threads().pinErrorFor("pin-ok")).toBeUndefined()
+
+    finishPatch({ ok: true })
+    await pending
+    flush()
+
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "pin-ok")?.pinned
+    ).toBe(true)
+    expect(threads().pinErrorFor("pin-ok")).toBeUndefined()
+  })
+
+  it("rolls back pin state and reports an in-place error when PATCH fails (DITTO-3142)", async () => {
+    let finishPatch!: (res: { ok: boolean }) => void
+    threadMocks.fetchWithDittoHeaders.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finishPatch = resolve
+        })
+    )
+    const threads = renderThreadProvider(() => true)
+    threads().registerThreadMetadata({
+      ...makeSession("pin-fail"),
+      pinned: false,
+    })
+    flush()
+
+    const pending = threads().updateThread("pin-fail", { pinned: true })
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "pin-fail")?.pinned
+    ).toBe(true)
+
+    finishPatch({ ok: false })
+    await expect(pending).rejects.toThrow("Failed to update thread")
+
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "pin-fail")?.pinned
+    ).toBe(false)
+    expect(threads().pinErrorFor("pin-fail")).toBe(
+      "Pin did not stick. Try again."
+    )
+
+    // Unpin failure rolls back to pinned=true and clears on next attempt.
+    threads().registerThreadMetadata({
+      ...makeSession("unpin-fail"),
+      pinned: true,
+    })
+    flush()
+    const pendingUnpin = threads().updateThread("unpin-fail", { pinned: false })
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "unpin-fail")?.pinned
+    ).toBe(false)
+    finishPatch({ ok: false })
+    await expect(pendingUnpin).rejects.toThrow("Failed to update thread")
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "unpin-fail")?.pinned
+    ).toBe(true)
+    expect(threads().pinErrorFor("unpin-fail")).toBe(
+      "Unpin did not stick. Try again."
+    )
+
+    // Retrying clears the stale error immediately.
+    const retry = threads().updateThread("unpin-fail", { pinned: false })
+    expect(threads().pinErrorFor("unpin-fail")).toBeUndefined()
+    finishPatch({ ok: true })
+    await retry
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "unpin-fail")?.pinned
+    ).toBe(false)
+  })
+
+  it("does not roll back or show an error in another account or graph when scope switches mid-PATCH (DITTO-3142)", async () => {
+    const resolves: Array<(res: { ok: boolean }) => void> = []
+    threadMocks.fetchWithDittoHeaders.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolves.push(resolve)
+        })
+    )
+    const threads = renderThreadProvider(() => true)
+    const sharedRow = (pinned: boolean): Session => ({
+      ...makeSession("external:shared-pin"),
+      type: "external",
+      metadata: { provider: "telegram" },
+      pinned,
+    })
+    threads().registerThreadMetadata(sharedRow(false))
+    flush()
+
+    // Start pinning in account A.
+    const accountAPin = threads().updateThread("external:shared-pin", {
+      pinned: true,
+    })
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "external:shared-pin")?.pinned
+    ).toBe(true)
+
+    // Switch to account B, where the same connector session is already pinned.
+    setAccountScopedStateVersion(1)
+    flush()
+    threads().registerThreadMetadata(sharedRow(true))
+    flush()
+
+    // Account A's PATCH fails after the switch: B's pinned row and error state stay untouched.
+    resolves.shift()!({ ok: false })
+    await expect(accountAPin).rejects.toThrow("Failed to update thread")
+    flush()
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "external:shared-pin")?.pinned
+    ).toBe(true)
+    expect(threads().pinErrorFor("external:shared-pin")).toBeUndefined()
+
+    // Graph switch (including A -> B -> A reset) fences late failure too.
+    const graphOnePin = threads().updateThread("external:shared-pin", {
+      pinned: false,
+    })
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "external:shared-pin")?.pinned
+    ).toBe(false)
+    threadMocks.activeKgID.mockReturnValue("graph-b")
+    threadMocks.resetGraphState()
+    threadMocks.activeKgID.mockReturnValue("")
+    threads().registerThreadMetadata(sharedRow(false))
+    flush()
+
+    resolves.shift()!({ ok: false })
+    await expect(graphOnePin).rejects.toThrow("Failed to update thread")
+    flush()
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "external:shared-pin")?.pinned
+    ).toBe(false)
+    expect(threads().pinErrorFor("external:shared-pin")).toBeUndefined()
+  })
+
+  it("serializes rapid Pin then Unpin toggles and rolls back to the confirmed server state (DITTO-3142)", async () => {
+    const resolves: Array<(res: { ok: boolean }) => void> = []
+    threadMocks.fetchWithDittoHeaders.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolves.push(resolve)
+        })
+    )
+    const threads = renderThreadProvider(() => true)
+    threads().registerThreadMetadata({
+      ...makeSession("rapid-pin"),
+      pinned: false,
+    })
+    flush()
+
+    const first = threads().updateThread("rapid-pin", { pinned: true })
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "rapid-pin")?.pinned
+    ).toBe(true)
+
+    // Second toggle starts before first PATCH finishes; wire PATCH waits for first.
+    const second = threads().updateThread("rapid-pin", { pinned: false })
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "rapid-pin")?.pinned
+    ).toBe(false)
+    expect(resolves).toHaveLength(1)
+
+    // First PATCH succeeds (server is now pinned=true), releasing the second PATCH.
+    resolves.shift()!({ ok: true })
+    await first
+    await waitFor(() => expect(resolves).toHaveLength(1))
+
+    // Second PATCH fails: must roll back to confirmed server state (pinned=true).
+    resolves.shift()!({ ok: false })
+    await expect(second).rejects.toThrow("Failed to update thread")
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "rapid-pin")?.pinned
+    ).toBe(true)
+    expect(threads().pinErrorFor("rapid-pin")).toBe(
+      "Unpin did not stick. Try again."
+    )
+  })
+
+  it("rolls back the captured scope cache when PATCH fails after a graph switch and switching back shows no stale pin (DITTO-3142)", async () => {
+    let finishPatch!: (res: { ok: boolean }) => void
+    threadMocks.fetchWithDittoHeaders.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finishPatch = resolve
+        })
+    )
+    const graphARow = { ...makeSession("lane-row"), pinned: false }
+    queryClient.setQueryData(recentKey(""), {
+      pages: [sidebarListResponse([graphARow])],
+      pageParams: [""],
+    })
+    const threads = renderThreadProvider(() => false)
+    flush()
+
+    // Optimistic pin mutates graph A's recent lane cache to pinned=true.
+    const pending = threads().updateThread("lane-row", { pinned: true })
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "lane-row")?.pinned
+    ).toBe(true)
+
+    // Switch to graph B before the PATCH fails.
+    threadMocks.activeKgID.mockReturnValue("graph-b")
+    threadMocks.resetGraphState()
+    const graphBRow = { ...makeSession("lane-row"), pinned: true }
+    queryClient.setQueryData(recentKey("graph-b"), {
+      pages: [sidebarListResponse([graphBRow])],
+      pageParams: [""],
+    })
+    flush()
+
+    // PATCH fails while on graph B: B stays untouched and shows no error,
+    // while graph A's cached lane rolls back to pinned=false.
+    finishPatch({ ok: false })
+    await expect(pending).rejects.toThrow("Failed to update thread")
+    flush()
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "lane-row")?.pinned
+    ).toBe(true)
+    expect(threads().pinErrorFor("lane-row")).toBeUndefined()
+
+    // Switch back to graph A: cached lane must already be rolled back to false.
+    threadMocks.activeKgID.mockReturnValue("")
+    threadMocks.resetGraphState()
+    flush()
+    const cachedGraphA = queryClient.getQueryData<{
+      pages: Array<{ items: Session[] }>
+    }>(recentKey(""))
+    expect(
+      cachedGraphA?.pages[0]?.items.find((row) => row.id === "lane-row")?.pinned
+    ).toBe(false)
+  })
+
+  it("restores the cached recent/pinned lane value when a failed pin PATCH targets a lane-only row (DITTO-3142)", async () => {
+    let finishPatch!: (res: { ok: boolean }) => void
+    threadMocks.fetchWithDittoHeaders.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finishPatch = resolve
+        })
+    )
+    const pinnedRow = { ...makeSession("pinned-lane-only"), pinned: true }
+    const pinnedLaneKey = ["sessions", "", "user-1", "pinned", ""] as const
+    queryClient.setQueryData(pinnedLaneKey, {
+      pages: [sidebarListResponse([], "", { pinnedItems: [pinnedRow] })],
+      pageParams: [""],
+    })
+    const threads = renderThreadProvider(() => true)
+    flush()
+
+    // Request a same-value pin write that fails; rollback must restore the
+    // cached `true` from the pinned lane rather than inverting nextPinned.
+    const pending = threads().updateThread("pinned-lane-only", { pinned: true })
+    finishPatch({ ok: false })
+    await expect(pending).rejects.toThrow("Failed to update thread")
+    flush()
+
+    const cachedPinned = queryClient.getQueryData<{
+      pages: Array<{ pinned: { items: Session[] } }>
+    }>(pinnedLaneKey)
+    expect(
+      cachedPinned?.pages[0]?.pinned.items.find(
+        (row) => row.id === "pinned-lane-only"
+      )?.pinned
+    ).toBe(true)
+  })
+})
+
+describe("ThreadProvider Agents home counts snapshot", () => {
+  it("keeps persisted snapshot counts visible when the counts query errors offline", async () => {
+    writeAgentsHomeCountsSnapshot("user-1", "", {
+      total: 10,
+      pinnedTotal: 1,
+      unreadTotal: 4,
+      unreadMessages: 9,
+      agentsTotal: 3,
+      providers: [
+        {
+          provider: "slack",
+          total: 5,
+          pinned: 0,
+          unread: 2,
+          unreadMessages: 4,
+        },
+      ],
+      routers: [],
+    })
+    threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+      async (urlFactory: unknown) => {
+        const url =
+          typeof urlFactory === "function"
+            ? String(urlFactory())
+            : String(urlFactory)
+        if (url.includes("/counts")) throw new Error("Offline")
+        if (url.includes("/unread")) return sidebarUnreadResponse()
+        return sidebarListResponse()
+      }
+    )
+
+    const threads = renderThreadProvider()
+    flush()
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryState(["sessions", "", "user-1", "counts", ""])
+          ?.status
+      ).toBe("error")
+    )
+
+    expect(threads().sidebarCounts()?.unreadMessages).toBe(9)
+    expect(threads().sidebarCounts()?.providers[0]?.provider).toBe("slack")
+    // Live unread lane succeeded with 0 unread sessions, so unreadCount()
+    // trusts the live unread lane over the stale snapshot total (4).
+    expect(threads().unreadCount()).toBe(0)
+  })
+
+  it("does not let a stale counts fetch overwrite snapshot counts cleared by markAllSidebarRead", async () => {
+    const initialCounts = {
+      total: 6,
+      pinnedTotal: 0,
+      unreadTotal: 2,
+      unreadMessages: 5,
+      agentsTotal: 2,
+      providers: [
+        {
+          provider: "slack",
+          total: 4,
+          pinned: 0,
+          unread: 2,
+          unreadMessages: 5,
+        },
+      ],
+      routers: [],
+    }
+    let resolveCounts!: (value: unknown) => void
+    let countsCall = 0
+    threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+      async (urlFactory: unknown) => {
+        const url =
+          typeof urlFactory === "function"
+            ? String(urlFactory())
+            : String(urlFactory)
+        if (url.includes("/counts")) {
+          countsCall += 1
+          if (countsCall === 1) {
+            return new Promise((resolve) => {
+              resolveCounts = resolve
+            })
+          }
+          return {
+            ...initialCounts,
+            unreadTotal: 0,
+            unreadMessages: 0,
+            providers: [
+              {
+                provider: "slack",
+                total: 4,
+                pinned: 0,
+                unread: 0,
+                unreadMessages: 0,
+              },
+            ],
+          }
+        }
+        if (url.includes("/unread")) return sidebarUnreadResponse()
+        return sidebarListResponse()
+      }
+    )
+    threadMocks.fetchWithDittoHeaders.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        scope: "all",
+        markedChats: 2,
+        markedMessages: 5,
+      }),
+    })
+
+    queryClient.setQueryData(
+      ["sessions", "", "user-1", "counts", ""],
+      initialCounts
+    )
+    writeAgentsHomeCountsSnapshot("user-1", "", initialCounts)
+
+    const threads = renderThreadProvider()
+    flush()
+    // Trigger an in-flight counts refetch while unread is still 5.
+    void queryClient.refetchQueries({
+      queryKey: ["sessions", "", "user-1", "counts", ""],
+    })
+    await waitFor(() => expect(resolveCounts).toBeTypeOf("function"))
+
+    await threads().markAllSidebarRead({ scope: "all" })
+    expect(readAgentsHomeSnapshot("user-1", "")?.counts?.unreadMessages).toBe(0)
+
+    // The pre-mark-all counts fetch resolves late: must NOT resurrect 5.
+    resolveCounts(initialCounts)
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryState(["sessions", "", "user-1", "counts", ""])
+          ?.fetchStatus
+      ).toBe("idle")
+    )
+    expect(readAgentsHomeSnapshot("user-1", "")?.counts?.unreadMessages).toBe(0)
+  })
+
+  it("persists decremented counts to the home snapshot when a single thread is marked read", async () => {
+    const initialCounts = {
+      total: 4,
+      pinnedTotal: 0,
+      unreadTotal: 2,
+      unreadMessages: 7,
+      agentsTotal: 2,
+      providers: [
+        {
+          provider: "slack",
+          total: 2,
+          pinned: 0,
+          unread: 2,
+          unreadMessages: 7,
+        },
+      ],
+      routers: [],
+    }
+    const unreadSession: Session = {
+      ...makeSession("thread-unread"),
+      unread: true,
+      unreadMessages: 3,
+      readToken: "tok-1",
+      metadata: { provider: "slack" },
+    }
+    queryClient.setQueryData(
+      ["sessions", "", "user-1", "counts", ""],
+      initialCounts
+    )
+    queryClient.setQueryData(["sessions", "", "user-1", "recent", ""], {
+      pages: [sidebarListResponse([unreadSession])],
+      pageParams: [""],
+    })
+    writeAgentsHomeCountsSnapshot("user-1", "", initialCounts)
+
+    threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+      async (urlFactory: unknown) => {
+        const url =
+          typeof urlFactory === "function"
+            ? String(urlFactory())
+            : String(urlFactory)
+        if (url.includes("/counts")) {
+          // Hold the follow-up counts refetch to prove immediate snapshot persistence.
+          return new Promise(() => {})
+        }
+        if (url.includes("/unread")) return sidebarUnreadResponse()
+        if (url.includes("/items/thread-unread")) {
+          return { item: unreadSession, agents: [] }
+        }
+        return sidebarListResponse([unreadSession])
+      }
+    )
+    threadMocks.fetchWithDittoHeaders.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        id: "thread-unread",
+        provider: "slack",
+        marked: true,
+        item: { ...unreadSession, unread: false, unreadMessages: 0 },
+        unreadMessages: 0,
+      }),
+    })
+
+    const threads = renderThreadProvider()
+    threads().setActiveThreadId("thread-unread")
+    flush()
+    await threads().acknowledgeSelectedThreadRead("thread-unread", "tok-1")
+
+    const snapshotCounts = readAgentsHomeSnapshot("user-1", "")?.counts
+    expect(snapshotCounts?.unreadTotal).toBe(1)
+    expect(snapshotCounts?.unreadMessages).toBe(4)
+    expect(snapshotCounts?.providers[0]?.unread).toBe(1)
+    expect(snapshotCounts?.providers[0]?.unreadMessages).toBe(4)
   })
 })

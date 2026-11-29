@@ -72,6 +72,25 @@ export const simulatorNotificationSeed = (): SimulatorNotification[] => {
       },
     },
     {
+      // A reply in ANOTHER space: opening it from Personal Space must switch
+      // to Research first, or the request waits for a graph never selected.
+      id: "sim-notif-turn-research",
+      type: "turn_completed",
+      title: "Ditto replied",
+      body: "summarize this week's research notes",
+      resourceType: "agent_chat_message",
+      resourceId: "sim-msg-research",
+      agentId: "main",
+      kgId: "app_sim_research",
+      readAt: "",
+      createdAt: at(1.5),
+      read: false,
+      metadata: {
+        kind: "turn_completed",
+        severity: "info",
+      },
+    },
+    {
       // A reply preview that quotes TeX: the panel and toast must read it as
       // text, not show the source (DITTO-1792).
       id: "sim-notif-turn-math",

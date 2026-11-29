@@ -23,7 +23,12 @@ import {
   deferSurfaceLeave,
 } from "@/lib/surfaceLeaveGuard"
 import { takeWebPushLaunchSurface } from "@/lib/webPush"
-import { planSettingsHistoryStep } from "@/lib/settingsHistory"
+import {
+  isMobileSidebarHistoryState,
+  mobileHomeOpen,
+  mobileNavDisabledForDesktop,
+  planMobileAwareHistoryStep,
+} from "@/lib/mobileHomeHistory"
 import { cardSurfaceView } from "@/components/files/cardSurfaceState"
 
 declare global {
@@ -128,13 +133,20 @@ export default function ViewUrlSync() {
   // reaches the path effect, so a flag it set would linger and misread the
   // next URL we write as the person's navigation.
   let traversedTo: string | undefined
+  let poppedToMobileHome = false
   const onPopState = () => {
     const to = window.location.pathname + window.location.search
     const at = reflectionsInFlight.at(-1) ?? location.pathname + location.search
     traversedTo = to === at ? undefined : to
+    poppedToMobileHome =
+      !mobileNavDisabledForDesktop() &&
+      isMobileSidebarHistoryState(window.history.state)
   }
   window.addEventListener("popstate", onPopState)
   onCleanup(() => window.removeEventListener("popstate", onPopState))
+  createEffect(mobileHomeOpen, () => {
+    poppedToMobileHome = false
+  })
   let reflecting = false
   let replaceNormalization = false
   // Leaving Settings pops its entry; until the router lands there, the
@@ -247,6 +259,18 @@ export default function ViewUrlSync() {
         // Somewhere else (a link, Back/Forward): it supersedes every write.
         reflectionsInFlight.length = 0
 
+        // On phones, popping back to the mobile home or drilled sidebar entry
+        // re-opens the overlay in Shell without switching or flashing the
+        // hidden background chat behind it.
+        if (
+          fromTraversal &&
+          !mobileNavDisabledForDesktop() &&
+          isMobileSidebarHistoryState(window.history.state)
+        ) {
+          replaceNormalization = false
+          return
+        }
+
         // Legacy `?openModal=…`/`?openTab=…` deep links are handled by
         // HomeScreen on mount; don't clobber them with the home surface
         // before that runs. The reflect effect normalizes the URL afterward
@@ -272,12 +296,25 @@ export default function ViewUrlSync() {
     () => {
       // Hydrate an incoming router location before reflecting the previous
       // surface over it. Also keep simulator navigation state-owned after launch.
+      // While mobile home is open, keep the home history entry intact instead of
+      // overwriting it with the hidden background surface, but clear any pending
+      // normalization flag so later navigations push normally.
       if (
         simulatorDrivesSurfaces() ||
         !hydrated() ||
         appliedPath() !== location.pathname + location.search
       )
         return
+      if (
+        !mobileNavDisabledForDesktop() &&
+        (mobileHomeOpen() ||
+          (poppedToMobileHome &&
+            isMobileSidebarHistoryState(window.history.state)))
+      )
+        return {
+          suppressedByMobileHome: true as const,
+          consumePoppedHome: !mobileHomeOpen(),
+        }
       const desiredPath = buildViewPath({
         surface: surfaces.surface(),
         threadId: surfaces.activeThreadId(),
@@ -311,17 +348,23 @@ export default function ViewUrlSync() {
     },
     (plan) => {
       if (!plan) return
+      if ("suppressedByMobileHome" in plan) {
+        if (plan.consumePoppedHome) poppedToMobileHome = false
+        replaceNormalization = false
+        return
+      }
       const { desired, hash } = plan
       // Where the address bar already is: our latest write still on its way
       // to the router, else the router's location. Comparing against the
       // router alone missed a switch back (A, B, A) while B was in flight.
       const current = reflectionsInFlight.at(-1) ?? plan.current
       if (desired !== current && desired !== pendingTraversal) {
-        const step = planSettingsHistoryStep({
+        const step = planMobileAwareHistoryStep({
           current,
           desired,
           normalize: replaceNormalization,
           entryState: window.history.state,
+          mobileViewport: !mobileNavDisabledForDesktop(),
         })
         reflectionsInFlight.push(desired)
         reflecting = true

@@ -1,3 +1,4 @@
+import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
 import { useChatQueueSnapshot } from "@/lib/chatQueueSnapshot"
 import { localSelection } from "@/desktop/local-chat-state"
 import { LocalChatSurface } from "@/desktop/lazy-local-chats"
@@ -161,6 +162,11 @@ import { AWAY_DIGEST_ORIGIN } from "@/lib/awayDigest"
 import { AwayDigestLabel } from "@/components/continuity/AwayDigestLabel"
 import { chatPlatformActivity } from "@/lib/chatPlatformActivity"
 import { workflowAuthoringMarker } from "@/lib/workflowAuthoringEvent"
+import {
+  activeBackgroundTask,
+  BACKGROUND_TASK_ORIGIN,
+} from "@/lib/backgroundTaskStatus"
+import BackgroundTaskIndicator from "./chat/BackgroundTaskIndicator"
 import { systemNotificationMarker } from "@/lib/systemNotificationEvent"
 import { ChatPlatformActivityRow } from "@/components/chat-message/ChatPlatformActivityRow"
 import {
@@ -240,6 +246,9 @@ import {
 import { useFilesDirectory } from "@/components/files/FilesDirectory"
 import { Glyph } from "@/components/shell/Brand"
 import HomeSurface, { EmptyThread } from "@/components/shell/HomeSurface"
+const PersistedSetupTranscript = lazy(
+  () => import("@/components/onboarding/PersistedSetupTranscript")
+)
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { ConnectorChatSkeleton } from "@/components/shell/ConnectorChatSkeleton"
 import ConnectorDestinationToggle from "@/components/shell/ConnectorDestinationToggle"
@@ -2185,6 +2194,14 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                   {t(msg("Private · thread included as context"))}
                 </span>
               </Show>
+              <Show
+                when={
+                  !connectorDittoSession() &&
+                  activeBackgroundTask(activeAgentID(), activeKgID())
+                }
+              >
+                {(task) => <BackgroundTaskIndicator label={task().label} />}
+              </Show>
               <Loading
                 fallback={
                   <div class="h-[68px] w-full animate-pulse rounded-xl bg-muted/40" />
@@ -2432,6 +2449,23 @@ const MessagesList: Component<MessagesListProps> = (props) => {
           />
         )}
       </Show>
+      {/* Keep the opening conversational onboarding bubbles visible at the top
+          of personal Main after the first real message lands, so they never
+          disappear when EmptyThread switches to MessagesList. */}
+      <Show
+        when={
+          !props.hasEarlierMessages &&
+          !props.kgID &&
+          !props.foldedThreadOrigin &&
+          props.sessionId === MAIN_SESSION_ID
+        }
+      >
+        <OptionalLazyBoundary name="PersistedSetupTranscript">
+          <Loading fallback={null}>
+            <PersistedSetupTranscript />
+          </Loading>
+        </OptionalLazyBoundary>
+      </Show>
       <ServerMessages
         messages={props.messages}
         foldedThreads={props.foldedThreads}
@@ -2651,6 +2685,11 @@ const MessageRow: Component<MessageRowProps> = (props) => {
       getMemoryText(props.message).prompt,
       props.message.messageOrigin
     )
+  )
+  // Server-originated report-back after a background task finishes (DITTO-3155):
+  // hide the internal marker so Ditto simply follows up naturally in the thread.
+  const backgroundTaskReport = createMemo(
+    () => props.message.messageOrigin === BACKGROUND_TASK_ORIGIN
   )
   // A Discord exchange the agent's bot already answered: neither half is
   // something the viewer said, so the whole pair folds into one row. Only the
@@ -2900,6 +2939,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           !awayDigest() &&
           !workflowAuthoring() &&
           systemNotification() === null &&
+          !backgroundTaskReport() &&
           props.message.input &&
           props.message.input.length > 0
         }
@@ -2939,6 +2979,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           pendingModerationText={live()?.pendingModerationText}
           timestamp={props.message.timestamp}
           isUser={false}
+          appConnectedLabel={appConnected() ?? undefined}
           isOptimistic={isPending()}
           isStreaming={isLiveStreaming()}
           imagePartial={live()?.generatedImagePartial}

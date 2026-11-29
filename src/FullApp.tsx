@@ -64,6 +64,7 @@ import ShellRoute from "@/components/ShellRoute"
 import LiveActionBridge from "@/components/LiveActionBridge"
 import { installDevMainContentGuard } from "@/lib/devMainContentGuard"
 import { TimezoneSync } from "@/hooks/useTimezoneSync"
+import { ProfileNameSync } from "@/hooks/useProfileNameSync"
 import { BrowserEnvironmentSync } from "@/hooks/useBrowserEnvironmentSync"
 import TermsSendHoldSync from "@/components/onboarding/TermsSendHoldSync"
 import { ReferralClaimSync } from "@/hooks/useReferralClaim"
@@ -86,6 +87,7 @@ const DesktopEgressController = lazy(
 )
 
 const Login = lazy(() => import("@/components/Login"))
+const AuthAction = lazy(() => import("@/screens/AuthAction"))
 const DeviceAuth = lazy(() => import("@/screens/DeviceAuth"))
 const CLIAuth = lazy(() => import("@/screens/CLIAuth"))
 const OAuthConsent = lazy(() => import("@/screens/OAuthConsent"))
@@ -298,6 +300,17 @@ const FullAppRouter = createRouter({
             <Layout class="login-layout">
               <Loading fallback={<PageLoader />}>
                 <Login />
+              </Loading>
+            </Layout>
+          ),
+        },
+
+        {
+          path: "/auth/action",
+          component: () => (
+            <Layout class="login-layout">
+              <Loading fallback={<PageLoader />}>
+                <AuthAction />
               </Loading>
             </Layout>
           ),
@@ -779,6 +792,7 @@ const FullApp = () => {
                               <AwayDigestController />
                               <WebPushNotificationsController />
                               <TimezoneSync />
+                              <ProfileNameSync />
                               <BrowserEnvironmentSync />
                               <TermsSendHoldSync />
                               <ReferralClaimSync />

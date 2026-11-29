@@ -1,5 +1,6 @@
 import { RecipeSchema, type RecipeWriteSpec } from "@/api/recipes"
 import { scriptToolCalls } from "@/components/recipes/stepDescription"
+import { simulatorSessions } from "./mockChatState"
 import { SIMULATOR_RECIPE_SEED_TIME } from "./simulatorConfig"
 import {
   DOCS_GUIDE_RECIPE_ID,
@@ -103,7 +104,8 @@ function writeRecipe(
   userId: string,
   id: string,
   spec: RecipeWriteSpec,
-  at = writeTime()
+  at = writeTime(),
+  kgId?: string
 ) {
   const existing = recipes.get(id)
   const steps = spec.steps.map((step, index) => ({
@@ -132,6 +134,7 @@ function writeRecipe(
       : {}),
     id,
     userId,
+    kgId: existing?.kgId ?? kgId ?? "",
     // Every write stores the plan it was given, or none: a plan never
     // outlives the steps it was assembled into.
     plan: spec.plan ?? null,
@@ -431,6 +434,23 @@ function seedRecipes(userId: string) {
 /** Seeds the account's starting workflows now (a scenario that needs them). */
 export const ensureSimulatorRecipeSeed = seedRecipes
 
+function normalizeRecipeKg(userId: string, rawKg: string): string {
+  const trimmed = rawKg.trim()
+  if (
+    trimmed === "" ||
+    trimmed === "main" ||
+    trimmed === `user_memories_${userId}`
+  )
+    return ""
+  return trimmed
+}
+
+function resolveSourceChatKg(userId: string, sessionId: string): string {
+  const session = simulatorSessions.find((s) => s.id === sessionId)
+  const raw = String(session?.kgID ?? session?.metadata?.kgId ?? "")
+  return normalizeRecipeKg(userId, raw)
+}
+
 /** Minimal stateful CRUD, so UI draft/exit tests exercise real recipe schemas. */
 export function handleMockRecipes(
   path: string,
@@ -454,6 +474,12 @@ export function handleMockRecipes(
   hydrate()
   const userId = decodeURIComponent(match[1])
   const id = match[2] ? decodeURIComponent(match[2]) : undefined
+  const queryIndex = path.indexOf("?")
+  const rawKg =
+    queryIndex >= 0
+      ? (new URLSearchParams(path.slice(queryIndex + 1)).get("kg") ?? "")
+      : ""
+  const kg = normalizeRecipeKg(userId, rawKg)
   const method = options.method ?? "GET"
   seedRecipes(userId)
   if (!id && method === "GET")
@@ -462,7 +488,7 @@ export function handleMockRecipes(
       status: 200,
       body: {
         recipes: [...recipes.values()].filter(
-          (recipe) => recipe.userId === userId
+          (recipe) => recipe.userId === userId && (recipe.kgId ?? "") === kg
         ),
       },
     }
@@ -479,10 +505,14 @@ export function handleMockRecipes(
     if (made) return { handled: true, status: 200, body: made }
     const newId = `sim-created-recipe-${crypto.randomUUID()}`
     if (key) idempotencyKeys.set(key, newId)
+    const sourceSessionId = spec.source?.sessionId?.trim()
+    const createKg = sourceSessionId
+      ? resolveSourceChatKg(userId, sourceSessionId)
+      : kg
     return {
       handled: true,
       status: 200,
-      body: writeRecipe(userId, newId, spec),
+      body: writeRecipe(userId, newId, spec, undefined, createKg),
     }
   }
   const recipe = id ? recipes.get(id) : undefined

@@ -1,5 +1,6 @@
 import {
   Check,
+  ChevronDown,
   ClipboardCopy,
   ExternalLink,
   Key,
@@ -10,8 +11,10 @@ import {
   Component,
   createEffect,
   createSignal,
+  createUniqueId,
   For,
   Match,
+  onCleanup,
   Show,
   Switch,
 } from "solid-js"
@@ -56,8 +59,10 @@ import {
   SiOpencode,
 } from "@/lib/brand-icons"
 import { getCurrentMCPURL } from "@/lib/mcpUrls"
+import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
 import { hasErrorStatus } from "@/types/errors"
+import "./MCPKeysTabContent.css"
 
 function formatDate(date: Date): string {
   // Wrap in new Date() to unwrap SolidJS store proxies —
@@ -82,6 +87,26 @@ function formatRelativeDate(date: Date): string {
   if (diffHours < 24) return `${diffHours}h ago`
   if (diffDays < 7) return `${diffDays}d ago`
   return formatDate(date)
+}
+
+function useTransientCopied(durationMs = 2000) {
+  const [copied, setCopied] = createSignal(false)
+  let timer: ReturnType<typeof setTimeout> | undefined
+
+  onCleanup(() => {
+    if (timer !== undefined) clearTimeout(timer)
+  })
+
+  const markCopied = () => {
+    if (timer !== undefined) clearTimeout(timer)
+    setCopied(true)
+    timer = setTimeout(() => {
+      setCopied(false)
+      timer = undefined
+    }, durationMs)
+  }
+
+  return { copied, markCopied }
 }
 
 const KeyRow: Component<{
@@ -142,7 +167,103 @@ const KeyRow: Component<{
   )
 }
 
-// Simple syntax highlighter for JSON and bash
+const MCPServerURLHero: Component = () => {
+  const t = useT()
+  const headingId = createUniqueId()
+  const { copied, markCopied } = useTransientCopied(2200)
+  const mcpURL = () => getCurrentMCPURL()
+
+  const handleCopyURL = async () => {
+    if (await copyTextToClipboard(mcpURL())) {
+      track("mcp_keys", { action: "copy", context: "mcp_url" })
+      markCopied()
+    } else {
+      toast.error(t(msg("Failed to copy to clipboard")))
+    }
+  }
+
+  return (
+    <section
+      class="mcp-url-hero"
+      aria-labelledby={headingId}
+      data-testid="mcp-url-hero"
+    >
+      <div class="mcp-url-hero-head">
+        <h3 id={headingId} class="mcp-url-hero-title">
+          <T>MCP Server URL</T>
+        </h3>
+        <p class="mcp-url-hero-subtitle">
+          <T>
+            Paste this URL into any app that supports MCP. OAuth handles
+            sign-in, so most apps need no API key.
+          </T>
+        </p>
+      </div>
+
+      <div class="mcp-url-hero-bar" data-copied={copied() ? "true" : "false"}>
+        <code class="mcp-url-hero-code" data-testid="mcp-server-url">
+          {mcpURL()}
+        </code>
+        <button
+          type="button"
+          class="mcp-url-copy-btn"
+          data-copied={copied() ? "true" : "false"}
+          data-testid="mcp-copy-url-button"
+          onClick={handleCopyURL}
+          aria-label={
+            copied() ? t(msg("Copied MCP URL")) : t(msg("Copy MCP URL"))
+          }
+        >
+          <Show
+            when={copied()}
+            fallback={
+              <>
+                <ClipboardCopy class="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>
+                  <T>Copy URL</T>
+                </span>
+              </>
+            }
+          >
+            <Check class="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>
+              <T>Copied</T>
+            </span>
+          </Show>
+        </button>
+      </div>
+
+      <dl class="mcp-url-specs">
+        <div class="mcp-url-spec">
+          <dt>
+            <T>Name</T>
+          </dt>
+          <dd>Ditto</dd>
+        </div>
+        <div class="mcp-url-spec">
+          <dt>
+            <T>Transport</T>
+          </dt>
+          <dd>Streamable HTTP</dd>
+        </div>
+        <div class="mcp-url-spec">
+          <dt>
+            <T>Auth</T>
+          </dt>
+          <dd>OAuth</dd>
+        </div>
+      </dl>
+
+      <span class="sr-only" aria-live="polite">
+        <Show when={copied()}>
+          <T>MCP URL copied to clipboard</T>
+        </Show>
+      </span>
+    </section>
+  )
+}
+
+// Simple syntax highlighter for JSON, TOML, and bash
 function highlightCode(code: string, lang: "json" | "bash" | "toml"): string {
   if (lang === "json") {
     return code
@@ -212,12 +333,13 @@ const CodeBlock: Component<{
   lang?: "json" | "bash" | "toml"
 }> = (props) => {
   const t = useT()
-  const [copied, setCopied] = createSignal(false)
+  const { copied, markCopied } = useTransientCopied(2000)
 
   const handleCopy = async () => {
     if (await copyTextToClipboard(props.code)) {
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
+      markCopied()
+    } else {
+      toast.error(t(msg("Failed to copy to clipboard")))
     }
   }
 
@@ -229,26 +351,44 @@ const CodeBlock: Component<{
   }
 
   return (
-    <div class="relative min-w-0 max-w-full group">
-      <pre
-        data-v2-code-syntax
-        class="max-w-full bg-muted p-3 rounded text-xs font-mono overflow-x-auto whitespace-pre"
-      >
+    <div class="mcp-code-block">
+      <div class="mcp-code-block-header">
+        <span class="mcp-code-block-label">
+          {props.label || t(msg("Snippet"))}
+        </span>
+        <button
+          type="button"
+          class="mcp-inline-copy-btn"
+          data-copied={copied() ? "true" : "false"}
+          onClick={handleCopy}
+          aria-label={props.label || t(msg("Copy code"))}
+        >
+          <Show
+            when={copied()}
+            fallback={
+              <>
+                <ClipboardCopy
+                  class="h-3.5 w-3.5 shrink-0"
+                  aria-hidden="true"
+                />
+                <span>
+                  <T>Copy</T>
+                </span>
+              </>
+            }
+          >
+            <Check class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>
+              <T>Copied</T>
+            </span>
+          </Show>
+        </button>
+      </div>
+      <pre data-v2-code-syntax class="mcp-code-block-pre">
         <Show when={props.lang} fallback={<span>{props.code}</span>}>
           <code innerHTML={highlightedCode()} />
         </Show>
       </pre>
-      <Button
-        variant="ghost"
-        size="sm"
-        class="absolute top-2 right-2 h-7 w-7 p-0 opacity-0 group-hover:opacity-100 transition-opacity"
-        onClick={handleCopy}
-        aria-label={props.label || t(msg("Copy code"))}
-      >
-        <Show when={copied()} fallback={<ClipboardCopy class="h-3.5 w-3.5" />}>
-          <Check class="h-3.5 w-3.5 text-green-500" />
-        </Show>
-      </Button>
     </div>
   )
 }
@@ -263,42 +403,22 @@ interface CopyFieldProps {
 
 const CopyField: Component<CopyFieldProps> = (props) => {
   const t = useT()
-  const [copied, setCopied] = createSignal(false)
+  const { copied, markCopied } = useTransientCopied(2000)
   const copyable = () => props.copyable !== false
 
   const handleCopy = async () => {
     if (await copyTextToClipboard(props.value)) {
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
+      markCopied()
+    } else {
+      toast.error(t(msg("Failed to copy to clipboard")))
     }
   }
 
-  // Flat label/value pair (no per-field box). Copyable values get a chip +
-  // copy button; read-only values render as plain mono text so the panel
-  // reads as a spec sheet rather than a stack of cards.
   return (
-    <div class="min-w-0">
-      <div class="mb-1 flex items-center justify-between gap-2">
-        <span class="settings-field-label text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-          {props.label}
-        </span>
-        <Show when={copyable()}>
-          <Button
-            variant="ghost"
-            size="sm"
-            class="h-11 w-11 p-0 text-muted-foreground hover:text-foreground sm:h-8 sm:w-8"
-            onClick={handleCopy}
-            aria-label={t(msg("Copy {{label}}"), { label: props.label })}
-          >
-            <Show
-              when={copied()}
-              fallback={<ClipboardCopy class="h-3.5 w-3.5" />}
-            >
-              <Check class="h-3.5 w-3.5 text-green-500" />
-            </Show>
-          </Button>
-        </Show>
-      </div>
+    <div class="mcp-copy-field">
+      <span class="settings-field-label text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+        {props.label}
+      </span>
       <Show
         when={copyable()}
         fallback={
@@ -312,19 +432,41 @@ const CopyField: Component<CopyFieldProps> = (props) => {
           </span>
         }
       >
-        <code
-          class={cn(
-            "block select-all break-all rounded bg-muted px-2.5 py-2 font-mono text-xs text-foreground",
-            props.secret && "text-muted-foreground"
-          )}
-        >
-          {props.value}
-        </code>
+        <div class="mcp-copy-field-row">
+          <code class={cn("mcp-copy-field-value", props.secret && "is-secret")}>
+            {props.value}
+          </code>
+          <button
+            type="button"
+            class="mcp-inline-copy-btn"
+            data-copied={copied() ? "true" : "false"}
+            onClick={handleCopy}
+            aria-label={t(msg("Copy {{label}}"), { label: props.label })}
+          >
+            <Show
+              when={copied()}
+              fallback={
+                <>
+                  <ClipboardCopy
+                    class="h-3.5 w-3.5 shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    <T>Copy</T>
+                  </span>
+                </>
+              }
+            >
+              <Check class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>
+                <T>Copied</T>
+              </span>
+            </Show>
+          </button>
+        </div>
       </Show>
       <Show when={props.hint}>
-        <p class="mt-1 text-[11px] leading-4 text-muted-foreground">
-          {props.hint}
-        </p>
+        <p class="text-xs leading-4 text-muted-foreground">{props.hint}</p>
       </Show>
     </div>
   )
@@ -338,6 +480,7 @@ interface SetupIntegration {
   surfaceLabel: string
   description: string
   docsUrl: string
+  /** Provider-specific copyable values beyond the primary MCP URL hero. */
   fields: CopyFieldProps[]
   guidance?: CopyFieldProps[]
   steps: string[]
@@ -378,6 +521,64 @@ interface SetupProvider {
   /** One or more surfaces. A segmented control appears when there are 2+. */
   surfaces: SetupIntegration[]
 }
+
+const SetupDocsButton: Component<{ href: string }> = (props) => (
+  <Button
+    as="a"
+    href={props.href}
+    target="_blank"
+    rel="noopener noreferrer"
+    variant="outline"
+    size="sm"
+    class="h-8 shrink-0 px-2.5 text-xs"
+  >
+    <T>Docs</T>
+    <ExternalLink class="h-3.5 w-3.5" />
+  </Button>
+)
+
+const SetupCreateKeyCta: Component<{
+  suggestedName: string
+  visible: boolean
+  isCreatingKey?: boolean
+  onCreate: (suggestedName: string) => void
+}> = (props) => (
+  <Show when={props.visible}>
+    <div class="mcp-key-cta">
+      <div class="min-w-0 text-xs">
+        <div class="font-medium text-foreground">
+          <T>Need an API key?</T>
+        </div>
+        <div class="text-muted-foreground">
+          <T>We'll create one named</T>{" "}
+          <code class="rounded bg-muted px-1 py-0.5 font-mono text-[11px]">
+            {props.suggestedName}
+          </code>{" "}
+          <T>and plug it into the snippets below.</T>
+        </div>
+      </div>
+      <Button
+        variant="outline"
+        size="sm"
+        class="h-8 shrink-0 px-3 text-xs"
+        onClick={() => props.onCreate(props.suggestedName)}
+        disabled={props.isCreatingKey}
+      >
+        <Show
+          when={props.isCreatingKey}
+          fallback={
+            <>
+              <Plus class="h-3.5 w-3.5 mr-1" />
+              <T>Create API key</T>
+            </>
+          }
+        >
+          <T>Creating...</T>
+        </Show>
+      </Button>
+    </div>
+  </Show>
+)
 
 const GROK_CONNECTORS_URL = "https://grok.com/connectors"
 // Where OpenAI's custom MCP server guide starts: Plugins, then + and Add
@@ -490,9 +691,11 @@ opencode mcp list`
         (provider) => provider.providerId === "twitter.com"
       ) ?? false
 
-  // Integrations grouped by provider. Multi-surface providers (Claude, Codex)
-  // render a secondary segmented control; single-surface providers show the
-  // detail directly. Provider order is OAuth-first / most-common-first.
+  // Integrations grouped by provider. Multi-surface providers (Claude, Codex,
+  // Grok) render a secondary segmented control; single-surface providers show
+  // the detail directly. Provider order is OAuth-first / most-common-first.
+  // The canonical MCP URL lives in the hero above so OAuth URL-only guides stay
+  // focused on app-specific steps and settings.
   const providers = (): SetupProvider[] => [
     {
       id: "claude",
@@ -510,20 +713,21 @@ opencode mcp list`
           ),
           docsUrl:
             "https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp",
-          fields: [{ label: t(msg("URL")), value: getCurrentMCPURL() }],
+          fields: [],
           guidance: [
             {
               label: t(msg("Connector name")),
               value: "Ditto",
               copyable: false,
             },
+            { label: t(msg("Auth")), value: "OAuth", copyable: false },
           ],
           steps: [
             t(msg("Open Claude.ai Settings > Connectors.")),
             t(msg("Choose Add custom connector.")),
             t(
               msg(
-                "Paste the Ditto MCP URL and complete the OAuth sign-in flow."
+                "Paste the Ditto MCP URL above and complete the OAuth sign-in flow."
               )
             ),
           ],
@@ -539,18 +743,19 @@ opencode mcp list`
           ),
           docsUrl:
             "https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp",
-          fields: [{ label: t(msg("URL")), value: getCurrentMCPURL() }],
+          fields: [],
           guidance: [
             {
               label: t(msg("Connector name")),
               value: "Ditto",
               copyable: false,
             },
+            { label: t(msg("Auth")), value: "OAuth", copyable: false },
           ],
           steps: [
             t(msg("Open Claude Desktop Settings > Connectors.")),
             t(msg("Choose MCP, then add a custom connector.")),
-            t(msg("Paste the Ditto MCP URL and sign in with OAuth.")),
+            t(msg("Paste the Ditto MCP URL above and sign in with OAuth.")),
           ],
           advanced: {
             title: t(msg("Advanced: local JSON config")),
@@ -580,11 +785,6 @@ opencode mcp list`
           guidance: [
             { label: t(msg("Server name")), value: "ditto", copyable: false },
             { label: t(msg("Transport")), value: "http", copyable: false },
-            {
-              label: t(msg("URL")),
-              value: getCurrentMCPURL(),
-              copyable: false,
-            },
             { label: t(msg("Auth")), value: "OAuth", copyable: false },
           ],
           steps: [
@@ -634,7 +834,7 @@ opencode mcp list`
           ),
           docsUrl:
             "https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt",
-          fields: [{ label: t(msg("Server URL")), value: getCurrentMCPURL() }],
+          fields: [],
           guidance: [
             { label: t(msg("Name")), value: "Ditto", copyable: false },
             { label: t(msg("Auth")), value: "OAuth", copyable: false },
@@ -647,7 +847,7 @@ opencode mcp list`
             ),
             t(
               msg(
-                "Name it Ditto, paste the Ditto MCP URL as the Server URL, and choose OAuth."
+                "Name it Ditto, paste the Ditto MCP URL above as the Server URL, and choose OAuth."
               )
             ),
             t(
@@ -686,11 +886,6 @@ opencode mcp list`
           fields: [],
           guidance: [
             { label: t(msg("Server name")), value: "ditto", copyable: false },
-            {
-              label: t(msg("URL")),
-              value: getCurrentMCPURL(),
-              copyable: false,
-            },
             { label: t(msg("Auth")), value: "OAuth (PKCE)", copyable: false },
           ],
           steps: [
@@ -734,7 +929,6 @@ opencode mcp list`
           docsUrl: "https://developers.openai.com/codex/app/settings",
           fields: [
             { label: t(msg("Name")), value: "Ditto" },
-            { label: t(msg("URL")), value: getCurrentMCPURL() },
             { label: t(msg("Header key")), value: "Authorization" },
             {
               label: t(msg("Header value")),
@@ -754,7 +948,7 @@ opencode mcp list`
             t(msg("Open Codex Settings with Cmd + ,.")),
             t(
               msg(
-                "Choose Integrations & MCP > Add custom MCP. Name it Ditto, select Streamable HTTP, and paste the URL."
+                "Choose Integrations & MCP > Add custom MCP. Name it Ditto, select Streamable HTTP, and paste the MCP URL above."
               )
             ),
             t(
@@ -802,7 +996,7 @@ opencode mcp list`
                 )
               ),
           docsUrl: "https://docs.x.ai/grok/connectors",
-          fields: [{ label: t(msg("URL")), value: getCurrentMCPURL() }],
+          fields: [],
           guidance: [
             {
               label: t(msg("Connector name")),
@@ -825,7 +1019,7 @@ opencode mcp list`
             t(msg("Choose New Connector, then Custom.")),
             t(
               msg(
-                "Name it Ditto, paste the MCP URL, and complete the OAuth sign-in flow."
+                "Name it Ditto, paste the MCP URL above, and complete the OAuth sign-in flow."
               )
             ),
           ],
@@ -852,11 +1046,6 @@ opencode mcp list`
             {
               label: t(msg("Transport")),
               value: "http",
-              copyable: false,
-            },
-            {
-              label: t(msg("URL")),
-              value: getCurrentMCPURL(),
               copyable: false,
             },
             { label: t(msg("Auth")), value: "OAuth", copyable: false },
@@ -908,18 +1097,13 @@ opencode mcp list`
           guidance: [
             { label: t(msg("Server name")), value: "ditto", copyable: false },
             { label: t(msg("Type")), value: "Remote (SSE)", copyable: false },
-            {
-              label: t(msg("URL")),
-              value: getCurrentMCPURL(),
-              copyable: false,
-            },
             { label: t(msg("Auth")), value: "OAuth", copyable: false },
           ],
           steps: [
             t(msg("Run opencode mcp add and follow the interactive prompts.")),
             t(
               msg(
-                "When asked for Name, enter ditto. For Type, select Remote (SSE). For URL, paste the Ditto MCP URL."
+                "When asked for Name, enter ditto. For Type, select Remote (SSE). For URL, paste the Ditto MCP URL above."
               )
             ),
             t(msg("Run opencode mcp auth ditto to authenticate with OAuth.")),
@@ -959,7 +1143,7 @@ opencode mcp list`
             )
           ),
           docsUrl: "https://cursor.com/docs/mcp",
-          fields: [{ label: t(msg("URL")), value: getCurrentMCPURL() }],
+          fields: [],
           guidance: [
             { label: t(msg("Server name")), value: "ditto", copyable: false },
             {
@@ -972,7 +1156,11 @@ opencode mcp list`
           steps: [
             t(msg("Open Cursor Settings > MCP.")),
             t(msg("Add a new remote MCP server named Ditto.")),
-            t(msg("Paste the Ditto MCP URL and complete the OAuth prompt.")),
+            t(
+              msg(
+                "Paste the Ditto MCP URL above and complete the OAuth prompt."
+              )
+            ),
           ],
           advanced: {
             title: t(msg("Advanced: token JSON config")),
@@ -1068,69 +1256,16 @@ opencode mcp list`
     props.onCreateKeyInline?.(suggestedName)
   }
 
-  const DocsButton: Component = () => (
-    <Button
-      as="a"
-      href={activeIntegration().docsUrl}
-      target="_blank"
-      rel="noopener noreferrer"
-      variant="outline"
-      size="sm"
-      class="h-8 shrink-0 px-2 text-xs"
-    >
-      <T>Docs</T>
-      <ExternalLink class="h-3.5 w-3.5" />
-    </Button>
-  )
-
-  const CreateKeyCta: Component<{ suggestedName: string }> = (ctaProps) => (
-    <Show when={!props.apiKey && props.onCreateKeyInline}>
-      <div class="flex items-center justify-between gap-3 rounded-md border border-dashed border-primary/40 bg-primary/5 px-3 py-2">
-        <div class="min-w-0 text-xs">
-          <div class="font-medium text-foreground">
-            <T>Need an API key?</T>
-          </div>
-          <div class="text-muted-foreground">
-            <T>We'll create one named</T>{" "}
-            <code class="rounded bg-muted px-1 py-0.5 font-mono text-[11px]">
-              {ctaProps.suggestedName}
-            </code>{" "}
-            <T>and plug it into the snippets below.</T>
-          </div>
-        </div>
-        <Button
-          variant="outline"
-          size="sm"
-          class="h-7 shrink-0 px-2 text-xs"
-          onClick={() => handleInlineCreate(ctaProps.suggestedName)}
-          disabled={props.isCreatingKey}
-        >
-          <Show
-            when={props.isCreatingKey}
-            fallback={
-              <>
-                <Plus class="h-3.5 w-3.5 mr-1" />
-                <T>Create API key</T>
-              </>
-            }
-          >
-            <T>Creating...</T>
-          </Show>
-        </Button>
-      </div>
-    </Show>
-  )
-
   return (
     <SettingsGroup
       title={<T>Setup Instructions</T>}
       description={
         <T>
-          Give ChatGPT, Claude, Cursor or another AI app your Ditto memory. Pick
-          the app you use and follow its steps.
+          Pick an AI app below for step-by-step instructions, CLI commands, or
+          API-key config.
         </T>
       }
-      bodyClass="min-w-0 max-w-full space-y-4 p-4"
+      bodyClass="mcp-setup-body"
     >
       <Show when={props.newlyCreatedKey}>
         {(key) => (
@@ -1141,7 +1276,11 @@ opencode mcp list`
         )}
       </Show>
 
-      <div class="flex w-full min-w-0 max-w-full gap-2 overflow-x-auto pb-1">
+      <div
+        class="mcp-provider-strip"
+        role="group"
+        aria-label={t(msg("AI app setup guides"))}
+      >
         <For each={providers()}>
           {(provider) => (
             <button
@@ -1149,53 +1288,51 @@ opencode mcp list`
               aria-pressed={
                 activeProvider().id === provider.id ? "true" : "false"
               }
-              class={cn(
-                "flex min-w-max shrink-0 items-center gap-2 whitespace-nowrap rounded-md border px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                activeProvider().id === provider.id
-                  ? "border-primary bg-primary/10 text-primary"
-                  : "border-border bg-background hover:bg-muted"
-              )}
+              class="mcp-provider-tab"
               onClick={() => setActiveProviderId(provider.id)}
             >
-              <Dynamic component={provider.icon} class="h-4 w-4 shrink-0" />
+              <Dynamic
+                component={provider.icon}
+                class="h-4 w-4 shrink-0"
+                aria-hidden="true"
+              />
               {provider.label}
             </button>
           )}
         </For>
       </div>
 
-      <div class="space-y-4">
+      <div class="mcp-guide-panel">
         <Show
           when={activeProvider().surfaces.length > 1}
           fallback={
-            <div class="flex items-start justify-between gap-3">
-              <div class="min-w-0 space-y-1">
-                <div class="flex items-center gap-2">
+            <div class="mcp-guide-header">
+              <div class="min-w-0 space-y-1.5">
+                <div class="mcp-guide-title-row">
                   <Dynamic
                     component={activeProvider().icon}
-                    class="h-5 w-5 text-foreground"
+                    class="h-5 w-5 shrink-0 text-foreground"
+                    aria-hidden="true"
                   />
-                  <h4 class="text-sm font-semibold">
-                    {activeIntegration().label}
-                  </h4>
+                  <h4 class="mcp-guide-title">{activeIntegration().label}</h4>
                 </div>
-                <p class="text-xs leading-5 text-muted-foreground">
+                <p class="mcp-guide-description">
                   {activeIntegration().description}
                 </p>
               </div>
-              <DocsButton />
+              <SetupDocsButton href={activeIntegration().docsUrl} />
             </div>
           }
         >
           {/* Full-width surface tabs double as the section heading, so no
-                separate title is needed (avoids the duplicate-header look). */}
-          <div class="space-y-3">
+              separate title is needed (avoids the duplicate-header look). */}
+          <div class="space-y-3.5">
             <div
               role="group"
               aria-label={t(msg("{{provider}} surface"), {
                 provider: activeProvider().label,
               })}
-              class="flex min-w-0 max-w-full border-b border-border"
+              class="mcp-surface-tabs"
             >
               <For each={activeProvider().surfaces}>
                 {(surface) => (
@@ -1217,42 +1354,52 @@ opencode mcp list`
                 )}
               </For>
             </div>
-            <div class="flex items-start justify-between gap-3">
-              <p class="min-w-0 text-xs leading-5 text-muted-foreground">
+            <div class="mcp-guide-header">
+              <p class="mcp-guide-description">
                 {activeIntegration().description}
               </p>
-              <DocsButton />
+              <SetupDocsButton href={activeIntegration().docsUrl} />
             </div>
           </div>
         </Show>
 
-        <ol class="space-y-1 text-xs leading-5 text-muted-foreground">
+        <ol class="mcp-steps">
           <For each={activeIntegration().steps}>
             {(step, index) => (
-              <li>
-                <span class="mr-2 font-mono text-[11px] text-primary">
-                  {index() + 1}.
+              <li class="mcp-step">
+                <span class="mcp-step-num" aria-hidden="true">
+                  {index() + 1}
                 </span>
-                {step}
+                <span>{step}</span>
               </li>
             )}
           </For>
         </ol>
 
         <Show when={activeIntegration().guidance?.length}>
-          <div class="grid gap-2 md:grid-cols-2">
+          <dl class="mcp-guidance-strip">
             <For each={activeIntegration().guidance}>
-              {(field) => <CopyField {...field} />}
+              {(field) => (
+                <div class="mcp-guidance-item">
+                  <dt>{field.label}</dt>
+                  <dd class={cn(field.secret && "text-muted-foreground")}>
+                    {field.value}
+                    <Show when={field.hint}>
+                      <p class="mcp-guidance-hint">{field.hint}</p>
+                    </Show>
+                  </dd>
+                </div>
+              )}
             </For>
-          </div>
+          </dl>
         </Show>
 
         <Show when={activeIntegration().fields.length > 0}>
-          <div class="space-y-2">
-            <div class="text-xs font-medium text-muted-foreground">
+          <div class="mcp-copy-fields-section">
+            <div class="mcp-copy-fields-heading">
               <T>Copy these values</T>
             </div>
-            <div class="grid gap-2 md:grid-cols-2">
+            <div class="grid gap-3 md:grid-cols-2">
               <For each={activeIntegration().fields}>
                 {(field) => <CopyField {...field} />}
               </For>
@@ -1262,33 +1409,30 @@ opencode mcp list`
 
         <Show when={activeIntegration().cta}>
           {(cta) => (
-            <Button
-              as="a"
-              href={cta().url}
-              target="_blank"
-              rel="noopener noreferrer"
-              variant="outline"
-              size="sm"
-              class="h-11 w-full justify-center px-3 text-xs sm:h-8 sm:w-auto"
-            >
-              {cta().label}
-              <ExternalLink class="h-3.5 w-3.5" />
-            </Button>
+            <div>
+              <Button
+                as="a"
+                href={cta().url}
+                target="_blank"
+                rel="noopener noreferrer"
+                variant="outline"
+                size="sm"
+                class="h-11 w-full justify-center px-3.5 text-xs sm:h-9 sm:w-auto"
+              >
+                {cta().label}
+                <ExternalLink class="h-3.5 w-3.5" />
+              </Button>
+            </div>
           )}
         </Show>
 
         <Show when={activeIntegration().code}>
           {(code) => (
-            <div class="space-y-2">
-              <div class="text-xs font-medium text-muted-foreground">
-                {activeIntegration().codeLabel}
-              </div>
-              <CodeBlock
-                code={code()}
-                label={activeIntegration().codeLabel}
-                lang={activeIntegration().lang}
-              />
-            </div>
+            <CodeBlock
+              code={code()}
+              label={activeIntegration().codeLabel}
+              lang={activeIntegration().lang}
+            />
           )}
         </Show>
 
@@ -1298,46 +1442,49 @@ opencode mcp list`
             activeIntegration().suggestedKeyName
           }
         >
-          <CreateKeyCta
+          <SetupCreateKeyCta
             suggestedName={activeIntegration().suggestedKeyName ?? "ditto"}
+            visible={!props.apiKey && !!props.onCreateKeyInline}
+            isCreatingKey={props.isCreatingKey}
+            onCreate={handleInlineCreate}
           />
         </Show>
 
         <Show when={activeIntegration().advanced}>
           {(advanced) => (
-            <details class="rounded-md border p-3">
-              <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
-                {advanced().title}
+            <details class="mcp-advanced-details">
+              <summary class="mcp-advanced-summary">
+                <span>{advanced().title}</span>
+                <ChevronDown
+                  class="mcp-advanced-chevron h-4 w-4"
+                  aria-hidden="true"
+                />
               </summary>
-              <p class="mt-2 text-xs leading-5 text-muted-foreground">
-                {advanced().description}
-              </p>
-              <Show when={advanced().fields?.length}>
-                <div class="mt-3 grid gap-2 md:grid-cols-2">
-                  <For each={advanced().fields}>
-                    {(field) => <CopyField {...field} />}
-                  </For>
-                </div>
-              </Show>
-              <div class="mt-3 space-y-2">
-                <div class="text-xs font-medium text-muted-foreground">
-                  {advanced().codeLabel}
-                </div>
+              <div class="mcp-advanced-body">
+                <p class="mcp-guide-description">{advanced().description}</p>
+                <Show when={advanced().fields?.length}>
+                  <div class="grid gap-3 md:grid-cols-2">
+                    <For each={advanced().fields}>
+                      {(field) => <CopyField {...field} />}
+                    </For>
+                  </div>
+                </Show>
                 <CodeBlock
                   code={advanced().code}
                   label={advanced().codeLabel}
                   lang={advanced().lang}
                 />
-              </div>
-              <Show
-                when={advanced().needsApiKey && advanced().suggestedKeyName}
-              >
-                <div class="mt-3">
-                  <CreateKeyCta
+                <Show
+                  when={advanced().needsApiKey && advanced().suggestedKeyName}
+                >
+                  <SetupCreateKeyCta
                     suggestedName={advanced().suggestedKeyName ?? "ditto"}
+                    visible={!props.apiKey && !!props.onCreateKeyInline}
+                    isCreatingKey={props.isCreatingKey}
+                    onCreate={handleInlineCreate}
                   />
-                </div>
-              </Show>
+                </Show>
+              </div>
             </details>
           )}
         </Show>
@@ -1522,7 +1669,7 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
           title={<Skeleton class="h-6 w-32" />}
           bodyClass="space-y-4 p-4"
         >
-          <Skeleton class="h-12 w-full" />
+          <Skeleton class="h-16 w-full" />
           <Skeleton class="h-12 w-full" />
         </SettingsGroup>
       </Match>
@@ -1536,8 +1683,11 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
         </SettingsGroup>
       </Match>
       <Match when={auth.user()}>
-        <div class="min-w-0 max-w-full space-y-6">
-          {/* Setup Instructions — expanded by default, primary view */}
+        <div class="mcp-settings-root">
+          {/* Primary focal point: the MCP URL sits above per-app setup guides */}
+          <MCPServerURLHero />
+
+          {/* Setup Instructions — expanded by default beneath the MCP URL */}
           <SetupInstructions
             apiKey={newlyCreatedKey() || undefined}
             newlyCreatedKey={
@@ -1637,7 +1787,7 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
             </Show>
 
             {/* Newly created key confirmation — shown here, in the same
-                    container the user created it from (see #1509). */}
+                container the user created it from (see #1509). */}
             <Show when={keyCreationSource() === "manual" && newlyCreatedKey()}>
               {(key) => (
                 <NewKeyDisplay apiKey={key()} onDismiss={dismissNewKey} />

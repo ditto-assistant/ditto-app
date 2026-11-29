@@ -121,7 +121,13 @@ export interface DesktopLocalChatHistory {
 }
 
 export type DesktopCapabilityEvent =
-  | { scope: "omnisynth"; type: "access" | "relay"; connected?: boolean; leaseID?: string; enabled?: boolean }
+  | {
+      scope: "omnisynth"
+      type: "access" | "relay"
+      connected?: boolean
+      leaseID?: string
+      enabled?: boolean
+    }
   | { scope: "memory"; type: "progress" | "done"; message?: string }
   | {
       scope: "local-chat"
@@ -255,7 +261,11 @@ export interface DesktopCapabilitiesBridge {
   omnisynthSetAccess(uid: string, enabled: boolean): Call<boolean>
   omnisynthLaunch(uid: string): Call<unknown>
   omnisynthSetChatAccess?(uid: string, enabled: boolean): Call<boolean>
-  omnisynthRelayLink?(uid: string, token: string, apiBase: string): Call<{ leaseID: string; connected: boolean }>
+  omnisynthRelayLink?(
+    uid: string,
+    token: string,
+    apiBase: string
+  ): Call<{ leaseID: string; connected: boolean }>
   omnisynthRelayUnlink?(uid: string): Call<unknown>
   onEvent(callback: (event: DesktopCapabilityEvent) => void): () => void
 }

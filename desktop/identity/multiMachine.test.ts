@@ -432,11 +432,17 @@ describe("tailnet pairing between two computers", () => {
       studio.vault.privateDir("uid-a", "tailnet-uploads"),
       peerAId
     )
-    expect(existsSync(join(peerUploadDir, `${extraReceipt.uploadId}.bin`))).toBe(true)
+    expect(
+      existsSync(join(peerUploadDir, `${extraReceipt.uploadId}.bin`))
+    ).toBe(true)
     await studio.identity.dispatch("tailnet.revoke", [peerAId])
-    expect(existsSync(join(peerUploadDir, `${extraReceipt.uploadId}.bin`))).toBe(false)
+    expect(
+      existsSync(join(peerUploadDir, `${extraReceipt.uploadId}.bin`))
+    ).toBe(false)
     // No .part temp files left in the uploads root.
-    const uploadsRoot = join(studio.vault.privateDir("uid-a", "tailnet-uploads"))
+    const uploadsRoot = join(
+      studio.vault.privateDir("uid-a", "tailnet-uploads")
+    )
     if (existsSync(uploadsRoot)) {
       for (const entry of readdirSync(uploadsRoot)) {
         expect(entry).not.toMatch(/\.part$/)

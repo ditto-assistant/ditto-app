@@ -94,9 +94,7 @@ export function useFeaturesAnswer(): Accessor<FeaturesAnswer> {
   // Per account, so switching away and back neither re-arms a spent budget
   // nor leaves a re-armed one marked exhausted.
   const spentFor = new Map<string, number>()
-  const [exhausted, setExhausted] = createSignal<ReadonlySet<string>>(
-    new Set()
-  )
+  const [exhausted, setExhausted] = createSignal<ReadonlySet<string>>(new Set())
   // `<uid>:<settled answers>` while this account's request has settled on
   // the empty map, so each failed re-read is a new value; null otherwise. A
   // memo, because a Solid 2 effect has no equality check: fed straight from

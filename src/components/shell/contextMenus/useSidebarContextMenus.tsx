@@ -1,25 +1,33 @@
 import { useQueryClient } from "@tanstack/solid-query"
+import { ArrowRightLeft } from "lucide-solid"
 import { getOwner, runWithOwner } from "solid-js"
 import type { ChatAgent } from "@/api/chatAgents"
 import { setConnectorThreadMemorySaving } from "@/api/connectors"
 import { FLAG_FOLD_THREADS } from "@/api/features"
 import { type Session, SessionSchema } from "@/api/sessions"
+import {
+  canMoveChatAgent,
+  canWriteAgentSourceSpace,
+} from "@/components/agents/agentMoveMerge"
 import { openCustomizeAgentModal } from "@/components/agents/customizeAgentModalState"
+import { openMoveAgentModal } from "@/components/agents/moveAgentModalState"
 import { BrandIcon } from "@/components/shell/Brand"
 import { APP_LABELS } from "@/components/shell/agentPane"
+import { createPinWriteGuard } from "@/components/shell/pinWriteGuard"
 import { isMainThread } from "@/components/threads/agentFolders"
 import {
   type ContextMenuEntry,
+  type ContextMenuOpenOptions,
   useContextMenu,
 } from "@/components/ui/context-menu"
-import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { isConnectedChatSession } from "@/hooks/useChatMemorySaving"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useFeature } from "@/hooks/useFeatures"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
-import { useThreads } from "@/hooks/useThreads"
+import { isSupersededPinError, useThreads } from "@/hooks/useThreads"
 import { msg, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { copyTextToClipboard } from "@/lib/clipboard"
@@ -31,6 +39,14 @@ import {
 } from "@/lib/mainAgentIdentity"
 import { isNativePlatform } from "@/lib/platform"
 import { toast } from "@/lib/toast"
+
+export type SidebarContextMenuTrigger =
+  | MouseEvent
+  | {
+      readonly x: number
+      readonly y: number
+      readonly returnFocusTo?: HTMLElement | null
+    }
 
 const PUBLIC_APP_ORIGIN = "https://app.heyditto.ai"
 
@@ -72,22 +88,30 @@ export function useSidebarContextMenus() {
     threadsFolded: ReturnType<typeof useFeature>
     auth: ReturnType<typeof useAuth>
     activeKgID: ReturnType<typeof useActiveGraphKgID>
+    canWriteSpace: () => boolean
     queryClient: ReturnType<typeof useQueryClient>
   }
 
   let cachedDeps: ResolvedDeps | undefined
   const getDeps = (): ResolvedDeps => {
     if (cachedDeps) return cachedDeps
-    cachedDeps = runWithOwner(owner, () => ({
-      threads: useThreads(),
-      surfaces: useSurfaceCoordinator(),
-      modal: useModal(),
-      confirm: useConfirmationDialog(),
-      threadsFolded: useFeature(FLAG_FOLD_THREADS),
-      auth: useAuth(),
-      activeKgID: useActiveGraphKgID(),
-      queryClient: useQueryClient(),
-    }))
+    cachedDeps = runWithOwner(owner, () => {
+      const graphState =
+        typeof useActiveGraphState === "function"
+          ? useActiveGraphState()
+          : undefined
+      return {
+        threads: useThreads(),
+        surfaces: useSurfaceCoordinator(),
+        modal: useModal(),
+        confirm: useConfirmationDialog(),
+        threadsFolded: useFeature(FLAG_FOLD_THREADS),
+        auth: useAuth(),
+        activeKgID: useActiveGraphKgID(),
+        canWriteSpace: () => (graphState ? graphState().canWrite : true),
+        queryClient: useQueryClient(),
+      }
+    })
     return cachedDeps
   }
 
@@ -207,8 +231,26 @@ export function useSidebarContextMenus() {
     }
   }
 
+  const openEntries = (
+    trigger: SidebarContextMenuTrigger,
+    entries: readonly ContextMenuEntry[],
+    options?: ContextMenuOpenOptions
+  ): void => {
+    if ("preventDefault" in trigger) {
+      contextMenu.openFromEvent(trigger, entries, options)
+      return
+    }
+    contextMenu.openAt({ x: trigger.x, y: trigger.y }, entries, {
+      ...options,
+      returnFocusTo:
+        options?.returnFocusTo !== undefined
+          ? options.returnFocusTo
+          : trigger.returnFocusTo,
+    })
+  }
+
   const openLauncherContextMenu = (
-    event: MouseEvent,
+    event: SidebarContextMenuTrigger,
     options: {
       unreadApps: number
       onNavigate?: () => void
@@ -283,13 +325,13 @@ export function useSidebarContextMenus() {
       },
     ]
 
-    contextMenu.openFromEvent(event, entries, {
+    openEntries(event, entries, {
       ariaLabel: t(msg("Apps & tools actions")),
     })
   }
 
   const openAppContextMenu = (
-    event: MouseEvent,
+    event: SidebarContextMenuTrigger,
     app: { provider: string; unread?: number },
     options?: {
       onOpen?: () => void
@@ -346,22 +388,37 @@ export function useSidebarContextMenus() {
       },
     ]
 
-    contextMenu.openFromEvent(event, entries, {
+    openEntries(event, entries, {
       ariaLabel: t(msg("{{name}} actions"), { name: label }),
     })
   }
 
   const openAgentContextMenu = (
-    event: MouseEvent,
+    event: SidebarContextMenuTrigger,
     agent: ChatAgent,
     options?: {
       onOpen?: () => void
       onShowHistory?: () => void
       onArchive?: () => void
       onNavigate?: () => void
+      onMoved?: () => void
+      onOpenProjects?: () => void
+      onOpenSkills?: () => void
+      sections?: { id: string; name: string }[]
+      sectionId?: string
+      onNewSection?: () => void
+      onMoveSection?: (id: string | null) => void
     }
   ) => {
     const deps = getDeps()
+    const canWriteAgentSpace = () =>
+      canWriteAgentSourceSpace(
+        agent.kgId,
+        deps.activeKgID(),
+        deps.canWriteSpace(),
+        deps.queryClient,
+        deps.auth.user()?.uid
+      )
     const isMain = agent.kind === "main"
     const name = isMain
       ? mainAgentVisibleName(agent.name, t(msg("Ditto")))
@@ -443,6 +500,39 @@ export function useSidebarContextMenus() {
             },
           ]
         : []),
+      ...(options?.onNewSection
+        ? [
+            {
+              kind: "item" as const,
+              id: "move-new-section",
+              label: t(msg("Move to new section")),
+              icon: () => <BrandIcon name="folder" />,
+              onSelect: () => options.onNewSection?.(),
+            },
+          ]
+        : []),
+      ...(options?.onMoveSection
+        ? (options.sections ?? [])
+            .filter((section) => section.id !== options.sectionId)
+            .map((section) => ({
+              kind: "item" as const,
+              id: `move-section-${section.id}`,
+              label: t(msg("Move to {{name}}"), { name: section.name }),
+              icon: () => <BrandIcon name="folder" />,
+              onSelect: () => options.onMoveSection?.(section.id),
+            }))
+        : []),
+      ...(options?.sectionId && options?.onMoveSection
+        ? [
+            {
+              kind: "item" as const,
+              id: "move-section-unassigned",
+              label: t(msg("Move to unassigned")),
+              icon: () => <BrandIcon name="folder" />,
+              onSelect: () => options.onMoveSection?.(null),
+            },
+          ]
+        : []),
       { kind: "separator" },
       ...(isPixelAgent
         ? [
@@ -475,6 +565,51 @@ export function useSidebarContextMenus() {
         icon: () => <BrandIcon name="sliders" />,
         onSelect: () => editAgent(agent, name),
       },
+      ...(options?.onOpenProjects
+        ? [
+            {
+              kind: "item" as const,
+              id: "agent-projects",
+              label: t(msg("Projects…")),
+              icon: () => <BrandIcon name="folder" />,
+              onSelect: () => options.onOpenProjects?.(),
+            },
+          ]
+        : []),
+      ...(options?.onOpenSkills
+        ? [
+            {
+              kind: "item" as const,
+              id: "agent-skills",
+              label: t(msg("Skills…")),
+              icon: () => <BrandIcon name="sliders" />,
+              onSelect: () => options.onOpenSkills?.(),
+            },
+          ]
+        : []),
+      ...(canMoveChatAgent(agent) && canWriteAgentSpace()
+        ? [
+            {
+              kind: "item" as const,
+              id: "move-agent-space",
+              label: t(msg("Move to another Space…")),
+              icon: () => <ArrowRightLeft class="h-4 w-4" />,
+              onSelect: () => {
+                if (!canWriteAgentSpace()) {
+                  toast.error(
+                    t(msg("You no longer have permission to move this agent."))
+                  )
+                  return
+                }
+                openMoveAgentModal(
+                  agent,
+                  agent.kgId ?? deps.activeKgID() ?? "",
+                  { onMoved: options?.onMoved ?? options?.onNavigate }
+                )
+              },
+            },
+          ]
+        : []),
       {
         kind: "item",
         id: "open-memory",
@@ -507,13 +642,13 @@ export function useSidebarContextMenus() {
         : []),
     ]
 
-    contextMenu.openFromEvent(event, entries, {
+    openEntries(event, entries, {
       ariaLabel: t(msg("Ditto actions for {{name}}"), { name }),
     })
   }
 
   const openThreadContextMenu = (
-    event: MouseEvent,
+    event: SidebarContextMenuTrigger,
     session: Session,
     options?: {
       isMain?: boolean
@@ -529,16 +664,31 @@ export function useSidebarContextMenus() {
 
     const togglePinned = async () => {
       const pinned = !session.pinned
+      const guard = createPinWriteGuard({
+        sessionId: session.id,
+        captureThreadWriteScope: deps.threads.captureThreadWriteScope,
+        pinWriteSequence: deps.threads.pinWriteSequence,
+        isSupersededPinError,
+      })
+      const errorToastId = `thread-pin-error-${session.id}`
+      toast.dismiss?.(errorToastId)
       try {
-        await deps.threads.updateThread(session.id, { pinned })
+        const req = deps.threads.updateThread(session.id, { pinned })
+        guard.trackRequest()
+        await req
+        if (!guard.isCurrent()) return
         track("threads", {
           action: pinned ? "pin" : "unpin",
           entry: "v2_context_menu",
         })
         toast.success(pinned ? t(msg("Chat pinned")) : t(msg("Chat unpinned")))
-      } catch {
+      } catch (error) {
+        if (guard.shouldIgnoreError(error)) return
         toast.error(
-          pinned ? t(msg("Failed to pin chat")) : t(msg("Failed to unpin chat"))
+          pinned
+            ? t(msg("Pin did not stick. Try again."))
+            : t(msg("Unpin did not stick. Try again.")),
+          { id: errorToastId }
         )
       }
     }
@@ -678,13 +828,13 @@ export function useSidebarContextMenus() {
         : []),
     ]
 
-    contextMenu.openFromEvent(event, entries, {
+    openEntries(event, entries, {
       ariaLabel: t(msg("Chat actions for {{title}}"), { title }),
     })
   }
 
   const openUnloadedThreadContextMenu = (
-    event: MouseEvent,
+    event: SidebarContextMenuTrigger,
     threadId: string,
     options?: {
       onOpen?: () => void
@@ -715,7 +865,7 @@ export function useSidebarContextMenus() {
       },
     ]
 
-    contextMenu.openFromEvent(event, entries, {
+    openEntries(event, entries, {
       ariaLabel: t(msg("Chat actions")),
     })
   }

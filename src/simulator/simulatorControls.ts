@@ -5,6 +5,7 @@ import {
   type ConnectorMessagesPage,
 } from "@/api/connectors"
 import { mergeConnectorMessagePages } from "@/lib/connectorChat"
+import { navigationCommand } from "@/lib/surfaceNavigation"
 import {
   type RehearsalOutcome,
   setSimulatorRehearsalScript,
@@ -564,21 +565,21 @@ export function installSimulatorControls(
 
   window.__dittoSimulator = {
     hasStoredExchange: hasSimulatorStoredExchange,
-    openThread: (threadId) => {
+    openThread: navigationCommand((threadId: string | null) => {
       clearPendingAgentThread()
       requestMainAgent()
       threads.setActiveThreadId(threadId === "main" ? null : threadId)
-    },
-    openMainThread: () => {
+    }),
+    openMainThread: navigationCommand(() => {
       clearPendingAgentThread()
       requestMainAgent()
       threads.setActiveThreadId(null)
-    },
-    openNewChat: () => {
+    }),
+    openNewChat: navigationCommand(() => {
       clearPendingAgentThread()
       requestNewChat()
       threads.setActiveThreadId(null, { invalidateConversations: false })
-    },
+    }),
     openFilesSurface: () => {
       requestFiles()
       threads.setActiveThreadId(null, { invalidateConversations: false })

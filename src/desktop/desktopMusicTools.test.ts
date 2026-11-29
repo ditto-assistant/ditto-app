@@ -1,5 +1,10 @@
 import { afterEach, expect, it } from "vitest"
-import { clearDesktopMusicLease, desktopMusicLease, setDesktopMusicLease, withDesktopMusicMetadata } from "./desktopMusicTools"
+import {
+  clearDesktopMusicLease,
+  desktopMusicLease,
+  setDesktopMusicLease,
+  withDesktopMusicMetadata,
+} from "./desktopMusicTools"
 
 afterEach(() => clearDesktopMusicLease("owner"))
 
@@ -16,7 +21,10 @@ it("revokes the outbound lease immediately when the signed-in account or API cha
 it("replaces stale queued capabilities and removes them after disconnect", () => {
   const metadata = { custom: "kept", desktopToolsLease: "stale" }
   setDesktopMusicLease("owner", "current", "api", () => "owner")
-  expect(withDesktopMusicMetadata(metadata, "api")).toEqual({ custom: "kept", desktopToolsLease: "current" })
+  expect(withDesktopMusicMetadata(metadata, "api")).toEqual({
+    custom: "kept",
+    desktopToolsLease: "current",
+  })
   clearDesktopMusicLease("owner")
   expect(withDesktopMusicMetadata(metadata, "api")).toEqual({ custom: "kept" })
   expect(metadata.desktopToolsLease).toBe("stale")

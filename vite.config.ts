@@ -278,6 +278,9 @@ export default defineConfig(({ mode }) => ({
                 /^\/oauth\//,
                 // Returnable app-consent links must reach Hosting redirects too.
                 /^\/apps\/consent(?:\/|$)/,
+                // Branded Firebase Auth action handler: never serve a stale
+                // cached PWA shell that could drop one-time `oobCode` params.
+                /^\/auth\/action(?:\/|$)/,
                 // Firebase Hosting's reserved auth handler and helpers. The
                 // app shell must never answer them, or a sign-in that returns
                 // through this origin lands on "This link doesn't go anywhere".

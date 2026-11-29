@@ -6,6 +6,12 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { type ChatSidebarList, ChatSidebarListSchema } from "@/api/chatSidebar"
 import {
+  clearAllAgentsHomeSnapshots,
+  patchAgentInHomeSnapshot,
+  readAgentsHomeSnapshot,
+  writeAgentsHomeDirectorySnapshot,
+} from "@/lib/agentsHomeSnapshot"
+import {
   markAgentDirectoryChatRead,
   mergeAgentDirectoryHead,
   refreshAgentDirectoryHeads,
@@ -366,5 +372,49 @@ describe("a head requested before a chat was marked read", () => {
       ["b"],
     ])
     expect(mocks.fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it("does not overwrite a local agent rename that lands while a head refresh is in flight", async () => {
+    localStorage.clear()
+    clearAllAgentsHomeSnapshots()
+    const initial = page(["main", "a"], "c1")
+    initial.agents[0] = { ...initial.agents[0]!, kind: "main", name: "Ditto" }
+    client.setQueryData(directoryKey, data(initial))
+    observeDirectory()
+    writeAgentsHomeDirectorySnapshot("user", "", initial)
+
+    const renamed = { ...initial.agents[0]!, name: "Jarvis" }
+    const afterRename: ChatSidebarList = {
+      ...initial,
+      agents: [renamed, initial.agents[1]!],
+    }
+
+    let resolveHead!: (result: ChatSidebarList) => void
+    mocks.fetch
+      .mockImplementationOnce(
+        () =>
+          new Promise<ChatSidebarList>((resolve) => {
+            resolveHead = resolve
+          })
+      )
+      .mockResolvedValue(afterRename)
+    const done = refreshAgentDirectoryHeads(client)
+    await vi.waitFor(() => expect(resolveHead).toBeTypeOf("function"))
+
+    // Local rename lands while the head request is still in flight.
+    client.setQueryData(directoryKey, {
+      pages: [afterRename],
+      pageParams: [""],
+    })
+    patchAgentInHomeSnapshot("user", renamed)
+
+    // Pre-rename head page resolves: must not overwrite cache or snapshot.
+    resolveHead(initial)
+    await done
+
+    const cached =
+      client.getQueryData<InfiniteData<ChatSidebarList>>(directoryKey)
+    expect(cached?.pages[0]?.agents[0]?.name).toBe("Jarvis")
+    expect(readAgentsHomeSnapshot("user", "")?.agents?.[0]?.name).toBe("Jarvis")
   })
 })

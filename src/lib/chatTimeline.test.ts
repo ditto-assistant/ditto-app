@@ -403,6 +403,118 @@ describe("buildChatTimeline turn rows", () => {
       resetMessageRenderKeys()
     }
   })
+
+  it("deduplicates a sending-* row with its renamed saved pair", () => {
+    try {
+      rememberMessageRenderKey("pair-11", "sending-cmid-11")
+      const timeline = buildChatTimeline(
+        [
+          memory("sending-cmid-11", "2026-09-01T10:05:00Z"),
+          memory("pair-11", "2026-09-01T10:05:05Z"),
+        ],
+        []
+      )
+      expect(timeline.map((entry) => entry.key)).toEqual([
+        "memory:sending-cmid-11",
+      ])
+      expect(
+        timeline[0]!.kind === "memory" ? timeline[0]!.message.id : ""
+      ).toBe("pair-11")
+    } finally {
+      resetMessageRenderKeys()
+    }
+  })
+
+  it("never jumps a queued user message above an earlier pair whose server timestamp is later", () => {
+    const timeline = buildChatTimeline(
+      [
+        memory("pair-a", "2026-11-28T01:49:00Z"),
+        memory("remote-b", "2026-11-28T01:40:00Z"),
+      ],
+      []
+    )
+    expect(timeline.map((entry) => entry.key)).toEqual([
+      "memory:pair-a",
+      "memory:remote-b",
+    ])
+  })
+
+  it("keeps causal order across a multi-turn queue and does not emit backwards day dividers across midnight", () => {
+    const pairDay = new Date(2026, 10, 28, 0, 0, 5).toISOString()
+    const queuedPrevDay = new Date(2026, 10, 27, 23, 59, 55).toISOString()
+    const earlierDay = new Date(2026, 10, 27, 23, 50, 0).toISOString()
+
+    const timeline = buildChatTimeline(
+      [
+        memory("pair-a", earlierDay),
+        memory("pair-b", pairDay),
+        memory("remote-c", queuedPrevDay),
+      ],
+      [],
+      { dayDividers: true }
+    )
+
+    expect(timeline.map((entry) => entry.key)).toEqual([
+      "day:2026-11-27",
+      "memory:pair-a",
+      "day:2026-11-28",
+      "memory:pair-b",
+      "memory:remote-c",
+    ])
+  })
+
+  it("places folded-thread pills consistently when a queued turn is clamped across midnight", () => {
+    const earlierDay = new Date(2026, 10, 27, 23, 40, 0).toISOString()
+    const pairDay = new Date(2026, 10, 28, 0, 5, 0).toISOString()
+    const queuedPrevDay = new Date(2026, 10, 27, 23, 50, 0).toISOString()
+    const pillBetween = new Date(2026, 10, 27, 23, 55, 0)
+    const pillAfter = new Date(2026, 10, 28, 0, 10, 0)
+
+    const timeline = buildChatTimeline(
+      [
+        memory("pair-a", earlierDay),
+        memory("pair-b", pairDay),
+        homeStart("remote-c", queuedPrevDay),
+      ],
+      [],
+      {
+        dayDividers: true,
+        foldedThreads: [
+          { threadId: "between", title: "Between", at: pillBetween },
+          { threadId: "after", title: "After", at: pillAfter },
+        ],
+      }
+    )
+
+    expect(timeline.map((entry) => entry.key)).toEqual([
+      "day:2026-11-27",
+      "memory:pair-a",
+      "folded-thread:between",
+      "day:2026-11-28",
+      "memory:pair-b",
+      "conversation-start:remote-c",
+      "memory:remote-c",
+      "folded-thread:after",
+    ])
+  })
+
+  it("clamps timestamps only for synthetic turns and preserves raw calendar days for saved pairs", () => {
+    const nov28 = new Date(2026, 10, 28, 0, 1, 0).toISOString()
+    const nov27 = new Date(2026, 10, 27, 23, 59, 0).toISOString()
+
+    const timeline = buildChatTimeline(
+      [memory("pair-nov28", nov28), memory("pair-nov27", nov27)],
+      [],
+      { dayDividers: true }
+    )
+
+    expect(timeline.map((entry) => entry.key)).toEqual([
+      "day:2026-11-27",
+      "memory:pair-nov27",
+      "day:2026-11-28",
+      "memory:pair-nov28",
+    ])
+  })
 })
 
 describe("buildChatTimeline folded threads", () => {

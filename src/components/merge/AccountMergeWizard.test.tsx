@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
@@ -30,8 +31,15 @@ const GMAIL = {
 }
 
 const state = vi.hoisted(() => ({
+  me: {
+    uid: "uid-simplish",
+    email: "hello@simplish.ai" as string | null,
+    displayName: "Christian Rodwell",
+    photoURL: null,
+  },
   preview: undefined as AccountMergePreview | undefined,
   previewFor: [] as string[],
+  targetSpacesByUid: {} as Record<string, { appID: string; name: string }[]>,
   sessions: [] as unknown[],
   restored: {} as Record<string, unknown>,
   create: vi.fn(),
@@ -43,7 +51,7 @@ const state = vi.hoisted(() => ({
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
-    user: () => ME,
+    user: () => state.me,
     accountSessions: () => state.sessions,
     activeAccountID: () => "default",
     addAccount: vi.fn(async () => {}),
@@ -84,11 +92,21 @@ vi.mock("@/hooks/useAccountMerge", async (importOriginal) => ({
     isRefetchError: false,
     refetch: vi.fn(),
   }),
-  useMergeTargetSpaces: () => ({
-    data: [],
-    isSuccess: true,
+  useMergeTargetSpaces: (target: () => { uid: string } | null) => ({
+    get data() {
+      const side = target()
+      return side ? (state.targetSpacesByUid[side.uid] ?? []) : undefined
+    },
+    get isSuccess() {
+      return !!target()
+    },
     isError: false,
     isRefetchError: false,
+  }),
+  useAccountMergeRequests: () => ({
+    data: { requests: [] },
+    isSuccess: true,
+    isError: false,
   }),
 }))
 // The real dialog stack, not a stand-in: the "Delete …?" confirmation has to
@@ -200,8 +218,10 @@ async function toSpacesStep() {
 }
 
 beforeEach(() => {
+  state.me = { ...ME }
   state.preview = gmailPreview()
   state.previewFor = []
+  state.targetSpacesByUid = {}
   state.sessions = [{ id: "default", ...ME, lastActiveAt: 0 }, GMAIL]
   state.restored = {
     [GMAIL.id]: { uid: GMAIL.uid, email: GMAIL.email },
@@ -386,6 +406,7 @@ describe("AccountMergeWizard", () => {
     expect(sourceUser).toMatchObject({ uid: GMAIL.uid })
     expect(body).toMatchObject({
       targetUid: ME.uid,
+      targetEmail: ME.email,
       confirmEmail: GMAIL.email,
       plan: { spaces: [{ source: "main", action: "merge", into: "main" }] },
     })
@@ -642,5 +663,260 @@ describe("AccountMergeWizard", () => {
       expect(screen.getByTestId("merge-step-review")).toBeInTheDocument()
     )
     expect(screen.queryByTestId("merge-run-notice")).toBeNull()
+  })
+
+  it("resets a stale target Space choice when switching target accounts", async () => {
+    const WORK = {
+      id: "slot-work",
+      uid: "uid-work",
+      email: "christian@work.com",
+      displayName: "Work Account",
+      photoURL: null,
+      lastActiveAt: 2,
+    }
+    state.sessions = [{ id: "default", ...ME, lastActiveAt: 0 }, GMAIL, WORK]
+    state.restored = {
+      [GMAIL.id]: { uid: GMAIL.uid, email: GMAIL.email },
+      [WORK.id]: { uid: WORK.uid, email: WORK.email },
+    }
+    state.targetSpacesByUid = {
+      [GMAIL.uid]: [{ appID: "gmail-projects", name: "Gmail Projects" }],
+      [WORK.uid]: [{ appID: "work-projects", name: "Work Projects" }],
+    }
+    state.preview = gmailPreview({
+      account: { uid: ME.uid, email: ME.email, displayName: ME.displayName },
+      spaces: [
+        {
+          source: "main",
+          appId: "",
+          name: "Personal Space",
+          main: true,
+          summary,
+        },
+        {
+          source: "app-notes",
+          appId: "app-notes",
+          name: "My Notes",
+          main: false,
+          summary,
+        },
+      ],
+      defaultPlan: {
+        spaces: [
+          {
+            source: "main",
+            action: "merge",
+            into: "main",
+            name: "Christian Rodwell's personal Space",
+          },
+          { source: "app-notes", action: "move" },
+        ],
+      },
+    })
+
+    renderWizard()
+    // Merge this account INTO another account (direction = "out")
+    await fireEvent.click(
+      screen.getByRole("radio", { name: /^The other account/ })
+    )
+    flush()
+    await fireEvent.click(screen.getByRole("radio", { name: /Christian/ }))
+    flush()
+    await fireEvent.click(button("Continue"))
+    await waitFor(() =>
+      expect(screen.getByTestId("merge-step-spaces")).toBeInTheDocument()
+    )
+    // Choose "Combine with a Space there" for My Notes, then pick Gmail Projects
+    await fireEvent.click(
+      screen.getByRole("radio", { name: /Combine with a Space there/ })
+    )
+    flush()
+    const gmailSpaceRadio = screen.getByRole("radio", {
+      name: /Gmail Projects/,
+    })
+    await fireEvent.click(gmailSpaceRadio)
+    flush()
+    expect(gmailSpaceRadio).toBeChecked()
+
+    // Go back and switch target to Work Account
+    await fireEvent.click(button("Back"))
+    flush()
+    await fireEvent.click(screen.getByRole("radio", { name: /Work Account/ }))
+    flush()
+    await fireEvent.click(button("Continue"))
+    await waitFor(() =>
+      expect(screen.getByTestId("merge-step-spaces")).toBeInTheDocument()
+    )
+
+    // Stale "gmail-projects" was reset to "main", so Work Account's personal
+    // Space radio is selected rather than leaving no radio checked.
+    const notesSection = within(screen.getByTestId("merge-space-app-notes"))
+    const workPersonalRadio = notesSection.getByRole("radio", {
+      name: /Work Account's personal Space/,
+    })
+    expect(workPersonalRadio).toBeChecked()
+    expect(
+      notesSection.getByRole("radio", { name: /Work Projects/ })
+    ).not.toBeChecked()
+  })
+
+  it("clears the typed confirmation when switching accounts or direction", async () => {
+    renderWizard()
+    await toSpacesStep()
+    await fireEvent.click(screen.getByTestId("merge-spaces-continue"))
+    flush()
+    await fireEvent.input(screen.getByTestId("merge-confirm-email"), {
+      target: { value: GMAIL.email },
+    })
+    flush()
+    expect(screen.getByTestId("merge-confirm-email")).toHaveValue(GMAIL.email)
+
+    // Go back to accounts and flip direction
+    await fireEvent.click(button("Back"))
+    flush()
+    await fireEvent.click(button("Back"))
+    flush()
+    await fireEvent.click(
+      screen.getByRole("radio", { name: /^The other account/ })
+    )
+    flush()
+    state.preview = gmailPreview({
+      account: { uid: ME.uid, email: ME.email, displayName: ME.displayName },
+    })
+    await fireEvent.click(button("Continue"))
+    await waitFor(() =>
+      expect(screen.getByTestId("merge-step-spaces")).toBeInTheDocument()
+    )
+    await fireEvent.click(screen.getByTestId("merge-spaces-continue"))
+    flush()
+    expect(screen.getByTestId("merge-confirm-email")).toHaveValue("")
+  })
+
+  it("clears pendingRequestId when approve returns account_merge_status_unavailable", async () => {
+    state.create.mockResolvedValue({ ok: requestFor("pending") })
+    state.approve.mockResolvedValue({
+      err: new DittoBackendError({
+        status: 500,
+        code: "account_merge_status_unavailable",
+        message: "internal",
+        ref: "ref-unavail",
+      }),
+    })
+    renderWizard()
+    await toSpacesStep()
+    await fireEvent.click(screen.getByTestId("merge-spaces-continue"))
+    flush()
+    await fireEvent.input(screen.getByTestId("merge-confirm-email"), {
+      target: { value: GMAIL.email },
+    })
+    flush()
+    await submitAndConfirm(GMAIL.email)
+    const notice = await screen.findByTestId("merge-run-notice")
+    expect(notice).toHaveTextContent(
+      "The merge went through, but its status couldn't be loaded"
+    )
+    // Toast notification keeps the status-unavailable title rather than
+    // overriding it with a contradictory "Couldn't merge the accounts" title.
+    expect(state.notifyError).toHaveBeenCalled()
+    const [notifiedErr, , notifiedOpts] = state.notifyError.mock.calls[0]
+    expect(notifiedOpts?.operation).toBeUndefined()
+    expect(toUserFacingError(notifiedErr, undefined, notifiedOpts).title).toBe(
+      "The merge went through, but its status couldn't be loaded"
+    )
+    // Should not stay stuck on "Approve merge" for an already-committed request.
+    expect(screen.getByTestId("merge-accounts-submit")).not.toHaveTextContent(
+      "Approve merge"
+    )
+  })
+
+  it("includes the target session email when auth.user().email is null", async () => {
+    state.me = { ...ME, email: null }
+    state.create.mockResolvedValue({ ok: requestFor("pending") })
+    state.approve.mockResolvedValue({ ok: requestFor("running") })
+    renderWizard()
+    await toSpacesStep()
+    await fireEvent.click(screen.getByTestId("merge-spaces-continue"))
+    flush()
+    await fireEvent.input(screen.getByTestId("merge-confirm-email"), {
+      target: { value: GMAIL.email },
+    })
+    flush()
+    await submitAndConfirm(GMAIL.email)
+    await waitFor(() =>
+      expect(screen.getByTestId("merge-step-done")).toBeInTheDocument()
+    )
+    expect(state.create.mock.calls[0][1]).toMatchObject({
+      targetUid: ME.uid,
+      targetEmail: ME.email,
+    })
+  })
+
+  it("shows planned items under Moving when async approve returns stage '' without result", async () => {
+    state.create.mockResolvedValue({ ok: requestFor("pending") })
+    state.approve.mockResolvedValue({
+      ok: {
+        ...requestFor("running"),
+        stage: "",
+        result: undefined,
+      },
+    })
+    renderWizard()
+    await toSpacesStep()
+    await fireEvent.click(screen.getByTestId("merge-spaces-continue"))
+    flush()
+    await fireEvent.input(screen.getByTestId("merge-confirm-email"), {
+      target: { value: GMAIL.email },
+    })
+    flush()
+    await submitAndConfirm(GMAIL.email)
+    await waitFor(() =>
+      expect(screen.getByTestId("merge-step-done")).toBeInTheDocument()
+    )
+    expect(screen.getByTestId("merge-done-moving")).toHaveTextContent(
+      "Personal Space"
+    )
+    expect(screen.queryByTestId("merge-done-moved")).toBeNull()
+  })
+
+  it("shows Connection interrupted instead of You're offline on fetch failure while online", async () => {
+    state.create.mockResolvedValue({ ok: requestFor("pending") })
+    state.approve.mockResolvedValue({ err: new TypeError("Failed to fetch") })
+    renderWizard()
+    await toSpacesStep()
+    await fireEvent.click(screen.getByTestId("merge-spaces-continue"))
+    flush()
+    await fireEvent.input(screen.getByTestId("merge-confirm-email"), {
+      target: { value: GMAIL.email },
+    })
+    flush()
+    await submitAndConfirm(GMAIL.email)
+    const notice = await screen.findByTestId("merge-run-notice")
+    expect(notice).toHaveTextContent("Connection interrupted")
+    expect(notice).not.toHaveTextContent("You're offline")
+  })
+
+  it("keeps moved items visible when a merge fails after moving data", async () => {
+    state.create.mockResolvedValue({ ok: requestFor("pending") })
+    state.approve.mockResolvedValue({
+      ok: {
+        ...requestFor("running"),
+        status: "failed",
+        stage: "data_moved",
+        errorCode: "finish_failed",
+      },
+    })
+    renderWizard()
+    await toSpacesStep()
+    await fireEvent.click(screen.getByTestId("merge-spaces-continue"))
+    flush()
+    await fireEvent.input(screen.getByTestId("merge-confirm-email"), {
+      target: { value: GMAIL.email },
+    })
+    flush()
+    await submitAndConfirm(GMAIL.email)
+    await waitFor(() =>
+      expect(screen.getByTestId("merge-done-failed")).toBeInTheDocument()
+    )
+    expect(screen.getByTestId("merge-done-moved")).toHaveTextContent("$42.50")
   })
 })

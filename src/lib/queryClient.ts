@@ -6,6 +6,7 @@ import {
 } from "@tanstack/solid-query"
 import { PersistQueryClientOptions } from "@tanstack/solid-query-persist-client"
 import { getAPIBaseURL } from "@/firebaseConfig"
+import { clearAllAgentsHomeSnapshots } from "@/lib/agentsHomeSnapshot"
 import { clearAllMainFeedSnapshots } from "@/lib/mainFeedSnapshot"
 
 // Cache configuration
@@ -183,6 +184,14 @@ export const queryClient = new QueryClient({
       gcTime: TWENTY_FOUR_HOURS_MS,
       refetchOnWindowFocus: false,
       retry: 1,
+      // TanStack's default index-based `replaceEqualDeep` aliases identical
+      // empty arrays/objects (`[]`, `{}`) across different entities whenever an
+      // array shifts (prepends, inserts, removals). `@tanstack/solid-query`
+      // already reconciles query data inside a Solid 2 `createProjection`
+      // (keyed by `id`), whose `fam.map` maps raw references 1-to-1 to store
+      // targets — so cross-entity aliasing causes an update on one item to
+      // leak into unrelated siblings. Per-query functions still override this.
+      structuralSharing: false,
     },
   },
 })
@@ -264,6 +273,7 @@ export function clearQueryCaches() {
   queryClient.clear()
   persister.removeClient()
   clearAllMainFeedSnapshots()
+  clearAllAgentsHomeSnapshots()
 }
 
 // Session guard so a genuine (non-cache) crash can't reload-loop the app.

@@ -41,7 +41,8 @@ import Launcher from "./Launcher"
 import { useShellNavigation } from "./ShellNavigationContext"
 import {
   APP_LABELS,
-  PERSONAL_MAIN_AGENT,
+  isMainAgentActiveThread,
+  mainThreadIdOf,
   setSidebarDrill,
   useAgentPaneDirectory,
   workingAgentIds,
@@ -65,6 +66,8 @@ const RAIL_DIRECTORY_REQUESTS = 6
  * did. A chat app's chats need the pane's width, so picking one unfolds it.
  */
 export default function StudioRail(props: {
+  /** The space switcher, folded to its glyph, rendered by the sidebar. */
+  space?: JSX.Element
   /** The account menu trigger, rendered for the rail by the sidebar. */
   account: JSX.Element
   /** The Settings toggle, rendered for the rail by the sidebar. */
@@ -85,11 +88,15 @@ export default function StudioRail(props: {
   return (
     <nav class="studio-rail" aria-label={t(msg("Collapsed sidebar"))}>
       <div class="studio-rail__tools">
+        {/* The active space stays switchable on the rail across chat and Settings. */}
+        <Show when={props.space}>
+          <div class="studio-rail__space">{props.space}</div>
+        </Show>
         <RailItem
           class="studio-rail__search"
           label={searchLabel()}
           ariaLabel={t(msg("Search"))}
-          onClick={navigation.openQuickSearch}
+          onClick={() => navigation.openQuickSearch()}
         >
           <BrandIcon name="search" />
         </RailItem>
@@ -137,16 +144,16 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
   const { directory, agents, primary } = pane
   const working = createMemo(() => {
     const main = primary()
+    const list = agents()
     return workingAgentIds(
       streamingThreadIds(),
       threads.sessions(),
-      main === PERSONAL_MAIN_AGENT ? [main, ...agents()] : agents(),
+      main && !list.includes(main) ? [main, ...list] : list,
       threadAgentId
     )
   })
 
-  const mainThreadOf = (agent: ChatAgent): string =>
-    agent.kind === "main" ? "main" : agent.mainThreadId || agent.id
+  const mainThreadOf = (agent: ChatAgent): string => mainThreadIdOf(agent)
   // The same rule as the pane's rows, so the rail marks the same agent.
   const isActive = (agent: ChatAgent): boolean => {
     if (
@@ -158,7 +165,7 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
     if (mainSurface() !== "chat") return false
     const active = threads.activeThreadId()
     return agent.kind === "main"
-      ? active === null || active === "main" || active === agent.mainThreadId
+      ? isMainAgentActiveThread(agent, active)
       : active === mainThreadOf(agent)
   }
   const openBot = (agent: ChatAgent): void => {

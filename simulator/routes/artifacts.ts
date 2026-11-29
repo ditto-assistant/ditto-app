@@ -251,7 +251,12 @@ export function registerArtifactRoutes() {
       const handle = scenario.user.username?.trim()
       if (!handle) {
         return Response.json(
-          { status: 403, message: "handle required for public sharing" },
+          {
+            status: 403,
+            message: "username required for public sharing",
+            code: "handle_required",
+            action: "update_settings",
+          },
           { status: 403 }
         )
       }

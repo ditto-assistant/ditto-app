@@ -10,6 +10,11 @@ import {
   liveActionDriver,
 } from "@/lib/liveClientActions"
 import type { Memory } from "@/types/memory"
+import {
+  deferSurfaceLeave,
+  registerSurfaceLeaveGuard,
+} from "@/lib/surfaceLeaveGuard"
+import { surfaceNavigationRequests } from "@/lib/surfaceNavigation"
 import type { ConversationFeedScope } from "@/hooks/useConversationHistory"
 
 const mocks = vi.hoisted(() => ({
@@ -312,4 +317,46 @@ describe("LiveActionBridge history steps", () => {
     await expect(driver.history("back")).resolves.toBeNull()
     expect(mocks.navigate).not.toHaveBeenCalled()
   })
+})
+
+describe("LiveActionBridge navigation announcements (DITTO-3169)", () => {
+  it.each([true, false])(
+    "announces a guarded Live Mode route only once it is approved (approved: %s)",
+    async (allowed) => {
+      // The router's leave guard runs inside navigate(), as useBeforeLeave does.
+      let landed = 0
+      mocks.navigate.mockImplementation(() => {
+        if (deferSurfaceLeave(() => (landed += 1))) return
+        landed += 1
+      })
+      let resolve!: (value: boolean) => void
+      const pending = new Promise<boolean>((done) => {
+        resolve = done
+      })
+      const unregister = registerSurfaceLeaveGuard({
+        shouldBlock: () => true,
+        beforeLeave: () => pending,
+      })
+      try {
+        const driver = mountBridge()
+        const before = surfaceNavigationRequests()
+        const moved = driver.navigate({
+          key: "settings",
+          label: "Settings",
+          description: "",
+          aliases: [],
+          target: { kind: "route", path: "/settings" },
+        })
+        expect(surfaceNavigationRequests()).toBe(before)
+        resolve(allowed)
+        await pending
+        await Promise.resolve()
+        expect(landed).toBe(allowed ? 1 : 0)
+        expect(surfaceNavigationRequests()).toBe(before + (allowed ? 1 : 0))
+        await moved
+      } finally {
+        unregister()
+      }
+    }
+  )
 })

@@ -240,7 +240,10 @@ describe("WorkflowCard", () => {
     flush()
     finishRun({ id: "run1" })
     await vi.waitFor(() =>
-      expect(screen.getByText("run status")).toHaveAttribute("data-run-id", "run1")
+      expect(screen.getByText("run status")).toHaveAttribute(
+        "data-run-id",
+        "run1"
+      )
     )
 
     setLastRunId("stored-after")

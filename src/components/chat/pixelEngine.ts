@@ -369,10 +369,12 @@ function flattenPath(d: string): FlattenedSubpath {
       continue
     }
     const size =
-      ({ M: 2, L: 2, H: 1, V: 1, Q: 4, T: 2, C: 6, S: 4, A: 7 } as Record<
-        string,
-        number
-      >)[up] ?? 0
+      (
+        { M: 2, L: 2, H: 1, V: 1, Q: 4, T: 2, C: 6, S: 4, A: 7 } as Record<
+          string,
+          number
+        >
+      )[up] ?? 0
     if (!size) continue
     for (let i = 0; i + size <= a.length; i += size) {
       const g = a.slice(i, i + size)
@@ -573,12 +575,26 @@ function pixelBits(mood: ChatEmoteMood, tint: string): PixelBit[] {
     spread: number
     dur: [number, number]
     cls: string
-  } = { n: 8, y: [25, 80], head: null, spread: 10, dur: [0.9, 1.6], cls: "pxbits" }
+  } = {
+    n: 8,
+    y: [25, 80],
+    head: null,
+    spread: 10,
+    dur: [0.9, 1.6],
+    cls: "pxbits",
+  }
 
   if (mood === "flat") {
     k = { n: 0, y: [20, 90], head: null, spread: 0, dur: [2, 3], cls: "pxbit" }
   } else if (up.has(mood)) {
-    k = { n: 6, y: [14, 50], head: -90, spread: 35, dur: [1.8, 3.2], cls: "pxbitl" }
+    k = {
+      n: 6,
+      y: [14, 50],
+      head: -90,
+      spread: 35,
+      dur: [1.8, 3.2],
+      cls: "pxbitl",
+    }
   } else if (low.has(mood)) {
     k = { n: 3, y: [60, 92], head: 90, spread: 25, dur: [4, 6], cls: "pxbit" }
   } else if (calm.has(mood)) {
@@ -633,7 +649,10 @@ function getFaces(): Record<ChatEmoteMood, RawFace> {
     const n = (v: number) => +(v * s).toFixed(2)
     return (
       `M${x} ${n(y / s + 7)}c` +
-      [-9, -6, -9, -13, -4.5, -14, 2.2, -0.5, 4, 0.5, 4.5, 2.5, 0.5, -2, 2.3, -3, 4.5, -2.5, 4.5, 1, 4.5, 8, -4.5, 14]
+      [
+        -9, -6, -9, -13, -4.5, -14, 2.2, -0.5, 4, 0.5, 4.5, 2.5, 0.5, -2, 2.3,
+        -3, 4.5, -2.5, 4.5, 1, 4.5, 8, -4.5, 14,
+      ]
         .map(n)
         .join(" ") +
       "z"
@@ -862,8 +881,7 @@ function getFaces(): Record<ChatEmoteMood, RawFace> {
       brows: "M37 40q8-6 16-2M67 38q8-4 16 2",
       mouthStroke: "M49 67q11 10 22 0",
       cheeks,
-      extraFill:
-        heartS(46, 48, 1.3) + heartS(74, 48, 1.3) + heart(104, 16),
+      extraFill: heartS(46, 48, 1.3) + heartS(74, 48, 1.3) + heart(104, 16),
       extraColor: "#FF6FAE",
     },
     celebrate: {
@@ -1195,7 +1213,11 @@ export function computePixelRenderVals(opts: {
     each(strokes, "pxsway", lineStyle, 0.4)
   } else if (mood === "cool") {
     each(fills, "", { fill: col, edge }, 0)
-    part("M36 44L37 47L40 48L37 49L36 52L35 49L32 48L35 47Z", "pxglint", "#FFFFFF")
+    part(
+      "M36 44L37 47L40 48L37 49L36 52L35 49L32 48L35 47Z",
+      "pxglint",
+      "#FFFFFF"
+    )
   } else if (
     mood === "oops" ||
     mood === "nervous" ||

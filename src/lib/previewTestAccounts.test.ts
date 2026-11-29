@@ -1,3 +1,6 @@
+import { mkdtempSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import backroomRoster from "../../scripts/preview-test-accounts.backroom.json"
 import defaultRoster from "../../scripts/preview-test-accounts.json"
@@ -27,6 +30,7 @@ import {
   rosterFromPRBody,
   unknownFeaturesFromRejection,
   unknownFeaturesMessage,
+  previewQAPassword,
 } from "../../scripts/preview-test-accounts"
 
 const secret = "unit-test-secret-that-is-long-enough"
@@ -160,7 +164,6 @@ describe("sticky comment", () => {
       previewURL: "https://ditto-app-dev--pr-7-abc.web.app",
       backendBranch: "feat/thing",
       backendSHA: "abcdef1234567890",
-      password: "Pv-secret",
       outcomes: [
         {
           handle: "hero",
@@ -191,7 +194,12 @@ describe("sticky comment", () => {
       uids: ["preview-pr7-hero", "preview-pr7-free"],
       outcomes: [{ handle: "hero", status: "ready" }],
     })
-    expect(body).toContain("Pv-secret")
+    // ditto-app is public: the comment points at Backroom, never a password.
+    expect(body).not.toMatch(/Pv-|```/)
+    expect(body).toContain(
+      "https://backroom.heyditto.ai/preview-logins?scope=pr7"
+    )
+    expect(body).toContain("`get_preview_login`")
     expect(body).toContain("50B")
     expect(body).toContain("48 new / 0 existing")
     expect(body).toContain("backend lacks endpoint")
@@ -211,7 +219,6 @@ describe("sticky comment", () => {
       apiURL: "https://staging-api.heyditto.ai",
       previewURL: "https://ditto-app-dev--pr-8-abc.web.app",
       backendBranch: "qa (staging-1 @ 11e52eb)",
-      password: "Pv-secret",
       outcomes: [
         {
           handle: "hero",
@@ -321,7 +328,6 @@ describe("sticky comment", () => {
       previewURL: "https://ditto-v2--pr42.web.app",
       backendBranch: "qa",
       backendSHA: "abcdef1234567890",
-      password: "Pv-test",
       outcomes: [
         {
           handle: "hero",
@@ -367,7 +373,6 @@ describe("backend-only preview scope", () => {
       apiURL: "https://be-2443-api.heyditto.ai",
       previewURL: "",
       backendBranch: "feat/backend-only-previews",
-      password: "pw",
       outcomes: [
         {
           handle: "free",
@@ -447,7 +452,6 @@ describe("backroom-only previews", () => {
       apiURL: "https://br-146-api.heyditto.ai",
       previewURL: "https://br-146-backroom.heyditto.ai",
       backendBranch: "main",
-      password: "Pv-secret",
       loginURL: "https://br-146-backroom.heyditto.ai/login",
     }
     const withRoles = renderComment({
@@ -544,7 +548,6 @@ describe("organization fixture (orgRole)", () => {
       apiURL: "https://pr-2660-api.heyditto.ai",
       previewURL: "https://ditto-app-dev--pr2660-x.web.app",
       backendBranch: "claude/org-role-fixture",
-      password: "Pv-secret",
     }
     const withOrg = renderComment({
       ...base,
@@ -625,7 +628,6 @@ describe("feature flag grants (features)", () => {
     previewURL: "https://ditto-app-dev--pr2700-x.web.app",
     backendBranch: "c2w/preview-flags",
     backendSHA: "abcdef1234567890",
-    password: "Pv-secret",
   }
   const ready = (handle: string, features?: string[]) => ({
     handle,
@@ -953,7 +955,6 @@ describe("simulated connected apps (connections)", () => {
       previewURL: "https://ditto-app-dev--pr2213-x.web.app",
       backendBranch: "omar/ditto-2213-sim-apps",
       backendSHA: "abcdef1234567890",
-      password: "Pv-secret",
       outcomes: [
         {
           handle: "qa",
@@ -974,5 +975,26 @@ describe("simulated connected apps (connections)", () => {
     })
     expect(body).toContain(" Simulated apps |")
     expect(body).toContain("`gmail`, `mcp`")
+  })
+})
+
+describe("previewQAPassword (smoke tests never need the secret)", () => {
+  const secret = "s".repeat(32)
+  it("reads the trusted step's file, then QA_PASSWORD, then derives as a local fallback", () => {
+    const file = join(mkdtempSync(join(tmpdir(), "qa-pw-")), "pw")
+    writeFileSync(file, "Pv-from-file\n")
+    expect(previewQAPassword("pr7", { QA_PASSWORD_FILE: file })).toBe(
+      "Pv-from-file"
+    )
+    expect(
+      previewQAPassword("pr7", {
+        QA_PASSWORD: " Pv-manual ",
+        QA_PASSWORD_FILE: file,
+      })
+    ).toBe("Pv-manual")
+    expect(
+      previewQAPassword("pr7", { PREVIEW_TEST_ACCOUNT_SECRET: secret })
+    ).toBe(derivePassword(secret, "pr7"))
+    expect(previewQAPassword("pr7", {})).toBe("")
   })
 })

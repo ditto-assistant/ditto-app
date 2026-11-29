@@ -2992,6 +2992,70 @@ const handleSimulatorRequest = (
     }
   }
 
+  // --- Live composer draft emotion classification (REST fallback) ---
+  const agentDraftEmoteMatch = path.match(
+    /\/api\/v5\/agents\/[^/?]+\/draft\/emote(?:\?|$)/
+  )
+  if (agentDraftEmoteMatch && method === "POST") {
+    const body = (options.body ?? {}) as { prompt?: string }
+    const prompt = typeof body.prompt === "string" ? body.prompt.trim() : ""
+    if (prompt.length < 6) {
+      return { handled: true, status: 200, body: { decided: false } }
+    }
+    const lower = prompt.toLowerCase()
+    const mood =
+      /angry|furious|mad|pissed|annoyed|hate|frustrated|unacceptable/.test(
+        lower
+      )
+        ? "stern"
+        : /sad|cry|crying|heartbroken|depressed|lonely|sorry|miss you|devastated/.test(
+              lower
+            )
+          ? "sad"
+          : /let's go|lets go|crush it|motivat|unstoppable|we got this|ship it|pump|grind/.test(
+                lower
+              )
+            ? "determined"
+            : /celebrat|\bwon\b|milestone|birthday|congrats|promoted/.test(
+                  lower
+                ) && !/tired|sleepy|exhausted|late night|yawn/.test(lower)
+              ? "celebrate"
+              : /urgent|outage|emergency|broken prod|deadline/.test(lower)
+                ? "alarm"
+                : /oh no|shocked|what\?!|unbelievable|no way/.test(lower)
+                  ? "shocked"
+                  : /tired|sleepy|exhausted|late night|yawn/.test(lower)
+                    ? "sleepy"
+                    : /love|thank|grateful|lifesaver|appreciate/.test(lower)
+                      ? "love"
+                      : /nervous|worried|anxious|scared|stress/.test(lower)
+                        ? "nervous"
+                        : /happy|awesome|excited|amazing|yay/.test(lower)
+                          ? "excited"
+                          : "curious"
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        mood,
+        phase: "draft",
+        motion:
+          mood === "excited" ||
+          mood === "celebrate" ||
+          mood === "love" ||
+          mood === "shocked"
+            ? "hop"
+            : mood === "alarm"
+              ? "shake"
+              : mood === "sleepy"
+                ? "lie"
+                : "",
+        confidence: 0.91,
+        decided: true,
+      },
+    }
+  }
+
   // --- Agent composer drafts (usePromptStorage) ---
   // Per-agent draft storage: GET returns an empty draft (nothing in progress in
   // the simulator); PATCH/DELETE ack with no content. Keyed by agent id so a
@@ -3674,14 +3738,25 @@ const handleSimulatorRequest = (
 
   // Workflows — enough scheduled rows to exercise the nested Settings scroller
   // and real TanStack reset behavior without a backend.
-  if (
-    method === "GET" &&
-    /^\/api\/v2\/users\/[^/]+\/automations(?:\?|$)/.test(path)
-  ) {
-    return {
-      handled: true,
-      status: 200,
-      body: { automations: simulatorAutomationList() },
+  if (method === "GET") {
+    const automationsMatch = path.match(
+      /^\/api\/v2\/users\/([^/]+)\/automations(?:\?(.*))?$/
+    )
+    if (automationsMatch) {
+      const userId = decodeURIComponent(automationsMatch[1])
+      const rawKg = automationsMatch[2]
+        ? (new URLSearchParams(automationsMatch[2]).get("kg") ?? "").trim()
+        : ""
+      const kg = rawKg === "main" || rawKg === `main_${userId}` ? "" : rawKg
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          automations: simulatorAutomationList().filter(
+            (automation) => (automation.kgId ?? "") === kg
+          ),
+        },
+      }
     }
   }
   // The starter-workflow catalog, exported from the backend
@@ -3739,7 +3814,7 @@ const handleSimulatorRequest = (
         defaultModel: "",
         limits: {
           minCronIntervalSeconds: 600,
-          maxAutomationsPerUser: 100,
+          maxAutomationsPerUser: 10000,
           maxTimeoutSeconds: 1800,
           maxToolCalls: 200,
           maxTurns: 30,
@@ -7506,7 +7581,12 @@ const handleSimulatorRequest = (
         return {
           handled: true,
           status: 403,
-          body: { error: "handle required" },
+          body: {
+            status: 403,
+            message: "username required for public sharing",
+            code: "handle_required",
+            action: "update_settings",
+          },
         }
       }
 

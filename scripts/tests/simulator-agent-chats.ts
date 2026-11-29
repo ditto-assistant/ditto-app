@@ -1627,23 +1627,29 @@ export async function runSpaceMainAgentChat(page: Page) {
   const name = "Writing partner"
   const description = "Keep drafts concise and preserve the author's voice."
   const chooseSpace = async (label: string) => {
+    // The space switcher heads the agents: the desktop pane, or the phone's
+    // app menu. Its choices open in a portaled menu of radio items.
     const mobile = (page.viewportSize()?.width ?? 1440) < 1024
-    if (mobile) await closeMobileAppMenu(page)
-    const scope = mobile ? page.locator(".shell-header") : page
+    if (mobile) await openMobileAppMenu(page)
+    const scope = page.locator(
+      mobile ? "#mobile-sidebar" : ".studio-panel-head"
+    )
     const trigger = scope.getByRole("button", {
       name: /^Memory: .*Activate to switch memories\.$/,
     })
     if (
       (await trigger.getAttribute("aria-label"))?.includes(`Memory: ${label}.`)
-    )
+    ) {
+      if (mobile) await closeMobileAppMenu(page)
       return
+    }
     await trigger.click()
-    const choice = page
-      .getByRole("menu", { name: "Choose memory", exact: true })
-      .getByRole("menuitemradio", {
-        name: new RegExp(`^${label}`),
-      })
-    await choice.click()
+    const choice = page.locator(".workspace-menu").getByRole("menuitemradio", {
+      name: new RegExp(`^${label}`),
+    })
+    // The menu enters with a scale animation; keyboard activation selects
+    // without chasing the moving item (as the chat filter above does).
+    await choice.press("Enter")
     try {
       await scope
         .getByRole("button", {
@@ -1656,6 +1662,7 @@ export async function runSpaceMainAgentChat(page: Page) {
           ? !url.searchParams.has("graph")
           : url.searchParams.get("graph") === "writing"
       )
+      if (mobile) await closeMobileAppMenu(page)
     } catch (error) {
       const state = await page.evaluate(() => ({
         url: location.href,
