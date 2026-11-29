@@ -971,6 +971,10 @@ export const ConnectForm: Component<{
           cookies: JSON.stringify(outcome.cookies),
         })
         if (generation !== signInGeneration) return
+        if (step.kind === "error") {
+          setGoogleSignInStatus("connect-failed")
+          return
+        }
         acceptStep(step)
       } catch {
         if (generation === signInGeneration)

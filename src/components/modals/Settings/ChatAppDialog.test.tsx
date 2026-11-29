@@ -1004,6 +1004,78 @@ describe("ChatAppDialog connection flow", () => {
       window.dittoDesktop = previousDesktop
     }
   })
+
+  it("reports a resolved error step from Google Messages connect", async () => {
+    const signIn = vi.fn().mockResolvedValue({
+      ok: true,
+      cookies: {
+        SID: "sid",
+        HSID: "hsid",
+        SSID: "ssid",
+        APISID: "apisid",
+        SAPISID: "sapisid",
+        OSID: "osid",
+      },
+    })
+    const previousDesktop = window.dittoDesktop
+    window.dittoDesktop = {
+      platform: "electron",
+      googleMessages: {
+        signIn,
+        cancelSignIn: vi.fn().mockResolvedValue({ ok: true }),
+      },
+      clearAuthSession: vi.fn(),
+      openExternal: vi.fn(),
+      persistWindowStateForSmoke: vi.fn(),
+      onCommand: vi.fn(() => () => {}),
+    }
+
+    try {
+      const app: ChatApp = {
+        id: "googlemessages",
+        name: "Google Messages",
+        logoKey: "googlemessages",
+        description: "",
+        connector: {
+          id: "googlemessages",
+          name: "Google Messages",
+          authKind: "qr",
+          authMethods: ["qr", "cookies"],
+          logoKey: "googlemessages",
+          description: "",
+          enabled: true,
+          comingSoon: false,
+          officialApi: false,
+          setupSummary: "",
+          setupUrl: "",
+        },
+        bot: null,
+        botInstalls: 0,
+        connected: false,
+        needsAttention: false,
+        comingSoon: false,
+      }
+      const onConnect = vi
+        .fn()
+        .mockResolvedValue({ kind: "error", error: "bridge unavailable" })
+      const [openApp] = createSignal<ChatApp | null>(app)
+      renderDialog(openApp, vi.fn(), onConnect)
+
+      fireEvent.click(
+        screen.getByRole("button", { name: /Sign in with Google/i })
+      )
+      flush()
+
+      expect(
+        await screen.findByText(/Couldn't start Google Messages pairing/i)
+      ).toBeVisible()
+      expect(
+        screen.queryByText(/Couldn't open the Google sign-in window/i)
+      ).toBeNull()
+    } finally {
+      window.dittoDesktop = previousDesktop
+    }
+  })
 })
 
 describe("pending connection billing access", () => {
