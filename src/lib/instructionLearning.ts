@@ -12,6 +12,8 @@ const ABSTENTION_REASONS: Record<string, string> = {
   shared_scope:
     "Learning uses your personal memories only, never a shared space.",
   user_override: "Your own instructions replace learned preferences here.",
+  instruction_limit:
+    "Ditto found a preference, but your instruction list is full. Remove an instruction to make room.",
 }
 
 const TOPIC_STATUSES: Record<string, string> = {

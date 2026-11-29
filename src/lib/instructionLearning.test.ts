@@ -51,6 +51,11 @@ describe("lastRunText", () => {
     )
     expect(text("shared_scope")).toContain("never a shared space")
     expect(text("user_override")).toContain("Your own instructions")
+    // Evidence was found; the list had no room. Never "no preference found".
+    expect(text("instruction_limit")).toBe(
+      `Last check (${local}): nothing saved. Ditto found a preference, but your instruction list is full. Remove an instruction to make room.`
+    )
+    expect(text("instruction_limit")).not.toContain("no direct preference")
     // A code this client does not know falls back without guessing.
     expect(text("something_new")).toBe(`Last check (${local}): nothing saved.`)
   })
