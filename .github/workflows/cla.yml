@@ -3,7 +3,7 @@ name: Contributor License Agreement
 on:
   pull_request_target:
     branches: [main]
-    types: [opened, reopened, synchronize, edited]
+    types: [opened, reopened, synchronize, edited, ready_for_review]
   issue_comment:
     types: [created, edited, deleted]
   workflow_dispatch:
@@ -58,7 +58,11 @@ jobs:
             const isInternal = author != null && ["MEMBER", "OWNER"].includes(pull.author_association);
             const isTrustedBot = author?.type === "Bot" && trustedBots.has(author.login);
 
-            let accepted = isInternal || isTrustedBot;
+            const isReleasePublisher = author?.type === "Bot" && author.id === 316714704 &&
+              pull.head.repo?.full_name === pull.base.repo.full_name &&
+              pull.head.ref.startsWith("release-notes/");
+
+            let accepted = isInternal || isTrustedBot || isReleasePublisher;
             if (author && !accepted) {
               for await (const page of github.paginate.iterator(github.rest.issues.listComments, {
                 ...repo, issue_number: pullNumber, per_page: 100,
