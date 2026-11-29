@@ -884,8 +884,22 @@ export const secretsRoutes: SimulatorRoute[] = [
   }),
   route("PUT", "/api/v5/secrets", ({ body }) => {
     if (!vault.configured) return noVault()
-    const refused = checkPassphrase(str(body.passphrase))
-    if (refused) return refused
+    const walletProof =
+      body.walletProof && typeof body.walletProof === "object"
+        ? (body.walletProof as { challengeId?: string; signature?: string })
+        : undefined
+    if (walletProof) {
+      const check = simulatorVerifyWalletProof(walletProof)
+      if (!check.ok) {
+        return reply(
+          { code: check.code, message: check.detail, status: check.status },
+          check.status
+        )
+      }
+    } else {
+      const refused = checkPassphrase(str(body.passphrase))
+      if (refused) return refused
+    }
     const name = str(body.name).trim()
     const value = str(body.value)
     if (!name) return failure(400, "name is required")
@@ -995,15 +1009,29 @@ export const secretsRoutes: SimulatorRoute[] = [
       updatedAt: nowIso(),
     }
     if (widens(existing, next)) {
-      const passphrase = str(body.passphrase)
-      if (!passphrase) {
-        return failure(
-          403,
-          "Enter your passphrase to widen where this secret can be used"
-        )
+      const walletProof =
+        body.walletProof && typeof body.walletProof === "object"
+          ? (body.walletProof as { challengeId?: string; signature?: string })
+          : undefined
+      if (walletProof) {
+        const check = simulatorVerifyWalletProof(walletProof)
+        if (!check.ok) {
+          return reply(
+            { code: check.code, message: check.detail, status: check.status },
+            check.status
+          )
+        }
+      } else {
+        const passphrase = str(body.passphrase)
+        if (!passphrase) {
+          return failure(
+            403,
+            "Enter your passphrase to widen where this secret can be used"
+          )
+        }
+        const refused = checkPassphrase(passphrase)
+        if (refused) return refused
       }
-      const refused = checkPassphrase(passphrase)
-      if (refused) return refused
     }
     vault.entries = vault.entries.map((candidate) =>
       candidate === existing ? next : candidate
@@ -1043,8 +1071,22 @@ export const secretsRoutes: SimulatorRoute[] = [
   // --- Unlocks ----------------------------------------------------------------
   route("POST", "/api/v5/secrets/unlock", ({ body }) => {
     if (!vault.configured) return noVault()
-    const refused = checkPassphrase(str(body.passphrase))
-    if (refused) return refused
+    const walletProof =
+      body.walletProof && typeof body.walletProof === "object"
+        ? (body.walletProof as { challengeId?: string; signature?: string })
+        : undefined
+    if (walletProof) {
+      const check = simulatorVerifyWalletProof(walletProof)
+      if (!check.ok) {
+        return reply(
+          { code: check.code, message: check.detail, status: check.status },
+          check.status
+        )
+      }
+    } else {
+      const refused = checkPassphrase(str(body.passphrase))
+      if (refused) return refused
+    }
     const sessionKind = str(body.sessionKind)
     const sessionId = str(body.sessionId)
     if (!sessionKind || !sessionId) {

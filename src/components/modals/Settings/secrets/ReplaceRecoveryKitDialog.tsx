@@ -255,10 +255,43 @@ export default function ReplaceRecoveryKitDialog(
                       mode={wallet().mode}
                       actionLabel={t(msg("Sign with TAO wallet to replace"))}
                       pending={reissue.isPending}
-                      error={problem()?.message ?? null}
                       onProof={(walletProof) => runReissue({ walletProof })}
                       testIdPrefix="replace-kit-wallet"
                     />
+                    <Show when={problem()}>
+                      {(failure) => (
+                        <div
+                          role="alert"
+                          class="space-y-1 text-sm text-destructive"
+                        >
+                          <p>{failure().message}</p>
+                          <Show when={failure().referenceId}>
+                            {(ref) => (
+                              <p class="text-xs">
+                                {t(msg("Reference: {{ref}}"), { ref: ref() })}
+                              </p>
+                            )}
+                          </Show>
+                          <Show when={failure().reportable}>
+                            <Button
+                              type="button"
+                              variant="link"
+                              onClick={() => {
+                                const captured = failure()
+                                close()
+                                sendErrorFeedback(
+                                  captured,
+                                  t,
+                                  "Settings > Secrets > Replace recovery kit"
+                                )
+                              }}
+                            >
+                              <T>Send feedback</T>
+                            </Button>
+                          </Show>
+                        </div>
+                      )}
+                    </Show>
                     <DialogFooter class="gap-2">
                       <Button
                         type="button"

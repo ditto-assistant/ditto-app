@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   checkVault: vi.fn(),
   deleteSecret: vi.fn(),
   destroyVault: vi.fn(),
+  putSecret: vi.fn(),
   reissueRecoveryKit: vi.fn(),
   setupVault: vi.fn(),
   track: vi.fn(),
@@ -153,7 +154,7 @@ vi.mock("@/hooks/useSecrets", () => ({
   useRotatePassphrase: () => idleMutation(vi.fn()),
   useRecoverPassphrase: () => idleMutation(vi.fn()),
   useReissueRecoveryKit: () => idleMutation(mocks.reissueRecoveryKit),
-  usePutSecret: () => idleMutation(vi.fn()),
+  usePutSecret: () => idleMutation(mocks.putSecret),
   usePatchSecret: () => idleMutation(vi.fn()),
   useUnlockSecrets: () => idleMutation(vi.fn()),
   useRevokeGrant: () => idleMutation(vi.fn()),
@@ -465,9 +466,38 @@ describe("SecretsTabContent", () => {
     }
     mocks.state.secrets = [secret()]
     mocks.checkVault.mockResolvedValue({ ok: false })
+    mocks.putSecret
+      .mockReset()
+      .mockResolvedValue(secret({ name: "TAO_API_KEY" }))
     mocks.deleteSecret.mockResolvedValue({ status: "deleted" })
     mocks.destroyVault.mockResolvedValue({ status: "destroyed" })
     render(() => <SecretsTabContent />)
+
+    // 0. Add a secret uses WalletUnlockPrompt and sends { walletProof, ... } (and Rename is hidden).
+    expect(screen.queryByLabelText("Rename STRIPE_KEY")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Add a secret" }))
+    flush()
+    fireEvent.input(await screen.findByLabelText("Name"), {
+      target: { value: "TAO_API_KEY" },
+    })
+    fireEvent.input(screen.getByLabelText("Value"), {
+      target: { value: "tao_secret_value_123" },
+    })
+    flush()
+    fireEvent.click(screen.getByTestId("secret-form-wallet-sign"))
+    await waitFor(() =>
+      expect(mocks.putSecret).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: "TAO_API_KEY",
+          value: "tao_secret_value_123",
+          walletProof: {
+            challengeId: "ch-wallet-secrets-1",
+            signature: `0x${"aa".repeat(64)}`,
+          },
+        })
+      )
+    )
+    await waitFor(() => expect(screen.queryByLabelText("Value")).toBeNull())
 
     // 1. Wallet-only vaults relabel Change passphrase -> Set a passphrase with your recovery kit.
     expect(

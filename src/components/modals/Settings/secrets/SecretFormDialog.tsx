@@ -1,6 +1,11 @@
 import { createEffect, createSignal, For, Show } from "solid-js"
 import { FLAG_DISCORD } from "@/api/features"
-import type { SecretMetadata, SecretProvider } from "@/api/secrets"
+import type {
+  KeyringWallet,
+  SecretMetadata,
+  SecretProvider,
+  WalletUnlockProof,
+} from "@/api/secrets"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { KeyRound } from "@/components/shell/AppIcons"
 import { Button } from "@/components/ui/button"
@@ -40,6 +45,7 @@ import {
   tierDescription,
   tierLabel,
 } from "./secretsFormat"
+import WalletUnlockPrompt from "./WalletUnlockPrompt"
 
 interface SecretFormDialogProps {
   open: boolean
@@ -52,6 +58,8 @@ interface SecretFormDialogProps {
   /** A trusted UI action can select a provider; it never supplies a value. */
   initialProvider?: "discord"
   rotateValue?: boolean
+  wallet?: KeyringWallet | null
+  hasPassphrase?: boolean
   onClose: () => void
 }
 
@@ -116,6 +124,8 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
   const rotating = () =>
     Boolean(props.secret?.provider) || props.rotateValue === true
   const isEdit = () => props.secret !== undefined && !rotating()
+  const walletOnly = () =>
+    Boolean(props.wallet) && props.hasPassphrase === false
 
   const [name, setName] = createSignal("")
   const [scope, setScope] = createSignal("")
@@ -293,8 +303,10 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
     if (problem()?.failure === failure) setCopied(ok ? "copied" : "failed")
   }
 
-  const submit = (e: Event) => {
-    e.preventDefault()
+  const submitWithAuth = (auth: {
+    passphrase?: string
+    walletProof?: WalletUnlockProof
+  }) => {
     if (
       !props.secret &&
       props.initialProvider === "discord" &&
@@ -331,7 +343,8 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
           accessMode: accessMode(),
           allowedHosts: parseList(hosts()),
           allowedSurfaces: surfaces(),
-          passphrase: widensAccess() ? passphrase() : undefined,
+          passphrase: widensAccess() ? auth.passphrase : undefined,
+          walletProof: widensAccess() ? auth.walletProof : undefined,
         })
         .then(save.saved)
         .catch(save.failed)
@@ -356,8 +369,12 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
       )
       return
     }
-    if (!passphrase()) {
-      showProblem(t(msg("Enter your vault passphrase")))
+    if (!auth.passphrase && !auth.walletProof) {
+      showProblem(
+        walletOnly()
+          ? t(msg("Sign with your TAO wallet to save"))
+          : t(msg("Enter your vault passphrase"))
+      )
       return
     }
     if (isDiscord()) {
@@ -365,7 +382,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
       // the identity fields are sent.
       void putSecret
         .mutate({
-          passphrase: passphrase(),
+          ...auth,
           name: name().trim(),
           scope: scope().trim(),
           value: normalizeDiscordBotToken(value()),
@@ -378,7 +395,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
     }
     void putSecret
       .mutate({
-        passphrase: passphrase(),
+        ...auth,
         name: name().trim(),
         scope: scope().trim(),
         value: value(),
@@ -390,6 +407,15 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
       })
       .then(save.saved)
       .catch(save.failed)
+  }
+
+  const submit = (e: Event) => {
+    e.preventDefault()
+    if (walletOnly() && (!isEdit() || widensAccess())) {
+      showProblem(t(msg("Sign with your TAO wallet to save")))
+      return
+    }
+    submitWithAuth({ passphrase: passphrase() || undefined })
   }
 
   return (
@@ -428,10 +454,20 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
               <Show
                 when={isEdit()}
                 fallback={
-                  <T>
-                    Ditto encrypts the value with your passphrase and never
-                    shows it back to you or to a model.
-                  </T>
+                  <Show
+                    when={walletOnly()}
+                    fallback={
+                      <T>
+                        Ditto encrypts the value with your passphrase and never
+                        shows it back to you or to a model.
+                      </T>
+                    }
+                  >
+                    <T>
+                      Ditto encrypts the value in your TAO-wallet-protected
+                      vault and never shows it back to you or to a model.
+                    </T>
+                  </Show>
                 }
               >
                 <T>
@@ -752,27 +788,60 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
           </Show>
 
           <Show when={!isEdit() || widensAccess()}>
-            <div class="space-y-1.5">
-              <label for="secret-passphrase" class="text-sm font-medium">
-                <T>Vault passphrase</T>
-              </label>
-              <Input
-                id="secret-passphrase"
-                type="password"
-                autocomplete="current-password"
-                value={passphrase()}
-                onInput={(e) => setPassphrase(e.currentTarget.value)}
-                disabled={pending()}
-              />
-              <Show when={isEdit()}>
-                <p class="text-xs text-muted-foreground">
-                  <T>
-                    This change gives the secret more reach, so it needs your
-                    passphrase. Narrowing access never does.
-                  </T>
-                </p>
-              </Show>
-            </div>
+            <Show
+              when={walletOnly() ? props.wallet : null}
+              fallback={
+                <div class="space-y-1.5">
+                  <label for="secret-passphrase" class="text-sm font-medium">
+                    <T>Vault passphrase</T>
+                  </label>
+                  <Input
+                    id="secret-passphrase"
+                    type="password"
+                    autocomplete="current-password"
+                    value={passphrase()}
+                    onInput={(e) => setPassphrase(e.currentTarget.value)}
+                    disabled={pending()}
+                  />
+                  <Show when={isEdit()}>
+                    <p class="text-xs text-muted-foreground">
+                      <T>
+                        This change gives the secret more reach, so it needs
+                        your passphrase. Narrowing access never does.
+                      </T>
+                    </p>
+                  </Show>
+                </div>
+              }
+            >
+              {(wallet) => (
+                <div class="space-y-2">
+                  <Show when={isEdit()}>
+                    <p class="text-xs text-muted-foreground">
+                      <T>
+                        This change gives the secret more reach, so it needs
+                        your TAO wallet signature. Narrowing access never does.
+                      </T>
+                    </p>
+                  </Show>
+                  <WalletUnlockPrompt
+                    address={wallet().address}
+                    cryptoType={wallet().cryptoType}
+                    mode={wallet().mode}
+                    actionLabel={
+                      isEdit()
+                        ? t(msg("Sign with TAO wallet to save changes"))
+                        : isDiscord()
+                          ? t(msg("Sign with TAO wallet to check and save"))
+                          : t(msg("Sign with TAO wallet to save secret"))
+                    }
+                    pending={pending()}
+                    onProof={(walletProof) => submitWithAuth({ walletProof })}
+                    testIdPrefix="secret-form-wallet"
+                  />
+                </div>
+              )}
+            </Show>
           </Show>
 
           <Show when={problem()}>
@@ -840,27 +909,29 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
             >
               <T>Cancel</T>
             </Button>
-            <Button type="submit" disabled={pending()}>
-              <Show
-                when={pending()}
-                fallback={
-                  <Show
-                    when={isEdit()}
-                    fallback={
-                      <Show when={isDiscord()} fallback={<T>Save secret</T>}>
-                        <T>Check and save</T>
-                      </Show>
-                    }
-                  >
-                    <T>Save changes</T>
+            <Show when={!(walletOnly() && (!isEdit() || widensAccess()))}>
+              <Button type="submit" disabled={pending()}>
+                <Show
+                  when={pending()}
+                  fallback={
+                    <Show
+                      when={isEdit()}
+                      fallback={
+                        <Show when={isDiscord()} fallback={<T>Save secret</T>}>
+                          <T>Check and save</T>
+                        </Show>
+                      }
+                    >
+                      <T>Save changes</T>
+                    </Show>
+                  }
+                >
+                  <Show when={isDiscord()} fallback={<T>Saving…</T>}>
+                    <T>Checking with Discord…</T>
                   </Show>
-                }
-              >
-                <Show when={isDiscord()} fallback={<T>Saving…</T>}>
-                  <T>Checking with Discord…</T>
                 </Show>
-              </Show>
-            </Button>
+              </Button>
+            </Show>
           </DialogFooter>
         </form>
       </DialogContent>

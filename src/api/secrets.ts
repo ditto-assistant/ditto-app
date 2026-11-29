@@ -269,7 +269,8 @@ export function listSecrets(
 }
 
 export interface PutSecretInput {
-  passphrase: string
+  passphrase?: string
+  walletProof?: WalletUnlockProof
   name: string
   value: string
   scope?: string
@@ -315,6 +316,7 @@ export interface PatchSecretInput {
    * the safe action stays the cheap one.
    */
   passphrase?: string
+  walletProof?: WalletUnlockProof
 }
 
 export function patchSecret(
@@ -372,7 +374,8 @@ const GrantsListSchema = z.object({ grants: z.array(GrantSchema) })
 export interface UnlockInput {
   sessionKind: string
   sessionId: string
-  passphrase: string
+  passphrase?: string
+  walletProof?: WalletUnlockProof
   scope?: string
   /** Empty means every secret in the scope — the deliberate "unlock all". */
   names?: string[]

@@ -34,9 +34,14 @@ interface WalletUnlockPromptProps {
 }
 
 /**
- * Prompts the user to sign a single-use `vault-unlock` challenge with the TAO
- * coldkey bound to their encrypted vault (Crucible, Taostats, Talisman,
- * SubWallet, Polkadot.js, Ditto Desktop local key, or btcli).
+ * Prompts the user to sign a `vault-unlock` challenge with the TAO coldkey
+ * bound to their encrypted vault (Crucible, Taostats, Talisman, SubWallet,
+ * Polkadot.js, Ditto Desktop local key, or btcli).
+ *
+ * In `wallet_challenge` mode (SR25519 / fallback), each unlock challenge is a
+ * fresh single-use random message. In `ed25519_hkdf` mode, the challenge reuses
+ * the vault's constant per-vault derivation message so the deterministic
+ * signature reproduces the HKDF wrapping key.
  */
 export default function WalletUnlockPrompt(props: WalletUnlockPromptProps) {
   const t = useT()

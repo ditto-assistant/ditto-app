@@ -242,7 +242,11 @@ const SecretsTabContent: Component = () => {
                     setEditing(snapshot(secret))
                     setFormOpen(true)
                   }}
-                  onRename={(secret) => setRenaming(snapshot(secret))}
+                  onRename={
+                    walletOnly()
+                      ? undefined
+                      : (secret) => setRenaming(snapshot(secret))
+                  }
                   onRotate={(secret) => {
                     setRotateValue(true)
                     setEditing(snapshot(secret))
@@ -367,6 +371,8 @@ const SecretsTabContent: Component = () => {
         initialProvider={initialProvider()}
         rotateValue={rotateValue()}
         secret={editing()}
+        wallet={vaultWallet()}
+        hasPassphrase={keyring()?.hasPassphrase}
         onClose={() => {
           setFormOpen(false)
           // Opened from another setup (Discord's "Use my own bot"): go back.
