@@ -109,6 +109,25 @@ export async function signVaultSetupWithBrowserWallet(
     account.cryptoType === "sr25519"
       ? "wallet_challenge"
       : (challenge.mode ?? recommendedWalletEncryptionMode(account.cryptoType))
+  if (mode === "ed25519_hkdf") {
+    // Prove determinism across two signatures before committing ed25519_hkdf;
+    // if a browser extension ever hedges Ed25519, fall back safely to
+    // wallet_challenge so the user can never be locked out on unlock.
+    const second = await signWithWallet(account, challenge.message)
+    if (second !== signature) {
+      return {
+        challengeId: challenge.challengeId,
+        signature,
+        mode: "wallet_challenge",
+      }
+    }
+    return {
+      challengeId: challenge.challengeId,
+      signature,
+      confirmSignature: second,
+      mode: "ed25519_hkdf",
+    }
+  }
   return {
     challengeId: challenge.challengeId,
     signature,

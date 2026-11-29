@@ -360,7 +360,9 @@ export default function EncryptionSetupCard() {
               when={showVaultSetup()}
               fallback={
                 <Show
-                  when={boundWallet()}
+                  when={
+                    boundWallet() && !preferPassphrase() ? boundWallet() : null
+                  }
                   fallback={
                     <form
                       class="space-y-3"
@@ -399,14 +401,29 @@ export default function EncryptionSetupCard() {
                           </p>
                         )}
                       </Show>
-                      <Button
-                        type="submit"
-                        class="min-h-11 w-full sm:w-auto"
-                        disabled={!passphrase() || enable.isPending}
-                        aria-busy={enable.isPending ? "true" : "false"}
-                      >
-                        <T>Encrypt my memories</T>
-                      </Button>
+                      <div class="flex flex-wrap items-center gap-2">
+                        <Button
+                          type="submit"
+                          class="min-h-11 w-full sm:w-auto"
+                          disabled={!passphrase() || enable.isPending}
+                          aria-busy={enable.isPending ? "true" : "false"}
+                        >
+                          <T>Encrypt my memories</T>
+                        </Button>
+                        <Show when={boundWallet()}>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => {
+                              setEnableError(null)
+                              setPreferPassphrase(false)
+                            }}
+                          >
+                            <T>Sign with TAO wallet instead</T>
+                          </Button>
+                        </Show>
+                      </div>
                     </form>
                   }
                 >
@@ -420,6 +437,10 @@ export default function EncryptionSetupCard() {
                       error={enableError()}
                       onError={(msgText) => setEnableError(msgText)}
                       onProof={(proof) => enableWithWalletProof(proof, kgID())}
+                      onUsePassphrase={() => {
+                        setEnableError(null)
+                        setPreferPassphrase(true)
+                      }}
                       testIdPrefix="setup-encryption-wallet"
                     />
                   )}
@@ -428,81 +449,90 @@ export default function EncryptionSetupCard() {
             >
               <Show
                 when={
-                  lockedSetupMode() === "wallet" ||
-                  (lockedSetupMode() === null &&
-                    hasWalletIdentity() &&
-                    !preferPassphrase())
+                  lockedSetupMode() !== null || !walletIdentities.isPending()
                 }
                 fallback={
-                  <div class="space-y-2">
-                    <VaultSetupCard
-                      purpose="memories"
-                      onSetupStarted={() => {
-                        setLockedSetupMode("passphrase")
-                        setHoldRecovery(true)
-                      }}
-                      onSetupFailed={() => {
-                        setLockedSetupMode(null)
-                        setHoldRecovery(false)
-                      }}
-                      onRecoveryCodeShown={() => {
-                        setLockedSetupMode("passphrase")
-                        setHoldRecovery(true)
-                      }}
-                      onCreated={() => {
-                        const target = kgID()
-                        if (target) invalidate(target)
-                      }}
-                      onCreatedWithPassphrase={(pass) => {
-                        const target = kgID()
-                        setPassphrase(pass)
-                        setLockedSetupMode(null)
-                        setHoldRecovery(false)
-                        setNeedsVaultOverride(false)
-                        enableWithPassphrase(pass, target)
-                      }}
-                    />
-                    <Show when={hasWalletIdentity() && !holdRecovery()}>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        data-testid="setup-encryption-switch-wallet"
-                        onClick={() => setPreferPassphrase(false)}
-                      >
-                        <T>Use your TAO wallet instead</T>
-                      </Button>
-                    </Show>
-                  </div>
+                  <div class="h-24 w-full animate-pulse rounded-lg bg-muted/40" />
                 }
               >
-                <WalletVaultSetupCard
-                  purpose="memories"
-                  identities={walletIdentities.identities()}
-                  onSetupStarted={() => {
-                    setLockedSetupMode("wallet")
-                    setHoldRecovery(true)
-                  }}
-                  onSetupFailed={() => {
-                    setLockedSetupMode(null)
-                    setHoldRecovery(false)
-                  }}
-                  onRecoveryCodeShown={() => {
-                    setLockedSetupMode("wallet")
-                    setHoldRecovery(true)
-                  }}
-                  onUsePassphrase={() => setPreferPassphrase(true)}
-                  onCreated={() => {
-                    const target = kgID()
-                    if (target) invalidate(target)
-                  }}
-                  onCreatedWithWallet={(info) => {
-                    setWalletCreated(info)
-                    setLockedSetupMode(null)
-                    setHoldRecovery(false)
-                    setNeedsVaultOverride(false)
-                  }}
-                />
+                <Show
+                  when={
+                    lockedSetupMode() === "wallet" ||
+                    (lockedSetupMode() === null &&
+                      hasWalletIdentity() &&
+                      !preferPassphrase())
+                  }
+                  fallback={
+                    <div class="space-y-2">
+                      <VaultSetupCard
+                        purpose="memories"
+                        onSetupStarted={() => {
+                          setLockedSetupMode("passphrase")
+                          setHoldRecovery(true)
+                        }}
+                        onSetupFailed={() => {
+                          setLockedSetupMode(null)
+                          setHoldRecovery(false)
+                        }}
+                        onRecoveryCodeShown={() => {
+                          setLockedSetupMode("passphrase")
+                          setHoldRecovery(true)
+                        }}
+                        onCreated={() => {
+                          const target = kgID()
+                          if (target) invalidate(target)
+                        }}
+                        onCreatedWithPassphrase={(pass) => {
+                          const target = kgID()
+                          setPassphrase(pass)
+                          setLockedSetupMode(null)
+                          setHoldRecovery(false)
+                          setNeedsVaultOverride(false)
+                          enableWithPassphrase(pass, target)
+                        }}
+                      />
+                      <Show when={hasWalletIdentity() && !holdRecovery()}>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          data-testid="setup-encryption-switch-wallet"
+                          onClick={() => setPreferPassphrase(false)}
+                        >
+                          <T>Use your TAO wallet instead</T>
+                        </Button>
+                      </Show>
+                    </div>
+                  }
+                >
+                  <WalletVaultSetupCard
+                    purpose="memories"
+                    identities={walletIdentities.identities()}
+                    onSetupStarted={() => {
+                      setLockedSetupMode("wallet")
+                      setHoldRecovery(true)
+                    }}
+                    onSetupFailed={() => {
+                      setLockedSetupMode(null)
+                      setHoldRecovery(false)
+                    }}
+                    onRecoveryCodeShown={() => {
+                      setLockedSetupMode("wallet")
+                      setHoldRecovery(true)
+                    }}
+                    onUsePassphrase={() => setPreferPassphrase(true)}
+                    onCreated={() => {
+                      const target = kgID()
+                      if (target) invalidate(target)
+                    }}
+                    onCreatedWithWallet={(info) => {
+                      setWalletCreated(info)
+                      setLockedSetupMode(null)
+                      setHoldRecovery(false)
+                      setNeedsVaultOverride(false)
+                    }}
+                  />
+                </Show>
               </Show>
             </Show>
             <Show when={!holdRecovery()}>

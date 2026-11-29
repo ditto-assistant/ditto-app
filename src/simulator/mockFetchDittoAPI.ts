@@ -139,6 +139,7 @@ import { handleSimulatorRoutes } from "./routes"
 import {
   createSimulatorWalletChallenge,
   simulatorVaultConfigured,
+  simulatorVaultHasPassphrase,
   simulatorVaultPassphraseMatches,
   simulatorVaultWallet,
   simulatorVerifyWalletProof,
@@ -3884,6 +3885,12 @@ const handleSimulatorRequest = (
             walletCheck.detail
           )
         }
+      } else if (!simulatorVaultHasPassphrase()) {
+        return simulatorEncryptionProblem(
+          409,
+          "passphrase_not_configured",
+          "This vault uses your Bittensor wallet instead of a passphrase."
+        )
       } else if (!simulatorVaultPassphraseMatches(body.passphrase ?? "")) {
         return simulatorEncryptionProblem(
           403,
@@ -3947,6 +3954,12 @@ const handleSimulatorRequest = (
             walletCheck.detail
           )
         }
+      } else if (!simulatorVaultHasPassphrase()) {
+        return simulatorEncryptionProblem(
+          409,
+          "passphrase_not_configured",
+          "This vault uses your Bittensor wallet instead of a passphrase."
+        )
       } else if (!simulatorVaultPassphraseMatches(body.passphrase ?? "")) {
         return simulatorEncryptionProblem(
           403,

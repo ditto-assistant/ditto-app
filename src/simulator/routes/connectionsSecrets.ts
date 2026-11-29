@@ -8,6 +8,7 @@
  * returns a value; only the masked `valueHint`, and the fixtures hold nothing
  * that resembles a working credential.
  */
+import { sameWalletKey } from "@/lib/bittensorWallet"
 import { isNewUserScenario } from "../simulatorScenario"
 import { failure, reply, route, type SimulatorRoute } from "./router"
 
@@ -443,7 +444,7 @@ export function simulatorVerifyWalletProof(proof?: {
     }
   }
   if (
-    consumed.ok.address !== vault.wallet.address ||
+    !sameWalletKey(consumed.ok.address, vault.wallet.address) ||
     consumed.ok.cryptoType !== vault.wallet.cryptoType
   ) {
     return {
@@ -467,6 +468,7 @@ export const simulatorDiscordBot = (scope: string, name: string) =>
   )
 
 export const simulatorVaultConfigured = () => vault.configured
+export const simulatorVaultHasPassphrase = () => vault.hasPassphrase
 export const simulatorVaultPassphraseMatches = (passphrase: string) =>
   vault.configured &&
   vault.hasPassphrase &&

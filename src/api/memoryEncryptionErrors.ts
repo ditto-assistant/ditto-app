@@ -83,6 +83,9 @@ const CODE_COPY: Record<string, string> = {
   wallet_non_deterministic_signature: msg(
     "Your wallet produced a different signature for the same derivation message. Use your recovery kit to recover access."
   ),
+  wallet_signature_form_mismatch: msg(
+    "Sign with the same wallet type you used when setting up encryption (browser extension vs Desktop/btcli)."
+  ),
   bittensor_wallet_no_extension: msg(
     "No Bittensor wallet extension was found in this browser. Install Crucible, Taostats, Talisman, SubWallet, or Polkadot.js and try again."
   ),

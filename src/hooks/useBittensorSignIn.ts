@@ -21,6 +21,7 @@ import {
   listInjectedWallets,
   watchInjectedWallets,
 } from "@/lib/bittensorWallet"
+import { useAuth } from "@/hooks/useAuth"
 import { useFeature } from "@/hooks/useFeatures"
 import { isDesktopApp } from "@/lib/platform"
 
@@ -127,6 +128,7 @@ export function useBittensorSignInIdentities(
   identities: Accessor<BittensorIdentity[]>
   isPending: Accessor<boolean>
 } {
+  const { user } = useAuth()
   const surface = bittensorSignInSurface()
   const signInEnabled = useFeature(BITTENSOR_SIGN_IN_FLAG)
   const instantStartEnabled = useFeature("desktop_instant_start")
@@ -142,15 +144,16 @@ export function useBittensorSignInIdentities(
   })
 
   createEffect(
-    () => enabled(),
-    (isEnabled) => {
-      if (!isEnabled) {
+    () => ({ isEnabled: enabled(), uid: user()?.uid ?? "" }),
+    ({ isEnabled, uid }) => {
+      if (!isEnabled || !uid) {
         requestSeq += 1
         setRaw([])
         setPending(false)
         return
       }
       const seq = ++requestSeq
+      setRaw([])
       setPending(true)
       void listBittensorIdentities()
         .then((items) => {

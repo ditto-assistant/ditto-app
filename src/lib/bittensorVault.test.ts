@@ -227,6 +227,44 @@ describe("bittensorVault cryptographic invariants", () => {
     expect(proof).toEqual({ challengeId: "ch-unlock", signature: SIG_B })
   })
 
+  it("double-signs browser Ed25519 wallets and falls back to wallet_challenge on non-determinism", async () => {
+    let calls = 0
+    window.injectedWeb3 = {
+      talisman: {
+        enable: async () => ({
+          accounts: {
+            get: async () => [
+              { address: ALICE_ED, name: "Talisman", type: "ed25519" },
+            ],
+          },
+          signer: {
+            signRaw: async () => {
+              calls += 1
+              return { signature: calls === 1 ? SIG_A : SIG_B }
+            },
+          },
+        }),
+      },
+    }
+    apiMocks.createBittensorChallenge.mockResolvedValue({
+      challengeId: "ch-ed-hedged",
+      message: "Set up Ditto memory encryption",
+      expiresAt: "2026-11-29T21:00:00Z",
+      mode: "ed25519_hkdf",
+    })
+    const hedged = await signVaultSetupWithBrowserWallet({
+      address: ALICE_ED,
+      name: "Talisman",
+      source: "talisman",
+      cryptoType: "ed25519",
+    })
+    expect(hedged).toEqual({
+      challengeId: "ch-ed-hedged",
+      signature: SIG_A,
+      mode: "wallet_challenge",
+    })
+  })
+
   it("builds a btcli sign command for vault setup", async () => {
     apiMocks.createBittensorChallenge.mockResolvedValue({
       challengeId: "ch-cli",

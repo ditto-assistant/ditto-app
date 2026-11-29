@@ -240,6 +240,7 @@ export default function WalletUnlockPrompt(props: WalletUnlockPromptProps) {
                 class="min-h-11"
                 disabled={busy()}
                 onClick={() => {
+                  reportError(null)
                   setBtcliOpen(false)
                   setBtcliFlow(null)
                 }}

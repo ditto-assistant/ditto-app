@@ -220,11 +220,11 @@ export function reissueRecoveryKit(
 
 /** Irreversible: deletes the keyring and every secret under it. */
 export function destroyVault(
-  passphrase: string
+  auth: string | { walletProof: WalletUnlockProof }
 ): Promise<Result<{ status: string }>> {
   return fetchDittoAPI("/api/v5/secrets/keyring", StatusSchema, {
     method: "DELETE",
-    body: { passphrase },
+    body: typeof auth === "string" ? { passphrase: auth } : auth,
   })
 }
 

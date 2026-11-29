@@ -543,87 +543,96 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
             >
               <Show
                 when={
-                  lockedSetupMode() === "wallet" ||
-                  (lockedSetupMode() === null &&
-                    hasWalletIdentity() &&
-                    !preferPassphrase())
+                  lockedSetupMode() !== null || !walletIdentities.isPending()
                 }
                 fallback={
-                  <div class="space-y-2">
-                    <VaultSetupCard
-                      purpose="memories"
-                      onSetupStarted={() => {
-                        setLockedSetupMode("passphrase")
-                        setHoldRecovery(true)
-                      }}
-                      onSetupFailed={() => {
-                        setLockedSetupMode(null)
-                        setHoldRecovery(false)
-                        if (props.kg() !== d().kgID) setDraft(null)
-                      }}
-                      onRecoveryCodeShown={() => {
-                        setLockedSetupMode("passphrase")
-                        setHoldRecovery(true)
-                      }}
-                      onCreated={() => invalidate(props.kg())}
-                      onCreatedWithPassphrase={(pass) => {
-                        setLockedSetupMode(null)
-                        setHoldRecovery(false)
-                        const kgID = d().kgID
-                        // A graph switch invalidates this consent, not the newly saved vault.
-                        if (props.kg() !== kgID) {
-                          setDraft(null)
-                          return
-                        }
-                        // On failure let the user retry their now-existing vault, without setup.
-                        setDraft({ kgID, needsVault: false })
-                        submit(pass, kgID)
-                      }}
-                    />
-                    <Show when={hasWalletIdentity() && !holdRecovery()}>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        data-testid="memory-encryption-switch-wallet"
-                        onClick={() => setPreferPassphrase(false)}
-                      >
-                        <T>Use your TAO wallet instead</T>
-                      </Button>
-                    </Show>
-                  </div>
+                  <div class="h-24 w-full animate-pulse rounded-lg bg-muted/40" />
                 }
               >
-                <WalletVaultSetupCard
-                  purpose="memories"
-                  identities={walletIdentities.identities()}
-                  onSetupStarted={() => {
-                    setLockedSetupMode("wallet")
-                    setHoldRecovery(true)
-                  }}
-                  onSetupFailed={() => {
-                    setLockedSetupMode(null)
-                    setHoldRecovery(false)
-                    if (props.kg() !== d().kgID) setDraft(null)
-                  }}
-                  onRecoveryCodeShown={() => {
-                    setLockedSetupMode("wallet")
-                    setHoldRecovery(true)
-                  }}
-                  onUsePassphrase={() => setPreferPassphrase(true)}
-                  onCreated={() => invalidate(props.kg())}
-                  onCreatedWithWallet={(info) => {
-                    setLockedSetupMode(null)
-                    setHoldRecovery(false)
-                    setWalletCreated(info)
-                    const kgID = d().kgID
-                    if (props.kg() !== kgID) {
-                      setDraft(null)
-                      return
-                    }
-                    setDraft({ kgID, needsVault: false })
-                  }}
-                />
+                <Show
+                  when={
+                    lockedSetupMode() === "wallet" ||
+                    (lockedSetupMode() === null &&
+                      hasWalletIdentity() &&
+                      !preferPassphrase())
+                  }
+                  fallback={
+                    <div class="space-y-2">
+                      <VaultSetupCard
+                        purpose="memories"
+                        onSetupStarted={() => {
+                          setLockedSetupMode("passphrase")
+                          setHoldRecovery(true)
+                        }}
+                        onSetupFailed={() => {
+                          setLockedSetupMode(null)
+                          setHoldRecovery(false)
+                          if (props.kg() !== d().kgID) setDraft(null)
+                        }}
+                        onRecoveryCodeShown={() => {
+                          setLockedSetupMode("passphrase")
+                          setHoldRecovery(true)
+                        }}
+                        onCreated={() => invalidate(props.kg())}
+                        onCreatedWithPassphrase={(pass) => {
+                          setLockedSetupMode(null)
+                          setHoldRecovery(false)
+                          const kgID = d().kgID
+                          // A graph switch invalidates this consent, not the newly saved vault.
+                          if (props.kg() !== kgID) {
+                            setDraft(null)
+                            return
+                          }
+                          // On failure let the user retry their now-existing vault, without setup.
+                          setDraft({ kgID, needsVault: false })
+                          submit(pass, kgID)
+                        }}
+                      />
+                      <Show when={hasWalletIdentity() && !holdRecovery()}>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          data-testid="memory-encryption-switch-wallet"
+                          onClick={() => setPreferPassphrase(false)}
+                        >
+                          <T>Use your TAO wallet instead</T>
+                        </Button>
+                      </Show>
+                    </div>
+                  }
+                >
+                  <WalletVaultSetupCard
+                    purpose="memories"
+                    identities={walletIdentities.identities()}
+                    onSetupStarted={() => {
+                      setLockedSetupMode("wallet")
+                      setHoldRecovery(true)
+                    }}
+                    onSetupFailed={() => {
+                      setLockedSetupMode(null)
+                      setHoldRecovery(false)
+                      if (props.kg() !== d().kgID) setDraft(null)
+                    }}
+                    onRecoveryCodeShown={() => {
+                      setLockedSetupMode("wallet")
+                      setHoldRecovery(true)
+                    }}
+                    onUsePassphrase={() => setPreferPassphrase(true)}
+                    onCreated={() => invalidate(props.kg())}
+                    onCreatedWithWallet={(info) => {
+                      setLockedSetupMode(null)
+                      setHoldRecovery(false)
+                      setWalletCreated(info)
+                      const kgID = d().kgID
+                      if (props.kg() !== kgID) {
+                        setDraft(null)
+                        return
+                      }
+                      setDraft({ kgID, needsVault: false })
+                    }}
+                  />
+                </Show>
               </Show>
             </Show>
             <Show when={!holdRecovery()}>
