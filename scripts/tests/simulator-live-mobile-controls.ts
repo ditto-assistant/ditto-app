@@ -12,7 +12,7 @@
 import { mkdir } from "node:fs/promises"
 import { chromium, type Page } from "playwright"
 import { version } from "../../package.json"
-import { openMobileAppMenu } from "./simulator-agent-chats"
+import { openMobileAppMenu } from "./simulator-app-menu"
 
 const baseURL = process.env.SIMULATOR_URL ?? "http://127.0.0.1:3026"
 const artifactDir = process.env.LIVE_CONTROLS_ARTIFACT_DIR
