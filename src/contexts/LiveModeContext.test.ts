@@ -718,6 +718,29 @@ describe("LiveModeProvider websocket setup", () => {
     flush()
   }
 
+  it("releases the screen wake lock and stops re-acquiring it once a call cannot resume (DITTO-3194)", async () => {
+    const lock = mockWakeLock()
+    const request = vi.fn().mockResolvedValue(lock)
+    Object.defineProperty(navigator, "wakeLock", {
+      configurable: true,
+      value: { request },
+    })
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+    await vi.waitFor(() => expect(request).toHaveBeenCalledOnce())
+
+    receiveMessage(socket, { type: "resume_unavailable" })
+    flush()
+    expect(live().state()).toBe("resume_unavailable")
+    expect(lock.release).toHaveBeenCalledOnce()
+
+    document.dispatchEvent(new Event("visibilitychange"))
+    await Promise.resolve()
+    flush()
+    expect(request).toHaveBeenCalledOnce()
+  })
+
   it("shows a denied-end notice without changing playback, capture, recovery, approvals or resending input", async () => {
     const live = renderLiveModeProvider()
     await live().startLiveMode()
@@ -4461,7 +4484,7 @@ describe("Live camera connection safety", () => {
   })
 })
 
-describe("live view state", () => {
+describe("live session lifecycle", () => {
   function openSession(): MockWebSocket {
     const socket = webSockets[0]
     socket.readyState = MockWebSocket.OPEN
@@ -4481,71 +4504,11 @@ describe("live view state", () => {
     return socket
   }
 
-  it("opens every session as the orb", async () => {
-    const live = renderLiveModeProvider()
-
-    flush()
-    expect(live().liveView()).toBe("orb")
-    await live().startLiveMode()
-
-    openSession()
-
-    flush()
-    expect(live().isActive()).toBe(true)
-
-    flush()
-    expect(live().liveView()).toBe("orb")
-  })
-
-  it("expands and minimizes without touching the socket", async () => {
-    const live = renderLiveModeProvider()
-    await live().startLiveMode()
-
-    const socket = openSession()
-    socket.send.mockClear()
-
-    live().setLiveView("expanded")
-    flush()
-
-    flush()
-    expect(live().liveView()).toBe("expanded")
-
-    live().setLiveView("orb")
-    flush()
-
-    flush()
-    expect(live().liveView()).toBe("orb")
-
-    live().setLiveView("expanded")
-    flush()
-
-    flush()
-    expect(webSockets).toHaveLength(1)
-
-    flush()
-    expect(socket.close).not.toHaveBeenCalled()
-
-    flush()
-    expect(socket.send).not.toHaveBeenCalled()
-
-    flush()
-    expect(mocks.audio.stopCapture).not.toHaveBeenCalled()
-
-    flush()
-    expect(live().isActive()).toBe(true)
-
-    flush()
-    expect(live().state()).toBe("listening")
-  })
-
-  it("resets view and action caption when the session ends", async () => {
+  it("clears the action caption when the session ends", async () => {
     const live = renderLiveModeProvider()
     await live().startLiveMode()
 
     openSession()
-
-    live().setLiveView("expanded")
-    flush()
 
     live().setActionCaption("Opening Memory settings…")
     flush()
@@ -4558,9 +4521,6 @@ describe("live view state", () => {
 
     flush()
     expect(live().isActive()).toBe(false)
-
-    flush()
-    expect(live().liveView()).toBe("orb")
 
     flush()
     expect(live().actionCaption()).toBeNull()
@@ -4612,5 +4572,45 @@ describe("live view state", () => {
     flush()
     expect(live().isActive()).toBe(false)
     expect(mocks.liveAudioSession.stop).toHaveBeenCalled()
+  })
+
+  it("advertises delegated_task capability on WS connect and logs deduplicated warnings for unknown frames", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      const live = renderLiveModeProvider()
+      await live().startLiveMode()
+      const socket = openSession()
+
+      const parsedUrl = new URL(socket.url)
+      expect(parsedUrl.searchParams.get("client_caps")).toBe("delegated_task")
+
+      const unknownEvent = {
+        data: JSON.stringify({
+          type: "future_rollout_frame",
+          secretText: "should-not-be-logged",
+        }),
+      } as MessageEvent
+      socket.onmessage?.(unknownEvent)
+      socket.onmessage?.(unknownEvent)
+      flush()
+
+      const unknownWarnings = warnSpy.mock.calls.filter(
+        (call) =>
+          typeof call[0] === "string" &&
+          call[0].includes("Ignored unknown server frame type")
+      )
+      expect(unknownWarnings).toHaveLength(1)
+      expect(unknownWarnings[0]?.[1]).toMatchObject({
+        type: "future_rollout_frame",
+      })
+      expect(JSON.stringify(unknownWarnings[0])).not.toContain(
+        "should-not-be-logged"
+      )
+
+      live().stopLiveMode()
+      flush()
+    } finally {
+      warnSpy.mockRestore()
+    }
   })
 })

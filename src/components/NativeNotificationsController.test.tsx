@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { TranslationProvider } from "solid-translate"
 import { resetActivityIslandPresentationForTests } from "@/lib/activityIslandDevice"
 import { render, waitFor } from "@solidjs/testing-library"
@@ -165,6 +166,7 @@ describe("native foreground completion delivery", () => {
     await mount()
     setVisibleThread("graph-a", "main")
     receive("active")
+    flush()
     expect(notificationPeekQueue()).toEqual([])
     expect(isNotificationUnread("srv:active")).toBe(false)
     expect(unreadNotificationCount()).toBe(0)
@@ -193,6 +195,7 @@ describe("native foreground completion delivery", () => {
         scenario === "other-graph" ? "graph-b" : "graph-a",
         scenario === "task" ? "agent_job_completed" : "turn_completed"
       )
+      flush()
       expect(notificationPeekQueue()).toEqual([`srv:${scenario}`])
       expect(getNotification(`srv:${scenario}`)).toMatchObject({
         severity: "info",
@@ -208,12 +211,14 @@ describe("native foreground completion delivery", () => {
     setVisibleThread("graph-a", "main")
     mocks.listeners.get("appStateChange")!({ isActive: false })
     receive("background")
+    flush()
     expect(notificationPeekQueue()).toEqual([])
     expect(isNotificationUnread("srv:background")).toBe(true)
     expect(unreadNotificationCount()).toBe(1)
     setVisibleThread("", "")
     mocks.listeners.get("appStateChange")!({ isActive: true })
     receive("background")
+    flush()
     expect(notificationPeekQueue()).toEqual(["srv:background"])
     expect(getNotification("srv:background")).toMatchObject({
       severity: "info",

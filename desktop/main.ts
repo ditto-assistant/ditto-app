@@ -291,6 +291,52 @@ registerDesktopCapabilities({
   trustedSender,
   isAppContents: (contents) => desktopAppWebContents.has(contents),
   logError: logDesktopError,
+  getChannelRuntime,
+  approveChannelAction: async (details, signal) => {
+    const focused = BrowserWindow.getFocusedWindow()
+    const window =
+      focused &&
+      !focused.isDestroyed() &&
+      desktopAppWebContents.has(focused.webContents)
+        ? focused
+        : BrowserWindow.getAllWindows().find(
+            (candidate) =>
+              !candidate.isDestroyed() &&
+              desktopAppWebContents.has(candidate.webContents)
+          )
+    if (!window) return "decline"
+    const accountSummary = details.accountLabel
+      ? `${details.accountLabel} (${details.accountId})`
+      : details.accountId
+    const lines = [
+      `Account: ${accountSummary}`,
+      `Channel: ${details.channelId}`,
+      ...(details.replyToId ? [`Replying to: ${details.replyToId}`] : []),
+      "",
+      details.content,
+    ]
+    const serviceLabel =
+      details.service === "discord"
+        ? "Discord"
+        : details.service === "telegram"
+          ? "Telegram"
+          : details.service
+    const result = await dialog.showMessageBox(window, {
+      type: "question",
+      title: `Approve ${serviceLabel} message`,
+      message:
+        details.action === `${details.service}.reply`
+          ? `Allow Ditto to reply to this ${serviceLabel} message?`
+          : `Allow Ditto to send this ${serviceLabel} message?`,
+      detail: lines.join("\n").slice(0, 12000),
+      buttons: ["Deny", "Send message"],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+      signal,
+    })
+    return result.response === 1 ? "accept" : "decline"
+  },
 })
 
 registerComputerLive({

@@ -29,6 +29,10 @@ import {
 } from "./FeedbackApprovalCard"
 import { JobApprovalCard, JobApprovalProposalSchema } from "./JobApprovalCard"
 import {
+  GitHubAccessPromptCard,
+  GitHubAccessPromptSchema,
+} from "./GitHubAccessPromptCard"
+import {
   RecipeApprovalCard,
   RecipeApprovalProposalSchema,
   WorkflowAuthoringProposalSchema,
@@ -114,7 +118,9 @@ function defineCardAdapter<T>(
     isValid: (value) => schema.safeParse(value).success,
     render: (value, context) => {
       const parsed = schema.safeParse(value)
-      return parsed.success ? (
+      if (!parsed.success) return null
+      const rendered = render(parsed.data, context)
+      return rendered == null ? null : (
         <div
           class="generative-card-runtime"
           data-chat-card="generated"
@@ -128,10 +134,10 @@ function defineCardAdapter<T>(
               conversationThreadID: context.conversationThreadID,
             }}
           >
-            {render(parsed.data, context)}
+            {rendered}
           </CardOutcomeProvider>
         </div>
-      ) : null
+      )
     },
   }
 }
@@ -199,6 +205,19 @@ const CARD_ADAPTERS = [
     "job_approval_proposal",
     JobApprovalProposalSchema,
     (proposal) => <JobApprovalCard proposal={proposal} />
+  ),
+  // Only execute_agent_job may present the inline GitHub connect/install card
+  // so untrusted MCP tools cannot spoof an external GitHub OAuth or app prompt.
+  defineCardAdapter(
+    "github_access_prompt",
+    GitHubAccessPromptSchema,
+    (prompt, context) =>
+      context.originToolName === "execute_agent_job" ? (
+        <GitHubAccessPromptCard
+          prompt={prompt}
+          toolCallId={context.toolCallId}
+        />
+      ) : null
   ),
   defineCardAdapter(
     "automation_proposal",
