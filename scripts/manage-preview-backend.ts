@@ -578,6 +578,15 @@ if (action === "deploy" && selection.kind === "alias") {
   const laneMode = laneDatabaseMode(lane, (request) =>
     previewHostTransport(request, 60_000)
   )
+  if (laneMode !== "trimmed")
+    throw new Error(
+      "QA lane " +
+        laneName +
+        " does not have a certified trimmed database (reported " +
+        laneMode +
+        "). Rebuild the lane from backend main before using it in a preview."
+    )
+
   const label =
     (selection.value === laneName
       ? laneName

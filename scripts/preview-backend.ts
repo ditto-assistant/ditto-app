@@ -262,16 +262,17 @@ async function laneHealthPayload(
 }
 
 /**
- * The database scope a lane's last deploy recorded, from a read-only
- * coordinator `status`. Never a guess: a failed or unreadable answer is
- * "unknown", and it never fails the caller.
+ * The database scope of a ready lane, from the read-only coordinator
+ * `status`. A candidate still starting does not describe the serving lane.
  */
 export function laneDatabaseMode(
   lane: number,
   status: (request: Record<string, unknown>) => Record<string, unknown>
 ): string {
   try {
-    const scope = status({ action: "status", lane }).database_scope
+    const result = status({ action: "status", lane })
+    if (result.status !== "ready") return "unknown"
+    const scope = result.database_scope
     return typeof scope === "string" && /^[a-z-]{1,32}$/.test(scope)
       ? scope
       : "unknown"

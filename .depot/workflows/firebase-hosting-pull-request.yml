@@ -208,18 +208,19 @@ jobs:
       - name: Install job-local preview SSH route and host pin
         run: python3 .preview-control/scripts/ci/install-preview-transport.py --output "$RUNNER_TEMP/preview-ssh"
 
-      - uses: actions/checkout@v4
-        with:
-          clean: true
-          ref: ${{ github.event.pull_request.head.sha }}
-      - run: bun install --frozen-lockfile
       - name: Provision selected backend
         id: backend_alias
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
-        run: bun scripts/manage-preview-backend.ts deploy
+        run: bun .preview-control/scripts/manage-preview-backend.ts deploy
+
+      - uses: actions/checkout@v4
+        with:
+          clean: true
+          ref: ${{ github.event.pull_request.head.sha }}
+      - run: bun install --frozen-lockfile
 
       - name: Mint read-only token for unified preview sources
         if: steps.backend_alias.outputs.kind == 'branch'

@@ -5,6 +5,71 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
 
+for (const scope of ["trimmed", "full", "unknown", "starting"]) {
+  for (const title of ["feat: preview", "feat: preview [backend:qa]"]) {
+    test(`shared QA accepts ${title} only with trimmed provenance (${scope})`, () => {
+      const directory = mkdtempSync(join(tmpdir(), "shared-qa-db-policy-"))
+      try {
+        const output = join(directory, "output")
+        writeFileSync(join(directory, "bash"), "#!/bin/sh\nexit 0\n", {
+          mode: 0o700,
+        })
+        writeFileSync(
+          join(directory, "ssh"),
+          `#!/usr/bin/env bun
+const request = JSON.parse(await Bun.stdin.text())
+if (request.action !== "status" || request.lane !== 1) process.exit(1)
+const scope = process.env.TEST_DATABASE_SCOPE
+const manifest = scope === "starting"
+  ? { status: "starting", database_scope: "trimmed" }
+  : { status: "ready", database_scope: scope === "unknown" ? undefined : scope }
+console.log(JSON.stringify(manifest))
+`,
+          { mode: 0o700 }
+        )
+        const preload = join(directory, "health.ts")
+        writeFileSync(
+          preload,
+          "globalThis.fetch = async () => Response.json({ serving: true })\n"
+        )
+        const result = spawnSync(
+          process.execPath,
+          ["--preload", preload, "scripts/manage-preview-backend.ts", "deploy"],
+          {
+            cwd: new URL("../../", import.meta.url),
+            env: {
+              ...process.env,
+              PATH: directory + ":" + process.env.PATH,
+              DITTOBOX_SSH_KEY: "test-only-placeholder-not-a-key",
+              TEST_DATABASE_SCOPE: scope,
+              PR_NUMBER: "12",
+              PR_TITLE: title,
+              GITHUB_OUTPUT: output,
+            },
+            encoding: "utf8",
+            timeout: 10_000,
+          }
+        )
+        if (scope === "trimmed") {
+          assert.equal(result.status, 0, result.stderr)
+          const outputs = readFileSync(output, "utf8")
+          assert.match(outputs, /^database_mode=trimmed$/m)
+          assert.match(outputs, /^mint=true$/m)
+        } else {
+          assert.equal(result.status, 1, result.stderr)
+          assert.match(
+            result.stderr,
+            /does not have a certified trimmed database/
+          )
+          assert.equal(Bun.file(output).size, 0)
+        }
+      } finally {
+        rmSync(directory, { recursive: true, force: true })
+      }
+    })
+  }
+}
+
 // Run the shipped script, replacing only its network transports. Never contact
 // a host or load a real key: the fake ssh captures the actual JSON on stdin.
 for (const kind of ["frontend", "backend", "backroom"] as const) {

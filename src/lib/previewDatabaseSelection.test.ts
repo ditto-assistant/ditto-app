@@ -55,14 +55,23 @@ describe("QA lane database provenance", () => {
     }
     expect(laneDatabaseMode(1, status)).toBe("trimmed")
     expect(requests).toEqual([{ action: "status", lane: 1 }])
-    expect(laneDatabaseMode(1, () => ({ database_scope: "full" }))).toBe("full")
+    expect(
+      laneDatabaseMode(1, () => ({ status: "ready", database_scope: "full" }))
+    ).toBe("full")
   })
 
   it.each([
     ["no scope recorded", () => ({ status: "ready" })],
     ["absent lane", () => ({ status: "absent" })],
-    ["a non-string scope", () => ({ database_scope: 1 })],
-    ["text that is not a scope", () => ({ database_scope: "<b>trimmed</b>" })],
+    [
+      "a starting candidate",
+      () => ({ status: "starting", database_scope: "trimmed" }),
+    ],
+    ["a non-string scope", () => ({ status: "ready", database_scope: 1 })],
+    [
+      "text that is not a scope",
+      () => ({ status: "ready", database_scope: "<b>trimmed</b>" }),
+    ],
     [
       "an unreachable coordinator",
       () => {
