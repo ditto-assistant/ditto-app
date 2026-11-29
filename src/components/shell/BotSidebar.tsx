@@ -13,6 +13,7 @@ import { ChevronLeft } from "lucide-solid"
 import { afterNextPaint } from "@/lib/deferredOpen"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
+import { useSharedAgentsWithMe } from "@/hooks/useAgentShares"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { LocalChatRows } from "@/desktop/lazy-local-chats"
 import {
@@ -191,6 +192,7 @@ export default function BotSidebar(props: {
   const { isThreadStreaming, streamingThreadIds, threadAgentId } =
     useThreadStreaming()
   const pane = useAgentPaneDirectory()
+  const sharedWithMe = useSharedAgentsWithMe()
   const { directory, agents, primary } = pane
   // Every agent with a reply in flight animates, not just the open one. A
   // fallback Main (Personal or a fresh Space) is not in the directory yet, so
@@ -1399,6 +1401,124 @@ export default function BotSidebar(props: {
                 </section>
               )}
             </For>
+            <Show when={sharedWithMe.agents().length > 0}>
+              <section
+                class="bot-section"
+                aria-label={t(msg("Shared with me"))}
+                data-testid="shared-with-me-section"
+              >
+                <div class="bot-section__head">
+                  <span class="bot-section__title">
+                    <T>Shared with me</T>
+                  </span>
+                </div>
+                <ul class="bot-list">
+                  <For
+                    each={sharedWithMe.agents()}
+                    keyed={(shared) => `${shared.ownerUid}:${shared.id}`}
+                  >
+                    {(shared) => {
+                      const sharedAvatarAgent = (): ChatAgent => ({
+                        id: shared().id,
+                        kind: "chat",
+                        name: shared().name,
+                        mainThreadId: shared().mainThreadId,
+                        kgId: "",
+                        status: "active",
+                        pinned: false,
+                        threadCount: 1,
+                        metadata: shared().metadata ?? {},
+                        connections: [],
+                        lastActivityAt: shared().lastActivityAt
+                          ? new Date(shared().lastActivityAt as string)
+                          : null,
+                        createdAt: new Date(shared().createdAt || Date.now()),
+                        updatedAt: new Date(shared().updatedAt || Date.now()),
+                      })
+                      const ownerLabel = (): string => {
+                        const handle = shared().ownerHandle.trim()
+                        if (handle) {
+                          return t(msg("Shared by @{{handle}}"), { handle })
+                        }
+                        const ownerName = shared().ownerName.trim()
+                        if (ownerName) {
+                          return t(msg("Shared by {{name}}"), {
+                            name: ownerName,
+                          })
+                        }
+                        return t(msg("Shared agent"))
+                      }
+                      const isSharedActive = (): boolean =>
+                        !props.mobile &&
+                        onChat() &&
+                        threads.activeThreadId() === shared().mainThreadId
+                      const openShared = (): void => {
+                        const s = shared()
+                        dropPendingOpen()
+                        clearLocalSelection()
+                        const nowIso = new Date().toISOString()
+                        threads.registerThreadMetadata({
+                          id: s.mainThreadId,
+                          title: s.name,
+                          status: "active",
+                          type: "chat",
+                          pinned: false,
+                          agentId: s.id,
+                          threadKind: "main",
+                          kgID: "",
+                          createdAt: s.createdAt || nowIso,
+                          updatedAt: s.updatedAt || nowIso,
+                          metadata: s.metadata ?? {},
+                        })
+                        surfaces.openThread(s.mainThreadId)
+                        props.onNavigate?.()
+                      }
+                      return (
+                        <li class="bot-row" data-testid="shared-agent-row">
+                          <div class="bot-row__line">
+                            <button
+                              type="button"
+                              class="bot-row__open"
+                              aria-current={
+                                isSharedActive() ? "page" : undefined
+                              }
+                              onClick={openShared}
+                            >
+                              <AgentAvatar
+                                agent={sharedAvatarAgent()}
+                                size={36}
+                                working={isThreadStreaming(
+                                  shared().mainThreadId
+                                )}
+                                active={isSharedActive()}
+                              />
+                              <span class="bot-row__copy">
+                                <span class="bot-row__name">
+                                  {shared().name}
+                                </span>{" "}
+                                <span class="bot-row__subtitle">
+                                  {ownerLabel()}
+                                </span>
+                              </span>
+                              <Show
+                                when={isThreadStreaming(shared().mainThreadId)}
+                              >
+                                <span
+                                  class="bot-row__live"
+                                  aria-label={t(msg("{{name}} is thinking…"), {
+                                    name: shared().name,
+                                  })}
+                                />
+                              </Show>
+                            </button>
+                          </div>
+                        </li>
+                      )
+                    }}
+                  </For>
+                </ul>
+              </section>
+            </Show>
             <div ref={setRowsEnd} class="bot-rows-end" aria-hidden="true" />
           </Show>
         </Match>

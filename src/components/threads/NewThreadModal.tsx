@@ -44,6 +44,7 @@ import {
   AgentToolPicker,
 } from "@/components/threads/AgentToolPicker"
 import { AgentPublishSection } from "@/components/agents/AgentPublishSection"
+import { AgentSharingSection } from "@/components/agents/AgentSharingSection"
 import { PixelAvatarPicker } from "@/components/agents/PixelAvatarPicker"
 import { storedPaperLook } from "@/components/shell/PaperAvatar"
 import {
@@ -764,6 +765,11 @@ export function NewThreadModal() {
                       (DITTO-2182). Renders nothing unless the backend says
                       it is available for this account. */}
                   <AgentPublishSection agentId={sessionAgentId(session())} />
+                  {/* Individual agent sharing with specific people (collab-shared-agent). */}
+                  <AgentSharingSection
+                    agentId={sessionAgentId(session())}
+                    kgId={activeKgID() ?? ""}
+                  />
                 </>
               )
             }}

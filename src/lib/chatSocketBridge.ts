@@ -17,6 +17,7 @@ import type { MessageContext } from "@/types/messageContext"
  */
 
 import type { QueryClient, QueryKey } from "@tanstack/solid-query"
+import { getSharedAgentForThread } from "@/api/agentShares"
 import type { PromptV2Content, TokenUsage } from "@/api/LLM"
 import {
   type ConnectorMessage,
@@ -85,8 +86,12 @@ export function activeThreadChatTopic(
   activeThreadId: string | null,
   threadOwnerUID = ""
 ): string {
+  const sharedOwner =
+    !kgID && activeThreadId
+      ? (getSharedAgentForThread(activeThreadId)?.ownerUid ?? "")
+      : ""
   const ownerUid = activeThreadId
-    ? threadOwnerUID || kgOwnerUid(kgID, selfUid)
+    ? sharedOwner || threadOwnerUID || kgOwnerUid(kgID, selfUid)
     : selfUid
   return threadTopic(ownerUid, activeThreadId ?? MAIN_SESSION_ID)
 }

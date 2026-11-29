@@ -16,6 +16,7 @@
  * selectors and cursors, so a thread can continue across the switch.
  */
 import { z } from "zod"
+import { getSharedAgentForThread } from "@/api/agentShares"
 import { MemorySchema } from "@/api/memories"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
@@ -104,6 +105,12 @@ export async function fetchConversationHistoryPage(options: {
   if (sessionID !== "main") params.set("session_id", sessionID)
   if (options.excludeConnectorBatches)
     params.set("excludeConnectorBatches", "true")
+  const sharedOwner = !graphID
+    ? (getSharedAgentForThread(sessionID)?.ownerUid ?? "")
+    : ""
+  if (sharedOwner && sharedOwner !== uid) {
+    params.set("agentOwner", sharedOwner)
+  }
   if (!feedV5Unavailable()) {
     const v5 = new URLSearchParams(params)
     if (graphID) v5.set("graph", graphID)
@@ -153,7 +160,15 @@ const graphParams = (
   const params = new URLSearchParams(extra)
   // An unknown revision is no revision: `revision=` is a 400.
   if (!params.get("revision")) params.delete("revision")
-  if (address.graph) params.set("graph", address.graph)
+  if (address.graph) {
+    params.set("graph", address.graph)
+  } else if (address.session && address.session !== "main") {
+    params.set("session_id", address.session)
+    const sharedOwner = getSharedAgentForThread(address.session)?.ownerUid
+    if (sharedOwner) {
+      params.set("agentOwner", sharedOwner)
+    }
+  }
   return params
 }
 

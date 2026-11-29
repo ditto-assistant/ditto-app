@@ -1,0 +1,198 @@
+import { createSignal } from "solid-js"
+import { z } from "zod"
+import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+
+export const SharedAgentSummarySchema = z.object({
+  id: z.string(),
+  ownerUid: z.string(),
+  ownerHandle: z.string().optional().default(""),
+  ownerName: z.string().optional().default(""),
+  name: z.string(),
+  status: z.string().optional().default("active"),
+  mainThreadId: z.string(),
+  shareId: z.string(),
+  role: z.string().optional().default("editor"),
+  metadata: z.record(z.string(), z.unknown()).optional().default({}),
+  lastActivityAt: z.string().nullable().optional(),
+  sharedAt: z.string().optional().default(""),
+  createdAt: z.string().optional().default(""),
+  updatedAt: z.string().optional().default(""),
+})
+
+export type SharedAgentSummary = z.infer<typeof SharedAgentSummarySchema>
+
+export const SharedAgentsListResponseSchema = z.object({
+  agents: z.array(SharedAgentSummarySchema).default([]),
+})
+
+export const AgentShareSchema = z.object({
+  id: z.string(),
+  userUid: z.string(),
+  username: z.string().optional().default(""),
+  displayName: z.string().optional().default(""),
+  email: z.string().optional().default(""),
+  role: z.string().optional().default("editor"),
+  createdAt: z.string().optional().default(""),
+})
+
+export type AgentShare = z.infer<typeof AgentShareSchema>
+
+export const AgentShareInviteSchema = z.object({
+  id: z.string(),
+  email: z.string(),
+  role: z.string().optional().default("editor"),
+  status: z.string().optional().default("pending"),
+  createdAt: z.string().optional().default(""),
+})
+
+export type AgentShareInvite = z.infer<typeof AgentShareInviteSchema>
+
+export const AgentSharesResponseSchema = z.object({
+  shares: z.array(AgentShareSchema).default([]),
+  invites: z.array(AgentShareInviteSchema).default([]),
+})
+
+export type AgentSharesResponse = z.infer<typeof AgentSharesResponseSchema>
+
+export const CreateAgentShareResponseSchema = z.object({
+  share: AgentShareSchema.optional(),
+  invite: AgentShareInviteSchema.optional(),
+})
+
+export type CreateAgentShareResponse = z.infer<
+  typeof CreateAgentShareResponseSchema
+>
+
+export const DeleteAgentShareResponseSchema = z.object({
+  revoked: z.boolean().default(true),
+})
+
+export const AgentParticipantSchema = z.object({
+  uid: z.string(),
+  handle: z.string().optional().default(""),
+  name: z.string().optional().default(""),
+  isOwner: z.boolean().optional().default(false),
+})
+
+export type AgentParticipant = z.infer<typeof AgentParticipantSchema>
+
+export const AgentParticipantsResponseSchema = z.object({
+  participants: z.array(AgentParticipantSchema).default([]),
+})
+
+export function sharedAgentsWithMeUrl(): string {
+  return "/api/v5/chat-agents/shared-with-me"
+}
+
+export function agentSharesUrl(agentId: string): string {
+  return `/api/v5/chat-agents/${encodeURIComponent(agentId)}/shares`
+}
+
+export function agentParticipantsUrl(
+  agentId: string,
+  ownerUid?: string
+): string {
+  const base = `/api/v5/chat-agents/${encodeURIComponent(agentId)}/participants`
+  if (ownerUid) {
+    return `${base}?agentOwner=${encodeURIComponent(ownerUid)}`
+  }
+  return base
+}
+
+export async function createAgentShare(
+  agentId: string,
+  target: string
+): Promise<CreateAgentShareResponse> {
+  return fetchDittoAPIOrThrow(
+    () => agentSharesUrl(agentId),
+    CreateAgentShareResponseSchema,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ target: target.trim() }),
+    }
+  )
+}
+
+export async function deleteAgentShare(
+  agentId: string,
+  shareId: string
+): Promise<{ revoked: boolean }> {
+  return fetchDittoAPIOrThrow(
+    () =>
+      `/api/v5/chat-agents/${encodeURIComponent(agentId)}/shares/${encodeURIComponent(shareId)}`,
+    DeleteAgentShareResponseSchema,
+    {
+      method: "DELETE",
+    }
+  )
+}
+
+// Detached reactive registry mapping shared personal agent thread/agent IDs to
+// their plain SharedAgentSummary snapshot so conversation feed, WebSocket
+// topics, REST queue fallback, and sender attribution resolve ownerUid cleanly
+// without passing extra props across the entire app shell.
+// Backed by a plain Map plus a reactive version signal so both synchronous API
+// calls (before Solid 2 flush) and reactive memos see updates immediately.
+let sharedAgentsMap: ReadonlyMap<string, SharedAgentSummary> = new Map()
+const [sharedAgentsVersion, setSharedAgentsVersion] = createSignal(0)
+let sharedAgentsPending: Promise<void> | null = null
+let resolveSharedAgentsPending: (() => void) | null = null
+
+export function markSharedAgentsLoading(): void {
+  if (!sharedAgentsPending) {
+    sharedAgentsPending = new Promise<void>((resolve) => {
+      resolveSharedAgentsPending = resolve
+    })
+  }
+}
+
+export function finishSharedAgentsLoading(): void {
+  const resolve = resolveSharedAgentsPending
+  resolveSharedAgentsPending = null
+  sharedAgentsPending = null
+  resolve?.()
+}
+
+export async function waitForSharedAgentsRegistry(): Promise<void> {
+  if (sharedAgentsPending) {
+    await sharedAgentsPending
+  }
+}
+
+export function setSharedAgentsRegistry(
+  agents: readonly SharedAgentSummary[]
+): void {
+  const next = new Map<string, SharedAgentSummary>()
+  for (const agent of agents) {
+    const plain: SharedAgentSummary = {
+      id: agent.id,
+      ownerUid: agent.ownerUid,
+      ownerHandle: agent.ownerHandle,
+      ownerName: agent.ownerName,
+      name: agent.name,
+      status: agent.status,
+      mainThreadId: agent.mainThreadId,
+      shareId: agent.shareId,
+      role: agent.role,
+      metadata: { ...agent.metadata },
+      lastActivityAt: agent.lastActivityAt,
+      sharedAt: agent.sharedAt,
+      createdAt: agent.createdAt,
+      updatedAt: agent.updatedAt,
+    }
+    if (plain.mainThreadId) next.set(plain.mainThreadId, plain)
+    if (plain.id) next.set(plain.id, plain)
+  }
+  sharedAgentsMap = next
+  setSharedAgentsVersion((v) => v + 1)
+  finishSharedAgentsLoading()
+}
+
+export function getSharedAgentForThread(
+  threadOrAgentId: string | null | undefined
+): SharedAgentSummary | undefined {
+  sharedAgentsVersion()
+  if (!threadOrAgentId) return undefined
+  return sharedAgentsMap.get(threadOrAgentId)
+}

@@ -1,11 +1,14 @@
 import { queryData } from "@/lib/queryData"
 import { type Accessor, createMemo, deep } from "solid-js"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
+import { getSharedAgentForThread } from "@/api/agentShares"
 import type { CompanyMember } from "@/api/companies"
 import { activeGraphAlias } from "@/hooks/activeGraphParam"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
+import { useAgentParticipants } from "@/hooks/useAgentShares"
 import { useAuth } from "@/hooks/useAuth"
 import { useCompanies, useCompanyMembers } from "@/hooks/useCompanies"
+import { useThreads } from "@/hooks/useThreads"
 import { createQueryProjection } from "@/lib/createQueryProjection"
 import {
   buildSenderResolver,
@@ -15,26 +18,11 @@ import {
 
 export type { SenderResolver } from "@/lib/senderTags"
 
-// useSenderTagResolver — group-chat author attribution for the chat feed.
-//
-// Returns a resolver `(authorUID) => SenderIdentity | null` that the feed calls
-// per USER row. It yields an identity ONLY when all of these hold:
-//   - the active graph is a SHARED (company) feed — main memory and the user's
-//     own dedicated graphs are single-author, no tags there;
-//   - the row has an authorUID that differs from the signed-in uid (self rows
-//     stay untagged; "" / missing = legacy row authored by the feed owner).
-// Identity comes from the owning company's member roster (@handle preferred,
-// then name/email); an unresolved uid still gets a deterministic colored-
-// initials chip so attribution never silently disappears.
-//
-// This mounts alongside ChatFeed. Project query reads outside render tracking:
-// even guarded cached reads can register the enclosing Suspense and detach the
-// focused feed on a later refetch. Keep the existing loading/empty tag fallbacks.
-
 export function useSenderTagResolver(): Accessor<SenderResolver> {
   const { user } = useAuth()
   const accessible = useAccessibleKnowledgeGraphs()
   const companies = useCompanies()
+  const threads = useThreads()
 
   // The active graph's accessible-list entry; null for main / while the list is
   // still loading (tags simply stay hidden until it resolves).
@@ -66,12 +54,44 @@ export function useSenderTagResolver(): Accessor<SenderResolver> {
     return findOwningCompanyId(entry, queryData(companies)?.companies ?? [])
   })
 
-  // Shared feed = a non-main graph the user didn't create themselves, or one a
-  // company owns (covers the company owner viewing their own company graph).
+  // Shared personal agent detection: either the viewer opened an agent shared
+  // with them, or the owner is chatting in a personal non-main agent that has
+  // other participants.
+  const activeThreadId = () => threads.activeThreadId() ?? ""
+  const activeSharedAgent = createMemo(() => {
+    const entry = activeEntry()
+    if (entry) return undefined
+    return getSharedAgentForThread(activeThreadId())
+  })
+  const personalAgentId = createMemo(() => {
+    if (activeEntry()) return ""
+    const shared = activeSharedAgent()
+    if (shared) return shared.id
+    const tid = activeThreadId()
+    if (!tid || tid === "main") return ""
+    const session = threads.sessions?.().find((s) => s.id === tid)
+    const owningAgentId = session?.agentId?.trim() ?? ""
+    if (!owningAgentId || owningAgentId === "main") return ""
+    return owningAgentId
+  })
+  const personalAgentOwner = createMemo(
+    () => activeSharedAgent()?.ownerUid ?? ""
+  )
+  const agentParticipants = useAgentParticipants(
+    personalAgentId,
+    personalAgentOwner,
+    () => !activeEntry() && !!personalAgentId() && !!user()?.uid
+  )
+
+  // Shared feed = a non-main shared/company graph OR a shared personal agent
+  // (either opened from "Shared with me" or owned with >1 participants).
   const sharedFeed = createMemo(() => {
     const entry = activeEntry()
-    if (!entry) return false
-    return !entry.owned || owningCompanyId() !== ""
+    if (entry) {
+      return !entry.owned || owningCompanyId() !== ""
+    }
+    if (activeSharedAgent()) return true
+    return agentParticipants.participants().length > 1
   })
 
   // Roster of the owning company ("" disables the query via its enabled gate;
@@ -80,16 +100,29 @@ export function useSenderTagResolver(): Accessor<SenderResolver> {
   const membersByUid = createQueryProjection<
     ReadonlyMap<string, CompanyMember>
   >(() => {
-    if (
-      members.isPending ||
-      members.isLoading ||
-      members.status !== "success"
-    ) {
-      return new Map<string, CompanyMember>()
-    }
     const map = new Map<string, CompanyMember>()
-    for (const m of queryData(members)?.members ?? []) {
-      if (m.userUid) map.set(m.userUid, deep(m))
+    if (
+      !members.isPending &&
+      !members.isLoading &&
+      members.status === "success"
+    ) {
+      for (const m of queryData(members)?.members ?? []) {
+        if (m.userUid) map.set(m.userUid, deep(m))
+      }
+    }
+    for (const p of agentParticipants.participants()) {
+      if (p.uid && !map.has(p.uid)) {
+        map.set(p.uid, {
+          id: p.uid,
+          userUid: p.uid,
+          handle: p.handle,
+          name: p.name,
+          email: "",
+          role: p.isOwner ? "owner" : "member",
+          status: "active",
+          createdAt: "",
+        })
+      }
     }
     return map
   })

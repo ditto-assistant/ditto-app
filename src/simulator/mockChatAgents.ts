@@ -257,11 +257,77 @@ export function handleMockChatAgents(
 ): MockChatSidebarResult | null {
   hydrateSimulatorChatEdits()
   const url = new URL(path, "https://simulator.local")
+  const method = options.method ?? "GET"
+  if (
+    url.pathname === "/api/v5/chat-agents/shared-with-me" &&
+    method === "GET"
+  ) {
+    return { handled: true, status: 200, body: { agents: [] } }
+  }
+  if (
+    /^\/api\/v5\/chat-agents\/[^/]+\/shares(?:\/[^/]+)?$/.test(url.pathname)
+  ) {
+    if (method === "GET") {
+      return { handled: true, status: 200, body: { shares: [], invites: [] } }
+    }
+    if (method === "POST") {
+      const reqBody = (options.body ?? {}) as Record<string, unknown>
+      const target = String(
+        reqBody.target ?? reqBody.email ?? reqBody.username ?? ""
+      ).trim()
+      if (!target) {
+        return {
+          handled: true,
+          status: 400,
+          body: { error: "target is required" },
+        }
+      }
+      const nowIso = new Date().toISOString()
+      if (target.includes("@") && !target.startsWith("@")) {
+        return {
+          handled: true,
+          status: 201,
+          body: {
+            invite: {
+              id: `sim-invite-${crypto.randomUUID()}`,
+              email: target.toLowerCase(),
+              role: "editor",
+              status: "pending",
+              createdAt: nowIso,
+            },
+          },
+        }
+      }
+      const handle = target.replace(/^@/, "")
+      return {
+        handled: true,
+        status: 201,
+        body: {
+          share: {
+            id: `sim-share-${crypto.randomUUID()}`,
+            userUid: `sim-user-${handle}`,
+            username: handle,
+            displayName: `@${handle}`,
+            role: "editor",
+            createdAt: nowIso,
+          },
+        },
+      }
+    }
+    if (method === "DELETE") {
+      return { handled: true, status: 200, body: { revoked: true } }
+    }
+  }
+  if (
+    /^\/api\/v5\/chat-agents\/[^/]+\/participants$/.test(url.pathname) &&
+    method === "GET"
+  ) {
+    return { handled: true, status: 200, body: { participants: [] } }
+  }
   const match = url.pathname.match(
     /^\/api\/v5\/chat-agents(?:\/([^/]+)(?:\/(threads|connections|sessions|placement)(?:\/([^/]+)\/(title|move|move-back))?)?)?$/
   )
   if (!match) return null
-  const method = options.method ?? "GET"
   const body = (options.body ?? {}) as Record<string, unknown>
   const kg = url.searchParams.get("kg") ?? String(body.kg ?? "")
   let id = match[1] ? decodeURIComponent(match[1]) : ""

@@ -156,6 +156,12 @@ vi.mock("@/components/agents/AgentPublishSection", () => ({
   ),
 }))
 
+vi.mock("@/components/agents/AgentSharingSection", () => ({
+  AgentSharingSection: (props: { agentId: string }) => (
+    <div data-testid="agent-sharing-section">{props.agentId}</div>
+  ),
+}))
+
 vi.mock("@/hooks/useAgentTools", () => ({
   useRequestCompanyMCPConnectionAccess: () => ({
     isPending: false,

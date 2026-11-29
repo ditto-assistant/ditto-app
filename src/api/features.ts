@@ -116,6 +116,11 @@ export const FLAG_AGENT_MENTIONS = "agent_mentions"
 // Multi-agent + multi-human group chats (Track 3). Ships off globally
 // (omniaura.ai domain override); fails closed while unresolved.
 export const FLAG_AGENT_GROUP_CHATS = "agent_group_chats"
+// Individual personal agent sharing (collab-shared-agent): owner shares a
+// personal agent with specific people in one multi-human chat, with "Shared
+// with me" sidebar section and owner share management. Ships off globally
+// (omniaura.ai override); fails closed.
+export const FLAG_SHARED_AGENTS = "shared_agents"
 
 // Backend capability (DITTO-2489): a consent that asks for no expiry gets
 // none. While false (the rollout is off, or an older backend) the connection
