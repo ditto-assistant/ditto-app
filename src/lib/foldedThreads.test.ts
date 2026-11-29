@@ -50,6 +50,22 @@ describe("foldedThreadMarkers", () => {
         status: "folded",
         metadata: { folded: { pairs: 0 } },
       }),
+      session({ id: "private-space", visibility: "private" }),
+      session({ id: "code-task", metadata: { codeTask: { jobId: "j1" } } }),
+      session({
+        id: "remote-ctrl",
+        metadata: {
+          remoteControl: {
+            sessionId: "s1",
+            inference: "native",
+            transport: "cli",
+          },
+        },
+      }),
+      session({
+        id: "search-card",
+        metadata: { searchCard: { version: 1, state: "active" } },
+      }),
       session({ id: "kept" }),
     ])
     expect(markers.map((m) => m.threadId)).toEqual(["kept"])
@@ -63,8 +79,30 @@ describe("isFoldedChat", () => {
     expect(isFoldedChat(session({ threadKind: "router_session" }))).toBe(false)
     expect(isFoldedChat(session({ threadKind: "main" }))).toBe(false)
     expect(isFoldedChat(session({ type: "external" }))).toBe(false)
+    expect(isFoldedChat(session({ visibility: "private" }))).toBe(false)
     expect(
       isFoldedChat(session({ metadata: { kind: "inference_endpoint" } }))
+    ).toBe(false)
+    expect(
+      isFoldedChat(session({ metadata: { codeTask: { jobId: "j1" } } }))
+    ).toBe(false)
+    expect(
+      isFoldedChat(
+        session({
+          metadata: {
+            remoteControl: {
+              sessionId: "s1",
+              inference: "native",
+              transport: "cli",
+            },
+          },
+        })
+      )
+    ).toBe(false)
+    expect(
+      isFoldedChat(
+        session({ metadata: { searchCard: { version: 1, state: "active" } } })
+      )
     ).toBe(false)
     // A deleted chat has no pill either.
     expect(isFoldedChat(session({ status: "deleted" }))).toBe(false)

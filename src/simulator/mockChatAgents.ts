@@ -685,9 +685,13 @@ export function handleMockChatAgents(
         body: createThread(agent, String(body.title ?? "New chat")),
       }
     if (method === "GET") {
+      const statusParam = url.searchParams.get("status") ?? "active"
+      const threadKindParam = url.searchParams.get("thread_kind") ?? ""
       const sessions = simulatorSessionsForGraph(kg).filter(
         (session) =>
-          session.status === "active" && simulatorSessionAgentId(session) === id
+          (statusParam === "all" || session.status === statusParam) &&
+          (!threadKindParam || session.threadKind === threadKindParam) &&
+          simulatorSessionAgentId(session) === id
       )
       const limit = Math.min(
         100,

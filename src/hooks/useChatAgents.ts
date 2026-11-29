@@ -210,9 +210,15 @@ export function useChatAgentAllThreads(
   enabled: Accessor<boolean>
 ) {
   return useDittoQuery({
-    queryKey: () => [CHAT_AGENT_THREADS_QUERY_KEY, agentId(), "all", kg()],
+    queryKey: () => [
+      CHAT_AGENT_THREADS_QUERY_KEY,
+      agentId(),
+      "all",
+      "normal",
+      kg(),
+    ],
     url: () =>
-      `/api/v5/chat-agents/${encodeURIComponent(agentId())}/threads?status=all${kg() ? `&kg=${encodeURIComponent(kg())}` : ""}`,
+      `/api/v5/chat-agents/${encodeURIComponent(agentId())}/threads?status=all&thread_kind=normal${kg() ? `&kg=${encodeURIComponent(kg())}` : ""}`,
     schema: ChatAgentThreadsResponseSchema,
     enabled: () => enabled() && agentId().length > 0,
     staleTime: 60 * 1000,

@@ -90,6 +90,7 @@ import {
   FLAG_CHAT_PLACEMENT,
   FLAG_CODE_TASK_FOLLOWUPS,
   FLAG_DOCX_ARTIFACTS,
+  FLAG_FOLD_THREADS,
   FLAG_GEN_UI,
 } from "@/api/features"
 import {
@@ -842,6 +843,7 @@ export default function SendMessage(props: SendMessageProps) {
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
   const genUIEnabled = useFeature(FLAG_GEN_UI)
   const chatPlacementEnabled = useFeature(FLAG_CHAT_PLACEMENT)
+  const foldThreadsEnabled = useFeature(FLAG_FOLD_THREADS)
   useTaskCards()
   const queryClient = useQueryClient()
   const activeGraph = useActiveGraphState()
@@ -2133,6 +2135,7 @@ export default function SendMessage(props: SendMessageProps) {
       activeKgID(),
       activeThreadId(),
       chatPlacementEnabled(),
+      foldThreadsEnabled(),
       aiDataConsentAccepted(),
       temporaryComposerActive(),
       codeComposerActive(),
@@ -2146,6 +2149,7 @@ export default function SendMessage(props: SendMessageProps) {
         pending.continueMain ||
         activeThreadId() ||
         !chatPlacementEnabled() ||
+        foldThreadsEnabled() ||
         !aiDataConsentAccepted() ||
         temporaryComposerActive() ||
         codeComposerActive()
@@ -5674,6 +5678,7 @@ export default function SendMessage(props: SendMessageProps) {
         !pendingAgent.continueMain &&
         !targetThreadId &&
         chatPlacementEnabled() &&
+        !foldThreadsEnabled() &&
         messageText.trim().length > 0
       ) {
         const placement = await homePlacementPrefetch.take({
