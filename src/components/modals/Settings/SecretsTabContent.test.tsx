@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   checkVault: vi.fn(),
   deleteSecret: vi.fn(),
   destroyVault: vi.fn(),
+  reissueRecoveryKit: vi.fn(),
   setupVault: vi.fn(),
   track: vi.fn(),
   keyringConfigured: undefined as (() => boolean) | undefined,
@@ -40,6 +41,7 @@ vi.mock("@/components/shell/AppIcons", () => {
     <svg {...props} />
   )
   return {
+    KeyRound: Icon,
     RefreshCw: Icon,
     Trash2: Icon,
     Pencil: Icon,
@@ -49,7 +51,7 @@ vi.mock("@/components/shell/AppIcons", () => {
   }
 })
 vi.mock("@/lib/toast", () => ({
-  toast: { success: vi.fn(), error: vi.fn() },
+  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
 }))
 vi.mock("@/lib/analytics", () => ({ track: mocks.track }))
 vi.mock("@/hooks/useConfirmationDialog", () => ({
@@ -121,6 +123,7 @@ vi.mock("@/hooks/useSecrets", () => ({
   useSetupVault: () => idleMutation(mocks.setupVault),
   useRotatePassphrase: () => idleMutation(vi.fn()),
   useRecoverPassphrase: () => idleMutation(vi.fn()),
+  useReissueRecoveryKit: () => idleMutation(mocks.reissueRecoveryKit),
   usePutSecret: () => idleMutation(vi.fn()),
   usePatchSecret: () => idleMutation(vi.fn()),
   useUnlockSecrets: () => idleMutation(vi.fn()),
@@ -189,6 +192,10 @@ describe("SecretsTabContent", () => {
       .mockResolvedValue({ recoveryCode: `ditto_rec_${"a".repeat(64)}` })
     mocks.deleteSecret.mockReset().mockResolvedValue(undefined)
     mocks.destroyVault.mockReset().mockResolvedValue(undefined)
+    mocks.reissueRecoveryKit.mockReset().mockResolvedValue({
+      recoveryCode: `ditto_rec_${"b".repeat(64)}`,
+      issuedAt: "2026-11-26T00:00:00Z",
+    })
     mocks.checkVault.mockResolvedValue({ ok: false })
     mocks.state.configured = true
     mocks.state.unattendedAvailable = true
@@ -394,4 +401,26 @@ describe("SecretsTabContent", () => {
       expect(mocks.destroyVault).toHaveBeenCalledOnce()
     }
   )
+
+  it("offers a discrete Replace recovery kit action in the Vault section", async () => {
+    render(() => <SecretsTabContent />)
+    fireEvent.click(screen.getByRole("button", { name: "Replace" }))
+    flush()
+    const dialog = await screen.findByTestId("replace-recovery-kit-dialog")
+    fireEvent.input(within(dialog).getByLabelText("Vault passphrase"), {
+      target: { value: "synthetic vault passphrase" },
+    })
+    flush()
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Replace recovery kit" })
+    )
+    flush()
+    expect(mocks.reissueRecoveryKit).toHaveBeenCalledExactlyOnceWith(
+      "synthetic vault passphrase"
+    )
+    await within(dialog).findByText("Save your new recovery kit")
+    expect(
+      within(dialog).getByTestId("reissued-recovery-code").textContent
+    ).toBe(`ditto_rec_${"b".repeat(64)}`)
+  })
 })

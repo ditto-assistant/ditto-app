@@ -2,6 +2,7 @@ import { z } from "zod"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import type { Result } from "@/types/common"
+import { type SendEdits, SendPresentationSchema } from "./sendPresentation"
 
 const resolveComposioAssetURL = (url: string): string =>
   url.startsWith("/") ? `${getAPIBaseURL()}${url}` : url
@@ -143,6 +144,8 @@ export const ComposioActionProposalResponseSchema = z.object({
   expiresAt: z.string(),
   executedAt: z.string().optional(),
   createdAt: z.string(),
+  /** A held Gmail, Outlook or Slack send, described in words (DITTO-2469). */
+  presentation: SendPresentationSchema.nullish().catch(undefined),
 })
 
 export type ComposioActionProposalResponse = z.infer<
@@ -283,14 +286,23 @@ export function getComposioActionProposal(
   )
 }
 
+/**
+ * Runs the held action. `edits` (a send's presentation lists what may
+ * change) replaces only those fields; the server validates them against the
+ * stored call before anything runs and runs the result once.
+ */
 export function approveComposioActionProposal(
   userId: string,
-  proposalId: string
+  proposalId: string,
+  edits?: SendEdits
 ): Promise<Result<ComposioActionProposalResponse>> {
   return fetchDittoAPI(
     `${actionBase(userId, proposalId)}/approve`,
     ComposioActionProposalResponseSchema,
-    { method: "POST", body: {} }
+    {
+      method: "POST",
+      body: edits && Object.keys(edits).length > 0 ? { edits } : {},
+    }
   )
 }
 

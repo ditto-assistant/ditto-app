@@ -114,7 +114,9 @@ describe("GenerativeCardRuntime", () => {
         attentionDeckEnabled: false,
       })
     )
-    expect(await screen.findByText("Trusted local billing controls")).toBeTruthy()
+    expect(
+      await screen.findByText("Trusted local billing controls")
+    ).toBeTruthy()
   })
   it.each([
     ["create", "Workflow requested"],

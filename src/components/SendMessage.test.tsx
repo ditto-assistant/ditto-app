@@ -30,9 +30,7 @@ import { createSignal, flush, Loading, omit } from "solid-js"
 import { Dynamic } from "@solidjs/web"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { QueryClient } from "@tanstack/solid-query"
-import type { ThreadCompactionEntry } from "@/api/threadCompaction"
 import { ChatCommandError, type ChatSocketEvent } from "@/api/chatSocket"
-import type { LiveCompaction } from "@/hooks/useThreadCompaction"
 import type { GitHubRepo } from "@/api/github"
 import type { MentionOption } from "@/components/RepoMentionPopover"
 import type { EnterKeyBehavior } from "@/api/getUser"
@@ -62,6 +60,7 @@ import { setConversationalOnboarding } from "@/components/onboarding/conversatio
 import { settingsCard } from "@/a2ui/providers/settings"
 import {
   clearPendingAgentThread,
+  newThreadDraftAgentID,
   pendingAgentThread,
   setPersonalMainIsEmpty,
   startNewAgentThread,
@@ -140,16 +139,6 @@ const fireEvent = new Proxy(dispatchEvent, {
 // ============================================================================
 // Mock State — shared mutable refs so tests can control hook return values
 // ============================================================================
-
-const mockCompactionEntries = createSignal<ThreadCompactionEntry[]>([])
-const mockCompactionLive = createSignal<LiveCompaction | null>(null)
-vi.mock("@/hooks/useThreadCompaction", () => ({
-  useThreadCompactions: () => ({
-    entries: mockCompactionEntries[0],
-    latest: () => mockCompactionEntries[0]()[0] ?? null,
-    live: mockCompactionLive[0],
-  }),
-}))
 
 const mockMessage = createSignal("")
 const mockImages = createSignal<Array<string | File>>([])
@@ -398,10 +387,7 @@ const socketEventListeners = new Set<SocketEventListener>()
 // composer's ack listener resolves (queueFollowupMessage awaits it before the
 // success toast). Tests can override the return via mockSocketEnqueue.
 const mockSocketEnqueue = vi.fn((..._args: unknown[]) => true)
-const mockSocketUpdate = vi.fn((..._args: unknown[]) => true)
 const mockSocketSendStatus = vi.fn((..._args: unknown[]) => true)
-const mockSocketSteer = vi.fn((..._args: unknown[]) => true)
-const mockSocketClaim = vi.fn((..._args: unknown[]) => true)
 const mockSocketSubscribe = vi.fn((..._args: unknown[]) => undefined)
 const mockCommandProtocolEnabled = createSignal(false)
 const mockSocketExecuteCommand = vi.fn()
@@ -430,10 +416,7 @@ const mockSocketClient = {
     }
     return result
   },
-  update: (...args: unknown[]) => mockSocketUpdate(...args),
-  claim: (...args: unknown[]) => mockSocketClaim(...args),
   sendStatus: (...args: unknown[]) => mockSocketSendStatus(...args),
-  steer: (...args: unknown[]) => mockSocketSteer(...args),
   subscribe: (...args: unknown[]) => mockSocketSubscribe(...args),
 }
 function emitSocketEvent(event: Record<string, unknown>) {
@@ -471,17 +454,6 @@ const mockQueueRestEvent = (
   ...overrides,
 })
 
-const firstQueuedRestEvent = (agentID: string) => {
-  const state = mockChatQueueState as
-    | { items?: Array<Record<string, unknown>> }
-    | undefined
-  const row = state?.items?.find((item) => item.status === "queued") ?? {}
-  return mockQueueRestEvent(agentID, {
-    ...row,
-    status: "running",
-  })
-}
-
 const mockEnqueueChatMessageREST = vi.fn(
   async (
     agentID: string,
@@ -499,36 +471,12 @@ const mockEnqueueChatMessageREST = vi.fn(
       metadata: input.metadata,
     })
 )
-const mockEditQueuedChatMessageREST = vi.fn(
-  async (
-    agentID: string,
-    messageID: string,
-    input: { content: string; metadata?: Record<string, unknown> }
-  ) =>
-    mockQueueRestEvent(agentID, {
-      id: messageID,
-      messageID,
-      content: input.content,
-      metadata: input.metadata,
-    })
-)
 const mockCancelChatMessageREST = vi.fn(
   async (agentID: string, messageID: string) =>
     mockQueueRestEvent(agentID, {
       id: messageID,
       messageID,
       status: "canceled",
-    })
-)
-const mockClaimChatMessageREST = vi.fn(async (agentID: string) =>
-  firstQueuedRestEvent(agentID)
-)
-const mockSteerChatMessageREST = vi.fn(
-  async (agentID: string, messageID: string) =>
-    mockQueueRestEvent(agentID, {
-      id: messageID,
-      messageID,
-      status: "running",
     })
 )
 
@@ -616,9 +564,15 @@ vi.mock("@/contexts/ChatSocketContext", () => ({
   }),
 }))
 
+const liveCall = createSignal<null | {
+  mode: "live" | "meeting"
+  view: "orb" | "expanded"
+}>(null)
 vi.mock("@/contexts/LiveModeContext", () => ({
   useLiveMode: () => ({
-    isActive: () => false,
+    isActive: () => liveCall[0]() !== null,
+    mode: () => liveCall[0]()?.mode ?? "live",
+    liveView: () => liveCall[0]()?.view ?? "orb",
     state: () => "idle",
     transcripts: () => [],
     activeToolCall: () => null,
@@ -908,18 +862,9 @@ vi.mock(import("@/api/chatSocket"), async (importOriginal) => {
     enqueueChatMessageREST: (
       ...args: Parameters<typeof mockEnqueueChatMessageREST>
     ) => mockEnqueueChatMessageREST(...args),
-    editQueuedChatMessageREST: (
-      ...args: Parameters<typeof mockEditQueuedChatMessageREST>
-    ) => mockEditQueuedChatMessageREST(...args),
     cancelChatMessageREST: (
       ...args: Parameters<typeof mockCancelChatMessageREST>
     ) => mockCancelChatMessageREST(...args),
-    claimChatMessageREST: (
-      ...args: Parameters<typeof mockClaimChatMessageREST>
-    ) => mockClaimChatMessageREST(...args),
-    steerChatMessageREST: (
-      ...args: Parameters<typeof mockSteerChatMessageREST>
-    ) => mockSteerChatMessageREST(...args),
   }
 })
 
@@ -1013,6 +958,9 @@ vi.mock("@/hooks/useThreads", () => ({
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => agentThreads.kgID ?? "",
   useActiveGraphState: () => () => mockActiveGraph.state,
+  activeGraphCanChat: (
+    graph: typeof mockActiveGraph.state & { canChat?: boolean }
+  ) => graph.canChat ?? graph.canWrite,
   writableActiveGraphTarget: (graph: typeof mockActiveGraph.state) =>
     graph.ready && graph.canWrite
       ? { alias: graph.alias, kgID: graph.kgID, label: graph.label }
@@ -1023,6 +971,20 @@ vi.mock("@/hooks/useActiveGraph", () => ({
   ) =>
     graph.ready &&
     graph.canWrite &&
+    graph.alias === target.alias &&
+    graph.kgID === target.kgID,
+  chatableActiveGraphTarget: (
+    graph: typeof mockActiveGraph.state & { canChat?: boolean }
+  ) =>
+    graph.ready && (graph.canChat ?? graph.canWrite)
+      ? { alias: graph.alias, kgID: graph.kgID, label: graph.label }
+      : null,
+  chatableActiveGraphTargetMatches: (
+    target: { alias: string; kgID: string },
+    graph: typeof mockActiveGraph.state & { canChat?: boolean }
+  ) =>
+    graph.ready &&
+    (graph.canChat ?? graph.canWrite) &&
     graph.alias === target.alias &&
     graph.kgID === target.kgID,
 }))
@@ -1041,6 +1003,7 @@ type MockUseGitHubReposResult = {
 type MockRepoMentionPopoverProps = {
   items: MentionOption[]
   isLoading: boolean
+  skillMode?: boolean
   filesError?: boolean
   onRetryFiles?: () => void
   visible: boolean
@@ -1544,6 +1507,7 @@ vi.mock("@/components/ui/tooltip", () => ({
     as?: string | ((props: Record<string, unknown>) => JSX.Element)
     disabled?: boolean
     "aria-label"?: string
+    "data-testid"?: string
     class?: string
     onClick?: () => void
     onPointerDown?: () => void
@@ -1558,6 +1522,7 @@ vi.mock("@/components/ui/tooltip", () => ({
       <button
         disabled={props.disabled}
         aria-label={props["aria-label"]}
+        data-testid={props["data-testid"]}
         class={props.class}
         onClick={props.onClick}
         onPointerDown={props.onPointerDown}
@@ -1788,8 +1753,6 @@ beforeEach(() => {
   // Reset signals to defaults
   mockMessage[1]("")
   mockImages[1]([])
-  mockCompactionEntries[1]([])
-  mockCompactionLive[1](null)
   mockDocuments[1]([])
   mockAudios[1]([])
   resetComposerAttachmentModeForTests()
@@ -1954,36 +1917,12 @@ beforeEach(() => {
         metadata: input.metadata,
       })
   )
-  mockEditQueuedChatMessageREST.mockImplementation(
-    async (
-      agentID: string,
-      messageID: string,
-      input: { content: string; metadata?: Record<string, unknown> }
-    ) =>
-      mockQueueRestEvent(agentID, {
-        id: messageID,
-        messageID,
-        content: input.content,
-        metadata: input.metadata,
-      })
-  )
   mockCancelChatMessageREST.mockImplementation(
     async (agentID: string, messageID: string) =>
       mockQueueRestEvent(agentID, {
         id: messageID,
         messageID,
         status: "canceled",
-      })
-  )
-  mockClaimChatMessageREST.mockImplementation(async (agentID: string) =>
-    firstQueuedRestEvent(agentID)
-  )
-  mockSteerChatMessageREST.mockImplementation(
-    async (agentID: string, messageID: string) =>
-      mockQueueRestEvent(agentID, {
-        id: messageID,
-        messageID,
-        status: "running",
       })
   )
   mockDeleteConversation.mockResolvedValue({ success: true })
@@ -2285,7 +2224,8 @@ describe("prompt autocomplete in the real composer", () => {
     )
   })
 
-  it("a queued first send also unlocks full followups after the thread becomes idle", async () => {
+  it("a steered first send also unlocks full followups after the thread becomes idle", async () => {
+    mockCommandProtocolEnabled[1](true)
     mockPromptAutocomplete[1](true)
     mockPromptSuggestionStream.mockImplementation(
       async (_user, _request, _signal, delta) => {
@@ -2293,14 +2233,38 @@ describe("prompt autocomplete in the real composer", () => {
         return true
       }
     )
+    mockSocketExecuteCommand.mockImplementationOnce(
+      async (command: { payload: Record<string, unknown> }) => ({
+        type: "command.ack",
+        data: {
+          turnID: "turn-followup-1",
+          messageID: "turn-followup-1",
+          disposition: "steering",
+          revision: 1,
+          message: {
+            type: "message",
+            id: "turn-followup-1",
+            messageID: "turn-followup-1",
+            clientMessageID: command.payload.clientMessageID,
+            status: "queued",
+            agentID: "main",
+            role: "user",
+            content: "Summarize the decisions.",
+            metadata: { steer: true },
+          },
+        },
+      })
+    )
     mockThreadWaiting[1]({ main: true })
     mockMessage[1]("Summarize the decisions.")
     renderSendMessage()
-    fireEvent.click(screen.getByLabelText("Queue message"))
-    await waitFor(() => expect(mockSocketEnqueue).toHaveBeenCalledOnce())
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() => expect(mockSocketExecuteCommand).toHaveBeenCalledOnce())
+    await waitFor(() => expect(mockAddCommandMessage).toHaveBeenCalledOnce())
     await waitFor(() => expect(mockMessage[0]()).toBe(""))
     expect(mockPromptSuggestionStream).not.toHaveBeenCalled()
     mockThreadWaiting[1]({})
+    mockCacheClient.setQueriesData({ queryKey: ["chatQueue"] }, { items: [] })
     await waitFor(() =>
       expect(mockPromptSuggestionStream).toHaveBeenCalledOnce()
     )
@@ -3339,19 +3303,21 @@ describe("SendMessage", () => {
       expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
     })
 
-    it("places Live mode immediately before Send and starts a session", async () => {
+    it("shows Live mode in the primary action slot when empty and morphs to Send on input", async () => {
       renderSendMessage()
       const trailingActions = screen.getByTestId("composer-trailing-actions")
+      const mic = within(trailingActions).getByRole("button", {
+        name: "Dictate message",
+      })
       const live = within(trailingActions).getByRole("button", {
         name: "Start live mode",
       })
-      const send = within(trailingActions).getByRole("button", {
-        name: "Send message",
-      })
-
-      const row = send.closest(".composer-submit-actions")
-      expect(row).not.toBeNull()
-      expect(Array.from(row!.querySelectorAll("button"))).toEqual([live, send])
+      expect(mic).toBeInTheDocument()
+      expect(
+        within(trailingActions).queryByRole("button", {
+          name: "Send message",
+        })
+      ).not.toBeInTheDocument()
       // Temporary chat moved to the header.
       expect(
         within(trailingActions).queryByRole("button", {
@@ -3361,6 +3327,17 @@ describe("SendMessage", () => {
 
       await fireEvent.click(live)
       expect(mockStartLiveMode).toHaveBeenCalledOnce()
+
+      mockMessage[1]("Hello Ditto")
+      const send = await within(trailingActions).findByRole("button", {
+        name: "Send message",
+      })
+      expect(send).toBeInTheDocument()
+      expect(
+        within(trailingActions).queryByRole("button", {
+          name: "Start live mode",
+        })
+      ).not.toBeInTheDocument()
     })
 
     // The sidebar strip already names the active workspace, so the composer
@@ -3991,6 +3968,219 @@ describe("SendMessage", () => {
         expect(mockPrompt).not.toHaveBeenCalled()
       }
     )
+
+    it("surfaces skills and active workflows under /, supports mixed-case filtering and keyboard navigation, and sends identical workflow mentions as @", async () => {
+      const workflowId = "1a2b3c4d-0000-4000-8000-000000000000"
+      const draftId = "2b3c4d5e-0000-4000-8000-000000000000"
+      const retryWorkflows = vi.fn(async () => {})
+      realComposerQueries.set("threadSkills", () => ({
+        status: "success",
+        isSuccess: true,
+        isPending: false,
+        dataUpdatedAt: 1,
+        data: {
+          scope: { kgId: "" },
+          skills: [
+            {
+              name: "review",
+              description: "Review recent code",
+              enabled: true,
+            },
+          ],
+        },
+        refetch: vi.fn(async () => {}),
+      }))
+      realComposerQueries.set("recipes", () => ({
+        status: "success",
+        isSuccess: true,
+        isPending: false,
+        dataUpdatedAt: 1,
+        data: {
+          recipes: [
+            {
+              id: workflowId,
+              name: "Weekly Review",
+              description: "Summarize the week",
+              status: "active",
+            },
+            {
+              id: "3c4d5e6f-0000-4000-8000-000000000000",
+              name: "Daily Digest",
+              description: "Compile headlines",
+              status: "active",
+            },
+            {
+              id: draftId,
+              name: "Draft Review",
+              description: "Not active yet",
+              status: "draft",
+            },
+          ],
+        },
+        refetch: retryWorkflows,
+      }))
+
+      renderSendMessage()
+      const recipesOptions = capturedUseQueryOptions.find(
+        (options) => options().queryKey[0] === "recipes"
+      )
+      expect(recipesOptions?.().enabled).toBe(false)
+
+      const textarea = screen.getByTestId(
+        "chat-composer-textarea"
+      ) as HTMLTextAreaElement
+      fireEvent.input(textarea, { target: { value: "/rev" } })
+      expect(recipesOptions?.().enabled).toBe(true)
+
+      const picker = () => mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      await waitFor(() => {
+        expect(picker()?.visible).toBe(true)
+        expect(picker()?.skillMode).toBe(true)
+        expect(picker()?.items.map((item) => [item.kind, item.key])).toEqual([
+          ["skill", "skill:review"],
+          ["workflow", `workflow:${workflowId}`],
+        ])
+      })
+
+      // ArrowDown moves selection from skill (0) to workflow (1), Enter inserts workflow mention
+      fireEvent.keyDown(textarea, { key: "ArrowDown" })
+      expect(picker()?.selectedIndex).toBe(1)
+      fireEvent.keyDown(textarea, { key: "Enter" })
+      await waitFor(() => expect(textarea).toHaveValue("@Weekly Review "))
+      expect(mockPrompt).not.toHaveBeenCalled()
+
+      // Send and capture the payload produced by picking the workflow via "/"
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(1))
+      const slashPayload = mockPrompt.mock.calls[0]?.[0]
+
+      // Mixed-case filtering ("/Weekly") and single-letter "/w" match label/detail only (not "@workflow:" token prefix)
+      fireEvent.input(textarea, { target: { value: "/w" } })
+      await waitFor(() => {
+        expect(picker()?.visible).toBe(true)
+        expect(picker()?.items.map((item) => item.key)).toEqual([
+          "skill:review",
+          `workflow:${workflowId}`,
+        ])
+      })
+      fireEvent.input(textarea, { target: { value: "/Weekly" } })
+      await waitFor(() => {
+        expect(picker()?.visible).toBe(true)
+        expect(picker()?.items.map((item) => item.key)).toEqual([
+          `workflow:${workflowId}`,
+        ])
+      })
+      fireEvent.keyDown(textarea, { key: "Enter" })
+      await waitFor(() => expect(textarea).toHaveValue("@Weekly Review "))
+
+      // Reset and pick the same workflow via "@" to verify identical payload
+      fireEvent.input(textarea, { target: { value: "@Weekly" } })
+      await waitFor(() => {
+        expect(picker()?.visible).toBe(true)
+        expect(picker()?.skillMode).toBe(false)
+        expect(picker()?.items.map((item) => item.key)).toEqual([
+          `workflow:${workflowId}`,
+        ])
+      })
+      fireEvent.keyDown(textarea, { key: "Enter" })
+      await waitFor(() => expect(textarea).toHaveValue("@Weekly Review "))
+
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(2))
+      const atPayload = mockPrompt.mock.calls[1]?.[0]
+
+      expect(slashPayload.contextMentions).toEqual([
+        {
+          type: "workflow",
+          id: workflowId,
+          token: "@workflow:weekly-review-1a2b3c4d",
+        },
+      ])
+      expect(slashPayload.contextMentions).toEqual(atPayload.contextMentions)
+      expect(slashPayload.input).toEqual(atPayload.input)
+
+      // Retry in slash mode also retries recipes
+      fireEvent.input(textarea, { target: { value: "/" } })
+      picker()?.onRetryFiles?.()
+      expect(retryWorkflows).toHaveBeenCalledTimes(1)
+    })
+
+    it("hides workflows under / on restricted agents and when policy fails", async () => {
+      const workflowId = "1a2b3c4d-0000-4000-8000-000000000000"
+      mockActiveThreadId[1]("restricted-thread")
+      const [policyState, setPolicyState] = createSignal<
+        "error" | "restricted"
+      >("error")
+      realComposerQueries.set("thread-tool-policy", () => ({
+        get status() {
+          return policyState() === "error" ? "error" : "success"
+        },
+        get isSuccess() {
+          return policyState() !== "error"
+        },
+        get dataUpdatedAt() {
+          return policyState() === "error" ? 1 : 2
+        },
+        data: ["get_skill"],
+        refetch: vi.fn(async () => {}),
+      }))
+      realComposerQueries.set("agent-tools", () => ({
+        status: "success",
+        isSuccess: true,
+        dataUpdatedAt: 1,
+        data: {
+          tools: [{ name: "get_skill", group: "skills", connectionId: "" }],
+        },
+      }))
+      realComposerQueries.set("threadSkills", () => ({
+        status: "success",
+        isSuccess: true,
+        isPending: false,
+        dataUpdatedAt: 1,
+        data: {
+          scope: { kgId: "" },
+          skills: [{ name: "review", description: "Review", enabled: true }],
+        },
+        refetch: vi.fn(async () => {}),
+      }))
+      realComposerQueries.set("recipes", () => ({
+        status: "success",
+        isSuccess: true,
+        isPending: false,
+        dataUpdatedAt: 1,
+        data: {
+          recipes: [
+            {
+              id: workflowId,
+              name: "Weekly Review",
+              description: "Summarize the week",
+              status: "active",
+            },
+          ],
+        },
+        refetch: vi.fn(async () => {}),
+      }))
+
+      renderSendMessage()
+      const textarea = screen.getByTestId("chat-composer-textarea")
+      fireEvent.input(textarea, { target: { value: "/" } })
+      const picker = () => mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+
+      // Failed policy hides both skills and workflows
+      await waitFor(() => {
+        expect(picker()?.filesError).toBe(true)
+        expect(picker()?.items).toEqual([])
+      })
+
+      // Restricted agent with get_skill shows the skill but still hides workflows
+      setPolicyState("restricted")
+      await waitFor(() => {
+        expect(picker()?.filesError).toBe(false)
+        expect(picker()?.items.map((item) => item.key)).toEqual([
+          "skill:review",
+        ])
+      })
+    })
 
     it.each(["", "app"])(
       "expands matching apps for @%s without changing the draft or other groups",
@@ -5316,6 +5506,38 @@ describe("SendMessage", () => {
       expect(screen.getByLabelText("Dictate message")).toBe(mic)
     })
 
+    it("leaves a minimized call's voice controls to the dock on mobile (DITTO-3042)", () => {
+      Object.assign(mockPlatformInfo, { isMobile: true })
+      try {
+        renderSendMessage()
+        liveCall[1]({ mode: "live", view: "orb" })
+        flush()
+        // The dock mutes, reopens and ends the call; the composer still texts.
+        expect(screen.queryByLabelText("Dictate message")).toBeNull()
+        expect(screen.queryByTestId("live-mode-launcher")).toBeNull()
+        expect(screen.getByLabelText("Send message")).toBeInTheDocument()
+
+        // With no dock on screen the composer keeps the way back to the call.
+        for (const call of [
+          { mode: "live", view: "expanded" },
+          { mode: "meeting", view: "orb" },
+        ] as const) {
+          liveCall[1](call)
+          flush()
+          expect(screen.getByLabelText("Show live mode")).toBeInTheDocument()
+          expect(screen.getByLabelText("Dictate message")).toBeDisabled()
+        }
+
+        liveCall[1](null)
+        flush()
+        expect(screen.getByLabelText("Start live mode")).toBeEnabled()
+        expect(screen.getByLabelText("Dictate message")).toBeEnabled()
+      } finally {
+        liveCall[1](null)
+        flush()
+      }
+    })
+
     it("dictates into a mobile draft while the audio-message action retains attachment review", () => {
       Object.assign(mockPlatformInfo, { isMobile: true })
       mockMessage[1]("Existing draft")
@@ -5331,7 +5553,8 @@ describe("SendMessage", () => {
       expect(mockPrompt).not.toHaveBeenCalled()
     })
 
-    it("renders the send button", () => {
+    it("renders the send button when draft text is present", () => {
+      mockMessage[1]("Hello")
       renderSendMessage()
       const sendBtn = screen.getByLabelText("Send message")
       expect(sendBtn).toBeInTheDocument()
@@ -5389,7 +5612,8 @@ describe("SendMessage", () => {
       expect(mockRequestAgentTasksContextual).toHaveBeenCalledOnce()
     })
 
-    it("uses the selected icon sources for the add and send controls", () => {
+    it("uses a plain plus icon for attachments and an up-arrow for send", () => {
+      mockMessage[1]("Ready to send")
       renderSendMessage()
 
       const addControl = screen.getByLabelText("Add context or action")
@@ -5399,32 +5623,43 @@ describe("SendMessage", () => {
         .getByLabelText("Send message")
         .querySelector("svg")
 
-      expect(addControl).toHaveTextContent("Add")
       expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
       expect(mediaIcon).toHaveClass("brand-icon")
-      expect(mediaIcon).toHaveAttribute("data-v2-utility-icon", "chat-plus")
-      expect(mediaIcon).toHaveAttribute("data-v2-icon-source", "provided")
-      expect(mediaIcon).toHaveAttribute(
-        "data-v2-provided-icon",
-        "chat-plus-bubble"
+      expect(mediaIcon).toHaveAttribute("data-v2-icon", "plus")
+      expect(mediaIcon).not.toHaveAttribute("data-v2-utility-icon", "chat-plus")
+      expect(sendIcon).toHaveClass("brand-icon", "composer-send-arrow")
+      expect(sendIcon?.querySelector("path")).toHaveAttribute(
+        "d",
+        "M12 19V5M6 11l6-6 6 6"
       )
-      expect(mediaIcon).not.toHaveAttribute("data-hugeicon-icon")
-      expect(mediaIcon?.querySelector("g")).toHaveAttribute(
-        "stroke-width",
-        "1.5"
+    })
+
+    it("applies agent-colored primary action tokens and expands on multiline input", async () => {
+      renderSendMessage()
+      const frame = document.querySelector<HTMLElement>(".composer-frame")
+      const formBody = document.querySelector<HTMLElement>(
+        ".composer-form-body"
       )
-      expect(sendIcon).toHaveClass("brand-icon")
-      expect(sendIcon).toHaveAttribute("data-v2-utility-icon", "send")
-      expect(sendIcon).toHaveAttribute("data-v2-icon-source", "provided")
-      expect(sendIcon).toHaveAttribute(
-        "data-v2-provided-icon",
-        "send-message-bubble"
+      expect(frame?.style.getPropertyValue("--composer-agent-bg")).toMatch(
+        /^#[0-9A-Fa-f]{6}$/
       )
-      expect(sendIcon).not.toHaveAttribute("data-hugeicon-icon")
-      expect(sendIcon?.querySelector("g")).toHaveAttribute(
-        "stroke-width",
-        "1.5"
+      expect(frame?.style.getPropertyValue("--composer-agent-ink")).toMatch(
+        /^#[0-9A-Fa-f]{6}$/
       )
+      expect(formBody).toHaveAttribute("data-composer-expanded", "false")
+      expect(formBody).toHaveAttribute("data-composer-shape", "compact")
+
+      mockMessage[1]("First line\nSecond line")
+      await waitFor(() => {
+        expect(formBody).toHaveAttribute("data-composer-expanded", "true")
+        expect(formBody).toHaveAttribute("data-composer-shape", "expanded")
+      })
+
+      mockMessage[1]("")
+      await waitFor(() => {
+        expect(formBody).toHaveAttribute("data-composer-expanded", "false")
+        expect(formBody).toHaveAttribute("data-composer-shape", "compact")
+      })
     })
 
     it("opens the V2 composer directly into live context", () => {
@@ -5461,97 +5696,30 @@ describe("SendMessage", () => {
       }
     })
 
-    it.each([false, true])(
-      "shows the Bittensor note beside the model chip only with bittensor_inference on (%s)",
-      (on) => {
-        const originalMatchMedia = window.matchMedia
-        window.matchMedia = vi.fn((query: string) => ({
-          ...originalMatchMedia(query),
-          matches: query === "(min-width: 1024px)",
-        }))
-        bittensorInference.enabled = on
-        try {
-          renderSendMessage()
-          fireEvent.focus(screen.getByTestId("chat-composer-textarea"))
-          flush()
-          const deck = document.querySelector(
-            ".composer-context-deck"
-          ) as HTMLElement
-          const model = within(deck).getByRole("button", {
-            name: "Claude Sonnet 4, reasoning Auto",
-          })
-          const note = within(deck).queryByRole("button", {
-            name: "Bittensor inference",
-          })
-          if (!on) {
-            expect(note).not.toBeInTheDocument()
-            return
-          }
-          expect(note).toBeEnabled()
-          expect(model.nextElementSibling).toBe(note)
-          expect(note).toHaveAttribute(
-            "title",
-            "Bittensor inference providers serve your replies: Chutes, GM, Engy and Instant."
-          )
-        } finally {
-          bittensorInference.enabled = false
-          window.matchMedia = originalMatchMedia
-        }
-      }
-    )
-
-    it("disables the Bittensor note with the model chip while files upload", async () => {
-      // A phone: the context chips stay on the deck, so only the upload
-      // state can disable them.
+    it("shows no Bittensor chip beside the model chip, even with bittensor_inference on", () => {
+      // The composer used to add a "Bittensor" chip while the flag was on;
+      // the backend still routes on the flag, but the composer says nothing.
       const originalMatchMedia = window.matchMedia
       window.matchMedia = vi.fn((query: string) => ({
         ...originalMatchMedia(query),
-        matches: false,
+        matches: query === "(min-width: 1024px)",
       }))
       bittensorInference.enabled = true
-      let finishUpload!: (url: string) => void
-      mockUploadImage.mockImplementation(
-        () =>
-          new Promise<string>((resolve) => {
-            finishUpload = resolve
-          })
-      )
-      mockBeforeSubmit.mockReturnValue("agent-thread-123")
       try {
-        const { container } = renderSendMessage()
+        renderSendMessage()
+        fireEvent.focus(screen.getByTestId("chat-composer-textarea"))
+        flush()
         const deck = document.querySelector(
           ".composer-context-deck"
         ) as HTMLElement
-        const model = () =>
-          within(deck).getByRole("button", {
-            name: "Claude Sonnet 4, reasoning Auto",
-          })
-        const note = () =>
-          within(deck).getByRole("button", { name: "Bittensor inference" })
-        expect(model()).toBeEnabled()
-        expect(note()).toBeEnabled()
-
-        const imageInput = container.querySelector(
-          'input[aria-label="Upload image"]'
-        ) as HTMLInputElement
-        Object.defineProperty(imageInput, "files", {
-          value: createMockFileList([
-            createTestFile("photo.jpg", "image/jpeg"),
-          ]),
-          writable: true,
+        const model = within(deck).getByRole("button", {
+          name: "Claude Sonnet 4, reasoning Auto",
         })
-        fireEvent.input(imageInput)
-        await vi.waitFor(() => expect(mockUploadImage).toHaveBeenCalledOnce())
-
-        // Send waits on the image: the model chip is disabled, and so is
-        // the note beside it.
-        fireEvent.click(screen.getByLabelText("Send message"))
-        await vi.waitFor(() => expect(model()).toBeDisabled())
-        expect(note()).toBeDisabled()
-
-        finishUpload("https://example.com/uploaded-image.png")
-        await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalled())
-        await vi.waitFor(() => expect(note()).toBeEnabled())
+        expect(model).toBeEnabled()
+        expect(
+          within(deck).queryByRole("button", { name: /bittensor/i })
+        ).not.toBeInTheDocument()
+        expect(deck.textContent ?? "").not.toMatch(/bittensor/i)
       } finally {
         bittensorInference.enabled = false
         window.matchMedia = originalMatchMedia
@@ -5842,149 +6010,6 @@ describe("SendMessage", () => {
       }
     )
 
-    it("opens the mobile conversation summary inside the bottom drawer and preserves a focused draft", async () => {
-      const originalMatchMedia = window.matchMedia
-      const originalVisualViewport = Object.getOwnPropertyDescriptor(
-        window,
-        "visualViewport"
-      )
-      const viewport = Object.assign(new EventTarget(), { height: 444 })
-      Object.defineProperty(window, "visualViewport", {
-        configurable: true,
-        value: viewport,
-      })
-      const desktopMedia = Object.assign(new EventTarget(), {
-        matches: false,
-        media: "(min-width: 768px)",
-        onchange: null,
-        addListener: vi.fn(),
-        removeListener: vi.fn(),
-      })
-      window.matchMedia = vi.fn(() => desktopMedia)
-      Object.assign(mockPlatformInfo, { isMobile: true })
-      mockCompactionEntries[1]([
-        {
-          id: 2,
-          createdAt: new Date().toISOString(),
-          foldedPairs: 12,
-          anchorPairID: "pair-12",
-          anchorTimestamp: null,
-          compactedState: {
-            currentObjective: "Book the hotel",
-            knowledgeDiff: "Alfama chosen",
-            activeConstraints: "Budget under 2k",
-            summary: "Hotel shortlist narrowed to two.",
-          },
-        },
-      ])
-      try {
-        renderSendMessage()
-        const deck = document.querySelector(
-          ".composer-context-deck"
-        ) as HTMLElement
-        const textarea = screen.getByTestId("chat-composer-textarea")
-        // A phone shows the summary chip among the context chips at rest
-        // (DITTO-2180), not as a preview of its own.
-        expect(deck).toHaveAttribute("data-layout", "context")
-        expect(
-          within(deck).getByRole("button", { name: "Conversation summary" })
-        ).toBeEnabled()
-        mockMessage[1]("Keep this draft")
-        textarea.focus()
-        flush()
-        expect(deck).toHaveAttribute("data-layout", "context")
-        const trigger = within(deck).getByRole("button", {
-          name: "Conversation summary",
-        })
-        fireEvent.pointerDown(trigger, {
-          button: 0,
-          pointerId: 9,
-          pointerType: "touch",
-          clientX: 100,
-          clientY: 100,
-        })
-        fireEvent.pointerUp(trigger, {
-          button: 0,
-          pointerId: 9,
-          pointerType: "touch",
-          clientX: 100,
-          clientY: 100,
-        })
-        fireEvent.click(trigger, { detail: 1 })
-        expect(deck).toHaveAttribute("data-layout", "summary")
-        const frame = deck.closest<HTMLElement>(".composer-form-body")!
-        // The summary is an overlay above the context chips it opened from;
-        // the flow still names the compaction.
-        expect(frame).toHaveAttribute(
-          "data-v2-composer-flow",
-          "summary-preview"
-        )
-        expect(trigger.closest(".composer-context-panel")).toHaveAttribute(
-          "data-active",
-          "true"
-        )
-        expect(
-          frame.style.getPropertyValue("--app-picker-viewport-height")
-        ).toBe("444px")
-        viewport.height = 380
-        viewport.dispatchEvent(new Event("resize"))
-        expect(
-          frame.style.getPropertyValue("--app-picker-viewport-height")
-        ).toBe("380px")
-        const summary = within(deck).getByRole("region", {
-          name: "Conversation summary",
-        })
-        expect(summary).toHaveTextContent("Book the hotel")
-        expect(screen.queryByRole("dialog")).toBeNull()
-        expect(textarea).toHaveFocus()
-        expect(textarea).toHaveValue("Keep this draft")
-        desktopMedia.matches = true
-        desktopMedia.dispatchEvent(new Event("change"))
-        flush()
-        expect(deck).not.toHaveAttribute("data-layout", "summary")
-        desktopMedia.matches = false
-        desktopMedia.dispatchEvent(new Event("change"))
-        flush()
-        expect(
-          within(deck).getByRole("button", { name: "Conversation summary" })
-        ).toHaveAttribute("aria-expanded", "false")
-        fireEvent.click(
-          within(deck).getByRole("button", { name: "Conversation summary" })
-        )
-        fireEvent.click(within(deck).getByRole("button", { name: "Close" }))
-        expect(deck).toHaveAttribute("data-layout", "context")
-        expect(screen.getByTestId("chat-composer-textarea")).toBe(textarea)
-        expect(textarea).toHaveFocus()
-        viewport.height = 600
-        fireEvent.click(
-          within(deck).getByRole("button", { name: "Conversation summary" })
-        )
-        expect(
-          frame.style.getPropertyValue("--app-picker-viewport-height")
-        ).toBe("600px")
-        const close = within(deck).getByRole("button", { name: "Close" })
-        close.focus()
-        flush()
-        expect(close).toHaveFocus()
-        fireEvent.keyDown(close, { key: "Escape" })
-        await waitFor(() =>
-          expect(
-            within(deck).getByRole("button", { name: "Conversation summary" })
-          ).toHaveFocus()
-        )
-        expect(textarea).toHaveValue("Keep this draft")
-      } finally {
-        window.matchMedia = originalMatchMedia
-        if (originalVisualViewport)
-          Object.defineProperty(
-            window,
-            "visualViewport",
-            originalVisualViewport
-          )
-        else Reflect.deleteProperty(window, "visualViewport")
-      }
-    })
-
     it("ignores dragged or cancelled mobile model touches", () => {
       Object.assign(mockPlatformInfo, { isMobile: true })
       renderSendMessage()
@@ -6129,6 +6154,7 @@ describe("SendMessage", () => {
       mockModelPreferencesIsLoading = true
       mockModelPreferences.mainModel = "google/gemini-3.1-flash-lite-preview"
       mockModelDetailsData = undefined
+      mockMessage[1]("Send while loading")
 
       renderSendMessage()
 
@@ -6143,6 +6169,7 @@ describe("SendMessage", () => {
       mockModelDetailsData = undefined
       mockModelDetailsIsLoading = true
       mockModelDetailsSuspendsOnDataAccess = true
+      mockMessage[1]("Send while details load")
 
       renderSendMessage()
 
@@ -6155,6 +6182,7 @@ describe("SendMessage", () => {
     it("shows a failed selected-model state after model details fail", () => {
       mockModelDetailsData = undefined
       mockModelDetailsIsError = true
+      mockMessage[1]("Send despite failed model details")
 
       renderSendMessage()
 
@@ -6362,11 +6390,83 @@ describe("SendMessage", () => {
   // Placeholder States
   // --------------------------------------------------------------------------
   describe("placeholder states", () => {
-    it("shows 'Ditto is typing...' when waiting for response", () => {
+    it("shows 'Ditto is typing...' and a single Stop button (no Interrupt button or copy) when waiting with an empty composer", () => {
       mockIsWaitingForResponse[1](true)
       renderSendMessage()
       const textarea = screen.getByTestId("chat-composer-textarea")
       expect(textarea).toHaveAttribute("placeholder", "Ditto is typing...")
+      expect(
+        screen.queryByTestId("composer-interrupt-cue")
+      ).not.toBeInTheDocument()
+      expect(screen.queryByText(/interrupt/i)).not.toBeInTheDocument()
+      expect(screen.getAllByLabelText("Stop generation")).toHaveLength(1)
+      expect(screen.queryByLabelText("Send message")).not.toBeInTheDocument()
+      expect(
+        screen.queryByLabelText("Interrupt and redirect")
+      ).not.toBeInTheDocument()
+    })
+
+    it("switches from Stop to a single icon-only Send button when typing while busy, with no separate Stop or Interrupt copy", async () => {
+      mockCommandProtocolEnabled[1](true)
+      mockMessage[1]("Pending prompt")
+      const pendingAck = createDeferred<unknown>()
+      mockSocketExecuteCommand.mockReturnValueOnce(pendingAck.promise)
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await waitFor(() =>
+        expect(mockSocketExecuteCommand).toHaveBeenCalledOnce()
+      )
+      await waitFor(() =>
+        expect(document.querySelector(".composer-send-slot")).toHaveAttribute(
+          "data-composer-turn",
+          "submitting"
+        )
+      )
+
+      const textarea = screen.getByTestId("chat-composer-textarea")
+      expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
+      expect(
+        screen.queryByTestId("composer-interrupt-cue")
+      ).not.toBeInTheDocument()
+      expect(screen.getAllByLabelText("Stop generation")).toHaveLength(1)
+
+      fireEvent.input(textarea, { target: { value: "Draft while submitting" } })
+      await waitFor(() =>
+        expect(screen.getByLabelText("Send message")).toBeInTheDocument()
+      )
+      expect(screen.queryByLabelText("Stop generation")).not.toBeInTheDocument()
+      expect(
+        screen.queryByLabelText("Interrupt and redirect")
+      ).not.toBeInTheDocument()
+      expect(screen.getByLabelText("Send message").textContent?.trim()).toBe("")
+
+      pendingAck.resolve({
+        type: "command.ack",
+        data: {
+          turnID: "turn-1",
+          messageID: "turn-1",
+          disposition: "starting",
+        },
+      })
+    })
+
+    it("shows 'Ditto is typing...' with no Interrupt cue in read-only workspaces", () => {
+      Object.assign(mockActiveGraph.state, {
+        alias: "company-space",
+        kgID: "app_company_original-owner",
+        status: "resolved",
+        label: "Company Space",
+        canWrite: false,
+        ready: true,
+      })
+      mockIsWaitingForResponse[1](true)
+      renderSendMessage()
+      const textarea = screen.getByTestId("chat-composer-textarea")
+      expect(textarea).toHaveAttribute("placeholder", "Ditto is typing...")
+      expect(
+        screen.queryByTestId("composer-interrupt-cue")
+      ).not.toBeInTheDocument()
     })
 
     it("keeps the composer prompt visible when auth is loading", () => {
@@ -6380,6 +6480,9 @@ describe("SendMessage", () => {
       renderSendMessage()
       const textarea = screen.getByTestId("chat-composer-textarea")
       expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
+      expect(
+        screen.queryByTestId("composer-interrupt-cue")
+      ).not.toBeInTheDocument()
     })
   })
 
@@ -6721,6 +6824,7 @@ describe("SendMessage", () => {
     })
 
     it("does not submit when message is empty and no attachments", async () => {
+      mockHasAudioInput[1](false)
       mockMessage[1]("")
       renderSendMessage()
 
@@ -8333,15 +8437,17 @@ describe("SendMessage", () => {
       expect(screen.queryByRole("status")).not.toBeInTheDocument()
     })
 
-    it("preserves a follow-up and its attachments when cancellation is rejected", async () => {
-      mockCancelPrompt.mockResolvedValue(false)
+    it("preserves a follow-up and its attachments typed while cancellation is rejected", async () => {
+      const stopResult = createDeferred<boolean>()
+      mockCancelPrompt.mockImplementationOnce(() => stopResult.promise)
       mockIsWaitingForResponse[1](true)
       mockIsThreadWaiting.mockReturnValue(true)
+      renderSendMessage()
+      fireEvent.click(screen.getByLabelText("Stop generation"))
       const file = createTestFile("follow-up.pdf", "application/pdf")
       mockMessage[1]("Keep this follow-up")
       mockDocuments[1]([file])
-      renderSendMessage()
-      fireEvent.click(screen.getByLabelText("Stop generation"))
+      stopResult.resolve(false)
       await waitFor(() =>
         expect(toast.error).toHaveBeenCalledWith(
           expect.stringContaining("Couldn't confirm cancellation")
@@ -8351,7 +8457,12 @@ describe("SendMessage", () => {
       expect(mockDocuments[0]()).toEqual([file])
       expect(mockIsWaitingForResponse[0]()).toBe(true)
       expect(mockRollbackOptimisticMessage).not.toHaveBeenCalled()
-      expect(screen.getByLabelText("Cancellation unconfirmed")).toBeDisabled()
+      // Clearing the draft surfaces the unconfirmed Stop state again.
+      mockMessage[1]("")
+      mockDocuments[1]([])
+      await waitFor(() =>
+        expect(screen.getByLabelText("Cancellation unconfirmed")).toBeDisabled()
+      )
     })
 
     it("finalizes partial output on a terminal SSE cancellation instead of deleting it", async () => {
@@ -8400,20 +8511,47 @@ describe("SendMessage", () => {
   })
 
   // --------------------------------------------------------------------------
-  // Auto-queue follow-ups (FE-3)
+  // Auto-steer follow-ups (FE-3)
   // --------------------------------------------------------------------------
   describe("auto-queue follow-ups", () => {
+    const mockSteerTurnSubmitAck = (
+      agentID = "main",
+      disposition: "starting" | "steering" = "steering"
+    ) => {
+      mockSocketExecuteCommand.mockImplementationOnce(
+        async (command: { payload: Record<string, unknown> }) => ({
+          type: "command.ack",
+          data: {
+            turnID: "turn-steer-ack",
+            messageID: "turn-steer-ack",
+            disposition,
+            revision: 1,
+            message: queueRow({
+              id: "turn-steer-ack",
+              messageID: "turn-steer-ack",
+              clientMessageID: command.payload.clientMessageID,
+              agentID,
+              content: String(command.payload.content ?? ""),
+              metadata:
+                disposition === "steering" ? { steer: true } : undefined,
+            }),
+          },
+        })
+      )
+    }
+
     it.each(["account", "principal", "lifecycle", "thread", "graph"])(
-      "does not upload queued attachments after %s changes during consent",
+      "does not upload follow-up attachments after %s changes during consent",
       async (change) => {
         const consent = createDeferred<boolean>()
+        mockCommandProtocolEnabled[1](true)
         mockEnsureAIDataConsent.mockImplementationOnce(() => consent.promise)
         mockIsThreadWaiting.mockReturnValue(true)
         mockMessage[1]("Original queued prompt")
         mockImages[1]([createTestFile("original.png", "image/png")])
         mockDocuments[1]([createTestFile("original.pdf", "application/pdf")])
         renderSendMessage()
-        fireEvent.click(screen.getByLabelText("Queue message"))
+        fireEvent.click(screen.getByLabelText("Send message"))
         await waitFor(() =>
           expect(mockEnsureAIDataConsent).toHaveBeenCalledOnce()
         )
@@ -8435,7 +8573,7 @@ describe("SendMessage", () => {
         await consent.promise
         await new Promise((done) => setTimeout(done, 0))
         // Files upload when attached (DITTO-835), under the account that
-        // attached them. Nothing is uploaded for the queued turn in the
+        // attached them. Nothing is uploaded for the follow-up turn in the
         // replacement scope, and nothing is sent.
         const uploadCalls = [
           ...mockUploadImage.mock.calls,
@@ -8445,6 +8583,7 @@ describe("SendMessage", () => {
           if (!file.name.startsWith("original")) continue
           expect(rest.at(-1)?.user?.uid).toBe("test-user-123")
         }
+        expect(mockSocketExecuteCommand).not.toHaveBeenCalled()
         expect(mockSocketEnqueue).not.toHaveBeenCalled()
         expect(mockMessage[0]()).toBe("Current scope draft")
         expect(mockDocuments[0]()).toEqual([currentFile])
@@ -8452,23 +8591,25 @@ describe("SendMessage", () => {
     )
 
     it.each([false, true])(
-      "pins every upload lane to the captured user (queued=%s)",
-      async (queued) => {
+      "pins every upload lane to the captured user (command=%s)",
+      async (useCommands) => {
         const image = createTestFile("photo.png", "image/png")
         const document = createTestFile("brief.pdf", "application/pdf")
         const audio = createTestFile("voice.mp3", "audio/mpeg")
         const capturedUser = mockAuthUser[0]()
-        mockIsThreadWaiting.mockReturnValue(queued)
+        mockCommandProtocolEnabled[1](useCommands)
+        if (useCommands) mockSteerTurnSubmitAck()
+        mockIsThreadWaiting.mockReturnValue(useCommands)
         mockMessage[1]("Inspect these files")
         mockImages[1]([image])
         mockDocuments[1]([document])
         mockAudios[1]([audio])
         renderSendMessage()
-        fireEvent.click(
-          screen.getByLabelText(queued ? "Queue message" : "Send message")
-        )
+        fireEvent.click(screen.getByLabelText("Send message"))
         await waitFor(() =>
-          expect(queued ? mockSocketEnqueue : mockPrompt).toHaveBeenCalled()
+          expect(
+            useCommands ? mockSocketExecuteCommand : mockPrompt
+          ).toHaveBeenCalled()
         )
         // Started on attach and reused by the send: one upload per file.
         expect(mockUploadImage).toHaveBeenCalledOnce()
@@ -8508,24 +8649,31 @@ describe("SendMessage", () => {
       ...over,
     })
 
-    it("keeps Stop beside a visibly labelled Queue action while streaming with a follow-up", () => {
+    it("replaces Stop with a single icon-only Send action while streaming with a follow-up (no separate Stop, Interrupt, or Queue)", () => {
       mockIsThreadWaiting.mockReturnValue(true)
       mockMessage[1]("follow up")
       renderSendMessage()
 
-      const queue = screen.getByLabelText("Queue message")
-      const stop = screen.getByLabelText("Stop generation")
-      expect(queue).toBeEnabled()
-      expect(within(queue).getByText("Queue")).toBeVisible()
-      expect(stop).toBeEnabled()
-      expect(stop).not.toBe(queue)
+      const send = screen.getByLabelText("Send message")
+      expect(send).toBeEnabled()
+      expect(send.textContent?.trim()).toBe("")
+      expect(within(send).queryByText(/interrupt/i)).not.toBeInTheDocument()
+      expect(within(send).queryByText("Queue")).not.toBeInTheDocument()
+      expect(
+        screen.queryByTestId("composer-interrupt-cue")
+      ).not.toBeInTheDocument()
+      expect(screen.queryByLabelText("Stop generation")).not.toBeInTheDocument()
+      expect(
+        screen.queryByLabelText("Interrupt and redirect")
+      ).not.toBeInTheDocument()
       expect(screen.getByTestId("chat-composer-textarea")).toHaveAttribute(
         "placeholder",
-        "Queue a follow-up..."
+        "Message Ditto"
       )
+      expect(screen.queryByTestId("chat-queue-panel")).not.toBeInTheDocument()
     })
 
-    it("exposes queue controls for a writable company workspace", () => {
+    it("keeps Send enabled for a writable company workspace while streaming", () => {
       Object.assign(mockActiveGraph.state, {
         alias: "company-space",
         kgID: "app_company_original-owner",
@@ -8539,12 +8687,13 @@ describe("SendMessage", () => {
       mockMessage[1]("must not shadow into main")
       renderSendMessage()
 
-      expect(screen.getByLabelText("Queue message")).toBeInTheDocument()
+      expect(screen.getByLabelText("Send message")).toBeEnabled()
+      expect(screen.queryByLabelText("Stop generation")).not.toBeInTheDocument()
       expect(mockSocketEnqueue).not.toHaveBeenCalled()
       expect(mockPrompt).not.toHaveBeenCalled()
     })
 
-    it("fails queue controls closed for a company viewer", () => {
+    it("fails composer writes closed for a company viewer", () => {
       Object.assign(mockActiveGraph.state, {
         alias: "company-space",
         kgID: "app_company_original-owner",
@@ -8558,12 +8707,10 @@ describe("SendMessage", () => {
       mockMessage[1]("must remain read only")
       renderSendMessage()
 
-      expect(screen.queryByLabelText("Queue message")).not.toBeInTheDocument()
+      expect(screen.queryByLabelText("Send message")).not.toBeInTheDocument()
       expect(
         screen.getByTestId("composer-workspace-context")
-      ).toHaveTextContent(
-        "Queue controls require edit access to this workspace"
-      )
+      ).toHaveTextContent("Read-only workspace")
     })
 
     it("captures Fast tools on queued text turns for the submitting account and workspace", () => {
@@ -8761,7 +8908,7 @@ describe("SendMessage", () => {
         writable: true,
       })
       fireEvent.input(documentInput)
-      fireEvent.click(screen.getByLabelText("Queue message"))
+      fireEvent.click(screen.getByLabelText("Send message"))
       await vi.waitFor(() => expect(mockUploadFile).toHaveBeenCalledOnce())
 
       mockActiveThreadId[1]("thread-b")
@@ -8781,12 +8928,12 @@ describe("SendMessage", () => {
       expect(mockDocuments[0]()).toContain(file)
     })
 
-    it("shows Stop (not Queue) when streaming with an empty composer", () => {
+    it("shows Stop (not Send) when streaming with an empty composer", () => {
       mockIsThreadWaiting.mockReturnValue(true)
       renderSendMessage()
 
       expect(screen.getAllByLabelText("Stop generation")).toHaveLength(1)
-      expect(screen.queryByLabelText("Queue message")).not.toBeInTheDocument()
+      expect(screen.queryByLabelText("Send message")).not.toBeInTheDocument()
     })
 
     it.each([
@@ -8803,92 +8950,134 @@ describe("SendMessage", () => {
         () => mockAudios[1]([createTestFile("follow-up.mp3", "audio/mpeg")]),
       ],
     ] as const)(
-      "shows separate Stop and Queue for an attachment-only %s draft",
+      "replaces Stop with a single icon-only Send button for an attachment-only %s draft",
       (_kind, attach) => {
         mockIsThreadWaiting.mockReturnValue(true)
         attach()
         renderSendMessage()
 
-        expect(screen.getAllByLabelText("Stop generation")).toHaveLength(1)
-        const queue = screen.getByLabelText("Queue message")
-        expect(queue).toBeEnabled()
-        expect(within(queue).getByText("Queue")).toBeVisible()
-        expect(queue.closest(".composer-send-slot")).toHaveAttribute(
+        expect(
+          screen.queryByLabelText("Stop generation")
+        ).not.toBeInTheDocument()
+        const send = screen.getByLabelText("Send message")
+        expect(send).toBeEnabled()
+        expect(send.textContent?.trim()).toBe("")
+        expect(within(send).queryByText(/interrupt/i)).not.toBeInTheDocument()
+        expect(within(send).queryByText("Queue")).not.toBeInTheDocument()
+        expect(send.closest(".composer-send-slot")).toHaveAttribute(
           "data-composer-mode",
-          "queue"
+          "ready"
         )
       }
     )
 
-    it("queues an attachment-only follow-up instead of stopping the active response", async () => {
+    it("submits an attachment-only follow-up via turn.submit instead of stopping the active response", async () => {
+      mockCommandProtocolEnabled[1](true)
+      mockSteerTurnSubmitAck()
       mockIsThreadWaiting.mockReturnValue(true)
       mockDocuments[1]([createTestFile("follow-up.pdf", "application/pdf")])
       renderSendMessage()
 
-      fireEvent.click(screen.getByLabelText("Queue message"))
+      fireEvent.click(screen.getByLabelText("Send message"))
 
-      await waitFor(() => expect(mockSocketEnqueue).toHaveBeenCalledOnce())
+      await waitFor(() =>
+        expect(mockSocketExecuteCommand).toHaveBeenCalledOnce()
+      )
       expect(mockUploadFile).toHaveBeenCalledOnce()
       expect(mockCancelPrompt).not.toHaveBeenCalled()
       expect(mockPrompt).not.toHaveBeenCalled()
     })
 
-    it("enqueues over the socket instead of prompting while streaming", async () => {
+    it("submits via turn.submit while streaming without a queue toast and renders in the chat feed", async () => {
+      mockCommandProtocolEnabled[1](true)
+      mockActiveThreadId[1]("thread-followup")
+      mockSteerTurnSubmitAck("thread-followup")
       mockIsThreadWaiting.mockReturnValue(true)
       mockMessage[1]("queued follow-up")
       renderSendMessage()
 
-      fireEvent.click(screen.getByLabelText("Queue message"))
+      fireEvent.click(screen.getByLabelText("Send message"))
 
       await vi.waitFor(() => {
-        expect(mockSocketEnqueue).toHaveBeenCalled()
+        expect(mockSocketExecuteCommand).toHaveBeenCalledOnce()
       })
-      const [, input] = mockSocketEnqueue.mock.calls[0] as [
-        unknown,
-        { content: string; metadata: { input: unknown[] } },
+      const [command] = mockSocketExecuteCommand.mock.calls[0] as [
+        {
+          name: string
+          payload: { content: string; metadata: { input: unknown[] } }
+        },
       ]
-      expect(input.content).toBe("queued follow-up")
-      expect(input.metadata.input).toEqual([
+      expect(command.name).toBe("turn.submit")
+      expect(command.payload.content).toBe("queued follow-up")
+      expect(command.payload.metadata.input).toEqual([
         { type: "text", content: "queued follow-up" },
       ])
-      expect(input.metadata).not.toHaveProperty("skipMemories")
+      expect(command.payload.metadata).not.toHaveProperty("skipMemories")
       expect(mockPrompt).not.toHaveBeenCalled()
       expect(mockSetMessage).toHaveBeenCalledWith("")
-      // The SUCCESS toast waits for the server ack (the enqueue `message` echo).
-      await vi.waitFor(() => {
-        expect(toast.success).toHaveBeenCalledWith("Queued for this agent")
-      })
+      expect(mockAddCommandMessage).toHaveBeenCalledWith(
+        [{ type: "text", content: "queued follow-up" }],
+        "thread-followup",
+        "turn-steer-ack",
+        { codeTask: false },
+        expect.any(String)
+      )
+      expect(toast.success).not.toHaveBeenCalled()
     })
 
-    it("queues when the visible agent has an active conversation stream slot", async () => {
+    it("submits via turn.submit when the visible agent has an active conversation stream slot", async () => {
+      mockCommandProtocolEnabled[1](true)
+      mockSteerTurnSubmitAck()
       mockStreamingSessionId[1]("main")
       mockMessage[1]("stream-slot follow-up")
       renderSendMessage()
 
-      expect(screen.getByLabelText("Queue message")).toBeInTheDocument()
-      fireEvent.click(screen.getByLabelText("Queue message"))
+      expect(screen.getByLabelText("Send message")).toBeInTheDocument()
+      fireEvent.click(screen.getByLabelText("Send message"))
 
       await waitFor(() => {
-        expect(mockSocketEnqueue).toHaveBeenCalled()
+        expect(mockSocketExecuteCommand).toHaveBeenCalledOnce()
       })
       expect(mockPrompt).not.toHaveBeenCalled()
     })
 
-    it("queues for an idle visible agent while another agent has a concrete stream slot", async () => {
+    it("submits via turn.submit for an idle visible agent while another agent has a concrete stream slot", async () => {
+      mockCommandProtocolEnabled[1](true)
+      mockSteerTurnSubmitAck("agent-b", "starting")
       mockActiveThreadId[1]("agent-b")
       mockStreamingSessionId[1]("main")
       mockMessage[1]("queue behind main")
       renderSendMessage()
 
       expect(screen.queryByLabelText("Stop generation")).not.toBeInTheDocument()
-      expect(screen.getByLabelText("Queue message")).toBeInTheDocument()
-      fireEvent.click(screen.getByLabelText("Queue message"))
+      expect(screen.getByLabelText("Send message")).toBeInTheDocument()
+      fireEvent.click(screen.getByLabelText("Send message"))
 
       await waitFor(() => {
-        expect(mockSocketEnqueue).toHaveBeenCalled()
+        expect(mockSocketExecuteCommand).toHaveBeenCalledOnce()
       })
       expect(mockPrompt).not.toHaveBeenCalled()
-      expect(mockSocketEnqueue.mock.calls[0]?.[0]).toContain("agent-b")
+      expect(mockSocketExecuteCommand).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: "turn.submit",
+          target: expect.objectContaining({ threadID: "agent-b" }),
+        })
+      )
+    })
+
+    it("sends busy legacy follow-ups directly through /prompt instead of stranding them in a clientless queue", async () => {
+      mockCommandProtocolEnabled[1](false)
+      mockIsThreadWaiting.mockReturnValue(true)
+      mockMessage[1]("legacy busy follow-up")
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Send message"))
+
+      await waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalledTimes(1)
+      })
+      expect(mockSocketEnqueue).not.toHaveBeenCalled()
+      expect(mockEnqueueChatMessageREST).not.toHaveBeenCalled()
     })
 
     it("sends normally for an idle visible agent while another agent has a waiting flag", async () => {
@@ -8944,117 +9133,6 @@ describe("SendMessage", () => {
       )
     })
 
-    describe("a teammate's queued turn in a shared chat (DITTO-944)", () => {
-      const companySpace = (canAdminister: boolean) =>
-        Object.assign(mockActiveGraph.state, {
-          alias: "company-space",
-          kgID: "app_company_owner",
-          status: "resolved",
-          label: "Company Space",
-          canWrite: true,
-          canAdminister,
-          ready: true,
-        })
-      const rows = () => [
-        queueRow({ authorUID: "test-user-123", content: "mine" }),
-        queueRow({
-          id: "row-2",
-          messageID: "row-2",
-          clientMessageID: "cm-2",
-          sequence: 2,
-          authorUID: "teammate-uid",
-          content: "theirs",
-        }),
-      ]
-
-      it("offers a member no controls on a teammate's row, and all on their own", () => {
-        companySpace(false)
-        mockChatQueueState = { agentID: "main", items: rows() }
-        renderSendMessage()
-
-        expect(screen.getAllByLabelText("Edit queued message")).toHaveLength(1)
-        expect(screen.getAllByLabelText("Cancel queued message")).toHaveLength(
-          1
-        )
-        expect(screen.getAllByLabelText("Run this message now")).toHaveLength(1)
-      })
-
-      it("lets a graph admin move or cancel a teammate's row but never edit it", () => {
-        companySpace(true)
-        mockChatQueueState = { agentID: "main", items: rows() }
-        renderSendMessage()
-
-        expect(screen.getAllByLabelText("Edit queued message")).toHaveLength(1)
-        expect(screen.getAllByLabelText("Cancel queued message")).toHaveLength(
-          2
-        )
-        expect(screen.getAllByLabelText("Run this message now")).toHaveLength(2)
-      })
-    })
-
-    it("keeps a queued message's memory reference when the row is run", async () => {
-      const token = "@memory:Ab3xYz9K2m"
-      const content = `what did ${token} say?`
-      mockChatQueueState = {
-        agentID: "main",
-        items: [
-          queueRow({
-            content,
-            metadata: {
-              input: [{ type: "text", content }],
-              contextMentions: [
-                { type: "memory", id: "Ab3xYz9K2m", token },
-                { type: "unknown_kind", id: "x", token: "@x" },
-              ],
-            },
-          }),
-        ],
-      }
-      renderSendMessage()
-
-      fireEvent.click(screen.getByLabelText("Run this message now"))
-
-      await waitFor(() => {
-        expect(mockPrompt).toHaveBeenCalledTimes(1)
-      })
-      expect(mockPrompt.mock.calls[0]?.[0]).toMatchObject({
-        contextMentions: [{ type: "memory", id: "Ab3xYz9K2m", token }],
-      })
-    })
-
-    it("does not let a local main queued run force an idle visible agent into queue mode", async () => {
-      mockChatQueueState = {
-        agentID: "main",
-        items: [queueRow()],
-      }
-      renderSendMessage()
-
-      fireEvent.click(screen.getByLabelText("Run this message now"))
-
-      await waitFor(() => {
-        expect(mockPrompt).toHaveBeenCalledTimes(1)
-      })
-
-      mockActiveThreadId[1]("agent-b")
-      mockMessage[1]("agent direct after main")
-
-      await waitFor(() => {
-        expect(screen.getByLabelText("Send message")).toBeInTheDocument()
-      })
-      fireEvent.click(screen.getByLabelText("Send message"))
-
-      await waitFor(() => {
-        expect(mockPrompt).toHaveBeenCalledTimes(2)
-      })
-      expect(mockSocketEnqueue).not.toHaveBeenCalled()
-      expect(mockPrompt.mock.calls[1]?.[0]).toEqual(
-        expect.objectContaining({
-          sessionId: "agent-b",
-          input: [{ type: "text", content: "agent direct after main" }],
-        })
-      )
-    })
-
     it("sends normally from main when only the legacy global busy flag is stale", async () => {
       mockIsWaitingForResponse[1](true)
       mockMessage[1]("main direct send")
@@ -9094,7 +9172,7 @@ describe("SendMessage", () => {
       )
     })
 
-    it("returns to normal send when stream.done clears a latched thread waiting flag", async () => {
+    it("returns to idle and normal send when stream.done clears a latched thread waiting flag without prompt.status(false)", async () => {
       mockSocketStatus[1]("open")
       renderSendMessage()
 
@@ -9106,10 +9184,20 @@ describe("SendMessage", () => {
           sessionID: "main",
         },
       })
+      await waitFor(() => {
+        expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+      })
       mockMessage[1]("after terminal frame")
 
       await waitFor(() => {
-        expect(screen.getByLabelText("Queue message")).toBeInTheDocument()
+        expect(
+          screen.queryByLabelText("Stop generation")
+        ).not.toBeInTheDocument()
+        expect(screen.getByLabelText("Send message")).toBeInTheDocument()
+        expect(document.querySelector(".composer-send-slot")).toHaveAttribute(
+          "data-composer-turn",
+          "waiting"
+        )
       })
 
       emitSocketEvent({
@@ -9118,7 +9206,17 @@ describe("SendMessage", () => {
       })
 
       await waitFor(() => {
-        expect(screen.getByLabelText("Send message")).toBeInTheDocument()
+        expect(mockSetThreadWaiting).toHaveBeenCalledWith(
+          "main",
+          false,
+          undefined,
+          ""
+        )
+        expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(false)
+        expect(document.querySelector(".composer-send-slot")).toHaveAttribute(
+          "data-composer-turn",
+          "idle"
+        )
       })
       fireEvent.click(screen.getByLabelText("Send message"))
 
@@ -9132,6 +9230,386 @@ describe("SendMessage", () => {
           input: [{ type: "text", content: "after terminal frame" }],
         })
       )
+    })
+
+    it("does not stick an idle chat in Stop state when another thread finishes via prompt.status(false)", async () => {
+      mockSocketStatus[1]("open")
+      mockCommandProtocolEnabled[1](true)
+      mockActiveThreadId[1]("thread-a")
+      mockThreadWaiting[1]({ "thread-a": true })
+      mockIsWaitingForResponse[1](true)
+      renderSendMessage()
+
+      // User switches to an idle thread before thread-a finishes.
+      mockActiveThreadId[1]("thread-b")
+      await waitFor(() => {
+        expect(document.querySelector(".composer-send-slot")).toHaveAttribute(
+          "data-composer-turn",
+          "idle"
+        )
+      })
+
+      // thread-a finishes while user is viewing thread-b.
+      emitSocketEvent({
+        type: "prompt.status",
+        data: {
+          isStreaming: false,
+          authorUID: "test-user-123",
+          sessionID: "thread-a",
+        },
+      })
+
+      await waitFor(() => {
+        expect(mockSetThreadWaiting).toHaveBeenCalledWith(
+          "thread-a",
+          false,
+          undefined,
+          ""
+        )
+        expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(false)
+      })
+      expect(document.querySelector(".composer-send-slot")).toHaveAttribute(
+        "data-composer-turn",
+        "idle"
+      )
+      expect(screen.queryByLabelText("Stop generation")).not.toBeInTheDocument()
+
+      // Switching back to thread-a also sees an idle composer (no Stop).
+      mockActiveThreadId[1]("thread-a")
+      await waitFor(() => {
+        expect(document.querySelector(".composer-send-slot")).toHaveAttribute(
+          "data-composer-turn",
+          "idle"
+        )
+      })
+      expect(screen.queryByLabelText("Stop generation")).not.toBeInTheDocument()
+    })
+
+    it("clears stuck busy/Stop state when a durable terminal queue message arrives without stream.done or prompt.status(false)", async () => {
+      mockSocketStatus[1]("open")
+      mockCommandProtocolEnabled[1](true)
+      mockThreadWaiting[1]({ main: true })
+      mockIsWaitingForResponse[1](true)
+      mockChatQueueState = {
+        agentID: "main",
+        items: [
+          queueRow({
+            id: "turn-done-1",
+            messageID: "turn-done-1",
+            status: "running",
+          }),
+        ],
+      }
+      renderSendMessage()
+
+      await waitFor(() => {
+        expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+      })
+
+      // stream.done and prompt.status(false) were dropped; only the durable
+      // completed queue row arrives.
+      emitSocketEvent({
+        type: "message",
+        id: "turn-done-1",
+        messageID: "turn-done-1",
+        turnID: "turn-done-1",
+        agentID: "main",
+        threadID: "main",
+        status: "completed",
+      })
+
+      await waitFor(() => {
+        expect(mockSetThreadWaiting).toHaveBeenCalledWith(
+          "main",
+          false,
+          undefined,
+          ""
+        )
+        expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(false)
+        expect(document.querySelector(".composer-send-slot")).toHaveAttribute(
+          "data-composer-turn",
+          "idle"
+        )
+      })
+      expect(screen.queryByLabelText("Stop generation")).not.toBeInTheDocument()
+    })
+
+    it("keeps busy state when an older turn's terminal queue message arrives while a newer row is running", async () => {
+      mockSocketStatus[1]("open")
+      mockCommandProtocolEnabled[1](true)
+      mockThreadWaiting[1]({ main: true })
+      mockIsWaitingForResponse[1](true)
+      mockChatQueueState = {
+        agentID: "main",
+        items: [
+          queueRow({
+            id: "turn-newer",
+            messageID: "turn-newer",
+            status: "running",
+          }),
+        ],
+      }
+      renderSendMessage()
+
+      await waitFor(() => {
+        expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+      })
+
+      emitSocketEvent({
+        type: "message",
+        id: "turn-older",
+        messageID: "turn-older",
+        turnID: "turn-older",
+        agentID: "main",
+        threadID: "main",
+        status: "completed",
+      })
+
+      expect(mockSetThreadWaiting).not.toHaveBeenCalledWith(
+        "main",
+        false,
+        undefined,
+        ""
+      )
+      expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+    })
+
+    it("clears stale global waiting state when another author's off-thread prompt.status(false) ends the last waiting thread", async () => {
+      mockSocketStatus[1]("open")
+      mockCommandProtocolEnabled[1](true)
+      mockActiveThreadId[1]("thread-b")
+      mockThreadWaiting[1]({ "thread-a": true })
+      mockIsWaitingForResponse[1](true)
+      renderSendMessage()
+
+      emitSocketEvent({
+        type: "prompt.status",
+        data: {
+          isStreaming: false,
+          authorUID: "other-member-uid",
+          sessionID: "thread-a",
+        },
+      })
+
+      await waitFor(() => {
+        expect(mockSetThreadWaiting).toHaveBeenCalledWith(
+          "thread-a",
+          false,
+          undefined,
+          ""
+        )
+        expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(false)
+      })
+      expect(document.querySelector(".composer-send-slot")).toHaveAttribute(
+        "data-composer-turn",
+        "idle"
+      )
+      expect(screen.queryByLabelText("Stop generation")).not.toBeInTheDocument()
+    })
+
+    it("preserves waiting state for an uncached background thread on terminal queue message and clears it when cached empty", async () => {
+      mockSocketStatus[1]("open")
+      mockCommandProtocolEnabled[1](true)
+      mockActiveThreadId[1]("main")
+      mockThreadWaiting[1]({ "bg-thread": true })
+      mockIsWaitingForResponse[1](true)
+      mockQueryClient.getQueryData.mockReturnValue(undefined)
+      renderSendMessage()
+
+      // Background thread queue is uncached -> unknown, so do not clear.
+      emitSocketEvent({
+        type: "message",
+        id: "bg-turn-1",
+        messageID: "bg-turn-1",
+        turnID: "bg-turn-1",
+        agentID: "bg-thread",
+        threadID: "bg-thread",
+        status: "completed",
+      })
+
+      expect(mockSetThreadWaiting).not.toHaveBeenCalledWith(
+        "bg-thread",
+        false,
+        undefined,
+        ""
+      )
+      expect(mockThreadWaiting[0]()["bg-thread"]).toBe(true)
+
+      // Once the background queue is cached with only that row, terminal event clears it.
+      mockQueryClient.getQueryData.mockReturnValue({
+        agentID: "bg-thread",
+        items: [
+          queueRow({
+            id: "bg-turn-1",
+            messageID: "bg-turn-1",
+            status: "running",
+          }),
+        ],
+      })
+      emitSocketEvent({
+        type: "message",
+        id: "bg-turn-1",
+        messageID: "bg-turn-1",
+        turnID: "bg-turn-1",
+        agentID: "bg-thread",
+        threadID: "bg-thread",
+        status: "completed",
+      })
+
+      await waitFor(() => {
+        expect(mockSetThreadWaiting).toHaveBeenCalledWith(
+          "bg-thread",
+          false,
+          undefined,
+          ""
+        )
+        expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(false)
+      })
+    })
+
+    it("clears stale busy/Stop state on reconnect resume.miss when no stream or running row holds the thread", async () => {
+      mockSocketStatus[1]("open")
+      mockCommandProtocolEnabled[1](true)
+      mockThreadWaiting[1]({ main: true })
+      mockIsWaitingForResponse[1](true)
+      renderSendMessage()
+
+      await waitFor(() => {
+        expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+      })
+
+      emitSocketEvent({
+        type: "resume.miss",
+        topic: "thread:test-user-123\x00main",
+        threadID: "main",
+      })
+
+      await waitFor(() => {
+        expect(mockSetThreadWaiting).toHaveBeenCalledWith(
+          "main",
+          false,
+          undefined,
+          ""
+        )
+        expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(false)
+        expect(document.querySelector(".composer-send-slot")).toHaveAttribute(
+          "data-composer-turn",
+          "idle"
+        )
+      })
+      expect(screen.queryByLabelText("Stop generation")).not.toBeInTheDocument()
+    })
+
+    it("keeps composer busy on sync.required until getStreamStatus confirms idle, and stays busy if still streaming", async () => {
+      mockSocketStatus[1]("open")
+      mockCommandProtocolEnabled[1](true)
+      mockThreadWaiting[1]({ main: true })
+      mockIsWaitingForResponse[1](true)
+      const firstStatus = createDeferred<{ isStreaming: boolean }>()
+      const secondStatus = createDeferred<{ isStreaming: boolean }>()
+      mockGetStreamStatus
+        .mockReturnValueOnce(firstStatus.promise)
+        .mockReturnValueOnce(secondStatus.promise)
+      renderSendMessage()
+
+      await waitFor(() => {
+        expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+      })
+
+      // First sync.required: composer must stay busy while status check is pending.
+      emitSocketEvent({
+        type: "sync.required",
+        topic: "thread:test-user-123\x00main",
+        threadID: "main",
+      })
+
+      expect(mockGetStreamStatus).toHaveBeenCalledWith("test-user-123", {
+        sessionId: "main",
+        kgID: "",
+      })
+      expect(mockSetThreadWaiting).not.toHaveBeenCalledWith(
+        "main",
+        false,
+        undefined,
+        ""
+      )
+      expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+
+      // Server confirms stream is still running -> stay busy.
+      firstStatus.resolve({ isStreaming: true })
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(mockSetThreadWaiting).not.toHaveBeenCalledWith(
+        "main",
+        false,
+        undefined,
+        ""
+      )
+      expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+
+      // Next sync.required after the turn finished while disconnected -> clears once server confirms idle.
+      emitSocketEvent({
+        type: "sync.required",
+        topic: "thread:test-user-123\x00main",
+        threadID: "main",
+      })
+      expect(mockGetStreamStatus).toHaveBeenCalledTimes(2)
+      secondStatus.resolve({ isStreaming: false })
+
+      await waitFor(() => {
+        expect(mockSetThreadWaiting).toHaveBeenCalledWith(
+          "main",
+          false,
+          undefined,
+          ""
+        )
+        expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(false)
+        expect(document.querySelector(".composer-send-slot")).toHaveAttribute(
+          "data-composer-turn",
+          "idle"
+        )
+      })
+      expect(screen.queryByLabelText("Stop generation")).not.toBeInTheDocument()
+    })
+
+    it("ignores a stale sync.required idle response if a new stream started before getStreamStatus resolved", async () => {
+      mockSocketStatus[1]("open")
+      mockCommandProtocolEnabled[1](true)
+      mockThreadWaiting[1]({ main: true })
+      mockIsWaitingForResponse[1](true)
+      const statusCheck = createDeferred<{ isStreaming: boolean }>()
+      mockGetStreamStatus.mockReturnValueOnce(statusCheck.promise)
+      renderSendMessage()
+
+      await waitFor(() => {
+        expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+      })
+
+      emitSocketEvent({
+        type: "sync.required",
+        topic: "thread:test-user-123\x00main",
+        threadID: "main",
+      })
+
+      // Replay/new stream arrives before getStreamStatus settles.
+      emitSocketEvent({
+        type: "stream.start",
+        topic: "thread:test-user-123\x00main",
+        threadID: "main",
+        turnID: "turn-replayed",
+      })
+
+      statusCheck.resolve({ isStreaming: false })
+      await Promise.resolve()
+      await Promise.resolve()
+
+      expect(mockSetThreadWaiting).not.toHaveBeenCalledWith(
+        "main",
+        false,
+        undefined,
+        ""
+      )
+      expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
     })
 
     it("returns to normal send when a local prompt completes after a latched thread waiting flag", async () => {
@@ -9178,98 +9656,51 @@ describe("SendMessage", () => {
       )
     })
 
-    it("enqueues via REST on native when the socket client is unavailable", async () => {
-      mockIsNativePlatform = true
-      mockSocketClientEnabled = false
-      mockIsThreadWaiting.mockReturnValue(true)
-      mockMessage[1]("native queued follow-up")
-      renderSendMessage()
-
-      fireEvent.click(screen.getByLabelText("Queue message"))
-
-      await waitFor(() => {
-        expect(mockEnqueueChatMessageREST).toHaveBeenCalled()
-      })
-      expect(mockSocketEnqueue).not.toHaveBeenCalled()
-      const [agentID, input] = mockEnqueueChatMessageREST.mock.calls[0]!
-      expect(agentID).toBe("main")
-      expect(input.content).toBe("native queued follow-up")
-      expect(input.metadata?.input).toEqual([
-        { type: "text", content: "native queued follow-up" },
-      ])
-      expect(mockSetMessage).toHaveBeenCalledWith("")
-      expect(toast.success).toHaveBeenCalledWith("Queued for this agent")
-    })
-
-    it("uses REST on native while the socket is reconnecting", async () => {
-      mockIsNativePlatform = true
-      mockSocketStatus[1]("degraded")
-      mockIsThreadWaiting.mockReturnValue(true)
-      mockMessage[1]("native reconnect follow-up")
-      renderSendMessage()
-
-      fireEvent.click(screen.getByLabelText("Queue message"))
-
-      await waitFor(() => {
-        expect(mockEnqueueChatMessageREST).toHaveBeenCalled()
-      })
-      expect(mockSocketEnqueue).not.toHaveBeenCalled()
-    })
-
-    it("uses REST on native even when the socket is open", async () => {
-      mockIsNativePlatform = true
-      mockSocketStatus[1]("open")
-      mockIsThreadWaiting.mockReturnValue(true)
-      mockMessage[1]("native open socket follow-up")
-      renderSendMessage()
-
-      fireEvent.click(screen.getByLabelText("Queue message"))
-
-      await waitFor(() => {
-        expect(mockEnqueueChatMessageREST).toHaveBeenCalled()
-      })
-      expect(mockSocketEnqueue).not.toHaveBeenCalled()
-      expect(toast.error).not.toHaveBeenCalled()
-      expect(toast.success).toHaveBeenCalledWith("Queued for this agent")
-    })
-
-    it("includes skipMemories when queuing with automatic recall off", async () => {
+    it("includes skipMemories when submitting with automatic recall off", async () => {
+      mockCommandProtocolEnabled[1](true)
+      mockSteerTurnSubmitAck()
       mockIsThreadWaiting.mockReturnValue(true)
       localStorage.setItem("ditto-memory-recall", "off")
       mockMessage[1]("queued without automatic recall")
       renderSendMessage()
 
-      fireEvent.click(screen.getByLabelText("Queue message"))
+      fireEvent.click(screen.getByLabelText("Send message"))
 
       await vi.waitFor(() => {
-        expect(mockSocketEnqueue).toHaveBeenCalled()
+        expect(mockSocketExecuteCommand).toHaveBeenCalledOnce()
       })
-      const [, input] = mockSocketEnqueue.mock.calls[0] as [
-        unknown,
-        { metadata: { input: unknown[]; skipMemories?: boolean } },
+      const [command] = mockSocketExecuteCommand.mock.calls[0] as [
+        { payload: { metadata: { input: unknown[]; skipMemories?: boolean } } },
       ]
-      expect(input.metadata.skipMemories).toBe(true)
+      expect(command.payload.metadata.skipMemories).toBe(true)
       expect(mockPrompt).not.toHaveBeenCalled()
     })
 
-    it("toasts the error and does NOT claim success when enqueue is rejected", async () => {
+    it("files an error and does NOT claim success when turn.submit is rejected", async () => {
+      mockCommandProtocolEnabled[1](true)
       mockIsThreadWaiting.mockReturnValue(true)
       mockMessage[1]("doomed follow-up")
-      // Reject the enqueue write outright — no ack will ever arrive.
-      mockSocketEnqueue.mockReturnValueOnce(false)
+      mockSocketExecuteCommand.mockRejectedValueOnce(
+        new ChatCommandError({
+          type: "command.nack",
+          code: "invalid_request",
+          error: "message rejected",
+          retryable: false,
+        } as ChatSocketEvent)
+      )
       renderSendMessage()
 
-      fireEvent.click(screen.getByLabelText("Queue message"))
+      fireEvent.click(screen.getByLabelText("Send message"))
 
       await vi.waitFor(() => {
-        expect(toast.error).toHaveBeenCalledWith(
-          "Couldn't queue your message. Try again."
-        )
+        expect(filedErrors().length).toBeGreaterThan(0)
       })
-      expect(toast.success).not.toHaveBeenCalledWith("Queued for this agent")
+      expect(toast.success).not.toHaveBeenCalled()
     })
 
-    it("enqueues via the Enter key while streaming", async () => {
+    it("submits via the Enter key while streaming", async () => {
+      mockCommandProtocolEnabled[1](true)
+      mockSteerTurnSubmitAck()
       mockIsThreadWaiting.mockReturnValue(true)
       mockMessage[1]("enter follow-up")
       renderSendMessage()
@@ -9279,12 +9710,14 @@ describe("SendMessage", () => {
       })
 
       await vi.waitFor(() => {
-        expect(mockSocketEnqueue).toHaveBeenCalled()
+        expect(mockSocketExecuteCommand).toHaveBeenCalledOnce()
       })
       expect(mockPrompt).not.toHaveBeenCalled()
     })
 
-    it("enqueues via the Enter key when queued messages remain after a stream", async () => {
+    it("submits via the Enter key when queued messages remain after a stream", async () => {
+      mockCommandProtocolEnabled[1](true)
+      mockSteerTurnSubmitAck()
       mockChatQueueState = { items: [queueRow()] }
       mockMessage[1]("append after response")
       renderSendMessage()
@@ -9294,560 +9727,78 @@ describe("SendMessage", () => {
       })
 
       await waitFor(() => {
-        expect(mockSocketEnqueue).toHaveBeenCalled()
+        expect(mockSocketExecuteCommand).toHaveBeenCalledOnce()
       })
-      const [, input] = mockSocketEnqueue.mock.calls[0] as [
-        unknown,
-        { content: string },
+      const [command] = mockSocketExecuteCommand.mock.calls[0] as [
+        { payload: { content: string } },
       ]
-      expect(input.content).toBe("append after response")
+      expect(command.payload.content).toBe("append after response")
       expect(mockPrompt).not.toHaveBeenCalled()
     })
 
-    it("renders the queued panel with a refresh that re-subscribes and refetches", () => {
-      mockChatQueueState = { items: [queueRow()] }
-      renderSendMessage()
-
-      expect(screen.getByTestId("chat-queue-panel")).toBeInTheDocument()
-      expect(screen.getByText("1 queued")).toBeInTheDocument()
-
-      fireEvent.click(screen.getByLabelText("Refresh queue"))
-      expect(mockSocketSubscribe).toHaveBeenCalled()
-      expect(mockChatQueueRefetch).toHaveBeenCalled()
-    })
-
-    it("spans the composer grid for a single queued message", () => {
-      mockChatQueueState = { items: [queueRow()] }
-      renderSendMessage()
-
-      expect(screen.getByTestId("chat-queue-panel")).toHaveClass(
-        "col-span-full",
-        "w-full"
-      )
-    })
-
-    it("renders queued app mentions with the shared pretty-link treatment", () => {
-      mockChatQueueState = {
-        items: [queueRow({ content: "@app:linkedin search profiles" })],
-      }
-      renderSendMessage()
-
-      const mention = screen.getByLabelText("App: LinkedIn")
-      expect(mention).toHaveTextContent("LinkedIn")
-      expect(mention).not.toHaveTextContent("@app:")
-      expect(
-        mention.querySelector('svg rect[fill="#0A66C2"]')
-      ).toBeInTheDocument()
-    })
-
-    it("cancels a queued row over the socket", () => {
-      mockChatQueueState = { items: [queueRow()] }
-      renderSendMessage()
-
-      fireEvent.click(screen.getByLabelText("Cancel queued message"))
-      expect(mockSocketSendStatus).toHaveBeenCalledWith(
-        expect.anything(),
-        "row-1",
-        "canceled"
-      )
-    })
-
-    it("edits a queued row inline and saves over the socket", () => {
-      mockChatQueueState = { items: [queueRow()] }
-      renderSendMessage()
-
-      fireEvent.click(screen.getByLabelText("Edit queued message"))
-      const editInput = screen.getByLabelText("Edit queued message text")
-      fireEvent.input(editInput, { target: { value: "edited text" } })
-      fireEvent.click(screen.getByText("Save"))
-
-      expect(mockSocketUpdate).toHaveBeenCalled()
-      const [, id, payload] = mockSocketUpdate.mock.calls[0] as [
-        unknown,
-        string,
-        { content: string },
-      ]
-      expect(id).toBe("row-1")
-      expect(payload.content).toBe("edited text")
-    })
-
-    it("steers a queued row over the socket (run now)", () => {
-      mockIsWaitingForResponse[1](true)
-      mockChatQueueState = { items: [queueRow()] }
-      renderSendMessage()
-
-      fireEvent.click(screen.getByLabelText("Run this message now"))
-      expect(mockSocketSteer).toHaveBeenCalledWith(expect.anything(), "row-1")
-    })
-
-    it("renders refreshed queued rows in queue order", () => {
+    it("never renders the removed chat-queue-panel or queued placeholder even when queue rows exist", () => {
       mockChatQueueState = {
         items: [
-          queueRow({
-            id: "row-2",
-            messageID: "row-2",
-            clientMessageID: "cm-2",
-            sequence: 2,
-            content: "second queued",
-          }),
-          queueRow({
-            id: "row-1",
-            messageID: "row-1",
-            clientMessageID: "cm-1",
-            sequence: 1,
-            content: "first queued",
-          }),
+          queueRow({ content: "i hate u ditto", metadata: { steer: true } }),
         ],
       }
       renderSendMessage()
 
-      const first = screen.getByText("first queued")
-      const second = screen.getByText("second queued")
-      expect(first.compareDocumentPosition(second)).toBe(
-        Node.DOCUMENT_POSITION_FOLLOWING
+      expect(screen.queryByTestId("chat-queue-panel")).not.toBeInTheDocument()
+      expect(screen.queryByText("1 queued")).not.toBeInTheDocument()
+      expect(screen.getByTestId("chat-composer-textarea")).toHaveAttribute(
+        "placeholder",
+        "Message Ditto"
       )
     })
 
-    it("sends the top queued row through prompt when idle and keeps the next row queued", async () => {
-      mockChatQueueState = {
-        items: [
-          queueRow(),
-          queueRow({
-            id: "row-2",
-            messageID: "row-2",
-            clientMessageID: "cm-2",
-            sequence: 2,
-            content: "second queued",
-          }),
-        ],
-      }
-      renderSendMessage()
-
-      fireEvent.click(screen.getAllByLabelText("Run this message now")[0]!)
-
-      await waitFor(() => {
-        expect(mockPrompt).toHaveBeenCalledTimes(1)
-      })
-      expect(mockSocketSteer).not.toHaveBeenCalled()
-      expect(mockClaimChatMessageREST).toHaveBeenCalledWith("main", "")
-      expect(mockPrompt.mock.calls[0]?.[0]).toEqual(
-        expect.objectContaining({
-          input: [{ type: "text", content: "first queued" }],
-          clientMessageID: "cm-1",
+    it("submits a steering follow-up directly into the chat feed without rendering a queue panel or toast", async () => {
+      mockCommandProtocolEnabled[1](true)
+      mockActiveThreadId[1]("thread-steer")
+      mockIsThreadWaiting.mockReturnValue(true)
+      mockMessage[1]("i hate u ditto")
+      mockSocketExecuteCommand.mockImplementationOnce(
+        async (command: { payload: Record<string, unknown> }) => ({
+          type: "command.ack",
+          data: {
+            turnID: "turn-steer-1",
+            messageID: "turn-steer-1",
+            disposition: "steering",
+            revision: 1,
+            message: queueRow({
+              id: "turn-steer-1",
+              messageID: "turn-steer-1",
+              clientMessageID: command.payload.clientMessageID,
+              agentID: "thread-steer",
+              content: "i hate u ditto",
+              metadata: { steer: true },
+            }),
+          },
         })
       )
-      expect(screen.queryByText("first queued")).not.toBeInTheDocument()
-      expect(screen.getByText("second queued")).toBeInTheDocument()
-    })
-
-    it("returns to normal send after the only queued row runs as a prompt", async () => {
-      mockChatQueueState = { items: [queueRow()] }
       renderSendMessage()
 
-      fireEvent.click(screen.getByLabelText("Run this message now"))
-
-      await waitFor(() => {
-        expect(mockPrompt).toHaveBeenCalledTimes(1)
-      })
-
-      mockMessage[1]("after queue drained")
-
-      await waitFor(() => {
-        expect(screen.getByLabelText("Send message")).toBeInTheDocument()
-      })
       fireEvent.click(screen.getByLabelText("Send message"))
 
       await waitFor(() => {
-        expect(mockPrompt).toHaveBeenCalledTimes(2)
+        expect(mockSocketExecuteCommand).toHaveBeenCalledWith(
+          expect.objectContaining({
+            name: "turn.submit",
+            payload: expect.objectContaining({ content: "i hate u ditto" }),
+          })
+        )
       })
-      expect(mockSocketEnqueue).not.toHaveBeenCalled()
-      expect(mockPrompt.mock.calls[1]?.[0]).toEqual(
-        expect.objectContaining({
-          sessionId: null,
-          input: [{ type: "text", content: "after queue drained" }],
-        })
-      )
-    })
-
-    it("immediately seeds the active feed and hides the row after idle run-now succeeds", async () => {
-      mockChatQueueState = { items: [queueRow()] }
-      renderSendMessage()
-
-      fireEvent.click(screen.getByLabelText("Run this message now"))
-
       await waitFor(() => {
-        expect(mockPrompt).toHaveBeenCalledTimes(1)
-      })
-      expect(mockSocketSteer).not.toHaveBeenCalled()
-      expect(mockClaimChatMessageREST).toHaveBeenCalledWith("main", "")
-      expect(mockAddOptimisticMessage).toHaveBeenCalledWith(
-        [{ type: "text", content: "first queued" }],
-        null,
-        expect.any(String)
-      )
-
-      const queueWrite = mockQueryClient.setQueryData.mock.calls.find(
-        ([key]) => Array.isArray(key) && key[0] === "chatQueue"
-      )
-      expect(queueWrite).toBeDefined()
-      expect(queueWrite![0]).toEqual(["chatQueue", "", "main"])
-
-      const apply = queueWrite![1] as (state: unknown) => {
-        items: Array<{ status: string }>
-        queuedCount: number
-        runningCount: number
-      }
-      const nextState = apply({
-        agentID: "main",
-        agentTitle: "",
-        items: [queueRow()],
-        queuedCount: 1,
-        runningCount: 0,
-        lastActivityAt: "",
-      })
-      expect(nextState.items[0].status).toBe("running")
-      expect(nextState.queuedCount).toBe(0)
-      expect(nextState.runningCount).toBe(1)
-      expect(screen.queryByTestId("chat-queue-panel")).not.toBeInTheDocument()
-      expect(mockChatQueueRefetch).not.toHaveBeenCalled()
-    })
-
-    it("does not leave the composer showing 1 queued after native run-now falls through to the backend 400", async () => {
-      mockIsNativePlatform = true
-      mockSocketClientEnabled = false
-      mockIsWaitingForResponse[1](true)
-      mockChatQueueState = { items: [queueRow()] }
-      mockSteerChatMessageREST.mockRejectedValueOnce(
-        new Error("HTTP 400: invalid agent chat request")
-      )
-      renderSendMessage()
-
-      expect(screen.getByTestId("chat-composer-textarea")).toHaveAttribute(
-        "placeholder",
-        "1 queued"
-      )
-
-      fireEvent.click(screen.getByLabelText("Run this message now"))
-
-      await waitFor(() => {
-        expect(mockStartRemoteStream).toHaveBeenCalledWith(
-          "main",
-          "first queued",
-          "",
-          { turnID: "row-1" }
+        expect(mockAddCommandMessage).toHaveBeenCalledWith(
+          [{ type: "text", content: "i hate u ditto" }],
+          "thread-steer",
+          "turn-steer-1",
+          { codeTask: false },
+          expect.any(String)
         )
       })
       expect(screen.queryByTestId("chat-queue-panel")).not.toBeInTheDocument()
-      expect(screen.getByTestId("chat-composer-textarea")).toHaveAttribute(
-        "placeholder",
-        "Ditto is typing..."
-      )
-      expect(toast.error).not.toHaveBeenCalledWith(
-        "HTTP 400: invalid agent chat request"
-      )
-      expect(mockClearRemoteStream).not.toHaveBeenCalled()
-    })
-
-    it("edits a queued row via REST on native when the socket is open", async () => {
-      mockIsNativePlatform = true
-      mockSocketStatus[1]("open")
-      mockChatQueueState = { items: [queueRow()] }
-      renderSendMessage()
-
-      fireEvent.click(screen.getByLabelText("Edit queued message"))
-      const editInput = screen.getByLabelText("Edit queued message text")
-      fireEvent.input(editInput, { target: { value: "native edited text" } })
-      fireEvent.click(screen.getByText("Save"))
-
-      await waitFor(() => {
-        expect(mockEditQueuedChatMessageREST).toHaveBeenCalled()
-      })
-      expect(mockSocketUpdate).not.toHaveBeenCalled()
-      expect(mockEditQueuedChatMessageREST).toHaveBeenCalledWith(
-        "main",
-        "row-1",
-        expect.objectContaining({ content: "native edited text" }),
-        ""
-      )
-    })
-
-    it("cancels a queued row via REST on native when the socket is open", async () => {
-      mockIsNativePlatform = true
-      mockSocketStatus[1]("open")
-      mockChatQueueState = { items: [queueRow()] }
-      renderSendMessage()
-
-      fireEvent.click(screen.getByLabelText("Cancel queued message"))
-
-      await waitFor(() => {
-        expect(mockCancelChatMessageREST).toHaveBeenCalledWith(
-          "main",
-          "row-1",
-          ""
-        )
-      })
-      expect(mockSocketSendStatus).not.toHaveBeenCalled()
-    })
-
-    it("runs a queued row over the socket on native when the socket is open", async () => {
-      mockIsNativePlatform = true
-      mockSocketStatus[1]("open")
-      mockIsWaitingForResponse[1](true)
-      mockChatQueueState = { items: [queueRow()] }
-      renderSendMessage()
-
-      fireEvent.click(screen.getByLabelText("Run this message now"))
-
-      await waitFor(() => {
-        expect(mockSocketSteer).toHaveBeenCalledWith(expect.anything(), "row-1")
-      })
-      expect(mockSteerChatMessageREST).not.toHaveBeenCalled()
-    })
-
-    it("auto-runs the top queued row when the active stream finishes", async () => {
-      vi.useFakeTimers()
-      mockIsWaitingForResponse[1](true)
-      mockChatQueueState = {
-        items: [
-          queueRow(),
-          queueRow({
-            id: "row-2",
-            messageID: "row-2",
-            clientMessageID: "cm-2",
-            sequence: 2,
-            content: "second queued",
-          }),
-        ],
-      }
-      renderSendMessage()
-      expect(mockSocketSteer).not.toHaveBeenCalled()
-
-      mockSetIsWaitingForResponse.mockClear()
-      mockIsWaitingForResponse[1](false)
-
-      await vi.advanceTimersByTimeAsync(999)
-      expect(mockSocketSteer).not.toHaveBeenCalled()
-
-      await vi.advanceTimersByTimeAsync(1)
-      await waitFor(() => {
-        expect(mockPrompt).toHaveBeenCalledTimes(1)
-      })
-      expect(mockSocketSteer).not.toHaveBeenCalled()
-      expect(mockClaimChatMessageREST).toHaveBeenCalledTimes(1)
-      expect(mockClaimChatMessageREST).toHaveBeenCalledWith("main", "")
-      expect(mockCancelChatMessageREST).not.toHaveBeenCalled()
-      expect(mockPrompt.mock.calls[0]?.[0]).toEqual(
-        expect.objectContaining({
-          input: [{ type: "text", content: "first queued" }],
-          clientMessageID: "cm-1",
-        })
-      )
-      expect(mockAddOptimisticMessage).toHaveBeenCalledWith(
-        [{ type: "text", content: "first queued" }],
-        null,
-        expect.any(String)
-      )
-      expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(true)
-      expect(screen.getByText("1 queued")).toBeInTheDocument()
-    })
-
-    it("auto-runs the visible agent queue after another agent finishes streaming", async () => {
-      vi.useFakeTimers()
-      mockActiveThreadId[1]("agent-b")
-      mockStreamingSessionId[1]("main")
-      mockChatQueueState = {
-        items: [queueRow({ agentID: "agent-b" })],
-      }
-      renderSendMessage()
-
-      await vi.advanceTimersByTimeAsync(1000)
-      expect(mockPrompt).not.toHaveBeenCalled()
-
-      mockStreamingSessionId[1](null)
-
-      await vi.advanceTimersByTimeAsync(999)
-      expect(mockPrompt).not.toHaveBeenCalled()
-
-      await vi.advanceTimersByTimeAsync(1)
-      await waitFor(() => {
-        expect(mockPrompt).toHaveBeenCalledTimes(1)
-      })
-      expect(mockClaimChatMessageREST).toHaveBeenCalledTimes(1)
-      expect(mockClaimChatMessageREST).toHaveBeenCalledWith("agent-b", "")
-      expect(mockCancelChatMessageREST).not.toHaveBeenCalled()
-      expect(mockPrompt.mock.calls[0]?.[0]).toEqual(
-        expect.objectContaining({
-          sessionId: "agent-b",
-          input: [{ type: "text", content: "first queued" }],
-          clientMessageID: "cm-1",
-        })
-      )
-      expect(mockAddOptimisticMessage).toHaveBeenCalledWith(
-        [{ type: "text", content: "first queued" }],
-        "agent-b",
-        expect.any(String)
-      )
-    })
-
-    it("runs the next unsent queued row when a claimed row reappears with a server id", async () => {
-      vi.useFakeTimers()
-      mockIsWaitingForResponse[1](true)
-      const queueState = {
-        items: [
-          queueRow({
-            id: "",
-            messageID: "",
-            clientMessageID: "cm-1",
-          }),
-          queueRow({
-            id: "row-2",
-            messageID: "row-2",
-            clientMessageID: "cm-2",
-            sequence: 2,
-            content: "second queued",
-          }),
-        ],
-      }
-      mockChatQueueState = queueState
-      renderSendMessage()
-
-      mockIsWaitingForResponse[1](false)
-
-      await vi.advanceTimersByTimeAsync(1000)
-      await waitFor(() => {
-        expect(mockPrompt).toHaveBeenCalledTimes(1)
-      })
-      expect(mockSocketSteer).not.toHaveBeenCalled()
-      expect(mockClaimChatMessageREST).toHaveBeenCalledTimes(1)
-      expect(mockClaimChatMessageREST).toHaveBeenCalledWith("main", "")
-
-      queueState.items = [
-        queueRow({
-          id: "row-1",
-          messageID: "row-1",
-          clientMessageID: "cm-1",
-          status: "running",
-        }),
-        queueRow({
-          id: "row-2",
-          messageID: "row-2",
-          clientMessageID: "cm-2",
-          sequence: 2,
-          content: "second queued",
-        }),
-      ]
-      mockIsWaitingForResponse[1](true)
-      mockIsWaitingForResponse[1](false)
-
-      await vi.advanceTimersByTimeAsync(1000)
-      await waitFor(() => {
-        expect(mockPrompt).toHaveBeenCalledTimes(2)
-      })
-      expect(mockClaimChatMessageREST).toHaveBeenCalledTimes(2)
-      expect(mockClaimChatMessageREST).toHaveBeenLastCalledWith("main", "")
-      expect(mockPrompt.mock.calls[1]?.[0]).toEqual(
-        expect.objectContaining({
-          input: [{ type: "text", content: "second queued" }],
-          clientMessageID: "cm-2",
-        })
-      )
-      expect(screen.queryByTestId("chat-queue-panel")).not.toBeInTheDocument()
-    })
-
-    it("pauses queue auto-run while a queued row is being edited", async () => {
-      vi.useFakeTimers()
-      mockIsWaitingForResponse[1](true)
-      mockChatQueueState = { items: [queueRow()] }
-      renderSendMessage()
-
-      fireEvent.click(screen.getByLabelText("Edit queued message"))
-      const editInput = screen.getByLabelText("Edit queued message text")
-
-      mockIsWaitingForResponse[1](false)
-      await vi.advanceTimersByTimeAsync(1000)
-      expect(mockPrompt).not.toHaveBeenCalled()
-
-      fireEvent.keyDown(editInput, { key: "Escape" })
-
-      await vi.advanceTimersByTimeAsync(999)
-      expect(mockPrompt).not.toHaveBeenCalled()
-
-      await vi.advanceTimersByTimeAsync(1)
-      await waitFor(() => {
-        expect(mockPrompt).toHaveBeenCalledTimes(1)
-      })
-      expect(mockPrompt.mock.calls[0]?.[0]).toEqual(
-        expect.objectContaining({
-          input: [{ type: "text", content: "first queued" }],
-        })
-      )
-    })
-
-    it("auto-runs the edited queued content after a save succeeds", async () => {
-      vi.useFakeTimers()
-      mockIsNativePlatform = true
-      mockIsWaitingForResponse[1](true)
-      const queueState = { items: [queueRow()] }
-      mockChatQueueState = queueState
-      renderSendMessage()
-
-      fireEvent.click(screen.getByLabelText("Edit queued message"))
-      const editInput = screen.getByLabelText("Edit queued message text")
-      fireEvent.input(editInput, { target: { value: "edited queued text" } })
-      fireEvent.click(screen.getByText("Save"))
-
-      await waitFor(() => {
-        expect(mockEditQueuedChatMessageREST).toHaveBeenCalledWith(
-          "main",
-          "row-1",
-          expect.objectContaining({ content: "edited queued text" }),
-          ""
-        )
-      })
-
-      queueState.items[0]!.content = "edited queued text"
-      queueState.items[0]!.metadata = {
-        input: [{ type: "text", content: "edited queued text" }],
-      }
-      mockIsWaitingForResponse[1](false)
-
-      await vi.advanceTimersByTimeAsync(1000)
-      await waitFor(() => {
-        expect(mockPrompt).toHaveBeenCalledTimes(1)
-      })
-      expect(mockPrompt.mock.calls[0]?.[0]).toEqual(
-        expect.objectContaining({
-          input: [{ type: "text", content: "edited queued text" }],
-        })
-      )
-    })
-
-    it("does not auto-run a queued row when saving its edit fails", async () => {
-      vi.useFakeTimers()
-      mockIsNativePlatform = true
-      mockIsWaitingForResponse[1](true)
-      mockChatQueueState = { items: [queueRow()] }
-      mockEditQueuedChatMessageREST.mockRejectedValueOnce(
-        new Error("HTTP 400: invalid queued edit")
-      )
-      renderSendMessage()
-
-      fireEvent.click(screen.getByLabelText("Edit queued message"))
-      const editInput = screen.getByLabelText("Edit queued message text")
-      fireEvent.input(editInput, { target: { value: "edited queued text" } })
-      fireEvent.click(screen.getByText("Save"))
-
-      await vi.advanceTimersByTimeAsync(0)
-      expect(toast.error).toHaveBeenCalledWith("HTTP 400: invalid queued edit")
-
-      mockIsWaitingForResponse[1](false)
-      await vi.advanceTimersByTimeAsync(1000)
-
-      expect(mockPrompt).not.toHaveBeenCalled()
-      expect(mockCancelChatMessageREST).not.toHaveBeenCalled()
-      expect(screen.getByLabelText("Edit queued message text")).toHaveValue(
-        "edited queued text"
-      )
+      expect(toast.success).not.toHaveBeenCalled()
     })
 
     it("refreshes the native queue when the foreground app resumes", async () => {
@@ -9865,75 +9816,6 @@ describe("SendMessage", () => {
 
       expect(mockSocketSubscribe).toHaveBeenCalled()
       expect(mockChatQueueRefetch).toHaveBeenCalled()
-    })
-
-    it("hides running rows from the queued follow-up panel", () => {
-      mockChatQueueState = { items: [queueRow({ status: "running" })] }
-      renderSendMessage()
-
-      expect(screen.queryByTestId("chat-queue-panel")).not.toBeInTheDocument()
-    })
-
-    it("steers a queued row into the running turn with the Steer button", async () => {
-      mockCommandProtocolEnabled[1](true)
-      mockStreamingSessionId[1]("main")
-      mockChatQueueState = { items: [queueRow()] }
-      mockSocketExecuteCommand.mockResolvedValueOnce({
-        type: "command.ack",
-        data: {
-          turnID: "row-1",
-          messageID: "row-1",
-          message: queueRow({ metadata: { steer: true } }),
-        },
-      })
-      renderSendMessage()
-
-      fireEvent.click(
-        screen.getByLabelText(
-          "Steer: send this message after the agent's next tool call"
-        )
-      )
-
-      await waitFor(() => {
-        expect(mockSocketExecuteCommand).toHaveBeenCalledWith(
-          expect.objectContaining({
-            name: "turn.steer",
-            target: expect.objectContaining({ threadID: "main" }),
-            payload: { turnID: "row-1" },
-          })
-        )
-      })
-      expect(mockSocketSteer).not.toHaveBeenCalled()
-    })
-
-    it("hides Steer when no turn is running on the visible agent", () => {
-      mockCommandProtocolEnabled[1](true)
-      mockChatQueueState = { items: [queueRow()] }
-      renderSendMessage()
-
-      expect(
-        screen.queryByLabelText(
-          "Steer: send this message after the agent's next tool call"
-        )
-      ).not.toBeInTheDocument()
-    })
-
-    it("marks a steered row as waiting for the next tool call", () => {
-      mockCommandProtocolEnabled[1](true)
-      mockStreamingSessionId[1]("main")
-      mockChatQueueState = {
-        items: [queueRow({ metadata: { steer: true } })],
-      }
-      renderSendMessage()
-
-      expect(
-        screen.getByText("steering · after the next tool call")
-      ).toBeInTheDocument()
-      expect(
-        screen.getByLabelText(
-          "Steer: send this message after the agent's next tool call"
-        )
-      ).toBeDisabled()
     })
 
     it.each([false, true])(
@@ -10406,17 +10288,10 @@ describe("SendMessage", () => {
           await new Promise((resolve) => setTimeout(resolve, 20))
           // A newer send starts before the first turn is named.
           mockMessage[1]("Second question")
-          // The held turn reads as running, so the newer message is queued.
           await waitFor(() =>
-            expect(
-              screen.queryByLabelText("Queue message") ??
-                screen.queryByLabelText("Send message")
-            ).not.toBeNull()
+            expect(screen.queryByLabelText("Send message")).not.toBeNull()
           )
-          fireEvent.click(
-            screen.queryByLabelText("Queue message") ??
-              screen.getByLabelText("Send message")
-          )
+          fireEvent.click(screen.getByLabelText("Send message"))
           await waitFor(() =>
             expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(2)
           )
@@ -10478,17 +10353,10 @@ describe("SendMessage", () => {
           failFirst(new Error("Chat command acknowledgement timed out"))
           await new Promise((resolve) => setTimeout(resolve, 20))
           mockMessage[1]("Second question")
-          // The held turn reads as running, so the newer message is queued.
           await waitFor(() =>
-            expect(
-              screen.queryByLabelText("Queue message") ??
-                screen.queryByLabelText("Send message")
-            ).not.toBeNull()
+            expect(screen.queryByLabelText("Send message")).not.toBeNull()
           )
-          fireEvent.click(
-            screen.queryByLabelText("Queue message") ??
-              screen.getByLabelText("Send message")
-          )
+          fireEvent.click(screen.getByLabelText("Send message"))
           await waitFor(() =>
             expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(2)
           )
@@ -11424,7 +11292,7 @@ describe("SendMessage", () => {
     })
 
     it.each([false, true])(
-      "stops a queued command turn in place without touching the composer (%s)",
+      "stops a queued command turn in place without touching the composer (follow-up typed while stopping=%s)",
       async (hasFollowUp) => {
         mockCommandProtocolEnabled[1](true)
         const image = "data:image/png;base64,abc"
@@ -11434,27 +11302,35 @@ describe("SendMessage", () => {
         mockImages[1]([image])
         mockDocuments[1]([document])
         mockAudios[1]([audio])
+        const cancelDeferred = createDeferred<unknown>()
         mockSocketExecuteCommand.mockImplementation(
           async (command: {
             name: string
             payload: Record<string, unknown>
-          }) => ({
-            type: "command.ack",
-            data: {
-              turnID: "turn-command-stop",
-              messageID: "turn-command-stop",
-              disposition:
-                command.name === "turn.submit" ? "starting" : "canceled",
-              revision: 1,
-              message: queueRow({
-                id: "turn-command-stop",
+          }) => {
+            if (command.name === "turn.cancel" && hasFollowUp)
+              return cancelDeferred.promise
+            return {
+              type: "command.ack",
+              data: {
+                turnID: "turn-command-stop",
                 messageID: "turn-command-stop",
-                clientMessageID: String(command.payload.clientMessageID ?? ""),
-                content: "restore this command prompt",
-                status: command.name === "turn.submit" ? "running" : "canceled",
-              }),
-            },
-          })
+                disposition:
+                  command.name === "turn.submit" ? "starting" : "canceled",
+                revision: 1,
+                message: queueRow({
+                  id: "turn-command-stop",
+                  messageID: "turn-command-stop",
+                  clientMessageID: String(
+                    command.payload.clientMessageID ?? ""
+                  ),
+                  content: "restore this command prompt",
+                  status:
+                    command.name === "turn.submit" ? "running" : "canceled",
+                }),
+              },
+            }
+          }
         )
         renderSendMessage()
 
@@ -11467,14 +11343,34 @@ describe("SendMessage", () => {
           "new-follow-up.pdf",
           "application/pdf"
         )
+        fireEvent.click(screen.getByLabelText("Stop generation"))
         if (hasFollowUp) {
           mockMessage[1]("Keep this command follow-up")
           mockImages[1]([])
           mockDocuments[1]([followUpDocument])
           mockAudios[1]([])
+          flush()
+          expect(
+            screen.queryByLabelText("Stop generation")
+          ).not.toBeInTheDocument()
+          expect(screen.getByLabelText("Send message")).toBeInTheDocument()
+          cancelDeferred.resolve({
+            type: "command.ack",
+            data: {
+              turnID: "turn-command-stop",
+              messageID: "turn-command-stop",
+              disposition: "canceled",
+              revision: 1,
+              message: queueRow({
+                id: "turn-command-stop",
+                messageID: "turn-command-stop",
+                clientMessageID: "",
+                content: "restore this command prompt",
+                status: "canceled",
+              }),
+            },
+          })
         }
-        flush()
-        fireEvent.click(screen.getByLabelText("Stop generation"))
 
         await waitFor(() => {
           expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(2)
@@ -11817,376 +11713,6 @@ describe("SendMessage", () => {
       expect(mockSetActiveThreadId).toHaveBeenCalledWith("main", {
         invalidateConversations: false,
       })
-    })
-
-    it("labels server-origin queued turns without trusting human hints and keeps the label while editing", async () => {
-      mockCommandProtocolEnabled[1](true)
-      mockChatQueueState = {
-        items: [
-          queueRow({ messageOrigin: "mcp", content: "Waiting agent prompt" }),
-          queueRow({
-            id: "row-2",
-            messageID: "row-2",
-            clientMessageID: "cm-2",
-            sequence: 2,
-            content: "Agent message via MCP is human text",
-            metadata: { messageOrigin: "mcp" },
-          }),
-        ],
-      }
-      mockSocketExecuteCommand.mockResolvedValue({
-        type: "command.ack",
-        data: {
-          turnID: "row-1",
-          messageID: "row-1",
-          leaseID: "lease-origin",
-          revision: 2,
-          message: queueRow({
-            messageOrigin: "mcp",
-            content: "Waiting agent prompt",
-            revision: 2,
-          }),
-        },
-      })
-      renderSendMessage()
-      const agentRow = screen
-        .getByText("Waiting agent prompt")
-        .closest("[data-queue-row-id]")!
-      const humanRow = screen
-        .getByText("Agent message via MCP is human text")
-        .closest("[data-queue-row-id]")!
-      expect(
-        within(agentRow as HTMLElement).getByTestId("agent-message-label")
-      ).toHaveTextContent("via MCP")
-      expect(
-        within(humanRow as HTMLElement).queryByTestId("agent-message-label")
-      ).not.toBeInTheDocument()
-      fireEvent.click(
-        within(agentRow as HTMLElement).getByLabelText("Edit queued message")
-      )
-      await screen.findByLabelText("Edit queued message text")
-      expect(
-        within(agentRow as HTMLElement).getByTestId("agent-message-label")
-      ).toHaveTextContent("Agent message")
-      expect(mockPrompt).not.toHaveBeenCalled()
-    })
-
-    it("leaves draining to the backend scheduler", async () => {
-      vi.useFakeTimers()
-      mockCommandProtocolEnabled[1](true)
-      mockIsWaitingForResponse[1](true)
-      mockChatQueueState = { items: [queueRow()] }
-      renderSendMessage()
-
-      mockIsWaitingForResponse[1](false)
-      await vi.advanceTimersByTimeAsync(5_000)
-
-      expect(mockClaimChatMessageREST).not.toHaveBeenCalled()
-      expect(mockPrompt).not.toHaveBeenCalled()
-      expect(mockSocketExecuteCommand).not.toHaveBeenCalled()
-    })
-
-    it("moves queued messages with the keyboard and pauses ingestion", async () => {
-      mockCommandProtocolEnabled[1](true)
-      const queuedMessages = [
-        queueRow({ sequence: 1, content: "first queued" }),
-        queueRow({
-          id: "row-2",
-          messageID: "row-2",
-          clientMessageID: "cm-2",
-          sequence: 2,
-          content: "second queued",
-        }),
-      ]
-      mockChatQueueState = {
-        items: queuedMessages,
-      }
-      mockSocketExecuteCommand.mockImplementation(
-        async (command: { name: string; payload: Record<string, unknown> }) => {
-          const reordered = command.name === "turn.reorder"
-          const messages = reordered
-            ? [
-                queueRow({
-                  id: "row-2",
-                  messageID: "row-2",
-                  clientMessageID: "cm-2",
-                  sequence: 1,
-                  content: "second queued",
-                }),
-                queueRow({ sequence: 2, content: "first queued" }),
-              ]
-            : queuedMessages
-          return {
-            type: "command.ack",
-            data: {
-              turnID: String(command.payload.turnID),
-              messageID: String(command.payload.turnID),
-              queuePosition: command.payload.queuePosition ?? 0,
-              revision: 2,
-              message: messages[0],
-              messages,
-            },
-          }
-        }
-      )
-      renderSendMessage()
-
-      fireEvent.keyDown(screen.getByLabelText("Reorder queued message 2"), {
-        key: "ArrowUp",
-      })
-
-      await waitFor(() => {
-        expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(2)
-      })
-      expect(mockSocketExecuteCommand.mock.calls[0]?.[0]).toEqual(
-        expect.objectContaining({
-          name: "queue.pause",
-          payload: { turnID: "row-2" },
-        })
-      )
-      expect(mockSocketExecuteCommand.mock.calls[1]?.[0]).toEqual(
-        expect.objectContaining({
-          name: "turn.reorder",
-          payload: { turnID: "row-2", queuePosition: 0 },
-        })
-      )
-      expect(screen.getByText("Resuming shortly")).toBeInTheDocument()
-    })
-
-    it("tracks a held row fluidly and shifts siblings before pause is acknowledged", async () => {
-      mockCommandProtocolEnabled[1](true)
-      const queuedMessages = [
-        queueRow({ sequence: 1, content: "first queued" }),
-        queueRow({
-          id: "row-2",
-          messageID: "row-2",
-          clientMessageID: "cm-2",
-          sequence: 2,
-          content: "second queued",
-        }),
-        queueRow({
-          id: "row-3",
-          messageID: "row-3",
-          clientMessageID: "cm-3",
-          sequence: 3,
-          content: "third queued",
-        }),
-      ]
-      mockChatQueueState = {
-        items: queuedMessages,
-      }
-      let resolvePause!: (value: {
-        type: string
-        data: Record<string, unknown>
-      }) => void
-      const pauseResponse = new Promise<{
-        type: string
-        data: Record<string, unknown>
-      }>((resolve) => {
-        resolvePause = resolve
-      })
-      mockSocketExecuteCommand.mockImplementation(
-        async (command: { name: string; payload: Record<string, unknown> }) => {
-          if (command.name === "queue.pause") return pauseResponse
-          const messages =
-            command.name === "turn.reorder"
-              ? [
-                  queueRow({
-                    id: "row-2",
-                    messageID: "row-2",
-                    clientMessageID: "cm-2",
-                    sequence: 1,
-                    content: "second queued",
-                  }),
-                  queueRow({ sequence: 2, content: "first queued" }),
-                  queuedMessages[2],
-                ]
-              : queuedMessages
-          return {
-            type: "command.ack",
-            data: {
-              turnID: String(command.payload.turnID),
-              messageID: String(command.payload.turnID),
-              queuePosition: command.payload.queuePosition ?? 0,
-              revision: 2,
-              message: queueRow(),
-              messages,
-            },
-          }
-        }
-      )
-      renderSendMessage()
-      const handle = screen.getByLabelText(
-        "Reorder queued message 1"
-      ) as HTMLButtonElement
-      const rows = Array.from(
-        document.querySelectorAll<HTMLElement>("[data-queue-row-id]")
-      )
-      rows.forEach((row, index) => {
-        vi.spyOn(row, "getBoundingClientRect").mockReturnValue({
-          x: 0,
-          y: index * 48,
-          top: index * 48,
-          left: 0,
-          right: 320,
-          bottom: index * 48 + 44,
-          width: 320,
-          height: 44,
-          toJSON: () => ({}),
-        })
-      })
-      let capturedPointerID: number | null = null
-      handle.setPointerCapture = vi.fn((pointerID: number) => {
-        capturedPointerID = pointerID
-      })
-      handle.hasPointerCapture = vi.fn(
-        (pointerID: number) => capturedPointerID === pointerID
-      )
-      handle.releasePointerCapture = vi.fn((pointerID: number) => {
-        capturedPointerID = null
-        handle.dispatchEvent(
-          new PointerEvent("lostpointercapture", {
-            pointerId: pointerID,
-          })
-        )
-      })
-
-      fireEvent.pointerDown(handle, {
-        button: 0,
-        pointerId: 7,
-        clientX: 0,
-        clientY: 22,
-      })
-      fireEvent.pointerMove(handle, {
-        pointerId: 7,
-        clientX: 0,
-        clientY: 82,
-      })
-      await waitFor(() => {
-        expect(mockSocketExecuteCommand).toHaveBeenCalledWith(
-          expect.objectContaining({ name: "queue.pause" })
-        )
-      })
-      await waitFor(() => {
-        expect(handle).toHaveAttribute("aria-grabbed", "true")
-      })
-      const heldRow = handle.closest("[data-queue-row-id]")
-      expect(heldRow).toHaveAttribute("data-dragging", "true")
-      expect(heldRow).toHaveClass("rounded-xl", "shadow-lg", "duration-0")
-      expect((heldRow as HTMLElement).style.transform).toContain(
-        "translate3d(0, 60px, 0)"
-      )
-      expect(rows[1]?.style.transform).toContain("translate3d(0, -48px, 0)")
-
-      fireEvent.pointerUp(handle, { pointerId: 7, clientY: 82 })
-      expect((heldRow as HTMLElement).style.transform).toContain(
-        "translate3d(0, 48px, 0)"
-      )
-      expect(heldRow).not.toHaveClass("duration-0")
-      expect(mockSocketExecuteCommand).not.toHaveBeenCalledWith(
-        expect.objectContaining({ name: "turn.reorder" })
-      )
-      resolvePause({
-        type: "command.ack",
-        data: {
-          turnID: "row-1",
-          messageID: "row-1",
-          revision: 2,
-          message: queueRow(),
-          messages: queuedMessages,
-        },
-      })
-
-      await waitFor(() => {
-        expect(mockSocketExecuteCommand).toHaveBeenCalledWith(
-          expect.objectContaining({
-            name: "turn.reorder",
-            payload: { turnID: "row-1", queuePosition: 1 },
-          })
-        )
-      })
-      await waitFor(() => {
-        expect(heldRow).not.toHaveAttribute("data-dragging")
-      })
-    })
-
-    it("promotes a queued turn without replaying it through /prompt", async () => {
-      mockCommandProtocolEnabled[1](true)
-      mockChatQueueState = { items: [queueRow()] }
-      mockSocketExecuteCommand.mockImplementationOnce(async () => ({
-        type: "command.ack",
-        data: {
-          turnID: "row-1",
-          messageID: "row-1",
-          revision: 2,
-          message: queueRow({ revision: 2 }),
-        },
-      }))
-      renderSendMessage()
-
-      fireEvent.click(screen.getByLabelText("Run this message now"))
-
-      await waitFor(() => {
-        expect(mockSocketExecuteCommand).toHaveBeenCalledWith(
-          expect.objectContaining({
-            name: "turn.promote",
-            payload: { turnID: "row-1" },
-          })
-        )
-      })
-      expect(mockClaimChatMessageREST).not.toHaveBeenCalled()
-      expect(mockPrompt).not.toHaveBeenCalled()
-      expect(mockStartRemoteStream).not.toHaveBeenCalled()
-    })
-
-    it("acquires an edit lease and commits against its revision", async () => {
-      mockCommandProtocolEnabled[1](true)
-      mockChatQueueState = { items: [queueRow({ revision: 1 })] }
-      mockSocketExecuteCommand.mockImplementation(
-        async (command: { name: string; payload: Record<string, unknown> }) => {
-          const revision = command.name === "turn.edit.begin" ? 2 : 3
-          return {
-            type: "command.ack",
-            data: {
-              turnID: "row-1",
-              messageID: "row-1",
-              leaseID: command.payload.leaseID,
-              revision,
-              message: queueRow({
-                revision,
-                content: command.payload.content ?? "first queued",
-              }),
-            },
-          }
-        }
-      )
-      renderSendMessage()
-
-      fireEvent.click(screen.getByLabelText("Edit queued message"))
-      const editInput = await screen.findByLabelText("Edit queued message text")
-      fireEvent.input(editInput, { target: { value: "leased edit" } })
-      fireEvent.click(screen.getByText("Save"))
-
-      await waitFor(() => {
-        expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(2)
-      })
-      expect(mockSocketExecuteCommand.mock.calls[0]?.[0]).toEqual(
-        expect.objectContaining({
-          name: "turn.edit.begin",
-          payload: expect.objectContaining({ turnID: "row-1" }),
-        })
-      )
-      expect(mockSocketExecuteCommand.mock.calls[1]?.[0]).toEqual(
-        expect.objectContaining({
-          name: "turn.edit.commit",
-          expectedRevision: 2,
-          payload: expect.objectContaining({
-            turnID: "row-1",
-            content: "leased edit",
-          }),
-        })
-      )
-      expect(mockSocketUpdate).not.toHaveBeenCalled()
     })
   })
 
@@ -14463,7 +13989,7 @@ describe("SendMessage", () => {
       )
       expect(localStorage.getItem("ditto-memory-recall")).toBe("off")
       mockMessage[1]("hello again")
-      fireEvent.click(screen.getByLabelText("Send message"))
+      fireEvent.click(await screen.findByLabelText("Send message"))
       await vi.waitFor(() => {
         expect(mockPrompt).toHaveBeenCalledTimes(2)
       })
@@ -15140,6 +14666,123 @@ describe("local card submission", () => {
     await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
   })
 
+  const holdUpload = () => {
+    let release = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    mockUploadFile.mockImplementation(async (file: File) => {
+      await held
+      return {
+        downloadURL: `https://example.com/${file.name}`,
+        filename: file.name,
+        contentType: file.type,
+      }
+    })
+    mockDocuments[1]([createTestFile("notes.pdf", "application/pdf")])
+    return release
+  }
+
+  // DITTO-3043: Home reads "no target and no thread" as plain Home and moves
+  // to Main (or drops the composer), so the send lost its chat midway.
+  it("keeps the New Thread target until its created thread is open", async () => {
+    startNewAgentThread({ agentId: "research", agentName: "Research" })
+    const finishUpload = holdUpload()
+    renderSendMessage()
+    fireEvent.input(screen.getByPlaceholderText("Message Research"), {
+      target: { value: "hello research" },
+    })
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() => expect(agentThreads.create).toHaveBeenCalledOnce())
+    expect(pendingAgentThread()?.agentId).toBe("research")
+    finishUpload()
+    await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+    expect(mockSetActiveThreadId).toHaveBeenCalled()
+    expect(pendingAgentThread()).toBeNull()
+  })
+
+  it("opens the created thread even when the person types on during the send", async () => {
+    startNewAgentThread({ agentId: "research", agentName: "Research" })
+    const finishUpload = holdUpload()
+    renderSendMessage()
+    fireEvent.input(screen.getByPlaceholderText("Message Research"), {
+      target: { value: "hello research" },
+    })
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() => expect(agentThreads.create).toHaveBeenCalledOnce())
+    mockMessage[1]("and another thing")
+    flush()
+    finishUpload()
+    await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+    expect(mockSetActiveThreadId).toHaveBeenCalled()
+    expect(mockMessage[0]()).toBe("and another thing")
+  })
+
+  // Why its draft is not Main's: an explicit New Thread on Main is another
+  // chat, and only the `main` flag makes a target Main itself.
+  it.each(["main", "main:app_design_owner"])(
+    "sends an explicit New Thread on %s into a new thread, not Main",
+    async (agentId) => {
+      startNewAgentThread({ agentId, agentName: "Main Ditto" })
+      flush()
+      expect(newThreadDraftAgentID()).toBe(`__new_thread__:${agentId}`)
+      renderSendMessage()
+      fireEvent.input(screen.getByTestId("chat-composer-textarea"), {
+        target: { value: "a separate chat" },
+      })
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+      expect(agentThreads.create).toHaveBeenCalledWith(agentId, {}, "")
+      expect(mockPrompt.mock.calls[0]![0].sessionId).toBeTruthy()
+    }
+  )
+
+  it("leaves a newer New Thread for the same agent alone when an older send finishes", async () => {
+    startNewAgentThread({ agentId: "research", agentName: "Research" })
+    const finishUpload = holdUpload()
+    renderSendMessage()
+    fireEvent.input(screen.getByPlaceholderText("Message Research"), {
+      target: { value: "older" },
+    })
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() => expect(agentThreads.create).toHaveBeenCalledOnce())
+    startNewAgentThread({ agentId: "research", agentName: "Research" })
+    mockMessage[1]("newer")
+    flush()
+    finishUpload()
+    await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+    expect(mockSetActiveThreadId).not.toHaveBeenCalled()
+    expect(pendingAgentThread()?.agentId).toBe("research")
+    expect(mockMessage[0]()).toBe("newer")
+  })
+
+  it("sends again into the thread a failed first send already created", async () => {
+    startNewAgentThread({ agentId: "research", agentName: "Research" })
+    // Two files of one name: the send fails after its thread was created.
+    const notes = () => createTestFile("notes.pdf", "application/pdf")
+    mockDocuments[1]([notes(), notes()])
+    renderSendMessage()
+    fireEvent.input(screen.getByPlaceholderText("Message Research"), {
+      target: { value: "hello research" },
+    })
+    const submit = mockRegisterSubmitCallback.mock.calls.at(
+      -1
+    )![0] as () => Promise<{ status: string }>
+    await submit()
+    expect(agentThreads.create).toHaveBeenCalledOnce()
+    expect(mockPrompt).not.toHaveBeenCalled()
+    expect(pendingAgentThread()?.agentId).toBe("research")
+    expect(mockMessage[0]()).toBe("hello research")
+    mockDocuments[1]([])
+    flush()
+    // The target outlives the composer (a layout swap), so its thread must too.
+    cleanup()
+    renderSendMessage()
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+    expect(agentThreads.create).toHaveBeenCalledOnce()
+  })
+
   it("sends an unused personal Main's draft into Main itself, not a child", async () => {
     const previousSurface = mainSurface()
     try {
@@ -15200,6 +14843,68 @@ describe("local card submission", () => {
       invalidateConversations: false,
     })
     expect(pendingAgentThread()).toBeNull()
+  })
+
+  it("blocks a chat-only Space student from sending to Space Main while allowing a private thread", async () => {
+    const kgID = "app_course_owner-1"
+    agentThreads.kgID = kgID
+    Object.assign(mockActiveGraph.state, {
+      alias: "course",
+      kgID,
+      status: "resolved",
+      ready: true,
+      canRead: true,
+      canChat: true,
+      canWrite: false,
+      graph: {
+        alias: "course",
+        kgID,
+        role: "student",
+        canRead: true,
+        canChat: true,
+        canWrite: false,
+      },
+    })
+    // 1. Space Main is blocked before ensureSpaceMain or message dispatch.
+    mockActiveThreadId[1]("main")
+    renderSendMessage()
+    fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
+      target: { value: "Attempting write to Space Main" },
+    })
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "This workspace is chat-only: switch to your private thread to send."
+      )
+    )
+    expect(agentThreads.ensureSpaceMain).not.toHaveBeenCalled()
+    expect(mockPrompt).not.toHaveBeenCalled()
+
+    // 1b. A pending draft with continueMain: true is also blocked before dispatch.
+    mockActiveThreadId[1]("private-thread-student-a")
+    startNewAgentThread({
+      agentId: "main",
+      agentName: "Main Ditto",
+      main: false,
+      continueMain: true,
+    })
+    fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
+      target: { value: "Attempting continueMain write to Space Main" },
+    })
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(2))
+    expect(agentThreads.ensureSpaceMain).not.toHaveBeenCalled()
+    expect(mockPrompt).not.toHaveBeenCalled()
+    clearPendingAgentThread()
+
+    // 2. Switching to the student's private thread sends cleanly.
+    mockActiveThreadId[1]("private-thread-student-a")
+    fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
+      target: { value: "Question in my private coach thread" },
+    })
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+    expect(agentThreads.ensureSpaceMain).not.toHaveBeenCalled()
   })
 
   describe("Space Main alias sends", () => {
@@ -15343,7 +15048,7 @@ describe("local card submission", () => {
     })
 
     it.each([false, true])(
-      "keeps a cancelled Main draft without duplicating its owned copy (displaced: %s)",
+      "keeps a cancelled Main draft with Main when a New Thread opens (displaced: %s)",
       async (displaced) => {
         selectSpace()
         const resolution = createDeferred<{ ok: { id: string } }>()
@@ -15369,10 +15074,14 @@ describe("local card submission", () => {
         expect(mockMessage[0]()).toBe(
           displaced ? "Newer workflow draft" : "Original workflow draft"
         )
-        const recovery = document.querySelector("[data-failed-submission]")
-        if (displaced)
-          expect(recovery?.textContent).toContain("Original workflow draft")
-        else expect(recovery).toBeNull()
+        // Kept with Main, whose draft it was: New Thread is another chat's
+        // draft, so it must not be offered there.
+        expect(document.querySelector("[data-failed-submission]")).toBeNull()
+        clearPendingAgentThread()
+        flush()
+        expect(
+          document.querySelector("[data-failed-submission]")?.textContent
+        ).toContain("Original workflow draft")
       }
     )
 
@@ -15917,57 +15626,72 @@ describe("local card submission", () => {
 })
 
 describe("local provider context races", () => {
-  it.each([false, true])(
-    "recovers a consumed prompt and removes its pending row when stopped during lookup (newer draft=%s)",
-    async (newerDraft) => {
-      localCards.enabled = true
-      const lookupResult = createDeferred<null>()
-      const lookup = vi.fn(() => lookupResult.promise)
-      const unregister = registerCardProvider(lookup)
-      mockAddOptimisticMessage.mockReturnValueOnce("local-lookup-pair")
-      mockMessage[1]("show my tasks")
+  it("recovers a consumed prompt and removes its pending row when stopped during lookup", async () => {
+    localCards.enabled = true
+    const lookupResult = createDeferred<null>()
+    const lookup = vi.fn(() => lookupResult.promise)
+    const unregister = registerCardProvider(lookup)
+    mockAddOptimisticMessage.mockReturnValueOnce("local-lookup-pair")
+    mockMessage[1]("show my tasks")
+    flush()
+    const version = mockAccountStateVersion[0]()
+    try {
+      renderSendMessage()
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await waitFor(() => expect(lookup).toHaveBeenCalledOnce())
+      expect(mockMessage[0]()).toBe("")
       flush()
-      const version = mockAccountStateVersion[0]()
-      const file = createTestFile("next-draft.pdf", "application/pdf")
-      try {
-        renderSendMessage()
-        fireEvent.click(screen.getByLabelText("Send message"))
-        await waitFor(() => expect(lookup).toHaveBeenCalledOnce())
-        expect(mockMessage[0]()).toBe("")
-        if (newerDraft) {
-          mockMessage[1]("A newer follow-up")
-          mockDocuments[1]([file])
-        }
-        flush()
-        fireEvent.click(screen.getByLabelText("Stop generation"))
-        expect(mockRollbackOptimisticMessage).toHaveBeenCalledWith({
-          uid: "test-user-123",
-          accountVersion: version,
-          sessionId: "main",
-          graphID: "",
-          pendingMessageID: "local-lookup-pair",
-        })
-        expect(mockMessage[0]()).toBe(
-          newerDraft ? "A newer follow-up" : "show my tasks"
-        )
-        expect(mockDocuments[0]()).toEqual(newerDraft ? [file] : [])
-        if (newerDraft)
-          expect(
-            screen.getByText("Message kept for recovery")
-          ).toBeInTheDocument()
-        lookupResult.resolve(null)
-        await lookupResult.promise
-        await Promise.resolve()
-        expect(mockIsWaitingForResponse[0]()).toBe(false)
-        expect(mockPrompt).not.toHaveBeenCalled()
-        expect(mockCancelPrompt).not.toHaveBeenCalled()
-        expect(mockSocketEnqueue).not.toHaveBeenCalled()
-        expect(mockFinalizeOptimisticMessage).not.toHaveBeenCalled()
-      } finally {
-        unregister()
-      }
+      fireEvent.click(screen.getByLabelText("Stop generation"))
+      expect(mockRollbackOptimisticMessage).toHaveBeenCalledWith({
+        uid: "test-user-123",
+        accountVersion: version,
+        sessionId: "main",
+        graphID: "",
+        pendingMessageID: "local-lookup-pair",
+      })
+      expect(mockMessage[0]()).toBe("show my tasks")
+      expect(mockDocuments[0]()).toEqual([])
+      lookupResult.resolve(null)
+      await lookupResult.promise
+      await Promise.resolve()
+      expect(mockIsWaitingForResponse[0]()).toBe(false)
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(mockCancelPrompt).not.toHaveBeenCalled()
+      expect(mockSocketEnqueue).not.toHaveBeenCalled()
+      expect(mockFinalizeOptimisticMessage).not.toHaveBeenCalled()
+    } finally {
+      unregister()
     }
-  )
+  })
+
+  it("replaces Stop with Send when a newer draft is typed during local lookup", async () => {
+    localCards.enabled = true
+    const lookupResult = createDeferred<null>()
+    const lookup = vi.fn(() => lookupResult.promise)
+    const unregister = registerCardProvider(lookup)
+    mockAddOptimisticMessage.mockReturnValueOnce("local-lookup-pair")
+    mockMessage[1]("show my tasks")
+    flush()
+    const file = createTestFile("next-draft.pdf", "application/pdf")
+    try {
+      renderSendMessage()
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await waitFor(() => expect(lookup).toHaveBeenCalledOnce())
+      expect(mockMessage[0]()).toBe("")
+      expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+      mockMessage[1]("A newer follow-up")
+      mockDocuments[1]([file])
+      flush()
+      expect(screen.queryByLabelText("Stop generation")).not.toBeInTheDocument()
+      expect(screen.getByLabelText("Send message")).toBeInTheDocument()
+      expect(mockMessage[0]()).toBe("A newer follow-up")
+      expect(mockDocuments[0]()).toEqual([file])
+      lookupResult.resolve(null)
+      await lookupResult.promise
+    } finally {
+      unregister()
+    }
+  })
 
   it.each(["stop", "workspace"])(
     "does not publish a local answer after %s during lookup",
@@ -16257,6 +15981,18 @@ describe("sending from Home without a draft", () => {
     })
     expect(toast.error).not.toHaveBeenCalledWith(WORKSPACE_CHANGED)
     expect(mainSurface()).toBe("new-chat")
+    await receipt
+  })
+
+  it("sends a tapped suggested reply as the person's own message (DITTO-3082)", async () => {
+    setMainSurface("chat")
+    renderSendMessage()
+    const receipt = requestLivePrompt({
+      text: "Catch me up",
+      source: "suggestion",
+    })
+    await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+    expect(mockPrompt.mock.calls[0]![0].voiceAgent).toBeFalsy()
     await receipt
   })
 

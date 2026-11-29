@@ -53813,6 +53813,126 @@
     "Try again once Ditto support has finished.": {
       "hash": "092db19754d0320d",
       "source": "Try again once Ditto support has finished."
+    },
+    "Remembered": {
+      "hash": "a913983316ada7af",
+      "source": "Remembered"
+    },
+    "Couldn't load memories.": {
+      "hash": "68003a9ea7eef45c",
+      "source": "Couldn't load memories."
+    },
+    "Ditto is replying": {
+      "hash": "29e78417febda95b",
+      "source": "Ditto is replying"
+    },
+    "What's on your mind?": {
+      "hash": "a3e9a84f1ff987f6",
+      "source": "What's on your mind?"
+    },
+    "Remember something for me": {
+      "hash": "aa60a31489acf1b5",
+      "source": "Remember something for me"
+    },
+    "Start a conversation": {
+      "hash": "258150cb3ee4ce73",
+      "source": "Start a conversation"
+    },
+    "Tell it once. It remembers, so you never explain yourself twice.": {
+      "hash": "fde42e1df96794a2",
+      "source": "Tell it once. It remembers, so you never explain yourself twice."
+    },
+    "Suggested prompts": {
+      "hash": "096ff51b5a017194",
+      "source": "Suggested prompts"
+    },
+    "Plan a small surprise": {
+      "hash": "d6827e9a659fdc33",
+      "source": "Plan a small surprise"
+    },
+    "Draft a card": {
+      "hash": "08ed7ddc0ecaf777",
+      "source": "Draft a card"
+    },
+    "Another window or device issued a newer recovery kit. Use that code, or try again to create a new one.": {
+      "hash": "8b7f7e3ab3e440ec",
+      "source": "Another window or device issued a newer recovery kit. Use that code, or try again to create a new one."
+    },
+    "Change your passphrase, replace your recovery kit, or delete everything.": {
+      "hash": "7841cb161e417ea4",
+      "source": "Change your passphrase, replace your recovery kit, or delete everything."
+    },
+    "Check your recovery code": {
+      "hash": "a7969957f74942ab",
+      "source": "Check your recovery code"
+    },
+    "Couldn't replace your recovery kit": {
+      "hash": "fb0509966b9d13f4",
+      "source": "Couldn't replace your recovery kit"
+    },
+    "Creates a new recovery kit and makes your previous recovery code stop working immediately. Your passphrase, secrets, and active unlocks stay the same.": {
+      "hash": "18672d63aac8010d",
+      "source": "Creates a new recovery kit and makes your previous recovery code stop working immediately. Your passphrase, secrets, and active unlocks stay the same."
+    },
+    "Creates a new recovery kit and makes your previous recovery code stop working. Your passphrase and secrets stay the same.": {
+      "hash": "2f418f2a16f5b6bb",
+      "source": "Creates a new recovery kit and makes your previous recovery code stop working. Your passphrase and secrets stay the same."
+    },
+    "Failed recovery attempt": {
+      "hash": "74201596b0117551",
+      "source": "Failed recovery attempt"
+    },
+    "I've saved my new recovery kit somewhere safe.": {
+      "hash": "e3e7d115c628932c",
+      "source": "I've saved my new recovery kit somewhere safe."
+    },
+    "Keep current kit": {
+      "hash": "8da1ded2573a0fb7",
+      "source": "Keep current kit"
+    },
+    "Passphrase recovered": {
+      "hash": "2719fad6186d8322",
+      "source": "Passphrase recovered"
+    },
+    "Recovery kit already replaced": {
+      "hash": "eda38ee038d7abdd",
+      "source": "Recovery kit already replaced"
+    },
+    "Recovery kit replaced": {
+      "hash": "05ee1979f78f4ac1",
+      "source": "Recovery kit replaced"
+    },
+    "Replace recovery kit": {
+      "hash": "428999cf4f87b469",
+      "source": "Replace recovery kit"
+    },
+    "Replace your recovery kit?": {
+      "hash": "bf7a2ed6603a0f8f",
+      "source": "Replace your recovery kit?"
+    },
+    "Replacing…": {
+      "hash": "44207eb29645f6ab",
+      "source": "Replacing…"
+    },
+    "Save your new recovery kit": {
+      "hash": "73ce4069965d1078",
+      "source": "Save your new recovery kit"
+    },
+    "That recovery code doesn't open this vault. Check it and try again.": {
+      "hash": "1fff9f2d8d60f613",
+      "source": "That recovery code doesn't open this vault. Check it and try again."
+    },
+    "Your new passphrase is active and existing unlocks are off. Because you entered your recovery code on this device, you can replace your recovery kit now so the old code stops working, or keep your current kit and replace it later in Settings.": {
+      "hash": "6b3b87bd3e63d34f",
+      "source": "Your new passphrase is active and existing unlocks are off. Because you entered your recovery code on this device, you can replace your recovery kit now so the old code stops working, or keep your current kit and replace it later in Settings."
+    },
+    "Your previous recovery code no longer works. Download the PDF or copy this code to your password manager now. Ditto shows it only once.": {
+      "hash": "9e88a70790ce5ced",
+      "source": "Your previous recovery code no longer works. Download the PDF or copy this code to your password manager now. Ditto shows it only once."
+    },
+    "Your recovery kit was replaced, but the new code wasn't shown. Replace your recovery kit again from that account to get a new code.": {
+      "hash": "52ff33db173ab59f",
+      "source": "Your recovery kit was replaced, but the new code wasn't shown. Replace your recovery kit again from that account to get a new code."
     }
   }
 }

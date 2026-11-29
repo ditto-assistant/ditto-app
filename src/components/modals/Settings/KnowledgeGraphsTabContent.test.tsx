@@ -133,6 +133,8 @@ vi.mock("@/hooks/useAppStore", () => ({
   useRenameGraphSlug: mutationStub,
   useRevokeGraphShare: mutationStub,
   useShareGraph: mutationStub,
+  useSpacePrivacySettings: () => pendingQuery(),
+  useUpdateSpacePrivacySettings: mutationStub,
 }))
 
 vi.mock("@/hooks/useCompanies", () => ({

@@ -304,9 +304,8 @@ describe("Settings is one history entry", () => {
   it("a pop that never lands waits for a pending leave guard before writing", async () => {
     await openChatThenSettingsPages()
     const go = vi.spyOn(window.history, "go").mockImplementation(() => {})
-    const { registerSurfaceLeaveGuard } = await import(
-      "@/lib/surfaceLeaveGuard"
-    )
+    const { registerSurfaceLeaveGuard } =
+      await import("@/lib/surfaceLeaveGuard")
     let approve!: (value: boolean) => void
     const decision = new Promise<boolean>((done) => {
       approve = done
@@ -339,9 +338,8 @@ describe("Settings is one history entry", () => {
   it("a pending pop out of Settings does not skip the leave guard for other navigation", async () => {
     await openChatThenSettingsPages()
     const go = vi.spyOn(window.history, "go").mockImplementation(() => {})
-    const { registerSurfaceLeaveGuard } = await import(
-      "@/lib/surfaceLeaveGuard"
-    )
+    const { registerSurfaceLeaveGuard } =
+      await import("@/lib/surfaceLeaveGuard")
     const asked = vi.fn(async () => true)
     let unregister: (() => void) | undefined
     try {

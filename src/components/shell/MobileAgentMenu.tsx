@@ -23,7 +23,6 @@ export default function MobileAgentMenu(props: {
   onMemory?: () => void
   onNotifications?: () => void
   onDetails?: () => void
-  onHome?: () => void
   onTemporaryChat?: () => void
 }) {
   const t = useT()
@@ -124,7 +123,7 @@ export default function MobileAgentMenu(props: {
               props.onDetails ||
               props.onMemory ||
               props.onNotifications) &&
-            (props.onTemporaryChat || props.onHome)
+            props.onTemporaryChat
           }
         >
           <DropdownMenuSeparator />
@@ -135,14 +134,6 @@ export default function MobileAgentMenu(props: {
             onSelect={() => (action = props.onTemporaryChat)}
           >
             <BrandIcon name="temporary-chat" /> {t(msg("Temporary chat"))}
-          </DropdownMenuItem>
-        </Show>
-        <Show when={props.onHome}>
-          <DropdownMenuItem
-            class="min-h-11"
-            onSelect={() => (action = props.onHome)}
-          >
-            <BrandIcon name="home" /> {t(msg("Your home"))}
           </DropdownMenuItem>
         </Show>
       </DropdownMenuContent>

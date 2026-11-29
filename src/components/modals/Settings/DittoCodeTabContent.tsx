@@ -71,6 +71,9 @@ const DesktopDevicesPanel = lazy(
 const DesktopEdgeNode = lazy(
   () => import("@/components/desktop/DesktopEdgeNode")
 )
+const DesktopEgressTunnel = lazy(
+  () => import("@/components/desktop/DesktopEgressTunnel")
+)
 
 // The visible model id for the backend Ditto Code fallback
 // (agentjobs.AgentModel), used when the user has not selected one.
@@ -431,6 +434,9 @@ const DittoCodeTabContent: Component = () => {
           </Show>
           <Show when={window.dittoDesktop?.identity}>
             <DesktopDevicesPanel />
+          </Show>
+          <Show when={window.dittoDesktop?.egressTunnel}>
+            <DesktopEgressTunnel />
           </Show>
           <Show when={window.dittoDesktop?.edgeNode}>
             <DesktopEdgeNode />

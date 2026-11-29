@@ -1,5 +1,12 @@
 import { peerMessageFixture } from "@/simulator/peerMessageFixture"
+import {
+  applyChatProgressEvent,
+  beginChatProgressTurn,
+  pauseChatProgressForContent,
+  resetChatProgress,
+} from "@/lib/chatProgress"
 import { cleanup, render, screen } from "@solidjs/testing-library"
+import { flush } from "solid-js"
 
 import { afterEach, describe, expect, it, vi } from "vitest"
 import ChatMessage, { AssistantFrameContext } from "./ChatMessage"
@@ -69,8 +76,14 @@ vi.mock("@/lib/haptics", () => ({
 }))
 
 vi.mock("../MarkdownRenderer", () => ({
-  default: (props: { children?: JSX.Element }) => (
-    <div class="markdown-content">{props.children}</div>
+  default: (props: { children?: JSX.Element; class?: string }) => (
+    <div
+      class={
+        props.class ? `markdown-content ${props.class}` : "markdown-content"
+      }
+    >
+      {props.children}
+    </div>
   ),
 }))
 
@@ -109,10 +122,21 @@ vi.mock("./MessagePartsRenderer", () => ({
     header?: JSX.Element
     footer?: JSX.Element
     isMessageStreaming?: boolean
+    hideToolDetails?: boolean
+    answerBubble?: boolean
+    liveProgress?: { summary: string; step?: number; total?: number }
   }) => (
     <div
       data-testid="message-parts"
       data-streaming={String(!!props.isMessageStreaming)}
+      data-hide-tool-details={String(!!props.hideToolDetails)}
+      data-answer-bubble={String(!!props.answerBubble)}
+      data-live-progress={props.liveProgress?.summary ?? ""}
+      data-live-progress-step={
+        props.liveProgress?.step !== undefined
+          ? String(props.liveProgress.step)
+          : ""
+      }
     >
       {props.header}
       <span data-testid="message-parts-text">
@@ -290,8 +314,46 @@ describe("ChatMessage", () => {
     expect(rows).toHaveLength(3)
     expect(rows[0]).not.toHaveClass("is-assistant-bubble")
     expect(rows[1]).toHaveClass("is-assistant", "is-assistant-bubble")
+    expect(
+      rows[1].querySelector('[data-testid="message-parts"]')
+    ).toHaveAttribute("data-answer-bubble", "true")
     expect(rows[2]).toHaveClass("is-assistant")
     expect(rows[2]).not.toHaveClass("is-assistant-bubble")
+    expect(
+      rows[2].querySelector('[data-testid="message-parts"]')
+    ).toHaveAttribute("data-answer-bubble", "false")
+  })
+
+  it("applies .chat-answer-bubble to plain fallback assistant replies only on bubble frames", () => {
+    const { container } = render(() => (
+      <>
+        <ChatMessage
+          content="Legacy plain reply."
+          timestamp={new Date("2026-11-09T12:00:00Z")}
+          isUser={false}
+          menuProps={{ id: "fallback-bubble" }}
+        />
+        <ChatMessage
+          content="Flat code reply."
+          timestamp={new Date("2026-11-09T12:00:00Z")}
+          isUser={false}
+          assistantFrame="flat"
+          menuProps={{ id: "fallback-flat" }}
+        />
+        <ChatMessage
+          content="User prompt."
+          timestamp={new Date("2026-11-09T12:00:00Z")}
+          isUser
+          menuProps={{ id: "fallback-user" }}
+        />
+      </>
+    ))
+    const rows = container.querySelectorAll(".chat-message-row")
+    expect(rows[0].querySelector(".chat-answer-bubble")).toHaveTextContent(
+      "Legacy plain reply."
+    )
+    expect(rows[1].querySelector(".chat-answer-bubble")).toBeNull()
+    expect(rows[2].querySelector(".chat-answer-bubble")).toBeNull()
   })
 
   it("takes the frame from the surface, so a Ditto Code thread stays flat", () => {
@@ -560,7 +622,7 @@ describe("ChatMessage", () => {
     expect(screen.queryByTestId("edit-button")).not.toBeInTheDocument()
   })
 
-  it("heads a starting reply with its start line, and not a finished one", () => {
+  it("omits developer Auto model-routing chrome on main-chat assistant replies", () => {
     const decision = {
       model: "openai/gpt-6-luna",
       effort: "low",
@@ -579,16 +641,11 @@ describe("ChatMessage", () => {
         menuProps={{ id: "message-1" }}
       />
     ))
-    const status = screen.getByTestId("reply-start-line")
-    // Passed as the renderer's header, which it draws above Details and the
-    // answer (covered in MessagePartsRenderer.test).
-    expect(
-      status.compareDocumentPosition(screen.getByTestId("message-parts-text")) &
-        Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy()
+    expect(screen.queryByTestId("reply-start-line")).toBeNull()
+    expect(screen.getByTestId("chat-assistant-who")).toBeInTheDocument()
+    expect(screen.getByTestId("message-parts-text")).toHaveTextContent("Hel")
     unmount()
 
-    // A finished reply keeps the details in its ⋯ menu, not on the reply.
     render(() => (
       <ChatMessage
         timestamp={new Date("2026-05-31T12:00:00Z")}
@@ -602,9 +659,8 @@ describe("ChatMessage", () => {
   })
 
   // DITTO-1938: a pending row whose turn the server already completed (the
-  // slot bridging to its durable row) renders as finished, so the compact
-  // layout keeps the answer below Details. It stays optimistic: its id is not
-  // a durable pair, so it still offers no actions.
+  // slot bridging to its durable row) renders as finished. It stays optimistic:
+  // its id is not a durable pair, so it still offers no actions.
   it("renders a completed pending reply as finished but keeps it optimistic", () => {
     render(() => (
       <ChatMessage
@@ -639,40 +695,69 @@ describe("ChatMessage", () => {
     )
   })
 
-  it("shows Auto's choice before the reply's first part", () => {
-    render(() => (
+  it("hides developer Auto routing and tool details on main chat, while keeping them on flat code frames", () => {
+    const decision = {
+      model: "openai/gpt-6-luna",
+      effort: "low",
+      candidates: ["openai/gpt-6-luna"],
+      level: "quick",
+      tier: "fast",
+      reason: "simple",
+    }
+    const { unmount } = render(() => (
       <ChatMessage
         timestamp={new Date("2026-05-31T12:00:00Z")}
         isUser={false}
         isOptimistic
         outputParts={[]}
-        autoDecision={{
-          model: "openai/gpt-6-luna",
-          effort: "low",
-          candidates: ["openai/gpt-6-luna"],
-          level: "quick",
-          tier: "fast",
-          reason: "simple",
-        }}
+        autoDecision={decision}
         menuProps={{ id: "message-1" }}
       />
+    ))
+    expect(screen.queryByTestId("reply-start-line")).toBeNull()
+    expect(screen.getByTestId("chat-assistant-who")).toBeInTheDocument()
+    expect(screen.getByTestId("message-parts")).toHaveAttribute(
+      "data-hide-tool-details",
+      "true"
+    )
+    expect(screen.getByTestId("message-parts")).toHaveAttribute(
+      "data-streaming",
+      "true"
+    )
+    unmount()
+
+    render(() => (
+      <AssistantFrameContext value={() => "flat"}>
+        <ChatMessage
+          timestamp={new Date("2026-05-31T12:00:00Z")}
+          isUser={false}
+          isOptimistic
+          outputParts={[]}
+          autoDecision={decision}
+          menuProps={{ id: "message-2" }}
+        />
+      </AssistantFrameContext>
     ))
     expect(screen.getByTestId("reply-start-line")).toHaveTextContent(
       "GPT-6 Luna"
     )
+    expect(screen.getByTestId("message-parts")).toHaveAttribute(
+      "data-hide-tool-details",
+      "false"
+    )
   })
 
-  it("starts a reply with typing dots before anything else arrives", () => {
-    // A hand-picked model sends no Auto notice: the dots alone say Ditto is
-    // on it, so the pending reply is never an empty card.
+  it("starts a flat frame reply with reply-start-dots before anything else arrives", () => {
     render(() => (
-      <ChatMessage
-        timestamp={new Date("2026-05-31T12:00:00Z")}
-        isUser={false}
-        isOptimistic
-        outputParts={[]}
-        menuProps={{ id: "message-1" }}
-      />
+      <AssistantFrameContext value={() => "flat"}>
+        <ChatMessage
+          timestamp={new Date("2026-05-31T12:00:00Z")}
+          isUser={false}
+          isOptimistic
+          outputParts={[]}
+          menuProps={{ id: "message-1" }}
+        />
+      </AssistantFrameContext>
     ))
     expect(screen.getByTestId("reply-start-dots")).toBeInTheDocument()
     expect(screen.queryByTestId("auto-decision-tier")).toBeNull()
@@ -1274,5 +1359,57 @@ describe("MCP message delivery provenance", () => {
       />
     ))
     expect(screen.queryByTestId("agent-message-label")).not.toBeInTheDocument()
+  })
+
+  it("shows indeterminate Gmail scan fallback before the first frame and keeps it hidden after content pauses progress", () => {
+    resetChatProgress()
+    beginChatProgressTurn("main", "", ["s1", "t1"])
+    render(() => (
+      <ChatMessage
+        isUser={false}
+        isOptimistic
+        isStreaming
+        sessionId="main"
+        kgID=""
+        appConnectedLabel="Connected Gmail · alice@example.com"
+        outputParts={[]}
+        timestamp={new Date()}
+        menuProps={{ id: "gmail-scan" }}
+      />
+    ))
+
+    const parts = screen.getByTestId("message-parts")
+    expect(parts).toHaveAttribute(
+      "data-live-progress",
+      "Connecting to your Gmail inbox"
+    )
+    expect(parts).toHaveAttribute("data-live-progress-step", "")
+
+    applyChatProgressEvent(
+      "main",
+      "",
+      {
+        summary: "Scanning your last 60 days of mail",
+        icons: ["gmail"],
+        phase: "tools",
+        step: 2,
+        total: 4,
+        seq: 1,
+      },
+      ["s1", "t1"]
+    )
+    flush()
+    expect(parts).toHaveAttribute(
+      "data-live-progress",
+      "Scanning your last 60 days of mail"
+    )
+    expect(parts).toHaveAttribute("data-live-progress-step", "2")
+
+    // Content pauses live progress while streaming remains active: the static
+    // Gmail fallback must stay hidden instead of reappearing.
+    pauseChatProgressForContent("main", "", ["s1", "t1"])
+    flush()
+    expect(parts).toHaveAttribute("data-live-progress", "")
+    resetChatProgress()
   })
 })

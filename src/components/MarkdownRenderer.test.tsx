@@ -1207,4 +1207,40 @@ describe("MarkdownRenderer block rendering", () => {
     })
     expect(renderMarkdownBlocks(source).join("")).toBe(whole)
   })
+
+  it("renders Ditto links as non-interactive text when disableDittoLinks is true while preserving ordinary links and code copy controls", () => {
+    const source = [
+      "See [Spec](artifact:art-1), [Note](memory:pair-1), [Topic](subject:sub-1),",
+      "[File](ditto-context://artifact/11111111-1111-1111-1111-111111111111), and [Docs](https://example.com).",
+      "",
+      '<div><a href="artifact:art-2">Raw Artifact</a> and <button data-ditto-kind="memory" data-ditto-id="pair-2"><span data-ditto-link-label>Raw Memory</span></button></div>',
+      "",
+      "```ts",
+      "const ok = true",
+      "```",
+    ].join("\n")
+
+    const { container } = render(() => (
+      <MarkdownRenderer disableDittoLinks>{source}</MarkdownRenderer>
+    ))
+
+    expect(container.querySelector(".ditto-link-button")).toBeNull()
+    expect(container.querySelector(".artifact-link-button")).toBeNull()
+    expect(container.querySelector(".memory-link-button")).toBeNull()
+    expect(container.querySelector(".subject-link-button")).toBeNull()
+    expect(container.querySelector('a[href^="artifact:"]')).toBeNull()
+    expect(container.textContent).toContain("Spec")
+    expect(container.textContent).toContain("Note")
+    expect(container.textContent).toContain("Topic")
+    expect(container.textContent).toContain("Attached file")
+    expect(container.textContent).toContain("Raw Artifact")
+    expect(container.textContent).toContain("Raw Memory")
+
+    const externalLink = container.querySelector(
+      'a[href="https://example.com"]'
+    )
+    expect(externalLink).toBeTruthy()
+    expect(externalLink?.textContent).toBe("Docs")
+    expect(container.querySelector(".copy-button")).toBeTruthy()
+  })
 })

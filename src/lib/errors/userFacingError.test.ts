@@ -41,6 +41,20 @@ describe("toUserFacingError", () => {
       "fix_input",
       false,
     ],
+    [
+      "bad_recovery_code",
+      403,
+      "That recovery code doesn't open this vault",
+      "fix_input",
+      false,
+    ],
+    [
+      "recovery_kit_changed",
+      409,
+      "Another window or device issued a newer recovery kit",
+      "retry",
+      false,
+    ],
     ["vault_locked", 429, "Too many wrong passphrases", "wait", false],
     [
       "discord_token_rejected",
@@ -268,6 +282,15 @@ describe("toUserFacingError", () => {
     expect(exhausted.action).toBe("add_credits")
     expect(exhausted.title).toBe("You're out of credits")
     expect(exhausted.message).not.toContain("billing_ledger")
+
+    // Resource funds exhaustion over WebSocket (no HTTP status) classifies the same way.
+    const resourceExhausted = toUserFacingError({
+      code: "resource_funds_exhausted",
+      ref: "ref-budget",
+    })
+    expect(resourceExhausted.action).toBe("add_credits")
+    expect(resourceExhausted.title).toBe("You're out of credits")
+    expect(resourceExhausted.reportable).toBe(false)
   })
 
   it("offers retry when the provider URL lookup is temporarily unavailable", () => {
@@ -421,6 +444,24 @@ describe("workflow approval errors", () => {
     )
     expect(ue.title).toBe("This workflow run already ended")
     expect(ue.message).toContain("Reject it to clear it")
+    expect(ue.reportable).toBe(false)
+  })
+
+  it("tells the user an expired one-time schedule needs a new time", () => {
+    const ue = toUserFacingError(
+      parseDittoErrorResponse(
+        ...response(409, {
+          message:
+            "This one-time run's time has already passed. Set a new time to schedule it again.",
+          code: "schedule_expired",
+          action: "fix_input",
+          status: 409,
+        })
+      )
+    )
+    expect(ue.title).toBe("This one-time run's time has passed")
+    expect(ue.message).toContain("Set a new time")
+    expect(ue.action).toBe("fix_input")
     expect(ue.reportable).toBe(false)
   })
 })
@@ -775,5 +816,47 @@ describe("region blocks (backend#1702)", () => {
     const ue = toUserFacingError(err)
     expect(ue.title).toBe("Ditto isn't available in your region")
     expect(ue.referenceId).toBe("hdr0geo0000000000000")
+  })
+})
+
+describe("artifact_not_found (backend#4607)", () => {
+  it("says the file is missing or the link is broken, with nothing to retry", () => {
+    const verdict = toUserFacingError(
+      new DittoHTTPError(404, "HTTP 404", {
+        payload: { code: "artifact_not_found", status: 404 },
+      })
+    )
+    expect(verdict.title).toBe("This file doesn't exist")
+    expect(verdict.message).toBe(
+      "It may have been deleted, or the link to it is broken."
+    )
+    expect(verdict.retryable).toBe(false)
+    expect(verdict.reportable).toBe(true)
+  })
+})
+
+describe("TEE-only mode errors", () => {
+  it("routes tee_inference_client_update to update_app and tee_only_model_required to update_settings", () => {
+    const updateErr = toUserFacingError(
+      new DittoBackendError({
+        status: 426,
+        code: "tee_inference_client_update",
+        message: "update required",
+      })
+    )
+    expect(updateErr.action).toBe("update_app")
+    expect(updateErr.retryable).toBe(false)
+    expect(updateErr.reportable).toBe(false)
+
+    const modelErr = toUserFacingError(
+      new DittoBackendError({
+        status: 400,
+        code: "tee_only_model_required",
+        message: "tee model required",
+      })
+    )
+    expect(modelErr.action).toBe("update_settings")
+    expect(modelErr.retryable).toBe(false)
+    expect(modelErr.reportable).toBe(false)
   })
 })

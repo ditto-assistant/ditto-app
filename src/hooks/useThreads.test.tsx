@@ -11,9 +11,15 @@ import {
   publishChatSocketConnected,
 } from "@/api/chatSocket"
 import type { Session } from "@/api/sessions"
-import { DittoBackendError } from "@/types/errors"
+import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
+import { DittoBackendError, DittoHTTPError } from "@/types/errors"
 import RemoteSessions from "@/components/shell/RemoteSessions"
 import { chatHeaderTitle } from "@/components/shell/chatHeaderTitle"
+import {
+  clearAllAgentsHomeSnapshots,
+  readAgentsHomeSnapshot,
+  writeAgentsHomeCountsSnapshot,
+} from "@/lib/agentsHomeSnapshot"
 import {
   CONNECTOR_SESSIONS_RECOVERY_POLL_MS,
   connectorSessionsRecoveryInterval,
@@ -82,6 +88,10 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 vi.mock("@/lib/fetch", () => ({
   fetchWithDittoHeaders: (...args: unknown[]) =>
     threadMocks.fetchWithDittoHeaders(...args),
+}))
+
+vi.mock("@/lib/firebase", () => ({
+  getActiveAuth: () => ({ currentUser: authMocks.user() }),
 }))
 
 vi.mock("@/firebaseConfig", () => ({
@@ -203,6 +213,8 @@ function renderThreadProvider(
 }
 
 beforeEach(() => {
+  localStorage.clear()
+  clearAllAgentsHomeSnapshots()
   publishChatSocketCapabilities([])
   publishChatSocketConnected(false)
   queryClient = new QueryClient({
@@ -3020,5 +3032,1679 @@ describe("ThreadProvider", () => {
     ).rejects.toThrow("Workspace scope is not resolved")
     flush()
     expect(threadMocks.fetchWithDittoHeaders).not.toHaveBeenCalled()
+  })
+
+  it("fetches selected item metadata and clears agent unread when opening a registered synthetic agent thread", async () => {
+    const romaneeAgent = {
+      id: "romanee",
+      kind: "chat" as const,
+      name: "Romanee",
+      mainThreadId: "romanee-main",
+      kgId: "",
+      status: "active",
+      pinned: false,
+      threadCount: 1,
+      lastActivityAt: new Date("2026-11-24T12:00:00Z"),
+      metadata: {},
+      connections: [],
+      unreadChats: 1,
+      unreadMessages: 1,
+    }
+    queryClient.setQueryData(recentKey(), {
+      pages: [sidebarListResponse([makeSession("telegram-recent-1")])],
+      pageParams: [""],
+    })
+    queryClient.setQueryData(
+      ["sessions", "", "user-1", "agent-directory", ""],
+      {
+        pages: [
+          {
+            ...sidebarListResponse(),
+            agents: [romaneeAgent],
+          },
+        ],
+        pageParams: [""],
+      }
+    )
+    const serverItem: Session = {
+      ...makeSession("romanee-main"),
+      title: "Romanee",
+      agentId: "romanee",
+      threadKind: "main",
+      unread: true,
+      unreadMessages: 1,
+      readToken: "romanee-read-token-1",
+    }
+    threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+      async (urlFactory: unknown) => {
+        const url =
+          typeof urlFactory === "function"
+            ? String(urlFactory())
+            : String(urlFactory)
+        if (url.includes("/items/romanee-main")) {
+          return { item: serverItem, agents: [romaneeAgent] }
+        }
+        if (url.includes("/counts")) return sidebarCountsResponse()
+        if (url.includes("/unread")) return sidebarUnreadResponse()
+        return sidebarListResponse([makeSession("telegram-recent-1")])
+      }
+    )
+    threadMocks.fetchWithDittoHeaders.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        id: "romanee-main",
+        provider: "ditto",
+        marked: true,
+        readAt: "2026-11-24T12:01:00.000Z",
+        unreadMessages: 0,
+        item: {
+          ...makeSession("romanee-main"),
+          title: "Romanee",
+          agentId: "romanee",
+          threadKind: "main",
+        },
+      }),
+    })
+
+    const threads = renderThreadProvider()
+    // Matches StudioRail/BotSidebar openBot: register synthetic placeholder, then open.
+    threads().registerThreadMetadata(synthesizeAgentMainThread(romaneeAgent), [
+      romaneeAgent,
+    ])
+    threads().setActiveThreadId("romanee-main")
+    flush()
+
+    await waitFor(() =>
+      expect(threads().selectedReadState()).toEqual({
+        sessionId: "romanee-main",
+        readToken: "romanee-read-token-1",
+        unread: true,
+        unreadMessages: 1,
+      })
+    )
+
+    await threads().acknowledgeSelectedThreadRead(
+      "romanee-main",
+      "romanee-read-token-1"
+    )
+
+    expect(threadMocks.fetchWithDittoHeaders).toHaveBeenCalledWith(
+      "https://preview-api.example/api/v3/users/user-1/chat-sidebar/items/romanee-main/read",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ readToken: "romanee-read-token-1" }),
+      })
+    )
+    const dir = queryClient.getQueryData<{
+      pages: Array<{
+        agents: Array<{
+          id: string
+          unreadChats?: number
+          unreadMessages?: number
+        }>
+      }>
+    }>(["sessions", "", "user-1", "agent-directory", ""])
+    expect(dir?.pages[0]?.agents[0]).toMatchObject({
+      id: "romanee",
+      unreadChats: 0,
+      unreadMessages: 0,
+    })
+  })
+
+  it("refreshes a stale loaded-lane thread when its agent directory entry reports unread messages", async () => {
+    const alphaAgent = {
+      id: "alpha",
+      kind: "chat" as const,
+      name: "Alpha Research",
+      mainThreadId: "alpha-main",
+      kgId: "",
+      status: "active",
+      pinned: false,
+      threadCount: 1,
+      lastActivityAt: new Date("2026-11-24T12:00:00Z"),
+      metadata: {},
+      connections: [],
+      unreadChats: 1,
+      unreadMessages: 1,
+    }
+    const staleLaneRow: Session = {
+      ...makeSession("alpha-main"),
+      title: "Alpha Research",
+      agentId: "alpha",
+      threadKind: "main",
+      unread: false,
+      unreadMessages: 0,
+    }
+    queryClient.setQueryData(recentKey(), {
+      pages: [sidebarListResponse([staleLaneRow])],
+      pageParams: [""],
+    })
+    queryClient.setQueryData(
+      ["sessions", "", "user-1", "agent-directory", ""],
+      {
+        pages: [{ ...sidebarListResponse(), agents: [alphaAgent] }],
+        pageParams: [""],
+      }
+    )
+    let itemFetches = 0
+    threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+      async (urlFactory: unknown) => {
+        const url =
+          typeof urlFactory === "function"
+            ? String(urlFactory())
+            : String(urlFactory)
+        if (url.includes("/items/alpha-main")) {
+          itemFetches += 1
+          return {
+            item: {
+              ...staleLaneRow,
+              unread: true,
+              unreadMessages: 1,
+              readToken: "alpha-fresh-token",
+            },
+            agents: [alphaAgent],
+          }
+        }
+        if (url.includes("/counts")) return sidebarCountsResponse()
+        if (url.includes("/unread")) return sidebarUnreadResponse()
+        return sidebarListResponse([staleLaneRow])
+      }
+    )
+
+    const threads = renderThreadProvider()
+    threads().setActiveThreadId("alpha-main")
+    flush()
+
+    await waitFor(() =>
+      expect(threads().selectedReadState()).toEqual({
+        sessionId: "alpha-main",
+        readToken: "alpha-fresh-token",
+        unread: true,
+        unreadMessages: 1,
+      })
+    )
+    expect(itemFetches).toBe(1)
+  })
+
+  it("refreshes a cached loaded-lane thread on return after a background turn completed while away", async () => {
+    const alphaRow: Session = {
+      ...makeSession("alpha-main"),
+      agentId: "alpha",
+      unread: false,
+      unreadMessages: 0,
+    }
+    const otherRow: Session = {
+      ...makeSession("other"),
+      readToken: "other-token",
+    }
+    queryClient.setQueryData(recentKey(), {
+      pages: [sidebarListResponse([alphaRow, otherRow])],
+      pageParams: [""],
+    })
+    let alphaItemFetches = 0
+    threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+      async (urlFactory: unknown) => {
+        const url =
+          typeof urlFactory === "function"
+            ? String(urlFactory())
+            : String(urlFactory)
+        if (url.includes("/items/alpha-main")) {
+          alphaItemFetches += 1
+          return {
+            item: {
+              ...alphaRow,
+              unread: true,
+              unreadMessages: 1,
+              readToken: "alpha-bg-token",
+            },
+            agents: [],
+          }
+        }
+        if (url.includes("/counts")) return sidebarCountsResponse()
+        if (url.includes("/unread")) return sidebarUnreadResponse()
+        return sidebarListResponse([alphaRow, otherRow])
+      }
+    )
+
+    const threads = renderThreadProvider()
+    threads().setActiveThreadId("other")
+    flush()
+    await waitFor(() =>
+      expect(threads().selectedReadState()?.sessionId).toBe("other")
+    )
+
+    // Background completion lands while viewing another chat: no fetch yet.
+    await threads().refreshSelectedThreadMetadata("alpha-main", "", "user-1")
+    flush()
+    expect(alphaItemFetches).toBe(0)
+
+    // Returning to the thread refreshes its stale lane metadata.
+    threads().setActiveThreadId("alpha-main")
+    flush()
+    await waitFor(() =>
+      expect(threads().selectedReadState()).toEqual({
+        sessionId: "alpha-main",
+        readToken: "alpha-bg-token",
+        unread: true,
+        unreadMessages: 1,
+      })
+    )
+    expect(alphaItemFetches).toBe(1)
+  })
+
+  it("checks once without looping or clearing sibling unread when the opened main thread is already read", async () => {
+    const alphaAgent = {
+      id: "alpha",
+      kind: "chat" as const,
+      name: "Alpha Research",
+      mainThreadId: "alpha-main",
+      kgId: "",
+      status: "active",
+      pinned: false,
+      threadCount: 2,
+      lastActivityAt: new Date("2026-11-24T12:00:00Z"),
+      metadata: {},
+      connections: [],
+      unreadChats: 1,
+      unreadMessages: 1,
+    }
+    const readMainRow: Session = {
+      ...makeSession("alpha-main"),
+      title: "Alpha Research",
+      agentId: "alpha",
+      threadKind: "main",
+      unread: false,
+      unreadMessages: 0,
+      readToken: "alpha-read-tok",
+    }
+    queryClient.setQueryData(recentKey(), {
+      pages: [sidebarListResponse([readMainRow])],
+      pageParams: [""],
+    })
+    queryClient.setQueryData(
+      ["sessions", "", "user-1", "agent-directory", ""],
+      {
+        pages: [{ ...sidebarListResponse(), agents: [alphaAgent] }],
+        pageParams: [""],
+      }
+    )
+    let itemFetches = 0
+    threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+      async (urlFactory: unknown) => {
+        const url =
+          typeof urlFactory === "function"
+            ? String(urlFactory())
+            : String(urlFactory)
+        if (url.includes("/items/alpha-main")) {
+          itemFetches += 1
+          return { item: readMainRow, agents: [alphaAgent] }
+        }
+        if (url.includes("/counts")) return sidebarCountsResponse()
+        if (url.includes("/unread")) return sidebarUnreadResponse()
+        return sidebarListResponse([readMainRow])
+      }
+    )
+
+    const threads = renderThreadProvider()
+    threads().setActiveThreadId("alpha-main")
+    flush()
+
+    await waitFor(() => expect(itemFetches).toBe(1))
+    // Drain microtasks and Solid flushes to ensure no follow-up loop fires.
+    await Promise.resolve()
+    await Promise.resolve()
+    flush()
+    await Promise.resolve()
+    flush()
+
+    expect(itemFetches).toBe(1)
+    expect(threadMocks.fetchWithDittoHeaders).not.toHaveBeenCalled()
+    const dir = queryClient.getQueryData<{
+      pages: Array<{
+        agents: Array<{
+          id: string
+          unreadChats?: number
+          unreadMessages?: number
+        }>
+      }>
+    }>(["sessions", "", "user-1", "agent-directory", ""])
+    expect(dir?.pages[0]?.agents[0]).toMatchObject({
+      id: "alpha",
+      unreadChats: 1,
+      unreadMessages: 1,
+    })
+  })
+
+  it("retains the stale-lane marker after a failed metadata refresh and retries on return", async () => {
+    const alphaRow: Session = {
+      ...makeSession("alpha-main"),
+      agentId: "alpha",
+      unread: false,
+      unreadMessages: 0,
+    }
+    const otherRow: Session = {
+      ...makeSession("other"),
+      readToken: "other-token",
+    }
+    queryClient.setQueryData(recentKey(), {
+      pages: [sidebarListResponse([alphaRow, otherRow])],
+      pageParams: [""],
+    })
+    let alphaItemFetches = 0
+    threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+      async (urlFactory: unknown) => {
+        const url =
+          typeof urlFactory === "function"
+            ? String(urlFactory())
+            : String(urlFactory)
+        if (url.includes("/items/alpha-main")) {
+          alphaItemFetches += 1
+          if (alphaItemFetches === 1) {
+            throw new Error("Transient network failure")
+          }
+          return {
+            item: {
+              ...alphaRow,
+              unread: true,
+              unreadMessages: 1,
+              readToken: "alpha-retry-token",
+            },
+            agents: [],
+          }
+        }
+        if (url.includes("/counts")) return sidebarCountsResponse()
+        if (url.includes("/unread")) return sidebarUnreadResponse()
+        return sidebarListResponse([alphaRow, otherRow])
+      }
+    )
+
+    const threads = renderThreadProvider()
+    threads().setActiveThreadId("other")
+    flush()
+    await waitFor(() =>
+      expect(threads().selectedReadState()?.sessionId).toBe("other")
+    )
+
+    // Background completion marks alpha-main stale while away.
+    await threads().refreshSelectedThreadMetadata("alpha-main", "", "user-1")
+    flush()
+    expect(alphaItemFetches).toBe(0)
+
+    // First return fails transiently; must not hot-loop and must retain marker.
+    threads().setActiveThreadId("alpha-main")
+    flush()
+    await waitFor(() => expect(alphaItemFetches).toBe(1))
+    // Drain the promise rejection chain so the effect restores the stale marker.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    flush()
+    expect(alphaItemFetches).toBe(1)
+    expect(threads().selectedReadState()).toBeNull()
+
+    // Switching away and returning retries and picks up the unread token.
+    threads().setActiveThreadId("other")
+    flush()
+    threads().setActiveThreadId("alpha-main")
+    flush()
+    await waitFor(() =>
+      expect(threads().selectedReadState()).toEqual({
+        sessionId: "alpha-main",
+        readToken: "alpha-retry-token",
+        unread: true,
+        unreadMessages: 1,
+      })
+    )
+    expect(alphaItemFetches).toBe(2)
+  })
+
+  it("decrements agent directory unread even when the selected row has unread=true with unreadMessages=0", async () => {
+    const betaAgent = {
+      id: "beta",
+      kind: "chat" as const,
+      name: "Beta Agent",
+      mainThreadId: "beta-main",
+      kgId: "",
+      status: "active",
+      pinned: false,
+      threadCount: 1,
+      lastActivityAt: new Date("2026-11-24T12:00:00Z"),
+      metadata: {},
+      connections: [],
+      unreadChats: 1,
+      unreadMessages: 1,
+    }
+    const betaRow: Session = {
+      ...makeSession("beta-main"),
+      title: "Beta Agent",
+      agentId: "beta",
+      threadKind: "main",
+      unread: true,
+      unreadMessages: 0,
+      readToken: "beta-flag-token",
+    }
+    queryClient.setQueryData(recentKey(), {
+      pages: [sidebarListResponse([betaRow])],
+      pageParams: [""],
+    })
+    queryClient.setQueryData(
+      ["sessions", "", "user-1", "agent-directory", ""],
+      {
+        pages: [{ ...sidebarListResponse(), agents: [betaAgent] }],
+        pageParams: [""],
+      }
+    )
+    threadMocks.fetchWithDittoHeaders.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        id: "beta-main",
+        provider: "ditto",
+        marked: true,
+        readAt: "2026-11-24T12:01:00.000Z",
+        unreadMessages: 0,
+        item: { ...betaRow, unread: false, unreadMessages: 0 },
+      }),
+    })
+
+    const threads = renderThreadProvider()
+    threads().setActiveThreadId("beta-main")
+    flush()
+
+    await threads().acknowledgeSelectedThreadRead(
+      "beta-main",
+      "beta-flag-token"
+    )
+
+    const dir = queryClient.getQueryData<{
+      pages: Array<{
+        agents: Array<{
+          id: string
+          unreadChats?: number
+          unreadMessages?: number
+        }>
+      }>
+    }>(["sessions", "", "user-1", "agent-directory", ""])
+    expect(dir?.pages[0]?.agents[0]).toMatchObject({
+      id: "beta",
+      unreadChats: 0,
+      unreadMessages: 0,
+    })
+  })
+
+  it("does not suppress unread reconciliation after a refresh exhausts readToken races without patching", async () => {
+    const gammaAgent = {
+      id: "gamma",
+      kind: "chat" as const,
+      name: "Gamma Agent",
+      mainThreadId: "gamma-main",
+      kgId: "",
+      status: "active",
+      pinned: false,
+      threadCount: 1,
+      lastActivityAt: new Date("2026-11-24T12:00:00Z"),
+      metadata: {},
+      connections: [],
+      unreadChats: 1,
+      unreadMessages: 1,
+    }
+    const gammaRow: Session = {
+      ...makeSession("gamma-main"),
+      title: "Gamma Agent",
+      agentId: "gamma",
+      threadKind: "main",
+      unread: false,
+      unreadMessages: 0,
+      readToken: "gamma-tok-0",
+    }
+    const otherRow: Session = {
+      ...makeSession("other"),
+      readToken: "other-token",
+    }
+    queryClient.setQueryData(recentKey(), {
+      pages: [sidebarListResponse([gammaRow, otherRow])],
+      pageParams: [""],
+    })
+    queryClient.setQueryData(
+      ["sessions", "", "user-1", "agent-directory", ""],
+      {
+        pages: [{ ...sidebarListResponse(), agents: [gammaAgent] }],
+        pageParams: [""],
+      }
+    )
+    let gammaFetches = 0
+    threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+      async (urlFactory: unknown) => {
+        const url =
+          typeof urlFactory === "function"
+            ? String(urlFactory())
+            : String(urlFactory)
+        if (url.includes("/items/gamma-main")) {
+          gammaFetches += 1
+          if (gammaFetches <= 3) {
+            // Mutate cached readToken mid-flight so all 3 bounded attempts skip patching.
+            queryClient.setQueryData(recentKey(), {
+              pages: [
+                sidebarListResponse([
+                  { ...gammaRow, readToken: `gamma-race-${gammaFetches}` },
+                  otherRow,
+                ]),
+              ],
+              pageParams: [""],
+            })
+            return {
+              item: {
+                ...gammaRow,
+                unread: true,
+                unreadMessages: 1,
+                readToken: `gamma-stale-${gammaFetches}`,
+              },
+              agents: [gammaAgent],
+            }
+          }
+          return {
+            item: {
+              ...gammaRow,
+              unread: true,
+              unreadMessages: 1,
+              readToken: "gamma-final-token",
+            },
+            agents: [gammaAgent],
+          }
+        }
+        if (url.includes("/counts")) return sidebarCountsResponse()
+        if (url.includes("/unread")) return sidebarUnreadResponse()
+        return sidebarListResponse([gammaRow, otherRow])
+      }
+    )
+
+    const threads = renderThreadProvider()
+    threads().setActiveThreadId("gamma-main")
+    flush()
+
+    // First visit exhausts 3 bounded attempts without patching and enters
+    // backoff instead of looping immediately.
+    await waitFor(() => expect(gammaFetches).toBe(3))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    flush()
+    expect(gammaFetches).toBe(3)
+    expect(threads().selectedReadState()?.unread).toBe(false)
+
+    // Switching away and returning clears backoff and retries reconciliation.
+    threads().setActiveThreadId("other")
+    flush()
+    threads().setActiveThreadId("gamma-main")
+    flush()
+    await waitFor(() =>
+      expect(threads().selectedReadState()).toEqual({
+        sessionId: "gamma-main",
+        readToken: "gamma-final-token",
+        unread: true,
+        unreadMessages: 1,
+      })
+    )
+    expect(gammaFetches).toBe(4)
+  })
+
+  it("reconciles stale-lane and unread-directory state in a single GET and preserves the marker across directory cache removal", async () => {
+    const deltaAgent = {
+      id: "delta",
+      kind: "chat" as const,
+      name: "Delta Agent",
+      mainThreadId: "delta-main",
+      kgId: "",
+      status: "active",
+      pinned: false,
+      threadCount: 2,
+      lastActivityAt: new Date("2026-11-24T12:00:00Z"),
+      metadata: {},
+      connections: [],
+      unreadChats: 1,
+      unreadMessages: 1,
+    }
+    const deltaRow: Session = {
+      ...makeSession("delta-main"),
+      title: "Delta Agent",
+      agentId: "delta",
+      threadKind: "main",
+      unread: false,
+      unreadMessages: 0,
+      readToken: "delta-read-tok",
+    }
+    const otherRow: Session = {
+      ...makeSession("other"),
+      readToken: "other-token",
+    }
+    queryClient.setQueryData(recentKey(), {
+      pages: [sidebarListResponse([deltaRow, otherRow])],
+      pageParams: [""],
+    })
+    // Populate only a search-keyed agent directory entry (not the "" key).
+    const searchDirKey = ["sessions", "", "user-1", "agent-directory", "delta"]
+    queryClient.setQueryData(searchDirKey, {
+      pages: [{ ...sidebarListResponse(), agents: [deltaAgent] }],
+      pageParams: [""],
+    })
+    let deltaFetches = 0
+    threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+      async (urlFactory: unknown) => {
+        const url =
+          typeof urlFactory === "function"
+            ? String(urlFactory())
+            : String(urlFactory)
+        if (url.includes("/items/delta-main")) {
+          deltaFetches += 1
+          return { item: deltaRow, agents: [deltaAgent] }
+        }
+        if (url.includes("/counts")) return sidebarCountsResponse()
+        if (url.includes("/unread")) return sidebarUnreadResponse()
+        return sidebarListResponse([deltaRow, otherRow])
+      }
+    )
+
+    const threads = renderThreadProvider()
+    threads().setActiveThreadId("other")
+    flush()
+    await waitFor(() =>
+      expect(threads().selectedReadState()?.sessionId).toBe("other")
+    )
+
+    // Mark delta-main stale while away, then return: both stale-lane and
+    // search-keyed agent-directory unread must settle in ONE GET.
+    await threads().refreshSelectedThreadMetadata("delta-main", "", "user-1")
+    threads().setActiveThreadId("delta-main")
+    flush()
+
+    await waitFor(() => expect(deltaFetches).toBe(1))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    flush()
+    expect(deltaFetches).toBe(1)
+
+    // Temporarily removing the directory cache and repopulating with the same
+    // unread signature (even while an unrelated search query remains cached, or
+    // when only activity timestamps change) must not trigger a redundant GET.
+    queryClient.setQueryData(
+      ["sessions", "", "user-1", "agent-directory", "unrelated"],
+      {
+        pages: [{ ...sidebarListResponse(), agents: [] }],
+        pageParams: [""],
+      }
+    )
+    queryClient.removeQueries({ queryKey: searchDirKey })
+    flush()
+    queryClient.setQueryData(searchDirKey, {
+      pages: [
+        {
+          ...sidebarListResponse(),
+          agents: [
+            {
+              ...deltaAgent,
+              lastActivityAt: new Date("2026-11-24T12:05:00Z"),
+            },
+          ],
+        },
+      ],
+      pageParams: [""],
+    })
+    flush()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    flush()
+    expect(deltaFetches).toBe(1)
+  })
+
+  it("defers metadata reconciliation while the document is hidden and runs when it becomes visible", async () => {
+    let visibility: DocumentVisibilityState = "hidden"
+    const visibilitySpy = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockImplementation(() => visibility)
+    try {
+      const hiddenAgent = {
+        id: "epsilon",
+        kind: "chat" as const,
+        name: "Epsilon Agent",
+        mainThreadId: "epsilon-main",
+        kgId: "",
+        status: "active",
+        pinned: false,
+        threadCount: 1,
+        lastActivityAt: new Date("2026-11-24T12:00:00Z"),
+        metadata: {},
+        connections: [],
+        unreadChats: 1,
+        unreadMessages: 1,
+      }
+      const epsilonRow: Session = {
+        ...makeSession("epsilon-main"),
+        title: "Epsilon Agent",
+        agentId: "epsilon",
+        threadKind: "main",
+        unread: false,
+        unreadMessages: 0,
+      }
+      queryClient.setQueryData(recentKey(), {
+        pages: [sidebarListResponse([epsilonRow])],
+        pageParams: [""],
+      })
+      queryClient.setQueryData(
+        ["sessions", "", "user-1", "agent-directory", ""],
+        {
+          pages: [{ ...sidebarListResponse(), agents: [hiddenAgent] }],
+          pageParams: [""],
+        }
+      )
+      let epsilonFetches = 0
+      threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+        async (urlFactory: unknown) => {
+          const url =
+            typeof urlFactory === "function"
+              ? String(urlFactory())
+              : String(urlFactory)
+          if (url.includes("/items/epsilon-main")) {
+            epsilonFetches += 1
+            return {
+              item: {
+                ...epsilonRow,
+                unread: true,
+                unreadMessages: 1,
+                readToken: "epsilon-visible-token",
+              },
+              agents: [hiddenAgent],
+            }
+          }
+          if (url.includes("/counts")) return sidebarCountsResponse()
+          if (url.includes("/unread")) return sidebarUnreadResponse()
+          return sidebarListResponse([epsilonRow])
+        }
+      )
+
+      const threads = renderThreadProvider()
+      threads().setActiveThreadId("epsilon-main")
+      flush()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      flush()
+      expect(epsilonFetches).toBe(0)
+
+      visibility = "visible"
+      document.dispatchEvent(new Event("visibilitychange"))
+      flush()
+
+      await waitFor(() =>
+        expect(threads().selectedReadState()).toEqual({
+          sessionId: "epsilon-main",
+          readToken: "epsilon-visible-token",
+          unread: true,
+          unreadMessages: 1,
+        })
+      )
+      expect(epsilonFetches).toBe(1)
+    } finally {
+      visibilitySpy.mockRestore()
+    }
+  })
+
+  it("retries failed reconciliation while staying on the open thread after the backoff delay", async () => {
+    vi.useFakeTimers()
+    try {
+      const zetaAgent = {
+        id: "zeta",
+        kind: "chat" as const,
+        name: "Zeta Agent",
+        mainThreadId: "zeta-main",
+        kgId: "",
+        status: "active",
+        pinned: false,
+        threadCount: 1,
+        lastActivityAt: new Date("2026-11-24T12:00:00Z"),
+        metadata: {},
+        connections: [],
+        unreadChats: 1,
+        unreadMessages: 1,
+      }
+      const zetaRow: Session = {
+        ...makeSession("zeta-main"),
+        title: "Zeta Agent",
+        agentId: "zeta",
+        threadKind: "main",
+        unread: false,
+        unreadMessages: 0,
+      }
+      queryClient.setQueryData(recentKey(), {
+        pages: [sidebarListResponse([zetaRow])],
+        pageParams: [""],
+      })
+      queryClient.setQueryData(
+        ["sessions", "", "user-1", "agent-directory", ""],
+        {
+          pages: [{ ...sidebarListResponse(), agents: [zetaAgent] }],
+          pageParams: [""],
+        }
+      )
+      let zetaFetches = 0
+      threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+        async (urlFactory: unknown) => {
+          const url =
+            typeof urlFactory === "function"
+              ? String(urlFactory())
+              : String(urlFactory)
+          if (url.includes("/items/zeta-main")) {
+            zetaFetches += 1
+            if (zetaFetches === 1) {
+              throw new Error("Offline")
+            }
+            return {
+              item: {
+                ...zetaRow,
+                unread: true,
+                unreadMessages: 1,
+                readToken: "zeta-recovered-token",
+              },
+              agents: [zetaAgent],
+            }
+          }
+          if (url.includes("/counts")) return sidebarCountsResponse()
+          if (url.includes("/unread")) return sidebarUnreadResponse()
+          return sidebarListResponse([zetaRow])
+        }
+      )
+
+      const threads = renderThreadProvider()
+      threads().setActiveThreadId("zeta-main")
+      flush()
+      await vi.advanceTimersByTimeAsync(0)
+      flush()
+      expect(zetaFetches).toBe(1)
+      expect(threads().selectedReadState()).toBeNull()
+
+      // Staying on the thread (even if re-selected): bounded retry fires after
+      // the 3s backoff delay.
+      threads().setActiveThreadId("zeta-main")
+      flush()
+      await vi.advanceTimersByTimeAsync(3000)
+      flush()
+      expect(zetaFetches).toBe(2)
+      expect(threads().selectedReadState()).toEqual({
+        sessionId: "zeta-main",
+        readToken: "zeta-recovered-token",
+        unread: true,
+        unreadMessages: 1,
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("stops retrying reconciliation after a permanent 404/403 or after the retry budget is exhausted", async () => {
+    vi.useFakeTimers()
+    try {
+      const etaAgent = {
+        id: "eta",
+        kind: "chat" as const,
+        name: "Eta Agent",
+        mainThreadId: "eta-main",
+        kgId: "",
+        status: "active",
+        pinned: false,
+        threadCount: 1,
+        lastActivityAt: new Date("2026-11-24T12:00:00Z"),
+        metadata: {},
+        connections: [],
+        unreadChats: 1,
+        unreadMessages: 1,
+      }
+      const etaRow: Session = {
+        ...makeSession("eta-main"),
+        title: "Eta Agent",
+        agentId: "eta",
+        threadKind: "main",
+        unread: false,
+        unreadMessages: 0,
+      }
+      const thetaAgent = {
+        ...etaAgent,
+        id: "theta",
+        name: "Theta Agent",
+        mainThreadId: "theta-main",
+      }
+      const thetaRow: Session = {
+        ...makeSession("theta-main"),
+        title: "Theta Agent",
+        agentId: "theta",
+        threadKind: "main",
+        unread: false,
+        unreadMessages: 0,
+      }
+      queryClient.setQueryData(recentKey(), {
+        pages: [sidebarListResponse([etaRow, thetaRow])],
+        pageParams: [""],
+      })
+      queryClient.setQueryData(
+        ["sessions", "", "user-1", "agent-directory", ""],
+        {
+          pages: [{ ...sidebarListResponse(), agents: [etaAgent, thetaAgent] }],
+          pageParams: [""],
+        }
+      )
+      let etaFetches = 0
+      let thetaFetches = 0
+      threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+        async (urlFactory: unknown) => {
+          const url =
+            typeof urlFactory === "function"
+              ? String(urlFactory())
+              : String(urlFactory)
+          if (url.includes("/items/eta-main")) {
+            etaFetches += 1
+            throw new DittoHTTPError(404, "Not found")
+          }
+          if (url.includes("/items/theta-main")) {
+            thetaFetches += 1
+            if (thetaFetches <= 3) {
+              throw new Error("Transient 503")
+            }
+            return {
+              item: {
+                ...thetaRow,
+                unread: true,
+                unreadMessages: 2,
+                readToken: "theta-new-unread-token",
+              },
+              agents: [{ ...thetaAgent, unreadMessages: 2 }],
+            }
+          }
+          if (url.includes("/counts")) return sidebarCountsResponse()
+          if (url.includes("/unread")) return sidebarUnreadResponse()
+          return sidebarListResponse([etaRow, thetaRow])
+        }
+      )
+
+      const threads = renderThreadProvider()
+      // 404 is permanent: single attempt, no scheduled retry or cache-tick retry.
+      threads().setActiveThreadId("eta-main")
+      flush()
+      await vi.advanceTimersByTimeAsync(10000)
+      flush()
+      queryClient.setQueryData(recentKey(), {
+        pages: [sidebarListResponse([etaRow, thetaRow])],
+        pageParams: [""],
+      })
+      await vi.advanceTimersByTimeAsync(0)
+      flush()
+      expect(etaFetches).toBe(1)
+
+      // Transient error stops after 1 initial + 2 retries even on later cache ticks.
+      threads().setActiveThreadId("theta-main")
+      flush()
+      await vi.advanceTimersByTimeAsync(0)
+      await vi.advanceTimersByTimeAsync(3000)
+      await vi.advanceTimersByTimeAsync(3000)
+      await vi.advanceTimersByTimeAsync(10000)
+      flush()
+      expect(thetaFetches).toBe(3)
+      queryClient.setQueryData(recentKey(), {
+        pages: [sidebarListResponse([etaRow, thetaRow])],
+        pageParams: [""],
+      })
+      await vi.advanceTimersByTimeAsync(0)
+      flush()
+      expect(thetaFetches).toBe(3)
+
+      // A later unread signature change for the same selected row resets the
+      // exhausted retry budget and reconciles the new condition.
+      queryClient.setQueryData(
+        ["sessions", "", "user-1", "agent-directory", ""],
+        {
+          pages: [
+            {
+              ...sidebarListResponse(),
+              agents: [etaAgent, { ...thetaAgent, unreadMessages: 2 }],
+            },
+          ],
+          pageParams: [""],
+        }
+      )
+      flush()
+      await vi.advanceTimersByTimeAsync(0)
+      flush()
+      expect(thetaFetches).toBe(4)
+      expect(threads().selectedReadState()).toEqual({
+        sessionId: "theta-main",
+        readToken: "theta-new-unread-token",
+        unread: true,
+        unreadMessages: 2,
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("retains retry state when a stale-lane refresh recomputes while in flight and then fails", async () => {
+    vi.useFakeTimers()
+    try {
+      const iotaAgent = {
+        id: "iota",
+        kind: "chat" as const,
+        name: "Iota Agent",
+        mainThreadId: "iota-main",
+        kgId: "",
+        status: "active",
+        pinned: false,
+        threadCount: 1,
+        lastActivityAt: new Date("2026-11-24T12:00:00Z"),
+        metadata: {},
+        connections: [],
+        unreadChats: 0,
+        unreadMessages: 0,
+      }
+      const iotaRow: Session = {
+        ...makeSession("iota-main"),
+        title: "Iota Agent",
+        agentId: "iota",
+        threadKind: "main",
+        unread: false,
+        unreadMessages: 0,
+      }
+      const otherRow: Session = makeSession("other-main")
+      queryClient.setQueryData(recentKey(), {
+        pages: [sidebarListResponse([iotaRow, otherRow])],
+        pageParams: [""],
+      })
+      queryClient.setQueryData(
+        ["sessions", "", "user-1", "agent-directory", ""],
+        {
+          pages: [{ ...sidebarListResponse(), agents: [iotaAgent] }],
+          pageParams: [""],
+        }
+      )
+      let iotaFetches = 0
+      let rejectFirst!: (error: Error) => void
+      threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+        async (urlFactory: unknown) => {
+          const url =
+            typeof urlFactory === "function"
+              ? String(urlFactory())
+              : String(urlFactory)
+          if (url.includes("/items/iota-main")) {
+            iotaFetches += 1
+            if (iotaFetches === 1) {
+              return new Promise((_, reject) => {
+                rejectFirst = reject
+              })
+            }
+            return {
+              item: {
+                ...iotaRow,
+                unread: true,
+                unreadMessages: 1,
+                readToken: "iota-stale-retry-token",
+              },
+              agents: [{ ...iotaAgent, unreadChats: 1, unreadMessages: 1 }],
+            }
+          }
+          if (url.includes("/counts")) return sidebarCountsResponse()
+          if (url.includes("/unread")) return sidebarUnreadResponse()
+          return sidebarListResponse([iotaRow, otherRow])
+        }
+      )
+
+      const threads = renderThreadProvider()
+      threads().setActiveThreadId("other-main")
+      flush()
+      await threads().refreshSelectedThreadMetadata("iota-main", "", "user-1")
+
+      // Return to iota-main: starts stale-lane refresh (token deleted, request in flight).
+      threads().setActiveThreadId("iota-main")
+      flush()
+      expect(iotaFetches).toBe(1)
+
+      // Trigger a reactive recompute while the stale-lane refresh is still in flight
+      // and the agent directory still has no unread signature.
+      queryClient.setQueryData(recentKey(), {
+        pages: [sidebarListResponse([iotaRow, otherRow])],
+        pageParams: [""],
+      })
+      flush()
+
+      // First stale-lane request now fails; retry must still be scheduled and recover.
+      rejectFirst(new Error("Transient 503"))
+      await vi.advanceTimersByTimeAsync(0)
+      flush()
+      await vi.advanceTimersByTimeAsync(3000)
+      flush()
+      expect(iotaFetches).toBe(2)
+      expect(threads().selectedReadState()).toEqual({
+        sessionId: "iota-main",
+        readToken: "iota-stale-retry-token",
+        unread: true,
+        unreadMessages: 1,
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("updates pinned state optimistically before PATCH returns and confirms on success (DITTO-3142)", async () => {
+    let finishPatch!: (res: { ok: boolean }) => void
+    threadMocks.fetchWithDittoHeaders.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finishPatch = resolve
+        })
+    )
+    const threads = renderThreadProvider(() => true)
+    threads().registerThreadMetadata({
+      ...makeSession("pin-ok"),
+      pinned: false,
+    })
+    flush()
+
+    const pending = threads().updateThread("pin-ok", { pinned: true })
+    // Painted immediately before the PATCH resolves.
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "pin-ok")?.pinned
+    ).toBe(true)
+    expect(threads().pinErrorFor("pin-ok")).toBeUndefined()
+
+    finishPatch({ ok: true })
+    await pending
+    flush()
+
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "pin-ok")?.pinned
+    ).toBe(true)
+    expect(threads().pinErrorFor("pin-ok")).toBeUndefined()
+  })
+
+  it("rolls back pin state and reports an in-place error when PATCH fails (DITTO-3142)", async () => {
+    let finishPatch!: (res: { ok: boolean }) => void
+    threadMocks.fetchWithDittoHeaders.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finishPatch = resolve
+        })
+    )
+    const threads = renderThreadProvider(() => true)
+    threads().registerThreadMetadata({
+      ...makeSession("pin-fail"),
+      pinned: false,
+    })
+    flush()
+
+    const pending = threads().updateThread("pin-fail", { pinned: true })
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "pin-fail")?.pinned
+    ).toBe(true)
+
+    finishPatch({ ok: false })
+    await expect(pending).rejects.toThrow("Failed to update thread")
+
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "pin-fail")?.pinned
+    ).toBe(false)
+    expect(threads().pinErrorFor("pin-fail")).toBe(
+      "Pin did not stick. Try again."
+    )
+
+    // Unpin failure rolls back to pinned=true and clears on next attempt.
+    threads().registerThreadMetadata({
+      ...makeSession("unpin-fail"),
+      pinned: true,
+    })
+    flush()
+    const pendingUnpin = threads().updateThread("unpin-fail", { pinned: false })
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "unpin-fail")?.pinned
+    ).toBe(false)
+    finishPatch({ ok: false })
+    await expect(pendingUnpin).rejects.toThrow("Failed to update thread")
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "unpin-fail")?.pinned
+    ).toBe(true)
+    expect(threads().pinErrorFor("unpin-fail")).toBe(
+      "Unpin did not stick. Try again."
+    )
+
+    // Retrying clears the stale error immediately.
+    const retry = threads().updateThread("unpin-fail", { pinned: false })
+    expect(threads().pinErrorFor("unpin-fail")).toBeUndefined()
+    finishPatch({ ok: true })
+    await retry
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "unpin-fail")?.pinned
+    ).toBe(false)
+  })
+
+  it("does not roll back or show an error in another account or graph when scope switches mid-PATCH (DITTO-3142)", async () => {
+    const resolves: Array<(res: { ok: boolean }) => void> = []
+    threadMocks.fetchWithDittoHeaders.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolves.push(resolve)
+        })
+    )
+    const threads = renderThreadProvider(() => true)
+    const sharedRow = (pinned: boolean): Session => ({
+      ...makeSession("external:shared-pin"),
+      type: "external",
+      metadata: { provider: "telegram" },
+      pinned,
+    })
+    threads().registerThreadMetadata(sharedRow(false))
+    flush()
+
+    // Start pinning in account A.
+    const accountAPin = threads().updateThread("external:shared-pin", {
+      pinned: true,
+    })
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "external:shared-pin")?.pinned
+    ).toBe(true)
+
+    // Switch to account B, where the same connector session is already pinned.
+    setAccountScopedStateVersion(1)
+    flush()
+    threads().registerThreadMetadata(sharedRow(true))
+    flush()
+
+    // Account A's PATCH fails after the switch: B's pinned row and error state stay untouched.
+    resolves.shift()!({ ok: false })
+    await expect(accountAPin).rejects.toThrow("Failed to update thread")
+    flush()
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "external:shared-pin")?.pinned
+    ).toBe(true)
+    expect(threads().pinErrorFor("external:shared-pin")).toBeUndefined()
+
+    // Graph switch (including A -> B -> A reset) fences late failure too.
+    const graphOnePin = threads().updateThread("external:shared-pin", {
+      pinned: false,
+    })
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "external:shared-pin")?.pinned
+    ).toBe(false)
+    threadMocks.activeKgID.mockReturnValue("graph-b")
+    threadMocks.resetGraphState()
+    threadMocks.activeKgID.mockReturnValue("")
+    threads().registerThreadMetadata(sharedRow(false))
+    flush()
+
+    resolves.shift()!({ ok: false })
+    await expect(graphOnePin).rejects.toThrow("Failed to update thread")
+    flush()
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "external:shared-pin")?.pinned
+    ).toBe(false)
+    expect(threads().pinErrorFor("external:shared-pin")).toBeUndefined()
+  })
+
+  it("serializes rapid Pin then Unpin toggles and rolls back to the confirmed server state (DITTO-3142)", async () => {
+    const resolves: Array<(res: { ok: boolean }) => void> = []
+    threadMocks.fetchWithDittoHeaders.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolves.push(resolve)
+        })
+    )
+    const threads = renderThreadProvider(() => true)
+    threads().registerThreadMetadata({
+      ...makeSession("rapid-pin"),
+      pinned: false,
+    })
+    flush()
+
+    const first = threads().updateThread("rapid-pin", { pinned: true })
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "rapid-pin")?.pinned
+    ).toBe(true)
+
+    // Second toggle starts before first PATCH finishes; wire PATCH waits for first.
+    const second = threads().updateThread("rapid-pin", { pinned: false })
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "rapid-pin")?.pinned
+    ).toBe(false)
+    expect(resolves).toHaveLength(1)
+
+    // First PATCH succeeds (server is now pinned=true), releasing the second PATCH.
+    resolves.shift()!({ ok: true })
+    await first
+    await waitFor(() => expect(resolves).toHaveLength(1))
+
+    // Second PATCH fails: must roll back to confirmed server state (pinned=true).
+    resolves.shift()!({ ok: false })
+    await expect(second).rejects.toThrow("Failed to update thread")
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "rapid-pin")?.pinned
+    ).toBe(true)
+    expect(threads().pinErrorFor("rapid-pin")).toBe(
+      "Unpin did not stick. Try again."
+    )
+  })
+
+  it("rolls back the captured scope cache when PATCH fails after a graph switch and switching back shows no stale pin (DITTO-3142)", async () => {
+    let finishPatch!: (res: { ok: boolean }) => void
+    threadMocks.fetchWithDittoHeaders.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finishPatch = resolve
+        })
+    )
+    const graphARow = { ...makeSession("lane-row"), pinned: false }
+    queryClient.setQueryData(recentKey(""), {
+      pages: [sidebarListResponse([graphARow])],
+      pageParams: [""],
+    })
+    const threads = renderThreadProvider(() => false)
+    flush()
+
+    // Optimistic pin mutates graph A's recent lane cache to pinned=true.
+    const pending = threads().updateThread("lane-row", { pinned: true })
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "lane-row")?.pinned
+    ).toBe(true)
+
+    // Switch to graph B before the PATCH fails.
+    threadMocks.activeKgID.mockReturnValue("graph-b")
+    threadMocks.resetGraphState()
+    const graphBRow = { ...makeSession("lane-row"), pinned: true }
+    queryClient.setQueryData(recentKey("graph-b"), {
+      pages: [sidebarListResponse([graphBRow])],
+      pageParams: [""],
+    })
+    flush()
+
+    // PATCH fails while on graph B: B stays untouched and shows no error,
+    // while graph A's cached lane rolls back to pinned=false.
+    finishPatch({ ok: false })
+    await expect(pending).rejects.toThrow("Failed to update thread")
+    flush()
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "lane-row")?.pinned
+    ).toBe(true)
+    expect(threads().pinErrorFor("lane-row")).toBeUndefined()
+
+    // Switch back to graph A: cached lane must already be rolled back to false.
+    threadMocks.activeKgID.mockReturnValue("")
+    threadMocks.resetGraphState()
+    flush()
+    const cachedGraphA = queryClient.getQueryData<{
+      pages: Array<{ items: Session[] }>
+    }>(recentKey(""))
+    expect(
+      cachedGraphA?.pages[0]?.items.find((row) => row.id === "lane-row")?.pinned
+    ).toBe(false)
+  })
+
+  it("restores the cached recent/pinned lane value when a failed pin PATCH targets a lane-only row (DITTO-3142)", async () => {
+    let finishPatch!: (res: { ok: boolean }) => void
+    threadMocks.fetchWithDittoHeaders.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finishPatch = resolve
+        })
+    )
+    const pinnedRow = { ...makeSession("pinned-lane-only"), pinned: true }
+    const pinnedLaneKey = ["sessions", "", "user-1", "pinned", ""] as const
+    queryClient.setQueryData(pinnedLaneKey, {
+      pages: [sidebarListResponse([], "", { pinnedItems: [pinnedRow] })],
+      pageParams: [""],
+    })
+    const threads = renderThreadProvider(() => true)
+    flush()
+
+    // Request a same-value pin write that fails; rollback must restore the
+    // cached `true` from the pinned lane rather than inverting nextPinned.
+    const pending = threads().updateThread("pinned-lane-only", { pinned: true })
+    finishPatch({ ok: false })
+    await expect(pending).rejects.toThrow("Failed to update thread")
+    flush()
+
+    const cachedPinned = queryClient.getQueryData<{
+      pages: Array<{ pinned: { items: Session[] } }>
+    }>(pinnedLaneKey)
+    expect(
+      cachedPinned?.pages[0]?.pinned.items.find(
+        (row) => row.id === "pinned-lane-only"
+      )?.pinned
+    ).toBe(true)
+  })
+})
+
+describe("ThreadProvider Agents home counts snapshot", () => {
+  it("keeps persisted snapshot counts visible when the counts query errors offline", async () => {
+    writeAgentsHomeCountsSnapshot("user-1", "", {
+      total: 10,
+      pinnedTotal: 1,
+      unreadTotal: 4,
+      unreadMessages: 9,
+      agentsTotal: 3,
+      providers: [
+        {
+          provider: "slack",
+          total: 5,
+          pinned: 0,
+          unread: 2,
+          unreadMessages: 4,
+        },
+      ],
+      routers: [],
+    })
+    threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+      async (urlFactory: unknown) => {
+        const url =
+          typeof urlFactory === "function"
+            ? String(urlFactory())
+            : String(urlFactory)
+        if (url.includes("/counts")) throw new Error("Offline")
+        if (url.includes("/unread")) return sidebarUnreadResponse()
+        return sidebarListResponse()
+      }
+    )
+
+    const threads = renderThreadProvider()
+    flush()
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryState(["sessions", "", "user-1", "counts", ""])
+          ?.status
+      ).toBe("error")
+    )
+
+    expect(threads().sidebarCounts()?.unreadMessages).toBe(9)
+    expect(threads().sidebarCounts()?.providers[0]?.provider).toBe("slack")
+    // Live unread lane succeeded with 0 unread sessions, so unreadCount()
+    // trusts the live unread lane over the stale snapshot total (4).
+    expect(threads().unreadCount()).toBe(0)
+  })
+
+  it("does not let a stale counts fetch overwrite snapshot counts cleared by markAllSidebarRead", async () => {
+    const initialCounts = {
+      total: 6,
+      pinnedTotal: 0,
+      unreadTotal: 2,
+      unreadMessages: 5,
+      agentsTotal: 2,
+      providers: [
+        {
+          provider: "slack",
+          total: 4,
+          pinned: 0,
+          unread: 2,
+          unreadMessages: 5,
+        },
+      ],
+      routers: [],
+    }
+    let resolveCounts!: (value: unknown) => void
+    let countsCall = 0
+    threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+      async (urlFactory: unknown) => {
+        const url =
+          typeof urlFactory === "function"
+            ? String(urlFactory())
+            : String(urlFactory)
+        if (url.includes("/counts")) {
+          countsCall += 1
+          if (countsCall === 1) {
+            return new Promise((resolve) => {
+              resolveCounts = resolve
+            })
+          }
+          return {
+            ...initialCounts,
+            unreadTotal: 0,
+            unreadMessages: 0,
+            providers: [
+              {
+                provider: "slack",
+                total: 4,
+                pinned: 0,
+                unread: 0,
+                unreadMessages: 0,
+              },
+            ],
+          }
+        }
+        if (url.includes("/unread")) return sidebarUnreadResponse()
+        return sidebarListResponse()
+      }
+    )
+    threadMocks.fetchWithDittoHeaders.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        scope: "all",
+        markedChats: 2,
+        markedMessages: 5,
+      }),
+    })
+
+    queryClient.setQueryData(
+      ["sessions", "", "user-1", "counts", ""],
+      initialCounts
+    )
+    writeAgentsHomeCountsSnapshot("user-1", "", initialCounts)
+
+    const threads = renderThreadProvider()
+    flush()
+    // Trigger an in-flight counts refetch while unread is still 5.
+    void queryClient.refetchQueries({
+      queryKey: ["sessions", "", "user-1", "counts", ""],
+    })
+    await waitFor(() => expect(resolveCounts).toBeTypeOf("function"))
+
+    await threads().markAllSidebarRead({ scope: "all" })
+    expect(readAgentsHomeSnapshot("user-1", "")?.counts?.unreadMessages).toBe(0)
+
+    // The pre-mark-all counts fetch resolves late: must NOT resurrect 5.
+    resolveCounts(initialCounts)
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryState(["sessions", "", "user-1", "counts", ""])
+          ?.fetchStatus
+      ).toBe("idle")
+    )
+    expect(readAgentsHomeSnapshot("user-1", "")?.counts?.unreadMessages).toBe(0)
+  })
+
+  it("persists decremented counts to the home snapshot when a single thread is marked read", async () => {
+    const initialCounts = {
+      total: 4,
+      pinnedTotal: 0,
+      unreadTotal: 2,
+      unreadMessages: 7,
+      agentsTotal: 2,
+      providers: [
+        {
+          provider: "slack",
+          total: 2,
+          pinned: 0,
+          unread: 2,
+          unreadMessages: 7,
+        },
+      ],
+      routers: [],
+    }
+    const unreadSession: Session = {
+      ...makeSession("thread-unread"),
+      unread: true,
+      unreadMessages: 3,
+      readToken: "tok-1",
+      metadata: { provider: "slack" },
+    }
+    queryClient.setQueryData(
+      ["sessions", "", "user-1", "counts", ""],
+      initialCounts
+    )
+    queryClient.setQueryData(["sessions", "", "user-1", "recent", ""], {
+      pages: [sidebarListResponse([unreadSession])],
+      pageParams: [""],
+    })
+    writeAgentsHomeCountsSnapshot("user-1", "", initialCounts)
+
+    threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+      async (urlFactory: unknown) => {
+        const url =
+          typeof urlFactory === "function"
+            ? String(urlFactory())
+            : String(urlFactory)
+        if (url.includes("/counts")) {
+          // Hold the follow-up counts refetch to prove immediate snapshot persistence.
+          return new Promise(() => {})
+        }
+        if (url.includes("/unread")) return sidebarUnreadResponse()
+        if (url.includes("/items/thread-unread")) {
+          return { item: unreadSession, agents: [] }
+        }
+        return sidebarListResponse([unreadSession])
+      }
+    )
+    threadMocks.fetchWithDittoHeaders.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        id: "thread-unread",
+        provider: "slack",
+        marked: true,
+        item: { ...unreadSession, unread: false, unreadMessages: 0 },
+        unreadMessages: 0,
+      }),
+    })
+
+    const threads = renderThreadProvider()
+    threads().setActiveThreadId("thread-unread")
+    flush()
+    await threads().acknowledgeSelectedThreadRead("thread-unread", "tok-1")
+
+    const snapshotCounts = readAgentsHomeSnapshot("user-1", "")?.counts
+    expect(snapshotCounts?.unreadTotal).toBe(1)
+    expect(snapshotCounts?.unreadMessages).toBe(4)
+    expect(snapshotCounts?.providers[0]?.unread).toBe(1)
+    expect(snapshotCounts?.providers[0]?.unreadMessages).toBe(4)
   })
 })

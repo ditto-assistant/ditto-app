@@ -69,6 +69,7 @@ export function openRouterModelToLLMModel(model: OpenRouterModel): LLMModel {
       model.reasoning?.supportedEfforts
     ),
     zeroDataRetentionSupported: model.zeroDataRetentionSupported,
+    tee: model.tee === true,
     recommended: model.recommended,
     releaseTimestamp: model.created,
     contextLength: model.contextLength,

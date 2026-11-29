@@ -12,6 +12,7 @@ import {
   Match,
   onSettled,
   Show,
+  snapshot,
   Switch,
 } from "solid-js"
 import type { JSX } from "@solidjs/web"
@@ -274,7 +275,8 @@ export const DiscordBYOBPanel: Component<{
     copiedTimer = window.setTimeout(() => setCopied("idle"), 2000)
   }
 
-  const openPaste = (secret?: SecretMetadata) => setPasting({ secret })
+  const openPaste = (secret?: SecretMetadata) =>
+    setPasting({ secret: secret ? snapshot(secret) : undefined })
 
   // A new bot gets the first free DISCORD_BOT name; a replaced token keeps
   // its secret's name (the server only rotates within the same bot).

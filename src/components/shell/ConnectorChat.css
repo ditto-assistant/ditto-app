@@ -384,6 +384,22 @@
   justify-content: center;
 }
 
+.connector-attachment.is-video-loading {
+  position: relative;
+  width: min(320px, 100%);
+  aspect-ratio: 16 / 9;
+  margin-top: 2px;
+  overflow: hidden;
+}
+
+.connector-attachment.is-video-loading .connector-attachment-state {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  margin: 0;
+  justify-content: center;
+}
+
 /* One message keeps one compact footprint. The first image carries the visual
    weight; the right rail scrolls for larger batches without growing the row. */
 .image-collage {
@@ -1081,6 +1097,12 @@ button.connector-attachment-state {
   background: var(--muted);
   color: var(--muted-foreground);
   font-size: 11px;
+}
+
+.connector-mention-loading {
+  padding: 10px 14px;
+  font-size: 13px;
+  color: var(--muted-foreground);
 }
 
 /* --------------------------------------------- reply / edit compose chip */

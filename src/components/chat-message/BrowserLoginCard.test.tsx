@@ -287,4 +287,29 @@ describe("BrowserLoginCard", () => {
       null
     )
   })
+
+  it("supports computer_browser unlock payloads with top-level url fallback", async () => {
+    mocks.unlock.mockResolvedValue({ ok: { id: "g2" } })
+    renderCard({
+      kind: "browser_login_unlock",
+      status: "unlock_required",
+      host: "example.com",
+      url: "https://example.com/login",
+      login: "EXAMPLE_LOGIN",
+      scope: "work",
+      sessionKind: "chat_thread",
+      sessionId: "thread-2",
+    })
+    fireEvent.input(screen.getByLabelText("Vault passphrase"), {
+      target: { value: "vault-pass" },
+    })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: /unlock/i }))
+    await waitFor(() =>
+      expect(mocks.report).toHaveBeenCalledWith(
+        "approved",
+        "Unlocked EXAMPLE_LOGIN"
+      )
+    )
+  })
 })

@@ -1,5 +1,5 @@
 import { flush } from "solid-js"
-import { render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import HomeSurface, { EmptyThread } from "./HomeSurface"
 import { setTestFlags } from "@/test/featureFlags"
@@ -20,9 +20,6 @@ vi.mock(
   "@/hooks/useFeatures",
   async () => (await import("@/test/featureFlags")).featuresMock
 )
-vi.mock("@/components/continuity/ContinueHome", () => ({
-  default: () => <section aria-label="Your home">Your ongoing work</section>,
-}))
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     activeThreadId: () => threadState.activeThreadId,
@@ -38,17 +35,18 @@ vi.mock("@solidjs/router", () => ({
 const composeMocks = vi.hoisted(() => ({
   draft: "",
   departing: null as string | null,
+  setMessage: vi.fn(),
+  focusMainInput: vi.fn(),
 }))
 vi.mock("@/contexts/ComposeContext", () => ({
   useComposeContext: () => ({
     message: () => composeMocks.draft,
-    setMessage: vi.fn(),
-    focusMainInput: vi.fn(),
+    setMessage: composeMocks.setMessage,
+    focusMainInput: composeMocks.focusMainInput,
     departingPrompt: () => composeMocks.departing,
   }),
 }))
 
-// The welcome conversation has its own tests; here it only marks its place.
 vi.mock("@/components/onboarding/ConversationalWelcome", () => ({
   default: (props: { phase: string }) => (
     <div data-testid="welcome-stub" data-phase={props.phase} />
@@ -76,51 +74,26 @@ beforeEach(() => {
   flush()
 })
 
-/**
- * The retired "What can I help with?" screen: a Ditto mark, a heading and a
- * row of suggestion chips. None of it may come back in an empty chat.
- */
-function expectNoGreeting(container: HTMLElement) {
-  expect(screen.queryByRole("heading")).toBeNull()
-  expect(screen.queryByText("What can I help with?")).toBeNull()
-  expect(screen.queryByText("Hey, I'm Ditto")).toBeNull()
-  expect(
-    screen.queryByRole("group", { name: "Start with a prompt" })
-  ).toBeNull()
-  expect(screen.queryByRole("img", { name: "Ditto" })).toBeNull()
-  expect(container.querySelector(".thread-zero")).toBeNull()
-  expect(container.querySelector(".chat-starters")).toBeNull()
-  expect(screen.queryAllByRole("button")).toHaveLength(0)
-}
-
 describe("EmptyThread", () => {
-  it("draws nothing in Main's empty chat", () => {
-    const { container } = render(() => <EmptyThread />)
-    expectNoGreeting(container)
-  })
+  it("renders the rebuilt main-chat hero and starter chips", () => {
+    render(() => <EmptyThread />)
+    expect(
+      screen.getByRole("heading", { name: "What's on your mind?" })
+    ).toBeVisible()
+    expect(
+      screen.getByText(
+        "Tell it once. It remembers, so you never explain yourself twice."
+      )
+    ).toBeVisible()
 
-  it("draws nothing in a new chat with Main, even for a new account", () => {
-    setTestFlags({ chat_onboarding: true, chat_connectors: true })
-    startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
-    const { container } = render(() => <EmptyThread />)
-    expectNoGreeting(container)
-  })
-
-  it("draws nothing in another agent's empty chat", () => {
-    threadState.activeThreadId = "research-main"
-    threadState.sessions = [{ id: "research-main", agentId: "research" }]
-    threadState.agents = [
-      {
-        id: "research",
-        kind: "chat",
-        name: "Research agent",
-        mainThreadId: "research-main",
-        metadata: { description: "Synthesize research with sources." },
-      },
-    ]
-    const { container } = render(() => <EmptyThread />)
-    expectNoGreeting(container)
-    expect(screen.queryByText("Message Research agent")).toBeNull()
+    const chip = screen.getByRole("button", {
+      name: "Remember something for me",
+    })
+    fireEvent.click(chip)
+    expect(composeMocks.setMessage).toHaveBeenCalledWith(
+      "Remember something for me"
+    )
+    expect(composeMocks.focusMainInput).toHaveBeenCalled()
   })
 
   it("shows a Home send's message at once while its chat is being placed", () => {
@@ -140,25 +113,7 @@ describe("EmptyThread", () => {
         "data-phase",
         "consent"
       )
-      // Consent is the only thing to do; there is nothing to start yet.
-      expect(
-        screen.queryByRole("group", { name: "Start with a prompt" })
-      ).toBeNull()
-    } finally {
-      setConversationalOnboarding(null, { teardown: true })
-    }
-  })
-
-  it("offers no starters once consent is given", async () => {
-    setConversationalOnboarding({ uid: "empty-state-user", stage: "chat" })
-    flush()
-    try {
-      const { container } = render(() => <EmptyThread />)
-      expect(await screen.findByTestId("welcome-stub")).toHaveAttribute(
-        "data-phase",
-        "agreed"
-      )
-      expect(container.querySelector(".chat-starters")).toBeNull()
+      expect(screen.queryByTestId("chat-empty-hero")).toBeNull()
     } finally {
       setConversationalOnboarding(null, { teardown: true })
     }
@@ -166,26 +121,23 @@ describe("EmptyThread", () => {
 })
 
 describe("HomeSurface", () => {
-  it("renders continuity home without creating a draft", async () => {
+  it("renders the clean chat hero directly without creating a draft or showing the deprecated home dashboard", () => {
     render(() => <HomeSurface />)
-    expect(
-      await screen.findByRole("region", { name: "Your home" })
-    ).toBeVisible()
+    expect(screen.getByRole("region", { name: "Chats home" })).toBeVisible()
+    expect(screen.queryByRole("region", { name: "Your home" })).toBeNull()
+    expect(screen.getByTestId("chat-empty-hero")).toBeVisible()
     expect(pendingAgentThread()).toBeFalsy()
   })
 
   it.each([
     { agentId: "main", agentName: "Main Ditto" },
     { agentId: "research", agentName: "Research agent" },
-  ])(
-    "a pending draft for $agentId is an empty chat, not a greeting",
-    (agent) => {
-      startNewAgentThread(agent)
-      flush()
-      const { container } = render(() => <HomeSurface />)
-      expect(screen.getByRole("region", { name: "Chats home" })).toBeVisible()
-      expect(screen.queryByRole("region", { name: "Your home" })).toBeNull()
-      expectNoGreeting(container)
-    }
-  )
+  ])("a pending draft for $agentId shows the clean chat hero", (agent) => {
+    startNewAgentThread(agent)
+    flush()
+    render(() => <HomeSurface />)
+    expect(screen.getByRole("region", { name: "Chats home" })).toBeVisible()
+    expect(screen.queryByRole("region", { name: "Your home" })).toBeNull()
+    expect(screen.getByTestId("chat-empty-hero")).toBeVisible()
+  })
 })

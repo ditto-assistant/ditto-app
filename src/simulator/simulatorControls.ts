@@ -1,9 +1,11 @@
 import type { InfiniteData, QueryClient } from "@tanstack/solid-query"
+import { billingResourcesURL } from "@/api/billingResources"
 import {
   ConnectorMessageSchema,
   type ConnectorMessagesPage,
 } from "@/api/connectors"
 import { mergeConnectorMessagePages } from "@/lib/connectorChat"
+import { navigationCommand } from "@/lib/surfaceNavigation"
 import {
   type RehearsalOutcome,
   setSimulatorRehearsalScript,
@@ -66,6 +68,7 @@ import {
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
 import {
   createSimulatorSession,
+  hasSimulatorStoredExchange,
   simulatorConversationsBySession,
 } from "./mockChatState"
 import type { Memory } from "@/types/memory"
@@ -116,6 +119,7 @@ type ExpandedEndpointQuery =
 type AccountQuery = "user" | "aiConsent" | "features"
 type FriendsQuery = "friends" | "requests"
 type UsageQuery =
+  | "billing"
   | "providers"
   | "keys"
   | "companies"
@@ -170,6 +174,7 @@ declare global {
       invalidateConversations: () => Promise<void>
       resetConversations: () => Promise<void>
       refetchConversations: () => Promise<void>
+      hasStoredExchange: (prompt: string, reply: string) => boolean
       refetchAdminFeatureFlags: () => Promise<void>
       resetAdminFeatureFlags: () => Promise<void>
       /**
@@ -198,7 +203,7 @@ declare global {
       ) => Promise<void>
       /** Refetch one Friends source with one bounded HTTP failure. */
       failFriendsRefetch: (query: FriendsQuery) => Promise<void>
-      /** Clear and replay one query observed by Settings -> Usage. */
+      /** Clear and replay one query observed by the Settings provider-key form. */
       resetUsageQuery: (
         query: UsageQuery,
         companyId?: string,
@@ -559,21 +564,22 @@ export function installSimulatorControls(
   if (!import.meta.env.VITE_SIMULATOR || typeof window === "undefined") return
 
   window.__dittoSimulator = {
-    openThread: (threadId) => {
+    hasStoredExchange: hasSimulatorStoredExchange,
+    openThread: navigationCommand((threadId: string | null) => {
       clearPendingAgentThread()
       requestMainAgent()
       threads.setActiveThreadId(threadId === "main" ? null : threadId)
-    },
-    openMainThread: () => {
+    }),
+    openMainThread: navigationCommand(() => {
       clearPendingAgentThread()
       requestMainAgent()
       threads.setActiveThreadId(null)
-    },
-    openNewChat: () => {
+    }),
+    openNewChat: navigationCommand(() => {
       clearPendingAgentThread()
       requestNewChat()
       threads.setActiveThreadId(null, { invalidateConversations: false })
-    },
+    }),
     openFilesSurface: () => {
       requestFiles()
       threads.setActiveThreadId(null, { invalidateConversations: false })
@@ -823,28 +829,33 @@ export function installSimulatorControls(
     },
     resetUsageQuery: async (source, companyId = "", delayMs = 0) => {
       const [targetKey, path] =
-        source === "providers"
-          ? [["keyStorageProviders"], "/api/v5/key-storage/providers"]
-          : source === "keys"
-            ? [["keyStorage"], "/api/v5/key-storage"]
-            : source === "companies"
-              ? [["companies"], "/api/v5/companies"]
-              : source === "credits"
-                ? [
-                    ["companyCredits", companyId],
-                    `/api/v5/companies/${encodeURIComponent(companyId)}/credits`,
-                  ]
-                : source === "usage"
+        source === "billing"
+          ? [
+              ["billingResources", SIMULATOR_USER_ID, companyId || "personal"],
+              billingResourcesURL(companyId || undefined),
+            ]
+          : source === "providers"
+            ? [["keyStorageProviders"], "/api/v5/key-storage/providers"]
+            : source === "keys"
+              ? [["keyStorage"], "/api/v5/key-storage"]
+              : source === "companies"
+                ? [["companies"], "/api/v5/companies"]
+                : source === "credits"
                   ? [
-                      ["companyUsage", companyId, "leg"],
-                      `/api/v5/companies/${encodeURIComponent(companyId)}/usage?groupBy=leg`,
+                      ["companyCredits", companyId],
+                      `/api/v5/companies/${encodeURIComponent(companyId)}/credits`,
                     ]
-                  : source === "user"
+                  : source === "usage"
                     ? [
-                        ["user", SIMULATOR_USER_ID],
-                        `/api/v2/users/${encodeURIComponent(SIMULATOR_USER_ID)}`,
+                        ["companyUsage", companyId, "leg"],
+                        `/api/v5/companies/${encodeURIComponent(companyId)}/usage?groupBy=leg`,
                       ]
-                    : [["subscriptionTiers"], "/api/v2/subscriptions"]
+                    : source === "user"
+                      ? [
+                          ["user", SIMULATOR_USER_ID],
+                          `/api/v2/users/${encodeURIComponent(SIMULATOR_USER_ID)}`,
+                        ]
+                      : [["subscriptionTiers"], "/api/v2/subscriptions"]
       const query = queryClient
         .getQueryCache()
         .getAll()

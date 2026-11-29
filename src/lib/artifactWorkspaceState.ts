@@ -1,7 +1,6 @@
 export type ArtifactWorkspaceFilter =
   | "markdown"
   | "image_generation"
-  | "compactions"
   | "audio"
   | "bookmark"
   | "projects"
@@ -36,13 +35,12 @@ export const ARTIFACT_WORKSPACE_STATE_STORAGE_KEY =
 const artifactWorkspaceFilters = new Set<ArtifactWorkspaceFilter>([
   "markdown",
   "image_generation",
-  "compactions",
   "audio",
   "bookmark",
   "projects",
 ])
 
-const legacyArtifactWorkspaceFilters = new Set(["all"])
+const legacyArtifactWorkspaceFilters = new Set(["all", "compactions"])
 
 const workspaceScreens = new Set<ArtifactWorkspaceScreen>(["browser", "viewer"])
 

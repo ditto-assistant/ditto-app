@@ -1143,10 +1143,25 @@ body.platform-native.native-keyboard-animating
 }
 
 .workspace-menu {
+  display: flex;
+  flex-direction: column;
   max-height: min(60vh, 420px);
   min-width: min(280px, calc(100vw - 32px));
-  overflow-y: auto;
+  overflow: hidden;
   padding: 6px;
+}
+
+.workspace-menu-list {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
+}
+
+.workspace-menu-actions {
+  flex: 0 0 auto;
+  margin-top: 4px;
+  border-top: 1px solid var(--app-line);
+  padding-top: 4px;
 }
 
 .workspace-menu-group + .workspace-menu-group {
@@ -1218,6 +1233,26 @@ body.platform-native.native-keyboard-animating
   height: 16px;
   flex: 0 0 auto;
   color: var(--app-ink);
+}
+
+.workspace-menu-action {
+  display: flex;
+  min-height: 40px;
+  align-items: center;
+  gap: 9px;
+  border-radius: 8px;
+  padding: 6px 10px;
+  color: var(--app-ink);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.workspace-menu-action > .brand-icon {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  color: var(--app-muted);
 }
 
 /* The drawer stays inert until the later header-card rules establish its
@@ -7869,8 +7904,7 @@ button.search-result {
   overflow-wrap: anywhere;
 }
 
-.binary-file a,
-.share-link {
+.binary-file a {
   min-height: 44px;
   border: 1px solid var(--app-line);
   border-radius: 14px;
@@ -7894,42 +7928,55 @@ button.search-result {
   background: rgb(0 0 0 / 0.52);
 }
 
-.share-sheet {
-  position: absolute;
-  inset: auto 0 0;
+.share-popover {
+  z-index: 180;
   display: grid;
-  gap: 12px;
-  max-height: min(80vh, 620px);
+  gap: 10px;
+  width: min(320px, calc(100vw - 24px));
+  max-height: min(var(--kb-popper-content-available-height, 75dvh), 480px);
+  overflow-x: hidden;
   overflow-y: auto;
-  border: 1px solid var(--app-line);
-  border-radius: 24px 24px 0 0;
-  padding: 16px 16px calc(20px + env(safe-area-inset-bottom));
-  background: var(--app-surface);
-  box-shadow: 0 -18px 48px rgb(0 0 0 / 0.38);
-  animation: sheet-in var(--app-motion-surface) var(--app-ease-out-expo) both;
+  overscroll-behavior: contain;
+  border-radius: 18px;
+  padding: 12px 14px 14px;
+  color: var(--app-ink);
 }
 
-@keyframes sheet-in {
-  from {
-    transform: translate3d(0, 100%, 0);
-  }
+[data-popper-positioner]:has(> .share-popover) {
+  z-index: 180 !important;
 }
 
-.share-sheet > header {
+.share-popover > header {
   display: flex;
   min-height: 44px;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
 }
 
-.share-sheet > header button {
+.share-popover > header strong {
+  font-size: 14px;
+  font-weight: 680;
+}
+
+.share-popover > header button {
   min-height: 44px;
   border: 0;
+  border-radius: 8px;
+  padding: 0 10px;
   background: transparent;
+  color: var(--app-muted);
+  font-size: 13px;
+  font-weight: 600;
   cursor: pointer;
 }
 
-.share-sheet > p {
+.share-popover > header button:is(:hover, :focus-visible) {
+  background: var(--app-raised);
+  color: var(--app-ink);
+}
+
+.share-popover-label {
   margin: 0;
   color: var(--app-muted);
   font-size: var(--app-font-meta);
@@ -7938,25 +7985,63 @@ button.search-result {
   text-transform: uppercase;
 }
 
+.share-popover-note {
+  margin: 0;
+  color: var(--app-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.share-popover-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border: 1px solid color-mix(in srgb, var(--destructive) 36%, var(--app-line));
+  border-radius: 12px;
+  padding: 8px 10px;
+  background: color-mix(in srgb, var(--destructive) 8%, var(--app-surface));
+  color: var(--destructive);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.share-popover-error button {
+  flex: none;
+  min-height: 28px;
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  padding: 0 10px;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
 .share-options {
   overflow: hidden;
   border: 1px solid var(--app-line);
-  border-radius: 17px;
+  border-radius: 14px;
 }
 
 .share-options > button {
   display: grid;
   width: 100%;
-  min-height: 64px;
-  grid-template-columns: minmax(0, 1fr) 24px;
+  min-height: 50px;
+  grid-template-columns: minmax(0, 1fr) 20px;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   border: 0;
   border-bottom: 1px solid var(--app-line);
-  padding: 8px 14px;
+  padding: 8px 12px;
   background: transparent;
   text-align: left;
   cursor: pointer;
+}
+
+.share-options > button:is(:hover, :focus-visible):not(:disabled) {
+  background: var(--app-raised);
 }
 
 .share-options > button:last-child {
@@ -7967,14 +8052,73 @@ button.search-result {
   background: var(--app-raised);
 }
 
+/* Saving a single share access level must not wash all four options out to
+   disabled grey; keep options legible while showing progress on the chosen row. */
+.portal-scope .share-options > button:disabled {
+  cursor: progress;
+  opacity: 0.78;
+}
+
+.portal-scope .share-options > button.is-pending:disabled,
+.portal-scope .share-options > button.is-active:disabled {
+  opacity: 1;
+}
+
+.share-link-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.share-link-copy {
+  display: inline-flex;
+  min-height: 36px;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid var(--app-line);
+  border-radius: 10px;
+  padding: 0 12px;
+  background: var(--app-raised);
+  color: var(--app-ink);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.share-link-copy:is(:hover, :focus-visible) {
+  border-color: var(--app-strong-line, var(--app-line));
+}
+
+.share-link {
+  display: inline-flex;
+  min-height: 36px;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 1px solid var(--app-line);
+  border-radius: 10px;
+  padding: 0 12px;
+  color: var(--app-ink);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.share-link:is(:hover, :focus-visible) {
+  background: var(--app-raised);
+}
+
 .share-person {
   display: grid;
-  min-height: 64px;
-  grid-template-columns: minmax(0, 1fr) 24px;
+  min-height: 50px;
+  grid-template-columns: minmax(0, 1fr) 20px;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   border-bottom: 1px solid var(--app-line);
-  padding: 8px 14px;
+  padding: 8px 12px;
   cursor: pointer;
 }
 
@@ -10130,6 +10274,21 @@ button.search-result {
    which would shift every title when it appears. */
 .thread-row-wrap {
   position: relative;
+}
+
+.thread-row-wrap:has(.thread-row-pin-error) > .thread-row-menu {
+  top: 8px;
+  transform: none;
+}
+
+.thread-row-pin-error {
+  flex: 0 0 100%;
+  width: 100%;
+  margin: 0;
+  padding: 2px 10px 6px;
+  color: var(--app-danger, #e5484d);
+  font-size: 12px;
+  line-height: 1.35;
 }
 
 .thread-row-wrap .thread-row {
@@ -12961,6 +13120,17 @@ html:not(.dark) .portal-scope .message-dialog button {
   grid-row: 1;
 }
 
+.product-shell
+  .composer-form-body:not([data-v2-composer-layout="blocked"])
+  .composer-trailing-group {
+  display: flex !important;
+  position: relative;
+  z-index: 2;
+  grid-column: 3;
+  grid-row: 1;
+  align-items: center;
+}
+
 .product-shell .composer-plus-slot {
   grid-column: 1;
 }
@@ -12977,12 +13147,6 @@ html:not(.dark) .portal-scope .message-dialog button {
 .product-shell .composer-send-slot .composer-submit-button {
   flex-direction: column;
   gap: 0;
-}
-
-.composer-queue-label {
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 12px;
 }
 
 .product-shell .composer-plus-slot button,
@@ -13002,22 +13166,14 @@ html:not(.dark) .portal-scope .message-dialog button {
     color var(--app-motion-state) var(--app-ease-out-quart) !important;
 }
 
-.product-shell
-  .composer-send-slot:is(
-    [data-composer-mode="ready"],
-    [data-composer-mode="queue"]
-  )
-  button {
+.product-shell .composer-send-slot[data-composer-mode="ready"] button {
   background: var(--app-raised) !important;
   color: var(--app-ink) !important;
 }
 
 html:not(.dark)
   .product-shell
-  .composer-send-slot:is(
-    [data-composer-mode="ready"],
-    [data-composer-mode="queue"]
-  )
+  .composer-send-slot[data-composer-mode="ready"]
   button {
   background: var(--app-raised) !important;
   color: var(--app-ink) !important;
@@ -13303,21 +13459,6 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
   font-weight: 500;
 }
 
-/* Bittensor inference (DITTO-3078): a quiet note beside the model chip, not
-   a control that competes with it. Muted like the model name. */
-.composer-bittensor-chip {
-  gap: 4px;
-  padding: 0 8px;
-  color: var(--app-muted);
-  font-size: 11px;
-  font-weight: 500;
-}
-
-.composer-bittensor-mark {
-  font-size: 13px;
-  line-height: 1;
-}
-
 @media (max-width: 1023px) {
   .composer-recall-chip {
     width: var(--app-target-min);
@@ -13325,15 +13466,6 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
   }
 
   .composer-recall-label {
-    display: none;
-  }
-
-  .composer-bittensor-chip {
-    width: var(--app-target-min);
-    padding: 0;
-  }
-
-  .composer-bittensor-label {
     display: none;
   }
 }
@@ -14051,10 +14183,10 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
     touch-action: none;
   }
 
-  /* The model drawer, the full model picker and the conversation summary are
-     overlays above the composer, not rows inside it (DITTO-2108). Opening one
-     keeps the composer's in-flow shape, which data-v2-composer-flow names, so
-     the transcript's height never changes. Each overlay's height keeps the top
+  /* The model drawer and the full model picker are overlays above the
+     composer, not rows inside it (DITTO-2108). Opening one keeps the
+     composer's in-flow shape, which data-v2-composer-flow names, so the
+     transcript's height never changes. Each overlay's height keeps the top
      edge the old in-flow drawer had. */
   .product-shell .mobile-command-region .composer-form-body {
     --app-mobile-model-drawer-height: min(240px, calc(52dvh - 52px));
@@ -14065,27 +14197,13 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
           env(safe-area-inset-top, 0px)
       )
     );
-    --app-mobile-summary-height: max(
-      44px,
-      min(
-        316px,
-        calc(
-          var(--app-picker-viewport-height, 100dvh) - 224px -
-            env(safe-area-inset-top, 0px)
-        ),
-        calc(
-          var(--native-keyboard-height, 100dvh) - 224px -
-            env(safe-area-inset-top, 0px)
-        )
-      )
-    );
   }
 
-  /* The context chips (memory, model, and the summary chip when the chat has
-     one) sit in the action line beside Add, at every flow: on a phone the
-     deck always shows its context panel (composerDeckPanel). It stays static,
-     so the model drawer, the picker and the summary anchor to the card's top
-     edge rather than to the chips, and never cover the field. */
+  /* The context chips (memory and model) sit in the action line beside Add, at
+     every flow: on a phone the deck always shows its context panel
+     (composerDeckPanel). It stays static, so the model drawer and the picker
+     anchor to the card's top edge rather than to the chips, and never cover
+     the field. */
   .product-shell .mobile-command-region .composer-context-deck {
     position: static;
     z-index: 2;
@@ -14120,24 +14238,9 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
     padding: 0 10px;
   }
 
-  /* The summary height above leaves the draft one control row. A wrapped draft
-     would push the drawer past the keyboard, so it scrolls inside that row
-     while a summary is open. */
   .product-shell
     .mobile-command-region
-    .composer-form-body[data-v2-composer-layout="summary"]
-    .composer-message-box-row
-    textarea {
-    max-height: var(--app-composer-control) !important;
-  }
-
-  .product-shell
-    .mobile-command-region
-    :is(
-      .composer-model-drawer-panel,
-      .composer-model-picker-panel,
-      .composer-summary-panel
-    ) {
+    :is(.composer-model-drawer-panel, .composer-model-picker-panel) {
     position: absolute;
     z-index: 1;
     right: 0;
@@ -14148,69 +14251,6 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
     border-radius: 20px;
     background: var(--app-surface);
     box-shadow: 0 -8px 28px rgb(0 0 0 / 0.14);
-  }
-
-  .composer-summary-preview,
-  .composer-summary-panel {
-    display: none;
-  }
-
-  .composer-summary-preview[data-active="true"] {
-    display: flex;
-  }
-
-  .composer-summary-panel[data-active="true"] {
-    display: grid;
-    min-height: 0;
-    height: var(--app-mobile-summary-height);
-    padding: 4px 10px;
-    align-items: stretch;
-  }
-
-  .composer-summary-content {
-    position: relative;
-    display: flex;
-    min-height: 0;
-    min-width: 0;
-    flex-direction: column;
-    gap: 8px;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    padding: 4px 0;
-  }
-
-  .composer-summary-content [data-slot="dialog-header"] {
-    flex-shrink: 0;
-    text-align: left;
-  }
-
-  .composer-summary-content [data-testid="compaction-index"] {
-    flex-shrink: 0;
-  }
-
-  .composer-summary-content [data-testid="compaction-summary-viewport"] {
-    min-height: 100px;
-    flex: 1 0 100px;
-  }
-
-  .composer-summary-content [data-testid="compaction-summary-track"] {
-    height: 100%;
-  }
-
-  .composer-summary-content [data-testid="compaction-summary-body"] {
-    height: 100%;
-    max-height: none;
-    overscroll-behavior: contain;
-  }
-
-  .composer-summary-chip {
-    min-width: 44px;
-    max-width: 100%;
-  }
-
-  .composer-summary-chip.is-compact {
-    width: 44px;
-    padding: 0;
   }
 
   /* Model options open above the composer. The context row remains the handle
@@ -16961,21 +17001,12 @@ html:is(.dark, :not(.dark))
   .mobile-command-region
   .composer-send-slot:is(
     [data-composer-mode="idle"],
-    [data-composer-mode="ready"],
-    [data-composer-mode="queue"]
+    [data-composer-mode="ready"]
   )
   button {
   border-color: transparent !important;
   background: transparent !important;
   box-shadow: none !important;
-}
-
-.product-shell
-  .composer-send-slot[data-composer-mode="queue"]
-  .composer-submit-button
-  > :is(.brand-icon, svg) {
-  width: 22px !important;
-  height: 22px !important;
 }
 
 html:is(.dark, :not(.dark))
@@ -17434,13 +17465,6 @@ html.dark
   }
 }
 /* End desktop composer card. */
-
-/* Header Temporary chat toggle: a filled pill while Temporary Chats is open,
-   so "you are here; press to leave" reads at a glance. */
-.product-shell .header-temporary-toggle[data-active="true"] {
-  background: var(--app-ink) !important;
-  color: var(--app-surface, var(--app-bg)) !important;
-}
 
 /* ---------------------------------------------------------------------------
    Temporary Chats (the surface that replaced V2 Search)

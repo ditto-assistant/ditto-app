@@ -27,6 +27,7 @@ export type UserErrorAction =
   | "add_credits"
   | "reconnect"
   | "update_settings"
+  | "update_app"
   | "request_access"
   | "contact_support"
 
@@ -79,6 +80,7 @@ const ACTIONS: ReadonlySet<string> = new Set<UserErrorAction>([
   "add_credits",
   "reconnect",
   "update_settings",
+  "update_app",
   "request_access",
   "contact_support",
 ])
@@ -166,6 +168,21 @@ const EXPECTED_CONNECTOR_CONFLICTS: ReadonlySet<string> = new Set([
   "send_in_progress",
   "send_receipt_pending",
 ])
+
+/**
+ * Backend codes that mean the user's own Ditto credit balance or spending
+ * budget is exhausted (distinct from `provider_insufficient_credits`, which is
+ * an upstream/BYOK provider balance issue).
+ */
+export const OUT_OF_CREDITS_ERROR_CODES: ReadonlySet<string> = new Set([
+  "wallet_funds_exhausted",
+  "payment_required",
+  "resource_funds_exhausted",
+])
+
+export function isOutOfCreditsErrorCode(code: string | undefined): boolean {
+  return !!code && OUT_OF_CREDITS_ERROR_CODES.has(code)
+}
 
 /**
  * A connected-chat refusal the backend sends on purpose while a connection is
@@ -406,9 +423,8 @@ function classify(
   }
   if (
     status === 402 ||
-    code === "wallet_funds_exhausted" ||
+    isOutOfCreditsErrorCode(code) ||
     isUsageAccessError(error) ||
-    code === "payment_required" ||
     code === "provider_insufficient_credits"
   ) {
     return {
@@ -441,6 +457,45 @@ function classify(
       message: t(
         msg(
           "No provider for it meets Ditto's privacy protections at the moment. Choose a different model in Settings."
+        )
+      ),
+      action: "update_settings",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "tee_inference_unavailable") {
+    return {
+      title: t(msg("TEE inference is unavailable right now")),
+      message: t(
+        msg(
+          "No confidential TEE provider could handle this turn. Try again in a moment, or turn off TEE-only mode in Settings → Models."
+        )
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: false,
+    }
+  }
+  if (code === "tee_inference_client_update") {
+    return {
+      title: t(msg("Update Ditto for TEE-only mode")),
+      message: t(
+        msg(
+          "Update to the latest version of Ditto to keep chatting with TEE-only mode enabled."
+        )
+      ),
+      action: "update_app",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "tee_only_model_required") {
+    return {
+      title: t(msg("Only TEE models can be used right now")),
+      message: t(
+        msg(
+          "TEE-only mode is enabled. Choose Auto or a TEE model, or turn off TEE-only mode in Settings → Models."
         )
       ),
       action: "update_settings",
@@ -608,6 +663,16 @@ function classify(
       action: "retry",
       retryable: true,
       reportable: true,
+    }
+  }
+  // A paused one-time workflow whose time passed has nothing left to resume.
+  if (code === "schedule_expired") {
+    return {
+      title: t(msg("This one-time run's time has passed")),
+      message: t(msg("Set a new time to schedule it again, or run it now.")),
+      action: "fix_input",
+      retryable: false,
+      reportable: false,
     }
   }
   if (code === "workflow_run_ended") {
@@ -840,6 +905,17 @@ function classify(
       reportable: true,
     }
   }
+  // backend#4607: a file opened by id that does not exist, including a chat
+  // link whose id the model garbled. Say which of the two it may be; there is
+  // nothing to retry.
+  if (code === "artifact_not_found") {
+    return {
+      title: t(msg("This file doesn't exist")),
+      message: t(msg("It may have been deleted, or the link to it is broken.")),
+      retryable: false,
+      reportable: true,
+    }
+  }
   if (status === 404 || code === "not_found") {
     return {
       title: t(msg("We couldn't find that")),
@@ -957,6 +1033,30 @@ function vaultRefusal(
         ),
         action: "fix_input",
         retryable: false,
+        reportable: false,
+      }
+    case "bad_recovery_code":
+      return {
+        title: t(msg("Check your recovery code")),
+        message: t(
+          msg(
+            "That recovery code doesn't open this vault. Check it and try again."
+          )
+        ),
+        action: "fix_input",
+        retryable: false,
+        reportable: false,
+      }
+    case "recovery_kit_changed":
+      return {
+        title: t(msg("Recovery kit already replaced")),
+        message: t(
+          msg(
+            "Another window or device issued a newer recovery kit. Use that code, or try again to create a new one."
+          )
+        ),
+        action: "retry",
+        retryable: true,
         reportable: false,
       }
     case "vault_locked":

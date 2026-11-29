@@ -38,6 +38,7 @@ export const BrowserLoginResultSchema = z.object({
   sessionId: z.string().optional(),
   filledFields: z.array(z.string()).optional(),
   message: z.string().optional(),
+  url: z.string().optional(),
   page: z.object({ url: z.string() }).optional(),
   logins: z
     .array(z.object({ name: z.string(), usernameHint: z.string().optional() }))
@@ -78,7 +79,7 @@ export const BrowserLoginCard: Component<{
           when={
             props.result.sessionId &&
             props.result.login &&
-            props.result.page?.url
+            (props.result.page?.url || props.result.url)
           }
           fallback={
             <p class="text-sm text-muted-foreground">
@@ -155,7 +156,7 @@ const UnlockLoginPanel: Component<{ result: BrowserLoginResult }> = (props) => {
     event.preventDefault()
     const login = props.result.login
     const sessionId = props.result.sessionId
-    const pageUrl = props.result.page?.url
+    const pageUrl = props.result.page?.url || props.result.url
     if (!passphrase() || !login || !sessionId || !pageUrl) return
     setState("running")
     // Defense in depth: the card only unlocks a login the vault itself says

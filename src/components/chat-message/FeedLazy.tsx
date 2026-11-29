@@ -915,26 +915,35 @@ export function FeedTextTail(props: {
       ),
     (error, key) => restart(error, key.address)
   )
-  createEffect(read.value, (chunk) => {
-    if (!chunk) return
-    // Only the chunk that was asked for, at the revision on screen.
-    if (
-      chunk.revision !== untrack(() => props.address.revision) ||
-      chunk.body.offset !== untrack(request)?.at
-    )
-      return
-    const next = [...untrack(loaded), partReadBody(chunk)]
-    setLoaded(next)
-    props.onText(next.join(""))
-    const nextOffset = chunk.body.nextOffset
-    setRemaining(
-      nextOffset === undefined ? undefined : chunk.body.totalBytes - nextOffset
-    )
-    if (nextOffset !== undefined && untrack(autoLeft) > 1) {
-      setAutoLeft((n) => n - 1)
-      ask(nextOffset)
+  // Read the compiled address getter while the compute still has an owner.
+  createEffect(
+    () => ({
+      chunk: read.value(),
+      revision: untrack(() => props.address.revision),
+    }),
+    ({ chunk, revision }) => {
+      if (!chunk) return
+      // Only the chunk that was asked for, at the revision on screen.
+      if (
+        chunk.revision !== revision ||
+        chunk.body.offset !== untrack(request)?.at
+      )
+        return
+      const next = [...untrack(loaded), partReadBody(chunk)]
+      setLoaded(next)
+      props.onText(next.join(""))
+      const nextOffset = chunk.body.nextOffset
+      setRemaining(
+        nextOffset === undefined
+          ? undefined
+          : chunk.body.totalBytes - nextOffset
+      )
+      if (nextOffset !== undefined && untrack(autoLeft) > 1) {
+        setAutoLeft((n) => n - 1)
+        ask(nextOffset)
+      }
     }
-  })
+  )
   const done = () => loaded().length > 0 && remaining() === undefined
   return (
     <span
@@ -1040,22 +1049,29 @@ export function FeedDeferredPart(props: {
       ),
     (error, key) => restart(error, key.address)
   )
-  createEffect(read.value, (chunk) => {
-    if (!chunk) return
-    // Only the chunk asked for, at the revision on screen.
-    if (
-      chunk.revision !== untrack(() => props.address.revision) ||
-      chunk.body.offset !== untrack(request)?.at
-    )
-      return
-    first ??= chunk
-    const list = [...untrack(chunks), partReadBody(chunk)]
-    setChunks(list)
-    if (chunk.body.nextOffset === undefined)
-      setFull(withBody(first, list.join("")))
-    else if (list.length >= DEFERRED_MAX_CHUNKS) setTooLarge(true)
-    else ask(chunk.body.nextOffset)
-  })
+  // Read the compiled address getter while the compute still has an owner.
+  createEffect(
+    () => ({
+      chunk: read.value(),
+      revision: untrack(() => props.address.revision),
+    }),
+    ({ chunk, revision }) => {
+      if (!chunk) return
+      // Only the chunk asked for, at the revision on screen.
+      if (
+        chunk.revision !== revision ||
+        chunk.body.offset !== untrack(request)?.at
+      )
+        return
+      first ??= chunk
+      const list = [...untrack(chunks), partReadBody(chunk)]
+      setChunks(list)
+      if (chunk.body.nextOffset === undefined)
+        setFull(withBody(first, list.join("")))
+      else if (list.length >= DEFERRED_MAX_CHUNKS) setTooLarge(true)
+      else ask(chunk.body.nextOffset)
+    }
+  )
   const label = () =>
     props.part.type === "tool_result" || props.part.type === "tool_result_image"
       ? t(msg("Loading result…"))

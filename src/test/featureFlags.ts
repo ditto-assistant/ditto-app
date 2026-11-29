@@ -12,6 +12,17 @@ import { createSignal } from "solid-js"
  */
 const [flags, setFlags] = createSignal<Record<string, boolean>>({})
 
+const [answer, setAnswer] = createSignal<"current" | "waiting" | "unreadable">(
+  "current"
+)
+
+/** Replace what `useFeaturesAnswer` says ("current" until a test sets it). */
+export const setTestFeaturesAnswer = (
+  next: "current" | "waiting" | "unreadable"
+): void => {
+  setAnswer(next)
+}
+
 /** Replace the flags (every flag not listed is off). */
 export const setTestFlags = (next: Record<string, boolean>): void => {
   setFlags({ ...next })
@@ -30,9 +41,8 @@ export const featuresMock = {
   // The double never fails to load: whatever is set is the answer.
   featuresLoaded: () => true,
   useFeature: (key: string) => () => flags()[key] === true,
-  // The double's answer is always current.
-  useFeaturesCurrent: () => () => true,
-  useFeaturesAnswer: () => () => "current" as const,
+  useFeaturesCurrent: () => () => answer() === "current",
+  useFeaturesAnswer: () => answer,
   useFeatures: () => ({
     isSuccess: true,
     isPending: false,

@@ -30,6 +30,14 @@ vi.mock("@/i18n", () => ({
   Var: (props: { children: JSX.Element }) => props.children,
   Plural: () => null,
 }))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphState: () => () => ({
+    alias: "main",
+    kgID: "",
+    ready: true,
+    canWrite: true,
+  }),
+}))
 vi.mock("@/hooks/useRecipes", () => ({
   useRecipe: () => ({
     get isSuccess() {
