@@ -41,6 +41,23 @@ const requiredMessageId = (value) => {
     throw new Error("Choose a message.")
   return value
 }
+const optionalSyncFailureDetail = (value) => {
+  if (value === undefined || value === null) return undefined
+  if (typeof value === "string") {
+    const reason = value.trim().slice(0, 280)
+    return reason ? { reason } : undefined
+  }
+  if (typeof value !== "object" || Array.isArray(value))
+    throw new Error("Invalid sync failure detail.")
+  const detail = {}
+  if (typeof value.reason === "string" && value.reason.trim())
+    detail.reason = value.reason.trim().slice(0, 280)
+  if (typeof value.code === "string" && /^[a-z0-9_.-]{1,64}$/i.test(value.code))
+    detail.code = value.code
+  if (Number.isSafeInteger(value.status) && value.status >= 100 && value.status <= 599)
+    detail.status = value.status
+  return Object.keys(detail).length > 0 ? detail : undefined
+}
 const safeAttachmentFilename = (name, index) => {
   const base = path
     .basename(String(name || "attachment"))
@@ -643,7 +660,7 @@ class ChannelRuntime {
       case "paused":
         return this.sync.paused(uid, args[0])
       case "failed":
-        return this.sync.failed(uid, args[0])
+        return this.sync.failed(uid, args[0], optionalSyncFailureDetail(args[1]))
       default:
         throw new Error("Unsupported local sync operation.")
     }
