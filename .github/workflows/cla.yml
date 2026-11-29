@@ -68,6 +68,23 @@ jobs:
               }
             }
 
+            // An Actions token reading a public pull request can receive
+            // CONTRIBUTOR for a member whose organization membership is private.
+            // Use the repository collaborator lists to preserve that exemption
+            // without granting it to outside collaborators.
+            if (author?.type === "User" && !accepted) {
+              const collaborators = github.rest.repos.listCollaborators;
+              const members = await github.paginate(collaborators, {
+                ...repo, affiliation: "all", per_page: 100,
+              });
+              if (members.some(member => member.id === author.id)) {
+                const outside = await github.paginate(collaborators, {
+                  ...repo, affiliation: "outside", per_page: 100,
+                });
+                accepted = !outside.some(member => member.id === author.id);
+              }
+            }
+
             await github.rest.repos.createCommitStatus({
               ...repo,
               sha: pull.head.sha,
