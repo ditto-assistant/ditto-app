@@ -59,7 +59,11 @@ function WalletKeysCard() {
 
   const list = () => queryData(identities)?.identities ?? []
   const visible = () =>
-    desktop || wallets().length > 0 || list().length > 0 || identities.isError
+    desktop ||
+    wallets().length > 0 ||
+    list().length > 0 ||
+    identities.isError ||
+    linking()
   const refresh = () =>
     client.invalidateQueries({ queryKey: [IDENTITIES_QUERY_KEY] })
 

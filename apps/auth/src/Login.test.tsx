@@ -200,6 +200,9 @@ describe("auth.heyditto.ai Login", () => {
       const taoButton = container.querySelector<HTMLButtonElement>(
         "button[data-auth-bittensor]"
       )!
+      const panel = container.querySelector<HTMLElement>(
+        "[data-auth-bittensor-panel]"
+      )!
       expect(form.dataset.authTaoErrors).toBeTruthy()
       const stop = wireAuthLoginForm(form)
 
@@ -208,9 +211,18 @@ describe("auth.heyditto.ai Login", () => {
       expect(fetchMock).toHaveBeenCalledTimes(2)
       expect(taoButton.hidden).toBe(false)
 
+      window.injectedWeb3 = {
+        taostats: { enable: vi.fn(), version: "1.0.0" },
+        talisman: { enable: vi.fn(), version: "1.0.0" },
+      } as unknown as NonNullable<Window["injectedWeb3"]>
+      await vi.advanceTimersByTimeAsync(1000)
+      fireEvent.click(taoButton)
+      expect(panel.hidden).toBe(false)
+
       delete window.injectedWeb3
       await vi.advanceTimersByTimeAsync(1000)
       expect(taoButton.hidden).toBe(true)
+      expect(panel.hidden).toBe(true)
 
       window.injectedWeb3 = {
         taostats: { enable: vi.fn(), version: "1.0.0" },

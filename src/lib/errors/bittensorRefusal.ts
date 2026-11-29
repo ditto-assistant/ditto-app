@@ -57,7 +57,7 @@ export function bittensorRefusal(
         t(msg("Couldn't connect to your wallet")),
         t(
           msg(
-            "Your wallet extension didn't respond. Unlock it or reload this page, then try again."
+            "Your wallet didn't respond. Unlock it, pick another wallet, or reload this page, then try again."
           )
         ),
         "retry",

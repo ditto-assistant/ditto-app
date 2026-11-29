@@ -167,7 +167,7 @@ export function wireAuthLoginForm(form: HTMLFormElement): () => void {
     let probeInFlight = false
     let retryCount = 0
     let retryTimer: number | undefined
-    const RETRY_DELAYS_MS = [2000, 4000, 8000]
+    const RETRY_DELAYS_MS = [2000, 4000, 8000, 15_000, 30_000]
 
     const closePanel = () => {
       taoPanel.hidden = true
@@ -210,9 +210,21 @@ export function wireAuthLoginForm(form: HTMLFormElement): () => void {
 
     const signWithAccount = (account: WalletAccount) => {
       const fields = new FormData(form)
-      void finish((client) =>
-        client.bittensorWalletSignIn(apiURL, account, fields)
-      )
+      void finish(async (client) => {
+        const outcome = await client.bittensorWalletSignIn(
+          apiURL,
+          account,
+          fields
+        )
+        if (outcome === "verify") {
+          status.textContent =
+            form.dataset.authVerify || "Verify your email, then sign in again."
+          status.hidden = false
+          const resend =
+            form.querySelector<HTMLButtonElement>("[data-auth-resend]")
+          if (resend) resend.hidden = false
+        }
+      })
     }
 
     const showAccountPicker = (
@@ -308,11 +320,12 @@ export function wireAuthLoginForm(form: HTMLFormElement): () => void {
       void fetchBittensorEnabled(apiURL)
         .then((outcome) => {
           if (outcome === "error") {
-            if (
-              retryCount < RETRY_DELAYS_MS.length &&
-              detectedWallets.length > 0
-            ) {
-              const delay = RETRY_DELAYS_MS[retryCount++]!
+            if (detectedWallets.length > 0) {
+              const delay =
+                RETRY_DELAYS_MS[
+                  Math.min(retryCount, RETRY_DELAYS_MS.length - 1)
+                ]!
+              retryCount += 1
               retryTimer = window.setTimeout(() => {
                 retryTimer = undefined
                 probeStatus()
@@ -334,20 +347,30 @@ export function wireAuthLoginForm(form: HTMLFormElement): () => void {
       probeStatus()
     }
 
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        retryCount = 0
+        probeStatus()
+      }
+    }
+
     const stopWatch = watchInjectedWallets((wallets) => {
       detectedWallets = wallets
       if (wallets.length === 0) {
         taoButton.hidden = true
+        closePanel()
         clearRetry()
         return
       }
       probeStatus()
     })
     window.addEventListener("online", onOnline)
+    document.addEventListener("visibilitychange", onVisibilityChange)
     stopWatchingWallets = () => {
       stopWatch()
       clearRetry()
       window.removeEventListener("online", onOnline)
+      document.removeEventListener("visibilitychange", onVisibilityChange)
     }
   }
   return () => stopWatchingWallets?.()

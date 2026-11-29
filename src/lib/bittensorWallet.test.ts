@@ -298,7 +298,9 @@ describe("bittensorWallet", () => {
     window.injectedWeb3 = {
       taostats: {
         enable: vi.fn(async () => {
-          throw new TypeError("extension port disconnected")
+          throw new Error(
+            "The message port closed before a response was received."
+          )
         }),
         version: "1",
       },

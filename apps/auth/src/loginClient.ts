@@ -246,7 +246,7 @@ export async function bittensorWalletSignIn(
   apiURL: string,
   account: WalletAccount,
   fields: FormData
-): Promise<void> {
+): Promise<"verify" | void> {
   const origin = validAPIOrigin(apiURL)
   const challenge = await postBittensorJSON<{
     challengeId?: unknown
@@ -278,5 +278,14 @@ export async function bittensorWalletSignIn(
     })
   }
   const result = await signInWithCustomToken(auth, verified.customToken)
+  // Wallet-only accounts pass canAccessAuthenticatedRoutes via
+  // isWalletOnlyAccount(); an unverified email+password account that linked a
+  // wallet still goes through the verification gate.
+  if (!canAccessAuthenticatedRoutes(result.user)) {
+    return "verify"
+  }
+  // /api/v5/auth/bittensor/verify already creates the Ditto user row for new
+  // wallet accounts, so saveSession intentionally keeps signup=false here
+  // (signup=true is reserved for email/password signups that supply name/email).
   await finishSignIn(result.user, fields)
 }

@@ -260,7 +260,10 @@ function isUserRejection(error: unknown): boolean {
       : typeof error === "string"
         ? error
         : ""
-  return /reject|cancel|declin|denied|not allow|unauthoriz|closed/i.test(
+  if (/message port|port closed|receiving end does not exist/i.test(message)) {
+    return false
+  }
+  return /reject|cancel|declin|denied|not allow|unauthoriz|(?:popup|window|dialog)\s+closed/i.test(
     message
   )
 }
