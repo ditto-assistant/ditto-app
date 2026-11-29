@@ -53,7 +53,7 @@ export type TemplateOnboardingProps = {
    */
   embedded?: boolean
   /** Called after the backend confirms activation, instead of opening chat. */
-  onActivated?: () => void
+  onActivated?: (agentId?: string) => void
   /** Called once "finish later" is saved, instead of navigating home. */
   onFinishLater?: () => void
 }
@@ -252,7 +252,7 @@ export default function TemplateOnboarding(
       .enqueue({ kind: "activate" })
       .then((saved) => {
         if (user()?.uid !== uid || journeyId() !== current.id) return
-        if (props.onActivated) props.onActivated()
+        if (props.onActivated) props.onActivated(saved.agentId)
         else return openAgent(saved.agentId)
       })
       .catch(() => {})

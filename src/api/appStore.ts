@@ -217,6 +217,36 @@ export function revokeGraphShare(
   )
 }
 
+export const SpacePrivacySettingsSchema = z.object({
+  appId: z.string().default(""),
+  adminCanViewPrivateThreads: z.boolean().default(false),
+  privateMemberThreads: z.boolean().default(false),
+})
+export type SpacePrivacySettings = z.infer<typeof SpacePrivacySettingsSchema>
+
+export function getSpacePrivacySettings(
+  appId: string
+): Promise<Result<SpacePrivacySettings>> {
+  return fetchDittoAPI(
+    `/api/v5/graphs/${encodeURIComponent(appId)}/settings`,
+    SpacePrivacySettingsSchema
+  )
+}
+
+export function updateSpacePrivacySettings(
+  appId: string,
+  patch: {
+    adminCanViewPrivateThreads?: boolean
+    privateMemberThreads?: boolean
+  }
+): Promise<Result<SpacePrivacySettings>> {
+  return fetchDittoAPI(
+    `/api/v5/graphs/${encodeURIComponent(appId)}/settings`,
+    SpacePrivacySettingsSchema,
+    { method: "PATCH", body: patch }
+  )
+}
+
 export const PromoteGraphResponseSchema = z.object({
   appID: z.string().optional().default(""),
   name: z.string().optional().default(""),

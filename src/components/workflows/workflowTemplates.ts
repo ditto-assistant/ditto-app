@@ -1,3 +1,4 @@
+import { snapshot } from "solid-js"
 import type { InputParam, RecipeWriteSpec, WorkflowPlan } from "@/api/recipes"
 import type { WorkflowTemplateOffer } from "@/api/workflowTemplates"
 import { formatCron } from "@/components/automations/cronFormat"
@@ -107,7 +108,10 @@ export interface TemplateEditorSeed {
  * editor, as a saved workflow of that shape does (see workflowEditSeed).
  * Either way the plan comes with it.
  */
-export function templateEditorSeed(t: WorkflowTemplate): TemplateEditorSeed {
+export function templateEditorSeed(
+  template: WorkflowTemplate
+): TemplateEditorSeed {
+  const t = snapshot(template)
   const spec = t.spec as RecipeWriteSpec
   const steps = spec.steps ?? []
   const base = {

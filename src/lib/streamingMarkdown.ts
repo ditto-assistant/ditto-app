@@ -69,7 +69,8 @@ function trimPartialLink(tail: string): string {
   return tail
 }
 
-const DELIMITER_CELL = /^\s*:?-{3,}:?\s*$/
+// GFM needs only one dash per delimiter cell: "| :-- | -: |" is a table.
+const DELIMITER_CELL = /^\s*:?-+:?\s*$/
 
 function tableCells(line: string): string[] {
   return line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|")
@@ -78,6 +79,8 @@ function tableCells(line: string): string[] {
 /**
  * A table renders only once its delimiter row is complete; until then its
  * header arrives as raw pipes. Hold the table back until it can render.
+ * After its first body row, the row still being written is held back too, so
+ * a long table renders once per row rather than once per streamed token.
  */
 function holdPartialTable(tail: string): string {
   const lines = tail.split("\n")
@@ -93,8 +96,9 @@ function holdPartialTable(tail: string): string {
     table.length >= 3 &&
     delimiter.length === header.length &&
     delimiter.every((cell) => DELIMITER_CELL.test(cell))
-  if (complete) return tail
-  return lines.slice(0, start).join("\n").replace(/\s+$/, "")
+  if (!complete) return lines.slice(0, start).join("\n").replace(/\s+$/, "")
+  // The last line has no newline after it yet, so its row is still arriving.
+  return table.length >= 4 ? lines.slice(0, -1).join("\n") : tail
 }
 
 export function closeStreamingMarkdown(source: string): string {

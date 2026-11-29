@@ -27,37 +27,41 @@ describe("RecalledMemories", () => {
     viewMemory.mockReset()
   })
 
-  it("names the first memories as pills while the reply starts", () => {
+  it("renders the Memory Orb card with up to 3 inline pills and +N overflow", () => {
     render(() => <RecalledMemories parts={[seed(5)]} starting />)
-    expect(screen.getByTestId("recalled-memories-trigger")).toHaveTextContent(
-      "Recalled 5 memories"
+    expect(screen.getByTestId("recalled-memories")).toHaveTextContent(
+      "Remembered"
     )
+    expect(screen.getByTestId("memory-orb")).toBeInTheDocument()
     const pills = screen.getAllByTestId("recalled-memory-pill")
-    expect(pills).toHaveLength(2)
-    expect(screen.getByTestId("recalled-memories-more")).toHaveTextContent("+3")
+    expect(pills).toHaveLength(3)
+    expect(screen.getByTestId("recalled-memories-trigger")).toHaveTextContent(
+      "+2"
+    )
   })
 
   it("opens a memory from its pill", () => {
     render(() => <RecalledMemories parts={[seed(2)]} starting />)
     fireEvent.click(screen.getAllByTestId("recalled-memory-pill")[1])
     expect(viewMemory).toHaveBeenCalledWith("memory-2")
-    expect(screen.queryByTestId("recalled-memories-more")).toBeNull()
+    expect(screen.queryByTestId("recalled-memories-trigger")).toBeNull()
   })
 
-  it("keeps its pills while the reply streams in", () => {
-    const [parts, setParts] = createSignal<ContentV2[]>([seed(3)])
+  it("keeps its pills stable while the reply streams in", () => {
+    const [parts, setParts] = createSignal<ContentV2[]>([seed(4)])
     render(() => <RecalledMemories parts={parts()} starting />)
     const root = screen.getByTestId("recalled-memories")
     const pills = screen.getAllByTestId("recalled-memory-pill")
-    const more = screen.getByTestId("recalled-memories-more")
+    const more = screen.getByTestId("recalled-memories-trigger")
 
     // Each streamed chunk hands over a new parts array.
-    setParts([seed(3), { type: "text", content: "Filed" }])
+    setParts([seed(4), { type: "text", content: "Filed" }])
     flush()
-    setParts([seed(3), { type: "text", content: "Filed DITTO-2216" }])
+    setParts([seed(4), { type: "text", content: "Filed DITTO-2216" }])
     flush()
-    // The finished reply re-serializes the same recall with its retrieval.
-    const saved = JSON.parse(seed(3).content!) as Record<string, unknown>
+    // The finished reply re-serializes the same recall with retrieval metadata
+    // (which stays hidden from the consumer card).
+    const saved = JSON.parse(seed(4).content!) as Record<string, unknown>
     setParts([
       {
         type: "seed_memories",
@@ -69,48 +73,49 @@ describe("RecalledMemories", () => {
 
     expect(screen.getByTestId("recalled-memories")).toBe(root)
     const after = screen.getAllByTestId("recalled-memory-pill")
-    expect(after).toHaveLength(2)
+    expect(after).toHaveLength(3)
     expect(after[0]).toBe(pills[0])
     expect(after[1]).toBe(pills[1])
-    expect(screen.getByTestId("recalled-memories-more")).toBe(more)
+    expect(after[2]).toBe(pills[2])
+    expect(screen.getByTestId("recalled-memories-trigger")).toBe(more)
+    expect(screen.queryByText(/How these were picked/i)).toBeNull()
   })
 
-  it("stays one quiet line on the finished reply", () => {
+  it("shows the remembered pill directly on a finished reply without debug noise", () => {
     render(() => <RecalledMemories parts={[seed(1)]} starting={false} />)
-    expect(screen.getByTestId("recalled-memories-trigger")).toHaveTextContent(
-      /^Recalled 1 memory$/
+    expect(screen.getByTestId("recalled-memories")).toHaveTextContent(
+      "Remembered"
     )
-    expect(screen.queryByTestId("recalled-memory-pill")).toBeNull()
+    expect(screen.getAllByTestId("recalled-memory-pill")).toHaveLength(1)
+    expect(screen.queryByTestId("recalled-memories-trigger")).toBeNull()
   })
 
-  it("expands every memory in place from the finished reply's line", () => {
+  it("expands and collapses remaining memories inline while keeping trigger focusable", () => {
     const { container } = render(() => (
-      <RecalledMemories parts={[seed(3)]} starting={false} />
+      <RecalledMemories parts={[seed(5)]} starting={false} />
     ))
     const trigger = screen.getByTestId("recalled-memories-trigger")
     expect(trigger).toHaveAttribute("aria-expanded", "false")
-    expect(trigger).not.toHaveAttribute("aria-controls")
-    expect(screen.queryByTestId("recalled-memories-list")).toBeNull()
+    expect(trigger).toHaveTextContent("+2")
 
     fireEvent.click(trigger)
     flush()
     const list = screen.getByTestId("recalled-memories-list")
-    // Inline in the reply, not portalled to a floating layer.
     expect(container.contains(list)).toBe(true)
+    expect(screen.getAllByTestId("recalled-memory-pill")).toHaveLength(5)
+    expect(screen.getByTestId("recalled-memories-trigger")).toBe(trigger)
     expect(trigger).toHaveAttribute("aria-expanded", "true")
-    expect(trigger.getAttribute("aria-controls")).toBe(list.id)
-    expect(screen.getAllByTestId("recalled-memory-row")).toHaveLength(3)
+    expect(trigger).toHaveTextContent("Show fewer")
 
-    fireEvent.click(screen.getByText("Memory number 3"))
+    fireEvent.click(screen.getByText("Memory number 5"))
     flush()
-    expect(viewMemory).toHaveBeenCalledWith("memory-3")
-    // Opening a memory leaves the list where it was.
-    expect(screen.getByTestId("recalled-memories-list")).toBe(list)
+    expect(viewMemory).toHaveBeenCalledWith("memory-5")
 
     fireEvent.click(trigger)
     flush()
-    expect(screen.queryByTestId("recalled-memories-list")).toBeNull()
+    expect(screen.getAllByTestId("recalled-memory-pill")).toHaveLength(3)
     expect(trigger).toHaveAttribute("aria-expanded", "false")
+    expect(trigger).toHaveTextContent("+2")
   })
 
   // DITTO-2860: the memory viewer is a separate window in #modal-root, below
@@ -126,25 +131,10 @@ describe("RecalledMemories", () => {
       </Dialog>
     ))
     flush()
-    fireEvent.click(screen.getByTestId("recalled-memories-trigger"))
-    flush()
     fireEvent.click(screen.getByText("Memory number 2"))
     flush()
     expect(onOpenChange).toHaveBeenCalledWith(false)
     expect(viewMemory).toHaveBeenCalledWith("memory-2")
-  })
-
-  it("expands the rest in place from +N while the reply starts", () => {
-    render(() => <RecalledMemories parts={[seed(5)]} starting />)
-    fireEvent.click(screen.getByTestId("recalled-memories-more"))
-    flush()
-    expect(screen.getAllByTestId("recalled-memory-row")).toHaveLength(5)
-    // The list replaces the pills rather than repeating them.
-    expect(screen.queryByTestId("recalled-memory-pill")).toBeNull()
-    expect(screen.getByTestId("recalled-memories-trigger")).toHaveAttribute(
-      "aria-expanded",
-      "true"
-    )
   })
 
   it("draws nothing when Ditto recalled nothing", () => {

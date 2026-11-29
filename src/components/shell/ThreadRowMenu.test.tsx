@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   setActiveThreadId: vi.fn(),
   activeThreadId: () => "thread-1",
   setEditingSession: vi.fn(),
+  pinWriteSequence: undefined as ((sessionId: string) => number) | undefined,
   openNewThreadModal: vi.fn(),
   synthesize: vi.fn(),
   openWorkflowTarget: vi.fn(),
@@ -21,11 +22,15 @@ vi.mock(
   async () => (await import("@/test/featureFlags")).featuresMock
 )
 vi.mock("@/hooks/useThreads", () => ({
+  isSupersededPinError: () => false,
   useThreads: () => ({
     activeThreadId: mocks.activeThreadId,
     setActiveThreadId: mocks.setActiveThreadId,
     updateThread: mocks.updateThread,
     setEditingSession: mocks.setEditingSession,
+    get pinWriteSequence() {
+      return mocks.pinWriteSequence
+    },
   }),
 }))
 // Rename hands the session to NewThreadModal through the modal registry.
@@ -101,7 +106,10 @@ const session = {
   updatedAt: "",
 }
 
-beforeEach(() => setTestFlags(WORKFLOW_FLAGS_ON))
+beforeEach(() => {
+  setTestFlags(WORKFLOW_FLAGS_ON)
+  mocks.pinWriteSequence = undefined
+})
 afterEach(() => vi.clearAllMocks())
 
 describe("ThreadRowMenu", () => {
@@ -420,5 +428,93 @@ describe("ThreadRowMenu", () => {
       expect(screen.queryByText("Archive this chat?")).toBeNull()
     )
     expect(mocks.updateThread).not.toHaveBeenCalled()
+  })
+
+  it("shows an in-place error saying the pin did not stick when pinning fails", async () => {
+    mocks.updateThread.mockRejectedValueOnce(new Error("PATCH 500"))
+    render(() => <ThreadRowMenu session={{ ...session, pinned: false }} />)
+    await openMenu()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Pin" }))
+    flush()
+
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent("Pin did not stick. Try again.")
+  })
+
+  it("shows an in-place error when unpinning fails and clears it on retry", async () => {
+    mocks.updateThread
+      .mockRejectedValueOnce(new Error("PATCH 500"))
+      .mockResolvedValueOnce(undefined)
+    render(() => <ThreadRowMenu session={{ ...session, pinned: true }} />)
+    await openMenu()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Unpin" }))
+    flush()
+
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent("Unpin did not stick. Try again.")
+
+    await openMenu()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Unpin" }))
+    flush()
+
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
+  })
+
+  it("suppresses error toasts from a superseded pin request and reports the newer write", async () => {
+    const { toast } = await import("@/lib/toast")
+    let seq = 0
+    mocks.pinWriteSequence = () => seq
+    const pending: Array<{
+      resolve: () => void
+      reject: (error: Error) => void
+    }> = []
+    mocks.updateThread.mockImplementation(() => {
+      seq += 1
+      return new Promise<void>((resolve, reject) => {
+        pending.push({ resolve, reject })
+      })
+    })
+    render(() => <ThreadRowMenu session={{ ...session, pinned: false }} />)
+
+    await openMenu()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Pin" }))
+    flush()
+    await openMenu()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Pin" }))
+    flush()
+    expect(pending).toHaveLength(2)
+
+    // First write fails after the second has already started: no stale error.
+    pending[0]!.reject(new Error("stale PATCH 500"))
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(toast.error).not.toHaveBeenCalled()
+    expect(screen.queryByRole("alert")).toBeNull()
+
+    // Second (latest) write succeeds: reported normally.
+    pending[1]!.resolve()
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith("Chat pinned")
+    )
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it("reports a pin failure when updateThread rejects before advancing pinWriteSequence", async () => {
+    const { toast } = await import("@/lib/toast")
+    mocks.pinWriteSequence = () => 0
+    mocks.updateThread.mockRejectedValueOnce(
+      new Error("Workspace scope is not resolved")
+    )
+    render(() => <ThreadRowMenu session={{ ...session, pinned: false }} />)
+
+    await openMenu()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Pin" }))
+    flush()
+
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent("Pin did not stick. Try again.")
+    expect(toast.error).toHaveBeenCalledWith("Pin did not stick. Try again.", {
+      id: "thread-pin-error-thread-1",
+    })
   })
 })

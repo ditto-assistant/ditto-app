@@ -63,8 +63,8 @@ export class AccountVault {
     return join(this.root, "accounts", scope)
   }
 
-  /** A private per-account directory (for example the CLI's config). */
-  privateDir(uid: string, name: "cli"): string {
+  /** A private per-account directory (for example the CLI's config or tailnet uploads). */
+  privateDir(uid: string, name: "cli" | "tailnet-uploads"): string {
     const dir = join(this.scopeDir(uid), name)
     mkdirSync(dir, { recursive: true, mode: 0o700 })
     return dir

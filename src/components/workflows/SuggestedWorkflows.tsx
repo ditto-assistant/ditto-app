@@ -43,7 +43,7 @@ import { DRAFT_TIMEOUT_MS, type PendingWorkflowDraft } from "./workflowDraft"
 export const SUGGESTIONS_SHOWN = 3
 /** How long "Don't suggest this" can be taken back before it is sent. */
 export const UNDO_MS = 6_000
-/** How long a suggestion opened from the starter prompt stays marked. */
+/** How long a suggestion opened by a link stays marked. */
 const MARK_MS = 2_400
 
 export interface SuggestedWorkflowsProps {
@@ -54,10 +54,8 @@ export interface SuggestedWorkflowsProps {
   onDraft: (pending: PendingWorkflowDraft) => void
   /** Open one of the chats a suggestion came from. */
   onOpenChat: (sessionId: string) => void
-  /** A suggestion to bring into view (the chat home's starter prompt). */
+  /** A suggestion to bring into view (a link to it). */
   focusId?: Accessor<string | null>
-  /** The suggestion the starter prompt led to: a draft of it started there. */
-  starterId?: Accessor<string | null>
   /** Called once the focused suggestion has been shown. */
   onFocused?: () => void
 }
@@ -124,8 +122,7 @@ export const SuggestedWorkflows: Component<SuggestedWorkflowsProps> = (
   const create = async (rec: WorkflowRecommendation) => {
     const uid = user()?.uid
     if (!uid || drafting()) return
-    const entry: RecommendationEntry =
-      props.starterId?.() === rec.id ? "starter" : "recommendation"
+    const entry: RecommendationEntry = "recommendation"
     const attempt: NonNullable<typeof inFlight> = {
       abort: new AbortController(),
     }
@@ -240,7 +237,7 @@ export const SuggestedWorkflows: Component<SuggestedWorkflowsProps> = (
     }
   })
 
-  // The chat home's starter prompt asked for one suggestion: reveal it (past
+  // A link asked for one suggestion: reveal it (past
   // "Show more" if need be), move focus to it, and mark it for a moment so
   // the eye lands on it. The page may still be settling in (a surface change
   // moves focus), so wait for the row to be connected before focusing.

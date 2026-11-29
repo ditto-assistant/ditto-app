@@ -6,10 +6,11 @@ import {
   MAIN_AGENT_ID,
   sessionAgentId,
 } from "@/components/threads/agentFolders"
+import { registerGraphScopedStateReset } from "@/hooks/activeGraphParam"
 import {
-  activeGraphAlias,
-  registerGraphScopedStateReset,
-} from "@/hooks/activeGraphParam"
+  type ActiveGraphState,
+  useActiveGraphState,
+} from "@/hooks/useActiveGraph"
 import { useChatAgentDirectory } from "@/hooks/useChatAgentDirectory"
 import { useThreads } from "@/hooks/useThreads"
 import { normalizeChatSidebarProvider } from "@/lib/chatSidebarProviders"
@@ -118,9 +119,7 @@ registerGraphScopedStateReset(() =>
 )
 
 /**
- * Personal Main before the directory lists it. Only Personal Main: a Space's
- * Main can be read-only or absent, and its identity is the directory's to
- * name (`main:<kgID>`).
+ * Personal Main before the directory lists it.
  */
 export const PERSONAL_MAIN_AGENT: ChatAgent = {
   id: MAIN_AGENT_ID,
@@ -136,10 +135,73 @@ export const PERSONAL_MAIN_AGENT: ChatAgent = {
   connections: [],
 }
 
-const isPersonalMain = (alias: string): boolean => !alias || alias === "main"
+/**
+ * True when an agent row is the active Space's Main agent, including persisted
+ * `main:<kgID>` rows from older backends that still reported `kind: "chat"`.
+ */
+export function isSpaceMainAgent(agent: ChatAgent, kgID: string): boolean {
+  if ((agent.kgId || "") !== kgID) return false
+  return agent.kind === "main" || (!!kgID && agent.id === `main:${kgID}`)
+}
+
+/** Canonical main thread ID for an agent row, scoped to its Space when set. */
+export function mainThreadIdOf(agent: ChatAgent): string {
+  if (agent.kind === "main") {
+    return (
+      agent.mainThreadId || (agent.kgId ? `main:${agent.kgId}` : MAIN_AGENT_ID)
+    )
+  }
+  return agent.mainThreadId || agent.id
+}
+
+/** True when `activeThreadId` belongs to this Main agent in its own Space. */
+export function isMainAgentActiveThread(
+  agent: ChatAgent,
+  activeThreadId: string | null
+): boolean {
+  if (activeThreadId === null) return true
+  if (agent.mainThreadId && activeThreadId === agent.mainThreadId) return true
+  return agent.kgId
+    ? activeThreadId === `main:${agent.kgId}`
+    : activeThreadId === MAIN_AGENT_ID
+}
+
+/**
+ * Fallback Main agent shown at the top of the sidebar before the directory
+ * lists a persisted Main row. Covers Personal Space and any resolved writable
+ * owned personal Space or company Space — matching backend `ResolveMainSessionID`
+ * materialization rules. Unresolved, unavailable, read-only, and uninitialized
+ * ordinary shared Spaces keep no fallback until the directory returns a Main row.
+ */
+export function fallbackMainAgent(
+  state: ActiveGraphState
+): ChatAgent | undefined {
+  if (state.status === "main") return PERSONAL_MAIN_AGENT
+  if (state.status !== "resolved" || !state.kgID || !state.canWrite)
+    return undefined
+  const supportsVirtualMain =
+    state.owned === true ||
+    state.mode === "personal" ||
+    state.mode === "company"
+  if (!supportsVirtualMain) return undefined
+  return {
+    id: MAIN_AGENT_ID,
+    kind: "main",
+    name: "",
+    mainThreadId: "",
+    kgId: state.kgID,
+    status: "active",
+    pinned: false,
+    threadCount: 0,
+    lastActivityAt: null,
+    metadata: {},
+    connections: [],
+  }
+}
 
 /** The agent directory split into agents, coding clients and apps. */
 export function useAgentPaneDirectory() {
+  const activeGraph = useActiveGraphState()
   const threads = useThreads()
   const directory = useChatAgentDirectory(
     () => true,
@@ -170,17 +232,25 @@ export function useAgentPaneDirectory() {
         isRouterEndpointAgent(agent) && !isDittoCodeAgent(agent, codeAgents())
     )
   )
-  const agents = createMemo(() =>
-    listed().filter((agent) => !isCodingClient(agent) && !isMCPContainer(agent))
-  )
-  // Ditto leads the pane from the first load (DITTO-2145). A new account has
-  // no Main row until its first message, and on a large account Main can sit
-  // on a directory page not read yet; either way Personal Main still exists,
-  // and opening it opens Main's draft, which writes Main on first send.
+  const agents = createMemo(() => {
+    const kgID = activeGraph().kgID
+    return listed()
+      .filter((agent) => !isCodingClient(agent) && !isMCPContainer(agent))
+      .map((agent) =>
+        agent.kind !== "main" && isSpaceMainAgent(agent, kgID)
+          ? { ...agent, kind: "main" }
+          : agent
+      )
+  })
+  // Ditto leads the pane from the first load (DITTO-2145). A new account or
+  // newly created Space has no Main row until its first message or customize
+  // write, and on a large account Main can sit on a directory page not read
+  // yet; either way Main still exists, opening it opens Main's draft, and
+  // customizing it materializes Main in that Space.
   const primary = createMemo(
     () =>
       agents().find((agent) => agent.kind === "main") ??
-      (isPersonalMain(activeGraphAlias()) ? PERSONAL_MAIN_AGENT : undefined)
+      fallbackMainAgent(activeGraph())
   )
   const others = createMemo(() =>
     agents().filter((agent) => agent.kind !== "main")
@@ -287,15 +357,40 @@ export function workingAgentIds(
   const byThread = new Map<string, string>()
   for (const agent of agents)
     if (agent.mainThreadId) byThread.set(agent.mainThreadId, agent.id)
-  if (main) byThread.set("main", main.id)
+  if (main) {
+    if (main.kgId) byThread.set(`main:${main.kgId}`, main.id)
+    else byThread.set("main", main.id)
+  }
   const sessionById = new Map(sessions.map((session) => [session.id, session]))
   for (const id of threadIds) {
     const session = sessionById.get(id)
+    const explicitAgent = agentOf(id)
+    const threadMainAgent = byThread.get(id)
     let owner =
-      agentOf(id) ??
-      byThread.get(id) ??
+      explicitAgent ??
+      threadMainAgent ??
       (session ? sessionAgentId(session) : id)
-    if (main && owner === "main") owner = main.id
+    if (main) {
+      if (main.kgId) {
+        if (id === `main:${main.kgId}` || owner === `main:${main.kgId}`) {
+          owner = main.id
+        } else if (owner === "main") {
+          const matchesLegacyMainThread =
+            !explicitAgent &&
+            threadMainAgent === main.id &&
+            main.mainThreadId === "main"
+          const matchesSpaceSession =
+            Boolean(session) && (session?.kgID || "") === main.kgId
+          if (matchesLegacyMainThread || matchesSpaceSession) {
+            owner = main.id
+          } else {
+            continue
+          }
+        }
+      } else if (owner === "main") {
+        owner = main.id
+      }
+    }
     if (agentIds.has(owner)) working.add(owner)
   }
   return working

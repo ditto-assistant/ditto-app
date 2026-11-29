@@ -10,6 +10,15 @@ const billing = vi.hoisted(() => ({
   hook: vi.fn(),
   error: false,
   refetch: vi.fn(),
+  teeOnly: false,
+}))
+vi.mock("@/hooks/useModelPreferences", () => ({
+  useModelPreferences: () => ({
+    preferences: { mainModel: "ditto/auto", teeOnly: billing.teeOnly },
+    isLoading: false,
+    isError: false,
+    refetch: vi.fn(),
+  }),
 }))
 vi.mock("@/hooks/useResourceBilling", () => ({
   useResourceBilling: (...args: unknown[]) => {
@@ -38,6 +47,7 @@ beforeEach(() => {
   billing.restricted = false
   billing.unresolved = false
   billing.error = false
+  billing.teeOnly = false
   billing.refetch.mockClear()
 })
 vi.mock("@/hooks/useAuth", () => ({
@@ -295,5 +305,38 @@ describe("RecipeForm step model", () => {
     expect(screen.getByText("~$0.030 / run (est.)")).toBeTruthy()
     expect(container.textContent).not.toContain("Auto (default)")
     expect(container.textContent).not.toContain(AUTO_COST)
+  })
+
+  it("strips a saved non-TEE step model and preserves TEE step models when TEE-only mode is enabled", async () => {
+    billing.teeOnly = true
+    const submit = vi.fn().mockResolvedValue(undefined)
+    const view = renderStep("openai/gpt-6-luna", submit)
+
+    expect(screen.getByText("Auto (default)")).toBeTruthy()
+    expect(
+      screen.getByText(/Non-TEE model will switch to Auto on save/)
+    ).toBeTruthy()
+
+    fireEvent.submit(view.container.querySelector("form")!)
+    flush()
+    expect(submit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        steps: expect.arrayContaining([expect.objectContaining({ model: "" })]),
+      })
+    )
+
+    submit.mockClear()
+    view.unmount()
+    const teeView = renderStep("gm/deepseek-v3.2-tee", submit)
+    expect(screen.getByText("gm/deepseek-v3.2-tee")).toBeTruthy()
+    fireEvent.submit(teeView.container.querySelector("form")!)
+    flush()
+    expect(submit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        steps: expect.arrayContaining([
+          expect.objectContaining({ model: "gm/deepseek-v3.2-tee" }),
+        ]),
+      })
+    )
   })
 })

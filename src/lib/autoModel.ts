@@ -1,5 +1,4 @@
 import type { LLMModel } from "@/api/schemas/model"
-import { DEFAULT_MANUAL_MODEL } from "@/constants"
 import { msg, type TranslateFn } from "@/i18n"
 import type { Model } from "@/types/llm"
 
@@ -58,7 +57,7 @@ export function stepAutoLevelOf(
  * read from it, since a message only moves to models that can do at least as
  * much. It is the backend ladder's first rung, not the Auto preference itself.
  */
-export const AUTO_BASE_MODEL: Model = DEFAULT_MANUAL_MODEL
+export const AUTO_BASE_MODEL: Model = "anthropic/claude-haiku-5.5"
 
 /**
  * Model details for an Auto preference: the base model's capabilities under

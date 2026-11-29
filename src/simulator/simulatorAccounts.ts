@@ -59,9 +59,16 @@ const MERGE_FLAGS = new Set(
 export const simulatorMultiAccount =
   ACCOUNTS_FLAG === "1" || ACCOUNTS_FLAG === "on" || ACCOUNTS_FLAG === "true"
 
-export const simulatorMergeFlag = (
-  flag: "incoming" | "blocked" | "failed" | "requests-error" | "target-error"
-): boolean => MERGE_FLAGS.has(flag)
+export type SimulatorMergeFlag =
+  | "incoming"
+  | "blocked"
+  | "failed"
+  | "pre-move-failed"
+  | "requests-error"
+  | "target-error"
+
+export const simulatorMergeFlag = (flag: SimulatorMergeFlag): boolean =>
+  MERGE_FLAGS.has(flag)
 
 export const SIM_PRIMARY_ACCOUNT: SimulatorAccount = {
   id: "default",

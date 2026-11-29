@@ -4,6 +4,7 @@ import {
   ChatSidebarListSchema,
   chatSidebarListUrl,
   ChatSidebarMarkReadSchema,
+  ChatSidebarReadAllSchema,
 } from "@/api/chatSidebar"
 
 const now = "2026-09-13T18:00:00.000Z"
@@ -285,5 +286,20 @@ describe("chat sidebar API adapters", () => {
     expect(response.item?.readToken).toBe("new-token")
     expect(response.item?.unread).toBe(true)
     expect(response.unreadMessages).toBe(2)
+  })
+
+  it("validates read-all response scopes against the allowed union", () => {
+    const valid = ChatSidebarReadAllSchema.parse({
+      scope: "provider",
+      provider: "slack",
+      markedChats: 3,
+      markedMessages: 9,
+      readAt: now,
+    })
+    expect(valid.scope).toBe("provider")
+    expect(valid.markedChats).toBe(3)
+    expect(() =>
+      ChatSidebarReadAllSchema.parse({ scope: "providerX", markedChats: 1 })
+    ).toThrow()
   })
 })

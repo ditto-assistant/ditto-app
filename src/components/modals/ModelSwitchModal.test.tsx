@@ -59,6 +59,11 @@ const mocks = vi.hoisted(() => ({
     mainModel: "openrouter/current-model",
     reasoningEffort: "",
   },
+  preferencesLoading: false,
+  preferencesError: false,
+  servicesOptions: undefined as
+    | { teeOnly?: () => boolean; enabled?: () => boolean }
+    | undefined,
 }))
 vi.mock("@/components/onboarding/conversationalOnboardingState", () => ({
   useProviderKeysInSetup: () => () => mocks.keysInSetup,
@@ -192,15 +197,22 @@ vi.mock("@/components/model-preferences/ModelBillingSource", () => ({
 }))
 
 vi.mock("@/hooks/useAllServices", () => ({
-  useAllServices: () => ({
-    promptModels: () => mocks.promptModels,
-    isLoadingPromptModels: () => false,
-    isErrorPromptModels: () => false,
-    refetchPromptModels: vi.fn(),
-    hasNextPromptModels: () => mocks.hasNextPromptModels,
-    isFetchingNextPromptModels: () => false,
-    fetchNextPromptModels: mocks.fetchNextPromptModels,
-  }),
+  useAllServices: (options?: {
+    teeOnly?: () => boolean
+    enabled?: () => boolean
+  }) => {
+    mocks.servicesOptions = options
+    return {
+      promptModels: () =>
+        options?.enabled && !options.enabled() ? [] : mocks.promptModels,
+      isLoadingPromptModels: () => false,
+      isErrorPromptModels: () => false,
+      refetchPromptModels: vi.fn(),
+      hasNextPromptModels: () => mocks.hasNextPromptModels,
+      isFetchingNextPromptModels: () => false,
+      fetchNextPromptModels: mocks.fetchNextPromptModels,
+    }
+  },
 }))
 
 vi.mock("@/hooks/useModelPreferences", () => ({
@@ -209,6 +221,12 @@ vi.mock("@/hooks/useModelPreferences", () => ({
     return {
       preferences: mocks.preferences,
       updatePreferences: mocks.updatePreferences,
+      get isLoading() {
+        return mocks.preferencesLoading
+      },
+      get isError() {
+        return mocks.preferencesError
+      },
       isPending: false,
       pendingModel: undefined,
     }
@@ -894,5 +912,18 @@ describe("ModelSwitchModal keyboard search navigation", () => {
     expect(document.activeElement).toBe(input)
     expect(highlightedRow(container)).not.toBeInTheDocument()
     expect(mocks.updatePreferences).not.toHaveBeenCalled()
+  })
+
+  it("keeps the model catalog disabled when model preferences fail to load", () => {
+    mocks.preferencesError = true
+    try {
+      render(() => <ModelSwitchModal isOpen onClose={vi.fn()} />)
+      expect(mocks.servicesOptions?.enabled?.()).toBe(false)
+      expect(
+        screen.queryByRole("button", { name: "Select Model Alpha" })
+      ).not.toBeInTheDocument()
+    } finally {
+      mocks.preferencesError = false
+    }
   })
 })

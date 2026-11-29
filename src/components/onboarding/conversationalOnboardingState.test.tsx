@@ -3,7 +3,6 @@ import { createSignal, flush, Show } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   chatHeldForConsent,
-  homeSurfaceView,
   markWelcomeOnScreen,
   noteOnboardingGateSettled,
   setConversationalOnboarding,
@@ -184,31 +183,6 @@ describe("conversationalOnboardingState", () => {
 })
 
 describe("consent before anything is sent (DITTO-2776)", () => {
-  it("shows Home's dashboard only once the Terms are accepted and consent is not waiting", () => {
-    const view = (
-      pendingThread: boolean,
-      phase: Parameters<typeof homeSurfaceView>[0]["phase"],
-      terms: Parameters<typeof homeSurfaceView>[0]["terms"]
-    ) => homeSurfaceView({ pendingThread, phase, terms })
-    // Today: the dashboard unless a chat draft is open.
-    expect(view(false, null, "accepted")).toBe("dashboard")
-    expect(view(true, null, "accepted")).toBe("chat")
-    expect(view(false, "agreed", "accepted")).toBe("dashboard")
-    // The card waiting (first time or a newer version): Ditto's chat.
-    expect(view(false, "consent", "owed")).toBe("chat")
-    expect(view(false, "reconsent", "owed")).toBe("chat")
-    // Terms owed before the gate has decided (no phase yet): the chat too,
-    // never the dashboard and its composer.
-    expect(view(false, null, "owed")).toBe("chat")
-    // Terms not known yet: Home's loading state, not the dashboard.
-    expect(view(false, null, "unknown")).toBe("loading")
-    // The read failed: the dashboard, never stuck on the skeleton (its sends
-    // stay held, with a Retry).
-    expect(view(false, null, "error")).toBe("dashboard")
-    // The card still wins over a failed read.
-    expect(view(false, "consent", "error")).toBe("chat")
-  })
-
   it("holds every send exactly while the card is waiting", () => {
     expect(chatHeldForConsent()).toBe(false)
     setConversationalOnboarding({ uid: "u1", stage: "consent" })

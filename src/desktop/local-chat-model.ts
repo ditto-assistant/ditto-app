@@ -16,16 +16,110 @@ export const localServiceName = (service: LocalService) =>
     imessage: "iMessage",
   })[service]
 
+export interface LocalParticipant {
+  id?: string
+  displayName?: string
+  handle?: string
+  avatarUrl?: string
+  isSelf?: boolean
+  isBot?: boolean
+}
+
+export interface LocalReaction {
+  emoji?: string
+  customEmojiId?: string
+  customEmojiName?: string
+  animated?: boolean
+  emojiUrl?: string
+  count: number
+  byMe: boolean
+}
+
+export interface LocalEmbedField {
+  name?: string
+  value?: string
+  inline?: boolean
+}
+
+export interface LocalEmbed {
+  title?: string
+  description?: string
+  url?: string
+  authorName?: string
+  footerText?: string
+  imageUrl?: string
+  thumbnailUrl?: string
+  color?: number
+  fields?: LocalEmbedField[]
+}
+
+export interface LocalGuildEmoji {
+  id: string
+  name: string
+  animated?: boolean
+  url: string
+  guildId?: string
+  guildName?: string
+}
+
 export interface LocalConversation {
   id: string
   title: string
   kind: string
+  topic?: string
+  avatarUrl?: string
   guildId?: string
-  parentId?: string
-  handle?: string
   guildName?: string
+  guildAvatarUrl?: string
+  guildPosition?: number
+  guildMemberCount?: number
+  categoryId?: string
+  categoryName?: string
+  categoryPosition?: number
+  parentId?: string
+  parentName?: string
+  position?: number
+  handle?: string
+  lastMessageId?: string
   latestMessageAt?: string
+  lastReadMessageId?: string
+  mentionCount?: number
+  hasUnread?: boolean
+  nsfw?: boolean
+  archived?: boolean
+  rateLimitPerUser?: number
+  participants?: LocalParticipant[]
 }
+
+export interface DiscordChannelNode {
+  channel: LocalConversation
+  threads: LocalConversation[]
+}
+
+export interface DiscordCategoryGroup {
+  categoryId: string
+  categoryName: string
+  categoryPosition: number
+  channels: DiscordChannelNode[]
+}
+
+export interface DiscordServerGroup {
+  guildId: string
+  guildName: string
+  guildAvatarUrl: string
+  guildPosition: number
+  unreadCount: number
+  mentionCount: number
+  channelCount: number
+  categories: DiscordCategoryGroup[]
+}
+
+export interface DiscordDirectory {
+  directMessages: LocalConversation[]
+  servers: DiscordServerGroup[]
+  totalCount: number
+}
+
 export function discordConversationURLs(conversation: LocalConversation) {
   if (!/^\d{5,25}$/.test(conversation.id)) return undefined
   const isDM = conversation.kind === "direct" || conversation.kind === "group"
@@ -42,21 +136,39 @@ export interface LocalStatus {
   qrDataUrl?: string
   qrExpiresAt?: string
   detail?: string
-  user?: { id?: string; displayName?: string }
+  user?: {
+    id?: string
+    displayName?: string
+    handle?: string
+    avatarUrl?: string
+  }
 }
 export interface LocalMessage {
   id: string
+  channelId?: string
+  guildId?: string
   content?: string
   timestamp: string
   editedAt?: string
   replyToId?: string
-  author?: {
+  replyToAuthor?: string
+  replyToContent?: string
+  threadId?: string
+  threadName?: string
+  pinned?: boolean
+  nonce?: string
+  author?: LocalParticipant
+  attachments?: {
     id?: string
-    displayName?: string
-    avatarUrl?: string
-    isSelf?: boolean
-  }
-  attachments?: { filename?: string; contentType?: string; url?: string }[]
+    filename?: string
+    contentType?: string
+    size?: number
+    url?: string
+    proxyUrl?: string
+  }[]
+  reactions?: LocalReaction[]
+  embeds?: LocalEmbed[]
+  mentions?: LocalParticipant[]
 }
 export interface LocalSelection {
   service: LocalService
@@ -66,6 +178,20 @@ export interface LocalSelection {
 export const localSessionID = (service: LocalService, id: string) =>
   `desktop-local:${service}:${encodeURIComponent(id)}`
 export const isLocalSessionID = (id: string) => id.startsWith("desktop-local:")
+export const localMessagePrefix = (
+  service: LocalService,
+  conversationID: string
+) => `${localSessionID(service, conversationID)}:message:`
+
+export function extractLocalMessageId(
+  service: LocalService,
+  conversationID: string,
+  value: string
+): string {
+  const prefix = localMessagePrefix(service, conversationID)
+  return value.startsWith(prefix) ? value.slice(prefix.length) : value
+}
+
 export const localError = (error: unknown) =>
   String(error instanceof Error ? error.message : error).replace(
     /^Error invoking remote method '[^']+': (?:Error: )?/,
@@ -88,40 +214,473 @@ const timestamp = (value: string) => {
     ? normalized
     : "1970-01-01T00:00:00Z"
 }
+
+function compareSnowflakeDesc(a?: string, b?: string): number {
+  const left = a ?? ""
+  const right = b ?? ""
+  if (left === right) return 0
+  if (!left) return 1
+  if (!right) return -1
+  if (/^\d+$/.test(left) && /^\d+$/.test(right)) {
+    if (left.length !== right.length) return right.length - left.length
+    return left < right ? 1 : -1
+  }
+  return right.localeCompare(left)
+}
+
+function compareActivityDesc(
+  a: LocalConversation,
+  b: LocalConversation
+): number {
+  if (a.lastMessageId && b.lastMessageId) {
+    const diff = compareSnowflakeDesc(a.lastMessageId, b.lastMessageId)
+    if (diff !== 0) return diff
+  }
+  const ta = Date.parse(a.latestMessageAt || "") || 0
+  const tb = Date.parse(b.latestMessageAt || "") || 0
+  if (ta !== tb) return tb - ta
+  return (a.title || "").localeCompare(b.title || "", undefined, {
+    sensitivity: "base",
+  })
+}
+
+/**
+ * Organizes flat Discord conversations into Direct Messages (newest first)
+ * and Servers -> Categories -> Channels -> nested active Threads.
+ */
+export function organizeDiscordDirectory(
+  rows: readonly LocalConversation[],
+  search = ""
+): DiscordDirectory {
+  const needle = search.trim().toLowerCase()
+  const matchesQuery = (conv: LocalConversation) => {
+    if (!needle) return true
+    const haystack = [
+      conv.title,
+      conv.guildName,
+      conv.categoryName,
+      conv.parentName,
+      conv.topic,
+      ...(conv.participants ?? []).flatMap((p) => [p.displayName, p.handle]),
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase()
+    return haystack.includes(needle)
+  }
+
+  const dms: LocalConversation[] = []
+  const byGuild = new Map<
+    string,
+    {
+      guildId: string
+      guildName: string
+      guildAvatarUrl: string
+      guildPosition: number
+      channels: LocalConversation[]
+      threads: LocalConversation[]
+    }
+  >()
+
+  for (const row of rows) {
+    const guildId = row.guildId
+    if (row.kind === "direct" || row.kind === "group" || !guildId) {
+      if (matchesQuery(row)) dms.push(row)
+      continue
+    }
+    let guild = byGuild.get(guildId)
+    if (!guild) {
+      guild = {
+        guildId,
+        guildName: row.guildName || "Discord server",
+        guildAvatarUrl: safeRemoteURL(row.guildAvatarUrl),
+        guildPosition: row.guildPosition ?? 0,
+        channels: [],
+        threads: [],
+      }
+      byGuild.set(guildId, guild)
+    } else {
+      if (!guild.guildAvatarUrl && row.guildAvatarUrl)
+        guild.guildAvatarUrl = safeRemoteURL(row.guildAvatarUrl)
+      if (!guild.guildPosition && row.guildPosition)
+        guild.guildPosition = row.guildPosition
+    }
+    if (row.kind === "thread") guild.threads.push(row)
+    else guild.channels.push(row)
+  }
+
+  dms.sort(compareActivityDesc)
+
+  const servers: DiscordServerGroup[] = []
+  for (const guild of byGuild.values()) {
+    const threadsByParent = new Map<string, LocalConversation[]>()
+    const orphanThreads: LocalConversation[] = []
+    const channelIds = new Set(guild.channels.map((c) => c.id))
+
+    for (const thread of guild.threads) {
+      const keep = !needle || matchesQuery(thread)
+      if (!keep) continue
+      if (thread.parentId && channelIds.has(thread.parentId)) {
+        const list = threadsByParent.get(thread.parentId) ?? []
+        list.push(thread)
+        threadsByParent.set(thread.parentId, list)
+      } else {
+        orphanThreads.push(thread)
+      }
+    }
+    for (const list of threadsByParent.values()) list.sort(compareActivityDesc)
+    orphanThreads.sort(compareActivityDesc)
+
+    const catMap = new Map<string, DiscordCategoryGroup>()
+    const ensureCategory = (
+      categoryId: string,
+      categoryName: string,
+      categoryPosition: number
+    ) => {
+      const key =
+        categoryId ||
+        (categoryName
+          ? `__named__:${categoryName.toLowerCase()}`
+          : "__uncategorized__")
+      let cat = catMap.get(key)
+      if (!cat) {
+        cat = {
+          categoryId,
+          categoryName,
+          categoryPosition,
+          channels: [],
+        }
+        catMap.set(key, cat)
+      }
+      return cat
+    }
+
+    let unreadCount = 0
+    let mentionCount = 0
+    let channelCount = 0
+
+    for (const channel of guild.channels) {
+      const childThreads = threadsByParent.get(channel.id) ?? []
+      if (needle && !matchesQuery(channel) && childThreads.length === 0)
+        continue
+      const cat = ensureCategory(
+        channel.categoryId ?? "",
+        channel.categoryName ?? "",
+        channel.categoryId ? (channel.categoryPosition ?? 0) : -1
+      )
+      cat.channels.push({ channel, threads: childThreads })
+      channelCount += 1 + childThreads.length
+      if (channel.hasUnread) unreadCount += 1
+      mentionCount += channel.mentionCount ?? 0
+      for (const th of childThreads) {
+        if (th.hasUnread) unreadCount += 1
+        mentionCount += th.mentionCount ?? 0
+      }
+    }
+
+    for (const thread of orphanThreads) {
+      const cat = ensureCategory(
+        thread.categoryId ?? "",
+        thread.categoryName || thread.parentName || "Threads",
+        thread.categoryId ? (thread.categoryPosition ?? 0) : 9999
+      )
+      cat.channels.push({ channel: thread, threads: [] })
+      channelCount += 1
+      if (thread.hasUnread) unreadCount += 1
+      mentionCount += thread.mentionCount ?? 0
+    }
+
+    if (channelCount === 0) continue
+
+    const categories = [...catMap.values()].sort((a, b) => {
+      const aTop = !a.categoryId && !a.categoryName
+      const bTop = !b.categoryId && !b.categoryName
+      if (aTop && !bTop) return -1
+      if (!aTop && bTop) return 1
+      if (a.categoryPosition !== b.categoryPosition)
+        return a.categoryPosition - b.categoryPosition
+      return a.categoryName.localeCompare(b.categoryName, undefined, {
+        sensitivity: "base",
+      })
+    })
+    for (const cat of categories) {
+      cat.channels.sort((a, b) => {
+        const posDiff = (a.channel.position ?? 0) - (b.channel.position ?? 0)
+        if (posDiff !== 0) return posDiff
+        return (a.channel.title || "").localeCompare(
+          b.channel.title || "",
+          undefined,
+          { sensitivity: "base" }
+        )
+      })
+    }
+
+    servers.push({
+      guildId: guild.guildId,
+      guildName: guild.guildName,
+      guildAvatarUrl: guild.guildAvatarUrl,
+      guildPosition: guild.guildPosition,
+      unreadCount,
+      mentionCount,
+      channelCount,
+      categories,
+    })
+  }
+
+  servers.sort((a, b) => {
+    if (
+      a.guildPosition !== b.guildPosition &&
+      (a.guildPosition > 0 || b.guildPosition > 0)
+    ) {
+      if (a.guildPosition === 0) return 1
+      if (b.guildPosition === 0) return -1
+      return a.guildPosition - b.guildPosition
+    }
+    return a.guildName.localeCompare(b.guildName, undefined, {
+      sensitivity: "base",
+    })
+  })
+
+  const totalCount =
+    dms.length + servers.reduce((sum, s) => sum + s.channelCount, 0)
+  return { directMessages: dms, servers, totalCount }
+}
+
+/** Resolves Discord `<@12345>` and `<@!12345>` mentions to readable `@DisplayName`. */
+export function formatDiscordMentionsForDisplay(
+  text: string,
+  mentions?: readonly LocalParticipant[]
+): string {
+  if (!text || !mentions?.length) return text
+  const byId = new Map<string, string>()
+  for (const m of mentions) {
+    if (m.id) byId.set(m.id, m.displayName || m.handle || m.id)
+  }
+  if (byId.size === 0) return text
+  return text.replace(/<@!?(\d{5,25})>/g, (match, id: string) => {
+    const name = byId.get(id)
+    return name ? `@${name}` : match
+  })
+}
+
+/** Converts composer `@mentions` into Discord's `<@userId>` wire syntax. */
+export function formatDiscordMentionsForSend(
+  text: string,
+  mentions?: readonly {
+    userId?: string
+    label?: string
+    id?: string
+    username?: string
+    displayName?: string
+    offset?: number
+    length?: number
+  }[]
+): string {
+  if (!text || !mentions?.length) return text
+  const resolveId = (m: { userId?: string; id?: string }) => {
+    const raw = (m.userId || m.id || "").trim()
+    return /^\d{5,25}$/.test(raw) ? raw : ""
+  }
+
+  // Replace from right to left when offset/length are available so indices stay valid.
+  const isPositioned = (m: {
+    userId?: string
+    id?: string
+    offset?: number
+    length?: number
+  }) =>
+    resolveId(m) !== "" &&
+    typeof m.offset === "number" &&
+    typeof m.length === "number" &&
+    m.offset >= 0 &&
+    m.length > 0 &&
+    m.offset + m.length <= text.length
+
+  const positioned = mentions
+    .filter(isPositioned)
+    .sort((a, b) => (b.offset ?? 0) - (a.offset ?? 0))
+  const unpositioned = mentions.filter((m) => !isPositioned(m))
+
+  if (positioned.length > 0) {
+    let out = text
+    let lastStart = Number.POSITIVE_INFINITY
+    for (const m of positioned) {
+      const start = m.offset!
+      const end = start + m.length!
+      if (end > lastStart) continue
+      lastStart = start
+      out = `${out.slice(0, start)}<@${resolveId(m)}>${out.slice(end)}`
+    }
+    text = out
+  }
+
+  if (unpositioned.length === 0) return text
+
+  // Match labeled mentions (e.g. ConnectorMention `{ userId, label }`) to non-overlapping spans.
+  const used = new Array<boolean>(text.length).fill(false)
+  const spans: { start: number; end: number; uid: string }[] = []
+  const candidates = unpositioned
+    .map((m) => ({
+      uid: resolveId(m),
+      token:
+        m.label?.trim() ||
+        (m.username
+          ? `@${m.username}`
+          : m.displayName
+            ? `@${m.displayName}`
+            : ""),
+    }))
+    .filter((c) => c.uid && c.token)
+    .sort((a, b) => b.token.length - a.token.length)
+
+  const isWordChar = (ch: string | undefined) => !!ch && /[A-Za-z0-9_]/.test(ch)
+
+  for (const { uid, token } of candidates) {
+    let from = 0
+    while (from <= text.length - token.length) {
+      const idx = text.indexOf(token, from)
+      if (idx < 0) break
+      const end = idx + token.length
+      const overlaps = used.slice(idx, end).some(Boolean)
+      const boundaryOk =
+        !isWordChar(text[end]) && (idx === 0 || !isWordChar(text[idx - 1]))
+      if (!overlaps && boundaryOk) {
+        for (let i = idx; i < end; i++) used[i] = true
+        spans.push({ start: idx, end, uid })
+        break
+      }
+      from = idx + 1
+    }
+  }
+
+  if (spans.length === 0) return text
+  spans.sort((a, b) => b.start - a.start)
+  let out = text
+  for (const span of spans) {
+    out = `${out.slice(0, span.start)}<@${span.uid}>${out.slice(span.end)}`
+  }
+  return out
+}
+
+function formatEmbedsText(
+  baseText: string,
+  embeds?: readonly LocalEmbed[]
+): string {
+  if (!embeds?.length) return baseText
+  const blocks: string[] = []
+  for (const embed of embeds) {
+    const lines: string[] = []
+    if (embed.authorName) lines.push(`**${embed.authorName}**`)
+    if (embed.title) {
+      lines.push(
+        embed.url && /^https?:\/\//i.test(embed.url)
+          ? `[${embed.title}](${embed.url})`
+          : `**${embed.title}**`
+      )
+    }
+    if (embed.description) lines.push(embed.description)
+    if (embed.fields?.length) {
+      for (const field of embed.fields) {
+        if (field.name && field.value)
+          lines.push(`**${field.name}**: ${field.value}`)
+        else if (field.name) lines.push(`**${field.name}**`)
+        else if (field.value) lines.push(field.value)
+      }
+    }
+    if (embed.footerText) lines.push(`_${embed.footerText}_`)
+    const summary = lines.join("\n").trim()
+    if (!summary) continue
+    // Skip duplicate plain URL previews when the exact link/title is already the body.
+    if (
+      embed.url &&
+      baseText.includes(embed.url) &&
+      !embed.description &&
+      !embed.authorName &&
+      !embed.fields?.length
+    )
+      continue
+    blocks.push(summary)
+  }
+  if (blocks.length === 0) return baseText
+  const combined = blocks.join("\n\n")
+  return baseText.trim() ? `${baseText}\n\n${combined}` : combined
+}
+
 export function localConnectorMessage(
   service: LocalService,
   conversationID: string,
   message: LocalMessage
 ) {
-  const prefix = `${localSessionID(service, conversationID)}:message:`
+  const prefix = localMessagePrefix(service, conversationID)
+  const rawText = message.content ?? ""
+  const displayText =
+    service === "discord"
+      ? formatEmbedsText(
+          formatDiscordMentionsForDisplay(rawText, message.mentions),
+          message.embeds
+        )
+      : rawText
+
+  const attachments: {
+    type: "image" | "video" | "audio" | "file"
+    name: string
+    url: string
+  }[] = (message.attachments ?? []).map((attachment) => ({
+    type: (attachment.contentType?.split("/")[0] === "image"
+      ? "image"
+      : attachment.contentType?.split("/")[0] === "video"
+        ? "video"
+        : attachment.contentType?.split("/")[0] === "audio"
+          ? "audio"
+          : "file") as "image" | "video" | "audio" | "file",
+    name: attachment.filename || "Attachment",
+    url: safeRemoteURL(attachment.url),
+  }))
+
+  if (service === "discord" && message.embeds?.length) {
+    const existingUrls = new Set(attachments.map((a) => a.url))
+    for (const embed of message.embeds) {
+      const image = safeRemoteURL(embed.imageUrl || embed.thumbnailUrl)
+      if (image && !existingUrls.has(image)) {
+        existingUrls.add(image)
+        attachments.push({
+          type: "image",
+          name: embed.title || "Embedded image",
+          url: image,
+        })
+      }
+    }
+  }
+
   return {
     id: prefix + message.id,
     messageId: prefix + message.id,
-    clientActionId: "",
+    clientActionId: message.nonce ?? "",
     senderId: message.author?.id ?? "",
     senderName:
       message.author?.displayName ||
       (message.author?.isSelf ? "You" : "Unknown"),
     senderAvatarUrl: safeRemoteURL(message.author?.avatarUrl),
-    text: message.content ?? "",
+    text: displayText,
     sentAt: timestamp(message.timestamp),
     editedAt: message.editedAt ? timestamp(message.editedAt) : "",
     replyToMessageId: message.replyToId ? prefix + message.replyToId : "",
-    reactions: [],
+    reactions: (message.reactions ?? [])
+      .filter((r) => r.count > 0)
+      .map((r) => ({
+        emoji: r.emoji ?? "",
+        customEmojiId: r.customEmojiId ?? "",
+        count: r.count,
+        byMe: r.byMe === true,
+      })),
     isFromSelf: message.author?.isSelf === true,
-    attachments: (message.attachments ?? []).map((attachment) => ({
-      type: (attachment.contentType?.split("/")[0] === "image"
-        ? "image"
-        : attachment.contentType?.split("/")[0] === "video"
-          ? "video"
-          : attachment.contentType?.split("/")[0] === "audio"
-            ? "audio"
-            : "file") as "image" | "video" | "audio" | "file",
-      name: attachment.filename || "Attachment",
-      url: safeRemoteURL(attachment.url),
-    })),
+    attachments,
   }
 }
+
+const MAX_DISCORD_ATTACHMENTS = 10
+const MAX_DISCORD_ATTACHMENT_BYTES = 25 * 1024 * 1024
+const MAX_DISCORD_TOTAL_BYTES = 100 * 1024 * 1024
 
 /** Captures the destination before awaiting IPC; a later chat switch cannot retarget a send. */
 export async function sendLocalMessage(
@@ -132,39 +691,103 @@ export async function sendLocalMessage(
       text: string,
       handle?: string,
       actionId?: string,
-      accountId?: string
+      accountId?: string,
+      options?: {
+        guildId?: string
+        replyToId?: string
+        attachments?: { name: string; bytes: Uint8Array }[]
+      }
     ) => Promise<unknown>
   },
   selection: LocalSelection,
   text: string,
   options?: {
-    files?: readonly unknown[]
+    files?: readonly File[]
     replyToMessageId?: string
-    mentions?: readonly unknown[]
+    mentions?: readonly {
+      userId?: string
+      label?: string
+      id?: string
+      username?: string
+      displayName?: string
+      offset?: number
+      length?: number
+    }[]
     retryActionId?: string
     localAccountId?: string
   }
 ) {
   if (!canSendLocally(selection))
     throw new Error("This conversation is read-only on this Mac.")
-  if (
-    options?.files?.length ||
-    options?.replyToMessageId ||
-    options?.mentions?.length
-  )
-    throw new Error(
-      "Local chats currently send text only. Remove attachments, replies, and mentions before sending."
-    )
-  const content = text.trim()
-  if (!content || content.length > 8000)
-    throw new Error("Enter a message under 8,000 characters.")
   const { service, conversation } = selection
+  const files = options?.files ?? []
+  if (service !== "discord") {
+    if (files.length || options?.replyToMessageId || options?.mentions?.length)
+      throw new Error(
+        "Local chats currently send text only. Remove attachments, replies, and mentions before sending."
+      )
+    const content = text.trim()
+    if (!content || content.length > 8000)
+      throw new Error("Enter a message under 8,000 characters.")
+    return bridge.channelSend(
+      service,
+      conversation!.id,
+      content,
+      conversation!.handle,
+      options?.retryActionId || crypto.randomUUID(),
+      options?.localAccountId
+    )
+  }
+
+  const content = formatDiscordMentionsForSend(text, options?.mentions).trim()
+  if (!content && files.length === 0)
+    throw new Error("Enter a message or attach a file.")
+  if (content.length > 4000)
+    throw new Error("Discord messages must be under 4,000 characters.")
+  if (files.length > MAX_DISCORD_ATTACHMENTS)
+    throw new Error(
+      `Discord messages support at most ${MAX_DISCORD_ATTACHMENTS} attachments.`
+    )
+
+  let attachments: { name: string; bytes: Uint8Array }[] | undefined
+  if (files.length > 0) {
+    let total = 0
+    attachments = []
+    for (const file of files) {
+      if (file.size > MAX_DISCORD_ATTACHMENT_BYTES)
+        throw new Error(`"${file.name}" exceeds the 25 MB upload limit.`)
+      total += file.size
+      if (total > MAX_DISCORD_TOTAL_BYTES)
+        throw new Error("Attachments exceed the 100 MB total upload limit.")
+      const buffer = await file.arrayBuffer()
+      attachments.push({
+        name: file.name || "attachment",
+        bytes: new Uint8Array(buffer),
+      })
+    }
+  }
+
+  const replyToId = options?.replyToMessageId
+    ? extractLocalMessageId(service, conversation!.id, options.replyToMessageId)
+    : undefined
+
+  const extraOptions: {
+    guildId?: string
+    replyToId?: string
+    attachments?: { name: string; bytes: Uint8Array }[]
+  } = {
+    ...(conversation!.guildId ? { guildId: conversation!.guildId } : {}),
+    ...(replyToId ? { replyToId } : {}),
+    ...(attachments?.length ? { attachments } : {}),
+  }
+
   return bridge.channelSend(
     service,
     conversation!.id,
     content,
     conversation!.handle,
     options?.retryActionId || crypto.randomUUID(),
-    options?.localAccountId
+    options?.localAccountId,
+    Object.keys(extraOptions).length > 0 ? extraOptions : undefined
   )
 }

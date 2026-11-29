@@ -100,10 +100,15 @@ export const getOnboardingProfile = () =>
     cache: "no-store",
   })
 
-export const patchOnboardingProfile = (patch: OnboardingProfilePatch) =>
+export const patchOnboardingProfile = (
+  patch: OnboardingProfilePatch,
+  /** Refuse to write for any other account (an in-app switch). */
+  expectedUserID?: string
+) =>
   fetchDittoAPIOrThrow(ONBOARDING_PROFILE_PATH, OnboardingProfileSchema, {
     method: "PATCH",
     body: patch,
+    ...(expectedUserID ? { expectedUserID } : {}),
   })
 
 /** An account that has never started setup, as the server reports it. */

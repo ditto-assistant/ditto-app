@@ -1,4 +1,4 @@
-import { Loader2, TriangleAlert } from "lucide-solid"
+import { Loader2, Lock, TriangleAlert } from "lucide-solid"
 import {
   createEffect,
   createMemo,
@@ -31,6 +31,7 @@ import {
   MergeDialogBody,
   MergeDialogFooter,
   RadioList,
+  spaceMergeEncryptionNote,
   summaryParts,
 } from "./mergeParts"
 
@@ -378,6 +379,24 @@ function SpaceMergeDialog(props: {
                                 { n: p().summary.sharedSubjects }
                               )}
                         </p>
+                      </Show>
+                      <Show
+                        when={spaceMergeEncryptionNote(
+                          t,
+                          p().summary,
+                          sourceName(),
+                          intoName()
+                        )}
+                      >
+                        {(note) => (
+                          <p class="mt-1 flex gap-1.5 text-xs text-foreground">
+                            <Lock
+                              class="mt-0.5 size-3 shrink-0"
+                              aria-hidden="true"
+                            />
+                            <span>{note()}</span>
+                          </p>
+                        )}
                       </Show>
                       <p class="mt-1 text-xs text-muted-foreground">
                         <T>

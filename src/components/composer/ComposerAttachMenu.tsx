@@ -36,6 +36,46 @@ import type { JSX } from "@solidjs/web"
 /** The same feedback every composer control gives on press. */
 const vibrateLight = () => triggerHaptic(HapticPattern.Light)
 
+const NON_TEXT_INPUT_TYPES = new Set([
+  "button",
+  "checkbox",
+  "color",
+  "file",
+  "hidden",
+  "image",
+  "radio",
+  "range",
+  "reset",
+  "submit",
+])
+
+/**
+ * True while focus sits in an editable field (typically the composer textarea).
+ * Pointer interactions with the attach menu keep focus there so the mobile soft
+ * keyboard stays open when opening, scrolling, toggling, or closing the menu;
+ * keyboard-driven opens (Tab -> Enter / ArrowDown) leave focus on the trigger
+ * so menu roving-focus navigation continues to work.
+ */
+const isEditableFocused = (): boolean => {
+  if (typeof document === "undefined") return false
+  const active = document.activeElement
+  if (!(active instanceof HTMLElement)) return false
+  if (active instanceof HTMLTextAreaElement) {
+    return !active.readOnly && !active.disabled
+  }
+  if (active instanceof HTMLInputElement) {
+    return (
+      !active.readOnly &&
+      !active.disabled &&
+      !NON_TEXT_INPUT_TYPES.has(active.type)
+    )
+  }
+  return (
+    active.isContentEditable ||
+    active.matches("[contenteditable]:not([contenteditable='false'])")
+  )
+}
+
 /**
  * Upper bound on waiting for the menu to unmount before the camera opens
  * anyway. The close animation is ~150ms; this only covers a close that never
@@ -196,6 +236,16 @@ export function ComposerAttachMenu(props: ComposerAttachMenuProps) {
     disarmPickerReturn?.()
   })
 
+  // Set while this menu session was opened via non-mouse pointer (touch/pen)
+  // with an editable field focused, so the mobile soft keyboard stays open
+  // without breaking desktop mouse -> ArrowDown menu navigation.
+  let preserveTouchEditableFocus = false
+  const keepTouchEditableFocus = (event: Event): void => {
+    if (preserveTouchEditableFocus && isEditableFocused()) {
+      event.preventDefault()
+    }
+  }
+
   // A new menu session starts clean: a camera request from a close that never
   // reported must not fire on this session's close.
   const handleOpenChange = (isOpen: boolean): void => {
@@ -205,10 +255,15 @@ export function ComposerAttachMenu(props: ComposerAttachMenuProps) {
   }
 
   const handleCloseAutoFocus = (event: Event): void => {
+    const keepEditable = preserveTouchEditableFocus && isEditableFocused()
+    preserveTouchEditableFocus = false
     props.onCloseAutoFocus?.(event)
-    // Focus would go back to the trigger, behind the camera surface.
+    // Focus would go back to the trigger, behind the camera surface or
+    // pulling focus out of the composer textarea (collapsing mobile keyboard).
     const ranCamera = runAfterClose()
-    if (ranCamera || cameraThisSession) event.preventDefault()
+    if (ranCamera || cameraThisSession || keepEditable) {
+      event.preventDefault()
+    }
     cameraThisSession = false
   }
 
@@ -234,7 +289,11 @@ export function ComposerAttachMenu(props: ComposerAttachMenuProps) {
 
   return (
     <>
-      <DropdownMenu onOpenChange={handleOpenChange}>
+      <DropdownMenu
+        modal={false}
+        placement="top-start"
+        onOpenChange={handleOpenChange}
+      >
         <DropdownMenuTrigger
           disabled={props.disabled}
           aria-label={
@@ -245,12 +304,19 @@ export function ComposerAttachMenu(props: ComposerAttachMenuProps) {
           title={props.disabledReason || undefined}
           class={props.triggerClass}
           data-testid={props.testId ?? "composer-attach"}
-          onPointerDown={vibrateLight}
+          onPointerDown={(event) => {
+            const preserve =
+              event.pointerType !== "mouse" && isEditableFocused()
+            preserveTouchEditableFocus = preserve
+            if (preserve) event.preventDefault()
+            vibrateLight()
+          }}
+          onMouseDown={keepTouchEditableFocus}
+          onKeyDown={() => {
+            preserveTouchEditableFocus = false
+          }}
         >
-          <Switch fallback={<BrandIcon name="chat-plus" />}>
-            <Match when={props.trigger === "plain-plus"}>
-              <BrandIcon name="plus" />
-            </Match>
+          <Switch fallback={<BrandIcon name="plus" />}>
             <Match when={props.trigger === "paperclip"}>
               <BrandIcon name="paperclip" size={18} />
             </Match>
@@ -262,7 +328,9 @@ export function ComposerAttachMenu(props: ComposerAttachMenuProps) {
           </Show>
         </DropdownMenuTrigger>
         <DropdownMenuContent
+          onOpenAutoFocus={keepTouchEditableFocus}
           onCloseAutoFocus={handleCloseAutoFocus}
+          onMouseDown={keepTouchEditableFocus}
           align="start"
           class={
             props.contentClass ??

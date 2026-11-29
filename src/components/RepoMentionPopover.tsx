@@ -6,6 +6,7 @@ import {
   Lock,
   Search,
   Server,
+  Workflow,
   X,
 } from "lucide-solid"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
@@ -16,6 +17,7 @@ import { msg, T, useT } from "@/i18n"
 import { SiGithub, SiGoogle } from "@/lib/brand-icons"
 
 export type MentionOptionKind =
+  | "skill"
   | "app"
   | "mcp_server"
   | "repository"
@@ -54,6 +56,7 @@ interface RepoMentionPopoverProps {
 }
 
 const groupLabel = (kind: MentionOptionKind) => {
+  if (kind === "skill") return <T>Use a skill</T>
   if (kind === "workflow") return <T>Run a workflow</T>
   if (kind === "artifact") return <T>Files</T>
   if (kind === "app") return <T>Apps</T>
@@ -101,7 +104,7 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
             when={props.skillMode}
             fallback={<T>Some files could not be loaded.</T>}
           >
-            <T>Skills could not be loaded.</T>
+            <T>Some skills or workflows could not be loaded.</T>
           </Show>{" "}
           <button
             type="button"
@@ -121,7 +124,9 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
               <div
                 class="space-y-1 p-1.5"
                 aria-label={
-                  props.skillMode ? "Loading skills" : "Loading sources"
+                  props.skillMode
+                    ? "Loading skills and workflows"
+                    : "Loading sources"
                 }
               >
                 <For each={[0, 1, 2]}>
@@ -143,7 +148,7 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
                 when={props.skillMode}
                 fallback={<T>No matching files or connected sources</T>}
               >
-                <T>No matching enabled skills for this Ditto</T>
+                <T>No matching skills or workflows</T>
               </Show>
             </div>
           </Show>
@@ -158,9 +163,7 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
                 }
               >
                 <div class="px-2 pb-1 pt-2 text-[11px] font-medium text-muted-foreground">
-                  <Show when={props.skillMode} fallback={groupLabel(item.kind)}>
-                    <T>Use a skill</T>
-                  </Show>
+                  {groupLabel(item.kind)}
                 </div>
               </Show>
               <button
@@ -206,10 +209,21 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
                         alt=""
                         class="h-6 w-6 rounded-md"
                       />
-                    ) : item.kind === "artifact" ? (
-                      <FileText class="h-5 w-5 shrink-0 text-muted-foreground" />
+                    ) : item.kind === "workflow" ? (
+                      <Workflow
+                        class="h-5 w-5 shrink-0 text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                    ) : item.kind === "skill" || item.kind === "artifact" ? (
+                      <FileText
+                        class="h-5 w-5 shrink-0 text-muted-foreground"
+                        aria-hidden="true"
+                      />
                     ) : (
-                      <Server class="h-5 w-5 shrink-0 text-muted-foreground" />
+                      <Server
+                        class="h-5 w-5 shrink-0 text-muted-foreground"
+                        aria-hidden="true"
+                      />
                     )
                   }
                 >
@@ -262,11 +276,37 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
         </For>
         <Show when={props.isLoading}>
           <div class="px-2.5 py-2 text-[11px] text-muted-foreground">
-            <T>Loading more files and connected sources…</T>
+            <Show
+              when={props.skillMode}
+              fallback={<T>Loading more files and connected sources…</T>}
+            >
+              <T>Loading more skills and workflows…</T>
+            </Show>
           </div>
         </Show>
       </Show>
     </>
+  )
+
+  const footerHint = () => (
+    <div
+      data-testid="composer-mention-footer-hint"
+      class="shrink-0 border-t border-border/60 bg-muted/25 px-3 py-1.5 text-[11px] text-muted-foreground"
+      onMouseDown={(event) => {
+        event.preventDefault()
+      }}
+    >
+      <Show
+        when={props.skillMode}
+        fallback={
+          <T>
+            Use / for skills and workflows · @ for apps, files, and workflows
+          </T>
+        }
+      >
+        <T>Use @ for apps, files, and workflows · / for skills and workflows</T>
+      </Show>
+    </div>
   )
 
   return (
@@ -275,16 +315,23 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
         when={props.mode === "sheet"}
         fallback={
           <div
-            id="composer-mention-listbox"
-            ref={(element) => {
-              listbox = element
-            }}
-            role="listbox"
-            aria-label={props.skillMode ? "Agent skills" : "Connected sources"}
             data-repo-mention-popover
-            class="absolute bottom-full left-0 right-0 z-50 mb-1 max-h-[300px] overflow-y-auto rounded-xl border border-border bg-popover p-1 shadow-lg"
+            class="absolute bottom-full left-0 right-0 z-50 mb-1 flex max-h-[320px] flex-col overflow-hidden rounded-xl border border-border bg-popover shadow-lg"
           >
-            {options()}
+            <div
+              id="composer-mention-listbox"
+              ref={(element) => {
+                listbox = element
+              }}
+              role="listbox"
+              aria-label={
+                props.skillMode ? "Skills and workflows" : "Connected sources"
+              }
+              class="min-h-0 flex-1 overflow-y-auto p-1"
+            >
+              {options()}
+            </div>
+            {footerHint()}
           </div>
         }
       >
@@ -310,7 +357,7 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
                     when={props.skillMode}
                     fallback={<T>Attach a file or connected source</T>}
                   >
-                    <T>Choose a skill</T>
+                    <T>Choose a skill or workflow</T>
                   </Show>
                 </DialogTitle>
                 <p class="text-xs text-muted-foreground">
@@ -321,8 +368,8 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
                     }
                   >
                     <T>
-                      Load instructions for this Ditto. Add your request, then
-                      send.
+                      Load instructions for this Ditto or start a saved
+                      workflow.
                     </T>
                   </Show>
                 </p>
@@ -332,7 +379,7 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
                 class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted active:bg-muted"
                 aria-label={
                   props.skillMode
-                    ? t(msg("Close skills"))
+                    ? t(msg("Close skills and workflows"))
                     : t(msg("Close connected sources"))
                 }
                 onClick={() => props.onClose?.()}
@@ -347,7 +394,7 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
                     when={props.skillMode}
                     fallback={<T>Search connected sources</T>}
                   >
-                    <T>Search skills</T>
+                    <T>Search skills and workflows</T>
                   </Show>
                 </span>
                 <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -367,7 +414,7 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
                   }}
                   placeholder={
                     props.skillMode
-                      ? t(msg("Search skills"))
+                      ? t(msg("Search skills and workflows"))
                       : t(msg("Search files, apps, and repositories"))
                   }
                   class="h-11 w-full rounded-xl border border-border bg-input pl-9 pr-3 text-base text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
@@ -385,12 +432,13 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
               }}
               role="listbox"
               aria-label={
-                props.skillMode ? "Agent skills" : "Connected sources"
+                props.skillMode ? "Skills and workflows" : "Connected sources"
               }
               class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3"
             >
               {options(true)}
             </div>
+            {footerHint()}
           </DialogContent>
         </Dialog>
       </Show>

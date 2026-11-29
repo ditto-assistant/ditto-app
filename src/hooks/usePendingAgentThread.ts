@@ -40,6 +40,21 @@ export function clearPendingAgentThread() {
 }
 
 /**
+ * Draft identity of the explicit New Thread on screen, or null when the
+ * composer writes for a chat that exists. No thread exists yet, so its text
+ * cannot be kept under a thread id, and "main" is Main's own draft (FB-120).
+ * An explicit New Thread on Main itself counts too: its send creates a thread.
+ * Not a server thread id: these drafts live in the local mirror only. A Main
+ * draft (Home) sends into Main and keeps sharing Main's draft.
+ */
+export const newThreadDraftAgentID = (
+  pending: PendingAgentThread | null = pendingAgentThread()
+): string | null =>
+  pending && !pending.main && !pending.continueMain
+    ? `__new_thread__:${pending.agentId}`
+    : null
+
+/**
  * Personal Main's feed has settled with no pairs. ConversationProvider already
  * loads that feed under a Main draft and publishes the answer here, so where a
  * draft goes costs no request and no Suspense-tracked `.data` read. False while
