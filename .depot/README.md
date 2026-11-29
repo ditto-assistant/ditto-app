@@ -40,7 +40,7 @@ GitHub preview jobs join the omniaura tailnet through workload identity
 federation with the existing `tag:preview-ci` access to the preview host's
 SSH port. Configure `TS_APP_PREVIEW_CLIENT_ID` and `TS_APP_PREVIEW_AUDIENCE`
 as repository variables for the ditto-app identity. It limits Auth Keys write
-to that tag and matches the app repository ID and preview workflow paths.
+to that tag and matches the app repository ID, organization ID and visibility.
 The SSH host still uses the job-local pin. GitHub uses its own copy of
 `PREVIEW_LOGIN_SECRET`, matching the Backroom seed. See AGENTS.md for the
 remaining preview credentials and account access.
