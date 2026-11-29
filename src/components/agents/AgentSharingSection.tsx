@@ -82,7 +82,9 @@ export const AgentSharingSection: Component<{
         toast.success(t(msg("Shared agent with {{who}}"), { who: value }))
       }
     } catch (error) {
-      notifyError(error, t)
+      notifyError(error, t, {
+        operation: t(msg("Couldn't share this agent")),
+      })
     }
   }
 
@@ -94,7 +96,9 @@ export const AgentSharingSection: Component<{
       await unshareMutation.mutate({ agentId, shareId: id })
       toast.success(t(msg("Removed {{label}} from this agent"), { label }))
     } catch (error) {
-      notifyError(error, t)
+      notifyError(error, t, {
+        operation: t(msg("Couldn't revoke access to this agent")),
+      })
     } finally {
       setRevokingId(null)
     }
@@ -183,7 +187,7 @@ export const AgentSharingSection: Component<{
                         who: label(),
                       })}
                       class="h-7 shrink-0 gap-1 px-2 text-xs text-muted-foreground hover:text-destructive"
-                      disabled={revokingId() === item().id}
+                      disabled={revokingId() !== null}
                       onClick={() => void handleRevoke(item().id, label())}
                     >
                       <X class="size-3.5" />
@@ -218,7 +222,7 @@ export const AgentSharingSection: Component<{
                       email: inv().email,
                     })}
                     class="h-7 shrink-0 gap-1 px-2 text-xs text-muted-foreground hover:text-destructive"
-                    disabled={revokingId() === inv().id}
+                    disabled={revokingId() !== null}
                     onClick={() => void handleRevoke(inv().id, inv().email)}
                   >
                     <X class="size-3.5" />

@@ -75,6 +75,7 @@ export function useSharedAgentsWithMe() {
         return
       }
       if (pending) {
+        setSharedAgentsRegistry([])
         if (!releaseLoading) {
           releaseLoading = beginSharedAgentsLoading()
         }
