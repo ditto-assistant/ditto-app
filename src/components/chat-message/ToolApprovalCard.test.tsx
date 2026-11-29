@@ -1011,7 +1011,7 @@ describe("ToolApprovalCard for a Telegram message", () => {
 
   it("shows a long chat name in full rather than truncating it", async () => {
     const long =
-      "Northside Community Garden Volunteers — Saturday Morning Watering Rota (Spring)"
+      "Northside Community Garden Volunteers: Saturday Morning Watering Rota (Spring)"
     api.get.mockResolvedValue(
       telegramRow("pending", {}, { recipient: long, recipientIsSelf: false })
     )
