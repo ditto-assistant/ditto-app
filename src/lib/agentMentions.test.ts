@@ -1,0 +1,119 @@
+import { describe, expect, it } from "vitest"
+import {
+  addComposerMention,
+  agentMentionToken,
+  composerMentionDisplayToken,
+  extractStructuredMentions,
+  rehydrateDisplayMentions,
+  removeComposerMentionBeforeCaret,
+  serializeComposerMentions,
+  userMentionToken,
+} from "@/lib/contextMentions"
+import {
+  decorateContextMentionsForMarkdown,
+  resolveContextMentionDisplay,
+} from "@/lib/contextMentionPresentation"
+import { mentionAllowedByPolicy } from "@/lib/mentionToolPolicy"
+import { splitSerializedContextMentions } from "@/components/ContextMentionText"
+
+describe("agent and user mentions", () => {
+  it("builds canonical tokens matching backend format and serializes cleanly", () => {
+    const token = agentMentionToken("Research Assistant", "agent-res-1")
+    expect(token).toBe("@agent:research-assistant--agent-res-1")
+    const userToken = userMentionToken("@alice", "uid-alice")
+    expect(userToken).toBe("@user:alice--uid-alice")
+
+    const mentions = addComposerMention([], {
+      mention: { type: "agent", id: "agent-res-1", token },
+      displayToken: composerMentionDisplayToken("Research Assistant"),
+    })
+    const serialized = serializeComposerMentions(
+      "Ask @Research Assistant to look into X",
+      mentions
+    )
+    expect(serialized).toBe(
+      "Ask @agent:research-assistant--agent-res-1 to look into X"
+    )
+    expect(extractStructuredMentions(mentions.map((m) => m.mention))).toEqual([
+      {
+        type: "agent",
+        id: "agent-res-1",
+        token: "@agent:research-assistant--agent-res-1",
+      },
+    ])
+  })
+
+  it("removes a whole agent mention token on Backspace", () => {
+    const token = agentMentionToken("Researcher", "agent-1")
+    const mentions = [
+      {
+        mention: { type: "agent" as const, id: "agent-1", token },
+        displayToken: "@Researcher",
+      },
+    ]
+    const removed = removeComposerMentionBeforeCaret(
+      "Hey @Researcher ",
+      "Hey @Researcher ".length,
+      mentions
+    )
+    expect(removed).toEqual({ message: "Hey ", caret: 4 })
+  })
+
+  it("rehydrates display mentions from a reloaded draft", () => {
+    const tokenShort = agentMentionToken("Research", "a-short")
+    const tokenLong = agentMentionToken("Research Assistant", "a-long")
+    const found = rehydrateDisplayMentions(
+      "Please ask @Research Assistant about Q4",
+      [
+        {
+          displayToken: "@Research",
+          mention: { type: "agent", id: "a-short", token: tokenShort },
+        },
+        {
+          displayToken: "@Research Assistant",
+          mention: { type: "agent", id: "a-long", token: tokenLong },
+        },
+      ]
+    )
+    expect(found).toHaveLength(1)
+    expect(found[0]?.mention.id).toBe("a-long")
+  })
+
+  it("splits and decorates serialized agent/user mentions for chips and markdown", () => {
+    const text =
+      "Ask @agent:research-assistant--agent-1 and @user:alice--uid-2 to review"
+    const segments = splitSerializedContextMentions(text)
+    const mentionKinds = segments
+      .filter((s) => s.mention)
+      .map((s) => ({ kind: s.mention?.kind, label: s.mention?.label }))
+    expect(mentionKinds).toEqual([
+      { kind: "agent", label: "@Research Assistant" },
+      { kind: "user", label: "@alice" },
+    ])
+
+    const md = decorateContextMentionsForMarkdown(
+      "Ask @agent:researcher--agent-1 and `@agent:ignored--id`"
+    )
+    expect(md).toContain(
+      "[researcher--agent-1](ditto-context://agent/researcher--agent-1)"
+    )
+    expect(md).toContain("`@agent:ignored--id`")
+
+    const display = resolveContextMentionDisplay("agent", "researcher--agent-1")
+    expect(display.label).toBe("@Researcher")
+    expect(display.accessibleLabel).toBe("Agent: Researcher")
+  })
+
+  it("always allows agent and user mentions under restricted tool policies", () => {
+    const restricted = {
+      kind: "restricted" as const,
+      connections: new Set<string>(),
+    }
+    expect(
+      mentionAllowedByPolicy({ kind: "agent", id: "agent-1" }, restricted)
+    ).toBe(true)
+    expect(
+      mentionAllowedByPolicy({ kind: "user", id: "uid-1" }, restricted)
+    ).toBe(true)
+  })
+})

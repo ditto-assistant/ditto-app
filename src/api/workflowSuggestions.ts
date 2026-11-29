@@ -40,6 +40,30 @@ export const WorkflowSuggestionSchema = z.object({
 })
 export type WorkflowSuggestion = z.infer<typeof WorkflowSuggestionSchema>
 
+export const MessageMentionSchema = z.object({
+  type: z.enum(["agent", "user"]),
+  id: z.string(),
+  name: z.string().optional(),
+  token: z.string().optional(),
+})
+
+export const RespondingAgentSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+})
+
+export const MentionChainSchema = z.object({
+  originAgentID: z.string().optional(),
+  originPairID: z.string().optional(),
+  triggeredByAgentID: z.string().optional(),
+  triggeredByAgentName: z.string().optional(),
+  path: z.array(z.string()).optional(),
+  blockedAgentIDs: z.array(z.string()).optional(),
+  hop: z.number().optional().default(0),
+  maxHops: z.number().optional().default(3),
+  stoppedByHopCap: z.boolean().optional(),
+})
+
 /**
  * A pair's `metadata`. Other keys pass through untouched; a malformed
  * suggestion is dropped rather than failing the whole conversations page.
@@ -47,6 +71,9 @@ export type WorkflowSuggestion = z.infer<typeof WorkflowSuggestionSchema>
 export const PairMetadataSchema = z
   .object({
     workflowSuggestion: WorkflowSuggestionSchema.optional().catch(undefined),
+    mentions: z.array(MessageMentionSchema).optional().catch(undefined),
+    respondingAgent: RespondingAgentSchema.optional().catch(undefined),
+    mentionChain: MentionChainSchema.optional().catch(undefined),
   })
   .passthrough()
 export type PairMetadata = z.infer<typeof PairMetadataSchema>

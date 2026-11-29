@@ -1,4 +1,8 @@
 import { MessageContextSchema } from "@/types/messageContext"
+import {
+  MessageMentionSchema,
+  RespondingAgentSchema,
+} from "@/api/workflowSuggestions"
 /**
  * Realtime chat socket client for the v5 agent-chat WebSocket protocol.
  *
@@ -158,6 +162,8 @@ export const ChatSocketEventSchema = z.object({
   role: z.string().optional().default(""),
   content: z.string().optional().default(""),
   messageContext: MessageContextSchema.optional().catch(undefined),
+  mentions: z.array(MessageMentionSchema).optional().catch(undefined),
+  respondingAgent: RespondingAgentSchema.optional().catch(undefined),
   // Server-owned delivery origins the live feed draws differently. Anything
   // else is dropped, never trusted as a label. approval_outcome is the turn
   // the backend starts once a card's decision lands (DITTO-2468);
@@ -344,6 +350,12 @@ export interface EnqueueChatMessageInput {
   clientMessageID: string
   content: string
   metadata?: Record<string, unknown>
+  mentions?: Array<{
+    type: "agent" | "user"
+    id: string
+    name?: string
+    token?: string
+  }>
 }
 
 /** Idempotency key for enqueue verbs; server dedupes on clientMessageID. */

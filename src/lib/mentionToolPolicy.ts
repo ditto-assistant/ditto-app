@@ -25,6 +25,8 @@ export type MentionToolPolicy =
   | { kind: "restricted"; connections: ReadonlySet<string> }
 
 export type MentionTargetKind =
+  | "agent"
+  | "user"
   | "skill"
   | "artifact"
   | "app"
@@ -94,7 +96,12 @@ export function mentionAllowedByPolicy(
   target: MentionTarget,
   policy: MentionToolPolicy
 ): boolean {
-  if (target.kind === "artifact") return true
+  if (
+    target.kind === "artifact" ||
+    target.kind === "agent" ||
+    target.kind === "user"
+  )
+    return true
   if (policy.kind === "unrestricted") return true
   if (policy.kind === "pending") return false
   // An agent held to a tool list does not get to start the user's workflows:

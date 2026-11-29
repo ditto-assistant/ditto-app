@@ -4,7 +4,7 @@ import type { MessageContext } from "@/types/messageContext"
  * Single source of truth for memory-related types used across API and components.
  */
 
-import type { TokenUsage } from "@/api/LLM"
+import type { MessageMention, RespondingAgent, TokenUsage } from "@/api/LLM"
 import type { PairMetadata } from "@/api/workflowSuggestions"
 import { StoredContentType } from "@/types/content"
 import type {
@@ -171,6 +171,10 @@ export interface Memory {
   // workflow?" offer as `workflowSuggestion`; agent saves may carry anything,
   // so read other keys through a helper that checks the shape.
   metadata?: PairMetadata
+  // Structured @agent / @user mentions validated server-side.
+  mentions?: MessageMention[]
+  // Server-resolved agent that produced this turn's assistant reply.
+  respondingAgent?: RespondingAgent
   // Feedback data (populated by conversations endpoint)
   feedbackType?: "like" | "dislike"
   feedbackComment?: string

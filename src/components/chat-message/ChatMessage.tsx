@@ -1,4 +1,5 @@
 import type { MessageContext } from "@/types/messageContext"
+import type { MentionChain, RespondingAgent } from "@/api/LLM"
 import { agentSaveSourceLabel } from "@/lib/memory-utils"
 import { Bot, Pencil } from "@/components/shell/AppIcons"
 import {
@@ -228,6 +229,10 @@ interface ChatMessageProps {
    * those shown by default, and the summary says where to read the rest.
    */
   feed?: FeedSummary
+  /** Server-resolved agent that produced this assistant reply (for @mentions). */
+  respondingAgent?: RespondingAgent | null
+  /** Bounded agent-to-agent mention chain metadata (for handoff / hop cap UI). */
+  mentionChain?: MentionChain | null
 }
 
 export default function ChatMessage(rawProps: ChatMessageProps) {
@@ -1174,12 +1179,39 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                     // keep ReplyStartLine and Details.
                                     header={
                                       <>
-                                        <Show when={isAssistantBubble()}>
+                                        <Show
+                                          when={
+                                            isAssistantBubble() ||
+                                            !!props.respondingAgent?.name
+                                          }
+                                        >
                                           <div
-                                            class="chat-assistant-who not-prose"
-                                            data-testid="chat-assistant-who"
+                                            class="chat-assistant-who not-prose flex items-center gap-1.5"
+                                            data-testid={
+                                              props.respondingAgent?.name
+                                                ? "responding-agent-attribution"
+                                                : "chat-assistant-who"
+                                            }
+                                            data-responding-agent-id={
+                                              props.respondingAgent?.id
+                                            }
                                           >
-                                            {assistantDisplayName()}
+                                            <span>
+                                              {props.respondingAgent?.name ||
+                                                assistantDisplayName()}
+                                            </span>
+                                            <Show
+                                              when={
+                                                props.mentionChain
+                                                  ?.triggeredByAgentName
+                                              }
+                                            >
+                                              {(by) => (
+                                                <span class="text-[11px] font-normal text-muted-foreground">
+                                                  · mentioned by {by()}
+                                                </span>
+                                              )}
+                                            </Show>
                                           </div>
                                         </Show>
                                         <Show
