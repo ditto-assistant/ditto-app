@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { strToU8, zipSync } from "fflate"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import { DittoHTTPError } from "@/types/errors"
 
@@ -9,7 +9,7 @@ const fetchContent = vi.hoisted(() => vi.fn())
 const downloadBlob = vi.hoisted(() => vi.fn())
 const feedback = vi.hoisted(() => ({ loading: vi.fn(), dismiss: vi.fn() }))
 vi.mock("@/lib/toast", () => ({ toast: feedback }))
-const activeKG = vi.hoisted(() => ({ value: "" }))
+const activeKG = vi.hoisted(() => ({ value: "", ready: true }))
 const renderPreview = vi.hoisted(() =>
   vi.fn(
     async (
@@ -46,8 +46,8 @@ vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphState: () => () => ({
     alias: "main",
     kgID: activeKG.value,
-    status: "main",
-    ready: true,
+    status: activeKG.ready ? "main" : "loading",
+    ready: activeKG.ready,
   }),
 }))
 
@@ -98,6 +98,7 @@ const artifact: AgentArtifact = {
 
 beforeEach(() => {
   activeKG.value = ""
+  activeKG.ready = true
   fetchContent.mockReset()
   fetchContent.mockResolvedValue(
     new Response(bytes.slice().buffer, {
@@ -182,7 +183,11 @@ describe("DocxArtifactViewer", () => {
       signal: expect.any(AbortSignal),
     })
     expect(globalThis.fetch).not.toHaveBeenCalled()
-    expect(preview).toHaveAttribute("sandbox", "allow-same-origin")
+    expect(preview).toHaveAttribute(
+      "sandbox",
+      "allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+    )
+    expect(preview.getAttribute("sandbox")).not.toContain("allow-scripts")
     await waitFor(() =>
       expect(
         getComputedStyle(
@@ -341,7 +346,7 @@ describe("DocxArtifactViewer", () => {
     vi.spyOn(frameDocument, "getSelection").mockReturnValue({
       toString: () => "Red heading",
     } as Selection)
-    await new Promise((resolve) => setTimeout(resolve, 0))
+    await Promise.resolve()
     frameDocument.dispatchEvent(
       new frameDocument.defaultView!.Event("selectionchange")
     )
@@ -353,7 +358,11 @@ describe("DocxArtifactViewer", () => {
   it("keeps editing unavailable in a read-only graph", async () => {
     render(() => <DocxArtifactViewer artifact={artifact} canEdit={false} />)
     const preview = await screen.findByTitle("Local Word document preview")
-    expect(preview).toHaveAttribute("sandbox", "allow-same-origin")
+    expect(preview).toHaveAttribute(
+      "sandbox",
+      "allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+    )
+    expect(preview.getAttribute("sandbox")).not.toContain("allow-scripts")
     expect(preview.getAttribute("srcdoc")).toContain("connect-src 'none'")
     expect(
       screen.queryByRole("button", { name: "Edit paragraph" })
@@ -443,5 +452,50 @@ describe("DocxArtifactViewer", () => {
       "docx-2",
       { kg: "company-b", signal: expect.any(AbortSignal) },
     ])
+  })
+
+  it("waits until the active graph finishes resolving before fetching content", async () => {
+    activeKG.ready = false
+    activeKG.value = ""
+    const [current, setCurrent] = createSignal(artifact)
+    render(() => <DocxArtifactViewer artifact={current()} canEdit={true} />)
+    flush()
+    await Promise.resolve()
+    expect(fetchContent).not.toHaveBeenCalled()
+
+    activeKG.ready = true
+    activeKG.value = "shared-kg"
+    setCurrent({ ...artifact })
+    await waitFor(() => expect(fetchContent).toHaveBeenCalledTimes(1))
+    expect(fetchContent.mock.calls[0]).toEqual([
+      "main",
+      "docx-1",
+      { kg: "shared-kg", signal: expect.any(AbortSignal) },
+    ])
+  })
+
+  it("does not advance loaded revision when a refresh fails", async () => {
+    const [current, setCurrent] = createSignal(artifact)
+    render(() => <DocxArtifactViewer artifact={current()} canEdit={true} />)
+    await waitFor(() => expect(renderPreview).toHaveBeenCalledTimes(1))
+
+    fetchContent.mockRejectedValueOnce(new DittoHTTPError(500, "HTTP 500"))
+    setCurrent({ ...artifact, revision: 4 })
+    await waitFor(() =>
+      expect(screen.getByText(/latest revision could not load/i)).toBeVisible()
+    )
+
+    // Re-emitting revision 4 must still retry instead of being skipped.
+    fetchContent.mockResolvedValueOnce(
+      new Response(bytes.slice().buffer, {
+        status: 200,
+        headers: {
+          "content-type": artifact.contentType,
+          "x-artifact-revision": "4",
+        },
+      })
+    )
+    setCurrent({ ...artifact, revision: 4 })
+    await waitFor(() => expect(fetchContent).toHaveBeenCalledTimes(3))
   })
 })

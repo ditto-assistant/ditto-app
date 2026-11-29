@@ -1,4 +1,8 @@
-import { type AgentArtifact, readAgentArtifact } from "@/api/agentArtifacts"
+import {
+  type AgentArtifact,
+  fetchAgentArtifactContent,
+  readAgentArtifact,
+} from "@/api/agentArtifacts"
 import { downloadBlob } from "@/lib/artifactDownloads"
 import { isDocxArtifact } from "@/lib/artifactTypes"
 
@@ -179,13 +183,19 @@ export const isBinaryContentType = (contentType: string): boolean =>
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 const fetchBinaryArtifact = async (
-  artifact: AgentArtifact
+  artifact: AgentArtifact,
+  agentId: string,
+  kg?: string
 ): Promise<Uint8Array | null> => {
-  const url = artifact.downloadURL || artifact.fileURL || artifact.previewURL
-  if (!url) return null
-  const response = await fetch(url)
-  if (!response.ok) return null
-  return new Uint8Array(await response.arrayBuffer())
+  try {
+    const response = await fetchAgentArtifactContent(agentId, artifact.id, {
+      kg,
+      download: true,
+    })
+    return new Uint8Array(await response.arrayBuffer())
+  } catch {
+    return null
+  }
 }
 
 /** Resolve the raw bytes for a single project artifact. */
@@ -195,7 +205,7 @@ export const resolveArtifactBytes = async (
   kg?: string
 ): Promise<Uint8Array> => {
   if (isBinaryContentType(artifact.contentType) || isDocxArtifact(artifact)) {
-    const bytes = await fetchBinaryArtifact(artifact)
+    const bytes = await fetchBinaryArtifact(artifact, agentId, kg)
     if (bytes) return bytes
     throw new Error(`Could not fetch binary artifact: ${artifact.path}`)
   }

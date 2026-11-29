@@ -1211,13 +1211,17 @@ export async function runArtifactAssistantSubmission<TContext, TAttachments>({
   captureContext: () => TContext | null
   upload: (context: TContext) => Promise<TAttachments>
   contextStillActive: (context: TContext) => boolean
-  submit: (context: TContext, attachments: TAttachments) => Promise<void>
-}): Promise<"submitted" | "unavailable" | "stale"> {
+  submit: (
+    context: TContext,
+    attachments: TAttachments
+  ) => Promise<boolean | void>
+}): Promise<"submitted" | "unavailable" | "stale" | "failed"> {
   const context = captureContext()
   if (!context) return "unavailable"
   const attachments = await upload(context)
   if (!contextStillActive(context)) return "stale"
-  await submit(context, attachments)
+  const result = await submit(context, attachments)
+  if (result === false) return "failed"
   return "submitted"
 }
 
@@ -1242,7 +1246,7 @@ const ArtifactChatBox: Component<{
     instruction: string,
     attachments: PromptV2Content[],
     context: ArtifactAssistantSubmissionContext
-  ) => Promise<void>
+  ) => Promise<boolean | void>
 }> = (props) => {
   const t = useT()
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
@@ -2008,7 +2012,7 @@ export const ArtifactFloatingAssistant: Component<{
     instruction: string,
     attachments: PromptV2Content[],
     context: ArtifactAssistantSubmissionContext
-  ) => Promise<void>
+  ) => Promise<boolean | void>
 }> = (props) => {
   const t = useT()
   let receiptId: ToastId | undefined
@@ -5254,6 +5258,7 @@ export const ArtifactsWorkspace: Component<{
     fileDropController = new AbortController()
     let uploaded = 0
     let skipped = 0
+    let firstError = ""
     try {
       const dropped = await collectDroppedArtifactFiles(transfer)
       if (dropped.length === 0) return
@@ -5264,12 +5269,28 @@ export const ArtifactsWorkspace: Component<{
 
       for (const item of dropped) {
         if (fileDropController.signal.aborted) break
+        const wordFormatError = validateDocxFilename(item.file)
+        if (wordFormatError) {
+          if (!firstError) firstError = wordFormatError
+          skipped += 1
+          continue
+        }
+        const isWordDoc =
+          item.path.toLowerCase().endsWith(".docx") || isDocxFile(item.file)
+        if (isWordDoc && !docxEnabled()) {
+          if (!firstError) {
+            firstError =
+              "Word (.docx) documents are not enabled on this account."
+          }
+          skipped += 1
+          continue
+        }
         if (item.file.size > 25 * 1024 * 1024 || pathExists(item.path)) {
           skipped += 1
           continue
         }
         try {
-          const contentBase64 = item.path.toLowerCase().endsWith(".docx")
+          const contentBase64 = isWordDoc
             ? await encodeValidatedDocxFileInWorker(
                 item.file,
                 fileDropController.signal
@@ -5280,8 +5301,12 @@ export const ArtifactsWorkspace: Component<{
             path: item.path,
             title: titleFromPath(item.path),
             artifactType: "attachment",
-            fileType: artifactFileType(item.file, item.path),
-            contentType: item.file.type || "application/octet-stream",
+            fileType: isWordDoc
+              ? "docx"
+              : artifactFileType(item.file, item.path),
+            contentType: isWordDoc
+              ? DOCX_CONTENT_TYPE
+              : item.file.type || "application/octet-stream",
             originalFilename: item.file.name,
             contentBase64,
             metadata: {
@@ -5297,6 +5322,7 @@ export const ArtifactsWorkspace: Component<{
             break
           }
           console.error("Failed to upload dropped file:", item.path, error)
+          if (!firstError) firstError = getErrorMessage(error)
           skipped += 1
         }
       }
@@ -5306,7 +5332,10 @@ export const ArtifactsWorkspace: Component<{
           `${uploaded} file${uploaded === 1 ? "" : "s"} uploaded${skipped ? `; ${skipped} skipped` : ""}`
         )
       } else if (skipped > 0) {
-        toast.error("No files uploaded. Check size limits and duplicate paths.")
+        toast.error(
+          firstError ||
+            "No files uploaded. Check size limits and duplicate paths."
+        )
       }
     } catch (error) {
       if (!(error instanceof DOMException && error.name === "AbortError")) {
@@ -6647,16 +6676,16 @@ ${instruction}`
     instruction: string,
     _attachments: PromptV2Content[],
     context: ArtifactAssistantSubmissionContext
-  ) => {
+  ): Promise<boolean> => {
     const { artifact, target, user } = context
     const session = getDocxSession(artifact.id)
     if (!session || artifactAssistantBusy()) {
       toast.error(
         t(msg("The Word document is still opening. Try again in a moment."))
       )
-      return
+      return false
     }
-    if (!artifactAssistantSubmissionContextStillActive(context)) return
+    if (!artifactAssistantSubmissionContextStillActive(context)) return false
     const selectedText = artifactAssistantSelectedText().trim()
     const promptWithSelection = selectedText
       ? `${instruction}\n\nUse this selected document text as the edit context:\n${selectedText}`
@@ -6677,7 +6706,7 @@ ${instruction}`
         baseRevision: session.revision,
         kgID: target.kgID,
       })
-      if (!artifactAssistantSubmissionContextStillActive(context)) return
+      if (!artifactAssistantSubmissionContextStillActive(context)) return false
       setArtifactAssistantDocxJobId(proposal.jobId)
       setArtifactAssistantDocxJobKgID(target.kgID)
       setArtifactAssistantSelectedText("")
@@ -6694,6 +6723,7 @@ ${instruction}`
       }
       await artifactAssistantDocxJobQuery.refetch()
       track("artifacts", { action: "assistant_docx_edit_dispatched" })
+      return true
     } catch (error) {
       console.error("Failed to start Word artifact edit:", error)
       toast.error(getErrorMessage(error))
@@ -6702,6 +6732,7 @@ ${instruction}`
         t(msg("I couldn't start that Word edit. Please try sending it again.")),
         false
       )
+      return false
     } finally {
       setArtifactAssistantBusy(false)
     }
@@ -6711,10 +6742,10 @@ ${instruction}`
     instruction: string,
     attachments: PromptV2Content[],
     context: ArtifactAssistantSubmissionContext
-  ) => {
+  ): Promise<boolean | void> => {
     const { artifact, attachment, target } = context
-    if (artifactAssistantBusy()) return
-    if (!artifactAssistantSubmissionContextStillActive(context)) return
+    if (artifactAssistantBusy()) return false
+    if (!artifactAssistantSubmissionContextStillActive(context)) return false
     if (isImageArtifact(artifact, attachment)) {
       await submitImageArtifactAssistantInstruction(
         instruction,
@@ -6724,12 +6755,11 @@ ${instruction}`
       return
     }
     if (isDocxArtifact(artifact)) {
-      await submitDocxArtifactAssistantInstruction(
+      return await submitDocxArtifactAssistantInstruction(
         instruction,
         attachments,
         context
       )
-      return
     }
     const read = selectedRead()
     if (!read) return
@@ -9894,8 +9924,14 @@ ${instruction}`
   )
 
   createEffect(
-    () => [selectedArtifactId(), selectedArtifact()] as const,
-    ([selectedID, artifact], previous) => {
+    () =>
+      [
+        selectedArtifactId(),
+        selectedArtifact(),
+        activeGraph().ready,
+        activeGraph().kgID,
+      ] as const,
+    ([selectedID, artifact, graphReady, graphKgID], previous) => {
       const selectionChanged = previous?.[0] !== selectedID
       const jobID = selectedDocxTaskID(selectedID, artifact)
 
@@ -9906,7 +9942,7 @@ ${instruction}`
       // first edit is proposed as another turn in A's history.
       setArtifactAssistantDocxJobId(jobID)
       setArtifactAssistantDocxJobKgID(
-        jobID && artifact ? activeGraph().kgID : undefined
+        jobID && artifact && graphReady ? graphKgID : undefined
       )
 
       if (selectionChanged) {
@@ -9977,24 +10013,6 @@ ${instruction}`
         void fetchLinkedArtifactImage(link)
       }
     }
-  )
-
-  createEffect(
-    () => selectedArtifact()?.id ?? "",
-    (currentId, previousId) => {
-      if (!currentId || currentId === previousId) return
-      setPendingArtifactAssistantEdit(null)
-      setArtifactAssistantMessages([])
-      setArtifactAssistantSelectedText("")
-      const artifact = selectedArtifact()
-      setArtifactAssistantDocxJobId(
-        artifact && isDocxArtifact(artifact) ? artifact.jobID : undefined
-      )
-      setArtifactAssistantDocxJobKgID(
-        artifact && isDocxArtifact(artifact) ? activeGraph().kgID : undefined
-      )
-    },
-    { defer: true }
   )
 
   createEffect(

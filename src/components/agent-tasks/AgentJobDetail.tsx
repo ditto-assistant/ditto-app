@@ -159,7 +159,8 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
 
   const docxArtifacts = useAgentJobArtifacts(
     () => props.job.id,
-    () => isDocx() && props.job.status === "completed"
+    () => isDocx() && props.job.status === "completed",
+    () => props.job.kgId
   )
   const completedDocx = () =>
     docxArtifacts.isPending
@@ -170,6 +171,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
     const artifact = completedDocx()
     if (!artifact) return
     queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
+    queryClient.invalidateQueries({ queryKey: ["agent-artifact"] })
     viewArtifact(artifact.id, artifact.agentId)
   }
 
@@ -184,6 +186,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
           status === "cancelled")
       ) {
         queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
+        queryClient.invalidateQueries({ queryKey: ["agent-artifact"] })
         // The task lists (the Code panel's row) poll slowly; this view saw
         // the run end, so they should not keep saying Running.
         queryClient.invalidateQueries({ queryKey: ["agent-jobs"] })

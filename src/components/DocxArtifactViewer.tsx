@@ -4,7 +4,6 @@ import {
   createSignal,
   Match,
   onCleanup,
-  onSettled,
   Show,
   snapshot,
   Switch,
@@ -188,7 +187,7 @@ export default function DocxArtifactViewer(props: Props) {
   const [revision, setRevision] = createSignal(props.artifact.revision)
   const contentIdentity = () =>
     `${props.artifact.agentId || "main"}/${props.artifact.id}?kg=${graph().kgID}`
-  const [loadedIdentity, setLoadedIdentity] = createSignal(contentIdentity())
+  const [loadedIdentity, setLoadedIdentity] = createSignal("")
   const [sourceArtifact, setSourceArtifact] = createSignal(
     snapshot(props.artifact)
   )
@@ -197,9 +196,49 @@ export default function DocxArtifactViewer(props: Props) {
   let loadGeneration = 0
   let previewGeneration = 0
   let previewFrame: HTMLIFrameElement | undefined
+  let scrollContainer: HTMLDivElement | undefined
+  let previewResizeObserver: ResizeObserver | undefined
+  let lastRenderedBytes: Uint8Array | undefined
+  let lastRenderedDoc: Document | undefined
+  let renderingBytes: Uint8Array | undefined
+  let renderingDoc: Document | undefined
   let selectionDocument: Document | undefined
   let parseController: AbortController | undefined
   let updateNotice: ToastId | undefined
+
+  const syncPreviewLayout = () => {
+    const frame = previewFrame
+    const frameDocument = frame?.contentDocument
+    if (!frame || !frameDocument) return
+    const wrapper =
+      frameDocument.querySelector<HTMLElement>(".docx-wrapper") ??
+      frameDocument.body
+    const firstPage = frameDocument.querySelector<HTMLElement>("section.docx")
+    const availableWidth = Math.max(
+      0,
+      (scrollContainer?.clientWidth ?? frame.clientWidth) - 16
+    )
+    const naturalPageWidth = firstPage?.offsetWidth ?? 0
+    if (wrapper && availableWidth > 0 && naturalPageWidth > availableWidth) {
+      const scale = Math.max(0.25, availableWidth / naturalPageWidth)
+      wrapper.style.transformOrigin = "top left"
+      wrapper.style.transform = `scale(${scale})`
+      wrapper.style.width = `${naturalPageWidth}px`
+      const unscaledHeight =
+        wrapper.scrollHeight || frameDocument.documentElement.scrollHeight
+      frame.style.height = `${Math.max(320, Math.ceil(unscaledHeight * scale) + 16)}px`
+    } else {
+      if (wrapper) {
+        wrapper.style.transform = ""
+        wrapper.style.transformOrigin = ""
+        wrapper.style.width = ""
+      }
+      frame.style.height = `${Math.max(
+        320,
+        frameDocument.documentElement.scrollHeight
+      )}px`
+    }
+  }
 
   const emitSelection = () => {
     const selected = selectionDocument?.getSelection()?.toString().trim() ?? ""
@@ -334,27 +373,23 @@ export default function DocxArtifactViewer(props: Props) {
     }
   }
 
-  onSettled(() => {
-    void load()
-  })
   createEffect(
     () => ({
       artifact: props.artifact,
       revision: props.artifact.revision,
       identity: contentIdentity(),
       kg: graph().kgID,
+      ready: graph().ready,
     }),
-    ({ artifact, revision: nextRevision, identity, kg }) => {
-      if (
-        nextRevision <= untrack(revision) &&
-        identity === untrack(loadedIdentity)
-      )
+    ({ artifact, revision: nextRevision, identity, kg, ready }) => {
+      if (!ready) return
+      const currentLoaded = untrack(loadedIdentity)
+      if (currentLoaded === identity && nextRevision <= untrack(revision))
         return
       const detached = snapshot(artifact)
       setSourceArtifact(detached)
       setSourceKG(kg)
       setLoadedIdentity(identity)
-      setRevision(nextRevision)
       void load(detached, kg)
     }
   )
@@ -391,10 +426,28 @@ export default function DocxArtifactViewer(props: Props) {
     () => [savedBytes(), previewFrameReady()] as const,
     ([bytes]) => {
       if (!bytes) return
+      const currentDoc = previewFrame?.contentDocument
+      if (
+        currentDoc &&
+        ((bytes === lastRenderedBytes && currentDoc === lastRenderedDoc) ||
+          (bytes === renderingBytes && currentDoc === renderingDoc))
+      ) {
+        syncPreviewLayout()
+        return
+      }
       const generation = ++previewGeneration
       queueMicrotask(async () => {
         const frameDocument = previewFrame?.contentDocument
         if (!frameDocument || generation !== previewGeneration) return
+        if (
+          (bytes === lastRenderedBytes && frameDocument === lastRenderedDoc) ||
+          (bytes === renderingBytes && frameDocument === renderingDoc)
+        ) {
+          syncPreviewLayout()
+          return
+        }
+        renderingBytes = bytes
+        renderingDoc = frameDocument
         setPreviewError("")
         const nextBody = frameDocument.createElement("div")
         const nextStyleHost = frameDocument.createElement("div")
@@ -433,16 +486,26 @@ export default function DocxArtifactViewer(props: Props) {
             .querySelectorAll("[data-docx-preview]")
             .forEach((host) => host.remove())
           frameDocument.head.append(nextStyleHost)
+          lastRenderedBytes = bytes
+          lastRenderedDoc = frameDocument
           attachSelectionListeners(frameDocument)
-          previewFrame.style.height = `${Math.max(
-            320,
-            frameDocument.documentElement.scrollHeight
-          )}px`
+          frameDocument
+            .querySelectorAll<HTMLImageElement>("img")
+            .forEach((image) => {
+              image.addEventListener("load", syncPreviewLayout, { once: true })
+              image.addEventListener("error", syncPreviewLayout, { once: true })
+            })
+          syncPreviewLayout()
         } catch (cause) {
           revokePreviewBlobURLs(nextBody)
           if (generation !== previewGeneration) return
           console.error("Failed to render Word preview:", cause)
           setPreviewError(getErrorMessage(cause))
+        } finally {
+          if (renderingBytes === bytes && renderingDoc === frameDocument) {
+            renderingBytes = undefined
+            renderingDoc = undefined
+          }
         }
       })
     }
@@ -470,6 +533,8 @@ export default function DocxArtifactViewer(props: Props) {
     loadGeneration += 1
     previewGeneration += 1
     parseController?.abort()
+    previewResizeObserver?.disconnect()
+    previewResizeObserver = undefined
     if (updateNotice !== undefined) toast.dismiss(updateNotice)
     updateNotice = undefined
     detachSelectionListeners()
@@ -557,7 +622,19 @@ export default function DocxArtifactViewer(props: Props) {
                 <Portal mount={container()}>{commandStrip()}</Portal>
               )}
             </Show>
-            <div class="relative min-h-0 flex-1 overflow-auto overscroll-contain bg-muted/20 p-2 sm:p-5">
+            <div
+              ref={(element) => {
+                scrollContainer = element
+                previewResizeObserver?.disconnect()
+                if (typeof ResizeObserver !== "undefined") {
+                  previewResizeObserver = new ResizeObserver(() => {
+                    syncPreviewLayout()
+                  })
+                  previewResizeObserver.observe(element)
+                }
+              }}
+              class="relative min-h-0 flex-1 overflow-auto overscroll-contain bg-muted/20 p-2 sm:p-5"
+            >
               <Show when={error()}>
                 <div class="mx-auto mb-3 flex max-w-[52rem] items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-200">
                   <AlertCircle class="h-4 w-4 shrink-0" />
@@ -578,7 +655,7 @@ export default function DocxArtifactViewer(props: Props) {
                     setPreviewFrameReady((value) => value + 1)
                   )
                 }}
-                sandbox="allow-same-origin"
+                sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
                 srcdoc={DOCX_PREVIEW_SRCDOC}
                 class="mx-auto min-h-full w-full max-w-[60rem] border-0 bg-transparent"
                 title="Local Word document preview"
