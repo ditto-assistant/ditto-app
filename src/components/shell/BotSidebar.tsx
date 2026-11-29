@@ -5,6 +5,7 @@ import {
   For,
   Match,
   onCleanup,
+  onSettled,
   Show,
   Switch,
 } from "solid-js"
@@ -14,8 +15,15 @@ import type { ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { LocalChatRows } from "@/desktop/lazy-local-chats"
-import { localServiceName } from "@/desktop/local-chat-state"
+import {
+  channels,
+  clearLocalSelection,
+  localServiceName,
+  refreshChannel,
+  setCloudDiscordBot,
+} from "@/desktop/local-chat-state"
 import type { LocalService } from "@/desktop/local-chat-model"
+import { normalizeChatSidebarProvider } from "@/lib/chatSidebarProviders"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import { useAppScopedThreads } from "@/hooks/useAppScopedThreads"
@@ -874,6 +882,23 @@ export default function BotSidebar(props: {
         <Match
           when={(() => {
             const current = sidebarDrill()
+            if (!window.dittoDesktop?.channels) return false
+            return (
+              (current?.kind === "app" && current.provider === "discord") ||
+              (current?.kind === "local" && current.service === "discord")
+            )
+          })()}
+        >
+          <UnifiedDiscordPane
+            mobile={props.mobile}
+            onBack={() => setSidebarDrill(null)}
+            onBeforeOpen={dropPendingOpen}
+            onNavigate={props.onNavigate}
+          />
+        </Match>
+        <Match
+          when={(() => {
+            const current = sidebarDrill()
             return current?.kind === "local" ? current.service : undefined
           })()}
         >
@@ -1418,6 +1443,105 @@ function BotSkeleton() {
  * rows, sign-in and Manage controls are the lazily loaded native feature and
  * render nothing outside the Electron app.
  */
+function UnifiedDiscordPane(props: {
+  mobile?: boolean
+  onBack: () => void
+  onBeforeOpen?: () => void
+  onNavigate?: () => void
+}) {
+  const t = useT()
+  const surfaces = useSurfaceCoordinator()
+  const threads = useThreads()
+  const [search, setSearch] = createSignal("")
+  const lane = useAppScopedThreads({
+    provider: () => "discord",
+    agentId: () => "",
+    search,
+    enabled: () => true,
+  })
+  const botRows = createMemo(() =>
+    lane
+      .sessions()
+      .filter(
+        (session) =>
+          session.status !== "archived" &&
+          session.status !== "deleted" &&
+          !isDittoCodeSession(session)
+      )
+  )
+  const cloudDiscordTotal = createMemo(() => {
+    const providers = threads.sidebarCounts?.()?.providers ?? []
+    let total = 0
+    for (const row of providers) {
+      if (normalizeChatSidebarProvider(row.provider) === "discord") {
+        total += row.total
+      }
+    }
+    return total
+  })
+  const hasCloudBot = createMemo(
+    () => cloudDiscordTotal() > 0 || botRows().length > 0
+  )
+  createEffect(
+    () => ({
+      connected: hasCloudBot(),
+      threadCount: Math.max(cloudDiscordTotal(), botRows().length),
+    }),
+    (info) => {
+      setCloudDiscordBot(info)
+    }
+  )
+  onSettled(() => {
+    const discordState = channels().discord
+    if (!discordState?.status && !discordState?.loading) {
+      void refreshChannel("discord")
+    }
+  })
+  const openBotSession = (session: Session): void => {
+    props.onBeforeOpen?.()
+    clearLocalSelection()
+    threads.registerThreadMetadata(session)
+    surfaces.openThread(session.id)
+    props.onNavigate?.()
+  }
+  return (
+    <section class="bot-threads" aria-label={APP_LABELS.discord}>
+      <header class="bot-threads__head">
+        <button
+          type="button"
+          class="bot-threads__back"
+          aria-label={t(msg("Back to agents"))}
+          onClick={props.onBack}
+        >
+          <ChevronLeft size={16} />
+          <span>
+            <T>All agents</T>
+          </span>
+        </button>
+      </header>
+      <div class="bot-threads__identity">
+        <ConnectorLogo provider="discord" size={28} />
+        <h3>{APP_LABELS.discord}</h3>
+      </div>
+      <LocalChatRows
+        provider="discord"
+        showSetup
+        search={search()}
+        onSearchChange={setSearch}
+        botSessions={botRows()}
+        hasCloudBot={hasCloudBot()}
+        botLoading={lane.isPending() && botRows().length === 0}
+        botHasMore={lane.hasNextPage()}
+        botLoadingMore={lane.isFetching()}
+        onLoadMoreBotSessions={() => void lane.fetchNextPage()}
+        activeBotThreadId={!props.mobile ? threads.activeThreadId() : null}
+        onOpenBotSession={openBotSession}
+        onNavigate={props.onNavigate}
+      />
+    </section>
+  )
+}
+
 function LocalChatPane(props: {
   service: LocalService
   onBack: () => void

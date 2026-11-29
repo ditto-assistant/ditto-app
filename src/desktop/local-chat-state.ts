@@ -32,6 +32,16 @@ export const [channels, setChannels] = createSignal<
 const [localSelection, setLocalSelectionRaw] =
   createSignal<LocalSelection | null>(null)
 export { localSelection }
+export const DISCORD_BOT_ACCOUNT_FILTER = "bot:ditto"
+export interface CloudDiscordBotInfo {
+  connected: boolean
+  threadCount: number
+}
+export const [cloudDiscordBot, setCloudDiscordBot] =
+  createSignal<CloudDiscordBotInfo>({
+    connected: false,
+    threadCount: 0,
+  })
 export const [discordAccountFilter, setDiscordAccountFilter] =
   createSignal<string>("all")
 export const [pendingAddAccountRequest, setPendingAddAccountRequest] =
@@ -116,6 +126,7 @@ export async function refreshChannel(service: LocalService): Promise<void> {
       if (
         service === "discord" &&
         discordAccountFilter() !== "all" &&
+        discordAccountFilter() !== DISCORD_BOT_ACCOUNT_FILTER &&
         !connected.some((acct) => acct.accountId === discordAccountFilter())
       ) {
         setDiscordAccountFilter("all")
@@ -372,7 +383,11 @@ export function initializeLocalChannels() {
       event.data.userId
     ) {
       const matchingRow = channels()[event.service]?.rows.find((row) =>
-        sameConversation(row, event.data!.channelId!, eventAccountId || undefined)
+        sameConversation(
+          row,
+          event.data!.channelId!,
+          eventAccountId || undefined
+        )
       )
       recordConnectorTyping([
         {
