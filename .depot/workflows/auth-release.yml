@@ -1,0 +1,97 @@
+# Standalone auth release build on Depot CI. GitHub-hosted jobs stopped
+# starting when the organisation's Actions budget ran out ("The job was not
+# started because an Actions budget is preventing further use"), which left
+# auth.heyditto.ai on a release that predates /desktop-sign-in (#4394) and
+# returned 404 to every desktop sign-in. This is the same build as
+# .github/workflows/auth-release.yml, on the runners and secrets the Firebase
+# deploy already uses (DITTO-3174), recorded with provider `depot`.
+#
+# Dispatch only. infra's auth-release-watch.yml reads GitHub runs, so a Depot
+# artifact goes through the operator path in infra docs/auth-runtime.md
+# ("Prepare and activate"). Like the GitHub job, this never authenticates to or
+# mutates the host.
+#
+#   depot ci dispatch --repo ditto-assistant/ditto-app \
+#     --workflow .depot/workflows/auth-release.yml --ref main \
+#     --input source_sha=<full main commit>
+
+name: Build standalone auth release (Depot)
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: "Reviewed main commit (blank uses this workflow's main head)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: auth-release-artifact-depot
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          fetch-depth: 0
+      - name: Require a full reviewed main commit
+        id: source
+        env:
+          REQUESTED_SHA: ${{ inputs.source_sha }}
+          WORKFLOW_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          source_sha="${REQUESTED_SHA:-$WORKFLOW_SHA}"
+          [[ "$source_sha" =~ ^[0-9a-f]{40}$ ]]
+          git fetch origin main
+          git merge-base --is-ancestor "$source_sha" origin/main
+          git checkout --detach "$source_sha"
+          test -f apps/auth/vite.config.ts
+          test -f scripts/auth/package-release.py
+          echo "sha=$source_sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22.23.4
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.3.14
+      - name: Install frozen dependencies
+        run: bun install --frozen-lockfile --ignore-scripts
+      - name: Build only the standalone auth target
+        env:
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+          VITE_MICROSOFT_SIGN_IN: ${{ vars.MICROSOFT_SIGN_IN }}
+        run: |
+          set -euo pipefail
+          for name in VITE_FIREBASE_API_KEY VITE_FIREBASE_AUTH_DOMAIN VITE_FIREBASE_PROJECT_ID VITE_FIREBASE_APP_ID; do
+            test -n "${!name}" || { echo "Missing public browser configuration: $name" >&2; exit 1; }
+          done
+          bun run build:auth
+      - name: Package the self-contained runtime and source provenance
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+          SOURCE_RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          python3 scripts/auth/package-release.py \
+            --output .tmp/auth-release/auth-release.tar.gz \
+            --source-commit "$SOURCE_SHA" --ci-provider depot --run-id "$SOURCE_RUN_ID"
+          cat .tmp/auth-release/auth-release.tar.gz.sha256
+      - name: Upload release for the authorized host operator
+        uses: actions/upload-artifact@v4
+        with:
+          name: auth-release-${{ steps.source.outputs.sha }}-${{ github.run_id }}
+          path: .tmp/auth-release/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Record artifact-only scope
+        run: |
+          echo 'Built an immutable auth artifact. No host service, DNS, ingress, or production redirect was changed.' >> "$GITHUB_STEP_SUMMARY"
