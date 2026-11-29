@@ -59,6 +59,9 @@ export function nextCheckText(learning: InstructionLearning): string {
       return pausedText(learning.pausedBy)
     case "running":
       return "Checking your memories now."
+    // The worker only checks active agents; not a plan or switch issue.
+    case "inactive":
+      return "This agent is inactive. Checks only run for active agents."
   }
   const at = when(learning.nextCheckAt)
   return at ? `Next check: ${at}.` : "Not scheduled."

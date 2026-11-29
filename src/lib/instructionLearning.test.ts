@@ -83,6 +83,12 @@ describe("nextCheckText", () => {
     expect(nextCheckText({ state: "running" })).toBe(
       "Checking your memories now."
     )
+    const inactive = nextCheckText({ state: "inactive", nextCheckAt: null })
+    expect(inactive).toBe(
+      "This agent is inactive. Checks only run for active agents."
+    )
+    expect(inactive).not.toContain("Hero and Legend")
+    expect(inactive).not.toContain("Next check")
     expect(nextCheckText({ state: "scheduled", nextCheckAt: at })).toBe(
       `Next check: ${local}.`
     )
