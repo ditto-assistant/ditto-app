@@ -75,6 +75,7 @@ import {
   isProvisionedAppGraph,
 } from "@/components/modals/Settings/knowledgeGraphsAccess"
 import { GraphEncryptionPanel } from "@/components/modals/Settings/GraphEncryptionPanel"
+import { SpaceMCPServersPanel } from "@/components/modals/Settings/SpaceMCPServersPanel"
 import { SpaceTemplatesSection } from "@/components/spaceTemplates/SpaceTemplatesSection"
 import SpaceMergeDialog from "@/components/merge/SpaceMergeDialog"
 import type { ManagedSpace } from "@/components/spaceTemplates/SpaceTemplatePublishCard"
@@ -1702,12 +1703,19 @@ export default function KnowledgeGraphsTabContent(props: {
       <Show
         when={!isForeignSelected()}
         fallback={
-          <p class="rounded-lg border border-border bg-muted/40 p-4 text-sm text-muted-foreground">
-            <T>
-              You don't manage this Space. Switch to your personal Space or a
-              Space you manage to change its settings.
-            </T>
-          </p>
+          <div class="space-y-4">
+            <p class="rounded-lg border border-border bg-muted/40 p-4 text-sm text-muted-foreground">
+              <T>
+                You don't manage this Space. Switch to your personal Space or a
+                Space you manage to change its settings.
+              </T>
+            </p>
+            <Show when={!isEncryptionView() && activeAccessGraph()?.appID}>
+              <SpaceMCPServersPanel
+                appId={() => activeAccessGraph()?.appID ?? ""}
+              />
+            </Show>
+          </div>
         }
       >
         {/* Hold controls only while authoritative access/membership is loading. */}
@@ -1792,6 +1800,7 @@ export default function KnowledgeGraphsTabContent(props: {
               own) — same controls as your personal Space, per graph. */}
             <GraphSharingPanel kg={selectedAppId} />
             <Show when={selectedAppId()}>
+              <SpaceMCPServersPanel appId={selectedAppId} />
               <SpaceThreadPrivacyCard appId={selectedAppId} />
             </Show>
             <SubscribersList kg={selectedAppId} />

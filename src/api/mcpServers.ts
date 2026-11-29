@@ -13,7 +13,7 @@ import { Result } from "@/types/common"
 // only "sse" failed the whole server list for anyone with one such server.
 export const MCPServerTransportSchema = z.enum(["sse", "streamable_http"])
 
-export const MCPServerAuthTypeSchema = z.enum(["headers", "oauth"])
+export const MCPServerAuthTypeSchema = z.enum(["", "headers", "oauth"])
 
 export const MCPServerConfigSchema = z.object({
   url: z.string().optional(),

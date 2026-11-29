@@ -217,6 +217,96 @@ export function revokeGraphShare(
   )
 }
 
+export const SpaceSharedMCPServerSchema = z.object({
+  grantId: z.string(),
+  spaceAppId: z.string(),
+  spaceKgId: z.string().optional().default(""),
+  serverId: z.string(),
+  name: z.string(),
+  description: z.string().optional().default(""),
+  prefix: z.string().optional().default(""),
+  ownerUid: z.string(),
+  sharedByHandle: z.string().optional().default(""),
+  sharedByName: z.string().optional().default(""),
+  enabled: z.boolean().default(true),
+  authType: z.string().optional().default(""),
+  oauthStatus: z.string().optional().default(""),
+  canRevoke: z.boolean().default(false),
+  createdAt: z.string().optional().default(""),
+})
+export type SpaceSharedMCPServer = z.infer<typeof SpaceSharedMCPServerSchema>
+
+export const SpaceSharedMCPServerListSchema = z.object({
+  spaceAppId: z.string().optional().default(""),
+  spaceKgId: z.string().optional().default(""),
+  spaceName: z.string().optional().default(""),
+  spaceSlug: z.string().optional().default(""),
+  canShare: z.boolean().default(false),
+  servers: z.array(SpaceSharedMCPServerSchema).default([]),
+})
+export type SpaceSharedMCPServerList = z.infer<
+  typeof SpaceSharedMCPServerListSchema
+>
+
+export const SpaceSharedMCPToolSchema = z.object({
+  name: z.string(),
+  description: z.string().optional().default(""),
+})
+export type SpaceSharedMCPTool = z.infer<typeof SpaceSharedMCPToolSchema>
+
+export const SpaceSharedMCPToolsResponseSchema = z.object({
+  serverId: z.string(),
+  tools: z.array(SpaceSharedMCPToolSchema).default([]),
+})
+export type SpaceSharedMCPToolsResponse = z.infer<
+  typeof SpaceSharedMCPToolsResponseSchema
+>
+
+const ShareSpaceMCPServerResponseSchema = z.object({
+  server: SpaceSharedMCPServerSchema,
+})
+
+export function listSpaceSharedMCPServers(
+  appId: string
+): Promise<Result<SpaceSharedMCPServerList>> {
+  return fetchDittoAPI(
+    `/api/v5/graphs/${encodeURIComponent(appId)}/mcp-servers`,
+    SpaceSharedMCPServerListSchema
+  )
+}
+
+export function listSpaceSharedMCPServerTools(
+  appId: string,
+  serverId: string
+): Promise<Result<SpaceSharedMCPToolsResponse>> {
+  return fetchDittoAPI(
+    `/api/v5/graphs/${encodeURIComponent(appId)}/mcp-servers/${encodeURIComponent(serverId)}/tools`,
+    SpaceSharedMCPToolsResponseSchema
+  )
+}
+
+export function shareMCPServerWithSpace(
+  appId: string,
+  serverId: string
+): Promise<Result<z.infer<typeof ShareSpaceMCPServerResponseSchema>>> {
+  return fetchDittoAPI(
+    `/api/v5/graphs/${encodeURIComponent(appId)}/mcp-servers`,
+    ShareSpaceMCPServerResponseSchema,
+    { method: "POST", body: { serverId } }
+  )
+}
+
+export function revokeSpaceSharedMCPServer(
+  appId: string,
+  serverId: string
+): Promise<Result<unknown>> {
+  return fetchDittoAPI(
+    `/api/v5/graphs/${encodeURIComponent(appId)}/mcp-servers/${encodeURIComponent(serverId)}`,
+    z.unknown(),
+    { method: "DELETE" }
+  )
+}
+
 export const SpacePrivacySettingsSchema = z.object({
   appId: z.string().default(""),
   adminCanViewPrivateThreads: z.boolean().default(false),
