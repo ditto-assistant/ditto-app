@@ -125,7 +125,19 @@ test("LocalObsidian discovers vaults from obsidian.json and executes core MCP ac
     /symlink|escapes/i
   )
 
-  // 6) Oversized file is rejected before read_note loads it into memory.
-  fs.writeFileSync(path.join(vaultDir, "Huge.md"), "x".repeat(130 * 1024))
+  // 6) Oversized file is rejected before read_note loads it into memory, and skipped by bulk search.
+  fs.writeFileSync(path.join(vaultDir, "Huge.md"), "needle-huge " + "x".repeat(130 * 1024))
   await assert.rejects(() => obs.callTool("read_note", { path: "Huge.md" }), /exceeding/i)
+  const hugeSearch = await obs.callTool("search", { query: "needle-huge" })
+  assert.equal(hugeSearch.total, 0)
+
+  // 7) Frontmatter property injection via newlines is rejected.
+  await assert.rejects(
+    () => obs.callTool("properties", { action: "set", path: "Projects/Alpha.md", name: "status", value: "ok\n---\nevil: true" }),
+    /line breaks/i
+  )
+  await assert.rejects(
+    () => obs.callTool("properties", { action: "set", path: "Projects/Alpha.md", name: "bad\nkey", value: "ok" }),
+    /invalid frontmatter property name/i
+  )
 })

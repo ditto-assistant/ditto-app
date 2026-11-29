@@ -51,7 +51,15 @@ class ObsidianRelay {
     return { leaseID: this.leaseID, connected: Boolean(this.leaseID) }
   }
 
-  stop() {
+  pruneSeen() {
+    const now = Date.now()
+    for (const [id, deadline] of this.seen) {
+      if (deadline * 1000 < now) this.seen.delete(id)
+    }
+    if (this.seen.size > 4096) this.seen.clear()
+  }
+
+  stop({ clearSeen = false } = {}) {
     const socket = this.socket
     const changed = Boolean(socket || this.leaseID)
     this.socket = null
@@ -59,7 +67,8 @@ class ObsidianRelay {
     this.uid = ""
     this.token = ""
     this.turns.clear()
-    this.seen.clear()
+    if (clearSeen) this.seen.clear()
+    else this.pruneSeen()
     this.pending.clear()
     clearInterval(this.heartbeat)
     socket?.terminate()
@@ -95,7 +104,9 @@ class ObsidianRelay {
     ) {
       return this.status()
     }
-    this.stop()
+    const switchedUser = Boolean(this.seenUid && this.seenUid !== uid)
+    this.stop({ clearSeen: switchedUser })
+    this.seenUid = uid
     this.base = base
     this.uid = uid
     this.token = token
@@ -192,7 +203,10 @@ class ObsidianRelay {
           this.turns.delete(frame.turnID)
           throw new Error("No local Obsidian vaults are available.")
         }
-        if (this.socket !== socket || !this.enabled()) return
+        if (this.socket !== socket || !this.enabled()) {
+          this.turns.delete(frame.turnID)
+          return
+        }
         this.turns.set(frame.turnID, Date.now() + 120000)
         result = { ok: true }
       } else if (frame.method === "close") {

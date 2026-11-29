@@ -366,7 +366,7 @@ async function walkVault(vaultRoot, { includeHidden = false } = {}) {
       } else if (entry.isFile()) {
         if (files.length >= MAX_SEARCH_FILES) {
           throw new Error(
-            `Vault exceeds the ${MAX_SEARCH_FILES}-file local scan limit; specify an exact path or use the Obsidian CLI.`
+            `Vault exceeds the ${MAX_SEARCH_FILES}-file local scan limit; use the Obsidian CLI or a smaller vault.`
           )
         }
         try {
@@ -474,9 +474,30 @@ function parseFrontmatter(content) {
   return props
 }
 
+function formatYamlFrontmatterValue(raw) {
+  const value = String(raw)
+  if (/[\r\n]/.test(value)) {
+    throw new Error("Frontmatter property values cannot contain line breaks.")
+  }
+  if (
+    value === "" ||
+    value.trim() !== value ||
+    /[:#"']/.test(value) ||
+    /^[-?:,\[\]{}#&*!|>%@`~]/.test(value) ||
+    /^(true|false|yes|no|on|off|null|y|n|\.nan|\.inf|-\.inf|\+\.inf)$/i.test(value)
+  ) {
+    return JSON.stringify(value)
+  }
+  return value
+}
+
 function setFrontmatterProp(content, name, value) {
+  const cleanName = String(name || "").trim()
+  if (!cleanName || /[\r\n:]/.test(cleanName)) {
+    throw new Error("Invalid frontmatter property name.")
+  }
   const [fm, body] = splitFrontmatter(content)
-  const line = `${name}: ${value}`
+  const line = `${cleanName}: ${formatYamlFrontmatterValue(value)}`
   if (!fm) return `---\n${line}\n---\n${body}`
   const lines = fm.replace(/\n$/, "").split("\n")
   const out = []
@@ -489,15 +510,17 @@ function setFrontmatterProp(content, name, value) {
       continue
     }
     if (skipping) {
-      if (lines[i].trim().startsWith("- ")) continue
+      if (/^[ \t]/.test(lines[i]) || lines[i].trim().startsWith("- ")) continue
       skipping = false
     }
-    const colon = lines[i].indexOf(":")
-    if (colon > 0 && lines[i].slice(0, colon).trim() === name) {
-      out.push(line)
-      replaced = true
-      if (!lines[i].slice(colon + 1).trim()) skipping = true
-      continue
+    if (!/^[ \t]/.test(lines[i])) {
+      const colon = lines[i].indexOf(":")
+      if (colon > 0 && lines[i].slice(0, colon).trim() === cleanName) {
+        out.push(line)
+        replaced = true
+        if (!lines[i].slice(colon + 1).trim()) skipping = true
+        continue
+      }
     }
     out.push(lines[i])
   }
@@ -662,9 +685,11 @@ class LocalObsidian {
 
     // Try official Obsidian CLI for CLI-native operations (like history),
     // propagating real CLI execution errors instead of silently masking them,
-    // and falling back to direct vault filesystem for unmapped tools.
+    // and serializing mutating CLI operations (like history restore) with vault writes.
     if (mode === "cli" || (mode === "auto" && name === "history")) {
-      const cliAttempt = await this.tryOfficialCli(name, args, vault, customVaults, { strict: mode === "cli" })
+      const runCli = () => this.tryOfficialCli(name, args, vault, customVaults, { strict: mode === "cli" })
+      const cliMutates = name === "history" && String(args.action || "") === "restore"
+      const cliAttempt = cliMutates ? await this.withVaultLock(vault.path, runCli) : await runCli()
       if (cliAttempt !== null) return cliAttempt
     }
     const isMutating =
@@ -724,28 +749,39 @@ class LocalObsidian {
     const detected = this.detect()
     if (!detected.cliInstalled) return null
     const cliArgs = [this.cliVaultArg(vault, customVaults)]
+    const appendHistoryTarget = () => {
+      if (args.path) {
+        const clean = sanitizeRelPath(String(args.path))
+        if (isProtectedVaultPath(clean)) {
+          throw new Error("Access to .obsidian, .trash, or .git paths is not allowed.")
+        }
+        cliArgs.push(`path=${clean}`)
+      } else if (args.file) {
+        const clean = sanitizeRelPath(String(args.file))
+        if (isProtectedVaultPath(clean)) {
+          throw new Error("Access to .obsidian, .trash, or .git paths is not allowed.")
+        }
+        cliArgs.push(`file=${clean}`)
+      }
+    }
     if (name === "history") {
       const action = String(args.action || "status")
       if (action === "status") cliArgs.push("sync:status")
       else if (action === "deleted") cliArgs.push("sync:deleted")
       else if (action === "list") {
         cliArgs.push("sync:history")
-        if (args.path) cliArgs.push(`path=${args.path}`)
-        else if (args.file) cliArgs.push(`file=${args.file}`)
+        appendHistoryTarget()
       } else if (action === "diff") {
         cliArgs.push("diff")
-        if (args.path) cliArgs.push(`path=${args.path}`)
-        else if (args.file) cliArgs.push(`file=${args.file}`)
+        appendHistoryTarget()
         if (args.version) cliArgs.push(`from=${args.version}`)
       } else if (action === "read") {
         cliArgs.push("sync:read")
-        if (args.path) cliArgs.push(`path=${args.path}`)
-        else if (args.file) cliArgs.push(`file=${args.file}`)
+        appendHistoryTarget()
         cliArgs.push(`version=${args.version || 1}`)
       } else if (action === "restore") {
         cliArgs.push("sync:restore")
-        if (args.path) cliArgs.push(`path=${args.path}`)
-        else if (args.file) cliArgs.push(`file=${args.file}`)
+        appendHistoryTarget()
         cliArgs.push(`version=${args.version || 1}`)
       } else return null
     } else {
@@ -762,9 +798,25 @@ class LocalObsidian {
 
   async executeOnFilesystem(name, args, vault) {
     const { files, folders } = await walkVault(vault.path)
+    const fileSizes = new Map(files.map((f) => [f.path, f.size]))
     const readText = async (rel) => {
-      const { full } = resolveInsideVault(vault.path, rel)
+      const { clean, full } = resolveInsideVault(vault.path, rel)
+      const knownSize = fileSizes.get(clean)
+      if (knownSize !== undefined) {
+        if (knownSize > MAX_READ_FILE_BYTES) {
+          throw new Error(`File ${clean} is ${knownSize} bytes, exceeding the ${MAX_READ_FILE_BYTES}-byte local read limit.`)
+        }
+      } else {
+        const st = await fsp.stat(full)
+        if (st.size > MAX_READ_FILE_BYTES) {
+          throw new Error(`File ${clean} is ${st.size} bytes, exceeding the ${MAX_READ_FILE_BYTES}-byte local read limit.`)
+        }
+      }
       return fsp.readFile(full, "utf8")
+    }
+    const readScanText = async (fileEntry) => {
+      if (fileEntry.size > MAX_READ_FILE_BYTES) return ""
+      return readText(fileEntry.path).catch(() => "")
     }
     const writeText = async (rel, content) => {
       const { full } = resolveInsideVault(vault.path, rel)
@@ -961,12 +1013,16 @@ class LocalObsidian {
         let matchBytes = 0
         let truncated = false
         outerSearch: for (const f of files) {
-          if (matchedFiles.length >= limit) break
           if (!f.path.toLowerCase().endsWith(".md")) continue
           if (folderFilter && !f.path.startsWith(`${folderFilter}/`)) continue
-          const body = await readText(f.path).catch(() => "")
+          const body = await readScanText(f)
+          if (!body) continue
           const hay = args.case_sensitive ? body : body.toLowerCase()
           if (!hay.includes(needle)) continue
+          if (matchedFiles.length >= limit) {
+            truncated = true
+            break
+          }
           matchedFiles.push(f.path)
           if (args.context) {
             const lines = body.split("\n")
@@ -987,7 +1043,7 @@ class LocalObsidian {
         }
         return args.context
           ? { query, total: matchedFiles.length, files: matchedFiles, matches, ...(truncated ? { truncated: true } : {}) }
-          : { query, total: matchedFiles.length, files: matchedFiles }
+          : { query, total: matchedFiles.length, files: matchedFiles, ...(truncated ? { truncated: true } : {}) }
       }
       case "tags": {
         const targets = args.path || args.file
@@ -996,7 +1052,7 @@ class LocalObsidian {
         const counts = new Map()
         const tagFiles = new Map()
         for (const f of targets) {
-          const tags = extractTags(await readText(f.path).catch(() => ""))
+          const tags = extractTags(await readScanText(f))
           const seen = new Set()
           for (const t of tags) {
             counts.set(t, (counts.get(t) || 0) + 1)
@@ -1026,7 +1082,7 @@ class LocalObsidian {
           }
           const counts = {}
           for (const f of targets) {
-            for (const k of Object.keys(parseFrontmatter(await readText(f.path).catch(() => "")))) {
+            for (const k of Object.keys(parseFrontmatter(await readScanText(f)))) {
               counts[k] = (counts[k] || 0) + 1
             }
           }
@@ -1035,7 +1091,7 @@ class LocalObsidian {
         if (action === "aliases") {
           const aliases = []
           for (const f of targets) {
-            const props = parseFrontmatter(await readText(f.path).catch(() => ""))
+            const props = parseFrontmatter(await readScanText(f))
             for (const key of ["aliases", "alias"]) {
               const v = props[key]
               const arr = Array.isArray(v) ? v : typeof v === "string" && v ? [v] : []
@@ -1067,7 +1123,7 @@ class LocalObsidian {
         const incoming = new Map()
         const unresolved = new Map()
         for (const f of mdFiles) {
-          const links = extractLinks(await readText(f.path).catch(() => ""))
+          const links = extractLinks(await readScanText(f))
           const out = []
           for (const rawTarget of links) {
             try {
@@ -1126,7 +1182,7 @@ class LocalObsidian {
             : files.filter((f) => f.path.toLowerCase().endsWith(".md"))
           const tasks = []
           for (const f of targets) {
-            const lines = (await readText(f.path).catch(() => "")).split("\n")
+            const lines = (await readScanText(f)).split("\n")
             for (let i = 0; i < lines.length; i++) {
               const m = lines[i].match(taskRe)
               if (!m) continue

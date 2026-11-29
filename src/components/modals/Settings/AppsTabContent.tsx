@@ -210,6 +210,10 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
       } else {
         setObsidianLoadError(true)
       }
+    } catch {
+      if (gen === obsidianFetchGeneration && obsidianEnabled()) {
+        setObsidianLoadError(true)
+      }
     } finally {
       if (gen === obsidianFetchGeneration) setObsidianLoading(false)
     }

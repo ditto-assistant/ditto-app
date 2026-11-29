@@ -91,13 +91,19 @@ export const ObsidianAppDialog: Component<ObsidianAppDialogProps> = (props) => {
   const refreshLocal = async () => {
     const uid = auth.user()?.uid
     if (!uid || !desktopApi?.obsidianStatus) return
-    const res = await desktopApi.obsidianStatus(uid)
-    if (auth.user()?.uid !== uid) return
-    if (res.ok) {
-      setLocalStatus(res.value)
-      setLocalError(null)
-    } else {
-      setLocalError(t(msg("Could not read local Obsidian status.")))
+    try {
+      const res = await desktopApi.obsidianStatus(uid)
+      if (auth.user()?.uid !== uid) return
+      if (res.ok) {
+        setLocalStatus(res.value)
+        setLocalError(null)
+      } else {
+        setLocalError(t(msg("Could not read local Obsidian status.")))
+      }
+    } catch {
+      if (auth.user()?.uid === uid) {
+        setLocalError(t(msg("Could not read local Obsidian status.")))
+      }
     }
   }
 
@@ -115,6 +121,7 @@ export const ObsidianAppDialog: Component<ObsidianAppDialogProps> = (props) => {
         return
       }
       void refreshLocal()
+      void Promise.resolve(props.onRefresh()).catch(() => {})
     }
   )
 
@@ -163,6 +170,10 @@ export const ObsidianAppDialog: Component<ObsidianAppDialogProps> = (props) => {
       setSelectedVaultId(res.ok.vaults[0]?.id ?? "")
       setVaultPassword("")
       setStep("vault")
+    } catch (err) {
+      if (auth.user()?.uid === startUid) {
+        setCloudError(toUserFacingError(err).message)
+      }
     } finally {
       setCloudBusy(false)
     }
@@ -194,6 +205,10 @@ export const ObsidianAppDialog: Component<ObsidianAppDialogProps> = (props) => {
         })
       )
       await props.onRefresh()
+    } catch (err) {
+      if (auth.user()?.uid === startUid) {
+        setCloudError(toUserFacingError(err).message)
+      }
     } finally {
       setCloudBusy(false)
     }
@@ -216,6 +231,8 @@ export const ObsidianAppDialog: Component<ObsidianAppDialogProps> = (props) => {
         })
       )
       await props.onRefresh()
+    } catch (err) {
+      setCloudError(toUserFacingError(err).message)
     } finally {
       setTestingId(null)
     }
@@ -232,6 +249,8 @@ export const ObsidianAppDialog: Component<ObsidianAppDialogProps> = (props) => {
         return
       }
       await props.onRefresh()
+    } catch (err) {
+      setCloudError(toUserFacingError(err).message)
     } finally {
       setRemovingId(null)
     }
@@ -244,8 +263,14 @@ export const ObsidianAppDialog: Component<ObsidianAppDialogProps> = (props) => {
     setLocalError(null)
     try {
       const res = await desktopApi.obsidianSetEnabled(uid, enabled, localStatus()?.mode)
-      if (!res.ok) setLocalError(t(msg("Could not update local Obsidian access.")))
       await refreshLocal()
+      if (auth.user()?.uid === uid && !res.ok) {
+        setLocalError(t(msg("Could not update local Obsidian access.")))
+      }
+    } catch {
+      if (auth.user()?.uid === uid) {
+        setLocalError(t(msg("Could not update local Obsidian access.")))
+      }
     } finally {
       setLocalBusy(false)
     }
@@ -259,9 +284,14 @@ export const ObsidianAppDialog: Component<ObsidianAppDialogProps> = (props) => {
     setLocalNotice(null)
     try {
       const res = await desktopApi.obsidianInstallCli(uid)
+      await refreshLocal()
+      if (auth.user()?.uid !== uid) return
       if (res.ok) setLocalNotice(res.value.message)
       else setLocalError(t(msg("Could not register the Obsidian CLI.")))
-      await refreshLocal()
+    } catch {
+      if (auth.user()?.uid === uid) {
+        setLocalError(t(msg("Could not register the Obsidian CLI.")))
+      }
     } finally {
       setLocalBusy(false)
     }
@@ -276,7 +306,7 @@ export const ObsidianAppDialog: Component<ObsidianAppDialogProps> = (props) => {
       const res = await desktopApi.obsidianChooseVault(uid)
       await refreshLocal()
       if (auth.user()?.uid === uid && !res.ok) {
-        setLocalError(res.error || t(msg("Could not add that Obsidian vault.")))
+        setLocalError(t(msg("Could not add that Obsidian vault.")))
       }
     } catch {
       if (auth.user()?.uid === uid) {
@@ -296,7 +326,7 @@ export const ObsidianAppDialog: Component<ObsidianAppDialogProps> = (props) => {
       const res = await desktopApi.obsidianRemoveVault(uid, vaultId)
       await refreshLocal()
       if (auth.user()?.uid === uid && !res.ok) {
-        setLocalError(res.error || t(msg("Could not remove that Obsidian vault.")))
+        setLocalError(t(msg("Could not remove that Obsidian vault.")))
       }
     } catch {
       if (auth.user()?.uid === uid) {
