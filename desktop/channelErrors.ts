@@ -32,6 +32,12 @@ export function classifyChannelError(error: unknown): {
       message: "This attachment exceeds the 100 MB download limit.",
     }
   }
+  if (/Attachment expired or unavailable/i.test(raw)) {
+    return {
+      code: "attachment_unavailable",
+      message: "This attachment expired or is no longer available.",
+    }
+  }
   if (/HTTP 413|Request Entity Too Large|payload_too_large/i.test(raw)) {
     return {
       code: "payload_too_large",
@@ -61,7 +67,7 @@ export function classifyChannelError(error: unknown): {
     }
   }
   if (
-    /account changed|not connected|account_not_found|Refresh this local account/i.test(
+    /account changed|account\b[^\n]*not connected|not connected to|account_not_found|Refresh this local account/i.test(
       raw
     )
   ) {
@@ -82,12 +88,6 @@ export function classifyChannelError(error: unknown): {
     return {
       code: "different_send_intent",
       message: "A different message needs a new send intent.",
-    }
-  }
-  if (/Attachment expired or unavailable/i.test(raw)) {
-    return {
-      code: "attachment_unavailable",
-      message: "This attachment expired or is no longer available.",
     }
   }
   return { code: "local-operation-failed" }

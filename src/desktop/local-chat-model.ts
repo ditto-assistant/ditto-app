@@ -828,8 +828,11 @@ export function localConnectorMessage(
         lottieNames.push(`[Sticker: ${sticker.name}]`)
       }
     }
-    if (lottieNames.length > 0 && !displayText.trim()) {
-      displayText = lottieNames.join(" ")
+    if (lottieNames.length > 0) {
+      const fallback = lottieNames.join(" ")
+      displayText = displayText.trim()
+        ? `${displayText.trimEnd()}\n\n${fallback}`
+        : fallback
     }
   }
 

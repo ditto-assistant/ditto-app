@@ -143,9 +143,13 @@ async function downloadDiscordCdnUrl(rawUrl, maxBytes) {
     chunks.push(buf)
   }
   const parsed = new URL(validUrl)
-  const urlBase = decodeURIComponent(
-    path.basename(parsed.pathname) || "attachment"
-  )
+  const rawBase = path.basename(parsed.pathname) || "attachment"
+  let urlBase = rawBase
+  try {
+    urlBase = decodeURIComponent(rawBase)
+  } catch {
+    // Keep literal basename when percent escapes are malformed.
+  }
   return {
     bytes: new Uint8Array(Buffer.concat(chunks, total)),
     contentType: safeAttachmentContentType(

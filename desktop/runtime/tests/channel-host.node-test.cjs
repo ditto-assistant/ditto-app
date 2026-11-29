@@ -228,6 +228,21 @@ test("discord: attachment contentType, long filename extension preservation, err
   assert.equal(Buffer.from(fetched.bytes).toString("utf8"), "PDF-BYTES")
   assert.equal(fetchedUrls.length, 2)
   assert.ok(fetchedUrls[1].includes("refreshed=1"))
+
+  // Malformed percent-escapes in a Discord CDN filename must not crash fetch-attachment.
+  globalThis.fetch = async () =>
+    new Response(new Uint8Array(Buffer.from("OK")), {
+      status: 200,
+      headers: { "content-type": "text/plain" },
+    })
+  const badPercent = await host.call(
+    "fetch-attachment",
+    "discord",
+    "https://cdn.discordapp.com/attachments/fixture/100%ZZ_notes.txt",
+    "discord-fixture"
+  )
+  assert.equal(Buffer.from(badPercent.bytes).toString("utf8"), "OK")
+  assert.ok(badPercent.filename.endsWith(".txt"))
 })
 
 test("Google Messages is not a desktop service (AGPL bridge excluded)", async t => {

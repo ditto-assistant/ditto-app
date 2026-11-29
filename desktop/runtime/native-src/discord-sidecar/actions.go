@@ -976,7 +976,9 @@ func (s *sidecar) refreshAttachmentURLs(accountID string, rawURLs []string, chan
 				Refreshed string `json:"refreshed"`
 			} `json:"refreshed_urls"`
 		}
-		if json.Unmarshal(respBytes, &parsed) == nil {
+		if err := json.Unmarshal(respBytes, &parsed); err != nil {
+			refreshErr = fmt.Errorf("decode Discord attachment refresh response: %w", err)
+		} else {
 			for _, item := range parsed.RefreshedURLs {
 				if item.Original != "" && isDiscordAttachmentCDNURL(item.Refreshed) {
 					refreshedByOriginal[item.Original] = item.Refreshed
@@ -993,7 +995,8 @@ func (s *sidecar) refreshAttachmentURLs(accountID string, rawURLs []string, chan
 		}
 	}
 	if missing && channelID != "" && messageID != "" {
-		if msg, msgErr := acct.session.ChannelMessage(channelID, messageID); msgErr == nil && msg != nil {
+		msg, msgErr := acct.session.ChannelMessage(channelID, messageID)
+		if msgErr == nil && msg != nil {
 			byPath := make(map[string]string)
 			record := func(candidate string) {
 				if !isDiscordAttachmentCDNURL(candidate) {
@@ -1034,8 +1037,14 @@ func (s *sidecar) refreshAttachmentURLs(accountID string, rawURLs []string, chan
 					refreshedByOriginal[u] = fresh
 				}
 			}
-		} else if refreshErr != nil {
-			return nil, fmt.Errorf("refresh Discord attachment URLs: %w", refreshErr)
+		} else if len(refreshedByOriginal) == 0 {
+			if refreshErr != nil {
+				return nil, fmt.Errorf("refresh Discord attachment URLs: %w", refreshErr)
+			}
+			if msgErr != nil {
+				return nil, fmt.Errorf("fetch message for Discord attachment refresh: %w", msgErr)
+			}
+			return nil, errors.New("message not found for Discord attachment refresh")
 		}
 	} else if refreshErr != nil && len(refreshedByOriginal) == 0 {
 		return nil, fmt.Errorf("refresh Discord attachment URLs: %w", refreshErr)

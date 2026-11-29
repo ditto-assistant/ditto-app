@@ -72,14 +72,21 @@ function normalizedMessage(conversation, message) {
   const rawAttachments = Array.isArray(message.attachments) ? message.attachments : [];
   if (rawAttachments.length > MAX_ATTACHMENTS)
     throw new Error("This conversation has a message with more attachments than cloud sync supports.");
-  const attachments = rawAttachments.map((a) => ({
-    type: inferSyncAttachmentType(a.contentType, a.filename),
-    name: utf8Truncate(a.filename || "Attachment", MAX_ATTACHMENT_NAME_BYTES) || "Attachment",
-    url: a.url || a.proxyUrl || "",
-    ...(typeof a.id === "string" && a.id
-      ? { sourceId: utf8Truncate(a.id, 256) }
-      : {}),
-  }));
+  const attachments = rawAttachments.map((a) => {
+    const url = isSafeHttpsUrl(a.url)
+      ? a.url
+      : isSafeHttpsUrl(a.proxyUrl)
+        ? a.proxyUrl
+        : a.url || a.proxyUrl || "";
+    return {
+      type: inferSyncAttachmentType(a.contentType, a.filename),
+      name: utf8Truncate(a.filename || "Attachment", MAX_ATTACHMENT_NAME_BYTES) || "Attachment",
+      url,
+      ...(typeof a.id === "string" && a.id
+        ? { sourceId: utf8Truncate(a.id, 256) }
+        : {}),
+    };
+  });
   if (attachments.some((a) => !isSafeHttpsUrl(a.url)))
     throw new Error("This conversation has an attachment that cannot yet sync securely.");
   const editedMs = message.editedAt ? Date.parse(message.editedAt) : Number.NaN;

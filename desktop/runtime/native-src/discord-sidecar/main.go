@@ -118,6 +118,7 @@ type sidecar struct {
 	authGeneration uint64
 	sendMu         sync.Mutex
 	receipts       map[string]sendReceipt
+	nonceMu        sync.RWMutex
 	nonceToKey     map[string]string
 	receiptPath    string
 	readStates     map[string]readStateEntry
@@ -1556,11 +1557,13 @@ func (s *sidecar) sendMessageForAccount(accountID, channelID, guildID, content, 
 	return s.sendMessageWithAttachmentsForAccount(accountID, channelID, guildID, content, replyToID, nonce, uploads)
 }
 
-func (s *sidecar) recordTransportNonceLocked(actionID string) string {
+func (s *sidecar) recordTransportNonce(actionID string) string {
 	transport := discordTransportNonce(actionID)
 	if transport == "" || transport == actionID {
 		return transport
 	}
+	s.nonceMu.Lock()
+	defer s.nonceMu.Unlock()
 	if s.nonceToKey == nil {
 		s.nonceToKey = make(map[string]string)
 	}
@@ -1578,8 +1581,8 @@ func (s *sidecar) resolveTransportNonce(raw string) string {
 	if raw == "" {
 		return ""
 	}
-	s.sendMu.Lock()
-	defer s.sendMu.Unlock()
+	s.nonceMu.RLock()
+	defer s.nonceMu.RUnlock()
 	if original, ok := s.nonceToKey[raw]; ok && original != "" {
 		return original
 	}
@@ -1603,7 +1606,7 @@ func (s *sidecar) sendMessageWithAttachmentsForAccount(accountID, channelID, gui
 					s.receipts[receiptStorageKey(resolvedID, nonce)] = receipt
 					delete(s.receipts, nonce)
 					_ = s.saveReceipts()
-					wire := s.messageForAccountLocked(acct, message)
+					wire := s.messageForAccount(acct, message)
 					if wire.Nonce == "" {
 						wire.Nonce = nonce
 					}
@@ -1611,7 +1614,7 @@ func (s *sidecar) sendMessageWithAttachmentsForAccount(accountID, channelID, gui
 				}
 				// Legacy receipt belongs to a different account; proceed to send for resolvedID.
 			} else {
-				wire := s.messageForAccountLocked(acct, message)
+				wire := s.messageForAccount(acct, message)
 				if wire.Nonce == "" {
 					wire.Nonce = nonce
 				}
@@ -1629,7 +1632,7 @@ func (s *sidecar) sendMessageWithAttachmentsForAccount(accountID, channelID, gui
 	if err != nil {
 		return wireMessage{}, err
 	}
-	transportNonce := s.recordTransportNonceLocked(nonce)
+	transportNonce := s.recordTransportNonce(nonce)
 	payload := &discordgo.MessageSend{Content: content, Nonce: transportNonce, Attachments: attachments}
 	if replyToID != "" {
 		keepIfMissing := false
@@ -1653,7 +1656,7 @@ func (s *sidecar) sendMessageWithAttachmentsForAccount(accountID, channelID, gui
 	if err := s.saveReceipts(); err != nil {
 		s.emit(event{Event: "receipt.persistence_failed", AccountID: resolvedID, Data: map[string]string{"message": "The delivery receipt could not be saved across restarts."}})
 	}
-	wire := s.messageForAccountLocked(acct, message)
+	wire := s.messageForAccount(acct, message)
 	if wire.Nonce == "" {
 		wire.Nonce = nonce
 	}
@@ -1918,17 +1921,6 @@ func (s *sidecar) messageForAccount(acct *discordAccount, message *discordgo.Mes
 	wire := s.buildWireMessage(acct, message)
 	if wire.Nonce != "" {
 		wire.Nonce = s.resolveTransportNonce(wire.Nonce)
-	}
-	return wire
-}
-
-// messageForAccountLocked builds a wireMessage when the caller already holds s.sendMu.
-func (s *sidecar) messageForAccountLocked(acct *discordAccount, message *discordgo.Message) wireMessage {
-	wire := s.buildWireMessage(acct, message)
-	if wire.Nonce != "" && s.nonceToKey != nil {
-		if original, ok := s.nonceToKey[wire.Nonce]; ok && original != "" {
-			wire.Nonce = original
-		}
 	}
 	return wire
 }

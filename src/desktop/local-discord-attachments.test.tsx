@@ -456,6 +456,13 @@ describe("Local Discord attachment rendering, refresh, and IPC download", () => 
     } as Session
     render(() => <ConnectorChatSurface session={tgSession} />)
     const tgComposer = await screen.findByTestId("connector-composer")
+    const dragOver = new Event("dragover", { bubbles: true, cancelable: true })
+    Object.defineProperty(dragOver, "dataTransfer", {
+      value: { types: ["Files"] },
+    })
+    tgComposer.dispatchEvent(dragOver)
+    expect(dragOver.defaultPrevented).toBe(true)
+    expect(tgComposer.classList.contains("is-dropping")).toBe(false)
     fireEvent.drop(tgComposer, {
       dataTransfer: { types: ["Files"], files: [droppedPdf] },
     })
@@ -477,6 +484,14 @@ describe("classifyChannelError IPC safety", () => {
     })
     expect(
       classifyChannelError(
+        new Error("Attachment expired or unavailable (HTTP 403).")
+      )
+    ).toEqual({
+      code: "attachment_unavailable",
+      message: "This attachment expired or is no longer available.",
+    })
+    expect(
+      classifyChannelError(
         new Error("HTTP 413 Request Entity Too Large for /Users/secret/path")
       )
     ).toEqual({
@@ -493,6 +508,18 @@ describe("classifyChannelError IPC safety", () => {
     ).toEqual({
       code: "account_required",
       message: "Choose a specific Discord account before acting.",
+    })
+    expect(
+      classifyChannelError(
+        new Error("Discord account acct-1 is not connected.")
+      )
+    ).toEqual({
+      code: "account_not_found",
+      message:
+        "This local account changed or is not connected. Refresh and try again.",
+    })
+    expect(classifyChannelError(new Error("socket is not connected"))).toEqual({
+      code: "local-operation-failed",
     })
     expect(
       classifyChannelError(

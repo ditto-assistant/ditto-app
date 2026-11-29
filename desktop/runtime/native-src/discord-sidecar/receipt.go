@@ -48,7 +48,7 @@ func (s *sidecar) readSendReceiptForAccount(accountID, channelID, key string) (m
 		delete(s.receipts, key)
 		_ = s.saveReceipts()
 	}
-	return map[string]any{"receipt": s.messageForAccountLocked(acct, message)}, nil
+	return map[string]any{"receipt": s.messageForAccount(acct, message)}, nil
 }
 
 func (s *sidecar) lookupReceiptLocked(accountID, key string) (sendReceipt, bool) {

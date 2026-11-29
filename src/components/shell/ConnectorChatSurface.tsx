@@ -506,12 +506,14 @@ async function fetchLocalDiscordAttachmentBlob(
     rawBytes instanceof Uint8Array
       ? rawBytes
       : new Uint8Array(rawBytes as ArrayBufferLike)
-  const copy = new Uint8Array(bytes.byteLength)
-  copy.set(bytes)
+  const blobPart: BlobPart =
+    bytes.buffer instanceof ArrayBuffer
+      ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+      : new Uint8Array(bytes)
   const contentType =
     result.contentType || fallbackContentType || "application/octet-stream"
   return {
-    blob: new Blob([copy], { type: contentType }),
+    blob: new Blob([blobPart], { type: contentType }),
     filename: fallbackName || result.filename || "attachment",
     contentType,
   }
@@ -5757,11 +5759,13 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
             !props.privateMode && !composer().enabled ? "true" : undefined
           }
           onDragOver={(event) => {
-            if (!composer().enabled || !localSupportsAttachments()) return
+            if (!composer().enabled) return
             if (!event.dataTransfer?.types.includes("Files")) return
             // Without this the browser navigates away to the dropped file.
+            // Cancel dragover even on text-only local chats so onDrop can
+            // surface the rejection toast instead of navigating.
             event.preventDefault()
-            setDragging(true)
+            if (localSupportsAttachments()) setDragging(true)
           }}
           onDragLeave={(event) => {
             // Only the drag actually leaving the composer counts; moving between

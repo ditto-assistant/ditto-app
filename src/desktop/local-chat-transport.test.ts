@@ -208,7 +208,7 @@ describe("useLocalConnectorMessages multi-account attachment delivery", () => {
       expect(thread.messages()).toHaveLength(1)
       expect(mocks.channelSend.mock.calls[0][5]).toBe("acct-a")
 
-      // Realtime message.updated unfurls an embed image on the message.
+      // Realtime message.updated unfurls an embed image without dropping existing file attachments.
       for (const listener of mocks.listeners) {
         listener({
           service: "discord",
@@ -228,6 +228,10 @@ describe("useLocalConnectorMessages multi-account attachment delivery", () => {
         })
       }
       flush()
+      expect(thread.messages()[0].attachments).toHaveLength(2)
+      expect(
+        thread.messages()[0].attachments.some((a) => a.name === "shot.png")
+      ).toBe(true)
       expect(
         thread.messages()[0].attachments.some((a) => a.name === "Preview")
       ).toBe(true)
@@ -282,6 +286,75 @@ describe("useLocalConnectorMessages multi-account attachment delivery", () => {
           attachments: [],
         })
       ).toEqual([])
+    } finally {
+      dispose()
+    }
+  })
+
+  it("deduplicates an in-flight optimistic send when refresh returns the canonical REST message without nonce", async () => {
+    setLocalSelection({
+      service: "discord",
+      conversation: {
+        id: "chan-dedupe",
+        accountId: "acct-a",
+        title: "general",
+        kind: "channel",
+      },
+    })
+    flush()
+    const sessionId = localSessionID("discord", "chan-dedupe", "acct-a")
+    let resolveSend!: (value: unknown) => void
+    mocks.channelSend.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveSend = resolve
+        })
+    )
+
+    let dispose!: () => void
+    let thread!: ReturnType<typeof useLocalConnectorMessages>
+    createRoot((d) => {
+      dispose = d
+      thread = useLocalConnectorMessages(() => sessionId)
+    })
+
+    try {
+      await flushMicrotasks()
+      const file = new File(["DATA"], "spec.pdf", { type: "application/pdf" })
+      thread.send("check this", {
+        files: [file],
+        retryActionId: "act-rest",
+      })
+      flush()
+      await flushMicrotasks(6)
+      expect(thread.messages()).toHaveLength(1)
+
+      // REST page already has the delivered message, with no nonce/clientActionId.
+      mocks.channelMessages.mockResolvedValue([
+        {
+          id: "rest-msg-1",
+          accountId: "acct-a",
+          channelId: "chan-dedupe",
+          content: "check this",
+          timestamp: new Date().toISOString(),
+          author: { id: "acct-a", displayName: "Alpha", isSelf: true },
+          attachments: [
+            {
+              id: "att-rest",
+              filename: "spec.pdf",
+              contentType: "application/pdf",
+              url: "https://cdn.discordapp.com/attachments/chan-dedupe/att-rest/spec.pdf",
+            },
+          ],
+        },
+      ])
+      await thread.refresh()
+      flush()
+      expect(thread.messages()).toHaveLength(1)
+      expect(thread.messages()[0].messageId).toContain(":message:rest-msg-1")
+
+      resolveSend({ id: "rest-msg-1" })
+      await flushMicrotasks(6)
     } finally {
       dispose()
     }

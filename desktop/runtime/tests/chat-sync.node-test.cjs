@@ -443,6 +443,7 @@ test("chat sync infers attachment type from filename, falls back to proxyUrl, an
         { id: "att-vid", filename: "clip.mp4", url: "https://cdn.discordapp.com/attachments/1/clip.mp4" },
         { id: "att-aud", filename: "note.ogg", url: "https://cdn.discordapp.com/attachments/1/note.ogg" },
         { id: "att-doc", filename: "spec.pdf", contentType: "application/pdf", url: "https://cdn.discordapp.com/attachments/1/spec.pdf" },
+        { id: "att-fallback", filename: "safe.png", url: "http://insecure.example/safe.png", proxyUrl: "https://media.discordapp.net/attachments/1/safe.png" },
       ],
     },
   ]);
@@ -454,5 +455,6 @@ test("chat sync infers attachment type from filename, falls back to proxyUrl, an
     { type: "video", name: "clip.mp4", url: "https://cdn.discordapp.com/attachments/1/clip.mp4", sourceId: "att-vid" },
     { type: "audio", name: "note.ogg", url: "https://cdn.discordapp.com/attachments/1/note.ogg", sourceId: "att-aud" },
     { type: "file", name: "spec.pdf", url: "https://cdn.discordapp.com/attachments/1/spec.pdf", sourceId: "att-doc" },
+    { type: "image", name: "safe.png", url: "https://media.discordapp.net/attachments/1/safe.png", sourceId: "att-fallback" },
   ]);
 });

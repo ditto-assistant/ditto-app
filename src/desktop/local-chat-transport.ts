@@ -57,21 +57,55 @@ function isOptimisticRow(row: ConnectorMessage): boolean {
   return row.id.startsWith("optimistic:") && !row.messageId
 }
 
+function matchesOptimisticMessage(
+  canonical: ConnectorMessage,
+  optimistic: ConnectorMessage
+): boolean {
+  if (!canonical.isFromSelf) return false
+  if (canonical.clientActionId && optimistic.clientActionId) {
+    return canonical.clientActionId === optimistic.clientActionId
+  }
+  const cTime = Date.parse(canonical.sentAt) || 0
+  const oTime = Date.parse(optimistic.sentAt) || 0
+  if (cTime && oTime && (cTime < oTime - 15_000 || cTime > oTime + 120_000)) {
+    return false
+  }
+  if (canonical.text.trim() !== optimistic.text.trim()) return false
+  if (canonical.attachments.length !== optimistic.attachments.length)
+    return false
+  if (
+    optimistic.attachments.length > 0 &&
+    !optimistic.attachments.every((opt, i) => {
+      const cand = canonical.attachments[i]
+      return (
+        cand &&
+        cand.type === opt.type &&
+        (!opt.name || !cand.name || cand.name === opt.name)
+      )
+    })
+  ) {
+    return false
+  }
+  return true
+}
+
 function dedupeAndSortMessages(rows: ConnectorMessage[]): ConnectorMessage[] {
+  const canonicalRows = rows.filter((row) => !isOptimisticRow(row))
   const canonicalActionIds = new Set<string>()
-  for (const row of rows) {
-    if (!isOptimisticRow(row) && row.clientActionId) {
+  for (const row of canonicalRows) {
+    if (row.clientActionId) {
       canonicalActionIds.add(row.clientActionId)
     }
   }
   const byId = new Map<string, ConnectorMessage>()
   for (const row of rows) {
-    if (
-      isOptimisticRow(row) &&
-      row.clientActionId &&
-      canonicalActionIds.has(row.clientActionId)
-    ) {
-      continue
+    if (isOptimisticRow(row)) {
+      if (row.clientActionId && canonicalActionIds.has(row.clientActionId)) {
+        continue
+      }
+      if (canonicalRows.some((c) => matchesOptimisticMessage(c, row))) {
+        continue
+      }
     }
     byId.set(row.messageId || row.id, row)
   }
@@ -316,11 +350,21 @@ export function useLocalConnectorMessages(
                 text: event.data!.content !== undefined ? patch.text : msg.text,
                 editedAt: patch.editedAt || msg.editedAt,
                 attachments:
-                  event.data!.attachments !== undefined ||
-                  event.data!.embeds !== undefined ||
-                  event.data!.stickers !== undefined
+                  event.data!.attachments !== undefined
                     ? patch.attachments
-                    : msg.attachments,
+                    : event.data!.embeds !== undefined ||
+                        event.data!.stickers !== undefined
+                      ? [
+                          ...msg.attachments,
+                          ...patch.attachments.filter(
+                            (added) =>
+                              !msg.attachments.some(
+                                (existing) =>
+                                  existing.url && existing.url === added.url
+                              )
+                          ),
+                        ]
+                      : msg.attachments,
                 reactions:
                   event.data!.reactions !== undefined
                     ? patch.reactions

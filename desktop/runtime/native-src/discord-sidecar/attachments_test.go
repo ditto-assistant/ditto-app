@@ -593,3 +593,30 @@ func TestRefreshAttachmentURLsAccountScopedAndFallback(t *testing.T) {
 		t.Fatalf("urlsB = %+v", urlsB)
 	}
 }
+
+func TestRefreshAttachmentURLsReportsDecodeAndFallbackErrors(t *testing.T) {
+	const target = "https://cdn.discordapp.com/attachments/c1/a1/photo.png?ex=old"
+
+	// Malformed JSON response with no fallback IDs must return an error.
+	sessBadJSON, _ := discordgo.New("TOK_BAD")
+	sessBadJSON.Client = guardWrites(&http.Client{Transport: directoryTransport(func(req *http.Request) (*http.Response, error) {
+		return jsonResponse(req, 200, `{not-json`), nil
+	})})
+	sBad := &sidecar{session: sessBadJSON, out: &output{encoder: json.NewEncoder(io.Discard)}}
+	if _, err := sBad.refreshAttachmentURLs("", []string{target}, "", ""); err == nil || !strings.Contains(err.Error(), "decode") {
+		t.Fatalf("malformed refresh JSON err = %v, want decode error", err)
+	}
+
+	// Empty refresh result + failing ChannelMessage fallback must return an error.
+	sessFallbackFail, _ := discordgo.New("TOK_FB")
+	sessFallbackFail.Client = guardWrites(&http.Client{Transport: directoryTransport(func(req *http.Request) (*http.Response, error) {
+		if req.Method == http.MethodPost {
+			return jsonResponse(req, 200, `{"refreshed_urls":[]}`), nil
+		}
+		return jsonResponse(req, 500, `{"message":"Internal Server Error"}`), nil
+	})})
+	sFallback := &sidecar{session: sessFallbackFail, out: &output{encoder: json.NewEncoder(io.Discard)}}
+	if _, err := sFallback.refreshAttachmentURLs("", []string{target}, "c1", "m1"); err == nil {
+		t.Fatal("expected error when refresh omits URL and ChannelMessage fallback fails")
+	}
+}
