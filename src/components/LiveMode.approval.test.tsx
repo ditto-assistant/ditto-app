@@ -56,6 +56,7 @@ vi.mock("@/contexts/LiveModeContext", () => ({
 vi.mock("@/components/live/LiveModeDock", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/live/LiveModeDock")>()),
   useLiveAgentLabel: () => () => "Codex",
+  useLiveCallElapsed: () => () => null,
 }))
 
 import LiveMode from "./LiveMode"
