@@ -165,17 +165,27 @@ export default function BittensorApprove() {
               <XCircle class="h-8 w-8 text-destructive" />
               <p class="text-sm text-muted-foreground">
                 <Show
-                  when={isMobile}
+                  when={Capacitor.isNativePlatform()}
                   fallback={
-                    <T>
-                      This request expired or was already used. Go back to Ditto
-                      Desktop and start again.
-                    </T>
+                    <Show
+                      when={isMobile}
+                      fallback={
+                        <T>
+                          This request expired or was already used. Go back to
+                          Ditto Desktop and start again.
+                        </T>
+                      }
+                    >
+                      <T>
+                        This request expired or was already used. Go back to the
+                        Ditto app and start again.
+                      </T>
+                    </Show>
                   }
                 >
                   <T>
-                    This request expired or was already used. Go back to the
-                    Ditto app and start again.
+                    Open this sign-in link in a browser or wallet app, not
+                    inside the Ditto app.
                   </T>
                 </Show>
               </p>

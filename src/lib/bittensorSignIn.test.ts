@@ -654,6 +654,10 @@ describe("native mobile approval helpers", () => {
       origin: "https://staging-app.heyditto.ai",
       apiBase: "https://be-5120-api.heyditto.ai",
     })
+    expect(bittensorApprovalTarget("https://br-42-api.heyditto.ai")).toEqual({
+      origin: "https://staging-app.heyditto.ai",
+      apiBase: "https://br-42-api.heyditto.ai",
+    })
     mocks.native = false
     expect(bittensorApprovalTarget("https://api.heyditto.ai")).toEqual({
       origin: window.location.origin,

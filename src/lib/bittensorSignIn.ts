@@ -492,11 +492,12 @@ export function bittensorApprovalTarget(apiBaseURL = getAPIBaseURL()): {
     if (pr) {
       return { origin: `https://pr-${pr[1]}-app.heyditto.ai` }
     }
-    const be = host.match(/^be-([1-9]\d*)-api\.heyditto\.ai$/)
-    if (be) {
+    const preview = host.match(/^(be|br)-([1-9]\d*)-api\.heyditto\.ai$/)
+    if (preview) {
+      const [, kind, number] = preview
       return {
         origin: STAGING_APP_ORIGIN,
-        apiBase: `https://be-${be[1]}-api.heyditto.ai`,
+        apiBase: `https://${kind}-${number}-api.heyditto.ai`,
       }
     }
     if (host === "staging-api.heyditto.ai") {

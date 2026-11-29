@@ -199,7 +199,9 @@ describe("BittensorApprove", () => {
     capMocks.native = true
     openPage(`c=${CHALLENGE.challengeId}&client=mobile`)
     expect(
-      await screen.findByText(/This request expired or was already used/)
+      await screen.findByText(
+        /Open this sign-in link in a browser or wallet app, not inside the Ditto app/
+      )
     ).toBeInTheDocument()
     expect(api.getBittensorChallenge).not.toHaveBeenCalled()
   })

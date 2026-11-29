@@ -503,7 +503,8 @@ describe("BittensorWalletFlow on native mobile", () => {
 
   it("opens the hosted approval URL in the external browser and clears storage on cancel", async () => {
     api.redeemBittensorChallenge.mockReturnValue(new Promise(() => {}))
-    render(() => <BittensorWalletFlow purpose="sign-in" />)
+    const onCancel = vi.fn()
+    render(() => <BittensorWalletFlow purpose="sign-in" onCancel={onCancel} />)
 
     fireEvent.input(screen.getByLabelText("Coldkey address"), {
       target: { value: ALICE },
@@ -521,6 +522,7 @@ describe("BittensorWalletFlow on native mobile", () => {
     fireEvent.click(screen.getByText("Cancel"))
     flush()
     expect(readPendingMobileApproval()).toBeNull()
+    expect(onCancel).toHaveBeenCalledOnce()
     expect(await screen.findByLabelText("Coldkey address")).toBeInTheDocument()
   })
 

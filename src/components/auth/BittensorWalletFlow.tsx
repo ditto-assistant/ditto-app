@@ -513,7 +513,7 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
               <p class="text-xs text-muted-foreground">
                 <T>
                   Paste your public coldkey address. You'll approve a one-time
-                  message in your wallet app or browser — Ditto never sees your
+                  message in your wallet app or browser. Ditto never sees your
                   keys.
                 </T>
               </p>
@@ -658,7 +658,10 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
                     type="button"
                     variant="outline"
                     class="h-11 w-full"
-                    onClick={back}
+                    onClick={() => {
+                      back()
+                      props.onCancel?.()
+                    }}
                   >
                     <T>Cancel</T>
                   </Button>
