@@ -1315,9 +1315,13 @@ export const FEED_FIXTURES: FeedFixture[] = [
           { action: "takeover" },
           {
             id: "ditto-c-qa-repeat",
-            viewUrl: "/api/v5/browser/sessions/ditto-c-qa-repeat/view/?ticket=2",
+            viewUrl:
+              "/api/v5/browser/sessions/ditto-c-qa-repeat/view/?ticket=2",
             mode: "desktop",
-            page: { title: "QA refreshed takeover", url: "https://x.com/login" },
+            page: {
+              title: "QA refreshed takeover",
+              url: "https://x.com/login",
+            },
           }
         ),
         { timestamp: "2026-10-30T13:05:00.000Z" }
@@ -1331,7 +1335,8 @@ export const FEED_FIXTURES: FeedFixture[] = [
           { action: "takeover" },
           {
             id: "ditto-c-qa-repeat",
-            viewUrl: "/api/v5/browser/sessions/ditto-c-qa-repeat/view/?ticket=1",
+            viewUrl:
+              "/api/v5/browser/sessions/ditto-c-qa-repeat/view/?ticket=1",
             mode: "desktop",
             page: { title: "QA first takeover", url: "https://x.com/login" },
           }

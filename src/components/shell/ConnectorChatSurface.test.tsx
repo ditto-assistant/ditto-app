@@ -3643,7 +3643,12 @@ describe("ConnectorChatSurface @mentions", () => {
 
     // Read-only / disabled composers never warm the roster either.
     mocks.connection.provider = "telegram"
-    mocks.connection.capabilities.canSend = false
+    mocks.connection.capabilities = {
+      canSend: false,
+      canSendTyping: true,
+      sendHint: "",
+      sendMode: "user",
+    }
     setActive(
       session({
         id: "external:telegram-readonly-1",

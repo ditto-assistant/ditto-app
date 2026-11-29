@@ -350,7 +350,9 @@ describe("sendLocalMessage for Discord vs non-Discord", () => {
 
 describe("Multi-account Discord session scoping and directory separation", () => {
   it("scopes session and message IDs per accountId while keeping legacy single-account IDs intact", () => {
-    expect(localSessionID("discord", "chan-1")).toBe("desktop-local:discord:chan-1")
+    expect(localSessionID("discord", "chan-1")).toBe(
+      "desktop-local:discord:chan-1"
+    )
     expect(localSessionID("discord", "chan-1", "acct-a")).toBe(
       "desktop-local:discord:acct:acct-a:chan-1"
     )
@@ -399,8 +401,16 @@ describe("Multi-account Discord session scoping and directory separation", () =>
       connectedLocalAccounts({
         connected: true,
         accounts: [
-          { accountId: "a1", connected: true, user: { id: "a1", displayName: "A1" } },
-          { accountId: "a2", connected: true, user: { id: "a2", displayName: "A2" } },
+          {
+            accountId: "a1",
+            connected: true,
+            user: { id: "a1", displayName: "A1" },
+          },
+          {
+            accountId: "a2",
+            connected: true,
+            user: { id: "a2", displayName: "A2" },
+          },
         ],
       }).map((a) => a.accountId)
     ).toEqual(["a1", "a2"])

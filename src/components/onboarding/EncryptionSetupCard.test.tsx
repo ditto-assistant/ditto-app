@@ -293,6 +293,7 @@ describe("EncryptionSetupCard (DITTO-2779)", () => {
     })
     encState.enableMutate.mockRejectedValueOnce(
       new ProblemDetailError({
+        type: "about:blank",
         status: 400,
         code: "bad_passphrase",
         title: "Bad passphrase",

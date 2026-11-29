@@ -46,6 +46,7 @@ const mocks = vi.hoisted(() => ({
   googleCustomParameters: vi.fn(),
   hasPendingGoogleRedirect: false,
   platform: {
+    isDesktopApp: false,
     isIOS: false,
     isMac: false,
     isMobile: false,
@@ -338,6 +339,7 @@ describe("Login", () => {
     mocks.googleCustomParameters.mockReset()
     mocks.hasPendingGoogleRedirect = false
     Object.assign(mocks.platform, {
+      isDesktopApp: false,
       isIOS: false,
       isMac: false,
       isMobile: false,

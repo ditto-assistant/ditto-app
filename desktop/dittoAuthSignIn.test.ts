@@ -20,14 +20,14 @@ describe("resolveDesktopAuthOrigin", () => {
       "https://pr-4394-auth.heyditto.ai"
     )
     expect(
-      resolveDesktopAuthOrigin(
-        "http://localhost:3000",
-        "http://127.0.0.1:4173"
-      )
+      resolveDesktopAuthOrigin("http://localhost:3000", "http://127.0.0.1:4173")
     ).toBe("http://127.0.0.1:4173")
     // Rejects untrusted override origins.
     expect(
-      resolveDesktopAuthOrigin("https://app.heyditto.ai", "https://evil.example")
+      resolveDesktopAuthOrigin(
+        "https://app.heyditto.ai",
+        "https://evil.example"
+      )
     ).toBe("https://auth.heyditto.ai")
   })
 })

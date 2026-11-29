@@ -387,7 +387,9 @@ describe("connected sends after code review", () => {
     before.focus()
     mount(envelope("outlook", "OUTLOOK_SEND_EMAIL"))
     await screen.findByText(/Outlook accepted this email/)
-    await new Promise((resolve) => setTimeout(resolve, 20))
+    await Promise.resolve()
+    await Promise.resolve()
+    flush()
     expect(document.activeElement).toBe(before)
     before.remove()
     cleanup()
@@ -487,7 +489,8 @@ describe("connected sends after review R2", () => {
     // its error are gone, not merely hidden while it loaded.
     await waitFor(() => expect(mocks.get.mock.calls.length).toBeGreaterThan(1))
     await waitFor(() => expect(sendButton()).toBeEnabled())
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    await Promise.resolve()
+    await Promise.resolve()
     flush()
     expect(
       screen.queryByText(/account this email sends from changed/)

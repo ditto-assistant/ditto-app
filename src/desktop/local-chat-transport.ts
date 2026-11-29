@@ -246,7 +246,11 @@ export function useLocalConnectorMessages(
         return
       if (explicitConvAccountId) {
         if (eventAccountId !== explicitConvAccountId) return
-      } else if (convAccountId && eventAccountId && eventAccountId !== convAccountId) {
+      } else if (
+        convAccountId &&
+        eventAccountId &&
+        eventAccountId !== convAccountId
+      ) {
         return
       }
       if (event.event === "message.created") {

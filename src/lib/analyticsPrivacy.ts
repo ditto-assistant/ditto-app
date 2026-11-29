@@ -207,6 +207,7 @@ export function sanitizeAnalyticsProps(
  */
 export const ANALYTICS_PATH_HEADS: ReadonlySet<string> = new Set([
   // FullApp routes
+  "account-export",
   "login",
   "signup",
   "auth",
@@ -257,6 +258,7 @@ export const ANALYTICS_PATH_HEADS: ReadonlySet<string> = new Set([
 const PATH_PARAM_SLOTS: Readonly<
   Record<string, { placeholder: string; keep?: ReadonlySet<string> }>
 > = {
+  "account-export": { placeholder: ":id" },
   r: { placeholder: ":code" },
   "apps/invite": { placeholder: ":token" },
   "apps/tryout": { placeholder: ":token" },
@@ -283,6 +285,7 @@ export const ANALYTICS_PATH_WORDS: ReadonlySet<string> = new Set([
   "about",
   "about-you",
   "account",
+  "account-export",
   "action",
   "agent",
   "agents",
@@ -295,6 +298,7 @@ export const ANALYTICS_PATH_WORDS: ReadonlySet<string> = new Set([
   "auth",
   "automations",
   "billing",
+  "bittensor",
   "callback",
   "claim",
   "claude",

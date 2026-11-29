@@ -800,8 +800,8 @@ describe("mock chat sidebar handler", () => {
     })
     expect(markedAll?.status).toBe(200)
     const countsAfterAll = handleMockChatSidebar(`${base}/counts`)
-    expect(
-      (countsAfterAll?.body as { unreadTotal: number }).unreadTotal
-    ).toBe(0)
+    expect((countsAfterAll?.body as { unreadTotal: number }).unreadTotal).toBe(
+      0
+    )
   })
 })

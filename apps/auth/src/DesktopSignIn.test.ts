@@ -17,13 +17,17 @@ describe("auth.heyditto.ai desktop sign-in params", () => {
 
   it("rejects invalid ports, short state, or bad pairing code", () => {
     expect(
-      safeReturnTo(`/desktop-sign-in?port=80&state=${"a".repeat(43)}&code=482910`)
+      safeReturnTo(
+        `/desktop-sign-in?port=80&state=${"a".repeat(43)}&code=482910`
+      )
     ).toBe("/")
     expect(
       safeReturnTo("/desktop-sign-in?port=54321&state=short&code=482910")
     ).toBe("/")
     expect(
-      safeReturnTo(`/desktop-sign-in?port=54321&state=${"a".repeat(43)}&code=abc`)
+      safeReturnTo(
+        `/desktop-sign-in?port=54321&state=${"a".repeat(43)}&code=abc`
+      )
     ).toBe("/")
   })
 })

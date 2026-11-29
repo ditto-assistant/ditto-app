@@ -115,7 +115,9 @@ vi.mock("@/hooks/useThreads", () => ({
     updateThread: mockUpdateThread,
     editingSession: () => mockEditingSession,
     setEditingSession: mockSetEditingSession,
+    activeThreadId: () => "main",
     setActiveThreadId: mockSetActiveThreadId,
+    sessions: () => [],
   }),
 }))
 
