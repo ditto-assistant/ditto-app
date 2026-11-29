@@ -5969,6 +5969,60 @@ describe("SendMessage", () => {
         }
       })
 
+      it("counts the top safe-area inset against the picker's room", () => {
+        const { deck, trigger } = renderChip()
+        const body = deck.closest(".composer-form-body") as HTMLElement
+        const rect = vi
+          .spyOn(body, "getBoundingClientRect")
+          .mockReturnValue({ top: 220 } as DOMRect)
+        const realStyle = window.getComputedStyle
+        const style = vi
+          .spyOn(window, "getComputedStyle")
+          .mockImplementation((element, pseudo) =>
+            element.hasAttribute("data-safe-area-probe")
+              ? ({ paddingTop: "59px" } as CSSStyleDeclaration)
+              : realStyle(element, pseudo)
+          )
+        try {
+          fireEvent.click(trigger)
+          flush()
+          // 220px of room less a 59px notch is under the 200px it needs.
+          expect(body).toHaveAttribute("data-picker-cramped", "true")
+        } finally {
+          style.mockRestore()
+          rect.mockRestore()
+        }
+      })
+
+      it("drops only the click of the tap that opened the picker", () => {
+        const { deck, trigger } = renderChip()
+        const other = document.createElement("button")
+        const onOther = vi.fn()
+        other.addEventListener("click", onOther)
+        document.body.append(other)
+        try {
+          const tap = {
+            button: 0,
+            pointerId: 21,
+            pointerType: "touch",
+            clientX: 100,
+            clientY: 700,
+          }
+          fireEvent.pointerDown(trigger, tap)
+          fireEvent.pointerUp(trigger, tap)
+          flush()
+          expect(deck).toHaveAttribute("data-layout", "picker")
+          // The tap sent no click of its own; the next one, elsewhere, lands.
+          fireEvent.click(other, { clientX: 300, clientY: 200 })
+          expect(onOther).toHaveBeenCalledOnce()
+          // A click at the tap's own point is the tap's trailing click.
+          fireEvent.click(other, { clientX: 101, clientY: 699 })
+          expect(onOther).toHaveBeenCalledOnce()
+        } finally {
+          other.remove()
+        }
+      })
+
       it("returns focus to whatever opened the picker with the hotkey", async () => {
         mockMessage[1]("Keep this draft")
         const { textarea, deck } = renderChip()

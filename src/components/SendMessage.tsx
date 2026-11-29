@@ -715,17 +715,40 @@ const ENQUEUE_ACK_TIMEOUT_MS = 10_000
 const MIN_MOBILE_PICKER_ROOM_PX = 200
 
 // Drops the click a touch tap sends after its pointerup, when the pointerup
-// already acted and moved something new under the finger.
-function swallowNextClick(windowMs = 400): void {
+// already acted and moved something new under the finger. Only a click at
+// that tap's point counts, so a tap that sends no click cannot cost the next,
+// unrelated one.
+function swallowTapClick(
+  tap: { clientX: number; clientY: number },
+  windowMs = 400
+): void {
   const stop = (event: MouseEvent) => {
+    if (
+      Math.abs(event.clientX - tap.clientX) > 10 ||
+      Math.abs(event.clientY - tap.clientY) > 10
+    )
+      return
     event.preventDefault()
     event.stopPropagation()
+    remove()
   }
-  document.addEventListener("click", stop, { capture: true, once: true })
-  setTimeout(
-    () => document.removeEventListener("click", stop, { capture: true }),
-    windowMs
-  )
+  const remove = () =>
+    document.removeEventListener("click", stop, { capture: true })
+  document.addEventListener("click", stop, { capture: true })
+  setTimeout(remove, windowMs)
+}
+
+// The resolved env(safe-area-inset-top), which CSS custom properties cannot
+// resolve for script.
+function readSafeAreaTopPx(): number {
+  const probe = document.createElement("div")
+  probe.setAttribute("data-safe-area-probe", "")
+  probe.style.cssText =
+    "position:fixed;visibility:hidden;pointer-events:none;padding-top:env(safe-area-inset-top, 0px)"
+  document.body.append(probe)
+  const inset = Number.parseFloat(getComputedStyle(probe).paddingTop) || 0
+  probe.remove()
+  return inset
 }
 
 const MEMORY_RECALL_STORAGE_KEY = "ditto-memory-recall"
@@ -2054,6 +2077,10 @@ export default function SendMessage(props: SendMessageProps) {
   const [composerPickerSpace, setComposerPickerSpace] = createSignal<
     number | undefined
   >()
+  // Too little room for the picker's title and search, after the top
+  // safe-area inset the CSS also keeps clear.
+  const [isComposerPickerCramped, setIsComposerPickerCramped] =
+    createSignal(false)
   let mobileModelPickerRef: HTMLDivElement | undefined
   createEffect(
     () => isMobileModelPickerOpen(),
@@ -2068,9 +2095,12 @@ export default function SendMessage(props: SendMessageProps) {
         const space =
           body.getBoundingClientRect().top -
           (window.visualViewport?.offsetTop ?? 0)
-        updateModelDrawerLayout(() =>
+        const cramped =
+          space - readSafeAreaTopPx() < MIN_MOBILE_PICKER_ROOM_PX
+        updateModelDrawerLayout(() => {
           setComposerPickerSpace(Math.max(0, Math.round(space)))
-        )
+          setIsComposerPickerCramped(cramped)
+        })
       }
       updateViewport()
       const resizeObserver =
@@ -9044,8 +9074,7 @@ export default function SendMessage(props: SendMessageProps) {
           // A tall draft on a short screen leaves too little room above the
           // card for the picker's title and search, so it covers the card.
           data-picker-cramped={
-            isMobileModelPickerOpen() &&
-            (composerPickerSpace() ?? Infinity) < MIN_MOBILE_PICKER_ROOM_PX
+            isMobileModelPickerOpen() && isComposerPickerCramped()
               ? "true"
               : undefined
           }
@@ -9896,7 +9925,7 @@ export default function SendMessage(props: SendMessageProps) {
                               // the picker opens over the card (a cramped
                               // screen) that click would land inside it.
                               if (!isMobileModelPickerOpen())
-                                swallowNextClick()
+                                swallowTapClick(event)
                               toggleModelDrawer()
                             }
                           }}
