@@ -218,7 +218,7 @@ export function useChatAgentAllThreads(
       kg(),
     ],
     url: () =>
-      `/api/v5/chat-agents/${encodeURIComponent(agentId())}/threads?status=all&thread_kind=normal${kg() ? `&kg=${encodeURIComponent(kg())}` : ""}`,
+      `/api/v5/chat-agents/${encodeURIComponent(agentId())}/threads?status=all&thread_kind=normal&limit=500${kg() ? `&kg=${encodeURIComponent(kg())}` : ""}`,
     schema: ChatAgentThreadsResponseSchema,
     enabled: () => enabled() && agentId().length > 0,
     staleTime: 60 * 1000,

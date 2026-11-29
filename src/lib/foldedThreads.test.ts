@@ -80,6 +80,12 @@ describe("isFoldedChat", () => {
     expect(isFoldedChat(session({ threadKind: "main" }))).toBe(false)
     expect(isFoldedChat(session({ type: "external" }))).toBe(false)
     expect(isFoldedChat(session({ visibility: "private" }))).toBe(false)
+    // Unrecognized visibility values fail closed as private, while absent/space remain eligible.
+    expect(session({ visibility: "secret_dm" }).visibility).toBe("private")
+    expect(isFoldedChat(session({ visibility: "secret_dm" }))).toBe(false)
+    expect(session({ visibility: "space" }).visibility).toBe("space")
+    expect(isFoldedChat(session({ visibility: "space" }))).toBe(true)
+    expect(session({}).visibility).toBeUndefined()
     expect(
       isFoldedChat(session({ metadata: { kind: "inference_endpoint" } }))
     ).toBe(false)

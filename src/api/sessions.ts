@@ -188,7 +188,9 @@ const SessionBaseSchema = z.object({
   threadKind: ThreadKindSchema.optional().catch(undefined),
   // Space threads default to 'space'; per-member student/private threads are
   // 'private' and must never fold into the shared main chat (DITTO-3146).
-  visibility: z.enum(["space", "private"]).optional().catch(undefined),
+  // Fail closed on unrecognized non-absent values so future private visibility
+  // variants cannot bypass folded-chat exclusions.
+  visibility: z.enum(["space", "private"]).catch("private").optional(),
   // Canonical v3 metadata carries the resolved Space for alias validation.
   kgID: z.string().optional(),
   // Connected chats only: whether the chat saves to Ditto memories, which is
