@@ -54,6 +54,14 @@ export const capabilitiesBridge = {
   omnisynthRelayLink: (uid: string, token: string, apiBase: string) =>
     call("omnisynth.link", uid, token, apiBase),
   omnisynthRelayUnlink: (uid: string) => call("omnisynth.unlink", uid),
+  obsidianStatus: (uid: string) => call("obsidian.status", uid),
+  obsidianSetEnabled: (uid: string, enabled: boolean, mode?: "auto" | "cli" | "filesystem") =>
+    call("obsidian.set-enabled", uid, enabled, mode),
+  obsidianInstallCli: (uid: string) => call("obsidian.install-cli", uid),
+  obsidianChooseVault: (uid: string) => call("obsidian.choose-vault", uid),
+  obsidianRemoveVault: (uid: string, vaultId: string) => call("obsidian.remove-vault", uid, vaultId),
+  obsidianRelayLink: (uid: string, token: string, apiBase: string) => call("obsidian.link", uid, token, apiBase),
+  obsidianRelayUnlink: (uid: string) => call("obsidian.unlink", uid),
   localChatEnv: (uid: string) => call("localChat.env", uid),
   localChatHistory: (uid: string, sessionId?: string) =>
     call("localChat.history", uid, sessionId),

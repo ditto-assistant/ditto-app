@@ -120,6 +120,28 @@ export interface DesktopLocalChatHistory {
   messages: DesktopLocalChatMessage[]
 }
 
+export interface DesktopObsidianVault {
+  id: string
+  name: string
+  path: string
+  open: boolean
+  source: "obsidian" | "custom"
+}
+
+export interface DesktopObsidianStatus {
+  appInstalled: boolean
+  cliInstalled: boolean
+  cliPath: string
+  bundledCliPath: string
+  canInstallCli: boolean
+  headlessCliInstalled: boolean
+  headlessCliPath: string
+  enabled: boolean
+  mode: "auto" | "cli" | "filesystem"
+  vaults: DesktopObsidianVault[]
+  cloudConnected: boolean
+}
+
 export type DesktopCapabilityEvent =
   | {
       scope: "omnisynth"
@@ -127,6 +149,16 @@ export type DesktopCapabilityEvent =
       connected?: boolean
       leaseID?: string
       enabled?: boolean
+    }
+  | {
+      scope: "obsidian"
+      type: "access" | "relay" | "cli" | "vaults"
+      connected?: boolean
+      leaseID?: string
+      enabled?: boolean
+      installed?: boolean
+      cliPath?: string
+      message?: string
     }
   | { scope: "memory"; type: "progress" | "done"; message?: string }
   | {
@@ -267,5 +299,12 @@ export interface DesktopCapabilitiesBridge {
     apiBase: string
   ): Call<{ leaseID: string; connected: boolean }>
   omnisynthRelayUnlink?(uid: string): Call<unknown>
+  obsidianStatus?(uid: string): Call<DesktopObsidianStatus>
+  obsidianSetEnabled?(uid: string, enabled: boolean, mode?: "auto" | "cli" | "filesystem"): Call<boolean>
+  obsidianInstallCli?(uid: string): Call<{ installed: boolean; cliPath: string; message: string }>
+  obsidianChooseVault?(uid: string): Call<boolean | null>
+  obsidianRemoveVault?(uid: string, vaultId: string): Call<boolean>
+  obsidianRelayLink?(uid: string, token: string, apiBase: string): Call<{ leaseID: string; connected: boolean }>
+  obsidianRelayUnlink?(uid: string): Call<unknown>
   onEvent(callback: (event: DesktopCapabilityEvent) => void): () => void
 }

@@ -17,6 +17,8 @@ const { EngineMaintenance } = require("./src/maintenance.cjs")
 const { DesktopTerminal } = require("./src/terminal.cjs")
 const { OmniSynth } = require("./src/omnisynth.cjs")
 const { OmniSynthRelay } = require("./src/omnisynth-relay.cjs")
+const { LocalObsidian } = require("./src/obsidian-cli.cjs")
+const { ObsidianRelay } = require("./src/obsidian-relay.cjs")
 const { detectLocalEnvironment } = require("./src/local-env.cjs")
 const {
   LocalChatController,
@@ -255,6 +257,7 @@ class CapabilityRuntime {
   // data stays in its own directory for when that account returns.
   deactivate(context) {
     context.omnisynthRelay?.stop()
+    context.obsidianRelay?.stop()
     if (this.task?.context === context) {
       this.task.cancelled = true
       cancelLocalTask(this.task.child)
@@ -304,6 +307,10 @@ class CapabilityRuntime {
       if (method === "omnisynth.unlink") {
         if (this.active?.key === accountKey(uid))
           this.active.omnisynthRelay?.stop()
+        return true
+      }
+      if (method === "obsidian.unlink") {
+        if (this.active?.key === accountKey(uid)) this.active.obsidianRelay?.stop()
         return true
       }
       return this.perform(method, this.account(uid), ...args)
@@ -539,6 +546,74 @@ class CapabilityRuntime {
         )
           throw new Error("Turn on OmniSynth access first.")
         return this.omnisynth.launch()
+      case "obsidian.status": {
+        this.localObsidian ||= new LocalObsidian()
+        const customVaults = this.setting(context, "obsidianCustomVaults", [])
+        const mode = this.setting(context, "obsidianMode", "auto")
+        return {
+          ...this.localObsidian.detect(),
+          enabled: this.setting(context, "obsidianLocalAccess", false) === true,
+          mode,
+          vaults: this.localObsidian.listVaults(customVaults).map(({ id, name, path: vPath, open, source }) => ({
+            id,
+            name,
+            path: vPath,
+            open,
+            source,
+          })),
+          cloudConnected: Boolean(context.obsidianRelay?.status().connected),
+        }
+      }
+      case "obsidian.set-enabled": {
+        if (typeof args[0] !== "boolean") throw new Error("Choose whether chat agents may access local Obsidian vaults.")
+        store.get().setSetting("obsidianLocalAccess", args[0])
+        if (args[1] === "auto" || args[1] === "cli" || args[1] === "filesystem") {
+          store.get().setSetting("obsidianMode", args[1])
+        }
+        if (!args[0]) context.obsidianRelay?.stop()
+        this.emit({ scope: "obsidian", type: "access", enabled: args[0] })
+        return args[0]
+      }
+      case "obsidian.install-cli": {
+        this.localObsidian ||= new LocalObsidian()
+        const result = await this.localObsidian.installCli()
+        this.emit({ scope: "obsidian", type: "cli", ...result })
+        return result
+      }
+      case "obsidian.add-vault": {
+        const folder = typeof args[0] === "string" ? path.resolve(args[0]) : ""
+        if (!folder || !fs.existsSync(folder)) throw new Error("Selected vault folder does not exist.")
+        const existing = this.setting(context, "obsidianCustomVaults", [])
+        if (!existing.some((v) => v.path === folder)) {
+          const next = [...existing, { id: randomUUID(), name: path.basename(folder), path: folder }].slice(0, MAX_ROOTS)
+          store.get().setSetting("obsidianCustomVaults", next)
+        }
+        this.emit({ scope: "obsidian", type: "vaults" })
+        return true
+      }
+      case "obsidian.remove-vault": {
+        const vaultId = typeof args[0] === "string" ? args[0] : ""
+        const existing = this.setting(context, "obsidianCustomVaults", [])
+        const next = existing.filter((v) => v.id !== vaultId)
+        store.get().setSetting("obsidianCustomVaults", next)
+        this.emit({ scope: "obsidian", type: "vaults" })
+        return true
+      }
+      case "obsidian.link": {
+        this.localObsidian ||= new LocalObsidian()
+        context.obsidianRelay ||= new ObsidianRelay({
+          obsidian: this.localObsidian,
+          enabled: () => !this.closing && this.active === context && this.setting(context, "obsidianLocalAccess", false) === true,
+          getConfig: () => ({
+            customVaults: this.setting(context, "obsidianCustomVaults", []),
+            mode: this.setting(context, "obsidianMode", "auto"),
+          }),
+          onChange: (status) => {
+            if (this.active === context) this.emit({ scope: "obsidian", type: "relay", ...status })
+          },
+        })
+        return context.obsidianRelay.link(context.uid, args[0], args[1])
+      }
       case "localChat.env":
         return detectLocalEnvironment({
           harnessAvailable: Boolean(
@@ -738,7 +813,10 @@ class CapabilityRuntime {
   close() {
     if (this.closed) return this.closed
     this.closing = true
-    for (const context of this.accounts.values()) context.omnisynthRelay?.stop()
+    for (const context of this.accounts.values()) {
+      context.omnisynthRelay?.stop()
+      context.obsidianRelay?.stop()
+    }
     if (this.task?.child) cancelLocalTask(this.task.child)
     this.terminal.closeAll()
     this.closed = Promise.allSettled([

@@ -40,6 +40,7 @@ import {
   desktopMusicLease,
   withDesktopMusicMetadata,
 } from "@/desktop/desktopMusicTools"
+import { withDesktopObsidianMetadata } from "@/desktop/desktopObsidianTools"
 
 export const CHAT_SOCKET_SUBPROTOCOL = "ditto-agent-chat"
 
@@ -558,7 +559,11 @@ function musicCommand(
     value && typeof value === "object" && !Array.isArray(value)
       ? (value as Record<string, unknown>)
       : undefined
-  const current = withDesktopMusicMetadata(metadata, getAPIBaseURL(), userID)
+  const current = withDesktopObsidianMetadata(
+    withDesktopMusicMetadata(metadata, getAPIBaseURL(), userID),
+    getAPIBaseURL(),
+    userID
+  )
   return {
     ...command,
     payload: {
@@ -1652,8 +1657,12 @@ export function createChatSocketClient(
         topic,
         clientMessageID: input.clientMessageID,
         content: input.content,
-        metadata: withDesktopMusicMetadata(
-          input.metadata,
+        metadata: withDesktopObsidianMetadata(
+          withDesktopMusicMetadata(
+            input.metadata,
+            getAPIBaseURL(),
+            options.userID
+          ),
           getAPIBaseURL(),
           options.userID
         ),
@@ -1914,7 +1923,10 @@ export function enqueueChatMessageREST(
       method: "POST",
       body: {
         ...input,
-        metadata: withDesktopMusicMetadata(input.metadata, getAPIBaseURL()),
+        metadata: withDesktopObsidianMetadata(
+          withDesktopMusicMetadata(input.metadata, getAPIBaseURL()),
+          getAPIBaseURL()
+        ),
       },
     }
   )

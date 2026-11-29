@@ -58,6 +58,15 @@ import {
   SettingsPage,
 } from "@/components/shell/SettingsPrimitives"
 import { GitHubLinkedAccounts } from "@/components/modals/Settings/GitHubLinkedAccounts"
+import {
+  ObsidianAppDialog,
+  ObsidianGlyph,
+} from "@/components/modals/Settings/ObsidianAppDialog"
+import {
+  listObsidianConnections,
+  type ObsidianConnection,
+} from "@/api/obsidian"
+import { FLAG_OBSIDIAN } from "@/api/features"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
@@ -177,6 +186,28 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   )
   const googleAccounts = (): GoogleAccount[] => retainedGoogleAccounts
   const workspace = useGoogleWorkspaceBundle()
+  const obsidianEnabled = useFeature(FLAG_OBSIDIAN)
+  const [obsidianConnections, setObsidianConnections] = createSignal<
+    ObsidianConnection[]
+  >([])
+  const [obsidianLoading, setObsidianLoading] = createSignal(false)
+  const refreshObsidianConnections = async () => {
+    if (!obsidianEnabled()) {
+      setObsidianConnections([])
+      return
+    }
+    setObsidianLoading(true)
+    try {
+      const res = await listObsidianConnections()
+      if (res.ok) setObsidianConnections(res.ok)
+    } finally {
+      setObsidianLoading(false)
+    }
+  }
+  createEffect(obsidianEnabled, (enabled) => {
+    if (enabled) void refreshObsidianConnections()
+    else setObsidianConnections([])
+  })
   const workspaceStatus = (): SettingsAppStatus => {
     if (workspace.summary().needsAttention) return "attention"
     return isGoogleWorkspaceConnected(workspace.summary())
@@ -373,6 +404,35 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         status: googleStatus.isError ? "attention" : "connected",
         onManage: () => setOpenAppId(GOOGLE_APP_ID),
       })
+    if (obsidianEnabled()) {
+      const conns = obsidianConnections()
+      const hasError = conns.some(
+        (c) => c.status === "error" || c.status === "needs_reauth"
+      )
+      apps.push({
+        slug: "obsidian",
+        name: "Obsidian",
+        description:
+          conns.length > 0
+            ? t(msg("{{count}} cloud vault(s) connected"), {
+                count: String(conns.length),
+              })
+            : t(
+                msg(
+                  "Headless Sync cloud vaults and local Ditto Desktop Obsidian CLI."
+                )
+              ),
+        categories: ["Productivity"],
+        icon: <ObsidianGlyph />,
+        connected: conns.length > 0,
+        status: hasError
+          ? "attention"
+          : conns.length > 0
+            ? "connected"
+            : "available",
+        onManage: () => setOpenAppId("obsidian"),
+      })
+    }
     apps.push(...officialMcp.apps())
     return apps
   })
@@ -557,6 +617,18 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
             : undefined
         }
       />
+
+      <Show when={obsidianEnabled()}>
+        <ObsidianAppDialog
+          open={openAppId() === "obsidian"}
+          onOpenChange={(open) => {
+            if (!open) setOpenAppId(null)
+          }}
+          connections={obsidianConnections()}
+          loading={obsidianLoading()}
+          onRefresh={refreshObsidianConnections}
+        />
+      </Show>
 
       <SettingsAppDialog
         open={openAppId() === GOOGLE_APP_ID}
