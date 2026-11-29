@@ -108,13 +108,20 @@ export default function GroupChatSurface(props: {
     () => agents().find((a) => a.role === "lead")?.participantId ?? ""
   )
 
+  // Derive primitive topic string so summary query refetches with identical
+  // (threadUserId, id) do not churn WebSocket subscribe/unsubscribe frames.
+  const subscribeTopic = createMemo(() => {
+    const gc = groupChat()
+    return gc ? threadTopic(gc.threadUserId, gc.id) : ""
+  })
+
   // Subscribe to the group chat's thread topic for live streaming & messages.
   createEffect(
     () => {
-      const gc = groupChat()
+      const topic = subscribeTopic()
       const client = chatSocket.client()
-      if (!gc || !client) return null
-      return { topic: threadTopic(gc.threadUserId, gc.id), client }
+      if (!topic || !client) return null
+      return { topic, client }
     },
     (target) => {
       if (!target) return

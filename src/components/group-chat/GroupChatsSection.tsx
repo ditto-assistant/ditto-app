@@ -12,11 +12,10 @@ import CreateGroupChatDialog from "./CreateGroupChatDialog"
 import "./GroupChatSurface.css"
 
 function groupChatSubtitle(gc: GroupChatSummary): string {
-  if (gc.lastMessage?.content) {
-    const prefix = gc.lastMessage.authorName
-      ? `${gc.lastMessage.authorName}: `
-      : ""
-    return `${prefix}${gc.lastMessage.content}`
+  const last = gc.lastMessage
+  if (last?.content) {
+    const prefix = last.authorName ? `${last.authorName}: ` : ""
+    return `${prefix}${last.content}`
   }
   const agentNames = gc.participants
     .filter((p) => p.participantType === "agent")

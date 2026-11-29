@@ -89,8 +89,8 @@ export function usePostGroupChatMessage(threadId: Accessor<string>) {
   return useMutation(() => ({
     mutationFn: (input: PostGroupChatMessageInput) =>
       postGroupChatMessage(threadId(), input),
-    onSuccess: () => {
-      const id = threadId()
+    onSuccess: (res) => {
+      const id = res.message.threadId || threadId()
       void queryClient.invalidateQueries({
         queryKey: [GROUP_CHAT_MESSAGES_QUERY_KEY, id],
       })
@@ -104,8 +104,8 @@ export function useAddGroupChatParticipant(threadId: Accessor<string>) {
   return useMutation(() => ({
     mutationFn: (input: AddGroupChatParticipantInput) =>
       addGroupChatParticipant(threadId(), input),
-    onSuccess: () => {
-      const id = threadId()
+    onSuccess: (res) => {
+      const id = res.id || threadId()
       void queryClient.invalidateQueries({
         queryKey: [GROUP_CHAT_QUERY_KEY, id],
       })
@@ -126,8 +126,8 @@ export function useRemoveGroupChatParticipant(threadId: Accessor<string>) {
         args.participantType,
         args.participantId
       ),
-    onSuccess: () => {
-      const id = threadId()
+    onSuccess: (res) => {
+      const id = res.id || threadId()
       void queryClient.invalidateQueries({
         queryKey: [GROUP_CHAT_QUERY_KEY, id],
       })

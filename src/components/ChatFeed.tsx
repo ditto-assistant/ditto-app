@@ -59,6 +59,7 @@ import { latestQueryData, queryData } from "@/lib/queryData"
 import {
   activeGroupChatId,
   clearActiveGroupChat,
+  clearGroupChatStreams,
 } from "@/lib/groupChatState"
 import "./ChatFeed.css"
 import {
@@ -383,6 +384,26 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       if (!enabled && activeGroupChatId()) clearActiveGroupChat()
     }
   )
+  // Scope active group-chat selection and ephemeral streams to the signed-in user.
+  let lastGroupChatUid: string | undefined
+  createEffect(
+    () => authUser()?.uid ?? "",
+    (uid) => {
+      if (lastGroupChatUid !== undefined && lastGroupChatUid !== uid) {
+        clearActiveGroupChat()
+        clearGroupChatStreams()
+      }
+      lastGroupChatUid = uid
+    }
+  )
+  // Mirror mountedConnectorSession so a non-keyed <Match> teardown never
+  // reads null when clearActiveGroupChat() closes the surface.
+  let lastGroupChatId: string | null = null
+  const mountedGroupChatId = createMemo(() => {
+    const id = activeGroupChatId()
+    if (id) lastGroupChatId = id
+    return lastGroupChatId ?? ""
+  })
   // Conversation → workflow ships behind flags; with one off, its part of the
   // chat is simply not there (useFeature reads the cache and fails closed, so
   // it can never suspend the shell).
@@ -544,6 +565,8 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       !!pendingAgentThread(),
       codeStartViewActive(authUser()?.uid ?? "", activeGraph().kgID)
     ) &&
+    // Group chats bring their own attributed multi-agent composer.
+    !(activeGroupChatId() && groupChatsEnabled()) &&
     // The native connector chat surface brings its own platform composer;
     // the Ditto composer would send to the Ditto agent, not the platform.
     (!connectorChatSession() || !!connectorDittoSession()) &&
@@ -1897,7 +1920,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
           <Match when={activeGroupChatId() && groupChatsEnabled()}>
             <Loading fallback={<ConnectorChatSkeleton />}>
               <GroupChatSurface
-                threadId={activeGroupChatId()!}
+                threadId={mountedGroupChatId()}
                 onClose={clearActiveGroupChat}
               />
             </Loading>

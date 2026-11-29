@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { GroupChatMessage, GroupChatSummary } from "@/api/groupChats"
 import {
@@ -8,6 +9,7 @@ import {
   clearGroupChatStreams,
   GROUP_CHAT_MESSAGES_QUERY_KEY,
   GROUP_CHAT_QUERY_KEY,
+  groupChatStreamsFor,
 } from "@/lib/groupChatState"
 import { setTestFlags } from "@/test/featureFlags"
 
@@ -303,5 +305,73 @@ describe("GroupChatSurface", () => {
       "group:gc-1",
     ])
     expect(cached?.items.map((m) => m.id)).toEqual(["m-1", "m-2", "m-3", "m-4"])
+  })
+
+  it("expires orphaned group streams automatically without requiring another event", () => {
+    vi.useFakeTimers()
+    try {
+      const queryClient = new QueryClient()
+      applyGroupChatRealtimeEvent(
+        {
+          type: "group.stream.start",
+          topic: "thread:user-alice\x00group:gc-1",
+          eventID: "10",
+          id: "",
+          clientMessageID: "",
+          threadID: "group:gc-1",
+          agentID: "group:gc-1",
+          chatAgentID: "ag-researcher",
+          agentTitle: "Researcher",
+          streamID: "stream-orphan",
+          content: "",
+        } as never,
+        queryClient
+      )
+      flush()
+      expect(groupChatStreamsFor("group:gc-1")).toHaveLength(1)
+
+      vi.advanceTimersByTime(2 * 60 * 1000 + 10)
+      flush()
+      expect(groupChatStreamsFor("group:gc-1")).toHaveLength(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("ignores mismatched event.threadID cache writes and falls back to invalidation", () => {
+    const queryClient = new QueryClient()
+    queryClient.setQueryData([GROUP_CHAT_MESSAGES_QUERY_KEY, "group:gc-1"], {
+      items: sampleMessages,
+    })
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+
+    const spoofedMsg: GroupChatMessage = {
+      ...sampleMessages[2]!,
+      id: "m-spoof",
+      threadId: "group:gc-1",
+      content: "Should not append when event.threadID disagrees",
+    }
+    applyGroupChatRealtimeEvent(
+      {
+        type: "group.message",
+        topic: "thread:user-alice\x00group:gc-other",
+        eventID: "11",
+        id: "m-spoof",
+        clientMessageID: "",
+        threadID: "group:gc-other",
+        agentID: "group:gc-other",
+        data: spoofedMsg,
+      } as never,
+      queryClient
+    )
+
+    const cached = queryClient.getQueryData<{ items: GroupChatMessage[] }>([
+      GROUP_CHAT_MESSAGES_QUERY_KEY,
+      "group:gc-1",
+    ])
+    expect(cached?.items.map((m) => m.id)).toEqual(["m-1", "m-2", "m-3"])
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: [GROUP_CHAT_MESSAGES_QUERY_KEY, "group:gc-other"],
+    })
   })
 })

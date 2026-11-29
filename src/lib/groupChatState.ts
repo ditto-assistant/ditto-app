@@ -20,6 +20,47 @@ export interface GroupChatActiveStream {
 }
 
 const STREAM_STALE_MS = 2 * 60 * 1000
+const streamExpiryTimers = new Map<string, ReturnType<typeof setTimeout>>()
+
+function streamTimerKey(threadId: string, streamId: string): string {
+  return `${threadId}\x00${streamId}`
+}
+
+function clearStreamExpiryTimer(threadId: string, streamId: string): void {
+  const key = streamTimerKey(threadId, streamId)
+  const timer = streamExpiryTimers.get(key)
+  if (timer !== undefined) {
+    clearTimeout(timer)
+    streamExpiryTimers.delete(key)
+  }
+}
+
+function removeGroupChatStream(threadId: string, streamId: string): void {
+  clearStreamExpiryTimer(threadId, streamId)
+  setGroupChatStreams((prev) => {
+    const threadStreams = prev[threadId]
+    if (!threadStreams || !threadStreams[streamId]) return prev
+    const remaining = { ...threadStreams }
+    delete remaining[streamId]
+    const next = { ...prev }
+    if (Object.keys(remaining).length === 0) {
+      delete next[threadId]
+    } else {
+      next[threadId] = remaining
+    }
+    return next
+  })
+}
+
+function scheduleStreamExpiry(threadId: string, streamId: string): void {
+  clearStreamExpiryTimer(threadId, streamId)
+  const key = streamTimerKey(threadId, streamId)
+  const timer = setTimeout(() => {
+    streamExpiryTimers.delete(key)
+    removeGroupChatStream(threadId, streamId)
+  }, STREAM_STALE_MS)
+  streamExpiryTimers.set(key, timer)
+}
 
 const [activeGroupChatId, setActiveGroupChatIdSignal] = createSignal<
   string | null
@@ -48,8 +89,19 @@ export function groupChatStreamsFor(threadId: string): GroupChatActiveStream[] {
 
 export function clearGroupChatStreams(threadId?: string): void {
   if (!threadId) {
+    for (const timer of streamExpiryTimers.values()) {
+      clearTimeout(timer)
+    }
+    streamExpiryTimers.clear()
     setGroupChatStreams({})
     return
+  }
+  const prefix = `${threadId}\x00`
+  for (const [key, timer] of streamExpiryTimers.entries()) {
+    if (key.startsWith(prefix)) {
+      clearTimeout(timer)
+      streamExpiryTimers.delete(key)
+    }
   }
   setGroupChatStreams((prev) => {
     if (!prev[threadId]) return prev
@@ -110,7 +162,10 @@ export function applyGroupChatRealtimeEvent(
 
   if (event.type === "group.message") {
     const parsed = GroupChatMessageSchema.safeParse(event.data)
-    if (parsed.success) {
+    if (
+      parsed.success &&
+      (!event.threadID || event.threadID === parsed.data.threadId)
+    ) {
       const msg = parsed.data
       appendMessageToCache(queryClient, msg)
       // Remove the matching live stream now that the durable message landed.
@@ -126,6 +181,7 @@ export function applyGroupChatRealtimeEvent(
               ? sid === targetStreamId
               : !!msg.authorAgentId && stream.agentId === msg.authorAgentId
             if (matches) {
+              clearStreamExpiryTimer(msg.threadId, sid)
               changed = true
             } else {
               remaining[sid] = stream
@@ -158,6 +214,7 @@ export function applyGroupChatRealtimeEvent(
     const streamId = event.streamID || event.chatAgentID || ""
     if (!threadId || !streamId) return true
     const now = Date.now()
+    scheduleStreamExpiry(threadId, streamId)
     setGroupChatStreams((prev) => ({
       ...prev,
       [threadId]: {
@@ -180,6 +237,7 @@ export function applyGroupChatRealtimeEvent(
     const delta = event.content || ""
     if (!threadId || !streamId || !delta) return true
     const now = Date.now()
+    scheduleStreamExpiry(threadId, streamId)
     setGroupChatStreams((prev) => {
       const threadStreams = prev[threadId] ?? {}
       const existing = threadStreams[streamId] ?? {
@@ -208,19 +266,7 @@ export function applyGroupChatRealtimeEvent(
   if (event.type === "group.stream.done") {
     const streamId = event.streamID || event.chatAgentID || ""
     if (!threadId || !streamId) return true
-    setGroupChatStreams((prev) => {
-      const threadStreams = prev[threadId]
-      if (!threadStreams || !threadStreams[streamId]) return prev
-      const remaining = { ...threadStreams }
-      delete remaining[streamId]
-      const next = { ...prev }
-      if (Object.keys(remaining).length === 0) {
-        delete next[threadId]
-      } else {
-        next[threadId] = remaining
-      }
-      return next
-    })
+    removeGroupChatStream(threadId, streamId)
     return true
   }
 
