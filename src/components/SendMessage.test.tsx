@@ -5949,6 +5949,28 @@ describe("SendMessage", () => {
         }
       )
 
+      it("returns focus to whatever opened the picker with the hotkey", async () => {
+        mockMessage[1]("Keep this draft")
+        const { textarea, deck } = renderChip()
+        const other = document.createElement("button")
+        other.textContent = "Elsewhere"
+        document.body.append(other)
+        try {
+          other.focus()
+          const shortcutCall = mockCreateHotkey.mock.calls.find((call) =>
+            matchesMockHotkey(call, { key: "M", alt: true })
+          ) as [string, () => void] | undefined
+          shortcutCall?.[1]()
+          flush()
+          expect(deck).toHaveAttribute("data-layout", "picker")
+          fireEvent.keyDown(document, { key: "Escape" })
+          await waitFor(() => expect(other).toHaveFocus())
+          expect(textarea).toHaveValue("Keep this draft")
+        } finally {
+          other.remove()
+        }
+      })
+
       it("closes the picker with Escape, a second tap or an outside pointer without losing the draft", async () => {
         mockMessage[1]("Keep this draft")
         const { textarea, deck, trigger } = renderChip()

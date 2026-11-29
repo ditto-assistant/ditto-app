@@ -886,6 +886,30 @@ describe("ModelSwitchModal keyboard search navigation", () => {
     expect(onClose).not.toHaveBeenCalled()
   })
 
+  it("keeps the mobile sheet's pinned search fail closed until entitlements resolve, as the dialog does", () => {
+    mocks.platformInfo.isMobile = true
+    mocks.billing = undefined
+    render(() => (
+      <ModelSwitchModal isOpen onClose={vi.fn()} presentation="drawer" />
+    ))
+    const picker = screen.getByRole("region", { name: "Models" })
+    expect(within(picker).queryByPlaceholderText("Search models")).toBeNull()
+    expect(within(picker).getByText("Checking model access…")).toBeTruthy()
+  })
+
+  it("pins payment and Fusion open in the mobile sheet while Fusion is on", () => {
+    mocks.platformInfo.isMobile = true
+    mocks.fusionEnabled = true
+    render(() => (
+      <ModelSwitchModal isOpen onClose={vi.fn()} presentation="drawer" />
+    ))
+    const toggle = screen.getByRole("button", {
+      name: "Payment and Fusion · Fusion is on",
+    })
+    expect(toggle).toBeDisabled()
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+  })
+
   it("keeps the desktop dialog open after a selection", () => {
     const onClose = vi.fn()
     render(() => <ModelSwitchModal isOpen onClose={onClose} />)

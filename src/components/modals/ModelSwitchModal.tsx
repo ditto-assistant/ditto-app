@@ -242,9 +242,10 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const [paymentOptionsToggled, setPaymentOptionsOpen] = createSignal(false)
   // Fusion turns every row into a checkbox, so its switch stays in view
   // while it is on.
+  const paymentOptionsPinned = () =>
+    fusion.enabled() && activeProviderFilter() === "openrouter"
   const paymentOptionsOpen = () =>
-    paymentOptionsToggled() ||
-    (fusion.enabled() && activeProviderFilter() === "openrouter")
+    paymentOptionsToggled() || paymentOptionsPinned()
   const paymentOptionsId = "model-picker-payment-options"
 
   const userProfile = () => queryData(userQuery)
@@ -752,7 +753,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
           </div>
           {/* Search stays pinned with the title, so it is in reach after
               scrolling a long list. */}
-          <Show when={resourceBilling.snapshot() && !autoOnly()}>
+          <Show when={!autoOnly()}>
             <SearchField />
           </Show>
         </div>
@@ -926,7 +927,12 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                     </span>
                     <span>{option.label}</span>
                     <span
-                      class={cn("tabular-nums", "text-muted-foreground/75")}
+                      class={cn(
+                        "tabular-nums",
+                        activeProviderFilter() === option.id
+                          ? "text-foreground/75"
+                          : "text-muted-foreground/75"
+                      )}
                     >
                       {option.count}
                     </span>
@@ -940,12 +946,17 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                 class="model-picker-payment-toggle mt-1.5 flex min-h-11 w-full items-center justify-between gap-2 rounded-md px-1 text-left text-xs text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                 aria-expanded={paymentOptionsOpen() ? "true" : "false"}
                 aria-controls={paymentOptionsId}
+                // Fusion's switch has to stay reachable while every row is a
+                // checkbox, so the section cannot fold until Fusion is off.
+                disabled={paymentOptionsPinned()}
                 onClick={() => setPaymentOptionsOpen(!paymentOptionsOpen())}
               >
                 <span class="min-w-0 truncate">
-                  {!teeOnly() && activeProviderFilter() === "openrouter"
-                    ? t(msg("Payment and Fusion"))
-                    : t(msg("Payment"))}
+                  {paymentOptionsPinned()
+                    ? t(msg("Payment and Fusion · Fusion is on"))
+                    : !teeOnly() && activeProviderFilter() === "openrouter"
+                      ? t(msg("Payment and Fusion"))
+                      : t(msg("Payment"))}
                 </span>
                 <ChevronDown
                   class={cn(

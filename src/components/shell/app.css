@@ -14362,6 +14362,11 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
 
   /* Provider chips scroll sideways; the fade says there are more. */
   .product-shell .mobile-command-region .model-picker-providers {
+    -webkit-mask-image: linear-gradient(
+      to right,
+      #000 calc(100% - 28px),
+      transparent
+    );
     mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
     padding-right: 24px;
     scrollbar-width: none;

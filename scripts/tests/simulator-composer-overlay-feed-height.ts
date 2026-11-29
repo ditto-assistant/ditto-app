@@ -180,10 +180,17 @@ export async function runComposerOverlayFeedHeight(
         await page.screenshot({
           path: `${process.env.SCROLL_HARNESS_SCREENSHOTS}/composer-crowded-${viewportId}.png`,
         })
+      // A phone chip opens the picker itself; the reasoning drawer is a
+      // desktop shortcut and stays shut.
+      const openPicker = page.locator(
+        '.composer-model-picker-panel[data-active="true"]'
+      )
       await chip.tap()
-      await drawer.waitFor({ state: "visible" })
+      await openPicker.waitFor({ state: "visible" })
+      if (await drawer.isVisible())
+        throw new Error("The phone chip opened the reasoning drawer")
       await page.keyboard.press("Escape")
-      await drawer.waitFor({ state: "hidden" })
+      await openPicker.waitFor({ state: "hidden" })
     }
   }
   await page.locator(".composer-model-name").evaluate((node, text) => {

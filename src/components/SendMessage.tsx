@@ -1048,13 +1048,16 @@ export default function SendMessage(props: SendMessageProps) {
     })
   }
   const closeModelSwitch = () => {
-    // The phone picker opens from the composer, and the chip that opened it
-    // is disabled once the composer collapses, so focus would fall to the
-    // body. Hand it back to the draft instead.
+    // The chip that opens the phone picker is disabled once the composer
+    // collapses, so focus would fall to the body. Hand it back to the draft
+    // instead. Any other opener (the switch-model hotkey) keeps its target.
+    const opener = modelSwitchReturnFocusTo()
     const target =
-      isMobileModelPickerOpen() && textAreaRef?.isConnected
+      isMobileModelPickerOpen() &&
+      opener === modelContextTriggerRef &&
+      textAreaRef?.isConnected
         ? textAreaRef
-        : modelSwitchReturnFocusTo()
+        : opener
     updateModelDrawerLayout(() => {
       if (target === modelContextTriggerRef || target === textAreaRef)
         setIsContextFocused(true)
