@@ -131,7 +131,9 @@ export const ObsidianAppDialog: Component<ObsidianAppDialogProps> = (props) => {
         return
       }
       void refreshLocal()
-      void Promise.resolve(props.onRefresh()).catch(() => {})
+      void Promise.resolve(props.onRefresh()).catch(() => {
+        setCloudError(t(msg("Could not check Obsidian cloud connections.")))
+      })
     }
   )
 

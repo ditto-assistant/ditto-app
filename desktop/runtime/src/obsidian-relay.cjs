@@ -238,15 +238,13 @@ class ObsidianRelay {
         error: String(error?.message || "Local Obsidian could not complete the call.").slice(0, 800),
       }
     } finally {
-      if (this.socket === socket && this.leaseID === lease) {
-        this.pending.delete(frame.id)
-        this.seen.set(frame.id, frame.deadline)
-        for (const [id, deadline] of this.seen) if (deadline * 1000 < Date.now()) this.seen.delete(id)
-        while (this.seen.size > 4096) {
-          const oldest = this.seen.keys().next().value
-          if (oldest === undefined) break
-          this.seen.delete(oldest)
-        }
+      this.pending.delete(frame.id)
+      this.seen.set(frame.id, frame.deadline)
+      for (const [id, deadline] of this.seen) if (deadline * 1000 < Date.now()) this.seen.delete(id)
+      while (this.seen.size > 4096) {
+        const oldest = this.seen.keys().next().value
+        if (oldest === undefined) break
+        this.seen.delete(oldest)
       }
     }
     if (this.socket !== socket || this.leaseID !== lease || !this.enabled()) return

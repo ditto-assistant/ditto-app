@@ -120,10 +120,39 @@ test("LocalObsidian discovers vaults from obsidian.json and executes core MCP ac
   // 5) Symlink pointing outside the vault cannot be written through.
   const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-obsidian-outside-"))
   t.after(() => fs.rmSync(outsideDir, { recursive: true, force: true }))
-  fs.symlinkSync(outsideDir, path.join(vaultDir, "escape-link"))
+  let symlinkCreated = true
+  try {
+    fs.symlinkSync(outsideDir, path.join(vaultDir, "escape-link"), "dir")
+  } catch (error) {
+    if (process.platform !== "win32" || !["EPERM", "EACCES"].includes(error.code)) throw error
+    symlinkCreated = false
+  }
+  if (symlinkCreated) {
+    await assert.rejects(
+      () => obs.callTool("write_note", { path: "escape-link/pwn.md", content: "nope" }),
+      /symlink|escapes/i
+    )
+  }
+
+  // 5b) Win32 trailing-dot/space protected-path variant `.obsidian.` is rejected.
   await assert.rejects(
-    () => obs.callTool("write_note", { path: "escape-link/pwn.md", content: "nope" }),
-    /symlink|escapes/i
+    () => obs.callTool("write_note", { path: ".obsidian./plugins/pwn/main.js", content: "nope" }),
+    /protected|\.obsidian/i
+  )
+
+  // 5c) Ambiguous vault-name selector fails closed and asks for vault ID.
+  const dupVaultParent = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-obsidian-dup-"))
+  t.after(() => fs.rmSync(dupVaultParent, { recursive: true, force: true }))
+  const dupVaultDir = path.join(dupVaultParent, path.basename(vaultDir))
+  fs.mkdirSync(dupVaultDir)
+  await assert.rejects(
+    () =>
+      obs.callTool(
+        "list_files",
+        { vault: path.basename(vaultDir) },
+        { customVaults: [{ id: "dup-custom-id", name: path.basename(vaultDir), path: dupVaultDir }] }
+      ),
+    /multiple local vaults match/i
   )
 
   // 6) Oversized file is rejected before read_note loads it into memory, and reported as skipped by bulk search.

@@ -247,9 +247,14 @@ async function installObsidianCli() {
     const target = path.join(targetDir, "obsidian")
     await fsp.mkdir(targetDir, { recursive: true, mode: 0o755 })
     try {
-      await fsp.unlink(target)
-    } catch {
-      // ignore if missing
+      await fsp.lstat(target)
+      return {
+        installed: false,
+        cliPath: "",
+        message: `${target} already exists; remove it before installing the Obsidian CLI.`,
+      }
+    } catch (err) {
+      if (err.code !== "ENOENT") throw err
     }
     if (process.platform === "darwin") {
       await fsp.symlink(detected.bundledCliPath, target)
@@ -300,8 +305,20 @@ function sanitizeRelPath(raw) {
   if (!normalized || normalized.startsWith("/") || /^[A-Za-z]:/.test(normalized)) {
     throw new Error("Absolute paths are not allowed.")
   }
-  const cleaned = path.posix.normalize(normalized)
-  if (cleaned === "." || cleaned === ".." || cleaned.startsWith("../") || cleaned.includes("/../")) {
+  let cleaned = path.posix.normalize(normalized)
+  if (process.platform === "win32") {
+    cleaned = cleaned
+      .split("/")
+      .map((segment) => segment.replace(/[. ]+$/, ""))
+      .join("/")
+  }
+  const hasTrailingDotObsidian = cleaned
+    .split("/")
+    .some((segment) => segment.replace(/[. ]+$/, "").toLowerCase() === ".obsidian" && segment.toLowerCase() !== ".obsidian")
+  if (hasTrailingDotObsidian) {
+    throw new Error("Invalid protected vault path segment.")
+  }
+  if (!cleaned || cleaned === "." || cleaned === ".." || cleaned.startsWith("../") || cleaned.includes("/../")) {
     throw new Error("Path traversal is not allowed.")
   }
   return cleaned
@@ -681,9 +698,14 @@ class LocalObsidian {
       return vaults.find((v) => v.open) || vaults[0]
     }
     const want = String(selector).trim().toLowerCase()
-    const match = vaults.find((v) => v.id.toLowerCase() === want || v.name.toLowerCase() === want)
-    if (!match) throw new Error(`Local Obsidian vault not found: ${selector}`)
-    return match
+    const idMatch = vaults.find((v) => v.id.toLowerCase() === want)
+    if (idMatch) return idMatch
+    const matches = vaults.filter((v) => v.name.toLowerCase() === want)
+    if (matches.length > 1) {
+      throw new Error(`Multiple local vaults match "${selector}"; use the vault ID instead of the name.`)
+    }
+    if (matches.length === 0) throw new Error(`Local Obsidian vault not found: ${selector}`)
+    return matches[0]
   }
 
   async callTool(name, args = {}, { customVaults = [], mode = "auto" } = {}) {
