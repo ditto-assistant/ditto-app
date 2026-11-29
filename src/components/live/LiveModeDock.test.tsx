@@ -3,13 +3,16 @@ import { createSignal, flush, Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { LiveModeFaceState } from "@/components/LiveModeFace"
 import { setConversationalOnboarding } from "@/components/onboarding/conversationalOnboardingState"
+import { PixelLiveControls } from "@/components/chat/PixelLiveControls"
 import { liveDockLift } from "@/lib/liveDockObstacles"
+import { pixelLiveHostRef } from "@/lib/pixelLiveHost"
 import { registerSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
 import {
   formatCallElapsed,
   LiveModeButton,
   LiveModeDock,
   LiveModeHeaderButton,
+  useLiveDockView,
 } from "./LiveModeDock"
 
 const [signedIn, setSignedIn] = createSignal(true)
@@ -174,6 +177,153 @@ beforeEach(() => {
 })
 
 afterEach(() => cleanup())
+
+/** Stands in for PixelCompanion: registers its element as a live host. */
+function PixelHost() {
+  const ref = pixelLiveHostRef()
+  return <div ref={ref} data-testid="pixel-host" />
+}
+
+/** The composer's half: Pixel, and its controls while the view is "pixel". */
+function ComposerPixel() {
+  const view = useLiveDockView()
+  return (
+    <>
+      <PixelHost />
+      <Show when={view() === "pixel"}>
+        <PixelLiveControls tint="#ff00aa" />
+      </Show>
+    </>
+  )
+}
+
+describe("live controls on Pixel", () => {
+  let intersect: ((visible: boolean) => void) | undefined
+
+  beforeEach(() => {
+    intersect = undefined
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(cb: (entries: { isIntersecting: boolean }[]) => void) {
+          intersect = (visible) => cb([{ isIntersecting: visible }])
+        }
+        observe() {}
+        disconnect() {}
+      }
+    )
+  })
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  it("moves a minimized call's controls onto Pixel instead of floating the orb over it", () => {
+    const [showPixel, setShowPixel] = createSignal(true)
+    render(() => (
+      <>
+        <LiveModeDock />
+        <Show when={showPixel()}>
+          <ComposerPixel />
+        </Show>
+      </>
+    ))
+    setActive(true)
+    flush()
+    intersect?.(true)
+    flush()
+
+    expect(screen.getByTestId("live-dock")).toHaveAttribute(
+      "data-view",
+      "pixel"
+    )
+    expect(screen.queryByTestId("live-orb")).not.toBeInTheDocument()
+    const controls = screen.getByTestId("pixel-live-controls")
+    expect(controls).toHaveAttribute("data-state", "listening")
+    expect(screen.getByTestId("pixel-live-status")).toHaveTextContent(
+      "Listening..."
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "Mute microphone" }))
+    flush()
+    expect(mocks.toggleMute).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByRole("button", { name: "End live mode" }))
+    flush()
+    expect(mocks.stopLiveMode).toHaveBeenCalledOnce()
+
+    // Pixel scrolled off or hidden (display: none): the orb takes over so
+    // the call never loses its controls.
+    intersect?.(false)
+    flush()
+    expect(screen.getByTestId("live-dock")).toHaveAttribute("data-view", "orb")
+    expect(screen.getByTestId("live-orb")).toBeInTheDocument()
+    expect(screen.queryByTestId("pixel-live-controls")).not.toBeInTheDocument()
+
+    intersect?.(true)
+    flush()
+    expect(screen.queryByTestId("live-orb")).not.toBeInTheDocument()
+
+    // A surface with no composer unmounts Pixel: back to the orb.
+    setShowPixel(false)
+    flush()
+    expect(screen.getByTestId("live-orb")).toBeInTheDocument()
+  })
+
+  it("keeps the orb for a Pixel that is mounted but hidden, even with no IntersectionObserver", () => {
+    vi.stubGlobal("IntersectionObserver", undefined)
+    // A composer kept mounted with display: none has no layout boxes.
+    const rects = vi
+      .spyOn(HTMLElement.prototype, "getClientRects")
+      .mockReturnValue([] as unknown as DOMRectList)
+    try {
+      render(() => (
+        <>
+          <LiveModeDock />
+          <ComposerPixel />
+        </>
+      ))
+      setActive(true)
+      flush()
+      expect(screen.getByTestId("live-dock")).toHaveAttribute(
+        "data-view",
+        "orb"
+      )
+      expect(screen.getByTestId("live-orb")).toBeInTheDocument()
+      expect(
+        screen.queryByTestId("pixel-live-controls")
+      ).not.toBeInTheDocument()
+    } finally {
+      rects.mockRestore()
+    }
+  })
+
+  it("reopens the full call from Pixel's status line", () => {
+    render(() => (
+      <>
+        <LiveModeDock />
+        <ComposerPixel />
+      </>
+    ))
+    setActive(true)
+    flush()
+    intersect?.(true)
+    flush()
+
+    // One line: status and timer; the strip carries only Mute and End.
+    expect(screen.queryByTestId("pixel-live-caption")).not.toBeInTheDocument()
+    expect(
+      screen.getByTestId("pixel-live-controls").querySelectorAll("button")
+    ).toHaveLength(3)
+    // Its accessible name carries the visible status, then the action.
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /^Listening\.\.\..*Expand live mode$/,
+      })
+    )
+    flush()
+    expect(mocks.setLiveView).toHaveBeenCalledWith("expanded")
+    expect(screen.queryByTestId("pixel-live-controls")).not.toBeInTheDocument()
+    expect(screen.queryByTestId("live-orb")).not.toBeInTheDocument()
+  })
+})
 
 describe("LiveModeDock", () => {
   it("floats nothing while idle: the entry point lives in the composer or header", () => {
