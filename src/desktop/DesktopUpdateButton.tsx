@@ -121,6 +121,9 @@ function DesktopUpdateControl(props: {
   const [now, setNow] = createSignal(Date.now())
   const [pending, setPending] = createSignal(false)
   const [confirmOpen, setConfirmOpen] = createSignal(false)
+  // The shell sends no state when a restart fails to start, so the popover
+  // says it here.
+  const [installFailed, setInstallFailed] = createSignal(false)
   let expiry: ReturnType<typeof setTimeout> | undefined
   let latestSeq = -1
 
@@ -184,16 +187,25 @@ function DesktopUpdateControl(props: {
     }
   }
 
+  /** Resolves false when the shell refused or failed the call. */
   const run = async (call: () => Promise<unknown>) => {
-    if (pending()) return
+    if (pending()) return true
     setPending(true)
     try {
       accept(await call())
+      return true
     } catch {
-      // The shell logs the failure; the next state it sends says what to show.
+      // The shell logs the failure; check and download failures arrive as
+      // state, so only a restart needs the answer.
+      return false
     } finally {
       setPending(false)
     }
+  }
+
+  const restart = async () => {
+    setInstallFailed(false)
+    if (!(await run(() => props.api.install()))) setInstallFailed(true)
   }
 
   const onPress = () => {
@@ -272,6 +284,15 @@ function DesktopUpdateControl(props: {
               <p class="desktop-update__confirm-body">
                 {t(msg("Ditto will close and reopen in a few seconds."))}
               </p>
+              <Show when={installFailed()}>
+                <p class="desktop-update__confirm-error" role="alert">
+                  {t(
+                    msg(
+                      "Couldn't restart Ditto. Quit and reopen it to finish updating."
+                    )
+                  )}
+                </p>
+              </Show>
               <div class="desktop-update__confirm-actions">
                 <button
                   type="button"
@@ -284,7 +305,7 @@ function DesktopUpdateControl(props: {
                   type="button"
                   class="desktop-update__restart"
                   disabled={pending()}
-                  onClick={() => void run(() => props.api.install())}
+                  onClick={() => void restart()}
                 >
                   {t(msg("Restart now"))}
                 </button>

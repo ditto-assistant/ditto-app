@@ -140,6 +140,22 @@ describe("DesktopUpdateButton", () => {
     }
   })
 
+  it("says so when the restart does not start", async () => {
+    const shell = fakeShell(at({ kind: "ready", version: "3.31.0" }))
+    shell.api.install.mockRejectedValueOnce(new Error("Restart failed"))
+    render(() => <DesktopUpdateButton />)
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Restart to update to Ditto 3.31.0",
+      })
+    )
+    fireEvent.click(await screen.findByRole("button", { name: "Restart now" }))
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Couldn't restart Ditto"
+    )
+    expect(shell.api.install).toHaveBeenCalledOnce()
+  })
+
   it("ignores malformed shell messages", async () => {
     const shell = fakeShell(at({ kind: "available", version: "3.31.0" }))
     render(() => <DesktopUpdateButton />)

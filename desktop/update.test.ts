@@ -403,4 +403,96 @@ describe("desktop updater wiring", () => {
       failed: "download",
     })
   })
+
+  it("does not restart the check under an open dialog when a page subscribes", async () => {
+    const native = autoUpdater as unknown as EventEmitter
+    const checkForUpdates = vi.fn(async () => ({
+      isUpdateAvailable: true,
+      updateInfo: info,
+    }))
+    class FakeUpdater extends EventEmitter {
+      updateConfigPath = ""
+      setFeedURL = vi.fn()
+      checkForUpdates = checkForUpdates
+      downloadUpdate = vi.fn(async () => {
+        native.emit("update-downloaded")
+      })
+    }
+    const api = installDesktopUpdater({
+      nativeRequire: () => ({ MacUpdater: FakeUpdater }),
+      releaseChannel: "",
+      appOrigin: "https://assistant.heyditto.ai",
+      signedBuild: true,
+      logError: vi.fn(),
+    })!
+    const page = Object.assign(new EventEmitter(), {
+      isDestroyed: () => false,
+      send: vi.fn(),
+    })
+    let accept!: (value: { response: number }) => void
+    fake.dialog.showMessageBox
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            accept = resolve
+          })
+      )
+      .mockResolvedValue({ response: 0 })
+    const first = api.check()
+    await vi.waitFor(() => expect(accept).toBeTypeOf("function"))
+    await api.handle("state", page as unknown as Electron.WebContents)
+    // The menu again, while the availability dialog is still up.
+    await api.check()
+    expect(checkForUpdates).toHaveBeenCalledOnce()
+    accept({ response: 1 })
+    await first
+    const messages = fake.dialog.showMessageBox.mock.calls.map(
+      ([options]) => options.message
+    )
+    expect(messages.at(-1)).toBe("Update ready")
+    expect(page.send.mock.calls.at(-1)?.[1]).toMatchObject({ kind: "ready" })
+  })
+
+  it("rejects a restart that fails to start so the page can say so", async () => {
+    const native = autoUpdater as unknown as EventEmitter
+    const logError = vi.fn()
+    class FakeUpdater extends EventEmitter {
+      updateConfigPath = ""
+      setFeedURL = vi.fn()
+      checkForUpdates = vi.fn(async () => ({
+        isUpdateAvailable: true,
+        updateInfo: info,
+      }))
+      downloadUpdate = vi.fn(async () => {
+        native.emit("update-downloaded")
+      })
+      quitAndInstall = vi.fn(() => {
+        throw new Error("squirrel refused")
+      })
+    }
+    const api = installDesktopUpdater({
+      nativeRequire: () => ({ MacUpdater: FakeUpdater }),
+      releaseChannel: "",
+      appOrigin: "https://assistant.heyditto.ai",
+      signedBuild: true,
+      logError,
+    })!
+    const page = Object.assign(new EventEmitter(), {
+      isDestroyed: () => false,
+      send: vi.fn(),
+    })
+    const sender = page as unknown as Electron.WebContents
+    await api.handle("state", sender)
+    await api.handle("check", sender)
+    expect(await api.handle("download", sender)).toMatchObject({
+      kind: "ready",
+    })
+    await expect(api.handle("install", sender)).rejects.toThrow(
+      "Restart failed"
+    )
+    expect(logError).toHaveBeenCalledWith(
+      "Desktop update restart failed",
+      expect.any(Error)
+    )
+  })
 })

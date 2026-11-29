@@ -257,7 +257,8 @@ export function installDesktopUpdater(options: {
   // The native dialogs remain for a renderer that cannot draw the button
   // (an older cached bundle, or no window open).
   async function check(manual: boolean) {
-    if (listening()) return checkQuietly(manual)
+    // An open dialog owns the flow until it closes, even if a page
+    // subscribed meanwhile: a second check would change the state under it.
     if (dialogOpen) {
       if (
         manual &&
@@ -275,6 +276,7 @@ export function installDesktopUpdater(options: {
       }
       return
     }
+    if (listening()) return checkQuietly(manual)
     dialogOpen = true
     try {
       const state = await controller.check()
@@ -380,11 +382,17 @@ export function installDesktopUpdater(options: {
         case "install":
           // Only after the person chose Restart: the staged update installs
           // as Ditto quits, then Squirrel reopens it.
-          if (controller.state.kind === "ready" && updater) {
-            updater.quitAndInstall()
-          } else if (controller.state.kind === "uncertain") {
-            app.relaunch()
-            app.quit()
+          try {
+            if (controller.state.kind === "ready" && updater) {
+              updater.quitAndInstall()
+            } else if (controller.state.kind === "uncertain") {
+              app.relaunch()
+              app.quit()
+            }
+          } catch (error) {
+            // The renderer says the restart did not start.
+            options.logError("Desktop update restart failed", error)
+            throw new Error("Restart failed")
           }
           return snapshot()
         default:

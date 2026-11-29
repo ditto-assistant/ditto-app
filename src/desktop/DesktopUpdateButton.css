@@ -161,6 +161,13 @@
   line-height: 16px;
 }
 
+.desktop-update__confirm-error {
+  margin: -4px 0 10px;
+  color: var(--app-danger, #d14343);
+  font-size: 12px;
+  line-height: 16px;
+}
+
 .desktop-update__confirm-actions {
   display: flex;
   justify-content: flex-end;
