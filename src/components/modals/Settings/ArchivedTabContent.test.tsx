@@ -183,6 +183,34 @@ describe("ArchivedTabContent", () => {
     })
   })
 
+  it("never offers the legacy Instruction keeper for unarchiving, but keeps other archived agents", async () => {
+    const row = (id: string, title: string) => ({
+      id,
+      title,
+      type: "chat" as const,
+      status: "archived",
+      pinned: false,
+      metadata: null,
+      createdAt: "2026-05-12T12:00:00.000Z",
+      updatedAt: "2026-05-12T12:00:00.000Z",
+    })
+    // An older backend still returns the keeper's archived thread.
+    mocks.state.archivedItems = [
+      row("ditto-instruction-sync", "Instruction keeper"),
+      row("agent-1", "Archive Audit"),
+      // A person's own agent with a similar name is untouched.
+      row("my-keeper", "Instruction keeper notes"),
+    ]
+    mocks.state.query.data = {
+      items: mocks.state.archivedItems,
+      nextCursor: "",
+    }
+    render(() => <ArchivedTabContent />)
+    expect(await screen.findByText("Archive Audit")).toBeInTheDocument()
+    expect(screen.getByText("Instruction keeper notes")).toBeInTheDocument()
+    expect(screen.queryByText("Instruction keeper")).not.toBeInTheDocument()
+  })
+
   it("retains keyed rows during same-scope pending and clears authoritative access loss", async () => {
     mocks.state.archivedItems = [
       {
