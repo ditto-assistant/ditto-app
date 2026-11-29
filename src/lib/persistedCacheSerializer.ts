@@ -26,15 +26,25 @@ export function serializePersistedCache(value: unknown): string {
   const json = JSON.stringify(
     value,
     function (this: Record<string, unknown>, key: string, out: unknown) {
-      if (key === "" && this[key] === value) return out
+      if (key === "" && this[key] === value) {
+        // A root toJSON() may hand back a different object; that is the one
+        // JSON.stringify walks next.
+        if (out !== null && typeof out === "object") paths.set(out, [])
+        return out
+      }
       const original = this[key]
       const parent = paths.get(this)
       if (original instanceof Date) {
         if (parent) datePaths.push([...parent, key])
         return out
       }
-      if (original !== null && typeof original === "object" && parent) {
+      if (!parent) return out
+      if (original !== null && typeof original === "object") {
         paths.set(original, [...parent, key])
+      }
+      // Same for a nested toJSON(): track the replacement it returned.
+      if (out !== null && typeof out === "object" && out !== original) {
+        paths.set(out, [...parent, key])
       }
       return out
     }

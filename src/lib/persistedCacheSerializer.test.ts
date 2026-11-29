@@ -40,6 +40,28 @@ describe("persisted cache serializer", () => {
     expect(restored.at).toBeInstanceOf(Date)
   })
 
+  it("restores Dates inside a value a nested toJSON() returns", () => {
+    const at = new Date("2026-11-27T10:00:00.000Z")
+    const value = {
+      entry: { toJSON: () => ({ meta: { at }, label: "x" }) },
+    }
+    const restored = deserializePersistedCache<{
+      entry: { meta: { at: unknown }; label: string }
+    }>(serializePersistedCache(value))
+    expect(restored.entry.meta.at).toBeInstanceOf(Date)
+    expect((restored.entry.meta.at as Date).getTime()).toBe(at.getTime())
+    expect(restored.entry.label).toBe("x")
+  })
+
+  it("restores Dates inside a value the root toJSON() returns", () => {
+    const at = new Date("2026-11-27T10:00:00.000Z")
+    const restored = deserializePersistedCache<{ list: { at: unknown }[] }>(
+      serializePersistedCache({ toJSON: () => ({ list: [{ at }] }) })
+    )
+    expect(restored.list[0].at).toBeInstanceOf(Date)
+    expect((restored.list[0].at as Date).getTime()).toBe(at.getTime())
+  })
+
   it("reads a plain JSON cache written before the format existed", () => {
     expect(deserializePersistedCache('{"a":1}')).toEqual({ a: 1 })
   })
