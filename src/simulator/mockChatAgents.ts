@@ -689,12 +689,16 @@ export function handleMockChatAgents(
       const threadKindParam = url.searchParams.get("thread_kind") ?? ""
       const sessions = simulatorSessionsForGraph(kg).filter(
         (session) =>
-          (statusParam === "all" || session.status === statusParam) &&
-          (!threadKindParam || session.threadKind === threadKindParam) &&
+          (statusParam === "all"
+            ? session.status !== "deleted"
+            : session.status === statusParam) &&
+          (!threadKindParam ||
+            (session.threadKind ?? "normal") === threadKindParam) &&
           simulatorSessionAgentId(session) === id
       )
+      const maxLimit = threadKindParam === "normal" ? 500 : 100
       const limit = Math.min(
-        100,
+        maxLimit,
         Math.max(1, Number(url.searchParams.get("limit")) || 50)
       )
       const start = Math.max(0, Number(url.searchParams.get("cursor")) || 0)
