@@ -314,13 +314,19 @@ registerDesktopCapabilities({
       "",
       details.content,
     ]
+    const serviceLabel =
+      details.service === "discord"
+        ? "Discord"
+        : details.service === "telegram"
+          ? "Telegram"
+          : details.service
     const result = await dialog.showMessageBox(window, {
       type: "question",
-      title: "Approve Discord message",
+      title: `Approve ${serviceLabel} message`,
       message:
         details.action === `${details.service}.reply`
-          ? "Allow Ditto to reply to this Discord message?"
-          : "Allow Ditto to send this Discord message?",
+          ? `Allow Ditto to reply to this ${serviceLabel} message?`
+          : `Allow Ditto to send this ${serviceLabel} message?`,
       detail: lines.join("\n").slice(0, 12000),
       buttons: ["Deny", "Send message"],
       defaultId: 0,

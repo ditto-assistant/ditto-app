@@ -159,13 +159,13 @@ export interface LocalStatus {
 export function connectedLocalAccounts(
   status?: LocalStatus
 ): LocalAccountStatus[] {
-  if (!status) return []
+  if (!status || !status.connected) return []
   if (Array.isArray(status.accounts)) {
     return status.accounts.filter(
       (acct) => acct && acct.connected && Boolean(acct.accountId || acct.user?.id)
     )
   }
-  if (status.connected && status.user?.id) {
+  if (status.user?.id) {
     return [
       {
         accountId: status.user.id,

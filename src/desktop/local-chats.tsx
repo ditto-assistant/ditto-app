@@ -232,7 +232,9 @@ function DiscordOrganizedDirectory(props: {
   createEffect(
     () => props.activeAccountFilter,
     () => {
+      ++dmFriendsReqSeq
       setDmPickerOpen(false)
+      setDmLoading(false)
       setDmAccountId("")
       setDmFriends([])
       setDmQuery("")

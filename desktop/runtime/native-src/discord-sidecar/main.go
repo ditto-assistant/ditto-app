@@ -1504,9 +1504,21 @@ func (s *sidecar) sendMessageForAccount(accountID, channelID, guildID, content, 
 	if receipt, ok := s.lookupReceiptLocked(resolvedID, nonce); ok {
 		message, fetchErr := acct.session.ChannelMessage(receipt.ChannelID, receipt.MessageID)
 		if fetchErr == nil {
-			return s.messageForAccount(acct, message), nil
+			if receipt.AccountID == "" && resolvedID != "" {
+				if message != nil && message.Author != nil && message.Author.ID == resolvedID {
+					receipt.AccountID = resolvedID
+					s.receipts[receiptStorageKey(resolvedID, nonce)] = receipt
+					delete(s.receipts, nonce)
+					_ = s.saveReceipts()
+					return s.messageForAccount(acct, message), nil
+				}
+				// Legacy receipt belongs to a different account; proceed to send for resolvedID.
+			} else {
+				return s.messageForAccount(acct, message), nil
+			}
+		} else if receipt.AccountID != "" || resolvedID == "" {
+			return wireMessage{}, fmt.Errorf("verify previous Discord send receipt: %w", fetchErr)
 		}
-		return wireMessage{}, fmt.Errorf("verify previous Discord send receipt: %w", fetchErr)
 	}
 	// The send intent is the only way a request may write to Discord; see
 	// write_guard.go. Read paths never carry it.

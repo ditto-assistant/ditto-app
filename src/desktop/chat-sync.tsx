@@ -176,15 +176,16 @@ export function LocalChatCloudSync(props: {
     ) || false
   const select = async (value: boolean) => {
     const principal = user()
+    const service = props.selection?.service
     const conversation = props.selection?.conversation
-    if (!principal || !conversation) return
+    if (!principal || !service || !conversation) return
     setBusy(true)
     setError("")
     cancelCurrent?.()
     try {
       const next = await bridge().chatSyncSelect(
         principal.uid,
-        props.selection.service,
+        service,
         conversation.id,
         value,
         effectiveAccountId() || undefined

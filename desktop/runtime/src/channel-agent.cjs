@@ -44,13 +44,23 @@ async function startChannelAgent({
     }
   }
 
+  const expectedAuth = Buffer.from(`Bearer ${token}`, "utf8")
+  const hasValidAuth = (header) => {
+    if (typeof header !== "string") return false
+    const provided = Buffer.from(header, "utf8")
+    return (
+      provided.length === expectedAuth.length &&
+      crypto.timingSafeEqual(provided, expectedAuth)
+    )
+  }
+
   const server = http.createServer(async (request, response) => {
     response.setHeader("Content-Type", "application/json; charset=utf-8")
     if (
       closed ||
       request.method !== "POST" ||
       request.url !== "/channel" ||
-      request.headers.authorization !== `Bearer ${token}`
+      !hasValidAuth(request.headers.authorization)
     ) {
       response.writeHead(403).end(JSON.stringify({ error: "Unavailable" }))
       return
@@ -166,6 +176,12 @@ async function startChannelAgent({
           }
           if (typeof input.content !== "string" || !input.content.trim()) {
             throw new Error("Message content is required.")
+          }
+          const maxLen = service === "discord" ? 4000 : 8000
+          if (input.content.length > maxLen) {
+            throw new Error(
+              `Message content must be under ${maxLen.toLocaleString()} characters.`,
+            )
           }
           const replyToId =
             typeof input.replyToId === "string" ? input.replyToId.trim() : ""

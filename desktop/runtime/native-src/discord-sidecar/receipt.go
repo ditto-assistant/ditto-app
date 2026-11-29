@@ -45,6 +45,7 @@ func (s *sidecar) readSendReceiptForAccount(accountID, channelID, key string) (m
 		}
 		receipt.AccountID = resolvedID
 		s.receipts[receiptStorageKey(resolvedID, key)] = receipt
+		delete(s.receipts, key)
 		_ = s.saveReceipts()
 	}
 	return map[string]any{"receipt": s.messageForAccount(acct, message)}, nil
