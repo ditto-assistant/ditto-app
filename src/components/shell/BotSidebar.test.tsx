@@ -18,7 +18,6 @@ import {
   resetPixelStage,
 } from "@/lib/pixelStage"
 import { setSidebarDrill } from "./agentPane"
-import { cloudDiscordBot, setCloudDiscordBot } from "@/desktop/local-chat-state"
 
 const agent = (id: string, extra: Partial<ChatAgent> = {}): ChatAgent => ({
   id,
@@ -56,6 +55,8 @@ const mocks = vi.hoisted(() => ({
   counts: null as null | {
     providers: { provider: string; total: number; unread?: number }[]
   },
+  connectorConnections: [] as { provider: string; status: string }[],
+  connectorConnectionsSuccess: false,
   laneOptions: [] as { agentId?: () => string; enabled?: () => boolean }[],
   laneRows: [] as Session[],
   sessions: [] as Session[],
@@ -167,6 +168,16 @@ vi.mock("@/hooks/useThreads", () => ({
     sidebarCounts: () => mocks.counts,
     registerThreadMetadata: mocks.register,
     setEditingSession: vi.fn(),
+  }),
+}))
+vi.mock("@/hooks/useConnectorMessages", () => ({
+  useConnectorConnections: () => ({
+    get data() {
+      return mocks.connectorConnections
+    },
+    get isSuccess() {
+      return mocks.connectorConnectionsSuccess
+    },
   }),
 }))
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
@@ -2104,7 +2115,6 @@ describe("BotSidebar", () => {
         screen.getByRole("heading", { level: 3, name: "Discord" })
       ).toBeVisible()
       expect(screen.queryByText("Discord on this Mac")).toBeNull()
-      expect(cloudDiscordBot()).toEqual({ connected: true, threadCount: 1 })
 
       // Legacy local discord drill also resolves to the unified Discord pane.
       setSidebarDrill({ kind: "local", service: "discord" })
@@ -2115,7 +2125,8 @@ describe("BotSidebar", () => {
       expect(screen.queryByText("Discord on this Mac")).toBeNull()
     } finally {
       setSidebarDrill(null)
-      setCloudDiscordBot({ connected: false, threadCount: 0 })
+      mocks.connectorConnections = []
+      mocks.connectorConnectionsSuccess = false
       delete (window as { dittoDesktop?: unknown }).dittoDesktop
     }
   })

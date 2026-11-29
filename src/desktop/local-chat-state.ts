@@ -33,15 +33,6 @@ const [localSelection, setLocalSelectionRaw] =
   createSignal<LocalSelection | null>(null)
 export { localSelection }
 export const DISCORD_BOT_ACCOUNT_FILTER = "bot:ditto"
-export interface CloudDiscordBotInfo {
-  connected: boolean
-  threadCount: number
-}
-export const [cloudDiscordBot, setCloudDiscordBot] =
-  createSignal<CloudDiscordBotInfo>({
-    connected: false,
-    threadCount: 0,
-  })
 export const [discordAccountFilter, setDiscordAccountFilter] =
   createSignal<string>("all")
 export const [pendingAddAccountRequest, setPendingAddAccountRequest] =

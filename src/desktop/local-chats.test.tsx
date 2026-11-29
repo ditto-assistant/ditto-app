@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { LocalConversation } from "./local-chat-model"
 import { setTestFlags } from "@/test/featureFlags"
@@ -117,6 +118,33 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
     openChatDirectory: vi.fn(),
     openLocalChat: vi.fn(),
     openPrimary: vi.fn(),
+    openSettings: vi.fn(),
+  }),
+}))
+
+const [mockCloudConnections, setMockCloudConnections] = createSignal<
+  { provider: string; status: string }[]
+>([])
+const [mockCloudConnectionsSuccess, setMockCloudConnectionsSuccess] =
+  createSignal(false)
+const [mockSidebarProviders, setMockSidebarProviders] = createSignal<
+  { provider: string; total: number; unread?: number }[]
+>([])
+
+vi.mock("@/hooks/useConnectorMessages", () => ({
+  useConnectorConnections: () => ({
+    get data() {
+      return mockCloudConnections()
+    },
+    get isSuccess() {
+      return mockCloudConnectionsSuccess()
+    },
+  }),
+}))
+
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({
+    sidebarCounts: () => ({ providers: mockSidebarProviders() }),
   }),
 }))
 
@@ -128,7 +156,6 @@ import {
   localSelection,
   markLocalConversationRead,
   refreshChannel,
-  setCloudDiscordBot,
   setDiscordAccountFilter,
   setLocalSelection,
   upsertLocalConversation,
@@ -143,7 +170,9 @@ describe("Local Discord organized directory UI", () => {
     setTestFlags({})
     clearLocalSelection()
     setDiscordAccountFilter("all")
-    setCloudDiscordBot({ connected: false, threadCount: 0 })
+    setMockCloudConnections([])
+    setMockCloudConnectionsSuccess(false)
+    setMockSidebarProviders([])
     vi.clearAllMocks()
     channelStatus.mockResolvedValue({
       connected: true,
@@ -920,13 +949,19 @@ describe("Local Discord organized directory UI", () => {
     await waitFor(() => {
       expect(view.getByText("Connect your Discord account")).toBeTruthy()
       expect(view.getByText("#feature-requests")).toBeTruthy()
+      expect(view.getByLabelText("Search Discord chats")).toBeTruthy()
     })
+    expect(
+      view.queryByLabelText("Search Discord servers, channels, and DMs")
+    ).toBeNull()
     expect(view.queryByText("Direct Messages")).toBeNull()
   })
 
-  it("lists Ditto Bot alongside local Discord accounts on the unified Discord accounts screen", async () => {
+  it("lists Ditto Bot alongside local Discord accounts on the unified Discord accounts screen without mounting BotSidebar and tracks live count updates", async () => {
     setTestFlags({ desktop_multi_account_chat: true })
-    setCloudDiscordBot({ connected: true, threadCount: 7 })
+    setMockCloudConnections([{ provider: "discord", status: "active" }])
+    setMockCloudConnectionsSuccess(true)
+    setMockSidebarProviders([{ provider: "discord", total: 7, unread: 1 }])
     channelStatus.mockResolvedValue({
       connected: true,
       configured: true,
@@ -953,9 +988,52 @@ describe("Local Discord organized directory UI", () => {
       expect(surface.getByText("Connected Discord accounts (2)")).toBeTruthy()
       expect(surface.getByTestId("discord-bot-account-card")).toBeTruthy()
       expect(
-        surface.getByText(/Cloud bot · limited channel access/i)
+        surface.getByText(/Cloud bot · limited channel access · 7 chats/i)
       ).toBeTruthy()
     })
     expect(surface.queryByText("Discord on this Mac")).toBeNull()
+
+    // Live sidebarCounts update reflects immediately even without BotSidebar mounted.
+    setMockSidebarProviders([{ provider: "discord", total: 9, unread: 2 }])
+    await waitFor(() => {
+      expect(
+        surface.getByText(/Cloud bot · limited channel access · 9 chats/i)
+      ).toBeTruthy()
+    })
+  })
+
+  it("shows Ditto Bot card and connected count even when the cloud bot is linked with zero chats", async () => {
+    setTestFlags({ desktop_multi_account_chat: true })
+    setMockCloudConnections([{ provider: "discord", status: "active" }])
+    setMockCloudConnectionsSuccess(true)
+    setMockSidebarProviders([])
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      multiAccountSupported: true,
+      multiAccountEnabled: true,
+      accounts: [
+        {
+          accountId: "acct-alpha",
+          connected: true,
+          user: { id: "acct-alpha", displayName: "Alpha", handle: "alpha_dev" },
+        },
+      ],
+    })
+    await refreshChannel("discord")
+    setLocalSelection({ service: "discord" })
+
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+
+    await waitFor(() => {
+      expect(surface.getByText("Connected Discord accounts (2)")).toBeTruthy()
+      expect(surface.getByTestId("discord-bot-account-card")).toBeTruthy()
+      expect(
+        surface.getByText("Cloud bot · limited channel access")
+      ).toBeTruthy()
+    })
   })
 })

@@ -20,10 +20,9 @@ import {
   clearLocalSelection,
   localServiceName,
   refreshChannel,
-  setCloudDiscordBot,
 } from "@/desktop/local-chat-state"
+import { useCloudDiscordBot } from "@/desktop/useCloudDiscordBot"
 import type { LocalService } from "@/desktop/local-chat-model"
-import { normalizeChatSidebarProvider } from "@/lib/chatSidebarProviders"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import { useAppScopedThreads } from "@/hooks/useAppScopedThreads"
@@ -1469,27 +1468,9 @@ function UnifiedDiscordPane(props: {
           !isDittoCodeSession(session)
       )
   )
-  const cloudDiscordTotal = createMemo(() => {
-    const providers = threads.sidebarCounts?.()?.providers ?? []
-    let total = 0
-    for (const row of providers) {
-      if (normalizeChatSidebarProvider(row.provider) === "discord") {
-        total += row.total
-      }
-    }
-    return total
-  })
+  const cloudBot = useCloudDiscordBot()
   const hasCloudBot = createMemo(
-    () => cloudDiscordTotal() > 0 || botRows().length > 0
-  )
-  createEffect(
-    () => ({
-      connected: hasCloudBot(),
-      threadCount: Math.max(cloudDiscordTotal(), botRows().length),
-    }),
-    (info) => {
-      setCloudDiscordBot(info)
-    }
+    () => cloudBot().connected || botRows().length > 0
   )
   onSettled(() => {
     const discordState = channels().discord

@@ -3,7 +3,6 @@ import {
   channels,
   clearLocalSelection,
   clearPendingAddAccountRequest,
-  cloudDiscordBot,
   DISCORD_BOT_ACCOUNT_FILTER,
   discordAccountFilter,
   initializeLocalChannels,
@@ -18,6 +17,7 @@ import {
   setDiscordAccountFilter,
   setLocalSelection,
 } from "./local-chat-state"
+import { useCloudDiscordBot } from "./useCloudDiscordBot"
 import "./local-chats.css"
 import {
   type Accessor,
@@ -1083,7 +1083,11 @@ export function LocalChatRows(props: {
               ? "Search servers, channels, and DMs…"
               : "Search Discord chats…"
           }
-          aria-label="Search Discord servers, channels, and DMs"
+          aria-label={
+            state()?.status?.connected
+              ? "Search Discord servers, channels, and DMs"
+              : "Search Discord chats"
+          }
           value={effectiveSearch()}
           onInput={(e) => updateSearch(e.currentTarget.value)}
         />
@@ -1178,6 +1182,7 @@ function LocalChatSurfaceInner(props: {
   const state = () => channels()[service()]
   const surfaces = useSurfaceCoordinator()
   const multiAccountFlag = useMultiAccountChatEnabled()
+  const cloudDiscordBot = useCloudDiscordBot(() => service() === "discord")
   type MultiAccountRuntimeState =
     | "disabled"
     | "checking"
