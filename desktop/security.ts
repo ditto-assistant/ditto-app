@@ -80,6 +80,7 @@ export type WindowOpenPolicyDecision =
 
 interface NavigationPolicyOptions {
   allowAuthNavigation?: boolean
+  allowGoogleMessagesSignIn?: boolean
 }
 
 interface DesktopAppURLOptions {
@@ -405,11 +406,41 @@ export function isAllowedExternalURL(value: string): boolean {
   )
 }
 
+const GOOGLE_MESSAGES_SIGN_IN_HOSTS = new Set([
+  "accounts.google.com",
+  "messages.google.com",
+  "myaccount.google.com",
+  "gds.google.com",
+  "consent.google.com",
+  "accounts.youtube.com",
+  "ogs.google.com",
+])
+
+const REGIONAL_GOOGLE_ACCOUNTS_HOST =
+  /^accounts\.google\.[a-z]{2,3}(?:\.[a-z]{2})?$/
+
+export function isGoogleMessagesSignInNavigationURL(value: string): boolean {
+  const url = parseURL(value)
+  if (!url || url.protocol !== "https:") return false
+  if (url.username || url.password) return false
+  return (
+    GOOGLE_MESSAGES_SIGN_IN_HOSTS.has(url.hostname) ||
+    REGIONAL_GOOGLE_ACCOUNTS_HOST.test(url.hostname)
+  )
+}
+
 export function classifyNavigationURL(
   value: string,
   desktopAppOrigin: string,
-  { allowAuthNavigation = false }: NavigationPolicyOptions = {}
+  {
+    allowAuthNavigation = false,
+    allowGoogleMessagesSignIn = false,
+  }: NavigationPolicyOptions = {}
 ): NavigationPolicyDecision {
+  if (allowGoogleMessagesSignIn) {
+    return isGoogleMessagesSignInNavigationURL(value) ? "allow-in-app" : "block"
+  }
+
   if (isTrustedAppURL(value, desktopAppOrigin)) {
     return "allow-in-app"
   }

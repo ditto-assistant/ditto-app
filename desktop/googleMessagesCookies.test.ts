@@ -1,0 +1,93 @@
+import { describe, expect, it } from "vitest"
+import {
+  selectGoogleMessagesCookies,
+  stripEmbeddedBrowserTokens,
+} from "./googleMessagesCookies"
+
+const signedIn = [
+  { name: "SID", domain: ".google.com", value: "sid" },
+  { name: "HSID", domain: ".google.com", value: "hsid" },
+  { name: "SSID", domain: ".google.com", value: "ssid" },
+  { name: "APISID", domain: ".google.com", value: "apisid" },
+  { name: "SAPISID", domain: ".google.com", value: "sapisid" },
+  { name: "__Secure-1PSIDTS", domain: ".google.com", value: "ts" },
+  { name: "NID", domain: ".google.com", value: "nid" },
+  { name: "_ga", domain: ".google.com", value: "tracking" },
+  { name: "SID", domain: "example.com", value: "other-site" },
+]
+
+describe("selectGoogleMessagesCookies", () => {
+  it("is not ready until Messages for web has set OSID on messages.google.com", () => {
+    const selection = selectGoogleMessagesCookies([
+      ...signedIn,
+      { name: "OSID", domain: "accounts.google.com", value: "wrong-host" },
+    ])
+    expect(selection.ready).toBe(false)
+    expect(selection.missing).toEqual(["OSID"])
+    expect(selection.cookies.OSID).toBeUndefined()
+  })
+
+  it("keeps only Google auth cookies once messages.google.com sets OSID", () => {
+    const selection = selectGoogleMessagesCookies([
+      ...signedIn,
+      { name: "OSID", domain: "messages.google.com", value: "osid" },
+    ])
+    expect(selection.ready).toBe(true)
+    expect(selection.missing).toEqual([])
+    expect(selection.cookies).toEqual({
+      SID: "sid",
+      HSID: "hsid",
+      SSID: "ssid",
+      APISID: "apisid",
+      SAPISID: "sapisid",
+      OSID: "osid",
+      "__Secure-1PSIDTS": "ts",
+      NID: "nid",
+    })
+  })
+
+  it("prefers messages.google.com cookies over broader google.com duplicates", () => {
+    const selection = selectGoogleMessagesCookies([
+      ...signedIn,
+      { name: "OSID", domain: "messages.google.com", value: "osid" },
+      {
+        name: "__Secure-1PSIDTS",
+        domain: "messages.google.com",
+        value: "msg-ts",
+      },
+    ])
+    expect(selection.ready).toBe(true)
+    expect(selection.cookies["__Secure-1PSIDTS"]).toBe("msg-ts")
+  })
+
+  it("never lets another site's cookie stand in for a Google one", () => {
+    const selection = selectGoogleMessagesCookies([
+      { name: "SID", domain: "example.com", value: "other-site" },
+      { name: "OSID", domain: "evil.example", value: "fake" },
+      { name: "OSID", domain: "notgoogle.com", value: "fake-2" },
+    ])
+    expect(selection.cookies).toEqual({})
+    expect(selection.missing).toHaveLength(6)
+  })
+
+  it("drops values that could not travel safely in a Cookie header", () => {
+    const selection = selectGoogleMessagesCookies([
+      { name: "SID", domain: ".google.com", value: "bad;value" },
+      { name: "HSID", domain: ".google.com", value: "bad\nvalue" },
+      { name: "SSID", domain: ".google.com", value: "" },
+    ])
+    expect(selection.cookies).toEqual({})
+  })
+})
+
+describe("stripEmbeddedBrowserTokens", () => {
+  it("strips Electron and Ditto tokens while keeping stock Chrome UA", () => {
+    expect(
+      stripEmbeddedBrowserTokens(
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Ditto/3.167.0 Chrome/142.0.0.0 Electron/43.8.6 Safari/537.36"
+      )
+    ).toBe(
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36"
+    )
+  })
+})

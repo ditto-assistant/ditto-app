@@ -2175,6 +2175,7 @@ const simulatorConnectorCatalog = [
     id: "googlemessages",
     name: "Google Messages",
     authKind: "qr",
+    authMethods: ["qr", "cookies"],
     logoKey: "googlemessages",
     description:
       "Sync SMS and RCS conversations through your paired Android phone.",
@@ -2183,8 +2184,8 @@ const simulatorConnectorCatalog = [
     officialApi: false,
     risk: "medium",
     setupSummary:
-      "Link Ditto as a Google Messages web device by scanning a QR code from Device pairing on Android. Availability depends on your account and region.",
-    setupUrl: "https://github.com/mautrix/gmessages",
+      "Link Ditto as a Google Messages web device: sign in with Google from Ditto Desktop and confirm the pairing emoji, or scan a QR code from Device pairing on Android. Availability depends on your account and region.",
+    setupUrl: "https://github.com/ditto-assistant/google-messages-bridge",
   },
 ]
 
@@ -4213,6 +4214,24 @@ const handleSimulatorRequest = (
             kind: "code",
             prompt: "Enter the login code Telegram just sent you",
             state: "simulator-challenge-state",
+          },
+        },
+      }
+    }
+    if (
+      provider === "googlemessages" &&
+      !creds._state &&
+      (creds.method === "google" || Boolean(creds.cookies))
+    ) {
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          challenge: {
+            field: "poll",
+            kind: "emoji",
+            prompt: "🐱",
+            state: "simulator-google-messages-pairing-state",
           },
         },
       }

@@ -673,6 +673,267 @@ describe("ChatAppDialog connection flow", () => {
     await waitFor(() => expect(onConnect).toHaveBeenCalledTimes(1))
     expect(onConnect).toHaveBeenCalledWith(id, { start: "1" })
   })
+
+  it("defaults Google Messages to native Sign in with Google on Ditto Desktop and shows the pairing emoji", async () => {
+    const signIn = vi.fn().mockResolvedValue({
+      ok: true,
+      cookies: {
+        SID: "sid",
+        HSID: "hsid",
+        SSID: "ssid",
+        APISID: "apisid",
+        SAPISID: "sapisid",
+        OSID: "osid",
+      },
+    })
+    const cancelSignIn = vi.fn().mockResolvedValue({ ok: true })
+    const previousDesktop = window.dittoDesktop
+    window.dittoDesktop = {
+      platform: "electron",
+      googleMessages: { signIn, cancelSignIn },
+      clearAuthSession: vi.fn(),
+      openExternal: vi.fn(),
+      persistWindowStateForSmoke: vi.fn(),
+      onCommand: vi.fn(() => () => {}),
+    }
+
+    try {
+      const app: ChatApp = {
+        id: "googlemessages",
+        name: "Google Messages",
+        logoKey: "googlemessages",
+        description: "",
+        connector: {
+          id: "googlemessages",
+          name: "Google Messages",
+          authKind: "qr",
+          authMethods: ["qr", "cookies"],
+          logoKey: "googlemessages",
+          description: "",
+          enabled: true,
+          comingSoon: false,
+          officialApi: false,
+          setupSummary: "",
+          setupUrl: "",
+        },
+        bot: null,
+        botInstalls: 0,
+        connected: false,
+        needsAttention: false,
+        comingSoon: false,
+      }
+      const onConnect = vi.fn().mockResolvedValue({
+        kind: "challenge",
+        challenge: {
+          field: "poll",
+          kind: "emoji",
+          prompt: "🐱",
+          state: "enc-emoji-state",
+        },
+      })
+      const [openApp] = createSignal<ChatApp | null>(app)
+      renderDialog(openApp, vi.fn(), onConnect)
+
+      const signInButton = screen.getByRole("button", {
+        name: /Sign in with Google/i,
+      })
+      expect(signInButton).toBeVisible()
+      expect(
+        screen.getByRole("button", { name: /Use a QR code instead/i })
+      ).toBeVisible()
+
+      fireEvent.click(signInButton)
+      flush()
+
+      await waitFor(() => expect(signIn).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(onConnect).toHaveBeenCalledTimes(1))
+      expect(onConnect).toHaveBeenCalledWith("googlemessages", {
+        method: "google",
+        cookies: JSON.stringify({
+          SID: "sid",
+          HSID: "hsid",
+          SSID: "ssid",
+          APISID: "apisid",
+          SAPISID: "sapisid",
+          OSID: "osid",
+        }),
+      })
+      expect(
+        await screen.findByRole("img", { name: "Pairing emoji 🐱" })
+      ).toBeVisible()
+    } finally {
+      window.dittoDesktop = previousDesktop
+    }
+  })
+
+  it("cancels an in-progress Desktop Google Messages sign-in when Cancel is clicked", async () => {
+    let resolveSignIn!: (value: { ok: false; code: "closed" }) => void
+    const signIn = vi.fn(
+      () =>
+        new Promise<{ ok: false; code: "closed" }>((resolve) => {
+          resolveSignIn = resolve
+        })
+    )
+    const cancelSignIn = vi.fn().mockResolvedValue({ ok: true })
+    const previousDesktop = window.dittoDesktop
+    window.dittoDesktop = {
+      platform: "electron",
+      googleMessages: { signIn, cancelSignIn },
+      clearAuthSession: vi.fn(),
+      openExternal: vi.fn(),
+      persistWindowStateForSmoke: vi.fn(),
+      onCommand: vi.fn(() => () => {}),
+    }
+
+    try {
+      const app: ChatApp = {
+        id: "googlemessages",
+        name: "Google Messages",
+        logoKey: "googlemessages",
+        description: "",
+        connector: {
+          id: "googlemessages",
+          name: "Google Messages",
+          authKind: "qr",
+          authMethods: ["qr", "cookies"],
+          logoKey: "googlemessages",
+          description: "",
+          enabled: true,
+          comingSoon: false,
+          officialApi: false,
+          setupSummary: "",
+          setupUrl: "",
+        },
+        bot: null,
+        botInstalls: 0,
+        connected: false,
+        needsAttention: false,
+        comingSoon: false,
+      }
+      const onConnect = vi.fn()
+      const [openApp] = createSignal<ChatApp | null>(app)
+      renderDialog(openApp, vi.fn(), onConnect)
+
+      fireEvent.click(
+        screen.getByRole("button", { name: /Sign in with Google/i })
+      )
+      flush()
+
+      expect(
+        await screen.findByText(/Sign in to Google in the window/i)
+      ).toBeVisible()
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+      flush()
+      expect(cancelSignIn).toHaveBeenCalledTimes(1)
+      resolveSignIn({ ok: false, code: "closed" })
+      expect(onConnect).not.toHaveBeenCalled()
+    } finally {
+      window.dittoDesktop = previousDesktop
+    }
+  })
+
+  it("allows falling back to QR on Desktop and switching back to Sign in with Google", () => {
+    const previousDesktop = window.dittoDesktop
+    window.dittoDesktop = {
+      platform: "electron",
+      googleMessages: {
+        signIn: vi.fn(),
+        cancelSignIn: vi.fn(),
+      },
+      clearAuthSession: vi.fn(),
+      openExternal: vi.fn(),
+      persistWindowStateForSmoke: vi.fn(),
+      onCommand: vi.fn(() => () => {}),
+    }
+
+    try {
+      const app: ChatApp = {
+        id: "googlemessages",
+        name: "Google Messages",
+        logoKey: "googlemessages",
+        description: "",
+        connector: {
+          id: "googlemessages",
+          name: "Google Messages",
+          authKind: "qr",
+          authMethods: ["qr", "cookies"],
+          logoKey: "googlemessages",
+          description: "",
+          enabled: true,
+          comingSoon: false,
+          officialApi: false,
+          setupSummary: "",
+          setupUrl: "",
+        },
+        bot: null,
+        botInstalls: 0,
+        connected: false,
+        needsAttention: false,
+        comingSoon: false,
+      }
+      const [openApp] = createSignal<ChatApp | null>(app)
+      renderDialog(openApp, vi.fn(), vi.fn())
+
+      fireEvent.click(
+        screen.getByRole("button", { name: /Use a QR code instead/i })
+      )
+      flush()
+      expect(screen.getByRole("button", { name: "Connect" })).toBeVisible()
+      expect(
+        screen.getByRole("button", { name: /Sign in with Google instead/i })
+      ).toBeVisible()
+
+      fireEvent.click(
+        screen.getByRole("button", { name: /Sign in with Google instead/i })
+      )
+      flush()
+      expect(
+        screen.getByRole("button", { name: /Sign in with Google/i })
+      ).toBeVisible()
+    } finally {
+      window.dittoDesktop = previousDesktop
+    }
+  })
+
+  it("offers a Ditto Desktop handoff link when switching to Google Account sign-in on web", () => {
+    const app: ChatApp = {
+      id: "googlemessages",
+      name: "Google Messages",
+      logoKey: "googlemessages",
+      description: "",
+      connector: {
+        id: "googlemessages",
+        name: "Google Messages",
+        authKind: "qr",
+        authMethods: ["qr", "cookies"],
+        logoKey: "googlemessages",
+        description: "",
+        enabled: true,
+        comingSoon: false,
+        officialApi: false,
+        setupSummary: "",
+        setupUrl: "",
+      },
+      bot: null,
+      botInstalls: 0,
+      connected: false,
+      needsAttention: false,
+      comingSoon: false,
+    }
+    const [openApp] = createSignal<ChatApp | null>(app)
+    renderDialog(openApp, vi.fn(), vi.fn())
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /Use Google Account sign-in instead/i,
+      })
+    )
+    flush()
+    expect(
+      screen.getByRole("link", { name: /Get Ditto Desktop/i })
+    ).toHaveAttribute("href", "https://heyditto.ai/downloads")
+    expect(screen.queryByRole("button", { name: "Connect" })).toBeNull()
+  })
 })
 
 describe("pending connection billing access", () => {

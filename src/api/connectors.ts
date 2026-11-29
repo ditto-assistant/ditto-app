@@ -39,6 +39,14 @@ export const ConnectorSchema = z.object({
   id: z.string(),
   name: z.string(),
   authKind: ConnectorAuthKindSchema,
+  // Every auth flow the connector accepts, preferred first, when it offers
+  // more than one (e.g. Google Messages: QR on web, Google Account cookies
+  // via Ditto Desktop). Empty means `authKind` is the only flow.
+  authMethods: z
+    .array(ConnectorAuthKindSchema)
+    .nullable()
+    .transform((v) => v ?? [])
+    .optional(),
   logoKey: z.string().optional().default(""),
   description: z.string().optional().default(""),
   enabled: z.boolean().optional().default(true),
@@ -53,6 +61,22 @@ export const ConnectorSchema = z.object({
   connectionBonus: z.number().nonnegative().optional().default(0),
 })
 export type Connector = z.infer<typeof ConnectorSchema>
+
+/**
+ * Auth flows the UI can offer for a connector, preferred first. `authKind`
+ * always leads; `authMethods` adds alternatives. Unknown kinds are omitted so
+ * a future backend flow cannot become a dead control.
+ */
+export function connectorAuthMethods(
+  connector: Pick<Connector, "authKind" | "authMethods">
+): ConnectorAuthKind[] {
+  const methods: ConnectorAuthKind[] = []
+  for (const kind of [connector.authKind, ...(connector.authMethods ?? [])]) {
+    if (kind === "unknown" || methods.includes(kind)) continue
+    methods.push(kind)
+  }
+  return methods
+}
 
 export const ConnectorListSchema = z.object({
   connectors: z

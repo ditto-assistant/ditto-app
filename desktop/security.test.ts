@@ -677,4 +677,38 @@ describe("desktop security policy", () => {
       "cache-control": ["no-store"],
     })
   })
+
+  it("restricts Google Messages sign-in window navigation to HTTPS Google auth and Messages hosts", () => {
+    for (const url of [
+      "https://accounts.google.com/AccountChooser?continue=https://messages.google.com/web/config",
+      "https://accounts.google.co.uk/v3/signin/identifier",
+      "https://messages.google.com/web/config",
+      "https://myaccount.google.com/security",
+      "https://consent.google.com/m",
+      "https://accounts.youtube.com/accounts/SetSID",
+    ]) {
+      expect(
+        classifyNavigationURL(url, hostedOrigin, {
+          allowGoogleMessagesSignIn: true,
+        }),
+        url
+      ).toBe("allow-in-app")
+    }
+
+    for (const url of [
+      "http://accounts.google.com/AccountChooser",
+      "https://example.com/",
+      "https://assistant.heyditto.ai/",
+      "https://messages.google.com.evil.example/web",
+      "https://user:pass@messages.google.com/web/config",
+      "javascript:alert(1)",
+    ]) {
+      expect(
+        classifyNavigationURL(url, hostedOrigin, {
+          allowGoogleMessagesSignIn: true,
+        }),
+        url
+      ).toBe("block")
+    }
+  })
 })
