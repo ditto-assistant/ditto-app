@@ -66,6 +66,13 @@ const EXTERNAL_LINK_DOMAINS = [
   "openrouter.ai",
   "parallel.ai",
   "perplexity.ai",
+  // Official MCP providers are restricted to their authorization endpoints.
+  new URL("https://mcp-auth.granola.ai/oauth2/authorize"),
+  new URL("https://netlify-mcp.netlify.app/oauth-server/auth"),
+  new URL("https://mcp-auth.wisprflow.com/oauth2/authorize"),
+  new URL("https://marketplace.leadconnectorhq.com/oauth/chooselocation"),
+  new URL("https://marketplace.gohighlevel.com/oauth/chooselocation"),
+  new URL("https://leadpoet.com/oauth/authorize"),
 ] as const
 
 export type NavigationPolicyDecision =
@@ -401,7 +408,12 @@ export function isAllowedExternalURL(value: string): boolean {
     )
 
   return EXTERNAL_LINK_DOMAINS.some((domain) =>
-    hostMatchesDomain(url.hostname, domain)
+    typeof domain === "string"
+      ? hostMatchesDomain(url.hostname, domain)
+      : !url.username &&
+        !url.password &&
+        url.origin === domain.origin &&
+        url.pathname === domain.pathname
   )
 }
 

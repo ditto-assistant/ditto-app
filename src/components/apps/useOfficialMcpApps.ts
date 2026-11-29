@@ -11,6 +11,7 @@ import type { MCPServer } from "@/api/mcpServers"
 import { ACCOUNT_PLUGIN_SCOPE } from "@/api/plugins"
 import type { NativeCatalogApp } from "@/components/apps/AppCatalog"
 import type { SettingsAppStatus } from "@/components/modals/Settings/SettingsAppShell"
+import { useAuth } from "@/hooks/useAuth"
 import {
   useCreateMCPServer,
   useDeleteMCPServer,
@@ -22,7 +23,7 @@ import { usePluginList } from "@/hooks/usePlugins"
 import { msg, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { brandedConnectorLogoURL } from "@/lib/brandedConnectors"
-import { bundleForApp, installForApp } from "@/lib/pluginSkills"
+import { openURLForCurrentPlatform } from "@/lib/desktop"
 import { watchOAuthCompletion } from "@/lib/oauthCompletionWatch"
 import {
   openSignInPopup,
@@ -30,6 +31,8 @@ import {
   severOpener,
   UnsafeAuthorizationURLError,
 } from "@/lib/oauthNavigation"
+import { isDesktopApp } from "@/lib/platform"
+import { bundleForApp, installForApp } from "@/lib/pluginSkills"
 import { queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
 import {
@@ -94,6 +97,7 @@ export function useOfficialMcpApps(options: {
   onManage: (app: OfficialMcpApp) => void
 }): OfficialMcpApps {
   const t = useT()
+  const { user } = useAuth()
   const serversQuery = useMCPServersList()
   const catalogQuery = useBrandedConnectors()
   // These are the partner's app to the person, so the copy is the app's own.
@@ -128,7 +132,9 @@ export function useOfficialMcpApps(options: {
   const plugins = usePluginList(() => ACCOUNT_PLUGIN_SCOPE)
   const [skillsReview, setSkillsReview] = createSignal<OfficialMcpApp>()
   const stops = new Map<string, () => void>()
+  let mounted = true
   onCleanup(() => {
+    mounted = false
     for (const stop of stops.values()) stop()
     stops.clear()
   })
@@ -226,9 +232,16 @@ export function useOfficialMcpApps(options: {
       options.onManage(app)
       return
     }
-    // Open the window inside the click: popup blockers allow nothing later.
-    const popup =
-      request.popup === undefined
+    const desktop = isDesktopApp()
+    const owner = desktop ? user()?.uid : undefined
+    if (desktop) {
+      request.popup?.close()
+      if (!owner) return
+    }
+    // The browser needs a popup reserved within the originating click.
+    const popup = desktop
+      ? undefined
+      : request.popup === undefined
         ? (openSignInPopup() ?? undefined)
         : (request.popup ?? undefined)
     // A caller's window may have been opened without this.
@@ -245,11 +258,23 @@ export function useOfficialMcpApps(options: {
         // instead of creating a second one.
         await serversQuery.refetch()
       }
+      if (desktop && (!mounted || user()?.uid !== owner)) return
       const result = await startOAuth.mutate(server.id)
       const authorizationURL = requireSafeAuthorizationURL(
         result.authorization_url
       )
-      if (popup && !popup.closed) {
+      if (desktop) {
+        if (!mounted || user()?.uid !== owner) return
+        try {
+          await openURLForCurrentPlatform(authorizationURL)
+        } catch {
+          if (mounted && user()?.uid === owner)
+            toast.error(t(msg("Could not open the sign-in window. Try again.")))
+          return
+        }
+        if (mounted && user()?.uid === owner)
+          watch(app, server.id, wasConnected)
+      } else if (popup && !popup.closed) {
         popup.location.href = authorizationURL
         watch(app, server.id, wasConnected)
       } else {
