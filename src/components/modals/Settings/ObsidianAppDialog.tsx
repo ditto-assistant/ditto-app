@@ -130,9 +130,12 @@ export const ObsidianAppDialog: Component<ObsidianAppDialogProps> = (props) => {
         setLocalNotice(null)
         return
       }
+      const startUid = auth.user()?.uid
       void refreshLocal()
       void Promise.resolve(props.onRefresh()).catch(() => {
-        setCloudError(t(msg("Could not check Obsidian cloud connections.")))
+        if (auth.user()?.uid === startUid && props.open) {
+          setCloudError(t(msg("Could not check Obsidian cloud connections.")))
+        }
       })
     }
   )

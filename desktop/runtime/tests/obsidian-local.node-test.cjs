@@ -132,11 +132,21 @@ test("LocalObsidian discovers vaults from obsidian.json and executes core MCP ac
       () => obs.callTool("write_note", { path: "escape-link/pwn.md", content: "nope" }),
       /symlink|escapes/i
     )
+    // In-vault symlink pointing back to vault root must still block .obsidian access.
+    fs.symlinkSync(vaultDir, path.join(vaultDir, "root-link"), "dir")
+    await assert.rejects(
+      () => obs.callTool("write_note", { path: "root-link/.obsidian/app.json", content: "{}" }),
+      /\.obsidian/i
+    )
   }
 
-  // 5b) Win32 trailing-dot/space protected-path variant `.obsidian.` is rejected.
+  // 5b) Win32 trailing-dot/space protected-path variants are rejected even nested.
   await assert.rejects(
     () => obs.callTool("write_note", { path: ".obsidian./plugins/pwn/main.js", content: "nope" }),
+    /protected|\.obsidian/i
+  )
+  await assert.rejects(
+    () => obs.callTool("write_note", { path: "notes/.obsidian./app.json", content: "nope" }),
     /protected|\.obsidian/i
   )
 

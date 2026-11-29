@@ -247,11 +247,26 @@ async function installObsidianCli() {
     const target = path.join(targetDir, "obsidian")
     await fsp.mkdir(targetDir, { recursive: true, mode: 0o755 })
     try {
-      await fsp.lstat(target)
-      return {
-        installed: false,
-        cliPath: "",
-        message: `${target} already exists; remove it before installing the Obsidian CLI.`,
+      const st = await fsp.lstat(target)
+      let replaceStaleObsidianLink = false
+      if (process.platform === "darwin" && st.isSymbolicLink() && !fs.existsSync(target)) {
+        const linkTarget = path.resolve(path.dirname(target), await fsp.readlink(target))
+        const knownCliPaths = new Set([
+          "/Applications/Obsidian.app/Contents/MacOS/obsidian-cli",
+          path.join(os.homedir(), "Applications", "Obsidian.app", "Contents", "MacOS", "obsidian-cli"),
+        ])
+        if (knownCliPaths.has(linkTarget)) {
+          replaceStaleObsidianLink = true
+        }
+      }
+      if (replaceStaleObsidianLink) {
+        await fsp.unlink(target)
+      } else {
+        return {
+          installed: false,
+          cliPath: "",
+          message: `${target} already exists; remove it before installing the Obsidian CLI.`,
+        }
       }
     } catch (err) {
       if (err.code !== "ENOENT") throw err
@@ -305,18 +320,20 @@ function sanitizeRelPath(raw) {
   if (!normalized || normalized.startsWith("/") || /^[A-Za-z]:/.test(normalized)) {
     throw new Error("Absolute paths are not allowed.")
   }
+  const hasTrailingDotProtected = normalized.split("/").some((segment) => {
+    const lower = segment.toLowerCase()
+    const stripped = lower.replace(/[. ]+$/, "")
+    return (stripped === ".obsidian" || stripped === ".trash" || stripped === ".git") && stripped !== lower
+  })
+  if (hasTrailingDotProtected) {
+    throw new Error("Invalid protected vault path segment.")
+  }
   let cleaned = path.posix.normalize(normalized)
   if (process.platform === "win32") {
     cleaned = cleaned
       .split("/")
       .map((segment) => segment.replace(/[. ]+$/, ""))
       .join("/")
-  }
-  const hasTrailingDotObsidian = cleaned
-    .split("/")
-    .some((segment) => segment.replace(/[. ]+$/, "").toLowerCase() === ".obsidian" && segment.toLowerCase() !== ".obsidian")
-  if (hasTrailingDotObsidian) {
-    throw new Error("Invalid protected vault path segment.")
   }
   if (!cleaned || cleaned === "." || cleaned === ".." || cleaned.startsWith("../") || cleaned.includes("/../")) {
     throw new Error("Path traversal is not allowed.")
@@ -325,7 +342,7 @@ function sanitizeRelPath(raw) {
 }
 
 function isProtectedVaultPath(clean) {
-  const first = clean.split("/")[0]?.toLowerCase() || ""
+  const first = (clean.split("/")[0] || "").replace(/[. ]+$/, "").toLowerCase()
   return first === ".obsidian" || first === ".trash" || first === ".git"
 }
 
@@ -363,6 +380,13 @@ function resolveInsideVault(vaultRoot, relPath, { allowConfig = false } = {}) {
       const realAncestor = fs.realpathSync(ancestor)
       if (!isContainedPath(realRoot, realAncestor)) {
         throw new Error("Symlink path escapes vault root.")
+      }
+      if (!allowConfig) {
+        const realTarget = path.join(realAncestor, path.relative(ancestor, full))
+        const realRel = path.relative(realRoot, realTarget).replaceAll("\\", "/")
+        if (isProtectedVaultPath(realRel)) {
+          throw new Error("Access to .obsidian, .trash, or .git paths is not allowed.")
+        }
       }
     }
   }
