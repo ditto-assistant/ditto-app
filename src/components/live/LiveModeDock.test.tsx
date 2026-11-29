@@ -337,7 +337,7 @@ describe("LiveModeDock", () => {
 
     setActive(true)
     flush()
-    const running = screen.getByRole("button", { name: "Return to live chat" })
+    const running = screen.getByRole("button", { name: "Back to chat" })
     expect(running).toHaveAttribute("aria-pressed", "true")
     fireEvent.click(running)
     flush()
@@ -388,7 +388,7 @@ describe("LiveModeDock", () => {
 
     setActive(true)
     flush()
-    const running = screen.getByRole("button", { name: "Return to live chat" })
+    const running = screen.getByRole("button", { name: "Back to chat" })
     expect(running).not.toHaveAttribute("aria-disabled")
     fireEvent.click(running)
     flush()
@@ -531,7 +531,9 @@ describe("LiveModeDock", () => {
     flush()
     mocks.setActiveThreadId.mockClear()
 
-    fireEvent.click(screen.getByRole("button", { name: "Return to live chat" }))
+    fireEvent.click(
+      screen.getByRole("button", { name: "with Codex · Back to chat" })
+    )
     flush()
     expect(mocks.setMainSurface).toHaveBeenCalledWith("chat")
     expect(mocks.setActiveThreadId).toHaveBeenCalledWith("t-codex")
@@ -561,7 +563,9 @@ describe("LiveModeDock", () => {
     flush()
     mocks.setActiveThreadId.mockClear()
 
-    fireEvent.click(screen.getByRole("button", { name: "Return to live chat" }))
+    fireEvent.click(
+      screen.getByRole("button", { name: "with Codex · Back to chat" })
+    )
     flush()
     expect(mocks.setActiveGraphAlias).toHaveBeenCalledWith("main")
     expect(mocks.requestThread).toHaveBeenCalledWith({
@@ -600,7 +604,7 @@ describe("LiveModeDock", () => {
       flush()
 
       fireEvent.click(
-        screen.getByRole("button", { name: "Return to live chat" })
+        screen.getByRole("button", { name: "with Codex · Back to chat" })
       )
       flush()
       // Nothing moves while the editor is asked.
@@ -640,7 +644,7 @@ describe("LiveModeDock", () => {
       mocks.setActiveThreadId.mockClear()
 
       fireEvent.click(
-        screen.getByRole("button", { name: "Return to live chat" })
+        screen.getByRole("button", { name: "with Codex · Back to chat" })
       )
       flush()
       // The call ends while the editor is asked.
@@ -678,7 +682,7 @@ describe("LiveModeDock", () => {
     setActiveThreadId("t-cursor")
     flush()
 
-    fireEvent.click(screen.getByRole("button", { name: "Return to live chat" }))
+    fireEvent.click(screen.getByRole("button", { name: "Back to chat" }))
     flush()
     expect(activeThreadId()).toBe("t-codex")
     expect(mocks.startLiveMode).not.toHaveBeenCalled()
@@ -770,9 +774,7 @@ describe("LiveModeDock", () => {
     expect(
       screen.queryByRole("button", { name: "Start live mode" })
     ).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole("button", { name: "Return to live chat" })
-    ).toBeNull()
+    expect(screen.queryByRole("button", { name: "Back to chat" })).toBeNull()
     expect(mocks.startLiveMode).not.toHaveBeenCalled()
   })
 

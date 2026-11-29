@@ -114,7 +114,7 @@ export function LiveOrbView(props: LiveOrbViewProps): JSX.Element {
                     type="button"
                     class="live-dock-agent underline underline-offset-2"
                     data-testid="live-orb-agent"
-                    aria-label={t(msg("Return to live chat"))}
+                    aria-label={`${t(msg("with {{agent}}"), { agent: agent() })} · ${t(msg("Back to chat"))}`}
                     onClick={() => props.onReturnToCall?.()}
                   >
                     {t(msg("with {{agent}}"), { agent: agent() })}
@@ -285,7 +285,7 @@ export function LiveModeButton(props: {
             running()
               ? desktopLiveRouted()
                 ? t(msg("Stop live mode"))
-                : t(msg("Return to live chat"))
+                : t(msg("Back to chat"))
               : t(msg("Start live mode"))
           }
           aria-keyshortcuts={shortcutAriaKeyShortcuts(binding())}
