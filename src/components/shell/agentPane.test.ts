@@ -6,6 +6,7 @@ import {
   isCodingClient,
   isMainAgentActiveThread,
   isMCPContainer,
+  isPaneAgent,
   workingAgentIds,
 } from "./agentPane"
 
@@ -218,5 +219,15 @@ describe("isMCPContainer and isCodingClient", () => {
     })
     expect(isMCPContainer(adopted)).toBe(false)
     expect(isCodingClient(adopted)).toBe(false)
+  })
+})
+
+describe("isPaneAgent", () => {
+  it("never lists the legacy Instruction keeper, even when active", () => {
+    expect(isPaneAgent(agent("ditto-instruction-sync"))).toBe(false)
+    expect(isPaneAgent(agent("helper"))).toBe(true)
+    expect(isPaneAgent(agent("main", { kind: "main" }))).toBe(true)
+    expect(isPaneAgent(agent("old", { status: "archived" }))).toBe(false)
+    expect(isPaneAgent(agent("slack", { kind: "connector" }))).toBe(false)
   })
 })

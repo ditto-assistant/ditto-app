@@ -13,6 +13,7 @@ import {
   instructionUrl,
   type InstructionView,
   InstructionViewSchema,
+  LEGACY_INSTRUCTION_KEEPER_ID,
   saveInstructionExtensions,
 } from "@/api/instructionExtensions"
 import { Button } from "@/components/ui/button"
@@ -21,6 +22,11 @@ import { Switch as SettingsSwitch } from "@/components/ui/switch"
 import { useAuth } from "@/hooks/useAuth"
 import { useChatAgents } from "@/hooks/useChatAgents"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import {
+  lastRunText,
+  nextCheckText,
+  topicStatusText,
+} from "@/lib/instructionLearning"
 import {
   isControlledResponseStyle,
   RESPONSE_STYLE_CONTROLS,
@@ -57,7 +63,7 @@ export default function InstructionExtensionsSection() {
           (a) =>
             a.kgId === "" &&
             a.id !== "main" &&
-            a.id !== "ditto-instruction-sync"
+            a.id !== LEGACY_INSTRUCTION_KEEPER_ID
         )
   )
   const url = () => instructionUrl(agentId())
@@ -530,11 +536,10 @@ export default function InstructionExtensionsSection() {
                             </label>
                             <p class="text-xs text-muted-foreground">
                               Maintenance:{" "}
-                              {extension.syncStatus || "Awaiting next check"}.
-                              Ditto keeps dated source statements, leaves
-                              uncertain or conflicting facts blank, and
-                              preserves your instruction text. Up to three
-                              topics per layer.
+                              {topicStatusText(extension.syncStatus)}. Ditto
+                              keeps dated source statements, leaves uncertain or
+                              conflicting facts blank, and preserves your
+                              instruction text. Up to three topics per layer.
                             </p>
                           </Show>
                           <For each={extension.context ?? []}>
@@ -656,12 +661,14 @@ export default function InstructionExtensionsSection() {
                 </summary>
                 <div class="space-y-3 pt-3">
                   <p class="text-sm text-muted-foreground">
-                    Hero and Legend can keep preferences updated from clear
-                    evidence in your memories. Your own edits take priority.
+                    Ditto checks your memories on a schedule and keeps
+                    preferences updated from clear evidence (Hero and Legend).
+                    Your own edits take priority.
                   </p>
                   <label class="flex min-h-11 items-center gap-3 text-sm">
                     <SettingsSwitch
                       aria-label="Learn preferences from memories"
+                      aria-describedby="instruction-learning-status"
                       checked={view().settings.syncEnabled}
                       disabled={!view().eligible}
                       onChange={(checked) => {
@@ -697,13 +704,37 @@ export default function InstructionExtensionsSection() {
                       }}
                     />
                   </div>
+                  {/* Older backends send no learning field; keep their line. */}
+                  <Show
+                    when={view().learning}
+                    fallback={
+                      <p
+                        id="instruction-learning-status"
+                        class="text-sm text-muted-foreground"
+                      >
+                        Sync: {view().status}. Next check:{" "}
+                        {view().nextSyncAt &&
+                        !Number.isNaN(Date.parse(view().nextSyncAt))
+                          ? new Date(view().nextSyncAt).toLocaleString()
+                          : "Not scheduled"}
+                        .
+                      </p>
+                    }
+                  >
+                    {(learning) => (
+                      <div
+                        id="instruction-learning-status"
+                        role="status"
+                        class="space-y-1 text-sm text-muted-foreground"
+                        data-testid="instruction-learning-status"
+                      >
+                        <p>{lastRunText(learning())}</p>
+                        <p>{nextCheckText(learning())}</p>
+                      </div>
+                    )}
+                  </Show>
                   <p class="text-sm text-muted-foreground">
-                    Sync: {view().status}. Next check:{" "}
-                    {view().nextSyncAt &&
-                    !Number.isNaN(Date.parse(view().nextSyncAt))
-                      ? new Date(view().nextSyncAt).toLocaleString()
-                      : "Not scheduled"}
-                    . Your edits take priority over learned preferences. Turning
+                    Your edits take priority over learned preferences. Turning
                     off an agent instruction overrides the same account
                     instruction.
                   </p>

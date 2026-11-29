@@ -5461,6 +5461,17 @@ const handleSimulatorRequest = (
         eligible: true,
         status: "pending",
         nextSyncAt: simulatorTimestamp,
+        // A scheduled check that found nothing, with its reason (DITTO-3245).
+        learning: {
+          state: "scheduled",
+          nextCheckAt: simulatorTimestamp,
+          lastRun: {
+            at: simulatorTimestamp,
+            outcome: "abstained",
+            reason: "no_evidence",
+          },
+          sources: 0,
+        },
         effective: [],
         effectivePrompt: "",
         settings: {
@@ -5490,6 +5501,12 @@ const handleSimulatorRequest = (
         ? view.settings.extensions.filter((e) => e.enabled)
         : []
       view.effectivePrompt = view.effective.map((e) => e.text).join("\n")
+      const learning = view.settings.enabled && view.settings.syncEnabled
+      view.learning = {
+        ...view.learning,
+        state: learning ? "scheduled" : "paused",
+        nextCheckAt: learning ? simulatorTimestamp : null,
+      }
       instructionViews.set(agentId, view)
     }
     return { handled: true, status: 200, body: view }

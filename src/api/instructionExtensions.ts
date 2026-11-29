@@ -43,6 +43,30 @@ export const InstructionSettingsSchema = z.object({
   cadence: z.enum(["daily", "weekly", "monthly"]),
   extensions: z.array(InstructionExtensionSchema),
 })
+/**
+ * The legacy "Instruction keeper" agent. Learning is Main Ditto's workflow
+ * now (DITTO-3245): the agent is never offered, though its history is kept.
+ */
+export const LEGACY_INSTRUCTION_KEEPER_ID = "ditto-instruction-sync"
+/**
+ * The scheduled preference-learning workflow. Codes are strings, not enums,
+ * so a newer backend's code falls back to generic copy instead of failing
+ * the whole view. Older backends omit the field.
+ */
+export const InstructionLearningSchema = z.object({
+  state: z.string(),
+  nextCheckAt: z.string().nullable().optional(),
+  lastRun: z
+    .object({
+      at: z.string().nullable().optional(),
+      outcome: z.string(),
+      reason: z.string().optional(),
+    })
+    .nullable()
+    .optional(),
+  sources: z.number().optional(),
+})
+export type InstructionLearning = z.infer<typeof InstructionLearningSchema>
 export const InstructionViewSchema = z.object({
   scope: ScopeSchema,
   settings: InstructionSettingsSchema,
@@ -50,6 +74,7 @@ export const InstructionViewSchema = z.object({
   eligible: z.boolean(),
   status: z.string(),
   nextSyncAt: z.string(),
+  learning: InstructionLearningSchema.optional(),
   effective: z.array(InstructionExtensionSchema),
   effectivePrompt: z.string(),
 })

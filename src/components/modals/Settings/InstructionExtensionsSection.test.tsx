@@ -599,3 +599,79 @@ it("drops a Ditto Code draft when the signed-in account changes", async () => {
     ).not.toHaveValue("Account A's draft")
   )
 })
+
+it("shows the last check's reason and next check from the learning workflow", async () => {
+  const at = "2026-11-28T09:00:00Z"
+  mocks.data = {
+    ...initial(),
+    status: "abstained",
+    learning: {
+      state: "scheduled",
+      nextCheckAt: "2026-11-29T09:00:00Z",
+      lastRun: { at, outcome: "abstained", reason: "no_evidence" },
+      sources: 0,
+    },
+  }
+  mount()
+  const status = await screen.findByTestId("instruction-learning-status")
+  expect(status).toHaveAttribute("role", "status")
+  expect(status).toHaveTextContent(
+    `Last check (${new Date(at).toLocaleString()}): nothing saved. Ditto found no direct preference in your recent memories.`
+  )
+  expect(status).toHaveTextContent(
+    `Next check: ${new Date("2026-11-29T09:00:00Z").toLocaleString()}.`
+  )
+  expect(status).not.toHaveTextContent("Abstained")
+  // The switch is described by the status it controls.
+  expect(
+    screen.getByRole("switch", { name: "Learn preferences from memories" })
+  ).toHaveAttribute("aria-describedby", "instruction-learning-status")
+})
+
+it("shows a paused workflow, carried over from an archived keeper, with no next date", async () => {
+  const paused = initial()
+  paused.settings.syncEnabled = false
+  mocks.data = {
+    ...paused,
+    status: "disabled",
+    learning: {
+      state: "paused",
+      nextCheckAt: null,
+      lastRun: null,
+      sources: 0,
+    },
+  }
+  mount()
+  const status = await screen.findByTestId("instruction-learning-status")
+  expect(status).toHaveTextContent("No check has run yet.")
+  expect(status).toHaveTextContent(
+    "Paused. Turn on Learn preferences from memories and save to resume."
+  )
+  expect(status).not.toHaveTextContent("Next check:")
+  expect(
+    screen.getByRole("switch", { name: "Learn preferences from memories" })
+  ).not.toBeChecked()
+})
+
+it("names learned sources after a completed check", async () => {
+  mocks.data = {
+    ...initial(),
+    learning: {
+      state: "scheduled",
+      nextCheckAt: "2026-12-05T09:00:00Z",
+      lastRun: { at: "2026-11-28T09:00:00Z", outcome: "completed" },
+      sources: 1,
+    },
+  }
+  mount()
+  expect(
+    await screen.findByTestId("instruction-learning-status")
+  ).toHaveTextContent("learned from 1 memory.")
+})
+
+it("keeps the older status line when the backend sends no learning field", async () => {
+  mount()
+  await screen.findByRole("textbox", { name: "Style" })
+  expect(screen.queryByTestId("instruction-learning-status")).toBeNull()
+  expect(screen.getByText(/Sync: pending\. Next check:/)).toBeInTheDocument()
+})
