@@ -25,7 +25,7 @@ function runFaircopyNotes(
     )
     if (install.status !== 0) {
       throw new Error(
-        `Failed to install isolated release tools: ${install.stdout}${install.stderr}`
+        `Failed to install isolated release tools: ${install.error?.message ?? ""} ${install.stdout ?? ""}${install.stderr ?? ""}`
       )
     }
   }
