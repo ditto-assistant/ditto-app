@@ -1,6 +1,17 @@
-import { describe, expect, it } from "vitest"
+import { flush } from "solid-js"
+import { afterEach, describe, expect, it } from "vitest"
 import { findStructuredOutputRecord } from "./structuredToolOutput"
-import { isUnresolvedInteractiveResult } from "./interactiveToolResults"
+import {
+  isUnresolvedInteractiveResult,
+  markGitHubAccessActionTaken,
+  reportGitHubOAuthConnected,
+  resetGitHubAccessResolutionForTests,
+} from "./interactiveToolResults"
+
+afterEach(() => {
+  resetGitHubAccessResolutionForTests()
+  flush()
+})
 
 describe("authoring result compatibility", () => {
   const proposal = {
@@ -25,5 +36,27 @@ describe("authoring result compatibility", () => {
         proposal: { ...proposal.proposal, status: "superseded" },
       })
     ).toBe(false)
+  })
+
+  it("resolves github_access_prompt once live access or configuration completes", () => {
+    const oauthPrompt = {
+      kind: "github_access_prompt",
+      status: "action_required",
+      state: "not_connected",
+    }
+    expect(isUnresolvedInteractiveResult(oauthPrompt)).toBe(true)
+    reportGitHubOAuthConnected(true)
+    flush()
+    expect(isUnresolvedInteractiveResult(oauthPrompt)).toBe(false)
+
+    const installPrompt = {
+      kind: "github_access_prompt",
+      status: "action_required",
+      state: "repository_not_selected",
+    }
+    expect(isUnresolvedInteractiveResult(installPrompt)).toBe(true)
+    markGitHubAccessActionTaken("repository_not_selected")
+    flush()
+    expect(isUnresolvedInteractiveResult(installPrompt)).toBe(false)
   })
 })

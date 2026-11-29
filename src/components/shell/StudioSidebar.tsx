@@ -149,8 +149,8 @@ export default function StudioSidebar(props: {
         <WorkspaceModeTabs
           mode={codeActive() ? "code" : "chat"}
           mobile
-          onSelectChat={() => surfaces.openPrimary("chats")}
-          onSelectCode={() => surfaces.openPrimary("code")}
+          onSelectChat={() => navigate(() => surfaces.openPrimary("chats"))}
+          onSelectCode={() => navigate(() => surfaces.openPrimary("code"))}
         />
       </Show>
       <Show when={onAgentsList()}>
@@ -479,16 +479,46 @@ function WorkspaceModeTabs(props: {
   onSelectCode: () => void
 }) {
   const t = useT()
+  const [chatTabRef, setChatTabRef] = createSignal<HTMLButtonElement>()
+  const [codeTabRef, setCodeTabRef] = createSignal<HTMLButtonElement>()
+  const onKeyDown = (event: KeyboardEvent) => {
+    let target: "chat" | "code" | null = null
+    switch (event.key) {
+      case "ArrowLeft":
+      case "ArrowRight":
+        target = props.mode === "chat" ? "code" : "chat"
+        break
+      case "Home":
+        target = "chat"
+        break
+      case "End":
+        target = "code"
+        break
+      default:
+        return
+    }
+    event.preventDefault()
+    if (target === "chat") {
+      chatTabRef()?.focus()
+      props.onSelectChat()
+    } else {
+      codeTabRef()?.focus()
+      props.onSelectCode()
+    }
+  }
   return (
     <div
       class={["studio-mode-tabs", { "is-mobile": !!props.mobile }]}
       role="tablist"
       aria-label={t(msg("Workspace mode"))}
+      onKeyDown={onKeyDown}
     >
       <button
+        ref={setChatTabRef}
         type="button"
         role="tab"
         class="studio-mode-tab"
+        tabIndex={props.mode === "chat" ? 0 : -1}
         aria-selected={props.mode === "chat" ? "true" : "false"}
         data-mode="chat"
         onClick={() => props.onSelectChat()}
@@ -499,9 +529,11 @@ function WorkspaceModeTabs(props: {
         </span>
       </button>
       <button
+        ref={setCodeTabRef}
         type="button"
         role="tab"
         class="studio-mode-tab"
+        tabIndex={props.mode === "code" ? 0 : -1}
         aria-selected={props.mode === "code" ? "true" : "false"}
         data-mode="code"
         onClick={() => props.onSelectCode()}

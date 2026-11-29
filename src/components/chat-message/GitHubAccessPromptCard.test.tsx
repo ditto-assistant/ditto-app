@@ -1,26 +1,31 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { resetGitHubAccessResolutionForTests } from "@/lib/interactiveToolResults"
 import {
   GitHubAccessPromptCard,
   safeGitHubActionUrl,
 } from "./GitHubAccessPromptCard"
 import { renderGenerativeCard } from "./GenerativeCardRuntime"
 
+type MockStatusData = {
+  connected: boolean
+  reauthorizationRequired?: boolean
+  connection?: { githubLogin?: string }
+}
+
 const mocks = vi.hoisted(() => ({
   connect: vi.fn(async () => {}),
   prepareAppInstallation: vi.fn(),
   isConnecting: false,
   isInstalling: false,
-  status: {
-    status: "success" as "pending" | "success" | "error",
-    isPlaceholderData: false,
-    data: { connected: false, reauthorizationRequired: false } as {
-      connected: boolean
-      reauthorizationRequired?: boolean
-      connection?: { githubLogin?: string }
-    },
-  },
+  getData: (() => ({
+    connected: false,
+    reauthorizationRequired: false,
+  })) as () => MockStatusData,
 }))
+
+let setStatusData: (next: MockStatusData) => void = () => {}
 
 vi.mock("@/hooks/useGitHub", () => ({
   useGitHubOAuth: () => ({
@@ -29,36 +34,49 @@ vi.mock("@/hooks/useGitHub", () => ({
     isConnecting: () => mocks.isConnecting,
     isInstalling: () => mocks.isInstalling,
   }),
-  useGitHubStatus: () => mocks.status,
+  useGitHubStatus: () => ({
+    status: "success" as const,
+    isPlaceholderData: false,
+    get data() {
+      return mocks.getData()
+    },
+  }),
 }))
 
-vi.mock("@/lib/untrackedQueryData", () => ({
-  untrackedQueryData: (query: { data?: unknown }) => query.data,
+vi.mock("@/lib/queryData", () => ({
+  queryData: (query: { data?: unknown }) => query.data,
 }))
 
 beforeEach(() => {
   mocks.isConnecting = false
   mocks.isInstalling = false
-  mocks.status = {
-    status: "success",
-    isPlaceholderData: false,
-    data: { connected: false, reauthorizationRequired: false },
+  const [data, setData] = createSignal<MockStatusData>({
+    connected: false,
+    reauthorizationRequired: false,
+  })
+  mocks.getData = data
+  setStatusData = (next) => {
+    setData(next)
+    flush()
   }
 })
 
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+  resetGitHubAccessResolutionForTests()
 })
 
 describe("GitHubAccessPromptCard", () => {
-  it("prompts to connect GitHub scoped to the chosen repositories when disconnected", async () => {
+  it("prompts to connect GitHub scoped to the chosen repositories and reacts to OAuth completion", async () => {
     render(() => (
       <GitHubAccessPromptCard
         prompt={{
           kind: "github_access_prompt",
           status: "action_required",
           state: "not_connected",
+          configureUrl:
+            "https://github.com/organizations/example-org/settings/installations/77",
           repositories: [
             { repository: "example-org/private-app", state: "not_connected" },
           ],
@@ -74,6 +92,24 @@ describe("GitHubAccessPromptCard", () => {
     const connectBtn = screen.getByTestId("github-access-connect-button")
     await fireEvent.click(connectBtn)
     expect(mocks.connect).toHaveBeenCalledOnce()
+
+    // Once OAuth succeeds and query data updates, the card updates reactively
+    // and preserves the prompt's configuration URL.
+    setStatusData({
+      connected: true,
+      reauthorizationRequired: false,
+      connection: { githubLogin: "octocat" },
+    })
+    expect(
+      screen.getByRole("heading", { name: "GitHub connected" })
+    ).toBeVisible()
+    expect(screen.getByText(/Connected as octocat/)).toBeVisible()
+    expect(
+      screen.getByTestId("github-access-connected-configure-button")
+    ).toHaveAttribute(
+      "href",
+      "https://github.com/organizations/example-org/settings/installations/77"
+    )
   })
 
   it("links to the GitHub installation settings when the repository is not selected", async () => {
@@ -114,6 +150,33 @@ describe("GitHubAccessPromptCard", () => {
     expect(mocks.prepareAppInstallation).toHaveBeenCalledOnce()
   })
 
+  it("derives the installation settings route for a suspended prompt with no action URLs", () => {
+    render(() => (
+      <GitHubAccessPromptCard
+        prompt={{
+          kind: "github_access_prompt",
+          status: "action_required",
+          state: "suspended",
+          repositories: [
+            {
+              repository: "example-org/private-app",
+              owner: "example-org",
+              ownerType: "Organization",
+              installationId: 55,
+              state: "suspended",
+            },
+          ],
+        }}
+      />
+    ))
+
+    const link = screen.getByTestId("github-access-configure-button")
+    expect(link).toHaveAttribute(
+      "href",
+      "https://github.com/organizations/example-org/settings/installations/55"
+    )
+  })
+
   it("rejects non-GitHub action URLs and falls back safely for not_installed", () => {
     expect(
       safeGitHubActionUrl("https://evil.example.com/install")
@@ -127,7 +190,7 @@ describe("GitHubAccessPromptCard", () => {
     ).toBe("https://github.com/apps/ditto-code/installations/new")
   })
 
-  it("renders through GenerativeCardRuntime only when emitted by execute_agent_job", () => {
+  it("returns null from GenerativeCardRuntime when emitted by a tool other than execute_agent_job", () => {
     const payload = {
       kind: "github_access_prompt",
       status: "action_required",
@@ -138,17 +201,9 @@ describe("GitHubAccessPromptCard", () => {
       ],
     }
 
-    const denied = render(() => (
-      <div>
-        {renderGenerativeCard(payload, { originToolName: "untrusted__tool" })}
-      </div>
-    ))
     expect(
-      denied.container.querySelector(
-        "[data-testid='github-access-prompt-card']"
-      )
+      renderGenerativeCard(payload, { originToolName: "untrusted__tool" })
     ).toBeNull()
-    cleanup()
 
     const allowed = render(() => (
       <div>

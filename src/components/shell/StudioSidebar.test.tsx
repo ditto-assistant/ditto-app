@@ -630,27 +630,26 @@ describe("Studio sidebar: the agents pane", () => {
       await within(code).findByRole("navigation", { name: "Code tasks" })
     ).toBeVisible()
     // Top-level Chat | Code tabs switch directly between modes without a
-    // redundant "Back to agents" bar on Code.
+    // redundant "Back to agents" bar on Code, and support arrow-key navigation.
     const tabs = within(code).getByRole("tablist", { name: "Workspace mode" })
-    expect(within(tabs).getByRole("tab", { name: "Code" })).toHaveAttribute(
-      "aria-selected",
-      "true"
-    )
-    expect(within(tabs).getByRole("tab", { name: "Chat" })).toHaveAttribute(
-      "aria-selected",
-      "false"
-    )
+    const codeTab = within(tabs).getByRole("tab", { name: "Code" })
+    const chatTab = within(tabs).getByRole("tab", { name: "Chat" })
+    expect(codeTab).toHaveAttribute("aria-selected", "true")
+    expect(codeTab).toHaveAttribute("tabindex", "0")
+    expect(chatTab).toHaveAttribute("aria-selected", "false")
+    expect(chatTab).toHaveAttribute("tabindex", "-1")
     expect(
       within(code).queryByRole("button", { name: "Back to agents" })
     ).toBeNull()
-    await fireEvent.click(within(tabs).getByRole("tab", { name: "Chat" }))
+    await fireEvent.keyDown(tabs, { key: "ArrowLeft" })
     flush()
     expect(mocks.openPrimary).toHaveBeenLastCalledWith("chats")
     cleanup()
 
-    // Mobile home exposes the same Chat | Code tabs and renders Code tasks inline.
+    // Mobile home exposes the same Chat | Code tabs, invokes onNavigate, and renders Code tasks inline.
+    const mobileNavigate = vi.fn()
     mocks.surface = "chat"
-    render(() => <StudioSidebar mobile />)
+    render(() => <StudioSidebar mobile onNavigate={mobileNavigate} />)
     const mobileTabs = screen.getByRole("tablist", { name: "Workspace mode" })
     expect(
       within(mobileTabs).getByRole("tab", { name: "Chat" })
@@ -658,6 +657,7 @@ describe("Studio sidebar: the agents pane", () => {
     await fireEvent.click(within(mobileTabs).getByRole("tab", { name: "Code" }))
     flush()
     expect(mocks.openPrimary).toHaveBeenLastCalledWith("code")
+    expect(mobileNavigate).toHaveBeenCalledOnce()
     cleanup()
 
     mocks.surface = "agent-tasks"

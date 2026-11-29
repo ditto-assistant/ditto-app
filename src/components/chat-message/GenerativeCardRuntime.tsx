@@ -118,7 +118,9 @@ function defineCardAdapter<T>(
     isValid: (value) => schema.safeParse(value).success,
     render: (value, context) => {
       const parsed = schema.safeParse(value)
-      return parsed.success ? (
+      if (!parsed.success) return null
+      const rendered = render(parsed.data, context)
+      return rendered == null ? null : (
         <div
           class="generative-card-runtime"
           data-chat-card="generated"
@@ -132,10 +134,10 @@ function defineCardAdapter<T>(
               conversationThreadID: context.conversationThreadID,
             }}
           >
-            {render(parsed.data, context)}
+            {rendered}
           </CardOutcomeProvider>
         </div>
-      ) : null
+      )
     },
   }
 }

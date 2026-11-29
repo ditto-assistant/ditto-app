@@ -1,12 +1,16 @@
 import { Github, Loader2 } from "lucide-solid"
-import { createMemo, For, Match, Show, Switch } from "solid-js"
+import { createEffect, createMemo, For, Match, Show, Switch } from "solid-js"
 import { z } from "zod"
 import { Check, ExternalLink } from "@/components/shell/AppIcons"
 import { Button } from "@/components/ui/button"
 import { DITTO_CODE_INSTALL_URL } from "@/components/code/codeGate"
 import { useGitHubOAuth, useGitHubStatus } from "@/hooks/useGitHub"
 import { msg, T, useT } from "@/i18n"
-import { untrackedQueryData } from "@/lib/untrackedQueryData"
+import {
+  markGitHubAccessActionTaken,
+  reportGitHubOAuthConnected,
+} from "@/lib/interactiveToolResults"
+import { queryData } from "@/lib/queryData"
 
 const GitHubAccessRepoSchema = z.object({
   repository: z.string().min(1),
@@ -60,6 +64,37 @@ export function safeGitHubActionUrl(
   return undefined
 }
 
+/** Derive the GitHub installation settings page when no explicit URL was supplied. */
+export function fallbackGitHubSettingsUrl(
+  prompt: GitHubAccessPrompt
+): string | undefined {
+  if (prompt.state === "not_installed") return DITTO_CODE_INSTALL_URL
+  if (
+    prompt.state !== "repository_not_selected" &&
+    prompt.state !== "permissions_pending" &&
+    prompt.state !== "suspended"
+  ) {
+    return undefined
+  }
+  const blocked = prompt.repositories.find((repo) => repo.state !== "granted")
+  const owner = blocked?.owner?.trim()
+  const isOrg =
+    blocked?.ownerType?.toLowerCase() === "organization" &&
+    !!owner &&
+    /^[A-Za-z0-9._-]+$/.test(owner)
+  const installId =
+    typeof blocked?.installationId === "number" && blocked.installationId > 0
+      ? String(Math.trunc(blocked.installationId))
+      : ""
+  if (isOrg) {
+    const base = `https://github.com/organizations/${encodeURIComponent(owner)}/settings/installations`
+    return installId ? `${base}/${installId}` : base
+  }
+  return installId
+    ? `https://github.com/settings/installations/${installId}`
+    : "https://github.com/settings/installations"
+}
+
 function repoStateLabel(
   state: string,
   t: ReturnType<typeof useT>
@@ -98,13 +133,17 @@ export function GitHubAccessPromptCard(props: { prompt: GitHubAccessPrompt }) {
 
   const liveConnected = createMemo(() => {
     if (status.status !== "success" || status.isPlaceholderData) return false
-    const data = untrackedQueryData(status)
+    const data = queryData(status)
     return !!data?.connected && !data.reauthorizationRequired
+  })
+
+  createEffect(liveConnected, (connected) => {
+    if (connected) reportGitHubOAuthConnected(true)
   })
 
   const liveLogin = createMemo(() => {
     if (status.status !== "success" || status.isPlaceholderData) return ""
-    return untrackedQueryData(status)?.connection?.githubLogin ?? ""
+    return queryData(status)?.connection?.githubLogin ?? ""
   })
 
   const isOAuthState = () =>
@@ -124,10 +163,7 @@ export function GitHubAccessPromptCard(props: { prompt: GitHubAccessPrompt }) {
     const firstBlocked = props.prompt.repositories.find(
       (repo) => repo.state !== "granted"
     )
-    const fallback =
-      props.prompt.state === "not_installed"
-        ? DITTO_CODE_INSTALL_URL
-        : undefined
+    const fallback = fallbackGitHubSettingsUrl(props.prompt)
     return safeGitHubActionUrl(
       props.prompt.actionUrl ??
         firstBlocked?.actionUrl ??
@@ -288,9 +324,10 @@ export function GitHubAccessPromptCard(props: { prompt: GitHubAccessPrompt }) {
                   as="a"
                   size="sm"
                   variant="outline"
-                  href={DITTO_CODE_INSTALL_URL}
+                  href={externalHref() ?? DITTO_CODE_INSTALL_URL}
                   target="_blank"
                   rel="noopener noreferrer"
+                  data-testid="github-access-connected-configure-button"
                   onClick={() => oauth.prepareAppInstallation()}
                 >
                   <Github class="h-3.5 w-3.5" aria-hidden="true" />
@@ -342,6 +379,7 @@ export function GitHubAccessPromptCard(props: { prompt: GitHubAccessPrompt }) {
                         event.preventDefault()
                         return
                       }
+                      markGitHubAccessActionTaken(props.prompt.state)
                       oauth.prepareAppInstallation()
                     }}
                   >

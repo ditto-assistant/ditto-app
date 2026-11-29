@@ -1,3 +1,4 @@
+import { createSignal } from "solid-js"
 import { findStructuredOutputRecord } from "@/lib/structuredToolOutput"
 
 /**
@@ -87,6 +88,35 @@ const LIFECYCLE_APPROVAL_KINDS: ReadonlySet<string> = new Set([
   "workflow_approval_proposal",
 ])
 
+const GITHUB_OAUTH_PROMPT_STATES: ReadonlySet<string> = new Set([
+  "not_connected",
+  "reconnect_required",
+])
+
+const [githubOAuthConnected, setGitHubOAuthConnected] = createSignal(false)
+const [resolvedGitHubPromptStates, setResolvedGitHubPromptStates] =
+  createSignal<ReadonlySet<string>>(new Set())
+
+/** Reflect live GitHub OAuth status so resolved prompts stop pinning activity notes. */
+export const reportGitHubOAuthConnected = (connected: boolean): void => {
+  setGitHubOAuthConnected(connected)
+}
+
+/** Mark a GitHub App installation/configuration prompt state as acted on in this session. */
+export const markGitHubAccessActionTaken = (state: string): void => {
+  setResolvedGitHubPromptStates((prev) => {
+    if (prev.has(state)) return prev
+    const next = new Set(prev)
+    next.add(state)
+    return next
+  })
+}
+
+export const resetGitHubAccessResolutionForTests = (): void => {
+  setGitHubOAuthConnected(false)
+  setResolvedGitHubPromptStates(new Set())
+}
+
 /**
  * Whether a tool result is an interactive card that may still need the
  * person: any interactive kind whose recorded status is absent or not
@@ -104,6 +134,19 @@ export const isUnresolvedInteractiveResult = (output: unknown): boolean => {
   const status = record.status
   if (LIFECYCLE_APPROVAL_KINDS.has(record.kind as string)) {
     return !status || status === "awaiting_approval"
+  }
+  if (record.kind === "github_access_prompt") {
+    if (typeof status === "string" && SETTLED_STATUSES.has(status)) {
+      return false
+    }
+    const state = typeof record.state === "string" ? record.state : ""
+    if (GITHUB_OAUTH_PROMPT_STATES.has(state) && githubOAuthConnected()) {
+      return false
+    }
+    if (state && resolvedGitHubPromptStates().has(state)) {
+      return false
+    }
+    return true
   }
   return !(typeof status === "string" && SETTLED_STATUSES.has(status))
 }
