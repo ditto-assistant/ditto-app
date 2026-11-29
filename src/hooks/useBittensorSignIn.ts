@@ -155,22 +155,29 @@ export function useBittensorSignInIdentities(
   const [reloadTick, setReloadTick] = createSignal(0)
   let disposed = false
   let requestSeq = 0
+  let lastUid = ""
   onCleanup(() => {
     disposed = true
   })
 
   createEffect(
-    () => ({ isEnabled: enabled(), uid: user()?.uid ?? "", tick: reloadTick() }),
+    () => ({
+      isEnabled: enabled(),
+      uid: user()?.uid ?? "",
+      tick: reloadTick(),
+    }),
     ({ isEnabled, uid }) => {
       if (!isEnabled || !uid) {
         requestSeq += 1
+        lastUid = ""
         setRaw([])
         setPending(false)
         setErrored(false)
         return
       }
       const seq = ++requestSeq
-      setRaw([])
+      if (lastUid !== uid) setRaw([])
+      lastUid = uid
       setPending(true)
       setErrored(false)
       void listBittensorIdentities()
@@ -181,7 +188,6 @@ export function useBittensorSignInIdentities(
         })
         .catch(() => {
           if (disposed || seq !== requestSeq) return
-          setRaw([])
           setErrored(true)
         })
         .finally(() => {

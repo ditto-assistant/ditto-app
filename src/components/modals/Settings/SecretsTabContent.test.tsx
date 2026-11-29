@@ -32,6 +32,15 @@ const mocks = vi.hoisted(() => ({
   state: {
     configured: true,
     unattendedAvailable: true,
+    hasPassphrase: true as boolean | undefined,
+    wallet: undefined as
+      | {
+          mode: "wallet_challenge" | "ed25519_hkdf"
+          address: string
+          publicKey: string
+          cryptoType: "sr25519" | "ed25519"
+        }
+      | undefined,
     secrets: [] as Array<Record<string, unknown>>,
   },
 }))
@@ -74,12 +83,32 @@ const idleMutation = (fn: ReturnType<typeof vi.fn>) => ({
 vi.mock("@/hooks/useFeatures", () => ({
   useFeature: () => () => false,
 }))
+vi.mock("@/lib/bittensorVault", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/bittensorVault")>(
+    "@/lib/bittensorVault"
+  )
+  return {
+    ...actual,
+    connectMatchingBrowserWallet: vi.fn().mockResolvedValue({
+      address: "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY",
+      name: "Crucible",
+      source: "crucible-wallet",
+      cryptoType: "sr25519",
+    }),
+    signVaultUnlockWithBrowserWallet: vi.fn().mockResolvedValue({
+      challengeId: "ch-wallet-secrets-1",
+      signature: `0x${"aa".repeat(64)}`,
+    }),
+  }
+})
 vi.mock("@/hooks/useSecrets", () => ({
   useSecretsKeyring: () => ({
     get data() {
       return {
         configured: mocks.keyringConfigured?.() ?? mocks.state.configured,
         unattendedAvailable: mocks.state.unattendedAvailable,
+        hasPassphrase: mocks.state.hasPassphrase,
+        wallet: mocks.state.wallet,
       }
     },
     isPending: false,
@@ -403,6 +432,8 @@ describe("SecretsTabContent", () => {
   )
 
   it("offers a discrete Replace recovery kit action in the Vault section", async () => {
+    mocks.state.hasPassphrase = true
+    mocks.state.wallet = undefined
     render(() => <SecretsTabContent />)
     fireEvent.click(screen.getByRole("button", { name: "Replace" }))
     flush()
@@ -422,5 +453,88 @@ describe("SecretsTabContent", () => {
     expect(
       within(dialog).getByTestId("reissued-recovery-code").textContent
     ).toBe(`ditto_rec_${"b".repeat(64)}`)
+  })
+
+  it("supports managing a wallet-only vault via wallet proof for delete, destroy, recovery-kit reissue, and passphrase setup", async () => {
+    mocks.state.hasPassphrase = false
+    mocks.state.wallet = {
+      mode: "wallet_challenge",
+      address: "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY",
+      publicKey: `0x${"11".repeat(32)}`,
+      cryptoType: "sr25519",
+    }
+    mocks.state.secrets = [secret()]
+    mocks.checkVault.mockResolvedValue({ ok: false })
+    mocks.deleteSecret.mockResolvedValue({ status: "deleted" })
+    mocks.destroyVault.mockResolvedValue({ status: "destroyed" })
+    render(() => <SecretsTabContent />)
+
+    // 1. Wallet-only vaults relabel Change passphrase -> Set a passphrase with your recovery kit.
+    expect(
+      screen.getByText("Set a passphrase with your recovery kit")
+    ).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Set passphrase" })).toBeTruthy()
+
+    // 2. Replace recovery kit uses WalletUnlockPrompt and sends { walletProof }.
+    fireEvent.click(screen.getByRole("button", { name: "Replace" }))
+    flush()
+    const kitDialog = await screen.findByTestId("replace-recovery-kit-dialog")
+    fireEvent.click(within(kitDialog).getByTestId("replace-kit-wallet-sign"))
+    await waitFor(() =>
+      expect(mocks.reissueRecoveryKit).toHaveBeenCalledWith({
+        walletProof: {
+          challengeId: "ch-wallet-secrets-1",
+          signature: `0x${"aa".repeat(64)}`,
+        },
+      })
+    )
+    fireEvent.click(within(kitDialog).getByTestId("reissued-recovery-ack"))
+    flush()
+    fireEvent.click(within(kitDialog).getByRole("button", { name: "Done" }))
+    flush()
+    await waitFor(() =>
+      expect(screen.queryByTestId("replace-recovery-kit-dialog")).toBeNull()
+    )
+
+    // 3. Delete secret uses WalletUnlockPrompt and sends { name, scope, walletProof }.
+    fireEvent.click(screen.getByLabelText("Delete STRIPE_KEY"))
+    flush()
+    fireEvent.click(await screen.findByTestId("passphrase-dialog-wallet-sign"))
+    await waitFor(() =>
+      expect(mocks.deleteSecret).toHaveBeenCalledWith({
+        name: "STRIPE_KEY",
+        scope: "",
+        walletProof: {
+          challengeId: "ch-wallet-secrets-1",
+          signature: `0x${"aa".repeat(64)}`,
+        },
+      })
+    )
+    await waitFor(() =>
+      expect(screen.queryByText("Delete this secret?")).toBeNull()
+    )
+
+    // 4. Destroy vault uses WalletUnlockPrompt and sends { walletProof }.
+    fireEvent.click(screen.getByRole("button", { name: "Destroy" }))
+    flush()
+    const confirmDialog = await screen.findByTestId("vault-destruction-dialog")
+    fireEvent.click(
+      await within(confirmDialog).findByRole("button", { name: "Destroy" })
+    )
+    flush()
+    fireEvent.click(await screen.findByTestId("passphrase-dialog-wallet-sign"))
+    await waitFor(() =>
+      expect(mocks.destroyVault).toHaveBeenCalledWith({
+        walletProof: {
+          challengeId: "ch-wallet-secrets-1",
+          signature: `0x${"aa".repeat(64)}`,
+        },
+      })
+    )
+
+    // Restore defaults for any subsequent test.
+    mocks.state.hasPassphrase = true
+    mocks.state.wallet = undefined
+    mocks.state.secrets = []
   })
 })

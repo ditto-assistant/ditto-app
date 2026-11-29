@@ -417,7 +417,15 @@ export function simulatorVerifyWalletProof(proof?: {
   challengeId?: string
   signature?: string
 }): { ok: true } | { ok: false; status: number; code: string; detail: string } {
-  if (!vault.configured || !vault.wallet) {
+  if (!vault.configured) {
+    return {
+      ok: false,
+      status: 409,
+      code: "vault_not_configured",
+      detail: "Set up your secrets vault first",
+    }
+  }
+  if (!vault.wallet) {
     return {
       ok: false,
       status: 409,
@@ -800,10 +808,25 @@ export const secretsRoutes: SimulatorRoute[] = [
   }),
   route("POST", "/api/v5/secrets/keyring/recovery-kit", ({ body }) => {
     if (!vault.configured) return noVault()
-    const currentPassphrase = str(body.currentPassphrase)
-    if (!currentPassphrase) return failure(400, "currentPassphrase is required")
-    const refused = checkPassphrase(currentPassphrase)
-    if (refused) return refused
+    const walletProof =
+      body.walletProof && typeof body.walletProof === "object"
+        ? (body.walletProof as { challengeId?: string; signature?: string })
+        : undefined
+    if (walletProof) {
+      const check = simulatorVerifyWalletProof(walletProof)
+      if (!check.ok) {
+        return reply(
+          { code: check.code, message: check.detail, status: check.status },
+          check.status
+        )
+      }
+    } else {
+      const currentPassphrase = str(body.currentPassphrase)
+      if (!currentPassphrase)
+        return failure(400, "currentPassphrase is required")
+      const refused = checkPassphrase(currentPassphrase)
+      if (refused) return refused
+    }
     const recoveryCode = nextRecoveryCode()
     const issuedAt = nowIso()
     vault.recoveryCode = recoveryCode
@@ -989,8 +1012,22 @@ export const secretsRoutes: SimulatorRoute[] = [
   }),
   route("DELETE", "/api/v5/secrets", ({ body }) => {
     if (!vault.configured) return noVault()
-    const refused = checkPassphrase(str(body.passphrase))
-    if (refused) return refused
+    const walletProof =
+      body.walletProof && typeof body.walletProof === "object"
+        ? (body.walletProof as { challengeId?: string; signature?: string })
+        : undefined
+    if (walletProof) {
+      const check = simulatorVerifyWalletProof(walletProof)
+      if (!check.ok) {
+        return reply(
+          { code: check.code, message: check.detail, status: check.status },
+          check.status
+        )
+      }
+    } else {
+      const refused = checkPassphrase(str(body.passphrase))
+      if (refused) return refused
+    }
     const existing = findEntry(str(body.name).trim(), str(body.scope).trim())
     if (!existing) return failure(404, "No secret with that name")
     vault.entries = vault.entries.filter((candidate) => candidate !== existing)

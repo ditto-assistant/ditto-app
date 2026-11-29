@@ -81,4 +81,32 @@ describe("useBittensorSignInIdentities", () => {
     })
     expect(apiMocks.listBittensorIdentities).toHaveBeenCalledTimes(2)
   })
+
+  it("retains loaded identities during same-account refetch and refetch failure", async () => {
+    apiMocks.listBittensorIdentities
+      .mockResolvedValueOnce([
+        {
+          id: "id-keep",
+          address: "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY",
+          publicKey: `0x${"22".repeat(32)}`,
+          cryptoType: "sr25519",
+          kind: "sign-in",
+          createdAt: "2026-11-29T00:00:00Z",
+        },
+      ])
+      .mockRejectedValueOnce(new Error("transient blip"))
+
+    render(() => <Harness />)
+
+    await waitFor(() => {
+      expect(screen.getByTestId("count").textContent).toBe("1")
+    })
+
+    fireEvent.click(screen.getByRole("button", { name: "Refetch" }))
+
+    await waitFor(() => {
+      expect(screen.getByTestId("error").textContent).toBe("yes")
+    })
+    expect(screen.getByTestId("count").textContent).toBe("1")
+  })
 })

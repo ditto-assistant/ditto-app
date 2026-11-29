@@ -468,7 +468,9 @@ describe("EncryptionSetupCard (DITTO-2779)", () => {
     render(() => <EncryptionSetupCard />)
     await fireEvent.click(screen.getByTestId("setup-encryption-start"))
     const alert = screen.getByTestId("setup-encryption-wallet-load-error")
-    expect(alert.textContent).toContain("Couldn't check your linked TAO wallets.")
+    expect(alert.textContent).toContain(
+      "Couldn't check your linked TAO wallets."
+    )
     await fireEvent.click(screen.getByRole("button", { name: "Try again" }))
     expect(walletIdState.refetch).toHaveBeenCalledOnce()
   })

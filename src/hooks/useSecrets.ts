@@ -273,9 +273,13 @@ export function useRecoverPassphrase() {
 
 export function useReissueRecoveryKit() {
   const invalidate = useInvalidateSecrets()
-  return useMutation<ReissueRecoveryKitResponse, Error, string>(() => ({
-    mutationFn: async (currentPassphrase) => {
-      const result = await reissueRecoveryKit(currentPassphrase)
+  return useMutation<
+    ReissueRecoveryKitResponse,
+    Error,
+    string | { walletProof: WalletUnlockProof }
+  >(() => ({
+    mutationFn: async (auth) => {
+      const result = await reissueRecoveryKit(auth)
       if (result.err) throw result.err
       return result.ok
     },
@@ -288,9 +292,13 @@ export function useReissueRecoveryKit() {
 export function useDestroyVault() {
   const t = useT()
   const invalidate = useInvalidateSecrets()
-  return useMutation<{ status: string }, Error, string>(() => ({
-    mutationFn: async (passphrase) => {
-      const result = await destroyVault(passphrase)
+  return useMutation<
+    { status: string },
+    Error,
+    string | { walletProof: WalletUnlockProof }
+  >(() => ({
+    mutationFn: async (auth) => {
+      const result = await destroyVault(auth)
       if (result.err) throw result.err
       return result.ok
     },
@@ -358,10 +366,19 @@ export function useDeleteSecret() {
   return useMutation<
     { status: string },
     Error,
-    { name: string; passphrase: string; scope?: string }
+    {
+      name: string
+      passphrase?: string
+      walletProof?: WalletUnlockProof
+      scope?: string
+    }
   >(() => ({
-    mutationFn: async ({ name, passphrase, scope }) => {
-      const result = await deleteSecret(name, passphrase, scope)
+    mutationFn: async ({ name, passphrase, walletProof, scope }) => {
+      const result = await deleteSecret(
+        name,
+        walletProof ? { walletProof } : (passphrase ?? ""),
+        scope
+      )
       if (result.err) throw result.err
       return result.ok
     },

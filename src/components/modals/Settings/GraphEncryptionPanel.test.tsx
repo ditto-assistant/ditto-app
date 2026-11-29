@@ -653,7 +653,9 @@ describe("truthful completion", async () => {
     mount()
     begin()
     const alert = screen.getByTestId("memory-encryption-wallet-load-error")
-    expect(alert.textContent).toContain("Couldn't check your linked TAO wallets.")
+    expect(alert.textContent).toContain(
+      "Couldn't check your linked TAO wallets."
+    )
     fireEvent.click(screen.getByRole("button", { name: "Try again" }))
     expect(mocks.refetchIdentities).toHaveBeenCalledOnce()
   })

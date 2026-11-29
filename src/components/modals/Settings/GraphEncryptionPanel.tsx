@@ -491,7 +491,9 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
               when={d().needsVault}
               fallback={
                 <Show
-                  when={boundWallet()}
+                  when={
+                    boundWallet() && !preferPassphrase() ? boundWallet() : null
+                  }
                   fallback={
                     <form
                       class="space-y-3"
@@ -517,14 +519,26 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
                         onInput={(e) => setPassphrase(e.currentTarget.value)}
                         disabled={enable.isPending}
                       />
-                      <Button
-                        type="submit"
-                        class="min-h-11 w-full sm:w-auto"
-                        disabled={!passphrase() || enable.isPending}
-                        aria-busy={enable.isPending ? "true" : "false"}
-                      >
-                        <T>Encrypt my memories</T>
-                      </Button>
+                      <div class="flex flex-wrap items-center gap-2">
+                        <Button
+                          type="submit"
+                          class="min-h-11 w-full sm:w-auto"
+                          disabled={!passphrase() || enable.isPending}
+                          aria-busy={enable.isPending ? "true" : "false"}
+                        >
+                          <T>Encrypt my memories</T>
+                        </Button>
+                        <Show when={boundWallet()}>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setPreferPassphrase(false)}
+                          >
+                            <T>Sign with TAO wallet instead</T>
+                          </Button>
+                        </Show>
+                      </div>
                     </form>
                   }
                 >
@@ -536,6 +550,7 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
                       actionLabel={t(msg("Sign with TAO wallet to encrypt"))}
                       pending={enable.isPending}
                       onProof={(proof) => submitWallet(proof, d().kgID)}
+                      onUsePassphrase={() => setPreferPassphrase(true)}
                       testIdPrefix="memory-encryption-wallet"
                     />
                   )}

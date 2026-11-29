@@ -86,10 +86,20 @@ const SecretsTabContent: Component = () => {
   const [destructionBlock, setDestructionBlock] =
     createSignal<VaultDestructionBlock>()
 
-  const configured = () => {
+  const keyring = () => {
     if (keyringQuery.isPending || !keyringQuery.isSuccess) return undefined
-    return queryData(keyringQuery)?.configured ?? false
+    return queryData(keyringQuery)
   }
+
+  const configured = () => {
+    const kr = keyring()
+    if (!kr) return undefined
+    return kr.configured ?? false
+  }
+
+  const vaultWallet = () => keyring()?.wallet ?? null
+  const walletOnly = () =>
+    Boolean(vaultWallet()) && keyring()?.hasPassphrase === false
 
   const secrets = () => {
     if (secretsQuery.isPending || !secretsQuery.isSuccess) return []
@@ -97,8 +107,7 @@ const SecretsTabContent: Component = () => {
   }
 
   const sealed = () => {
-    if (keyringQuery.isPending || !keyringQuery.isSuccess) return false
-    return queryData(keyringQuery)?.unattendedAvailable === false
+    return keyring()?.unattendedAvailable === false
   }
 
   const openCreate = () => {
@@ -264,13 +273,26 @@ const SecretsTabContent: Component = () => {
               </span>
               <span class="settings-row-copy">
                 <span class="settings-row-title">
-                  <T>Change passphrase</T>
+                  <Show when={walletOnly()} fallback={<T>Change passphrase</T>}>
+                    <T>Set a passphrase with your recovery kit</T>
+                  </Show>
                 </span>
                 <span class="settings-row-description">
-                  <T>
-                    Your secrets stay as they are. Every active unlock is
-                    revoked.
-                  </T>
+                  <Show
+                    when={walletOnly()}
+                    fallback={
+                      <T>
+                        Your secrets stay as they are. Every active unlock is
+                        revoked.
+                      </T>
+                    }
+                  >
+                    <T>
+                      This vault currently unlocks with your TAO wallet. Add a
+                      passphrase using your recovery kit without losing your
+                      secrets.
+                    </T>
+                  </Show>
                 </span>
               </span>
               <span class="settings-row-action">
@@ -279,7 +301,9 @@ const SecretsTabContent: Component = () => {
                   size="sm"
                   onClick={() => setRotateOpen(true)}
                 >
-                  <T>Change</T>
+                  <Show when={walletOnly()} fallback={<T>Change</T>}>
+                    <T>Set passphrase</T>
+                  </Show>
                 </Button>
               </span>
             </div>
@@ -367,11 +391,14 @@ const SecretsTabContent: Component = () => {
 
       <RotatePassphraseDialog
         open={rotateOpen()}
+        initialMode={walletOnly() ? "recovery" : "passphrase"}
         onClose={() => setRotateOpen(false)}
       />
 
       <ReplaceRecoveryKitDialog
         open={replaceKitOpen()}
+        wallet={vaultWallet()}
+        hasPassphrase={keyring()?.hasPassphrase}
         onClose={() => setReplaceKitOpen(false)}
       />
 
@@ -392,14 +419,24 @@ const SecretsTabContent: Component = () => {
       <PassphraseDialog
         open={pendingDelete() !== null}
         title={t(msg("Delete this secret?"))}
-        description={t(
-          msg(
-            "The encrypted value is deleted and cannot be recovered. Enter your passphrase to confirm."
-          )
-        )}
+        description={
+          walletOnly()
+            ? t(
+                msg(
+                  "The encrypted value is deleted and cannot be recovered. Sign with your TAO wallet to confirm."
+                )
+              )
+            : t(
+                msg(
+                  "The encrypted value is deleted and cannot be recovered. Enter your passphrase to confirm."
+                )
+              )
+        }
         confirmLabel={t(msg("Delete"))}
         destructive
         pending={deleteSecret.isPending}
+        wallet={vaultWallet()}
+        hasPassphrase={keyring()?.hasPassphrase}
         onCancel={() => setPendingDelete(null)}
         onConfirm={(passphrase) => {
           const secret = pendingDelete()
@@ -414,24 +451,71 @@ const SecretsTabContent: Component = () => {
               /* The mutation reports errors. */
             })
         }}
+        onConfirmWallet={(walletProof) => {
+          const secret = pendingDelete()
+          if (!secret) return
+          track("secrets", { action: "delete_secret" })
+          void deleteSecret
+            .mutate({ name: secret.name, scope: secret.scope, walletProof })
+            .then(() => {
+              setPendingDelete(null)
+            })
+            .catch(() => {
+              /* The mutation reports errors. */
+            })
+        }}
       />
 
       <PassphraseDialog
         open={destroyOpen()}
         title={t(msg("Destroy your vault?"))}
-        description={t(
-          msg(
-            "This deletes every secret you have stored. Enter your passphrase to confirm."
-          )
-        )}
+        description={
+          walletOnly()
+            ? t(
+                msg(
+                  "This deletes every secret you have stored. Sign with your TAO wallet to confirm."
+                )
+              )
+            : t(
+                msg(
+                  "This deletes every secret you have stored. Enter your passphrase to confirm."
+                )
+              )
+        }
         confirmLabel={t(msg("Destroy everything"))}
         destructive
         pending={destroyVault.isPending}
+        wallet={vaultWallet()}
+        hasPassphrase={keyring()?.hasPassphrase}
         onCancel={() => setDestroyOpen(false)}
         onConfirm={(passphrase) => {
           track("secrets", { action: "destroy_vault" })
           void destroyVault
             .mutate(passphrase)
+            .then(() => {
+              setDestroyOpen(false)
+              keyringQuery.refetch()
+            })
+            .catch((error: unknown) => {
+              const code = getErrorCode(error)
+              if (
+                code !== "vault_has_encrypted_graphs" &&
+                code !== "vault_has_retained_traffic"
+              )
+                return
+              setDestroyOpen(false)
+              setDestructionBlock(
+                code === "vault_has_encrypted_graphs"
+                  ? "memories"
+                  : "retained_traffic"
+              )
+              setDestroyConfirmationOpen(true)
+            })
+        }}
+        onConfirmWallet={(walletProof) => {
+          track("secrets", { action: "destroy_vault" })
+          void destroyVault
+            .mutate({ walletProof })
             .then(() => {
               setDestroyOpen(false)
               keyringQuery.refetch()

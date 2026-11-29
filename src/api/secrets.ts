@@ -201,19 +201,19 @@ export function recoverPassphrase(
 }
 
 /**
- * Issues a replacement recovery kit using the current passphrase, immediately
- * invalidating the previous recovery code. The new code is shown EXACTLY once
- * and is never retrievable again.
+ * Issues a replacement recovery kit using the current passphrase or a
+ * Bittensor wallet proof, immediately invalidating the previous recovery code.
+ * The new code is shown EXACTLY once and is never retrievable again.
  */
 export function reissueRecoveryKit(
-  currentPassphrase: string
+  auth: string | { walletProof: WalletUnlockProof }
 ): Promise<Result<ReissueRecoveryKitResponse>> {
   return fetchDittoAPI(
     "/api/v5/secrets/keyring/recovery-kit",
     ReissueRecoveryKitResponseSchema,
     {
       method: "POST",
-      body: { currentPassphrase },
+      body: typeof auth === "string" ? { currentPassphrase: auth } : auth,
     }
   )
 }
@@ -337,15 +337,18 @@ export function renameSecret(
   })
 }
 
-/** Irreversible — the ciphertext is gone. Gated on the passphrase for that reason. */
+/** Irreversible — the ciphertext is gone. Gated on passphrase or wallet proof. */
 export function deleteSecret(
   name: string,
-  passphrase: string,
+  auth: string | { walletProof: WalletUnlockProof },
   scope?: string
 ): Promise<Result<{ status: string }>> {
   return fetchDittoAPI("/api/v5/secrets", StatusSchema, {
     method: "DELETE",
-    body: { name, passphrase, scope },
+    body:
+      typeof auth === "string"
+        ? { name, passphrase: auth, scope }
+        : { name, walletProof: auth.walletProof, scope },
   })
 }
 
