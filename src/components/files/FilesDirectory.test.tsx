@@ -748,6 +748,9 @@ describe("FilesDirectory", () => {
   })
 
   it("continues uploading selected files after a workbook read fails", async () => {
+    // Pre-warm the lazy workbookEngine/exceljs chunk so cold transform under
+    // parallel full-suite load does not outlast waitFor's default timeout.
+    await import("../workbook/workbookEngine")
     render(() => (
       <FilesDirectoryProvider>
         <div />
