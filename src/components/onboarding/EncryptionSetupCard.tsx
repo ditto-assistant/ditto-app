@@ -250,6 +250,7 @@ export default function EncryptionSetupCard() {
       await enable.mutate({ kgID: targetKgID, walletProof })
       if (disposed) return
       invalidate(targetKgID)
+      setPassphrase("")
       setEnableError(null)
       setHoldRecovery(false)
       setStarted(false)
@@ -464,6 +465,27 @@ export default function EncryptionSetupCard() {
                   }
                   fallback={
                     <div class="space-y-2">
+                      <Show
+                        when={walletIdentities.isError() && !holdRecovery()}
+                      >
+                        <div
+                          role="alert"
+                          data-testid="setup-encryption-wallet-load-error"
+                          class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground"
+                        >
+                          <span>
+                            <T>Couldn't check your linked TAO wallets.</T>
+                          </span>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => walletIdentities.refetch()}
+                          >
+                            <T>Try again</T>
+                          </Button>
+                        </div>
+                      </Show>
                       <VaultSetupCard
                         purpose="memories"
                         onSetupStarted={() => {

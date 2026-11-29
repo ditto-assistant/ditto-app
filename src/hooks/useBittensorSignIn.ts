@@ -139,6 +139,8 @@ export function useBittensorSignInIdentities(
 ): {
   identities: Accessor<BittensorIdentity[]>
   isPending: Accessor<boolean>
+  isError: Accessor<boolean>
+  refetch: () => void
 } {
   const { user } = useAuth()
   const surface = bittensorSignInSurface()
@@ -149,6 +151,8 @@ export function useBittensorSignInIdentities(
 
   const [raw, setRaw] = createSignal<BittensorIdentity[]>([])
   const [pending, setPending] = createSignal(false)
+  const [errored, setErrored] = createSignal(false)
+  const [reloadTick, setReloadTick] = createSignal(0)
   let disposed = false
   let requestSeq = 0
   onCleanup(() => {
@@ -156,25 +160,29 @@ export function useBittensorSignInIdentities(
   })
 
   createEffect(
-    () => ({ isEnabled: enabled(), uid: user()?.uid ?? "" }),
+    () => ({ isEnabled: enabled(), uid: user()?.uid ?? "", tick: reloadTick() }),
     ({ isEnabled, uid }) => {
       if (!isEnabled || !uid) {
         requestSeq += 1
         setRaw([])
         setPending(false)
+        setErrored(false)
         return
       }
       const seq = ++requestSeq
       setRaw([])
       setPending(true)
+      setErrored(false)
       void listBittensorIdentities()
         .then((items) => {
           if (disposed || seq !== requestSeq) return
           setRaw(items)
+          setErrored(false)
         })
         .catch(() => {
           if (disposed || seq !== requestSeq) return
           setRaw([])
+          setErrored(true)
         })
         .finally(() => {
           if (!disposed && seq === requestSeq) setPending(false)
@@ -189,5 +197,7 @@ export function useBittensorSignInIdentities(
   return {
     identities,
     isPending: () => enabled() && pending(),
+    isError: () => enabled() && errored(),
+    refetch: () => setReloadTick((n) => n + 1),
   }
 }

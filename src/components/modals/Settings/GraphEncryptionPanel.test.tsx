@@ -26,6 +26,7 @@ const [mockIdentities, setMockIdentities] = createSignal<
     createdAt: string
   }>
 >([])
+const [mockIdentitiesError, setMockIdentitiesError] = createSignal(false)
 const mocks = vi.hoisted(() => ({
   enable: vi.fn().mockResolvedValue(undefined),
   setup: vi.fn(),
@@ -42,6 +43,7 @@ const mocks = vi.hoisted(() => ({
   unseal: vi.fn(),
   confirm: vi.fn(),
   refetch: vi.fn(),
+  refetchIdentities: vi.fn(),
   error: false,
   pending: false,
 }))
@@ -49,6 +51,8 @@ vi.mock("@/hooks/useBittensorSignIn", () => ({
   useBittensorSignInIdentities: () => ({
     identities: mockIdentities,
     isPending: () => false,
+    isError: mockIdentitiesError,
+    refetch: mocks.refetchIdentities,
   }),
   useInjectedBittensorWallets: () => () => [],
 }))
@@ -159,6 +163,7 @@ afterEach(() => {
   cleanup()
   setServer(undefined)
   setMockIdentities([])
+  setMockIdentitiesError(false)
   flush()
   mocks.error = false
   mocks.pending = false
@@ -171,6 +176,7 @@ afterEach(() => {
     mocks.unseal,
     mocks.confirm,
     mocks.refetch,
+    mocks.refetchIdentities,
   ])
     f.mockReset()
   mocks.enable.mockResolvedValue(undefined)
@@ -590,5 +596,65 @@ describe("truthful completion", async () => {
     expect(
       screen.getByTestId("memory-encryption-verify-wallet-prompt")
     ).toBeTruthy()
+  })
+
+  it("resets preferPassphrase when switching graphs so the next graph defaults back to wallet setup", async () => {
+    const [kg, setKg] = createSignal(KG)
+    setMockIdentities([
+      {
+        id: "tao-1",
+        address: "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY",
+        publicKey: `0x${"11".repeat(32)}`,
+        cryptoType: "sr25519",
+        kind: "sign-in",
+        createdAt: "2026-11-29T00:00:00Z",
+      },
+    ])
+    setServer(
+      graph({
+        kgId: KG,
+        vaultConfigured: false,
+        canEnableEncryption: false,
+        enableBlockedReason: "vault_not_configured",
+      })
+    )
+    flush()
+    mount(kg)
+    begin()
+    fireEvent.click(screen.getByTestId("wallet-vault-switch-passphrase"))
+    flush()
+    expect(screen.getByLabelText("Choose a passphrase")).toBeTruthy()
+
+    const KG2 = "user_memories_other"
+    setKg(KG2)
+    setServer(
+      graph({
+        kgId: KG2,
+        vaultConfigured: false,
+        canEnableEncryption: false,
+        enableBlockedReason: "vault_not_configured",
+      })
+    )
+    flush()
+    begin()
+    expect(screen.getByTestId("wallet-vault-setup-card")).toBeTruthy()
+  })
+
+  it("shows a retry alert when checking linked TAO wallets fails", async () => {
+    setMockIdentitiesError(true)
+    setServer(
+      graph({
+        vaultConfigured: false,
+        canEnableEncryption: false,
+        enableBlockedReason: "vault_not_configured",
+      })
+    )
+    flush()
+    mount()
+    begin()
+    const alert = screen.getByTestId("memory-encryption-wallet-load-error")
+    expect(alert.textContent).toContain("Couldn't check your linked TAO wallets.")
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(mocks.refetchIdentities).toHaveBeenCalledOnce()
   })
 })

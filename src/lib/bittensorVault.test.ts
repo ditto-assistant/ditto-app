@@ -265,6 +265,94 @@ describe("bittensorVault cryptographic invariants", () => {
     })
   })
 
+  it("falls back to wallet_challenge when browser Ed25519 second signing prompt is declined", async () => {
+    let calls = 0
+    window.injectedWeb3 = {
+      talisman: {
+        enable: async () => ({
+          accounts: {
+            get: async () => [
+              { address: ALICE_ED, name: "Talisman", type: "ed25519" },
+            ],
+          },
+          signer: {
+            signRaw: async () => {
+              calls += 1
+              if (calls === 2) throw new Error("User rejected second prompt")
+              return { signature: SIG_A }
+            },
+          },
+        }),
+      },
+    }
+    apiMocks.createBittensorChallenge.mockResolvedValue({
+      challengeId: "ch-ed-declined-2",
+      message: "Set up Ditto memory encryption",
+      expiresAt: "2026-11-29T21:00:00Z",
+      mode: "ed25519_hkdf",
+    })
+    const fallback = await signVaultSetupWithBrowserWallet({
+      address: ALICE_ED,
+      name: "Talisman",
+      source: "talisman",
+      cryptoType: "ed25519",
+    })
+    expect(fallback).toEqual({
+      challengeId: "ch-ed-declined-2",
+      signature: SIG_A,
+      mode: "wallet_challenge",
+    })
+  })
+
+  it("falls back to wallet_challenge when Desktop Ed25519 second signing call returns ok: false", async () => {
+    const signChallenge = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true, value: SIG_A })
+      .mockResolvedValueOnce({ ok: false, code: "keychain_busy" })
+    window.dittoDesktop = {
+      bittensor: {
+        btcliAvailable: async () => false,
+        localWallet: {
+          status: async () => ({
+            available: true,
+            hasWallet: true,
+            freshInstall: false,
+          }),
+          address: async () => ({ ok: true, value: ALICE_ED }),
+          signChallenge,
+        },
+      },
+    } as unknown as Window["dittoDesktop"]
+    apiMocks.createBittensorChallenge.mockResolvedValue({
+      challengeId: "ch-ed-desktop-fail2",
+      message: "Unlock encrypted Ditto vault derivation",
+      expiresAt: "2026-11-29T21:00:00Z",
+      mode: "ed25519_hkdf",
+    })
+    const payload = await signVaultSetupWithDesktopLocalWallet()
+    expect(payload).toEqual({
+      challengeId: "ch-ed-desktop-fail2",
+      signature: SIG_A,
+      mode: "wallet_challenge",
+    })
+  })
+
+  it("uses wallet_challenge for btcli vault-setup even on ed25519 since btcli collects one signature", async () => {
+    apiMocks.createBittensorChallenge.mockResolvedValue({
+      challengeId: "ch-cli-ed",
+      message: "Set up encrypted Ditto vault",
+      expiresAt: "2026-11-29T21:00:00Z",
+      mode: "ed25519_hkdf",
+    })
+    const flow = await startBtcliVaultFlow({
+      address: ALICE_ED,
+      cryptoType: "ed25519",
+      purpose: "vault-setup",
+      shell: "posix",
+    })
+    expect(flow.mode).toBe("wallet_challenge")
+  })
+
   it("builds a btcli sign command for vault setup", async () => {
     apiMocks.createBittensorChallenge.mockResolvedValue({
       challengeId: "ch-cli",

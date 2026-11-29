@@ -96,6 +96,7 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
       setVerifyOpen(false)
       setVerifySuccess(false)
       setVerifyError(null)
+      setPreferPassphrase(false)
       // Keep the one-time recovery kit visible even if the graph changes.
       // Its acknowledgement must NEVER authorize the newly selected graph.
       if (!holdRecovery()) {
@@ -558,6 +559,27 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
                   }
                   fallback={
                     <div class="space-y-2">
+                      <Show
+                        when={walletIdentities.isError() && !holdRecovery()}
+                      >
+                        <div
+                          role="alert"
+                          data-testid="memory-encryption-wallet-load-error"
+                          class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground"
+                        >
+                          <span>
+                            <T>Couldn't check your linked TAO wallets.</T>
+                          </span>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => walletIdentities.refetch()}
+                          >
+                            <T>Try again</T>
+                          </Button>
+                        </div>
+                      </Show>
                       <VaultSetupCard
                         purpose="memories"
                         onSetupStarted={() => {

@@ -300,9 +300,9 @@ export default function WalletVaultSetupCard(props: WalletVaultSetupCardProps) {
             >
               <T>
                 Your Ed25519 coldkey signs a fixed derivation message to derive
-                your vault key deterministically without typing a passphrase.
-                Your private key never leaves your wallet, and you'll get a
-                one-time recovery kit next.
+                your vault wrapping key ephemerally without typing a passphrase.
+                Your private key never leaves your wallet, the signature is
+                never stored, and you'll get a one-time recovery kit next.
               </T>
             </Show>
           </p>

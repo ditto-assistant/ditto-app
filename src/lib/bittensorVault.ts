@@ -12,11 +12,11 @@ import {
   type BtcliShell,
   btcliShell,
   btcliSignCommand,
-  DesktopWalletError,
   desktopLocalWallet,
+  DesktopWalletError,
+  parsePastedSignature,
   PastedSignatureError,
   type PastedSignatureFlow,
-  parsePastedSignature,
 } from "@/lib/bittensorSignIn"
 import {
   connectWallets,
@@ -29,10 +29,22 @@ import {
 /**
  * Bittensor (TAO) wallet-backed vault setup & unlock helpers.
  *
+ * Trust boundary (standard-tier encryption at rest, matching `setupVault` /
+ * `POST /api/v5/secrets/keyring`):
+ * - Ditto's memory encryption protects against database leaks rather than
+ *   server compromise (the backend already holds `dek_wrapped_server` for
+ *   unattended sync and semantic search). Just like a vault passphrase sent to
+ *   `POST /api/v5/secrets/keyring`, an `ed25519_hkdf` signature is sent over
+ *   TLS to `POST /api/v5/secrets/keyring/wallet`, verified and fed into
+ *   HKDF-SHA256 ephemerally in memory, and never persisted to Postgres (only a
+ *   one-way `wallet_kek_verifier` and AEAD `dek_wrapped_wallet` are stored).
+ * - Your coldkey private key never leaves your wallet extension / OS keychain.
+ *
  * Cryptographic safety rule:
  * - Ed25519 signRaw / localWallet.signChallenge is deterministic (RFC 8032),
- *   so we can derive a deterministic KEK via HKDF-SHA256 (`ed25519_hkdf`) over
- *   a domain-separated, per-vault salt-bound derivation message.
+ *   so after confirming determinism with two signatures the backend can derive
+ *   an ephemeral KEK via HKDF-SHA256 (`ed25519_hkdf`) over a domain-separated,
+ *   per-vault salt-bound derivation message.
  * - SR25519 (Schnorrkel — default for Crucible, Taostats, btcli coldkeys) uses
  *   randomized nonces in standard signRaw: signing the same message twice
  *   produces different bytes. We NEVER derive a KEK from an sr25519 signature;
@@ -110,10 +122,17 @@ export async function signVaultSetupWithBrowserWallet(
       ? "wallet_challenge"
       : (challenge.mode ?? recommendedWalletEncryptionMode(account.cryptoType))
   if (mode === "ed25519_hkdf") {
-    // Prove determinism across two signatures before committing ed25519_hkdf;
-    // if a browser extension ever hedges Ed25519, fall back safely to
-    // wallet_challenge so the user can never be locked out on unlock.
-    const second = await signWithWallet(account, challenge.message)
+    // Prove determinism across two signatures before committing ed25519_hkdf
+    // (ephemeral server-side HKDF over TLS, same standard-tier trust boundary
+    // as passphrase submission to /api/v5/secrets/keyring). If the user
+    // declines the second prompt or a browser extension hedges Ed25519, fall
+    // back safely to wallet_challenge using the already-signed first proof.
+    let second: string | null = null
+    try {
+      second = await signWithWallet(account, challenge.message)
+    } catch {
+      second = null
+    }
     if (second !== signature) {
       return {
         challengeId: challenge.challengeId,
@@ -191,9 +210,14 @@ export async function signVaultSetupWithDesktopLocalWallet(): Promise<SetupWalle
   })
   const first = await local.signChallenge(challenge.message)
   if (!first.ok) throw new DesktopWalletError(first.code)
-  const second = await local.signChallenge(challenge.message)
-  if (!second.ok) throw new DesktopWalletError(second.code)
-  if (first.value !== second.value) {
+  let secondValue: string | null = null
+  try {
+    const second = await local.signChallenge(challenge.message)
+    if (second.ok) secondValue = second.value
+  } catch {
+    secondValue = null
+  }
+  if (secondValue !== first.value) {
     return {
       challengeId: challenge.challengeId,
       signature: first.value,
@@ -203,7 +227,7 @@ export async function signVaultSetupWithDesktopLocalWallet(): Promise<SetupWalle
   return {
     challengeId: challenge.challengeId,
     signature: first.value,
-    confirmSignature: second.value,
+    confirmSignature: secondValue,
     mode: "ed25519_hkdf",
   }
 }
@@ -244,8 +268,11 @@ export async function startBtcliVaultFlow(input: {
     purpose: input.purpose,
   })
   const shell = input.shell ?? btcliShell()
+  // btcli copy/paste collects a single signature, so vault setup always commits
+  // wallet_challenge rather than ed25519_hkdf (which requires a two-signature
+  // determinism proof on the backend).
   const mode: WalletUnlockMode =
-    input.cryptoType === "sr25519"
+    input.purpose === "vault-setup" || input.cryptoType === "sr25519"
       ? "wallet_challenge"
       : (challenge.mode ?? recommendedWalletEncryptionMode(input.cryptoType))
   return {
