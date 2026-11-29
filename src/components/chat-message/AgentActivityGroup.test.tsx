@@ -9,15 +9,14 @@ afterEach(cleanup)
 
 const group = (over: Partial<AgentActivityGroup> = {}): AgentActivityGroup => ({
   id: "memory:a",
-  memberKeys: ["memory:a", "compaction:c", "memory:b"],
+  memberKeys: ["memory:a", "memory:b"],
   senders: ["Claude", "Gmail Desk", "Codex", "Cursor", "Grok Bot"],
   messages: 12,
-  compactions: 3,
   ...over,
 })
 
 describe("AgentActivityGroupRow", () => {
-  it("summarizes senders, messages and compactions on one row", () => {
+  it("summarizes senders and messages on one row", () => {
     render(() => (
       <AgentActivityGroupRow
         group={group()}
@@ -27,19 +26,19 @@ describe("AgentActivityGroupRow", () => {
     ))
     const trigger = screen.getByTestId("agent-activity-group-trigger")
     expect(trigger.textContent).toContain("Claude, Gmail Desk +3")
-    expect(trigger.textContent).toContain("12 messages · 3 compactions")
+    expect(trigger.textContent).toContain("12 messages")
     expect(trigger).toHaveAttribute("aria-expanded", "false")
     expect(trigger.getAttribute("aria-label")).toBe(
-      "Show agent activity: Claude, Gmail Desk +3, 12 messages · 3 compactions"
+      "Show agent activity: Claude, Gmail Desk +3, 12 messages"
     )
     expect(trigger.querySelector(".agent-activity-row-chevron")).not.toBeNull()
     expect(trigger.textContent).not.toMatch(/View exchange|View memory/)
   })
 
-  it("omits compactions it does not have and never invents a sender", () => {
+  it("never invents a sender", () => {
     render(() => (
       <AgentActivityGroupRow
-        group={group({ senders: [], messages: 2, compactions: 0 })}
+        group={group({ senders: [], messages: 2 })}
         expanded={false}
         onToggle={() => {}}
       />
@@ -47,22 +46,21 @@ describe("AgentActivityGroupRow", () => {
     const trigger = screen.getByTestId("agent-activity-group-trigger")
     expect(trigger.textContent).toContain("Agents")
     expect(trigger.textContent).toContain("2 messages")
-    expect(trigger.textContent).not.toContain("compaction")
   })
 
   it("says 1 message, not 1 messages, in the text and the label", () => {
     render(() => (
       <AgentActivityGroupRow
-        group={group({ senders: ["Claude"], messages: 1, compactions: 1 })}
+        group={group({ senders: ["Claude"], messages: 1 })}
         expanded={false}
         onToggle={() => {}}
       />
     ))
     const trigger = screen.getByTestId("agent-activity-group-trigger")
-    expect(trigger.textContent).toContain("1 message · 1 compaction")
+    expect(trigger.textContent).toContain("1 message")
     expect(trigger.textContent).not.toContain("1 messages")
     expect(trigger.getAttribute("aria-label")).toBe(
-      "Show agent activity: Claude, 1 message · 1 compaction"
+      "Show agent activity: Claude, 1 message"
     )
   })
 
@@ -70,13 +68,12 @@ describe("AgentActivityGroupRow", () => {
     const [open, setOpen] = createSignal(false)
     render(() => (
       <AgentActivityGroupRow
-        group={group({ compactions: 1 })}
+        group={group()}
         expanded={open()}
         onToggle={() => setOpen(!open())}
       />
     ))
     const trigger = screen.getByTestId("agent-activity-group-trigger")
-    expect(trigger.textContent).toContain("1 compaction")
     fireEvent.click(trigger)
     flush()
     expect(trigger).toHaveAttribute("aria-expanded", "true")

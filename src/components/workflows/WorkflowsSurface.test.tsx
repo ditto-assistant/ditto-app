@@ -186,13 +186,25 @@ vi.mock("@/api/workflowRecommendations", async (importOriginal) => ({
     return state.answerRecommendation(...args)
   },
 }))
-vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphState: () => () => ({
+const activeGraphMock = vi.hoisted(() => ({
+  set: (() => {}) as (next: {
+    alias: string
+    kgID: string
+    ready: boolean
+  }) => void,
+}))
+vi.mock("@/hooks/useActiveGraph", async () => {
+  const { createSignal } = await import("solid-js")
+  const [graph, setGraph] = createSignal({
     alias: "main",
     kgID: "",
     ready: true,
-  }),
-}))
+  })
+  activeGraphMock.set = setGraph
+  return {
+    useActiveGraphState: () => graph,
+  }
+})
 vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
   useSelectedKgWritable: () => () => true,
 }))
@@ -205,10 +217,35 @@ vi.mock("@/api/automations", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/api/automations")>()
   return {
     ...actual,
-    listAutomations: () =>
-      (state.automationsPending?.promise ?? Promise.resolve(automations)).then(
-        (ok) => ({ ok })
-      ),
+    listAutomations: (_userId: string, kg?: string) =>
+      (
+        state.automationsPending?.promise ??
+        Promise.resolve(kg ? { automations: [] } : automations)
+      ).then((ok) => ({ ok })),
+  }
+})
+vi.mock("@/api/recipes", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/recipes")>()
+  return {
+    ...actual,
+    listRecipes: (userId: string, kg?: string) => {
+      const suffix = kg && kg !== "main" ? `?kg=${encodeURIComponent(kg)}` : ""
+      return state
+        .fetch(`/api/v2/users/${encodeURIComponent(userId)}/recipes${suffix}`)
+        .then(
+          (ok) => ({ ok }),
+          (err: Error) => ({ err })
+        )
+    },
+    listPendingRecipeActions: (userId: string, kgId: string) =>
+      state
+        .fetch(
+          `/api/v2/users/${encodeURIComponent(userId)}/recipe-actions?kg=${encodeURIComponent(kgId)}`
+        )
+        .then(
+          (ok) => ({ ok }),
+          (err: Error) => ({ err })
+        ),
   }
 })
 vi.mock("@/hooks/useAutomations", async (importOriginal) => {
@@ -402,6 +439,7 @@ async function waitForSuccess(client: QueryClient, key: readonly unknown[]) {
 
 beforeEach(() => {
   params.reset()
+  activeGraphMock.set({ alias: "main", kgID: "", ready: true })
   state.recommendations = []
   state.events = []
   state.draftRecommendation.mockReset()
@@ -838,12 +876,12 @@ describe("WorkflowsSurface query resets", () => {
         body: automations,
       },
       {
-        key: ["recipes", "workflow-user"],
+        key: ["recipes", "", "workflow-user"],
         set: (value: Deferred<unknown>) => (state.recipesPending = value),
         body: recipes,
       },
       {
-        key: ["recipe-pending-actions", "workflow-user"],
+        key: ["recipe-pending-actions", "", "workflow-user"],
         set: (value: Deferred<unknown>) => (state.actionsPending = value),
         body: actions,
       },
@@ -1548,5 +1586,65 @@ describe("suggested workflows switched off", () => {
 
     flush()
     expect(screen.queryByText(/not available/)).toBeNull()
+  })
+})
+
+describe("workflow space isolation", () => {
+  it("clears previous space workflows when switching spaces and lists only the active space", async () => {
+    const personalRecipe = {
+      ...recipe,
+      id: "recipe-personal",
+      kgId: "",
+      name: "Morning lead outreach",
+    }
+    const workRecipe = {
+      ...recipe,
+      id: "recipe-work",
+      kgId: "app_work_workflow-user",
+      name: "Overdue Jira issue",
+    }
+    state.fetch.mockImplementation((url) => {
+      if (url === "/api/v2/users/workflow-user/recipes")
+        return Promise.resolve({ recipes: [personalRecipe] })
+      if (
+        url === "/api/v2/users/workflow-user/recipes?kg=app_work_workflow-user"
+      )
+        return Promise.resolve({ recipes: [workRecipe] })
+      if (url.startsWith("/api/v2/users/workflow-user/recipe-actions"))
+        return Promise.resolve({ actions: [] })
+      if (url === "/api/v2/users/workflow-user/automation-tools")
+        return Promise.resolve(tools)
+      if (url === "/api/v2/users/workflow-user/workflow-recommendations")
+        return Promise.resolve({ recommendations: [] })
+      return Promise.reject(new Error(`Unexpected request ${url}`))
+    })
+
+    renderSurface(
+      new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    )
+
+    expect(
+      await screen.findByRole("button", { name: /Morning lead outreach/ })
+    ).toBeVisible()
+    expect(
+      screen.queryByRole("button", { name: /Overdue Jira issue/ })
+    ).toBeNull()
+
+    activeGraphMock.set({
+      alias: "work-7e683d",
+      kgID: "app_work_workflow-user",
+      ready: true,
+    })
+    flush()
+
+    expect(
+      await screen.findByRole("button", { name: /Overdue Jira issue/ })
+    ).toBeVisible()
+    expect(
+      screen.queryByRole("button", { name: /Morning lead outreach/ })
+    ).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: /Daily project brief/ })
+    ).toBeNull()
   })
 })

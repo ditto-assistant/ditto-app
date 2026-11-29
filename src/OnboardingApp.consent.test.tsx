@@ -17,6 +17,9 @@ vi.mock("@/hooks/useAIDataConsent", () => ({
     <>{props.children}</>
   ),
 }))
+vi.mock("@/hooks/useProfileNameSync", () => ({
+  ProfileNameSync: () => null,
+}))
 vi.mock("@/hooks/AuthenticatedRoute", () => ({
   default: (props: { children: JSX.Element }) => <>{props.children}</>,
 }))

@@ -348,9 +348,10 @@ export async function runQueuePanelFlash(
     await waitForMode(page, "idle", 30_000)
   }
 
-  // A send made while a reply streams joins the queue, and the panel says so.
+  // A send made while a reply streams steers directly in the chat feed and
+  // never renders the removed queue panel.
   if (!(await waitForMode(page, "idle", 30_000)))
-    throw new Error("the composer never settled idle before the queued case")
+    throw new Error("the composer never settled idle before the steering case")
   await page.evaluate((reply) => {
     ;(window as { __dittoSimReplyMarkdown?: string }).__dittoSimReplyMarkdown =
       reply
@@ -361,39 +362,42 @@ export async function runQueuePanelFlash(
   if (!(await waitForMode(page, "stop")))
     throw new Error("the first reply never started")
   await page.waitForTimeout(400)
-  await typeDraft(page, `Queued behind the reply on ${viewportId}`)
+  await typeDraft(page, `Steer behind the reply on ${viewportId}`)
   await startSampling(page)
-  await clickSubmit(page, "Queue message")
+  await clickSubmit(page, "Send message")
   await page.waitForTimeout(1_200)
-  const queued = await stopSampling(page)
-  const queuedSummary = summarize(queued.frames, queued.resizes, queued.mounts)
-  if (queuedSummary.panelFrames === 0)
-    failures.push("a send made while a reply streamed never showed the queue")
+  const steered = await stopSampling(page)
+  const steeredSummary = summarize(
+    steered.frames,
+    steered.resizes,
+    steered.mounts
+  )
+  if (steeredSummary.panelFrames > 0 || steeredSummary.panelMounts > 0)
+    failures.push(
+      `a send made while a reply streamed drew the removed queue panel (${steeredSummary.panelMounts} mount(s), ${steeredSummary.panelFrames} painted frame(s))`
+    )
   await waitForMode(page, "idle", 60_000)
   await page.evaluate(() => {
     delete (window as { __dittoSimReplyMarkdown?: string })
       .__dittoSimReplyMarkdown
   })
 
-  // The queued turn above starts only once the reply ahead of it ends, and the
-  // composer reads idle for a moment in between: wait for the queue to empty.
   if (!(await waitForQuietQueue(page)))
-    throw new Error("the queued turn never left the queue panel")
-  // A turn another device sent to this chat. This page never sent it, so only
-  // the frames say what it is: the server's queued row, then `running` a
-  // moment later. A preview showed every watching device drawing the panel.
+    throw new Error("the composer never settled cleanly after steering")
+  // A turn another device sent to this chat never draws the removed queue panel,
+  // whether it starts immediately or waits.
   const remote = await publishRemoteTurn(page, { startAfterMs: 150 })
   if (remote.panelMounts > 0 || remote.panelFrames > 0)
     failures.push(
       `another device's ordinary send drew the queue panel (${remote.panelMounts} mount(s), ${remote.panelFrames} painted frame(s))`
     )
-  // The same lone row, but the server never starts it: a real wait, which
-  // must show once the about-to-start grace has passed.
   const stalled = await publishRemoteTurn(page, { startAfterMs: null })
-  if (stalled.panelMounts === 0)
-    failures.push("a lone queued row that never started was never shown")
+  if (stalled.panelMounts > 0 || stalled.panelFrames > 0)
+    failures.push(
+      `a waiting remote row drew the removed queue panel (${stalled.panelMounts} mount(s), ${stalled.panelFrames} painted frame(s))`
+    )
 
-  const metrics = { ordinary, queued: queuedSummary, remote, stalled }
+  const metrics = { ordinary, steered: steeredSummary, remote, stalled }
   if (failures.length > 0)
     throw new Error(`${failures.join("; ")}: ${JSON.stringify(metrics)}`)
   return metrics

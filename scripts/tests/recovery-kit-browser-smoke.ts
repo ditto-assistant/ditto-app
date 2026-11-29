@@ -79,8 +79,9 @@ try {
     await page.getByTestId("welcome-start-chatting").click()
     await page.getByTestId("welcome-modal").waitFor({ state: "detached" })
     await page.waitForFunction(() => Boolean(window.__dittoSimulator))
+    // Encryption moved from Spaces & sharing to Privacy & security.
     await page.evaluate(() =>
-      window.__dittoSimulator!.openSettingsTab("groups")
+      window.__dittoSimulator!.openSettingsTab("security")
     )
     const panel = page.getByTestId("memory-encryption-settings")
     const encrypt = panel.getByRole("button", {

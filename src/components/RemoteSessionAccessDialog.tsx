@@ -1,4 +1,11 @@
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Show,
+  snapshot,
+} from "solid-js"
 import type { FriendUser } from "@/api/friends"
 import { Button } from "@/components/ui/button"
 import {
@@ -222,7 +229,7 @@ export default function RemoteSessionAccessDialog(props: {
                             granted(person().uid) || props.remote.pending()
                           }
                           onChange={() => {
-                            setSelected(person())
+                            setSelected(snapshot(person()))
                           }}
                         />
                         <span>

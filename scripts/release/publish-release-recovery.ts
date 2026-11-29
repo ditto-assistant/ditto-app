@@ -1,7 +1,12 @@
 /** Publish only freshly validated data; never merge or execute the PR tree. */
 import { execFileSync } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
-import { api } from "./auto-merge-release-notes.mjs"
+import {
+  api,
+  fetchReviewThread,
+  fetchReviewThreads,
+  isReviewBotOnlyThread,
+} from "./auto-merge-release-notes.mjs"
 import {
   readRecoverySnapshot,
   type Recovery,
@@ -31,6 +36,59 @@ export function recoveryCommit(
     "-m",
     "chore(release): regenerate release content from latest main",
   ]).trim()
+}
+
+/**
+ * Resolve unresolved review threads authored exclusively by `ditto-code[bot]`
+ * from an earlier head after pushing a regenerated tree. Human threads and any
+ * thread with comments newer than `pushStartedAtIso` are never touched. Fresh
+ * Ditto Review runs on the new head and will re-flag any remaining defect.
+ */
+export function resolveSupersededBotThreads(
+  number: number,
+  pushStartedAtIso: string,
+  request = api
+): string[] {
+  const cutoff = Date.parse(pushStartedAtIso)
+  const { threads } = fetchReviewThreads(number, request)
+  const resolved: string[] = []
+  const mutation =
+    "mutation($threadId:ID!){resolveReviewThread(input:{threadId:$threadId}){thread{id isResolved}}}"
+  for (const thread of threads) {
+    if (thread.isResolved || !thread.id || !isReviewBotOnlyThread(thread))
+      continue
+    // Re-fetch live state for this thread only (paginating all comments) before
+    // resolving so a human reply arriving after initial inventory is never resolved.
+    const current = fetchReviewThread(thread.id, request)
+    if (
+      !current ||
+      current.isResolved ||
+      !current.id ||
+      !isReviewBotOnlyThread(current)
+    )
+      continue
+    const comments = (current.comments?.nodes ?? []) as { createdAt?: string }[]
+    const allBeforePush =
+      comments.length > 0 &&
+      comments.every((comment: { createdAt?: string }) => {
+        const ts = Date.parse(comment?.createdAt ?? "")
+        return Number.isFinite(ts) && ts <= cutoff
+      })
+    if (!allBeforePush) continue
+    const result = request("graphql", {
+      method: "POST",
+      body: { query: mutation, variables: { threadId: current.id } },
+    })
+    if (result?.errors?.length) {
+      throw new Error(
+        `Failed to resolve bot review thread ${current.id}: ${result.errors.map((e: { message?: string }) => e.message).join("; ")}`
+      )
+    }
+    if (result?.data?.resolveReviewThread?.thread?.isResolved) {
+      resolved.push(current.id)
+    }
+  }
+  return resolved
 }
 
 if (import.meta.main) {
@@ -104,12 +162,30 @@ if (import.meta.main) {
     // Prove history is preserved, then use a lease as a server-side head
     // guard (even a concurrent reset to our main parent must be rejected).
     git(["merge-base", "--is-ancestor", recovery.head, commit])
+    const pushStartedAt = new Date().toISOString()
     authed([
       "push",
       `--force-with-lease=refs/heads/${recovery.branch}:${recovery.head}`,
       "https://github.com/ditto-assistant/ditto-app.git",
       `${commit}:refs/heads/${recovery.branch}`,
     ])
+    try {
+      const resolved = resolveSupersededBotThreads(
+        recovery.number,
+        pushStartedAt
+      )
+      if (resolved.length) {
+        console.error(
+          `Resolved ${resolved.length} superseded Ditto Review bot thread(s) on #${recovery.number}`
+        )
+      }
+    } catch (error) {
+      // Never fail publication after the new commit is already pushed;
+      // surface clearly so logs show why any thread stayed open.
+      console.error(
+        `Warning: could not resolve superseded bot review threads on #${recovery.number}: ${error instanceof Error ? error.message : String(error)}`
+      )
+    }
     console.log("handled=true")
   }
 }

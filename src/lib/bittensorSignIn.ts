@@ -2,11 +2,22 @@ import {
   type BittensorCryptoType,
   type BittensorIdentity,
   type BittensorPendingChallenge,
+  type DesktopFreeInferenceSession,
   createBittensorChallenge,
+  createDesktopFreeInferenceSession,
   redeemBittensorChallenge,
   verifyBittensorChallenge,
 } from "@/api/bittensorAuth"
 import { Capacitor } from "@capacitor/core"
+import { deleteApp, getApps, initializeApp } from "firebase/app"
+import {
+  getAuth,
+  inMemoryPersistence,
+  initializeAuth,
+  signInWithCustomToken,
+} from "firebase/auth"
+import { firebaseConfig } from "@/firebaseConfig"
+import { getDeviceID } from "@/lib/deviceId"
 import { getErrorCode, getErrorStatus } from "@/types/errors"
 import {
   normalizeSignature,
@@ -14,6 +25,10 @@ import {
   signWithWallet,
   type WalletAccount,
 } from "@/lib/bittensorWallet"
+import type {
+  DittoDesktopLocalWalletAPI,
+  DittoDesktopLocalWalletCode,
+} from "@/types/desktop"
 
 /**
  * Sign in with Bittensor (DITTO-2803): prove control of a coldkey by signing
@@ -82,6 +97,190 @@ export async function signInWithBrowserWallet(
       signature,
     })
   )
+}
+
+/**
+ * Desktop instant start (DITTO-3077): the key the desktop app keeps on this
+ * computer. Null on the web, in the native apps and in desktop shells that
+ * predate it.
+ */
+export function desktopLocalWallet(): DittoDesktopLocalWalletAPI | null {
+  if (typeof window === "undefined" || !bittensorSignInSurface()) return null
+  const wallet = window.dittoDesktop?.bittensor?.localWallet
+  return wallet &&
+    typeof wallet.status === "function" &&
+    typeof wallet.address === "function" &&
+    typeof wallet.signChallenge === "function"
+    ? wallet
+    : null
+}
+
+export type DesktopWalletStatus = {
+  /** The desktop can seal a key in the OS keychain. */
+  available: boolean
+  /** A key was already created on this computer. */
+  hasWallet: boolean
+  /** This launch is the desktop app's first on this computer. */
+  freshInstall: boolean
+}
+
+/**
+ * Null where there is no desktop key, or the shell did not answer: it threw,
+ * or answered something that is not a status (an older or broken shell).
+ */
+export async function desktopLocalWalletStatus(): Promise<DesktopWalletStatus | null> {
+  const wallet = desktopLocalWallet()
+  if (!wallet) return null
+  try {
+    const status: unknown = await wallet.status()
+    if (
+      !status ||
+      typeof status !== "object" ||
+      typeof (status as { available?: unknown }).available !== "boolean"
+    )
+      return null
+    const answer = status as Partial<DesktopWalletStatus>
+    return {
+      available: answer.available === true,
+      hasWallet: answer.hasWallet === true,
+      freshInstall: answer.freshInstall === true,
+    }
+  } catch {
+    return null
+  }
+}
+
+/** The desktop's key could not create, find or sign. */
+export class DesktopWalletError extends Error {
+  readonly code: string
+  constructor(readonly reason: DittoDesktopLocalWalletCode | "absent") {
+    super(`desktop wallet: ${reason}`)
+    this.name = "DesktopWalletError"
+    this.code =
+      reason === "unavailable" || reason === "absent"
+        ? "bittensor_device_wallet_unavailable"
+        : "bittensor_device_wallet_failed"
+  }
+}
+
+export class DesktopWalletCancelledError extends Error {
+  constructor() {
+    super("desktop instant start cancelled")
+    this.name = "DesktopWalletCancelledError"
+  }
+}
+
+/**
+ * Desktop instant start: the desktop's key (created on first use) asks for
+ * a sign-in challenge, signs it in the main process, and verify answers with
+ * a custom token, creating a wallet-only account the first time. Stops
+ * before each next request once `signal` aborts, and never hands back a
+ * session after it.
+ */
+export async function signInWithDesktopWallet(
+  options: { signal?: AbortSignal } = {}
+): Promise<WalletSignInResult> {
+  const stopIfCancelled = () => {
+    if (options.signal?.aborted) throw new DesktopWalletCancelledError()
+  }
+  const wallet = desktopLocalWallet()
+  if (!wallet) throw new DesktopWalletError("absent")
+  const address = await wallet.address()
+  if (!address.ok) throw new DesktopWalletError(address.code)
+  stopIfCancelled()
+  const challenge = await createBittensorChallenge({
+    address: address.value,
+    cryptoType: "ed25519",
+    purpose: "sign-in",
+  })
+  stopIfCancelled()
+  const signature = await wallet.signChallenge(challenge.message)
+  if (!signature.ok) throw new DesktopWalletError(signature.code)
+  stopIfCancelled()
+  const deviceFingerprint = getDeviceID()
+  const session = sessionFrom(
+    await verifyBittensorChallenge({
+      challengeId: challenge.challengeId,
+      signature: signature.value,
+      ...(deviceFingerprint ? { deviceFingerprint } : {}),
+    })
+  )
+  stopIfCancelled()
+  return session
+}
+
+const DESKTOP_TRIAL_AUTH_APP_NAME = "ditto-desktop-free-trial"
+let inFlightTrialProvision: Promise<DesktopFreeInferenceSession> | null = null
+
+async function getDesktopTrialAuth() {
+  const existing = getApps().find((a) => a.name === DESKTOP_TRIAL_AUTH_APP_NAME)
+  if (existing) return getAuth(existing)
+  const created = initializeApp(firebaseConfig, DESKTOP_TRIAL_AUTH_APP_NAME)
+  try {
+    return initializeAuth(created, {
+      persistence: inMemoryPersistence,
+    })
+  } catch (err) {
+    await deleteApp(created).catch(() => undefined)
+    throw err
+  }
+}
+
+/**
+ * Silently provisions a short-lived Ditto Router session key using the
+ * computer's safeStorage-sealed ed25519 Bittensor wallet without signing the
+ * main app UI into Ditto Cloud. Used only when the user chats on the $1 free
+ * trial fallback in local-first Desktop mode.
+ */
+export async function provisionDesktopFreeTrialSession(
+  options: { signal?: AbortSignal } = {}
+): Promise<DesktopFreeInferenceSession> {
+  if (options.signal?.aborted) throw new DesktopWalletCancelledError()
+  let run = inFlightTrialProvision
+  if (!run) {
+    // Share the provisioning work across concurrent callers without tying the
+    // shared request to any single caller's abort signal.
+    run = (async () => {
+      const walletSession = await signInWithDesktopWallet()
+      const trialAuth = await getDesktopTrialAuth()
+      try {
+        const credential = await signInWithCustomToken(
+          trialAuth,
+          walletSession.customToken
+        )
+        const idToken = await credential.user.getIdToken()
+        return await createDesktopFreeInferenceSession(idToken)
+      } finally {
+        await trialAuth.signOut().catch(() => undefined)
+      }
+    })()
+    inFlightTrialProvision = run
+    void run
+      .catch(() => undefined)
+      .finally(() => {
+        if (inFlightTrialProvision === run) inFlightTrialProvision = null
+      })
+  }
+  const signal = options.signal
+  if (!signal) return run
+  return await new Promise<DesktopFreeInferenceSession>((resolve, reject) => {
+    const onAbort = () => reject(new DesktopWalletCancelledError())
+    if (signal.aborted) {
+      onAbort()
+      return
+    }
+    signal.addEventListener("abort", onAbort, { once: true })
+    run.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort)
+        resolve(value)
+      },
+      (err) => {
+        signal.removeEventListener("abort", onAbort)
+        reject(err)
+      }
+    )
+  })
 }
 
 /** Settings: link a browser-wallet coldkey to the signed-in account. */

@@ -84,8 +84,25 @@ vi.mock("@/lib/toast", () => ({
 }))
 
 vi.mock("@/api/buyTokens", () => ({
-  DEFAULT_TOKEN_TOPUP_USD: 25,
-  MIN_TOKEN_TOPUP_USD: 25,
+  DEFAULT_TOKEN_TOPUP_USD: 5,
+  MAX_TOKEN_TOPUP_USD: 999_999,
+  MIN_TOKEN_TOPUP_USD: 5,
+  estimateCreditCheckoutTotalCents: (usd: number) => {
+    const creditCents = usd * 100
+    const numerator = creditCents + 80
+    return (
+      Math.floor(numerator / 971) * 1000 +
+      Math.floor(((numerator % 971) * 1000 + 970) / 971)
+    )
+  },
+  estimateCreditProcessingFeeCents: (usd: number) => {
+    const creditCents = usd * 100
+    const numerator = creditCents + 80
+    const totalCents =
+      Math.floor(numerator / 971) * 1000 +
+      Math.floor(((numerator % 971) * 1000 + 970) / 971)
+    return totalCents - creditCents
+  },
   estimateTokenTopUpTokens: (usd: number) => usd * 1_000_000_000,
   startTokenCheckout: mocks.startTokenCheckout,
   setupCreditFunding: mocks.setupCreditFunding,
@@ -197,15 +214,24 @@ describe("CreditTopUpCard", () => {
       screen.getByText("Current balance").closest(".settings-row")
     ).not.toBeNull()
     expect(
-      screen.getByText(/A one-time purchase from \$25\./)
+      screen.getByText(
+        /A one-time purchase from \$5 plus a Stripe processing fee\./
+      )
     ).toHaveTextContent(
       "It does not start a subscription or automatic refills."
     )
     expect(screen.queryByText(/Top up/)).toBeNull()
     expect(screen.getByText("$2.50")).toBeInTheDocument()
-    expect(screen.getByLabelText("Amount")).toHaveValue(25)
+    expect(screen.getByLabelText("Amount")).toHaveValue(5)
     expect(screen.getByText("You get")).toBeInTheDocument()
-    expect(screen.getByText("$25 of usage · 25B credits")).toBeInTheDocument()
+    expect(screen.getByText("$5 of usage · 5B credits")).toBeInTheDocument()
+    const feeSummary = screen.getByTestId("credit-top-up-fee-summary")
+    expect(feeSummary).toHaveTextContent("Credits$5.00")
+    expect(feeSummary).toHaveTextContent("Payment processing fee (Stripe)$0.98")
+    expect(feeSummary).toHaveTextContent("Checkout total (before tax)$5.98")
+    expect(feeSummary).toHaveTextContent(
+      "Processing fees and sales tax do not add credits."
+    )
 
     fireEvent.click(screen.getByRole("button", { name: "$100" }))
     flush()
@@ -213,18 +239,24 @@ describe("CreditTopUpCard", () => {
       expect(
         screen.getByText("$100 of usage · 100B credits")
       ).toBeInTheDocument()
+      expect(screen.getByTestId("credit-top-up-fee-summary")).toHaveTextContent(
+        "$3.82"
+      )
+      expect(screen.getByTestId("credit-top-up-fee-summary")).toHaveTextContent(
+        "$103.82"
+      )
     })
-    fireEvent.click(screen.getByRole("button", { name: "$25" }))
+    fireEvent.click(screen.getByRole("button", { name: "$5" }))
     flush()
     await waitFor(() => {
-      expect(screen.getByText("$25 of usage · 25B credits")).toBeInTheDocument()
+      expect(screen.getByText("$5 of usage · 5B credits")).toBeInTheDocument()
     })
 
     fireEvent.click(screen.getByRole("button", { name: /Buy credits/i }))
     flush()
 
     await waitFor(() => {
-      expect(mocks.startTokenCheckout).toHaveBeenCalledWith(25)
+      expect(mocks.startTokenCheckout).toHaveBeenCalledWith(5)
     })
   })
 
@@ -297,7 +329,7 @@ describe("CreditTopUpCard", () => {
     render(() => <CreditTopUpCard showBalance={false} />)
 
     expect(screen.queryByText("Current balance")).toBeNull()
-    expect(screen.getByLabelText("Amount")).toHaveValue(25)
+    expect(screen.getByLabelText("Amount")).toHaveValue(5)
     expect(screen.getByRole("button", { name: /Buy credits/i })).toBeEnabled()
   })
   it("keeps org checkout available when the personal profile query fails", () => {
@@ -318,13 +350,13 @@ describe("CreditTopUpCard", () => {
     flush()
     await waitFor(() =>
       expect(mocks.startTokenCheckout).toHaveBeenCalledExactlyOnceWith(
-        25,
+        5,
         "funded-org"
       )
     )
   })
 
-  it("blocks web checkout below the minimum top-up amount", () => {
+  it("blocks web checkout below the $5 minimum top-up amount", () => {
     render(() => <CreditTopUpCard />)
 
     fireEvent.input(screen.getByLabelText("Amount"), {
@@ -333,8 +365,25 @@ describe("CreditTopUpCard", () => {
     flush()
 
     expect(
-      screen.getByText("Enter a whole-dollar amount of at least $25.")
+      screen.getByText("Enter a whole-dollar amount of at least $5.")
     ).toBeInTheDocument()
+    expect(screen.queryByTestId("credit-top-up-fee-summary")).toBeNull()
+    expect(screen.getByRole("button", { name: /Buy credits/i })).toBeDisabled()
+    expect(mocks.startTokenCheckout).not.toHaveBeenCalled()
+  })
+
+  it("blocks web checkout above the $999,999 maximum before cent precision overflows", () => {
+    render(() => <CreditTopUpCard />)
+
+    fireEvent.input(screen.getByLabelText("Amount"), {
+      target: { value: String(Number.MAX_SAFE_INTEGER) },
+    })
+    flush()
+
+    expect(
+      screen.getByText("Enter a whole-dollar amount of at most $999,999.")
+    ).toBeInTheDocument()
+    expect(screen.queryByTestId("credit-top-up-fee-summary")).toBeNull()
     expect(screen.getByRole("button", { name: /Buy credits/i })).toBeDisabled()
     expect(mocks.startTokenCheckout).not.toHaveBeenCalled()
   })
@@ -378,7 +427,7 @@ describe("CreditTopUpCard", () => {
     expect(
       screen.getByText(/^A one-time purchase\. It does not start/)
     ).toBeInTheDocument()
-    expect(screen.queryByText(/from \$25/)).toBeNull()
+    expect(screen.queryByText(/from \$5/)).toBeNull()
     expect(screen.queryByText("$10 credit pack")).not.toBeInTheDocument()
     expect(screen.getByText("Credit pack")).toBeInTheDocument()
     expect(screen.getByText("$9.99")).toBeInTheDocument()

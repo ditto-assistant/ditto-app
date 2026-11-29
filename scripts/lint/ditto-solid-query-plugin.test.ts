@@ -475,6 +475,144 @@ tester.run(
   }
 )
 
+tester.run(
+  "no-unsnapshotted-query-signal",
+  rule("no-unsnapshotted-query-signal"),
+  {
+    valid: [
+      `function Panel() {
+        const userQuery = useUser()
+        const [retained, setRetained] = createSignal(snapshot(queryData(userQuery)))
+        return <button onClick={() => setRetained(snapshot(queryData(userQuery)))}>{retained()?.name}</button>
+      }`,
+      `function Panel() {
+        const query = useQuery(() => ({ queryKey: ["x"], queryFn }))
+        const [retained, setRetained] = createSignal()
+        createEffect(() => deepData(queryData(query)), (next) => { if (next) setRetained(next) })
+        return <div />
+      }`,
+      `function Panel() {
+        const plain = { data: "hello" }
+        const [value, setValue] = createSignal(plain.data)
+        return <button onClick={() => setValue(plain.data)}>{value()}</button>
+      }`,
+      `function Panel() {
+        const query = useQuery(() => ({ queryKey: ["x"], queryFn }))
+        const [count, setCount] = createSignal(0)
+        return <button onClick={() => setCount(query.data.length)}>{count()}</button>
+      }`,
+      `function Panel() {
+        const query = useQuery(() => ({ queryKey: ["x"], queryFn }))
+        const [retained, setRetained] = createSignal()
+        return <button onClick={() => setRetained(deep(queryData(query)))} />
+      }`,
+      `function Panel() {
+        const query = useQuery(() => ({ queryKey: ["x"], queryFn }))
+        const [retained, setRetained] = createSignal()
+        return <button onClick={() => setRetained(snapshot([queryData(query)]))} />
+      }`,
+    ],
+    invalid: [
+      {
+        code: `function BillingTab() {
+          const userQuery = useUser()
+          const [retained, setRetained] = createSignal(userQuery.isPending ? undefined : queryData(userQuery))
+          return <div />
+        }`,
+        errors: [{ messageId: "unsnapshottedQuerySignal" }],
+      },
+      {
+        code: `function Panel() {
+          const query = useQuery(() => ({ queryKey: ["x"], queryFn }))
+          const [retained, setRetained] = createSignal()
+          return <button onClick={() => setRetained(queryData(query))} />
+        }`,
+        errors: [{ messageId: "unsnapshottedQuerySignal" }],
+      },
+      {
+        code: `function Panel() {
+          const query = useQuery(() => ({ queryKey: ["x"], queryFn }))
+          const [retained, setRetained] = createSignal()
+          return <button onClick={() => setRetained(() => query.data)} />
+        }`,
+        errors: [{ messageId: "unsnapshottedQuerySignal" }],
+      },
+      {
+        code: `function Panel() {
+          const query = useQuery(() => ({ queryKey: ["x"], queryFn }))
+          const [retained, setRetained] = createSignal()
+          return <button onClick={() => setRetained(() => { return queryData(query) })} />
+        }`,
+        errors: [{ messageId: "unsnapshottedQuerySignal" }],
+      },
+      {
+        code: `function Panel() {
+          const query = useQuery(() => ({ queryKey: ["x"], queryFn }))
+          const [retained, setRetained] = createSignal()
+          return <button onClick={() => setRetained(structuredClone(queryData(query)))} />
+        }`,
+        errors: [{ messageId: "unsnapshottedQuerySignal" }],
+      },
+      {
+        code: `function Panel() {
+          const query = useQuery(() => ({ queryKey: ["x"], queryFn }))
+          const [retained, setRetained] = createSignal(ready && queryData(query))
+          return <div />
+        }`,
+        errors: [{ messageId: "unsnapshottedQuerySignal" }],
+      },
+      {
+        code: `function Panel() {
+          const query = useQuery(() => ({ queryKey: ["x"], queryFn }))
+          const [items, setItems] = createSignal()
+          return <button onClick={() => setItems(query.data.items)} />
+        }`,
+        errors: [{ messageId: "unsnapshottedQuerySignal" }],
+      },
+      {
+        code: `function Panel() {
+          const query = useQuery(() => ({ queryKey: ["x"], queryFn }))
+          const [retained, setRetained] = createSignal()
+          return <button onClick={() => setRetained(deep([queryData(query)]))} />
+        }`,
+        errors: [{ messageId: "unsnapshottedQuerySignal" }],
+      },
+      {
+        code: `function Panel() {
+          const query = useQuery(() => ({ queryKey: ["x"], queryFn }))
+          const [retained, setRetained] = createSignal()
+          return <button onClick={() => setRetained(deepData({ data: query.data }))} />
+        }`,
+        errors: [{ messageId: "unsnapshottedQuerySignal" }],
+      },
+      {
+        code: `function Panel() {
+          const query = useQuery(() => ({ queryKey: ["x"], queryFn }))
+          const [items, setItems] = createSignal()
+          return <button onClick={() => setItems(queryData(query).map((item) => item))} />
+        }`,
+        errors: [{ messageId: "unsnapshottedQuerySignal" }],
+      },
+      {
+        code: `function Panel() {
+          const query = useQuery(() => ({ queryKey: ["x"], queryFn }))
+          const [items, setItems] = createSignal()
+          return <button onClick={() => setItems([...query.data])} />
+        }`,
+        errors: [{ messageId: "unsnapshottedQuerySignal" }],
+      },
+      {
+        code: `function Panel() {
+          const query = useQuery(() => ({ queryKey: ["x"], queryFn }))
+          const [retained, setRetained] = createSignal()
+          return <button onClick={() => setRetained({ data: queryData(query) })} />
+        }`,
+        errors: [{ messageId: "unsnapshottedQuerySignal" }],
+      },
+    ],
+  }
+)
+
 it("keeps the old pending-guard rule name as a compatibility alias", () => {
   expect(plugin.rules["require-pending-guarded-query-data"]).toBe(
     plugin.rules["require-guarded-query-data"]

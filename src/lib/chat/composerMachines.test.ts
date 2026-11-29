@@ -43,8 +43,6 @@ describe("turnStateFor", () => {
 describe("sendControlFor: the button is a function of the pair", () => {
   const drafts: DraftState[] = ["empty", "drafting", "composing"]
   const turns: TurnState[] = ["idle", "submitting", "waiting", "streaming"]
-  // The design table, with `queues` following the turn as it does in a chat
-  // with a queue: busy turns queue the next message.
   const expected: Record<DraftState, Record<TurnState, string>> = {
     empty: {
       idle: "live",
@@ -54,23 +52,21 @@ describe("sendControlFor: the button is a function of the pair", () => {
     },
     drafting: {
       idle: "send",
-      submitting: "queue",
-      waiting: "queue",
-      streaming: "queue",
+      submitting: "send",
+      waiting: "send",
+      streaming: "send",
     },
     composing: {
       idle: "send",
-      submitting: "queue",
-      waiting: "queue",
-      streaming: "queue",
+      submitting: "send",
+      waiting: "send",
+      streaming: "send",
     },
   }
   for (const draft of drafts) {
     for (const turn of turns) {
       it(`${draft} + ${turn} = ${expected[draft][turn]}`, () => {
-        const control = sendControlFor(draft, turn, {
-          queues: turn !== "idle",
-        })
+        const control = sendControlFor(draft, turn)
         expect(control.action).toBe(expected[draft][turn])
         expect(control.commitsWordFirst).toBe(draft === "composing")
       })
@@ -79,21 +75,9 @@ describe("sendControlFor: the button is a function of the pair", () => {
 
   it("never offers Live while this composer's send is Submitting", () => {
     // The idle flash: the field had cleared but nothing was busy yet.
-    const control = sendControlFor("empty", "submitting", { queues: false })
+    const control = sendControlFor("empty", "submitting")
     expect(control.action).toBe("stop")
     expect(composerModeFor(control)).toBe("stop")
-  })
-
-  it("keeps Send beside a separate Stop where the chat has no queue", () => {
-    expect(
-      sendControlFor("drafting", "streaming", { queues: false }).action
-    ).toBe("send")
-  })
-
-  it("queues an idle chat's send when a backlog routes it to the queue", () => {
-    expect(sendControlFor("drafting", "idle", { queues: true }).action).toBe(
-      "queue"
-    )
   })
 })
 
@@ -104,9 +88,6 @@ describe("composerModeFor", () => {
     )
     expect(composerModeFor({ action: "send", commitsWordFirst: true })).toBe(
       "ready"
-    )
-    expect(composerModeFor({ action: "queue", commitsWordFirst: false })).toBe(
-      "queue"
     )
     expect(composerModeFor({ action: "stop", commitsWordFirst: false })).toBe(
       "stop"

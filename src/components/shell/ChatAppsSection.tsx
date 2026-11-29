@@ -1,7 +1,13 @@
-import { For, Show } from "solid-js"
+import { For, onCleanup, Show } from "solid-js"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { msg, T, useT } from "@/i18n"
-import { APP_LABELS, setSidebarDrill, type useAgentPaneDirectory } from "./agentPane"
+import { createMobileLongPress } from "@/lib/mobileLongPress"
+import {
+  APP_LABELS,
+  setSidebarDrill,
+  type useAgentPaneDirectory,
+} from "./agentPane"
+import { useSidebarContextMenus } from "./contextMenus/useSidebarContextMenus"
 
 /**
  * Connected chat apps (Telegram, Slack, WhatsApp…) in the pane, each opening
@@ -14,8 +20,20 @@ import { APP_LABELS, setSidebarDrill, type useAgentPaneDirectory } from "./agent
  */
 export default function ChatAppsSection(props: {
   apps: ReturnType<typeof useAgentPaneDirectory>["apps"]
+  mobile?: boolean
+  onNavigate?: () => void
 }) {
   const t = useT()
+  const contextMenus = useSidebarContextMenus()
+  const longPress = createMobileLongPress({ enabled: () => !!props.mobile })
+  onCleanup(longPress.dispose)
+
+  const openApp = (provider: string, anchor: HTMLElement | null) => {
+    // Open the app's chats at their header, not at the offset the pane was scrolled to.
+    const scroller = anchor?.closest(".studio-sidebar-scroll")
+    if (scroller) scroller.scrollTop = 0
+    setSidebarDrill({ kind: "app", provider })
+  }
 
   return (
     <Show when={props.apps().length}>
@@ -27,48 +45,64 @@ export default function ChatAppsSection(props: {
         </h3>
         <ul class="bot-list" aria-label={t(msg("Chat apps"))}>
           <For each={props.apps()} keyed={(app) => app.provider}>
-            {(app) => (
-              <li class="bot-row">
-                <button
-                  type="button"
-                  class="bot-row__open"
-                  data-unread={(app().unread ?? 0) > 0 ? "" : undefined}
-                  onClick={(event) => {
-                    // Open the app's chats at their header, not at the
-                    // offset the pane was scrolled to.
-                    const scroller = event.currentTarget.closest(
-                      ".studio-sidebar-scroll"
-                    )
-                    if (scroller) scroller.scrollTop = 0
-                    setSidebarDrill({ kind: "app", provider: app().provider })
-                  }}
-                >
-                  <span class="bot-row__logo" aria-hidden="true">
-                    <ConnectorLogo provider={app().provider} size={20} />
-                  </span>
-                  <span class="bot-row__copy">
-                    <span class="bot-row__name">
-                      {APP_LABELS[app().provider] ?? app().provider}
+            {(app) => {
+              const press = longPress.rowHandlers((trigger) => {
+                const anchor =
+                  "preventDefault" in trigger
+                    ? trigger.currentTarget instanceof HTMLElement
+                      ? trigger.currentTarget
+                      : null
+                    : trigger.returnFocusTo
+                contextMenus.openAppContextMenu(trigger, app(), {
+                  onOpen: () => openApp(app().provider, anchor),
+                  onNavigate: props.onNavigate,
+                })
+              })
+              return (
+                <li class="bot-row">
+                  <button
+                    type="button"
+                    class="bot-row__open"
+                    data-unread={(app().unread ?? 0) > 0 ? "" : undefined}
+                    aria-keyshortcuts={props.mobile ? "Shift+F10" : undefined}
+                    onPointerDown={press.onPointerDown}
+                    onPointerMove={press.onPointerMove}
+                    onPointerUp={press.onPointerUp}
+                    onPointerCancel={press.onPointerCancel}
+                    onContextMenu={press.onContextMenu}
+                    onKeyDown={press.onKeyDown}
+                    onClick={(event) => {
+                      if (longPress.consumeSuppressedClick(event)) return
+                      openApp(app().provider, event.currentTarget)
+                    }}
+                  >
+                    <span class="bot-row__logo" aria-hidden="true">
+                      <ConnectorLogo provider={app().provider} size={20} />
                     </span>
-                  </span>
-                  <Show when={(app().unread ?? 0) > 0}>
-                    <span
-                      class="bot-row__count"
-                      role="img"
-                      aria-label={
-                        app().unread === 1
-                          ? t(msg("1 unread message"))
-                          : t(msg("{{count}} unread messages"), {
-                              count: app().unread ?? 0,
-                            })
-                      }
-                    >
-                      {app().unread! > 99 ? "99+" : app().unread}
+                    <span class="bot-row__copy">
+                      <span class="bot-row__name">
+                        {APP_LABELS[app().provider] ?? app().provider}
+                      </span>
                     </span>
-                  </Show>
-                </button>
-              </li>
-            )}
+                    <Show when={(app().unread ?? 0) > 0}>
+                      <span
+                        class="bot-row__count"
+                        role="img"
+                        aria-label={
+                          app().unread === 1
+                            ? t(msg("1 unread message"))
+                            : t(msg("{{count}} unread messages"), {
+                                count: app().unread ?? 0,
+                              })
+                        }
+                      >
+                        {app().unread! > 99 ? "99+" : app().unread}
+                      </span>
+                    </Show>
+                  </button>
+                </li>
+              )
+            }}
           </For>
         </ul>
       </section>

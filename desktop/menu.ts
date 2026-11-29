@@ -21,6 +21,9 @@ interface DesktopContextMenuOptions {
   canUndo?: boolean
   hasSelection: boolean
   isEditable: boolean
+  linkURL?: string
+  onCopyLink?: (url: string) => void
+  onOpenLink?: (url: string) => void
 }
 
 export function buildDesktopMenuTemplate({
@@ -148,9 +151,13 @@ export function buildDesktopContextMenuTemplate({
   canUndo = false,
   hasSelection,
   isEditable,
+  linkURL,
+  onCopyLink,
+  onOpenLink,
 }: DesktopContextMenuOptions): MenuItemConstructorOptions[] {
+  const template: MenuItemConstructorOptions[] = []
   if (isEditable) {
-    return [
+    template.push(
       { enabled: canUndo, role: "undo" },
       { enabled: canRedo, role: "redo" },
       { type: "separator" },
@@ -160,15 +167,34 @@ export function buildDesktopContextMenuTemplate({
       { enabled: canPaste, role: "pasteAndMatchStyle" },
       { enabled: canDelete, role: "delete" },
       { type: "separator" },
-      { enabled: canSelectAll, role: "selectAll" },
-    ]
+      { enabled: canSelectAll, role: "selectAll" }
+    )
+  } else if (hasSelection) {
+    template.push(
+      { enabled: canCopy || hasSelection, role: "copy" },
+      { type: "separator" },
+      { enabled: canSelectAll, role: "selectAll" }
+    )
   }
 
-  if (!hasSelection) return []
-
-  return [
-    { enabled: canCopy || hasSelection, role: "copy" },
-    { type: "separator" },
-    { enabled: canSelectAll, role: "selectAll" },
-  ]
+  const link = linkURL ? URL.parse(linkURL) : null
+  if (link && (link.protocol === "http:" || link.protocol === "https:")) {
+    const linkActions: MenuItemConstructorOptions[] = []
+    if (onOpenLink && !link.username && !link.password) {
+      linkActions.push({
+        label: "Open Link in Browser",
+        click: () => onOpenLink(link.href),
+      })
+    }
+    if (onCopyLink) {
+      linkActions.push({
+        label: "Copy Link Address",
+        click: () => onCopyLink(link.href),
+      })
+    }
+    if (template.length && linkActions.length)
+      template.push({ type: "separator" })
+    template.push(...linkActions)
+  }
+  return template
 }

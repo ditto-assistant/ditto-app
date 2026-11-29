@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button"
 import { AppTranslationProvider, T } from "@/i18n"
 import AccountChooser from "./AccountChooser"
 import AppConsent from "./AppConsent"
+import DesktopSignIn from "./DesktopSignIn"
 import Login from "./Login"
 import OAuthConsent from "./OAuthConsent"
 import TermsConsent from "./TermsConsent"
@@ -110,18 +111,29 @@ export default function App(props: { page: AuthPageData }) {
                       <Show
                         when={props.page.appConsent !== undefined}
                         fallback={
-                          <section class="auth-panel text-center">
-                            <h1 class="auth-title">
-                              <T>You're signed in to Ditto</T>
-                            </h1>
-                            <Button
-                              as="a"
-                              class="mt-5 h-11 w-full font-semibold"
-                              href={props.page.appURL}
-                            >
-                              <T>Open Ditto</T>
-                            </Button>
-                          </section>
+                          <Show
+                            when={
+                              props.page.desktopHandoff ||
+                              props.page.desktopSignIn ||
+                              props.page.path === "/desktop-sign-in"
+                            }
+                            fallback={
+                              <section class="auth-panel text-center">
+                                <h1 class="auth-title">
+                                  <T>You're signed in to Ditto</T>
+                                </h1>
+                                <Button
+                                  as="a"
+                                  class="mt-5 h-11 w-full font-semibold"
+                                  href={props.page.appURL}
+                                >
+                                  <T>Open Ditto</T>
+                                </Button>
+                              </section>
+                            }
+                          >
+                            <DesktopSignIn page={props.page} />
+                          </Show>
                         }
                       >
                         <AppConsent page={props.page} />

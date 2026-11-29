@@ -1,14 +1,22 @@
 import { type Accessor, createSignal } from "solid-js"
-import { fetchBittensorSignInEnabled } from "@/api/bittensorAuth"
+import { type BittensorStatus, fetchBittensorStatus } from "@/api/bittensorAuth"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { bittensorSignInSurface } from "@/lib/bittensorSignIn"
 
 const STATUS_TTL_MS = 60_000
+const OFF: BittensorStatus = { enabled: false, instantStart: false }
 
-let cached: { base: string; at: number; answer: Promise<boolean> } | null = null
+let cached: {
+  base: string
+  at: number
+  answer: Promise<BittensorStatus>
+} | null = null
 
-/** One status probe per API host per minute, shared by every mount. */
-function signInStatus(): Promise<boolean> {
+/**
+ * One status probe per API host per minute, shared by every mount: the
+ * wallet button and Desktop instant start read the same answer.
+ */
+export function bittensorStatus(): Promise<BittensorStatus> {
   const base = getAPIBaseURL()
   if (
     !cached ||
@@ -18,7 +26,7 @@ function signInStatus(): Promise<boolean> {
     cached = {
       base,
       at: Date.now(),
-      answer: fetchBittensorSignInEnabled().catch(() => false),
+      answer: fetchBittensorStatus().catch(() => OFF),
     }
   }
   return cached.answer
@@ -39,7 +47,8 @@ function signInStatus(): Promise<boolean> {
 export function useBittensorSignInAvailable(): Accessor<boolean> {
   const surface = bittensorSignInSurface()
   const [enabled, setEnabled] = createSignal(false)
-  if (surface) void signInStatus().then((on) => setEnabled(on))
+  if (surface)
+    void bittensorStatus().then((status) => setEnabled(status.enabled))
   return () => surface && enabled()
 }
 

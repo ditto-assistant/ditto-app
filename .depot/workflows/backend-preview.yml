@@ -104,7 +104,7 @@ jobs:
           BACKEND_BRANCH: ${{ steps.backend.outputs.backend_branch }}
           # Reporting only: never a database selection input.
           DATABASE_MODE: ${{ steps.backend.outputs.database_mode }}
-          PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
+          PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_LOGIN_SECRET }}
           FIREBASE_WEB_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
           # Sticky comment on the *backend* PR. BACKEND_REPO_COMMENT_TOKEN is a
@@ -133,7 +133,7 @@ jobs:
           # Sweeps override-only handles too when the sticky comment is unreadable.
           PR_BODY: ${{ env.PREVIEW_ACCOUNTS }}
           PREVIEW_SCOPE: be${{ env.BACKEND_PR }}
-          PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
+          PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_LOGIN_SECRET }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
           COMMENT_REPO: ditto-assistant/backend
           COMMENT_PR: ${{ env.BACKEND_PR }}

@@ -157,10 +157,17 @@ describe("artifactWorkspaceState", () => {
     })
   })
 
-  it("normalizes legacy all filter state to docs", () => {
+  it("normalizes legacy all and compactions filter states to docs", () => {
     expect(
       normalizeArtifactWorkspaceState({
         filter: "all",
+      })
+    ).toMatchObject({
+      filter: "markdown",
+    })
+    expect(
+      normalizeArtifactWorkspaceState({
+        filter: "compactions",
       })
     ).toMatchObject({
       filter: "markdown",
