@@ -68,6 +68,14 @@ const EXTERNAL_LINK_DOMAINS = [
   "perplexity.ai",
 ] as const
 
+// Fixed inbox links on the account verification screen.
+const EMAIL_VERIFICATION_INBOX_URLS = new Set([
+  "https://outlook.live.com/mail/",
+  "https://outlook.office.com/mail/",
+  "https://mail.yahoo.com/",
+  "https://www.icloud.com/mail/",
+])
+
 export type NavigationPolicyDecision =
   | "allow-in-app"
   | "block"
@@ -400,6 +408,8 @@ export function isAllowedExternalURL(value: string): boolean {
       !url.password &&
       !url.port
     )
+
+  if (EMAIL_VERIFICATION_INBOX_URLS.has(value)) return true
 
   return EXTERNAL_LINK_DOMAINS.some((domain) =>
     hostMatchesDomain(url.hostname, domain)
