@@ -134,6 +134,42 @@ function ownedApp(appID: string) {
   return { app }
 }
 
+function spaceMemberForMcp(
+  appID: string,
+  headers?: Record<string, string>
+):
+  | {
+      error: ReturnType<typeof failure>
+      app?: undefined
+      uid?: undefined
+      canManage?: undefined
+    }
+  | { error?: undefined; app: SimApp; uid: string; canManage: boolean } {
+  const app = findApp(appID)
+  if (!app || workspace.deletedKnowledgeGraphs.has(app.appID)) {
+    return { error: failure(404, "Space not found") }
+  }
+  const actingUid = text(headers?.[SIMULATOR_UID_HEADER]) || SIMULATOR_USER_ID
+  if (actingUid !== SIMULATOR_USER_ID) {
+    const shares = workspace.graphShares[app.appID] ?? []
+    const isSharedMember = shares.some(
+      (s) => s.subjectType === "user" && s.subjectId === actingUid
+    )
+    if (!isSharedMember) {
+      return { error: failure(404, "Space not found") }
+    }
+    return { app, uid: actingUid, canManage: false }
+  }
+  if (app.companyId) {
+    const company = findCompany(app.companyId)
+    if (!company) {
+      return { error: failure(404, "Space not found") }
+    }
+    return { app, uid: actingUid, canManage: isManager(company) }
+  }
+  return { app, uid: actingUid, canManage: true }
+}
+
 function archivedSpaceResponse(app: SimApp) {
   const company = app.companyId ? findCompany(app.companyId) : undefined
   return {
@@ -653,10 +689,10 @@ export const workspaceGraphRoutes: SimulatorRoute[] = [
   }),
 
   // ----- space-shared custom MCP connections -----
-  route("GET", "/api/v5/graphs/:appId/mcp-servers", ({ params }) => {
-    const app = findApp(params.appId)
-    if (!app) return failure(404, "Space not found")
-    const canManage = !ownedApp(app.appID).error
+  route("GET", "/api/v5/graphs/:appId/mcp-servers", ({ params, headers }) => {
+    const access = spaceMemberForMcp(params.appId, headers)
+    if (access.error) return access.error
+    const { app, uid, canManage } = access
     const list = simSpaceMcpServers.get(app.appID) ?? []
     return {
       spaceAppId: app.appID,
@@ -666,17 +702,17 @@ export const workspaceGraphRoutes: SimulatorRoute[] = [
       canShare: canManage && !app.archived,
       servers: list.map((s) => ({
         ...s,
-        canRevoke: canManage && s.ownerUid === SIMULATOR_USER_ID,
+        canRevoke: canManage && s.ownerUid === uid,
       })),
     }
   }),
   route(
     "GET",
     "/api/v5/graphs/:appId/mcp-servers/:serverId/tools",
-    ({ params }) => {
-      const app = findApp(params.appId)
-      if (!app) return failure(404, "Space not found")
-      const list = simSpaceMcpServers.get(app.appID) ?? []
+    ({ params, headers }) => {
+      const access = spaceMemberForMcp(params.appId, headers)
+      if (access.error) return access.error
+      const list = simSpaceMcpServers.get(access.app.appID) ?? []
       if (!list.some((s) => s.serverId === params.serverId)) {
         return failure(404, "Shared MCP connection not found")
       }
@@ -691,48 +727,68 @@ export const workspaceGraphRoutes: SimulatorRoute[] = [
       }
     }
   ),
-  route("POST", "/api/v5/graphs/:appId/mcp-servers", ({ params, body }) => {
-    const check = ownedApp(params.appId)
-    if (check.error) return check.error
-    const serverId = text(
-      (body as Record<string, unknown> | undefined)?.serverId
-    )
-    if (!serverId) return failure(400, "serverId is required")
-    const appId = check.app.appID
-    const list = simSpaceMcpServers.get(appId) ?? []
-    const existing = list.find((s) => s.serverId === serverId)
-    if (existing) return { server: { ...existing } }
-    const created = {
-      grantId: `sim-mcp-grant-${nextWorkspaceId()}`,
-      spaceAppId: appId,
-      spaceKgId: check.app.kgID,
-      serverId,
-      name: serverId,
-      description: "",
-      prefix: serverId,
-      ownerUid: SIMULATOR_USER_ID,
-      sharedByHandle: "you",
-      sharedByName: "You",
-      enabled: true,
-      authType: "",
-      oauthStatus: "",
-      canRevoke: true,
-      createdAt: workspaceNow(),
+  route(
+    "POST",
+    "/api/v5/graphs/:appId/mcp-servers",
+    ({ params, body, headers }) => {
+      const access = spaceMemberForMcp(params.appId, headers)
+      if (access.error) return access.error
+      if (!access.canManage) {
+        return failure(403, "Only Space managers can share MCP connections")
+      }
+      if (access.app.archived) {
+        return failure(409, "Space is archived")
+      }
+      const serverId = text(
+        (body as Record<string, unknown> | undefined)?.serverId
+      )
+      if (!serverId) return failure(400, "serverId is required")
+      const appId = access.app.appID
+      const list = simSpaceMcpServers.get(appId) ?? []
+      const existing = list.find((s) => s.serverId === serverId)
+      if (existing) return { server: { ...existing } }
+      const created = {
+        grantId: `sim-mcp-grant-${nextWorkspaceId()}`,
+        spaceAppId: appId,
+        spaceKgId: access.app.kgID,
+        serverId,
+        name: serverId,
+        description: "",
+        prefix: serverId,
+        ownerUid: access.uid,
+        sharedByHandle: "you",
+        sharedByName: "You",
+        enabled: true,
+        authType: "",
+        oauthStatus: "",
+        canRevoke: true,
+        createdAt: workspaceNow(),
+      }
+      list.push(created)
+      simSpaceMcpServers.set(appId, list)
+      return { server: { ...created } }
     }
-    list.push(created)
-    simSpaceMcpServers.set(appId, list)
-    return { server: { ...created } }
-  }),
+  ),
   route(
     "DELETE",
     "/api/v5/graphs/:appId/mcp-servers/:serverId",
-    ({ params }) => {
-      const check = ownedApp(params.appId)
-      if (check.error) return check.error
-      const appId = check.app.appID
+    ({ params, headers }) => {
+      const access = spaceMemberForMcp(params.appId, headers)
+      if (access.error) return access.error
+      if (!access.canManage) {
+        return failure(403, "Only Space managers can revoke MCP connections")
+      }
+      const appId = access.app.appID
       const list = simSpaceMcpServers.get(appId) ?? []
-      if (!list.some((s) => s.serverId === params.serverId)) {
+      const target = list.find((s) => s.serverId === params.serverId)
+      if (!target) {
         return failure(404, "Shared MCP connection not found")
+      }
+      if (target.ownerUid !== access.uid) {
+        return failure(
+          403,
+          "Only the owner of this MCP connection can revoke its share"
+        )
       }
       simSpaceMcpServers.set(
         appId,
