@@ -223,4 +223,99 @@ describe("DesktopChatSync and LocalChatCloudSync", () => {
       expect(getByRole("alert").textContent).toMatch(/Update Ditto Desktop/i)
     })
   })
+
+  it("clears a stale prepare error and Retry button after a subsequent empty prepare succeeds", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const prepare = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Local SQLite busy"))
+      .mockResolvedValue(null)
+    installMockSyncBridge({
+      chatSyncPrepare: prepare,
+      chatSyncStatus: vi.fn().mockResolvedValue([
+        {
+          key: "k-1",
+          provider: "discord",
+          accountId: "acct-1",
+          chats: [{ id: "chan-1", enabled: true, complete: false }],
+          error: "",
+          lastSynced: "",
+          queued: false,
+        },
+      ]),
+    })
+
+    const { getByText, queryByText } = render(() => (
+      <>
+        <DesktopChatSync user={() => mockUser.current} />
+        <LocalChatCloudSync
+          selection={{
+            service: "discord",
+            conversation: {
+              id: "chan-1",
+              accountId: "acct-1",
+              title: "general",
+              kind: "channel",
+            },
+          }}
+          accountId="acct-1"
+        />
+      </>
+    ))
+
+    await waitFor(() => {
+      expect(getByText("Local SQLite busy")).toBeTruthy()
+      expect(getByText("Retry")).toBeTruthy()
+    })
+
+    await fireEvent.click(getByText("Retry"))
+
+    await waitFor(() => {
+      expect(prepare).toHaveBeenCalledTimes(2)
+      expect(queryByText("Local SQLite busy")).toBeNull()
+      expect(queryByText("Retry")).toBeNull()
+    })
+    warnSpy.mockRestore()
+  })
+
+  it("preserves actionable plain Error messages when forwarding failure details to chatSyncFailed", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {})
+    fetchDittoAPIOrThrowMock.mockResolvedValueOnce({
+      sourceId: "11111111-1111-4111-8111-111111111111",
+      cursor: "server-cursor",
+    })
+    const bridge = installMockSyncBridge({
+      chatSyncPrepare: vi
+        .fn()
+        .mockResolvedValueOnce({
+          kind: "register",
+          key: "k-plain",
+          provider: "discord",
+          registration: {
+            accountId: "acct-1",
+            deviceId: "dev-1",
+            displayName: "Me",
+            consentVersion: "2026-10-desktop-chat-v1",
+          },
+        })
+        .mockResolvedValue(null),
+      chatSyncRegistered: vi
+        .fn()
+        .mockRejectedValueOnce(
+          new Error(
+            "Cloud sync checkpoint differs from this Mac. Pause sync and reconnect."
+          )
+        ),
+    })
+
+    render(() => <DesktopChatSync user={() => mockUser.current} />)
+
+    await waitFor(() => {
+      expect(bridge.chatSyncFailed).toHaveBeenCalledWith("owner-1", "k-plain", {
+        reason:
+          "Cloud sync checkpoint differs from this Mac. Pause sync and reconnect.",
+      })
+    })
+    warnSpy.mockRestore()
+  })
 })

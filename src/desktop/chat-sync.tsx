@@ -118,7 +118,7 @@ function describeSyncFailure(failure: unknown): SyncFailureDetail {
       reason: failure.message.slice(0, 280),
     }
   }
-  return { reason: DEFAULT_SYNC_WAIT_MESSAGE }
+  return { reason: localError(failure) || DEFAULT_SYNC_WAIT_MESSAGE }
 }
 
 const [statuses, setStatuses] = createSignal<SyncStatus[]>([])
@@ -214,8 +214,8 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
             )
             if (current()) await api.chatSyncAck(uid, work.key, receipt)
           }
-          if (current()) setLoopError("")
         }
+        if (current()) setLoopError("")
       } catch (failure) {
         if (
           generation !== consentGeneration ||
