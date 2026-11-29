@@ -21,8 +21,18 @@ export const BittensorStatusSchema = z.object({
    * device. Absent from backends before it.
    */
   instantStart: z.boolean().optional(),
+  /**
+   * Mobile Sign in with TAO (global `sign_in_with_bittensor_mobile`, gated on
+   * `sign_in_with_bittensor`): native iOS and Android builds may offer TAO
+   * sign-in via PKCE wallet/browser approval. Absent from older backends.
+   */
+  mobileEnabled: z.boolean().optional(),
 })
-export type BittensorStatus = { enabled: boolean; instantStart: boolean }
+export type BittensorStatus = {
+  enabled: boolean
+  instantStart: boolean
+  mobileEnabled: boolean
+}
 
 export const BittensorChallengeSchema = z.object({
   challengeId: z.string().min(1),
@@ -80,9 +90,11 @@ export const BittensorIdentitiesSchema = z.object({
  */
 export async function fetchBittensorStatus(): Promise<BittensorStatus> {
   const result = await fetchDittoAPI(`${BASE}/status`, BittensorStatusSchema)
+  const enabled = result.ok?.enabled === true
   return {
-    enabled: result.ok?.enabled === true,
+    enabled,
     instantStart: result.ok?.instantStart === true,
+    mobileEnabled: enabled && result.ok?.mobileEnabled === true,
   }
 }
 
