@@ -21,8 +21,6 @@ permissions:
 concurrency:
   group: scheduled-preview-cleanup-${{ github.event_name == 'pull_request' && github.event.pull_request.number || 'main' }}
   cancel-in-progress: false
-env:
-  PREVIEW_CLEANUP_PROVIDER: github
 jobs:
   test:
     runs-on: ubuntu-24.04
@@ -81,6 +79,7 @@ jobs:
         run: python3 scripts/ci/scheduled-preview-cleanup.py discover
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PREVIEW_CLEANUP_PROVIDER: github
           PREVIEW_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
           PREVIEW_KNOWN_HOSTS: scripts/preview-known-hosts
   cleanup:
@@ -116,6 +115,7 @@ jobs:
       - run: python3 scripts/ci/scheduled-preview-cleanup.py cleanup
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PREVIEW_CLEANUP_PROVIDER: github
           PREVIEW_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
           PREVIEW_KNOWN_HOSTS: scripts/preview-known-hosts
           PREVIEW_NUMBER: ${{ matrix.pr }}

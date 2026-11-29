@@ -370,7 +370,7 @@ jobs:
               per_page: 100,
             });
             for (const check of checks.data.check_runs.filter(
-              item => item.name === 'Deploy Preview'
+              item => item.name === 'Deploy Preview' && item.app?.slug === 'github-actions'
             )) {
               await github.rest.checks.update({
                 ...context.repo,
@@ -383,7 +383,7 @@ jobs:
               { ...context.repo, issue_number: context.issue.number, per_page: 100 }
             );
             for (const comment of comments.filter(item =>
-              item.body?.startsWith('Visit the preview URL for this PR')
+              item.user?.id === 41898282 && item.body?.startsWith('Visit the preview URL for this PR')
             )) {
               const body = comment.body.split(raw).join(canonical);
               if (body !== comment.body) {
