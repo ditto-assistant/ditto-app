@@ -92,7 +92,13 @@ export const ObsidianAppDialog: Component<ObsidianAppDialogProps> = (props) => {
     const uid = auth.user()?.uid
     if (!uid || !desktopApi?.obsidianStatus) return
     const res = await desktopApi.obsidianStatus(uid)
-    if (res.ok) setLocalStatus(res.value)
+    if (auth.user()?.uid !== uid) return
+    if (res.ok) {
+      setLocalStatus(res.value)
+      setLocalError(null)
+    } else {
+      setLocalError(t(msg("Could not read local Obsidian status.")))
+    }
   }
 
   createEffect(

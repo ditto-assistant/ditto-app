@@ -191,7 +191,9 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
     ObsidianConnection[]
   >([])
   const [obsidianLoading, setObsidianLoading] = createSignal(false)
+  let obsidianFetchGeneration = 0
   const refreshObsidianConnections = async () => {
+    const gen = ++obsidianFetchGeneration
     if (!obsidianEnabled()) {
       setObsidianConnections([])
       return
@@ -199,14 +201,19 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
     setObsidianLoading(true)
     try {
       const res = await listObsidianConnections()
+      if (gen !== obsidianFetchGeneration || !obsidianEnabled()) return
       if (res.ok) setObsidianConnections(res.ok)
     } finally {
-      setObsidianLoading(false)
+      if (gen === obsidianFetchGeneration) setObsidianLoading(false)
     }
   }
   createEffect(obsidianEnabled, (enabled) => {
     if (enabled) void refreshObsidianConnections()
-    else setObsidianConnections([])
+    else {
+      obsidianFetchGeneration++
+      setObsidianConnections([])
+      setObsidianLoading(false)
+    }
   })
   const workspaceStatus = (): SettingsAppStatus => {
     if (workspace.summary().needsAttention) return "attention"

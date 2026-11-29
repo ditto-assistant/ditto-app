@@ -175,10 +175,11 @@ function runBinary(binary, args, { cwd, timeoutMs = CLI_TIMEOUT_MS } = {}) {
       const text = chunk.toString("utf8")
       if (isErr) {
         if (stderr.length < MAX_OUTPUT_BYTES) stderr += text.slice(0, MAX_OUTPUT_BYTES - stderr.length)
-      } else if (stdout.length < MAX_OUTPUT_BYTES) {
-        stdout += text.slice(0, MAX_OUTPUT_BYTES - stdout.length)
       } else {
-        truncated = true
+        if (stdout.length + text.length > MAX_OUTPUT_BYTES) truncated = true
+        if (stdout.length < MAX_OUTPUT_BYTES) {
+          stdout += text.slice(0, MAX_OUTPUT_BYTES - stdout.length)
+        }
       }
     }
     child.stdout.on("data", onData(false))
@@ -287,8 +288,16 @@ function sanitizeRelPath(raw) {
   return cleaned
 }
 
-function resolveInsideVault(vaultRoot, relPath) {
+function isProtectedVaultPath(clean) {
+  const first = clean.split("/")[0]?.toLowerCase() || ""
+  return first === ".obsidian" || first === ".trash" || first === ".git"
+}
+
+function resolveInsideVault(vaultRoot, relPath, { allowConfig = false } = {}) {
   const clean = sanitizeRelPath(relPath)
+  if (!allowConfig && isProtectedVaultPath(clean)) {
+    throw new Error("Access to .obsidian, .trash, or .git paths is not allowed.")
+  }
   const root = path.resolve(vaultRoot)
   const full = path.resolve(root, clean)
   if (full !== root && !full.startsWith(root + path.sep)) {
@@ -520,6 +529,34 @@ class LocalObsidian {
   constructor({ configPath, runBinaryImpl = runBinary } = {}) {
     this.configPath = configPath || defaultObsidianConfigPath()
     this.runBinary = runBinaryImpl
+    this.vaultLocks = new Map()
+  }
+
+  withVaultLock(vaultPath, fn) {
+    const key = path.resolve(vaultPath)
+    const prev = this.vaultLocks.get(key) || Promise.resolve()
+    const next = prev.then(fn)
+    const settled = next.then(
+      () => {},
+      () => {}
+    )
+    this.vaultLocks.set(key, settled)
+    settled.then(() => {
+      if (this.vaultLocks.get(key) === settled) this.vaultLocks.delete(key)
+    })
+    return next
+  }
+
+  cliVaultArg(vault, customVaults) {
+    if (vault.source === "obsidian" && vault.id) {
+      return `vault=${vault.id}`
+    }
+    const all = this.listVaults(customVaults)
+    const duplicates = all.filter((v) => v.name.toLowerCase() === vault.name.toLowerCase())
+    if (duplicates.length > 1) {
+      throw new Error(`Multiple local vaults share the name "${vault.name}"; open the vault in Obsidian or use its Obsidian vault ID.`)
+    }
+    return `vault=${vault.name}`
   }
 
   detect() {
@@ -571,17 +608,23 @@ class LocalObsidian {
     }
     const vault = this.selectVault(customVaults, args.vault)
 
-    // When preferred mode is "cli" (or "auto" for CLI-native operations when CLI
-    // is registered), try official Obsidian CLI first and fall back to direct
-    // local vault FS so tools still work when Obsidian Desktop is closed.
-    if (mode === "cli") {
-      const cliAttempt = await this.tryOfficialCli(name, args, vault)
+    // Try official Obsidian CLI for CLI-native operations (like history),
+    // propagating real CLI execution errors instead of silently masking them,
+    // and falling back to direct vault filesystem for unmapped tools.
+    if (mode === "cli" || (mode === "auto" && name === "history")) {
+      const cliAttempt = await this.tryOfficialCli(name, args, vault, customVaults, { strict: mode === "cli" })
       if (cliAttempt !== null) return cliAttempt
-      throw new Error("Obsidian CLI is not available. Register it in Obsidian Settings -> General -> Command line interface, or switch mode to auto.")
     }
-    if (mode === "auto" && name === "history") {
-      const cliAttempt = await this.tryOfficialCli(name, args, vault)
-      if (cliAttempt !== null) return cliAttempt
+    const isMutating =
+      name === "write_note" ||
+      name === "edit_note" ||
+      (name === "manage_file" && args.action !== "info" && args.action !== "folder_info") ||
+      (name === "daily_note" && (args.action === "append" || args.action === "prepend")) ||
+      (name === "properties" && (args.action === "set" || args.action === "remove")) ||
+      (name === "tasks" && args.action && args.action !== "list" && args.action !== "show") ||
+      (name === "bookmarks_and_bases" && args.action === "bookmark_add")
+    if (isMutating) {
+      return this.withVaultLock(vault.path, () => this.executeOnFilesystem(name, args, vault))
     }
     return this.executeOnFilesystem(name, args, vault)
   }
@@ -598,7 +641,7 @@ class LocalObsidian {
     const cliArgs = []
     if (args.vault) {
       const vault = this.selectVault(customVaults, args.vault)
-      cliArgs.push(`vault=${vault.name}`)
+      cliArgs.push(this.cliVaultArg(vault, customVaults))
     }
     cliArgs.push(cmd)
     if (args.params && typeof args.params === "object" && !Array.isArray(args.params)) {
@@ -618,10 +661,10 @@ class LocalObsidian {
     return { command: cmd, output: res.stdout, truncated: res.truncated }
   }
 
-  async tryOfficialCli(name, args, vault) {
+  async tryOfficialCli(name, args, vault, customVaults, { strict = false } = {}) {
     const detected = this.detect()
     if (!detected.cliInstalled) return null
-    const cliArgs = [`vault=${vault.name}`]
+    const cliArgs = [this.cliVaultArg(vault, customVaults)]
     if (name === "history") {
       const action = String(args.action || "status")
       if (action === "status") cliArgs.push("sync:status")
@@ -652,7 +695,8 @@ class LocalObsidian {
     try {
       const res = await this.runBinary(detected.cliPath, cliArgs)
       return { source: "obsidian-cli", output: res.stdout, truncated: res.truncated }
-    } catch {
+    } catch (err) {
+      if (strict || name === "history") throw err
       return null
     }
   }
@@ -766,8 +810,14 @@ class LocalObsidian {
           if (args.permanent) {
             await fsp.unlink(full)
           } else {
-            const trashPath = path.join(vault.path, ".trash", path.basename(target.path))
-            await fsp.mkdir(path.dirname(trashPath), { recursive: true })
+            const trashDir = path.join(vault.path, ".trash")
+            await fsp.mkdir(trashDir, { recursive: true })
+            const ext = path.extname(target.path)
+            const stem = path.basename(target.path, ext)
+            let trashPath = path.join(trashDir, `${stem}${ext}`)
+            for (let suffix = 1; fs.existsSync(trashPath); suffix++) {
+              trashPath = path.join(trashDir, `${stem}-${Date.now()}-${suffix}${ext}`)
+            }
             await fsp.rename(full, trashPath)
           }
           return { path: target.path, deleted: true, permanent: Boolean(args.permanent) }
@@ -788,6 +838,10 @@ class LocalObsidian {
           }
           const src = resolveInsideVault(vault.path, target.path)
           const dst = resolveInsideVault(vault.path, dstRel)
+          if (src.full === dst.full) return { from: src.clean, to: dst.clean, changed: false }
+          if (fs.existsSync(dst.full)) {
+            throw new Error(`Destination already exists: ${dst.clean}`)
+          }
           await fsp.mkdir(path.dirname(dst.full), { recursive: true })
           await fsp.rename(src.full, dst.full)
           return { from: src.clean, to: dst.clean, changed: true }

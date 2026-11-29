@@ -585,7 +585,10 @@ class CapabilityRuntime {
         if (!folder || !fs.existsSync(folder)) throw new Error("Selected vault folder does not exist.")
         const existing = this.setting(context, "obsidianCustomVaults", [])
         if (!existing.some((v) => v.path === folder)) {
-          const next = [...existing, { id: randomUUID(), name: path.basename(folder), path: folder }].slice(0, MAX_ROOTS)
+          if (existing.length >= MAX_ROOTS) {
+            throw new Error(`You can add at most ${MAX_ROOTS} custom Obsidian vault folders.`)
+          }
+          const next = [...existing, { id: randomUUID(), name: path.basename(folder), path: folder }]
           store.get().setSetting("obsidianCustomVaults", next)
         }
         this.emit({ scope: "obsidian", type: "vaults" })

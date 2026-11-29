@@ -29,12 +29,15 @@ export default function DesktopObsidianPanel() {
   const refresh = async (uid: string) => {
     if (!api?.obsidianStatus) return
     const res = await api.obsidianStatus(uid)
+    if (auth.user()?.uid !== uid) return
     if (res.ok) setStatus(res.value)
   }
 
   createEffect(
     () => auth.user()?.uid,
     (uid) => {
+      setStatus(null)
+      setNotice(null)
       if (!uid || !api?.obsidianStatus) return
       void refresh(uid)
       return api.onEvent((event) => {
@@ -64,9 +67,12 @@ export default function DesktopObsidianPanel() {
     const uid = auth.user()?.uid
     if (!uid || !api?.obsidianInstallCli || busy()) return
     setBusy(true)
+    setNotice(null)
     try {
       const res = await api.obsidianInstallCli(uid)
+      if (auth.user()?.uid !== uid) return
       if (res.ok) setNotice(res.value.message)
+      else setNotice(t(msg("Could not register the Obsidian CLI.")))
       await refresh(uid)
     } finally {
       setBusy(false)

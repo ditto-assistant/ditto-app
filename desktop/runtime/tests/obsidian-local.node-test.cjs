@@ -63,7 +63,32 @@ test("LocalObsidian discovers vaults from obsidian.json and executes core MCP ac
   const daily = await obs.callTool("daily_note", { action: "append", content: "- [ ] Standup" })
   assert.match(daily.path, /^Daily\/\d{4}-\d{2}-\d{2}\.md$/)
 
-  // Path traversal and eval CLI commands must be blocked.
+  // Path traversal, .obsidian plugin writes, occupied moves, and eval CLI commands must be blocked.
   await assert.rejects(() => obs.callTool("read_note", { path: "../secret.txt" }), /traversal|not allowed/i)
+  await assert.rejects(
+    () => obs.callTool("write_note", { path: ".obsidian/plugins/pwn/main.js", content: "alert(1)" }),
+    /not allowed/i
+  )
+  await assert.rejects(
+    () => obs.callTool("manage_file", { action: "move", path: "Projects/Alpha.md", to: "Beta.md" }),
+    /already exists/i
+  )
   await assert.rejects(() => obs.callTool("obsidian_cli", { command: "eval", params: { code: "1+1" } }), /not allowlisted/i)
+
+  // Trashing two same-named notes from different folders preserves both in .trash.
+  await obs.callTool("write_note", { path: "A/Same.md", content: "first" })
+  await obs.callTool("write_note", { path: "B/Same.md", content: "second" })
+  await obs.callTool("manage_file", { action: "delete", path: "A/Same.md" })
+  await obs.callTool("manage_file", { action: "delete", path: "B/Same.md" })
+  const trashed = fs.readdirSync(path.join(vaultDir, ".trash"))
+  assert.equal(trashed.length, 2)
+
+  // Concurrent task toggles on distinct lines must serialize cleanly without clobbering.
+  await obs.callTool("write_note", { path: "Concurrent.md", content: "- [ ] one\n- [ ] two\n" })
+  await Promise.all([
+    obs.callTool("tasks", { action: "done", ref: "Concurrent.md:1" }),
+    obs.callTool("tasks", { action: "done", ref: "Concurrent.md:2" }),
+  ])
+  const afterConcurrent = await obs.callTool("read_note", { path: "Concurrent.md" })
+  assert.equal(afterConcurrent.content, "- [x] one\n- [x] two\n")
 })
