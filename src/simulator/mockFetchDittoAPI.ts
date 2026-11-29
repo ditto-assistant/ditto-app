@@ -22,8 +22,6 @@ import { handleMockLibrary } from "./mockLibrary"
 import { handleMockGroupMeFeatures } from "./mockGroupMeFeatures"
 import { groupMeMessageParts } from "@/lib/groupMeMessageParts"
 import type { User } from "firebase/auth"
-import { withLinkDismissed, withLinkOpened } from "@/lib/homeLinks"
-import type { HomeLinks } from "@/api/homeLinks"
 /**
  * Simulator-mode replacement for @/lib/fetchDittoAPI.
  * Uses mockFetch directly — no Firebase, no BASE_URL from firebaseConfig.
@@ -56,7 +54,9 @@ import {
   discardSimulatorRequest,
   encodeSimulatorBody,
   finishSimulatorRequest,
+  awaitSimulatorLatency,
   parseSimulatorResponseText,
+  simulatorLatencyWaitedMs,
 } from "./simulatorLatency"
 import { handlePattern } from "@/api/handle"
 import type { InstructionView } from "@/api/instructionExtensions"
@@ -100,7 +100,6 @@ import {
   recordSimulatorTypingPing,
   setSimulatorCardFields,
   setSimulatorSessionMemorySaving,
-  simulatorAgentActivityCompactions,
   simulatorConnectorParticipants,
   simulatorGroupMePageState,
   simulatorTimestamp,
@@ -127,7 +126,6 @@ import {
   WIDE_CSV_PATH,
   wideCsvContent,
 } from "./scenarios/wideCsv"
-import { LONG_HOME_DOCUMENT, longHomeLinks } from "./scenarios/longHomeLinks"
 import {
   isSimulatorComposioConnected,
   recordSimulatorConnection,
@@ -527,21 +525,6 @@ let simulatorArtifacts = [
         ),
       ]
     : []),
-  // ?scenario=long-links: a document title too long for a phone (DITTO-2557).
-  ...(simulatorScenario() === "long-links"
-    ? [
-        makeArtifact(
-          LONG_HOME_DOCUMENT.id,
-          LONG_HOME_DOCUMENT.path,
-          LONG_HOME_DOCUMENT.title,
-          `# ${LONG_HOME_DOCUMENT.title}\n\nNotes from the offsite.`,
-          {
-            createdAt: LONG_HOME_DOCUMENT.updatedAt,
-            updatedAt: LONG_HOME_DOCUMENT.updatedAt,
-          }
-        ),
-      ]
-    : []),
   // One full keyset page of Main Agent docs. Without these every agent's files
   // fit on page one, and no simulator scenario can reach the state real
   // accounts are permanently in: a filter judging the whole corpus from the
@@ -565,156 +548,6 @@ export function updateSimulatorArtifacts(
   update: (artifacts: SimulatorArtifact[]) => SimulatorArtifact[]
 ) {
   simulatorArtifacts = update(simulatorArtifacts)
-}
-
-/** Links marked opened or dismissed in this simulator session (DITTO-2397). */
-const simulatorOpenedLinks = new Set<string>()
-const simulatorDismissedLinks = new Set<string>()
-
-export function resetSimulatorHomeLinks() {
-  simulatorOpenedLinks.clear()
-  simulatorDismissedLinks.clear()
-}
-
-/**
- * GET /api/v5/links/home: the fixtures with this session's opens and hides
- * applied, the same way the app applies them optimistically, so a refetch
- * after a write shows what the server would.
- */
-function simulatorHomeLinksState() {
-  let data = simulatorHomeLinks() as HomeLinks
-  for (const id of simulatorOpenedLinks) data = withLinkOpened(data, id)
-  for (const id of simulatorDismissedLinks) data = withLinkDismissed(data, id)
-  return data
-}
-
-/** Fixtures for GET /api/v5/links/home: one per card shape (DITTO-2397). */
-function simulatorHomeLinks() {
-  const ago = (hours: number) =>
-    new Date(Date.now() - hours * 3_600_000).toISOString()
-  const link = (
-    id: string,
-    url: string,
-    provider: string,
-    kind: string,
-    ref: string,
-    hours: number,
-    extra: Record<string, unknown> = {}
-  ) => ({
-    id: `00000000-0000-4000-8000-${id.padStart(12, "0")}`,
-    url,
-    provider,
-    kind,
-    ref,
-    firstSeenAt: ago(hours),
-    lastSeenAt: ago(hours),
-    mentionCount: 1,
-    source: "slack",
-    fromSelf: false,
-    unread: false,
-    senderName: "Omar",
-    previewPending: false,
-    ...extra,
-  })
-  // ?scenario=long-links: rows too long for a phone (DITTO-2557).
-  if (simulatorScenario() === "long-links") {
-    return { sealed: false, ...longHomeLinks(link) }
-  }
-  return {
-    sealed: false,
-    recent: [
-      link(
-        "1",
-        "https://github.com/ditto-assistant/backend/pull/4100",
-        "github",
-        "pull_request",
-        "ditto-assistant/backend #4100",
-        2,
-        {
-          preview: {
-            title: "feat(home): index mentioned links",
-            siteName: "GitHub",
-          },
-          mentionCount: 3,
-        }
-      ),
-      link(
-        "2",
-        "https://omniaura-team.atlassian.net/browse/DITTO-2397",
-        "jira",
-        "issue",
-        "DITTO-2397",
-        5,
-        { source: "chat", fromSelf: true, senderName: "" }
-      ),
-      link(
-        "3",
-        "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
-        "youtube",
-        "video",
-        "",
-        20,
-        {
-          source: "telegram",
-          preview: {
-            title: "Demo walkthrough",
-            author: "Ditto",
-          },
-        }
-      ),
-      link(
-        "4",
-        "https://www.figma.com/design/AbC123/Home-Links-v2",
-        "figma",
-        "file",
-        "Home Links v2",
-        30,
-        { previewPending: true }
-      ),
-    ],
-    missed: [
-      link(
-        "5",
-        "https://linear.app/ditto/issue/ENG-42/fix-sync",
-        "linear",
-        "issue",
-        "ENG-42",
-        72,
-        { unread: true, source: "telegram", senderName: "Sam" }
-      ),
-      link(
-        "6",
-        "https://x.com/heyditto/status/1234567890",
-        "x",
-        "post",
-        "@heyditto",
-        96,
-        {
-          preview: {
-            title: "Ditto on X",
-            description: "Links on Home are live.",
-          },
-          mentionCount: 2,
-        }
-      ),
-      link(
-        "7",
-        "https://example.com/a-long-article-about-memory",
-        "web",
-        "link",
-        "",
-        200,
-        {
-          source: "whatsapp",
-          senderName: "Alex",
-          preview: {
-            title: "A long article about memory",
-            siteName: "Example",
-          },
-        }
-      ),
-    ],
-  }
 }
 
 function simulatorArtifactProjectDir(artifact: SimulatorArtifact): string {
@@ -1148,6 +981,7 @@ export const simulatorUser = {
       realtimeModel: "smart",
     },
     reasoningEffort: "medium",
+    teeOnly: false,
   },
 }
 
@@ -1670,6 +1504,7 @@ const simulatorGMModels = [
     free: false,
     recommended: false,
     zeroDataRetentionSupported: false,
+    tee: false,
   },
   {
     id: "gm/moonshotai/Kimi-K2.6-TEE",
@@ -1686,6 +1521,7 @@ const simulatorGMModels = [
     free: false,
     recommended: false,
     zeroDataRetentionSupported: true,
+    tee: true,
   },
 ]
 
@@ -2993,48 +2829,6 @@ const handleSimulatorRequest = (
   ) {
     return { handled: true, status: 200, body: { items: [] } }
   }
-  // Thread compaction history (useThreadCompactions). Empty by default so the
-  // scroll and stability harnesses see the same feed as before; inject a frame
-  // with window.__dittoSimulator.emitChatFrame({type:"compaction.status", ...})
-  // to exercise the live indicator, marker and dialog.
-  {
-    const historyMatch = path.match(
-      /\/api\/v5\/threads\/([^/?]+)\/compactions(?:\?|$)/
-    )
-    if (method === "GET" && historyMatch) {
-      const threadID = decodeURIComponent(historyMatch[1])
-      return {
-        handled: true,
-        status: 200,
-        body: {
-          threadID,
-          // DITTO-2489: the agent-activity run interleaves three markers.
-          items:
-            threadID === "sim-agent-activity-run"
-              ? simulatorAgentActivityCompactions
-              : [],
-        },
-      }
-    }
-    const compactionMatch = path.match(
-      /\/api\/v5\/threads\/([^/?]+)\/compaction(?:\?|$)/
-    )
-    if (method === "GET" && compactionMatch) {
-      return {
-        handled: true,
-        status: 200,
-        body: {
-          threadID: decodeURIComponent(compactionMatch[1]),
-          status: "idle",
-          rawBufferCount: 0,
-          triggerThreshold: 12,
-          keepCount: 5,
-          lastCompactedAt: null,
-          compactedState: null,
-        },
-      }
-    }
-  }
   if (/\/api\/v5\/artifact-folder-suggestions(?:\/|\?|$)/.test(path)) {
     const url = new URL(path, "http://simulator.local")
     const kgID = url.searchParams.get("kg") ?? ""
@@ -3194,6 +2988,70 @@ const handleSimulatorRequest = (
         metadata: body.metadata,
         createdAt: simulatorTimestamp,
         updatedAt: simulatorTimestamp,
+      },
+    }
+  }
+
+  // --- Live composer draft emotion classification (REST fallback) ---
+  const agentDraftEmoteMatch = path.match(
+    /\/api\/v5\/agents\/[^/?]+\/draft\/emote(?:\?|$)/
+  )
+  if (agentDraftEmoteMatch && method === "POST") {
+    const body = (options.body ?? {}) as { prompt?: string }
+    const prompt = typeof body.prompt === "string" ? body.prompt.trim() : ""
+    if (prompt.length < 6) {
+      return { handled: true, status: 200, body: { decided: false } }
+    }
+    const lower = prompt.toLowerCase()
+    const mood =
+      /angry|furious|mad|pissed|annoyed|hate|frustrated|unacceptable/.test(
+        lower
+      )
+        ? "stern"
+        : /sad|cry|crying|heartbroken|depressed|lonely|sorry|miss you|devastated/.test(
+              lower
+            )
+          ? "sad"
+          : /let's go|lets go|crush it|motivat|unstoppable|we got this|ship it|pump|grind/.test(
+                lower
+              )
+            ? "determined"
+            : /celebrat|\bwon\b|milestone|birthday|congrats|promoted/.test(
+                  lower
+                ) && !/tired|sleepy|exhausted|late night|yawn/.test(lower)
+              ? "celebrate"
+              : /urgent|outage|emergency|broken prod|deadline/.test(lower)
+                ? "alarm"
+                : /oh no|shocked|what\?!|unbelievable|no way/.test(lower)
+                  ? "shocked"
+                  : /tired|sleepy|exhausted|late night|yawn/.test(lower)
+                    ? "sleepy"
+                    : /love|thank|grateful|lifesaver|appreciate/.test(lower)
+                      ? "love"
+                      : /nervous|worried|anxious|scared|stress/.test(lower)
+                        ? "nervous"
+                        : /happy|awesome|excited|amazing|yay/.test(lower)
+                          ? "excited"
+                          : "curious"
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        mood,
+        phase: "draft",
+        motion:
+          mood === "excited" ||
+          mood === "celebrate" ||
+          mood === "love" ||
+          mood === "shocked"
+            ? "hop"
+            : mood === "alarm"
+              ? "shake"
+              : mood === "sleepy"
+                ? "lie"
+                : "",
+        confidence: 0.91,
+        decided: true,
       },
     }
   }
@@ -3597,6 +3455,8 @@ const handleSimulatorRequest = (
     const page = Number(params.get("page") || "1")
     const pageSize = Number(params.get("pageSize") || "50")
     const zdrOnly = params.get("zdr") === "true"
+    const teeOnly =
+      params.get("tee") === "true" || params.get("teeOnly") === "true"
     const filteredModels = simulatorGMModels.filter((model) => {
       if (
         query &&
@@ -3609,6 +3469,7 @@ const handleSimulatorRequest = (
         return false
       }
       if (zdrOnly && !model.zeroDataRetentionSupported) return false
+      if (teeOnly && !model.tee) return false
       return true
     })
     const offset = (page - 1) * pageSize
@@ -3877,14 +3738,25 @@ const handleSimulatorRequest = (
 
   // Workflows — enough scheduled rows to exercise the nested Settings scroller
   // and real TanStack reset behavior without a backend.
-  if (
-    method === "GET" &&
-    /^\/api\/v2\/users\/[^/]+\/automations(?:\?|$)/.test(path)
-  ) {
-    return {
-      handled: true,
-      status: 200,
-      body: { automations: simulatorAutomationList() },
+  if (method === "GET") {
+    const automationsMatch = path.match(
+      /^\/api\/v2\/users\/([^/]+)\/automations(?:\?(.*))?$/
+    )
+    if (automationsMatch) {
+      const userId = decodeURIComponent(automationsMatch[1])
+      const rawKg = automationsMatch[2]
+        ? (new URLSearchParams(automationsMatch[2]).get("kg") ?? "").trim()
+        : ""
+      const kg = rawKg === "main" || rawKg === `main_${userId}` ? "" : rawKg
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          automations: simulatorAutomationList().filter(
+            (automation) => (automation.kgId ?? "") === kg
+          ),
+        },
+      }
     }
   }
   // The starter-workflow catalog, exported from the backend
@@ -3942,7 +3814,7 @@ const handleSimulatorRequest = (
         defaultModel: "",
         limits: {
           minCronIntervalSeconds: 600,
-          maxAutomationsPerUser: 100,
+          maxAutomationsPerUser: 10000,
           maxTimeoutSeconds: 1800,
           maxToolCalls: 200,
           maxTurns: 30,
@@ -5691,6 +5563,12 @@ const handleSimulatorRequest = (
     }
   }
 
+  // Startup sync runs on web and desktop. Acknowledge it locally without
+  // forwarding the simulator browser's environment to a backend.
+  if (method === "PUT" && path === "/api/v5/desktop/egress/environment") {
+    return { handled: true, status: 200, body: { ok: true } }
+  }
+
   if (path === "/api/v5/consent-profile/simulator-app") {
     return {
       handled: true,
@@ -5706,6 +5584,16 @@ const handleSimulatorRequest = (
         },
         endpoints: [],
       },
+    }
+  }
+
+  // Metadata-URL clients are MCP connectors, not registered Ditto apps.
+  // Their optional profile lookup must stay offline too.
+  if (method === "GET" && path.startsWith("/api/v5/consent-profile/")) {
+    return {
+      handled: true,
+      status: 404,
+      body: { message: "App profile not found", status: 404 },
     }
   }
 
@@ -5828,6 +5716,10 @@ const handleSimulatorRequest = (
           realtimeModel?: "fast" | "smart"
         }
         reasoningEffort?: string
+        teeOnly?: boolean
+      }
+      if (body.teeOnly !== undefined) {
+        simulatorUser.preferences.teeOnly = body.teeOnly
       }
       if (body.preferredModels) {
         simulatorUser.preferences.preferredModels = {
@@ -6226,10 +6118,134 @@ const handleSimulatorRequest = (
   }
 
   if (/^\/api\/v4\/users\/[^/]+\/personality\/assessments/.test(path)) {
+    const results = isEmptyAccountScenario()
+      ? []
+      : [
+          {
+            assessmentId: "big-five",
+            sessionId: "sim-personality-big-five",
+            updatedAt: simulatorTimestamp,
+            data: {
+              assessment_id: "big-five",
+              session_id: "sim-personality-big-five",
+              name: "Big Five",
+              description: "Core personality traits",
+              completed_at: simulatorTimestamp,
+              completed: true,
+              started_at: 1777500000,
+              questions_answered: 44,
+              answers: [],
+              results: {
+                dimension_scores: {
+                  openness: {
+                    name: "Openness",
+                    score: 4.4,
+                    level: "High",
+                    percentile: 88,
+                  },
+                  conscientiousness: {
+                    name: "Conscientiousness",
+                    score: 4.1,
+                    level: "High",
+                    percentile: 82,
+                  },
+                  extraversion: {
+                    name: "Extraversion",
+                    score: 3.4,
+                    level: "Moderate",
+                    percentile: 64,
+                  },
+                  agreeableness: {
+                    name: "Agreeableness",
+                    score: 3.9,
+                    level: "High",
+                    percentile: 76,
+                  },
+                  neuroticism: {
+                    name: "Neuroticism",
+                    score: 2.2,
+                    level: "Low",
+                    percentile: 28,
+                  },
+                },
+                summary:
+                  "Curious and organized, with a steady approach to product planning and teamwork.",
+                descriptions: [
+                  "Explores new ideas quickly while keeping clear structure and checklists.",
+                ],
+              },
+            },
+          },
+          {
+            assessmentId: "disc",
+            sessionId: "sim-personality-disc",
+            updatedAt: simulatorTimestamp,
+            data: {
+              assessment_id: "disc",
+              session_id: "sim-personality-disc",
+              name: "DISC",
+              description: "Communication style",
+              completed_at: simulatorTimestamp,
+              completed: true,
+              started_at: 1777500000,
+              questions_answered: 28,
+              answers: [],
+              results: {
+                profile_summary: "CD · Analytical Driver",
+                profile_description:
+                  "Direct and structured in decisions, balancing speed with careful checks.",
+                dimension_scores: {
+                  D: { name: "Dominance", score: 4.1, percentage: 78 },
+                  I: { name: "Influence", score: 3.3, percentage: 58 },
+                  S: { name: "Steadiness", score: 3.1, percentage: 52 },
+                  C: { name: "Conscientiousness", score: 4.3, percentage: 84 },
+                },
+                primary_style: {
+                  id: "C",
+                  name: "Conscientiousness",
+                  description:
+                    "Focuses on accuracy, evidence, and clear plans.",
+                },
+                secondary_style: {
+                  id: "D",
+                  name: "Dominance",
+                  description: "Moves quickly toward clear outcomes.",
+                },
+              },
+            },
+          },
+          {
+            assessmentId: "mbti",
+            sessionId: "sim-personality-mbti",
+            updatedAt: simulatorTimestamp,
+            data: {
+              assessment_id: "mbti",
+              session_id: "sim-personality-mbti",
+              name: "MBTI",
+              description: "Personality type",
+              completed_at: simulatorTimestamp,
+              completed: true,
+              started_at: 1777500000,
+              questions_answered: 32,
+              answers: [],
+              results: {
+                personality_type: "ENTJ",
+                type_description:
+                  "Strategic organizer who turns open-ended goals into clear next steps.",
+                dimension_details: {
+                  EI: { preference: "E", strength: 62 },
+                  SN: { preference: "N", strength: 78 },
+                  TF: { preference: "T", strength: 74 },
+                  JP: { preference: "J", strength: 81 },
+                },
+              },
+            },
+          },
+        ]
     return {
       handled: true,
       status: 200,
-      body: { results: [] },
+      body: { results },
     }
   }
 
@@ -6242,7 +6258,7 @@ const handleSimulatorRequest = (
           userId: SIMULATOR_USER_ID,
           status: "completed",
           lastAssessmentTime: simulatorTimestamp,
-          messageCount: 0,
+          messageCount: isEmptyAccountScenario() ? 0 : 48,
           completedAt: simulatorTimestamp,
         },
       },
@@ -6661,35 +6677,6 @@ const handleSimulatorRequest = (
     }
   }
 
-  if (
-    method === "GET" &&
-    /^\/api\/v4\/users\/[^/]+\/welcome-suggestions(?:\?|$)/.test(path)
-  ) {
-    return {
-      handled: true,
-      status: 200,
-      body: {
-        suggestions: [
-          {
-            label: "Prioritize a project decision",
-            prompt:
-              "Compare options for product planning and recommend the best next decision.",
-          },
-          {
-            label: "Make a focused learning plan",
-            prompt:
-              "Turn language learning into a three-action plan and flag the likeliest blocker.",
-          },
-          {
-            label: "Unblock a team priority",
-            prompt:
-              "Review team workflows for gaps and risks, then suggest one specific improvement.",
-          },
-        ],
-      },
-    }
-  }
-
   if (/^\/api\/v5\/memories\/[^?]+/.test(path)) {
     const sourcePairID = getSourcePairIdFromPath(path)
     if (!sourcePairID) {
@@ -6988,19 +6975,6 @@ const handleSimulatorRequest = (
       status: 200,
       body: { bookmarks: simulatorBookmarks },
     }
-  }
-
-  // Home links module (DITTO-2397). Served so Home never falls through to a
-  // real backend; the fixtures cover each card shape the module draws.
-  if (path.startsWith("/api/v5/links/home") && method === "GET") {
-    return { handled: true, status: 200, body: simulatorHomeLinksState() }
-  }
-  const linkWrite = /^\/api\/v5\/links\/([^/]+)\/(opened|dismiss)$/.exec(path)
-  if (linkWrite && method === "POST") {
-    const id = decodeURIComponent(linkWrite[1])
-    if (linkWrite[2] === "opened") simulatorOpenedLinks.add(id)
-    else simulatorDismissedLinks.add(id)
-    return { handled: true, status: 204 }
   }
 
   // Ditto speaks first (DITTO-2887). Off unless ?awayDigest is set; it must
@@ -7607,7 +7581,12 @@ const handleSimulatorRequest = (
         return {
           handled: true,
           status: 403,
-          body: { error: "handle required" },
+          body: {
+            status: 403,
+            message: "username required for public sharing",
+            code: "handle_required",
+            action: "update_settings",
+          },
         }
       }
 
@@ -8030,6 +8009,9 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
     }
     const requestPath = requestPathFor(url)
     const record = beginSimulatorRequest(requestPath, options.method ?? "GET")
+    // Under the benchmark transport the answer is built after the request's
+    // latency, as a server's is (DITTO-3065); a no-op without simWire.
+    await awaitSimulatorLatency(record, options.signal)
     // Legacy dispatcher first: injected overrides and not-yet-ported routes win.
     // Anything it does not handle is offered to the scenario simulator, which
     // owns the resources that have been ported (see src/simulator/scenarioSim.ts).
@@ -8097,13 +8079,16 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
       return { ok: parseResult.data }
     }
 
-    // fetchWithDittoHeaders records (and delays) the request it passes on.
+    // fetchWithDittoHeaders records (and delays) the request it passes on;
+    // latency already waited above is not waited again there.
+    const latencyWaitedMs = simulatorLatencyWaitedMs(record)
     discardSimulatorRequest(record)
     // Same FormData handling as the real client: pass a multipart body
     // through untouched so the browser sets its own boundary.
     const isForm =
       typeof FormData !== "undefined" && options.body instanceof FormData
     const response = await fetchWithDittoHeaders(url, {
+      simulatorLatencyWaitedMs: latencyWaitedMs,
       method: options.method ?? "GET",
       headers: isForm
         ? { ...options.headers }

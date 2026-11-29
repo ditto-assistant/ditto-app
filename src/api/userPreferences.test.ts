@@ -85,6 +85,28 @@ describe("updateUserPreferences", () => {
     ).toBeUndefined()
   })
 
+  it("sends explicit teeOnly toggle and preserves it through response parsing", async () => {
+    const response = makeUserResponse()
+    const withTeeOnly = {
+      ...response,
+      preferences: { ...response.preferences, teeOnly: true },
+    }
+    mockFetchDittoAPIOrThrow.mockResolvedValue(UserSchema.parse(withTeeOnly))
+
+    const saved = await updateUserPreferences({ teeOnly: true })
+
+    expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledWith(
+      expect.any(Function),
+      UserSchema,
+      expect.objectContaining({ body: { teeOnly: true } })
+    )
+    expect(saved.preferences.teeOnly).toBe(true)
+    expect(UserPreferencesUpdateSchema.parse({ teeOnly: true })).toEqual({
+      teeOnly: true,
+    })
+    expect(UserSchema.parse(response).preferences.teeOnly).toBeUndefined()
+  })
+
   it("passes the captured Firebase principal to the UID-bound transport", async () => {
     const actor = { uid: "captured-member" } as import("firebase/auth").User
     const preferences = { reasoningEffort: "" } as const

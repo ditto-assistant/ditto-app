@@ -2,33 +2,14 @@
 # https://github.com/firebase/firebase-tools
 
 name: Deploy to Firebase Hosting on merge
+# Manual dispatch only: the push-to-main deploy runs on Depot
+# (.depot/workflows/firebase-hosting-merge.yml, DITTO-3174) because GitHub-hosted
+# jobs stopped starting once the organisation's Actions budget ran out. Keep this
+# copy in step with that one; restoring the push trigger here without removing
+# it there would deploy each commit twice, and the two providers' concurrency
+# groups do not see each other.
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - main
-    paths:
-      - "src/**"
-      - "public/**"
-      # Static social metadata lives in the Vite HTML entry point.
-      - "index.html"
-      - "package.json"
-      - "bun.lock"
-      - "vite.config.*"
-      - "tsconfig*.json"
-      - "firebase.json"
-      - ".firebaserc"
-      - "scripts/**"
-      - ".github/workflows/firebase-hosting-merge.yml"
-      # Native-only merges still need a release (the Android workflow ships
-      # each tag), at the cost of an unchanged web redeploy.
-      - "android/**"
-      - "ios/**"
-      - "capacitor.config.*"
-      - "desktop/**"
-      - "electron.vite.config.*"
-      - "electron-builder.*"
-      - "release.config.js"
 
 # Keep live releases in order; let an in-flight publish finish before the next.
 concurrency:
@@ -45,6 +26,9 @@ permissions:
 
 jobs:
   release:
+    # Only main is deployed: a manual dispatch may pick any ref, and neither
+    # the release nor the live deploy may run for an unreviewed branch.
+    if: ${{ github.ref == 'refs/heads/main' }}
     # Tag-based semantic-release: cuts a vX.Y.Z tag + GitHub Release from the
     # conventional-commit headers merged to main. It never pushes to main (the
     # org ruleset requires reviewed PRs), and tags created with GITHUB_TOKEN do
@@ -228,7 +212,7 @@ jobs:
     needs: release
     # Deploy even when the release job failed; the version step below then
     # finds the newest tag itself.
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
     # Bounds a hung install, build or deploy so it cannot hold the
     # firebase-hosting-live slot until GitHub's six-hour default.
     timeout-minutes: 30
@@ -291,7 +275,7 @@ jobs:
           AUTH_CONSENT_ENABLED: ${{ vars.AUTH_CONSENT_ENABLED }}
         run: bun scripts/auth/configure-hosting-redirects.ts firebase.json
 
-      - uses: omniaura/firebase-action-hosting-deploy@v1
+      - uses: omniaura/firebase-action-hosting-deploy@669b2fdca5cbb93da69aefedf2f49818d7cf8fce # v1.1.2
         with:
           repoToken: ${{ secrets.GITHUB_TOKEN }}
           firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}

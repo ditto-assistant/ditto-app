@@ -41,10 +41,19 @@ import {
 } from "@/lib/voiceAgentMessage"
 import { androidExplicitContentSafetyFromPayload } from "@/lib/androidModeration"
 import { findBrowserSessionInToolResult } from "@/lib/browserToolResult"
+import {
+  didSpaceMutationSucceed,
+  invalidateSpaceQueries,
+} from "@/lib/spaceTools"
 import { parseInferenceContext } from "@/lib/inferenceTrace"
 import { fetchConversationHistoryPage } from "@/api/conversationFeed"
 import { afterLayoutSettles } from "@/lib/afterLayoutSettles"
 import { rememberMessageRenderKey } from "@/lib/messageRenderKeys"
+import {
+  loadPendingDeletesForAccount,
+  rememberDeletedMessage,
+  withoutPendingDeletes,
+} from "@/lib/pendingMessageDeletes"
 import {
   COLLAPSE_AFTER_PAGES,
   retainHeadsOfUnwatchedFeeds,
@@ -77,6 +86,10 @@ import { useThreads } from "./useThreads"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { setPersonalMainIsEmpty } from "@/hooks/usePendingAgentThread"
 import { type AutoDecision, parseAutoDecision } from "@/lib/autoDecision"
+import {
+  readMainFeedSnapshot,
+  writeMainFeedSnapshot,
+} from "@/lib/mainFeedSnapshot"
 import type { JSX } from "@solidjs/web"
 
 // Conversation feed cache lifetimes. See the query options for the rationale.
@@ -286,6 +299,18 @@ interface ToolCallProgressData {
   arguments?: string
 }
 
+const finiteTimestampMs = (
+  value: Date | string | number | undefined
+): number | undefined => {
+  const ms =
+    typeof value === "number"
+      ? value
+      : value instanceof Date
+        ? value.getTime()
+        : Date.parse(value ?? "")
+  return Number.isFinite(ms) ? ms : undefined
+}
+
 // Per-session streaming slot. Mirrors the fields the previous single-session
 // store held (minus rollbackData, which is now top-level — see streamingStore).
 interface SessionStreamState {
@@ -295,6 +320,7 @@ interface SessionStreamState {
     | "approval_outcome"
     | "workflow_authoring"
     | "system_notification"
+    | "background_task"
   sourceContext?: string
   pendingMessageId: string | null // temp ID of message in cache
   pendingSessionId: string | null
@@ -302,6 +328,8 @@ interface SessionStreamState {
   /** The feed projection which owns this stream's optimistic row. */
   pendingConversationKey: readonly string[]
   pendingInput: PromptV2Content[]
+  /** Original send/start epoch ms for this turn; preserved across retirement and finalization. */
+  startedAt: number
   // The turn began a new conversation in its thread (see OptimisticMessageOptions).
   // Kept on the slot because the slot, not the cache, is what the pending row
   // is rebuilt from when a cold thread's history replaces the cache mid-turn.
@@ -355,6 +383,7 @@ export interface StreamingAssistant {
     | "approval_outcome"
     | "workflow_authoring"
     | "system_notification"
+    | "background_task"
   pendingMessageId: string // temp ID of message in cache
   output: ContentV2[]
   pendingModerationText?: string
@@ -379,6 +408,7 @@ export interface RemoteStreamIdentity {
     | "approval_outcome"
     | "workflow_authoring"
     | "system_notification"
+    | "background_task"
   streamID?: string
   turnID?: string
   sourceContext?: string
@@ -1739,11 +1769,62 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         reachesConversationBoundary(page, through)
       ) {
         attempt?.set(JSON.stringify(pageParam ?? ""), readSequence)
+        if (
+          graphID === "" &&
+          sessionID === "main" &&
+          !excludeConnectorBatches &&
+          !(typeof param === "object" && param
+            ? param.cursor
+            : String(param || ""))
+        ) {
+          writeMainFeedSnapshot(uid, result)
+        }
         return result
       }
       cursor = page.nextCursor
     }
   }
+
+  // Seed Personal Main's head page from the compact localStorage snapshot
+  // before the query observer attaches AND reactively if auth or scope settles
+  // after ConversationProvider mounts, if neither IndexedDB nor auth prefetch
+  // has populated it yet. That lets the main chat feed paint immediately while
+  // the network fetch refreshes in the background.
+  const seedMainSnapshotForScope = (
+    uid: string,
+    graphID: string,
+    sessionID: string
+  ) => {
+    if (!uid || graphID !== "" || sessionID !== "main") return
+    const key = conversationKeys.list(uid, graphID, sessionID)
+    if (
+      key[4] !== "connector-private" &&
+      queryClient.getQueryData(key) === undefined
+    ) {
+      const mainSnapshot = readMainFeedSnapshot(uid)
+      if (mainSnapshot && (mainSnapshot.data.pages[0]?.items.length ?? 0) > 0) {
+        queryClient.setQueryData(key, mainSnapshot.data, {
+          updatedAt: mainSnapshot.savedAt,
+        })
+      }
+    }
+  }
+  seedMainSnapshotForScope(
+    untrack(() => user()?.uid ?? ""),
+    untrack(() => activeConversationGraphID()),
+    untrack(() => currentConversationSessionId())
+  )
+  createEffect(
+    () =>
+      [
+        user()?.uid ?? "",
+        activeConversationGraphID(),
+        currentConversationSessionId(),
+      ] as const,
+    ([uid, graphID, sessionID]) => {
+      seedMainSnapshotForScope(uid, graphID, sessionID)
+    }
+  )
 
   // Don't destructure - keep as single object to maintain SolidJS store reactivity
   // Note: Token removed from queryKey to prevent query invalidation when Firebase refreshes token.
@@ -1902,6 +1983,29 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     }
   )
 
+  // Read query.fetchStatus instead of query.isFetching / query.isFetchingNextPage.
+  // In solid-query v6, isFetching() probes `isPending(() => data())` once a feed
+  // is settled, subscribing readers to dataStore with REACTIVE_FRAME_READ so
+  // switching to an uncached chat holds the entire Solid 2 transaction until its
+  // /conversations fetch lands.
+  const isFetchingFeed = () => query.fetchStatus === "fetching"
+  const isFetchingOlderPage = () => {
+    if (query.fetchStatus !== "fetching") return false
+    void conversationCacheVersion()
+    const uid = user()?.uid
+    if (!uid) return false
+    const queryKey = conversationKeys.list(
+      uid,
+      activeConversationGraphID(),
+      currentConversationSessionId()
+    )
+    const feed = queryClient.getQueryCache().find({ queryKey, exact: true })
+    return (
+      feed?.state.fetchStatus === "fetching" &&
+      feed.state.fetchMeta?.fetchMore?.direction === "forward"
+    )
+  }
+
   // A completed queue row is persisted only after PromptV2 saved its pair. The
   // terminal queue frame can outlive (or race past) stream.done, so it marks the
   // synthetic slot as awaiting durable hydration and invalidates the exact
@@ -1921,7 +2025,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         slot,
         recoveryID: slot?.durableCompletionRecoveryID,
         hydrated: slot?.durableCompletionHydratedViews?.includes(view),
-        fetching: query.isFetching,
+        fetching: isFetchingFeed(),
         error: query.isError,
       }
     },
@@ -1940,6 +2044,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   let failedSelectedReadBodyDataUpdatedAt = 0
   const [selectedReadBodyProofKey, setSelectedReadBodyProofKey] =
     createSignal("")
+  const [selectedReadRetryVersion, setSelectedReadRetryVersion] =
+    createSignal(0)
   createEffect(
     () => [
       user()?.uid,
@@ -1947,6 +2053,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       selectedReadState(),
       currentConversationSessionId(),
       selectedReadBodyProofKey(),
+      selectedReadRetryVersion(),
       query.status,
       query.isPlaceholderData,
       query.fetchStatus,
@@ -1989,33 +2096,48 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         requestedSelectedReadBodyKey = tokenKey
         inFlightSelectedReadBodyKey = tokenKey
         const observedToken = readState.readToken
+        const isSameTarget = () =>
+          user()?.uid === uid &&
+          activeKgID() === kgID &&
+          currentConversationSessionId() === sessionId &&
+          selectedReadState()?.readToken === observedToken
         void query
           .refetch()
           .then((result) => {
-            if (
-              result.status === "success" &&
-              user()?.uid === uid &&
-              activeKgID() === kgID &&
-              currentConversationSessionId() === sessionId &&
-              selectedReadState()?.readToken === observedToken
-            ) {
+            if (result.status === "success" && isSameTarget()) {
               requestedSelectedReadBodyKey = ""
               failedSelectedReadBodyKey = ""
               failedSelectedReadBodyDataUpdatedAt = 0
               setSelectedReadBodyProofKey(tokenKey)
+            } else if (!isSameTarget()) {
+              // The user switched chats, changed scope, or observed a newer
+              // read token while the proof refetch was in flight (which may
+              // also cancel the request). Do not poison this token as failed
+              // so returning to the chat can prove and acknowledge it.
+              if (requestedSelectedReadBodyKey === tokenKey) {
+                requestedSelectedReadBodyKey = ""
+              }
             } else {
               failedSelectedReadBodyKey = tokenKey
               failedSelectedReadBodyDataUpdatedAt = conversationCacheVersion()
             }
           })
           .catch(() => {
-            failedSelectedReadBodyKey = tokenKey
-            failedSelectedReadBodyDataUpdatedAt = conversationCacheVersion()
-            requestedSelectedReadBodyKey = ""
+            if (isSameTarget()) {
+              failedSelectedReadBodyKey = tokenKey
+              failedSelectedReadBodyDataUpdatedAt = conversationCacheVersion()
+            }
+            if (requestedSelectedReadBodyKey === tokenKey) {
+              requestedSelectedReadBodyKey = ""
+            }
           })
           .finally(() => {
-            if (inFlightSelectedReadBodyKey === tokenKey)
+            if (inFlightSelectedReadBodyKey === tokenKey) {
               inFlightSelectedReadBodyKey = ""
+              if (requestedSelectedReadBodyKey === "") {
+                setSelectedReadRetryVersion((v) => v + 1)
+              }
+            }
           })
         return
       }
@@ -2148,7 +2270,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     }
   )
 
-  const messages = createMemo(() => {
+  const feedMessages = createMemo(() => {
     // A pending selected view may use stableMessages instead of rawMessages;
     // owner-cache reads still change retired body/placement evidence.
     conversationCacheVersion()
@@ -2174,14 +2296,6 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     )
     const commandMessages = pendingCommandMessages.get(commandScopeKey) ?? []
     const itemIds = new Set(items.map((item) => item.id))
-    const visibleItems = [
-      ...commandMessages.filter(
-        (message) =>
-          !itemIds.has(message.id) &&
-          !itemIds.has(commandMessageAliases.get(message.id) ?? "")
-      ),
-      ...items,
-    ]
     const slot =
       streamingStore.bySession[
         getConversationStreamKey(currentSessionId, activeConversationGraphID())
@@ -2205,6 +2319,21 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         retired.sessionID === currentSessionId &&
         retired.graphID === activeConversationGraphID()
     )
+    const retiredPendingIDs = new Set(
+      retiredInScope.map((retired) => retired.pendingID)
+    )
+    // Do not blindly prepend a retired command row ahead of newer cache items;
+    // when absent from `items`, the retiredSnapshots loop places it using its
+    // recorded `sourceOrder` and `newerIDs` so it stays behind newer turns.
+    const visibleItems = [
+      ...commandMessages.filter(
+        (message) =>
+          !itemIds.has(message.id) &&
+          !itemIds.has(commandMessageAliases.get(message.id) ?? "") &&
+          !retiredPendingIDs.has(message.id)
+      ),
+      ...items,
+    ]
     const visibleByID = new Map<string, Memory>()
     if (retiredInScope.length)
       for (const item of visibleItems)
@@ -2305,23 +2434,57 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     )
       return shownItems
 
+    const slotRow: Memory = {
+      id: pendingId,
+      sourceContext: slot.sourceContext,
+      messageOrigin: slot.messageOrigin,
+      messageContext: slot.messageContext,
+      input: slot.pendingInput,
+      output: [],
+      timestamp: new Date(slot.startedAt),
+      score: 0,
+      vector_distance: 0,
+      depth: 0,
+      ...optimisticMessageMetadata(slot),
+    }
+    // Keep a missing active stream slot behind any leading newer queued
+    // synthetic rows (newest-first in feedMessages). Stop at saved server pairs
+    // because client/server clock skew can give an earlier persisted pair a
+    // timestamp ahead of the client's local `startedAt` (e.g. Router turns).
+    let insertAt = 0
+    while (insertAt < shownItems.length) {
+      const item = shownItems[insertAt]!
+      if (
+        !item.id.startsWith("sending-") &&
+        !item.id.startsWith("remote-") &&
+        !item.id.startsWith("pending-")
+      ) {
+        break
+      }
+      const itemMs = finiteTimestampMs(item.timestamp)
+      const drawnAfter =
+        item.id.startsWith("sending-") &&
+        slot.remoteOpenedAt !== undefined &&
+        (sendingRowDrawnAt.get(item.id) ?? 0) > slot.remoteOpenedAt
+      if (drawnAfter || (itemMs !== undefined && itemMs > slot.startedAt)) {
+        insertAt += 1
+        continue
+      }
+      break
+    }
+    if (insertAt === 0) return [slotRow, ...shownItems]
     return [
-      {
-        id: pendingId,
-        sourceContext: slot.sourceContext,
-        messageOrigin: slot.messageOrigin,
-        messageContext: slot.messageContext,
-        input: slot.pendingInput,
-        output: [],
-        timestamp: new Date(),
-        score: 0,
-        vector_distance: 0,
-        depth: 0,
-        ...optimisticMessageMetadata(slot),
-      },
-      ...shownItems,
+      ...shownItems.slice(0, insertAt),
+      slotRow,
+      ...shownItems.slice(insertAt),
     ]
   })
+
+  // A deleted pair stays out of the feed whatever draws it again: an older
+  // page that was in flight when the delete landed writes back the pages it
+  // read when it started, and the delete endpoint answers 202 before the pair
+  // is gone, so a refresh right after it can still return the pair.
+  const messages = createMemo(() => withoutPendingDeletes(feedMessages()))
 
   // Once the conversation endpoint contains a command's durable pair, the
   // module-level bridge is no longer needed. Only finalized IDs are pruned:
@@ -2465,7 +2628,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   }
 
   const loadMoreIfIdle = async (): Promise<boolean> => {
-    if (query.isFetching) return false
+    if (isFetchingFeed()) return false
     return loadMore(true)
   }
 
@@ -2540,7 +2703,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // object references and causes For to recreate DOM, resetting scroll position
   createEffect(
     () => user()?.uid,
-    () => {
+    (uid) => {
+      // The feed filters by this account's stored tombstones from the first
+      // load: a pair deleted before a reload may still be on the server.
+      if (uid) loadPendingDeletesForAccount(uid)
       const handleMemoryUpdate = (
         event: CustomEvent<MemoryUpdatedEventDetail>
       ) => {
@@ -2550,6 +2716,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         const uid = user()?.uid
         if (!memoryId || !uid) return
 
+        loadPendingDeletesForAccount(uid)
+        rememberDeletedMessage(memoryId)
         const targetKgID = event.detail.kgID ?? activeConversationGraphID()
         queryClient.setQueriesData(
           { queryKey: ["conversations", uid, targetKgID] },
@@ -2642,6 +2810,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         pendingGraphID: graphID,
         pendingConversationKey: queryKey,
         pendingInput: input,
+        startedAt: timestamp,
         conversationStart: options.conversationStart,
         voiceAgent: options.voiceAgent,
         // Recorded so the socket bridge suppresses only THIS turn's own WS echo
@@ -2697,6 +2866,28 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       // Before the rename lands: the row keeps the key it was first drawn with.
       rememberMessageRenderKey(pendingMessageId, renameFrom)
       sendingRowDrawnAt.delete(renameFrom)
+      // If the stream started before the command acknowledgement renamed
+      // `sending-*` -> `remote-*`, backfill the slot's startedAt with the
+      // original send timestamp so ordering stays pinned to send time.
+      const renamedMs = finiteTimestampMs(renamed.timestamp)
+      if (renamedMs !== undefined) {
+        const streamKey = getConversationStreamKey(cacheSessionId, graphID)
+        const existingSlot = streamingStore.bySession[streamKey]
+        if (
+          existingSlot?.pendingMessageId === pendingMessageId &&
+          renamedMs < existingSlot.startedAt
+        ) {
+          setStreamingStore((state) => {
+            const target = state.bySession[streamKey]
+            if (
+              target?.pendingMessageId === pendingMessageId &&
+              renamedMs < target.startedAt
+            ) {
+              target.startedAt = renamedMs
+            }
+          })
+        }
+      }
     } else if (
       pendingMessageId.startsWith("sending-") &&
       !sendingRowDrawnAt.has(pendingMessageId)
@@ -2814,6 +3005,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     options: OptimisticMessageOptions = {}
   ): string => {
     if (!clientMessageID) return ""
+    rearmBrowserAutoOpen()
     sendingRowGraphs.set(clientMessageID, activeConversationGraphID())
     return writeCommandMessage(
       sendingCommandMessageID(clientMessageID),
@@ -3082,7 +3274,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       id: pendingId,
       input: snapshot(slot?.pendingInput ?? []),
       output: streamedOutput,
-      timestamp: new Date(),
+      timestamp: new Date(slot?.startedAt ?? Date.now()),
       score: 0,
       vector_distance: 0,
       depth: 0,
@@ -3266,7 +3458,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       id: pendingId,
       input: pendingInput,
       output: streamedOutput,
-      timestamp: new Date(),
+      timestamp: new Date(slot?.startedAt ?? Date.now()),
       score: 0,
       vector_distance: 0,
       depth: 0,
@@ -3472,6 +3664,28 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
   const addToolCallProgress = (toolCallData: ToolCallProgressData) => {
     if (!toolCallData) return
+    // A Code Mode browser/desktop tool can emit its live stream URL mid-script
+    // via a typed progress event so the floating popover opens immediately
+    // instead of waiting for run_code to finish.
+    if ((toolCallData as Record<string, unknown>).type === "browser_session") {
+      const activeKey = activeStreamKey()
+      const turnSessionId =
+        activeKey == null
+          ? undefined
+          : streamingStore.bySession[activeKey]?.pendingSessionId
+      if (
+        turnSessionId != null &&
+        turnSessionId === currentConversationSessionId()
+      ) {
+        const liveSession = findBrowserSessionInToolResult(
+          (toolCallData as Record<string, unknown>).session
+        )
+        if (liveSession) {
+          autoOpenBrowser(liveSession)
+        }
+      }
+      return
+    }
     const key = activeStreamKey()
     if (key == null) return
     const slot = streamingStore.bySession[key]
@@ -3748,6 +3962,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const addToolResult = (toolResult: ToolCallResponse) => {
     if (!toolResult || !toolResult.id) return
 
+    let matchedToolName: string | undefined = toolResult.originToolName
     mutateActiveStream((state) => {
       if (!state.pendingMessageId) return
 
@@ -3790,6 +4005,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
           outputItem?.type === "tool_call" &&
           outputItem.toolCall?.id === toolResult.id
         ) {
+          if (!matchedToolName && outputItem.toolCall?.name) {
+            matchedToolName = outputItem.toolCall.name
+          }
           // Mark tool call as collapsed by removing rawArguments (signals completion)
           if (outputItem.toolCall) {
             if (!outputItem.toolCall.args && outputItem.toolCall.rawArguments) {
@@ -3801,6 +4019,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         }
       }
     })
+
+    if (didSpaceMutationSucceed(matchedToolName, toolResult.output)) {
+      invalidateSpaceQueries(queryClient)
+    }
 
     // A browser tool just handed back a live view; show it. Only live stream
     // ingestion reaches this, so rendering history never pops the window open —
@@ -3816,11 +4038,13 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         ? undefined
         : streamingStore.bySession[activeKey]?.pendingSessionId) ??
       currentConversationSessionId()
-    if (
-      turnSessionId === currentConversationSessionId() &&
-      findBrowserSessionInToolResult(toolResult.output)
-    ) {
-      autoOpenBrowser()
+    if (turnSessionId === currentConversationSessionId()) {
+      const detectedBrowserSession = findBrowserSessionInToolResult(
+        toolResult.output
+      )
+      if (detectedBrowserSession) {
+        autoOpenBrowser(detectedBrowserSession)
+      }
     }
   }
 
@@ -3916,7 +4140,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         messageContext: slot.messageContext,
         input: slot.pendingInput,
         output: slot.output,
-        timestamp: new Date(),
+        timestamp: new Date(slot.startedAt),
         score: 0,
         vector_distance: 0,
         depth: 0,
@@ -4200,6 +4424,28 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         `remote-${stableRemoteID}`
       )
     }
+    const cacheSessionId = getConversationSessionId(sessionId)
+    const commandRowID = `remote-${answeredQueueTurnID || stableRemoteID}`
+    const knownRowTimestamp =
+      finiteTimestampMs(
+        commandMessageRow(sessionId, graphID, commandRowID)?.timestamp
+      ) ??
+      finiteTimestampMs(
+        queryClient
+          .getQueryData<InfiniteData<ConversationResponse>>(
+            conversationKeys.list(user()?.uid ?? "", graphID, cacheSessionId)
+          )
+          ?.pages.flatMap((page) => page.items)
+          .find(
+            (item) =>
+              item.id === commandRowID || item.id === `remote-${stableRemoteID}`
+          )?.timestamp
+      )
+    const existingRowTimestamp = existingRemote
+      ? knownRowTimestamp !== undefined
+        ? Math.min(existing.startedAt, knownRowTimestamp)
+        : existing.startedAt
+      : (knownRowTimestamp ?? Date.now())
     setStreamingStore((state) => {
       state.bySession[key] = {
         pendingMessageId: existingRemote
@@ -4214,19 +4460,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         sourceContext:
           identity.sourceContext ||
           (existingRemote ? existing.sourceContext : undefined),
-        pendingSessionId: getConversationSessionId(sessionId),
+        pendingSessionId: cacheSessionId,
         pendingGraphID: graphID,
         pendingConversationKey: existingRemote
-          ? streamConversationKey(
-              existing,
-              getConversationSessionId(sessionId),
-              graphID
-            )
-          : conversationKeys.list(
-              user()?.uid ?? "",
-              graphID,
-              getConversationSessionId(sessionId)
-            ),
+          ? streamConversationKey(existing, cacheSessionId, graphID)
+          : conversationKeys.list(user()?.uid ?? "", graphID, cacheSessionId),
+        startedAt: existingRowTimestamp,
         // A command-driven local send marked its confirmed row; the stream that
         // follows is the same turn under the same `remote-<turnID>` id.
         conversationStart: existingRemote
@@ -4449,6 +4688,26 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   ) => {
     const record = remoteEventRecord(data)
     if (!record) return
+    // A Code Mode browser/desktop tool can emit its live stream URL mid-script
+    // via a typed progress event so the floating popover opens immediately
+    // instead of waiting for run_code to finish.
+    if (record.type === "browser_session") {
+      const streamKey = getConversationStreamKey(sessionId, graphID)
+      const slot = latestStoreSnapshot(
+        () => streamingStore.bySession[streamKey]
+      )
+      const matchesActiveSlot =
+        !!slot?.pendingMessageId && remoteStreamMatches(slot, identity)
+      const isViewedThread =
+        streamKey === getConversationStreamKey(currentConversationSessionId())
+      if (matchesActiveSlot && isViewedThread) {
+        const liveSession = findBrowserSessionInToolResult(record.session)
+        if (liveSession) {
+          autoOpenBrowser(liveSession)
+        }
+      }
+      return
+    }
     const id = typeof record.id === "string" ? record.id : ""
     const name = typeof record.name === "string" ? record.name : ""
     const delta = typeof record.arguments === "string" ? record.arguments : ""
@@ -4568,6 +4827,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
           : {}),
     }
     if (!id) return
+    let matchedToolName: string | undefined = response.originToolName
     mutateStream(
       sessionId,
       (state) => {
@@ -4591,6 +4851,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         const toolItem = state.output.find(
           (part) => part.type === "tool_call" && part.toolCall?.id === id
         )
+        if (!matchedToolName && toolItem?.toolCall?.name) {
+          matchedToolName = toolItem.toolCall.name
+        }
         if (toolItem?.toolCall?.rawArguments) {
           toolItem.toolCall.args =
             toolItem.toolCall.args || toolItem.toolCall.rawArguments
@@ -4601,13 +4864,18 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       identity
     )
 
+    if (didSpaceMutationSucceed(matchedToolName, output)) {
+      invalidateSpaceQueries(queryClient)
+    }
+
     // A queued turn on some other thread still drives the shared browser, but
     // only the thread on screen may throw a window over the user's work.
     const isViewedThread =
       getConversationStreamKey(sessionId, graphID) ===
       getConversationStreamKey(currentConversationSessionId())
-    if (isViewedThread && findBrowserSessionInToolResult(output)) {
-      autoOpenBrowser()
+    const detectedRemoteBrowserSession = findBrowserSessionInToolResult(output)
+    if (isViewedThread && detectedRemoteBrowserSession) {
+      autoOpenBrowser(detectedRemoteBrowserSession)
     }
   }
 
@@ -5035,7 +5303,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         messageContext: slot.messageContext,
         input: slot.pendingInput,
         output: terminalOutput,
-        timestamp: new Date(),
+        timestamp: new Date(slot.startedAt),
         score: 0,
         vector_distance: 0,
         depth: 0,
@@ -5101,7 +5369,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
             messageContext: slot.messageContext,
             input: slot.pendingInput,
             output: [],
-            timestamp: new Date(),
+            timestamp: new Date(slot.startedAt),
             score: 0,
             vector_distance: 0,
             depth: 0,
@@ -5340,8 +5608,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         )
       ) !== undefined,
     isError: () => query.isError,
-    isFetching: () => query.isFetching,
-    isFetchingNextPage: () => query.isFetchingNextPage,
+    isFetching: isFetchingFeed,
+    isFetchingNextPage: isFetchingOlderPage,
     hasNextPage: () => {
       // Has unrevealed cached pages OR has more on server
       if (query.isPending) return false
@@ -5421,6 +5689,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   return (
     <ConversationContext value={value}>{props.children}</ConversationContext>
   )
+}
+
+export function useOptionalConversationHistory() {
+  return useContext(ConversationContext)
 }
 
 export function useConversationHistory() {

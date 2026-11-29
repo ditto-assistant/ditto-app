@@ -1,4 +1,5 @@
 import {
+  type Accessor,
   createEffect,
   createMemo,
   createSignal,
@@ -18,10 +19,13 @@ import { queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
 import {
   ArrowLeft,
+  Check,
+  Copy,
   Download,
   ExternalLink,
   Eye,
   FileText,
+  Loader2,
   Pencil,
   WandSparkles,
 } from "lucide-solid"
@@ -30,7 +34,10 @@ import type {
   AgentArtifactAttachment,
   AgentArtifactReadResult,
 } from "@/api/agentArtifacts"
-import { readAgentArtifact } from "@/api/agentArtifacts"
+import {
+  fetchAgentArtifactContent,
+  readAgentArtifact,
+} from "@/api/agentArtifacts"
 import { useArtifactFileDownload } from "@/hooks/useArtifactFileDownload"
 import { downloadBlob } from "@/lib/artifactDownloads"
 import type { ShareVisibility } from "@/api/artifactShares"
@@ -41,6 +48,7 @@ import {
   type ArtifactDetailsData,
   ArtifactDetailsDialog,
 } from "@/components/artifacts/ArtifactDetailsDialog"
+import ArtifactAudioPlayer from "@/components/artifacts/ArtifactAudioPlayer"
 import {
   type ArtifactImageURLLoader,
   type ArtifactImageURLResolver,
@@ -70,6 +78,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { Popover, PopoverContent, PopoverPortal } from "@/components/ui/popover"
+import { DittoHandleForm } from "@/components/DittoHandleForm"
+import { requiresPersonalShareHandle } from "@/components/artifacts/artifactShareScope"
 import { BrandIcon, type IconName } from "@/components/shell/Brand"
 import DocumentWorkspace from "@/components/files/DocumentWorkspace"
 import { fileKind } from "@/components/files/FileDirectoryControls"
@@ -88,7 +99,8 @@ import {
   useUnpublishAgentArtifactShare,
   useUpdateAgentArtifactContent,
 } from "@/hooks/useAgentArtifacts"
-import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
+import { useUser } from "@/hooks/useUser"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { useAuth } from "@/hooks/useAuth"
 import {
@@ -122,8 +134,10 @@ import { parseCsv } from "@/lib/csvUtils"
 import { parseDittoLink } from "@/lib/ditto-links"
 import { formatTimestamp } from "@/lib/time"
 import { containFocusedDocument } from "@/lib/focusedDocument"
-import { sendErrorFeedback, toUserFacingError } from "@/lib/errors"
-import { hasErrorStatus } from "@/types/errors"
+import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
+import { useDialogOverlayMount } from "@/lib/overlayMount"
+import { notifyError, sendErrorFeedback, toUserFacingError } from "@/lib/errors"
+import { getErrorCode, hasErrorStatus } from "@/types/errors"
 import {
   previewDownloadName,
   previewStatusLabel,
@@ -236,7 +250,22 @@ export default function FilePreview(props: {
     createSignal(0)
 
   const { sessions } = useThreads()
+  const activeGraph = useActiveGraphState()
   const activeKgID = useActiveGraphKgID()
+  const [serverAudioCanDownload, setServerAudioCanDownload] = createSignal<
+    boolean | null
+  >(null)
+  createEffect(
+    () => [props.target.agentId, props.target.artifactId, activeKgID()],
+    () => {
+      setServerAudioCanDownload(null)
+    }
+  )
+  const canDownloadAudio = createMemo(() => {
+    const serverVerdict = serverAudioCanDownload()
+    if (serverVerdict !== null) return serverVerdict
+    return activeGraph().canAdminister === true
+  })
   const { user: authUser } = useAuth()
   const initialPrincipalScope = JSON.stringify([authUser()?.uid, activeKgID()])
   const { viewMemory } = useMemoryViewer()
@@ -301,6 +330,24 @@ export default function FilePreview(props: {
           current.fileType.toLowerCase()
         ))
     )
+  })
+  const loadPdfFallback = createMemo(() => {
+    if (!isDesktopApp() || displayKind() !== "pdf") return
+    const file = artifact()
+    const kg = activeKgID()
+    const uid = authUser()?.uid
+    if (!file || kg === undefined || !uid) return
+
+    return async (signal: AbortSignal) => {
+      if (authUser()?.uid !== uid || activeKgID() !== kg)
+        throw new DOMException("The file workspace changed", "AbortError")
+      const response = await fetchAgentArtifactContent(
+        file.agentId || "main",
+        file.id,
+        { kg, signal }
+      )
+      return response.blob()
+    }
   })
   const canShowSource = createMemo(
     () => ["html", "markdown", "csv"].includes(displayKind()) || isPlainText()
@@ -586,6 +633,30 @@ export default function FilePreview(props: {
   const [actionsOpen, setActionsOpen] = createSignal(false)
   let actionsTrigger: HTMLButtonElement | undefined
   let actionsDrawer: HTMLDivElement | undefined
+  let shareTrigger: HTMLButtonElement | undefined
+  let sharePointerWasOpen: boolean | undefined
+  const [shareAnchor, setShareAnchor] = createSignal<HTMLElement>()
+  const resolveShareAnchor = (): HTMLElement | undefined => {
+    if (
+      shareTrigger &&
+      shareTrigger.isConnected &&
+      shareTrigger.getBoundingClientRect().width > 0
+    ) {
+      return shareTrigger
+    }
+    if (actionsTrigger && actionsTrigger.isConnected) return actionsTrigger
+    return undefined
+  }
+  const openShare = (preferredAnchor?: HTMLElement): void => {
+    setShareAnchor(
+      preferredAnchor &&
+        preferredAnchor.isConnected &&
+        preferredAnchor.getBoundingClientRect().width > 0
+        ? preferredAnchor
+        : resolveShareAnchor()
+    )
+    setShareOpen(true)
+  }
   const actionsDrawerId = `preview-actions-${createUniqueId()}`
   let actionsPointerWasOpen: boolean | undefined
   const closeActions = (returnFocus = false): void => {
@@ -1508,7 +1579,28 @@ export default function FilePreview(props: {
             <button
               type="button"
               class="preview-ribbon-action preview-share"
-              onClick={() => setShareOpen(true)}
+              ref={(element) => {
+                shareTrigger = element
+              }}
+              aria-haspopup="dialog"
+              aria-expanded={shareOpen() ? "true" : "false"}
+              onPointerDown={(event) => {
+                sharePointerWasOpen =
+                  event.button === 0 ? shareOpen() : undefined
+              }}
+              onPointerCancel={() => {
+                sharePointerWasOpen = undefined
+              }}
+              onClick={() => {
+                const wasOpen = sharePointerWasOpen ?? shareOpen()
+                sharePointerWasOpen = undefined
+                if (wasOpen) {
+                  setShareOpen(false)
+                  return
+                }
+                setActionsOpen(false)
+                openShare(shareTrigger)
+              }}
             >
               <BrandIcon name="share" />
               <span>
@@ -1538,19 +1630,21 @@ export default function FilePreview(props: {
                   </span>
                 </button>
               </Show>
-              <button
-                type="button"
-                class="preview-ribbon-action preview-download"
-                aria-label={t(msg("Download"))}
-                title={t(msg("Download"))}
-                onClick={() => void download()}
-                disabled={fileDownload.downloading(artifact()?.id ?? "")}
-              >
-                <BrandIcon name="down" />
-                <span>
-                  <T>Download</T>
-                </span>
-              </button>
+              <Show when={displayKind() !== "audio" || canDownloadAudio()}>
+                <button
+                  type="button"
+                  class="preview-ribbon-action preview-download"
+                  aria-label={t(msg("Download"))}
+                  title={t(msg("Download"))}
+                  onClick={() => void download()}
+                  disabled={fileDownload.downloading(artifact()?.id ?? "")}
+                >
+                  <BrandIcon name="down" />
+                  <span>
+                    <T>Download</T>
+                  </span>
+                </button>
+              </Show>
             </Show>
           </div>
           <Show when={!isDesktop()}>
@@ -1691,7 +1785,7 @@ export default function FilePreview(props: {
             <DrawerAction
               icon="share"
               label="Share"
-              onSelect={() => setShareOpen(true)}
+              onSelect={() => openShare()}
             />
             <Show when={sourceMessageID()}>
               {(pairID) => (
@@ -1735,13 +1829,21 @@ export default function FilePreview(props: {
                 />
               )}
             </Show>
-            <DrawerAction
-              icon={<Download size={16} aria-hidden="true" />}
-              label="Download"
-              disabled={fileDownload.downloading(artifact()?.id ?? "")}
-              onSelect={() => void download()}
-            />
-            <Show when={!isDesktopApp() && openURL()}>
+            <Show when={displayKind() !== "audio" || canDownloadAudio()}>
+              <DrawerAction
+                icon={<Download size={16} aria-hidden="true" />}
+                label="Download"
+                disabled={fileDownload.downloading(artifact()?.id ?? "")}
+                onSelect={() => void download()}
+              />
+            </Show>
+            <Show
+              when={
+                !isDesktopApp() &&
+                (displayKind() !== "audio" || canDownloadAudio()) &&
+                openURL()
+              }
+            >
               {(url) => (
                 <DrawerAction
                   icon={<ExternalLink size={16} aria-hidden="true" />}
@@ -1902,6 +2004,22 @@ export default function FilePreview(props: {
                   <T>This file's content isn't available</T>
                 </Show>
               </p>
+              {/* The reason comes from the classifier (code/status), never
+                  from error text: a missing or broken-link file says so
+                  instead of a bare "could not be opened" (backend#4607).
+                  A reason whose fix is a user action (sign in, request
+                  access) points at a button this pane does not have, so it
+                  is left out; one with no action, or one offered for
+                  feedback, is shown. */}
+              <Show
+                when={
+                  !artifact() &&
+                  (readFailure()?.reportable || !readFailure()?.action) &&
+                  readFailure()?.message
+                }
+              >
+                {(reason) => <p>{reason()}</p>}
+              </Show>
               <Show when={readFailure()?.reportable}>
                 <button
                   type="button"
@@ -1986,8 +2104,15 @@ export default function FilePreview(props: {
                 attachment={attachment()}
                 content={draft()}
                 displayKind={displayKind()}
+                loadPdfFallback={loadPdfFallback()}
                 plainText={isPlainText()}
                 docxEnabled={docxEnabled()}
+                kg={activeKgID()}
+                kgReady={activeKgID() !== undefined}
+                canDownloadAudio={canDownloadAudio()}
+                onAudioCanDownloadChange={setServerAudioCanDownload}
+                downloadingAudio={fileDownload.downloading(file().id)}
+                onDownloadAudio={() => void download()}
                 onDownload={download}
                 downloading={fileDownload.downloading(file().id)}
                 onBack={props.onBack}
@@ -2047,7 +2172,13 @@ export default function FilePreview(props: {
 
       <Show when={shareOpen() && artifact()}>
         {(file) => (
-          <FileShare artifact={file()} onClose={() => setShareOpen(false)} />
+          <FileShare
+            artifact={file()}
+            anchor={shareAnchor}
+            triggerRef={() => shareTrigger}
+            onUpdateAnchor={() => setShareAnchor(resolveShareAnchor())}
+            onClose={() => setShareOpen(false)}
+          />
         )}
       </Show>
 
@@ -2119,8 +2250,15 @@ function ArtifactPreview(props: {
   attachment?: AgentArtifactAttachment
   content: string
   displayKind: ReturnType<typeof artifactDisplayKind> | "markdown"
+  loadPdfFallback?: (signal: AbortSignal) => Promise<Blob>
   plainText: boolean
   docxEnabled: boolean
+  kg?: string
+  kgReady?: boolean
+  canDownloadAudio?: boolean
+  onAudioCanDownloadChange?: (canDownload: boolean | null) => void
+  downloadingAudio?: boolean
+  onDownloadAudio?: () => void
   onDownload: () => Promise<void>
   downloading: boolean
   onBack?: () => void
@@ -2294,14 +2432,27 @@ function ArtifactPreview(props: {
           />
         </div>
       </Match>
-      <Match when={props.displayKind === "audio" && !!openURL()}>
-        <div class="audio-preview">
-          <BrandIcon name="audio" />
-          <strong>
-            {props.artifact.title || props.artifact.originalFilename}
-          </strong>
-          <audio controls preload="metadata" src={openURL()} />
-        </div>
+      <Match when={props.displayKind === "audio"}>
+        <ArtifactAudioPlayer
+          agentId={props.artifact.agentId}
+          artifactId={props.artifact.id}
+          kg={props.kg}
+          kgReady={props.kgReady}
+          filename={
+            props.attachment?.filename ||
+            props.artifact.originalFilename ||
+            props.artifact.title ||
+            props.artifact.path ||
+            "Audio"
+          }
+          contentType={
+            props.attachment?.contentType || props.artifact.contentType
+          }
+          canDownload={props.canDownloadAudio}
+          onCanDownloadChange={props.onAudioCanDownloadChange}
+          downloading={props.downloadingAudio}
+          onDownload={props.onDownloadAudio}
+        />
       </Match>
       <Match when={props.displayKind === "document" && props.docxEnabled}>
         <Loading
@@ -2322,7 +2473,11 @@ function ArtifactPreview(props: {
           <FallbackFileAction />
         </div>
       </Match>
-      <Match when={props.displayKind === "pdf" && !!openURL()}>
+      <Match
+        when={
+          props.displayKind === "pdf" && (openURL() || props.loadPdfFallback)
+        }
+      >
         {/* pdf.js rasterisation rather than an <iframe>: mobile Safari and
             Android WebView refuse to render PDFs inline in a frame. */}
         <Loading
@@ -2335,6 +2490,9 @@ function ArtifactPreview(props: {
           <PdfPreview
             url={openURL()}
             filename={props.artifact.title || props.artifact.path}
+            loadFallback={props.loadPdfFallback}
+            onDownload={props.onDownload}
+            downloading={props.downloading}
             class="pdf-preview"
           />
         </Loading>
@@ -2346,9 +2504,54 @@ function ArtifactPreview(props: {
   )
 }
 
-function FileShare(props: { artifact: AgentArtifact; onClose: () => void }) {
+function FileShare(props: {
+  artifact: AgentArtifact
+  anchor: Accessor<HTMLElement | undefined>
+  triggerRef?: () => HTMLElement | undefined
+  onUpdateAnchor: () => void
+  onClose: () => void
+}) {
+  const t = useT()
+  const dialogMount = useDialogOverlayMount()
+  const activeGraph = useActiveGraphState()
+  const userQuery = useUser()
   const [specificOpen, setSpecificOpen] = createSignal(false)
   const [specificShareId, setSpecificShareId] = createSignal("")
+  const [pendingHandleVisibility, setPendingHandleVisibility] =
+    createSignal<ShareVisibility | null>(null)
+  const [pendingVisibility, setPendingVisibility] = createSignal<
+    "private" | ShareVisibility | null
+  >(null)
+  const [shareError, setShareError] = createSignal("")
+  const [copiedLink, setCopiedLink] = createSignal(false)
+  let copiedTimer: number | undefined
+  let disposed = false
+
+  onCleanup(() => {
+    disposed = true
+    if (copiedTimer !== undefined) window.clearTimeout(copiedTimer)
+  })
+
+  // Switching the preview to another artifact must never reuse the previous
+  // artifact's specific-share state, pending handle prompt, or errors.
+  createEffect(
+    () => [props.artifact.agentId, props.artifact.id] as const,
+    () => {
+      setSpecificOpen(false)
+      setSpecificShareId("")
+      setPendingHandleVisibility(null)
+      setPendingVisibility(null)
+      setShareError("")
+      setCopiedLink(false)
+    }
+  )
+
+  onSettled(() => {
+    const handleResize = () => props.onUpdateAnchor()
+    window.addEventListener("resize", handleResize)
+    return () => window.removeEventListener("resize", handleResize)
+  })
+
   const shareQuery = useAgentArtifactShare(
     () => props.artifact.agentId,
     () => props.artifact.id
@@ -2356,136 +2559,370 @@ function FileShare(props: { artifact: AgentArtifact; onClose: () => void }) {
   const publish = usePublishAgentArtifactShare()
   const unpublish = useUnpublishAgentArtifactShare()
   const share = createMemo(() => queryData(shareQuery))
-  const currentVisibility = createMemo(() =>
-    !share()?.published ? "private" : share()?.visibility || "public"
-  )
+  const currentVisibility = createMemo<"private" | ShareVisibility>(() => {
+    if (!share()?.published) return "private"
+    const vis = share()?.visibility
+    if (vis === "friends" || vis === "shared" || vis === "public") return vis
+    return "public"
+  })
+  const currentHandle = createMemo(() => {
+    const profile = queryData(userQuery)
+    return (
+      profile?.handle?.trim() ||
+      profile?.username?.trim() ||
+      share()?.username?.trim() ||
+      share()?.handle?.trim() ||
+      ""
+    )
+  })
+  const isCompanyOrDittoShare = createMemo(() => {
+    const ownerType = share()?.ownerType
+    if (ownerType === "company" || ownerType === "ditto") return true
+    return Boolean(activeGraph().companyID)
+  })
+  const shareOptions = createMemo(() => {
+    const options: Array<{
+      id: "private" | ShareVisibility
+      label: string
+      detail: string
+    }> = [
+      {
+        id: "private",
+        label: t(msg("Private")),
+        detail: t(msg("Only you")),
+      },
+      {
+        id: "shared",
+        label: t(msg("Specific people")),
+        detail: t(msg("Choose Ditto friends")),
+      },
+    ]
+    if (!isCompanyOrDittoShare()) {
+      options.push({
+        id: "friends",
+        label: t(msg("Friends")),
+        detail: t(msg("Your Ditto friends")),
+      })
+    }
+    options.push({
+      id: "public",
+      label: t(msg("Public")),
+      detail: t(msg("Anyone with the link")),
+    })
+    return options
+  })
+  const busy = () =>
+    pendingVisibility() !== null || publish.isPending || unpublish.isPending
+  const popoverMount = () => dialogMount ?? getInteractiveOverlayRoot()
+  const popoverLabel = () => {
+    if (pendingHandleVisibility() !== null) {
+      return t(msg("Claim your Ditto handle"))
+    }
+    if (specificOpen()) return t(msg("Share with specific friends"))
+    return t(msg("Share file"))
+  }
+
+  const isHandleRequiredError = (error: unknown): boolean =>
+    getErrorCode(error) === "handle_required"
+
+  const copyShareLink = async (url: string): Promise<void> => {
+    if (await copyTextToClipboard(url)) {
+      setCopiedLink(true)
+      if (copiedTimer !== undefined) window.clearTimeout(copiedTimer)
+      copiedTimer = window.setTimeout(() => setCopiedLink(false), 2000)
+      toast.success(t(msg("Share link copied")))
+      return
+    }
+    toast.error(t(msg("Could not copy share link")))
+  }
 
   const setVisibility = async (
-    visibility: "private" | ShareVisibility
+    visibility: "private" | ShareVisibility,
+    options?: { skipHandleCheck?: boolean }
   ): Promise<void> => {
+    if (pendingVisibility() !== null) return
+    setShareError("")
     const input = {
       agentId: props.artifact.agentId,
       artifactId: props.artifact.id,
     }
+    const stillCurrent = () =>
+      !disposed &&
+      props.artifact.agentId === input.agentId &&
+      props.artifact.id === input.artifactId
     if (visibility === "private") {
-      if (share()?.published) unpublish.mutate(input)
+      if (!share()?.published) return
+      setPendingVisibility("private")
+      try {
+        await unpublish.mutate(input)
+        if (!stillCurrent()) return
+        setSpecificOpen(false)
+      } catch (error) {
+        if (!stillCurrent()) return
+        const userError = toUserFacingError(error, t)
+        setShareError(userError.message || userError.title)
+        notifyError(error, t, {
+          operation: t(msg("Couldn't update sharing")),
+          where: "Files › Share",
+        })
+      } finally {
+        if (stillCurrent()) setPendingVisibility(null)
+      }
       return
     }
-    if (visibility === "shared") {
+
+    if (
+      visibility === "shared" &&
+      currentVisibility() === "shared" &&
+      share()?.shareId
+    ) {
+      setSpecificShareId(share()?.shareId || "")
+      setSpecificOpen(true)
+      return
+    }
+
+    if (
+      !options?.skipHandleCheck &&
+      !isCompanyOrDittoShare() &&
+      queryData(userQuery) !== undefined &&
+      requiresPersonalShareHandle(activeGraph(), currentHandle())
+    ) {
+      setPendingHandleVisibility(visibility)
+      return
+    }
+
+    setPendingVisibility(visibility)
+    try {
       const result = await publish.mutate({ ...input, visibility })
-      if (result.shareId) {
+      if (!stillCurrent()) return
+      setPendingHandleVisibility(null)
+      if (visibility === "shared" && result.shareId) {
         setSpecificShareId(result.shareId)
         setSpecificOpen(true)
       }
-      return
+    } catch (error) {
+      if (!stillCurrent()) return
+      if (isHandleRequiredError(error)) {
+        setPendingHandleVisibility(visibility)
+        return
+      }
+      const userError = toUserFacingError(error, t)
+      setShareError(userError.message || userError.title)
+      notifyError(error, t, {
+        operation: t(msg("Couldn't update sharing")),
+        where: "Files › Share",
+      })
+    } finally {
+      if (stillCurrent()) setPendingVisibility(null)
     }
-    publish.mutate({ ...input, visibility })
   }
 
   return (
-    <Show
-      when={!specificOpen()}
-      fallback={
-        <SpecificFriendsShare
-          shareId={specificShareId() || share()?.shareId || ""}
-          onBack={() => setSpecificOpen(false)}
-          onClose={props.onClose}
-        />
-      }
+    <Popover
+      modal={false}
+      open
+      fitViewport
+      gutter={8}
+      placement="bottom-end"
+      anchorRef={props.anchor}
+      onOpenChange={(open) => {
+        if (!open) props.onClose()
+      }}
     >
-      <Dialog
-        open
-        onOpenChange={(open) => {
-          if (!open) props.onClose()
-        }}
-      >
-        <DialogContent
-          hideCloseButton
-          class="share-sheet"
-          aria-label="Share file"
+      <PopoverPortal mount={popoverMount()}>
+        <PopoverContent
+          class="share-popover floating-menu portal-scope"
+          aria-label={popoverLabel()}
+          onPointerDownOutside={(event) => {
+            const target = event.target as Node | null
+            if (target && props.triggerRef?.()?.contains(target)) {
+              event.preventDefault()
+            }
+          }}
         >
-          <header>
-            <strong>Share</strong>
-            <button type="button" onClick={props.onClose}>
-              Done
-            </button>
-          </header>
-          <p>General access</p>
-          <div class="share-options">
-            <For
-              each={[
-                {
-                  id: "private" as const,
-                  label: "Private",
-                  detail: "Only you",
-                },
-                {
-                  id: "shared" as const,
-                  label: "Specific people",
-                  detail: "Choose Ditto friends",
-                },
-                {
-                  id: "friends" as const,
-                  label: "Friends",
-                  detail: "Your Ditto friends",
-                },
-                {
-                  id: "public" as const,
-                  label: "Public",
-                  detail: "Anyone with the link",
-                },
-              ]}
-            >
-              {(option) => (
+          <Switch
+            fallback={
+              <>
+                <header>
+                  <strong>
+                    <T>Share</T>
+                  </strong>
+                  <button type="button" onClick={props.onClose}>
+                    <T>Done</T>
+                  </button>
+                </header>
+                <p class="share-popover-label">
+                  <T>General access</T>
+                </p>
+                <Show when={shareQuery.isError}>
+                  <div class="share-popover-error" role="alert">
+                    <span>
+                      <T>Couldn't load sharing status.</T>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void shareQuery.refetch()}
+                    >
+                      <T>Retry</T>
+                    </button>
+                  </div>
+                </Show>
+                <Show when={shareError()}>
+                  {(message) => (
+                    <div class="share-popover-error" role="alert">
+                      <span>{message()}</span>
+                    </div>
+                  )}
+                </Show>
+                <div class="share-options">
+                  <For each={shareOptions()}>
+                    {(option) => {
+                      const isActive = () => currentVisibility() === option.id
+                      const isPending = () => pendingVisibility() === option.id
+                      return (
+                        <button
+                          type="button"
+                          aria-pressed={isActive() ? "true" : "false"}
+                          class={{
+                            "is-active": isActive(),
+                            "is-pending": isPending(),
+                          }}
+                          disabled={shareQuery.isPending || busy()}
+                          onClick={() => void setVisibility(option.id)}
+                        >
+                          <span class="person-copy">
+                            <strong>{option.label}</strong>
+                            <small>{option.detail}</small>
+                          </span>
+                          <Show
+                            when={isPending()}
+                            fallback={
+                              <Show when={isActive()}>
+                                <BrandIcon name="check" />
+                              </Show>
+                            }
+                          >
+                            <Loader2
+                              size={16}
+                              class="animate-spin"
+                              aria-hidden="true"
+                            />
+                          </Show>
+                        </button>
+                      )
+                    }}
+                  </For>
+                </div>
+                <Show when={share()?.publicCopyNotice}>
+                  {(notice) => <p class="share-popover-note">{notice()}</p>}
+                </Show>
+                <Show when={share()?.publicUrl}>
+                  {(url) => (
+                    <ShareLinkBar
+                      url={url()}
+                      copied={copiedLink()}
+                      onCopy={(nextUrl) => void copyShareLink(nextUrl)}
+                    />
+                  )}
+                </Show>
+              </>
+            }
+          >
+            <Match when={pendingHandleVisibility() !== null}>
+              <header>
                 <button
                   type="button"
-                  aria-pressed={
-                    currentVisibility() === option.id ? "true" : "false"
-                  }
-                  class={{
-                    "is-active": currentVisibility() === option.id,
-                  }}
-                  disabled={
-                    shareQuery.isPending ||
-                    publish.isPending ||
-                    unpublish.isPending
-                  }
-                  onClick={() => void setVisibility(option.id)}
+                  onClick={() => setPendingHandleVisibility(null)}
                 >
-                  <span class="person-copy">
-                    <strong>{option.label}</strong>
-                    <small>{option.detail}</small>
-                  </span>
-                  <Show when={currentVisibility() === option.id}>
-                    <BrandIcon name="check" />
-                  </Show>
+                  <T>Back</T>
                 </button>
-              )}
-            </For>
-          </div>
-          <Show when={share()?.publicUrl}>
-            {(url) => (
-              <a
-                class="share-link"
-                href={url()}
-                target="_blank"
-                rel="noreferrer"
-              >
-                Open share link
-              </a>
-            )}
-          </Show>
-        </DialogContent>
-      </Dialog>
-    </Show>
+                <strong>
+                  <T>Claim your Ditto handle</T>
+                </strong>
+                <button type="button" onClick={props.onClose}>
+                  <T>Done</T>
+                </button>
+              </header>
+              <p class="share-popover-note">
+                <T>
+                  Pick a handle to share this file. Your share links use it.
+                </T>
+              </p>
+              <DittoHandleForm
+                initialHandle={currentHandle()}
+                submitLabel={t(msg("Claim and share"))}
+                onSaved={async () => {
+                  const next = pendingHandleVisibility()
+                  setPendingHandleVisibility(null)
+                  if (next) {
+                    await setVisibility(next, { skipHandleCheck: true })
+                  }
+                }}
+              />
+            </Match>
+            <Match
+              when={
+                specificOpen() &&
+                !!share()?.shareId &&
+                specificShareId() === share()?.shareId
+              }
+            >
+              <SpecificFriendsShare
+                shareId={share()?.shareId || ""}
+                publicUrl={share()?.publicUrl || ""}
+                onCopyLink={(url) => void copyShareLink(url)}
+                copiedLink={copiedLink()}
+                onBack={() => setSpecificOpen(false)}
+                onClose={props.onClose}
+              />
+            </Match>
+          </Switch>
+        </PopoverContent>
+      </PopoverPortal>
+    </Popover>
+  )
+}
+
+function ShareLinkBar(props: {
+  url: string
+  copied?: boolean
+  onCopy: (url: string) => void
+}) {
+  const t = useT()
+  return (
+    <div class="share-link-bar">
+      <button
+        type="button"
+        class="share-link-copy"
+        onClick={() => props.onCopy(props.url)}
+      >
+        <Show
+          when={props.copied}
+          fallback={<Copy size={14} aria-hidden="true" />}
+        >
+          <Check size={14} aria-hidden="true" />
+        </Show>
+        <span>{props.copied ? t(msg("Copied")) : t(msg("Copy link"))}</span>
+      </button>
+      <a class="share-link" href={props.url} target="_blank" rel="noreferrer">
+        <ExternalLink size={14} aria-hidden="true" />
+        <span>
+          <T>Open</T>
+        </span>
+      </a>
+    </div>
   )
 }
 
 function SpecificFriendsShare(props: {
   shareId: string
+  publicUrl?: string
+  copiedLink?: boolean
+  onCopyLink?: (url: string) => void
   onBack: () => void
   onClose: () => void
 }) {
+  const t = useT()
   const friendsQuery = useFriends()
   const grantsQuery = useShareAccessList(
     () => props.shareId,
@@ -2501,6 +2938,7 @@ function SpecificFriendsShare(props: {
   const busy = () => grantAccess.isPending || revokeAccess.isPending
 
   const toggleFriend = (uid: string, username: string): void => {
+    if (!props.shareId) return
     const grant = grantForUid(uid)
     if (grant) {
       revokeAccess.mutate({ shareId: props.shareId, accessId: grant.id })
@@ -2510,76 +2948,91 @@ function SpecificFriendsShare(props: {
   }
 
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) props.onClose()
-      }}
-    >
-      <DialogContent
-        hideCloseButton
-        class="share-sheet"
-        aria-label="Share with specific friends"
-      >
-        <header>
-          <button type="button" onClick={props.onBack}>
-            Back
+    <>
+      <header>
+        <button type="button" onClick={props.onBack}>
+          <T>Back</T>
+        </button>
+        <strong>
+          <T>Specific people</T>
+        </strong>
+        <button type="button" onClick={props.onClose}>
+          <T>Done</T>
+        </button>
+      </header>
+      <p class="share-popover-note">
+        <T>Only the friends you select can open this file.</T>
+      </p>
+      <Show when={friendsQuery.isError || grantsQuery.isError}>
+        <div class="share-popover-error" role="alert">
+          <span>
+            <T>Couldn't load friends.</T>
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              void friendsQuery.refetch?.()
+              void grantsQuery.refetch?.()
+            }}
+          >
+            <T>Retry</T>
           </button>
-          <strong>Specific people</strong>
-          <button type="button" onClick={props.onClose}>
-            Done
-          </button>
-        </header>
-        <p>Only the friends you select can open this file.</p>
-        <div class="share-options" aria-label="Ditto friends">
-          <Switch>
-            <Match when={friendsQuery.isPending || grantsQuery.isPending}>
-              <div class="directory-state" role="status">
-                Loading friends…
-              </div>
-            </Match>
-            <Match when={friends().length === 0}>
-              <div class="directory-state">
-                Add friends in Ditto before sharing with specific people.
-              </div>
-            </Match>
-            <Match when={friends().length > 0}>
-              <For each={friends()}>
-                {(friendship) => {
-                  const counterpart = () => friendshipCounterpart(friendship)
-                  return (
-                    <Show when={counterpart()}>
-                      {(friend) => (
-                        <label class="share-person">
-                          <span class="person-copy">
-                            <strong>{friendDisplayName(friend())}</strong>
-                            <small>
-                              {friend().username
-                                ? `@${friend().username}`
-                                : "Username required to share"}
-                            </small>
-                          </span>
-                          <input
-                            type="checkbox"
-                            checked={!!grantForUid(friend().uid)}
-                            disabled={busy() || !friend().username}
-                            onChange={() =>
-                              toggleFriend(
-                                friend().uid,
-                                friend().username ?? ""
-                              )
-                            }
-                          />
-                        </label>
-                      )}
-                    </Show>
-                  )
-                }}
-              </For>
-            </Match>
-          </Switch>
         </div>
-      </DialogContent>
-    </Dialog>
+      </Show>
+      <div class="share-options" aria-label={t(msg("Ditto friends"))}>
+        <Switch>
+          <Match when={friendsQuery.isPending || grantsQuery.isPending}>
+            <div class="directory-state" role="status">
+              <T>Loading friends…</T>
+            </div>
+          </Match>
+          <Match when={friends().length === 0}>
+            <div class="directory-state">
+              <T>Add friends in Ditto before sharing with specific people.</T>
+            </div>
+          </Match>
+          <Match when={friends().length > 0}>
+            <For each={friends()}>
+              {(friendship) => {
+                const counterpart = () => friendshipCounterpart(friendship)
+                return (
+                  <Show when={counterpart()}>
+                    {(friend) => (
+                      <label class="share-person">
+                        <span class="person-copy">
+                          <strong>{friendDisplayName(friend())}</strong>
+                          <small>
+                            {friend().username
+                              ? `@${friend().username}`
+                              : t(msg("Username required to share"))}
+                          </small>
+                        </span>
+                        <input
+                          type="checkbox"
+                          checked={!!grantForUid(friend().uid)}
+                          disabled={busy() || !friend().username}
+                          onChange={() =>
+                            toggleFriend(friend().uid, friend().username ?? "")
+                          }
+                        />
+                      </label>
+                    )}
+                  </Show>
+                )
+              }}
+            </For>
+          </Match>
+        </Switch>
+      </div>
+      <Show when={props.publicUrl}>
+        {(url) => (
+          <ShareLinkBar
+            url={url()}
+            copied={props.copiedLink}
+            onCopy={(nextUrl) => props.onCopyLink?.(nextUrl)}
+          />
+        )}
+      </Show>
+    </>
   )
 }

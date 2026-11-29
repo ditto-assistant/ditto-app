@@ -551,7 +551,7 @@ export function finalizedEventScope(
   return { graphID, sessionId }
 }
 
-function eventGraphID(event: ChatSocketEvent): string {
+export function eventGraphID(event: ChatSocketEvent): string {
   if (event.graphID) return event.graphID
   for (const container of [event.data, event.metadata]) {
     if (!container || typeof container !== "object" || Array.isArray(container))
@@ -690,8 +690,9 @@ export function promptStatusThreadWaiting(event: ChatSocketEvent): {
 const STREAM_EVENT_TYPES: ReadonlySet<string> = new Set([
   "stream.start",
   "chat.content",
+  "chat.emote",
+  "chat.progress",
   "chat.usage",
-  "chat.compaction",
   "seed.memories",
   "reasoning.content",
   "reasoning.complete",
@@ -735,6 +736,7 @@ export interface StreamEventIdentity {
     | "approval_outcome"
     | "workflow_authoring"
     | "system_notification"
+    | "background_task"
   streamID?: string
   turnID?: string
   sourceContext?: string
@@ -779,7 +781,8 @@ export type StreamEventPlan =
         | "artifact-present"
         | "prompt-moderation"
         | "model-routing"
-        | "compaction"
+        | "chat-emote"
+        | "chat-progress"
       data: unknown
     } & StreamIdentityPlan)
   | ({
@@ -843,7 +846,7 @@ function sessionIDFromPayload(event: ChatSocketEvent): string {
   return ""
 }
 
-function streamSessionIDForEvent(event: ChatSocketEvent): string {
+export function streamSessionIDForEvent(event: ChatSocketEvent): string {
   const parsed = event.topic ? parseThreadTopic(event.topic) : null
   if (parsed) return parsed.threadID || MAIN_SESSION_ID
   return event.threadID || sessionIDFromPayload(event) || event.agentID || ""
@@ -979,13 +982,32 @@ export function streamErrorDisplayMessage(event: ChatSocketEvent): string {
   // it identifies the same errors, and a hostname substring test trips
   // CodeQL's js/incomplete-url-substring-sanitization rule.
   if (
+    event.code === "provider_authentication_failed" ||
     /\b401\b|invalid[_ ]api[_ ]key|invalid_api_key|unauthorized/.test(
       normalizedError
     )
   ) {
     const provider = normalizedError.includes("openrouter")
       ? "OpenRouter"
-      : "The selected AI provider"
+      : /\bgm\b|saygm/.test(normalizedError)
+        ? "GM"
+        : normalizedError.includes("chutes")
+          ? "Chutes"
+          : normalizedError.includes("google ai") ||
+              normalizedError.includes("google-ai") ||
+              normalizedError.includes("generativelanguage") ||
+              normalizedError.includes("gemini")
+            ? "Google AI"
+            : normalizedError.includes("openai")
+              ? "OpenAI"
+              : normalizedError.includes("claude") ||
+                  normalizedError.includes("anthropic")
+                ? "Claude"
+                : normalizedError.includes("engy")
+                  ? "Engy"
+                  : /\binstant\b/.test(normalizedError)
+                    ? "Instant"
+                    : "The selected AI provider"
     return `**${provider} rejected the API key.** Your message is saved. Review the provider key in Settings → Models or choose another model before retrying.`
   }
   const isGoogleAIError =
@@ -1091,27 +1113,29 @@ export function planStreamEvent(
       : { kind: "ignore" }
   }
   const dataPhase =
-    event.type === "chat.compaction"
-      ? "compaction"
-      : event.type === "seed.memories"
-        ? "seed-memories"
-        : event.type === "tool.call.progress"
-          ? "tool-call-progress"
-          : event.type === "tool.call.completed"
-            ? "tool-call-completed"
-            : event.type === "tool.result"
-              ? "tool-result"
-              : event.type === "image.partial"
-                ? "image-partial"
-                : event.type === "image.completed"
-                  ? "image-completed"
-                  : event.type === "artifact.present"
-                    ? "artifact-present"
-                    : event.type === "prompt.moderation"
-                      ? "prompt-moderation"
-                      : event.type === "model.routing"
-                        ? "model-routing"
-                        : null
+    event.type === "seed.memories"
+      ? "seed-memories"
+      : event.type === "tool.call.progress"
+        ? "tool-call-progress"
+        : event.type === "tool.call.completed"
+          ? "tool-call-completed"
+          : event.type === "tool.result"
+            ? "tool-result"
+            : event.type === "image.partial"
+              ? "image-partial"
+              : event.type === "image.completed"
+                ? "image-completed"
+                : event.type === "artifact.present"
+                  ? "artifact-present"
+                  : event.type === "prompt.moderation"
+                    ? "prompt-moderation"
+                    : event.type === "model.routing"
+                      ? "model-routing"
+                      : event.type === "chat.emote"
+                        ? "chat-emote"
+                        : event.type === "chat.progress"
+                          ? "chat-progress"
+                          : null
   if (dataPhase) {
     return {
       kind: "stream",

@@ -92,7 +92,7 @@ describe("canonical personally-owned Space Main simulator contract", () => {
     expect(first.status).toBe(200)
     expect(first.body).toMatchObject({ id, agentId: id, kgID: kg })
     expect(simulatorChatAgentsForGraph(kg)).toMatchObject([
-      { id, name: "Writing partner", mainThreadId: id, kind: "chat", kgId: kg },
+      { id, name: "Writing partner", mainThreadId: id, kind: "main", kgId: kg },
     ])
     handleMockAgentSettings(path(id), {
       method: "PATCH",

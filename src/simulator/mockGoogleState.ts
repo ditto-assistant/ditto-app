@@ -37,9 +37,7 @@ type SimulatorGoogleSettingsUpdate = Partial<
 const initialGoogleStatus = (): SimulatorGoogleStatus => ({
   isConnected: !isNewUserScenario(),
   gmailEnabled: false,
-  calendarEnabled:
-    typeof window !== "undefined" &&
-    new URLSearchParams(window.location.search).get("homeData") === "1",
+  calendarEnabled: false,
   docsEnabled: false,
   sheetsEnabled: false,
   driveEnabled: false,

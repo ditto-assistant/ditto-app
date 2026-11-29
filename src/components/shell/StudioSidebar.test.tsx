@@ -28,6 +28,14 @@ vi.mock("./BotSidebar", () => ({
     </nav>
   ),
 }))
+// The switcher's own directory states are covered in WorkspaceStrip.test.
+vi.mock("./WorkspaceStrip", () => ({
+  SidebarSpaceSwitcher: () => (
+    <button type="button" class="workspace-trigger">
+      Personal Space
+    </button>
+  ),
+}))
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { clearThreadTitlePending } from "@/hooks/useThreadTitlePending"
 import {
@@ -213,6 +221,17 @@ vi.mock("@/hooks/activeGraphParam", () => ({
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => undefined,
+  useActiveGraphState: () => () => ({
+    alias: "main",
+    kgID: "",
+    status: "main" as const,
+    label: "Personal Space",
+    canWrite: true,
+    canAdminister: true,
+    owned: true,
+    mode: "personal" as const,
+    ready: true,
+  }),
 }))
 vi.mock("@/hooks/useChatAgentDirectory", () => ({
   useChatAgentDirectory: () => ({
@@ -380,6 +399,15 @@ describe("Studio sidebar: the agents pane", () => {
     expect(within(pane).queryByRole("button", { name: "New chat" })).toBeNull()
 
     const head = pane.querySelector(".studio-panel-head")!
+    // The space heads its agents; the pane keeps its name for assistive tech.
+    expect(
+      within(head as HTMLElement).getByRole("button", {
+        name: "Personal Space",
+      })
+    ).toBeVisible()
+    expect(
+      within(head as HTMLElement).getByRole("heading", { name: "Agents" })
+    ).toHaveClass("sr-only")
     await fireEvent.click(
       within(head as HTMLElement).getByRole("button", { name: "Search" })
     )
@@ -557,6 +585,22 @@ describe("Studio sidebar: the agents pane", () => {
     ).toBeVisible()
     expect(
       within(menu).queryByRole("menuitem", { name: "MCP Inbox" })
+    ).toBeNull()
+  })
+  it("heads the agents with the space, but keeps the Friends title on Friends", () => {
+    render(() => <StudioSidebar />)
+    let head = document.querySelector<HTMLElement>(".studio-panel-head")!
+    expect(
+      within(head).getByRole("button", { name: "Personal Space" })
+    ).toBeVisible()
+    cleanup()
+
+    mocks.surface = "friends"
+    render(() => <StudioSidebar />)
+    head = document.querySelector<HTMLElement>(".studio-panel-head")!
+    expect(within(head).getByRole("heading", { name: "Friends" })).toBeVisible()
+    expect(
+      within(head).queryByRole("button", { name: "Personal Space" })
     ).toBeNull()
   })
   it("gives Library, Code and Settings the panel, with a way back to the agents or chat", async () => {
@@ -813,13 +857,17 @@ describe("Studio sidebar: the agents pane", () => {
       screen.getByRole("tablist", { name: "Settings sections" })
     ).toBeVisible()
   })
-  it("gives the phone drawer the same agents, launcher and footer", async () => {
+  it("gives the phone home the same agents and launcher, with search docked and no New chat", async () => {
     mocks.surface = "settings"
     render(() => <StudioSidebar mobile />)
     expect(
       screen.queryByRole("navigation", { name: "Primary navigation" })
     ).toBeNull()
-    expect(screen.getByRole("button", { name: "New chat" })).toBeVisible()
+    // Option A home: one list, no separate New chat command.
+    expect(screen.queryByRole("button", { name: "New chat" })).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Search agents and chats" })
+    ).toBeVisible()
     expect(
       screen.getByRole("button", { name: "Apps, code and tools" })
     ).toBeVisible()
@@ -827,7 +875,9 @@ describe("Studio sidebar: the agents pane", () => {
     await openMenu(screen.getByRole("button", { name: "Apps, code and tools" }))
     await choose(await screen.findByRole("menuitem", { name: "Connect apps" }))
     expect(mocks.openSettings).toHaveBeenCalledWith("apps")
-    expect(screen.getByRole("button", { name: "Exit settings" })).toBeVisible()
+    // No footer gear on home: Settings is in the account menu, and Settings
+    // itself leaves from its header.
+    expect(screen.queryByRole("button", { name: "Exit settings" })).toBeNull()
     expect(
       screen.queryByRole("tablist", { name: "Settings sections" })
     ).toBeNull()
@@ -903,28 +953,59 @@ describe("Studio sidebar: the agents pane", () => {
   })
 })
 
-describe("mobile pane Home row (DITTO-2665)", () => {
-  it("returns to Home from inside a chat and closes the pane", () => {
+describe("mobile pane omits deprecated Home row", () => {
+  it("does not render a standalone Home button in the mobile or desktop pane", () => {
     mocks.surface = "chat"
-    const onNavigate = vi.fn()
-    render(() => <StudioSidebar mobile onNavigate={onNavigate} />)
-    const home = screen.getByRole("button", { name: "Home" })
-    expect(home.getAttribute("aria-current")).toBeNull()
-    fireEvent.click(home)
-    expect(mocks.openChatDirectory).toHaveBeenCalledTimes(1)
-    expect(onNavigate).toHaveBeenCalledTimes(1)
-  })
-
-  it("marks itself current while Home is open", () => {
-    mocks.surface = "new-chat"
-    render(() => <StudioSidebar mobile />)
-    expect(
-      screen.getByRole("button", { name: "Home" }).getAttribute("aria-current")
-    ).toBe("page")
-  })
-
-  it("is not added to the desktop pane", () => {
+    const { unmount } = render(() => <StudioSidebar mobile />)
+    expect(screen.queryByRole("button", { name: "Home" })).toBeNull()
+    unmount()
     render(() => <StudioSidebar />)
     expect(screen.queryByRole("button", { name: "Home" })).toBeNull()
+  })
+
+  it("heads the phone home with the space and an Agents title, and opens search from the bottom dock", async () => {
+    mocks.surface = "chat"
+    render(() => <StudioSidebar mobile />)
+    expect(
+      screen.getByRole("heading", { name: "Agents", level: 1 })
+    ).toBeVisible()
+    expect(screen.getByRole("button", { name: "Personal Space" })).toBeVisible()
+    const dock = screen.getByRole("button", { name: "Search agents and chats" })
+    expect(dock).toHaveAttribute("aria-expanded", "false")
+    fireEvent.click(dock)
+    flush()
+    const sheet = await screen.findByRole("dialog", {
+      name: "Search agents and chats",
+    })
+    for (const chip of ["All", "Unread", "Agents", "Apps"])
+      expect(within(sheet).getByRole("button", { name: chip })).toBeVisible()
+    expect(within(sheet).getByRole("button", { name: "All" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    fireEvent.click(within(sheet).getByRole("button", { name: "Cancel" }))
+    flush()
+    expect(
+      screen.queryByRole("dialog", { name: "Search agents and chats" })
+    ).toBeNull()
+  })
+
+  it("shows the space switcher in the desktop Settings sidebar and collapsed rail", () => {
+    mocks.surface = "settings"
+    const { unmount } = render(() => <StudioSidebar />)
+    const pane = document.getElementById("desktop-context-pane")!
+    expect(
+      within(pane).getByRole("heading", { name: "Settings" })
+    ).toBeVisible()
+    expect(
+      within(pane).getByRole("button", { name: "Personal Space" })
+    ).toBeVisible()
+    unmount()
+
+    render(() => <StudioSidebar collapsed rail />)
+    const rail = screen.getByRole("navigation", { name: "Collapsed sidebar" })
+    expect(
+      within(rail).getByRole("button", { name: "Personal Space" })
+    ).toBeVisible()
   })
 })

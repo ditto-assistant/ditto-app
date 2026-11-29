@@ -7,17 +7,17 @@ import {
 } from "./viewRoutes"
 
 describe("ordinary chat launch", () => {
-  it.each(["/", "/?shell=v2", "/?snapshotTheme=light"])(
-    "accepts %s",
-    (path) => {
-      expect(isDefaultHomeLaunch(new URL(path, "https://app.test"))).toBe(true)
-    }
-  )
   it.each([
-    // /chat is the Main chat's own path (DITTO-1771), not a fresh draft.
+    "/",
+    "/?shell=v2",
+    "/?snapshotTheme=light",
     "/chat",
     "/chat/",
     "/chat?snapshotTheme=light",
+  ])("accepts %s", (path) => {
+    expect(isDefaultHomeLaunch(new URL(path, "https://app.test"))).toBe(true)
+  })
+  it.each([
     "/?graph=space",
     "/chat?graph=main",
     "/?graph=",
@@ -355,6 +355,21 @@ describe("V2 primary destination routes", () => {
     expect(parsePathToView("/memories/map")).toMatchObject({
       surface: "memories",
       memoriesTab: "map",
+    })
+  })
+
+  it("preserves new-chat on root while mapping legacy /chats and unknown paths to chat", () => {
+    expect(parsePathToView("/")).toMatchObject({
+      surface: "new-chat",
+      threadId: null,
+    })
+    expect(parsePathToView("/chats")).toMatchObject({
+      surface: "chat",
+      threadId: null,
+    })
+    expect(parsePathToView("/unknown-route")).toMatchObject({
+      surface: "chat",
+      threadId: null,
     })
   })
 })

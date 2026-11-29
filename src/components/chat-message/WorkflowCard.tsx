@@ -112,7 +112,10 @@ export const WorkflowCard: Component<{
   // Quiet: the card follows the run inline, so the hook's toast would repeat it.
   const runNow = useRunRecipeNow({ quiet: true })
   const storedRunId = () => props.lastRunId || props.card.lastRunId || ""
-  const [localRun, setLocalRun] = createSignal<{ id: string; previous: string }>()
+  const [localRun, setLocalRun] = createSignal<{
+    id: string
+    previous: string
+  }>()
   const runId = () => {
     const stored = storedRunId()
     const local = localRun()

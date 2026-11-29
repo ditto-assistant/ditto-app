@@ -6,6 +6,8 @@ import {
 } from "@tanstack/solid-query"
 import { PersistQueryClientOptions } from "@tanstack/solid-query-persist-client"
 import { getAPIBaseURL } from "@/firebaseConfig"
+import { clearAllAgentsHomeSnapshots } from "@/lib/agentsHomeSnapshot"
+import { clearAllMainFeedSnapshots } from "@/lib/mainFeedSnapshot"
 
 // Cache configuration
 const FIVE_MINUTES_MS = 1000 * 60 * 5
@@ -182,6 +184,14 @@ export const queryClient = new QueryClient({
       gcTime: TWENTY_FOUR_HOURS_MS,
       refetchOnWindowFocus: false,
       retry: 1,
+      // TanStack's default index-based `replaceEqualDeep` aliases identical
+      // empty arrays/objects (`[]`, `{}`) across different entities whenever an
+      // array shifts (prepends, inserts, removals). `@tanstack/solid-query`
+      // already reconciles query data inside a Solid 2 `createProjection`
+      // (keyed by `id`), whose `fam.map` maps raw references 1-to-1 to store
+      // targets — so cross-entity aliasing causes an update on one item to
+      // leak into unrelated siblings. Per-query functions still override this.
+      structuralSharing: false,
     },
   },
 })
@@ -213,6 +223,15 @@ const NON_PERSISTED_QUERY_ROOTS: ReadonlySet<string> = new Set([
   "recipe-run",
   "recipe-runs",
   "automation-tools",
+  // Large settings/catalog/memories/files caches not needed for first-paint
+  // main chat boot; keeping them out of IndexedDB makes startup cache restore
+  // fast and avoids multi-megabyte JSON.parse pauses before queries start.
+  "openRouterModels",
+  "modelsV5",
+  "agent-artifacts",
+  "memory-search",
+  "memory-graph",
+  "memory-facts",
 ])
 
 export function shouldPersistQuery(query: Query): boolean {
@@ -253,6 +272,8 @@ export const persistOptions: Omit<PersistQueryClientOptions, "queryClient"> = {
 export function clearQueryCaches() {
   queryClient.clear()
   persister.removeClient()
+  clearAllMainFeedSnapshots()
+  clearAllAgentsHomeSnapshots()
 }
 
 // Session guard so a genuine (non-cache) crash can't reload-loop the app.

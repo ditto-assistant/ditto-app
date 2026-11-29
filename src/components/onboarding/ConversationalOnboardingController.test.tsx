@@ -1,11 +1,14 @@
 import { render } from "@solidjs/testing-library"
 import { createRoot, createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { ENCRYPTION_OFFER } from "@/api/onboardingNotifications"
 import type { OnboardingStepResolution } from "@/api/onboardingProfile"
 import { requestSettings } from "@/hooks/useHomeScreen"
+import { readLanding, rememberLanding } from "@/lib/landingNote"
 import { notePromptSent } from "@/lib/promptSent"
 import { setupAside } from "@/lib/setupAside"
 import { setTestFlags } from "@/test/featureFlags"
+import { DittoHTTPError } from "@/types/errors"
 import ConversationalOnboardingController from "./ConversationalOnboardingController"
 import {
   claimSetupSteps,
@@ -14,6 +17,7 @@ import {
   publishSetupSteps,
   useSetupSteps,
 } from "./conversationalOnboardingState"
+import { resetSetupFollowUps } from "./setupFollowUp"
 
 const toast = vi.hoisted(() =>
   Object.assign(vi.fn(), { dismiss: vi.fn(), error: vi.fn() })
@@ -28,6 +32,13 @@ vi.mock("@/hooks/useAIDataConsent", () => ({
 const patch = vi.hoisted(() => ({
   mutate: vi.fn(async (_body: unknown) => ({})),
 }))
+const sendLanding = vi.hoisted(() =>
+  vi.fn(async (_body: unknown, _uid?: string) => ({}))
+)
+vi.mock("@/api/onboardingProfile", async (original) => ({
+  ...(await original<typeof import("@/api/onboardingProfile")>()),
+  patchOnboardingProfile: sendLanding,
+}))
 vi.mock("@/hooks/useOnboardingProfile", () => ({
   usePatchOnboardingProfile: () => patch,
 }))
@@ -41,6 +52,24 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({
     openNewChat: vi.fn(),
     openMainAgent: vi.fn(),
+  }),
+}))
+const notifMocks = vi.hoisted(() => ({
+  post: vi.fn(async (kind: string) => ({
+    kind,
+    messageId: "m1",
+    threadId: "main",
+    created: true,
+  })),
+  invalidateConversation: vi.fn(),
+}))
+vi.mock("@/api/onboardingNotifications", async (original) => ({
+  ...(await original<typeof import("@/api/onboardingNotifications")>()),
+  postOnboardingNotification: notifMocks.post,
+}))
+vi.mock("@/hooks/useConversationHistory", () => ({
+  useOptionalConversationHistory: () => ({
+    invalidateConversation: notifMocks.invalidateConversation,
   }),
 }))
 
@@ -208,6 +237,15 @@ describe("ConversationalOnboardingController finishing setup", () => {
     ).length
   beforeEach(() => {
     patch.mutate.mockClear()
+    notifMocks.post.mockClear()
+    notifMocks.invalidateConversation.mockClear()
+    notifMocks.post.mockImplementation(async (kind: string) => ({
+      kind,
+      messageId: "m1",
+      threadId: "main",
+      created: true,
+    }))
+    resetSetupFollowUps()
     setSteps({ terms: "completed" })
     flush()
   })
@@ -226,14 +264,14 @@ describe("ConversationalOnboardingController finishing setup", () => {
   })
 
   it("stays open through messages until inbox-first setup's answers are in (DITTO-2777)", () => {
-    setTestFlags({ inbox_first_setup: true, suggest_agents: true })
+    setTestFlags({ inbox_first_setup: true })
     const view = mount()
     flush()
     // The onboarding guide needs more than one turn.
     notePromptSent()
     notePromptSent()
     expect(finished()).toBe(0)
-    // No to Gmail, then the chat apps, then the agents.
+    // No to Gmail/Calendar, then the chat apps, then optional encryption.
     setSteps({ terms: "completed", inbox: "skipped" })
     flush()
     setSteps({ terms: "completed", inbox: "skipped", messaging: "skipped" })
@@ -243,7 +281,7 @@ describe("ConversationalOnboardingController finishing setup", () => {
       terms: "completed",
       inbox: "skipped",
       messaging: "skipped",
-      agents: "completed",
+      encryption: "skipped",
     })
     flush()
     expect(finished()).toBe(1)
@@ -252,21 +290,21 @@ describe("ConversationalOnboardingController finishing setup", () => {
       terms: "completed",
       inbox: "skipped",
       messaging: "completed",
-      agents: "completed",
+      encryption: "completed",
     })
     flush()
     expect(finished()).toBe(1)
     view.unmount()
   })
 
-  it("needs no chat apps answer after a Gmail connection", () => {
-    setTestFlags({ inbox_first_setup: true, suggest_agents: true })
+  it("needs no chat apps answer after a Gmail/Calendar connection and finishes on encryption", () => {
+    setTestFlags({ inbox_first_setup: true })
     const view = mount()
     flush()
     setSteps({ terms: "completed", inbox: "completed" })
     flush()
     expect(finished()).toBe(0)
-    setSteps({ terms: "completed", inbox: "completed", agents: "skipped" })
+    setSteps({ terms: "completed", inbox: "completed", encryption: "skipped" })
     flush()
     expect(finished()).toBe(1)
     view.unmount()
@@ -284,19 +322,156 @@ describe("ConversationalOnboardingController finishing setup", () => {
       />
     ))
     flush()
-    setSteps({ terms: "completed", inbox: "completed" })
+    setSteps({ terms: "completed", inbox: "completed", encryption: "skipped" })
     flush()
     expect(finished()).toBe(0)
     view.unmount()
   })
 
-  it("does not wait for agents the account is not offered", () => {
+  it("still finishes legacy accounts already mid-setup when agents is resolved", () => {
     setTestFlags({ inbox_first_setup: true })
     const view = mount()
     flush()
-    setSteps({ terms: "completed", inbox: "completed" })
+    setSteps({ terms: "completed", inbox: "completed", agents: "completed" })
     flush()
     expect(finished()).toBe(1)
+    view.unmount()
+  })
+
+  it("delivers encryption offer (and settles if unavailable) for legacy accounts resuming mid-setup without encryption or agents", async () => {
+    setTestFlags({ inbox_first_setup: true })
+    const posted = Promise.withResolvers<string>()
+    const completed = Promise.withResolvers<void>()
+    notifMocks.post.mockImplementationOnce(async (kind: string) => {
+      posted.resolve(kind)
+      throw new DittoHTTPError(404, "not found")
+    })
+    patch.mutate.mockImplementation(async (body) => {
+      const patchBody = body as { steps?: Steps; completed?: boolean }
+      if (patchBody.steps) {
+        setSteps((prev) => ({ ...prev, ...patchBody.steps }))
+      }
+      if (patchBody.completed) completed.resolve()
+      return {}
+    })
+    setSteps({ terms: "completed", inbox: "completed" })
+    const view = mount()
+    flush()
+    expect(await posted.promise).toBe(ENCRYPTION_OFFER)
+    await completed.promise
+    expect(finished()).toBe(1)
+    expect(patch.mutate).toHaveBeenCalledWith({
+      steps: { encryption: "skipped" },
+    })
+    view.unmount()
+  })
+
+  it("settles optional encryption as skipped on a non-404 delivery failure so setup never stalls", async () => {
+    setTestFlags({ inbox_first_setup: true })
+    const posted = Promise.withResolvers<string>()
+    const completed = Promise.withResolvers<void>()
+    notifMocks.post.mockImplementationOnce(async (kind: string) => {
+      posted.resolve(kind)
+      throw new DittoHTTPError(503, "service unavailable")
+    })
+    patch.mutate.mockImplementation(async (body) => {
+      const patchBody = body as { steps?: Steps; completed?: boolean }
+      if (patchBody.steps) {
+        setSteps((prev) => ({ ...prev, ...patchBody.steps }))
+      }
+      if (patchBody.completed) completed.resolve()
+      return {}
+    })
+    setSteps({ terms: "completed", inbox: "completed" })
+    const view = mount()
+    flush()
+    expect(await posted.promise).toBe(ENCRYPTION_OFFER)
+    await completed.promise
+    expect(finished()).toBe(1)
+    expect(patch.mutate).toHaveBeenCalledWith({
+      steps: { encryption: "skipped" },
+    })
+    view.unmount()
+  })
+})
+
+describe("the landing context a website sign-up brings (DITTO-3132)", () => {
+  const [agreed, setAgreed] = createSignal(false)
+  const mount = () => {
+    const view = render(() => (
+      <ConversationalOnboardingController
+        uid="u1"
+        mode="onboarding"
+        termsAccepted={agreed}
+        setupFinished={() => false}
+        steps={() => ({})}
+      />
+    ))
+    flush()
+    return view
+  }
+  beforeEach(() => {
+    localStorage.clear()
+    sendLanding.mockReset()
+    sendLanding.mockResolvedValue({})
+    setAgreed(false)
+    flush()
+  })
+
+  it("is sent once, after consent, for its own account", async () => {
+    rememberLanding("u1", { landing: "home", referrer: "heyditto.ai" })
+    const view = mount()
+    expect(sendLanding).not.toHaveBeenCalled()
+    setAgreed(true)
+    flush()
+    expect(sendLanding).toHaveBeenCalledExactlyOnceWith(
+      { acquisition: { landing: "home", referrer: "heyditto.ai" } },
+      "u1"
+    )
+    await vi.waitFor(() => expect(readLanding("u1")).toBeNull())
+    view.unmount()
+  })
+
+  it("is kept for the next visit when the send fails", async () => {
+    sendLanding.mockRejectedValueOnce(new Error("offline"))
+    rememberLanding("u1", { landing: "home" })
+    setAgreed(true)
+    flush()
+    mount().unmount()
+    await Promise.resolve()
+    expect(readLanding("u1")).toEqual({ landing: "home" })
+    const view = mount()
+    expect(sendLanding).toHaveBeenCalledTimes(2)
+    await vi.waitFor(() => expect(readLanding("u1")).toBeNull())
+    view.unmount()
+  })
+
+  it("retries a failed send while setup is open, and stops with it", async () => {
+    vi.useFakeTimers()
+    try {
+      sendLanding.mockRejectedValue(new Error("offline"))
+      rememberLanding("u1", { landing: "home" })
+      setAgreed(true)
+      flush()
+      const view = mount()
+      expect(sendLanding).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(2_000)
+      expect(sendLanding).toHaveBeenCalledTimes(2)
+      view.unmount()
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(sendLanding).toHaveBeenCalledTimes(2)
+      expect(readLanding("u1")).toEqual({ landing: "home" })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("never sends another account's landing", () => {
+    rememberLanding("u2", { landing: "home" })
+    setAgreed(true)
+    flush()
+    const view = mount()
+    expect(sendLanding).not.toHaveBeenCalled()
     view.unmount()
   })
 })

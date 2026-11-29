@@ -1,3 +1,4 @@
+import { Show } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -43,6 +44,22 @@ const fixture = vi.hoisted(() => ({
     isPending: false,
     mutate: vi.fn().mockResolvedValue(undefined),
   }),
+}))
+vi.mock("@/components/artifacts/ArtifactAudioPlayer", () => ({
+  default: (
+    props: import("@/components/artifacts/ArtifactAudioPlayer").ArtifactAudioPlayerProps
+  ) => (
+    <section aria-label="Audio preview">
+      <span data-testid="audio-target">
+        {props.agentId}/{props.artifactId}
+      </span>
+      <Show when={props.canDownload && props.onDownload}>
+        <button type="button" onClick={() => props.onDownload?.()}>
+          Download
+        </button>
+      </Show>
+    </section>
+  ),
 }))
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
@@ -297,11 +314,13 @@ describe("artifact row details read attachment context", () => {
 
 it.each(
   [false, true].flatMap((desktop) =>
-    ["png", "wav", "bin"].map((type) => ({ desktop, type }))
+    ["png", "wav", "bin", "wav-viewer"].map((type) => ({ desktop, type }))
   )
 )(
   "downloads the saved storage artifact while keeping the bucket preview identity ($type, desktop=$desktop)",
-  async ({ desktop, type }) => {
+  async ({ desktop, type: scenario }) => {
+    const type = scenario === "wav-viewer" ? "wav" : scenario
+    const canDownloadAudio = scenario !== "wav-viewer"
     if (desktop) vi.stubGlobal("dittoDesktop", { platform: "electron" })
     const native = {
       ...file("11111111-1111-4111-8111-111111111111", "Parity image"),
@@ -341,6 +360,7 @@ it.each(
           }}
           artifact={display}
           nativeArtifact={native}
+          canDownloadAudio={canDownloadAudio}
           read={null}
           content=""
           loading={false}
@@ -358,6 +378,16 @@ it.each(
         />
       </QueryClientProvider>
     ))
+    if (scenario === "wav-viewer") {
+      expect(screen.queryByRole("button", { name: "Download file" })).toBeNull()
+      expect(screen.queryByRole("button", { name: "Download" })).toBeNull()
+      expect(screen.queryByRole("button", { name: "Open" })).toBeNull()
+      expect(screen.getByTestId("audio-target")).toHaveTextContent(
+        `${native.agentId}/${native.id}`
+      )
+      expect(fixture.download).not.toHaveBeenCalled()
+      return
+    }
     await fireEvent.click(screen.getByRole("button", { name: "Download file" }))
     await waitFor(() => expect(fixture.download).toHaveBeenCalledOnce())
     expect(fixture.download.mock.calls[0][0]).toMatchObject({
@@ -367,16 +397,10 @@ it.each(
     expect(fixture.download.mock.calls[0][0].id).not.toBe(display.id)
     expect(screen.getByText(display.path, { exact: true })).toBeInTheDocument()
     if (type === "wav") {
-      fireEvent.error(document.querySelector("audio")!)
-      await waitFor(() =>
-        expect(
-          screen.getByText(
-            desktop
-              ? /Download the original file to try it/
-              : /Open it in a browser tab/
-          )
-        ).toBeInTheDocument()
+      expect(screen.getByTestId("audio-target")).toHaveTextContent(
+        `${native.agentId}/${native.id}`
       )
+      expect(screen.queryByRole("button", { name: "Open file" })).toBeNull()
     }
     if (type !== "png") {
       await fireEvent.click(screen.getByRole("button", { name: "Download" }))
@@ -385,7 +409,7 @@ it.each(
         id: native.id,
         agentId: "main",
       })
-      if (desktop)
+      if (desktop || type === "wav")
         expect(screen.queryByRole("button", { name: "Open file" })).toBeNull()
       else
         expect(
@@ -401,33 +425,43 @@ it.each(
   }
 )
 
-it("never sends an unadopted bucket display ID to the download API", () => {
-  vi.stubGlobal("dittoDesktop", { platform: "electron" })
-  const display = {
-    ...file("hippius:bucket:loose.bin", "Loose file"),
-    fileURL: "https://s3.hippius.com/loose.bin",
+it.each(["bin", "wav"])(
+  "does not request content for an unadopted bucket %s",
+  (type) => {
+    vi.stubGlobal("dittoDesktop", { platform: "electron" })
+    const display = {
+      ...file(`hippius:bucket:loose.${type}`, "Loose file"),
+      fileType: type,
+      contentType: type === "wav" ? "audio/wav" : "application/octet-stream",
+      fileURL: `https://s3.hippius.com/loose.${type}`,
+    }
+    render(() => (
+      <QueryClientProvider client={new QueryClient()}>
+        <ArtifactBody
+          artifact={display}
+          downloadSource={null}
+          readLoading={false}
+          readError={null}
+          viewMode="preview"
+          content=""
+          setContent={vi.fn()}
+          onSave={vi.fn()}
+          canEdit={false}
+          editorRestoreToken={0}
+          imageHydrationToken={0}
+          editorFocusToken={0}
+          twoPane
+        />
+      </QueryClientProvider>
+    ))
+    if (type === "wav") {
+      expect(screen.queryByTestId("audio-target")).toBeNull()
+      expect(screen.queryByRole("button", { name: "Download" })).toBeNull()
+    } else {
+      const button = screen.getByRole("button", { name: "Download" })
+      expect(button).toBeDisabled()
+      fireEvent.click(button)
+    }
+    expect(fixture.download).not.toHaveBeenCalled()
   }
-  render(() => (
-    <QueryClientProvider client={new QueryClient()}>
-      <ArtifactBody
-        artifact={display}
-        downloadSource={null}
-        readLoading={false}
-        readError={null}
-        viewMode="preview"
-        content=""
-        setContent={vi.fn()}
-        onSave={vi.fn()}
-        canEdit={false}
-        editorRestoreToken={0}
-        imageHydrationToken={0}
-        editorFocusToken={0}
-        twoPane
-      />
-    </QueryClientProvider>
-  ))
-  const button = screen.getByRole("button", { name: "Download" })
-  expect(button).toBeDisabled()
-  fireEvent.click(button)
-  expect(fixture.download).not.toHaveBeenCalled()
-})
+)

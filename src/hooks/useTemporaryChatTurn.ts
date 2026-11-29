@@ -12,12 +12,14 @@ import {
 } from "@/api/temporaryUploads"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
+import { autoOpenBrowser, rearmBrowserAutoOpen } from "@/hooks/useHomeScreen"
 import {
   requestTemporaryChatAttachmentRestore,
   setTemporaryChatStreaming,
   type TemporaryChatAttachments,
 } from "@/components/shell/temporaryChatComposer"
 import { documentContentTypeFor } from "@/lib/attachmentRouting"
+import { findBrowserSessionInToolResult } from "@/lib/browserToolResult"
 import {
   discardTemporaryUploads,
   recordTemporaryChatUpload,
@@ -467,6 +469,7 @@ export function useTemporaryChatTurn(): TemporaryChatTurn {
       if (isCurrent()) updateTemporaryChatOutput(chatID, messageID, update)
     }
 
+    rearmBrowserAutoOpen()
     promptInFlight = true
     try {
       await prompt({
@@ -504,8 +507,29 @@ export function useTemporaryChatTurn(): TemporaryChatTurn {
         onToolCalls: (calls) => {
           edit((output) => addToolCalls(output, calls))
         },
+        onToolCallProgress: (toolCallData) => {
+          if (!isCurrent() || !toolCallData) return
+          if (
+            (toolCallData as Record<string, unknown>).type === "browser_session"
+          ) {
+            const liveSession = findBrowserSessionInToolResult(
+              (toolCallData as Record<string, unknown>).session
+            )
+            if (liveSession) {
+              autoOpenBrowser(liveSession)
+            }
+          }
+        },
         onToolResult: (result) => {
           edit((output) => addToolResult(output, result))
+          if (isCurrent()) {
+            const detectedBrowserSession = findBrowserSessionInToolResult(
+              result.output
+            )
+            if (detectedBrowserSession) {
+              autoOpenBrowser(detectedBrowserSession)
+            }
+          }
         },
         onImageCompleted: (toolCallId, url) => {
           if (!url) return

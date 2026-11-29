@@ -4,8 +4,11 @@ import {
   useInterfaceMotionPolicy,
 } from "@/lib/interfaceMotion"
 
-const PANEL_SELECTOR =
-  ".header-memory-drawer, .header-notifications-drawer, .header-context-drawer, .quick-search.is-header .quick-search-results"
+// Chat details on desktop is a pane at the right edge, not a drawer under the
+// bar: it neither moves the edge nor reserves space above the conversation.
+const ATTACHED_CONTEXT =
+  ".header-context-drawer:not([data-presentation='side'])"
+const PANEL_SELECTOR = `.header-memory-drawer, .header-notifications-drawer, ${ATTACHED_CONTEXT}, .quick-search.is-header .quick-search-results`
 
 /** The moving edge and the content reveal share one interruptible transition.
  * Only the backing moves; text keeps its size and is clipped inside that edge. */
@@ -70,10 +73,15 @@ export default function StudioHeaderCard() {
         resize?.observe(panel)
       }
       for (const panel of panels) {
-        if (header.contains(panel)) continue
+        if (header.contains(panel) && panel.matches(PANEL_SELECTOR)) continue
         resize?.unobserve(panel)
         cancel(panel)
         panels.delete(panel)
+        // A pane that changed presentation keeps none of the drawer motion.
+        delete panel.dataset.headerMotionPanel
+        for (const property of ["opacity", "visibility", "clip-path"]) {
+          panel.style.removeProperty(property)
+        }
       }
     }
     const selectedPanel = () => {
@@ -83,7 +91,7 @@ export default function StudioHeaderCard() {
         )
       }
       return header.querySelector<HTMLElement>(
-        ".header-memory-drawer[data-active='true'], .header-notifications-drawer[data-active='true'], .header-context-drawer[data-active='true']"
+        `.header-memory-drawer[data-active='true'], .header-notifications-drawer[data-active='true'], ${ATTACHED_CONTEXT}[data-active='true']`
       )
     }
     const sync = () => {
@@ -212,7 +220,7 @@ export default function StudioHeaderCard() {
     const observer = new MutationObserver(() => sync())
     observer.observe(header, {
       attributes: true,
-      attributeFilter: ["data-active", "class"],
+      attributeFilter: ["data-active", "data-presentation", "class"],
       subtree: true,
       childList: true,
     })

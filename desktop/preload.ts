@@ -5,6 +5,8 @@ import { capabilitiesBridge } from "./capabilitiesPreload"
 import { identityBridge } from "./identity/preload"
 import { computerLivePreload } from "./preloadComputerLive"
 import { edgeNodePreload } from "./preloadEdgeNode"
+import { egressTunnelPreload } from "./preloadEgressTunnel"
+import { localWalletPreload } from "./preloadLocalWallet"
 
 type DesktopCommand = "new-chat" | "settings"
 type ExternalOpenResult = { ok: true } | { error: string; ok: false }
@@ -22,8 +24,12 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
     channelStatus: (service: string) => channelCall("status", service),
     channelConversations: (service: string) =>
       channelCall("conversations", service),
-    channelMessages: (service: string, id: string, limit: number) =>
-      channelCall("messages", service, id, limit),
+    channelMessages: (
+      service: string,
+      id: string,
+      limit: number,
+      beforeId?: string
+    ) => channelCall("messages", service, id, limit, beforeId),
     channelLogin: (service: string) => channelCall("login", service),
     channelCancelLogin: (service: string) =>
       channelCall("cancel-login", service),
@@ -34,8 +40,108 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
       text: string,
       handle: string | undefined,
       actionId: string,
+      accountId: string,
+      options?: {
+        guildId?: string
+        replyToId?: string
+        attachments?: { name: string; bytes: Uint8Array }[]
+      }
+    ) =>
+      channelCall(
+        "send",
+        service,
+        id,
+        text,
+        actionId,
+        accountId,
+        handle,
+        options
+      ),
+    channelEdit: (
+      service: string,
+      id: string,
+      messageId: string,
+      text: string,
+      accountId: string,
+      guildId?: string
+    ) => channelCall("edit", service, id, messageId, text, accountId, guildId),
+    channelDelete: (
+      service: string,
+      id: string,
+      messageId: string,
+      accountId: string,
+      guildId?: string
+    ) => channelCall("delete", service, id, messageId, accountId, guildId),
+    channelReact: (
+      service: string,
+      id: string,
+      messageId: string,
+      emoji: string,
+      remove: boolean,
+      accountId: string,
+      guildId?: string
+    ) =>
+      channelCall(
+        "react",
+        service,
+        id,
+        messageId,
+        emoji,
+        remove,
+        accountId,
+        guildId
+      ),
+    channelPins: (service: string, id: string) =>
+      channelCall("pins", service, id),
+    channelPin: (
+      service: string,
+      id: string,
+      messageId: string,
+      pinned: boolean,
+      accountId: string,
+      guildId?: string
+    ) => channelCall("pin", service, id, messageId, pinned, accountId, guildId),
+    channelTyping: (
+      service: string,
+      id: string,
+      accountId: string,
+      guildId?: string
+    ) => channelCall("typing", service, id, accountId, guildId),
+    channelAck: (
+      service: string,
+      id: string,
+      messageId: string,
       accountId: string
-    ) => channelCall("send", service, id, text, actionId, accountId, handle),
+    ) => channelCall("ack", service, id, messageId, accountId),
+    channelMembers: (
+      service: string,
+      id: string,
+      guildId?: string,
+      query?: string,
+      limit?: number
+    ) => channelCall("members", service, id, guildId, query, limit),
+    channelFriends: (service: string) => channelCall("friends", service),
+    channelOpenDm: (service: string, userId: string, accountId: string) =>
+      channelCall("open-dm", service, userId, accountId),
+    channelCreateThread: (
+      service: string,
+      id: string,
+      name: string,
+      messageId: string | undefined,
+      accountId: string,
+      guildId?: string
+    ) =>
+      channelCall(
+        "create-thread",
+        service,
+        id,
+        name,
+        messageId,
+        accountId,
+        guildId
+      ),
+    channelEmojis: (service: string, guildId?: string) =>
+      channelCall("emojis", service, guildId),
     createPacket: (service: string, id: string) =>
       channelCall("packet", service, id),
     chatSyncStatus: (uid: string) => syncCall("status", uid),
@@ -61,7 +167,13 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
   },
   computerLive: computerLivePreload,
   edgeNode: edgeNodePreload,
+  egressTunnel: egressTunnelPreload,
   auth: {
+    dittoSignIn: (options: { pairingCode: string }) =>
+      ipcRenderer.invoke("desktop:ditto-sign-in", {
+        pairingCode: String(options.pairingCode),
+      }),
+    cancelDittoSignIn: () => ipcRenderer.invoke("desktop:ditto-sign-in-cancel"),
     browserSignInProviders: Object.keys(BROWSER_SIGN_IN_PROVIDERS),
     browserSignIn: (options: { provider: string; pairingCode: string }) =>
       ipcRenderer.invoke("desktop:browser-sign-in", {
@@ -97,6 +209,9 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
       const result = await ipcRenderer.invoke("desktop:bittensor-btcli")
       return result?.ok === true && result.available === true
     },
+    // Desktop instant start: a key on this computer that signs Ditto
+    // sign-in challenges and nothing else (localWallet.ts).
+    localWallet: localWalletPreload,
   },
   local: {
     networkStatus: () => ipcRenderer.invoke("desktop:local", "network-status"),

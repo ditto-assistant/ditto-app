@@ -82,10 +82,10 @@ export const filenameWithExtension = (
   return `${withoutMarkdownExtension}.${extension}`
 }
 
-export const downloadBlob = (blob: Blob, filename: string) => {
-  if (typeof document === "undefined" || typeof URL === "undefined") return
+/** Save an existing object URL. Its owner remains responsible for revoking it. */
+export const downloadObjectURL = (url: string, filename: string) => {
+  if (typeof document === "undefined") return
 
-  const url = URL.createObjectURL(blob)
   const link = document.createElement("a")
   link.href = url
   link.download = filename
@@ -93,6 +93,13 @@ export const downloadBlob = (blob: Blob, filename: string) => {
   document.body.append(link)
   link.click()
   link.remove()
+}
+
+export const downloadBlob = (blob: Blob, filename: string) => {
+  if (typeof document === "undefined" || typeof URL === "undefined") return
+
+  const url = URL.createObjectURL(blob)
+  downloadObjectURL(url, filename)
   // The browser reads the object URL after the click returns; give large
   // bodies (audio, PDFs) time proportional to their size before revoking.
   const revokeDelayMs = Math.min(
