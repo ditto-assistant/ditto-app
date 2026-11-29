@@ -106,7 +106,8 @@ export async function loadConsentStep(
   context: AuthRequestContext,
   userID: string,
   form: FormData,
-  action: AuthConsentStep["action"]
+  action: AuthConsentStep["action"],
+  hasEmail = true
 ): Promise<AuthConsentStep> {
   const [terms, status] = await Promise.all([
     readTerms(context).catch(unavailable("terms")),
@@ -119,10 +120,10 @@ export async function loadConsentStep(
     terms: document.success
       ? { id: document.data.id, content: document.data.content }
       : null,
-    // Only a known first acceptance: the backend refuses signup email
-    // choices from an account that accepted an earlier version.
+    // Only a known first acceptance for an account with an email address:
+    // wallet-only and re-accepting accounts have no signup email choices.
     firstAcceptance:
-      acceptance.success && acceptance.data.ever_accepted === false,
+      hasEmail && acceptance.success && acceptance.data.ever_accepted === false,
     replay: replayFields(form),
   }
 }

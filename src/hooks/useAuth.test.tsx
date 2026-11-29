@@ -1304,6 +1304,24 @@ describe("AuthProvider email drift", () => {
     })
     expect(queryClientMocks.clearQueryCaches).not.toHaveBeenCalled()
   })
+
+  it("refreshes the token and profile when a wallet-only account adds its first email", async () => {
+    firebaseMocks.state.sessions = [
+      { id: "default", uid: "user-123", email: null },
+    ]
+    const getIdToken = signedInWith("wallet-added@example.com")
+
+    renderProvider()
+
+    await waitFor(() => {
+      expect(getIdToken).toHaveBeenCalledWith(true)
+    })
+    await waitFor(() => {
+      expect(queryClientMocks.invalidateQueries).toHaveBeenCalledWith({
+        queryKey: ["user", "user-123"],
+      })
+    })
+  })
 })
 
 // ============================================================================
@@ -1799,5 +1817,43 @@ describe("refreshUser", () => {
     expect(firebaseMocks.syncActiveAccountSession).not.toHaveBeenCalled()
     expect(getIdToken).not.toHaveBeenCalledWith(true)
     expect(queryClientMocks.invalidateQueries).not.toHaveBeenCalled()
+  })
+
+  it("reconciles profile when a stored email is removed on refreshUser", async () => {
+    const getIdToken = vi.fn(async () => "fresh-token")
+    firebaseMocks.state.activeAccountID = "slot-1"
+    firebaseMocks.state.sessions = [
+      { id: "slot-1", uid: "user-1", email: "user1@example.com" },
+    ]
+    firebaseMocks.state.emittedUser = {
+      uid: "user-1",
+      email: "user1@example.com",
+      emailVerified: true,
+      getIdToken,
+    }
+
+    let auth!: ReturnType<typeof useAuth>
+    function EmailProbe() {
+      auth = useAuth()
+      return <span data-testid="uid">{auth.user()?.uid ?? ""}</span>
+    }
+
+    render(() => (
+      <AuthProvider>
+        <EmailProbe />
+      </AuthProvider>
+    ))
+
+    await waitFor(() =>
+      expect(screen.getByTestId("uid")).toHaveTextContent("user-1")
+    )
+    getIdToken.mockClear()
+    queryClientMocks.invalidateQueries.mockClear()
+
+    firebaseMocks.auth.currentUser!.email = null
+    auth.refreshUser()
+
+    await waitFor(() => expect(getIdToken).toHaveBeenCalledWith(true))
+    expect(queryClientMocks.invalidateQueries).toHaveBeenCalled()
   })
 })

@@ -4,8 +4,8 @@
 
 Heavy automatic validation (unit tests, simulators, native mobile, knip,
 faircopy) remains paused; retained full workflows have `.yml.disabled`
-extensions. A minimal Depot fast gate (`.depot/workflows/ci-fast.yml` —
-`oxfmt --check`, `oxlint`, `tsgo` on one 2-vCPU runner) runs automatically on
+extensions. A minimal GitHub Actions fast gate (`.github/workflows/ci-fast.yml` runs
+`oxfmt --check`, `oxlint`, and `tsgo` on one standard runner) runs automatically on
 PRs to keep the core static baseline green. Run the affected unit/contract
 tests on an Omni Aura Boat sandbox and record their scope/results in the PR.
 Keep Ditto Review and user-visible manual QA. Do not routinely substitute Depot
@@ -92,9 +92,7 @@ archive, preserving merged notes. See [release notes and backfill](docs/release-
 for planning, manual reruns and publication checks.
 
 - **semantic-release**: every merge to main runs the `release` job in
-  `.depot/workflows/firebase-hosting-merge.yml` (on Depot since DITTO-3174,
-  when the GitHub Actions budget stopped GitHub-hosted jobs; the GitHub copy
-  is manual-dispatch only), which calculates the next
+  `.github/workflows/firebase-hosting-merge.yml`, which calculates the next
   version from conventional-commit headers (feat → minor, fix/perf → patch,
   `!`/BREAKING CHANGE → major) and publishes the `vX.Y.Z` tag + GitHub
   Release. It never pushes to main (the org ruleset requires reviewed PRs).

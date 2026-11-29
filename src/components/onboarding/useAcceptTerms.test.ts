@@ -13,7 +13,10 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@solidjs/router", () => ({ useNavigate: () => vi.fn() }))
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "u1" }), signOut: vi.fn() }),
+  useAuth: () => ({
+    user: () => ({ uid: "u1", email: "u1@example.com" }),
+    signOut: vi.fn(),
+  }),
 }))
 vi.mock("@/hooks/useConfirmationDialog", () => ({
   useConfirmationDialog: () => ({ showConfirmationDialog: vi.fn() }),

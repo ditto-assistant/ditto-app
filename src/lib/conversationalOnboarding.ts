@@ -44,6 +44,13 @@ export const SETUP_APPS_STEP = "apps"
 export const SETUP_NAME_STEP = "name"
 
 /**
+ * Optional email-capture step recorded by SetupEmailStep when a wallet-only
+ * account enters conversational onboarding without an email address. Gates no
+ * chrome.
+ */
+export const SETUP_EMAIL_STEP = "email"
+
+/**
  * Whether an account belongs in conversational onboarding.
  *
  * - An account that has never accepted any Terms version is new, and is in.

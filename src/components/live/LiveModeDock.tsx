@@ -23,12 +23,6 @@ import {
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
 import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
-import { computerLiveBridge } from "@/desktop/desktopComputerLive"
-import {
-  desktopLiveActive,
-  desktopLiveRouted,
-  toggleDesktopLive,
-} from "@/desktop/liveLauncherState"
 import { useAuth } from "@/hooks/useAuth"
 import {
   mainSurface,
@@ -245,17 +239,12 @@ export function LiveModeButton(props: {
   const binding = () => keyboardShortcut("toggle-live-mode")
   // Any session counts, meeting included: the launcher cannot start a second
   // one, so it must not offer to.
-  // On Ditto Desktop with `desktop_live_mode` the button drives the native
-  // aura (src/desktop/liveLauncherState.ts) and pressing it again ends Live.
-  const running = () =>
-    desktopLiveRouted() ? desktopLiveActive() : live.isActive()
+  // Live is the in-app session on every platform; Ditto Desktop's Computer
+  // Use Live has its own entry in the account menu.
+  const running = () => live.isActive()
   // aria-disabled rather than disabled, so the tooltip can still say why.
   const blocked = () => !running() && !!props.disabledReason
   const activate = () => {
-    if (desktopLiveRouted()) {
-      if (!blocked()) void toggleDesktopLive(computerLiveBridge())
-      return
-    }
     if (running()) {
       if (live.mode() !== "live") return
       // Pressed from another agent's composer, it still means "the call".
@@ -270,7 +259,7 @@ export function LiveModeButton(props: {
     <Show
       when={
         (chrome.shows("tools") || running()) &&
-        (desktopLiveRouted() || !live.isActive() || live.mode() === "live")
+        (!live.isActive() || live.mode() === "live")
       }
     >
       <Tooltip placement={props.placement === "header" ? "bottom" : "top"}>
@@ -284,11 +273,7 @@ export function LiveModeButton(props: {
           aria-disabled={blocked() ? "true" : undefined}
           onClick={activate}
           aria-label={
-            running()
-              ? desktopLiveRouted()
-                ? t(msg("Stop live mode"))
-                : t(msg("Back to chat"))
-              : t(msg("Start live mode"))
+            running() ? t(msg("Back to chat")) : t(msg("Start live mode"))
           }
           aria-keyshortcuts={shortcutAriaKeyShortcuts(binding())}
         >
@@ -623,13 +608,8 @@ export function LiveModeDock(): JSX.Element {
         live.stopLiveMode()
         return
       }
-      // Not until setup reveals its tools (see LiveModeButton). A running
-      // Ditto Desktop session can still be ended, as the button ends it.
-      if (!chrome.shows("tools")) {
-        if (desktopLiveRouted() && desktopLiveActive())
-          void toggleDesktopLive(computerLiveBridge())
-        return
-      }
+      // Not until setup reveals its tools (see LiveModeButton).
+      if (!chrome.shows("tools")) return
       start()
     },
     { ignoreInputs: false }

@@ -7,7 +7,7 @@ import { connectDesktopLiveActions } from "./desktopLiveActions"
 import {
   followLiveActive,
   setDesktopLiveActive,
-  setDesktopLiveRouted,
+  setComputerLiveAvailable,
 } from "./liveLauncherState"
 
 /** The per-user backend flag behind Desktop Live and its computer tools. */
@@ -26,7 +26,7 @@ export default function DesktopComputerController() {
   createEffect(
     () => !!auth.user() && flag(),
     (available) => {
-      setDesktopLiveRouted(available)
+      setComputerLiveAvailable(available)
       void desktop.setAvailable(available)
     }
   )
@@ -38,7 +38,7 @@ export default function DesktopComputerController() {
     const stopFollowing = followLiveActive(desktop, setDesktopLiveActive)
     return () => {
       stopFollowing()
-      setDesktopLiveRouted(false)
+      setComputerLiveAvailable(false)
     }
   })
   return null

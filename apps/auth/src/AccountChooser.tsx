@@ -48,6 +48,15 @@ export default function AccountChooser(props: { page: AuthPageData }) {
                     name="returnTo"
                     value={props.page.returnTo}
                   />
+                  <Show when={props.page.appReturn}>
+                    {(appReturn) => (
+                      <input
+                        type="hidden"
+                        name="appReturn"
+                        value={appReturn()}
+                      />
+                    )}
+                  </Show>
                   <input type="hidden" name="userID" value={account.userID} />
                   <Button
                     variant="outline"
@@ -65,7 +74,11 @@ export default function AccountChooser(props: { page: AuthPageData }) {
               as="a"
               variant="outline"
               class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
-              href={`/login?redirect=${encodeURIComponent(props.page.returnTo)}&add=1`}
+              href={
+                props.page.appReturn
+                  ? `/login?appReturn=${encodeURIComponent(props.page.appReturn)}&add=1`
+                  : `/login?redirect=${encodeURIComponent(props.page.returnTo)}&add=1`
+              }
             >
               <T>Add account</T>
             </Button>
@@ -81,6 +94,11 @@ export default function AccountChooser(props: { page: AuthPageData }) {
                   name="returnTo"
                   value={props.page.returnTo}
                 />
+                <Show when={props.page.appReturn}>
+                  {(appReturn) => (
+                    <input type="hidden" name="appReturn" value={appReturn()} />
+                  )}
+                </Show>
                 <input
                   type="hidden"
                   name="userID"
