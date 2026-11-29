@@ -752,7 +752,9 @@ export class GammaClient {
       allowLoopback: this.options.allowLoopback,
       openapiUrl,
     })
-    this.services = { value, at: this.now() }
+    // Cache only a complete discovery. Without a priced default model the
+    // next call fetches again, so a transient pricing failure recovers.
+    this.services = value.defaultModel ? { value, at: this.now() } : null
     return value
   }
 

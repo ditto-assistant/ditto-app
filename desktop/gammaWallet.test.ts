@@ -661,6 +661,33 @@ describe("review fixes", () => {
       rmSync(root, { recursive: true, force: true })
     }
   })
+
+  it("does not cache an unpriced discovery, so a recovered pricing document is used", async () => {
+    const root = mkdtempSync(join(tmpdir(), "ditto-gamma-recover-"))
+    try {
+      let up = false
+      const { fetch } = fakeFetch({
+        [PRICING_URL]: () =>
+          up
+            ? Response.json(pricingDoc)
+            : new Response("down", { status: 503 }),
+      })
+      const gamma = new GammaClient({
+        key: new GammaPaymentKey(root, fakeCipher(), "darwin"),
+        apiBase: API,
+        fetchImpl: fetch,
+      })
+      await expect(gamma.chatTarget()).rejects.toMatchObject({
+        code: "unpriced",
+      })
+      up = true
+      await expect(gamma.chatTarget()).resolves.toMatchObject({
+        model: "ditto-auto",
+      })
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
 })
 
 describe("registerGammaWallet IPC", () => {

@@ -46,8 +46,10 @@ export const isGammaFunded = (
 
 /** "$3.75" or "-$1.23"; balances are decimal strings and stay strings. */
 export function formatGammaUsd(value: string): string {
-  const negative = value.startsWith("-")
-  const [whole, fraction = ""] = (negative ? value.slice(1) : value).split(".")
+  const unsigned = value.startsWith("-") ? value.slice(1) : value
+  // "-0" and "-0.00" are zero, not an overdraft.
+  const negative = unsigned !== value && /[1-9]/.test(unsigned)
+  const [whole, fraction = ""] = unsigned.split(".")
   const cents = (fraction + "00").slice(0, 2)
   const rest = fraction.slice(2).replace(/0+$/, "")
   return `${negative ? "-" : ""}$${whole}.${cents}${rest}`
