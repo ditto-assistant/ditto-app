@@ -14,7 +14,10 @@ import { createHash } from "node:crypto"
 import { createRequire } from "node:module"
 import { delimiter, dirname, join, relative, resolve } from "node:path"
 import { spawnSync } from "node:child_process"
-import { bundleNativeRuntime, verifyNativeRuntime } from "./desktop-native-runtime.mjs"
+import {
+  bundleNativeRuntime,
+  verifyNativeRuntime,
+} from "./desktop-native-runtime.mjs"
 
 const root = resolve(".")
 if (

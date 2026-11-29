@@ -46,6 +46,27 @@ export interface StreamScript {
 
 const STORAGE_KEY = "ditto-simulator-stream"
 
+/**
+ * A run_code result that drove the remote browser, in the backend's wire
+ * shape (marshalCodeModeEnvelope): the live session sits beside
+ * return/console/files. Nothing in it is meant for the person reading the
+ * reply except the browser card it implies.
+ */
+function browserCodeEnvelope(consoleText: string): string {
+  return JSON.stringify({
+    browser: {
+      id: "sim-browser-session",
+      viewUrl:
+        "/api/v5/browser/sessions/sim-browser-session/view/?ticket=sim-ticket",
+      page: { title: "Example Domain", url: "https://example.com" },
+    },
+    console: consoleText,
+    return: { files: ["/results/example-com.png"] },
+    files: [{ path: "/results/example-com.html", bytes: 68000 }],
+    tool_calls: 1,
+  })
+}
+
 const ROUTING: ModelRouting = {
   mode: "auto",
   model: "openai/gpt-5.6-luna",
@@ -325,6 +346,61 @@ export const STREAM_SCRIPTS: StreamScript[] = [
         split: "word",
         ms: 24,
         jitter: 18,
+      },
+      { kind: "usage" },
+    ],
+  },
+  {
+    name: "browser-code",
+    description:
+      "Code Mode drives the remote browser: cold-start about:blank (rendered: false), then a small envelope and one at the 64 KiB output cap (FB-112, FB-113).",
+    steps: [
+      { kind: "routing" },
+      {
+        kind: "text",
+        text: "Opening the page now.",
+        split: "word",
+        ms: 30,
+      },
+      {
+        kind: "tool",
+        name: "run_code",
+        args: '{"code":"return mcp.computer_browser({action:\\"open\\"});"}',
+        result: JSON.stringify({
+          browser: {
+            id: "sim-cold-blank",
+            viewUrl:
+              "/api/v5/browser/sessions/sim-cold-blank/view/?ticket=sim-cold-ticket",
+            mode: "desktop",
+            page: { title: "", url: "about:blank" },
+          },
+          console: "",
+          return: { rendered: false, steps: [{ action: "open" }] },
+          tool_calls: 1,
+        }),
+        ms: 400,
+      },
+      {
+        kind: "tool",
+        name: "run_code",
+        args: '{"code":"const r = mcp.browser_navigate({url:\\"https://example.com\\"}); return r.page.title;"}',
+        result: browserCodeEnvelope("navigated to example.com"),
+        ms: 900,
+      },
+      {
+        kind: "tool",
+        name: "run_code",
+        args: '{"code":"const shot = mcp.browser_observe({}); console.log(shot.html); return shot.files;"}',
+        result: browserCodeEnvelope(
+          `observed example.com\n${"<p>sim page body</p>".repeat(3275)}`
+        ),
+        ms: 900,
+      },
+      {
+        kind: "text",
+        text: "\n\nThe page is open: it is the Example Domain placeholder.",
+        split: "word",
+        ms: 30,
       },
       { kind: "usage" },
     ],

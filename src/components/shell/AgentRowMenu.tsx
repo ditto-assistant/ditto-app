@@ -1,3 +1,5 @@
+import { type QueryClient, useQueryClient } from "@tanstack/solid-query"
+import { ArrowRightLeft } from "lucide-solid"
 import {
   type Accessor,
   createEffect,
@@ -9,7 +11,14 @@ import {
   Show,
 } from "solid-js"
 import { toast } from "@/lib/toast"
+import type { ChatAgent } from "@/api/chatAgents"
 import { SessionSchema } from "@/api/sessions"
+import {
+  canMoveChatAgent,
+  canWriteAgentSourceSpace,
+} from "@/components/agents/agentMoveMerge"
+import { openCustomizeAgentModal } from "@/components/agents/customizeAgentModalState"
+import { openMoveAgentModal } from "@/components/agents/moveAgentModalState"
 import { isMainThread } from "@/components/threads/agentFolders"
 import {
   DropdownMenu,
@@ -18,7 +27,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { BrandIcon } from "@/components/shell/Brand"
-import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads } from "@/hooks/useThreads"
@@ -34,6 +43,7 @@ import { isCanonicalSpaceMainSession } from "@/lib/mainAgentIdentity"
 
 /** Actions for one Ditto, shared by the desktop and mobile Chats sidebar. */
 export default function AgentRowMenu(props: {
+  agent?: ChatAgent
   agentId: string
   agentName: string
   mainThreadId?: string
@@ -47,6 +57,8 @@ export default function AgentRowMenu(props: {
   onShowHistory?: () => void
   /** Offer "Archive agent" (never for Ditto, the main agent). */
   onArchive?: () => void
+  /** Called after the agent is moved to another Space. */
+  onMoved?: () => void
   sections?: { id: string; name: string }[]
   sectionId?: string
   onNewSection?: () => void
@@ -56,6 +68,7 @@ export default function AgentRowMenu(props: {
   const { user } = useAuth()
   const threads = useThreads()
   const modal = useModal()
+  const [hasOpened, setHasOpened] = createSignal(false)
   const [loading, setLoading] = createSignal(false)
   // The dialog owns the projects queries: a row menu per agent must not.
   const [projectsOpen, setProjectsOpen] = createSignal(false)
@@ -75,20 +88,36 @@ export default function AgentRowMenu(props: {
   // (DITTO-1753). Only a menu someone opens needs them: build them then,
   // under this row's owner, so they are disposed with it.
   const owner = getOwner()
-  let scope: { kg: Accessor<string | undefined>; surfaces: SurfaceCoordinator }
+  let scope: {
+    kg: Accessor<string | undefined>
+    canWrite: Accessor<boolean>
+    queryClient: QueryClient | undefined
+    surfaces: SurfaceCoordinator
+  }
   let scoped = false
   const actions = () => {
     if (scoped) return scope
     scoped = true
     scope = runWithOwner(owner, () => {
       const kg = useActiveGraphKgID()
+      const graphState =
+        typeof useActiveGraphState === "function"
+          ? useActiveGraphState()
+          : undefined
+      const canWrite = () => (graphState ? graphState().canWrite : true)
+      let queryClient: QueryClient | undefined
+      try {
+        queryClient = useQueryClient()
+      } catch {
+        queryClient = undefined
+      }
       createEffect(
         () => [user()?.uid, kg()],
         (_, previous) => {
           if (previous !== undefined) cancel()
         }
       )
-      return { kg, surfaces: useSurfaceCoordinator() }
+      return { kg, canWrite, queryClient, surfaces: useSurfaceCoordinator() }
     })
     return scope
   }
@@ -151,7 +180,10 @@ export default function AgentRowMenu(props: {
     <DropdownMenu
       modal={false}
       onOpenChange={(open: boolean) => {
-        if (open) actions()
+        if (open) {
+          actions()
+          setHasOpened(true)
+        }
       }}
     >
       <DropdownMenuTrigger
@@ -216,11 +248,48 @@ export default function AgentRowMenu(props: {
         </Show>
         {/* onSelect, not onClick: the menu selects on pointer up and closes,
             so a click event never reaches the item with a real mouse. */}
+        <Show when={props.agent}>
+          {(currentAgent) => {
+            const isPixel = () =>
+              !(
+                typeof currentAgent().metadata.logoKey === "string" &&
+                (currentAgent().metadata.logoKey as string).length > 0
+              )
+            return (
+              <>
+                <Show when={isPixel()}>
+                  <DropdownMenuItem
+                    onSelect={() =>
+                      openCustomizeAgentModal(currentAgent(), {
+                        focusField: "avatar",
+                      })
+                    }
+                    data-testid="agent-customize-menu-item"
+                  >
+                    <BrandIcon name="customize" aria-hidden="true" />
+                    <T>Customize appearance</T>
+                  </DropdownMenuItem>
+                </Show>
+                <DropdownMenuItem
+                  onSelect={() =>
+                    openCustomizeAgentModal(currentAgent(), {
+                      focusField: "name",
+                    })
+                  }
+                  data-testid="agent-rename-menu-item"
+                >
+                  <BrandIcon name="edit" aria-hidden="true" />
+                  <T>Rename</T>
+                </DropdownMenuItem>
+              </>
+            )
+          }}
+        </Show>
         <DropdownMenuItem
           disabled={loading()}
           onSelect={() => void configure()}
         >
-          <BrandIcon name="edit" aria-hidden="true" />
+          <BrandIcon name="sliders" aria-hidden="true" />
           <Show when={loading()} fallback={<T>Edit agent</T>}>
             <T>Opening…</T>
           </Show>
@@ -239,6 +308,53 @@ export default function AgentRowMenu(props: {
           <BrandIcon name="sliders" aria-hidden="true" />
           <T>Skills…</T>
         </DropdownMenuItem>
+        <Show
+          when={
+            hasOpened() &&
+            props.agent &&
+            canMoveChatAgent(props.agent) &&
+            canWriteAgentSourceSpace(
+              props.agent.kgId,
+              actions().kg(),
+              actions().canWrite(),
+              actions().queryClient,
+              user()?.uid
+            )
+              ? props.agent
+              : undefined
+          }
+        >
+          {(movableAgent) => (
+            <DropdownMenuItem
+              onSelect={() => {
+                const candidate = movableAgent()
+                if (
+                  !canWriteAgentSourceSpace(
+                    candidate.kgId,
+                    actions().kg(),
+                    actions().canWrite(),
+                    actions().queryClient,
+                    user()?.uid
+                  )
+                ) {
+                  toast.error(
+                    t(msg("You no longer have permission to move this agent."))
+                  )
+                  return
+                }
+                openMoveAgentModal(
+                  candidate,
+                  candidate.kgId ?? actions().kg() ?? "",
+                  { onMoved: props.onMoved }
+                )
+              }}
+              data-testid="agent-move-space-menu-item"
+            >
+              <ArrowRightLeft class="h-4 w-4" aria-hidden="true" />
+              <T>Move to another Space…</T>
+            </DropdownMenuItem>
+          )}
+        </Show>
         <Show when={props.onArchive}>
           {(archive) => (
             <DropdownMenuItem

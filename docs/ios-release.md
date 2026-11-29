@@ -11,6 +11,17 @@ manual upload requires the first two and `publish=true`. Do not enable or
 attempt upload until the owner explicitly authorizes it. Disable the two
 manual-test variables after the run and before enabling automatic releases.
 
+## Xcode and SDK
+
+The build and upload jobs run on GitHub's `xcode-27` runner image with
+`DEVELOPER_DIR` pinned to `Xcode_27.2.app` (iOS 27.2 SDK). App Store Connect
+warns with ITMS-90725 when a build uses an older SDK, and from April 2027 it
+refuses iOS uploads not built with the iOS 27 SDK or later. `verify.sh` reads
+`DTSDKName` from the exported app and extension and fails the build below
+`iphoneos27` (override with `DITTO_MIN_IOS_SDK_MAJOR`). When Apple raises the
+floor again, move the runner label, the `DEVELOPER_DIR` pin in this workflow
+and `native-mobile.yml`, and that minimum together.
+
 ## Signing and artifact validation
 
 The repository secrets `IOS_DISTRIBUTION_P12_BASE64`,

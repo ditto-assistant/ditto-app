@@ -290,6 +290,26 @@ export async function simulatePrompt(opts: PromptOptions): Promise<string> {
   ).join("\n\n")
   // Auto's decision arrives before the first token, as the backend's
   // `model.routing` notice does, so the reply shows the choice being made.
+  const promptText = opts.input
+    .filter((p) => p.type === "text")
+    .map((p) => p.content)
+    .join(" ")
+    .toLowerCase()
+  const promptEmote = /oh no|urgent|panic|emergency|deadline/.test(promptText)
+    ? { mood: "shocked", phase: "prompt", motion: "hop", confidence: 0.93 }
+    : /thanks|lifesaver|love|awesome|amazing/.test(promptText)
+      ? { mood: "love", phase: "prompt", motion: "hop", confidence: 0.94 }
+      : /remember|birthday|save/.test(promptText)
+        ? { mood: "thinking", phase: "prompt", motion: "", confidence: 0.9 }
+        : /plan|budget|calculate|code/.test(promptText)
+          ? { mood: "focused", phase: "prompt", motion: "", confidence: 0.89 }
+          : {
+              mood: "excited",
+              phase: "prompt",
+              motion: "hop",
+              confidence: 0.91,
+            }
+  opts.onChatEmote?.(promptEmote)
   const routing: ModelRouting = {
     mode: "auto",
     model: "openai/gpt-5.6-luna",
@@ -310,10 +330,36 @@ export async function simulatePrompt(opts: PromptOptions): Promise<string> {
   // Then the memories Ditto recalled, as the backend's `seed.memories`.
   opts.onSeedMemories?.({ memories: simulatorSeedMemories })
   const chunks = text.match(/.{1,32}(?:\s|$)/g) ?? [text]
-  for (const chunk of chunks) {
+  for (let idx = 0; idx < chunks.length; idx++) {
+    const chunk = chunks[idx]!
     await new Promise((resolve) =>
       setTimeout(resolve, SIMULATOR_STREAM_CHUNK_MS)
     )
+    if (idx === 2) {
+      const responseEmote = /oh no|urgent|panic|deadline/.test(promptText)
+        ? { mood: "determined", phase: "response", motion: "", confidence: 0.9 }
+        : /remember|birthday|save/.test(promptText)
+          ? {
+              mood: "proud",
+              phase: "response",
+              motion: "nod",
+              confidence: 0.92,
+            }
+          : /funny|joke|card/.test(promptText)
+            ? {
+                mood: "cool",
+                phase: "response",
+                motion: "hop",
+                confidence: 0.93,
+              }
+            : {
+                mood: "dimples",
+                phase: "response",
+                motion: "",
+                confidence: 0.88,
+              }
+      opts.onChatEmote?.(responseEmote)
+    }
     opts.textCallback?.(chunk)
   }
   const memory = recordSimulatorTurn(opts.sessionId, opts.input, text)

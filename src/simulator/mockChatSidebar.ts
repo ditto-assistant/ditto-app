@@ -1,6 +1,8 @@
 import type { AgentConnection, ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
+import { isLiveSimulatorSpaceKG } from "./routes/workspaceState"
+import { readSimulatorAgentCustomizations } from "./simulatorAgentCustomizations"
 import {
   simulatorChatAgentRows,
   simulatorConversationsBySession,
@@ -63,6 +65,9 @@ const KNOWN_KG_SCOPES = new Set([
   "app_sim_research",
   "app_sim_writing",
 ])
+export function isKnownSimulatorSpaceScope(kgID: string): boolean {
+  return KNOWN_KG_SCOPES.has(kgID) || isLiveSimulatorSpaceKG(kgID)
+}
 
 const readStates = new Map<string, SidebarReadState>()
 const sidebarRequests: Array<{ path: string; method: string }> = []
@@ -108,7 +113,7 @@ export function handleMockChatSidebar(
 
   const suffix = match[2] ?? ""
   const kgID = url.searchParams.get("kg") ?? ""
-  if (!KNOWN_KG_SCOPES.has(kgID)) {
+  if (!isKnownSimulatorSpaceScope(kgID)) {
     return { handled: true, status: 404, body: { error: "unknown graph" } }
   }
 
@@ -118,6 +123,10 @@ export function handleMockChatSidebar(
 
   if (method === "GET" && suffix === "unread") {
     return withCursorErrors(() => sidebarUnread(userId, kgID, url.searchParams))
+  }
+
+  if (method === "POST" && suffix === "read-all") {
+    return markAllRead(userId, kgID, options)
   }
 
   const itemMatch = suffix.match(/^items\/([^/]+)(?:\/(read))?$/)
@@ -417,6 +426,90 @@ function markRead(
   }
 }
 
+const CONNECTOR_PROVIDERS = new Set([
+  "telegram",
+  "whatsapp",
+  "slack",
+  "discord",
+  "googlemessages",
+  "groupme",
+])
+
+function markAllRead(
+  userId: string,
+  kgID: string,
+  options: RequestInit
+): MockChatSidebarResult {
+  const body = parseJsonRecord(options.body)
+  const scope =
+    typeof body.scope === "string" ? body.scope.trim().toLowerCase() : ""
+  const rawProvider =
+    typeof body.provider === "string" ? body.provider.trim().toLowerCase() : ""
+  const agentId = typeof body.agentId === "string" ? body.agentId.trim() : ""
+
+  if (!["all", "apps", "provider", "agent"].includes(scope)) {
+    return {
+      handled: true,
+      status: 400,
+      body: { error: "bad_request", message: "unsupported read-all scope" },
+    }
+  }
+  if (
+    scope === "provider" &&
+    (!rawProvider || !BACKEND_PROVIDERS.has(rawProvider))
+  ) {
+    return {
+      handled: true,
+      status: 400,
+      body: { error: "bad_request", message: "unsupported provider" },
+    }
+  }
+  if (scope === "agent" && !agentId) {
+    return {
+      handled: true,
+      status: 400,
+      body: { error: "bad_request", message: "agentId is required" },
+    }
+  }
+
+  let markedChats = 0
+  let markedMessages = 0
+  for (const session of scopedSessions(userId, kgID)) {
+    const provider = providerFor(session).toLowerCase()
+    const sessionAgent = simulatorSessionAgentId(session)
+    const matches =
+      scope === "all" ||
+      (scope === "apps" && CONNECTOR_PROVIDERS.has(provider)) ||
+      (scope === "provider" && provider === rawProvider) ||
+      (scope === "agent" &&
+        (sessionAgent === agentId ||
+          (agentId === "main" &&
+            (session.id === "main" || sessionAgent === "main"))))
+    if (!matches) continue
+    const state = stateFor(userId, kgID, session)
+    if (!state.unread && state.unreadMessages <= 0) continue
+    markedChats += 1
+    markedMessages += state.unreadMessages ?? 0
+    state.unread = false
+    state.unreadMessages = 0
+    state.version += 1
+    readStates.set(stateKey(userId, kgID, session.id), state)
+  }
+
+  return {
+    handled: true,
+    status: 200,
+    body: {
+      scope,
+      provider: rawProvider || undefined,
+      agentId: agentId || undefined,
+      markedChats,
+      markedMessages,
+      readAt: simulatorTimestamp,
+    },
+  }
+}
+
 function toSidebarItem(userId: string, kgID: string, session: Session) {
   const state = stateFor(userId, kgID, session)
   return {
@@ -464,6 +557,7 @@ function agentRegistry(userId: string, kgID: string): Map<string, ChatAgent> {
     (row) => (row.kgId ?? "") === (MAIN_KG_SCOPES.has(kgID) ? "" : kgID)
   )
   const rowsById = new Map(rows.map((row) => [row.id, row]))
+  const savedCustomizations = readSimulatorAgentCustomizations()
   const registry = new Map<string, ChatAgent>()
   for (const id of new Set([...threadsByAgent.keys(), ...rowsById.keys()])) {
     const row = rowsById.get(id)
@@ -477,14 +571,18 @@ function agentRegistry(userId: string, kgID: string): Map<string, ChatAgent> {
     const activity = threads[0]
       ? safeDate(threads[0].updatedAt)
       : safeDate(row?.lastActivityAt ?? simulatorTimestamp)
+    const savedCustom = savedCustomizations[id]
     registry.set(id, {
       id,
       kind: row?.kind ?? (profile ? agentKindFor(profile) : "chat"),
-      name: row?.name ?? (profile ? agentNameFor(profile) : id),
+      name:
+        row?.name ??
+        savedCustom?.name ??
+        (profile ? agentNameFor(profile) : id),
       mainThreadId: row?.mainThreadId ?? mainThread?.id ?? id,
       kgId: kgID,
       status: "active",
-      pinned: row?.pinned ?? !!mainThread?.pinned,
+      pinned: row?.pinned ?? savedCustom?.pinned ?? !!mainThread?.pinned,
       // A standalone agent still owns its (unloaded) main thread.
       threadCount: Math.max(threads.length, 1),
       lastActivityAt: activity,
@@ -497,6 +595,7 @@ function agentRegistry(userId: string, kgID: string): Map<string, ChatAgent> {
         ...(profile?.metadata ?? {}),
         provider: profile ? providerFor(profile) : "ditto",
         ...row?.metadata,
+        ...(savedCustom?.avatar ? { avatar: savedCustom.avatar } : {}),
       },
       connections:
         row?.connections ?? (profile ? connectionsFor(profile, id) : []),
@@ -939,6 +1038,20 @@ function safeIso(value: string | Date | undefined) {
 
 function safeMs(value: string | Date | undefined) {
   return safeDate(value).getTime()
+}
+
+function parseJsonRecord(
+  body: BodyInit | null | undefined
+): Record<string, unknown> {
+  if (!body || typeof body !== "string") return {}
+  try {
+    const parsed: unknown = JSON.parse(body)
+    return parsed && typeof parsed === "object"
+      ? (parsed as Record<string, unknown>)
+      : {}
+  } catch {
+    return {}
+  }
 }
 
 function parseBody(body: BodyInit | null | undefined): { readToken?: string } {

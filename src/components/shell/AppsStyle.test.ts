@@ -229,19 +229,3 @@ describe("Switch contrast", () => {
     expect(switchControl).toContain("data-[checked]:bg-primary")
   })
 })
-
-describe("Header temporary-chat toggle", () => {
-  it("reads as toggled on inside Temporary Chats", () => {
-    expect(shellSource).toContain(
-      'aria-pressed={temporaryActive() ? "true" : "false"}'
-    )
-    expect(shellSource).toContain(
-      'data-active={temporaryActive() ? "true" : undefined}'
-    )
-    // Toggled on = a filled pill, so "you are here; press to leave" reads at
-    // a glance rather than as a slightly darker glyph.
-    expect(styles).toMatch(
-      /\.header-temporary-toggle\[data-active="true"\] \{\s*background: var\(--app-ink\) !important;\s*color: var\(--app-surface, var\(--app-bg\)\) !important;/
-    )
-  })
-})

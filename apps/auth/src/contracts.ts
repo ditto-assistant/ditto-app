@@ -72,6 +72,16 @@ export interface AuthPageData {
   }
   appConsent?: ConsentRequest | null
   consentStep?: AuthConsentStep
+  desktopSignIn?: {
+    port: number
+    state: string
+    pairingCode: string
+  }
+  desktopHandoff?: {
+    port: number
+    state: string
+    customToken: string
+  }
   result?: {
     kind: "approved" | "declined" | "link-incomplete"
     redirectURL?: string

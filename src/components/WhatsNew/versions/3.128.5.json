@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Merge encrypted Spaces with confidence",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See what happens to encryption before a merge",
+          "description": "Ditto keeps encrypted Spaces encrypted through a merge. The preview explains that the merge also encrypts the destination Space, and Ditto gives clearer guidance when encryption or a team's key prevents a merge."
+        }
+      ]
+    }
+  ]
+}

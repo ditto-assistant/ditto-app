@@ -80,6 +80,10 @@ type sidecar struct {
 	sendMu         sync.Mutex
 	receipts       map[string]sendReceipt
 	receiptPath    string
+	readStates     map[string]readStateEntry
+	guildOrder     map[string]int
+	relationships  map[string]*discordgo.Relationship
+	readyUsers     map[string]*discordgo.User
 }
 
 type sendReceipt struct {
@@ -105,17 +109,31 @@ type wireParticipant struct {
 }
 
 type wireConversation struct {
-	ID              string            `json:"id"`
-	Title           string            `json:"title"`
-	Kind            string            `json:"kind"`
-	GuildID         string            `json:"guildId,omitempty"`
-	GuildName       string            `json:"guildName,omitempty"`
-	GuildAvatarURL  string            `json:"guildAvatarUrl,omitempty"`
-	ParentID        string            `json:"parentId,omitempty"`
-	Position        int               `json:"position,omitempty"`
-	LastMessageID   string            `json:"lastMessageId,omitempty"`
-	LatestMessageAt string            `json:"latestMessageAt,omitempty"`
-	Participants    []wireParticipant `json:"participants,omitempty"`
+	ID                string            `json:"id"`
+	Title             string            `json:"title"`
+	Kind              string            `json:"kind"`
+	Topic             string            `json:"topic,omitempty"`
+	AvatarURL         string            `json:"avatarUrl,omitempty"`
+	GuildID           string            `json:"guildId,omitempty"`
+	GuildName         string            `json:"guildName,omitempty"`
+	GuildAvatarURL    string            `json:"guildAvatarUrl,omitempty"`
+	GuildPosition     int               `json:"guildPosition,omitempty"`
+	GuildMemberCount  int               `json:"guildMemberCount,omitempty"`
+	CategoryID        string            `json:"categoryId,omitempty"`
+	CategoryName      string            `json:"categoryName,omitempty"`
+	CategoryPosition  int               `json:"categoryPosition,omitempty"`
+	ParentID          string            `json:"parentId,omitempty"`
+	ParentName        string            `json:"parentName,omitempty"`
+	Position          int               `json:"position,omitempty"`
+	LastMessageID     string            `json:"lastMessageId,omitempty"`
+	LatestMessageAt   string            `json:"latestMessageAt,omitempty"`
+	LastReadMessageID string            `json:"lastReadMessageId,omitempty"`
+	MentionCount      int               `json:"mentionCount,omitempty"`
+	HasUnread         bool              `json:"hasUnread,omitempty"`
+	NSFW              bool              `json:"nsfw,omitempty"`
+	Archived          bool              `json:"archived,omitempty"`
+	RateLimitPerUser  int               `json:"rateLimitPerUser,omitempty"`
+	Participants      []wireParticipant `json:"participants,omitempty"`
 }
 
 type wireAttachment struct {
@@ -128,16 +146,24 @@ type wireAttachment struct {
 }
 
 type wireMessage struct {
-	ID          string           `json:"id"`
-	ChannelID   string           `json:"channelId"`
-	GuildID     string           `json:"guildId,omitempty"`
-	Content     string           `json:"content"`
-	Timestamp   string           `json:"timestamp"`
-	EditedAt    string           `json:"editedAt,omitempty"`
-	Author      wireParticipant  `json:"author"`
-	Attachments []wireAttachment `json:"attachments"`
-	ReplyToID   string           `json:"replyToId,omitempty"`
-	Nonce       string           `json:"nonce,omitempty"`
+	ID             string            `json:"id"`
+	ChannelID      string            `json:"channelId"`
+	GuildID        string            `json:"guildId,omitempty"`
+	Content        string            `json:"content"`
+	Timestamp      string            `json:"timestamp"`
+	EditedAt       string            `json:"editedAt,omitempty"`
+	Author         wireParticipant   `json:"author"`
+	Attachments    []wireAttachment  `json:"attachments"`
+	Reactions      []wireReaction    `json:"reactions,omitempty"`
+	Embeds         []wireEmbed       `json:"embeds,omitempty"`
+	Mentions       []wireParticipant `json:"mentions,omitempty"`
+	Pinned         bool              `json:"pinned,omitempty"`
+	ReplyToID      string            `json:"replyToId,omitempty"`
+	ReplyToAuthor  string            `json:"replyToAuthor,omitempty"`
+	ReplyToContent string            `json:"replyToContent,omitempty"`
+	ThreadID       string            `json:"threadId,omitempty"`
+	ThreadName     string            `json:"threadName,omitempty"`
+	Nonce          string            `json:"nonce,omitempty"`
 }
 
 func main() {
@@ -243,6 +269,138 @@ func (s *sidecar) dispatch(method string, params json.RawMessage) (any, error) {
 			return nil, errors.New("message content or an attachment is required")
 		}
 		return s.sendMessage(input.ChannelID, input.GuildID, input.Content, input.ReplyToID, input.IdempotencyKey, input.AttachmentPaths)
+	case "message.edit":
+		var input struct {
+			ChannelID string `json:"channelId"`
+			GuildID   string `json:"guildId,omitempty"`
+			MessageID string `json:"messageId"`
+			Content   string `json:"content"`
+		}
+		if err := json.Unmarshal(params, &input); err != nil || input.ChannelID == "" || input.MessageID == "" || strings.TrimSpace(input.Content) == "" {
+			return nil, errors.New("channelId, messageId, and content are required")
+		}
+		return s.editMessage(input.ChannelID, input.GuildID, input.MessageID, input.Content)
+	case "message.delete":
+		var input struct {
+			ChannelID string `json:"channelId"`
+			GuildID   string `json:"guildId,omitempty"`
+			MessageID string `json:"messageId"`
+		}
+		if err := json.Unmarshal(params, &input); err != nil || input.ChannelID == "" || input.MessageID == "" {
+			return nil, errors.New("channelId and messageId are required")
+		}
+		return s.deleteMessage(input.ChannelID, input.GuildID, input.MessageID)
+	case "message.react":
+		var input struct {
+			ChannelID string `json:"channelId"`
+			GuildID   string `json:"guildId,omitempty"`
+			MessageID string `json:"messageId"`
+			Emoji     string `json:"emoji"`
+		}
+		if err := json.Unmarshal(params, &input); err != nil || input.ChannelID == "" || input.MessageID == "" || strings.TrimSpace(input.Emoji) == "" {
+			return nil, errors.New("channelId, messageId, and emoji are required")
+		}
+		return s.reactMessage(input.ChannelID, input.GuildID, input.MessageID, input.Emoji, false)
+	case "message.unreact":
+		var input struct {
+			ChannelID string `json:"channelId"`
+			GuildID   string `json:"guildId,omitempty"`
+			MessageID string `json:"messageId"`
+			Emoji     string `json:"emoji"`
+		}
+		if err := json.Unmarshal(params, &input); err != nil || input.ChannelID == "" || input.MessageID == "" || strings.TrimSpace(input.Emoji) == "" {
+			return nil, errors.New("channelId, messageId, and emoji are required")
+		}
+		return s.reactMessage(input.ChannelID, input.GuildID, input.MessageID, input.Emoji, true)
+	case "pins.list":
+		var input struct {
+			ChannelID string `json:"channelId"`
+		}
+		if err := json.Unmarshal(params, &input); err != nil || input.ChannelID == "" {
+			return nil, errors.New("channelId is required")
+		}
+		return s.listPins(input.ChannelID)
+	case "message.pin":
+		var input struct {
+			ChannelID string `json:"channelId"`
+			GuildID   string `json:"guildId,omitempty"`
+			MessageID string `json:"messageId"`
+		}
+		if err := json.Unmarshal(params, &input); err != nil || input.ChannelID == "" || input.MessageID == "" {
+			return nil, errors.New("channelId and messageId are required")
+		}
+		return s.setPinMessage(input.ChannelID, input.GuildID, input.MessageID, true)
+	case "message.unpin":
+		var input struct {
+			ChannelID string `json:"channelId"`
+			GuildID   string `json:"guildId,omitempty"`
+			MessageID string `json:"messageId"`
+		}
+		if err := json.Unmarshal(params, &input); err != nil || input.ChannelID == "" || input.MessageID == "" {
+			return nil, errors.New("channelId and messageId are required")
+		}
+		return s.setPinMessage(input.ChannelID, input.GuildID, input.MessageID, false)
+	case "typing.start":
+		var input struct {
+			ChannelID string `json:"channelId"`
+			GuildID   string `json:"guildId,omitempty"`
+		}
+		if err := json.Unmarshal(params, &input); err != nil || input.ChannelID == "" {
+			return nil, errors.New("channelId is required")
+		}
+		return s.sendTyping(input.ChannelID, input.GuildID)
+	case "channel.ack":
+		var input struct {
+			ChannelID string `json:"channelId"`
+			MessageID string `json:"messageId"`
+		}
+		if err := json.Unmarshal(params, &input); err != nil || input.ChannelID == "" || input.MessageID == "" {
+			return nil, errors.New("channelId and messageId are required")
+		}
+		return s.ackChannel(input.ChannelID, input.MessageID)
+	case "members.list":
+		var input struct {
+			ChannelID string `json:"channelId"`
+			GuildID   string `json:"guildId,omitempty"`
+			Query     string `json:"query,omitempty"`
+			Limit     int    `json:"limit,omitempty"`
+		}
+		if err := json.Unmarshal(params, &input); err != nil || (input.ChannelID == "" && input.GuildID == "") {
+			return nil, errors.New("channelId or guildId is required")
+		}
+		return s.listMembers(input.ChannelID, input.GuildID, input.Query, input.Limit)
+	case "friends.list":
+		return s.listFriends()
+	case "dm.open":
+		var input struct {
+			UserID string `json:"userId"`
+		}
+		if err := json.Unmarshal(params, &input); err != nil || input.UserID == "" {
+			return nil, errors.New("userId is required")
+		}
+		return s.openDM(input.UserID)
+	case "thread.create":
+		var input struct {
+			ChannelID           string `json:"channelId"`
+			GuildID             string `json:"guildId,omitempty"`
+			MessageID           string `json:"messageId,omitempty"`
+			Name                string `json:"name"`
+			AutoArchiveDuration int    `json:"autoArchiveDuration,omitempty"`
+		}
+		if err := json.Unmarshal(params, &input); err != nil || input.ChannelID == "" || strings.TrimSpace(input.Name) == "" {
+			return nil, errors.New("channelId and name are required")
+		}
+		return s.createThread(input.ChannelID, input.GuildID, input.MessageID, input.Name, input.AutoArchiveDuration)
+	case "emojis.list":
+		var input struct {
+			GuildID string `json:"guildId,omitempty"`
+		}
+		if trimmed := strings.TrimSpace(string(params)); trimmed != "" && trimmed != "null" {
+			if err := json.Unmarshal(params, &input); err != nil {
+				return nil, fmt.Errorf("invalid emojis.list parameters: %w", err)
+			}
+		}
+		return s.listGuildEmojis(input.GuildID)
 	default:
 		return nil, fmt.Errorf("unsupported method %q", method)
 	}
@@ -429,14 +587,137 @@ func (s *sidecar) connect(token string, generation uint64) error {
 	if err := session.LoadMainPage(s.ctx); err != nil {
 		return fmt.Errorf("load Discord client metadata: %w", err)
 	}
+	s.mu.Lock()
+	if s.authGeneration != generation {
+		s.mu.Unlock()
+		return context.Canceled
+	}
+	gen := generation
+	s.mu.Unlock()
+	isCurrentGen := func() bool {
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+		return s.authGeneration == gen
+	}
+	session.AddHandler(func(_ *discordgo.Session, ready *discordgo.Ready) {
+		if !isCurrentGen() {
+			return
+		}
+		s.recordReadyState(ready, gen)
+	})
 	session.AddHandler(func(_ *discordgo.Session, message *discordgo.MessageCreate) {
+		if !isCurrentGen() {
+			return
+		}
 		s.out.write(event{Event: "message.created", Data: s.message(message.Message)})
 	})
 	session.AddHandler(func(_ *discordgo.Session, message *discordgo.MessageUpdate) {
+		if !isCurrentGen() {
+			return
+		}
 		s.out.write(event{Event: "message.updated", Data: s.message(message.Message)})
 	})
 	session.AddHandler(func(_ *discordgo.Session, message *discordgo.MessageDelete) {
+		if !isCurrentGen() {
+			return
+		}
 		s.out.write(event{Event: "message.deleted", Data: map[string]string{"id": message.ID, "channelId": message.ChannelID, "guildId": message.GuildID}})
+	})
+	session.AddHandler(func(_ *discordgo.Session, reaction *discordgo.MessageReactionAdd) {
+		if !isCurrentGen() || reaction == nil || reaction.MessageReaction == nil {
+			return
+		}
+		emitReactionEvent(s, "message.reaction.added", reaction.ChannelID, reaction.MessageID, reaction.GuildID, reaction.UserID, reaction.Emoji)
+	})
+	session.AddHandler(func(_ *discordgo.Session, reaction *discordgo.MessageReactionRemove) {
+		if !isCurrentGen() || reaction == nil || reaction.MessageReaction == nil {
+			return
+		}
+		emitReactionEvent(s, "message.reaction.removed", reaction.ChannelID, reaction.MessageID, reaction.GuildID, reaction.UserID, reaction.Emoji)
+	})
+	session.AddHandler(func(_ *discordgo.Session, reaction *discordgo.MessageReactionRemoveAll) {
+		if !isCurrentGen() || reaction == nil || reaction.MessageReaction == nil {
+			return
+		}
+		s.out.write(event{Event: "message.reactions.cleared", Data: map[string]string{"channelId": reaction.ChannelID, "messageId": reaction.MessageID, "guildId": reaction.GuildID}})
+	})
+	session.AddHandler(func(_ *discordgo.Session, reaction *discordgo.MessageReactionRemoveEmoji) {
+		if !isCurrentGen() || reaction == nil || reaction.MessageReaction == nil {
+			return
+		}
+		wire := wireReactionFromEmoji(&reaction.Emoji, 0, false)
+		s.out.write(event{Event: "message.reactions.cleared", Data: map[string]string{"channelId": reaction.ChannelID, "messageId": reaction.MessageID, "guildId": reaction.GuildID, "emoji": wire.Emoji, "customEmojiId": wire.CustomEmojiID}})
+	})
+	session.AddHandler(func(sess *discordgo.Session, typing *discordgo.TypingStart) {
+		if !isCurrentGen() || typing == nil || s.isSelfID(typing.UserID) {
+			return
+		}
+		s.out.write(event{
+			Event: "typing.started",
+			Data: map[string]any{
+				"channelId":   typing.ChannelID,
+				"guildId":     typing.GuildID,
+				"userId":      typing.UserID,
+				"displayName": s.resolveTypingDisplayName(sess, typing),
+				"timestamp":   typing.Timestamp,
+			},
+		})
+	})
+	session.AddHandler(func(_ *discordgo.Session, ack *discordgo.MessageAck) {
+		if !isCurrentGen() || ack == nil || ack.ChannelID == "" {
+			return
+		}
+		if s.recordAck(ack.ChannelID, ack.MessageID, gen) {
+			s.out.write(event{Event: "channel.ack", Data: map[string]string{"channelId": ack.ChannelID, "messageId": ack.MessageID}})
+		}
+	})
+	session.AddHandler(func(_ *discordgo.Session, pins *discordgo.ChannelPinsUpdate) {
+		if !isCurrentGen() || pins == nil {
+			return
+		}
+		s.out.write(event{Event: "pins.updated", Data: map[string]string{"channelId": pins.ChannelID, "guildId": pins.GuildID}})
+	})
+	notifyDirectory := func(reason string) {
+		if !isCurrentGen() {
+			return
+		}
+		s.out.write(event{Event: "directory.changed", Data: map[string]string{"reason": reason}})
+	}
+	session.AddHandler(func(_ *discordgo.Session, _ *discordgo.ChannelCreate) { notifyDirectory("channel.create") })
+	session.AddHandler(func(_ *discordgo.Session, _ *discordgo.ChannelUpdate) { notifyDirectory("channel.update") })
+	session.AddHandler(func(_ *discordgo.Session, _ *discordgo.ChannelDelete) { notifyDirectory("channel.delete") })
+	session.AddHandler(func(_ *discordgo.Session, _ *discordgo.ThreadCreate) { notifyDirectory("thread.create") })
+	session.AddHandler(func(_ *discordgo.Session, _ *discordgo.ThreadUpdate) { notifyDirectory("thread.update") })
+	session.AddHandler(func(_ *discordgo.Session, _ *discordgo.ThreadDelete) { notifyDirectory("thread.delete") })
+	session.AddHandler(func(_ *discordgo.Session, _ *discordgo.GuildCreate) { notifyDirectory("guild.create") })
+	session.AddHandler(func(_ *discordgo.Session, _ *discordgo.GuildUpdate) { notifyDirectory("guild.update") })
+	session.AddHandler(func(_ *discordgo.Session, _ *discordgo.GuildDelete) { notifyDirectory("guild.delete") })
+	session.AddHandler(func(_ *discordgo.Session, rel *discordgo.RelationshipAdd) {
+		if !isCurrentGen() {
+			return
+		}
+		if rel != nil && rel.Relationship != nil && rel.ID != "" {
+			s.mu.Lock()
+			if s.authGeneration == gen {
+				if s.relationships == nil {
+					s.relationships = make(map[string]*discordgo.Relationship)
+				}
+				s.relationships[rel.ID] = rel.Relationship
+			}
+			s.mu.Unlock()
+		}
+	})
+	session.AddHandler(func(_ *discordgo.Session, rel *discordgo.RelationshipRemove) {
+		if !isCurrentGen() {
+			return
+		}
+		if rel != nil && rel.Relationship != nil && rel.ID != "" {
+			s.mu.Lock()
+			if s.authGeneration == gen {
+				delete(s.relationships, rel.ID)
+			}
+			s.mu.Unlock()
+		}
 	})
 	if err := session.Open(); err != nil {
 		return fmt.Errorf("open Discord gateway: %w", err)
@@ -471,6 +752,10 @@ func (s *sidecar) closeSession() {
 	session := s.session
 	s.session = nil
 	s.self = nil
+	s.readStates = nil
+	s.guildOrder = nil
+	s.relationships = nil
+	s.readyUsers = nil
 	if s.loginStop != nil {
 		s.loginStop()
 		s.loginStop = nil
@@ -499,14 +784,43 @@ func (s *sidecar) listConversations() ([]wireConversation, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list Discord direct messages: %w", err)
 	}
+	seenPrivate := make(map[string]bool, len(privateChannels))
 	conversations := make([]wireConversation, 0, len(privateChannels))
 	for _, channel := range privateChannels {
-		conversations = append(conversations, conversationFromChannel(channel, "", "", ""))
+		if channel == nil || seenPrivate[channel.ID] {
+			continue
+		}
+		seenPrivate[channel.ID] = true
+		conv := conversationFromChannel(channel, "", "", "")
+		s.applyReadState(&conv)
+		conversations = append(conversations, conv)
+	}
+	if session.StateEnabled && session.State != nil {
+		session.State.RLock()
+		for _, channel := range session.State.PrivateChannels {
+			if channel == nil || seenPrivate[channel.ID] {
+				continue
+			}
+			seenPrivate[channel.ID] = true
+			conv := conversationFromChannel(channel, "", "", "")
+			s.applyReadState(&conv)
+			conversations = append(conversations, conv)
+		}
+		session.State.RUnlock()
 	}
 
-	guilds, err := session.UserGuilds(200, "", "", false)
-	if err != nil {
-		return nil, fmt.Errorf("list Discord servers: %w", err)
+	var guilds []*discordgo.UserGuild
+	afterID := ""
+	for page := 0; page < 5; page++ {
+		batch, guildErr := session.UserGuilds(200, "", afterID, true)
+		if guildErr != nil {
+			return nil, fmt.Errorf("list Discord servers: %w", guildErr)
+		}
+		guilds = append(guilds, batch...)
+		if len(batch) < 200 {
+			break
+		}
+		afterID = batch[len(batch)-1].ID
 	}
 	// Guild channel requests are independent. A small worker bound prevents a
 	// large account from making the inbox wait on hundreds of serial round trips.
@@ -514,7 +828,8 @@ func (s *sidecar) listConversations() ([]wireConversation, error) {
 	var group sync.WaitGroup
 	var conversationsMu sync.Mutex
 	for _, guild := range guilds {
-		if cached, ok := cachedGuildConversations(session, guild); ok {
+		guildPos := s.guildPositionFor(guild.ID)
+		if cached, ok := cachedGuildConversations(session, guild, guildPos, s.applyReadState); ok {
 			conversationsMu.Lock()
 			conversations = append(conversations, cached...)
 			conversationsMu.Unlock()
@@ -522,36 +837,71 @@ func (s *sidecar) listConversations() ([]wireConversation, error) {
 		}
 		group.Add(1)
 		sem <- struct{}{}
-		go func(guild *discordgo.UserGuild) {
+		go func(guild *discordgo.UserGuild, guildPos int) {
 			defer group.Done()
 			defer func() { <-sem }()
 			channels, channelErr := session.GuildChannels(guild.ID)
 			if channelErr != nil {
 				return
 			}
-			local := make([]wireConversation, 0, len(channels))
-			for _, channel := range channels {
-				if channel.Type != discordgo.ChannelTypeGuildText && channel.Type != discordgo.ChannelTypeGuildNews && channel.Type != discordgo.ChannelTypeGuildPublicThread && channel.Type != discordgo.ChannelTypeGuildPrivateThread && channel.Type != discordgo.ChannelTypeGuildNewsThread {
-					continue
-				}
-				local = append(local, conversationFromChannel(channel, guild.ID, guild.Name, guildIconURL(guild)))
-			}
+			local := buildGuildChannelConversations(
+				channels,
+				nil,
+				guild.ID,
+				guild.Name,
+				guildIconURL(guild),
+				guildPos,
+				guild.ApproximateMemberCount,
+				s.applyReadState,
+			)
 			conversationsMu.Lock()
 			conversations = append(conversations, local...)
 			conversationsMu.Unlock()
-		}(guild)
+		}(guild, guildPos)
 	}
 	group.Wait()
 	sort.SliceStable(conversations, func(i, j int) bool {
-		if conversations[i].GuildName == conversations[j].GuildName {
-			return conversations[i].Position < conversations[j].Position
+		a, b := conversations[i], conversations[j]
+		aDM := a.GuildID == ""
+		bDM := b.GuildID == ""
+		if aDM != bDM {
+			return aDM
 		}
-		return conversations[i].GuildName < conversations[j].GuildName
+		if aDM && bDM {
+			if a.LastMessageID != b.LastMessageID {
+				return compareSnowflakes(a.LastMessageID, b.LastMessageID) > 0
+			}
+			return strings.ToLower(a.Title) < strings.ToLower(b.Title)
+		}
+		if a.GuildID != b.GuildID {
+			if a.GuildPosition != b.GuildPosition && (a.GuildPosition > 0 || b.GuildPosition > 0) {
+				if a.GuildPosition == 0 {
+					return false
+				}
+				if b.GuildPosition == 0 {
+					return true
+				}
+				return a.GuildPosition < b.GuildPosition
+			}
+			return strings.ToLower(a.GuildName) < strings.ToLower(b.GuildName)
+		}
+		aHasCat := a.CategoryID != ""
+		bHasCat := b.CategoryID != ""
+		if aHasCat != bHasCat {
+			return !aHasCat
+		}
+		if a.CategoryPosition != b.CategoryPosition {
+			return a.CategoryPosition < b.CategoryPosition
+		}
+		if a.CategoryName != b.CategoryName {
+			return strings.ToLower(a.CategoryName) < strings.ToLower(b.CategoryName)
+		}
+		return a.Position < b.Position
 	})
 	return conversations, nil
 }
 
-func cachedGuildConversations(session *discordgo.Session, guild *discordgo.UserGuild) ([]wireConversation, bool) {
+func cachedGuildConversations(session *discordgo.Session, guild *discordgo.UserGuild, guildPos int, applyState func(*wireConversation)) ([]wireConversation, bool) {
 	if !session.StateEnabled || session.State == nil {
 		return nil, false
 	}
@@ -566,20 +916,20 @@ func cachedGuildConversations(session *discordgo.Session, guild *discordgo.UserG
 		if cached.Unavailable || cached.Channels == nil {
 			return nil, false
 		}
-		rows := make([]wireConversation, 0, len(cached.Channels)+len(cached.Threads))
-		seen := make(map[string]bool)
-		for _, channels := range [][]*discordgo.Channel{cached.Channels, cached.Threads} {
-			for _, channel := range channels {
-				if seen[channel.ID] {
-					continue
-				}
-				if channel.Type != discordgo.ChannelTypeGuildText && channel.Type != discordgo.ChannelTypeGuildNews && channel.Type != discordgo.ChannelTypeGuildPublicThread && channel.Type != discordgo.ChannelTypeGuildPrivateThread && channel.Type != discordgo.ChannelTypeGuildNewsThread {
-					continue
-				}
-				seen[channel.ID] = true
-				rows = append(rows, conversationFromChannel(channel, guild.ID, guild.Name, guildIconURL(guild)))
-			}
+		memberCount := cached.MemberCount
+		if memberCount == 0 {
+			memberCount = len(cached.Members)
 		}
+		rows := buildGuildChannelConversations(
+			cached.Channels,
+			cached.Threads,
+			guild.ID,
+			guild.Name,
+			guildIconURL(guild),
+			guildPos,
+			memberCount,
+			applyState,
+		)
 		return rows, true
 	}
 	return nil, false
@@ -788,6 +1138,8 @@ func (s *sidecar) loadReceipts() {
 	if err != nil {
 		return
 	}
+	s.sendMu.Lock()
+	defer s.sendMu.Unlock()
 	_ = json.Unmarshal(data, &s.receipts)
 }
 
@@ -813,24 +1165,68 @@ func (s *sidecar) message(message *discordgo.Message) wireMessage {
 	if message == nil {
 		return wireMessage{}
 	}
+	s.mu.RLock()
+	selfID := ""
+	if s.self != nil {
+		selfID = s.self.ID
+	}
+	s.mu.RUnlock()
+	isSelfUser := func(user *discordgo.User) bool {
+		return user != nil && selfID != "" && user.ID == selfID
+	}
 	attachments := make([]wireAttachment, 0, len(message.Attachments))
 	for _, attachment := range message.Attachments {
 		attachments = append(attachments, wireAttachment{ID: attachment.ID, Filename: attachment.Filename, ContentType: attachment.ContentType, Size: attachment.Size, URL: attachment.URL, ProxyURL: attachment.ProxyURL})
 	}
-	result := wireMessage{ID: message.ID, ChannelID: message.ChannelID, GuildID: message.GuildID, Content: message.Content, Timestamp: message.Timestamp.UTC().Format(time.RFC3339Nano), Author: participantFromUser(message.Author, s.isSelf(message.Author)), Attachments: attachments, Nonce: string(message.Nonce)}
+	reactions := make([]wireReaction, 0, len(message.Reactions))
+	for _, reaction := range message.Reactions {
+		if reaction == nil || reaction.Count <= 0 {
+			continue
+		}
+		reactions = append(reactions, wireReactionFromEmoji(reaction.Emoji, reaction.Count, reaction.Me))
+	}
+	mentions := make([]wireParticipant, 0, len(message.Mentions))
+	for _, mentioned := range message.Mentions {
+		if mentioned == nil {
+			continue
+		}
+		mentions = append(mentions, participantFromUser(mentioned, isSelfUser(mentioned)))
+	}
+	result := wireMessage{
+		ID:          message.ID,
+		ChannelID:   message.ChannelID,
+		GuildID:     message.GuildID,
+		Content:     message.Content,
+		Timestamp:   safeTimestamp(message.Timestamp),
+		Author:      participantFromUser(message.Author, isSelfUser(message.Author)),
+		Attachments: attachments,
+		Reactions:   reactions,
+		Embeds:      embedsFromMessage(message.Embeds),
+		Mentions:    mentions,
+		Pinned:      message.Pinned,
+		Nonce:       string(message.Nonce),
+	}
 	if message.EditedTimestamp != nil {
-		result.EditedAt = message.EditedTimestamp.UTC().Format(time.RFC3339Nano)
+		result.EditedAt = safeTimestamp(*message.EditedTimestamp)
 	}
 	if message.MessageReference != nil {
 		result.ReplyToID = message.MessageReference.MessageID
+	}
+	if message.ReferencedMessage != nil {
+		if message.ReferencedMessage.Author != nil {
+			result.ReplyToAuthor = participantFromUser(message.ReferencedMessage.Author, isSelfUser(message.ReferencedMessage.Author)).DisplayName
+		}
+		result.ReplyToContent = message.ReferencedMessage.Content
+	}
+	if message.Thread != nil {
+		result.ThreadID = message.Thread.ID
+		result.ThreadName = message.Thread.Name
 	}
 	return result
 }
 
 func (s *sidecar) isSelf(user *discordgo.User) bool {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return user != nil && s.self != nil && user.ID == s.self.ID
+	return user != nil && s.isSelfID(user.ID)
 }
 
 func participantFromUser(user *discordgo.User, self bool) wireParticipant {
@@ -866,8 +1262,26 @@ func conversationFromChannel(channel *discordgo.Channel, guildID, guildName, gui
 		}
 	} else if channel.IsThread() {
 		kind = "thread"
+	} else if channel.Type == discordgo.ChannelTypeGuildNews {
+		kind = "announcement"
 	}
-	return wireConversation{ID: channel.ID, Title: title, Kind: kind, GuildID: guildID, GuildName: guildName, GuildAvatarURL: guildAvatar, ParentID: channel.ParentID, Position: channel.Position, LastMessageID: channel.LastMessageID, LatestMessageAt: snowflakeTimestamp(channel.LastMessageID), Participants: participants}
+	return wireConversation{
+		ID:               channel.ID,
+		Title:            title,
+		Kind:             kind,
+		Topic:            channel.Topic,
+		AvatarURL:        channelAvatarURL(channel),
+		GuildID:          guildID,
+		GuildName:        guildName,
+		GuildAvatarURL:   guildAvatar,
+		ParentID:         channel.ParentID,
+		Position:         channel.Position,
+		LastMessageID:    channel.LastMessageID,
+		LatestMessageAt:  snowflakeTimestamp(channel.LastMessageID),
+		NSFW:             channel.NSFW,
+		RateLimitPerUser: channel.RateLimitPerUser,
+		Participants:     participants,
+	}
 }
 
 func snowflakeTimestamp(id string) string {

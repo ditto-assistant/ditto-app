@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   isNotableOutcome,
+  outcomeLabel,
   outcomeVariant,
   parseList,
   relativeExpiry,
@@ -80,15 +81,27 @@ describe("access log emphasis", () => {
 
   it("flags the outcomes that mean something went wrong", () => {
     // denied_host is the only visible trace of an attempted exfiltration, and
-    // failed_unlock the only trace of passphrase guessing. Both must stand out.
+    // failed_unlock / failed_recovery the only trace of guessing. All must stand out.
     expect(isNotableOutcome(entry("denied_host"))).toBe(true)
     expect(isNotableOutcome(entry("failed_unlock"))).toBe(true)
+    expect(isNotableOutcome(entry("failed_recovery"))).toBe(true)
     expect(isNotableOutcome(entry("denied_sealed"))).toBe(true)
   })
 
-  it("does not flag ordinary use or a plain typo", () => {
+  it("does not flag ordinary use, a plain typo, or a recovery kit replacement", () => {
     expect(isNotableOutcome(entry("granted"))).toBe(false)
     expect(isNotableOutcome(entry("denied_not_found"))).toBe(false)
+    expect(isNotableOutcome(entry("recovery_kit_reissued"))).toBe(false)
+    expect(isNotableOutcome(entry("passphrase_recovered"))).toBe(false)
+  })
+
+  it("labels and colours vault recovery and reissue audit outcomes", () => {
+    expect(outcomeLabel("recovery_kit_reissued")).toBe("Recovery kit replaced")
+    expect(outcomeLabel("passphrase_recovered")).toBe("Passphrase recovered")
+    expect(outcomeLabel("failed_recovery")).toBe("Failed recovery attempt")
+    expect(outcomeVariant("failed_recovery")).toBe("destructive")
+    expect(outcomeVariant("passphrase_recovered")).toBe("outline")
+    expect(outcomeVariant("recovery_kit_reissued")).toBe("secondary")
   })
 
   it("colours a granted use as success and an exfiltration attempt as destructive", () => {

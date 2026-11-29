@@ -60,6 +60,25 @@ describe("insertPendingPair", () => {
     // Later page kept by reference (no needless churn).
     expect(result.pages[1]).toBe(input.pages[1])
   })
+
+  it("keeps an older turn behind newer queued synthetic rows on page 0", () => {
+    const newerQueued = mem("sending-b", {
+      timestamp: new Date("2026-11-28T01:40:00Z"),
+    })
+    const olderPair = mem("pair-0", {
+      timestamp: new Date("2026-11-28T01:00:00Z"),
+    })
+    const reassertedOlder = mem("remote-a", {
+      timestamp: new Date("2026-11-28T01:27:00Z"),
+    })
+    const input = data([{ items: [newerQueued, olderPair], nextCursor: "" }])
+    const result = insertPendingPair(input, reassertedOlder)
+    expect(result.pages[0].items.map((m) => m.id)).toEqual([
+      "sending-b",
+      "remote-a",
+      "pair-0",
+    ])
+  })
 })
 
 describe("removePendingPairFromFirstPage", () => {
@@ -148,6 +167,26 @@ describe("finalizePendingPairOutput", () => {
     })
     const result = finalizePendingPairOutput(input, "pending-1", finalized)
     expect(result.pages[0].items.map((m) => m.id)).toEqual(["pending-1", "a"])
+  })
+
+  it("places a fallback finalized turn behind newer queued synthetic rows", () => {
+    const newerQueued = mem("remote-b", {
+      timestamp: new Date("2026-11-28T01:40:00Z"),
+    })
+    const olderPair = mem("pair-0", {
+      timestamp: new Date("2026-11-28T01:00:00Z"),
+    })
+    const finalizedA = mem("remote-a", {
+      timestamp: new Date("2026-11-28T01:27:00Z"),
+      output: [{ type: "text", content: "answer A" }],
+    })
+    const input = data([{ items: [newerQueued, olderPair], nextCursor: "" }])
+    const result = finalizePendingPairOutput(input, "remote-a", finalizedA)
+    expect(result.pages[0].items.map((m) => m.id)).toEqual([
+      "remote-b",
+      "remote-a",
+      "pair-0",
+    ])
   })
 })
 

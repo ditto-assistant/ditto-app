@@ -68,7 +68,31 @@ test("parseCredentials fails closed", () => {
   expect(() => parseCredentials("hello", "hero")).toThrow(/Not a preview/)
   expect(() =>
     parseCredentials(comment().replace(/```[\s\S]*```/, ""), "hero")
-  ).toThrow(/password/)
+  ).toThrow(/backroom\.heyditto\.ai\/preview-logins\?scope=pr42/)
+})
+
+test("the missing-password error links the recorded scope, not the PR number", () => {
+  const beComment = comment()
+    .replace(/```[\s\S]*```/, "")
+    .replace('{"pr":42,', '{"pr":42,"scope":"be4425",')
+  expect(() => parseCredentials(beComment, "hero")).toThrow(
+    /preview-logins\?scope=be4425/
+  )
+})
+
+test("parseCredentials takes the Backroom password when the comment has none", () => {
+  const withoutPassword = comment().replace(/```[\s\S]*```/, "")
+  expect(
+    parseCredentials(withoutPassword, "hero", " Pv-from_backroom ")
+  ).toEqual({
+    appURL: "https://pr-42-app.heyditto.ai",
+    email: "pr42-hero@preview-test.heyditto.ai",
+    password: "Pv-from_backroom",
+  })
+  // A supplied password wins over a legacy block in an old comment.
+  expect(parseCredentials(comment(), "hero", "Pv-newer").password).toBe(
+    "Pv-newer"
+  )
 })
 
 test("shellQuote survives single quotes", () => {

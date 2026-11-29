@@ -1,4 +1,4 @@
-import { createSignal, Show } from "solid-js"
+import { createSignal, onCleanup, Show } from "solid-js"
 import { toast } from "@/lib/toast"
 import type { Session } from "@/api/sessions"
 import { Button } from "@/components/ui/button"
@@ -17,11 +17,12 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { BrandIcon } from "@/components/shell/Brand"
+import { createPinWriteGuard } from "@/components/shell/pinWriteGuard"
 import { useSaveAsWorkflow } from "@/components/chat-message/useSaveAsWorkflow"
 import { FLAG_WORKFLOW_FROM_CHAT } from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
 import { ModalId, useModal } from "@/hooks/useModal"
-import { useThreads } from "@/hooks/useThreads"
+import { isSupersededPinError, useThreads } from "@/hooks/useThreads"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import type { JSX } from "@solidjs/web"
@@ -64,6 +65,7 @@ function MakeWorkflowItem(props: { disabled: boolean; onSelect: () => void }) {
 
 /** How long drafting runs before its status is shown. */
 export const DRAFTING_STATUS_DELAY_MS = 600
+const LOCAL_PIN_ERROR_CLEAR_MS = 8_000
 
 export default function ThreadRowMenu(props: {
   session: Session
@@ -76,11 +78,33 @@ export default function ThreadRowMenu(props: {
   onNavigate?: () => void
 }) {
   const t = useT()
-  const { activeThreadId, setActiveThreadId, updateThread, setEditingSession } =
-    useThreads()
+  const {
+    activeThreadId,
+    setActiveThreadId,
+    updateThread,
+    setEditingSession,
+    captureThreadWriteScope,
+    pinErrorFor,
+    pinWriteSequence,
+  } = useThreads()
   const modal = useModal()
   const [confirming, setConfirming] = createSignal(false)
   const [archiving, setArchiving] = createSignal(false)
+  const [localPinError, setLocalPinError] = createSignal<string | undefined>()
+  const [localPinErrorTimer, setLocalPinErrorTimer] = createSignal<
+    ReturnType<typeof setTimeout> | undefined
+  >()
+  const clearLocalPinError = () => {
+    const timer = localPinErrorTimer()
+    if (timer !== undefined) {
+      clearTimeout(timer)
+      setLocalPinErrorTimer(undefined)
+    }
+    setLocalPinError(undefined)
+  }
+  onCleanup(clearLocalPinError)
+  const pinError = () =>
+    pinErrorFor ? pinErrorFor(props.session.id) : localPinError()
   const workflow = useSaveAsWorkflow()
 
   const makeWorkflow = async (): Promise<void> => {
@@ -121,17 +145,38 @@ export default function ThreadRowMenu(props: {
 
   const togglePinned = async () => {
     const pinned = !props.session.pinned
+    const sessionId = props.session.id
+    const guard = createPinWriteGuard({
+      sessionId,
+      captureThreadWriteScope,
+      pinWriteSequence,
+      isSupersededPinError,
+    })
+    const errorToastId = `thread-pin-error-${sessionId}`
+    clearLocalPinError()
+    toast.dismiss?.(errorToastId)
     try {
-      await updateThread(props.session.id, { pinned })
+      const req = updateThread(sessionId, { pinned })
+      guard.trackRequest()
+      await req
+      if (!guard.isCurrent()) return
       track("threads", {
         action: pinned ? "pin" : "unpin",
         entry: "v2_sidebar",
       })
       toast.success(pinned ? t(msg("Chat pinned")) : t(msg("Chat unpinned")))
-    } catch {
-      toast.error(
-        pinned ? t(msg("Failed to pin chat")) : t(msg("Failed to unpin chat"))
-      )
+    } catch (error) {
+      if (guard.shouldIgnoreError(error)) return
+      const message = pinned
+        ? t(msg("Pin did not stick. Try again."))
+        : t(msg("Unpin did not stick. Try again."))
+      if (!pinErrorFor) {
+        setLocalPinError(message)
+        setLocalPinErrorTimer(
+          setTimeout(clearLocalPinError, LOCAL_PIN_ERROR_CLEAR_MS)
+        )
+      }
+      toast.error(message, { id: errorToastId })
     }
   }
 
@@ -222,6 +267,18 @@ export default function ThreadRowMenu(props: {
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+
+      <Show when={pinError()}>
+        {(message) => (
+          <p
+            class="thread-row-pin-error"
+            role="alert"
+            data-pin-error-for={props.session.id}
+          >
+            {message()}
+          </p>
+        )}
+      </Show>
 
       <Show when={confirming()}>
         <Dialog

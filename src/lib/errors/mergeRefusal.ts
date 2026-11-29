@@ -30,6 +30,16 @@ const wait = (title: string, message: string): Verdict => ({
   reportable: false,
 })
 
+// Encryption could not be arranged this time; nothing changed, and trying
+// again later can work.
+const unavailable = (title: string, message: string): Verdict => ({
+  title,
+  message,
+  action: "retry",
+  retryable: true,
+  reportable: false,
+})
+
 // Also what a failed retry of the finishing step answers, after the data
 // has moved, so it doesn't claim nothing changed.
 const failed = (t: TranslateFn): Verdict => ({
@@ -39,6 +49,25 @@ const failed = (t: TranslateFn): Verdict => ({
   retryable: true,
   reportable: true,
 })
+
+/**
+ * Merge refusals whose verdict the backend's action and retry flag may not
+ * change, because the copy states what the person can do:
+ * - final ones offer no action: the vault belongs to the account being kept
+ *   (usually not the one signed in), a team's key never moves, and an older
+ *   kind of encryption never becomes mergeable;
+ * - "try again later" ones keep their retry, so the button matches the copy.
+ */
+export const PINNED_MERGE_VERDICTS: ReadonlySet<string> = new Set([
+  "account_merge_encrypted_target_vault",
+  "space_merge_team_encrypted",
+  "space_merge_encryption_unsupported",
+  "space_merge_encrypted",
+  "space_merge_encryption_unavailable",
+  "account_merge_encryption_unavailable",
+  "account_merge_status_unavailable",
+  "account_merge_finishing",
+])
 
 /**
  * Space merge (DITTO-2669) and account merge (DITTO-2670) refusals. Copy is
@@ -70,14 +99,37 @@ export function mergeRefusal(
         t(msg("A Space can't merge into itself")),
         t(msg("Choose a different Space to merge into."))
       )
+    // Older backends refused encrypted Spaces with this code. Encryption
+    // can't be turned off, so the copy never asks for that.
     case "space_merge_encrypted":
-      return refused(
-        t(msg("Encrypted Spaces can't be merged")),
+      return unavailable(
+        t(msg("Encrypted Spaces can't be merged yet")),
         t(
           msg(
-            "Turn off encryption for both Spaces in Settings › Privacy & security, then try again."
+            "Ditto is being updated to merge encrypted Spaces. Nothing was changed. Try again in a little while."
           )
         )
+      )
+    case "space_merge_encrypted_shared":
+      return fix(
+        t(msg("That Space is shared")),
+        t(
+          msg(
+            "Merging an encrypted Space into it would encrypt it, and encrypted Spaces can't be shared. Stop sharing it first, or choose another Space."
+          )
+        )
+      )
+    case "space_merge_encryption_unavailable":
+      return unavailable(
+        t(msg("Encrypted Spaces can't be merged right now")),
+        t(msg("Nothing was changed. Try again later."))
+      )
+    // An older kind of encryption that only its owner can open: no merge can
+    // carry it, so there is nothing to retry.
+    case "space_merge_encryption_unsupported":
+      return refused(
+        t(msg("One of these Spaces can't be merged")),
+        t(msg("It uses an older kind of encryption that can't be merged."))
       )
     case "space_merge_saving":
       return wait(
@@ -89,10 +141,34 @@ export function mergeRefusal(
         t(msg("Ditto is still saving this account's latest memories")),
         t(msg("Wait a minute for them to finish saving, then try again."))
       )
+    case "account_merge_finishing":
+      return wait(
+        t(msg("A merge is still finishing")),
+        t(
+          msg(
+            "Wait for the account merge to finish before deleting this account."
+          )
+        )
+      )
+    case "account_merge_status_unavailable":
+      return refused(
+        t(msg("The merge went through, but its status couldn't be loaded")),
+        t(msg("Refresh the page to see the updated merge status."))
+      )
     case "space_merge_team_space":
       return refused(
         t(msg("Team Spaces can't be merged here")),
         t(msg("Only Spaces you own yourself can be merged."))
+      )
+    // A team's retained-traffic key never moves, so waiting won't help.
+    case "space_merge_team_encrypted":
+      return refused(
+        t(msg("A team's encryption key protects one of these Spaces")),
+        t(
+          msg(
+            "That key belongs to the team and doesn't move, so these Spaces can't be merged."
+          )
+        )
       )
     case "space_merge_failed":
     case "account_merge_failed":
@@ -152,6 +228,41 @@ export function mergeRefusal(
       return refused(
         t(msg("This account can't be merged yet")),
         t(msg("Resolve the items the merge lists, then try again."))
+      )
+    // The vault belongs to the account being kept, which is often not the one
+    // signed in when this is refused, so no settings shortcut is offered: it
+    // would open this account's settings.
+    case "account_merge_encrypted_target_vault":
+      return refused(
+        t(msg("The account you're keeping needs a vault")),
+        t(
+          msg(
+            "Encrypted Spaces stay encrypted, so that account needs a vault to keep their keys. Sign in to it, set one up in Settings › Privacy & security › Secrets, then try again."
+          )
+        )
+      )
+    case "account_merge_encrypted_target_shared":
+      return fix(
+        t(msg("A Space you chose is shared")),
+        t(
+          msg(
+            "An encrypted Space would merge into it and encrypt it, and encrypted Spaces can't be shared. Stop sharing that Space, or move the encrypted Space as a Space of its own."
+          )
+        )
+      )
+    case "account_merge_encryption_unavailable":
+      return unavailable(
+        t(msg("Encrypted Spaces can't be moved right now")),
+        t(msg("Nothing was changed. Try again later."))
+      )
+    case "account_merge_encryption_unsupported":
+      return fix(
+        t(msg("A Space you chose can't take part in the merge")),
+        t(
+          msg(
+            "It uses an older kind of encryption that can't be merged. Choose a different Space for it."
+          )
+        )
       )
     default:
       return undefined

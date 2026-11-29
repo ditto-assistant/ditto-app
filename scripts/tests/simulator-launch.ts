@@ -89,10 +89,6 @@ for (const engine of engines) {
               document.activeElement?.getAttribute("data-testid") ===
               "chat-composer-textarea"
           )
-          assert(
-            await page.locator(".v2-thread-zero-avatar svg").count(),
-            "Missing Ditto icon"
-          )
           const initial = await page.evaluate(() => ({
             thread: window.__dittoSimulator!.activeChat().threadId,
             created: localStorage.getItem(

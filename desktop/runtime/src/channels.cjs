@@ -136,10 +136,21 @@ class LocalChannels {
   constructor(binaryDir, stateDir, onEvent = () => {}) {
     const hooks = (service) => ({
       onEvent: (message) => {
-        if (["login.completed", "connection.ready", "connection.status"].includes(message.event))
+        if (
+          [
+            "login.completed",
+            "connection.ready",
+            "connection.status",
+            "directory.changed",
+          ].includes(message.event)
+        )
           this.invalidateConversations(service);
         // Message contents only travel to the inbox; diagnostics contain no content or credentials.
-        if (/^(connection\.|login\.|message\.)/.test(message.event))
+        if (
+          /^(connection\.|login\.|message\.|typing\.|channel\.|pins\.|directory\.)/.test(
+            message.event,
+          )
+        )
           onEvent({ service, ...message });
       },
       onDiagnostic: (diagnostic) => {
@@ -360,8 +371,21 @@ class LocalChannels {
     );
   }
 
-  async send(service, conversationId, content, handle, actionId = crypto.randomUUID()) {
-    if (typeof content !== "string" || !content.trim() || content.length > 8000)
+  async send(
+    service,
+    conversationId,
+    content,
+    handle,
+    actionId = crypto.randomUUID(),
+    options = {},
+  ) {
+    const attachmentPaths =
+      service === "discord" && Array.isArray(options?.attachmentPaths)
+        ? options.attachmentPaths
+        : [];
+    const hasAttachments = attachmentPaths.length > 0;
+    const text = typeof content === "string" ? content : "";
+    if ((!text.trim() && !hasAttachments) || text.length > 8000)
       throw new Error("Enter a message under 8,000 characters.");
     if (service === "imessage") {
       if (!/^\d+$/.test(conversationId)) throw new Error("Invalid iMessage conversation.");
@@ -383,12 +407,12 @@ class LocalChannels {
         throw new Error("This iMessage chat needs a verified phone number or email to send.");
       const script =
         'on run argv\nset targetHandle to item 1 of argv\nset messageText to item 2 of argv\ntell application "Messages"\nset targetService to first service whose service type = iMessage\nset targetBuddy to buddy targetHandle of targetService\nsend messageText to targetBuddy\nend tell\nend run';
-      await execFileAsync("/usr/bin/osascript", ["-e", script, "--", handle, content], {
+      await execFileAsync("/usr/bin/osascript", ["-e", script, "--", handle, text], {
         timeout: 30000,
       });
       return {
         id: `local:${Date.now()}`,
-        content,
+        content: text,
         timestamp: new Date().toISOString(),
         author: { displayName: "You", isSelf: true },
         attachments: [],
@@ -396,8 +420,141 @@ class LocalChannels {
     }
     if (typeof actionId !== "string" || !/^[a-f0-9-]{36}$/i.test(actionId))
       throw new Error("A local send needs a stable intent identity.");
-    const params = { channelId: conversationId, content, idempotencyKey: actionId };
+    const params = {
+      channelId: conversationId,
+      content: text,
+      idempotencyKey: actionId,
+      ...(service === "discord" && options?.guildId ? { guildId: options.guildId } : {}),
+      ...(service === "discord" && options?.replyToId ? { replyToId: options.replyToId } : {}),
+      ...(hasAttachments ? { attachmentPaths } : {}),
+    };
     return this.sidecar(service).request("message.send", params, 90000);
+  }
+
+  discordSidecar(service) {
+    if (service !== "discord") throw new Error("This action is only supported for local Discord.");
+    return this.sidecar(service);
+  }
+
+  async editMessage(service, conversationId, messageId, content, guildId = "") {
+    if (typeof content !== "string" || !content.trim() || content.length > 4000)
+      throw new Error("Enter a message under 4,000 characters.");
+    return this.discordSidecar(service).request(
+      "message.edit",
+      {
+        channelId: conversationId,
+        messageId,
+        content,
+        ...(guildId ? { guildId } : {}),
+      },
+      30000,
+    );
+  }
+
+  async deleteMessage(service, conversationId, messageId, guildId = "") {
+    return this.discordSidecar(service).request(
+      "message.delete",
+      {
+        channelId: conversationId,
+        messageId,
+        ...(guildId ? { guildId } : {}),
+      },
+      30000,
+    );
+  }
+
+  async reactMessage(service, conversationId, messageId, emoji, remove = false, guildId = "") {
+    return this.discordSidecar(service).request(
+      remove ? "message.unreact" : "message.react",
+      {
+        channelId: conversationId,
+        messageId,
+        emoji,
+        ...(guildId ? { guildId } : {}),
+      },
+      30000,
+    );
+  }
+
+  async listPins(service, conversationId) {
+    return this.discordSidecar(service).request("pins.list", { channelId: conversationId }, 30000);
+  }
+
+  async pinMessage(service, conversationId, messageId, pinned = true, guildId = "") {
+    return this.discordSidecar(service).request(
+      pinned ? "message.pin" : "message.unpin",
+      {
+        channelId: conversationId,
+        messageId,
+        ...(guildId ? { guildId } : {}),
+      },
+      30000,
+    );
+  }
+
+  async sendTyping(service, conversationId, guildId = "") {
+    return this.discordSidecar(service).request(
+      "typing.start",
+      {
+        channelId: conversationId,
+        ...(guildId ? { guildId } : {}),
+      },
+      15000,
+    );
+  }
+
+  async ackChannel(service, conversationId, messageId) {
+    return this.discordSidecar(service).request(
+      "channel.ack",
+      { channelId: conversationId, messageId },
+      15000,
+    );
+  }
+
+  async listMembers(service, conversationId, guildId = "", query = "", limit = 50) {
+    return this.discordSidecar(service).request(
+      "members.list",
+      {
+        ...(conversationId ? { channelId: conversationId } : {}),
+        ...(guildId ? { guildId } : {}),
+        ...(query ? { query } : {}),
+        limit,
+      },
+      30000,
+    );
+  }
+
+  async listFriends(service) {
+    return this.discordSidecar(service).request("friends.list", undefined, 30000);
+  }
+
+  async openDm(service, userId) {
+    const conv = await this.discordSidecar(service).request("dm.open", { userId }, 30000);
+    this.invalidateConversations(service);
+    return conv;
+  }
+
+  async createThread(service, conversationId, name, messageId = "", guildId = "") {
+    const conv = await this.discordSidecar(service).request(
+      "thread.create",
+      {
+        channelId: conversationId,
+        name,
+        ...(messageId ? { messageId } : {}),
+        ...(guildId ? { guildId } : {}),
+      },
+      30000,
+    );
+    this.invalidateConversations(service);
+    return conv;
+  }
+
+  async listEmojis(service, guildId = "") {
+    return this.discordSidecar(service).request(
+      "emojis.list",
+      guildId ? { guildId } : undefined,
+      15000,
+    );
   }
 
   close() {

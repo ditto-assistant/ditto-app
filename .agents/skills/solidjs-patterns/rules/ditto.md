@@ -28,9 +28,21 @@ when syncing upstream. General Solid 2 semantics live in the other rules.
   refetch: do not hide it behind new background-loading branches.
 - `fallback` on `useDittoQuery` is an error/204 substitute, not initial data.
   Omit it where a failed fetch must differ from an authoritative empty result.
-- `.data` object/array proxies keep identity across refetch AND key changes.
-  Never detect updates with `data === lastData`. Compare the query key/uid or
-  `snapshot()` content; snapshot retained previous values. v6 does not expose
+- `.data` object/array proxies (and nested items from `queryData`,
+  `untrackedQueryData`, or `createProjection`) keep identity across refetch AND
+  key changes. Never detect updates with `data === lastData`. Compare the query
+  key/uid or `snapshot()` content, and **always detach with `snapshot()` (or
+  `deep()` / `deepData()` when tracking inside an effect compute) before
+  storing query-backed objects in any signal, selection, draft, or pagination
+  state**. Note: in Solid 2, `deep(proxy)` tracks every reachable leaf AND
+  returns a detached `snapshot`, **only when passed the proxy itself** — passing
+  a plain wrapper like `deep({ ...proxy })` or `deep([proxy])` returns the
+  wrapper untouched without tracking or unwrapping nested proxies, so unwrap
+  with `snapshot(...)` too. Never feed a live query proxy back into the same
+  query's options (`queryKey`/`enabled`/`queryFn`): `defaultedOptions`
+  subscribes to `dataStore` leaves, wedging updates and then spinning infinitely
+  in `settlePendingSource` ↔ `settleFamily` until browser OOM (the
+  `ReceiptsSection` pagination crash, PR #4475). v6 does not expose
   `dataUpdatedAt` on the result. Explicit cache reads/subscriptions remain
   appropriate where cache semantics are required, not as a blanket workaround.
   Version signals bumped by query/mutation-cache subscriptions MUST use

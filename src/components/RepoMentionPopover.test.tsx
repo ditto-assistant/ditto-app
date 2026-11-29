@@ -161,6 +161,109 @@ describe("RepoMentionPopover", () => {
     expect(
       screen.getByRole("option", { name: /notion.*18 tools/i })
     ).toHaveAttribute("aria-selected", "true")
+    expect(
+      screen.getByTestId("composer-mention-footer-hint")
+    ).toHaveTextContent(/Use \/ for skills and workflows.*@ for apps/i)
+  })
+
+  it("groups skills and workflows under slash mode with a trigger hint", () => {
+    const skill: MentionOption = {
+      key: "skill:review",
+      kind: "skill",
+      label: "/review",
+      detail: "Review recent code",
+      token: "/review ",
+    }
+    const workflow: MentionOption = {
+      key: "workflow:wf-1",
+      kind: "workflow",
+      label: "Weekly review",
+      detail: "Summarize the week",
+      token: "@workflow:weekly-review-12345678",
+      contextMention: {
+        type: "workflow",
+        id: "12345678-0000-4000-8000-000000000000",
+        token: "@workflow:weekly-review-12345678",
+      },
+    }
+    const onSelect = vi.fn()
+    render(() => (
+      <>
+        <textarea aria-label="Message Ditto" />
+        <RepoMentionPopover
+          items={[skill, workflow]}
+          isLoading={false}
+          skillMode
+          visible
+          selectedIndex={1}
+          onSelect={onSelect}
+        />
+      </>
+    ))
+
+    const listbox = screen.getByRole("listbox", {
+      name: "Skills and workflows",
+    })
+    expect(listbox).toBeInTheDocument()
+    expect(screen.getByText("Use a skill")).toBeInTheDocument()
+    expect(screen.getByText("Run a workflow")).toBeInTheDocument()
+    expect(
+      screen.getByRole("option", { name: /Weekly review/ })
+    ).toHaveAttribute("aria-selected", "true")
+
+    const footer = screen.getByTestId("composer-mention-footer-hint")
+    expect(footer).toHaveTextContent(
+      /Use @ for apps, files, and workflows.*\/ for skills and workflows/i
+    )
+    expect(listbox.contains(footer)).toBe(false)
+
+    const textarea = screen.getByLabelText("Message Ditto")
+    textarea.focus()
+    expect(fireEvent.mouseDown(footer)).toBe(false)
+    expect(document.activeElement).toBe(textarea)
+  })
+
+  it("renders skills and workflows in the touch sheet with a footer hint", () => {
+    const workflow: MentionOption = {
+      key: "workflow:wf-1",
+      kind: "workflow",
+      label: "Weekly review",
+      detail: "Summarize the week",
+      token: "@workflow:weekly-review-12345678",
+      contextMention: {
+        type: "workflow",
+        id: "12345678-0000-4000-8000-000000000000",
+        token: "@workflow:weekly-review-12345678",
+      },
+    }
+    const onSelect = vi.fn()
+    render(() => (
+      <RepoMentionPopover
+        items={[workflow]}
+        isLoading={false}
+        skillMode
+        visible
+        selectedIndex={0}
+        onSelect={onSelect}
+        mode="sheet"
+      />
+    ))
+
+    expect(
+      screen.getByRole("dialog", { name: "Choose a skill or workflow" })
+    ).toBeInTheDocument()
+    const search = screen.getByRole("searchbox", {
+      name: "Search skills and workflows",
+    })
+    expect(search).toBeInTheDocument()
+    expect(screen.getByText("Run a workflow")).toBeInTheDocument()
+    const footer = screen.getByTestId("composer-mention-footer-hint")
+    expect(footer).toHaveTextContent(/Use @ for apps/i)
+    search.focus()
+    expect(fireEvent.mouseDown(footer)).toBe(false)
+    expect(document.activeElement).toBe(search)
+    fireEvent.click(screen.getByRole("option", { name: /Weekly review/ }))
+    expect(onSelect).toHaveBeenCalledWith(workflow)
   })
 
   it("keeps option rows out of the tab order", () => {

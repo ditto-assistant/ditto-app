@@ -150,6 +150,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { msg, T, useT } from "@/i18n"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useFormDraft } from "@/hooks/useFormDraft"
 import { requestSettings } from "@/hooks/useHomeScreen"
@@ -297,6 +298,7 @@ export const WorkflowEditor: Component<{
   // carries the existing schedule row's full spec so a save preserves its
   // advanced settings (budget, tools, limits) the simple editor doesn't expose.
   existing?: WorkflowBacking & {
+    kgId?: string
     keepAutomation?: AutomationWriteSpec
     // Still a draft: saving it is what creates it.
     draft?: boolean
@@ -316,7 +318,7 @@ export const WorkflowEditor: Component<{
   // that found nothing).
   revisePrompt?: string
   // Where the person started this draft (the chip, a Details row, the chat
-  // menu, a suggested workflow, the starter prompt). Sent with the create so
+  // menu, a suggested workflow). Sent with the create so
   // the funnel can be read end to end; absent for a workflow built by hand.
   entry?: WorkflowEntry
   // The draft is already kept as this draft workflow (it finished drafting
@@ -426,6 +428,7 @@ export const WorkflowEditor: Component<{
   // Review shows each input as one line; Edit opens the full form.
   const [inputsOpen, setInputsOpen] = createSignal(!reviewing)
   const { user } = useAuth()
+  const activeGraph = useActiveGraphState()
   const editorUserID = user()?.uid
   const [leaving, setLeaving] = createSignal(false)
   const [submitting, setSubmitting] = createSignal(false)
@@ -494,7 +497,19 @@ export const WorkflowEditor: Component<{
   // persist the step flow as a status:'draft' recipe so progress is never lost,
   // in the simple list AND the graph editor. On save the same row is promoted.
   const draft = useFormDraft({
-    create: apiCreateRecipe,
+    create: (uid, spec, opts?: Parameters<typeof apiCreateRecipe>[2]) => {
+      const graph = activeGraph()
+      if (!spec.source?.sessionId && !graph.ready) {
+        return Promise.resolve({
+          err: new Error(t(msg("This space is still loading. Try again."))),
+        })
+      }
+      return apiCreateRecipe(
+        uid,
+        spec,
+        graph.kgID ? { ...opts, kgId: graph.kgID } : opts
+      )
+    },
     update: apiUpdateRecipe,
     onDraftCreated: () =>
       queryClient.invalidateQueries({ queryKey: ["recipes"] }),
@@ -1285,10 +1300,18 @@ export const WorkflowEditor: Component<{
     })
   }
 
-  const scheduleSpec = (recipeId: string): AutomationWriteSpec => ({
+  const scheduleSpec = (
+    recipeId: string,
+    recipeKgId?: string
+  ): AutomationWriteSpec => ({
     // Preserve the existing schedule row's advanced settings, then override the
     // fields this editor owns.
     ...props.existing?.keepAutomation,
+    kgId:
+      props.existing?.keepAutomation?.kgId ??
+      recipeKgId ??
+      props.existing?.kgId ??
+      activeGraph().kgID,
     name: f.name.trim(),
     executionMode: "recipe",
     recipeId,
@@ -1759,7 +1782,8 @@ export const WorkflowEditor: Component<{
   // The workflow this review has already created, and the spec it was written
   // with. Creating is two writes (the workflow, then its schedule); when the
   // second fails, a retry reuses this id and only writes the schedule.
-  let created: { recipeId: string; specKey: string } | null = null
+  let created: { recipeId: string; specKey: string; kgId?: string } | null =
+    null
   const [createdId, setCreatedId] = createSignal<string | null>(null)
   const [scheduleUnsaved, setScheduleUnsaved] = createSignal(false)
   // Any change to "When it runs" makes the next press a fresh attempt.
@@ -1842,19 +1866,23 @@ export const WorkflowEditor: Component<{
         props.existing?.recipeId ?? created?.recipeId ?? (await draft.stop())
       if (disposed || user()?.uid !== editorUserID) return
       let recipeId = existingId ?? ""
+      let recipeKgId = props.existing?.kgId ?? created?.kgId
       if (writesWorkflow) setSavePhase("workflow")
       if (created && created.specKey === specKey) {
         // Already written exactly like this: only the schedule is left.
       } else if (recipeId) {
-        await updateRecipe.mutate({ id: recipeId, spec })
+        const saved = await updateRecipe.mutate({ id: recipeId, spec })
+        if (typeof saved?.kgId === "string") recipeKgId = saved.kgId
       } else {
-        recipeId = (await createRecipe.mutate({ ...spec, idempotencyKey })).id
+        const saved = await createRecipe.mutate({ ...spec, idempotencyKey })
+        recipeId = saved.id
+        if (typeof saved.kgId === "string") recipeKgId = saved.kgId
       }
       // The workflow is kept, whatever becomes of its schedule below.
       if (!disposed) setUnsaved(false)
       if (!isEdit()) {
         const first = !created
-        created = { recipeId, specKey }
+        created = { recipeId, specKey, kgId: recipeKgId }
         setCreatedId(recipeId)
         if (first) {
           trackWorkflow({
@@ -1872,11 +1900,19 @@ export const WorkflowEditor: Component<{
       if (plan.automation !== "none") setSavePhase("schedule")
       let automationId = props.existing?.automationId
       try {
+        if (
+          (plan.automation === "create" || plan.automation === "update") &&
+          props.existing?.keepAutomation?.kgId === undefined &&
+          recipeKgId === undefined &&
+          !activeGraph().ready
+        ) {
+          throw new Error(t(msg("This space is still loading. Try again.")))
+        }
         switch (plan.automation) {
           case "create":
             automationId = (
               await createAutomation.mutate({
-                ...scheduleSpec(recipeId),
+                ...scheduleSpec(recipeId, recipeKgId),
                 // The same schedule asked for twice is one schedule.
                 ...(isEdit()
                   ? {}
@@ -1887,7 +1923,7 @@ export const WorkflowEditor: Component<{
           case "update":
             await updateAutomation.mutate({
               id: props.existing!.automationId!,
-              spec: scheduleSpec(recipeId),
+              spec: scheduleSpec(recipeId, recipeKgId),
             })
             break
           case "delete":

@@ -2,6 +2,7 @@ import { z } from "zod"
 import { LLMModelSchema, PageParamsSchema } from "@/api/schemas/model"
 import { ModelsV4ResponseSchema } from "@/api/v4/models"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
+import { isTEEModel } from "@/lib/tee"
 import { Result } from "@/types/common"
 
 // Re-export types for backwards compatibility
@@ -40,6 +41,7 @@ export interface PromptModelsParams extends PageParams {
   search?: string
   pricing?: string | null
   zdrOnly?: boolean
+  teeOnly?: boolean
   minContextLength?: string | null
   inputModality?: string | null
   releaseSort?: string | null
@@ -89,6 +91,7 @@ export async function getPromptModels(
     query.set("pricing", params.pricing)
   }
   if (params.zdrOnly) query.set("zdr", "true")
+  if (params.teeOnly) query.set("tee", "true")
   if (params.minContextLength) {
     query.set("minContextLength", params.minContextLength)
   }
@@ -123,11 +126,15 @@ export async function getPromptModels(
   const fallback = await fetchDittoAPI("/api/v4/models", ModelsV4ResponseSchema)
   if (fallback.err) return { err: result.err }
 
+  const allFallbackModels = fallback.ok.families.flatMap(
+    (family) => family.flavors
+  )
+  const eligibleFallbackModels = params.teeOnly
+    ? allFallbackModels.filter((model) => isTEEModel(model))
+    : allFallbackModels
   const items = params.includeLegacy
-    ? fallback.ok.families.flatMap((family) => family.flavors)
-    : latestModelsByProvider(
-        fallback.ok.families.flatMap((family) => family.flavors)
-      )
+    ? eligibleFallbackModels
+    : latestModelsByProvider(eligibleFallbackModels)
   const offset = page <= 1 ? 0 : (page - 1) * pageSize
   const pageItems = items.slice(offset, offset + pageSize)
   const nextPage = offset + pageSize < items.length ? page + 1 : 0

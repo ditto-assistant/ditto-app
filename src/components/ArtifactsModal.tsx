@@ -26,7 +26,6 @@ import {
   Github,
   Globe,
   Info,
-  Layers,
   Link2,
   ListFilter,
   Loader2,
@@ -62,6 +61,7 @@ import {
   onCleanup,
   onSettled,
   Show,
+  snapshot,
   Switch,
   untrack,
 } from "solid-js"
@@ -140,6 +140,7 @@ import {
   type ArtifactDetailsData,
   ArtifactDetailsDialog,
 } from "@/components/artifacts/ArtifactDetailsDialog"
+import ArtifactAudioPlayer from "@/components/artifacts/ArtifactAudioPlayer"
 import {
   artifactImageLinksFromMarkdown,
   type ArtifactImageURLLoader,
@@ -369,8 +370,6 @@ import {
   isPDFFile,
   validateFileSizeCallback,
 } from "@/lib/utils"
-import { CompactionsList } from "@/components/artifacts/CompactionsList"
-import { MAIN_SESSION_ID } from "@/lib/chatSocketBridge"
 import {
   DOCX_CONTENT_TYPE,
   getDocxSession,
@@ -518,7 +517,6 @@ const filterOptions: Array<{ id: ArtifactFilter; label: string }> = [
   { id: "image_generation", label: msg("Images") },
   { id: "audio", label: msg("Audio") },
   { id: "bookmark", label: msg("Pinned") },
-  { id: "compactions", label: msg("Compactions") },
 ]
 
 const sourceFilterOptions: Array<{
@@ -547,7 +545,6 @@ const flatArtifactFilters = new Set<ArtifactFilter>([
   "image_generation",
   "audio",
   "projects",
-  "compactions",
 ])
 
 export const shouldUseFlatArtifactList = (filter: ArtifactFilter) =>
@@ -2887,6 +2884,7 @@ const HippiusBucketArtifactViewer: Component<{
   onRetry: () => void
   onEnsureArtifact: () => Promise<AgentArtifact | null>
   onSaved: (artifact: AgentArtifact, content: string) => void
+  canDownloadAudio?: boolean
 }> = (props) => {
   const t = useT()
   const updateContent = useUpdateAgentArtifactContent()
@@ -2906,6 +2904,18 @@ const HippiusBucketArtifactViewer: Component<{
   const [loadedSignature, setLoadedSignature] = createSignal("")
   const [showBodyLoading, setShowBodyLoading] = createSignal(false)
   const [viewMode, setViewMode] = createSignal<ViewMode>("preview")
+  const audioKgID = useActiveGraphKgID()
+  const [serverAudioCanDownload, setServerAudioCanDownload] = createSignal<
+    boolean | null
+  >(null)
+  createEffect(
+    () => [props.artifact?.id, props.artifact?.agentId, audioKgID()],
+    () => {
+      setServerAudioCanDownload(null)
+    }
+  )
+  const effectiveCanDownloadAudio = () =>
+    serverAudioCanDownload() ?? props.canDownloadAudio === true
   const savedContent = () => props.read?.content ?? props.content
   const currentRevision = () =>
     props.read?.revision ??
@@ -3332,7 +3342,9 @@ const HippiusBucketArtifactViewer: Component<{
                     // Loose bucket objects carry a synthetic `hippius:` id the
                     // content route cannot serve; adopted rows are real artifacts.
                     !artifact().id.startsWith("hippius:") &&
-                    canDownloadArtifactFile(artifact(), draftContent())
+                    canDownloadArtifactFile(artifact(), draftContent()) &&
+                    (!isAudioArtifact(artifact()) ||
+                      effectiveCanDownloadAudio())
                   }
                 >
                   <ArtifactHeaderAction
@@ -3377,7 +3389,14 @@ const HippiusBucketArtifactViewer: Component<{
                     />
                   </div>
                 </Show>
-                <Show when={props.showOpenAction && openURL()}>
+                <Show
+                  when={
+                    props.showOpenAction &&
+                    openURL() &&
+                    (!isAudioArtifact(artifact()) ||
+                      effectiveCanDownloadAudio())
+                  }
+                >
                   <Button
                     size="sm"
                     variant="ghost"
@@ -3482,6 +3501,14 @@ const HippiusBucketArtifactViewer: Component<{
                       canEdit={
                         canEdit() && activeViewMode(artifact()) === "edit"
                       }
+                      canDownloadAudio={effectiveCanDownloadAudio()}
+                      onAudioCanDownloadChange={(canDownload) =>
+                        setServerAudioCanDownload(
+                          artifact().id.startsWith("hippius:")
+                            ? null
+                            : canDownload
+                        )
+                      }
                       twoPane
                       readerMode={false}
                     />
@@ -3502,6 +3529,7 @@ const HippiusBucketWorkspace: Component<{
   onSearchQueryChange: (value: string) => void
   hideSearchInput?: boolean
   browserPaneWidth?: string
+  canDownloadAudio?: boolean
 }> = (props) => {
   const t = useT()
   const [bucketPrefix, setBucketPrefix] = createSignal("")
@@ -3805,20 +3833,23 @@ const HippiusBucketWorkspace: Component<{
       return
     }
     if (!item.key) return
-    const sameObject = item.key === selectedObjectKey()
+    const detachedItem = snapshot(item)
+    const sameObject = detachedItem.key === selectedObjectKey()
     let nativeArtifact: AgentArtifact | null =
-      objectArtifactOptions()[item.key]?.artifact ??
-      item.artifact ??
+      objectArtifactOptions()[detachedItem.key]?.artifact ??
+      detachedItem.artifact ??
       (sameObject ? selectedAdoptedArtifact() : null)
 
     setConfirmDeleteObjectKey("")
-    setSelectedObjectItem(item)
+    setSelectedObjectItem(detachedItem)
     if (!sameObject) {
-      const cached = objectArtifactOptions()[item.key] ?? {}
-      setSelectedObjectKey(item.key)
-      nativeArtifact = cached.artifact ?? item.artifact ?? nativeArtifact
+      const cached = objectArtifactOptions()[detachedItem.key] ?? {}
+      setSelectedObjectKey(detachedItem.key)
+      nativeArtifact =
+        cached.artifact ?? detachedItem.artifact ?? nativeArtifact
       if (nativeArtifact) {
-        mergeObjectArtifactOptions(item.key, {
+        nativeArtifact = snapshot(nativeArtifact)
+        mergeObjectArtifactOptions(detachedItem.key, {
           artifact: nativeArtifact,
           content: nativeArtifact.content || cached.content,
           totalLines: nativeArtifact.totalLines || cached.totalLines,
@@ -3838,7 +3869,7 @@ const HippiusBucketWorkspace: Component<{
     }
 
     if (!nativeArtifact) {
-      void loadSelectedObject(item)
+      void loadSelectedObject(detachedItem)
     }
   }
 
@@ -4195,6 +4226,7 @@ const HippiusBucketWorkspace: Component<{
           onRetry={() => void loadSelectedObject()}
           onEnsureArtifact={ensureSelectedAdoptedArtifact}
           onSaved={handleObjectSaved}
+          canDownloadAudio={props.canDownloadAudio === true}
         />
       </div>
     </section>
@@ -4227,6 +4259,11 @@ export const ArtifactsWorkspace: Component<{
   const activeKgID = useActiveGraphKgID()
   const { user: authUser, accountScopedStateVersion } = useAuth()
   const activeGraph = useActiveGraphState()
+  const [serverAudioCanDownload, setServerAudioCanDownload] = createSignal<
+    boolean | null
+  >(null)
+  const effectiveCanDownloadAudio = () =>
+    serverAudioCanDownload() ?? activeGraph().canAdminister === true
   const captureArtifactWriteTarget = (): ActiveGraphTarget | null => {
     const target = writableActiveGraphTarget(activeGraph())
     if (!target) {
@@ -4329,6 +4366,16 @@ export const ArtifactsWorkspace: Component<{
     })
   }
   const selectedArtifactId = () => workspaceState().selectedArtifactId
+  createEffect(
+    () => [
+      selectedArtifactId(),
+      workspaceState().selectedArtifactAgentId,
+      activeKgID(),
+    ],
+    () => {
+      setServerAudioCanDownload(null)
+    }
+  )
   const selectedArtifactStoredAgentId = () =>
     workspaceState().selectedArtifactAgentId
   const setSelectedArtifactId = (
@@ -4529,8 +4576,6 @@ export const ArtifactsWorkspace: Component<{
   let isApplyingEditHistory = false
 
   const usesTreeView = () => !shouldUseFlatArtifactList(filter())
-  // Compactions are per thread: the active thread, or the main thread.
-  const compactionsThreadId = () => activeThreadId() ?? MAIN_SESSION_ID
   const artifactListFilters = (): AgentArtifactListFilters => {
     switch (filter()) {
       case "markdown":
@@ -4545,9 +4590,6 @@ export const ArtifactsWorkspace: Component<{
         return { surface: "bookmarks", compact: true }
       case "projects":
         return { project: true }
-      case "compactions":
-        // Rendered from the thread compaction history, not file artifacts.
-        return { compact: true }
     }
   }
   const artifactPageSize = () => {
@@ -4566,10 +4608,7 @@ export const ArtifactsWorkspace: Component<{
       // The Projects view renders from the aggregated projectsQuery below, so we
       // don't run the file-artifact infinite query for it. That's what used to
       // page through every project file (per agent) and spam /artifacts.
-      enabled: () =>
-        filter() !== "projects" &&
-        filter() !== "compactions" &&
-        !isHippiusWorkspace(),
+      enabled: () => filter() !== "projects" && !isHippiusWorkspace(),
     }
   )
   const isAllConversationsList = () =>
@@ -5443,8 +5482,6 @@ export const ArtifactsWorkspace: Component<{
         return isAudioArtifact(artifact)
       case "bookmark":
         return isBookmarkArtifact(artifact)
-      case "compactions":
-        return false
     }
   }
   const artifactMatchesSourceFilter = (artifact: AgentArtifact) => {
@@ -5526,16 +5563,6 @@ export const ArtifactsWorkspace: Component<{
           description: hasSearch
             ? t(msg("Try another title, path, or file type."))
             : t(msg("Create a doc or ask Ditto to save Markdown here.")),
-        }
-      case "compactions":
-        return {
-          icon: Layers,
-          title: t(msg("No compactions yet")),
-          description: t(
-            msg(
-              "Once a conversation grows long, Ditto folds the older turns into a summary and lists each pass here."
-            )
-          ),
         }
       case "projects":
         return {
@@ -6454,11 +6481,11 @@ ${instruction}`
         const current = selectedArtifact()
         const next =
           current && !versions.some((v) => v.id === current.id)
-            ? [...versions, current]
+            ? [...versions, snapshot(current)]
             : versions
         return next.some((v) => v.id === artifact.id)
           ? next
-          : [...next, artifact]
+          : [...next, snapshot(artifact)]
       })
       setFilter("image_generation")
       setSelectedArtifactId(artifact.id, artifact.agentId)
@@ -7402,10 +7429,11 @@ ${instruction}`
   }
 
   const openRenameFile = (artifact: AgentArtifact) => {
+    const detached = snapshot(artifact)
     setRenameState({
       kind: "file",
-      artifact,
-      currentName: stripMdWrapper(artifact.title || artifact.path),
+      artifact: detached,
+      currentName: stripMdWrapper(detached.title || detached.path),
     })
   }
 
@@ -7896,9 +7924,6 @@ ${instruction}`
               </div>
             </Show>
             <Switch>
-              <Match when={filter() === "compactions"}>
-                <CompactionsList threadId={compactionsThreadId()} />
-              </Match>
               <Match when={filter() === "projects"}>
                 <Switch>
                   <Match when={projectsQuery.isLoading}>
@@ -7995,7 +8020,10 @@ ${instruction}`
                       }
                       onFolderDetails={openFolderDetails}
                       onRequestDeleteFile={
-                        isGraphWritable() ? setDeleteDialogArtifact : undefined
+                        isGraphWritable()
+                          ? (artifact) =>
+                              setDeleteDialogArtifact(snapshot(artifact))
+                          : undefined
                       }
                       onRenameFile={
                         isGraphWritable() ? openRenameFile : undefined
@@ -8549,10 +8577,11 @@ ${instruction}`
                           </Button>
                         </Show>
                         <Show
-                          when={canDownloadArtifactFile(
-                            artifact,
-                            draftContent()
-                          )}
+                          when={
+                            canDownloadArtifactFile(artifact, draftContent()) &&
+                            (!isAudioArtifact(artifact) ||
+                              effectiveCanDownloadAudio())
+                          }
                         >
                           <Button
                             size="sm"
@@ -8568,7 +8597,13 @@ ${instruction}`
                             </span>
                           </Button>
                         </Show>
-                        <Show when={getArtifactOpenURL(artifact)}>
+                        <Show
+                          when={
+                            (!isAudioArtifact(artifact) ||
+                              effectiveCanDownloadAudio()) &&
+                            getArtifactOpenURL(artifact)
+                          }
+                        >
                           <Button
                             size="sm"
                             variant="ghost"
@@ -8886,7 +8921,7 @@ ${instruction}`
                                 variant="destructive"
                                 disabled={deleteArtifact.isPending}
                                 onSelect={() =>
-                                  setDeleteDialogArtifact(artifact)
+                                  setDeleteDialogArtifact(snapshot(artifact))
                                 }
                               >
                                 <Trash2 class="h-4 w-4" />
@@ -9517,7 +9552,7 @@ ${instruction}`
                                 variant="destructive"
                                 disabled={deleteArtifact.isPending}
                                 onSelect={() =>
-                                  setDeleteDialogArtifact(artifact)
+                                  setDeleteDialogArtifact(snapshot(artifact))
                                 }
                               >
                                 <Trash2 class="h-4 w-4" />
@@ -9624,6 +9659,8 @@ ${instruction}`
                       editorRestoreToken={editorRestoreToken()}
                       imageHydrationToken={artifactImageHydrationToken()}
                       editorFocusToken={editorFocusToken()}
+                      canDownloadAudio={effectiveCanDownloadAudio()}
+                      onAudioCanDownloadChange={setServerAudioCanDownload}
                       resolveArtifactImageURL={resolveArtifactImageURL}
                       loadArtifactImageURL={loadArtifactImageURL}
                       imageVersions={selectedImageVersions()}
@@ -9915,7 +9952,11 @@ ${instruction}`
     () => [selectedArtifactId(), selectedArtifact()] as const,
     ([selectedId, artifact]) => {
       setImageEditVersions((versions) =>
-        nextImageEditVersionsForSelection(versions, selectedId, artifact)
+        nextImageEditVersionsForSelection(
+          versions,
+          selectedId,
+          artifact && isImageArtifact(artifact) ? snapshot(artifact) : artifact
+        )
       )
     }
   )
@@ -10397,6 +10438,7 @@ ${instruction}`
             onSearchQueryChange={setSearchQuery}
             hideSearchInput={props.hideSearchInput}
             browserPaneWidth={props.browserPaneWidth}
+            canDownloadAudio={activeGraph().canAdminister === true}
           />
         </div>
       </Match>
@@ -12073,6 +12115,8 @@ export const ArtifactBody: Component<{
   setContent: (value: string) => void
   onSave: () => void | Promise<void>
   canEdit: boolean
+  canDownloadAudio?: boolean
+  onAudioCanDownloadChange?: (canDownload: boolean | null) => void
   editorRestoreToken: number
   imageHydrationToken: number
   editorFocusToken: number
@@ -12094,6 +12138,7 @@ export const ArtifactBody: Component<{
   const { handleImageClick } = useImageViewerHandler()
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
   const activeKgID = useActiveGraphKgID()
+  const canDownloadAudio = () => props.canDownloadAudio === true
   const fileDownload = useArtifactFileDownload({ entry: "artifact_body" })
   const downloadFile = () => fileDownload.download(props.artifact)
   const downloading = () => fileDownload.downloading(props.artifact.id)
@@ -12531,12 +12576,24 @@ export const ArtifactBody: Component<{
           </div>
         </div>
       </Match>
-      <Match when={displayKind() === "audio" && audioURL()}>
-        <ArtifactAudioPreview
-          url={audioURL()}
-          openURL={audioOpenURL()}
-          onDownload={() => void downloadFile()}
+      <Match
+        when={
+          displayKind() === "audio" && !props.readLoading && !props.readError
+        }
+      >
+        <ArtifactAudioPlayer
+          agentId={props.artifact.agentId}
+          artifactId={props.artifact.id}
+          kg={activeKgID()}
+          kgReady={activeKgID() !== undefined}
           filename={audioFilename()}
+          contentType={
+            props.attachment?.contentType || props.artifact.contentType
+          }
+          canDownload={canDownloadAudio()}
+          onCanDownloadChange={props.onAudioCanDownloadChange}
+          downloading={downloading()}
+          onDownload={() => void downloadFile()}
         />
       </Match>
       <Match when={displayKind() === "audio" && props.readLoading}>
@@ -12905,7 +12962,7 @@ function ProjectCardList(props: {
                           <T>View files</T>
                         </DropdownMenuItem>
                         <DropdownMenuItem
-                          onSelect={() => setDetailsProject(project)}
+                          onSelect={() => setDetailsProject(snapshot(project))}
                         >
                           <Info class="h-4 w-4" />
                           <T>Details</T>
@@ -12951,7 +13008,7 @@ function ProjectCardList(props: {
                       <T>View project files</T>
                     </DropdownMenuItem>
                     <DropdownMenuItem
-                      onSelect={() => setDetailsProject(project)}
+                      onSelect={() => setDetailsProject(snapshot(project))}
                     >
                       <Info class="h-4 w-4" />
                       <T>Details</T>

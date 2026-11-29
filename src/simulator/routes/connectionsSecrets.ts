@@ -361,7 +361,14 @@ const checkPassphrase = (passphrase: string) => {
     },
     ...vault.accessLog,
   ]
-  return failure(403, "incorrect secrets passphrase")
+  return reply(
+    {
+      message: "incorrect secrets passphrase",
+      code: "bad_passphrase",
+      status: 403,
+    },
+    403
+  )
 }
 
 const checkNewPassphrase = (passphrase: string) =>
@@ -475,15 +482,61 @@ export const secretsRoutes: SimulatorRoute[] = [
       vault.recoveryCode !== null &&
       vault.recoveryCode.toUpperCase() !== code
     ) {
-      return failure(403, "That recovery code does not match this vault")
+      vault.accessLog = [
+        {
+          at: nowIso(),
+          secretName: VAULT_SENTINEL,
+          surface: VAULT_SENTINEL,
+          outcome: "failed_recovery",
+        },
+        ...vault.accessLog,
+      ]
+      return reply(
+        {
+          message: "that recovery code does not open this vault",
+          code: "bad_recovery_code",
+          status: 403,
+        },
+        403
+      )
     }
     const next = str(body.newPassphrase)
     const weak = checkNewPassphrase(next)
     if (weak) return weak
+    const now = nowIso()
     vault.passphrase = next
-    vault.rotatedAt = nowIso()
+    vault.rotatedAt = now
     vault.grants = []
+    vault.accessLog = [
+      {
+        at: now,
+        secretName: VAULT_SENTINEL,
+        surface: VAULT_SENTINEL,
+        outcome: "passphrase_recovered",
+      },
+      ...vault.accessLog,
+    ]
     return { status: "recovered" }
+  }),
+  route("POST", "/api/v5/secrets/keyring/recovery-kit", ({ body }) => {
+    if (!vault.configured) return noVault()
+    const currentPassphrase = str(body.currentPassphrase)
+    if (!currentPassphrase) return failure(400, "currentPassphrase is required")
+    const refused = checkPassphrase(currentPassphrase)
+    if (refused) return refused
+    const recoveryCode = nextRecoveryCode()
+    const issuedAt = nowIso()
+    vault.recoveryCode = recoveryCode
+    vault.accessLog = [
+      {
+        at: issuedAt,
+        secretName: VAULT_SENTINEL,
+        surface: VAULT_SENTINEL,
+        outcome: "recovery_kit_reissued",
+      },
+      ...vault.accessLog,
+    ]
+    return { recoveryCode, issuedAt }
   }),
   route("DELETE", "/api/v5/secrets/keyring", ({ body }) => {
     if (!vault.configured) return noVault()

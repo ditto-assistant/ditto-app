@@ -1,0 +1,1614 @@
+import { Cloud, Lock } from "lucide-solid"
+import {
+  createMemo,
+  createSignal,
+  For,
+  onCleanup,
+  onSettled,
+  Show,
+} from "solid-js"
+import MarkdownRenderer from "@/components/MarkdownRenderer"
+import ComposerFrame from "@/components/shell/ComposerFrame"
+import {
+  AppMark,
+  BrandIcon,
+  type IconName,
+  Wordmark,
+} from "@/components/shell/Brand"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent } from "@/components/ui/card"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
+import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
+import { msg, T, useT } from "@/i18n"
+import { copyTextToClipboard } from "@/lib/clipboard"
+import { toast } from "@/lib/toast"
+import {
+  cancelDesktopDittoSignIn,
+  generateDesktopPairingCode,
+  runDesktopDittoSignIn,
+} from "@/lib/desktopDittoSignIn"
+import {
+  DesktopWalletError,
+  provisionDesktopFreeTrialSession,
+} from "@/lib/bittensorSignIn"
+import type { DesktopFreeInferenceSession } from "@/api/bittensorAuth"
+import type {
+  DesktopCapabilityEvent,
+  DesktopLocalChatMessage,
+  DesktopLocalChatSessionSummary,
+  DesktopLocalEngine,
+  DesktopLocalEnvironment,
+  DesktopMemoryStatus,
+  DesktopT3ThreadSummary,
+} from "@/types/desktopCapabilities"
+import "./DesktopLocalShell.css"
+
+const LOCAL_UID = "local"
+const SIDEBAR_COLLAPSED_STORAGE_KEY = "ditto.desktop.localSidebarCollapsed"
+
+function loadSidebarCollapsed(): boolean {
+  if (typeof window === "undefined") return false
+  try {
+    return window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === "true"
+  } catch {
+    return false
+  }
+}
+
+function persistSidebarCollapsed(collapsed: boolean): void {
+  try {
+    window.localStorage.setItem(
+      SIDEBAR_COLLAPSED_STORAGE_KEY,
+      String(collapsed)
+    )
+  } catch {
+    // Ignore storage failures in restricted contexts.
+  }
+}
+
+type CloudFeatureKey = "connectors" | "workflows" | "computers" | "sync"
+
+const CLOUD_FEATURES: {
+  id: CloudFeatureKey
+  label: string
+  description: string
+  icon: IconName | "cloud"
+}[] = [
+  {
+    id: "connectors",
+    label: "Cloud Connectors",
+    description:
+      "Connect Gmail, Slack, Discord, Telegram, Calendar, and Google Drive with Ditto Cloud.",
+    icon: "plug",
+  },
+  {
+    id: "workflows",
+    label: "Cloud Workflows",
+    description:
+      "Run scheduled automations and background agents even when this laptop is asleep.",
+    icon: "workflow",
+  },
+  {
+    id: "computers",
+    label: "Cathedral Cloud Computers",
+    description:
+      "Launch managed cloud sandboxes and full-stack coding agents on Ditto Cloud.",
+    icon: "code-mode",
+  },
+  {
+    id: "sync",
+    label: "Cloud Memory Sync",
+    description:
+      "Sync your local memories across mobile, web, and all your computers.",
+    icon: "cloud",
+  },
+]
+
+function CloudFeatureGlyph(props: { icon: IconName | "cloud"; size?: number }) {
+  const size = () => props.size ?? 16
+  return (
+    <Show
+      when={props.icon !== "cloud"}
+      fallback={<Cloud size={size()} aria-hidden="true" />}
+    >
+      <BrandIcon name={props.icon as IconName} size={size()} />
+    </Show>
+  )
+}
+
+/**
+ * Zero-sign-in local-first Ditto Desktop workspace.
+ * Shares the universal Studio shell chrome, liquid-glass header, markdown
+ * message bubbles, and floating composer frame with the web app while keeping
+ * desktop-local features (local chats, local Turso memories, T3 Code dispatch,
+ * local engine switcher, and inline Ditto Cloud unlock prompts).
+ */
+export default function DesktopLocalShell() {
+  const t = useT()
+  const [sidebarCollapsed, setSidebarCollapsed] = createSignal(
+    loadSidebarCollapsed()
+  )
+  const [env, setEnv] = createSignal<DesktopLocalEnvironment | null>(null)
+  const [selectedEngineId, setSelectedEngineId] = createSignal<string>("")
+  const [enginePickerOpen, setEnginePickerOpen] = createSignal(false)
+  const [sessions, setSessions] = createSignal<
+    DesktopLocalChatSessionSummary[]
+  >([])
+  const [activeSessionId, setActiveSessionId] = createSignal<string | null>(
+    null
+  )
+  const [messages, setMessages] = createSignal<DesktopLocalChatMessage[]>([])
+  const [streamingText, setStreamingText] = createSignal("")
+  const [isSending, setIsSending] = createSignal(false)
+  const [sendingSessionId, setSendingSessionId] = createSignal<string | null>(
+    null
+  )
+  const [prompt, setPrompt] = createSignal("")
+  const [textareaEl, setTextareaEl] = createSignal<HTMLTextAreaElement | null>(
+    null
+  )
+  const [copiedMessageId, setCopiedMessageId] = createSignal<string | null>(
+    null
+  )
+  const [memoryStatus, setMemoryStatus] =
+    createSignal<DesktopMemoryStatus | null>(null)
+  const [memoryQuery, setMemoryQuery] = createSignal("")
+  const [memoryResults, setMemoryResults] = createSignal<
+    { title: string; excerpt: string }[]
+  >([])
+  const [activeCloudPrompt, setActiveCloudPrompt] =
+    createSignal<CloudFeatureKey | null>(null)
+  const [signInCode, setSignInCode] = createSignal<string | null>(null)
+  const [signingIn, setSigningIn] = createSignal(false)
+  const [envLoadFailed, setEnvLoadFailed] = createSignal(false)
+  const [errorText, setErrorText] = createSignal<string | null>(null)
+  const [t3Threads, setT3Threads] = createSignal<DesktopT3ThreadSummary[]>([])
+  const [t3TaskPrompt, setT3TaskPrompt] = createSignal("")
+  const [t3Dispatching, setT3Dispatching] = createSignal(false)
+
+  useAutoResizeTextarea(textareaEl, { value: prompt })
+
+  let cachedTrialSession: DesktopFreeInferenceSession | null = null
+  let unsubscribeCapabilities: (() => void) | undefined
+  let copiedResetTimer: ReturnType<typeof setTimeout> | undefined
+  let signInRunId = 0
+
+  onCleanup(() => {
+    unsubscribeCapabilities?.()
+    unsubscribeCapabilities = undefined
+    if (copiedResetTimer !== undefined) clearTimeout(copiedResetTimer)
+    if (signingIn()) cancelDesktopDittoSignIn()
+  })
+
+  const toggleSidebar = () => {
+    const next = !sidebarCollapsed()
+    setSidebarCollapsed(next)
+    persistSidebarCollapsed(next)
+  }
+
+  const activeEngine = createMemo<DesktopLocalEngine | null>(() => {
+    const currentEnv = env()
+    if (!currentEnv) return null
+    return (
+      currentEnv.engines.find((item) => item.id === selectedEngineId()) ??
+      currentEnv.engines.find(
+        (item) => item.id === currentEnv.recommendedEngineId
+      ) ??
+      currentEnv.engines[0] ??
+      null
+    )
+  })
+
+  const activeSession = createMemo(
+    () => sessions().find((s) => s.session_id === activeSessionId()) ?? null
+  )
+
+  const refreshEnvironment = async () => {
+    const bridge = window.dittoDesktop?.capabilities
+    if (!bridge?.localChatEnv) {
+      setEnvLoadFailed(true)
+      return
+    }
+    setEnvLoadFailed(false)
+    try {
+      const result = await bridge.localChatEnv(LOCAL_UID)
+      if (result.ok) {
+        setEnv(result.value)
+        setErrorText(null)
+        if (!selectedEngineId()) {
+          setSelectedEngineId(result.value.recommendedEngineId)
+        }
+        if (result.value.t3Detected) {
+          void refreshT3Threads()
+        }
+        return
+      }
+      setEnvLoadFailed(true)
+      setErrorText(
+        t(msg("Could not detect local inference engines. Retry to scan again."))
+      )
+    } catch {
+      setEnvLoadFailed(true)
+      setErrorText(
+        t(msg("Could not detect local inference engines. Retry to scan again."))
+      )
+    }
+  }
+
+  let historyReqId = 0
+  const refreshHistory = async (sessionId?: string) => {
+    const bridge = window.dittoDesktop?.capabilities
+    if (!bridge?.localChatHistory) return
+    const req = ++historyReqId
+    const requested = sessionId ?? null
+    const result = await bridge.localChatHistory(LOCAL_UID, sessionId)
+    if (!result.ok || req !== historyReqId) return
+    if (requested && activeSessionId() !== requested) return
+    setSessions(result.value.sessions)
+    setActiveSessionId(result.value.activeSession)
+    setMessages(result.value.messages)
+  }
+
+  const refreshMemories = async () => {
+    const bridge = window.dittoDesktop?.capabilities
+    if (!bridge?.memoryStatus) return
+    const result = await bridge.memoryStatus(LOCAL_UID)
+    if (result.ok) {
+      setMemoryStatus(result.value)
+    }
+  }
+
+  let t3ThreadsReqSeq = 0
+
+  const refreshT3Threads = async (showError = false) => {
+    const bridge = window.dittoDesktop?.capabilities
+    if (!bridge?.t3ListThreads) return
+    const req = ++t3ThreadsReqSeq
+    const result = await bridge.t3ListThreads(LOCAL_UID).catch(() => null)
+    if (req !== t3ThreadsReqSeq) return
+    if (!result?.ok) {
+      if (showError) {
+        toast.error(t(msg("Could not refresh T3 Code threads.")))
+      }
+      return
+    }
+    setT3Threads(result.value.threads.slice(0, 6))
+  }
+
+  const handleDispatchT3Task = async (e?: Event) => {
+    e?.preventDefault()
+    const message = t3TaskPrompt().trim()
+    const bridge = window.dittoDesktop?.capabilities
+    if (!message || !bridge?.t3StartThread || t3Dispatching()) return
+    setT3Dispatching(true)
+    try {
+      const result = await bridge.t3StartThread(LOCAL_UID, { message })
+      if (!result.ok) {
+        toast.error(t(msg("Could not start a T3 Code thread.")))
+        return
+      }
+      setT3TaskPrompt("")
+      toast.success(t(msg("Dispatched task to T3 Code.")))
+      void refreshT3Threads()
+    } catch {
+      toast.error(t(msg("Could not start a T3 Code thread.")))
+    } finally {
+      setT3Dispatching(false)
+    }
+  }
+
+  let activeSendSeq = 0
+  let activeSendRunId: string | null = null
+  let activeSendAccumulated = ""
+
+  onSettled(() => {
+    void refreshEnvironment()
+    void refreshHistory()
+    void refreshMemories()
+
+    unsubscribeCapabilities?.()
+    unsubscribeCapabilities = window.dittoDesktop?.capabilities?.onEvent?.(
+      (event: DesktopCapabilityEvent) => {
+        if (event.scope === "local-chat") {
+          const eventRunId =
+            typeof event.runId === "string" ? event.runId : null
+          const isRunningSession =
+            sendingSessionId() !== null &&
+            event.sessionId === sendingSessionId()
+          if (event.type === "delta" && typeof event.delta === "string") {
+            if (!isSending()) return
+            if (!isRunningSession && event.sessionId !== activeSessionId())
+              return
+            if (activeSendRunId && eventRunId && eventRunId !== activeSendRunId)
+              return
+            if (!activeSendRunId && eventRunId) activeSendRunId = eventRunId
+            activeSendAccumulated += event.delta
+            if (event.sessionId === activeSessionId()) {
+              setStreamingText(activeSendAccumulated)
+            }
+          } else if (
+            event.type === "done" ||
+            event.type === "cancelled" ||
+            event.type === "error"
+          ) {
+            if (!isRunningSession && event.sessionId !== activeSessionId())
+              return
+            if (activeSendRunId && eventRunId && eventRunId !== activeSendRunId)
+              return
+            if (!isSending() && !activeSendRunId && !sendingSessionId()) return
+            activeSendRunId = null
+            setSendingSessionId(null)
+            activeSendAccumulated = ""
+            setStreamingText("")
+            setIsSending(false)
+            if (event.type === "done") {
+              if (event.sessionId === activeSessionId()) {
+                void refreshHistory(event.sessionId)
+              }
+              void refreshMemories()
+            } else if (event.type === "error") {
+              if (event.sessionId === activeSessionId()) {
+                setErrorText(
+                  typeof event.message === "string"
+                    ? event.message
+                    : t(msg("Local chat failed. Try again or switch engines."))
+                )
+              }
+            }
+          }
+        } else if (event.scope === "memory" && event.type === "done") {
+          void refreshMemories()
+        }
+      }
+    )
+  })
+
+  const handleSignInWithDitto = async () => {
+    if (signingIn()) return
+    const run = ++signInRunId
+    const code = generateDesktopPairingCode()
+    setSignInCode(code)
+    setSigningIn(true)
+    try {
+      const outcome = await runDesktopDittoSignIn(code)
+      if (run !== signInRunId) return
+      if (!outcome.ok) {
+        if (outcome.code !== "cancelled") {
+          toast.error(
+            outcome.code === "timeout"
+              ? t(msg("Sign-in timed out. Try again."))
+              : t(msg("Could not complete Ditto sign-in. Try again."))
+          )
+        }
+      } else {
+        setActiveCloudPrompt(null)
+      }
+    } catch {
+      if (run !== signInRunId) return
+      toast.error(t(msg("Could not complete Ditto sign-in. Try again.")))
+    } finally {
+      if (run === signInRunId) {
+        setSigningIn(false)
+        setSignInCode(null)
+      }
+    }
+  }
+
+  const handleCancelSignIn = () => {
+    signInRunId += 1
+    cancelDesktopDittoSignIn()
+    setSigningIn(false)
+    setSignInCode(null)
+  }
+
+  const getTrialSession = async (): Promise<DesktopFreeInferenceSession> => {
+    if (
+      cachedTrialSession &&
+      Date.parse(cachedTrialSession.expiresAt) - Date.now() > 60_000
+    ) {
+      return cachedTrialSession
+    }
+    const fresh = await provisionDesktopFreeTrialSession()
+    cachedTrialSession = fresh
+    return fresh
+  }
+
+  const handleSend = async (e?: Event) => {
+    e?.preventDefault()
+    const text = prompt().trim()
+    const engine = activeEngine()
+    const bridge = window.dittoDesktop?.capabilities
+    if (!text || !engine || !bridge?.localChatSend || isSending()) return
+
+    setErrorText(null)
+    setPrompt("")
+    const sendSeq = ++activeSendSeq
+    activeSendRunId = null
+    activeSendAccumulated = ""
+    setIsSending(true)
+    setStreamingText("")
+    const optimisticSessionId = activeSessionId() ?? crypto.randomUUID()
+    setSendingSessionId(optimisticSessionId)
+    const optimisticMessageId = `optimistic-${Date.now()}`
+    setActiveSessionId(optimisticSessionId)
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: optimisticMessageId,
+        session_id: optimisticSessionId,
+        role: "user",
+        content: text,
+        engine_id: engine.id,
+        created_at: new Date().toISOString(),
+      },
+    ])
+
+    const rollbackOptimistic = () => {
+      setMessages((prev) => prev.filter((m) => m.id !== optimisticMessageId))
+      setPrompt((prev) => (prev.trim() ? `${text}\n${prev}` : text))
+    }
+
+    try {
+      let trialSession:
+        | { baseUrl: string; apiKey: string; model: string }
+        | undefined
+      if (engine.id === "free-trial") {
+        const provisioned = await getTrialSession().catch((err) => {
+          setErrorText(
+            err instanceof DesktopWalletError && err.reason === "unavailable"
+              ? t(
+                  msg(
+                    "This computer cannot seal a local trial key. Install a local engine or sign in with Ditto."
+                  )
+                )
+              : err instanceof Error && err.message
+                ? err.message
+                : t(
+                    msg(
+                      "Could not start the free trial session. Switch engines or sign in with Ditto."
+                    )
+                  )
+          )
+          return null
+        })
+        if (!provisioned) {
+          if (sendSeq === activeSendSeq) {
+            activeSendRunId = null
+            setSendingSessionId(null)
+            rollbackOptimistic()
+            setIsSending(false)
+          }
+          return
+        }
+        trialSession = {
+          baseUrl: provisioned.baseUrl,
+          apiKey: provisioned.apiKey,
+          model: provisioned.model,
+        }
+      }
+      const result = await bridge.localChatSend(LOCAL_UID, {
+        sessionId: optimisticSessionId,
+        prompt: text,
+        engineId: engine.id,
+        ...(trialSession ? { trialSession } : {}),
+      })
+      if (!result.ok) {
+        if (sendSeq === activeSendSeq) {
+          activeSendRunId = null
+          setSendingSessionId(null)
+          rollbackOptimistic()
+          if (!errorText()) {
+            setErrorText(
+              t(
+                msg(
+                  "Could not run local reply. Check your engine or try again."
+                )
+              )
+            )
+          }
+          setIsSending(false)
+          setStreamingText("")
+        }
+        void refreshHistory(optimisticSessionId)
+        return
+      }
+      if (sendSeq === activeSendSeq) {
+        activeSendRunId = null
+        setSendingSessionId(null)
+        if (activeSessionId() === optimisticSessionId) {
+          setActiveSessionId(result.value.sessionId)
+          setStreamingText("")
+          void refreshHistory(result.value.sessionId)
+        }
+        setIsSending(false)
+      }
+      void refreshMemories()
+    } catch (err) {
+      if (sendSeq === activeSendSeq) {
+        activeSendRunId = null
+        setSendingSessionId(null)
+        rollbackOptimistic()
+        setIsSending(false)
+        setStreamingText("")
+        if (!errorText()) {
+          setErrorText(
+            err instanceof Error && err.message
+              ? err.message
+              : t(msg("Local chat failed. Try again or switch engines."))
+          )
+        }
+      }
+      void refreshHistory(optimisticSessionId)
+    }
+  }
+
+  const handleStop = () => {
+    const cancelSessionId = sendingSessionId() ?? activeSessionId() ?? undefined
+    activeSendSeq += 1
+    activeSendRunId = null
+    setSendingSessionId(null)
+    activeSendAccumulated = ""
+    void window.dittoDesktop?.capabilities?.localChatCancel?.(
+      LOCAL_UID,
+      cancelSessionId
+    )
+    setIsSending(false)
+    setStreamingText("")
+  }
+
+  const handleCopyMessage = async (id: string, text: string) => {
+    const ok = await copyTextToClipboard(text)
+    if (!ok) {
+      toast.error(t(msg("Failed to copy to clipboard")))
+      return
+    }
+    setCopiedMessageId(id)
+    if (copiedResetTimer !== undefined) clearTimeout(copiedResetTimer)
+    copiedResetTimer = setTimeout(() => {
+      copiedResetTimer = undefined
+      if (copiedMessageId() === id) setCopiedMessageId(null)
+    }, 2000)
+  }
+
+  const handleSearchMemories = async (query: string) => {
+    setMemoryQuery(query)
+    const trimmed = query.trim()
+    const bridge = window.dittoDesktop?.capabilities
+    if (!trimmed || !bridge?.memorySearch) {
+      setMemoryResults([])
+      return
+    }
+    const result = await bridge
+      .memorySearch(LOCAL_UID, trimmed)
+      .catch(() => null)
+    if (memoryQuery().trim() !== trimmed) return
+    if (!result?.ok) {
+      setMemoryResults([])
+      return
+    }
+    const fromMatches = result.value.matches.map((m) => ({
+      title: m.title || m.source,
+      excerpt: m.excerpt,
+    }))
+    const fromHarness = (result.value.memories || [])
+      .filter((item): item is Record<string, unknown> =>
+        Boolean(item && typeof item === "object")
+      )
+      .map((item) => ({
+        title: String(item.title || "Local memory"),
+        excerpt: String(
+          item.summary || item.prompt || item.response || ""
+        ).slice(0, 240),
+      }))
+    setMemoryResults([...fromHarness, ...fromMatches].slice(0, 8))
+  }
+
+  const handleAddMemoryFolder = async () => {
+    const bridge = window.dittoDesktop?.capabilities
+    if (!bridge?.memoryChooseRoot) return
+    const result = await bridge.memoryChooseRoot(LOCAL_UID)
+    if (result.ok && result.value) {
+      void bridge.memoryScan?.(LOCAL_UID)
+      void refreshMemories()
+    }
+  }
+
+  const handleRescanMemories = () => {
+    void window.dittoDesktop?.capabilities?.memoryScan?.(LOCAL_UID)
+  }
+
+  const startNewChat = () => {
+    setActiveSessionId(null)
+    setMessages([])
+    setStreamingText("")
+    setErrorText(null)
+    setActiveCloudPrompt(null)
+    textareaEl()?.focus({ preventScroll: true })
+  }
+
+  const activeCloudFeature = createMemo(
+    () => CLOUD_FEATURES.find((f) => f.id === activeCloudPrompt()) ?? null
+  )
+
+  const headerTitle = createMemo(() => {
+    const cloud = activeCloudFeature()
+    if (cloud) return cloud.label
+    const session = activeSession()
+    if (session?.title) return session.title
+    return t(msg("Ditto"))
+  })
+
+  const localBadgeText = () =>
+    env()?.harnessAvailable ? "Local · Turso" : "Local"
+
+  const hasConversationContent = () =>
+    messages().length > 0 || Boolean(streamingText()) || isSending()
+
+  const composerMode = () =>
+    isSending() ? "stop" : prompt().trim() && activeEngine() ? "ready" : "idle"
+
+  return (
+    <div
+      class={[
+        "product-shell studio-shell desktop-local-shell",
+        {
+          "is-desktop-rail-only is-desktop-icon-rail": sidebarCollapsed(),
+        },
+      ]}
+      data-app-shell="v2"
+      data-testid="desktop-local-shell"
+    >
+      <a href="#main-content" class="skip-link">
+        <T>Skip to main content</T>
+      </a>
+
+      {/* Left sidebar using the universal Studio paned sidebar + collapsed icon rail */}
+      <aside
+        class="desktop-sidebar"
+        aria-label={t(msg("Ditto local navigation"))}
+        data-sidebar-state={sidebarCollapsed() ? "collapsed" : "expanded"}
+      >
+        <div
+          class={[
+            "studio-sidebar is-paned",
+            { "is-collapsed": sidebarCollapsed() },
+          ]}
+        >
+          <section
+            id="desktop-local-context-pane"
+            class="studio-panel"
+            aria-label={t(msg("Local workspace"))}
+            hidden={sidebarCollapsed()}
+            inert={sidebarCollapsed()}
+          >
+            <header class="studio-panel-head">
+              <div class="desktop-local-brand">
+                <Wordmark label="Ditto" />
+                <span class="desktop-local-badge">{localBadgeText()}</span>
+              </div>
+              <button
+                type="button"
+                class="studio-icon-button studio-panel-search"
+                onClick={startNewChat}
+                aria-label={t(msg("New local chat"))}
+                title={t(msg("New local chat"))}
+              >
+                <BrandIcon name="chat-plus" />
+              </button>
+            </header>
+
+            <div class="studio-sidebar-scroll desktop-local-sidebar-sections">
+              {/* Local chats */}
+              <section
+                class="studio-section"
+                aria-label={t(msg("Local Chats"))}
+              >
+                <div class="studio-section-head">
+                  <span class="studio-section-toggle">
+                    <span>
+                      <T>Local Chats</T>
+                    </span>
+                  </span>
+                </div>
+                <Show
+                  when={sessions().length > 0}
+                  fallback={
+                    <p class="studio-section-empty">
+                      <T>Stored privately on this computer.</T>
+                    </p>
+                  }
+                >
+                  <div class="studio-section-body">
+                    <For each={sessions()}>
+                      {(session) => {
+                        const selected = () =>
+                          !activeCloudPrompt() &&
+                          activeSessionId() === session.session_id
+                        return (
+                          <div
+                            class={[
+                              "studio-recent-row",
+                              { "is-selected": selected() },
+                            ]}
+                          >
+                            <button
+                              type="button"
+                              class="studio-recent"
+                              aria-current={selected() ? "page" : undefined}
+                              onClick={() => {
+                                setActiveCloudPrompt(null)
+                                setStreamingText(
+                                  isSending() &&
+                                    session.session_id === sendingSessionId()
+                                    ? activeSendAccumulated
+                                    : ""
+                                )
+                                setErrorText(null)
+                                setActiveSessionId(session.session_id)
+                                void refreshHistory(session.session_id)
+                              }}
+                            >
+                              <BrandIcon name="chats" size={15} />
+                              <span>
+                                {session.title || t(msg("Local conversation"))}
+                              </span>
+                            </button>
+                          </div>
+                        )
+                      }}
+                    </For>
+                  </div>
+                </Show>
+              </section>
+
+              {/* Local memories (Turso ditto-harness + folder index) */}
+              <section
+                class="studio-section desktop-local-section-divider"
+                aria-label={t(msg("Local Memories"))}
+              >
+                <div class="studio-section-head">
+                  <span class="studio-section-toggle">
+                    <span>
+                      <T>Local Memories</T>
+                    </span>
+                  </span>
+                  <div class="studio-section-actions">
+                    <button
+                      type="button"
+                      class="studio-icon-button studio-section-action"
+                      title={t(msg("Index a folder"))}
+                      aria-label={t(msg("Index a folder"))}
+                      onClick={() => void handleAddMemoryFolder()}
+                    >
+                      <BrandIcon name="folder" size={16} />
+                    </button>
+                    <button
+                      type="button"
+                      class="studio-icon-button studio-section-action"
+                      title={t(msg("Rescan local index"))}
+                      aria-label={t(msg("Rescan local index"))}
+                      onClick={handleRescanMemories}
+                    >
+                      <BrandIcon name="reset" size={16} />
+                    </button>
+                  </div>
+                </div>
+                <label class="directory-search desktop-local-search">
+                  <BrandIcon name="search" size={15} />
+                  <input
+                    type="search"
+                    class="directory-search-input"
+                    value={memoryQuery()}
+                    onInput={(e) =>
+                      void handleSearchMemories(e.currentTarget.value)
+                    }
+                    placeholder={t(msg("Search local memories…"))}
+                    aria-label={t(msg("Search local memories"))}
+                  />
+                </label>
+                <Show when={memoryStatus()?.roots?.length}>
+                  <p class="desktop-local-meta-note">
+                    {memoryStatus()!.roots.length}{" "}
+                    {memoryStatus()!.roots.length === 1
+                      ? t(msg("folder indexed"))
+                      : t(msg("folders indexed"))}
+                  </p>
+                </Show>
+                <Show when={memoryResults().length > 0}>
+                  <div class="desktop-local-memory-results">
+                    <For each={memoryResults()}>
+                      {(item) => (
+                        <div class="desktop-local-memory-card">
+                          <div class="desktop-local-memory-title">
+                            {item.title}
+                          </div>
+                          <div class="desktop-local-memory-excerpt">
+                            {item.excerpt}
+                          </div>
+                        </div>
+                      )}
+                    </For>
+                  </div>
+                </Show>
+              </section>
+
+              {/* Native T3 Code CLI dispatch (when t3 is detected locally) */}
+              <Show when={env()?.t3Detected}>
+                <section
+                  class="studio-section desktop-local-section-divider"
+                  data-testid="desktop-t3-panel"
+                  aria-label={t(msg("T3 Code"))}
+                >
+                  <div class="studio-section-head">
+                    <span class="studio-section-toggle">
+                      <span>
+                        <T>T3 Code</T>
+                      </span>
+                    </span>
+                    <div class="studio-section-actions">
+                      <button
+                        type="button"
+                        class="studio-icon-button studio-section-action"
+                        title={t(msg("Refresh T3 threads"))}
+                        aria-label={t(msg("Refresh T3 threads"))}
+                        onClick={() => void refreshT3Threads(true)}
+                      >
+                        <BrandIcon name="reset" size={16} />
+                      </button>
+                    </div>
+                  </div>
+                  <form
+                    onSubmit={(e) => void handleDispatchT3Task(e)}
+                    class="desktop-local-t3-form"
+                  >
+                    <Input
+                      type="text"
+                      data-testid="t3-dispatch-input"
+                      aria-label={t(msg("Task prompt for T3 Code"))}
+                      value={t3TaskPrompt()}
+                      onInput={(e) => setT3TaskPrompt(e.currentTarget.value)}
+                      placeholder={t(msg("Dispatch task to T3…"))}
+                      class="desktop-local-t3-input min-w-0 flex-1"
+                    />
+                    <Button
+                      type="submit"
+                      size="icon"
+                      data-testid="t3-dispatch-submit"
+                      aria-label={t(msg("Dispatch task to T3 Code"))}
+                      disabled={!t3TaskPrompt().trim() || t3Dispatching()}
+                      class="h-[34px] w-[34px] shrink-0"
+                    >
+                      <BrandIcon name="send" size={14} />
+                    </Button>
+                  </form>
+                  <Show when={t3Threads().length > 0}>
+                    <div class="desktop-local-t3-threads">
+                      <For each={t3Threads()}>
+                        {(thread) => (
+                          <div
+                            class="desktop-local-t3-row"
+                            title={thread.title || thread.id}
+                          >
+                            <span class="desktop-local-t3-row-title">
+                              {thread.title || thread.id}
+                            </span>
+                            <Show when={thread.state}>
+                              <span class="desktop-local-t3-row-state">
+                                {thread.state}
+                              </span>
+                            </Show>
+                          </div>
+                        )}
+                      </For>
+                    </div>
+                  </Show>
+                </section>
+              </Show>
+
+              {/* Ditto Cloud features — inline sign-in prompts */}
+              <section
+                class="studio-section desktop-local-section-divider"
+                aria-label={t(msg("Ditto Cloud"))}
+              >
+                <div class="studio-section-head">
+                  <span class="studio-section-toggle">
+                    <span>
+                      <T>Ditto Cloud</T>
+                    </span>
+                  </span>
+                </div>
+                <div class="studio-section-body">
+                  <For each={CLOUD_FEATURES}>
+                    {(feature) => {
+                      const selected = () => activeCloudPrompt() === feature.id
+                      return (
+                        <div
+                          class={[
+                            "studio-recent-row",
+                            { "is-selected": selected() },
+                          ]}
+                        >
+                          <button
+                            type="button"
+                            data-testid={`cloud-gate-${feature.id}`}
+                            class="studio-recent desktop-local-cloud-row"
+                            aria-current={selected() ? "page" : undefined}
+                            onClick={() => setActiveCloudPrompt(feature.id)}
+                          >
+                            <CloudFeatureGlyph icon={feature.icon} size={15} />
+                            <span>{feature.label}</span>
+                            <Lock
+                              size={14}
+                              class="desktop-local-cloud-lock"
+                              aria-hidden="true"
+                            />
+                          </button>
+                        </div>
+                      )
+                    }}
+                  </For>
+                </div>
+              </section>
+            </div>
+
+            {/* Single deduplicated Sign in with Ditto CTA via auth.heyditto.ai */}
+            <footer class="studio-panel-foot studio-pane-foot">
+              <Show
+                when={signingIn() && signInCode()}
+                fallback={
+                  <Button
+                    type="button"
+                    class="w-full font-semibold"
+                    data-testid="desktop-sign-in-with-ditto"
+                    onClick={() => void handleSignInWithDitto()}
+                  >
+                    <T>Sign in with Ditto</T>
+                  </Button>
+                }
+              >
+                <div class="desktop-local-pairing-card">
+                  <p class="desktop-local-pairing-hint">
+                    <T>Match this code on auth.heyditto.ai:</T>
+                  </p>
+                  <p
+                    class="desktop-local-pairing-code"
+                    data-testid="desktop-local-pairing-code"
+                  >
+                    {signInCode()}
+                  </p>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    class="w-full text-xs"
+                    onClick={handleCancelSignIn}
+                  >
+                    <T>Cancel</T>
+                  </Button>
+                </div>
+              </Show>
+            </footer>
+          </section>
+
+          {/* Folded icon rail matching StudioRail */}
+          <Show when={sidebarCollapsed()}>
+            <nav
+              class="studio-rail"
+              aria-label={t(msg("Collapsed local sidebar"))}
+            >
+              <div class="studio-rail__tools">
+                <Tooltip placement="right" gutter={10}>
+                  <TooltipTrigger
+                    type="button"
+                    class="studio-rail__item"
+                    aria-label={t(msg("New local chat"))}
+                    onClick={startNewChat}
+                  >
+                    <BrandIcon name="chat-plus" />
+                  </TooltipTrigger>
+                  <TooltipContent class="studio-rail__tooltip">
+                    <T>New local chat</T>
+                  </TooltipContent>
+                </Tooltip>
+                <Tooltip placement="right" gutter={10}>
+                  <TooltipTrigger
+                    type="button"
+                    class="studio-rail__item"
+                    aria-label={t(msg("Index a folder"))}
+                    onClick={() => void handleAddMemoryFolder()}
+                  >
+                    <BrandIcon name="folder" />
+                  </TooltipTrigger>
+                  <TooltipContent class="studio-rail__tooltip">
+                    <T>Index a folder</T>
+                  </TooltipContent>
+                </Tooltip>
+              </div>
+              <div class="studio-rail__scroll" />
+              <div class="studio-rail__foot">
+                <Tooltip placement="right" gutter={10}>
+                  <TooltipTrigger
+                    type="button"
+                    class="studio-rail__item"
+                    aria-label={t(msg("Sign in with Ditto"))}
+                    onClick={() => {
+                      if (sidebarCollapsed()) toggleSidebar()
+                      void handleSignInWithDitto()
+                    }}
+                  >
+                    <Cloud size={18} aria-hidden="true" />
+                  </TooltipTrigger>
+                  <TooltipContent class="studio-rail__tooltip">
+                    <T>Sign in with Ditto</T>
+                  </TooltipContent>
+                </Tooltip>
+              </div>
+            </nav>
+          </Show>
+        </div>
+      </aside>
+
+      {/* Fixed top-left sidebar toggle matching Shell.tsx */}
+      <div class="shell-sidebar-controls">
+        <button
+          type="button"
+          class="studio-icon-button shell-sidebar-toggle"
+          aria-label={
+            sidebarCollapsed()
+              ? t(msg("Expand sidebar"))
+              : t(msg("Collapse sidebar"))
+          }
+          title={
+            sidebarCollapsed()
+              ? t(msg("Expand sidebar"))
+              : t(msg("Collapse sidebar"))
+          }
+          aria-expanded={!sidebarCollapsed() ? "true" : "false"}
+          aria-controls="desktop-local-context-pane"
+          onClick={toggleSidebar}
+        >
+          <BrandIcon name="sidebar" />
+        </button>
+      </div>
+
+      {/* Main stage with universal liquid-glass header + chat feed + ComposerFrame */}
+      <div class="shell-stage">
+        <header
+          class="shell-header"
+          data-device="desktop"
+          data-header-drawer-layout="idle"
+        >
+          <div class="studio-header-leading">
+            <Show when={activeCloudFeature()}>
+              <button
+                type="button"
+                class="studio-icon-button studio-back"
+                aria-label={t(msg("Back to local chat"))}
+                title={t(msg("Back to local chat"))}
+                onClick={() => setActiveCloudPrompt(null)}
+              >
+                <BrandIcon name="back" />
+              </button>
+            </Show>
+            <div class="studio-breadcrumbs">
+              <h1 data-header-page-title>
+                <span class="studio-chat-logo" aria-hidden="true">
+                  <Show
+                    when={activeCloudFeature()}
+                    fallback={<AppMark size={24} />}
+                  >
+                    {(feature) => (
+                      <CloudFeatureGlyph icon={feature().icon} size={18} />
+                    )}
+                  </Show>
+                </span>
+                <span class="studio-header-title">{headerTitle()}</span>
+                <Show when={!activeCloudFeature()}>
+                  <span class="desktop-local-badge desktop-local-header-badge">
+                    {localBadgeText()}
+                  </span>
+                </Show>
+              </h1>
+            </div>
+          </div>
+
+          <div class="header-actions">
+            <button
+              type="button"
+              class="studio-icon-button"
+              aria-label={t(msg("New local chat"))}
+              title={t(msg("New local chat"))}
+              onClick={startNewChat}
+            >
+              <BrandIcon name="chat-plus" />
+            </button>
+            <button
+              type="button"
+              class="studio-icon-button"
+              aria-label={t(msg("Index a folder"))}
+              title={t(msg("Index a folder"))}
+              onClick={() => void handleAddMemoryFolder()}
+            >
+              <BrandIcon name="folder" />
+            </button>
+          </div>
+        </header>
+
+        <main id="main-content" class="main-content">
+          <div class="shell-main-layer">
+            <Show
+              when={!activeCloudFeature()}
+              fallback={
+                <div class="desktop-local-cloud-stage">
+                  <Card
+                    class="desktop-local-cloud-card py-0"
+                    data-testid="cloud-feature-inline-prompt"
+                  >
+                    <CardContent class="desktop-local-cloud-card-body">
+                      <div class="desktop-local-cloud-icon">
+                        <CloudFeatureGlyph
+                          icon={activeCloudFeature()!.icon}
+                          size={22}
+                        />
+                      </div>
+                      <h2>{activeCloudFeature()!.label}</h2>
+                      <p class="desktop-local-cloud-desc">
+                        {activeCloudFeature()!.description}
+                      </p>
+                      <p class="desktop-local-cloud-note">
+                        <T>
+                          Sign in once on auth.heyditto.ai in your browser to
+                          unlock Ditto Cloud features. Your local chats and
+                          memories stay on this computer.
+                        </T>
+                      </p>
+                      <div class="desktop-local-cloud-actions">
+                        <Button
+                          type="button"
+                          class="w-full font-semibold"
+                          disabled={signingIn()}
+                          onClick={() => void handleSignInWithDitto()}
+                        >
+                          <T>Sign in with Ditto</T>
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          class="w-full"
+                          onClick={() => setActiveCloudPrompt(null)}
+                        >
+                          <T>Back to local chat</T>
+                        </Button>
+                      </div>
+                    </CardContent>
+                  </Card>
+                </div>
+              }
+            >
+              <div class="chat-feed-container desktop-local-feed">
+                <div class="messages-container">
+                  <div class="messages-scroll-view">
+                    <div
+                      class={[
+                        "chat-scroll-content",
+                        { "is-empty": !hasConversationContent() },
+                      ]}
+                    >
+                      <div class="messages-list">
+                        <Show
+                          when={hasConversationContent()}
+                          fallback={
+                            <div class="desktop-local-welcome">
+                              <div class="desktop-local-welcome-mark">
+                                <AppMark size={34} />
+                              </div>
+                              <h2>
+                                <T>Local-first Ditto</T>
+                              </h2>
+                              <p>
+                                <T>
+                                  Chat immediately with your local CLIs,
+                                  environment API keys, or $1 free Bittensor
+                                  inference. Memories stay privately on your
+                                  computer in Turso.
+                                </T>
+                              </p>
+                              <Show when={env()?.btcliDetected}>
+                                <span class="desktop-local-badge desktop-local-btcli-pill">
+                                  <T>
+                                    Bittensor CLI (btcli) detected on this Mac
+                                  </T>
+                                </span>
+                              </Show>
+                            </div>
+                          }
+                        >
+                          <For each={messages()}>
+                            {(message) => {
+                              const isUser = () => message.role === "user"
+                              return (
+                                <div
+                                  class={[
+                                    "chat-message-row flex flex-col w-full",
+                                    isUser()
+                                      ? "is-user items-end"
+                                      : "is-assistant is-assistant-bubble has-response-layout items-start",
+                                  ]}
+                                >
+                                  <div class="chat-message-bubble max-w-[95%] pt-2 overflow-visible relative">
+                                    <Card class="chat-message-card py-0">
+                                      <CardContent class="p-3 sm:p-4 relative">
+                                        <Show
+                                          when={isUser()}
+                                          fallback={
+                                            <div class="prose dark:prose-invert max-w-none text-base chat-text-agent">
+                                              <div class="chat-assistant-who not-prose">
+                                                <T>Ditto</T>
+                                              </div>
+                                              <MarkdownRenderer
+                                                math
+                                                disableDittoLinks
+                                                class="chat-answer-bubble"
+                                              >
+                                                {message.content}
+                                              </MarkdownRenderer>
+                                            </div>
+                                          }
+                                        >
+                                          <div class="prose dark:prose-invert max-w-none text-base chat-text-user whitespace-pre-wrap break-words">
+                                            {message.content}
+                                          </div>
+                                        </Show>
+                                      </CardContent>
+                                    </Card>
+                                  </div>
+                                  <Show
+                                    when={!isUser() && message.content.trim()}
+                                  >
+                                    <div class="chat-message-meta desktop-local-message-actions">
+                                      <button
+                                        type="button"
+                                        class="desktop-local-copy-btn"
+                                        aria-label={
+                                          copiedMessageId() === message.id
+                                            ? t(msg("Copied"))
+                                            : t(msg("Copy message"))
+                                        }
+                                        title={
+                                          copiedMessageId() === message.id
+                                            ? t(msg("Copied"))
+                                            : t(msg("Copy message"))
+                                        }
+                                        onClick={() =>
+                                          void handleCopyMessage(
+                                            message.id,
+                                            message.content
+                                          )
+                                        }
+                                      >
+                                        <BrandIcon
+                                          name={
+                                            copiedMessageId() === message.id
+                                              ? "check"
+                                              : "copy"
+                                          }
+                                          size={15}
+                                        />
+                                      </button>
+                                    </div>
+                                  </Show>
+                                </div>
+                              )
+                            }}
+                          </For>
+
+                          <Show when={streamingText()}>
+                            <div class="chat-message-row is-assistant is-assistant-bubble has-response-layout flex flex-col w-full items-start">
+                              <div class="chat-message-bubble max-w-[95%] pt-2 overflow-visible relative">
+                                <Card class="chat-message-card py-0">
+                                  <CardContent class="p-3 sm:p-4 relative">
+                                    <div class="prose dark:prose-invert max-w-none text-base chat-text-agent">
+                                      <div class="chat-assistant-who not-prose">
+                                        <T>Ditto</T>
+                                      </div>
+                                      <MarkdownRenderer
+                                        math
+                                        streaming
+                                        disableDittoLinks
+                                        class="chat-answer-bubble"
+                                      >
+                                        {streamingText()}
+                                      </MarkdownRenderer>
+                                    </div>
+                                  </CardContent>
+                                </Card>
+                              </div>
+                            </div>
+                          </Show>
+
+                          <Show
+                            when={
+                              isSending() &&
+                              !streamingText() &&
+                              sendingSessionId() === activeSessionId()
+                            }
+                          >
+                            <div class="chat-message-row is-assistant is-assistant-bubble has-response-layout flex flex-col w-full items-start">
+                              <div class="chat-message-bubble max-w-[95%] pt-2 overflow-visible relative">
+                                <Card class="chat-message-card py-0">
+                                  <CardContent class="p-3 sm:p-4 relative">
+                                    <div class="prose dark:prose-invert max-w-none text-base chat-text-agent">
+                                      <div class="chat-assistant-who not-prose">
+                                        <T>Ditto</T>
+                                      </div>
+                                      <div
+                                        class="chat-typing-dots"
+                                        role="status"
+                                        aria-label={t(msg("Ditto is thinking"))}
+                                      >
+                                        <span />
+                                        <span />
+                                        <span />
+                                      </div>
+                                    </div>
+                                  </CardContent>
+                                </Card>
+                              </div>
+                            </div>
+                          </Show>
+                        </Show>
+
+                        <Show when={errorText()}>
+                          {(err) => (
+                            <div role="alert" class="desktop-local-error">
+                              {err()}
+                            </div>
+                          )}
+                        </Show>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Universal floating ComposerFrame + attached context deck */}
+                <div class="primary-compose-shell">
+                  <div class="composer-shell-root relative w-full">
+                    <form
+                      onSubmit={handleSend}
+                      class="desktop-local-composer-form"
+                    >
+                      <ComposerFrame
+                        class="composer-form-body desktop-local-composer px-3 py-2 relative w-full"
+                        data-composer-mode={composerMode()}
+                        data-v2-composer-layout="context"
+                      >
+                        <div
+                          class="composer-context-deck"
+                          data-layout="context"
+                        >
+                          <div
+                            class="composer-deck-panel composer-context-panel"
+                            data-active="true"
+                          >
+                            <Show
+                              when={env()}
+                              fallback={
+                                <button
+                                  type="button"
+                                  data-testid="local-engine-badge"
+                                  class="composer-context-chip desktop-local-engine-chip"
+                                  onClick={() => {
+                                    if (envLoadFailed()) {
+                                      void refreshEnvironment()
+                                    }
+                                  }}
+                                >
+                                  <BrandIcon name="bot" size={16} />
+                                  <span>
+                                    {envLoadFailed()
+                                      ? t(
+                                          msg("Engine detection failed · Retry")
+                                        )
+                                      : t(msg("Detecting local engines…"))}
+                                  </span>
+                                </button>
+                              }
+                            >
+                              {(loadedEnv) => (
+                                <DropdownMenu
+                                  open={enginePickerOpen()}
+                                  onOpenChange={setEnginePickerOpen}
+                                  placement="top-start"
+                                >
+                                  <DropdownMenuTrigger
+                                    type="button"
+                                    data-testid="local-engine-badge"
+                                    class="composer-context-chip desktop-local-engine-chip"
+                                  >
+                                    <BrandIcon name="bot" size={16} />
+                                    <span>
+                                      {activeEngine()
+                                        ? `Using ${activeEngine()!.badge} · Switch`
+                                        : t(msg("Select local engine"))}
+                                    </span>
+                                    <BrandIcon name="down" size={14} />
+                                  </DropdownMenuTrigger>
+                                  <DropdownMenuContent
+                                    data-testid="local-engine-picker"
+                                    class="composer-context-menu floating-menu portal-scope desktop-local-engine-menu"
+                                  >
+                                    <DropdownMenuGroup>
+                                      <DropdownMenuLabel class="composer-context-menu-label">
+                                        <T>Local inference engine</T>
+                                      </DropdownMenuLabel>
+                                      <For each={loadedEnv().engines}>
+                                        {(engine) => (
+                                          <DropdownMenuItem
+                                            data-testid={`local-engine-option-${engine.id}`}
+                                            class="composer-context-menu-item desktop-local-engine-option"
+                                            onSelect={() => {
+                                              setSelectedEngineId(engine.id)
+                                              setEnginePickerOpen(false)
+                                            }}
+                                          >
+                                            <div class="desktop-local-engine-option-copy">
+                                              <span class="desktop-local-engine-option-label">
+                                                {engine.label}
+                                              </span>
+                                              <span class="desktop-local-engine-option-detail">
+                                                {engine.detail}
+                                              </span>
+                                            </div>
+                                            <Show
+                                              when={
+                                                activeEngine()?.id === engine.id
+                                              }
+                                            >
+                                              <BrandIcon
+                                                name="check"
+                                                size={16}
+                                              />
+                                            </Show>
+                                          </DropdownMenuItem>
+                                        )}
+                                      </For>
+                                    </DropdownMenuGroup>
+                                  </DropdownMenuContent>
+                                </DropdownMenu>
+                              )}
+                            </Show>
+
+                            <Show when={env()?.t3Detected}>
+                              <span class="desktop-local-badge desktop-local-t3-ready">
+                                t3 CLI ready
+                              </span>
+                            </Show>
+                          </div>
+                        </div>
+
+                        {/* Leading + action menu matching web composer silhouette */}
+                        <div class="composer-plus-slot">
+                          <DropdownMenu placement="top-start">
+                            <DropdownMenuTrigger
+                              type="button"
+                              aria-label={t(msg("Local actions"))}
+                              title={t(msg("Local actions"))}
+                              class="inline-flex h-10 w-10 items-center justify-center rounded-full"
+                            >
+                              <BrandIcon name="chat-plus" />
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent class="composer-action-menu floating-menu portal-scope">
+                              <DropdownMenuItem
+                                class="composer-context-menu-item"
+                                onSelect={startNewChat}
+                              >
+                                <BrandIcon name="chat-plus" size={16} />
+                                <span>
+                                  <T>New local chat</T>
+                                </span>
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                class="composer-context-menu-item"
+                                onSelect={() => void handleAddMemoryFolder()}
+                              >
+                                <BrandIcon name="folder" size={16} />
+                                <span>
+                                  <T>Index a folder for memories</T>
+                                </span>
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                class="composer-context-menu-item"
+                                onSelect={handleRescanMemories}
+                              >
+                                <BrandIcon name="reset" size={16} />
+                                <span>
+                                  <T>Rescan local index</T>
+                                </span>
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </div>
+
+                        {/* Universal Textarea inside composer-message-box-row */}
+                        <div class="composer-message-box-row relative w-full">
+                          <Textarea
+                            ref={setTextareaEl}
+                            data-testid="chat-composer-textarea"
+                            rows={1}
+                            value={prompt()}
+                            onInput={(e) => setPrompt(e.currentTarget.value)}
+                            onKeyDown={(e) => {
+                              if (
+                                e.key === "Enter" &&
+                                !e.shiftKey &&
+                                !e.isComposing
+                              ) {
+                                e.preventDefault()
+                                void handleSend()
+                              }
+                            }}
+                            placeholder={t(msg("Ask Ditto anything locally…"))}
+                            aria-label={t(msg("Message Ditto"))}
+                            disabled={isSending()}
+                            class="w-full resize-none"
+                          />
+                        </div>
+
+                        {/* Trailing Send / Stop circular action matching web composer */}
+                        <div
+                          class="composer-send-slot"
+                          data-composer-mode={composerMode()}
+                        >
+                          <div class="composer-submit-actions">
+                            <Show
+                              when={isSending()}
+                              fallback={
+                                <button
+                                  type="submit"
+                                  class="composer-submit-button inline-flex items-center justify-center"
+                                  disabled={!prompt().trim() || !activeEngine()}
+                                  aria-label={t(msg("Send message"))}
+                                  title={t(msg("Send message"))}
+                                >
+                                  <BrandIcon name="send" />
+                                </button>
+                              }
+                            >
+                              <button
+                                type="button"
+                                class="composer-stop-button composer-submit-button inline-flex items-center justify-center"
+                                onClick={handleStop}
+                                aria-label={t(msg("Stop generating"))}
+                                title={t(msg("Stop generating"))}
+                              >
+                                <BrandIcon name="stop" />
+                              </button>
+                            </Show>
+                          </div>
+                        </div>
+                      </ComposerFrame>
+                    </form>
+                  </div>
+                </div>
+              </div>
+            </Show>
+          </div>
+        </main>
+      </div>
+    </div>
+  )
+}

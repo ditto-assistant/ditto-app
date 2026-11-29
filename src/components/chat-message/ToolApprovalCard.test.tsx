@@ -325,8 +325,37 @@ describe("ToolApprovalCard", () => {
   })
 
   it("keeps the buttons and explains when the request could not be sent", async () => {
+    // A send (here gmail_send on the generic card) may have gone out even
+    // though the answer was lost, so it never says nothing changed.
     api.approve.mockResolvedValue({ ok: undefined, err: new Error("offline") })
     renderCards()
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    fireEvent.click(approveButtons()[0])
+    flush()
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Ditto couldn't confirm whether this was sent. Check before trying again."
+      )
+    )
+    expect(approveButtons()[0]).toBeEnabled()
+  })
+
+  it("says nothing changed after a lost response for a call that sends nothing", async () => {
+    api.get.mockResolvedValue(
+      row("pending", {
+        toolName: "calendar_create_event",
+        toolTitle: "Create event",
+        arguments: { title: "Standup" },
+      })
+    )
+    api.approve.mockResolvedValue({ ok: undefined, err: new Error("offline") })
+    renderCards(
+      envelope({
+        toolName: "calendar_create_event",
+        toolTitle: "Create event",
+        arguments: { title: "Standup" },
+      })
+    )
     await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
     fireEvent.click(approveButtons()[0])
     flush()
@@ -335,7 +364,6 @@ describe("ToolApprovalCard", () => {
         "Couldn't reach Ditto. Nothing was changed — try again."
       )
     )
-    expect(approveButtons()[0]).toBeEnabled()
   })
 
   it("keeps generic copy for an unrelated conflict and a non-message 400", async () => {
@@ -1285,7 +1313,8 @@ describe("ToolApprovalCard for a Telegram message", () => {
     expect(api.approve).toHaveBeenCalledTimes(1)
     expect(api.approve).toHaveBeenCalledWith("approval-1", {
       always: false,
-      text: edited,
+      edits: { text: edited },
+      expectedSender: undefined,
     })
     expect(screen.queryByRole("textbox")).toBeNull()
     expect(screen.getByText(edited)).toBeInTheDocument()
@@ -1306,7 +1335,7 @@ describe("ToolApprovalCard for a Telegram message", () => {
     await screen.findByText("Sent to Saved Messages")
     expect(api.approve).toHaveBeenCalledWith("approval-1", {
       always: false,
-      text: undefined,
+      edits: undefined,
     })
   })
 
@@ -1379,7 +1408,7 @@ describe("ToolApprovalCard for a Telegram message", () => {
     [
       "a failed send",
       telegramRow("failed"),
-      "Couldn't send this message. Nothing new was sent to Telegram.",
+      "Couldn't confirm this message was sent. Check Telegram before sending it again.",
     ],
     [
       "an expired draft",
@@ -1413,5 +1442,104 @@ describe("ToolApprovalCard for a Telegram message", () => {
     await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
     expect(screen.getByText("Review exact arguments")).toBeInTheDocument()
     expect(screen.queryByRole("textbox")).toBeNull()
+  })
+
+  it("invalidates Space caches when an applied Space approval remounts after applying", async () => {
+    const spaceProposal = parseToolApprovalProposal(
+      envelope({
+        toolName: "update_space",
+        toolTitle: "Update space",
+        arguments: { graph: "team-ops", archived: true },
+      })
+    ) as ToolApprovalProposal
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const invalidateSpy = vi.spyOn(client, "invalidateQueries")
+
+    api.get.mockResolvedValueOnce(
+      row("pending", {
+        toolName: "update_space",
+        toolTitle: "Update space",
+        arguments: { graph: "team-ops", archived: true },
+      })
+    )
+    api.approve.mockResolvedValueOnce({
+      ok: row("applying", {
+        toolName: "update_space",
+        toolTitle: "Update space",
+        arguments: { graph: "team-ops", archived: true },
+      }),
+      err: undefined,
+    })
+
+    const firstRender = render(() => (
+      <QueryClientProvider client={client}>
+        <ToolApprovalCard proposal={spaceProposal} />
+      </QueryClientProvider>
+    ))
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    fireEvent.click(approveButtons()[0])
+    flush()
+    await waitFor(() => expect(api.approve).toHaveBeenCalledTimes(1))
+
+    // Unmount while the approval is still applying; Space caches must not have
+    // been invalidated yet.
+    expect(
+      invalidateSpy.mock.calls.some(
+        ([arg]) =>
+          Array.isArray(arg?.queryKey) &&
+          arg.queryKey[0] === "accessibleKnowledgeGraphs"
+      )
+    ).toBe(false)
+    firstRender.unmount()
+
+    // Remount after the server finishes applying the Space mutation.
+    api.get.mockResolvedValue(
+      row("applied", {
+        toolName: "update_space",
+        toolTitle: "Update space",
+        arguments: { graph: "team-ops", archived: true },
+      })
+    )
+    render(() => (
+      <QueryClientProvider client={client}>
+        <ToolApprovalCard proposal={spaceProposal} />
+      </QueryClientProvider>
+    ))
+    await waitFor(() =>
+      expect(
+        invalidateSpy.mock.calls.some(
+          ([arg]) =>
+            Array.isArray(arg?.queryKey) &&
+            arg.queryKey[0] === "accessibleKnowledgeGraphs"
+        )
+      ).toBe(true)
+    )
+    expect(
+      invalidateSpy.mock.calls.some(
+        ([arg]) =>
+          Array.isArray(arg?.queryKey) && arg.queryKey[0] === "archivedSpaces"
+      )
+    ).toBe(true)
+
+    const countSpaceInvalidations = () =>
+      invalidateSpy.mock.calls.filter(
+        ([arg]) =>
+          Array.isArray(arg?.queryKey) &&
+          arg.queryKey[0] === "accessibleKnowledgeGraphs"
+      ).length
+    expect(countSpaceInvalidations()).toBe(1)
+
+    // Mounting another card instance for the same already-applied Space
+    // approval within the same QueryClient session must not refetch again.
+    render(() => (
+      <QueryClientProvider client={client}>
+        <ToolApprovalCard proposal={spaceProposal} />
+      </QueryClientProvider>
+    ))
+    flush()
+    await waitFor(() => expect(api.get).toHaveBeenCalled())
+    expect(countSpaceInvalidations()).toBe(1)
   })
 })
