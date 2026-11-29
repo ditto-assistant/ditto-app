@@ -1,0 +1,136 @@
+import { useMutation, useQueryClient } from "@tanstack/solid-query"
+import type { Accessor } from "solid-js"
+import { FLAG_AGENT_GROUP_CHATS } from "@/api/features"
+import {
+  addGroupChatParticipant,
+  type AddGroupChatParticipantInput,
+  createGroupChat,
+  type CreateGroupChatInput,
+  GroupChatMessagesResponseSchema,
+  GroupChatsListResponseSchema,
+  GroupChatSummarySchema,
+  postGroupChatMessage,
+  type PostGroupChatMessageInput,
+  removeGroupChatParticipant,
+} from "@/api/groupChats"
+import { useFeature } from "@/hooks/useFeatures"
+import {
+  GROUP_CHAT_MESSAGES_QUERY_KEY,
+  GROUP_CHAT_QUERY_KEY,
+  GROUP_CHATS_QUERY_KEY,
+} from "@/lib/groupChatState"
+import { useDittoQuery } from "@/lib/useDittoQuery"
+
+export function useGroupChatsEnabled(): Accessor<boolean> {
+  return useFeature(FLAG_AGENT_GROUP_CHATS)
+}
+
+export function useGroupChats(options: { enabled?: Accessor<boolean> } = {}) {
+  const featureEnabled = useGroupChatsEnabled()
+  return useDittoQuery({
+    queryKey: () => [GROUP_CHATS_QUERY_KEY],
+    url: "/api/v5/group-chats?limit=50",
+    schema: GroupChatsListResponseSchema,
+    enabled: () =>
+      featureEnabled() && (options.enabled ? options.enabled() : true),
+    staleTime: 15 * 1000,
+    retry: false,
+  })
+}
+
+export function useGroupChat(threadId: Accessor<string | null | undefined>) {
+  const featureEnabled = useGroupChatsEnabled()
+  return useDittoQuery({
+    queryKey: () => [GROUP_CHAT_QUERY_KEY, threadId() ?? ""],
+    url: () => `/api/v5/group-chats/${encodeURIComponent(threadId() ?? "")}`,
+    schema: GroupChatSummarySchema,
+    enabled: () => featureEnabled() && !!threadId(),
+    staleTime: 10 * 1000,
+    retry: false,
+  })
+}
+
+export function useGroupChatMessages(
+  threadId: Accessor<string | null | undefined>
+) {
+  const featureEnabled = useGroupChatsEnabled()
+  return useDittoQuery({
+    queryKey: () => [GROUP_CHAT_MESSAGES_QUERY_KEY, threadId() ?? ""],
+    url: () =>
+      `/api/v5/group-chats/${encodeURIComponent(threadId() ?? "")}/messages?limit=100`,
+    schema: GroupChatMessagesResponseSchema,
+    enabled: () => featureEnabled() && !!threadId(),
+    staleTime: 5 * 1000,
+    retry: false,
+  })
+}
+
+export function useCreateGroupChat() {
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: (input: CreateGroupChatInput) => createGroupChat(input),
+    onSuccess: (res) => {
+      void queryClient.invalidateQueries({ queryKey: [GROUP_CHATS_QUERY_KEY] })
+      if (res.groupChat.id) {
+        void queryClient.invalidateQueries({
+          queryKey: [GROUP_CHAT_QUERY_KEY, res.groupChat.id],
+        })
+        void queryClient.invalidateQueries({
+          queryKey: [GROUP_CHAT_MESSAGES_QUERY_KEY, res.groupChat.id],
+        })
+      }
+    },
+  }))
+}
+
+export function usePostGroupChatMessage(threadId: Accessor<string>) {
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: (input: PostGroupChatMessageInput) =>
+      postGroupChatMessage(threadId(), input),
+    onSuccess: () => {
+      const id = threadId()
+      void queryClient.invalidateQueries({
+        queryKey: [GROUP_CHAT_MESSAGES_QUERY_KEY, id],
+      })
+      void queryClient.invalidateQueries({ queryKey: [GROUP_CHATS_QUERY_KEY] })
+    },
+  }))
+}
+
+export function useAddGroupChatParticipant(threadId: Accessor<string>) {
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: (input: AddGroupChatParticipantInput) =>
+      addGroupChatParticipant(threadId(), input),
+    onSuccess: () => {
+      const id = threadId()
+      void queryClient.invalidateQueries({
+        queryKey: [GROUP_CHAT_QUERY_KEY, id],
+      })
+      void queryClient.invalidateQueries({ queryKey: [GROUP_CHATS_QUERY_KEY] })
+    },
+  }))
+}
+
+export function useRemoveGroupChatParticipant(threadId: Accessor<string>) {
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: (args: {
+      participantType: "human" | "agent"
+      participantId: string
+    }) =>
+      removeGroupChatParticipant(
+        threadId(),
+        args.participantType,
+        args.participantId
+      ),
+    onSuccess: () => {
+      const id = threadId()
+      void queryClient.invalidateQueries({
+        queryKey: [GROUP_CHAT_QUERY_KEY, id],
+      })
+      void queryClient.invalidateQueries({ queryKey: [GROUP_CHATS_QUERY_KEY] })
+    },
+  }))
+}

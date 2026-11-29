@@ -39,6 +39,7 @@ import {
   useContext,
 } from "solid-js"
 import { toast } from "@/lib/toast"
+import { applyGroupChatRealtimeEvent } from "@/lib/groupChatState"
 import {
   type ChatSocketClient,
   type ChatSocketEvent,
@@ -667,6 +668,10 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         }
 
         if (applyAccountMergeRealtimeEvent(event, uid, queryClient)) {
+          return
+        }
+
+        if (applyGroupChatRealtimeEvent(event, queryClient)) {
           return
         }
 

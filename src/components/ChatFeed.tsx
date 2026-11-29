@@ -45,6 +45,9 @@ const MemoriesSurface = lazy(() => import("@/components/MemoriesSurface"))
 const ConnectorChatSurface = lazy(
   () => import("@/components/shell/ConnectorChatSurface")
 )
+const GroupChatSurface = lazy(
+  () => import("@/components/group-chat/GroupChatSurface")
+)
 const CodeSurface = lazy(() =>
   import("@/components/code/CodeSurface").then((module) => ({
     default: module.CodeSurface,
@@ -53,6 +56,10 @@ const CodeSurface = lazy(() =>
 import { createHotkey } from "@/lib/hotkeys"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { latestQueryData, queryData } from "@/lib/queryData"
+import {
+  activeGroupChatId,
+  clearActiveGroupChat,
+} from "@/lib/groupChatState"
 import "./ChatFeed.css"
 import {
   ArrowLeft,
@@ -75,6 +82,7 @@ import {
 import {} from "@/api/sessions"
 import type { ContentV2 } from "@/types/memory"
 import {
+  FLAG_AGENT_GROUP_CHATS,
   FLAG_CHAT_CONNECTORS,
   FLAG_FOLD_THREADS,
   FLAG_GEN_UI,
@@ -368,6 +376,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   const userAvatarSource = useUserAvatarSource()
   const featuresQuery = useFeatures()
   const genUIEnabled = useFeature(FLAG_GEN_UI)
+  const groupChatsEnabled = useFeature(FLAG_AGENT_GROUP_CHATS)
   // Conversation → workflow ships behind flags; with one off, its part of the
   // chat is simply not there (useFeature reads the cache and fails closed, so
   // it can never suspend the shell).
@@ -1876,6 +1885,15 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
           <Match when={showMemories()}>
             <Loading fallback={<MemoriesSkeleton />}>
               <MemoriesSurface />
+            </Loading>
+          </Match>
+
+          <Match when={activeGroupChatId() && groupChatsEnabled()}>
+            <Loading fallback={<ConnectorChatSkeleton />}>
+              <GroupChatSurface
+                threadId={activeGroupChatId()!}
+                onClose={clearActiveGroupChat}
+              />
             </Loading>
           </Match>
 

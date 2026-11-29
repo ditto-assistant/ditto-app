@@ -1,0 +1,203 @@
+import { createMemo, createSignal, For, Show } from "solid-js"
+import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { useChatAgents } from "@/hooks/useChatAgents"
+import { useCreateGroupChat } from "@/hooks/useGroupChats"
+import { queryData } from "@/lib/queryData"
+import { toast } from "@/lib/toast"
+
+export default function CreateGroupChatDialog(props: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onCreated: (threadId: string) => void
+}) {
+  const agentsQuery = useChatAgents({ enabled: () => props.open })
+  const createGroup = useCreateGroupChat()
+
+  const [title, setTitle] = createSignal("")
+  const [selectedIds, setSelectedIds] = createSignal<string[]>([])
+  const [humansInput, setHumansInput] = createSignal("")
+  const [openingMessage, setOpeningMessage] = createSignal("")
+
+  const availableAgents = createMemo(() => {
+    const raw = queryData(agentsQuery)?.agents ?? []
+    return raw.filter((a) => a.kind !== "main" && a.status === "active")
+  })
+
+  const toggleAgent = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    )
+  }
+
+  const handleSubmit = async (event: Event) => {
+    event.preventDefault()
+    if (selectedIds().length < 2) {
+      toast.error("Select at least two Ditto agents.")
+      return
+    }
+    const humans = humansInput()
+      .split(/[\s,]+/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .map((ref) => ({ ref }))
+    const agents = selectedIds().map((id) => {
+      const found = availableAgents().find((a) => a.id === id)
+      return { agent: id, spaceKgId: found?.kgId || undefined }
+    })
+    try {
+      const res = await createGroup.mutate({
+        title: title().trim() || undefined,
+        agents,
+        humans: humans.length > 0 ? humans : undefined,
+        openingMessage: openingMessage().trim() || undefined,
+      })
+      setTitle("")
+      setSelectedIds([])
+      setHumansInput("")
+      setOpeningMessage("")
+      props.onCreated(res.groupChat.id)
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not create group chat"
+      )
+    }
+  }
+
+  return (
+    <Dialog open={props.open} onOpenChange={props.onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>New group chat</DialogTitle>
+          <DialogDescription>
+            Choose two or more Ditto agents and optionally invite people by
+            @handle or email.
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          onSubmit={(e) => void handleSubmit(e)}
+          style={{
+            display: "flex",
+            "flex-direction": "column",
+            gap: "12px",
+          }}
+        >
+          <label
+            style={{ display: "flex", "flex-direction": "column", gap: "4px" }}
+          >
+            <span style={{ "font-size": "12px", "font-weight": 500 }}>
+              Title (optional)
+            </span>
+            <input
+              type="text"
+              class="group-chat-panel__input"
+              placeholder="e.g. Research & Writing"
+              value={title()}
+              onInput={(e) => setTitle(e.currentTarget.value)}
+            />
+          </label>
+
+          <div
+            style={{ display: "flex", "flex-direction": "column", gap: "6px" }}
+          >
+            <span style={{ "font-size": "12px", "font-weight": 500 }}>
+              Agents (pick at least 2)
+            </span>
+            <Show
+              when={availableAgents().length >= 2}
+              fallback={
+                <p
+                  style={{
+                    margin: 0,
+                    "font-size": "12px",
+                    color: "var(--app-ink-muted)",
+                  }}
+                >
+                  Create at least two Ditto agents first, or ask Main Ditto to
+                  set them up.
+                </p>
+              }
+            >
+              <div
+                style={{
+                  display: "flex",
+                  "flex-wrap": "wrap",
+                  gap: "6px",
+                }}
+              >
+                <For each={availableAgents()}>
+                  {(agent) => {
+                    const checked = () => selectedIds().includes(agent.id)
+                    return (
+                      <button
+                        type="button"
+                        class="group-chat-composer__chip"
+                        aria-pressed={checked() ? "true" : "false"}
+                        onClick={() => toggleAgent(agent.id)}
+                      >
+                        {agent.name}
+                      </button>
+                    )
+                  }}
+                </For>
+              </div>
+            </Show>
+          </div>
+
+          <label
+            style={{ display: "flex", "flex-direction": "column", gap: "4px" }}
+          >
+            <span style={{ "font-size": "12px", "font-weight": 500 }}>
+              Invite people (optional, comma-separated @handles or emails)
+            </span>
+            <input
+              type="text"
+              class="group-chat-panel__input"
+              placeholder="@omar, teammate@example.com"
+              value={humansInput()}
+              onInput={(e) => setHumansInput(e.currentTarget.value)}
+            />
+          </label>
+
+          <label
+            style={{ display: "flex", "flex-direction": "column", gap: "4px" }}
+          >
+            <span style={{ "font-size": "12px", "font-weight": 500 }}>
+              Opening message (optional)
+            </span>
+            <textarea
+              class="group-chat-panel__input"
+              rows={2}
+              placeholder="Kick off the group with a task or question…"
+              value={openingMessage()}
+              onInput={(e) => setOpeningMessage(e.currentTarget.value)}
+            />
+          </label>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => props.onOpenChange(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              disabled={selectedIds().length < 2 || createGroup.isPending}
+            >
+              Create group chat
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}

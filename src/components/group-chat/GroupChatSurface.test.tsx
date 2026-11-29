@@ -1,0 +1,307 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { GroupChatMessage, GroupChatSummary } from "@/api/groupChats"
+import {
+  applyGroupChatRealtimeEvent,
+  clearActiveGroupChat,
+  clearGroupChatStreams,
+  GROUP_CHAT_MESSAGES_QUERY_KEY,
+  GROUP_CHAT_QUERY_KEY,
+} from "@/lib/groupChatState"
+import { setTestFlags } from "@/test/featureFlags"
+
+const mockPostMessage = vi.fn()
+const mockAddParticipant = vi.fn()
+const mockRemoveParticipant = vi.fn()
+const mockFetchDittoAPIOrThrow = vi.fn()
+
+vi.mock("@/hooks/useFeatures", async () =>
+  (await import("@/test/featureFlags")).featuresMock
+)
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => ({ uid: "user-alice", email: "alice@omniaura.ai" }),
+  }),
+}))
+
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => "",
+}))
+
+vi.mock("@/contexts/ChatSocketContext", () => ({
+  useChatSocket: () => ({
+    client: () => ({
+      subscribe: vi.fn(),
+      unsubscribe: vi.fn(),
+    }),
+  }),
+}))
+
+vi.mock("@/lib/fetchDittoAPI", () => ({
+  fetchDittoAPIOrThrow: (...args: unknown[]) =>
+    mockFetchDittoAPIOrThrow(...args),
+}))
+
+vi.mock("@/api/groupChats", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/groupChats")>()
+  return {
+    ...actual,
+    postGroupChatMessage: (...args: unknown[]) => mockPostMessage(...args),
+    addGroupChatParticipant: (...args: unknown[]) =>
+      mockAddParticipant(...args),
+    removeGroupChatParticipant: (...args: unknown[]) =>
+      mockRemoveParticipant(...args),
+  }
+})
+
+import GroupChatSurface from "./GroupChatSurface"
+
+const sampleGroupChat: GroupChatSummary = {
+  id: "group:gc-1",
+  threadUserId: "user-alice",
+  title: "Research & Writing Crew",
+  status: "active",
+  kgId: "",
+  creatorUid: "user-alice",
+  canManageParticipants: true,
+  turnPolicy: {
+    mode: "addressed_or_lead",
+    maxAgentHops: 2,
+    maxRepliesPerTurn: 4,
+    allowAgentToAgent: true,
+  },
+  participants: [
+    {
+      id: "p-1",
+      participantType: "human",
+      participantId: "user-alice",
+      agentUserId: "",
+      agentKgId: "",
+      role: "creator",
+      name: "Alice",
+      username: "alice",
+      email: "alice@omniaura.ai",
+      addedByUid: "user-alice",
+      createdAt: "2026-11-29T10:00:00Z",
+    },
+    {
+      id: "p-2",
+      participantType: "human",
+      participantId: "user-omar",
+      agentUserId: "",
+      agentKgId: "",
+      role: "member",
+      name: "Omar",
+      username: "omar",
+      email: "omar@omniaura.ai",
+      addedByUid: "user-alice",
+      createdAt: "2026-11-29T10:00:00Z",
+    },
+    {
+      id: "p-3",
+      participantType: "agent",
+      participantId: "ag-researcher",
+      agentUserId: "user-alice",
+      agentKgId: "",
+      role: "lead",
+      name: "Researcher",
+      username: "",
+      email: "",
+      addedByUid: "user-alice",
+      createdAt: "2026-11-29T10:00:00Z",
+    },
+    {
+      id: "p-4",
+      participantType: "agent",
+      participantId: "ag-writer",
+      agentUserId: "user-alice",
+      agentKgId: "",
+      role: "member",
+      name: "Writer",
+      username: "",
+      email: "",
+      addedByUid: "user-alice",
+      createdAt: "2026-11-29T10:00:00Z",
+    },
+  ],
+  createdAt: "2026-11-29T10:00:00Z",
+  updatedAt: "2026-11-29T10:05:00Z",
+}
+
+const sampleMessages: GroupChatMessage[] = [
+  {
+    id: "m-1",
+    threadId: "group:gc-1",
+    threadUserId: "user-alice",
+    authorType: "human",
+    authorUid: "user-omar",
+    authorAgentId: "",
+    authorAgentKgId: "",
+    authorName: "Omar",
+    authorUsername: "omar",
+    content: "Researcher and Writer, share your ideas.",
+    replyToMessageId: "",
+    turnRootMessageId: "m-1",
+    hop: 0,
+    mentionedAgentIds: [],
+    status: "sent",
+    clientMessageId: "",
+    createdAt: "2026-11-29T10:01:00Z",
+  },
+  {
+    id: "m-2",
+    threadId: "group:gc-1",
+    threadUserId: "user-alice",
+    authorType: "agent",
+    authorUid: "",
+    authorAgentId: "ag-researcher",
+    authorAgentKgId: "",
+    authorName: "Researcher",
+    authorUsername: "",
+    content: "Local-first keeps every interaction snappy.",
+    replyToMessageId: "m-1",
+    turnRootMessageId: "m-1",
+    hop: 1,
+    mentionedAgentIds: [],
+    status: "sent",
+    clientMessageId: "",
+    createdAt: "2026-11-29T10:01:05Z",
+  },
+  {
+    id: "m-3",
+    threadId: "group:gc-1",
+    threadUserId: "user-alice",
+    authorType: "agent",
+    authorUid: "",
+    authorAgentId: "ag-writer",
+    authorAgentKgId: "",
+    authorName: "Writer",
+    authorUsername: "",
+    content: "Headline: Instant software, zero spinner tax.",
+    replyToMessageId: "m-2",
+    turnRootMessageId: "m-1",
+    hop: 2,
+    mentionedAgentIds: [],
+    status: "sent",
+    clientMessageId: "",
+    createdAt: "2026-11-29T10:01:10Z",
+  },
+]
+
+describe("GroupChatSurface", () => {
+  beforeEach(() => {
+    setTestFlags({ agent_group_chats: true })
+    clearActiveGroupChat()
+    clearGroupChatStreams()
+    mockPostMessage.mockReset()
+    mockAddParticipant.mockReset()
+    mockRemoveParticipant.mockReset()
+    mockFetchDittoAPIOrThrow.mockReset()
+    mockFetchDittoAPIOrThrow.mockImplementation(async (url: string) => {
+      if (url.includes("/messages")) return { items: sampleMessages }
+      if (url.includes("/api/v5/group-chats/")) return sampleGroupChat
+      if (url.includes("/api/v5/chat-agents")) return { agents: [] }
+      return { items: [sampleGroupChat] }
+    })
+  })
+
+  afterEach(() => {
+    clearActiveGroupChat()
+    clearGroupChatStreams()
+  })
+
+  it("renders attributed human and agent messages and toggles participants panel", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    queryClient.setQueryData(
+      [GROUP_CHAT_QUERY_KEY, "group:gc-1", "user-alice"],
+      sampleGroupChat
+    )
+    queryClient.setQueryData(
+      [GROUP_CHAT_MESSAGES_QUERY_KEY, "group:gc-1", "user-alice"],
+      { items: sampleMessages }
+    )
+
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <GroupChatSurface threadId="group:gc-1" />
+      </QueryClientProvider>
+    ))
+
+    await waitFor(() => {
+      expect(screen.getByText("Research & Writing Crew")).toBeTruthy()
+    })
+    expect(screen.getByText("Omar")).toBeTruthy()
+    expect(screen.getByText("@omar")).toBeTruthy()
+    expect(screen.getByText("Researcher")).toBeTruthy()
+    expect(screen.getByText("Writer")).toBeTruthy()
+    expect(
+      screen.getByText("Headline: Instant software, zero spinner tax.")
+    ).toBeTruthy()
+
+    // Toggle participants panel and verify creator management controls render.
+    const toggle = screen.getByTestId("group-chat-participants-toggle")
+    fireEvent.click(toggle)
+    await waitFor(() => {
+      expect(screen.getByTestId("group-chat-participants-panel")).toBeTruthy()
+    })
+    expect(screen.getByPlaceholderText("Invite by @handle or email")).toBeTruthy()
+    expect(screen.getByLabelText("Remove Omar")).toBeTruthy()
+  })
+
+  it("applies realtime group.stream and group.message events into the cache", () => {
+    const queryClient = new QueryClient()
+    queryClient.setQueryData([GROUP_CHAT_MESSAGES_QUERY_KEY, "group:gc-1"], {
+      items: sampleMessages,
+    })
+
+    expect(
+      applyGroupChatRealtimeEvent(
+        {
+          type: "group.stream.start",
+          topic: "thread:user-alice\x00group:gc-1",
+          eventID: "1",
+          id: "",
+          clientMessageID: "",
+          threadID: "group:gc-1",
+          agentID: "group:gc-1",
+          chatAgentID: "ag-writer",
+          agentTitle: "Writer",
+          streamID: "stream-1",
+          content: "",
+        } as never,
+        queryClient
+      )
+    ).toBe(true)
+
+    const newMsg: GroupChatMessage = {
+      ...sampleMessages[2]!,
+      id: "m-4",
+      content: "Live websocket reply from Writer!",
+    }
+    expect(
+      applyGroupChatRealtimeEvent(
+        {
+          type: "group.message",
+          topic: "thread:user-alice\x00group:gc-1",
+          eventID: "2",
+          id: "m-4",
+          clientMessageID: "",
+          threadID: "group:gc-1",
+          agentID: "group:gc-1",
+          data: newMsg,
+        } as never,
+        queryClient
+      )
+    ).toBe(true)
+
+    const cached = queryClient.getQueryData<{ items: GroupChatMessage[] }>([
+      GROUP_CHAT_MESSAGES_QUERY_KEY,
+      "group:gc-1",
+    ])
+    expect(cached?.items.map((m) => m.id)).toEqual(["m-1", "m-2", "m-3", "m-4"])
+  })
+})

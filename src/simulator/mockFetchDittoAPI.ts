@@ -876,6 +876,7 @@ let simulatorFolderSuggestions: SimulatorFolderSuggestion[] = [
 
 const resolvedSimulatorFeatures = () => ({
   ...Object.fromEntries(simulatorFeatureFlags.map((flag) => [flag.key, true])),
+  agent_group_chats: true,
   ...(typeof window !== "undefined" &&
   new URLSearchParams(window.location.search).has("groupmeQA")
     ? {
@@ -4200,6 +4201,15 @@ const handleSimulatorRequest = (
       status: 200,
       body: { features: resolvedSimulatorFeatures() },
     }
+  }
+  if (path === "/api/v5/group-chats" || path.startsWith("/api/v5/group-chats/")) {
+    if (method === "GET" && path === "/api/v5/group-chats") {
+      return { handled: true, status: 200, body: { items: [] } }
+    }
+    if (method === "GET" && path.endsWith("/messages")) {
+      return { handled: true, status: 200, body: { items: [] } }
+    }
+    return { handled: true, status: 404, body: { error: "Group chat not found." } }
   }
   // Sign in with Bittensor (DITTO-2803). The simulator is always signed in
   // and has no wallet extension, so wallet sign-in reads as off and the
