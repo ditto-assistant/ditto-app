@@ -1,10 +1,10 @@
 import { Check, Copy, ExternalLink, Loader2, Wallet } from "lucide-solid"
 import {
+  createEffect,
   createSignal,
   For,
   Match,
   onCleanup,
-  onSettled,
   Show,
   Switch,
 } from "solid-js"
@@ -135,21 +135,31 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
       const accounts = wallet
         ? await connectWalletSource(wallet.source)
         : await connectWallets()
-      setStep({ kind: "accounts", accounts })
       if (props.purpose === "sign-in" && accounts.length === 1) {
         await signAccount(accounts[0]!)
+        return
       }
+      setStep({ kind: "accounts", accounts })
     })
 
   const useAccount = (account: WalletAccount) => run(() => signAccount(account))
 
   // When sign-in opens in a browser with exactly one detected Substrate wallet
   // (e.g. Taostats), connect it right away instead of making the user click a
-  // second "Connect wallet" button.
-  onSettled(() => {
-    if (desktop || props.purpose !== "sign-in") return
-    const wallets = detectedWallets()
-    if (wallets.length === 1) void connect(wallets[0])
+  // second "Connect wallet" button. Uses a reactive effect so a wallet that
+  // injects shortly after mount still triggers auto-connect once.
+  let autoConnected = false
+  createEffect(detectedWallets, (wallets) => {
+    if (
+      autoConnected ||
+      desktop ||
+      props.purpose !== "sign-in" ||
+      wallets.length !== 1
+    ) {
+      return
+    }
+    autoConnected = true
+    void connect(wallets[0])
   })
 
   const startBtcli = () =>

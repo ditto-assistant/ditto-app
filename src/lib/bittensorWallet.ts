@@ -323,7 +323,11 @@ export async function connectWallets(
   )
   if (accounts.length > 0) return dedupeAccounts(accounts)
   if (results.every((r) => r.status === "rejected")) {
-    throw new WalletError("rejected")
+    throw new WalletError(
+      results.every((r) => isUserRejection(r.reason))
+        ? "rejected"
+        : "connect_failed"
+    )
   }
   throw new WalletError("no_accounts")
 }
