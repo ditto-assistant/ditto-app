@@ -39,6 +39,7 @@ export default function CreateGroupChatDialog(props: {
 
   const handleSubmit = async (event: Event) => {
     event.preventDefault()
+    if (createGroup.isPending) return
     if (selectedIds().length < 2) {
       toast.error("Select at least two Ditto agents.")
       return

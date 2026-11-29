@@ -171,8 +171,8 @@ export default function GroupChatSurface(props: {
         clientMessageId,
       })
     } catch (err) {
-      setDraft(content)
-      setSelectedAgentIds(mentioned)
+      if (!draft().trim()) setDraft(content)
+      if (selectedAgentIds().length === 0) setSelectedAgentIds(mentioned)
       toast.error(
         err instanceof Error ? err.message : "Could not send group chat message"
       )

@@ -1,6 +1,7 @@
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { Plus, Users } from "lucide-solid"
 import type { GroupChatSummary } from "@/api/groupChats"
+import { showChat } from "@/components/files/cardSurfaceState"
 import { clearLocalSelection } from "@/desktop/local-chat-state"
 import { useGroupChats, useGroupChatsEnabled } from "@/hooks/useGroupChats"
 import { mainSurface, setMainSurface } from "@/hooks/useHomeScreen"
@@ -37,6 +38,7 @@ function GroupChatsSectionContent(props: {
     clearLocalSelection()
     clearPendingAgentThread()
     threads.setActiveThreadId(null)
+    showChat()
     selectGroupChat(threadId)
     setMainSurface("chat")
     props.onNavigate?.()
@@ -63,6 +65,23 @@ function GroupChatsSectionContent(props: {
           <Plus size={15} />
         </button>
       </div>
+
+      <Show when={groupChatsQuery.isError}>
+        <div
+          class="group-chat-row__meta"
+          style={{ padding: "4px 8px", "justify-content": "space-between" }}
+        >
+          <span>Could not load group chats.</span>
+          <button
+            type="button"
+            class="group-chats-section__add"
+            style={{ width: "auto", padding: "0 6px", "font-size": "12px" }}
+            onClick={() => void groupChatsQuery.refetch()}
+          >
+            Retry
+          </button>
+        </div>
+      </Show>
 
       <Show when={items().length > 0}>
         <ul class="bot-list" aria-label="Group chats">

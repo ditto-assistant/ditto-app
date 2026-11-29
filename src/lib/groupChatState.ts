@@ -179,7 +179,10 @@ export function applyGroupChatRealtimeEvent(
           for (const [sid, stream] of Object.entries(threadStreams)) {
             const matches = targetStreamId
               ? sid === targetStreamId
-              : !!msg.authorAgentId && stream.agentId === msg.authorAgentId
+              : (!!msg.authorAgentId && stream.agentId === msg.authorAgentId) ||
+                (!stream.agentId &&
+                  !!msg.authorName &&
+                  stream.agentName === msg.authorName)
             if (matches) {
               clearStreamExpiryTimer(msg.threadId, sid)
               changed = true
@@ -267,6 +270,10 @@ export function applyGroupChatRealtimeEvent(
     const streamId = event.streamID || event.chatAgentID || ""
     if (!threadId || !streamId) return true
     removeGroupChatStream(threadId, streamId)
+    void queryClient.invalidateQueries({
+      queryKey: [GROUP_CHAT_MESSAGES_QUERY_KEY, threadId],
+      refetchType: "active",
+    })
     return true
   }
 

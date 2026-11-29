@@ -68,20 +68,37 @@ export default function GroupChatParticipantsPanel(props: {
 
   const handleAddHuman = async (event: Event) => {
     event.preventDefault()
-    const identifier = humanInput().trim()
-    if (!identifier) return
-    try {
-      await addParticipant.mutate({
-        participantType: "human",
-        human: identifier,
-      })
-      setHumanInput("")
-      toast.success("Participant added")
-    } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Could not add participant"
+    const identifiers = humanInput()
+      .split(/[\s,]+/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+    if (identifiers.length === 0) return
+    let addedCount = 0
+    const failed: string[] = []
+    for (const identifier of identifiers) {
+      try {
+        await addParticipant.mutate({
+          participantType: "human",
+          human: identifier,
+        })
+        addedCount++
+      } catch (err) {
+        failed.push(identifier)
+        toast.error(
+          err instanceof Error
+            ? `${identifier}: ${err.message}`
+            : `Could not add ${identifier}`
+        )
+      }
+    }
+    if (addedCount > 0) {
+      toast.success(
+        addedCount === 1
+          ? "Participant added"
+          : `${addedCount} participants added`
       )
     }
+    setHumanInput(failed.join(", "))
   }
 
   const handleAddAgent = async (event: Event) => {

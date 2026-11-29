@@ -783,6 +783,8 @@ const simulatorFeatureFlagSeedKeys = [
   // Settings → Spaces & sharing → Templates and the switcher's "From a
   // template" row, answered by routes/workspaceSpaceTemplateRoutes.ts.
   "space_templates",
+  // Track 3: Multi-agent + multi-human group chats.
+  "agent_group_chats",
   // Conversation → workflow: "Save as workflow" and trying a workflow, the
   // end-of-turn chip, and suggested workflows. Turn one off for a tab with
   // `__dittoSimulator.setFlags` (see simulatorFlags.ts).
@@ -876,7 +878,6 @@ let simulatorFolderSuggestions: SimulatorFolderSuggestion[] = [
 
 const resolvedSimulatorFeatures = () => ({
   ...Object.fromEntries(simulatorFeatureFlags.map((flag) => [flag.key, true])),
-  agent_group_chats: true,
   ...(typeof window !== "undefined" &&
   new URLSearchParams(window.location.search).has("groupmeQA")
     ? {
@@ -4272,9 +4273,15 @@ const handleSimulatorRequest = (
     if (method === "POST" && groupChatPath === "/api/v5/group-chats") {
       const body = (options.body ?? {}) as {
         title?: string
+        spaceKgId?: string
         kgId?: string
         agents?: Array<{ agent?: string; spaceKgId?: string; role?: string }>
-        humans?: Array<{ ref?: string }>
+        humans?: Array<{
+          ref?: string
+          uid?: string
+          email?: string
+          username?: string
+        }>
         openingMessage?: string
         turnPolicy?: {
           mode?: "addressed_or_lead" | "lead_only" | "all_on_human"
@@ -4283,6 +4290,7 @@ const handleSimulatorRequest = (
           allowAgentToAgent?: boolean
         }
       }
+      const resolvedSpaceKgId = (body.spaceKgId ?? body.kgId ?? "").trim()
       const now = new Date().toISOString()
       const id = `group:sim-${++simulatorGroupChatCounter}`
       const participants: SimulatorGroupChatParticipant[] = [
@@ -4301,13 +4309,13 @@ const handleSimulatorRequest = (
         },
       ]
       for (const h of body.humans ?? []) {
-        const ref = (h.ref ?? "").trim()
+        const ref = (h.ref ?? h.uid ?? h.email ?? h.username ?? "").trim()
         if (!ref) continue
         const clean = ref.replace(/^@/, "")
         participants.push({
           id: `${id}:human:${clean}`,
           participantType: "human",
-          participantId: `sim-user-${clean}`,
+          participantId: h.uid?.trim() || `sim-user-${clean}`,
           agentUserId: "",
           agentKgId: "",
           role: "member",
@@ -4326,7 +4334,7 @@ const handleSimulatorRequest = (
           participantType: "agent",
           participantId: agentId,
           agentUserId: SIMULATOR_USER_ID,
-          agentKgId: a.spaceKgId ?? body.kgId ?? "",
+          agentKgId: (a.spaceKgId ?? "").trim() || resolvedSpaceKgId,
           role: a.role || (idx === 0 ? "lead" : "member"),
           name: agentId,
           username: "",
@@ -4365,7 +4373,7 @@ const handleSimulatorRequest = (
         threadUserId: SIMULATOR_USER_ID,
         title: (body.title ?? "").trim() || "Group chat",
         status: "active",
-        kgId: body.kgId ?? "",
+        kgId: resolvedSpaceKgId,
         creatorUid: SIMULATOR_USER_ID,
         canManageParticipants: true,
         turnPolicy: {
@@ -4484,18 +4492,32 @@ const handleSimulatorRequest = (
     }
     if (segments.length === 2 && segments[1] === "participants" && method === "POST") {
       const body = (options.body ?? {}) as {
+        participantType?: "human" | "agent"
         human?: string
+        uid?: string
+        email?: string
+        username?: string
         agent?: string
         spaceKgId?: string
         role?: string
       }
       const now = new Date().toISOString()
-      if (body.human?.trim()) {
-        const clean = body.human.trim().replace(/^@/, "")
+      const humanIdent = (
+        body.human ??
+        body.uid ??
+        body.email ??
+        body.username ??
+        ""
+      ).trim()
+      if (
+        (body.participantType === "human" || (!body.agent && !!humanIdent)) &&
+        humanIdent
+      ) {
+        const clean = humanIdent.replace(/^@/, "")
         chat.participants.push({
           id: `${threadId}:human:${clean}`,
           participantType: "human",
-          participantId: `sim-user-${clean}`,
+          participantId: body.uid?.trim() || `sim-user-${clean}`,
           agentUserId: "",
           agentKgId: "",
           role: "member",
@@ -4520,6 +4542,12 @@ const handleSimulatorRequest = (
           addedByUid: SIMULATOR_USER_ID,
           createdAt: now,
         })
+      } else {
+        return {
+          handled: true,
+          status: 400,
+          body: { error: "Participant identifier is required." },
+        }
       }
       chat.updatedAt = now
       return { handled: true, status: 200, body: chat }
