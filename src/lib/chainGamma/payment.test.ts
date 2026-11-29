@@ -580,6 +580,64 @@ describe("Finish reads the deposit fresh", () => {
     expect(chain.spend).not.toHaveBeenCalled()
   })
 
+  it("asks the chain when refresh shows nothing, and spends what the chain reads", async () => {
+    const chain = fakeChain({ depositAfterMint: 250_000_000n })
+    const d = deps(chain, {
+      refresh: vi.fn(async () =>
+        status({ keys: [linkedKey(ALICE, { balance: "0", spendable: "0" })] })
+      ),
+    })
+    const result = await finishPendingDeposit(
+      { uid: "user-1", status: pendingStatus() },
+      () => undefined,
+      d
+    )
+    expect(chain.deposit).toHaveBeenCalledWith(ALICE)
+    // The chain's fresh 0.25, not the card's cached 0.3.
+    expect(chain.spend).toHaveBeenCalledWith(
+      expect.objectContaining({ units: 250_000_000n })
+    )
+    expect(result.spentUnits).toBe(250_000_000n)
+  })
+
+  it("refuses when refresh and the chain both show nothing spendable", async () => {
+    const chain = fakeChain({ depositAfterMint: 0n })
+    const d = deps(chain, {
+      refresh: vi.fn(async () =>
+        status({ keys: [linkedKey(ALICE, { balance: "0", spendable: "0" })] })
+      ),
+    })
+    await expect(
+      finishPendingDeposit(
+        { uid: "user-1", status: pendingStatus() },
+        () => undefined,
+        d
+      )
+    ).rejects.toMatchObject({ code: "chain_gamma_no_deposit" })
+    expect(chain.spend).not.toHaveBeenCalled()
+  })
+
+  it("refuses a chain read whose spendable exceeds its balance", async () => {
+    const chain = fakeChain()
+    chain.deposit = vi.fn(async () => ({
+      balance: 100_000_000n,
+      spendable: 200_000_000n,
+    }))
+    const d = deps(chain, {
+      refresh: vi.fn(async () => {
+        throw new TypeError("Failed to fetch")
+      }),
+    })
+    await expect(
+      finishPendingDeposit(
+        { uid: "user-1", status: pendingStatus() },
+        () => undefined,
+        d
+      )
+    ).rejects.toMatchObject({ code: "chain_gamma_spend_too_small" })
+    expect(chain.spend).not.toHaveBeenCalled()
+  })
+
   it("does not spend the card's figure when nothing can be read", async () => {
     const chain = fakeChain()
     chain.deposit = vi.fn(async () => {

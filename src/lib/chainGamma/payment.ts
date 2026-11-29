@@ -275,11 +275,15 @@ function spendableFrom(balance: bigint, spendable: bigint): bigint {
  * deposit at the finalized head), then the runtime API from this browser.
  * Never the card's cached status, which can be stale either way.
  *
- * - Finish (`afterMint: false`): the first fresh answer decides; one that
- *   is not spendable refuses.
- * - After a finalized mint: a refreshed zero can be a stale read, so the
- *   chain is asked too. If neither can be read, or both still show nothing,
- *   the TAO is spent and the deposit exists, so it is
+ * A spendable refreshed deposit is used as is. Otherwise the chain is asked,
+ * since a refreshed zero can be a stale read, and a working chain read
+ * decides.
+ *
+ * - Finish (`afterMint: false`): when the chain can't be read either, the
+ *   refreshed (fresh, not cached) answer refuses; with no fresh answer at
+ *   all it is `chain_gamma_unavailable`.
+ * - After a finalized mint: the TAO is spent and the deposit exists, so an
+ *   unreadable deposit or a zero chain balance is
  *   `chain_gamma_deposit_unreadable` ("went through, use Finish"), never
  *   "too little" or "nothing to finish".
  */
@@ -291,11 +295,14 @@ async function spendableNow(
 ): Promise<bigint> {
   const fresh = await deps.refresh().catch(() => null)
   const live = fresh ? linkedKeyFor(fresh, key)?.deposit : undefined
-  if (live) {
-    const balance = parseUnitsString(live.balanceUnits) ?? 0n
-    const spendable = parseUnitsString(live.spendableUnits) ?? 0n
-    if (spendAllowed(spendable, balance)) return spendable
-    if (!options.afterMint) return spendableFrom(balance, spendable)
+  const refreshed = live
+    ? {
+        balance: parseUnitsString(live.balanceUnits) ?? 0n,
+        spendable: parseUnitsString(live.spendableUnits) ?? 0n,
+      }
+    : null
+  if (refreshed && spendAllowed(refreshed.spendable, refreshed.balance)) {
+    return refreshed.spendable
   }
   const onChain = await chain.deposit(key.address).catch(() => null)
   if (onChain) {
@@ -303,6 +310,10 @@ async function spendableNow(
       throw new ChainGammaError("chain_gamma_deposit_unreadable")
     }
     return spendableFrom(onChain.balance, onChain.spendable)
+  }
+  // Finish only: the refreshed answer is fresh, and it was not spendable.
+  if (!options.afterMint && refreshed) {
+    return spendableFrom(refreshed.balance, refreshed.spendable)
   }
   throw new ChainGammaError(
     options.afterMint
