@@ -11,6 +11,7 @@ import {
   useContext,
 } from "solid-js"
 import { toast } from "@/lib/toast"
+import { msg, useT } from "@/i18n"
 import {
   fileFolder,
   fileIdentity,
@@ -295,6 +296,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
 
   const { sessions, sidebarAgents } = useThreads()
   const { user } = useAuth()
+  const t = useT()
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
   const surfaces = useSurfaceCoordinator()
   const activeGraphKgID = useActiveGraphKgID()
@@ -1226,14 +1228,16 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
         if (isWordDoc && !docxEnabled()) {
           if (sameScope()) {
             toast.error(
-              "Word (.docx) documents are not enabled on this account."
+              t(msg("Word (.docx) documents are not enabled on this account."))
             )
           }
           continue
         }
         if (isWordDoc && file.size > DOCX_MAX_COMPRESSED_BYTES) {
           if (sameScope()) {
-            toast.error("This Word file is larger than the 25 MB limit.")
+            toast.error(
+              t(msg("This Word file is larger than the 25 MB limit."))
+            )
           }
           continue
         }

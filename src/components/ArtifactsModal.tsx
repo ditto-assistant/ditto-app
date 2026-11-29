@@ -5332,6 +5332,9 @@ export const ArtifactsWorkspace: Component<{
         toast.success(
           `${uploaded} file${uploaded === 1 ? "" : "s"} uploaded${skipped ? `; ${skipped} skipped` : ""}`
         )
+        if (skipped > 0 && firstError) {
+          toast.error(firstError)
+        }
       } else if (skipped > 0) {
         toast.error(
           firstError ||

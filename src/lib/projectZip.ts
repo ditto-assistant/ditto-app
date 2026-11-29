@@ -192,6 +192,7 @@ const fetchBinaryArtifact = async (
       kg,
       download: true,
     })
+    if (!response.ok) return null
     return new Uint8Array(await response.arrayBuffer())
   } catch {
     return null
