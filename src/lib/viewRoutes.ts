@@ -271,7 +271,8 @@ export function parsePathToView(pathname: string, search = ""): ParsedView {
       }
     }
     case "settings": {
-      const tab = normalizeSettingsSurfaceTab(sub)
+      const requestedTab = sub || new URLSearchParams(search).get("id")
+      const tab = normalizeSettingsSurfaceTab(requestedTab)
       if (tab === "friends")
         return {
           surface: "friends",

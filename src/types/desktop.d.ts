@@ -160,6 +160,7 @@ export interface DittoDesktopAPI {
   edgeNode?: DittoDesktopEdgeNodeAPI
   egressTunnel?: DittoDesktopEgressTunnelAPI
   googleMessages?: DittoDesktopGoogleMessagesAPI
+  securityKeyBridge?: DittoDesktopSecurityKeyBridgeAPI
   auth?: DittoDesktopAuthAPI
   clearAuthSession(): Promise<DittoDesktopAuthSessionClearResult>
   openExternal(url: string): Promise<DittoDesktopOpenExternalResult>
@@ -457,6 +458,61 @@ export interface DittoDesktopEgressTunnelAPI {
   ): Promise<DesktopEgressTunnelResult<DesktopEgressTunnelStatus>>
   unlink(): Promise<DesktopEgressTunnelResult<DesktopEgressTunnelStatus>>
   onStatus(callback: (status: DesktopEgressTunnelStatus) => void): () => void
+}
+
+export type DesktopSecurityKeyResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; code: string }
+
+export interface DesktopSecurityKeyPendingRequest {
+  requestId: string
+  operation: "get" | "create"
+  origin: string
+  rpId: string
+  rpName?: string
+  userName?: string
+  crossOrigin: boolean
+  userVerification?: string
+  requestedAt: number
+  phase: "awaiting_approval" | "touch_required" | "pin_required" | "working"
+  pinError?: string
+}
+
+/**
+ * Hardware security key (FIDO2/WebAuthn) passthrough for Ditto's cloud
+ * computer browser (desktop/preloadSecurityKeyBridge.ts).
+ */
+export interface DesktopSecurityKeyBridgeStatus {
+  enabled: boolean
+  supported: boolean
+  platform: string
+  state: "unsupported" | "off" | "disconnected" | "connecting" | "connected"
+  connected: boolean
+  helperAvailable: boolean
+  pendingRequest: DesktopSecurityKeyPendingRequest | null
+}
+
+export interface DittoDesktopSecurityKeyBridgeAPI {
+  status(): Promise<DesktopSecurityKeyResult<DesktopSecurityKeyBridgeStatus>>
+  setEnabled(
+    enabled: boolean
+  ): Promise<DesktopSecurityKeyResult<DesktopSecurityKeyBridgeStatus>>
+  link(
+    uid: string,
+    token: string,
+    apiBase: string
+  ): Promise<DesktopSecurityKeyResult<DesktopSecurityKeyBridgeStatus>>
+  unlink(): Promise<DesktopSecurityKeyResult<DesktopSecurityKeyBridgeStatus>>
+  approveRequest(
+    requestId: string,
+    options?: { pin?: string }
+  ): Promise<DesktopSecurityKeyResult<DesktopSecurityKeyBridgeStatus>>
+  denyRequest(
+    requestId: string
+  ): Promise<DesktopSecurityKeyResult<DesktopSecurityKeyBridgeStatus>>
+  onStatus(
+    callback: (status: DesktopSecurityKeyBridgeStatus) => void
+  ): () => void
 }
 
 declare global {

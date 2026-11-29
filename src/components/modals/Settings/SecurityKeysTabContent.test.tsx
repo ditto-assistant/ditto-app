@@ -1,0 +1,211 @@
+import { describe, expect, it, vi, beforeEach } from "vitest"
+import { render, fireEvent, waitFor } from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import SecurityKeysTabContent from "./SecurityKeysTabContent"
+import type {
+  DesktopSecurityKeyBridgeStatus,
+  DittoDesktopSecurityKeyBridgeAPI,
+} from "@/types/desktop"
+import type { UserPasskey } from "@/api/passkeys"
+
+const mockListPasskeys = vi.fn()
+const mockRegisterNewPasskey = vi.fn()
+const mockRenamePasskey = vi.fn()
+const mockDeletePasskey = vi.fn()
+const mockGetServerStatus = vi.fn()
+
+const MOCK_USER = { uid: "user-1", email: "user@example.com" }
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => MOCK_USER,
+  }),
+}))
+
+vi.mock("@/api/passkeys", () => ({
+  listPasskeys: (...args: unknown[]) => mockListPasskeys(...args),
+  registerNewPasskey: (...args: unknown[]) => mockRegisterNewPasskey(...args),
+  renamePasskey: (...args: unknown[]) => mockRenamePasskey(...args),
+  deletePasskey: (...args: unknown[]) => mockDeletePasskey(...args),
+  getDesktopSecurityKeyServerStatus: (...args: unknown[]) =>
+    mockGetServerStatus(...args),
+}))
+
+vi.mock("@/lib/webauthn", () => ({
+  isWebAuthnSupported: () => true,
+}))
+
+vi.mock("@/lib/toast", () => ({
+  toast: {
+    success: vi.fn(),
+    error: vi.fn(),
+  },
+}))
+
+function makeDesktopStatus(
+  patch: Partial<DesktopSecurityKeyBridgeStatus> = {}
+): DesktopSecurityKeyBridgeStatus {
+  return {
+    enabled: true,
+    supported: true,
+    platform: "darwin",
+    state: "connected",
+    connected: true,
+    helperAvailable: true,
+    pendingRequest: null,
+    ...patch,
+  }
+}
+
+function makeDesktopBridge(
+  initial: DesktopSecurityKeyBridgeStatus
+): DittoDesktopSecurityKeyBridgeAPI {
+  let current = initial
+  let listener: ((status: DesktopSecurityKeyBridgeStatus) => void) | null = null
+  return {
+    status: vi.fn(async () => ({ ok: true as const, value: current })),
+    setEnabled: vi.fn(async (enabled: boolean) => {
+      current = {
+        ...current,
+        enabled,
+        state: enabled ? "connected" : "off",
+        connected: enabled,
+      }
+      listener?.(current)
+      return { ok: true as const, value: current }
+    }),
+    link: vi.fn(async () => ({ ok: true as const, value: current })),
+    unlink: vi.fn(async () => ({ ok: true as const, value: current })),
+    approveRequest: vi.fn(async () => ({ ok: true as const, value: current })),
+    denyRequest: vi.fn(async () => ({ ok: true as const, value: current })),
+    onStatus: vi.fn((cb) => {
+      listener = cb
+      return () => {
+        listener = null
+      }
+    }),
+  }
+}
+
+function renderWithQueryClient() {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false },
+    },
+  })
+  return render(() => (
+    <QueryClientProvider client={queryClient}>
+      <SecurityKeysTabContent />
+    </QueryClientProvider>
+  ))
+}
+
+describe("SecurityKeysTabContent", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    delete window.dittoDesktop
+    mockListPasskeys.mockResolvedValue({ ok: { passkeys: [] } })
+    mockGetServerStatus.mockResolvedValue({
+      ok: { connected: false, supported: false },
+    })
+  })
+
+  it("renders Security key and Passkeys empty state matching expected copy", async () => {
+    const bridge = makeDesktopBridge(makeDesktopStatus())
+    window.dittoDesktop = {
+      platform: "electron",
+      securityKeyBridge: bridge,
+      clearAuthSession: vi.fn(),
+      openExternal: vi.fn(),
+      persistWindowStateForSmoke: vi.fn(),
+      onCommand: vi.fn(() => () => {}),
+    }
+
+    const { getByText, getByTestId, getByRole } = renderWithQueryClient()
+
+    expect(getByText("Use hardware security keys")).toBeTruthy()
+    expect(
+      getByText(
+        "Allow Ditto to use a security key (such as a YubiKey) connected to your computer. You'll be asked to approve each use."
+      )
+    ).toBeTruthy()
+    expect(
+      getByText(
+        "No passkeys yet. Add one to approve purchases from this computer."
+      )
+    ).toBeTruthy()
+    expect(getByTestId("add-passkey-btn")).toBeTruthy()
+
+    await waitFor(() => {
+      expect(
+        getByTestId("hardware-security-keys-status").textContent
+      ).toContain("Connected")
+    })
+
+    const toggle = getByRole("switch", { name: "Use hardware security keys" })
+    fireEvent.click(toggle)
+    await waitFor(() => {
+      expect(bridge.setEnabled).toHaveBeenCalledWith(false)
+    })
+  })
+
+  it("shows Linux unsupported state with toggle disabled", async () => {
+    const bridge = makeDesktopBridge(
+      makeDesktopStatus({
+        supported: false,
+        enabled: false,
+        platform: "linux",
+        state: "unsupported",
+        connected: false,
+      })
+    )
+    window.dittoDesktop = {
+      platform: "electron",
+      securityKeyBridge: bridge,
+      clearAuthSession: vi.fn(),
+      openExternal: vi.fn(),
+      persistWindowStateForSmoke: vi.fn(),
+      onCommand: vi.fn(() => () => {}),
+    }
+
+    const { getByTestId, getByRole } = renderWithQueryClient()
+    await waitFor(() => {
+      expect(
+        getByTestId("hardware-security-keys-status").textContent
+      ).toContain("Linux is not supported yet")
+    })
+    const toggle = getByRole("switch", {
+      name: "Use hardware security keys",
+    }) as HTMLButtonElement
+    expect(toggle.disabled).toBe(true)
+  })
+
+  it("registers, lists, and deletes passkeys", async () => {
+    const passkey: UserPasskey = {
+      id: "pk-1",
+      name: "Mac passkey",
+      transports: ["internal"],
+      backupEligible: true,
+      backupState: true,
+      createdAt: "2026-11-29T12:00:00Z",
+    }
+    mockListPasskeys.mockResolvedValue({ ok: { passkeys: [passkey] } })
+    mockDeletePasskey.mockResolvedValue({ ok: { deleted: true } })
+    mockRegisterNewPasskey.mockResolvedValue({ ok: passkey })
+
+    const { getByText, getByTestId, getByLabelText } = renderWithQueryClient()
+    await waitFor(() => {
+      expect(getByText("Mac passkey")).toBeTruthy()
+    })
+
+    fireEvent.click(getByTestId("add-passkey-btn"))
+    await waitFor(() => {
+      expect(mockRegisterNewPasskey).toHaveBeenCalledTimes(1)
+    })
+
+    fireEvent.click(getByLabelText("Remove Mac passkey"))
+    await waitFor(() => {
+      expect(mockDeletePasskey).toHaveBeenCalledWith("pk-1")
+    })
+  })
+})

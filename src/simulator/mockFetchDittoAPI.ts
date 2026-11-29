@@ -3094,6 +3094,20 @@ const handleSimulatorRequest = (
   // Empty by default: the simulator has no parked calls, so no inbox row should
   // render as answerable. `canDecide` mirrors the real default scope, which is
   // decidable by construction.
+  if (method === "GET" && path === "/api/v5/passkeys") {
+    return {
+      handled: true,
+      status: 200,
+      body: { passkeys: [] },
+    }
+  }
+  if (method === "GET" && path === "/api/v5/desktop/security-keys/status") {
+    return {
+      handled: true,
+      status: 200,
+      body: { connected: false, supported: false },
+    }
+  }
   if (method === "GET" && path.startsWith("/api/v5/tool-approvals")) {
     return {
       handled: true,

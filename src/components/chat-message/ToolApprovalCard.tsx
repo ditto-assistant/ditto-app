@@ -19,6 +19,7 @@ import {
   type SendEdits,
   type ToolApproval,
 } from "@/api/chatToolApprovals"
+import { requestPasskeyApprovalProof } from "@/api/passkeys"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
 import { refreshAgentDirectoryHeads } from "@/hooks/useChatAgentDirectory"
@@ -536,13 +537,68 @@ export const ToolApprovalCard: Component<{
     const generation = decisionGeneration
     setDecisionError("")
     setDeciding(decision)
-    const response = await (decision === "reject"
+    let passkeyProof: string | undefined
+    if (decision !== "reject" && row()?.requiresPasskey) {
+      const proofRes = await requestPasskeyApprovalProof(id)
+      if (
+        generation !== decisionGeneration ||
+        approvalId() !== id ||
+        auth.user()?.uid !== uid
+      )
+        return
+      if (proofRes.err || !proofRes.ok) {
+        decisionInFlight = false
+        setDecisionError(
+          proofRes.err?.message ||
+            t(msg("Passkey verification is required to approve this purchase."))
+        )
+        setDeciding(null)
+        return
+      }
+      passkeyProof = proofRes.ok
+    }
+
+    let response = await (decision === "reject"
       ? rejectToolApproval(id)
       : approveToolApproval(id, {
           always: decision === "always",
           edits: send.edits,
           expectedSender: send.expectedSender,
+          passkeyProof,
         }))
+
+    // If the server responds 428 passkey_required (e.g. a passkey was added
+    // after the card loaded), prompt for passkey verification once and retry.
+    if (
+      decision !== "reject" &&
+      !passkeyProof &&
+      response.err &&
+      (getErrorStatus(response.err) === 428 ||
+        getErrorCode(response.err) === "passkey_required")
+    ) {
+      const proofRes = await requestPasskeyApprovalProof(id)
+      if (
+        generation !== decisionGeneration ||
+        approvalId() !== id ||
+        auth.user()?.uid !== uid
+      )
+        return
+      if (proofRes.err || !proofRes.ok) {
+        decisionInFlight = false
+        setDecisionError(
+          proofRes.err?.message ||
+            t(msg("Passkey verification is required to approve this purchase."))
+        )
+        setDeciding(null)
+        return
+      }
+      response = await approveToolApproval(id, {
+        always: decision === "always",
+        edits: send.edits,
+        expectedSender: send.expectedSender,
+        passkeyProof: proofRes.ok,
+      })
+    }
     // Whatever the outcome, the server row moved (or was already settled), so
     // the agent pane's "needs you" badge is re-read.
     void refreshAgentDirectoryHeads(queryClient)

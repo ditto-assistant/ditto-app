@@ -3572,6 +3572,55 @@
       "source": "settingsNav"
     },
     {
+      "id": "settings.security-keys",
+      "title": "Security keys & passkeys",
+      "summary": "Forward a hardware security key (such as a YubiKey) connected to your computer to Ditto's cloud browser with mandatory per-use approval, and manage passkeys used to approve purchases from this computer.",
+      "availability": "shipped",
+      "constraints": [
+        "Hardware security key passthrough requires Ditto Desktop on macOS or Windows (not supported on Linux) and always requires explicit per-use approval",
+        "Passkeys require a WebAuthn-capable browser or Ditto Desktop"
+      ],
+      "category": "account",
+      "kind": "settings-tab",
+      "deepLink": "/settings/security-keys",
+      "exampleQueries": [
+        "use my YubiKey in the cloud browser",
+        "turn on hardware security keys",
+        "add a passkey for purchases",
+        "manage my passkeys",
+        "hardware security key passthrough"
+      ],
+      "howTo": [
+        "Open Settings → Privacy & security → Security keys & passkeys (or /settings?id=security-keys)",
+        "Toggle Use hardware security keys in Ditto Desktop on macOS or Windows; you will be prompted to approve each use before your key is touched",
+        "Choose Add passkey to register a WebAuthn passkey for approving purchases from this computer"
+      ],
+      "keywords": [
+        "security keys & passkeys",
+        "security-keys",
+        "security key",
+        "security keys",
+        "hardware security key",
+        "hardware security keys",
+        "yubikey",
+        "fido",
+        "fido2",
+        "webauthn",
+        "passkey",
+        "passkeys",
+        "2fa",
+        "purchase approval"
+      ],
+      "requires": [],
+      "requiresAny": [],
+      "platforms": [
+        "web",
+        "ios",
+        "android"
+      ],
+      "source": "settingsNav"
+    },
+    {
       "id": "settings.skills",
       "title": "Skills",
       "summary": "Install Markdown skills from Claude Code, Codex and Cursor plugin stores for your account or a team organization you manage. Paste a public GitHub marketplace, plugin or skills repository, review each skill, its licence and what is not imported, then install. Installs are pinned to the reviewed commit, never update on their own, and show a diff before any update applies. Scripts, hooks and local MCP servers are not imported yet.",

@@ -1,0 +1,886 @@
+// Ditto macOS Hardware Security Key Helper (CTAP2 over CTAPHID via IOKit.hid).
+// Reads one JSON request line from stdin, communicates directly with a plugged-in
+// FIDO2/U2F USB/NFC security key (HID Usage Page 0xF1D0, Usage 0x01), streams
+// progress events ({"event":"touch_required"}) on stdout, and writes one final
+// JSON response line containing ONLY the public WebAuthn credential output.
+//
+// Zero third-party dependencies: uses macOS IOKit, CryptoKit, CommonCrypto, Foundation.
+
+import Foundation
+import IOKit.hid
+import CryptoKit
+import CommonCrypto
+
+// MARK: - Base64URL
+
+func base64URLEncode(_ data: Data) -> String {
+    data.base64EncodedString()
+        .replacingOccurrences(of: "+", with: "-")
+        .replacingOccurrences(of: "/", with: "_")
+        .replacingOccurrences(of: "=", with: "")
+}
+
+func base64URLDecode(_ str: String) -> Data? {
+    var s = str.trimmingCharacters(in: .whitespacesAndNewlines)
+        .replacingOccurrences(of: "-", with: "+")
+        .replacingOccurrences(of: "_", with: "/")
+    let rem = s.count % 4
+    if rem > 0 { s += String(repeating: "=", count: 4 - rem) }
+    return Data(base64Encoded: s)
+}
+
+func emitJSON(_ dict: [String: Any]) {
+    guard let data = try? JSONSerialization.data(withJSONObject: dict, options: []),
+          let str = String(data: data, encoding: .utf8) else { return }
+    FileHandle.standardOutput.write(Data((str + "\n").utf8))
+}
+
+// MARK: - Canonical CBOR (RFC 8949 / CTAP2)
+
+enum CBORValue: Equatable {
+    case uint(UInt64)
+    case nint(Int64) // negative value (< 0)
+    case bytes(Data)
+    case text(String)
+    case array([CBORValue])
+    case map([(CBORValue, CBORValue)])
+    case bool(Bool)
+    case null
+
+    static func int(_ v: Int64) -> CBORValue {
+        v >= 0 ? .uint(UInt64(v)) : .nint(v)
+    }
+
+    var intValue: Int64? {
+        switch self {
+        case .uint(let u) where u <= UInt64(Int64.max): return Int64(u)
+        case .nint(let n): return n
+        default: return nil
+        }
+    }
+
+    var bytesValue: Data? {
+        if case .bytes(let d) = self { return d }
+        return nil
+    }
+
+    var textValue: String? {
+        if case .text(let s) = self { return s }
+        return nil
+    }
+
+    var boolValue: Bool? {
+        if case .bool(let b) = self { return b }
+        return nil
+    }
+
+    var mapValue: [(CBORValue, CBORValue)]? {
+        if case .map(let pairs) = self { return pairs }
+        return nil
+    }
+
+    func mapGet(int key: Int64) -> CBORValue? {
+        guard case .map(let pairs) = self else { return nil }
+        return pairs.first(where: { $0.0.intValue == key })?.1
+    }
+
+    func mapGet(text key: String) -> CBORValue? {
+        guard case .map(let pairs) = self else { return nil }
+        return pairs.first(where: { $0.0.textValue == key })?.1
+    }
+
+    static func == (lhs: CBORValue, rhs: CBORValue) -> Bool {
+        switch (lhs, rhs) {
+        case (.uint(let a), .uint(let b)): return a == b
+        case (.nint(let a), .nint(let b)): return a == b
+        case (.bytes(let a), .bytes(let b)): return a == b
+        case (.text(let a), .text(let b)): return a == b
+        case (.array(let a), .array(let b)): return a == b
+        case (.bool(let a), .bool(let b)): return a == b
+        case (.null, .null): return true
+        case (.map(let a), .map(let b)):
+            guard a.count == b.count else { return false }
+            for i in 0..<a.count {
+                if a[i].0 != b[i].0 || a[i].1 != b[i].1 { return false }
+            }
+            return true
+        default: return false
+        }
+    }
+}
+
+func encodeCBORHead(_ major: UInt8, _ n: UInt64) -> Data {
+    let base = major << 5
+    var out = Data()
+    if n < 24 {
+        out.append(base | UInt8(n))
+    } else if n <= 0xFF {
+        out.append(base | 24)
+        out.append(UInt8(n))
+    } else if n <= 0xFFFF {
+        out.append(base | 25)
+        var be = UInt16(n).bigEndian
+        out.append(Data(bytes: &be, count: 2))
+    } else if n <= 0xFFFF_FFFF {
+        out.append(base | 26)
+        var be = UInt32(n).bigEndian
+        out.append(Data(bytes: &be, count: 4))
+    } else {
+        out.append(base | 27)
+        var be = n.bigEndian
+        out.append(Data(bytes: &be, count: 8))
+    }
+    return out
+}
+
+func encodeCBOR(_ value: CBORValue) -> Data {
+    switch value {
+    case .uint(let u):
+        return encodeCBORHead(0, u)
+    case .nint(let n):
+        return encodeCBORHead(1, UInt64(-1 - n))
+    case .bytes(let d):
+        var out = encodeCBORHead(2, UInt64(d.count))
+        out.append(d)
+        return out
+    case .text(let s):
+        let utf8 = Data(s.utf8)
+        var out = encodeCBORHead(3, UInt64(utf8.count))
+        out.append(utf8)
+        return out
+    case .array(let arr):
+        var out = encodeCBORHead(4, UInt64(arr.count))
+        for item in arr { out.append(encodeCBOR(item)) }
+        return out
+    case .map(let pairs):
+        // CTAP2 canonical CBOR orders keys by encoded key bytes (shortest first, then lex).
+        let encoded = pairs.map { (encodeCBOR($0.0), encodeCBOR($0.1)) }
+            .sorted { a, b in
+                if a.0.count != b.0.count { return a.0.count < b.0.count }
+                return a.0.lexicographicallyPrecedes(b.0)
+            }
+        var out = encodeCBORHead(5, UInt64(encoded.count))
+        for (k, v) in encoded {
+            out.append(k)
+            out.append(v)
+        }
+        return out
+    case .bool(let b):
+        return Data([b ? 0xF5 : 0xF4])
+    case .null:
+        return Data([0xF6])
+    }
+}
+
+struct CBORDecodeError: Error {}
+
+struct CBORReader {
+    let data: [UInt8]
+    var pos: Int = 0
+
+    mutating func readByte() throws -> UInt8 {
+        guard pos < data.count else { throw CBORDecodeError() }
+        let b = data[pos]
+        pos += 1
+        return b
+    }
+
+    mutating func readBytes(_ n: Int) throws -> Data {
+        guard n >= 0, n <= data.count - pos else { throw CBORDecodeError() }
+        let out = Data(data[pos..<(pos + n)])
+        pos += n
+        return out
+    }
+
+    mutating func readUint(_ ai: UInt8) throws -> UInt64 {
+        if ai < 24 { return UInt64(ai) }
+        if ai == 24 { return UInt64(try readByte()) }
+        if ai == 25 {
+            let b = try readBytes(2)
+            return (UInt64(b[0]) << 8) | UInt64(b[1])
+        }
+        if ai == 26 {
+            let b = try readBytes(4)
+            return (UInt64(b[0]) << 24) | (UInt64(b[1]) << 16) | (UInt64(b[2]) << 8) | UInt64(b[3])
+        }
+        if ai == 27 {
+            let b = try readBytes(8)
+            var v: UInt64 = 0
+            for byte in b { v = (v << 8) | UInt64(byte) }
+            return v
+        }
+        throw CBORDecodeError()
+    }
+
+    mutating func readValue(depth: Int = 0) throws -> CBORValue {
+        guard depth <= 16 else { throw CBORDecodeError() }
+        let hdr = try readByte()
+        let major = hdr >> 5
+        let ai = hdr & 0x1F
+        switch major {
+        case 0:
+            return .uint(try readUint(ai))
+        case 1:
+            let u = try readUint(ai)
+            guard u <= UInt64(Int64.max) else { throw CBORDecodeError() }
+            return .nint(-1 - Int64(u))
+        case 2:
+            let n = try readUint(ai)
+            guard n <= 65536 else { throw CBORDecodeError() }
+            return .bytes(try readBytes(Int(n)))
+        case 3:
+            let n = try readUint(ai)
+            guard n <= 65536 else { throw CBORDecodeError() }
+            let raw = try readBytes(Int(n))
+            guard let s = String(data: raw, encoding: .utf8) else { throw CBORDecodeError() }
+            return .text(s)
+        case 4:
+            let n = try readUint(ai)
+            guard n <= 256 else { throw CBORDecodeError() }
+            var arr: [CBORValue] = []
+            arr.reserveCapacity(Int(n))
+            for _ in 0..<Int(n) { arr.append(try readValue(depth: depth + 1)) }
+            return .array(arr)
+        case 5:
+            let n = try readUint(ai)
+            guard n <= 256 else { throw CBORDecodeError() }
+            var pairs: [(CBORValue, CBORValue)] = []
+            pairs.reserveCapacity(Int(n))
+            for _ in 0..<Int(n) {
+                let k = try readValue(depth: depth + 1)
+                let v = try readValue(depth: depth + 1)
+                pairs.append((k, v))
+            }
+            return .map(pairs)
+        case 7:
+            switch ai {
+            case 20: return .bool(false)
+            case 21: return .bool(true)
+            case 22, 23: return .null
+            default: throw CBORDecodeError()
+            }
+        default:
+            throw CBORDecodeError()
+        }
+    }
+}
+
+func decodeCBOR(_ data: Data) throws -> CBORValue {
+    var reader = CBORReader(data: [UInt8](data))
+    let val = try reader.readValue()
+    guard reader.pos == data.count else { throw CBORDecodeError() }
+    return val
+}
+
+// MARK: - CTAPHID Framing
+
+let CTAPHID_PACKET_SIZE = 64
+let CTAPHID_BROADCAST_CID: UInt32 = 0xFFFF_FFFF
+let CTAPHID_CMD_INIT: UInt8 = 0x86
+let CTAPHID_CMD_CBOR: UInt8 = 0x90
+let CTAPHID_CMD_CANCEL: UInt8 = 0x91
+let CTAPHID_CMD_ERROR: UInt8 = 0xBF
+let CTAPHID_CMD_KEEPALIVE: UInt8 = 0xBB
+
+func packetizeCTAPHID(cid: UInt32, cmd: UInt8, payload: Data) -> [Data] {
+    var packets: [Data] = []
+    let total = payload.count
+    var offset = 0
+
+    var initPkt = Data(count: CTAPHID_PACKET_SIZE)
+    initPkt[0] = UInt8((cid >> 24) & 0xFF)
+    initPkt[1] = UInt8((cid >> 16) & 0xFF)
+    initPkt[2] = UInt8((cid >> 8) & 0xFF)
+    initPkt[3] = UInt8(cid & 0xFF)
+    initPkt[4] = cmd | 0x80
+    initPkt[5] = UInt8((total >> 8) & 0xFF)
+    initPkt[6] = UInt8(total & 0xFF)
+    let firstChunk = min(total, CTAPHID_PACKET_SIZE - 7)
+    if firstChunk > 0 {
+        initPkt.replaceSubrange(7..<(7 + firstChunk), with: payload[0..<firstChunk])
+    }
+    packets.append(initPkt)
+    offset += firstChunk
+
+    var seq: UInt8 = 0
+    while offset < total {
+        var cont = Data(count: CTAPHID_PACKET_SIZE)
+        cont[0] = UInt8((cid >> 24) & 0xFF)
+        cont[1] = UInt8((cid >> 16) & 0xFF)
+        cont[2] = UInt8((cid >> 8) & 0xFF)
+        cont[3] = UInt8(cid & 0xFF)
+        cont[4] = seq & 0x7F
+        let take = min(total - offset, CTAPHID_PACKET_SIZE - 5)
+        cont.replaceSubrange(5..<(5 + take), with: payload[offset..<(offset + take)])
+        packets.append(cont)
+        offset += take
+        seq &+= 1
+    }
+    return packets
+}
+
+// MARK: - Crypto Helpers (CTAP2 PIN Protocol 1 & 2)
+
+func aes256CBCEncrypt(key: Data, iv: Data, plaintext: Data) -> Data? {
+    var outLen = 0
+    var out = Data(count: plaintext.count + kCCBlockSizeAES128)
+    let outCap = out.count
+    let status = out.withUnsafeMutableBytes { outPtr in
+        plaintext.withUnsafeBytes { inPtr in
+            key.withUnsafeBytes { keyPtr in
+                iv.withUnsafeBytes { ivPtr in
+                    CCCrypt(
+                        CCOperation(kCCEncrypt),
+                        CCAlgorithm(kCCAlgorithmAES),
+                        0, // no padding (CTAP2 pre-pads to 16-byte blocks)
+                        keyPtr.baseAddress, key.count,
+                        ivPtr.baseAddress,
+                        inPtr.baseAddress, plaintext.count,
+                        outPtr.baseAddress, outCap,
+                        &outLen
+                    )
+                }
+            }
+        }
+    }
+    guard status == kCCSuccess else { return nil }
+    return out.prefix(outLen)
+}
+
+func aes256CBCDecrypt(key: Data, iv: Data, ciphertext: Data) -> Data? {
+    var outLen = 0
+    var out = Data(count: ciphertext.count + kCCBlockSizeAES128)
+    let outCap = out.count
+    let status = out.withUnsafeMutableBytes { outPtr in
+        ciphertext.withUnsafeBytes { inPtr in
+            key.withUnsafeBytes { keyPtr in
+                iv.withUnsafeBytes { ivPtr in
+                    CCCrypt(
+                        CCOperation(kCCDecrypt),
+                        CCAlgorithm(kCCAlgorithmAES),
+                        0,
+                        keyPtr.baseAddress, key.count,
+                        ivPtr.baseAddress,
+                        inPtr.baseAddress, ciphertext.count,
+                        outPtr.baseAddress, outCap,
+                        &outLen
+                    )
+                }
+            }
+        }
+    }
+    guard status == kCCSuccess else { return nil }
+    return out.prefix(outLen)
+}
+
+func hmacSHA256(key: Data, data: Data) -> Data {
+    let mac = HMAC<SHA256>.authenticationCode(for: data, using: SymmetricKey(data: key))
+    return Data(mac)
+}
+
+// MARK: - IOKit FIDO HID Transport
+
+final class FIDOHIDDevice {
+    let device: IOHIDDevice
+    var cid: UInt32 = 0
+    private var reportBuf = [UInt8](repeating: 0, count: CTAPHID_PACKET_SIZE)
+    private var incoming: [Data] = []
+    private let cond = NSCondition()
+    private var runLoop: CFRunLoop?
+    private var closed = false
+
+    init?(device: IOHIDDevice) {
+        self.device = device
+        let ret = IOHIDDeviceOpen(device, IOOptionBits(kIOHIDOptionsTypeNone))
+        guard ret == kIOReturnSuccess else { return nil }
+
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        IOHIDDeviceRegisterInputReportCallback(
+            device,
+            &reportBuf,
+            reportBuf.count,
+            { ctx, _, _, _, _, report, reportLength in
+                guard let ctx = ctx else { return }
+                let me = Unmanaged<FIDOHIDDevice>.fromOpaque(ctx).takeUnretainedValue()
+                let pkt = Data(bytes: report, count: reportLength)
+                me.cond.lock()
+                me.incoming.append(pkt)
+                me.cond.signal()
+                me.cond.unlock()
+            },
+            context
+        )
+
+        let readySem = DispatchSemaphore(value: 0)
+        Thread.detachNewThread {
+            guard let rl = CFRunLoopGetCurrent() else {
+                readySem.signal()
+                return
+            }
+            self.runLoop = rl
+            IOHIDDeviceScheduleWithRunLoop(device, rl, CFRunLoopMode.defaultMode.rawValue)
+            readySem.signal()
+            CFRunLoopRun()
+        }
+        readySem.wait()
+    }
+
+    func close() {
+        cond.lock()
+        if closed {
+            cond.unlock()
+            return
+        }
+        closed = true
+        cond.broadcast()
+        cond.unlock()
+        if let rl = runLoop {
+            IOHIDDeviceUnscheduleFromRunLoop(device, rl, CFRunLoopMode.defaultMode.rawValue)
+            CFRunLoopStop(rl)
+        }
+        IOHIDDeviceClose(device, IOOptionBits(kIOHIDOptionsTypeNone))
+    }
+
+    func sendPacket(_ pkt: Data) -> Bool {
+        var bytes = [UInt8](pkt)
+        let r = IOHIDDeviceSetReport(device, kIOHIDReportTypeOutput, 0, &bytes, bytes.count)
+        return r == kIOReturnSuccess
+    }
+
+    func readPacket(timeoutSec: Double) -> Data? {
+        let deadline = Date().addingTimeInterval(timeoutSec)
+        cond.lock()
+        defer { cond.unlock() }
+        while incoming.isEmpty && !closed {
+            if !cond.wait(until: deadline) { return nil }
+        }
+        guard !incoming.isEmpty else { return nil }
+        return incoming.removeFirst()
+    }
+
+    func exchange(cid: UInt32, cmd: UInt8, payload: Data, timeoutSec: Double, onTouchNeeded: () -> Void) -> (UInt8, Data)? {
+        for pkt in packetizeCTAPHID(cid: cid, cmd: cmd, payload: payload) {
+            guard sendPacket(pkt) else { return nil }
+        }
+        let deadline = Date().addingTimeInterval(timeoutSec)
+        var emittedTouch = false
+        while Date() < deadline {
+            let remaining = max(0.1, deadline.timeIntervalSinceNow)
+            guard let pkt = readPacket(timeoutSec: remaining), pkt.count >= 7 else { return nil }
+            let respCid = (UInt32(pkt[0]) << 24) | (UInt32(pkt[1]) << 16) | (UInt32(pkt[2]) << 8) | UInt32(pkt[3])
+            if respCid != cid { continue }
+            let respCmd = pkt[4]
+            guard (respCmd & 0x80) != 0 else { continue }
+            let bcnt = (Int(pkt[5]) << 8) | Int(pkt[6])
+            var data = Data(pkt[7..<min(pkt.count, 7 + bcnt)])
+            var expectedSeq: UInt8 = 0
+            while data.count < bcnt {
+                let rem2 = max(0.1, deadline.timeIntervalSinceNow)
+                guard let cont = readPacket(timeoutSec: rem2), cont.count >= 5 else { return nil }
+                let cCid = (UInt32(cont[0]) << 24) | (UInt32(cont[1]) << 16) | (UInt32(cont[2]) << 8) | UInt32(cont[3])
+                if cCid != cid { continue }
+                if cont[4] != expectedSeq { continue }
+                let need = min(bcnt - data.count, cont.count - 5)
+                data.append(cont[5..<(5 + need)])
+                expectedSeq &+= 1
+            }
+            if respCmd == CTAPHID_CMD_KEEPALIVE {
+                if data.first == 0x02 && !emittedTouch {
+                    emittedTouch = true
+                    onTouchNeeded()
+                }
+                continue
+            }
+            return (respCmd, data)
+        }
+        return nil
+    }
+
+    func initChannel() -> Bool {
+        var nonce = Data(count: 8)
+        _ = nonce.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, 8, $0.baseAddress!) }
+        guard let (respCmd, data) = exchange(cid: CTAPHID_BROADCAST_CID, cmd: CTAPHID_CMD_INIT, payload: nonce, timeoutSec: 3.0, onTouchNeeded: {}),
+              respCmd == CTAPHID_CMD_INIT,
+              data.count >= 12,
+              data.prefix(8) == nonce else {
+            return false
+        }
+        cid = (UInt32(data[8]) << 24) | (UInt32(data[9]) << 16) | (UInt32(data[10]) << 8) | UInt32(data[11])
+        return cid != 0
+    }
+
+    func ctapCBOR(command: UInt8, body: CBORValue?, timeoutSec: Double, onTouchNeeded: () -> Void) -> (UInt8, Data)? {
+        var payload = Data([command])
+        if let body = body {
+            payload.append(encodeCBOR(body))
+        }
+        guard let (respCmd, data) = exchange(cid: cid, cmd: CTAPHID_CMD_CBOR, payload: payload, timeoutSec: timeoutSec, onTouchNeeded: onTouchNeeded),
+              respCmd == CTAPHID_CMD_CBOR,
+              let status = data.first else {
+            return nil
+        }
+        return (status, data.dropFirst())
+    }
+
+    func cancel() {
+        for pkt in packetizeCTAPHID(cid: cid, cmd: CTAPHID_CMD_CANCEL, payload: Data()) {
+            _ = sendPacket(pkt)
+        }
+    }
+}
+
+func discoverFIDODevice() -> FIDOHIDDevice? {
+    let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
+    let match: [String: Any] = [
+        kIOHIDDeviceUsagePageKey: 0xF1D0,
+        kIOHIDDeviceUsageKey: 0x01,
+    ]
+    IOHIDManagerSetDeviceMatching(manager, match as CFDictionary)
+    guard IOHIDManagerOpen(manager, IOOptionBits(kIOHIDOptionsTypeNone)) == kIOReturnSuccess else {
+        return nil
+    }
+    defer { IOHIDManagerClose(manager, IOOptionBits(kIOHIDOptionsTypeNone)) }
+    guard let set = IOHIDManagerCopyDevices(manager) as? Set<IOHIDDevice>, !set.isEmpty else {
+        return nil
+    }
+    for dev in set {
+        if let fido = FIDOHIDDevice(device: dev), fido.initChannel() {
+            return fido
+        }
+    }
+    return nil
+}
+
+// MARK: - CTAP2 PIN Token Acquisition (PIN Protocol 1)
+
+func acquirePinToken(device: FIDOHIDDevice, pin: String) -> (pinUvAuthToken: Data, protocolVersion: Int64)? {
+    // 1. getKeyAgreement (subCommand = 0x02)
+    let kaReq: CBORValue = .map([
+        (.int(1), .int(1)), // pinUvAuthProtocol = 1
+        (.int(2), .int(2)), // subCommand = getKeyAgreement
+    ])
+    guard let (kaStatus, kaBody) = device.ctapCBOR(command: 0x06, body: kaReq, timeoutSec: 5.0, onTouchNeeded: {}),
+          kaStatus == 0x00,
+          let kaMap = try? decodeCBOR(kaBody),
+          let keyAgreement = kaMap.mapGet(int: 1),
+          let x = keyAgreement.mapGet(int: -2)?.bytesValue,
+          let y = keyAgreement.mapGet(int: -3)?.bytesValue,
+          x.count == 32, y.count == 32 else {
+        return nil
+    }
+
+    var peerRaw = Data([0x04])
+    peerRaw.append(x)
+    peerRaw.append(y)
+    guard let peerPub = try? P256.KeyAgreement.PublicKey(x963Representation: peerRaw) else {
+        return nil
+    }
+    let ephPriv = P256.KeyAgreement.PrivateKey()
+    let ephX963 = ephPriv.publicKey.x963Representation
+    let ephX = Data(ephX963[1..<33])
+    let ephY = Data(ephX963[33..<65])
+
+    guard let sharedSecret = try? ephPriv.sharedSecretFromKeyAgreement(with: peerPub) else {
+        return nil
+    }
+    let sharedBytes = sharedSecret.withUnsafeBytes { Data($0) }
+    let sharedKey = Data(SHA256.hash(data: sharedBytes))
+
+    let pinHash16 = Data(SHA256.hash(data: Data(pin.utf8)).prefix(16))
+    let zeroIV = Data(count: 16)
+    guard let encPinHash = aes256CBCEncrypt(key: sharedKey, iv: zeroIV, plaintext: pinHash16) else {
+        return nil
+    }
+
+    let cosePlatformKey: CBORValue = .map([
+        (.int(1), .int(2)),  // EC2
+        (.int(3), .int(-25)), // ECDH-ES+HKDF-256
+        (.int(-1), .int(1)), // P-256
+        (.int(-2), .bytes(ephX)),
+        (.int(-3), .bytes(ephY)),
+    ])
+    let tokenReq: CBORValue = .map([
+        (.int(1), .int(1)),
+        (.int(2), .int(5)), // subCommand = getPinToken
+        (.int(3), cosePlatformKey),
+        (.int(6), .bytes(encPinHash)),
+    ])
+    guard let (tokStatus, tokBody) = device.ctapCBOR(command: 0x06, body: tokenReq, timeoutSec: 5.0, onTouchNeeded: {}),
+          tokStatus == 0x00,
+          let tokMap = try? decodeCBOR(tokBody),
+          let encToken = tokMap.mapGet(int: 2)?.bytesValue,
+          let pinToken = aes256CBCDecrypt(key: sharedKey, iv: zeroIV, ciphertext: encToken) else {
+        return nil
+    }
+    return (pinToken, 1)
+}
+
+// MARK: - CTAP2 Operations
+
+func ctapErrorDescription(_ status: UInt8) -> (String, String, String) {
+    switch status {
+    case 0x2E: return ("NotAllowedError", "no_credentials", "No matching credential found on this security key.")
+    case 0x19: return ("InvalidStateError", "credential_excluded", "This security key is already registered for this site.")
+    case 0x31: return ("NotAllowedError", "pin_invalid", "Incorrect security key PIN.")
+    case 0x32: return ("NotAllowedError", "pin_blocked", "Security key PIN is blocked.")
+    case 0x36: return ("NotAllowedError", "pin_required", "This security key requires a PIN.")
+    case 0x3A: return ("NotAllowedError", "user_action_timeout", "Timed out waiting for you to touch your security key.")
+    case 0x2D: return ("AbortError", "cancelled", "Security key request was cancelled.")
+    default:   return ("NotAllowedError", String(format: "ctap_0x%02x", status), String(format: "Security key returned error 0x%02x.", status))
+    }
+}
+
+func runGetAssertion(device: FIDOHIDDevice, req: [String: Any]) -> [String: Any] {
+    guard let rpId = req["rpId"] as? String,
+          let cdHashStr = req["clientDataHash"] as? String,
+          let cdHash = base64URLDecode(cdHashStr), cdHash.count == 32 else {
+        return ["ok": false, "errorName": "NotSupportedError", "errorCode": "invalid_request", "error": "Missing rpId or clientDataHash."]
+    }
+
+    var mapPairs: [(CBORValue, CBORValue)] = [
+        (.int(1), .text(rpId)),
+        (.int(2), .bytes(cdHash)),
+    ]
+
+    if let allow = req["allowCredentials"] as? [[String: Any]], !allow.isEmpty {
+        var list: [CBORValue] = []
+        for item in allow {
+            if let idStr = item["id"] as? String, let idData = base64URLDecode(idStr) {
+                list.append(.map([
+                    (.text("type"), .text("public-key")),
+                    (.text("id"), .bytes(idData)),
+                ]))
+            }
+        }
+        if !list.isEmpty {
+            mapPairs.append((.int(3), .array(list)))
+        }
+    }
+
+    let optionsPairs: [(CBORValue, CBORValue)] = [(.text("up"), .bool(true))]
+    if let pin = req["pin"] as? String, !pin.isEmpty {
+        guard let (pinToken, protoVer) = acquirePinToken(device: device, pin: pin) else {
+            return ["ok": false, "errorName": "NotAllowedError", "errorCode": "pin_invalid", "error": "Could not verify security key PIN."]
+        }
+        let pinAuth = hmacSHA256(key: pinToken, data: cdHash).prefix(16)
+        mapPairs.append((.int(6), .bytes(Data(pinAuth))))
+        mapPairs.append((.int(7), .int(protoVer)))
+    }
+    mapPairs.append((.int(5), .map(optionsPairs)))
+
+    let timeoutSec = min(120.0, max(5.0, Double((req["timeoutMs"] as? Int) ?? 90_000) / 1000.0))
+    guard let (status, body) = device.ctapCBOR(command: 0x02, body: .map(mapPairs), timeoutSec: timeoutSec, onTouchNeeded: {
+        emitJSON(["event": "touch_required"])
+    }) else {
+        return ["ok": false, "errorName": "NotAllowedError", "errorCode": "transport_error", "error": "Lost connection to security key."]
+    }
+
+    if status != 0x00 {
+        let (name, code, msg) = ctapErrorDescription(status)
+        if status == 0x36 { emitJSON(["event": "pin_required"]) }
+        return ["ok": false, "errorName": name, "errorCode": code, "error": msg]
+    }
+
+    guard let resp = try? decodeCBOR(body),
+          let authData = resp.mapGet(int: 2)?.bytesValue,
+          let signature = resp.mapGet(int: 3)?.bytesValue else {
+        return ["ok": false, "errorName": "NotAllowedError", "errorCode": "malformed_response", "error": "Security key returned an unreadable assertion."]
+    }
+
+    var credIdData = resp.mapGet(int: 1)?.mapGet(text: "id")?.bytesValue
+    if credIdData == nil, let allow = req["allowCredentials"] as? [[String: Any]], allow.count == 1,
+       let firstId = allow[0]["id"] as? String {
+        credIdData = base64URLDecode(firstId)
+    }
+    guard let finalCredId = credIdData else {
+        return ["ok": false, "errorName": "NotAllowedError", "errorCode": "missing_credential_id", "error": "Security key response omitted credential ID."]
+    }
+
+    var credObj: [String: Any] = [
+        "id": base64URLEncode(finalCredId),
+        "rawId": base64URLEncode(finalCredId),
+        "type": "public-key",
+        "authenticatorAttachment": "cross-platform",
+        "authenticatorData": base64URLEncode(authData),
+        "signature": base64URLEncode(signature),
+    ]
+    if let userId = resp.mapGet(int: 4)?.mapGet(text: "id")?.bytesValue {
+        credObj["userHandle"] = base64URLEncode(userId)
+    }
+    return ["ok": true, "credential": credObj]
+}
+
+func runMakeCredential(device: FIDOHIDDevice, req: [String: Any]) -> [String: Any] {
+    guard let rpId = req["rpId"] as? String,
+          let cdHashStr = req["clientDataHash"] as? String,
+          let cdHash = base64URLDecode(cdHashStr), cdHash.count == 32,
+          let userDict = req["user"] as? [String: Any],
+          let userIdStr = userDict["id"] as? String,
+          let userId = base64URLDecode(userIdStr),
+          let userName = userDict["name"] as? String else {
+        return ["ok": false, "errorName": "NotSupportedError", "errorCode": "invalid_request", "error": "Missing required registration parameters."]
+    }
+
+    let rpName = (req["rpName"] as? String) ?? rpId
+    let displayName = (userDict["displayName"] as? String) ?? userName
+
+    var pubKeyParams: [CBORValue] = []
+    if let rawParams = req["pubKeyCredParams"] as? [[String: Any]] {
+        for p in rawParams {
+            if let alg = p["alg"] as? Int {
+                pubKeyParams.append(.map([
+                    (.text("type"), .text("public-key")),
+                    (.text("alg"), .int(Int64(alg))),
+                ]))
+            }
+        }
+    }
+    if pubKeyParams.isEmpty {
+        pubKeyParams = [
+            .map([(.text("type"), .text("public-key")), (.text("alg"), .int(-7))]),
+            .map([(.text("type"), .text("public-key")), (.text("alg"), .int(-8))]),
+            .map([(.text("type"), .text("public-key")), (.text("alg"), .int(-257))]),
+        ]
+    }
+
+    var mapPairs: [(CBORValue, CBORValue)] = [
+        (.int(1), .bytes(cdHash)),
+        (.int(2), .map([(.text("id"), .text(rpId)), (.text("name"), .text(rpName))])),
+        (.int(3), .map([(.text("id"), .bytes(userId)), (.text("name"), .text(userName)), (.text("displayName"), .text(displayName))])),
+        (.int(4), .array(pubKeyParams)),
+    ]
+
+    if let excl = req["excludeCredentials"] as? [[String: Any]], !excl.isEmpty {
+        var list: [CBORValue] = []
+        for item in excl {
+            if let idStr = item["id"] as? String, let idData = base64URLDecode(idStr) {
+                list.append(.map([(.text("type"), .text("public-key")), (.text("id"), .bytes(idData))]))
+            }
+        }
+        if !list.isEmpty {
+            mapPairs.append((.int(5), .array(list)))
+        }
+    }
+
+    if let pin = req["pin"] as? String, !pin.isEmpty {
+        guard let (pinToken, protoVer) = acquirePinToken(device: device, pin: pin) else {
+            return ["ok": false, "errorName": "NotAllowedError", "errorCode": "pin_invalid", "error": "Could not verify security key PIN."]
+        }
+        let pinAuth = hmacSHA256(key: pinToken, data: cdHash).prefix(16)
+        mapPairs.append((.int(8), .bytes(Data(pinAuth))))
+        mapPairs.append((.int(9), .int(protoVer)))
+    }
+
+    let timeoutSec = min(120.0, max(5.0, Double((req["timeoutMs"] as? Int) ?? 90_000) / 1000.0))
+    guard let (status, body) = device.ctapCBOR(command: 0x01, body: .map(mapPairs), timeoutSec: timeoutSec, onTouchNeeded: {
+        emitJSON(["event": "touch_required"])
+    }) else {
+        return ["ok": false, "errorName": "NotAllowedError", "errorCode": "transport_error", "error": "Lost connection to security key."]
+    }
+
+    if status != 0x00 {
+        let (name, code, msg) = ctapErrorDescription(status)
+        if status == 0x36 { emitJSON(["event": "pin_required"]) }
+        return ["ok": false, "errorName": name, "errorCode": code, "error": msg]
+    }
+
+    guard let resp = try? decodeCBOR(body),
+          let fmt = resp.mapGet(int: 1)?.textValue,
+          let authData = resp.mapGet(int: 2)?.bytesValue,
+          let attStmt = resp.mapGet(int: 3),
+          authData.count >= 55 else {
+        return ["ok": false, "errorName": "NotAllowedError", "errorCode": "malformed_response", "error": "Security key returned an unreadable attestation."]
+    }
+
+    let credIdLen = (Int(authData[53]) << 8) | Int(authData[54])
+    guard credIdLen > 0, authData.count >= 55 + credIdLen else {
+        return ["ok": false, "errorName": "NotAllowedError", "errorCode": "malformed_authdata", "error": "Security key attestation had invalid credential ID."]
+    }
+    let credId = authData[55..<(55 + credIdLen)]
+
+    let attObj = encodeCBOR(.map([
+        (.text("fmt"), .text(fmt)),
+        (.text("attStmt"), attStmt),
+        (.text("authData"), .bytes(authData)),
+    ]))
+
+    return [
+        "ok": true,
+        "credential": [
+            "id": base64URLEncode(credId),
+            "rawId": base64URLEncode(credId),
+            "type": "public-key",
+            "authenticatorAttachment": "cross-platform",
+            "attestationObject": base64URLEncode(attObj),
+            "authenticatorData": base64URLEncode(authData),
+            "transports": ["usb"],
+        ],
+    ]
+}
+
+// MARK: - Self Test
+
+func runSelfTest() -> Int32 {
+    let sample: CBORValue = .map([
+        (.text("rpId"), .text("github.com")),
+        (.int(1), .bytes(Data([1, 2, 3, 4]))),
+        (.int(-7), .bool(true)),
+    ])
+    let enc = encodeCBOR(sample)
+    guard let dec = try? decodeCBOR(enc),
+          dec.mapGet(text: "rpId")?.textValue == "github.com",
+          dec.mapGet(int: 1)?.bytesValue == Data([1, 2, 3, 4]),
+          dec.mapGet(int: -7)?.boolValue == true else {
+        fputs("self-test failed: CBOR roundtrip mismatch\n", stderr)
+        return 1
+    }
+    let bigPayload = Data((0..<140).map { UInt8($0 & 0xFF) })
+    let pkts = packetizeCTAPHID(cid: 0x01020304, cmd: CTAPHID_CMD_CBOR, payload: bigPayload)
+    guard pkts.count == 3, pkts.allSatisfy({ $0.count == CTAPHID_PACKET_SIZE }) else {
+        fputs("self-test failed: CTAPHID packetizer\n", stderr)
+        return 1
+    }
+    emitJSON(["ok": true, "selfTest": "passed"])
+    return 0
+}
+
+// MARK: - Entry Point
+
+if CommandLine.arguments.contains("--self-test") {
+    exit(runSelfTest())
+}
+
+let inputData = FileHandle.standardInput.readDataToEndOfFile()
+guard let req = (try? JSONSerialization.jsonObject(with: inputData, options: [])) as? [String: Any],
+      let op = req["operation"] as? String else {
+    emitJSON(["ok": false, "errorName": "NotSupportedError", "errorCode": "invalid_input", "error": "Invalid JSON input."])
+    exit(0)
+}
+
+guard let device = discoverFIDODevice() else {
+    emitJSON([
+        "ok": false,
+        "errorName": "NotAllowedError",
+        "errorCode": "no_key_found",
+        "error": "No hardware security key detected. Plug in your security key (such as a YubiKey) and try again.",
+    ])
+    exit(0)
+}
+defer { device.close() }
+
+signal(SIGTERM, SIG_IGN)
+let termSrc = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .global())
+termSrc.setEventHandler {
+    device.cancel()
+    device.close()
+    exit(0)
+}
+termSrc.resume()
+
+if op == "get" {
+    emitJSON(runGetAssertion(device: device, req: req))
+} else if op == "create" {
+    emitJSON(runMakeCredential(device: device, req: req))
+} else {
+    emitJSON(["ok": false, "errorName": "NotSupportedError", "errorCode": "unsupported_operation", "error": "Unsupported WebAuthn operation."])
+}

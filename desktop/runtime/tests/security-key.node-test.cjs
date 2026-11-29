@@ -1,0 +1,229 @@
+"use strict"
+
+const test = require("node:test")
+const assert = require("node:assert/strict")
+const crypto = require("node:crypto")
+const fs = require("node:fs")
+const os = require("node:os")
+const path = require("node:path")
+const { WebSocketServer } = require("ws")
+const policy = require("../src/security-key-policy.cjs")
+const { createSecurityKeyHost } = require("../security-key-host.cjs")
+
+const SAMPLE_CHAL = crypto.randomBytes(32).toString("base64url")
+
+test("security-key policy enforces HTTPS origin and registrable rpId suffix", () => {
+  const ok1 = policy.validateOriginAndRpId("https://login.github.com", "github.com")
+  assert.equal(ok1.ok, true)
+  assert.equal(ok1.origin, "https://login.github.com")
+  assert.equal(ok1.rpId, "github.com")
+
+  const ok2 = policy.validateOriginAndRpId("https://github.com", "")
+  assert.equal(ok2.ok, true)
+  assert.equal(ok2.rpId, "github.com")
+
+  for (const [orig, rp] of [
+    ["http://github.com", "github.com"],
+    ["https://127.0.0.1", "127.0.0.1"],
+    ["https://localhost", "localhost"],
+    ["https://evil-github.com", "github.com"],
+    ["https://example.co.uk", "co.uk"],
+    ["https://github.com", "com"],
+    ["https://github.com", "google.com"],
+    ["https://github.com/login", "github.com"],
+  ]) {
+    const res = policy.validateOriginAndRpId(orig, rp)
+    assert.equal(res.ok, false, `expected failure for (${orig}, ${rp})`)
+  }
+})
+
+test("security-key policy reconstructs clientDataJSON and SHA-256 locally", () => {
+  const cd = policy.buildClientDataJSON({
+    operation: "get",
+    challenge: SAMPLE_CHAL,
+    origin: "https://github.com",
+    crossOrigin: false,
+  })
+  const parsed = JSON.parse(cd.clientDataJSON.toString("utf8"))
+  assert.deepEqual(parsed, {
+    type: "webauthn.get",
+    challenge: SAMPLE_CHAL,
+    origin: "https://github.com",
+    crossOrigin: false,
+  })
+  const expectedHash = crypto.createHash("sha256").update(cd.clientDataJSON).digest()
+  assert.deepEqual(cd.clientDataHash, expectedHash)
+})
+
+test("security-key host requires per-use approval, rejects concurrent prompts, and blocks Linux", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-sk-test-"))
+  try {
+    // Linux must report unsupported and refuse enabling.
+    const linuxHost = createSecurityKeyHost({
+      userDataDir: tmpDir,
+      platform: "linux",
+    })
+    assert.equal(linuxHost.status().supported, false)
+    assert.equal(linuxHost.status().enabled, false)
+    assert.equal(linuxHost.status().state, "unsupported")
+    const enableRes = await linuxHost.handle("set-enabled", true)
+    assert.equal(enableRes.ok, false)
+    assert.equal(enableRes.code, "unsupported-platform")
+    await linuxHost.close()
+
+    // macOS full WebSocket round-trip with mandatory approval.
+    const wss = new WebSocketServer({ host: "127.0.0.1", port: 0 })
+    try {
+      await new Promise((resolve, reject) => {
+        wss.once("listening", resolve)
+        wss.once("error", reject)
+      })
+      const port = wss.address().port
+    const leaseId = "11111111-2222-3333-4444-555555555555"
+    let serverSocket = null
+    const serverMessages = []
+    const messageWaiters = []
+    const waitForMessage = (requestId) => {
+      const existing = serverMessages.find((m) => m.requestId === requestId)
+      if (existing) return Promise.resolve(existing)
+      return new Promise((resolve) => {
+        messageWaiters.push({ requestId, resolve })
+      })
+    }
+    wss.on("connection", (ws) => {
+      serverSocket = ws
+      ws.send(JSON.stringify({ type: "ready", leaseId }))
+      ws.on("message", (raw) => {
+        const msg = JSON.parse(raw.toString("utf8"))
+        serverMessages.push(msg)
+        for (let i = messageWaiters.length - 1; i >= 0; i--) {
+          if (messageWaiters[i].requestId === msg.requestId) {
+            const waiter = messageWaiters.splice(i, 1)[0]
+            waiter.resolve(msg)
+          }
+        }
+      })
+    })
+
+    let authCalls = 0
+    const promptedReqs = []
+    const promptWaiters = []
+    const waitForPrompt = (requestId) => {
+      const existing = promptedReqs.find((p) => p?.requestId === requestId)
+      if (existing) return Promise.resolve(existing)
+      return new Promise((resolve) => {
+        promptWaiters.push({ requestId, resolve })
+      })
+    }
+    const host = createSecurityKeyHost({
+      userDataDir: tmpDir,
+      platform: "darwin",
+      allowLocal: true,
+      skipJwtClaimCheck: true,
+      onPrompt: (summary) => {
+        promptedReqs.push(summary)
+        for (let i = promptWaiters.length - 1; i >= 0; i--) {
+          if (promptWaiters[i].requestId === summary?.requestId) {
+            const waiter = promptWaiters.splice(i, 1)[0]
+            waiter.resolve(summary)
+          }
+        }
+      },
+      authenticator: {
+        supported: true,
+        platform: "macOS",
+        async execute({ request, pin }) {
+          authCalls++
+          return {
+            ok: true,
+            credential: {
+              id: "cred-hw-1",
+              rawId: "cred-hw-1",
+              type: "public-key",
+              authenticatorAttachment: "cross-platform",
+              clientDataJSON: policy.buildClientDataJSON(request).clientDataJSONBase64URL,
+              authenticatorData: "AQID",
+              signature: pin ? "cGluLXNpZw" : "dG91Y2gtc2ln",
+            },
+          }
+        },
+      },
+    })
+
+    const linkRes = await host.handle("link", "user-1", "fake-token", `http://127.0.0.1:${port}`)
+    assert.equal(linkRes.ok, true)
+    assert.equal(linkRes.value.connected, true)
+
+    // 1. Send a valid request from backend -> desktop must hold for approval (NOT call authenticator yet!).
+    const prompt1Promise = waitForPrompt("req-1")
+    serverSocket.send(
+      JSON.stringify({
+        type: "webauthn_request",
+        requestId: "req-1",
+        operation: "get",
+        origin: "https://github.com",
+        rpId: "github.com",
+        challenge: SAMPLE_CHAL,
+        timeoutMs: 30_000,
+      })
+    )
+    const promptedReq = await prompt1Promise
+    assert.equal(authCalls, 0, "authenticator must never run before explicit approval")
+    assert.equal(promptedReq?.requestId, "req-1")
+    assert.equal(promptedReq?.rpId, "github.com")
+
+    // 2. Concurrent second request must be rejected immediately (anti prompt-bombing).
+    const dupRespPromise = waitForMessage("req-2")
+    serverSocket.send(
+      JSON.stringify({
+        type: "webauthn_request",
+        requestId: "req-2",
+        operation: "get",
+        origin: "https://github.com",
+        rpId: "github.com",
+        challenge: SAMPLE_CHAL,
+      })
+    )
+    const dupResp = await dupRespPromise
+    assert.equal(dupResp?.ok, false)
+    assert.equal(dupResp?.errorCode, "request_in_progress")
+
+    // 3. Approve req-1 -> authenticator runs once and returns credential.
+    const okRespPromise = waitForMessage("req-1")
+    const appRes = await host.handle("approve-request", "req-1", { pin: "1234" })
+    assert.equal(appRes.ok, true)
+    const okResp = await okRespPromise
+    assert.equal(authCalls, 1)
+    assert.equal(okResp?.ok, true)
+    assert.equal(okResp?.credential?.id, "cred-hw-1")
+    assert.equal(okResp?.credential?.signature, "cGluLXNpZw")
+
+    // 4. Denied request must NOT call authenticator and returns NotAllowedError.
+    const prompt3Promise = waitForPrompt("req-3")
+    serverSocket.send(
+      JSON.stringify({
+        type: "webauthn_request",
+        requestId: "req-3",
+        operation: "get",
+        origin: "https://okta.com",
+        rpId: "okta.com",
+        challenge: SAMPLE_CHAL,
+      })
+    )
+    await prompt3Promise
+    const denyRespPromise = waitForMessage("req-3")
+    const denyRes = await host.handle("deny-request", "req-3")
+    assert.equal(denyRes.ok, true)
+    const denyResp = await denyRespPromise
+    assert.equal(authCalls, 1, "denied request must never invoke hardware key")
+    assert.equal(denyResp?.ok, false)
+    assert.equal(denyResp?.errorName, "NotAllowedError")
+
+    await host.close()
+    } finally {
+      await new Promise((r) => wss.close(r))
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true })
+  }
+})

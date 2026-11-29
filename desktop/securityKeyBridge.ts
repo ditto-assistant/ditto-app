@@ -1,0 +1,119 @@
+import { app, BrowserWindow, ipcMain, powerMonitor } from "electron"
+import type { IpcMainInvokeEvent, WebContents } from "electron"
+import { join, resolve } from "node:path"
+
+export const SECURITY_KEY_CHANNEL = "desktop:security-key"
+export const SECURITY_KEY_EVENT_CHANNEL = "desktop:security-key-event"
+
+interface SecurityKeyHost {
+  handle(operation: unknown, ...args: unknown[]): Promise<unknown>
+  stopForSuspend(): void
+  close(): Promise<void>
+}
+
+interface SecurityKeyBridgeOptions {
+  desktopMainDir: string
+  nativeRequire: (id: string) => unknown
+  trustedSender: (event: IpcMainInvokeEvent) => boolean
+  isAppContents: (contents: WebContents) => boolean
+  logError: (message: string, error?: unknown) => void
+}
+
+// Hardware security key passthrough for cloud computer_browser sessions.
+// All origin/RP ID policy enforcement and mandatory per-use approval state
+// live in desktop/runtime/security-key-host.cjs and
+// desktop/runtime/src/security-key-policy.cjs; this binds them to Electron.
+export function registerSecurityKeyBridge(
+  options: SecurityKeyBridgeOptions
+): void {
+  let host: SecurityKeyHost | undefined
+  let closing: Promise<void> | undefined
+
+  const emit = (status: unknown) => {
+    for (const window of BrowserWindow.getAllWindows()) {
+      if (!window.isDestroyed() && options.isAppContents(window.webContents)) {
+        window.webContents.send(SECURITY_KEY_EVENT_CHANNEL, status)
+      }
+    }
+  }
+
+  // Bring the Ditto Desktop window to the user's attention whenever a site in
+  // the cloud computer requests hardware security key approval.
+  const onPrompt = () => {
+    const win = BrowserWindow.getAllWindows().find(
+      (w) => !w.isDestroyed() && options.isAppContents(w.webContents)
+    )
+    if (!win) return
+    if (win.isMinimized()) win.restore()
+    win.show()
+    win.focus()
+    if (process.platform === "darwin") {
+      app.dock?.bounce?.("informational")
+    } else if (process.platform === "win32") {
+      win.flashFrame(true)
+    }
+  }
+
+  const getHost = () => {
+    if (!host) {
+      const { createSecurityKeyHost } = options.nativeRequire(
+        app.isPackaged
+          ? join(app.getAppPath(), "desktop/runtime/security-key-host.cjs")
+          : resolve(
+              options.desktopMainDir,
+              "../../desktop/runtime/security-key-host.cjs"
+            )
+      ) as { createSecurityKeyHost(opts: unknown): SecurityKeyHost }
+
+      host = createSecurityKeyHost({
+        userDataDir: app.getPath("userData"),
+        appPath: app.getAppPath(),
+        resourcesPath: process.resourcesPath,
+        allowLocal: !app.isPackaged,
+        emit,
+        onPrompt,
+        logError: options.logError,
+      })
+    }
+    return host
+  }
+
+  ipcMain.handle(
+    SECURITY_KEY_CHANNEL,
+    async (event, operation: unknown, ...args: unknown[]) => {
+      if (closing || !options.trustedSender(event)) {
+        return { ok: false, code: "unauthorized" }
+      }
+      try {
+        return await getHost().handle(operation, ...args)
+      } catch (error) {
+        options.logError("Security key bridge operation failed", error)
+        return { ok: false, code: "security-key-failed" }
+      }
+    }
+  )
+
+  powerMonitor.on("suspend", () => {
+    host?.stopForSuspend()
+  })
+
+  let drained = false
+  app.on("before-quit", (event) => {
+    if (!host) {
+      if (closing && !drained) event.preventDefault()
+      return
+    }
+    event.preventDefault()
+    const current = host
+    host = undefined
+    closing ??= current
+      .close()
+      .catch((error) =>
+        options.logError("Security key bridge did not stop", error)
+      )
+      .finally(() => {
+        drained = true
+        setImmediate(() => app.quit())
+      })
+  })
+}
