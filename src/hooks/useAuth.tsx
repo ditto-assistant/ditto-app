@@ -450,7 +450,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
       ? (consumeAuthPortalReturnPending(), false)
       : isAuthPortalReturnPending()
     const targetSessionID =
-      (shared.userID
+      (portalReturn && shared.userID
         ? listAccountSessions().find((entry) => entry.uid === shared.userID)?.id
         : undefined) ?? firstHydratedID
     const canAdopt = () =>
@@ -458,9 +458,9 @@ export const AuthProvider = (props: AuthProviderProps) => {
       !getActiveAuth().currentUser &&
       !user()
     if (targetSessionID && canAdopt()) {
-      consumeAuthPortalReturnPending()
       await runAccountTransition(
         () => {
+          consumeAuthPortalReturnPending()
           setActiveAccountSession(targetSessionID)
           resetAccountScopedState()
         },
@@ -469,7 +469,10 @@ export const AuthProvider = (props: AuthProviderProps) => {
           (portalReturn || getActiveAccountID() === DEFAULT_ACCOUNT_ID) &&
           !getActiveAuth().currentUser
       )
-    } else if (portalReturn && (getActiveAuth().currentUser || user())) {
+    } else if (
+      portalReturn &&
+      (getActiveAuth().currentUser || user() || !shared.userID)
+    ) {
       consumeAuthPortalReturnPending()
     }
   }

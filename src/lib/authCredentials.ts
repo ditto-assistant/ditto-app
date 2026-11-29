@@ -385,14 +385,14 @@ async function reauthenticateBittensorWallet(user: User): Promise<void> {
       if (status?.available && status.hasWallet) {
         const address = await localWallet.address()
         assertStillActive()
-        if (
-          address.ok &&
-          (identities.length === 0 ||
-            identities.some((id) => sameWalletKey(id.address, address.value)))
-        ) {
+        const matchedIdentity = identities.find((id) =>
+          sameWalletKey(id.address, address.value)
+        )
+        if (address.ok && (identities.length === 0 || matchedIdentity)) {
           const challenge = await createBittensorChallenge({
             address: address.value,
-            cryptoType: "ed25519",
+            cryptoType:
+              matchedIdentity?.cryptoType === "sr25519" ? "sr25519" : "ed25519",
             purpose: "sign-in",
           })
           assertStillActive()

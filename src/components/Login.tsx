@@ -666,11 +666,11 @@ const LoginForm = (props: LoginFormProps) => {
           portalRedirectChecked = false
           return
         }
-        if (
-          (authLoading?.() ?? false) ||
-          isAuthBusy() ||
-          canAccessAuthenticatedRoutes(authUser())
-        ) {
+        if ((authLoading?.() ?? false) || isAuthBusy()) {
+          portalRedirectChecked = false
+          return
+        }
+        if (canAccessAuthenticatedRoutes(authUser())) {
           return
         }
         const params = new URLSearchParams(search)

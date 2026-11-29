@@ -84,6 +84,8 @@ export function useSetupEmailStep(): SetupEmailStepState {
     setInputRaw(value)
   }
 
+  // Solid 2.0 createEffect(compute, effect): reset local interaction state on
+  // account switch so state from a previous user never carries over.
   createEffect(
     () => user()?.uid ?? null,
     (uid) => {

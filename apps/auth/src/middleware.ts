@@ -255,10 +255,10 @@ export default async function authMiddleware(
     const initialSession = await readAuthSession(context)
     if (url.pathname === "/auth/switch") {
       const userID = field(form, "userID")
-      if (
-        !userID ||
-        !initialSession?.accounts.some((account) => account.userID === userID)
-      )
+      const switchedAccount = userID
+        ? initialSession?.accounts.find((account) => account.userID === userID)
+        : undefined
+      if (!userID || !switchedAccount)
         return finish(
           new Response("Sign in to that account again.", { status: 401 })
         )
@@ -268,7 +268,11 @@ export default async function authMiddleware(
       })
       if (result.status >= 200 && result.status < 300)
         return finish(
-          redirect(appReturn ? appReturnURL(context.config, appReturn) : target)
+          redirect(
+            appReturn && switchedAccount.canAccess
+              ? appReturnURL(context.config, appReturn)
+              : target
+          )
         )
       const page = await loadAuthPage(context, target, undefined, appReturn)
       page.error = publicError(

@@ -54,7 +54,9 @@ export default function FullAccountExportCard() {
   const view = () => fullExportView(latest())
   const available = () => list()?.available !== false
   const hasEmail = () => Boolean(user()?.email?.trim())
-  const recipient = () => latest()?.recipientEmail || maskEmail(user()?.email)
+  const recipient = () =>
+    latest()?.recipientEmail ||
+    (hasEmail() ? maskEmail(user()?.email?.trim()) : "")
   const canRequest = () =>
     available() && hasEmail() && view() !== "preparing" && view() !== "sending"
 

@@ -273,13 +273,22 @@ export function wireAuthLoginForm(form: HTMLFormElement): () => void {
     if (conflictBanner) conflictBanner.hidden = true
     void import("./loginClient").then((client) => client.clearPendingConflict())
   })
+  const showValidationError = (
+    message: string,
+    target?: HTMLInputElement | null
+  ) => {
+    if (info) info.hidden = true
+    status.textContent = message
+    status.hidden = false
+    target?.focus()
+  }
   sendEmailLinkBtn?.addEventListener("click", () => {
     const email = (emailInput?.value || "").trim()
     if (!email || !email.includes("@")) {
-      status.textContent =
-        form.dataset.authEmailRequired || "Please enter your email address."
-      status.hidden = false
-      emailInput?.focus()
+      showValidationError(
+        form.dataset.authEmailRequired || "Please enter your email address.",
+        emailInput
+      )
       return
     }
     const fields = formFields()
@@ -303,13 +312,23 @@ export function wireAuthLoginForm(form: HTMLFormElement): () => void {
   resetCancelBtn?.addEventListener("click", () => {
     if (resetPanel) resetPanel.hidden = true
   })
+  resetEmailInput?.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return
+    event.preventDefault()
+    resetSubmitBtn?.click()
+  })
+  emailLinkInput?.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return
+    event.preventDefault()
+    emailLinkComplete?.click()
+  })
   resetSubmitBtn?.addEventListener("click", () => {
     const email = (resetEmailInput?.value || "").trim()
     if (!email || !email.includes("@")) {
-      status.textContent =
-        form.dataset.authEmailRequired || "Please enter your email address."
-      status.hidden = false
-      resetEmailInput?.focus()
+      showValidationError(
+        form.dataset.authEmailRequired || "Please enter your email address.",
+        resetEmailInput
+      )
       return
     }
     const fields = formFields()
@@ -379,19 +398,34 @@ export function wireAuthLoginForm(form: HTMLFormElement): () => void {
     if (!pendingIncomingEmailLinkHref) return
     const email = (emailLinkInput?.value || "").trim()
     if (!email || !email.includes("@")) {
-      status.textContent =
+      showValidationError(
         form.dataset.authEmailLinkConfirm ||
-        "Enter the email address where you received this sign-in link."
-      status.hidden = false
-      emailLinkInput?.focus()
+          "Enter the email address where you received this sign-in link.",
+        emailLinkInput
+      )
       return
     }
     const capturedHref = pendingIncomingEmailLinkHref
     const fields = formFields()
     void finish(async (client) => {
-      await client.completeAuthEmailLinkSignIn(email, capturedHref, fields)
-      pendingIncomingEmailLinkHref = null
-      if (emailLinkPanel) emailLinkPanel.hidden = true
+      try {
+        await client.completeAuthEmailLinkSignIn(email, capturedHref, fields)
+        pendingIncomingEmailLinkHref = null
+        if (emailLinkPanel) emailLinkPanel.hidden = true
+      } catch (error) {
+        const code =
+          error && typeof error === "object" && "code" in error
+            ? String((error as { code?: unknown }).code)
+            : ""
+        // Keep the captured href only when Firebase rejected the typed address
+        // without consuming the one-time link; otherwise clear it so retries
+        // do not resubmit an already-consumed code.
+        if (code !== "auth/invalid-email") {
+          pendingIncomingEmailLinkHref = null
+          if (emailLinkPanel) emailLinkPanel.hidden = true
+        }
+        throw error
+      }
     })
   })
 

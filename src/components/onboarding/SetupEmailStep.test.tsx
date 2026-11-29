@@ -205,4 +205,22 @@ describe("SetupEmailStep", () => {
     )
     expect(screen.getByTestId("after-email")).toHaveTextContent("holding")
   })
+
+  it("resets skipped and input state when the signed-in account UID changes", async () => {
+    mount()
+
+    const input = screen.getByTestId("setup-email-input") as HTMLInputElement
+    await fireEvent.input(input, { target: { value: "first@example.com" } })
+    await fireEvent.click(screen.getByTestId("setup-email-skip"))
+    flush()
+    expect(screen.queryByTestId("setup-email")).not.toBeInTheDocument()
+
+    mocks.setAuthUser({ uid: "u2", email: null })
+    flush()
+
+    expect(screen.getByTestId("setup-email-card")).toBeInTheDocument()
+    expect(
+      (screen.getByTestId("setup-email-input") as HTMLInputElement).value
+    ).toBe("")
+  })
 })
