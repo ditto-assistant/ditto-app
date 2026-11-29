@@ -93,28 +93,64 @@ const GITHUB_OAUTH_PROMPT_STATES: ReadonlySet<string> = new Set([
   "reconnect_required",
 ])
 
+const GITHUB_PROMPT_SETTLED_STATUSES: ReadonlySet<string> = new Set([
+  "cancelled",
+  "canceled",
+  "completed",
+  "dismissed",
+  "done",
+  "expired",
+  "resolved",
+  "superseded",
+])
+
 const [githubOAuthConnected, setGitHubOAuthConnected] = createSignal(false)
-const [resolvedGitHubPromptStates, setResolvedGitHubPromptStates] =
-  createSignal<ReadonlySet<string>>(new Set())
+const [resolvedGitHubPromptKeys, setResolvedGitHubPromptKeys] = createSignal<
+  ReadonlySet<string>
+>(new Set())
+
+/** Deterministic per-prompt key so acting on one repo prompt never resolves another. */
+export const githubAccessPromptKey = (
+  record: Record<string, unknown>
+): string => {
+  const state = typeof record.state === "string" ? record.state : ""
+  const repos = Array.isArray(record.repositories)
+    ? record.repositories
+        .map((entry) =>
+          entry && typeof entry === "object" && "repository" in entry
+            ? String((entry as { repository?: unknown }).repository ?? "")
+                .trim()
+                .toLowerCase()
+            : ""
+        )
+        .filter(Boolean)
+        .sort()
+    : []
+  return `${state}:${repos.join(",")}`
+}
 
 /** Reflect live GitHub OAuth status so resolved prompts stop pinning activity notes. */
 export const reportGitHubOAuthConnected = (connected: boolean): void => {
   setGitHubOAuthConnected(connected)
 }
 
-/** Mark a GitHub App installation/configuration prompt state as acted on in this session. */
-export const markGitHubAccessActionTaken = (state: string): void => {
-  setResolvedGitHubPromptStates((prev) => {
-    if (prev.has(state)) return prev
+/** Mark one GitHub App installation/configuration prompt as acted on in this session. */
+export const markGitHubAccessActionTaken = (
+  prompt: Record<string, unknown>
+): void => {
+  const key = githubAccessPromptKey(prompt)
+  if (!key) return
+  setResolvedGitHubPromptKeys((prev) => {
+    if (prev.has(key)) return prev
     const next = new Set(prev)
-    next.add(state)
+    next.add(key)
     return next
   })
 }
 
 export const resetGitHubAccessResolutionForTests = (): void => {
   setGitHubOAuthConnected(false)
-  setResolvedGitHubPromptStates(new Set())
+  setResolvedGitHubPromptKeys(new Set())
 }
 
 /**
@@ -136,14 +172,17 @@ export const isUnresolvedInteractiveResult = (output: unknown): boolean => {
     return !status || status === "awaiting_approval"
   }
   if (record.kind === "github_access_prompt") {
-    if (typeof status === "string" && SETTLED_STATUSES.has(status)) {
+    if (
+      typeof status === "string" &&
+      GITHUB_PROMPT_SETTLED_STATUSES.has(status)
+    ) {
       return false
     }
     const state = typeof record.state === "string" ? record.state : ""
     if (GITHUB_OAUTH_PROMPT_STATES.has(state) && githubOAuthConnected()) {
       return false
     }
-    if (state && resolvedGitHubPromptStates().has(state)) {
+    if (resolvedGitHubPromptKeys().has(githubAccessPromptKey(record))) {
       return false
     }
     return true

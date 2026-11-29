@@ -148,9 +148,12 @@ export function GitHubAccessPromptCard(props: { prompt: GitHubAccessPrompt }) {
   })
 
   createEffect(
-    () => liveConnected(),
+    () =>
+      status.status === "success" && !status.isPlaceholderData
+        ? liveConnected()
+        : null,
     (connected) => {
-      if (connected) reportGitHubOAuthConnected(true)
+      if (connected !== null) reportGitHubOAuthConnected(connected)
     }
   )
 
@@ -392,7 +395,7 @@ export function GitHubAccessPromptCard(props: { prompt: GitHubAccessPrompt }) {
                         event.preventDefault()
                         return
                       }
-                      markGitHubAccessActionTaken(props.prompt.state)
+                      markGitHubAccessActionTaken(props.prompt)
                       oauth.prepareAppInstallation()
                     }}
                   >

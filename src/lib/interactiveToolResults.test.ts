@@ -38,25 +38,42 @@ describe("authoring result compatibility", () => {
     ).toBe(false)
   })
 
-  it("resolves github_access_prompt once live access or configuration completes", () => {
+  it("resolves github_access_prompt per prompt and ignores in-flight job statuses", () => {
     const oauthPrompt = {
       kind: "github_access_prompt",
-      status: "action_required",
+      status: "running",
       state: "not_connected",
+      repositories: [{ repository: "org-a/repo-1", state: "not_connected" }],
     }
     expect(isUnresolvedInteractiveResult(oauthPrompt)).toBe(true)
     reportGitHubOAuthConnected(true)
     flush()
     expect(isUnresolvedInteractiveResult(oauthPrompt)).toBe(false)
+    reportGitHubOAuthConnected(false)
+    flush()
+    expect(isUnresolvedInteractiveResult(oauthPrompt)).toBe(true)
 
-    const installPrompt = {
+    const repoOnePrompt = {
       kind: "github_access_prompt",
       status: "action_required",
       state: "repository_not_selected",
+      repositories: [
+        { repository: "org-a/repo-1", state: "repository_not_selected" },
+      ],
     }
-    expect(isUnresolvedInteractiveResult(installPrompt)).toBe(true)
-    markGitHubAccessActionTaken("repository_not_selected")
+    const repoTwoPrompt = {
+      kind: "github_access_prompt",
+      status: "action_required",
+      state: "repository_not_selected",
+      repositories: [
+        { repository: "org-b/repo-2", state: "repository_not_selected" },
+      ],
+    }
+    expect(isUnresolvedInteractiveResult(repoOnePrompt)).toBe(true)
+    expect(isUnresolvedInteractiveResult(repoTwoPrompt)).toBe(true)
+    markGitHubAccessActionTaken(repoOnePrompt)
     flush()
-    expect(isUnresolvedInteractiveResult(installPrompt)).toBe(false)
+    expect(isUnresolvedInteractiveResult(repoOnePrompt)).toBe(false)
+    expect(isUnresolvedInteractiveResult(repoTwoPrompt)).toBe(true)
   })
 })
