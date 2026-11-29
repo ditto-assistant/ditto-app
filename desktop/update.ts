@@ -1,4 +1,5 @@
 import { app, autoUpdater, dialog, net, Notification } from "electron"
+import type { WebContents } from "electron"
 import type { MacUpdater } from "electron-updater"
 import { join } from "node:path"
 import {
@@ -11,6 +12,47 @@ import { selectUpdateRelease } from "./updateRelease"
 const LATEST =
   "https://api.github.com/repos/ditto-assistant/ditto-desktop-releases/releases/latest"
 const CHECK_INTERVAL = 6 * 60 * 60 * 1000
+export const UPDATE_STATE_CHANNEL = "desktop:update-state"
+
+/**
+ * What the renderer's update button draws. Sent on every change to each
+ * renderer that asked for it; a renderer that never asks (an older cached
+ * bundle) keeps the native dialogs instead.
+ */
+export interface DesktopUpdateSnapshot {
+  kind:
+    | "idle"
+    | "checking"
+    | "current"
+    | "available"
+    | "downloading"
+    | "ready"
+    | "error"
+    | "uncertain"
+  /** The release on offer, kept through download and staging. */
+  version: string | null
+  currentVersion: string
+  /** Whole-number download progress while downloading, when known. */
+  percent: number | null
+  /** The last check came from the person (menu or button), not the timer. */
+  manual: boolean
+  /** Which step failed when `kind` is "error". */
+  failed: "check" | "download" | null
+  /** Changes on every completed check so a renderer can show its result once. */
+  checkedAt: number | null
+  /** Increases with every change; a renderer keeps the newest it has seen. */
+  seq: number
+}
+
+export type DesktopUpdateMethod = "state" | "check" | "download" | "install"
+
+export interface DesktopUpdaterHandle {
+  check: () => Promise<void>
+  handle(
+    method: unknown,
+    sender: WebContents
+  ): Promise<DesktopUpdateSnapshot | null>
+}
 
 // This path runs only in packaged Apple-silicon macOS apps. Web, mobile,
 // development, and non-production desktop builds never initialize the updater.
@@ -20,7 +62,7 @@ export function installDesktopUpdater(options: {
   appOrigin: string
   signedBuild: boolean
   logError: (message: string, error?: unknown) => void
-}): { check: () => Promise<void> } | undefined {
+}): DesktopUpdaterHandle | undefined {
   if (
     !app.isPackaged ||
     !options.signedBuild ||
@@ -40,6 +82,43 @@ export function installDesktopUpdater(options: {
   let updater: MacUpdater | undefined
   let dialogOpen = false
   let declinedVersion: string | undefined
+  let percent: number | null = null
+  let manual = false
+  let failed: DesktopUpdateSnapshot["failed"] = null
+  let checkedAt: number | null = null
+  let seq = 0
+  let lastKind: DesktopUpdateSnapshot["kind"] = "idle"
+  // Renderers whose bundle draws the update button. Dropped when the page
+  // reloads (it may come back as an older bundle) or the contents go away.
+  const listeners = new Set<WebContents>()
+
+  const snapshot = (): DesktopUpdateSnapshot => {
+    const state = controller.state
+    return {
+      kind: state.kind,
+      version: state.kind === "current" ? null : (controller.version ?? null),
+      currentVersion: app.getVersion(),
+      percent: state.kind === "downloading" ? percent : null,
+      manual,
+      failed: state.kind === "error" ? failed : null,
+      checkedAt,
+      seq,
+    }
+  }
+  const broadcast = () => {
+    seq += 1
+    const value = snapshot()
+    for (const contents of listeners) {
+      if (contents.isDestroyed()) listeners.delete(contents)
+      else contents.send(UPDATE_STATE_CHANNEL, value)
+    }
+  }
+  const listening = () => {
+    for (const contents of listeners)
+      if (contents.isDestroyed()) listeners.delete(contents)
+    return listeners.size > 0
+  }
+
   const controller = new UpdateController(
     async () => {
       const response = await net.fetch(LATEST, {
@@ -80,6 +159,17 @@ export function installDesktopUpdater(options: {
         updater.on("error", (error) =>
           options.logError("Desktop updater error", error)
         )
+        updater.on("download-progress", (progress: { percent?: number }) => {
+          const next =
+            typeof progress?.percent === "number" &&
+            Number.isFinite(progress.percent)
+              ? Math.min(100, Math.max(0, Math.floor(progress.percent)))
+              : null
+          if (next === percent || controller.state.kind !== "downloading")
+            return
+          percent = next
+          broadcast()
+        })
       } else {
         updater.setFeedURL({
           provider: "generic",
@@ -125,10 +215,50 @@ export function installDesktopUpdater(options: {
         },
       }
     },
-    (error) => options.logError("Desktop update failed", error)
+    (error) => options.logError("Desktop update failed", error),
+    (state) => {
+      if (state.kind === "downloading") percent = null
+      // Which step failed follows from where it failed, whichever flow
+      // (button or dialog) started it.
+      if (state.kind === "error")
+        failed = lastKind === "downloading" ? "download" : "check"
+      lastKind = state.kind
+      broadcast()
+    }
   )
 
+  async function checkQuietly(isManual: boolean) {
+    if (
+      ["checking", "downloading", "ready", "uncertain"].includes(
+        controller.state.kind
+      )
+    ) {
+      // Nothing new to learn; still answer a manual check visibly.
+      if (isManual) {
+        manual = true
+        broadcast()
+      }
+      return
+    }
+    manual = isManual
+    await controller.check()
+    checkedAt = Date.now()
+    broadcast()
+  }
+
+  async function downloadQuietly() {
+    if (controller.state.kind === "error" && failed === "download") {
+      await checkQuietly(true)
+    }
+    if (controller.state.kind !== "available") return
+    await controller.download()
+  }
+
+  // The native dialogs remain for a renderer that cannot draw the button
+  // (an older cached bundle, or no window open).
   async function check(manual: boolean) {
+    // An open dialog owns the flow until it closes, even if a page
+    // subscribed meanwhile: a second check would change the state under it.
     if (dialogOpen) {
       if (
         manual &&
@@ -146,6 +276,7 @@ export function installDesktopUpdater(options: {
       }
       return
     }
+    if (listening()) return checkQuietly(manual)
     dialogOpen = true
     try {
       const state = await controller.check()
@@ -229,5 +360,48 @@ export function installDesktopUpdater(options: {
     )
   setTimeout(() => void run(false), 30_000).unref()
   setInterval(() => void run(false), CHECK_INTERVAL).unref()
-  return { check: () => run(true) }
+
+  return {
+    check: () => run(true),
+    async handle(method, sender) {
+      switch (method as DesktopUpdateMethod) {
+        case "state":
+          if (!listeners.has(sender)) {
+            listeners.add(sender)
+            const drop = () => listeners.delete(sender)
+            sender.once("destroyed", drop)
+            sender.once("did-start-loading", drop)
+          }
+          return snapshot()
+        case "check":
+          if (!dialogOpen) await checkQuietly(true).catch(logCheck)
+          return snapshot()
+        case "download":
+          if (!dialogOpen) await downloadQuietly().catch(logCheck)
+          return snapshot()
+        case "install":
+          // Only after the person chose Restart: the staged update installs
+          // as Ditto quits, then Squirrel reopens it.
+          try {
+            if (controller.state.kind === "ready" && updater) {
+              updater.quitAndInstall()
+            } else if (controller.state.kind === "uncertain") {
+              app.relaunch()
+              app.quit()
+            }
+          } catch (error) {
+            // The renderer says the restart did not start.
+            options.logError("Desktop update restart failed", error)
+            throw new Error("Restart failed")
+          }
+          return snapshot()
+        default:
+          return null
+      }
+    },
+  }
+
+  function logCheck(error: unknown) {
+    options.logError("Desktop update action failed", error)
+  }
 }

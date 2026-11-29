@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { getAPIBaseURL } from "@/firebaseConfig"
+import { DittoBackendError } from "@/types/errors"
 
 export const BrowserEgressSchema = z.object({
   mode: z.enum(["desktop", "cloud"]),
@@ -92,6 +93,22 @@ export async function activateBrowserTab(
     BrowserSessionSchema,
     { method: "POST" }
   )
+}
+
+/**
+ * The current tabs when a tab switch failed because that tab had closed (the
+ * backend answers 409 browser_tab_closed with the fresh list), else undefined.
+ */
+export function closedTabSwitchTabs(error: unknown): BrowserTab[] | undefined {
+  if (
+    !(error instanceof DittoBackendError) ||
+    error.status !== 409 ||
+    error.payload.code !== "browser_tab_closed"
+  ) {
+    return undefined
+  }
+  const parsed = z.array(BrowserTabSchema).safeParse(error.payload.params?.tabs)
+  return parsed.success ? parsed.data : []
 }
 
 export async function transferBrowserClipboard(

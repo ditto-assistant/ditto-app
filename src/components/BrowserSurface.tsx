@@ -24,6 +24,7 @@ import {
   type BrowserSessionScope,
   type BrowserTab,
   browserViewURL,
+  closedTabSwitchTabs,
   createBrowserSession,
   isDesktopBrowserSession,
   listBrowserTabs,
@@ -56,6 +57,10 @@ const WINDOW_SHADOW =
 export default function BrowserSurface() {
   const [liveViewFrame, setLiveViewFrame] = createSignal<HTMLIFrameElement>()
   let refreshingTabs = false
+  // A plain flag, not only the signal: a signal write is not visible to a
+  // read until the next flush, so a second click in the same tick (seen on
+  // prod as two activate requests in one millisecond) got past the guard.
+  let tabSwitchInFlight = false
   let disposed = false
   let sessionRequestSeq = 0
   let expiredReconnects = 0
@@ -217,7 +222,8 @@ export default function BrowserSurface() {
     (streamState() === "idle" || streamState() === "connecting")
 
   const switchToTab = async (tabID: string) => {
-    if (!tabID || switchingTab()) return
+    if (!tabID || tabSwitchInFlight) return
+    tabSwitchInFlight = true
     const seq = sessionRequestSeq
     setSwitchingTab(true)
     try {
@@ -241,9 +247,21 @@ export default function BrowserSurface() {
       setDisconnected(false)
       setConnectionError(false)
       setStreamState((prev) => (prev === "disconnected" ? "idle" : prev))
-    } catch {
-      if (!disposed && seq === sessionRequestSeq) setConnectionError(true)
+    } catch (error) {
+      if (disposed || seq !== sessionRequestSeq) return
+      const current = closedTabSwitchTabs(error)
+      if (current) {
+        // The tab closed after the last poll (an OAuth popup, say). The live
+        // view is fine: redraw the tab strip from the list the backend sent.
+        setTabs(current)
+        setKnownTabIDs(new Set(current.map((tab) => tab.id)))
+        const active = current.find((tab) => tab.active) ?? current[0]
+        setSelectedTabID(active?.id ?? "")
+        return
+      }
+      setConnectionError(true)
     } finally {
+      tabSwitchInFlight = false
       setSwitchingTab(false)
     }
   }
