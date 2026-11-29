@@ -690,6 +690,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   // Request text by task id, kept apart from the short visible list so a
   // task that scrolled out of it still shows its request on a later update.
   const delegatedTaskText = new Map<string, string>()
+  const warnedUnknownFrames = new Set<string>()
   let unqueuedHandOffs = 0
   const dismissDelegatedTaskToasts = () => {
     for (const id of openTaskToasts) toast.dismiss(id)
@@ -1109,6 +1110,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         device_id: getDeviceID(),
         app_version: APP_VERSION,
         platform: getPlatformString(),
+        client_caps: "delegated_task",
       })
       if (config.mode === "meeting") {
         wsParams.set("mode", "meeting")
@@ -1651,8 +1653,20 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         })
         break
 
-      default:
+      default: {
+        const frameType = typeof data.type === "string" ? data.type : "missing"
+        if (
+          !warnedUnknownFrames.has(frameType) &&
+          warnedUnknownFrames.size < 20
+        ) {
+          warnedUnknownFrames.add(frameType)
+          console.warn("[LiveMode] Ignored unknown server frame type", {
+            type: frameType,
+            appVersion: APP_VERSION,
+          })
+        }
         break
+      }
     }
   }
 
@@ -2183,6 +2197,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     setApprovalResolution(null)
     setDelegatedTasks([])
     delegatedTaskText.clear()
+    warnedUnknownFrames.clear()
     dismissDelegatedTaskToasts()
     sessionStartedAt = 0
     currentConnection = undefined
