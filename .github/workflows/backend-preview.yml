@@ -194,7 +194,6 @@ jobs:
             exit 1
           fi
       - name: Validate roster override
-        if: env.PREVIEW_ACTION == 'deploy'
         env:
           PR_BODY: ${{ env.BACKEND_PREVIEW_ACCOUNTS }}
         run: bun scripts/ci/check-preview-roster-override.ts

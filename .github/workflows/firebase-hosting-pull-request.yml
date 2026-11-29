@@ -385,7 +385,7 @@ jobs:
               { ...context.repo, issue_number: context.issue.number, per_page: 100 }
             );
             for (const comment of comments.filter(item =>
-              item.user?.id === 41898282 && item.body?.startsWith('Visit the preview URL for this PR')
+              [41898282, 109253809].includes(item.user?.id) && item.body?.startsWith('Visit the preview URL for this PR')
             )) {
               const body = comment.body.split(raw).join(canonical);
               if (body !== comment.body) {

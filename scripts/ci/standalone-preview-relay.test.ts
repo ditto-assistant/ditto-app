@@ -424,6 +424,8 @@ test("backend: a malformed override fails the preflight before provisioning", as
   for (const prBody of [
     malformed,
     '<!-- preview-accounts {"accounts": [ -->',
+    "free text that is not a block",
+    `<!-- preview-accounts ${"x".repeat(16400)} -->`,
   ]) {
     const result = spawnSync(
       "bun",
