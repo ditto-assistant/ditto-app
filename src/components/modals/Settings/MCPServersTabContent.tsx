@@ -24,6 +24,7 @@ import {
 import { createStore, reconcile } from "solid-js"
 import { toast } from "@/lib/toast"
 import { CreateMCPServerRequest, MCPServer } from "@/api/mcpServers"
+import { requestConnectorManager } from "@/components/apps/connectorManagerRequest"
 import { Button } from "@/components/ui/button"
 import ErrorState from "@/components/ui/ErrorState"
 import { Input } from "@/components/ui/input"
@@ -36,6 +37,7 @@ import {
 } from "@/components/shell/SettingsPrimitives"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { requestSettings } from "@/hooks/useHomeScreen"
 import { msg, T, useT } from "@/i18n"
 import {
   useCreateMCPServer,
@@ -48,6 +50,7 @@ import {
 } from "@/hooks/useMCPServers"
 import { track } from "@/lib/analytics"
 import { getAPIBaseURL } from "@/lib/apiBase"
+import { openURLForCurrentPlatform } from "@/lib/desktop"
 import { watchOAuthCompletion } from "@/lib/oauthCompletionWatch"
 import {
   openSignInPopup,
@@ -56,8 +59,7 @@ import {
   UnsafeAuthorizationURLError,
 } from "@/lib/oauthNavigation"
 import { clearMCPReconnect, pendingReconnect } from "@/lib/mcpReconnect"
-import { requestConnectorManager } from "@/components/apps/connectorManagerRequest"
-import { requestSettings } from "@/hooks/useHomeScreen"
+import { isDesktopApp } from "@/lib/platform"
 import { cn } from "@/lib/utils"
 import { hasErrorStatus } from "@/types/errors"
 
@@ -677,6 +679,7 @@ const ServerForm: Component<{
 const MCPServersTabContent: Component = () => {
   const t = useT()
   const auth = useAuth()
+  const desktop = isDesktopApp()
   const queryClient = useQueryClient()
   const serversQuery = useMCPServersList()
   // Silent: a partner's server is announced as its app, not as a server.
@@ -883,13 +886,26 @@ const MCPServersTabContent: Component = () => {
     })
   }
 
-  // Opens the server's OAuth authorization flow in a popup. Pass a pre-opened
-  // popup when the triggering user gesture already happened (popup blockers
-  // only allow window.open synchronously within a gesture).
+  // Web can start provider consent in a popup. Desktop sends the user to the
+  // matching server in Ditto web, where the provider can open in the browser.
   const connectOAuth = async (
     serverId: string,
     existingPopup?: Window | null
   ) => {
+    if (desktop) {
+      const url = new URL("/settings/mcp", window.location.origin)
+      url.searchParams.set("reconnect", serverId)
+      url.searchParams.set("apiBase", getAPIBaseURL())
+      try {
+        await openURLForCurrentPlatform(url.href)
+        watchOAuthServer(serverId)
+      } catch {
+        toast.error(t(msg("Couldn't open MCP sign-in in your browser")))
+      }
+      return
+    }
+
+    // Reuse a popup reserved during the user gesture if it was asynchronous.
     const popup =
       existingPopup === undefined ? openSignInPopup() : existingPopup
     // A handed-in window may have been opened without this.
@@ -972,7 +988,8 @@ const MCPServersTabContent: Component = () => {
   const handleCreateServer = async (request: CreateMCPServerRequest) => {
     const isOAuth = request.config.auth_type === "oauth"
     // Open the popup inside the submit gesture so it isn't blocked.
-    const popup = isOAuth ? (openSignInPopup() ?? undefined) : undefined
+    const popup =
+      isOAuth && !desktop ? (openSignInPopup() ?? undefined) : undefined
     try {
       track("mcp_servers", { action: "create" })
       const created = await createServerMutation.mutate(request)

@@ -55,6 +55,7 @@ import {
   resolveDesktopAppURL,
   shouldGrantDesktopPermissionCheck,
   shouldGrantDesktopPermissionRequest,
+  shouldHandOffMCPReconnectURL,
   withDesktopContentSecurityPolicy,
 } from "./security"
 import {
@@ -521,7 +522,7 @@ function recordExternalOpenForSmoke(url: string): boolean {
 }
 
 async function openExternalAllowlisted(url: string): Promise<boolean> {
-  if (!isAllowedExternalURL(url)) {
+  if (!isAllowedExternalURL(url) && !shouldHandOffMCPReconnectURL(url)) {
     logDesktopError("Blocked external URL", url)
     return false
   }

@@ -1,6 +1,7 @@
 import { createSignal } from "solid-js"
 import { onNotificationScopeReset } from "@/components/notifications/notificationList"
 import { requestSettings } from "@/hooks/useHomeScreen"
+import { isDesktopApp } from "@/lib/platform"
 import { openSignInPopup } from "@/lib/oauthNavigation"
 
 interface ReconnectRequest {
@@ -53,7 +54,7 @@ export function openMCPReconnect(href: string): boolean {
   clearMCPReconnect()
   currentRequest = {
     serverId,
-    popup: openSignInPopup(),
+    popup: isDesktopApp() ? null : openSignInPopup(),
   }
   setPendingReconnect(currentRequest)
   // Do not strand a blank window if settings cannot finish loading.

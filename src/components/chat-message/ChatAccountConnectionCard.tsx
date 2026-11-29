@@ -11,14 +11,18 @@ import AppIcon from "@/components/apps/AppIcon"
 import { TEAMSNAP_ICON_URL } from "@/components/apps/nativeAppBranding"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { Button } from "@/components/ui/button"
+import { getNotificationScopeRevision } from "@/components/notifications/notificationList"
 import { Check, Loader2, Plug } from "@/components/shell/AppIcons"
 import { startMCPServerOAuth } from "@/api/mcpServers"
 import { nativeAppConnectAccess } from "@/api/nativeApps"
+import { useAuth } from "@/hooks/useAuth"
 import { useMCPServersList } from "@/hooks/useMCPServers"
 import { useGoogleOAuth } from "@/hooks/useGoogleOAuth"
 import { useConnectNativeApp, useNativeApps } from "@/hooks/useNativeApps"
 import { msg, useT } from "@/i18n"
 import { getAPIBaseURL } from "@/lib/apiBase"
+import { openURLForCurrentPlatform } from "@/lib/desktop"
+import { isDesktopApp } from "@/lib/platform"
 import { normalizeConnectSlug } from "@/lib/composioConnectFlow"
 import { notifyError } from "@/lib/errors/notifyError"
 import { watchOAuthCompletion } from "@/lib/oauthCompletionWatch"
@@ -399,58 +403,98 @@ function McpServerSignInButton(props: {
   label: string
 }) {
   const t = useT()
+  const { user } = useAuth()
   const servers = useMCPServersList()
   const [busy, setBusy] = createSignal(false)
   const server = () =>
     queryData(servers)?.servers.find((each) => each.id === props.serverId)
   const connected = () => server()?.oauth_status === "connected"
   let stopWatch: (() => void) | undefined
-  onCleanup(() => stopWatch?.())
+  let mounted = true
+  onCleanup(() => {
+    mounted = false
+    stopWatch?.()
+  })
 
   const start = async () => {
     if (busy()) return
-    // Popup blockers allow a window only inside the click.
-    const popup = openSignInPopup() ?? undefined
+    const desktop = isDesktopApp()
+    const owner = user()?.uid
+    if (desktop && !owner) return
+    const serverId = props.serverId
+    const scope = getNotificationScopeRevision()
+    const current = () =>
+      mounted &&
+      props.serverId === serverId &&
+      user()?.uid === owner &&
+      getNotificationScopeRevision() === scope
+    // Web reserves a popup within the click. Desktop continues this exact
+    // server's sign-in in Ditto web, where arbitrary provider consent is allowed.
+    const popup = desktop ? undefined : (openSignInPopup() ?? undefined)
+    const watch = () => {
+      stopWatch?.()
+      stopWatch = watchOAuthCompletion({
+        refresh: () => {
+          if (current()) void servers.refetch()
+          else {
+            stopWatch?.()
+            stopWatch = undefined
+          }
+        },
+        isComplete: () => current() && connected(),
+        onComplete: () => {
+          stopWatch = undefined
+          if (current())
+            toast.success(t(msg("{{name}} connected"), { name: props.appName }))
+        },
+      })
+    }
     setBusy(true)
     try {
-      const result = await startMCPServerOAuth(props.serverId)
-      if (result.err || !result.ok) throw result.err ?? new Error("no URL")
-      const authorizationURL = requireSafeAuthorizationURL(
-        result.ok.authorization_url
-      )
-      if (popup && !popup.closed) {
-        popup.location.href = authorizationURL
-        stopWatch?.()
-        stopWatch = watchOAuthCompletion({
-          refresh: () => void servers.refetch(),
-          isComplete: connected,
-          onComplete: () => {
-            stopWatch = undefined
-            toast.success(t(msg("{{name}} connected"), { name: props.appName }))
-          },
-        })
+      if (desktop) {
+        const url = new URL("/settings/mcp", window.location.origin)
+        url.searchParams.set("reconnect", serverId)
+        url.searchParams.set("apiBase", getAPIBaseURL())
+        await openURLForCurrentPlatform(url.href)
+        if (current()) watch()
       } else {
-        window.location.assign(authorizationURL)
+        const result = await startMCPServerOAuth(serverId)
+        if (result.err || !result.ok) throw result.err ?? new Error("no URL")
+        if (!current()) {
+          popup?.close()
+          return
+        }
+        const authorizationURL = requireSafeAuthorizationURL(
+          result.ok.authorization_url
+        )
+        if (popup && !popup.closed) {
+          popup.location.href = authorizationURL
+          watch()
+        } else {
+          window.location.assign(authorizationURL)
+        }
       }
     } catch (error) {
       popup?.close()
-      // An unsafe sign-in URL is an expected refusal, not a failure to report.
-      if (error instanceof UnsafeAuthorizationURLError)
-        toast.error(
-          t(
-            msg(
-              "This server's sign-in page isn't a secure https address, so Ditto didn't open it."
+      if (current()) {
+        // An unsafe sign-in URL is an expected refusal, not a failure to report.
+        if (error instanceof UnsafeAuthorizationURLError)
+          toast.error(
+            t(
+              msg(
+                "This server's sign-in page isn't a secure https address, so Ditto didn't open it."
+              )
             )
           )
-        )
-      else
-        notifyError(error, t, {
-          operation: t(msg("Couldn't start the {{appName}} sign-in"), {
-            appName: props.appName,
-          }),
-        })
+        else
+          notifyError(error, t, {
+            operation: t(msg("Couldn't start the {{appName}} sign-in"), {
+              appName: props.appName,
+            }),
+          })
+      }
     } finally {
-      setBusy(false)
+      if (mounted) setBusy(false)
     }
   }
 
