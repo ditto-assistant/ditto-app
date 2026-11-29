@@ -137,10 +137,16 @@ try {
       await plus.tap()
       await recall.waitFor({ state: "visible" })
       await page.keyboard.press("Escape")
+      // Closing the picker hands focus back to the draft, and + opens over
+      // the draft without taking the keyboard, so Escape leaves the person
+      // typing where they were.
+      await recall.waitFor({ state: "hidden" })
       await page.waitForFunction(
         () =>
           document.activeElement ===
-          document.querySelector('[data-testid="composer-attach"]')
+          document.querySelector(
+            'textarea[data-testid="chat-composer-textarea"]'
+          )
       )
       await field.fill("First line\nSecond line\nThird line")
       await page.waitForFunction(
