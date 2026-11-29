@@ -158,13 +158,28 @@ export function signInToGoogleMessages(
       void checkCookies()
     })
 
+    window.webContents.on(
+      "did-fail-load",
+      (_event, errorCode, errorDescription, _url, isMainFrame) => {
+        // ERR_ABORTED (-3) happens on normal Google sign-in redirects; only
+        // permanent main-frame load failures should settle as failed.
+        if (
+          !isMainFrame ||
+          errorCode === -3 ||
+          errorDescription === "ERR_ABORTED"
+        )
+          return
+        finish({ ok: false, code: "failed" })
+      }
+    )
+
     timeoutTimer = setTimeout(
       () => finish({ ok: false, code: "timeout" }),
       SIGN_IN_TIMEOUT_MS
     )
 
     void window.loadURL(SIGN_IN_URL).catch(() => {
-      // A transient load interruption leaves the window usable; polling continues.
+      // did-fail-load handles permanent main-frame failures; polling continues on interruptions.
     })
     schedulePoll()
   })

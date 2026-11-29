@@ -1024,19 +1024,26 @@ export const ConnectForm: Component<{
     stopDevicePolling()
     setDeviceFailed(false)
     setDeviceNeedsRestart(false)
-    setChallenge(null)
     if (usesDesktopGoogleSignIn()) {
+      setChallenge(null)
       await startDesktopGoogleSignIn()
       return
     }
     if (activeMethod() !== "qr") return
     setSubmitting(true)
     try {
-      acceptStep(
-        await props.onConnect(props.connector.id, {
-          start: "1",
-        })
-      )
+      const step = await props.onConnect(props.connector.id, {
+        start: "1",
+      })
+      if (step.kind === "error") {
+        setDeviceFailed(true)
+        setDeviceNeedsRestart(true)
+        return
+      }
+      acceptStep(step)
+    } catch {
+      setDeviceFailed(true)
+      setDeviceNeedsRestart(true)
     } finally {
       setSubmitting(false)
     }

@@ -1055,9 +1055,10 @@ describe("ChatAppDialog connection flow", () => {
         needsAttention: false,
         comingSoon: false,
       }
-      const onConnect = vi
-        .fn()
-        .mockResolvedValue({ kind: "error", error: "bridge unavailable" })
+      const onConnect = vi.fn().mockResolvedValue({
+        kind: "error",
+        error: new Error("bridge unavailable"),
+      })
       const [openApp] = createSignal<ChatApp | null>(app)
       renderDialog(openApp, vi.fn(), onConnect)
 
@@ -1074,6 +1075,100 @@ describe("ChatAppDialog connection flow", () => {
       ).toBeNull()
     } finally {
       window.dittoDesktop = previousDesktop
+    }
+  })
+
+  it("keeps pairing failure feedback visible when a QR restart resolves with an error", async () => {
+    vi.useFakeTimers()
+    try {
+      const app: ChatApp = {
+        id: "googlemessages",
+        name: "Google Messages",
+        logoKey: "googlemessages",
+        description: "",
+        connector: {
+          id: "googlemessages",
+          name: "Google Messages",
+          authKind: "qr",
+          authMethods: ["qr", "cookies"],
+          logoKey: "googlemessages",
+          description: "",
+          enabled: true,
+          comingSoon: false,
+          officialApi: false,
+          setupSummary: "",
+          setupUrl: "",
+        },
+        bot: null,
+        botInstalls: 0,
+        connected: false,
+        needsAttention: false,
+        comingSoon: false,
+      }
+      const onConnect = vi
+        .fn()
+        .mockResolvedValueOnce({
+          kind: "challenge",
+          challenge: {
+            field: "poll",
+            kind: "qr",
+            prompt: "qr-payload-1",
+            state: "enc-qr-state",
+          },
+        })
+        .mockResolvedValueOnce({
+          kind: "error",
+          error: new Error("pairing expired"),
+        })
+        .mockResolvedValueOnce({
+          kind: "error",
+          error: new Error("bridge unavailable"),
+        })
+      const [openApp] = createSignal<ChatApp | null>(app)
+      renderDialog(openApp, vi.fn(), onConnect)
+
+      fireEvent.click(screen.getByRole("button", { name: "Connect" }))
+      await Promise.resolve()
+      await Promise.resolve()
+      flush()
+
+      await vi.advanceTimersByTimeAsync(1800)
+      flush()
+      expect(screen.getByText(/Pairing check failed/i)).toBeVisible()
+      const retryButton = screen.getByRole("button", { name: /Try again/i })
+      expect(retryButton).toBeVisible()
+
+      fireEvent.click(retryButton)
+      await Promise.resolve()
+      await Promise.resolve()
+      flush()
+
+      expect(onConnect).toHaveBeenLastCalledWith("googlemessages", {
+        start: "1",
+      })
+      expect(screen.getByText(/Pairing check failed/i)).toBeVisible()
+      const retryAgain = screen.getByRole("button", { name: /Try again/i })
+      expect(retryAgain).toBeVisible()
+
+      onConnect.mockResolvedValueOnce({
+        kind: "challenge",
+        challenge: {
+          field: "poll",
+          kind: "qr",
+          prompt: "qr-payload-2",
+          state: "enc-qr-state-2",
+        },
+      })
+      fireEvent.click(retryAgain)
+      await Promise.resolve()
+      await Promise.resolve()
+      flush()
+
+      expect(onConnect).toHaveBeenLastCalledWith("googlemessages", {
+        start: "1",
+      })
+    } finally {
+      vi.useRealTimers()
     }
   })
 })
