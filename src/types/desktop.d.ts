@@ -95,12 +95,84 @@ export interface DittoDesktopLocalWalletAPI {
   signChallenge(message: string): Promise<DittoDesktopLocalWalletResult<string>>
 }
 
+export type DittoDesktopGammaWalletCode =
+  | "unavailable"
+  | "missing"
+  | "refused"
+  | "unsupported"
+  | "cancelled"
+  | "offline"
+  | "failed"
+
+export type DittoDesktopGammaResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; code: DittoDesktopGammaWalletCode }
+
+export interface DittoDesktopGammaKeyStatus {
+  available: boolean
+  hasKey: boolean
+  address: string | null
+  cryptoType: "ed25519" | "sr25519" | null
+  /** "desktop": a key this app made; "btcli": a sealed copy of a btcli hotkey. */
+  source: "desktop" | "btcli" | null
+  btcli: { wallet: string; hotkey: string } | null
+}
+
+export interface DittoDesktopGammaServices {
+  netuid: number
+  /** The publisher (service) hotkey every request is bound to. */
+  publisher: string
+  inferenceBase: string
+  balanceUrl: string
+  defaultModel: string | null
+}
+
+export interface DittoDesktopGammaBalance {
+  hotkey: string
+  credited_usd: string
+  used_usd: string
+  remaining_usd: string
+}
+
+/**
+ * The no-sign-in gamma path (DITTO-2803, Gamma Integration Standard V1.3
+ * §4a). A payment hotkey kept in the main process, separate from the
+ * instant-start key; the renderer never sees a secret.
+ */
+export interface DittoDesktopGammaWalletAPI {
+  status(): Promise<DittoDesktopGammaResult<DittoDesktopGammaKeyStatus>>
+  /** The payment hotkey's SS58; creates a dedicated key on first use. */
+  address(): Promise<DittoDesktopGammaResult<string>>
+  services(): Promise<DittoDesktopGammaResult<DittoDesktopGammaServices>>
+  /** The public balance for the payment hotkey. */
+  balance(): Promise<DittoDesktopGammaResult<DittoDesktopGammaBalance>>
+  /** Native chooser + confirmation in main; seals a copy of the hotkey. */
+  importBtcliHotkey(): Promise<
+    DittoDesktopGammaResult<DittoDesktopGammaKeyStatus>
+  >
+  /** One btauth/1-signed request to an allowlisted Ditto Router route. */
+  request(request: {
+    method: string
+    url: string
+    body?: string
+    sessionId?: string
+  }): Promise<
+    DittoDesktopGammaResult<{
+      status: number
+      contentType: string
+      body: string
+    }>
+  >
+}
+
 /** Sign in with Bittensor (DITTO-2803). Shells before it do not publish this. */
 export interface DittoDesktopBittensorAPI {
   /** Whether a `btcli` executable is on PATH or in a usual install location. */
   btcliAvailable(): Promise<boolean>
   /** Shells before DITTO-3077 do not publish this. */
   localWallet?: DittoDesktopLocalWalletAPI
+  /** Shells before the V1.3 gamma path do not publish this. */
+  gammaWallet?: DittoDesktopGammaWalletAPI
 }
 
 export interface DittoDesktopAPI {

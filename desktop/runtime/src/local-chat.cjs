@@ -160,6 +160,7 @@ async function streamOpenAICompatible({
   onDelta,
   fetchImpl = fetch,
   extraHeaders = {},
+  paymentRequired = null,
 }) {
   const url = `${baseUrl.replace(/\/+$/, "")}/chat/completions`
   const headers = {
@@ -172,7 +173,7 @@ async function streamOpenAICompatible({
     method: "POST",
     headers,
     body: JSON.stringify({
-      model,
+      ...(model ? { model } : {}),
       messages,
       stream: true,
     }),
@@ -181,6 +182,7 @@ async function streamOpenAICompatible({
   if (!response.ok) {
     const status = response.status
     await response.body?.cancel?.().catch(() => {})
+    if (status === 402 && paymentRequired) throw paymentRequired()
     if (status === 401 || status === 403) {
       throw new Error("The selected provider rejected its API key (HTTP " + status + "). Switch engines or check your key.")
     }
@@ -327,12 +329,45 @@ async function streamAnthropicMessages({
   return full
 }
 
+// The renderer matches this code to show how to fund the hotkey.
+const GAMMA_INSUFFICIENT_BALANCE = "insufficient_balance"
+// Session ids the Router accepts in X-Ditto-Session-Id (inference memory.go).
+const ROUTER_SESSION_ID = /^[A-Za-z0-9._:@-]{1,128}$/
+
+function gammaInsufficientBalance() {
+  const error = new Error(
+    "This hotkey has no Ditto Router balance (HTTP 402). Spend gamma at Ditto's service hotkey, then try again."
+  )
+  error.code = GAMMA_INSUFFICIENT_BALANCE
+  return error
+}
+
+// Main's gammaWallet.ts errors carry a code; say what it means here.
+function gammaWalletFailure(error) {
+  if (error?.name !== "GammaWalletError") return error
+  const messages = {
+    unavailable:
+      "This computer cannot seal a payment hotkey. Use another engine.",
+    missing: "Create or choose a payment hotkey first.",
+    offline:
+      "Could not reach Ditto's gamma service document. Check your connection and retry.",
+    refused: "That Ditto Router request is not allowed.",
+  }
+  return new Error(
+    messages[error.code] || "The payment hotkey could not sign this request."
+  )
+}
+
 /**
  * Executes a single local-first chat turn using either:
  * - Local CLI (`cli:claude` / `cli:codex`),
  * - Environment API key (`env:<VAR>` read strictly in main process),
  * - Local Ollama (`ollama:<model>`), or
- * - Ditto Router `$1` free trial (`free-trial`, backed by silent #4394 wallet).
+ * - Ditto Router `$1` free trial (`free-trial`, backed by silent #4394 wallet), or
+ * - Ditto Router paid by a gamma-funded hotkey (`gamma`): btauth/1 signatures
+ *   from main's payment hotkey, no account or key (gammaWallet.ts). Memory for
+ *   this engine is the hotkey account's, built server-side from the
+ *   X-Ditto-Session-Id thread, so no local memory is recalled or written.
  *
  * Local memories are recalled from Turso (`ditto-harness`) before the turn and
  * persisted back into Turso + SQLite on completion.
@@ -343,7 +378,9 @@ class LocalChatController {
     env = process.env,
     fetchImpl = fetch,
     startCliProvider = startProvider,
+    gammaTransport = null,
   } = {}) {
+    this.gammaTransport = gammaTransport
     this.emit = emit
     this.env = env
     this.fetchImpl = fetchImpl
@@ -394,6 +431,10 @@ class LocalChatController {
       resolvedOllamaModel = engineId.slice(7).trim()
       if (!resolvedOllamaModel || resolvedOllamaModel.length > 128)
         throw new Error("Choose an Ollama model.")
+    } else if (engineId === "gamma") {
+      if (!this.gammaTransport) {
+        throw new Error("Ditto Router (gamma) is not available in this build.")
+      }
     } else if (engineId === "free-trial") {
       if (
         !trialSession ||
@@ -464,7 +505,10 @@ class LocalChatController {
         .all(sid, MAX_HISTORY_TURNS * 2)
         .reverse()
 
-      memoryLines = await recallLocalMemories(store, harness, prompt)
+      memoryLines =
+        engineId === "gamma"
+          ? []
+          : await recallLocalMemories(store, harness, prompt)
       if (record.cancelled) {
         this.emit({
           scope: "local-chat",
@@ -579,6 +623,31 @@ class LocalChatController {
           onDelta: emitDelta,
           fetchImpl: this.fetchImpl,
         })
+      } else if (engineId === "gamma") {
+        const transport = this.gammaTransport
+        const routerSession = `ditto-desktop-${sid}`
+        try {
+          const target = await transport.chatTarget()
+          finalText = await streamOpenAICompatible({
+            baseUrl: target.baseUrl,
+            apiKey: "",
+            model: target.model,
+            messages: [
+              { role: "system", content: systemPrompt },
+              ...prior.map((m) => ({ role: m.role, content: m.content })),
+            ],
+            signal: controller.signal,
+            onDelta: emitDelta,
+            // Signs each attempt with a fresh nonce in main; no key leaves it.
+            fetchImpl: (url, init) => transport.signedFetch(url, init),
+            extraHeaders: ROUTER_SESSION_ID.test(routerSession)
+              ? { "X-Ditto-Session-Id": routerSession }
+              : {},
+            paymentRequired: gammaInsufficientBalance,
+          })
+        } catch (error) {
+          throw gammaWalletFailure(error)
+        }
       } else if (engineId === "free-trial") {
         finalText = await streamOpenAICompatible({
           baseUrl: trialSession.baseUrl,
@@ -622,11 +691,13 @@ class LocalChatController {
         content: assistantContent,
         engineId,
       })
-      await persistLocalMemory(harness, {
-        sessionId: sid,
-        prompt: prompt.trim(),
-        response: assistantContent,
-      })
+      if (engineId !== "gamma") {
+        await persistLocalMemory(harness, {
+          sessionId: sid,
+          prompt: prompt.trim(),
+          response: assistantContent,
+        })
+      }
       this.emit({
         scope: "local-chat",
         accountKey: acct,
@@ -681,6 +752,9 @@ class LocalChatController {
         runId,
         sessionId: sid,
         message,
+        ...(error?.code === GAMMA_INSUFFICIENT_BALANCE
+          ? { code: GAMMA_INSUFFICIENT_BALANCE }
+          : {}),
       })
       throw error
     } finally {

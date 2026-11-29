@@ -57,6 +57,19 @@ interface CapabilityRuntime {
 }
 
 interface Registration {
+  /** The no-sign-in gamma engine's signer (gammaWallet.ts). */
+  gamma?: {
+    chatTarget(): Promise<{ baseUrl: string; model: string }>
+    signedFetch(
+      url: string,
+      init?: {
+        method?: string
+        body?: string | Uint8Array | null
+        headers?: Record<string, string>
+        signal?: AbortSignal
+      }
+    ): Promise<Response>
+  }
   trustedSender(event: IpcMainInvokeEvent): boolean
   isAppContents(contents: WebContents): boolean
   logError(message: string, error?: unknown): void
@@ -126,6 +139,7 @@ export function registerDesktopCapabilities(options: Registration): void {
               "../../desktop/runtime/native/bin/ditto-harness.node"
             ),
         emit,
+        gammaTransport: options.gamma ?? null,
         externalBusy: options.busy,
         getChannelRuntime: options.getChannelRuntime,
         approveChannelAction: options.approveChannelAction,

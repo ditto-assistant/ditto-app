@@ -160,6 +160,7 @@ class CapabilityRuntime {
     getChannelRuntime = () => null,
     approveChannelAction,
     externalBusy = () => false,
+    gammaTransport = null,
     resolveBinary = binaryFor,
     writeCommand = (file, text) => fsp.writeFile(file, text, { mode: 0o700 }),
   }) {
@@ -200,6 +201,7 @@ class CapabilityRuntime {
         onStatus: (status) => this.emit({ scope: "engines", ...status }),
       })
     this.localChat = new LocalChatController({
+      gammaTransport,
       emit: (event) => {
         if (event.accountKey && event.accountKey !== this.active?.key) return
         const { accountKey: _acct, ...publicEvent } = event

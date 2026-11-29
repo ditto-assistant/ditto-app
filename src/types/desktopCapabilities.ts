@@ -65,7 +65,7 @@ export interface DesktopOmniSynthStatus {
 
 export interface DesktopLocalEngine {
   id: string
-  kind: "cli" | "env-key" | "ollama" | "free-trial"
+  kind: "cli" | "env-key" | "ollama" | "free-trial" | "gamma"
   provider: string
   envVar?: string
   model?: string
@@ -138,6 +138,8 @@ export type DesktopCapabilityEvent =
       text?: string
       message?: DesktopLocalChatMessage | string
       recalledCount?: number
+      /** "insufficient_balance": the gamma engine's hotkey got HTTP 402. */
+      code?: string
     }
   | {
       scope: "pi"

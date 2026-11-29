@@ -13,6 +13,8 @@ const files = {
   smoke: "scripts/tests/desktop-smoke.mjs",
   builtMain: "dist-electron/main/main.js",
   builtPreload: "dist-electron/preload/preload.cjs",
+  gammaWallet: "desktop/gammaWallet.ts",
+  gammaWalletPreload: "desktop/preloadGammaWallet.ts",
   preload: "desktop/preload.ts",
   security: "desktop/security.ts",
   securityTest: "desktop/security.test.ts",
@@ -618,6 +620,41 @@ requireIncludes(
   'process.env.DITTO_DESKTOP_ENABLE_SMOKE_HOOKS === "true"',
   "smoke-only window-state persistence hook must be disabled in production launches"
 )
+
+// The no-sign-in gamma path (DITTO-2803): btauth/1 keys stay in main, the
+// renderer reaches only named operations, and signing is allowlisted.
+requireIncludes(
+  "gammaWallet",
+  "options.trustedSender(event)",
+  "gamma payment hotkey IPC answers only the desktop app's own page"
+)
+requireIncludes(
+  "gammaWallet",
+  "isAllowedGammaRequest(services, method, url)",
+  "btauth/1 signatures are issued only for allowlisted Ditto Router routes"
+)
+requireIncludes(
+  "gammaWallet",
+  'redirect: "error"',
+  "signed requests never follow a redirect to another target"
+)
+requireNotMatches(
+  "gammaWallet",
+  /\/api\/v5\/auth\//,
+  "the gamma path never calls Ditto account auth"
+)
+requireNotMatches(
+  "gammaWalletPreload",
+  /from "\.\/gammaWallet"|safeStorage|from "node:/,
+  "the gamma preload must not import main-process code or secrets"
+)
+for (const key of ["builtPreload"]) {
+  requireNotMatches(
+    key,
+    /safeStorage|decryptString|sr25519Sign/,
+    "no key material or signing code ships in the renderer preload"
+  )
+}
 
 for (const key of ["preload", "builtPreload"]) {
   requireNotMatches(

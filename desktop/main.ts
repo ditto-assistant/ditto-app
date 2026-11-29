@@ -19,6 +19,8 @@ import { registerEdgeNode } from "./edgeNode"
 import { registerEgressTunnel } from "./egressTunnel"
 import { btcliAvailable } from "./btcli"
 import { registerLocalWallet } from "./localWallet"
+import { registerGammaWallet } from "./gammaWallet"
+import { resolveDesktopApiBase } from "./identity/apiBase"
 import {
   type BrowserSignInHandle,
   type DittoAuthSignInHandle,
@@ -286,7 +288,22 @@ const legacyImport = installLegacyImport({
   logError: logDesktopError,
 })
 
+// The no-sign-in gamma path (DITTO-2803, Gamma Integration Standard V1.3
+// §4a): a payment hotkey on this computer, separate from the instant-start
+// key, signs btauth/1 requests to allowlisted Ditto Router routes only.
+const gammaTransport = registerGammaWallet({
+  trustedSender,
+  isQuitting: () => quitting,
+  logError: logDesktopError,
+  apiBase: resolveDesktopApiBase(
+    process.env.DITTO_DESKTOP_API_BASE,
+    areSmokeHooksEnabled()
+  ),
+  allowLoopback: areSmokeHooksEnabled(),
+})
+
 registerDesktopCapabilities({
+  gamma: gammaTransport,
   trustedSender,
   isAppContents: (contents) => desktopAppWebContents.has(contents),
   logError: logDesktopError,
