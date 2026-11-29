@@ -26,6 +26,7 @@ import {
 } from "@/components/shell/AppIcons"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { useRecordSetupAgents } from "@/components/onboarding/useRecordSetupAgents"
+import { useCardOutcome } from "@/components/chat-message/cardOutcome"
 import { Button } from "@/components/ui/button"
 import {
   isAgentRosterUnavailable,
@@ -118,6 +119,14 @@ export function AgentRosterCard(props: {
   // An answer on any team, during setup, is setup's agents answer.
   const recordSetupAgents = useRecordSetupAgents()
   const { user } = useAuth()
+  // Agents added here are made through the roster endpoint, which tells the
+  // chat nothing, so the card tells Ditto once the adds settle and Ditto
+  // acknowledges the team and carries on (FB-1). The backend names the agents
+  // from the roster itself; the onboarding roster, drawn outside a chat,
+  // reports nothing.
+  const reportOutcome = useCardOutcome({ repeatable: true })
+  const reportAdded = (id: string): void =>
+    reportOutcome("applied", undefined, { rosterId: id })
 
   const state = () => queryData(roster)
   // The roster's newest text: the server's, unless a later update result or
@@ -158,13 +167,14 @@ export function AgentRosterCard(props: {
     (card()?.agents ?? []).filter((a) => statusOf(a) === "added").length
   const runningAll = () => !!runs[rosterId()]
 
-  const addAgent = async (agent: AgentRosterAgent): Promise<void> => {
+  /** Adds one agent; true once it exists. A lone add tells Ditto itself. */
+  const addAgent = async (agent: AgentRosterAgent): Promise<boolean> => {
     const id = rosterId()
     const key = rowKey(id, agent.id)
-    if (inFlight.has(key)) return
+    if (inFlight.has(key)) return false
     if (statusOf(agent) !== "available") {
       setRow(key, undefined)
-      return
+      return false
     }
     inFlight.add(key)
     setRow(key, { pending: true })
@@ -173,11 +183,14 @@ export function AgentRosterCard(props: {
       await add.mutate({ rosterId: id, agent })
       setRow(key, undefined)
       recordSetupAgents("added", uid)
+      if (!creatingAll.has(id)) reportAdded(id)
+      return true
     } catch (error) {
       const message = toUserFacingError(error, t, {
         operation: t(msg("Couldn't add {{name}}"), { name: agent.name }),
       }).message
       setRow(key, { error: message })
+      return false
     } finally {
       inFlight.delete(key)
     }
@@ -200,10 +213,13 @@ export function AgentRosterCard(props: {
       const key = rowKey(id, agent.id)
       if (!inFlight.has(key)) setRow(key, { queued: true })
     }
+    // Ditto hears once, after the whole run, about every agent it made.
+    let added = false
     try {
-      for (const agent of queue) await addAgent(agent)
+      for (const agent of queue) if (await addAgent(agent)) added = true
     } finally {
       creatingAll.delete(id)
+      if (added) reportAdded(id)
       setRuns((draft) => {
         delete draft[id]
       })
