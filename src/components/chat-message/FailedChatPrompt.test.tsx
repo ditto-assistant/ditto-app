@@ -211,6 +211,23 @@ describe("FailedChatPrompt", () => {
     expect(settingsNav.requestSettings).toHaveBeenCalledWith("usage")
   })
 
+  it("keeps a spend-limit failure retryable when the row omits retryable", () => {
+    const { retryable: _omitted, ...rest } = failedMessage()
+    render(() => (
+      <FailedChatPrompt
+        message={{ ...rest, code: "resource_spend_limit_reached" }}
+        retryAvailable
+        onRetry={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    ))
+
+    expect(
+      screen.getByRole("button", { name: "Retry failed message" })
+    ).toBeEnabled()
+    expect(screen.queryByText("Retry unavailable")).not.toBeInTheDocument()
+  })
+
   it("respects retryable=false on provider_insufficient_credits failures", () => {
     render(() => (
       <FailedChatPrompt
