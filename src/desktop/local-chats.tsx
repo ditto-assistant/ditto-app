@@ -808,7 +808,11 @@ export function LocalChatRows(props: {
       return `${connectedAccounts().length} accounts connected`
     }
     const single = connectedAccounts()[0]?.user ?? state()?.status?.user
-    if (service() === "discord" && multiAccountFlag()) {
+    if (
+      service() === "discord" &&
+      multiAccountFlag() &&
+      connectedAccounts().length === 1
+    ) {
       return single?.displayName
         ? `${single.displayName} · 1 account`
         : "1 account connected"
@@ -964,7 +968,7 @@ function LocalChatSurfaceInner(props: {
 }) {
   const ConnectorChatSurface = props.surface
   const selection = () => localSelection() ?? { service: "discord" as const }
-  const service = () => selection().service
+  const service = createMemo(() => selection().service)
   const state = () => channels()[service()]
   const surfaces = useSurfaceCoordinator()
   const multiAccountFlag = useMultiAccountChatEnabled()
@@ -1202,14 +1206,19 @@ function LocalChatSurfaceInner(props: {
       hasConv: Boolean(selection().conversation),
     }),
     (next) => {
-      if (!next.req || next.req.service !== next.svc || next.hasConv) return
+      if (!next.req) return
+      if (next.req.service !== next.svc || next.hasConv) {
+        clearPendingAddAccountRequest(next.req.seq)
+        return
+      }
       if (!next.flag || !next.connected) {
         clearPendingAddAccountRequest(next.req.seq)
         return
       }
       if (next.runtime === "checking" || next.runtime === "disabled") return
+      if (next.runtime === "ready" && next.isBusy) return
       clearPendingAddAccountRequest(next.req.seq)
-      if (next.runtime === "ready" && !next.isBusy) {
+      if (next.runtime === "ready") {
         untrack(() => {
           void connect(true)
         })
