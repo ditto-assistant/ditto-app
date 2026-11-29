@@ -374,7 +374,7 @@ export default async function authMiddleware(
       return render(checkedPage)
     }
     if (url.pathname === "/auth/login") {
-      const page = await loadAuthPage(context, target)
+      const page = await loadAuthPage(context, target, undefined, appReturn)
       page.path = "/login"
       page.error = publicError(
         msg("Enable JavaScript to sign in, then try again.")

@@ -228,6 +228,7 @@ export default function Login(props: { page: AuthPageData }) {
           <Input
             type="email"
             autocomplete="email"
+            aria-label={t(msg("Email address"))}
             maxlength={320}
             placeholder="you@example.com"
             data-auth-email-link-input
@@ -346,6 +347,7 @@ export default function Login(props: { page: AuthPageData }) {
           <Input
             type="email"
             autocomplete="email"
+            aria-label={t(msg("Email address"))}
             maxlength={320}
             placeholder="you@example.com"
             data-auth-reset-email

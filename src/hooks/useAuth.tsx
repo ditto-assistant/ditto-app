@@ -438,10 +438,17 @@ export const AuthProvider = (props: AuthProviderProps) => {
       }
     }
     // Only a browser that never chose a slot adopts a shared account — unless
-    // this tab explicitly returned from an auth.heyditto.ai portal sign-in.
-    // Keep the marker intact when shared-session hydration failed to yield a
-    // session so a subsequent reload can still complete adoption.
-    const portalReturn = isAuthPortalReturnPending()
+    // this tab explicitly returned from an auth.heyditto.ai portal sign-in to a
+    // non-login app destination. Returning to /login or /signup (e.g. pressing
+    // Back without signing in) clears the return marker so a stale account is
+    // never silently adopted.
+    const onAuthRoute =
+      typeof window !== "undefined" &&
+      (window.location.pathname === "/login" ||
+        window.location.pathname === "/signup")
+    const portalReturn = onAuthRoute
+      ? (consumeAuthPortalReturnPending(), false)
+      : isAuthPortalReturnPending()
     const targetSessionID =
       (shared.userID
         ? listAccountSessions().find((entry) => entry.uid === shared.userID)?.id

@@ -662,9 +662,13 @@ const LoginForm = (props: LoginFormProps) => {
       if (!authOrigin) return
       portalRedirectChecked = true
       void fetchAuthPortalRedirectEnabled().then((enabled) => {
+        if (!enabled) {
+          portalRedirectChecked = false
+          return
+        }
         if (
-          !enabled ||
           (authLoading?.() ?? false) ||
+          isAuthBusy() ||
           canAccessAuthenticatedRoutes(authUser())
         ) {
           return

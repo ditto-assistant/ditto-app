@@ -1680,16 +1680,8 @@ function ReviewStep(props: {
         </span>
         <Input
           id={emailId}
-          type={
-            confirmTargetForMergeAccount(props.preview.account).includes("@")
-              ? "email"
-              : "text"
-          }
-          inputmode={
-            confirmTargetForMergeAccount(props.preview.account).includes("@")
-              ? "email"
-              : "text"
-          }
+          type={props.preview.account.email?.trim() ? "email" : "text"}
+          inputmode={props.preview.account.email?.trim() ? "email" : "text"}
           autocomplete="off"
           autocapitalize="off"
           spellcheck={false}

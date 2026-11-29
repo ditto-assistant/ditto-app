@@ -380,30 +380,36 @@ async function reauthenticateBittensorWallet(user: User): Promise<void> {
 
   const localWallet = desktopLocalWallet()
   if (localWallet) {
-    const status = await localWallet.status().catch(() => null)
-    if (status?.available && status.hasWallet) {
-      const address = await localWallet.address()
-      assertStillActive()
-      if (
-        address.ok &&
-        (identities.length === 0 ||
-          identities.some((id) => sameWalletKey(id.address, address.value)))
-      ) {
-        const challenge = await createBittensorChallenge({
-          address: address.value,
-          cryptoType: "ed25519",
-          purpose: "sign-in",
-        })
+    try {
+      const status = await localWallet.status().catch(() => null)
+      if (status?.available && status.hasWallet) {
+        const address = await localWallet.address()
         assertStillActive()
-        const signature = await localWallet.signChallenge(challenge.message)
-        assertStillActive()
-        if (signature.ok) {
-          verified = await verifyBittensorChallenge({
-            challengeId: challenge.challengeId,
-            signature: signature.value,
+        if (
+          address.ok &&
+          (identities.length === 0 ||
+            identities.some((id) => sameWalletKey(id.address, address.value)))
+        ) {
+          const challenge = await createBittensorChallenge({
+            address: address.value,
+            cryptoType: "ed25519",
+            purpose: "sign-in",
           })
+          assertStillActive()
+          const signature = await localWallet.signChallenge(challenge.message)
+          assertStillActive()
+          if (signature.ok) {
+            verified = await verifyBittensorChallenge({
+              challengeId: challenge.challengeId,
+              signature: signature.value,
+            })
+          }
         }
       }
+    } catch (error) {
+      if (error instanceof ActiveAccountChangedError) throw error
+      assertStillActive()
+      verified = null
     }
   }
 
@@ -438,7 +444,10 @@ async function reauthenticateBittensorWallet(user: User): Promise<void> {
 
   assertStillActive()
   if (!verified?.customToken) {
-    throw new ReauthUnavailableError()
+    throw Object.assign(
+      new Error("Bittensor wallet verification returned no session"),
+      { code: "auth/invalid-credential" }
+    )
   }
   if (verified.userID !== user.uid) {
     throw Object.assign(

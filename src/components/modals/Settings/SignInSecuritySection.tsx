@@ -174,6 +174,7 @@ export const SignInSecuritySection: Component<{
   const resolveLinkReauth = (): Promise<ReauthInput> => {
     const summary = providers()
     if (summary.hasPassword) {
+      setShowCurrent(false)
       setReauthPassword("")
       return new Promise<ReauthInput>((resolve, reject) => {
         setPendingReauth({ kind: "password", resolve, reject })
@@ -188,6 +189,7 @@ export const SignInSecuritySection: Component<{
     if (pending.kind === "password") {
       const password = reauthPassword()
       if (!password) return
+      setShowCurrent(false)
       setReauthPassword("")
       setPendingReauth(null)
       pending.resolve({ kind: "password", password })
@@ -204,6 +206,7 @@ export const SignInSecuritySection: Component<{
   const cancelReauth = () => {
     const pending = pendingReauth()
     if (!pending) return
+    setShowCurrent(false)
     setReauthPassword("")
     setPendingReauth(null)
     pending.reject(new ReauthCancelledError())

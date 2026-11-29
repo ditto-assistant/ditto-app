@@ -96,18 +96,28 @@ function extractConflictEmail(error: unknown): string {
 async function linkPendingConflictIfAny(user: User): Promise<void> {
   if (!pendingConflict) return
   const conflict = pendingConflict
+  // Clear before deciding so a mismatched attempt still reports the error once
+  // without permanently wedging a subsequent unrelated sign-in.
   pendingConflict = null
-  if (!conflict.email || !user.email) {
-    return
-  }
-  if (!isSameEmail(user.email, conflict.email)) {
-    return
+  if (
+    !conflict.email ||
+    !user.email ||
+    !isSameEmail(user.email, conflict.email)
+  ) {
+    throw Object.assign(
+      new Error("Sign-in email does not match pending link"),
+      {
+        code: "auth/conflict-email-mismatch",
+      }
+    )
   }
   try {
     await linkWithCredential(user, conflict.credential)
   } catch (error) {
     const code = firebaseErrorCode(error)
-    if (code !== "auth/provider-already-linked") throw error
+    if (code !== "auth/provider-already-linked") {
+      console.warn("[auth] best-effort pending credential link failed", code)
+    }
   }
 }
 
@@ -142,13 +152,14 @@ const SESSION_MIRROR_TIMEOUT_MS = 4_000
 
 function mirrorSessionToAPI(token: string, apiURL: string): Promise<void> {
   if (!apiURL) return Promise.resolve()
-  let origin: string
-  try {
-    origin = validAPIOrigin(apiURL)
-  } catch {
-    return Promise.resolve()
-  }
+  const origin = validAPIOrigin(apiURL)
   if (origin === window.location.origin) return Promise.resolve()
+  // Production shares a `.heyditto.ai` cookie set by `/auth/session`, so
+  // mirroring is redundant there. Preview/staging lanes use host-only cookies,
+  // where a failed mirror would redirect the user with no API session.
+  const sharesProdDomain =
+    window.location.hostname === "auth.heyditto.ai" &&
+    new URL(origin).hostname === "api.heyditto.ai"
   const controller =
     typeof AbortController !== "undefined" ? new AbortController() : null
   const timer = controller
@@ -164,8 +175,14 @@ function mirrorSessionToAPI(token: string, apiURL: string): Promise<void> {
     cache: "no-store",
     ...(controller ? { signal: controller.signal } : {}),
   })
-    .then(() => undefined)
-    .catch(() => undefined)
+    .then((response) => {
+      if (!response.ok && !sharesProdDomain) {
+        throw new Error(`Session mirror failed (${response.status})`)
+      }
+    })
+    .catch((err) => {
+      if (!sharesProdDomain) throw err
+    })
     .finally(() => {
       if (timer !== null) clearTimeout(timer)
     })
