@@ -240,6 +240,24 @@ describe("toUserFacingError", () => {
     expect(ue.reportable).toBe(false)
   })
 
+  it("points a reached spending limit at Usage settings, not add credits", () => {
+    const ue = toUserFacingError({
+      type: "error",
+      code: "resource_spend_limit_reached",
+      status: 402,
+      action: "update_settings",
+      retryable: true,
+      ref: "ref-cap",
+      message: RAW,
+    })
+    expect(ue.title).toBe("Monthly spending limit reached")
+    expect(ue.message).toContain("raise it in Usage settings")
+    expect(ue.message).not.toMatch(/out of credits|add credits/i)
+    expect(ue.action).toBe("update_settings")
+    expect(ue.reportable).toBe(false)
+    expect(ue.referenceId).toBe("ref-cap")
+  })
+
   it("tells a held wallet to wait and an empty one to add credits", () => {
     const reserved = toUserFacingError({
       type: "error",
