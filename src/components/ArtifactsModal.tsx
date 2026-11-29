@@ -9938,16 +9938,24 @@ ${instruction}`
       ] as const,
     ([selectedID, artifact, graphReady, graphKgID], previous) => {
       const selectionChanged = previous?.[0] !== selectedID
+      const artifactChanged = previous?.[1] !== artifact
       const jobID = selectedDocxTaskID(selectedID, artifact)
+      const currentJobID = untrack(artifactAssistantDocxJobId)
+      const nextJobID =
+        selectionChanged || (artifactChanged && !currentJobID)
+          ? jobID
+          : currentJobID
 
       // A job is the durable conversation for exactly one Word document.
       // Clear the previous document's task immediately while the next
-      // artifact hydrates, then bind only the task carried by that artifact.
-      // Otherwise a fast A -> B switch leaves A's job in this signal and B's
-      // first edit is proposed as another turn in A's history.
-      setArtifactAssistantDocxJobId(jobID)
+      // artifact hydrates, bind the task carried by that artifact on initial
+      // hydration, and avoid overwriting an in-flight proposal job ID when
+      // graph readiness or kgID updates for the same selection.
+      if (nextJobID !== currentJobID) {
+        setArtifactAssistantDocxJobId(nextJobID)
+      }
       setArtifactAssistantDocxJobKgID(
-        jobID && artifact && graphReady ? graphKgID : undefined
+        nextJobID && artifact && graphReady ? graphKgID : undefined
       )
 
       if (selectionChanged) {
