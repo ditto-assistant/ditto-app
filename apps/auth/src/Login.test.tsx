@@ -128,6 +128,55 @@ describe("auth.heyditto.ai Login", () => {
       vi.unstubAllGlobals()
     }
   })
+
+  it("retries the status probe after a transient failure when another wallet notification arrives", async () => {
+    let rejectFirst: ((error: unknown) => void) | undefined
+    const firstFetch = new Promise<Response>((_, reject) => {
+      rejectFirst = reject
+    })
+    const fetchMock = vi
+      .fn()
+      .mockReturnValueOnce(firstFetch)
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ enabled: true }), {
+          headers: { "Content-Type": "application/json" },
+        })
+      )
+    vi.stubGlobal("fetch", fetchMock)
+    window.injectedWeb3 = {
+      taostats: { enable: vi.fn(), version: "1.0.0" },
+    } as unknown as NonNullable<Window["injectedWeb3"]>
+    try {
+      const { container } = render(() => <Login page={makePage()} />)
+      const form = container.querySelector<HTMLFormElement>(
+        "form[data-auth-login]"
+      )!
+      const taoButton = container.querySelector<HTMLButtonElement>(
+        "button[data-auth-bittensor]"
+      )!
+      const stop = wireAuthLoginForm(form)
+
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      rejectFirst?.(new TypeError("offline"))
+      await firstFetch.catch(() => undefined)
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(taoButton.hidden).toBe(true)
+
+      window.injectedWeb3 = {
+        taostats: { enable: vi.fn(), version: "1.0.0" },
+        talisman: { enable: vi.fn(), version: "1.0.0" },
+      } as unknown as NonNullable<Window["injectedWeb3"]>
+      window.dispatchEvent(new Event("load"))
+
+      await waitFor(() => expect(taoButton.hidden).toBe(false))
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+      stop()
+    } finally {
+      delete window.injectedWeb3
+      vi.unstubAllGlobals()
+    }
+  })
 })
 
 describe("auth.heyditto.ai AccountChooser", () => {

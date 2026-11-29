@@ -257,4 +257,55 @@ describe("bittensorWallet", () => {
     expect(taostats.enable).toHaveBeenCalledWith("Ditto")
     expect(talisman.enable).not.toHaveBeenCalled()
   })
+
+  it("watches for wallets injected after the initial delay window and stops on cleanup", async () => {
+    vi.useFakeTimers()
+    try {
+      const seen: string[][] = []
+      const stop = watchInjectedWallets(
+        (wallets) => seen.push(wallets.map((w) => w.source)),
+        { delaysMs: [50], pollIntervalMs: 500 }
+      )
+      await vi.advanceTimersByTimeAsync(100)
+      expect(seen).toEqual([[]])
+
+      install({ taostats: extension([{ address: ALICE }]) })
+      await vi.advanceTimersByTimeAsync(500)
+      expect(seen).toEqual([[], ["taostats"]])
+
+      stop()
+      install({
+        taostats: extension([{ address: ALICE }]),
+        talisman: extension([{ address: BOB }]),
+      })
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(seen).toEqual([[], ["taostats"]])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("distinguishes user rejection from extension runtime errors in connectWalletSource", async () => {
+    install({
+      taostats: extension([{ address: ALICE }], { reject: true }),
+    })
+    await expect(connectWalletSource("taostats")).rejects.toMatchObject({
+      kind: "rejected",
+      code: "bittensor_wallet_rejected",
+    })
+
+    resetWalletConnections()
+    window.injectedWeb3 = {
+      taostats: {
+        enable: vi.fn(async () => {
+          throw new TypeError("extension port disconnected")
+        }),
+        version: "1",
+      },
+    } as unknown as NonNullable<Window["injectedWeb3"]>
+    await expect(connectWalletSource("taostats")).rejects.toMatchObject({
+      kind: "connect_failed",
+      code: "bittensor_wallet_connect_failed",
+    })
+  })
 })

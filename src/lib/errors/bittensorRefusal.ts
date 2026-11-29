@@ -52,6 +52,17 @@ export function bittensorRefusal(
         "retry",
         true
       )
+    case "bittensor_wallet_connect_failed":
+      return verdict(
+        t(msg("Couldn't connect to your wallet")),
+        t(
+          msg(
+            "Your wallet extension didn't respond. Unlock it or reload this page, then try again."
+          )
+        ),
+        "retry",
+        true
+      )
     case "bittensor_wallet_unsupported":
     case "bittensor_wallet_bad_signature":
       return verdict(

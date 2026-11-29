@@ -86,6 +86,7 @@ export function useBittensorSignInAvailable(): Accessor<boolean> {
   if (surface && desktop) {
     probe()
   } else if (surface) {
+    // Solid 2 createEffect(compute, effect): compute tracks wallets, effect runs probe.
     createEffect(
       () => wallets().length > 0,
       (hasWallet) => {

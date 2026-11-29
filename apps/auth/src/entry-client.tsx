@@ -25,7 +25,11 @@ function errorMessageFor(
   return message
 }
 
-async function fetchBittensorEnabled(apiURL: string): Promise<boolean> {
+type BittensorStatusOutcome = "enabled" | "disabled" | "error"
+
+async function fetchBittensorEnabled(
+  apiURL: string
+): Promise<BittensorStatusOutcome> {
   try {
     const parsed = new URL(apiURL)
     const loopback =
@@ -36,18 +40,20 @@ async function fetchBittensorEnabled(apiURL: string): Promise<boolean> {
       parsed.protocol !== "https:" &&
       !(parsed.protocol === "http:" && loopback)
     )
-      return false
+      return "disabled"
     const response = await fetch(
       new URL("/api/v5/auth/bittensor/status", parsed.origin).toString(),
       { headers: { Accept: "application/json" }, cache: "no-store" }
     )
-    if (!response.ok) return false
+    if (response.status === 404) return "disabled"
+    if (!response.ok) return "error"
     const body = (await response.json().catch(() => null)) as {
       enabled?: unknown
     } | null
-    return body?.enabled === true
+    if (!body || typeof body.enabled !== "boolean") return "error"
+    return body.enabled ? "enabled" : "disabled"
   } catch {
-    return false
+    return "error"
   }
 }
 
@@ -143,7 +149,8 @@ export function wireAuthLoginForm(form: HTMLFormElement): () => void {
   const apiURL = form.dataset.authApiUrl || ""
   if (taoButton && taoPanel && apiURL) {
     let detectedWallets: InjectedWalletInfo[] = []
-    let probed = false
+    let statusSettled = false
+    let probeInFlight = false
 
     const closePanel = () => {
       taoPanel.hidden = true
@@ -262,14 +269,31 @@ export function wireAuthLoginForm(form: HTMLFormElement): () => void {
       }
     })
 
-    stopWatchingWallets = watchInjectedWallets((wallets) => {
+    const probeStatus = () => {
+      if (detectedWallets.length === 0 || statusSettled || probeInFlight) return
+      probeInFlight = true
+      void fetchBittensorEnabled(apiURL)
+        .then((outcome) => {
+          if (outcome === "error") return
+          statusSettled = true
+          if (outcome === "enabled" && detectedWallets.length > 0) {
+            taoButton.hidden = false
+          }
+        })
+        .finally(() => {
+          probeInFlight = false
+        })
+    }
+
+    const stopWatch = watchInjectedWallets((wallets) => {
       detectedWallets = wallets
-      if (wallets.length === 0 || probed) return
-      probed = true
-      void fetchBittensorEnabled(apiURL).then((enabled) => {
-        if (enabled && detectedWallets.length > 0) taoButton.hidden = false
-      })
+      probeStatus()
     })
+    window.addEventListener("online", probeStatus)
+    stopWatchingWallets = () => {
+      stopWatch()
+      window.removeEventListener("online", probeStatus)
+    }
   }
   return () => stopWatchingWallets?.()
 }

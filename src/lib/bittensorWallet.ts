@@ -67,6 +67,8 @@ export type WalletErrorKind =
   | "no_accounts"
   /** The person declined the connection or the signature. */
   | "rejected"
+  /** The extension threw an unexpected runtime error while connecting. */
+  | "connect_failed"
   /** The extension cannot sign raw messages. */
   | "unsupported"
   /** The extension returned something that is not a signature. */
@@ -158,6 +160,7 @@ export function listInjectedWallets(): InjectedWalletInfo[] {
 }
 
 const DEFAULT_DETECTION_DELAYS_MS = [100, 300, 700, 1500, 2500]
+const DEFAULT_POLL_INTERVAL_MS = 1000
 
 /**
  * Passively watches `window.injectedWeb3` for Substrate wallet extensions,
@@ -166,7 +169,11 @@ const DEFAULT_DETECTION_DELAYS_MS = [100, 300, 700, 1500, 2500]
  */
 export function watchInjectedWallets(
   onChange: (wallets: InjectedWalletInfo[]) => void,
-  options: { delaysMs?: number[]; emitInitial?: boolean } = {}
+  options: {
+    delaysMs?: number[]
+    pollIntervalMs?: number
+    emitInitial?: boolean
+  } = {}
 ): () => void {
   const keyOf = (wallets: InjectedWalletInfo[]) =>
     wallets.map((w) => w.source).join("\0")
@@ -185,10 +192,13 @@ export function watchInjectedWallets(
   if (typeof window === "undefined") return () => {}
 
   const delays = options.delaysMs ?? DEFAULT_DETECTION_DELAYS_MS
+  const pollMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS
   const timers = delays.map((delay) => setTimeout(emit, delay))
+  const lateTimer = pollMs > 0 ? window.setInterval(emit, pollMs) : undefined
   window.addEventListener("load", emit, { once: true })
   return () => {
     for (const timer of timers) clearTimeout(timer)
+    if (lateTimer !== undefined) window.clearInterval(lateTimer)
     window.removeEventListener("load", emit)
   }
 }
@@ -241,6 +251,18 @@ async function accountsFromSource(source: string): Promise<WalletAccount[]> {
   })
 }
 
+function isUserRejection(error: unknown): boolean {
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof error === "string"
+        ? error
+        : ""
+  return /reject|cancel|declin|denied|not allow|unauthoriz|closed/i.test(
+    message
+  )
+}
+
 /**
  * Connects one specific wallet extension (e.g. "taostats") and returns its
  * sr25519/ed25519 accounts without prompting any other installed extension.
@@ -256,7 +278,9 @@ export async function connectWalletSource(
     accounts = await accountsFromSource(source)
   } catch (caught) {
     if (caught instanceof WalletError) throw caught
-    throw new WalletError("rejected")
+    throw new WalletError(
+      isUserRejection(caught) ? "rejected" : "connect_failed"
+    )
   }
   if (accounts.length > 0) return dedupeAccounts(accounts)
   throw new WalletError("no_accounts")
