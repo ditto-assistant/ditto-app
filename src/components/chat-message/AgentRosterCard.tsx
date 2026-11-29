@@ -63,6 +63,9 @@ const [runs, setRuns] = createStore<Record<string, true>>({})
 const inFlight = new Set<string>()
 const creatingAll = new Set<string>()
 const dismissing = new Set<string>()
+// Rosters with an add that succeeded while a Create all run was going, so
+// the run reports it when it ends even if none of its own adds succeeded.
+const reportAfterRun = new Set<string>()
 
 const rowKey = (rosterId: string, entryId: string) => `${rosterId}:${entryId}`
 
@@ -78,6 +81,7 @@ export function resetAgentRosterRows(): void {
   inFlight.clear()
   creatingAll.clear()
   dismissing.clear()
+  reportAfterRun.clear()
   setRows((draft) => {
     for (const key of Object.keys(draft)) delete draft[key]
   })
@@ -183,7 +187,10 @@ export function AgentRosterCard(props: {
       await add.mutate({ rosterId: id, agent })
       setRow(key, undefined)
       recordSetupAgents("added", uid)
-      if (!creatingAll.has(id)) reportAdded(id)
+      // During a Create all run the run reports once at its end; a lone add
+      // (or one that outlives the run) reports itself.
+      if (creatingAll.has(id)) reportAfterRun.add(id)
+      else reportAdded(id)
       return true
     } catch (error) {
       const message = toUserFacingError(error, t, {
@@ -213,13 +220,14 @@ export function AgentRosterCard(props: {
       const key = rowKey(id, agent.id)
       if (!inFlight.has(key)) setRow(key, { queued: true })
     }
-    // Ditto hears once, after the whole run, about every agent it made.
+    // Ditto hears once, after the whole run, about every agent it made
+    // (the run's own adds and any add already in flight when it started).
     let added = false
     try {
       for (const agent of queue) if (await addAgent(agent)) added = true
     } finally {
       creatingAll.delete(id)
-      if (added) reportAdded(id)
+      if (reportAfterRun.delete(id) || added) reportAdded(id)
       setRuns((draft) => {
         delete draft[id]
       })

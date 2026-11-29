@@ -657,6 +657,40 @@ describe("telling Ditto what was added (FB-1)", () => {
     await waitFor(() => expect(reports()).toHaveLength(2))
   })
 
+  it("still reports an add that finishes during Create all when the run's own adds fail", async () => {
+    setServerState(state())
+    let release!: () => void
+    let failRun!: () => void
+    const runGate = new Promise<void>((resolve) => {
+      failRun = resolve
+    })
+    const base = addImpl
+    addImpl = (a) =>
+      a.id === "cccc3333"
+        ? new Promise((resolve) => {
+            release = () => resolve(base(a))
+          })
+        : runGate.then(() => Promise.reject(new Error("down")))
+    inChat()
+    fireEvent.click(screen.getByRole("button", { name: "Add Deal Notes" }))
+    await waitFor(() =>
+      expect(row("Deal Notes").dataset.entryStatus).toBe("adding")
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Create all" }))
+    await waitFor(() => expect(addCalls).toEqual(["cccc3333", "aaaa1111"]))
+    // The lone add lands while the run is still going…
+    release()
+    await waitFor(() =>
+      expect(row("Deal Notes").dataset.entryStatus).toBe("added")
+    )
+    expect(reports()).toHaveLength(0)
+    // …and every add of the run itself fails: Ditto still hears once.
+    failRun()
+    await waitFor(() => expect(addCalls).toHaveLength(3))
+    await waitFor(() => expect(reports()).toHaveLength(1))
+    expect(reports()[0][2]).toMatchObject({ rosterId: ROSTER_ID })
+  })
+
   it("reports nothing when no agent was added", async () => {
     setServerState(state())
     addImpl = async () => {
