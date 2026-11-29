@@ -379,6 +379,58 @@ export function isAuthPopupNavigationURL(
   return AUTH_POPUP_NAVIGATION_HOSTS.has(url.hostname)
 }
 
+const TEAMSNAP_AUTH_ORIGIN = "https://auth.teamsnap.com"
+const TEAMSNAP_IDENTITY_ORIGIN = "https://identity.teamsnap.com"
+const TEAMSNAP_CALLBACK_PATH = "/api/v5/connected-apps/teamsnap/oauth/callback"
+const TEAMSNAP_CALLBACK_ORIGINS = new Set([
+  "https://api.heyditto.ai",
+  "https://staging-api.heyditto.ai",
+])
+
+// The adapter returns this authorization URL after setting the browser
+// binding cookie. Keep the callback in that same Electron session.
+export function teamSnapPopupCallback(value: string): URL | null {
+  const url = parseURL(value)
+  if (
+    !url ||
+    url.protocol !== "https:" ||
+    url.origin !== TEAMSNAP_AUTH_ORIGIN ||
+    url.pathname !== "/oauth/authorize" ||
+    url.username ||
+    url.password
+  )
+    return null
+
+  const [target, duplicate] = url.searchParams.getAll("redirect_uri")
+  const callback = target && duplicate === undefined ? parseURL(target) : null
+  return callback &&
+    callback.protocol === "https:" &&
+    TEAMSNAP_CALLBACK_ORIGINS.has(callback.origin) &&
+    callback.pathname === TEAMSNAP_CALLBACK_PATH &&
+    !callback.username &&
+    !callback.password &&
+    !callback.search &&
+    !callback.hash
+    ? callback
+    : null
+}
+
+export function isTeamSnapPopupNavigation(
+  value: string,
+  callback: URL
+): boolean {
+  const url = parseURL(value)
+  return (
+    !!url &&
+    url.protocol === "https:" &&
+    !url.username &&
+    !url.password &&
+    (url.origin === TEAMSNAP_AUTH_ORIGIN ||
+      url.origin === TEAMSNAP_IDENTITY_ORIGIN ||
+      (url.origin === callback.origin && url.pathname === callback.pathname))
+  )
+}
+
 export function isAllowedExternalURL(value: string): boolean {
   if (/[\u0000-\u001f\u007f]/.test(value)) return false
   const url = parseURL(value)

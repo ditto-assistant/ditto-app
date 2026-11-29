@@ -14,6 +14,7 @@ import { getErrorMessage, hasErrorStatus } from "@/types/errors"
 import { notifyError } from "@/lib/errors"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import { closeConnectionWindow } from "@/lib/connectionWindow"
+import { isDesktopApp } from "@/lib/platform"
 
 export const NATIVE_APPS_QUERY_KEY = "native-apps"
 
@@ -52,7 +53,7 @@ export function useConnectNativeApp() {
     providerId: string
     authorization: NativeAppAuthorization
     user: NonNullable<ReturnType<typeof user>>
-    popup: Window
+    popup: Window | null
     id?: string
     generation: number
     ready?: boolean
@@ -205,7 +206,7 @@ export function useConnectNativeApp() {
     timer = setInterval(() => {
       if (!current(candidate)) return
       if (candidate.id) void check(candidate)
-      else if (candidate.popup.closed) {
+      else if (candidate.popup?.closed) {
         forget()
         refresh()
         settle = setTimeout(refresh, 2500)
@@ -217,7 +218,7 @@ export function useConnectNativeApp() {
       if (candidate.id) {
         setCheckApp(candidate.appId)
         toast.error(
-          candidate.popup.closed
+          candidate.popup?.closed
             ? t(
                 msg(
                   "The connection window is closed. Choose Check connection to see whether authorization finished."
@@ -245,6 +246,7 @@ export function useConnectNativeApp() {
       !candidate.ready ||
       !current(candidate) ||
       event.origin !== new URL(getAPIBaseURL(), window.location.href).origin ||
+      !candidate.popup ||
       event.source !== candidate.popup ||
       event.data?.type !== "ditto-connected-app-oauth" ||
       event.data?.appId !== candidate.appId
@@ -299,10 +301,16 @@ export function useConnectNativeApp() {
     forget()
     clearTimeout(settle)
     settle = undefined
-    popup = window.open("", "_blank", "popup,width=560,height=760")
-    if (!popup) {
-      toast.error(t(msg("Allow pop-ups to connect this app.")))
-      return
+    popup = null
+    const teamSnapDesktop =
+      isDesktopApp() && appId === "teamsnap" && providerId === "teamsnap-native"
+    const popupFeatures = "popup,width=560,height=760"
+    if (!teamSnapDesktop) {
+      popup = window.open("", "_blank", popupFeatures)
+      if (!popup) {
+        toast.error(t(msg("Allow pop-ups to connect this app.")))
+        return
+      }
     }
     const candidate: Attempt = {
       appId,
@@ -339,7 +347,21 @@ export function useConnectNativeApp() {
       candidate.request = undefined
       candidate.id = result.attemptId
       candidate.ready = true
-      candidate.popup.location.href = result.authorizationUrl
+      if (teamSnapDesktop) {
+        // Electron allows the provider's authorization URL once the API has
+        // issued it. The initial blank popup used on web is blocked there.
+        popup = window.open(result.authorizationUrl, "_blank", popupFeatures)
+        if (!popup) {
+          forget()
+          toast.error(
+            t(msg("Could not open the connection window. Try again."))
+          )
+          return
+        }
+        candidate.popup = popup
+      } else if (candidate.popup) {
+        candidate.popup.location.href = result.authorizationUrl
+      }
       start(candidate)
     } catch (error) {
       if (!current(candidate)) return
