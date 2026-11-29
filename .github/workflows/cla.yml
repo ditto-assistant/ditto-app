@@ -49,17 +49,18 @@ jobs:
             if (pull.state !== "open" || pull.base.ref !== "main") return;
 
             const statement = "I agree to the Ditto Contributor License Agreement (v1).";
+            const author = pull.user;
             const trustedBots = new Set(["dependabot[bot]", "github-actions[bot]"]);
-            const exempt = ["MEMBER", "OWNER"].includes(pull.author_association) ||
-              (pull.user.type === "Bot" && trustedBots.has(pull.user.login));
+            const isInternal = author != null && ["MEMBER", "OWNER"].includes(pull.author_association);
+            const isTrustedBot = author?.type === "Bot" && trustedBots.has(author.login);
 
-            let accepted = exempt;
-            if (!accepted) {
+            let accepted = isInternal || isTrustedBot;
+            if (author && !accepted) {
               for await (const page of github.paginate.iterator(github.rest.issues.listComments, {
                 ...repo, issue_number: pullNumber, per_page: 100,
               })) {
                 if (page.data.some(comment =>
-                  comment.user?.id === pull.user.id && comment.body === statement
+                  comment.user?.id === author.id && comment.body === statement
                 )) {
                   accepted = true;
                   break;
