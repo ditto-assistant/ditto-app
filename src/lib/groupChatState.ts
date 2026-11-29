@@ -1,10 +1,7 @@
 import type { QueryClient } from "@tanstack/solid-query"
 import { createSignal } from "solid-js"
 import type { ChatSocketEvent } from "@/api/chatSocket"
-import {
-  type GroupChatMessage,
-  GroupChatMessageSchema,
-} from "@/api/groupChats"
+import { type GroupChatMessage, GroupChatMessageSchema } from "@/api/groupChats"
 
 export const GROUP_CHATS_QUERY_KEY = "groupChats"
 export const GROUP_CHAT_QUERY_KEY = "groupChat"

@@ -119,7 +119,12 @@ export interface CreateGroupChatInput {
   title?: string
   spaceKgId?: string
   agents: Array<{ agent: string; spaceKgId?: string }>
-  humans?: Array<{ uid?: string; email?: string; username?: string; ref?: string }>
+  humans?: Array<{
+    uid?: string
+    email?: string
+    username?: string
+    ref?: string
+  }>
   leadAgent?: string
   turnPolicy?: Partial<GroupChatTurnPolicy>
   openingMessage?: string
@@ -144,9 +149,7 @@ export interface AddGroupChatParticipantInput {
   role?: "lead" | "member"
 }
 
-export async function listGroupChats(
-  limit = 50
-): Promise<GroupChatSummary[]> {
+export async function listGroupChats(limit = 50): Promise<GroupChatSummary[]> {
   const res = await fetchDittoAPIOrThrow(
     `/api/v5/group-chats?limit=${limit}`,
     GroupChatsListResponseSchema
@@ -167,7 +170,9 @@ export async function createGroupChat(
   )
 }
 
-export async function getGroupChat(threadId: string): Promise<GroupChatSummary> {
+export async function getGroupChat(
+  threadId: string
+): Promise<GroupChatSummary> {
   return fetchDittoAPIOrThrow(
     `/api/v5/group-chats/${encodeURIComponent(threadId)}`,
     GroupChatSummarySchema

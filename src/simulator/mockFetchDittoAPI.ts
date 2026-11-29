@@ -4268,7 +4268,11 @@ const handleSimulatorRequest = (
     groupChatPath.startsWith("/api/v5/group-chats/")
   ) {
     if (method === "GET" && groupChatPath === "/api/v5/group-chats") {
-      return { handled: true, status: 200, body: { items: simulatorGroupChats } }
+      return {
+        handled: true,
+        status: 200,
+        body: { items: simulatorGroupChats },
+      }
     }
     if (method === "POST" && groupChatPath === "/api/v5/group-chats") {
       const body = (options.body ?? {}) as {
@@ -4396,7 +4400,9 @@ const handleSimulatorRequest = (
       }
     }
 
-    const segments = groupChatPath.slice("/api/v5/group-chats/".length).split("/")
+    const segments = groupChatPath
+      .slice("/api/v5/group-chats/".length)
+      .split("/")
     const threadId = decodeURIComponent(segments[0] ?? "")
     const chat = simulatorGroupChats.find((gc) => gc.id === threadId)
     if (!chat) {
@@ -4490,7 +4496,11 @@ const handleSimulatorRequest = (
         return { handled: true, status: 201, body: { message: humanMsg } }
       }
     }
-    if (segments.length === 2 && segments[1] === "participants" && method === "POST") {
+    if (
+      segments.length === 2 &&
+      segments[1] === "participants" &&
+      method === "POST"
+    ) {
       const body = (options.body ?? {}) as {
         participantType?: "human" | "agent"
         human?: string

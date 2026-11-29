@@ -1,10 +1,7 @@
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { Trash2, UserPlus, Bot } from "lucide-solid"
 import type { ChatAgent } from "@/api/chatAgents"
-import type {
-  GroupChatParticipant,
-  GroupChatSummary,
-} from "@/api/groupChats"
+import type { GroupChatParticipant, GroupChatSummary } from "@/api/groupChats"
 import AgentAvatar from "@/components/shell/AgentAvatar"
 import { senderHue, senderInitials } from "@/components/chat-message/SenderTag"
 import { Button } from "@/components/ui/button"

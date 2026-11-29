@@ -18,8 +18,9 @@ const mockAddParticipant = vi.fn()
 const mockRemoveParticipant = vi.fn()
 const mockFetchDittoAPIOrThrow = vi.fn()
 
-vi.mock("@/hooks/useFeatures", async () =>
-  (await import("@/test/featureFlags")).featuresMock
+vi.mock(
+  "@/hooks/useFeatures",
+  async () => (await import("@/test/featureFlags")).featuresMock
 )
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -250,7 +251,9 @@ describe("GroupChatSurface", () => {
     await waitFor(() => {
       expect(screen.getByTestId("group-chat-participants-panel")).toBeTruthy()
     })
-    expect(screen.getByPlaceholderText("Invite by @handle or email")).toBeTruthy()
+    expect(
+      screen.getByPlaceholderText("Invite by @handle or email")
+    ).toBeTruthy()
     expect(screen.getByLabelText("Remove Omar")).toBeTruthy()
   })
 

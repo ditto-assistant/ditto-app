@@ -1,10 +1,4 @@
-import {
-  createEffect,
-  createMemo,
-  createSignal,
-  For,
-  Show,
-} from "solid-js"
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { ArrowLeft, Send, Users } from "lucide-solid"
 import type { ChatAgent } from "@/api/chatAgents"
 import { threadTopic } from "@/api/chatSocket"
@@ -136,7 +130,10 @@ export default function GroupChatSurface(props: {
   createEffect(
     () => ({
       count: messages().length,
-      streamChars: activeStreams().reduce((acc, s) => acc + s.content.length, 0),
+      streamChars: activeStreams().reduce(
+        (acc, s) => acc + s.content.length,
+        0
+      ),
     }),
     () => {
       if (scrollerRef) {
@@ -310,9 +307,7 @@ export default function GroupChatSurface(props: {
                             <span class="group-chat-msg__author">
                               {msg().authorName}
                             </span>
-                            <Show
-                              when={!isAgent() && msg().authorUsername}
-                            >
+                            <Show when={!isAgent() && msg().authorUsername}>
                               <span class="group-chat-msg__handle">
                                 @{msg().authorUsername}
                               </span>
@@ -402,7 +397,9 @@ export default function GroupChatSurface(props: {
                           type="button"
                           class="group-chat-composer__chip"
                           aria-pressed={pressed() ? "true" : "false"}
-                          onClick={() => toggleMentionAgent(agent.participantId)}
+                          onClick={() =>
+                            toggleMentionAgent(agent.participantId)
+                          }
                         >
                           @{agent.name}
                         </button>
