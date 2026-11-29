@@ -1,47 +1,6 @@
-// The widest `staging-N` name this script will still parse. It deliberately
-// exceeds src/lib/apiBase.ts's STAGING_LANE_COUNT of 1: lanes 2..16 are
-// decommissioned and `aliasLane` refuses to build against one, but an operator
-// retiring a lingering lane must still be able to name it, whereas the app must
-// never offer a host that no longer resolves. Track previewctl's
-// MAX_STAGING_LANES, not the app. (This script must stay free of Vite-only
-// imports because CI runs it directly with bun.)
-export const STAGING_LANE_COUNT = 16
-
-/**
- * Compatibility lane used for frontend-preview QA, addressed by the `qa` alias.
- * A frontend PR with no `[backend:...]` marker builds against this lane instead
- * of production so the workflow can mint test-account logins on it: previewctl
- * deploys every lane in preview mode, which is what makes the backend's
- * preview-test-account endpoint available. This is lane 1, the canonical
- * `staging-api.heyditto.ai` the backend's own staging deploys default to. Keep
- * in sync with QA_LANE in src/lib/apiBase.ts.
- */
-export const QA_LANE = 1
-/**
- * `[backend:staging]` resolves to the same lane as `qa`. It used to mean lane 4,
- * so a bare `staging` marker quietly built against `staging-api-4` while the
- * backend's own staging deploys, and every unpinned preview, were on
- * `staging-api` — a name trap with no upside. Lane 4 no longer exists to
- * address deliberately: only the QA lane survives.
- */
-export const DEFAULT_STAGING_LANE = QA_LANE
-
-export const backendAliases = new Set([
-  "prod",
-  "production",
-  "qa",
-  "staging",
-  ...Array.from(
-    { length: STAGING_LANE_COUNT },
-    (_, index) => "staging-" + (index + 1)
-  ),
-])
-
 export type BackendSelection = {
   kind: "alias" | "branch" | "preview"
   value: string
-  /** True only for the no-marker default, which may fall back to production. */
-  implicit?: true
 }
 
 /** One unambiguous title marker; preserve case in Git branch names. */
@@ -50,7 +9,7 @@ export function parseBackendSelection(title: string): BackendSelection {
   if (markers.length > 1) throw new Error("Use only one [backend:...] marker")
   if (!markers.length) {
     if (/\[backend[=:]/i.test(title)) throw new Error("Unclosed backend marker")
-    return { kind: "alias", value: "qa", implicit: true }
+    return { kind: "alias", value: "prod" }
   }
   const value = markers[0][1].trim()
   if (/^preview\/pr-[1-9][0-9]{0,7}$/.test(value)) {
@@ -60,8 +19,15 @@ export function parseBackendSelection(title: string): BackendSelection {
     throw new Error(
       "Use [backend:preview/pr-N] to share an existing frontend preview"
     )
-  if (backendAliases.has(value.toLowerCase())) {
-    return { kind: "alias", value: value.toLowerCase() }
+  const alias = value.toLowerCase()
+  if (alias === "prod" || alias === "production") {
+    return { kind: "alias", value: "prod" }
+  }
+  if (/^(qa|staging(-[0-9]+)?)$/.test(alias)) {
+    throw new Error(
+      "Shared staging is retired. Omit the marker for production, or use " +
+        "[backend:<branch>] to provision an isolated backend."
+    )
   }
   if (!isValidBackendBranch(value))
     throw new Error("Invalid backend branch in PR title")
@@ -74,7 +40,7 @@ export type DatabaseMode = "trimmed" | "full"
 /** Stale database markers are inert, including malformed or duplicate ones. */
 export function ignoredDatabaseMarkerNote(title: string): string | null {
   return /\[(?:db|database)[=:]/i.test(title)
-    ? "Database title markers are ignored. Named PR previews always use trimmed tester data, and the summary reports the database each backend actually has; use migration rehearsal for full production data."
+    ? "Database title markers are ignored. Named PR previews always use trimmed tester data, and the summary reports the database each backend actually has."
     : null
 }
 
@@ -84,8 +50,7 @@ export function describeDatabaseMode(mode: string): string {
     return "full production clone (real user data); it predates the DITTO-2772 trim, and only a redeploy under the tester-only coordinator replaces it"
   if (mode === "full-fallback")
     return "full production clone from a legacy coordinator fallback; reinstall the coordinator and recreate this preview"
-  if (mode === "trimmed")
-    return "trimmed to allowlisted testers; use migration rehearsal for full production data"
+  if (mode === "trimmed") return "trimmed to allowlisted testers"
   return "unknown coordinator provenance (" + mode + ")"
 }
 
@@ -180,133 +145,4 @@ export function backroomPreviewLoginURL(pr: number) {
  */
 export function stagingAppLoginURL(apiURL: string) {
   return STAGING_APP_URL + "/login?apiBase=" + apiURL
-}
-
-/** Compatibility lane hostnames; lane 1 keeps the historical unsuffixed name. */
-export function laneHost(lane: number, service: "api" | "share") {
-  if (!Number.isInteger(lane) || lane < 1 || lane > STAGING_LANE_COUNT) {
-    throw new Error("Invalid compatibility staging lane")
-  }
-  const suffix = lane === 1 ? "" : "-" + lane
-  return "staging-" + service + suffix + ".heyditto.ai"
-}
-
-/** The compatibility lane an alias resolves to, or null for production. */
-export function aliasLane(alias: string): number | null {
-  const value = alias.trim().toLowerCase()
-  if (value === "prod" || value === "production") return null
-  if (value === "qa") return QA_LANE
-  if (value === "staging") return DEFAULT_STAGING_LANE
-  const lane = /^staging-([0-9]+)$/.exec(value)
-  if (!lane) throw new Error("Unknown backend alias " + alias)
-  // `staging-N` names still parse, because an operator may need to name an old
-  // lane while retiring it, but a preview may not build against one: lanes
-  // 2..16 are decommissioned, previewctl refuses to deploy them and their DNS
-  // records are gone. Fail here with the alternatives rather than publishing a
-  // preview pinned to a hostname that no longer resolves.
-  if (Number(lane[1]) !== QA_LANE) {
-    throw new Error(
-      "Compatibility lane " +
-        lane[1] +
-        " is decommissioned. Use [backend:qa] for shared QA, " +
-        "[backend:<branch>] for an isolated preview backend, " +
-        "or [backend:prod] for production."
-    )
-  }
-  return QA_LANE
-}
-
-export function aliasAPIURL(alias: string): string {
-  const lane = aliasLane(alias)
-  return lane === null
-    ? "https://api.heyditto.ai"
-    : "https://" + laneHost(lane, "api")
-}
-
-/**
- * Whether this backend can mint preview test accounts. Every previewctl-managed
- * runtime (PR previews and compatibility lanes alike) runs in preview mode and
- * exposes the provisioning endpoint; production refuses the reserved email
- * domain outright, so a production preview never gets logins.
- */
-export function mintsTestAccounts(selection: BackendSelection): boolean {
-  return selection.kind === "branch" || aliasLane(selection.value) !== null
-}
-
-export interface LaneHealth {
-  ready: boolean
-  /** Backend commit the lane is serving, when its share service reports one. */
-  commit?: string
-  detail: string
-}
-
-interface HealthPayload {
-  serving?: boolean
-  status?: string
-  build?: { commit?: string }
-}
-
-async function laneHealthPayload(
-  host: string,
-  fetchImpl: typeof fetch
-): Promise<HealthPayload> {
-  const response = await fetchImpl("https://" + host + "/health", {
-    signal: AbortSignal.timeout(15_000),
-  })
-  if (!response.ok) throw new Error(host + " returned " + response.status)
-  // An undeployed lane still resolves: DNS and TLS exist, and the edge answers
-  // 200 with an empty body. Only a parsed, serving payload counts as ready.
-  const body = await response.text()
-  if (!body.trim()) throw new Error(host + " is not serving a backend")
-  return JSON.parse(body) as HealthPayload
-}
-
-/**
- * The database scope of a ready lane, from the read-only coordinator
- * `status`. A candidate still starting does not describe the serving lane.
- */
-export function laneDatabaseMode(
-  lane: number,
-  status: (request: Record<string, unknown>) => Record<string, unknown>
-): string {
-  try {
-    const result = status({ action: "status", lane })
-    if (result.status !== "ready") return "unknown"
-    const scope = result.database_scope
-    return typeof scope === "string" && /^[a-z-]{1,32}$/.test(scope)
-      ? scope
-      : "unknown"
-  } catch {
-    return "unknown"
-  }
-}
-
-/** Probe a compatibility lane over HTTPS; no host SSH access required. */
-export async function probeLane(
-  lane: number,
-  fetchImpl: typeof fetch = fetch
-): Promise<LaneHealth> {
-  try {
-    const api = await laneHealthPayload(laneHost(lane, "api"), fetchImpl)
-    if (api.serving !== true) {
-      return { ready: false, detail: laneHost(lane, "api") + " is not serving" }
-    }
-    let commit: string | undefined
-    try {
-      const share = await laneHealthPayload(laneHost(lane, "share"), fetchImpl)
-      commit = share.build?.commit
-    } catch {
-      // Provenance is a nicety; a healthy API is what QA actually needs.
-    }
-    return {
-      ready: true,
-      commit,
-      detail: "staging-" + lane + " serving" + (commit ? " " + commit : ""),
-    }
-  } catch (error) {
-    return {
-      ready: false,
-      detail: error instanceof Error ? error.message : String(error),
-    }
-  }
 }
