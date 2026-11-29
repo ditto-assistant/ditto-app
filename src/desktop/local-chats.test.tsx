@@ -123,9 +123,11 @@ import {
   channels,
   clearLocalSelection,
   localSelection,
+  markLocalConversationRead,
   refreshChannel,
   setDiscordAccountFilter,
   setLocalSelection,
+  upsertLocalConversation,
 } from "./local-chat-state"
 import { LocalChatRows, LocalChatSurface } from "./local-chats"
 
@@ -380,28 +382,50 @@ describe("Local Discord organized directory UI", () => {
       "Beta Initial",
     ])
 
-    // On next refresh, acct-alpha fails while acct-beta succeeds with new data.
+    // On next refresh, acct-alpha fails while acct-beta is still pending,
+    // and live channel events update acct-alpha's rows before refresh commits.
+    let resolveBeta!: (rows: LocalConversation[]) => void
+    const betaPending = new Promise<LocalConversation[]>((resolve) => {
+      resolveBeta = resolve
+    })
     channelConversations.mockImplementation(
       async (_service: string, acctId?: string) => {
         if (acctId === "acct-alpha") {
           throw new Error("Discord temporary network error")
         }
-        return [
-          {
-            id: "dm-beta",
-            accountId: "acct-beta",
-            title: "Beta Refreshed",
-            kind: "direct",
-          },
-        ]
+        return betaPending
       }
     )
 
-    await refreshChannel("discord")
+    const refreshPromise = refreshChannel("discord")
+    await waitFor(() => {
+      expect(channelConversations).toHaveBeenCalledWith("discord", "acct-beta")
+    })
+    markLocalConversationRead("discord", "dm-alpha", "msg-read-1", "acct-alpha")
+    upsertLocalConversation("discord", {
+      id: "dm-alpha-live",
+      accountId: "acct-alpha",
+      title: "Alpha Live Event",
+      kind: "direct",
+    })
+    resolveBeta([
+      {
+        id: "dm-beta",
+        accountId: "acct-beta",
+        title: "Beta Refreshed",
+        kind: "direct",
+      },
+    ])
+    await refreshPromise
+
     expect(channels().discord?.rows.map((r) => r.title)).toEqual([
+      "Alpha Live Event",
       "Alpha Cached",
       "Beta Refreshed",
     ])
+    expect(
+      channels().discord?.rows.find((r) => r.id === "dm-alpha")?.hasUnread
+    ).toBe(false)
     expect(channels().discord?.error).toContain("Discord temporary network error")
   })
 

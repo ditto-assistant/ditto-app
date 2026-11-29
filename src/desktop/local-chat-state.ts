@@ -87,7 +87,6 @@ export async function refreshChannel(service: LocalService): Promise<void> {
       let partialError = ""
       if (status.connected) {
         if (service === "discord" && connected.length > 1) {
-          const cachedRows = channels()[service]?.rows ?? []
           let failedCount = 0
           let firstError: unknown = null
           const perAccount = await Promise.all(
@@ -97,16 +96,17 @@ export async function refreshChannel(service: LocalService): Promise<void> {
                   service,
                   acct.accountId
                 )
-                return (Array.isArray(list) ? list : []).map((row) => ({
-                  ...row,
-                  accountId: row.accountId || acct.accountId,
-                }))
+                return {
+                  accountId: acct.accountId,
+                  rows: (Array.isArray(list) ? list : []).map((row) => ({
+                    ...row,
+                    accountId: row.accountId || acct.accountId,
+                  })),
+                }
               } catch (err) {
                 failedCount += 1
                 if (firstError === null) firstError = err
-                return cachedRows.filter(
-                  (row) => row.accountId === acct.accountId
-                )
+                return { accountId: acct.accountId, rows: null }
               }
             })
           )
@@ -116,7 +116,12 @@ export async function refreshChannel(service: LocalService): Promise<void> {
           if (firstError !== null) {
             partialError = localError(firstError)
           }
-          rows = perAccount.flat()
+          const latestRows = channels()[service]?.rows ?? []
+          rows = perAccount.flatMap((entry) =>
+            entry.rows !== null
+              ? entry.rows
+              : latestRows.filter((row) => row.accountId === entry.accountId)
+          )
         } else {
           rows = await bridge().channelConversations(service)
         }
