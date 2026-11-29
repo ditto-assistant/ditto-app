@@ -14,6 +14,7 @@ permissions:
   pull-requests: read
 jobs:
   route:
+    name: Firebase Preview / route
     # Both providers read ONE trusted switch, never the PR's copy. No deployment
     # credentials are loaded until this read-only job selects the owner.
     if: github.event.pull_request.head.repo.full_name == github.repository
@@ -60,6 +61,7 @@ jobs:
             return provider;
 
   changes:
+    name: Firebase Preview / changes
     needs: route
     if: needs.route.outputs.provider == 'github' && github.event.action != 'closed'
     runs-on: ubuntu-24.04
@@ -82,8 +84,6 @@ jobs:
       - name: Skip superseded heads and already-built ready events
         id: dedupe
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
-        env:
-          PREVIEW_PROVIDER: ${{ needs.route.outputs.provider }}
         with:
           result-encoding: string
           script: |
@@ -100,9 +100,8 @@ jobs:
             if (context.payload.action !== 'ready_for_review') return '';
             // Only this provider's own build counts: the other provider's
             // success says nothing about the preview this workflow owns.
-            const ownBuild = process.env.PREVIEW_PROVIDER === 'depot'
-              ? (run) => run.app?.slug === 'depot-code-access' && run.name.endsWith(' / build_and_preview')
-              : (run) => run.app?.slug === 'github-actions' && run.name === 'build_and_preview';
+            const ownBuild = (run) => run.app?.slug === 'github-actions' &&
+              run.name === 'Firebase Preview / build_and_preview';
             try {
               const runs = await github.paginate(github.rest.checks.listForRef, {
                 ...context.repo,
@@ -187,6 +186,7 @@ jobs:
           fi
 
   build_and_preview:
+    name: Firebase Preview / build_and_preview
     needs: [route, changes]
     if: ${{ needs.route.outputs.provider == 'github' && github.event.pull_request.head.repo.full_name == github.repository && needs.changes.outputs.preview == 'true' }}
     runs-on: ubuntu-24.04
