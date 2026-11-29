@@ -13,6 +13,12 @@ import {
   useGroupChatMessages,
   usePostGroupChatMessage,
 } from "@/hooks/useGroupChats"
+import {
+  discardDraft,
+  type DraftScope,
+  readLocalDraft,
+  saveDraft,
+} from "@/lib/composerDrafts"
 import { groupChatStreamsFor } from "@/lib/groupChatState"
 import { queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
@@ -76,14 +82,42 @@ export default function GroupChatSurface(props: {
   const [draft, setDraft] = createSignal("")
   const [selectedAgentIds, setSelectedAgentIds] = createSignal<string[]>([])
   let scrollerRef: HTMLDivElement | undefined
+  let pinnedToBottom = true
 
-  // Reset per-thread transient composer/panel state when switching group chats.
+  const draftScope = createMemo<DraftScope | null>(() => {
+    const uid = user()?.uid ?? ""
+    const tid = threadId()
+    if (!uid || !tid) return null
+    return {
+      accountVersion: 0,
+      uid,
+      agentID: `group-chat:${tid}`,
+      kgID: null,
+      localOnly: true,
+    }
+  })
+
+  const updateDraft = (next: string) => {
+    setDraft(next)
+    const scope = draftScope()
+    if (!scope) return
+    if (next) {
+      saveDraft(scope, { prompt: next, updatedAt: Date.now() })
+    } else {
+      discardDraft(scope)
+    }
+  }
+
+  // Restore any local-mirror draft for the active thread and reset transient
+  // panel/mention/scroll state when switching group chats.
   createEffect(
-    () => props.threadId,
-    () => {
-      setDraft("")
+    () => ({ id: props.threadId, scope: draftScope() }),
+    ({ scope }) => {
+      const saved = scope ? (readLocalDraft(scope)?.prompt ?? "") : ""
+      setDraft(saved)
       setSelectedAgentIds([])
       setPanelOpen(false)
+      pinnedToBottom = true
     }
   )
 
@@ -126,7 +160,18 @@ export default function GroupChatSurface(props: {
     }
   )
 
-  // Keep transcript scrolled to bottom as messages or live stream deltas arrive.
+  const handleMessagesScroll = () => {
+    if (!scrollerRef) return
+    const distanceFromBottom =
+      scrollerRef.scrollHeight -
+      scrollerRef.scrollTop -
+      scrollerRef.clientHeight
+    pinnedToBottom = distanceFromBottom <= 80
+  }
+
+  // Stick to the bottom as messages or stream deltas arrive only when the
+  // reader is already within ~80px of the bottom (never yank a reader who
+  // scrolled up into history).
   createEffect(
     () => ({
       count: messages().length,
@@ -136,7 +181,7 @@ export default function GroupChatSurface(props: {
       ),
     }),
     () => {
-      if (scrollerRef) {
+      if (scrollerRef && pinnedToBottom) {
         scrollerRef.scrollTop = scrollerRef.scrollHeight
       }
     }
@@ -155,11 +200,14 @@ export default function GroupChatSurface(props: {
     const content = draft().trim()
     if (!content || postMessage.isPending) return
     const mentioned = selectedAgentIds().slice()
+    const scope = draftScope()
     const clientMessageId =
       typeof crypto !== "undefined" && "randomUUID" in crypto
         ? crypto.randomUUID()
         : `gc-${Date.now()}`
+    pinnedToBottom = true
     setDraft("")
+    if (scope) discardDraft(scope)
     setSelectedAgentIds([])
     try {
       await postMessage.mutate({
@@ -168,7 +216,10 @@ export default function GroupChatSurface(props: {
         clientMessageId,
       })
     } catch (err) {
-      if (!draft().trim()) setDraft(content)
+      if (!draft().trim()) {
+        setDraft(content)
+        if (scope) saveDraft(scope, { prompt: content, updatedAt: Date.now() })
+      }
       if (selectedAgentIds().length === 0) setSelectedAgentIds(mentioned)
       toast.error(
         err instanceof Error ? err.message : "Could not send group chat message"
@@ -267,6 +318,7 @@ export default function GroupChatSurface(props: {
               }}
               class="group-chat-messages"
               data-testid="group-chat-messages"
+              onScroll={handleMessagesScroll}
             >
               <Show
                 when={messages().length > 0 || activeStreams().length > 0}
@@ -438,7 +490,7 @@ export default function GroupChatSurface(props: {
                   aria-label="Message the group"
                   data-testid="group-chat-composer-input"
                   value={draft()}
-                  onInput={(e) => setDraft(e.currentTarget.value)}
+                  onInput={(e) => updateDraft(e.currentTarget.value)}
                   onKeyDown={handleKeyDown}
                 />
                 <Button

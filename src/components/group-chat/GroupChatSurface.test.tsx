@@ -456,4 +456,88 @@ describe("GroupChatSurface", () => {
       expect(screen.getByTestId("count").textContent).toBe("60")
     })
   })
+
+  it("persists composer drafts across remounts and avoids yanking scrolled-up readers", async () => {
+    window.localStorage.clear()
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    queryClient.setQueryData(
+      [GROUP_CHAT_QUERY_KEY, "group:gc-1", "user-alice"],
+      sampleGroupChat
+    )
+    queryClient.setQueryData(
+      [GROUP_CHAT_MESSAGES_QUERY_KEY, "group:gc-1", 200, "user-alice"],
+      { items: sampleMessages }
+    )
+
+    const first = render(() => (
+      <QueryClientProvider client={queryClient}>
+        <GroupChatSurface threadId="group:gc-1" />
+      </QueryClientProvider>
+    ))
+    const input = screen.getByTestId(
+      "group-chat-composer-input"
+    ) as HTMLTextAreaElement
+    fireEvent.input(input, { target: { value: "unsent durable draft" } })
+    first.unmount()
+
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <GroupChatSurface threadId="group:gc-1" />
+      </QueryClientProvider>
+    ))
+    const restored = screen.getByTestId(
+      "group-chat-composer-input"
+    ) as HTMLTextAreaElement
+    expect(restored.value).toBe("unsent durable draft")
+
+    // Simulate reader scrolled 300px above the bottom, then receive a new delta.
+    const scroller = screen.getByTestId("group-chat-messages")
+    Object.defineProperty(scroller, "scrollHeight", {
+      configurable: true,
+      value: 1000,
+    })
+    Object.defineProperty(scroller, "clientHeight", {
+      configurable: true,
+      value: 400,
+    })
+    scroller.scrollTop = 200
+    fireEvent.scroll(scroller)
+
+    applyGroupChatRealtimeEvent(
+      {
+        type: "group.stream.delta",
+        topic: "thread:user-alice:group:gc-1",
+        eventID: "ev-scroll-1",
+        id: "ev-scroll-1",
+        clientMessageID: "",
+        messageID: "",
+        streamID: "stream-scroll",
+        graphID: "",
+        threadID: "group:gc-1",
+        agentID: "group:gc-1",
+        chatAgentID: "agent-researcher",
+        agentTitle: "Researcher",
+        authorUID: "user-alice",
+        role: "agent",
+        content: "more streaming output",
+        status: "",
+        seq: 1,
+        sequence: 1,
+        createdAt: "2026-11-29T10:05:00Z",
+        data: {
+          threadId: "group:gc-1",
+          authorAgentId: "agent-researcher",
+          authorName: "Researcher",
+          delta: "more streaming output",
+        },
+        metadata: {},
+      } as Parameters<typeof applyGroupChatRealtimeEvent>[0],
+      queryClient
+    )
+    flush()
+    expect(scroller.scrollTop).toBe(200)
+    window.localStorage.clear()
+  })
 })

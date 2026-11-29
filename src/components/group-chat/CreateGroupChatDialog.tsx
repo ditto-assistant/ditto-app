@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -25,6 +25,23 @@ export default function CreateGroupChatDialog(props: {
   const [selectedIds, setSelectedIds] = createSignal<string[]>([])
   const [humansInput, setHumansInput] = createSignal("")
   const [openingMessage, setOpeningMessage] = createSignal("")
+  const [clientRequestId, setClientRequestId] = createSignal("")
+
+  const nextClientRequestId = () =>
+    typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID()
+      : `gc-create-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+
+  // Generate one idempotency key per dialog open so double-submits deduplicate
+  // cleanly on the backend instead of creating duplicate group chats.
+  createEffect(
+    () => props.open,
+    (open) => {
+      if (open) {
+        setClientRequestId(nextClientRequestId())
+      }
+    }
+  )
 
   const availableAgents = createMemo(() => {
     const raw = queryData(agentsQuery)?.agents ?? []
@@ -54,16 +71,20 @@ export default function CreateGroupChatDialog(props: {
       return { agent: id, spaceKgId: found?.kgId || undefined }
     })
     try {
+      const requestId = clientRequestId() || nextClientRequestId()
+      setClientRequestId(requestId)
       const res = await createGroup.mutate({
         title: title().trim() || undefined,
         agents,
         humans: humans.length > 0 ? humans : undefined,
         openingMessage: openingMessage().trim() || undefined,
+        clientRequestId: requestId,
       })
       setTitle("")
       setSelectedIds([])
       setHumansInput("")
       setOpeningMessage("")
+      setClientRequestId(nextClientRequestId())
       props.onCreated(res.groupChat.id)
     } catch (err) {
       toast.error(

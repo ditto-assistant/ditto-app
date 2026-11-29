@@ -171,6 +171,7 @@ export interface CreateGroupChatInput {
   turnPolicy?: Partial<GroupChatTurnPolicy>
   openingMessage?: string
   waitForReplies?: boolean
+  clientRequestId?: string
 }
 
 export interface PostGroupChatMessageInput {
