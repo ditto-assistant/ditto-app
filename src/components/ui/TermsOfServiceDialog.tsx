@@ -84,10 +84,11 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
 
     setAccepting(true)
     try {
+      const hasEmail = Boolean(currentUser.email?.trim())
       const success = await acceptTOS(
         tosService.tos.id,
         ageAcknowledged(),
-        props.isNewAccount ? emailChoices() : undefined
+        props.isNewAccount && hasEmail ? emailChoices() : undefined
       )
 
       if (success) {
@@ -239,13 +240,16 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
           </label>
         )}
 
-        {props.isNewAccount && !isLoading() && !hasError() && (
-          <SignupEmailChoices
-            value={emailChoices()}
-            onChange={setEmailChoices}
-            disabled={isLoading() || accepting()}
-          />
-        )}
+        {props.isNewAccount &&
+          Boolean(user()?.email?.trim()) &&
+          !isLoading() &&
+          !hasError() && (
+            <SignupEmailChoices
+              value={emailChoices()}
+              onChange={setEmailChoices}
+              disabled={isLoading() || accepting()}
+            />
+          )}
         <DialogFooter class="flex flex-col-reverse sm:flex-row gap-2 sm:justify-end">
           {requiresAcceptance() ? (
             <>

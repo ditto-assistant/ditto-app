@@ -1,9 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   actingContext,
+  appReturnURL,
   authAPI,
   authRequestContext,
+  authResponse,
   authServerConfig,
+  loadAuthPage,
+  safeAppReturn,
   safeReturnTo,
   validAuthPost,
 } from "./server"
@@ -141,5 +145,94 @@ describe("auth server credential boundaries", () => {
       authAPI(context, "https://outside.example/api/v5/auth/session")
     ).rejects.toThrow()
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it("validates relative appReturn paths and blocks open redirects and login loops", () => {
+    expect(safeAppReturn("/companies/join/tok?x=1#s")).toBe(
+      "/companies/join/tok?x=1#s"
+    )
+    expect(safeAppReturn("/login")).toBe("/")
+    expect(safeAppReturn("/signup?foo=1")).toBe("/")
+    expect(safeAppReturn("https://evil.example/")).toBeNull()
+    expect(safeAppReturn("//evil.example/")).toBeNull()
+    expect(safeAppReturn("/\\evil.example")).toBeNull()
+    expect(safeAppReturn("/bad\r\nHeader: 1")).toBeNull()
+    expect(safeAppReturn("")).toBeNull()
+
+    vi.stubEnv("AUTH_API_BASE_URL", "https://api.heyditto.ai")
+    vi.stubEnv("AUTH_PUBLIC_ORIGIN", "https://auth.heyditto.ai")
+    vi.stubEnv("AUTH_INGRESS_POLICY_READY", "true")
+    const cfg = authServerConfig(request("https://auth.heyditto.ai/login"))
+    expect(appReturnURL(cfg, "/device?intent=claude")).toBe(
+      "https://app.heyditto.ai/device?intent=claude"
+    )
+  })
+
+  it("derives contextual loginCopy from appReturn including company invite lookups", async () => {
+    vi.stubEnv("AUTH_API_BASE_URL", "https://api.heyditto.ai")
+    vi.stubEnv("AUTH_PUBLIC_ORIGIN", "https://auth.heyditto.ai")
+    vi.stubEnv("AUTH_INGRESS_POLICY_READY", "true")
+    const fetchMock = vi.fn(async (input: URL | RequestInfo) => {
+      const href = String(input)
+      if (href.endsWith("/api/v5/auth/session")) {
+        return new Response("unauthorized", { status: 401 })
+      }
+      if (href.endsWith("/api/v5/company-invite-links/team-tok")) {
+        return new Response(
+          JSON.stringify({
+            companyName: "Omni Aura",
+            companySlug: "omniaura",
+            valid: true,
+          }),
+          { headers: { "Content-Type": "application/json" } }
+        )
+      }
+      return new Response("not found", { status: 404 })
+    })
+    vi.stubGlobal("fetch", fetchMock)
+
+    const inviteCtx = authRequestContext(
+      new Request(
+        "https://auth.heyditto.ai/login?appReturn=%2Fcompanies%2Fjoin%2Fteam-tok"
+      )
+    )
+    const invitePage = await loadAuthPage(inviteCtx)
+    expect(invitePage.appReturn).toBe("/companies/join/team-tok")
+    expect(invitePage.loginContext).toEqual({
+      kind: "company_invite",
+      companyName: "Omni Aura",
+    })
+
+    const cliCtx = authRequestContext(
+      new Request(
+        "https://auth.heyditto.ai/login?appReturn=%2Fdevice%3Fintent%3Dclaude"
+      )
+    )
+    const cliPage = await loadAuthPage(cliCtx)
+    expect(cliPage.loginContext).toEqual({
+      kind: "cli_connect",
+      label: "Claude Code",
+    })
+
+    const templateCtx = authRequestContext(
+      new Request(
+        "https://auth.heyditto.ai/signup?appReturn=%2Fonboarding%3Ftemplate%3Dgoogle-docs-notion"
+      )
+    )
+    const templatePage = await loadAuthPage(templateCtx)
+    expect(templatePage.loginContext).toEqual({
+      kind: "template_docs_notion",
+    })
+
+    const switchCtx = authRequestContext(
+      new Request("https://auth.heyditto.ai/auth/switch", { method: "POST" })
+    )
+    const switchResp = authResponse(
+      switchCtx,
+      new Response(null, { status: 303 })
+    )
+    expect(switchResp.headers.get("Content-Security-Policy")).toContain(
+      "form-action 'self' https://app.heyditto.ai"
+    )
   })
 })

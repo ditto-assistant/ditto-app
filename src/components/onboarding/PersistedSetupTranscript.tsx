@@ -7,15 +7,17 @@ import { useFeature } from "@/hooks/useFeatures"
 import { useOnboardingProfile } from "@/hooks/useOnboardingProfile"
 import { useTermsOfService } from "@/hooks/useTermsOfService"
 import { useUser } from "@/hooks/useUser"
-import { T } from "@/i18n"
+import { T, Var } from "@/i18n"
 import {
   CONVERSATIONAL_ONBOARDING_MARKER,
+  SETUP_EMAIL_STEP,
   SETUP_NAME_STEP,
   setupStale,
 } from "@/lib/conversationalOnboarding"
 import {
   effectiveOnboardingProfile,
   onboardingLocalRevision,
+  readOnboardingEmail,
 } from "@/lib/onboardingLocalState"
 import { connectedStarterCopy } from "./InboxFirstSetup"
 import { formatUserDisplayName } from "./SetupNameStep"
@@ -61,6 +63,12 @@ export default function PersistedSetupTranscript() {
   const persistedName = () => formatUserDisplayName(userQuery?.data)
   const showNameExchange = () =>
     steps()[SETUP_NAME_STEP] === "completed" && persistedName().length > 0
+  const persistedEmail = () =>
+    user()?.email?.trim() ||
+    userQuery?.data?.email?.trim() ||
+    readOnboardingEmail(user()?.uid ?? "")
+  const showEmailExchange = () =>
+    steps()[SETUP_EMAIL_STEP] === "completed" && persistedEmail().length > 0
   const shouldShow = () =>
     steps()[CONVERSATIONAL_ONBOARDING_MARKER] === "completed"
   const inboxAnswer = (): "connected" | "declined" | null => {
@@ -121,6 +129,36 @@ export default function PersistedSetupTranscript() {
             <p class="ditto-welcome__bubble is-user is-last">
               {persistedName()}
             </p>
+          </div>
+        </Show>
+
+        <Show when={showEmailExchange()}>
+          <div class="ditto-welcome__group">
+            <span class="ditto-welcome__avatar" role="img" aria-label="Ditto" />
+            <div class="ditto-welcome__bubbles">
+              <p class="ditto-welcome__bubble is-last">
+                <T>
+                  Want to add an email for backup or notifications? Totally
+                  optional.
+                </T>
+              </p>
+            </div>
+          </div>
+          <div class="ditto-welcome__reply" data-testid="persisted-email-reply">
+            <p class="ditto-welcome__bubble is-user is-last">
+              {persistedEmail()}
+            </p>
+          </div>
+          <div class="ditto-welcome__group" data-testid="persisted-email-sent">
+            <span class="ditto-welcome__avatar" role="img" aria-label="Ditto" />
+            <div class="ditto-welcome__bubbles">
+              <p class="ditto-welcome__bubble is-last">
+                <T>
+                  I sent a verification link to <Var>{persistedEmail()}</Var>.
+                  Open it whenever you're ready.
+                </T>
+              </p>
+            </div>
           </div>
         </Show>
 

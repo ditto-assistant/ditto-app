@@ -2,6 +2,7 @@ import { render, screen } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { OnboardingProfile } from "@/api/onboardingProfile"
+import { rememberOnboardingEmail } from "@/lib/onboardingLocalState"
 import { setTestFlags } from "@/test/featureFlags"
 import PersistedSetupTranscript from "./PersistedSetupTranscript"
 
@@ -201,6 +202,30 @@ describe("PersistedSetupTranscript", () => {
     )
     expect(screen.getByTestId("persisted-name-reply")).toHaveTextContent(
       "Peyton Spencer"
+    )
+  })
+
+  it("keeps the persisted email exchange when the email step was completed", () => {
+    const queryClient = new QueryClient()
+    rememberOnboardingEmail("u1", "tao@example.com")
+    profileState.profile = makeProfile({
+      "chat-consent": "completed",
+      email: "completed",
+      inbox: "skipped",
+    })
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <PersistedSetupTranscript />
+      </QueryClientProvider>
+    ))
+    expect(screen.getByTestId("persisted-setup-transcript")).toHaveTextContent(
+      "Want to add an email for backup or notifications? Totally optional."
+    )
+    expect(screen.getByTestId("persisted-email-reply")).toHaveTextContent(
+      "tao@example.com"
+    )
+    expect(screen.getByTestId("persisted-email-sent")).toHaveTextContent(
+      "I sent a verification link to tao@example.com."
     )
   })
 })
