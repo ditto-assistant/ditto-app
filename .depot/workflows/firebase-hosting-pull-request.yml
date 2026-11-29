@@ -208,18 +208,19 @@ jobs:
       - name: Install job-local preview SSH route and host pin
         run: python3 .preview-control/scripts/ci/install-preview-transport.py --output "$RUNNER_TEMP/preview-ssh"
 
-      - uses: actions/checkout@v4
-        with:
-          clean: true
-          ref: ${{ github.event.pull_request.head.sha }}
-      - run: bun install --frozen-lockfile
       - name: Provision selected backend
         id: backend_alias
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
-        run: bun scripts/manage-preview-backend.ts deploy
+        run: bun .preview-control/scripts/manage-preview-backend.ts deploy
+
+      - uses: actions/checkout@v4
+        with:
+          clean: true
+          ref: ${{ github.event.pull_request.head.sha }}
+      - run: bun install --frozen-lockfile
 
       - name: Mint read-only token for unified preview sources
         if: steps.backend_alias.outputs.kind == 'branch'
@@ -256,7 +257,7 @@ jobs:
           VITE_WEBSOCKET_URL: ${{ secrets.VITE_WEBSOCKET_URL }}
 
       # This is a separate deployable artifact, not a Node service hosted by
-      # the Firebase PWA preview. The existing preview still mints QA accounts.
+      # the Firebase PWA preview.
       - name: Build auth SSR artifact
         if: hashFiles('apps/auth/vite.config.ts') != ''
         run: bun run build:auth
@@ -390,10 +391,8 @@ jobs:
           persist-credentials: false
 
       # Deterministic QA logins so agents can sign in to the preview without a
-      # human OAuth step. Firebase users are per-PR (deleted on close); every
-      # previewctl-managed backend (PR previews and compatibility lanes, which
-      # includes the default QA lane) honours them, and production refuses the
-      # reserved email domain outright.
+      # human OAuth step on opted-in backends. Firebase users are per-PR
+      # and deleted on close.
       - name: Mint preview test accounts
         if: steps.backend_alias.outputs.mint == 'true'
         env:
@@ -504,16 +503,7 @@ jobs:
           name: sidebar-account-switcher-qa-${{ github.event.pull_request.number }}
           path: test-results/sidebar-account-switcher-preview
           if-no-files-found: ignore
-      - name: Link compatibility staging backend on prod-2
-        if: steps.backend_alias.outputs.kind == 'alias'
-        env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          PREVIEW_URL: ${{ steps.firebase_deploy.outputs.details_url }}
-          DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
-        run: bun scripts/manage-preview-backend.ts link
-
-      - name: Retire a previous branch backend after switching this frontend to an alias
+      - name: Retire a previous branch backend after switching to production
         if: steps.backend_alias.outputs.kind == 'alias'
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}

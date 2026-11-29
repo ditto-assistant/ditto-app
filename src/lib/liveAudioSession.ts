@@ -498,7 +498,15 @@ export function createLiveAudioSession(
         )
       }
       await removeListenerHandles(localHandles)
-      if (active && generation === expectedGeneration) {
+      if (!active) {
+        // stop() ran while start() was pending, so it saw neither
+        // nativeStarted nor nativeFailed and skipped the native stop. The
+        // Android plugin marks the activity live even when start() rejects,
+        // which keeps WebView timers running in the background until stop().
+        await DittoLiveAudioSession.stop().catch(() => {})
+        return
+      }
+      if (generation === expectedGeneration) {
         // Older native shells or failed native startup fall back to web keepalive
         // and web MediaSession lock-screen controls.
         nativeFailed = true

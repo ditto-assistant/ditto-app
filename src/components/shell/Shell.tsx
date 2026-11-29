@@ -798,9 +798,10 @@ export default function Shell(props: ShellProps) {
   // previous chats, and pops a drilled list back to the mobile Agents home.
   if (typeof window !== "undefined") {
     const isAppDrillProviderAvailable = (provider: string): boolean => {
+      const target = normalizeChatSidebarProvider(provider)
+      if (target === "discord" && window.dittoDesktop?.channels) return true
       const providers = sidebarCounts?.()?.providers
       if (!providers) return true
-      const target = normalizeChatSidebarProvider(provider)
       return providers.some(
         (row) =>
           normalizeChatSidebarProvider(row.provider) === target && row.total > 0

@@ -726,8 +726,8 @@ html .product-shell.studio-shell .primary-compose-shell .composer-form-body {
     --app-chat-gutter: 16px;
   }
   html .product-shell.studio-shell .mobile-command-region {
-    /* The dock's 1px border is part of the shared inset. */
-    padding-inline: calc(var(--app-chat-gutter) - 1px);
+    /* The region paints nothing, so the pill sits on the chat gutter. */
+    padding-inline: var(--app-chat-gutter);
   }
 }
 /* The transcript canvas continues behind the composer. Only the rounded

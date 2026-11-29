@@ -81,6 +81,8 @@ const mocks = vi.hoisted(() => ({
   projectsError: false,
   artifactsError: false,
   libraryError: false,
+  docxEnabled: true,
+  encodeDocx: vi.fn(async (_file: File, _signal?: AbortSignal) => "UEsDBBQ="),
   refetchLibrary: vi.fn(),
   refetchArtifacts: vi.fn(),
   projectRows: [] as ProjectSummary[],
@@ -182,11 +184,25 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: mocks.scope().uid }) }),
 }))
 
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: () => () => mocks.docxEnabled,
+}))
+
+vi.mock("@/lib/docxImport", () => ({
+  encodeValidatedDocxFileInWorker: (...args: [File, AbortSignal?]) =>
+    mocks.encodeDocx(...args),
+}))
+
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => mocks.scope().kgID,
   useActiveGraphState: () => () => ({
-    kgID: mocks.scope().kgID,
+    alias: "main",
+    kgID: mocks.scope().kgID ?? "",
+    status: "main",
+    label: "Main",
+    canWrite: true,
     canAdminister: true,
+    ready: mocks.scope().kgID !== undefined,
   }),
 }))
 
@@ -735,6 +751,9 @@ describe("FilesDirectory", () => {
   })
 
   it("continues uploading selected files after a workbook read fails", async () => {
+    // Pre-warm the lazy workbookEngine/exceljs chunk so cold transform under
+    // parallel full-suite load does not outlast waitFor's default timeout.
+    await import("../workbook/workbookEngine")
     render(() => (
       <FilesDirectoryProvider>
         <div />
@@ -2195,5 +2214,60 @@ describe("FilesDirectory", () => {
     } finally {
       release()
     }
+  })
+
+  it("gates and validates Word uploads in FilesDirectory without leaving bad files uploaded", async () => {
+    mocks.docxEnabled = false
+    mocks.createArtifact.mockReset()
+    mocks.encodeDocx.mockReset().mockResolvedValue("UEsDBBQ=")
+
+    const { container } = render(() => (
+      <FilesDirectoryProvider>
+        <DirectoryHarness />
+      </FilesDirectoryProvider>
+    ))
+    const input = container.querySelector(
+      'input[type="file"]'
+    ) as HTMLInputElement
+
+    // Reject .docm and feature-disabled .docx
+    const docm = new File([new Uint8Array([1, 2])], "macro.docm")
+    const docx = new File([new Uint8Array([0x50, 0x4b])], "report.docx", {
+      type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    })
+    Object.defineProperty(input, "files", {
+      value: [docm, docx],
+      configurable: true,
+    })
+    await fireEvent.change(input)
+    await waitFor(() => expect(mocks.createArtifact).not.toHaveBeenCalled())
+    expect(mocks.encodeDocx).not.toHaveBeenCalled()
+
+    // Once enabled, valid .docx goes through encodeValidatedDocxFileInWorker
+    mocks.docxEnabled = true
+    mocks.createArtifact.mockResolvedValueOnce({
+      ...artifact,
+      id: "docx-uploaded",
+      path: "report.docx",
+      contentType:
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    })
+    Object.defineProperty(input, "files", {
+      value: [docx],
+      configurable: true,
+    })
+    await fireEvent.change(input)
+    await waitFor(() => expect(mocks.encodeDocx).toHaveBeenCalledWith(docx))
+    await waitFor(() =>
+      expect(mocks.createArtifact).toHaveBeenCalledWith(
+        expect.objectContaining({
+          path: "report.docx",
+          fileType: "docx",
+          contentType:
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          contentBase64: "UEsDBBQ=",
+        })
+      )
+    )
   })
 })

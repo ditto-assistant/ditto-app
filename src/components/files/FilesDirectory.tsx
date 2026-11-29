@@ -11,6 +11,7 @@ import {
   useContext,
 } from "solid-js"
 import { toast } from "@/lib/toast"
+import { msg, useT } from "@/i18n"
 import {
   fileFolder,
   fileIdentity,
@@ -19,7 +20,17 @@ import {
   writeFilePreferences,
 } from "@/lib/filePreferences"
 import type { AgentArtifact } from "@/api/agentArtifacts"
+import { FLAG_DOCX_ARTIFACTS } from "@/api/features"
 import type { LibraryItem, LibrarySource } from "@/api/library"
+import { useFeature } from "@/hooks/useFeatures"
+import {
+  DOCX_CONTENT_TYPE,
+  DOCX_MAX_COMPRESSED_BYTES,
+  validateDocxFilename,
+} from "@/lib/docx"
+import { encodeValidatedDocxFileInWorker } from "@/lib/docxImport"
+import { isDocxFile } from "@/lib/utils"
+import { getErrorMessage } from "@/types/errors"
 import {
   type LibraryPreferences,
   readLibraryPreferences,
@@ -287,6 +298,8 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
 
   const { sessions, sidebarAgents } = useThreads()
   const { user } = useAuth()
+  const t = useT()
+  const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
   const surfaces = useSurfaceCoordinator()
   const activeGraphKgID = useActiveGraphKgID()
   const { handleImageClick } = useImageViewerHandler()
@@ -1203,116 +1216,173 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     if (!files?.length) return
     const uid = user()?.uid
     const kgID = activeGraphKgID()
-    if (!uid || kgID === undefined) return
+    if (!uid || kgID === undefined) {
+      if (uploadInputRef) uploadInputRef.value = ""
+      return
+    }
     const sameScope = () => user()?.uid === uid && activeGraphKgID() === kgID
     let nextCategory = category()
-    for (const file of Array.from(files)) {
-      const extension = file.name.includes(".")
-        ? file.name.split(".").pop()
-        : ""
-      const isTextFile =
-        file.type.startsWith("text/") ||
-        ["css", "csv", "htm", "html", "js", "json", "md", "ts", "txt"].includes(
-          extension?.toLowerCase() ?? ""
-        )
-      const textArtifactType =
-        file.type === "text/html" ||
-        ["html", "htm"].includes(extension?.toLowerCase() ?? "")
-          ? "html"
-          : file.type === "text/csv" || extension?.toLowerCase() === "csv"
-            ? "csv"
-            : "markdown"
-      const textSuffix =
-        textArtifactType === "markdown" ? "md" : textArtifactType
-      // Text imports become editable documents. The backend requires a suffix
-      // matching that document kind; retain the original name as the title.
-      const uploadPath =
-        isTextFile && !file.name.toLowerCase().endsWith(`.${textSuffix}`)
-          ? `${file.name}.${textSuffix}`
-          : file.name
-      let createdArtifact: AgentArtifact
-      if (extension?.toLowerCase() === "xlsx") {
-        try {
-          const { readWorkbook, workbookLibrarySnapshot } =
-            await import("../workbook/workbookEngine")
-          const workbook = await readWorkbook(await file.arrayBuffer())
-          const principal = user()
-          if (!principal || !sameScope()) return
-          const uploaded = await uploadFile(file, "workbooks", {
-            user: principal,
-          })
-          if (uploaded instanceof Error) throw uploaded
-          if (!sameScope()) return
-          createdArtifact = await createArtifact.mutate({
-            kg: kgID,
-            agentId: "main",
-            title: file.name,
-            path: `workbooks/${newDocumentPathId()}.md`,
-            artifactType: "markdown",
-            fileType: "md",
-            contentType: "text/markdown",
-            content: `# ${file.name}\n\nExcel workbook. Download: ${uploaded.fileURL}\n\n\`\`\`json\n${workbookLibrarySnapshot(workbook)}\n\`\`\``,
-            metadata: {
-              workbookFormat: "xlsx",
-              workbookFileURL: uploaded.fileURL,
-              workbookFilename: file.name,
-              workbookFileID: uploaded.fileID,
-            },
-          })
-        } catch (cause) {
-          if (sameScope())
-            toast.error(
-              cause instanceof Error
-                ? cause.message
-                : "Could not upload this workbook."
-            )
-          if (!sameScope()) return
+    let uploadedCount = 0
+    try {
+      for (const file of Array.from(files)) {
+        const wordFormatError = validateDocxFilename(file)
+        if (wordFormatError) {
+          if (sameScope()) toast.error(wordFormatError)
           continue
         }
-      } else {
-        const content = isTextFile
-          ? { content: await file.text() }
-          : { contentBase64: arrayBufferToBase64(await file.arrayBuffer()) }
+        const isWordDoc = isDocxFile(file)
+        if (isWordDoc && !docxEnabled()) {
+          if (sameScope()) {
+            toast.error(
+              t(msg("Word (.docx) documents are not enabled on this account."))
+            )
+          }
+          continue
+        }
+        if (isWordDoc && file.size > DOCX_MAX_COMPRESSED_BYTES) {
+          if (sameScope()) {
+            toast.error(
+              t(msg("This Word file is larger than the 25 MB limit."))
+            )
+          }
+          continue
+        }
+        const extension = file.name.includes(".")
+          ? file.name.split(".").pop()
+          : ""
+        const isTextFile =
+          !isWordDoc &&
+          (file.type.startsWith("text/") ||
+            [
+              "css",
+              "csv",
+              "htm",
+              "html",
+              "js",
+              "json",
+              "md",
+              "ts",
+              "txt",
+            ].includes(extension?.toLowerCase() ?? ""))
+        const textArtifactType =
+          file.type === "text/html" ||
+          ["html", "htm"].includes(extension?.toLowerCase() ?? "")
+            ? "html"
+            : file.type === "text/csv" || extension?.toLowerCase() === "csv"
+              ? "csv"
+              : "markdown"
+        const textSuffix =
+          textArtifactType === "markdown" ? "md" : textArtifactType
+        // Text imports become editable documents. The backend requires a suffix
+        // matching that document kind; retain the original name as the title.
+        const uploadPath =
+          isTextFile && !file.name.toLowerCase().endsWith(`.${textSuffix}`)
+            ? `${file.name}.${textSuffix}`
+            : file.name
+        let createdArtifact: AgentArtifact
+        if (extension?.toLowerCase() === "xlsx") {
+          try {
+            const { readWorkbook, workbookLibrarySnapshot } =
+              await import("../workbook/workbookEngine")
+            const workbook = await readWorkbook(await file.arrayBuffer())
+            const principal = user()
+            if (!principal || !sameScope()) return
+            const uploaded = await uploadFile(file, "workbooks", {
+              user: principal,
+            })
+            if (uploaded instanceof Error) throw uploaded
+            if (!sameScope()) return
+            createdArtifact = await createArtifact.mutate({
+              kg: kgID,
+              agentId: "main",
+              title: file.name,
+              path: `workbooks/${newDocumentPathId()}.md`,
+              artifactType: "markdown",
+              fileType: "md",
+              contentType: "text/markdown",
+              content: `# ${file.name}\n\nExcel workbook. Download: ${uploaded.fileURL}\n\n\`\`\`json\n${workbookLibrarySnapshot(workbook)}\n\`\`\``,
+              metadata: {
+                workbookFormat: "xlsx",
+                workbookFileURL: uploaded.fileURL,
+                workbookFilename: file.name,
+                workbookFileID: uploaded.fileID,
+              },
+            })
+          } catch (cause) {
+            if (sameScope())
+              toast.error(
+                cause instanceof Error
+                  ? cause.message
+                  : "Could not upload this workbook."
+              )
+            if (!sameScope()) return
+            continue
+          }
+        } else {
+          try {
+            const content = isTextFile
+              ? { content: await file.text() }
+              : isWordDoc
+                ? { contentBase64: await encodeValidatedDocxFileInWorker(file) }
+                : {
+                    contentBase64: arrayBufferToBase64(
+                      await file.arrayBuffer()
+                    ),
+                  }
+            if (!sameScope()) return
+            createdArtifact = await createArtifact.mutate({
+              kg: kgID,
+              agentId: "main",
+              title: file.name,
+              path: uploadPath,
+              artifactType: file.type.startsWith("image/")
+                ? "image"
+                : isTextFile
+                  ? textArtifactType
+                  : "attachment",
+              fileType: isWordDoc ? "docx" : extension || file.type,
+              contentType: isWordDoc
+                ? DOCX_CONTENT_TYPE
+                : file.type || "application/octet-stream",
+              originalFilename: file.name,
+              ...content,
+            })
+          } catch (cause) {
+            if (sameScope()) {
+              toast.error(getErrorMessage(cause))
+            }
+            if (!sameScope()) return
+            continue
+          }
+        }
         if (!sameScope()) return
-        createdArtifact = await createArtifact.mutate({
-          kg: kgID,
-          agentId: "main",
-          title: file.name,
-          path: uploadPath,
-          artifactType: file.type.startsWith("image/")
-            ? "image"
-            : isTextFile
-              ? textArtifactType
-              : "attachment",
-          fileType: extension || file.type,
-          contentType: file.type || "application/octet-stream",
-          originalFilename: file.name,
-          ...content,
-        })
+        uploadedCount += 1
+        if (uploadPath !== file.name) {
+          toast.success(`Imported ${file.name} as ${uploadPath}`)
+        }
+        const uploadedType = createdArtifact.contentType.trim().toLowerCase()
+        if (FOLDER_CATEGORIES.has(category())) {
+          // Inside a folder, follow the file to the folder that shows it.
+          // The server sniffs binary bytes; browser MIME may be empty or generic.
+          if (uploadedType.startsWith("image/")) nextCategory = "images"
+          else if (uploadedType.startsWith("audio/")) nextCategory = "audio"
+          else if (uploadedType.startsWith("video/")) nextCategory = "all"
+          else nextCategory = "docs"
+        } else if (
+          category() === "favorites" ||
+          category() === "folders" ||
+          (category() === "images" && !uploadedType.startsWith("image/"))
+        ) {
+          // A Library tab that would not list the new file hands over to All.
+          nextCategory = "all"
+        }
       }
-      if (!sameScope()) return
-      if (uploadPath !== file.name) {
-        toast.success(`Imported ${file.name} as ${uploadPath}`)
+      if (uploadedCount > 0 && sameScope()) {
+        selectCategory(nextCategory)
       }
-      const uploadedType = createdArtifact.contentType.trim().toLowerCase()
-      if (FOLDER_CATEGORIES.has(category())) {
-        // Inside a folder, follow the file to the folder that shows it.
-        // The server sniffs binary bytes; browser MIME may be empty or generic.
-        if (uploadedType.startsWith("image/")) nextCategory = "images"
-        else if (uploadedType.startsWith("audio/")) nextCategory = "audio"
-        else if (uploadedType.startsWith("video/")) nextCategory = "all"
-        else nextCategory = "docs"
-      } else if (
-        category() === "favorites" ||
-        category() === "folders" ||
-        (category() === "images" && !uploadedType.startsWith("image/"))
-      ) {
-        // A Library tab that would not list the new file hands over to All.
-        nextCategory = "all"
-      }
+    } finally {
+      if (uploadInputRef) uploadInputRef.value = ""
     }
-    if (uploadInputRef) uploadInputRef.value = ""
-    selectCategory(nextCategory)
   }
 
   const openUploadPicker = (): void => {

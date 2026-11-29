@@ -17,7 +17,7 @@
  *       Backroom Worker version is routed at br-N-backroom.heyditto.ai; no
  *       ditto-app frontend is involved.
  *
- * All need DITTOBOX_SSH_KEY. Outputs go to GITHUB_OUTPUT when set.
+ * Coordinator operations need DITTOBOX_SSH_KEY. Outputs go to GITHUB_OUTPUT.
  */
 import { spawnSync } from "node:child_process"
 import {
@@ -30,8 +30,6 @@ import {
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
-  aliasAPIURL,
-  aliasLane,
   backendPreviewAPIURL,
   backendPreviewName,
   backendPreviewShareURL,
@@ -43,13 +41,11 @@ import {
   type DatabaseMode,
   describeDatabaseMode,
   ignoredDatabaseMarkerNote,
+  isTesterDatabaseScope,
   isValidBackendBranch,
-  laneDatabaseMode,
   parseBackendSelection,
   previewAPIURL,
   type PreviewKind,
-  probeLane,
-  QA_LANE,
   stagingAppLoginURL,
 } from "./preview-backend"
 
@@ -156,8 +152,9 @@ function callPreviewHost(request: Record<string, unknown>): Manifest {
     const manifest = previewHostTransport({
       ...request,
       require_database_policy: REQUIRED_DATABASE_POLICY,
+      allow_synthetic_database: true,
     })
-    if (manifest.database_scope !== "trimmed") {
+    if (!isTesterDatabaseScope(manifest.database_scope)) {
       // A policy-advertising controller violated its contract. Do not publish or
       // mint logins; retire the unexpected generation before reporting failure.
       let cleanupStatus = "preview destroyed"
@@ -462,11 +459,12 @@ if (selection.kind === "preview") {
     manifest.api_url !== api ||
     !/^[a-f0-9]{40}$/.test(String(manifest.sha)) ||
     !manifest.app_url ||
+    !isTesterDatabaseScope(manifest.database_scope) ||
     !manifest.database ||
     !manifest.generation
   ) {
     throw new Error(
-      "The referenced preview must already be ready with an exact backend commit"
+      "The referenced preview must be ready with an exact backend commit and a tester database"
     )
   }
   if (action === "deploy") {
@@ -539,84 +537,19 @@ if (selection.kind === "preview") {
 const PRODUCTION_OUTPUTS = {
   backend_alias: "prod",
   kind: "alias",
-  api_url: aliasAPIURL("prod"),
+  api_url: "https://api.heyditto.ai",
   backend_label: "production",
   backend_sha: "",
   mint: "false",
 }
 
-if (action === "deploy" && selection.kind === "alias") {
-  const lane = aliasLane(selection.value)
-  if (lane === null) {
-    emitSelection(PRODUCTION_OUTPUTS)
-    process.exit(0)
-  }
-  const health = await probeLane(lane)
-  if (!health.ready) {
-    // An explicitly pinned lane must never be silently swapped for production.
-    if (!selection.implicit) {
-      throw new Error(
-        "Backend " + selection.value + " is not serving: " + health.detail
-      )
-    }
-    summarize(
-      "QA lane staging-" +
-        lane +
-        " is unavailable (" +
-        health.detail +
-        "); building against production without test accounts. " +
-        "Deploy the lane from backend main, or pin a backend with a [backend:...] title marker."
-    )
-    emitSelection(PRODUCTION_OUTPUTS)
-    process.exit(0)
-  }
-  const laneName = "staging-" + lane
-  // What the lane's last deploy recorded: trimmed since DITTO-2772, a full
-  // production clone if it predates that. Read it (read-only `status`, bounded
-  // so a lane deploy holding the lock cannot stall this build) rather than
-  // assume either; any failure reports "unknown".
-  const laneMode = laneDatabaseMode(lane, (request) =>
-    previewHostTransport(request, 60_000)
-  )
-  const label =
-    (selection.value === laneName
-      ? laneName
-      : selection.value + " (" + laneName + ")") +
-    (health.commit ? " @ " + health.commit.slice(0, 7) : "")
-  emitSelection({
-    backend_alias: selection.value,
-    kind: "alias",
-    api_url: aliasAPIURL(selection.value),
-    backend_label: label,
-    backend_sha: health.commit ?? "",
-    mint: "true",
-    database_mode: laneMode,
-  })
-  summarize(
-    "Backend: " +
-      label +
-      " at " +
-      aliasAPIURL(selection.value) +
-      " (database: " +
-      describeDatabaseMode(laneMode) +
-      ")"
-  )
-  process.exit(0)
-}
 if (action !== "deploy" && action !== "link" && action !== "destroy") {
   throw new Error("Unsupported preview action")
 }
-// Production has nothing to link, and the shared QA lane must not be relinked
-// per PR: link rewrites APP_BASE_URL and restarts the lane every frontend
-// preview would fight over it. Match on the lane, not the alias, so an explicit
-// `[backend:staging-1]` pin cannot relink the lane behind `qa` either.
-if (
-  action === "link" &&
-  selection.kind === "alias" &&
-  (aliasLane(selection.value) === null ||
-    aliasLane(selection.value) === QA_LANE)
-)
+if (selection.kind === "alias" && action !== "destroy") {
+  if (action === "deploy") emitSelection(PRODUCTION_OUTPUTS)
   process.exit(0)
+}
 const serviceArtifacts =
   action === "link" && process.env.PREVIEW_SERVICES_FILE
     ? JSON.parse(readFileSync(process.env.PREVIEW_SERVICES_FILE, "utf8"))
@@ -628,9 +561,7 @@ if (
   throw new Error("Exact app head SHA required for unified service linking")
 const request = {
   action,
-  ...(action === "link" && selection.kind === "alias"
-    ? { lane: aliasLane(selection.value) }
-    : { pr }),
+  pr,
   ...(action === "deploy" ? { branch: selection.value } : {}),
   ...(action === "link" ? { url: process.env.PREVIEW_URL } : {}),
   ...(serviceArtifacts

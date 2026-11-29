@@ -59,6 +59,34 @@ describe("PixelCompanion", () => {
     )
   })
 
+  it("acts out a minimized live call hosted beside it", () => {
+    const [liveState, setLiveState] = createSignal<
+      "listening" | "speaking" | "tool_calling" | null
+    >("listening")
+    render(() => (
+      <PixelCompanion
+        graphId=""
+        sessionId="main"
+        composerFocused={false}
+        draftText=""
+        isStreaming={false}
+        hasMessages={false}
+        liveState={liveState()}
+      />
+    ))
+    const pixel = screen.getByTestId("pixel-companion")
+    expect(pixel).toHaveAttribute("data-pixel-mood", "curious")
+    setLiveState("speaking")
+    flush()
+    expect(pixel).toHaveAttribute("data-pixel-mood", "chatty")
+    setLiveState("tool_calling")
+    flush()
+    expect(pixel).toHaveAttribute("data-pixel-mood", "thinking")
+    setLiveState(null)
+    flush()
+    expect(pixel).toHaveAttribute("data-pixel-mood", "bashful")
+  })
+
   it("reacts live to server chat.emote frames streamed over WebSocket", () => {
     render(() => (
       <PixelCompanion

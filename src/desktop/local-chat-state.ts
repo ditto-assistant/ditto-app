@@ -5,7 +5,9 @@ import type { DesktopChannelBridge } from "@/types/desktopChannels"
 import { recordConnectorTyping } from "@/lib/connectorTyping"
 import {
   canSendLocally,
+  connectedLocalAccounts,
   isLocalSessionID,
+  localAccountShortLabel,
   type LocalConversation,
   localError,
   type LocalSelection,
@@ -27,14 +29,79 @@ interface ChannelState {
 export const [channels, setChannels] = createSignal<
   Partial<Record<LocalService, ChannelState>>
 >({})
-export const [localSelection, setLocalSelection] =
+const [localSelection, setLocalSelectionRaw] =
   createSignal<LocalSelection | null>(null)
-export const clearLocalSelection = () => setLocalSelection(null)
+export { localSelection }
+export const DISCORD_BOT_ACCOUNT_FILTER = "bot:ditto"
+export const [discordAccountFilter, setDiscordAccountFilter] =
+  createSignal<string>("all")
+export const [pendingAddAccountRequest, setPendingAddAccountRequest] =
+  createSignal<{ service: LocalService; seq: number } | null>(null)
+let addAccountRequestSeq = 0
+export function setLocalSelection(
+  next:
+    | LocalSelection
+    | null
+    | ((prev: LocalSelection | null) => LocalSelection | null)
+): void {
+  const resolved = typeof next === "function" ? next(localSelection()) : next
+  const pending = pendingAddAccountRequest()
+  if (
+    pending &&
+    (!resolved ||
+      resolved.service !== pending.service ||
+      Boolean(resolved.conversation))
+  ) {
+    setPendingAddAccountRequest(null)
+  }
+  setLocalSelectionRaw(resolved)
+}
+export function requestAddLocalAccount(service: LocalService): void {
+  addAccountRequestSeq += 1
+  const current = localSelection()
+  if (current?.service !== service || current.conversation) {
+    setLocalSelectionRaw({ service })
+  }
+  setPendingAddAccountRequest({ service, seq: addAccountRequestSeq })
+}
+export function clearPendingAddAccountRequest(seq: number): void {
+  setPendingAddAccountRequest((current) =>
+    current?.seq === seq ? null : current
+  )
+}
+export const clearLocalSelection = () => {
+  setLocalSelection(null)
+}
 const update = (service: LocalService, value: Partial<ChannelState>) =>
   setChannels((current) => ({
     ...current,
     [service]: { rows: [], ...current[service], ...value },
   }))
+
+function sameConversation(
+  row: LocalConversation,
+  conversationId: string,
+  accountId?: string
+): boolean {
+  if (row.id !== conversationId) return false
+  if (accountId && row.accountId) return row.accountId === accountId
+  // Do not let an unscoped event (no accountId) match an account-tagged row
+  // when multiple accounts could share the same channelId.
+  if (!accountId && row.accountId) return false
+  return true
+}
+
+export function resolveConversationAccountId(
+  service: LocalService,
+  conversation?: LocalConversation
+): string {
+  if (conversation?.accountId) return conversation.accountId
+  const connected = connectedLocalAccounts(channels()[service]?.status)
+  if (connected.length === 1) return connected[0].accountId
+  // Never pick an implicit default when multiple accounts are connected.
+  return ""
+}
+
 const flights = new Map<LocalService, Promise<void>>()
 export async function refreshChannel(service: LocalService): Promise<void> {
   if (flights.has(service)) return flights.get(service)
@@ -42,13 +109,62 @@ export async function refreshChannel(service: LocalService): Promise<void> {
     update(service, { loading: true, error: "" })
     try {
       const status = await bridge().channelStatus(service)
+      const connected = connectedLocalAccounts(status)
       update(service, {
         status,
         rows: status.connected ? (channels()[service]?.rows ?? []) : [],
       })
-      const rows = status.connected
-        ? await bridge().channelConversations(service)
-        : []
+      if (
+        service === "discord" &&
+        discordAccountFilter() !== "all" &&
+        discordAccountFilter() !== DISCORD_BOT_ACCOUNT_FILTER &&
+        !connected.some((acct) => acct.accountId === discordAccountFilter())
+      ) {
+        setDiscordAccountFilter("all")
+      }
+      let rows: LocalConversation[] = []
+      let partialError = ""
+      if (status.connected) {
+        if (service === "discord" && connected.length > 1) {
+          let failedCount = 0
+          let firstError: unknown = null
+          const perAccount = await Promise.all(
+            connected.map(async (acct) => {
+              try {
+                const list = await bridge().channelConversations(
+                  service,
+                  acct.accountId
+                )
+                return {
+                  accountId: acct.accountId,
+                  rows: (Array.isArray(list) ? list : []).map((row) => ({
+                    ...row,
+                    accountId: row.accountId || acct.accountId,
+                  })),
+                }
+              } catch (err) {
+                failedCount += 1
+                if (firstError === null) firstError = err
+                return { accountId: acct.accountId, rows: null }
+              }
+            })
+          )
+          if (failedCount === connected.length && firstError !== null) {
+            throw firstError
+          }
+          if (firstError !== null) {
+            partialError = localError(firstError)
+          }
+          const latestRows = channels()[service]?.rows ?? []
+          rows = perAccount.flatMap((entry) =>
+            entry.rows !== null
+              ? entry.rows
+              : latestRows.filter((row) => row.accountId === entry.accountId)
+          )
+        } else {
+          rows = await bridge().channelConversations(service)
+        }
+      }
       // Preserve an active conversation's optimistic read state while an
       // earlier directory fetch resolves.
       const current = localSelection()
@@ -57,7 +173,11 @@ export async function refreshChannel(service: LocalService): Promise<void> {
       const preserveRead = (row: LocalConversation): LocalConversation => {
         if (
           !activeConversation ||
-          row.id !== activeConversation.id ||
+          !sameConversation(
+            row,
+            activeConversation.id,
+            activeConversation.accountId
+          ) ||
           activeConversation.hasUnread !== false
         )
           return row
@@ -77,10 +197,26 @@ export async function refreshChannel(service: LocalService): Promise<void> {
         }
       }
       const nextRows = rows.map(preserveRead)
-      update(service, { rows: nextRows })
+      update(service, {
+        rows: nextRows,
+        ...(partialError ? { error: partialError } : {}),
+      })
       if (activeConversation) {
-        const refreshed = nextRows.find((r) => r.id === activeConversation.id)
-        if (refreshed) setLocalSelection({ service, conversation: refreshed })
+        const refreshed = nextRows.find((r) =>
+          sameConversation(
+            r,
+            activeConversation.id,
+            activeConversation.accountId
+          )
+        )
+        if (refreshed) {
+          setLocalSelection({ service, conversation: refreshed })
+        } else if (
+          activeConversation.accountId &&
+          !connected.some((a) => a.accountId === activeConversation.accountId)
+        ) {
+          setLocalSelection({ service })
+        }
       }
     } catch (error) {
       update(service, { error: localError(error) })
@@ -103,7 +239,9 @@ export function upsertLocalConversation(
   setChannels((current) => {
     const existing = current[service]
     const rows = existing?.rows ?? []
-    const idx = rows.findIndex((r) => r.id === conversation.id)
+    const idx = rows.findIndex((r) =>
+      sameConversation(r, conversation.id, conversation.accountId)
+    )
     const nextRows =
       idx >= 0
         ? rows.map((r, i) => (i === idx ? { ...r, ...conversation } : r))
@@ -118,7 +256,8 @@ export function upsertLocalConversation(
 export function markLocalConversationRead(
   service: LocalService,
   conversationId: string,
-  messageId?: string
+  messageId?: string,
+  accountId?: string
 ): void {
   setChannels((current) => {
     const existing = current[service]
@@ -128,7 +267,7 @@ export function markLocalConversationRead(
       [service]: {
         ...existing,
         rows: existing.rows.map((row) =>
-          row.id === conversationId
+          sameConversation(row, conversationId, accountId)
             ? {
                 ...row,
                 hasUnread: false,
@@ -143,7 +282,8 @@ export function markLocalConversationRead(
   const selected = localSelection()
   if (
     selected?.service === service &&
-    selected.conversation?.id === conversationId
+    selected.conversation &&
+    sameConversation(selected.conversation, conversationId, accountId)
   ) {
     setLocalSelection({
       service,
@@ -161,9 +301,10 @@ export function openLocalConversation(
   service: LocalService,
   conversation: LocalConversation
 ): void {
+  setPendingAddAccountRequest(null)
   upsertLocalConversation(service, conversation)
   setLocalSelection({ service, conversation })
-  const accountId = channels()[service]?.status?.user?.id || ""
+  const accountId = resolveConversationAccountId(service, conversation)
   if (
     service === "discord" &&
     conversation.hasUnread &&
@@ -174,7 +315,8 @@ export function openLocalConversation(
     markLocalConversationRead(
       service,
       conversation.id,
-      conversation.lastMessageId
+      conversation.lastMessageId,
+      conversation.accountId
     )
     void bridge()
       .channelAck?.(
@@ -196,6 +338,7 @@ export function initializeLocalChannels() {
   // Opening the shared app must not restore provider credentials implicitly.
   // Managing a local service is the first explicit native account access.
   bridge().onChannelEvent((event) => {
+    const eventAccountId = event.accountId || event.data?.accountId || ""
     if (
       [
         "connection.ready",
@@ -220,7 +363,8 @@ export function initializeLocalChannels() {
       markLocalConversationRead(
         event.service,
         event.data.channelId,
-        event.data.messageId
+        event.data.messageId,
+        eventAccountId || undefined
       )
       return
     }
@@ -229,9 +373,20 @@ export function initializeLocalChannels() {
       event.data?.channelId &&
       event.data.userId
     ) {
+      const matchingRow = channels()[event.service]?.rows.find((row) =>
+        sameConversation(
+          row,
+          event.data!.channelId!,
+          eventAccountId || undefined
+        )
+      )
       recordConnectorTyping([
         {
-          sessionId: localSessionID(event.service, event.data.channelId),
+          sessionId: localSessionID(
+            event.service,
+            event.data.channelId,
+            matchingRow?.accountId || eventAccountId || undefined
+          ),
           senderId: event.data.userId,
           senderName: event.data.displayName || "Someone",
           action: "typing",
@@ -249,12 +404,19 @@ export function initializeLocalChannels() {
       const active = localSelection()
       const isViewing =
         active?.service === event.service &&
-        active.conversation?.id === channelId &&
+        !!active.conversation &&
+        sameConversation(
+          active.conversation,
+          channelId,
+          eventAccountId || undefined
+        ) &&
         !document.hidden
       setChannels((current) => {
         const existing = current[event.service]
         if (!existing) return current
-        const found = existing.rows.some((r) => r.id === channelId)
+        const found = existing.rows.some((r) =>
+          sameConversation(r, channelId, eventAccountId || undefined)
+        )
         if (!found) {
           // A brand-new DM or channel arrived that isn't in our directory yet.
           clearTimeout(directoryTimers.get(event.service))
@@ -269,7 +431,7 @@ export function initializeLocalChannels() {
           [event.service]: {
             ...existing,
             rows: existing.rows.map((row) =>
-              row.id === channelId
+              sameConversation(row, channelId, eventAccountId || undefined)
                 ? {
                     ...row,
                     ...(msgId ? { lastMessageId: msgId } : {}),
@@ -296,7 +458,7 @@ export const localSessions = createRoot(() =>
   createMemo<Session[]>(() =>
     localServices.flatMap((service) =>
       (channels()[service]?.rows ?? []).map((row) => ({
-        id: localSessionID(service, row.id),
+        id: localSessionID(service, row.id, row.accountId),
         type: "external" as const,
         title: [row.title || "Untitled chat", row.guildName]
           .filter(Boolean)
@@ -313,6 +475,7 @@ export const localSessions = createRoot(() =>
           threadKind: row.kind,
           chat: row.title,
           contactHandle: row.handle,
+          ...(row.accountId ? { accountId: row.accountId } : {}),
         },
       }))
     )
@@ -325,7 +488,11 @@ export const localHeaderSession = createRoot(() =>
       ? (localSessions().find(
           (session) =>
             session.id ===
-            localSessionID(selected.service, selected.conversation!.id)
+            localSessionID(
+              selected.service,
+              selected.conversation!.id,
+              selected.conversation!.accountId
+            )
         ) ?? null)
       : null
   })
@@ -335,17 +502,40 @@ export function localConnection(session: Session): Connection | null {
   const selection = localSelection()
   if (
     !selection?.conversation ||
-    session.id !== localSessionID(selection.service, selection.conversation.id)
+    session.id !==
+      localSessionID(
+        selection.service,
+        selection.conversation.id,
+        selection.conversation.accountId
+      )
   )
     return null
+  const status = channels()[selection.service]?.status
+  const connected = connectedLocalAccounts(status)
+  const targetAccountId = resolveConversationAccountId(
+    selection.service,
+    selection.conversation
+  )
+  const matchedAccount = targetAccountId
+    ? connected.find((acct) => acct.accountId === targetAccountId)
+    : undefined
+  const accountConnected =
+    connected.length > 0 ? Boolean(matchedAccount) : Boolean(status?.connected)
+  const shortLabel = localAccountShortLabel(matchedAccount)
+  const sendHint = !canSendLocally(selection)
+    ? "This iMessage group is read-only on this Mac"
+    : connected.length > 1 && shortLabel
+      ? `Sends as ${shortLabel} from this Mac`
+      : "Sends as you from this Mac"
   return {
-    id: `desktop-local:${selection.service}`,
+    id: targetAccountId
+      ? `desktop-local:${selection.service}:${targetAccountId}`
+      : `desktop-local:${selection.service}`,
     provider: selection.service,
     name: localServiceName(selection.service),
-    displayName: channels()[selection.service]?.status?.user?.displayName || "",
-    status: channels()[selection.service]?.status?.connected
-      ? "active"
-      : "disconnected",
+    displayName:
+      matchedAccount?.user?.displayName || status?.user?.displayName || "",
+    status: accountConnected ? "active" : "disconnected",
     graphId: "",
     agentId: "",
     logoKey: selection.service,
@@ -353,15 +543,9 @@ export function localConnection(session: Session): Connection | null {
     isCatchingUp: false,
     lastError: "",
     capabilities: {
-      canSend:
-        !!channels()[selection.service]?.status?.connected &&
-        canSendLocally(selection),
-      canSendTyping:
-        selection.service === "discord" &&
-        !!channels()[selection.service]?.status?.connected,
-      sendHint: canSendLocally(selection)
-        ? "Sends as you from this Mac"
-        : "This iMessage group is read-only on this Mac",
+      canSend: accountConnected && canSendLocally(selection),
+      canSendTyping: selection.service === "discord" && accountConnected,
+      sendHint,
       sendMode: "user",
     },
   }
@@ -371,7 +555,7 @@ export function openLocalSession(id: string): boolean {
   if (!session) return false
   const service = session.metadata!.provider as LocalService
   const conversation = channels()[service]?.rows.find(
-    (row) => localSessionID(service, row.id) === id
+    (row) => localSessionID(service, row.id, row.accountId) === id
   )
   if (!conversation) return false
   openLocalConversation(service, conversation)

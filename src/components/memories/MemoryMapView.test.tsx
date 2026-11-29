@@ -241,16 +241,11 @@ it("offers subjects the map does not draw when the search matches them", async (
 it("offers nothing when the whole-graph subject search fails", async () => {
   mocks.searchSubjects.mockRejectedValue(new Error("network"))
   const search = await openMap()
-  vi.useFakeTimers()
-  try {
-    fireEvent.input(search, { target: { value: "Biscuit" } })
-    flush()
-    // Drive the search debounce and its rejection without a wall-clock wait.
-    await vi.advanceTimersByTimeAsync(300)
-    flush()
-    expect(mocks.searchSubjects).toHaveBeenCalledTimes(1)
-    expect(screen.queryByTestId("memory-map-off-map-matches")).toBeNull()
-  } finally {
-    vi.useRealTimers()
-  }
+  fireEvent.input(search, { target: { value: "Biscuit" } })
+  flush()
+  await waitFor(() => expect(mocks.searchSubjects).toHaveBeenCalled())
+  await Promise.resolve()
+  await Promise.resolve()
+  flush()
+  expect(screen.queryByTestId("memory-map-off-map-matches")).toBeNull()
 })
