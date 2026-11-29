@@ -21,6 +21,7 @@ import { copyTextToClipboard } from "@/lib/clipboard"
 import {
   formatErrorDetails,
   isOutOfCreditsErrorCode,
+  isSpendLimitErrorCode,
   notifyError,
   sendErrorFeedback,
   toUserFacingError,
@@ -73,6 +74,11 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
   const isOutOfCreditsFailure = createMemo(() =>
     isOutOfCreditsErrorCode(props.message.code)
   )
+  // The org's monthly spending limit is used up: an owner raises it, so the
+  // card points at Usage settings rather than asking for feedback.
+  const isSpendLimitFailure = createMemo(() =>
+    isSpendLimitErrorCode(props.message.code)
+  )
   const isProviderCreditFailure = createMemo(
     () => props.message.code === "provider_insufficient_credits"
   )
@@ -82,7 +88,12 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
     () => props.message.retryable || isOutOfCreditsFailure()
   )
   const providerAuthFailure = createMemo(() => {
-    if (isOutOfCreditsFailure() || isProviderCreditFailure()) return false
+    if (
+      isOutOfCreditsFailure() ||
+      isSpendLimitFailure() ||
+      isProviderCreditFailure()
+    )
+      return false
     const error =
       `${props.message.code ?? ""} ${props.message.error}`.toLowerCase()
     return /\b401\b|invalid[_ ]api[_ ]key|invalid_api_key|provider_auth|unauthorized/.test(
@@ -121,6 +132,7 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
   }
   const failureTitle = createMemo(() => {
     if (isOutOfCreditsFailure()) return t(msg("You're out of credits"))
+    if (isSpendLimitFailure()) return failure().title
     if (isProviderCreditFailure()) return t(msg("Provider credits needed"))
     if (providerAuthFailure())
       return t(msg("Provider connection needs attention"))
@@ -259,6 +271,17 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
                   <T>Connect API key</T>
                 </Button>
               </Show>
+              <Show when={isSpendLimitFailure()}>
+                <Button
+                  variant="default"
+                  class="h-11"
+                  data-testid="failed-prompt-spend-limit"
+                  onClick={openBillingSettings}
+                >
+                  <Coins aria-hidden="true" class="size-4" />
+                  <T>Review spending limits</T>
+                </Button>
+              </Show>
               <Show when={isProviderCreditFailure() || providerAuthFailure()}>
                 <Button
                   variant="outline"
@@ -271,6 +294,7 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
               <Show
                 when={
                   !isOutOfCreditsFailure() &&
+                  !isSpendLimitFailure() &&
                   !isProviderCreditFailure() &&
                   !providerAuthFailure()
                 }
