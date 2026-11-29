@@ -115,6 +115,11 @@ describe("directAcquisitionDestination", () => {
     expect(
       directAcquisitionDestination(new URLSearchParams("email=a@b.com"))
     ).toBe("")
+    expect(
+      directAcquisitionDestination(
+        new URLSearchParams("utm_source=email&landing=home")
+      )
+    ).toBe("")
   })
 })
 

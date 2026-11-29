@@ -438,12 +438,18 @@ const LoginForm = (props: LoginFormProps) => {
   // fall back to it when the URL has none. OAuth keeps working via the in-memory
   // snapshot; this only adds recovery for the link-out flows.
   const explicitDestination = searchParams.redirect ?? searchParams.next
-  const directAcquisition = explicitDestination
-    ? undefined
-    : directAcquisitionDestination(new URLSearchParams(window.location.search))
+  const pendingDestination = getPendingRedirect()
+  const directAcquisition =
+    !explicitDestination &&
+    !pendingDestination &&
+    location.pathname.startsWith("/signup")
+      ? directAcquisitionDestination(
+          new URLSearchParams(window.location.search)
+        )
+      : ""
   if (explicitDestination) setPendingRedirect(explicitDestination)
   const postLoginDestination =
-    explicitDestination || directAcquisition || getPendingRedirect() || "/"
+    explicitDestination || pendingDestination || directAcquisition || "/"
   // A brand-new account lands in the app itself: HomeScreen's gate opens the
   // one welcome modal (which also collects the Terms). Deep links (templates,
   // invites, device claims) keep their destination and are asked for the terms

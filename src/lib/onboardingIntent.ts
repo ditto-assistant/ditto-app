@@ -99,13 +99,13 @@ export function detectBrowserContext(
 }
 
 /**
- * When a paid-ad or campaign link lands directly on /signup or /login with
- * top-level acquisition query params (no ?redirect=), synthesize the bounded
+ * When a paid-ad or campaign link lands directly on /signup with top-level
+ * utm_campaign query params (no ?redirect=), synthesize the bounded
  * /onboarding?... destination so attribution is preserved after auth.
  */
 export function directAcquisitionDestination(params: URLSearchParams): string {
   const acquisition = parseOnboardingAcquisition(params)
-  if (Object.keys(acquisition).length === 0) return ""
+  if (!acquisition.utm_campaign) return ""
   return onboardingDestination(params)
 }
 
