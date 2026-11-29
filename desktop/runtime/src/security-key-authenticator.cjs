@@ -38,10 +38,11 @@ function runNativeHelper({
 }) {
   return new Promise((resolve) => {
     let settled = false
+    let timer = null
     const finish = (result) => {
       if (settled) return
       settled = true
-      clearTimeout(timer)
+      if (timer !== null) clearTimeout(timer)
       if (signal) signal.removeEventListener("abort", onAbort)
       resolve(result)
     }
@@ -50,6 +51,9 @@ function runNativeHelper({
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
     })
+
+    // Prevent unhandled EPIPE crashes if the helper exits before stdin finishes writing.
+    child.stdin.on("error", () => {})
 
     const onAbort = () => {
       try {
@@ -72,7 +76,7 @@ function runNativeHelper({
       signal.addEventListener("abort", onAbort, { once: true })
     }
 
-    const timer = setTimeout(() => {
+    timer = setTimeout(() => {
       try {
         child.kill("SIGTERM")
       } catch {
@@ -153,16 +157,20 @@ function createHardwareKeyAuthenticator({
   resourcesPath,
   helperBinary,
 } = {}) {
+  const resolveBinary = () =>
+    helperBinary || resolveHelperBinary({ appPath, resourcesPath, platform })
   return {
     supported: policy.isPlatformSupported(platform),
     platform: policy.platformName(platform),
+    helperAvailable: () => Boolean(resolveBinary()),
     async execute({ request, pin, signal, onProgress }) {
       if (!policy.isPlatformSupported(platform)) {
         return {
           ok: false,
           errorName: "NotSupportedError",
           errorCode: "unsupported_platform",
-          error: "Hardware security keys are currently supported on macOS and Windows only.",
+          error:
+            "Hardware security keys are currently supported on macOS and Windows only.",
         }
       }
 
@@ -173,16 +181,41 @@ function createHardwareKeyAuthenticator({
         crossOrigin: request.crossOrigin,
       })
 
-      const binary =
-        helperBinary || resolveHelperBinary({ appPath, resourcesPath, platform })
+      const binary = resolveBinary()
       if (!binary) {
         return {
           ok: false,
           errorName: "NotAllowedError",
           errorCode: "helper_not_installed",
-          error: "Hardware security key helper is not built in this Ditto Desktop package.",
+          error:
+            "Hardware security key helper is not built in this Ditto Desktop package.",
         }
       }
+
+      const authSel =
+        request.authenticatorSelection &&
+        typeof request.authenticatorSelection === "object"
+          ? request.authenticatorSelection
+          : undefined
+      const residentKey =
+        typeof request.residentKey === "string" && request.residentKey
+          ? request.residentKey
+          : typeof authSel?.residentKey === "string" && authSel.residentKey
+            ? authSel.residentKey
+            : authSel?.requireResidentKey === true
+              ? "required"
+              : undefined
+      const attestation =
+        typeof request.attestation === "string" && request.attestation
+          ? request.attestation
+          : undefined
+      const userVerification =
+        typeof request.userVerification === "string" && request.userVerification
+          ? request.userVerification
+          : typeof authSel?.userVerification === "string" &&
+              authSel.userVerification
+            ? authSel.userVerification
+            : undefined
 
       const helperReq = {
         operation: request.operation,
@@ -195,8 +228,10 @@ function createHardwareKeyAuthenticator({
         excludeCredentials: request.excludeCredentials,
         user: request.user,
         pubKeyCredParams: request.pubKeyCredParams,
-        userVerification: request.userVerification,
-        authenticatorSelection: request.authenticatorSelection,
+        userVerification,
+        residentKey,
+        attestation,
+        authenticatorSelection: authSel,
         timeoutMs: request.timeoutMs,
         ...(typeof pin === "string" && pin.length > 0 ? { pin } : {}),
       }

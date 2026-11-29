@@ -544,8 +544,11 @@ func discoverFIDODevice() -> FIDOHIDDevice? {
         return nil
     }
     for dev in set {
-        if let fido = FIDOHIDDevice(device: dev), fido.initChannel() {
-            return fido
+        if let fido = FIDOHIDDevice(device: dev) {
+            if fido.initChannel() {
+                return fido
+            }
+            fido.close()
         }
     }
     return nil
@@ -657,7 +660,8 @@ func runGetAssertion(device: FIDOHIDDevice, req: [String: Any]) -> [String: Any]
         }
     }
 
-    let optionsPairs: [(CBORValue, CBORValue)] = [(.text("up"), .bool(true))]
+    var optionsPairs: [(CBORValue, CBORValue)] = [(.text("up"), .bool(true))]
+    let uvRequested = (req["userVerification"] as? String)?.lowercased() == "required"
     if let pin = req["pin"] as? String, !pin.isEmpty {
         guard let (pinToken, protoVer) = acquirePinToken(device: device, pin: pin) else {
             return ["ok": false, "errorName": "NotAllowedError", "errorCode": "pin_invalid", "error": "Could not verify security key PIN."]
@@ -665,6 +669,8 @@ func runGetAssertion(device: FIDOHIDDevice, req: [String: Any]) -> [String: Any]
         let pinAuth = hmacSHA256(key: pinToken, data: cdHash).prefix(16)
         mapPairs.append((.int(6), .bytes(Data(pinAuth))))
         mapPairs.append((.int(7), .int(protoVer)))
+    } else if uvRequested {
+        optionsPairs.append((.text("uv"), .bool(true)))
     }
     mapPairs.append((.int(5), .map(optionsPairs)))
 
@@ -762,6 +768,18 @@ func runMakeCredential(device: FIDOHIDDevice, req: [String: Any]) -> [String: An
         }
     }
 
+    var makeOptions: [(CBORValue, CBORValue)] = []
+    let authSel = req["authenticatorSelection"] as? [String: Any]
+    let rkRequired =
+        ((req["residentKey"] as? String)?.lowercased() == "required") ||
+        ((authSel?["residentKey"] as? String)?.lowercased() == "required") ||
+        ((authSel?["requireResidentKey"] as? Bool) == true)
+    if rkRequired {
+        makeOptions.append((.text("rk"), .bool(true)))
+    }
+    let uvRequired =
+        ((req["userVerification"] as? String)?.lowercased() == "required") ||
+        ((authSel?["userVerification"] as? String)?.lowercased() == "required")
     if let pin = req["pin"] as? String, !pin.isEmpty {
         guard let (pinToken, protoVer) = acquirePinToken(device: device, pin: pin) else {
             return ["ok": false, "errorName": "NotAllowedError", "errorCode": "pin_invalid", "error": "Could not verify security key PIN."]
@@ -769,6 +787,11 @@ func runMakeCredential(device: FIDOHIDDevice, req: [String: Any]) -> [String: An
         let pinAuth = hmacSHA256(key: pinToken, data: cdHash).prefix(16)
         mapPairs.append((.int(8), .bytes(Data(pinAuth))))
         mapPairs.append((.int(9), .int(protoVer)))
+    } else if uvRequired {
+        makeOptions.append((.text("uv"), .bool(true)))
+    }
+    if !makeOptions.isEmpty {
+        mapPairs.append((.int(7), .map(makeOptions)))
     }
 
     let timeoutSec = min(120.0, max(5.0, Double((req["timeoutMs"] as? Int) ?? 90_000) / 1000.0))

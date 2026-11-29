@@ -97,16 +97,14 @@ function createSecurityKeyHost({
       requestId: r.requestId,
       operation: r.operation,
       origin: r.origin,
-      topOrigin: r.topOrigin,
-      crossOrigin: r.crossOrigin,
+      crossOrigin: Boolean(r.crossOrigin),
       rpId: r.rpId,
-      rpName: r.rpName,
+      rpName: r.rpName || "",
       userName: r.user?.name || "",
-      userDisplayName: r.user?.displayName || "",
-      userVerification: r.userVerification,
-      stage: pending.stage, // "awaiting_approval" | "waiting_for_key" | "pin_required"
-      timeoutMs: r.timeoutMs,
-      createdAt: pending.createdAt,
+      userVerification: r.userVerification || "preferred",
+      phase: pending.phase, // "awaiting_approval" | "touch_required" | "pin_required" | "working"
+      requestedAt: pending.requestedAt,
+      ...(pending.pinError ? { pinError: pending.pinError } : {}),
     }
   }
 
@@ -158,59 +156,82 @@ function createSecurityKeyHost({
       }
 
       const abortController = new AbortController()
-      const decisionPromise = new Promise((resolve) => {
-        pending = {
-          request: req,
-          stage: "awaiting_approval",
-          createdAt: Date.now(),
-          resolveDecision: resolve,
-          abortController,
-        }
-      })
-
-      publish()
-      try {
-        onPrompt(pendingSummary())
-      } catch {
-        // ignore prompt attention failure
-      }
-
-      const decision = await decisionPromise
-      if (!decision?.approved) {
-        if (pending?.request.requestId === req.requestId) {
-          pending = null
+      const awaitUserDecision = (phase, pinError = "") =>
+        new Promise((resolve) => {
+          pending = {
+            request: req,
+            phase,
+            pinError,
+            requestedAt: pending?.requestedAt || Date.now(),
+            resolveDecision: resolve,
+            abortController,
+          }
           publish()
+          try {
+            onPrompt(pendingSummary())
+          } catch {
+            // ignore prompt attention failure
+          }
+        })
+
+      try {
+        let decision = await awaitUserDecision("awaiting_approval")
+        const maxPinAttempts = 3
+        for (let attempt = 0; attempt < maxPinAttempts; attempt++) {
+          if (!decision?.approved) {
+            return {
+              ok: false,
+              errorName: "NotAllowedError",
+              errorCode: decision?.reason || "user_denied",
+              error: "Security key use was denied.",
+            }
+          }
+
+          if (pending?.request.requestId === req.requestId) {
+            pending.phase = "working"
+            pending.pinError = ""
+            publish()
+          }
+
+          const result = await authDriver.execute({
+            request: req,
+            pin: decision.pin,
+            signal: abortController.signal,
+            onProgress: (event) => {
+              if (!pending || pending.request.requestId !== req.requestId)
+                return
+              if (event === "touch_required") {
+                pending.phase = "touch_required"
+                publish()
+              }
+            },
+          })
+
+          // Recoverable PIN prompt: if the security key requires a PIN or rejected
+          // an invalid PIN, re-prompt the user so they can enter/retry the PIN.
+          if (
+            !result?.ok &&
+            (result?.errorCode === "pin_required" ||
+              result?.errorCode === "pin_invalid") &&
+            !abortController.signal.aborted &&
+            attempt + 1 < maxPinAttempts
+          ) {
+            const errMsg =
+              result.errorCode === "pin_invalid"
+                ? "Incorrect security key PIN. Please try again."
+                : "This security key requires a PIN to continue."
+            decision = await awaitUserDecision("pin_required", errMsg)
+            continue
+          }
+
+          return result
         }
         return {
           ok: false,
           errorName: "NotAllowedError",
-          errorCode: decision?.reason || "user_denied",
-          error: "Security key use was denied.",
+          errorCode: "pin_invalid",
+          error: "Too many invalid PIN attempts.",
         }
-      }
-
-      if (pending?.request.requestId === req.requestId) {
-        pending.stage = "waiting_for_key"
-        publish()
-      }
-
-      try {
-        const result = await authDriver.execute({
-          request: req,
-          pin: decision.pin,
-          signal: abortController.signal,
-          onProgress: (event) => {
-            if (!pending || pending.request.requestId !== req.requestId) return
-            if (event === "pin_required") {
-              pending.stage = "pin_required"
-              publish()
-            } else if (event === "touch_required") {
-              pending.stage = "waiting_for_key"
-              publish()
-            }
-          },
-        })
-        return result
       } finally {
         if (pending?.request.requestId === req.requestId) {
           pending = null
@@ -223,13 +244,17 @@ function createSecurityKeyHost({
   function status() {
     const base = client.status()
     const enabled = supported && settings.enabled === true
+    const helperAvailable =
+      typeof authDriver.helperAvailable === "function"
+        ? Boolean(authDriver.helperAvailable())
+        : supported
     return {
       supported,
       platform: base.platform,
       enabled,
       state: !supported ? "unsupported" : enabled ? base.state : "off",
       connected: enabled && base.connected,
-      busy: Boolean(pending),
+      helperAvailable,
       pendingRequest: pendingSummary(),
     }
   }

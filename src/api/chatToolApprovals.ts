@@ -97,7 +97,7 @@ export function approveToolApproval(
     expectedSender?: string
     passkeyProof?: string
   } = {}
-  if (options.always) body.always = true
+  if (options.always && !options.passkeyProof) body.always = true
   if (options.edits && Object.keys(options.edits).length > 0)
     body.edits = options.edits
   if (options.expectedSender) body.expectedSender = options.expectedSender

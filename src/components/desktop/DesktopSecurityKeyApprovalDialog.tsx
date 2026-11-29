@@ -43,12 +43,8 @@ export default function DesktopSecurityKeyApprovalDialog(
         req.requestId,
         trimmedPin ? { pin: trimmedPin } : undefined
       )
-    } catch (error) {
-      setLocalError(
-        error instanceof Error
-          ? error.message
-          : t(msg("Could not approve security key request."))
-      )
+    } catch {
+      setLocalError(t(msg("Could not approve security key request.")))
     } finally {
       setSubmitting(false)
     }
@@ -61,6 +57,8 @@ export default function DesktopSecurityKeyApprovalDialog(
     setLocalError("")
     try {
       await props.onDeny(req.requestId)
+    } catch {
+      setLocalError(t(msg("Could not deny security key request.")))
     } finally {
       setSubmitting(false)
     }

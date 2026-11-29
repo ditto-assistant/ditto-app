@@ -144,9 +144,14 @@ type helperRequest struct {
 	RPName             string `json:"rpName"`
 	ClientDataJSON     string `json:"clientDataJSON"`
 	TimeoutMs          uint32 `json:"timeoutMs"`
-	UserVerification   string `json:"userVerification"`
-	ResidentKey        string `json:"residentKey"`
-	Attestation        string `json:"attestation"`
+	UserVerification       string `json:"userVerification"`
+	ResidentKey            string `json:"residentKey"`
+	Attestation            string `json:"attestation"`
+	AuthenticatorSelection *struct {
+		ResidentKey        string `json:"residentKey"`
+		RequireResidentKey bool   `json:"requireResidentKey"`
+		UserVerification   string `json:"userVerification"`
+	} `json:"authenticatorSelection"`
 	User               *struct {
 		ID          string `json:"id"`
 		Name        string `json:"name"`
@@ -356,11 +361,18 @@ func main() {
 		exclude, keepalive := buildCredentials(req.ExcludeCredentials, pubKeyType)
 		_ = keepalive
 		var reqRK int32
-		if req.ResidentKey == "required" {
+		if strings.EqualFold(req.ResidentKey, "required") ||
+			(req.AuthenticatorSelection != nil &&
+				(strings.EqualFold(req.AuthenticatorSelection.ResidentKey, "required") ||
+					req.AuthenticatorSelection.RequireResidentKey)) {
 			reqRK = 1
 		}
+		uvStr := req.UserVerification
+		if uvStr == "" && req.AuthenticatorSelection != nil {
+			uvStr = req.AuthenticatorSelection.UserVerification
+		}
 		attPref := uint32(webauthnAttestationNone)
-		if req.Attestation == "direct" {
+		if strings.EqualFold(req.Attestation, "direct") {
 			attPref = webauthnAttestationDirect
 		}
 		opts := webauthnMakeCredentialOptions{
@@ -369,7 +381,7 @@ func main() {
 			ExcludeCredentials:      exclude,
 			AuthenticatorAttachment: webauthnAttachmentCrossPlatform,
 			RequireResidentKey:      reqRK,
-			UserVerification:        mapUV(req.UserVerification),
+			UserVerification:        mapUV(uvStr),
 			AttestationPreference:   attPref,
 		}
 		var attPtr *webauthnCredentialAttestation

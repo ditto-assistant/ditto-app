@@ -171,6 +171,8 @@ test("security-key host requires per-use approval, rejects concurrent prompts, a
     assert.equal(authCalls, 0, "authenticator must never run before explicit approval")
     assert.equal(promptedReq?.requestId, "req-1")
     assert.equal(promptedReq?.rpId, "github.com")
+    assert.equal(promptedReq?.phase, "awaiting_approval")
+    assert.equal(typeof promptedReq?.requestedAt, "number")
 
     // 2. Concurrent second request must be rejected immediately (anti prompt-bombing).
     const dupRespPromise = waitForMessage("req-2")

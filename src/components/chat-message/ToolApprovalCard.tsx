@@ -391,7 +391,8 @@ export const ToolApprovalCard: Component<{
     props.proposal.spec.toolName
 
   const appName = () => props.proposal.spec.app?.trim() || undefined
-  const offersAlwaysAllow = () => !!props.proposal.spec.alwaysAllowKey
+  const offersAlwaysAllow = () =>
+    !!props.proposal.spec.alwaysAllowKey && !row()?.requiresPasskey
   // A held send the agent talked around ("ready for you to send"); anything
   // else stopped the agent, which carries on once this is decided.
   const isSend = () => !!props.proposal.spec.continue
@@ -549,8 +550,7 @@ export const ToolApprovalCard: Component<{
       if (proofRes.err || !proofRes.ok) {
         decisionInFlight = false
         setDecisionError(
-          proofRes.err?.message ||
-            t(msg("Passkey verification is required to approve this purchase."))
+          t(msg("Passkey verification is required to approve this purchase."))
         )
         setDeciding(null)
         return
@@ -561,7 +561,7 @@ export const ToolApprovalCard: Component<{
     let response = await (decision === "reject"
       ? rejectToolApproval(id)
       : approveToolApproval(id, {
-          always: decision === "always",
+          always: decision === "always" && !passkeyProof,
           edits: send.edits,
           expectedSender: send.expectedSender,
           passkeyProof,
@@ -586,14 +586,13 @@ export const ToolApprovalCard: Component<{
       if (proofRes.err || !proofRes.ok) {
         decisionInFlight = false
         setDecisionError(
-          proofRes.err?.message ||
-            t(msg("Passkey verification is required to approve this purchase."))
+          t(msg("Passkey verification is required to approve this purchase."))
         )
         setDeciding(null)
         return
       }
       response = await approveToolApproval(id, {
-        always: decision === "always",
+        always: false,
         edits: send.edits,
         expectedSender: send.expectedSender,
         passkeyProof: proofRes.ok,

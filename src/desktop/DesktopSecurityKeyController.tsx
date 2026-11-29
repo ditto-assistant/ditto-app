@@ -88,16 +88,18 @@ export default function DesktopSecurityKeyController() {
     options?: { pin?: string }
   ) => {
     const result = await api.approveRequest(requestId, options)
-    if (result?.ok) {
-      setPendingRequest(result.value.pendingRequest ?? null)
+    if (!result?.ok) {
+      throw new Error("Could not approve security key request.")
     }
+    setPendingRequest(result.value.pendingRequest ?? null)
   }
 
   const handleDeny = async (requestId: string) => {
     const result = await api.denyRequest(requestId)
-    if (result?.ok) {
-      setPendingRequest(result.value.pendingRequest ?? null)
+    if (!result?.ok) {
+      throw new Error("Could not deny security key request.")
     }
+    setPendingRequest(result.value.pendingRequest ?? null)
   }
 
   return (

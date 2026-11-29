@@ -12,22 +12,25 @@ const STATES = new Set([
   "connecting",
   "connected",
 ])
-const STAGES = new Set(["awaiting_approval", "waiting_for_key", "pin_required"])
+const PHASES = new Set([
+  "awaiting_approval",
+  "touch_required",
+  "pin_required",
+  "working",
+])
 
 interface SecurityKeyPendingRequest {
   requestId: string
   operation: "get" | "create"
   origin: string
-  topOrigin: string
-  crossOrigin: boolean
   rpId: string
-  rpName: string
-  userName: string
-  userDisplayName: string
-  userVerification: string
-  stage: "awaiting_approval" | "waiting_for_key" | "pin_required"
-  timeoutMs: number
-  createdAt: number
+  rpName?: string
+  userName?: string
+  crossOrigin: boolean
+  userVerification?: string
+  requestedAt: number
+  phase: "awaiting_approval" | "touch_required" | "pin_required" | "working"
+  pinError?: string
 }
 
 interface SecurityKeyBridgeStatus {
@@ -36,7 +39,7 @@ interface SecurityKeyBridgeStatus {
   enabled: boolean
   state: "unsupported" | "off" | "disconnected" | "connecting" | "connected"
   connected: boolean
-  busy: boolean
+  helperAvailable: boolean
   pendingRequest: SecurityKeyPendingRequest | null
 }
 
@@ -47,16 +50,15 @@ function isPendingRequest(value: unknown): value is SecurityKeyPendingRequest {
     typeof r.requestId === "string" &&
     (r.operation === "get" || r.operation === "create") &&
     typeof r.origin === "string" &&
-    typeof r.topOrigin === "string" &&
     typeof r.crossOrigin === "boolean" &&
     typeof r.rpId === "string" &&
-    typeof r.rpName === "string" &&
-    typeof r.userName === "string" &&
-    typeof r.userDisplayName === "string" &&
-    typeof r.userVerification === "string" &&
-    STAGES.has(r.stage as string) &&
-    typeof r.timeoutMs === "number" &&
-    typeof r.createdAt === "number"
+    (r.rpName === undefined || typeof r.rpName === "string") &&
+    (r.userName === undefined || typeof r.userName === "string") &&
+    (r.userVerification === undefined ||
+      typeof r.userVerification === "string") &&
+    PHASES.has(r.phase as string) &&
+    typeof r.requestedAt === "number" &&
+    (r.pinError === undefined || typeof r.pinError === "string")
   )
 }
 
@@ -69,7 +71,7 @@ function isStatus(value: unknown): value is SecurityKeyBridgeStatus {
     typeof st.enabled === "boolean" &&
     STATES.has(st.state as string) &&
     typeof st.connected === "boolean" &&
-    typeof st.busy === "boolean" &&
+    typeof st.helperAvailable === "boolean" &&
     (st.pendingRequest === null || isPendingRequest(st.pendingRequest))
   )
 }

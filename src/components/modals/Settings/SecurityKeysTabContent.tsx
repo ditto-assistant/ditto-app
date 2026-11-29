@@ -2,6 +2,7 @@ import { createSignal, For, onSettled, Show } from "solid-js"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { queryData } from "@/lib/queryData"
 import { useAuth } from "@/hooks/useAuth"
+import { toUserFacingError } from "@/lib/errors"
 import { toast } from "@/lib/toast"
 import {
   deletePasskey,
@@ -155,7 +156,7 @@ export default function SecurityKeysTabContent() {
     try {
       const res = await registerNewPasskey()
       if (res.err) {
-        setPasskeyError(res.err.message)
+        setPasskeyError(toUserFacingError(res.err, t).message)
         return
       }
       toast.success(t(msg("Passkey added.")))
@@ -181,7 +182,7 @@ export default function SecurityKeysTabContent() {
     try {
       const res = await renamePasskey(passkeyId, trimmed)
       if (res.err) {
-        setPasskeyError(res.err.message)
+        setPasskeyError(toUserFacingError(res.err, t).message)
         return
       }
       setEditingId(null)
@@ -201,7 +202,7 @@ export default function SecurityKeysTabContent() {
     try {
       const res = await deletePasskey(passkeyId)
       if (res.err) {
-        setPasskeyError(res.err.message)
+        setPasskeyError(toUserFacingError(res.err, t).message)
         return
       }
       if (editingId() === passkeyId) setEditingId(null)
