@@ -1,6 +1,7 @@
 import {
   app,
   BrowserWindow,
+  clipboard,
   dialog,
   ipcMain,
   Menu,
@@ -638,6 +639,9 @@ function installNavigationGuards(contents: WebContents): void {
   contents.on("context-menu", (event, params) => {
     event.preventDefault()
 
+    const canOpenLink =
+      classifyWindowOpenURL(params.linkURL, desktopAppURL.origin) ===
+      "open-external"
     const template = buildDesktopContextMenuTemplate({
       canCopy: params.editFlags.canCopy,
       canCut: params.editFlags.canCut,
@@ -648,6 +652,14 @@ function installNavigationGuards(contents: WebContents): void {
       canUndo: params.editFlags.canUndo,
       hasSelection: params.selectionText.trim().length > 0,
       isEditable: params.isEditable,
+      linkURL: params.linkURL,
+      onCopyLink: (url) => clipboard.writeText(url),
+      onOpenLink: canOpenLink
+        ? (url) =>
+            openExternalAllowlisted(url).catch((error) => {
+              logDesktopError("Failed to open context menu link", error)
+            })
+        : undefined,
     })
     if (template.length === 0) return
 
