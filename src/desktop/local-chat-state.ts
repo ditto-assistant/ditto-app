@@ -180,70 +180,105 @@ export async function refreshChannel(service: LocalService): Promise<void> {
           rows = await bridge().channelConversations(service)
         }
       }
-      // Preserve an active conversation's optimistic read state and any newer
-      // realtime message activity that arrived while this directory fetch was in flight.
-      const latestRows = channels()[service]?.rows ?? []
+      // Preserve optimistic read state and any newer realtime message activity
+      // that arrived while this directory fetch was in flight. Compute inside
+      // setChannels so queued Solid 2 state updates are never overwritten.
       const current = localSelection()
       const activeConversation =
         current?.service === service ? current.conversation : undefined
-      const preserveLiveState = (row: LocalConversation): LocalConversation => {
-        let merged = row
-        const liveRow = latestRows.find((existing) =>
-          sameConversation(existing, row.id, row.accountId)
-        )
-        if (liveRow) {
-          const liveHasNewerMsg = isNewerSnowflake(
-            liveRow.lastMessageId,
-            merged.lastMessageId
+      let nextRows: LocalConversation[] = rows
+      setChannels((currentChannels) => {
+        const latestRows = currentChannels[service]?.rows ?? []
+        const preserveLiveState = (
+          row: LocalConversation
+        ): LocalConversation => {
+          let merged = row
+          const liveRow = latestRows.find((existing) =>
+            sameConversation(existing, row.id, row.accountId)
           )
-          const liveTs = Date.parse(liveRow.latestMessageAt || "") || 0
-          const mergedTs = Date.parse(merged.latestMessageAt || "") || 0
-          if (liveHasNewerMsg || liveTs > mergedTs) {
-            merged = {
-              ...merged,
-              ...(liveHasNewerMsg && liveRow.lastMessageId
-                ? { lastMessageId: liveRow.lastMessageId }
-                : {}),
-              ...(liveTs > mergedTs && liveRow.latestMessageAt
-                ? { latestMessageAt: liveRow.latestMessageAt }
-                : {}),
-              ...(liveRow.hasUnread ? { hasUnread: true } : {}),
-              ...(liveRow.mentionCount &&
-              liveRow.mentionCount > (merged.mentionCount ?? 0)
-                ? { mentionCount: liveRow.mentionCount }
-                : {}),
+          if (liveRow) {
+            const liveHasNewerMsg = isNewerSnowflake(
+              liveRow.lastMessageId,
+              merged.lastMessageId
+            )
+            const liveTs = Date.parse(liveRow.latestMessageAt || "") || 0
+            const mergedTs = Date.parse(merged.latestMessageAt || "") || 0
+            if (liveHasNewerMsg || liveTs > mergedTs) {
+              merged = {
+                ...merged,
+                ...(liveHasNewerMsg && liveRow.lastMessageId
+                  ? { lastMessageId: liveRow.lastMessageId }
+                  : {}),
+                ...(liveTs > mergedTs && liveRow.latestMessageAt
+                  ? { latestMessageAt: liveRow.latestMessageAt }
+                  : {}),
+                ...(liveRow.hasUnread === false
+                  ? {
+                      hasUnread: false,
+                      mentionCount: 0,
+                      ...(liveRow.lastReadMessageId
+                        ? { lastReadMessageId: liveRow.lastReadMessageId }
+                        : {}),
+                    }
+                  : liveRow.hasUnread
+                    ? { hasUnread: true }
+                    : {}),
+                ...(liveRow.hasUnread !== false &&
+                liveRow.mentionCount &&
+                liveRow.mentionCount > (merged.mentionCount ?? 0)
+                  ? { mentionCount: liveRow.mentionCount }
+                  : {}),
+              }
+            } else if (
+              liveRow.hasUnread === false &&
+              (!merged.lastMessageId ||
+                merged.lastMessageId === liveRow.lastMessageId ||
+                merged.lastMessageId === liveRow.lastReadMessageId)
+            ) {
+              merged = {
+                ...merged,
+                hasUnread: false,
+                mentionCount: 0,
+                ...(liveRow.lastReadMessageId
+                  ? { lastReadMessageId: liveRow.lastReadMessageId }
+                  : {}),
+              }
             }
           }
+          if (
+            !activeConversation ||
+            !sameConversation(
+              merged,
+              activeConversation.id,
+              activeConversation.accountId
+            ) ||
+            activeConversation.hasUnread !== false
+          )
+            return merged
+          if (
+            activeConversation.lastReadMessageId &&
+            merged.lastMessageId &&
+            merged.lastMessageId !== activeConversation.lastReadMessageId
+          )
+            return merged
+          return {
+            ...merged,
+            hasUnread: false,
+            mentionCount: 0,
+            ...(activeConversation.lastReadMessageId
+              ? { lastReadMessageId: activeConversation.lastReadMessageId }
+              : {}),
+          }
         }
-        if (
-          !activeConversation ||
-          !sameConversation(
-            merged,
-            activeConversation.id,
-            activeConversation.accountId
-          ) ||
-          activeConversation.hasUnread !== false
-        )
-          return merged
-        if (
-          activeConversation.lastReadMessageId &&
-          merged.lastMessageId &&
-          merged.lastMessageId !== activeConversation.lastReadMessageId
-        )
-          return merged
+        nextRows = rows.map(preserveLiveState)
         return {
-          ...merged,
-          hasUnread: false,
-          mentionCount: 0,
-          ...(activeConversation.lastReadMessageId
-            ? { lastReadMessageId: activeConversation.lastReadMessageId }
-            : {}),
+          ...currentChannels,
+          [service]: {
+            ...currentChannels[service],
+            rows: nextRows,
+            ...(partialError ? { error: partialError } : {}),
+          },
         }
-      }
-      const nextRows = rows.map(preserveLiveState)
-      update(service, {
-        rows: nextRows,
-        ...(partialError ? { error: partialError } : {}),
       })
       if (activeConversation) {
         const refreshed = nextRows.find((r) =>

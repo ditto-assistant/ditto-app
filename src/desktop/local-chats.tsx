@@ -1880,7 +1880,10 @@ function LocalChatSurfaceInner(props: {
                   {(() => {
                     const total =
                       connectedAccounts().length +
-                      (cloudDiscordBot().connected ? 1 : 0)
+                      (cloudDiscordBot().connected ||
+                      cloudDiscordBot().threadCount > 0
+                        ? 1
+                        : 0)
                     return total > 1 || multiAccountFlag()
                       ? `Accounts (${total})`
                       : "Account"

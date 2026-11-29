@@ -1195,4 +1195,73 @@ describe("Local Discord organized directory UI", () => {
       expect(maya?.hasUnread).toBe(false)
     })
   })
+
+  it("preserves optimistic read state for non-active conversations when an in-flight directory fetch resolves", async () => {
+    await refreshChannel("discord")
+    let resolveStale: ((rows: LocalConversation[]) => void) | undefined
+    channelConversations.mockImplementationOnce(
+      () =>
+        new Promise<LocalConversation[]>((resolve) => {
+          resolveStale = resolve
+        })
+    )
+
+    const inFlight = refreshChannel("discord")
+    await waitFor(() => {
+      expect(resolveStale).toBeDefined()
+    })
+    // User reads Maya Chen then switches away to another conversation while the fetch is in flight.
+    markLocalConversationRead("discord", "1000000001", "900")
+    setLocalSelection({
+      service: "discord",
+      conversation: mockConversations[1],
+    })
+
+    resolveStale!(mockConversations)
+    await inFlight
+
+    await waitFor(() => {
+      const maya = channels().discord?.rows.find((r) => r.id === "1000000001")
+      expect(maya?.hasUnread).toBe(false)
+      expect(maya?.mentionCount).toBe(0)
+    })
+  })
+
+  it("counts a disconnected cloud Discord bot with existing threads consistently in the Accounts button", async () => {
+    setTestFlags({ desktop_multi_account_chat: true })
+    setMockCloudConnections([{ provider: "discord", status: "disconnected" }])
+    setMockSidebarProviders([{ provider: "discord", total: 2 }])
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      multiAccountSupported: true,
+      multiAccountEnabled: true,
+      accounts: [
+        {
+          accountId: "acct-alpha",
+          connected: true,
+          user: { id: "acct-alpha", displayName: "Alpha", handle: "alpha_dev" },
+        },
+      ],
+    })
+    await refreshChannel("discord")
+    setLocalSelection({
+      service: "discord",
+      conversation: {
+        id: "1000000001",
+        accountId: "acct-alpha",
+        title: "Maya Chen",
+        kind: "direct",
+      },
+    })
+
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+
+    await waitFor(() => {
+      expect(surface.getByRole("button", { name: "Accounts (2)" })).toBeTruthy()
+    })
+  })
 })
