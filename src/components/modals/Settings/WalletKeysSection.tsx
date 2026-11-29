@@ -1,3 +1,4 @@
+import { Capacitor } from "@capacitor/core"
 import { useQueryClient } from "@tanstack/solid-query"
 import { Wallet } from "lucide-solid"
 import { createSignal, For, Show } from "solid-js"
@@ -14,8 +15,8 @@ import { useFeature } from "@/hooks/useFeatures"
 import { useInjectedBittensorWallets } from "@/hooks/useBittensorSignIn"
 import { msg, T, useT } from "@/i18n"
 import {
+  BITTENSOR_MOBILE_SIGN_IN_FLAG,
   BITTENSOR_SIGN_IN_FLAG,
-  bittensorSignInSurface,
 } from "@/lib/bittensorSignIn"
 import { shortAddress } from "@/lib/bittensorWallet"
 import { notifyError } from "@/lib/errors"
@@ -28,15 +29,17 @@ const IDENTITIES_QUERY_KEY = "bittensorIdentities"
 
 /**
  * Settings › Account: the coldkeys on this account (DITTO-2803). Lists them,
- * removes one, and links another by signing with it. Shown only where wallet
- * sign-in exists (web, PWA, desktop; never native iOS/Android) and while the
- * `sign_in_with_bittensor` flag is on, since every endpoint 404s without it.
+ * removes one, and links another by signing with it. Shown on web, PWA and
+ * desktop while `sign_in_with_bittensor` is on, and on native iOS/Android
+ * (showing existing linked coldkeys only) while both `sign_in_with_bittensor`
+ * and `sign_in_with_bittensor_mobile` are on.
  */
 export function WalletKeysSection() {
-  const surface = bittensorSignInSurface()
+  const native = Capacitor.isNativePlatform()
   const enabled = useFeature(BITTENSOR_SIGN_IN_FLAG)
+  const mobileEnabled = useFeature(BITTENSOR_MOBILE_SIGN_IN_FLAG)
   return (
-    <Show when={surface && enabled()}>
+    <Show when={enabled() && (!native || mobileEnabled())}>
       <WalletKeysCard />
     </Show>
   )
@@ -44,7 +47,8 @@ export function WalletKeysSection() {
 
 function WalletKeysCard() {
   const t = useT()
-  const desktop = isDesktopApp()
+  const native = Capacitor.isNativePlatform()
+  const desktop = !native && isDesktopApp()
   const wallets = useInjectedBittensorWallets()
   const client = useQueryClient()
   const identities = useDittoQuery({
@@ -192,30 +196,39 @@ function WalletKeysCard() {
           </Show>
 
           <Show
-            when={linking()}
+            when={!native}
             fallback={
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                class="min-h-11"
-                onClick={() => setLinking(true)}
-              >
-                <T>Link a coldkey</T>
-              </Button>
+              <p class="text-xs text-muted-foreground">
+                <T>Link additional coldkeys from Ditto in a browser.</T>
+              </p>
             }
           >
-            <div class="border-t pt-4">
-              <BittensorWalletFlow
-                purpose="link"
-                onCancel={() => setLinking(false)}
-                onLinked={() => {
-                  setLinking(false)
-                  toast.success(t(msg("Coldkey linked.")))
-                  void refresh()
-                }}
-              />
-            </div>
+            <Show
+              when={linking()}
+              fallback={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  class="min-h-11"
+                  onClick={() => setLinking(true)}
+                >
+                  <T>Link a coldkey</T>
+                </Button>
+              }
+            >
+              <div class="border-t pt-4">
+                <BittensorWalletFlow
+                  purpose="link"
+                  onCancel={() => setLinking(false)}
+                  onLinked={() => {
+                    setLinking(false)
+                    toast.success(t(msg("Coldkey linked.")))
+                    void refresh()
+                  }}
+                />
+              </div>
+            </Show>
           </Show>
         </CardContent>
       </Card>

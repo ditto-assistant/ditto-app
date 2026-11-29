@@ -242,9 +242,13 @@ function MergeRequestRow(props: {
     }
     return toUserFacingError({ code }, t)
   })
+  // Re-running a merge that stopped before moving data rests on the approval
+  // of the account that receives it, so only that account may retry it; the
+  // backend refuses the source (DITTO-3199).
   const canRetry = () =>
     r().errorCode === FINISH_FAILED ||
     (beforeDataMoved() &&
+      incoming() &&
       (r().errorCode === "account_merge_failed" ||
         r().errorCode === "account_merge_encryption_unavailable"))
   const sendFeedback = () => {

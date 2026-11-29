@@ -1,7 +1,7 @@
+import { Capacitor } from "@capacitor/core"
 import { type Accessor, createEffect, createSignal, onCleanup } from "solid-js"
 import { type BittensorStatus, fetchBittensorStatus } from "@/api/bittensorAuth"
 import { getAPIBaseURL } from "@/firebaseConfig"
-import { bittensorSignInSurface } from "@/lib/bittensorSignIn"
 import {
   type InjectedWalletInfo,
   listInjectedWallets,
@@ -10,7 +10,11 @@ import {
 import { isDesktopApp } from "@/lib/platform"
 
 const STATUS_TTL_MS = 60_000
-const OFF: BittensorStatus = { enabled: false, instantStart: false }
+const OFF: BittensorStatus = {
+  enabled: false,
+  instantStart: false,
+  mobileEnabled: false,
+}
 
 let cached: {
   base: string
@@ -44,7 +48,7 @@ export function bittensorStatus(): Promise<BittensorStatus> {
  * Never calls `enable()`, and stays empty on native mobile and desktop.
  */
 export function useInjectedBittensorWallets(): Accessor<InjectedWalletInfo[]> {
-  const browser = bittensorSignInSurface() && !isDesktopApp()
+  const browser = !Capacitor.isNativePlatform() && !isDesktopApp()
   const [wallets, setWallets] = createSignal<InjectedWalletInfo[]>(
     browser ? listInjectedWallets() : []
   )
@@ -57,33 +61,35 @@ export function useInjectedBittensorWallets(): Accessor<InjectedWalletInfo[]> {
 
 /**
  * Whether signed-out screens offer Sign in with TAO:
- * - Native iOS/Android: never (never probes the backend).
+ * - Native iOS/Android: only when `GET /api/v5/auth/bittensor/status` answers
+ *   both `enabled: true` and `mobileEnabled: true` (`sign_in_with_bittensor` +
+ *   `sign_in_with_bittensor_mobile`).
  * - Browser / PWA: only when a Substrate wallet extension is detected in
  *   `window.injectedWeb3` AND `GET /api/v5/auth/bittensor/status` answers
  *   enabled. Users without a wallet extension neither see the button nor
  *   trigger a status request.
- * - Desktop: unchanged (gated by backend status).
+ * - Desktop: gated by backend `enabled`.
  *
  * A plain cached probe rather than a query: the sign-in card renders outside
  * any data the query cache should persist, and a stale persisted "on" would
  * offer a button the backend then refuses.
  */
 export function useBittensorSignInAvailable(): Accessor<boolean> {
-  const surface = bittensorSignInSurface()
-  const desktop = isDesktopApp()
+  const native = Capacitor.isNativePlatform()
+  const desktop = !native && isDesktopApp()
   const wallets = useInjectedBittensorWallets()
-  const [enabled, setEnabled] = createSignal(false)
+  const [status, setStatus] = createSignal<BittensorStatus>(OFF)
   let probed = false
 
   const probe = () => {
     if (probed) return
     probed = true
-    void bittensorStatus().then((status) => setEnabled(status.enabled))
+    void bittensorStatus().then(setStatus)
   }
 
-  if (surface && desktop) {
+  if (native || desktop) {
     probe()
-  } else if (surface) {
+  } else {
     // Solid 2 createEffect(compute, effect): compute tracks wallets, effect runs probe.
     createEffect(
       () => wallets().length > 0,
@@ -93,7 +99,12 @@ export function useBittensorSignInAvailable(): Accessor<boolean> {
     )
   }
 
-  return () => surface && enabled() && (desktop || wallets().length > 0)
+  return () => {
+    const current = status()
+    if (native) return current.enabled && current.mobileEnabled
+    if (desktop) return current.enabled
+    return current.enabled && wallets().length > 0
+  }
 }
 
 /** Tests: forget the cached answer. */
