@@ -31,6 +31,8 @@ describe("selectGoogleMessagesCookies", () => {
     const selection = selectGoogleMessagesCookies([
       ...signedIn,
       { name: "OSID", domain: "messages.google.com", value: "osid" },
+      { name: "__Secure-OtherApp", domain: ".google.com", value: "unrelated" },
+      { name: "__Host-OtherApp", domain: ".google.com", value: "unrelated-2" },
     ])
     expect(selection.ready).toBe(true)
     expect(selection.missing).toEqual([])

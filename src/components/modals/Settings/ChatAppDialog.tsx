@@ -706,7 +706,7 @@ export const ConnectForm: Component<{
   const [selectedMethod, setSelectedMethod] =
     createSignal<ConnectorAuthKind | null>(null)
   const [googleSignInStatus, setGoogleSignInStatus] = createSignal<
-    "idle" | "signing-in" | "timeout" | "failed"
+    "idle" | "signing-in" | "timeout" | "failed" | "connect-failed"
   >("idle")
 
   // Active interactive challenge (code / 2FA password) plus its answer.
@@ -948,7 +948,13 @@ export const ConnectForm: Component<{
     setGoogleSignInStatus("signing-in")
     setSubmitting(true)
     try {
-      const outcome = await bridge.signIn()
+      let outcome: Awaited<ReturnType<typeof bridge.signIn>>
+      try {
+        outcome = await bridge.signIn()
+      } catch {
+        if (generation === signInGeneration) setGoogleSignInStatus("failed")
+        return
+      }
       if (generation !== signInGeneration) return
       if (!outcome.ok) {
         setGoogleSignInStatus(
@@ -959,14 +965,17 @@ export const ConnectForm: Component<{
         return
       }
       setGoogleSignInStatus("idle")
-      const step = await props.onConnect(props.connector.id, {
-        method: "google",
-        cookies: JSON.stringify(outcome.cookies),
-      })
-      if (generation !== signInGeneration) return
-      acceptStep(step)
-    } catch {
-      if (generation === signInGeneration) setGoogleSignInStatus("failed")
+      try {
+        const step = await props.onConnect(props.connector.id, {
+          method: "google",
+          cookies: JSON.stringify(outcome.cookies),
+        })
+        if (generation !== signInGeneration) return
+        acceptStep(step)
+      } catch {
+        if (generation === signInGeneration)
+          setGoogleSignInStatus("connect-failed")
+      }
     } finally {
       if (generation === signInGeneration) setSubmitting(false)
     }
@@ -1252,6 +1261,11 @@ export const ConnectForm: Component<{
             <Show when={googleSignInStatus() === "failed"}>
               <p class="text-xs text-destructive" role="alert">
                 <T>Couldn't open the Google sign-in window. Try again.</T>
+              </p>
+            </Show>
+            <Show when={googleSignInStatus() === "connect-failed"}>
+              <p class="text-xs text-destructive" role="alert">
+                <T>Couldn't start Google Messages pairing. Try again.</T>
               </p>
             </Show>
           </div>

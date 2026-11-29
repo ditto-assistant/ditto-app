@@ -408,6 +408,29 @@ export function isAllowedExternalURL(value: string): boolean {
 
 const GOOGLE_MESSAGES_SIGN_IN_HOSTS = new Set([
   "accounts.google.com",
+  "accounts.google.co.uk",
+  "accounts.google.ca",
+  "accounts.google.de",
+  "accounts.google.fr",
+  "accounts.google.es",
+  "accounts.google.it",
+  "accounts.google.nl",
+  "accounts.google.com.au",
+  "accounts.google.co.jp",
+  "accounts.google.co.in",
+  "accounts.google.com.br",
+  "accounts.google.com.mx",
+  "accounts.google.co.kr",
+  "accounts.google.pl",
+  "accounts.google.se",
+  "accounts.google.ch",
+  "accounts.google.at",
+  "accounts.google.be",
+  "accounts.google.ie",
+  "accounts.google.co.nz",
+  "accounts.google.com.sg",
+  "accounts.google.com.hk",
+  "accounts.google.com.tw",
   "messages.google.com",
   "myaccount.google.com",
   "gds.google.com",
@@ -416,17 +439,11 @@ const GOOGLE_MESSAGES_SIGN_IN_HOSTS = new Set([
   "ogs.google.com",
 ])
 
-const REGIONAL_GOOGLE_ACCOUNTS_HOST =
-  /^accounts\.google\.[a-z]{2,3}(?:\.[a-z]{2})?$/
-
 export function isGoogleMessagesSignInNavigationURL(value: string): boolean {
   const url = parseURL(value)
   if (!url || url.protocol !== "https:") return false
   if (url.username || url.password) return false
-  return (
-    GOOGLE_MESSAGES_SIGN_IN_HOSTS.has(url.hostname) ||
-    REGIONAL_GOOGLE_ACCOUNTS_HOST.test(url.hostname)
-  )
+  return GOOGLE_MESSAGES_SIGN_IN_HOSTS.has(url.hostname)
 }
 
 export function classifyNavigationURL(

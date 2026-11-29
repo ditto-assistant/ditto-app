@@ -697,6 +697,7 @@ describe("desktop security policy", () => {
 
     for (const url of [
       "http://accounts.google.com/AccountChooser",
+      "https://accounts.google.cab/v3/signin/identifier",
       "https://example.com/",
       "https://assistant.heyditto.ai/",
       "https://messages.google.com.evil.example/web",

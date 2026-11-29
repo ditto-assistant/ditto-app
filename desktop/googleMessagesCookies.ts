@@ -26,6 +26,18 @@ const OPTIONAL_COOKIES: ReadonlySet<string> = new Set([
   "NID",
   "CONSENT",
   "SOCS",
+  "__Secure-1PSID",
+  "__Secure-3PSID",
+  "__Secure-1PAPISID",
+  "__Secure-3PAPISID",
+  "__Secure-1PSIDTS",
+  "__Secure-3PSIDTS",
+  "__Secure-1PSIDCC",
+  "__Secure-3PSIDCC",
+  "__Secure-OSID",
+  "__Host-GAPS",
+  "__Host-1PLSID",
+  "__Host-3PLSID",
 ])
 
 /** Subset of Electron's `Cookie` that this module reads. */
@@ -61,9 +73,7 @@ function isMessagesGoogleDomain(domain: string): boolean {
 function isWantedCookie(name: string): boolean {
   return (
     (GOOGLE_MESSAGES_REQUIRED_COOKIES as readonly string[]).includes(name) ||
-    OPTIONAL_COOKIES.has(name) ||
-    name.startsWith("__Secure-") ||
-    name.startsWith("__Host-")
+    OPTIONAL_COOKIES.has(name)
   )
 }
 

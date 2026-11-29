@@ -10,6 +10,7 @@
  * backend (which talks to the separately deployed bridge; no AGPL code lives
  * in Ditto Desktop).
  */
+import { randomUUID } from "node:crypto"
 import { app, BrowserWindow, session as electronSession } from "electron"
 import type { WebContents } from "electron"
 import {
@@ -25,8 +26,8 @@ export type GoogleMessagesSignInResult =
       readonly code: "closed" | "timeout" | "superseded" | "failed"
     }
 
-/** No `persist:` prefix: the session lives in memory and is wiped on every exit. */
-const SIGN_IN_PARTITION = "ditto-google-messages-sign-in"
+/** No `persist:` prefix: each attempt gets its own isolated in-memory partition so a prior async wipe can never clear cookies from a newer attempt. */
+const SIGN_IN_PARTITION_PREFIX = "ditto-google-messages-sign-in"
 const SIGN_IN_URL =
   "https://accounts.google.com/AccountChooser?continue=https://messages.google.com/web/config"
 const COOKIE_POLL_INTERVAL_MS = 750
@@ -38,6 +39,7 @@ interface ActiveSignIn {
 }
 
 let active: ActiveSignIn | null = null
+let attemptCounter = 0
 
 /** Closes any open Google Messages sign-in window and settles its caller. */
 export function cancelGoogleMessagesSignIn(
@@ -74,7 +76,8 @@ export function signInToGoogleMessages(
 ): Promise<GoogleMessagesSignInResult> {
   cancelGoogleMessagesSignIn("superseded")
 
-  const browserSession = electronSession.fromPartition(SIGN_IN_PARTITION)
+  const partition = `${SIGN_IN_PARTITION_PREFIX}-${++attemptCounter}-${randomUUID()}`
+  const browserSession = electronSession.fromPartition(partition)
   browserSession.setUserAgent(
     stripEmbeddedBrowserTokens(browserSession.getUserAgent())
   )
@@ -94,7 +97,7 @@ export function signInToGoogleMessages(
         : undefined,
     webPreferences: {
       ...createSecureWebPreferences({ devTools: !app.isPackaged }),
-      partition: SIGN_IN_PARTITION,
+      partition,
     },
   })
 
