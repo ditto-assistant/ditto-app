@@ -29,6 +29,10 @@ jobs:
        (github.event.comment.body == 'I agree to the Ditto Contributor License Agreement (v1).' ||
         github.event.changes.body.from == 'I agree to the Ditto Contributor License Agreement (v1).'))
     runs-on: ubuntu-latest
+    env:
+      # GitHub user IDs for current internal contributors whose organization
+      # membership is private. Keep this in sync with organization membership.
+      CLA_INTERNAL_MEMBER_IDS: ${{ secrets.CLA_INTERNAL_MEMBER_IDS }}
     steps:
       # The status is written to the pull request's head using only GitHub API data.
       - uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
@@ -68,21 +72,15 @@ jobs:
               }
             }
 
-            // An Actions token reading a public pull request can receive
-            // CONTRIBUTOR for a member whose organization membership is private.
-            // Use the repository collaborator lists to preserve that exemption
-            // without granting it to outside collaborators.
-            if (author?.type === "User" && !accepted) {
-              const collaborators = github.rest.repos.listCollaborators;
-              const members = await github.paginate(collaborators, {
-                ...repo, affiliation: "all", per_page: 100,
+            // A public PR can report a private organization member as a
+            // contributor. For those known internal IDs, check that the
+            // author still has write access to this repository.
+            const internalIds = JSON.parse(process.env.CLA_INTERNAL_MEMBER_IDS || "[]");
+            if (author?.type === "User" && !accepted && internalIds.includes(author.id)) {
+              const { data: access } = await github.rest.repos.getCollaboratorPermissionLevel({
+                ...repo, username: author.login,
               });
-              if (members.some(member => member.id === author.id)) {
-                const outside = await github.paginate(collaborators, {
-                  ...repo, affiliation: "outside", per_page: 100,
-                });
-                accepted = !outside.some(member => member.id === author.id);
-              }
+              accepted = ["admin", "maintain", "write"].includes(access.permission);
             }
 
             await github.rest.repos.createCommitStatus({
