@@ -10,7 +10,7 @@ export default function AccountChooser(props: { page: AuthPageData }) {
   const activeAccount = () =>
     session()?.accounts.find((entry) => entry.userID === session()?.userID)
   const activeLabel = () =>
-    activeAccount()?.displayName || session()?.email || t(msg("Wallet account"))
+    session()?.email || activeAccount()?.displayName || t(msg("Wallet account"))
   return (
     <Show when={session()?.accounts.length}>
       <section
@@ -54,8 +54,8 @@ export default function AccountChooser(props: { page: AuthPageData }) {
                     class="h-11 w-full justify-start rounded-md border-border bg-input font-medium shadow-none"
                     type="submit"
                   >
-                    {account.displayName ||
-                      account.email ||
+                    {account.email ||
+                      account.displayName ||
                       t(msg("Wallet account"))}
                   </Button>
                 </form>
