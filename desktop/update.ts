@@ -87,6 +87,7 @@ export function installDesktopUpdater(options: {
   let failed: DesktopUpdateSnapshot["failed"] = null
   let checkedAt: number | null = null
   let seq = 0
+  let lastKind: DesktopUpdateSnapshot["kind"] = "idle"
   // Renderers whose bundle draws the update button. Dropped when the page
   // reloads (it may come back as an older bundle) or the contents go away.
   const listeners = new Set<WebContents>()
@@ -217,7 +218,11 @@ export function installDesktopUpdater(options: {
     (error) => options.logError("Desktop update failed", error),
     (state) => {
       if (state.kind === "downloading") percent = null
-      if (state.kind === "error" && failed === null) failed = "check"
+      // Which step failed follows from where it failed, whichever flow
+      // (button or dialog) started it.
+      if (state.kind === "error")
+        failed = lastKind === "downloading" ? "download" : "check"
+      lastKind = state.kind
       broadcast()
     }
   )
@@ -236,7 +241,6 @@ export function installDesktopUpdater(options: {
       return
     }
     manual = isManual
-    failed = null
     await controller.check()
     checkedAt = Date.now()
     broadcast()
@@ -247,10 +251,7 @@ export function installDesktopUpdater(options: {
       await checkQuietly(true)
     }
     if (controller.state.kind !== "available") return
-    failed = "download"
-    const result = await controller.download()
-    if (result.kind !== "error") failed = null
-    broadcast()
+    await controller.download()
   }
 
   // The native dialogs remain for a renderer that cannot draw the button

@@ -357,4 +357,50 @@ describe("desktop updater wiring", () => {
     await api.check()
     expect(fake.dialog.showMessageBox).toHaveBeenCalledOnce()
   })
+
+  it("labels a dialog-started download failure as a download failure for a late subscriber", async () => {
+    const native = autoUpdater as unknown as EventEmitter
+    class FakeUpdater extends EventEmitter {
+      updateConfigPath = ""
+      setFeedURL = vi.fn()
+      checkForUpdates = vi.fn(async () => ({
+        isUpdateAvailable: true,
+        updateInfo: info,
+      }))
+      downloadUpdate = vi.fn(async () => {
+        native.emit("error", Error("invalid signature"))
+      })
+    }
+    const api = installDesktopUpdater({
+      nativeRequire: () => ({ MacUpdater: FakeUpdater }),
+      releaseChannel: "",
+      appOrigin: "https://assistant.heyditto.ai",
+      signedBuild: true,
+      logError: vi.fn(),
+    })!
+    const page = Object.assign(new EventEmitter(), {
+      isDestroyed: () => false,
+      send: vi.fn(),
+    })
+    let accept!: (value: { response: number }) => void
+    fake.dialog.showMessageBox
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            accept = resolve
+          })
+      )
+      .mockResolvedValue({ response: 0 })
+    // No page yet: the "available" dialog opens.
+    const checking = api.check()
+    await vi.waitFor(() => expect(accept).toBeTypeOf("function"))
+    // A page subscribes while the dialog is up, then the person accepts.
+    await api.handle("state", page as unknown as Electron.WebContents)
+    accept({ response: 1 })
+    await checking
+    expect(page.send.mock.calls.at(-1)?.[1]).toMatchObject({
+      kind: "error",
+      failed: "download",
+    })
+  })
 })
