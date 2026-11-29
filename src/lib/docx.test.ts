@@ -403,13 +403,31 @@ describe("real-world OOXML compatibility and hardening", () => {
     expect(() => parseDocx(badDir)).toThrow(/Unsafe DOCX package path/)
   })
 
-  it("allows chart workbooks under word/embeddings/ but still rejects binary OLE embeddings", () => {
+  it("allows clean chart workbooks under word/embeddings/ but rejects macro workbooks and OLE binaries", () => {
+    const cleanWorkbook = zipSync({
+      "[Content_Types].xml": strToU8(
+        '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/></Types>'
+      ),
+      "xl/workbook.xml": strToU8("<workbook/>"),
+    })
     const withChartWorkbook = fixture({
-      "word/embeddings/Microsoft_Excel_Worksheet1.xlsx": new Uint8Array([
-        0x50, 0x4b, 0x03, 0x04,
-      ]),
+      "word/embeddings/Microsoft_Excel_Worksheet1.xlsx": cleanWorkbook,
     })
     expect(parseDocx(withChartWorkbook).plainText).toContain("Quarterly Report")
+
+    const macroWorkbook = zipSync({
+      "[Content_Types].xml": strToU8(
+        '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/xl/workbook.xml" ContentType="application/vnd.ms-excel.sheet.macroEnabled.main+xml"/></Types>'
+      ),
+      "xl/vbaProject.bin": new Uint8Array([1, 2, 3]),
+    })
+    expect(() =>
+      parseDocx(
+        fixture({
+          "word/embeddings/Microsoft_Excel_Worksheet1.xlsx": macroWorkbook,
+        })
+      )
+    ).toThrow(/Macro-enabled/)
 
     const withOleBin = fixture({
       "word/embeddings/oleObject1.bin": new Uint8Array([1, 2, 3, 4]),

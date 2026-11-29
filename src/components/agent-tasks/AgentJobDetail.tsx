@@ -187,6 +187,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
       ) {
         queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
         queryClient.invalidateQueries({ queryKey: ["agent-artifact"] })
+        queryClient.invalidateQueries({ queryKey: ["agent-job-artifacts"] })
         // The task lists (the Code panel's row) poll slowly; this view saw
         // the run end, so they should not keep saying Running.
         queryClient.invalidateQueries({ queryKey: ["agent-jobs"] })

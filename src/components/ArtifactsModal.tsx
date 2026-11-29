@@ -6601,13 +6601,13 @@ ${instruction}`
     instruction: string,
     attachments: PromptV2Content[],
     context: ArtifactAssistantSubmissionContext
-  ) => {
+  ): Promise<boolean> => {
     const { artifact, attachment, target } = context
     const imageURL =
       getArtifactOpenURL(artifact, attachment) ||
       getArtifactPreviewURL(artifact, attachment)
-    if (!imageURL || artifactAssistantBusy()) return
-    if (!artifactAssistantSubmissionContextStillActive(context)) return
+    if (!imageURL || artifactAssistantBusy()) return false
+    if (!artifactAssistantSubmissionContextStillActive(context)) return false
 
     setArtifactAssistantComposerOpen(true)
     setPendingArtifactAssistantEdit(null)
@@ -6654,16 +6654,18 @@ ${instruction}`
         onToolCallCompleted: completeStreamingToolCall,
         onArtifactPresented: handleArtifactAssistantArtifactPresented,
       })
-      if (!artifactAssistantSubmissionContextStillActive(context)) return
+      if (!artifactAssistantSubmissionContextStillActive(context)) return false
       const reply = (responseText || responseChunks.join("")).trim()
       appendArtifactAssistantMessage(
         "assistant",
         reply || t(msg("I sent that image edit request."))
       )
       track("artifacts", { action: "assistant_image_edit" })
+      return true
     } catch (error) {
       console.error("Failed to apply image artifact assistant edit:", error)
       toast.error(getErrorMessage(error))
+      return false
     } finally {
       setArtifactAssistantStreamActive(false)
       setArtifactAssistantBusy(false)
@@ -6747,12 +6749,11 @@ ${instruction}`
     if (artifactAssistantBusy()) return false
     if (!artifactAssistantSubmissionContextStillActive(context)) return false
     if (isImageArtifact(artifact, attachment)) {
-      await submitImageArtifactAssistantInstruction(
+      return await submitImageArtifactAssistantInstruction(
         instruction,
         attachments,
         context
       )
-      return
     }
     if (isDocxArtifact(artifact)) {
       return await submitDocxArtifactAssistantInstruction(

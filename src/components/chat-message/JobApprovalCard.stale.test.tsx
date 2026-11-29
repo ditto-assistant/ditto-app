@@ -62,7 +62,7 @@ vi.mock("@/hooks/useAgentJobs", () => ({
   }),
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphState: () => () => mocks.graph,
+  useActiveGraphState: () => () => ({ canWrite: true, ...mocks.graph }),
 }))
 vi.mock("@/lib/queryClient", () => ({
   queryClient: { invalidateQueries: mocks.invalidateQueries },

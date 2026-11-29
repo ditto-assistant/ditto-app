@@ -164,6 +164,46 @@ const DOCX_MAX_ZIP_RATIO = 100
 const isAllowedEmbeddingPath = (path: string) =>
   /^word\/embeddings\/[^/]+\.(?:xlsx|csv)$/i.test(path)
 
+const validateEmbeddedWorkbook = (path: string, bytes: Uint8Array) => {
+  if (bytes.length < 22 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) {
+    throw new DocxValidationError(
+      `Embedded workbook ${path} is not a valid OOXML ZIP package.`
+    )
+  }
+  preflightDocxZip(bytes)
+  let nestedEntries: Record<string, Uint8Array>
+  try {
+    nestedEntries = unzipSync(bytes)
+  } catch {
+    throw new DocxValidationError(
+      `Embedded workbook ${path} could not be unpacked safely.`
+    )
+  }
+  for (const [rawNestedPath, nestedBytes] of Object.entries(nestedEntries)) {
+    if (isDirectoryEntry(rawNestedPath, nestedBytes.length)) {
+      normalizeDirectoryPath(rawNestedPath)
+      continue
+    }
+    const nestedPath = normalizeEntryPath(rawNestedPath)
+    if (/vbaproject|activex|embeddings/i.test(nestedPath)) {
+      throw new DocxValidationError(
+        "Macro-enabled and embedded executable Word content is not supported. Save a clean .docx file and try again."
+      )
+    }
+    if (/\.xml$|\.rels$/i.test(nestedPath)) {
+      decodeXmlText(nestedBytes, `${path}!${nestedPath}`)
+      if (
+        nestedPath.toLowerCase() === "[content_types].xml" &&
+        /macroEnabled|vbaProject/i.test(strFromU8(nestedBytes))
+      ) {
+        throw new DocxValidationError(
+          "Macro-enabled embedded workbooks are not supported. Save a clean .docx file and try again."
+        )
+      }
+    }
+  }
+}
+
 const normalizeEntryPath = (path: string) => {
   const normalized = path.replace(/\\/g, "/").replace(/^\/+/, "")
   if (
@@ -755,6 +795,11 @@ export const validateDocxArchive = (
     throw new DocxValidationError(
       "Macro-enabled and embedded executable Word content is not supported. Save a clean .docx file and try again."
     )
+  }
+  for (const [path, value] of Object.entries(entries)) {
+    if (/^word\/embeddings\/[^/]+\.xlsx$/i.test(path)) {
+      validateEmbeddedWorkbook(path, value)
+    }
   }
   const contentTypes = entries["[Content_Types].xml"]
   const documentBytes = entries["word/document.xml"]

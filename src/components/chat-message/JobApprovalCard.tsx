@@ -135,7 +135,7 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
       ? docxProposalMatchesActiveGraph(graph, kgID)
       : graph.ready && kgID !== undefined && graph.kgID === kgID
   }
-  const canMutateScope = () => scopeReady() && activeGraph().canWrite !== false
+  const canMutateScope = () => scopeReady() && activeGraph().canWrite === true
 
   // Self-heal from live status when this card was left actionable: if the job
   // was approved/cancelled elsewhere (jobs pane, another device) since this
