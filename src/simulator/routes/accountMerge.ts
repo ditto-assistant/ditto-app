@@ -20,6 +20,7 @@ import {
   SIMULATOR_UID_HEADER,
   type SimulatorAccount,
   simulatorAccountByUid,
+  type SimulatorMergeFlag,
   simulatorMergeFlag,
 } from "../simulatorAccounts"
 import { reply, route, type RouteContext, type SimulatorRoute } from "./router"
@@ -246,10 +247,9 @@ const blockers = (uid: string): SimNotice[] =>
   uid === SIM_GMAIL_ACCOUNT.uid && simulatorMergeFlag("blocked")
     ? [
         {
-          code: "encrypted_spaces",
-          count: 1,
+          code: "retained_traffic_encrypted",
           detail:
-            "Ditto can't move encrypted Spaces. Turn off their encryption first.",
+            "This account encrypts its retained AI traffic and stored files with a key of its own, which can't move to another account yet. Contact support before merging it.",
         },
       ]
     : []
@@ -309,9 +309,13 @@ const remotePlan = () => ({
   ],
 })
 
-function seedRequests(): SimRequest[] {
+function seedRequests(
+  extraFlags?: ReadonlySet<SimulatorMergeFlag>
+): SimRequest[] {
+  const hasFlag = (flag: SimulatorMergeFlag) =>
+    simulatorMergeFlag(flag) || Boolean(extraFlags?.has(flag))
   const seeds: SimRequest[] = []
-  if (simulatorMergeFlag("incoming"))
+  if (hasFlag("incoming"))
     seeds.push({
       id: "sim-merge-incoming",
       sourceUid: SIM_REMOTE_ACCOUNT.uid,
@@ -325,7 +329,7 @@ function seedRequests(): SimRequest[] {
       result: {},
       summary: summaryFor(SIM_REMOTE_ACCOUNT.uid),
     })
-  if (simulatorMergeFlag("failed")) {
+  if (hasFlag("failed")) {
     const request: SimRequest = {
       id: "sim-merge-failed",
       sourceUid: SIM_REMOTE_ACCOUNT.uid,
@@ -345,12 +349,32 @@ function seedRequests(): SimRequest[] {
     request.result = mergeResult(request)
     seeds.push(request)
   }
+  if (hasFlag("pre-move-failed")) {
+    seeds.push({
+      id: "sim-merge-pre-move-failed",
+      sourceUid: SIM_REMOTE_ACCOUNT.uid,
+      targetUid: SIM_PRIMARY_ACCOUNT.uid,
+      targetEmail: SIM_PRIMARY_ACCOUNT.email,
+      plan: remotePlan(),
+      status: "failed",
+      stage: "",
+      errorCode: "account_merge_failed",
+      sourceApprovedAt: isoIn(-3 * 60 * 60 * 1000),
+      targetApprovedAt: isoIn(-2 * 60 * 60 * 1000),
+      expiresAt: isoIn(21 * 60 * 60 * 1000),
+      completedAt: isoIn(-90 * 60 * 1000),
+      result: {},
+      summary: summaryFor(SIM_REMOTE_ACCOUNT.uid),
+    })
+  }
   return seeds
 }
 
 /** Restore the seeds (tests). */
-export function resetAccountMergeSimulatorState(): void {
-  requests = seedRequests()
+export function resetAccountMergeSimulatorState(
+  extraFlags?: readonly SimulatorMergeFlag[]
+): void {
+  requests = seedRequests(extraFlags ? new Set(extraFlags) : undefined)
   requestCounter = 0
 }
 resetAccountMergeSimulatorState()
@@ -683,15 +707,22 @@ export const accountMergeRoutes: SimulatorRoute[] = [
       (r) =>
         r.id === ctx.params.id && (r.sourceUid === uid || r.targetUid === uid)
     )
-    if (
-      !request ||
-      request.status !== "failed" ||
-      request.errorCode !== "finish_failed"
-    )
+    const retryableFinish =
+      request?.status === "failed" && request.errorCode === "finish_failed"
+    const retryablePreMove =
+      request?.status === "failed" &&
+      request.stage === "" &&
+      (request.errorCode === "account_merge_failed" ||
+        request.errorCode === "account_merge_encryption_unavailable")
+    if (!request || (!retryableFinish && !retryablePreMove))
       return coded(404, "account_merge_not_found", "Not found")
     request.status = "running"
     request.errorCode = undefined
     request.completedAt = undefined
+    if (retryablePreMove) {
+      request.stage = "data_moved"
+      request.result = mergeResult(request)
+    }
     request.approvedAtMs = Date.now()
     return requestJSON(request, uid)
   }),

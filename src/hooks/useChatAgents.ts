@@ -1,4 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
+import {
+  type InfiniteData,
+  type QueryClient,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/solid-query"
 import { type Accessor } from "solid-js"
 import { toast } from "@/lib/toast"
 import {
@@ -35,6 +41,7 @@ import {
   updateChatAgent,
   type UpdateChatAgentInput,
 } from "@/api/chatAgents"
+import { type Session } from "@/api/sessions"
 import {
   type OAuthGrant,
   OAuthGrantsResponseSchema,
@@ -44,6 +51,7 @@ import {
 } from "@/api/oauth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
+import { isAgentDirectoryKey } from "@/hooks/useChatAgentDirectory"
 import {
   INFERENCE_ENDPOINTS_QUERY_KEY,
   INFERENCE_KEYS_QUERY_KEY,
@@ -52,9 +60,15 @@ import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import {
   chatSidebarItemUrl,
+  type ChatSidebarList,
   ChatSidebarSelectedItemSchema,
 } from "@/api/chatSidebar"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { getActiveAuth } from "@/lib/firebase"
+import {
+  agentsHomeSnapshotClearGeneration,
+  patchAgentInHomeSnapshot,
+} from "@/lib/agentsHomeSnapshot"
 
 export const CHAT_AGENTS_QUERY_KEY = "chatAgents"
 export const CHAT_AGENT_THREADS_QUERY_KEY = "chatAgentThreads"
@@ -264,19 +278,221 @@ export function useCreateChatAgent() {
   }))
 }
 
+/**
+ * Patch cached agent directory, agent list, and main-thread session entries in
+ * place so renames and avatar edits reflect immediately across the sidebar,
+ * rail, header, composer, and live Pixel companion before background refetches
+ * settle.
+ */
+export function applyUpdatedChatAgentToCache(
+  queryClient: QueryClient,
+  updated: ChatAgent,
+  uid?: string,
+  options?: { skipSnapshot?: boolean }
+): void {
+  const targetKg = updated.kgId || ""
+  const isMain =
+    updated.kind === "main" || (!!targetKg && updated.id === `main:${targetKg}`)
+  const normalizedUpdated: ChatAgent =
+    isMain && updated.kind !== "main" ? { ...updated, kind: "main" } : updated
+
+  const snapshotUids = new Set<string>()
+  const explicitUid = uid?.trim() || ""
+  if (explicitUid) snapshotUids.add(explicitUid)
+
+  const matchesAgent = (candidate: ChatAgent): boolean => {
+    if ((candidate.kgId || "") !== targetKg) return false
+    return (
+      candidate.id === normalizedUpdated.id ||
+      (isMain &&
+        (candidate.kind === "main" ||
+          (!!targetKg && candidate.id === `main:${targetKg}`)))
+    )
+  }
+
+  const patchAgent = (candidate: ChatAgent): ChatAgent =>
+    matchesAgent(candidate)
+      ? {
+          ...candidate,
+          kind: isMain ? "main" : candidate.kind,
+          name: normalizedUpdated.name,
+          status: normalizedUpdated.status,
+          pinned: normalizedUpdated.pinned,
+          metadata: normalizedUpdated.metadata,
+          updatedAt: normalizedUpdated.updatedAt ?? candidate.updatedAt,
+        }
+      : candidate
+
+  const patchSession = (session: Session, queryKg: string): Session => {
+    const sessionKg = session.kgID ?? queryKg
+    if ((sessionKg || "") !== targetKg) return session
+    const isMainMatch =
+      session.id === normalizedUpdated.mainThreadId ||
+      session.id === normalizedUpdated.id ||
+      (isMain &&
+        (targetKg === ""
+          ? session.id === "main"
+          : session.id === `main:${targetKg}`))
+    if (!isMainMatch) return session
+    return { ...session, title: normalizedUpdated.name }
+  }
+
+  for (const query of queryClient.getQueryCache().findAll({
+    predicate: (q) => isAgentDirectoryKey(q.queryKey),
+  })) {
+    const keyKg = typeof query.queryKey[1] === "string" ? query.queryKey[1] : ""
+    if (keyKg !== targetKg) continue
+    const keyUid =
+      typeof query.queryKey[2] === "string" ? query.queryKey[2] : ""
+    if (explicitUid && keyUid && keyUid !== explicitUid) continue
+    if (!explicitUid && keyUid) snapshotUids.add(keyUid)
+    const data = queryClient.getQueryData<InfiniteData<ChatSidebarList>>(
+      query.queryKey
+    )
+    if (!data?.pages?.length) continue
+    let found = false
+    const pages = data.pages.map((page) => {
+      const agents = page.agents.map((agent) => {
+        if (matchesAgent(agent)) found = true
+        return patchAgent(agent)
+      })
+      return { ...page, agents }
+    })
+    if (!found && isMain) {
+      // Fresh accounts or fresh Spaces where Main was virtual until its first
+      // customize write: insert the newly materialized Main into the first page
+      // immediately.
+      pages[0] = {
+        ...pages[0]!,
+        agents: [normalizedUpdated, ...pages[0]!.agents],
+        ...(typeof pages[0]!.agentsTotal === "number"
+          ? { agentsTotal: pages[0]!.agentsTotal + 1 }
+          : {}),
+      }
+    }
+    queryClient.setQueryData<InfiniteData<ChatSidebarList>>(query.queryKey, {
+      ...data,
+      pages,
+    })
+  }
+
+  for (const query of queryClient
+    .getQueryCache()
+    .findAll({ queryKey: [CHAT_AGENTS_QUERY_KEY] })) {
+    const keyKg = typeof query.queryKey[1] === "string" ? query.queryKey[1] : ""
+    if (keyKg !== targetKg) continue
+    queryClient.setQueryData<{ agents: ChatAgent[] }>(query.queryKey, (old) =>
+      old ? { ...old, agents: old.agents.map(patchAgent) } : old
+    )
+  }
+
+  for (const query of queryClient
+    .getQueryCache()
+    .findAll({ queryKey: ["sessions"] })) {
+    if (isAgentDirectoryKey(query.queryKey)) continue
+    const keyKg = typeof query.queryKey[1] === "string" ? query.queryKey[1] : ""
+    if (keyKg !== targetKg) continue
+    const data = queryClient.getQueryData<unknown>(query.queryKey)
+    if (!data || typeof data !== "object") continue
+    if (
+      "pages" in data &&
+      Array.isArray((data as { pages: unknown[] }).pages)
+    ) {
+      const infinite = data as InfiniteData<ChatSidebarList>
+      const hasMain = infinite.pages.some(
+        (page) => Array.isArray(page.agents) && page.agents.some(matchesAgent)
+      )
+      const lane = query.queryKey[3]
+      queryClient.setQueryData<InfiniteData<ChatSidebarList>>(query.queryKey, {
+        ...infinite,
+        pages: infinite.pages.map((page, index) => {
+          const agents = Array.isArray(page.agents)
+            ? page.agents.map(patchAgent)
+            : page.agents
+          const insertMain =
+            lane !== "search" &&
+            lane !== "unread" &&
+            index === 0 &&
+            !hasMain &&
+            isMain &&
+            Array.isArray(agents)
+          return {
+            ...page,
+            items: Array.isArray(page.items)
+              ? page.items.map((session) => patchSession(session, keyKg))
+              : page.items,
+            pinned:
+              page.pinned && Array.isArray(page.pinned.items)
+                ? {
+                    ...page.pinned,
+                    items: page.pinned.items.map((session) =>
+                      patchSession(session, keyKg)
+                    ),
+                  }
+                : page.pinned,
+            agents: insertMain ? [normalizedUpdated, ...agents] : agents,
+            ...(insertMain && typeof page.agentsTotal === "number"
+              ? { agentsTotal: page.agentsTotal + 1 }
+              : {}),
+          }
+        }),
+      })
+    } else if (
+      "items" in data &&
+      Array.isArray((data as { items: unknown[] }).items)
+    ) {
+      const list = data as { items: Session[] }
+      queryClient.setQueryData(query.queryKey, {
+        ...list,
+        items: list.items.map((session) => patchSession(session, keyKg)),
+      })
+    }
+  }
+
+  // Persist renames / avatar customizations / status changes synchronously to
+  // the local Agents home snapshot so the next cold launch paints the updated
+  // identity on frame 0 without waiting for a directory refetch.
+  if (!options?.skipSnapshot) {
+    for (const targetUid of snapshotUids) {
+      patchAgentInHomeSnapshot(targetUid, normalizedUpdated)
+    }
+  }
+}
+
 export function useUpdateChatAgent() {
   const t = useT()
   const queryClient = useQueryClient()
+  const capturedScopes = new WeakMap<
+    object,
+    { uid: string; clearGeneration: number }
+  >()
   return useMutation(() => ({
     mutationFn: async (vars: {
       agentId: string
       input: UpdateChatAgentInput
-    }) =>
-      unwrap(
-        await updateChatAgent(vars.agentId, vars.input),
+      kg?: string
+    }) => {
+      const uid = getActiveAuth().currentUser?.uid ?? ""
+      capturedScopes.set(vars, {
+        uid,
+        clearGeneration: uid ? agentsHomeSnapshotClearGeneration(uid) : 0,
+      })
+      return unwrap(
+        await updateChatAgent(vars.agentId, vars.input, vars.kg || undefined),
         "Failed to update agent"
-      ),
-    onSuccess: () => {
+      )
+    },
+    onSuccess: (updated, vars) => {
+      const captured = capturedScopes.get(vars)
+      capturedScopes.delete(vars)
+      const clearedSinceStart = Boolean(
+        captured?.uid &&
+        agentsHomeSnapshotClearGeneration(captured.uid) !==
+          captured.clearGeneration
+      )
+      applyUpdatedChatAgentToCache(queryClient, updated, captured?.uid, {
+        skipSnapshot: clearedSinceStart,
+      })
       queryClient.invalidateQueries({ queryKey: [CHAT_AGENTS_QUERY_KEY] })
       queryClient.invalidateQueries({ queryKey: ["sessions"] })
     },
@@ -482,6 +698,10 @@ async function invalidateAfterAgentMove(
     AGENT_TRANSFERS_QUERY_KEY,
     INFERENCE_ENDPOINTS_QUERY_KEY,
     INFERENCE_KEYS_QUERY_KEY,
+    "chat-sections",
+    "agentModel",
+    "agent-projects",
+    "recipes",
     "sessions",
     "conversations",
   ]) {
@@ -525,18 +745,35 @@ export function useMoveChatAgent() {
       input: MoveChatAgentInput
       /** The agent's CURRENT graph (omit for personal main). */
       kg?: string
+      destinationLabel?: string
+      onOpenDestination?: () => void
     }): Promise<ChatAgentMoveResult> =>
       unwrap(
         await moveChatAgent(vars.agentId, vars.input, vars.kg),
         "Failed to move agent"
       ),
-    onSuccess: (result) => {
-      invalidateAfterAgentMove(queryClient)
+    onSuccess: async (result, vars) => {
+      await invalidateAfterAgentMove(queryClient)
       const detail = moveSummaryText(result.moved, t)
-      toast.success(
-        detail
+      const space = vars.destinationLabel?.trim()
+      const message = space
+        ? detail
+          ? t(msg("Moved to {{space}}: {{detail}}"), { space, detail })
+          : t(msg("Moved to {{space}}"), { space })
+        : detail
           ? t(msg("Agent moved: {{detail}}"), { detail })
           : t(msg("Agent moved"))
+      toast.success(
+        message,
+        vars.onOpenDestination
+          ? {
+              duration: 8_000,
+              action: {
+                label: t(msg("Open Space")),
+                onClick: vars.onOpenDestination,
+              },
+            }
+          : undefined
       )
     },
     onError: (error: Error) => {

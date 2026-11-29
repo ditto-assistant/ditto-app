@@ -1,6 +1,8 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { useLocation } from "@solidjs/router"
 import type { Memory } from "@/types/memory"
+import { TestRouter } from "@/test/renderWithRouter"
 import ConversationContext, {
   ConversationMemories,
 } from "./ConversationContext"
@@ -121,4 +123,56 @@ describe("compact conversation details", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Try again" }))
     expect(mocks.refetch).toHaveBeenCalledOnce()
   })
+})
+
+// @vitest-environment-options {"url":"https://assistant.heyditto.ai/"}
+describe("shared Ditto links from Chat details", () => {
+  it.each([
+    { desktop: true, host: "app.heyditto.ai", follow: true },
+    { desktop: true, host: "assistant.heyditto.ai", follow: true },
+    { desktop: true, host: "staging-app.heyditto.ai", follow: false },
+    { desktop: true, host: "app.heyditto.ai", metaKey: true, follow: false },
+    { desktop: false, host: "app.heyditto.ai", follow: false },
+  ])(
+    "routes a shared file from the links list (%j)",
+    async ({ desktop, host, follow, metaKey }) => {
+      const destination = "/files/docs?artifact=doc-1&owner=agent-1#notes"
+      const url = `https://${host}${destination}`
+      mocks.messages = [
+        message({
+          output: [{ type: "text", content: `[Shared report](${url})` }],
+        }),
+      ]
+      vi.stubGlobal(
+        "dittoDesktop",
+        desktop ? { platform: "electron" } : undefined
+      )
+      try {
+        const Harness = () => {
+          const location = useLocation()
+          return (
+            <>
+              <ConversationContext />
+              <output aria-label="Current path">
+                {location.pathname + location.search + location.hash}
+              </output>
+            </>
+          )
+        }
+        render(() => (
+          <TestRouter url="/" routes={[{ path: "*", component: Harness }]} />
+        ))
+        const link = screen.getByRole("link", { name: /Shared report/ })
+        expect(link).toHaveAttribute("href", url)
+        expect(link).toHaveAttribute("target", "_blank")
+        expect(
+          fireEvent.click(screen.getByText("Shared report"), { metaKey })
+        ).toBe(!follow)
+        const path = await screen.findByText(follow ? destination : "/")
+        expect(path).toHaveAccessibleName("Current path")
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    }
+  )
 })

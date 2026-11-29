@@ -15,6 +15,7 @@ import {
   resetNotificationsForTest,
 } from "@/components/notifications/notificationList"
 import { resetErrorInboxForTest } from "@/lib/errors/errorInbox"
+import { onErrorFeedbackRequest } from "@/lib/errors/errorFeedback"
 import FailedChatPrompt from "./FailedChatPrompt"
 
 const toast = vi.hoisted(() => ({
@@ -23,6 +24,27 @@ const toast = vi.hoisted(() => ({
 }))
 
 vi.mock("@/lib/toast", () => ({ toast }))
+
+const clipboard = vi.hoisted(() => ({
+  copy: vi.fn(async (_text: string) => true),
+}))
+vi.mock("@/lib/clipboard", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/clipboard")>()),
+  copyTextToClipboard: clipboard.copy,
+}))
+
+const settingsNav = vi.hoisted(() => ({
+  requestSettings: vi.fn(),
+  openProviderKeys: vi.fn(),
+}))
+vi.mock("@/hooks/useHomeScreen", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useHomeScreen")>()),
+  requestSettings: settingsNav.requestSettings,
+}))
+vi.mock("@/lib/providerKeys", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/providerKeys")>()),
+  openProviderKeys: settingsNav.openProviderKeys,
+}))
 
 afterEach(() => {
   cleanup()
@@ -163,6 +185,105 @@ describe("FailedChatPrompt", () => {
     ).toBeEnabled()
   })
 
+  it("respects retryable=false on provider_insufficient_credits failures", () => {
+    render(() => (
+      <FailedChatPrompt
+        message={{
+          ...failedMessage(),
+          code: "provider_insufficient_credits",
+          retryable: false,
+        }}
+        retryAvailable
+        onRetry={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    ))
+
+    expect(
+      screen.queryByRole("button", { name: "Retry failed message" })
+    ).not.toBeInTheDocument()
+    expect(screen.getByText("Retry unavailable")).toBeInTheDocument()
+  })
+
+  it.each([
+    "wallet_funds_exhausted",
+    "payment_required",
+    "resource_funds_exhausted",
+  ] as const)(
+    "makes %s failures directly actionable and retryable even on legacy retryable=false rows",
+    async (code) => {
+      const onRetry = vi.fn(async () => undefined)
+      render(() => (
+        <FailedChatPrompt
+          message={{ ...failedMessage(), code, retryable: false }}
+          retryAvailable
+          onRetry={onRetry}
+          onDismiss={vi.fn()}
+        />
+      ))
+
+      expect(screen.getByText("You're out of credits")).toBeInTheDocument()
+      expect(
+        screen.queryByText("Message needs attention")
+      ).not.toBeInTheDocument()
+      expect(screen.queryByText("Retry unavailable")).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole("button", { name: "Send feedback" })
+      ).not.toBeInTheDocument()
+
+      await fireEvent.click(screen.getByRole("button", { name: "Add credits" }))
+      expect(settingsNav.requestSettings).toHaveBeenCalledWith("usage")
+
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Connect API key" })
+      )
+      expect(settingsNav.openProviderKeys).toHaveBeenCalledTimes(1)
+
+      const retryButton = screen.getByRole("button", {
+        name: "Retry failed message",
+      })
+      expect(retryButton).toBeEnabled()
+      await fireEvent.click(retryButton)
+      flush()
+      await waitFor(() => expect(onRetry).toHaveBeenCalledTimes(1))
+    }
+  )
+
+  it("keeps out-of-credits classification authoritative even when raw error text mentions 401/unauthorized", () => {
+    render(() => (
+      <FailedChatPrompt
+        message={{
+          ...failedMessage(),
+          code: "wallet_funds_exhausted",
+          error: "HTTP 401 unauthorized upstream text",
+          retryable: false,
+        }}
+        retryAvailable
+        onRetry={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    ))
+
+    expect(screen.getByText("You're out of credits")).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        "Add credits, upgrade your plan, or connect your own API key to keep going. Your message is saved and ready to retry."
+      )
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText("Provider connection needs attention")
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Manage API keys" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Add credits" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Connect API key" })
+    ).toBeInTheDocument()
+  })
+
   it("shows the saved prompt, detailed failure, attachment, and retry action", async () => {
     const onRetry = vi.fn(async () => undefined)
     const onDismiss = vi.fn(async () => undefined)
@@ -212,6 +333,44 @@ describe("FailedChatPrompt", () => {
     expect(
       screen.getByRole("button", { name: "Retry failed message" })
     ).toBeDisabled()
+  })
+
+  // A failed card outlives its failure until it is retried or dismissed, so a
+  // report sent weeks later must carry the failure time (DITTO-3130).
+  it.each([
+    {
+      name: "failure time",
+      times: { failedAt: "2026-08-26T09:00:00Z" },
+      expected: "When: 2026-08-26T09:00:00.000Z",
+    },
+    {
+      name: "send time on a row without one",
+      times: {},
+      expected: "When: 2026-08-25T15:17:43.000Z",
+    },
+  ])("dates a report and copied details by $name", async (testCase) => {
+    const prompts: string[] = []
+    const stop = onErrorFeedbackRequest(async (request) => {
+      prompts.push(request.prompt)
+      return { status: "started" }
+    })
+    render(() => (
+      <FailedChatPrompt
+        message={{ ...failedMessage(), ...testCase.times }}
+        retryAvailable
+        onRetry={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    ))
+
+    await fireEvent.click(screen.getByRole("button", { name: "Send feedback" }))
+    await waitFor(() => expect(prompts).toHaveLength(1))
+    stop()
+    expect(prompts[0]).toContain(testCase.expected)
+
+    await fireEvent.click(screen.getByText("Copy details"))
+    await waitFor(() => expect(clipboard.copy).toHaveBeenCalledTimes(1))
+    expect(clipboard.copy.mock.calls[0]?.[0]).toContain(testCase.expected)
   })
 
   it("dismisses a failed message", async () => {

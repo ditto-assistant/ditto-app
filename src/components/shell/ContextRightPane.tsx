@@ -17,6 +17,7 @@ import { closeContextPane } from "./contextPaneNavigation"
 import { useActiveChatContact } from "./useActiveChatContact"
 import ChatSearchMedia from "./ChatSearchMedia"
 import ChatMemorySavingToggle from "./ChatMemorySavingToggle"
+import CloudComputerRow from "./CloudComputerRow"
 import { useThreads } from "@/hooks/useThreads"
 import "./ConversationContext.css"
 
@@ -29,6 +30,7 @@ export default function ContextRightPane(
   } = {}
 ) {
   const directory = useFilesDirectory()
+  const hasChatPreview = () => !!directory.previewTarget()?.inChatDetails
   const t = useT()
   const contact = useActiveChatContact()
   let paneRef: HTMLElement | undefined
@@ -102,7 +104,7 @@ export default function ContextRightPane(
   }
   const handleContactNavigate = (): void => {
     queueMicrotask(() => {
-      if (rightPaneTab() === "files" && directory.previewTarget()) return
+      if (rightPaneTab() === "files" && hasChatPreview()) return
       closeContextPane(directory.showList)
     })
   }
@@ -157,14 +159,14 @@ export default function ContextRightPane(
         class="context-overview"
         aria-label={t(msg("Chat details overview"))}
         onScroll={(event) => {
-          if (!directory.previewTarget())
+          if (!hasChatPreview())
             overviewScrollTop = event.currentTarget.scrollTop
         }}
         onFocusIn={(event) => {
           if (event.target instanceof HTMLElement) overviewFocus = event.target
         }}
-        hidden={!!directory.previewTarget()}
-        inert={!!directory.previewTarget()}
+        hidden={hasChatPreview()}
+        inert={hasChatPreview()}
       >
         <ChatSearchMedia
           threadId={activeThreadId() ?? "main"}
@@ -173,6 +175,8 @@ export default function ContextRightPane(
             if (props.headerDrawer || props.narrow) closePane()
           }}
         />
+        {/* The computer opens in its own window; details step aside for it. */}
+        <CloudComputerRow onOpen={closePane} />
         <Loading
           fallback={
             <p role="status">
@@ -202,7 +206,7 @@ export default function ContextRightPane(
           />
         </Loading>
       </section>
-      <Show when={directory.previewTarget()}>
+      <Show when={hasChatPreview()}>
         <div
           id="v2-context-panel-files"
           class="flex min-h-0 flex-1 flex-col overflow-hidden"

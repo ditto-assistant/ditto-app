@@ -2603,6 +2603,51 @@ describe("provider authentication recovery", () => {
     expect(text).not.toContain("Customize")
     expect(text).not.toContain("secret-example-token")
   })
+
+  it("maps structured provider_authentication_failed events for GM BYOK without raw 401 text", () => {
+    const text = streamErrorDisplayMessage(
+      ChatSocketEventSchema.parse({
+        type: "stream.error",
+        code: "provider_authentication_failed",
+        error:
+          "Your saved GM API key was rejected. Update or remove it in Settings → Models to continue.",
+      })
+    )
+    expect(text).toContain("GM rejected the API key")
+    expect(text).toContain("Settings → Models")
+  })
+
+  it("recognizes google-ai and generativelanguage aliases on authentication failures", () => {
+    for (const raw of [
+      "google-ai rejected credentials",
+      "generativelanguage API key invalid",
+      'POST "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions": 401 Unauthorized',
+    ]) {
+      const text = streamErrorDisplayMessage(
+        ChatSocketEventSchema.parse({
+          type: "stream.error",
+          code: "provider_authentication_failed",
+          error: raw,
+        })
+      )
+      expect(text).toContain("Google AI rejected the API key")
+      expect(text).not.toContain("OpenAI")
+      expect(text).toContain("Settings → Models")
+    }
+  })
+
+  it("falls back to generic provider label for untagged provider_authentication_failed", () => {
+    const text = streamErrorDisplayMessage(
+      ChatSocketEventSchema.parse({
+        type: "stream.error",
+        code: "provider_authentication_failed",
+        error:
+          "Ditto couldn't authenticate with the AI provider. Your message is saved while the connection is repaired.",
+      })
+    )
+    expect(text).toContain("The selected AI provider rejected the API key")
+    expect(text).toContain("Settings → Models")
+  })
 })
 
 describe("withStoppedNotice", () => {

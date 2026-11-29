@@ -26,7 +26,8 @@
  *
  * Results are collected as PASS / FAIL / INCONCLUSIVE rather than thrown, so
  * one failure does not hide the rest. Runs in the preview workflow after the
- * test accounts are minted (password derived from the workflow secret), or by
+ * test accounts are minted (password from QA_PASSWORD_FILE, written by a
+ * trusted step), or by
  * hand with QA_PASSWORD. The password is never printed and screenshots mask it.
  */
 import {
@@ -38,7 +39,7 @@ import {
 } from "node:fs"
 import { chromium, type Page, type Request } from "playwright"
 import {
-  derivePassword,
+  previewQAPassword,
   parseRoster,
   previewTestEmail,
   previewTestUID,
@@ -49,12 +50,10 @@ import { passOnboardingIfShown } from "./onboardingFlow"
 const pr = Number(process.env.PR_NUMBER)
 const scope = prScope(pr)
 const previewURL = process.env.PREVIEW_URL?.replace(/\/+$/, "")
-const secret = process.env.PREVIEW_TEST_ACCOUNT_SECRET
-const password =
-  process.env.QA_PASSWORD ?? (secret ? derivePassword(secret, scope) : "")
+const password = previewQAPassword(scope)
 if (!pr || !previewURL || !password)
   throw new Error(
-    "PR_NUMBER, PREVIEW_URL and QA_PASSWORD (or PREVIEW_TEST_ACCOUNT_SECRET) are required"
+    "PR_NUMBER, PREVIEW_URL and QA_PASSWORD_FILE, QA_PASSWORD or PREVIEW_TEST_ACCOUNT_SECRET are required"
   )
 
 const output =

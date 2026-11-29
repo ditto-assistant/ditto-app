@@ -1,4 +1,14 @@
-import { isLocalSessionID, localConnection } from "@/desktop/local-chat-state"
+import {
+  bridge as localBridge,
+  channels as localChannels,
+  isLocalSessionID,
+  localConnection,
+  localSelection,
+} from "@/desktop/local-chat-state"
+import {
+  extractLocalMessageId,
+  localSessionID,
+} from "@/desktop/local-chat-model"
 import { messageRenderKey } from "@/lib/messageRenderKeys"
 import { useLocalConnectorMessages } from "@/desktop/local-chat-transport"
 /**
@@ -32,7 +42,6 @@ import {
   untrack,
 } from "solid-js"
 import { createStore, reconcile, snapshot } from "solid-js"
-import { Key } from "@solid-primitives/keyed"
 import { Dynamic, Portal } from "@solidjs/web"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import {
@@ -141,7 +150,9 @@ import {
 import {
   connectorReactionCanAdd,
   connectorReactionIdentity,
+  discordReactionImageUrl,
   groupMeReactionSprite,
+  parseDiscordReactionKey,
   parseGroupMeReactionKey,
 } from "@/lib/connectorReactionIdentity"
 import {
@@ -374,6 +385,8 @@ interface ConnectorChatSurfaceProps {
    * Absent for the overwhelming majority of threads, which need no qualifier.
    */
   titleQualifier?: string
+  /** Starts a local Discord thread from a specific message. */
+  onStartLocalThread?: (message: ConnectorMessage) => void
 }
 
 /** Compact per-type mark for a non-inline attachment chip. */
@@ -465,12 +478,19 @@ export const ConnectorAttachmentView: Component<{
     track("media", { action: "view", context: "connector_attachment" })
     modal.createOpenHandler(ModalId.imageViewer)()
   }
-  let root: HTMLDivElement | undefined
+  const [root, setRoot] = createSignal<HTMLDivElement | undefined>()
   let objectURL = ""
   let localBlob: Blob | undefined
   let controller: AbortController | undefined
 
   const isAuthenticated = () => props.attachment.url.startsWith("/api/")
+  // Memoized primitive key: Solid 2 re-runs createEffect whenever its compute
+  // function's dependencies notify unless the tracked signal is memoized. A
+  // memo deduplicates identical (type, url) pairs so transcript reconciliation
+  // never aborts in-flight downloads or revokes playing video blob URLs.
+  const attachmentKey = createMemo(
+    () => `${props.attachment.type}\0${props.attachment.url}`
+  )
 
   const load = async (reset = false): Promise<string> => {
     if (!reset && localURL()) return localURL()
@@ -542,7 +562,7 @@ export const ConnectorAttachmentView: Component<{
   const openFile = async () => {
     if (!isPDF()) return download()
     const href = await load()
-    if (!href || !root?.isConnected || href !== localURL()) return
+    if (!href || !root()?.isConnected || href !== localURL()) return
     const viewerURL = localBlob ? URL.createObjectURL(localBlob) : href
     setMediaUrl(viewerURL, {
       ownedObjectURL: !!localBlob,
@@ -563,39 +583,52 @@ export const ConnectorAttachmentView: Component<{
     anchor.click()
   }
 
-  createEffect(
-    () => [props.attachment.url, props.attachment.type] as const,
-    () => {
-      controller?.abort()
-      controller = undefined
-      if (objectURL) URL.revokeObjectURL(objectURL)
-      objectURL = ""
-      localBlob = undefined
-      setLocalURL("")
-      setState("idle")
-      setError("")
-      if (props.attachment.type === "file") return
-      if (!isAuthenticated()) {
+  createEffect(attachmentKey, (key) => {
+    controller?.abort()
+    controller = undefined
+    if (objectURL) URL.revokeObjectURL(objectURL)
+    objectURL = ""
+    localBlob = undefined
+    setLocalURL("")
+    setState("idle")
+    setError("")
+    const separator = key.indexOf("\0")
+    const type = key.slice(0, separator)
+    const url = key.slice(separator + 1)
+    if (type === "file") return
+    if (
+      !url.startsWith("/api/") ||
+      typeof IntersectionObserver === "undefined"
+    ) {
+      untrack(() => {
         void load(true)
-        return
-      }
-      if (typeof IntersectionObserver === "undefined") {
-        void load(true)
-        return
-      }
-      const observer = new IntersectionObserver(
-        (entries) => {
-          if (entries.some((entry) => entry.isIntersecting)) {
-            observer.disconnect()
-            void load(true)
-          }
-        },
-        { rootMargin: "240px" }
-      )
-      if (root) observer.observe(root)
-      return () => observer.disconnect()
+      })
     }
+  })
+
+  const observeTarget = createMemo(() =>
+    props.attachment.type !== "file" &&
+    isAuthenticated() &&
+    state() === "idle" &&
+    typeof IntersectionObserver !== "undefined"
+      ? root()
+      : undefined
   )
+
+  createEffect(observeTarget, (element) => {
+    if (!element) return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          observer.disconnect()
+          void load(true)
+        }
+      },
+      { rootMargin: "240px" }
+    )
+    observer.observe(element)
+    return () => observer.disconnect()
+  })
 
   onCleanup(() => {
     controller?.abort()
@@ -605,9 +638,7 @@ export const ConnectorAttachmentView: Component<{
   const label = () => connectorAttachmentLabel(props.attachment)
   return (
     <div
-      ref={(element) => {
-        root = element
-      }}
+      ref={setRoot}
       class={[
         "connector-attachment",
         {
@@ -616,6 +647,10 @@ export const ConnectorAttachmentView: Component<{
             props.attachment.type === "image" &&
             !!props.attachment.url &&
             state() !== "error",
+          "is-video-loading":
+            props.attachment.type === "video" &&
+            !!props.attachment.url &&
+            (state() === "idle" || state() === "loading"),
         },
       ]}
     >
@@ -660,6 +695,7 @@ export const ConnectorAttachmentView: Component<{
             class="connector-attachment-video"
             src={localURL()}
             controls
+            playsinline
             preload="metadata"
             aria-label={props.attachment.name || t(msg("Video attachment"))}
             onError={(event) => failed(event.currentTarget.src)}
@@ -831,9 +867,9 @@ const ConnectorImageCollage: Component<{
         />
       </div>
       <div class="image-collage-strip">
-        <Key
+        <For
           each={props.images.slice(1).map((_, index) => index + 1)}
-          by={(position) => position}
+          keyed={(position) => position}
         >
           {(position) => (
             <div class="image-collage-tile">
@@ -854,7 +890,7 @@ const ConnectorImageCollage: Component<{
               />
             </div>
           )}
-        </Key>
+        </For>
       </div>
     </div>
   )
@@ -868,7 +904,7 @@ function groupConnectorAttachments(
   attachments: ConnectorAttachment[]
 ): AttachmentGroup[] {
   const groups: AttachmentGroup[] = []
-  for (let index = 0; index < attachments.length;) {
+  for (let index = 0; index < attachments.length; ) {
     const attachment = attachments[index]
     if (attachment.type !== "image") {
       groups.push({ kind: "other", start: index, attachment })
@@ -899,6 +935,7 @@ interface MessageRowActions {
   onEdit: (message: ConnectorMessage) => void
   onDelete: (message: ConnectorMessage, forEveryone: boolean) => void
   onPin?: (message: ConnectorMessage) => void
+  onStartThread?: (message: ConnectorMessage) => void
   onOpenGroupMe?: (reference: GroupMeRichReference) => void
   reactionOptions: () => {
     reactions: { emoji: string; title: string }[]
@@ -988,15 +1025,39 @@ const ReactionPills: Component<{
                     })
               }
               onClick={() => {
-                if (reaction.byMe || connectorReactionCanAdd(reaction))
+                const messageId = props.message.messageId ?? ""
+                if (!messageId) return
+                if (reaction.byMe || connectorReactionCanAdd(reaction)) {
+                  const isLocalDiscord =
+                    isLocalSessionID(messageId) &&
+                    messageId.startsWith(localSessionID("discord", ""))
                   props.onReact(
-                    reaction.byMe ? "" : connectorReactionIdentity(reaction)
+                    reaction.byMe && !isLocalDiscord
+                      ? ""
+                      : connectorReactionIdentity(reaction)
                   )
+                }
               }}
             >
               <Show
                 when={groupMeReactionSprite(reaction)}
-                fallback={<span aria-hidden="true">{label(reaction)}</span>}
+                fallback={
+                  <Show
+                    when={discordReactionImageUrl(reaction)}
+                    fallback={<span aria-hidden="true">{label(reaction)}</span>}
+                  >
+                    {(url) => (
+                      <img
+                        src={url()}
+                        alt={
+                          parseDiscordReactionKey(reaction.customEmojiId)
+                            ?.name || label(reaction)
+                        }
+                        class="inline-block h-4 w-4 object-contain"
+                      />
+                    )}
+                  </Show>
+                }
               >
                 {(sprite) => (
                   <span
@@ -1399,7 +1460,8 @@ const MessageActions: Component<{
             allowed().canEdit ||
             allowed().canDelete ||
             allowed().canDeleteForEveryone ||
-            (!!props.actions.onPin && !!props.message.messageId)
+            (!!props.actions.onPin && !!props.message.messageId) ||
+            (!!props.actions.onStartThread && !!props.message.messageId)
           }
         >
           <button
@@ -1479,7 +1541,24 @@ const MessageActions: Component<{
                   >
                     <Show
                       when={customChoice(choice.emoji)}
-                      fallback={<span aria-hidden="true">{choice.emoji}</span>}
+                      fallback={
+                        <Show
+                          when={discordReactionImageUrl({
+                            customEmojiId: choice.emoji,
+                          })}
+                          fallback={
+                            <span aria-hidden="true">{choice.emoji}</span>
+                          }
+                        >
+                          {(url) => (
+                            <img
+                              src={url()}
+                              alt={choice.title}
+                              class="inline-block h-4 w-4 object-contain"
+                            />
+                          )}
+                        </Show>
+                      }
                     >
                       <Show
                         when={groupMeReactionSprite({
@@ -1702,6 +1781,20 @@ const MessageActions: Component<{
                   {t(msg("Pin message"))}
                 </button>
               </Show>
+              <Show
+                when={props.actions.onStartThread && props.message.messageId}
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    close()
+                    props.actions.onStartThread?.(props.message)
+                  }}
+                >
+                  {t(msg("Create thread"))}
+                </button>
+              </Show>
               <Show when={allowed().canDeleteForEveryone}>
                 <button
                   type="button"
@@ -1880,6 +1973,10 @@ const PlatformMessageRow: Component<{
   }
 
   const openContext = (event: MouseEvent | KeyboardEvent): void => {
+    if (event instanceof MouseEvent && event.shiftKey) {
+      taps.abort()
+      return
+    }
     if (!rowIsActionable()) return
     // A long press that the browser turned into `contextmenu` has already
     // decided; the deferred tap must not open a second menu behind it.
@@ -2208,15 +2305,16 @@ const PlatformMessageRow: Component<{
     if (activeMenuDismiss === closeContext) activeMenuDismiss = null
     activePointerId = null
   })
+  // Keep attachment groups and their visibility observers live through transcript reconciliation.
   const renderAttachments = () => (
-    <Key
+    <For
       each={groupConnectorAttachments(
         connectorMessageAttachments(item().message).filter(
           (attachment) =>
             props.platform !== "groupme" || attachment.type !== "emoji"
         )
       )}
-      by={(group) =>
+      keyed={(group) =>
         `${group.kind}-${group.start}-${group.kind === "images" && group.attachments.length > 1 ? "collage" : "single"}`
       }
     >
@@ -2261,7 +2359,7 @@ const PlatformMessageRow: Component<{
           />
         )
       }}
-    </Key>
+    </For>
   )
   return (
     <div
@@ -2838,36 +2936,42 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
    * this: without it a private "ask Ditto" question could come back in the box
    * that posts to the real conversation.
    */
-  const draftMeta = (): DraftMeta => ({
-    composerMode: "thread",
-    ...(sendIntent() ? { connectorSend: sendIntent() } : {}),
-    ...(retryIntent() ? { connectorRetry: retryIntent() } : {}),
-    ...(files().length > 0 || pendingReattach().length > 0
-      ? {
-          attachments: [
-            ...files().map((file) => ({
-              name: file.name,
-              size: file.size,
-              type: file.type,
-              ...(completedFileDigests.get(file)
-                ? { sha256: completedFileDigests.get(file) }
-                : {}),
-            })),
-            ...pendingReattach(),
-          ],
-        }
-      : {}),
-    ...(replyTo()
-      ? {
-          replyTo: {
-            messageId: replyTo()!.messageId,
-            preview: replyTo()!.text.slice(0, 160),
-            author: replyTo()!.senderName,
-          },
-        }
-      : {}),
-    ...(mentions().length > 0 ? { mentions: [...mentions()] } : {}),
-  })
+  const draftMeta = (
+    text = draft(),
+    currentMentions = mentions()
+  ): DraftMeta => {
+    const liveMentions = activeConnectorMentions(text, currentMentions)
+    return {
+      composerMode: "thread",
+      ...(sendIntent() ? { connectorSend: sendIntent() } : {}),
+      ...(retryIntent() ? { connectorRetry: retryIntent() } : {}),
+      ...(files().length > 0 || pendingReattach().length > 0
+        ? {
+            attachments: [
+              ...files().map((file) => ({
+                name: file.name,
+                size: file.size,
+                type: file.type,
+                ...(completedFileDigests.get(file)
+                  ? { sha256: completedFileDigests.get(file) }
+                  : {}),
+              })),
+              ...pendingReattach(),
+            ],
+          }
+        : {}),
+      ...(replyTo()
+        ? {
+            replyTo: {
+              messageId: replyTo()!.messageId,
+              preview: replyTo()!.text.slice(0, 160),
+              author: replyTo()!.senderName,
+            },
+          }
+        : {}),
+      ...(liveMentions.length > 0 ? { mentions: liveMentions } : {}),
+    }
+  }
 
   /**
    * Mirrors the composer into the draft store.
@@ -2876,9 +2980,9 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
    * composer DISCARDS, which also cancels any keystroke still waiting on the
    * debounce so it cannot re-create the row just after a send cleared it.
    */
-  const persistDraft = (text: string): void => {
+  const persistDraft = (text: string, currentMentions = mentions()): void => {
     if (props.privateMode) return
-    const meta = draftMeta()
+    const meta = draftMeta(text, currentMentions)
     // An empty composer is only truly empty if there is nothing to come back
     // to. A chosen reply target is content the user selected, and losing that
     // banner is a visible loss on its own — so discard only when the text AND
@@ -2938,6 +3042,9 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       lastAppliedEditDraft = null
     }
     setMentions([])
+    setMentionsRequested(false)
+    setMentionCaret(0)
+    setMentionHighlight(0)
     setSendIntent(undefined)
     setRetryIntent(undefined)
     setFailedSendActionId(undefined)
@@ -3198,12 +3305,15 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     }
   )
   createEffect(
-    () => thread.messages().map((message) => ({ ...message })),
-    (messages) => {
-      if (!pendingReplyToMessageId) return
+    () => {
+      const messages = thread.messages()
+      if (!pendingReplyToMessageId) return undefined
       const found = messages.find(
         (message) => message.messageId === pendingReplyToMessageId
       )
+      return found ? snapshot(found) : undefined
+    },
+    (found) => {
       if (!found) return
       pendingReplyToMessageId = ""
       untrack(() => {
@@ -3248,17 +3358,17 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         ])
         const messageId = resolvedEdit.meta?.editingMessageId
         // Track canonical hydration even when the local editor draft arrives first.
-        const snapshot = resolvedEdit.meta?.editingMessage
+        const savedEditing = resolvedEdit.meta?.editingMessage
         const restored =
           canonical ??
-          (snapshot &&
-          snapshot.messageId === messageId &&
-          snapshot.isFromSelf === true &&
-          typeof snapshot.id === "string" &&
-          typeof snapshot.sentAt === "string" &&
-          Number.isFinite(Date.parse(snapshot.sentAt))
+          (savedEditing &&
+          savedEditing.messageId === messageId &&
+          savedEditing.isFromSelf === true &&
+          typeof savedEditing.id === "string" &&
+          typeof savedEditing.sentAt === "string" &&
+          Number.isFinite(Date.parse(savedEditing.sentAt))
             ? {
-                ...snapshot,
+                ...savedEditing,
                 text: resolvedEdit.prompt,
                 clientActionId: "",
                 senderAvatarUrl: "",
@@ -3280,7 +3390,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
                 editFlight = null
               }
             } else if ((switching || !editing()) && restored) {
-              setEditing(restored)
+              setEditing(snapshot(restored))
               setEditText(resolvedEdit.prompt)
               setEditIntent(resolvedEdit.meta?.connectorSend)
             }
@@ -3320,12 +3430,23 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
           !hasRestorableMeta(meta)
         )
           return
+        const draftWasEmpty = draft() === ""
         setDraftSignal(resolved.prompt)
+        const restoredMentions = meta?.mentions?.length
+          ? activeConnectorMentions(resolved.prompt, meta.mentions)
+          : []
+        // Only hydrate mentions on initial load, thread switch, or when an
+        // empty composer receives a persisted draft. Re-applying mentions from
+        // our own save echo creates a synchronous ping-pong loop between the
+        // metadata-save effect and this hydration effect when mentions change.
         if (
-          meta?.mentions?.length &&
-          JSON.stringify(mentions()) !== JSON.stringify(meta.mentions)
+          restoredMentions.length > 0 &&
+          (firstHydration ||
+            switching ||
+            (draftWasEmpty && mentions().length === 0)) &&
+          JSON.stringify(mentions()) !== JSON.stringify(restoredMentions)
         )
-          setMentions([...meta.mentions])
+          setMentions(restoredMentions)
         // Only NEW attachment refs earn the re-attach banner. Every ordinary
         // save mirrors the attachment the user just staged, and its echo arrives
         // here with the same name/size/type — re-listing it claimed the file the
@@ -3943,7 +4064,6 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
    */
   const pingTyping = (): void => {
     if (
-      local() ||
       !composer().enabled ||
       connection()?.capabilities?.canSendTyping !== true
     )
@@ -3959,6 +4079,26 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     }
     typingSessionID = props.session.id
     typingPingedAt = now
+    if (local()) {
+      const selected = localSelection()
+      const accountId = localChannels().discord?.status?.user?.id || ""
+      if (
+        selected?.service === "discord" &&
+        selected.conversation &&
+        accountId &&
+        localBridge()?.channelTyping
+      ) {
+        void localBridge()
+          .channelTyping?.(
+            "discord",
+            selected.conversation.id,
+            accountId,
+            selected.conversation.guildId
+          )
+          .catch(() => {})
+      }
+      return
+    }
     void setConnectorTyping(props.session.id, "typing")
   }
 
@@ -3974,6 +4114,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     const sessionID = typingSessionID
     typingSessionID = ""
     typingPingedAt = 0
+    if (local()) return
     void setConnectorTyping(sessionID, "cancel")
   }
 
@@ -4371,13 +4512,14 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
   createEffect(
     () => {
       const target = editing()
+      const found = target
+        ? thread
+            .messages()
+            .find((message) => message.messageId === target.messageId)
+        : undefined
       return {
         target,
-        canonical: target
-          ? thread
-              .messages()
-              .find((message) => message.messageId === target.messageId)
-          : undefined,
+        canonical: found ? snapshot(found) : undefined,
         provider: platform(),
         threadKind:
           props.session.metadata?.connectorThreadKind ??
@@ -4388,7 +4530,15 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       if (!target) return
       // A newly loaded provider row supersedes the retained snapshot, including
       // its ownership and send time; never replace the user's edit text.
-      if (canonical && canonical !== target) setEditing(canonical)
+      if (
+        canonical &&
+        (canonical.messageId !== target.messageId ||
+          canonical.id !== target.id ||
+          canonical.isFromSelf !== target.isFromSelf ||
+          canonical.sentAt !== target.sentAt ||
+          canonical.text !== target.text)
+      )
+        setEditing(canonical)
       const current = canonical ?? target
       const now = Date.now()
       setEditClock(now)
@@ -4491,13 +4641,13 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     if (editing()) cancelEdit()
     bumpComposerRevision()
     setEditing(null)
-    setReplyTo(message)
+    setReplyTo(snapshot(message))
     fieldRef?.focus()
   }
 
   const beginEdit = (message: ConnectorMessage): void => {
     bumpComposerRevision(false)
-    setEditing(message)
+    setEditing(snapshot(message))
     setEditText(message.text)
     setEditIntent(undefined)
     editFlight = null
@@ -4567,10 +4717,58 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     onDelete: (message, forEveryone) =>
       thread.remove(message.messageId, forEveryone),
     get onPin() {
-      return groupMeToolsAvailable() && composer().enabled
-        ? (message: ConnectorMessage) =>
-            openGroupMeTool({ kind: "pin", id: message.messageId })
-        : undefined
+      if (groupMeToolsAvailable() && composer().enabled) {
+        return (message: ConnectorMessage) =>
+          openGroupMeTool({ kind: "pin", id: message.messageId })
+      }
+      if (
+        local() &&
+        platform() === "discord" &&
+        composer().enabled &&
+        localBridge()?.channelPin
+      ) {
+        return (message: ConnectorMessage) => {
+          const selected = localSelection()
+          const accountId = localChannels().discord?.status?.user?.id || ""
+          if (!selected?.conversation || !accountId) {
+            toast.error(t(msg("Couldn't pin this message")))
+            return
+          }
+          const rawId = extractLocalMessageId(
+            "discord",
+            selected.conversation.id,
+            message.messageId
+          )
+          void localBridge()
+            .channelPin?.(
+              "discord",
+              selected.conversation.id,
+              rawId,
+              true,
+              accountId,
+              selected.conversation.guildId
+            )
+            .then(
+              () => toast.success(t(msg("Message pinned"))),
+              () => toast.error(t(msg("Couldn't pin this message")))
+            )
+        }
+      }
+      return undefined
+    },
+    get onStartThread() {
+      if (
+        local() &&
+        platform() === "discord" &&
+        composer().enabled &&
+        props.onStartLocalThread &&
+        localSelection()?.conversation?.guildId &&
+        localSelection()?.conversation?.kind !== "thread"
+      ) {
+        return (message: ConnectorMessage) =>
+          props.onStartLocalThread?.(message)
+      }
+      return undefined
     },
     get onOpenGroupMe() {
       return groupMeToolsAvailable() ? openGroupMeTool : undefined
@@ -4584,6 +4782,9 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     () => (local() ? null : props.session.id),
     mentionsRequested
   )
+  const [localDiscordMembers, setLocalDiscordMembers] = createSignal<
+    ConnectorParticipant[]
+  >([])
 
   /** The @mention token the caret sits in, when the composer can mention. */
   const activeMention = createMemo(() => {
@@ -4591,29 +4792,138 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     return connectorMentionQuery(draft(), mentionCaret())
   })
 
+  let lastMentionConvId = ""
+  createEffect(
+    () => ({
+      isLocalDiscord: local() && platform() === "discord",
+      query: activeMention()?.query ?? null,
+      conv: localSelection()?.conversation,
+    }),
+    ({ isLocalDiscord, query, conv }) => {
+      if (
+        !isLocalDiscord ||
+        query === null ||
+        !conv ||
+        !localBridge()?.channelMembers
+      ) {
+        lastMentionConvId = ""
+        setLocalDiscordMembers([])
+        return
+      }
+      if (conv.id !== lastMentionConvId) {
+        lastMentionConvId = conv.id
+        setLocalDiscordMembers([])
+      }
+      let cancelled = false
+      void localBridge()
+        .channelMembers?.("discord", conv.id, conv.guildId, query, 25)
+        .then((rows) => {
+          if (cancelled || !Array.isArray(rows)) return
+          setLocalDiscordMembers(
+            rows
+              .filter((r) => !!r.id)
+              .map((r) => ({
+                id: r.id!,
+                name: r.displayName || r.handle || r.id!,
+                username: r.handle || "",
+                isSelf: r.isSelf === true,
+                isBot: r.isBot === true,
+              }))
+          )
+        })
+        .catch(() => {})
+      return () => {
+        cancelled = true
+      }
+    }
+  )
+
   const mentionMatches = createMemo(() => {
     const active = activeMention()
     if (!active) return []
     void props.session.id // the participants key
+    if (local() && platform() === "discord") {
+      const byId = new Map<string, ConnectorParticipant>()
+      for (const m of localDiscordMembers()) byId.set(m.id, m)
+      const conv = localSelection()?.conversation
+      for (const p of conv?.participants ?? []) {
+        if (p.id && !byId.has(p.id)) {
+          byId.set(p.id, {
+            id: p.id,
+            name: p.displayName || p.handle || p.id,
+            username: p.handle || "",
+            isSelf: p.isSelf === true,
+            isBot: p.isBot === true,
+          })
+        }
+      }
+      const knownBotIds = new Set<string>()
+      for (const row of localChannels().discord?.rows ?? []) {
+        for (const p of row.participants ?? []) {
+          if (p.id && p.isBot) knownBotIds.add(p.id)
+        }
+      }
+      for (const msg of thread.messages()) {
+        if (msg.senderId && !byId.has(msg.senderId)) {
+          byId.set(msg.senderId, {
+            id: msg.senderId,
+            name: msg.senderName || msg.senderId,
+            username: "",
+            isSelf: msg.isFromSelf === true,
+            isBot: knownBotIds.has(msg.senderId),
+          })
+        }
+      }
+      return filterConnectorParticipants([...byId.values()], active.query)
+    }
     const people = participants.isSuccess
       ? (untrackedQueryData(participants) ?? [])
       : []
     return filterConnectorParticipants(people, active.query)
   })
 
+  const requestMentions = (): void => {
+    if (
+      !composer().enabled ||
+      editing() ||
+      mentionsRequested() ||
+      (platform() === "groupme" && !groupMeToolsAvailable())
+    )
+      return
+    setMentionsRequested(true)
+  }
+
+  const mentionLoading = createMemo(
+    () =>
+      !local() &&
+      activeMention() !== null &&
+      mentionsRequested() &&
+      participants.isFetching
+  )
+
   const completeMention = (participant: ConnectorParticipant): void => {
     const active = activeMention()
     if (!active) return
     bumpComposerRevision()
-    const inserted = applyConnectorMention(draft(), active, participant)
-    setDraft(inserted.draft)
-    setMentions((current) => [...current, inserted.mention])
+    const revision = composerRevision()
+    const currentDraft = draft()
+    const inserted = applyConnectorMention(currentDraft, active, participant)
+    const nextMentions = [
+      ...activeConnectorMentions(currentDraft, mentions()),
+      inserted.mention,
+    ]
+    // Update mentions, caret, and draft together before persisting once so the
+    // picker closes synchronously (blocking double-click/Enter re-entry) and
+    // draft storage never sees a half-updated save carrying stale mentions.
+    setMentions(nextMentions)
+    setMentionCaret(inserted.caret)
     setMentionHighlight(0)
+    setDraftSignal(inserted.draft)
+    persistDraft(inserted.draft, nextMentions)
     requestAnimationFrame(() => {
-      if (!fieldRef) return
+      if (!fieldRef || composerRevision() !== revision) return
       fieldRef.focus()
       fieldRef.setSelectionRange(inserted.caret, inserted.caret)
-      setMentionCaret(inserted.caret)
       autoGrow(fieldRef)
     })
   }
@@ -5417,6 +5727,16 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
               </For>
             </ul>
           </Show>
+          <Show when={mentionMatches().length === 0 && mentionLoading()}>
+            <div
+              class="connector-mention-picker connector-mention-loading"
+              role="status"
+              aria-live="polite"
+              data-testid="mention-picker-loading"
+            >
+              {t(msg("Loading…"))}
+            </div>
+          </Show>
           <Show when={mentionMatches().length > 0}>
             <ul
               class="connector-mention-picker"
@@ -5535,6 +5855,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
                     groupMeFeedback() ? groupMeFeedbackID : undefined
                   }
                   value={editing() ? editText() : draft()}
+                  onFocus={() => requestMentions()}
                   onInput={(event) => {
                     // The ONLY signal of user intent for the text. Bumped here
                     // rather than in setDraft, because the surface itself calls
@@ -5559,16 +5880,9 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
                       event.currentTarget.selectionStart ?? next.length
                     )
                     setMentionHighlight(0)
-                    // The roster is only worth fetching once the user reaches for
-                    // a mention; before that this thread costs nothing extra.
-                    if (
-                      !editing() &&
-                      !mentionsRequested() &&
-                      next.includes("@") &&
-                      (platform() !== "groupme" || groupMeToolsAvailable())
-                    ) {
-                      setMentionsRequested(true)
-                    }
+                    // Warm on focus (above) or on "@" if input lands without
+                    // a focus event (e.g. thread switch while focused).
+                    if (next.includes("@")) requestMentions()
                     autoGrow(event.currentTarget)
                   }}
                   onClick={(event) =>

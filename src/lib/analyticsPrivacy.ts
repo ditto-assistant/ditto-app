@@ -203,6 +203,7 @@ export const ANALYTICS_PATH_HEADS: ReadonlySet<string> = new Set([
   // FullApp routes
   "login",
   "signup",
+  "auth",
   "onboarding",
   "rewards",
   "r",
@@ -276,6 +277,7 @@ export const ANALYTICS_PATH_WORDS: ReadonlySet<string> = new Set([
   "about",
   "about-you",
   "account",
+  "action",
   "agent",
   "agents",
   "all",
@@ -284,6 +286,7 @@ export const ANALYTICS_PATH_WORDS: ReadonlySet<string> = new Set([
   "archive",
   "archived",
   "audio",
+  "auth",
   "automations",
   "billing",
   "callback",

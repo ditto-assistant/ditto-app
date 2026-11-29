@@ -82,6 +82,7 @@ export function useModelPreferences(
       if (prefs.reasoningEffort !== undefined) {
         modelPreferences.reasoningEffort = prefs.reasoningEffort
       }
+      modelPreferences.teeOnly = prefs.teeOnly === true
     }
 
     if (autoOnly?.() && !isAutoModel(modelPreferences.mainModel)) {
@@ -107,6 +108,9 @@ export function useModelPreferences(
       }
       if (newPreferences.reasoningEffort !== undefined) {
         userPreferencesUpdate.reasoningEffort = newPreferences.reasoningEffort
+      }
+      if (newPreferences.teeOnly !== undefined) {
+        userPreferencesUpdate.teeOnly = newPreferences.teeOnly
       }
       // Update backend if there's anything to update
       if (Object.keys(userPreferencesUpdate).length > 0) {
@@ -180,6 +184,10 @@ export function useModelPreferences(
                       newPreferences.reasoningEffort !== undefined
                         ? newPreferences.reasoningEffort
                         : old.preferences?.reasoningEffort,
+                    teeOnly:
+                      newPreferences.teeOnly !== undefined
+                        ? newPreferences.teeOnly
+                        : old.preferences?.teeOnly,
                   },
                 }
               }

@@ -1,6 +1,6 @@
 import { queryData } from "@/lib/queryData"
 import DOMPurify, { type Config as DOMPurifyConfig } from "dompurify"
-import { marked, Marked, type Tokens } from "marked"
+import { marked, Marked, type Token, type Tokens } from "marked"
 import { closeStreamingMarkdown } from "@/lib/streamingMarkdown"
 import {
   createEffect,
@@ -13,12 +13,16 @@ import {
 } from "solid-js"
 import {
   BlockHtmlCache,
+  type InlineLexState,
+  lexBlocks,
   patchMarkdownBlocks,
   type PlacedBlock,
+  spliceTableRows,
 } from "@/lib/markdownBlocks"
 import { toast } from "@/lib/toast"
 import { msg, useT } from "@/i18n"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
+import { useDesktopAppLink } from "@/hooks/useDesktopAppLink"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { useSubjectViewer } from "@/hooks/useSubjectViewer"
 import { copyTextToClipboard } from "@/lib/clipboard"
@@ -325,13 +329,17 @@ const sanitizeStyledHtmlNode = (node: Node): string => {
     const id = node.dataset.dittoId
     if (["artifact", "memory", "subject"].includes(kind ?? "") && id) {
       const label = node.querySelector("[data-ditto-link-label]")
+      const labelHtml = label
+        ? Array.from(label.childNodes).map(sanitizeStyledHtmlNode).join("")
+        : children
+      if (dittoLinksDisabled) {
+        return labelHtml
+      }
       return renderDittoLinkButton({
         kind: kind as DittoLinkKind,
         id,
         agentId: kind === "artifact" ? node.dataset.agentid : undefined,
-        text: label
-          ? Array.from(label.childNodes).map(sanitizeStyledHtmlNode).join("")
-          : children,
+        text: labelHtml,
         title: node.getAttribute("title"),
       })
     }
@@ -350,6 +358,9 @@ const sanitizeStyledHtmlNode = (node: Node): string => {
     const title = node.getAttribute("title")
     const dittoLink = parseDittoLink(href)
     if (dittoLink) {
+      if (dittoLinksDisabled) {
+        return children
+      }
       return renderDittoLinkButton({ ...dittoLink, text: children, title })
     }
     if (!href || !isSafeLinkHref(href)) return children
@@ -395,25 +406,33 @@ export const sanitizeStyledHtmlInMarkdown = (markdown: string) =>
     renderSafeStyledHtml(match)
   )
 
-/** Marked can hoist text out of inline styled spans when wrapping them in paragraphs. */
-export const repairStyledInlineSpansInParsedMarkdown = (html: string) => {
-  const container = inertDocument.createElement("div")
-  container.innerHTML = html
+const inlineOpeningTagPattern = /^<([a-z][a-z0-9]*)\b/i
+const inlineClosingTagPattern = /^<\/([a-z][a-z0-9]*)\s*>$/i
 
-  container
-    .querySelectorAll("span.markdown-html-inline, mark.markdown-html-inline")
-    .forEach((element) => {
-      const next = element.nextSibling
-      if (next?.nodeType !== Node.TEXT_NODE) return
-
-      const text = next.textContent ?? ""
-      if (!text) return
-
-      element.appendChild(document.createTextNode(text))
-      next.remove()
-    })
-
-  return container.innerHTML
+/**
+ * Inline raw HTML reaches the renderer one tag at a time: "a <b>bold</b> word"
+ * is the tokens `<b>`, `bold` and `</b>`. Rendering each tag as a whole
+ * element would close `<b>` before its text, so an opening tag renders as the
+ * sanitized element's opening tag alone and a closing tag as itself. The
+ * block's final DOMPurify pass balances whatever is left open, so a tag can
+ * never reach past the block it is in.
+ */
+const renderSafeInlineHtmlTag = (tag: string) => {
+  const closing = inlineClosingTagPattern.exec(tag.trim())
+  if (closing) {
+    const name = closing[1]!.toUpperCase()
+    return styledHtmlTags.has(name) && name !== "BR" && name !== "HR"
+      ? `</${name.toLowerCase()}>`
+      : ""
+  }
+  const rendered = renderSafeStyledHtml(tag)
+  const name = inlineOpeningTagPattern.exec(tag.trim())?.[1]?.toLowerCase()
+  const end = `</${name}>`
+  // A tag the sanitizer rebuilt as something else (a Ditto link button) or
+  // dropped is kept as rendered.
+  return name && rendered.startsWith(`<${name}`) && rendered.endsWith(end)
+    ? rendered.slice(0, -end.length)
+    : rendered
 }
 
 const allowedLinkTextTags = new Set(["EM", "STRONG", "U"])
@@ -525,12 +544,13 @@ export const renderDittoLinkButton = ({
 function MarkdownFileMention(props: {
   id: string
   container: () => HTMLDivElement | undefined
-  html: string
+  /** The rendered blocks: when they change, the labels are written again. */
+  blocks: readonly string[]
 }) {
   const { title } = useArtifactMention(() => props.id)
   createEffect(
     () => ({
-      html: props.html,
+      blocks: props.blocks,
       label: title(),
       id: props.id,
       container: props.container(),
@@ -554,13 +574,14 @@ function MarkdownFileMention(props: {
 function MarkdownMemoryMention(props: {
   shareId: string
   container: () => HTMLDivElement | undefined
-  html: string
+  /** The rendered blocks: when they change, the labels are written again. */
+  blocks: readonly string[]
 }) {
   const t = useT()
   const share = useMemoryShare(() => props.shareId)
   createEffect(
     () => ({
-      html: props.html,
+      blocks: props.blocks,
       data: queryData(share),
       isError: share.isError,
       shareId: props.shareId,
@@ -620,6 +641,20 @@ export const isSafeLinkHref = (href: string) =>
 export const isSafeImageSrc = (src: string) =>
   isSafeUrl(src, allowedImageSchemes)
 
+// Scoped toggle mirroring `withMath` so signed-out local surfaces render
+// Ditto artifact/memory/subject links as non-interactive text instead of
+// focusable buttons whose cloud viewers are unavailable.
+let dittoLinksDisabled = false
+const withDittoLinksDisabled = <T,>(run: () => T): T => {
+  const previous = dittoLinksDisabled
+  dittoLinksDisabled = true
+  try {
+    return run()
+  } finally {
+    dittoLinksDisabled = previous
+  }
+}
+
 // Configure marked with custom renderer using marked.use() (v5+ API)
 marked.use({
   gfm: true,
@@ -661,8 +696,8 @@ marked.use({
       const escapedCode = escapeHtml(text)
       return `<span class="inline-code-container"><code>${escapedCode}</code><button class="inline-copy-button" title="Copy code" aria-label="Copy code to clipboard"><svg data-v2-icon="copy" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="8.2" y="7.8" width="10.6" height="11"/><path d="M15.8 7.8 V5.2 H5.2 V16.2 H8.2"/></svg></button></span>`
     },
-    html({ text }: { text: string }) {
-      return renderSafeStyledHtml(text)
+    html({ text, block }: Tokens.HTML | Tokens.Tag) {
+      return block ? renderSafeStyledHtml(text) : renderSafeInlineHtmlTag(text)
     },
     link({
       href,
@@ -681,13 +716,17 @@ marked.use({
         const id = contextMention[2] ?? ""
         const display = resolveContextMentionDisplay(kind, id)
         const fileId = kind === "artifact" ? artifactMentionId(id) : null
-        if (fileId)
+        if (fileId) {
+          if (dittoLinksDisabled) {
+            return `<span class="context-mention integration-mention integration-mention-artifact">${escapeHtml("Attached file")}</span>`
+          }
           return renderDittoLinkButton({
             kind: "artifact",
             id: fileId,
             text: "Attached file",
             extraAttributes: `data-context-file-id="${fileId}"`,
           })
+        }
         const label = escapeHtml(display.label)
         const accessibleLabel = escapeHtmlAttribute(display.accessibleLabel)
         const icon = `<span class="context-mention-icon" aria-hidden="true">${display.iconMarkup}</span>`
@@ -695,7 +734,7 @@ marked.use({
         // linked turn's title once the share is read.
         // A memory id that is not a share id cannot be a link; render it as
         // a plain mention rather than letting the generic branch link it.
-        if (kind === "memory" && !isShareId(id))
+        if (kind === "memory" && (!isShareId(id) || dittoLinksDisabled))
           return `<span class="context-mention integration-mention integration-mention-memory" title="${accessibleLabel}" aria-label="${accessibleLabel}">${icon}${label}</span>`
         if (kind === "memory" && display.href)
           return `<a href="${escapeHtmlAttribute(display.href)}" target="_blank" rel="noopener noreferrer" class="context-mention memory-mention" data-memory-share-id="${id}" title="${accessibleLabel}" aria-label="${accessibleLabel}">${icon}<span data-ditto-link-label>${label}</span></a>`
@@ -707,6 +746,9 @@ marked.use({
       }
       const dittoLink = parseDittoLink(href)
       if (dittoLink) {
+        if (dittoLinksDisabled) {
+          return `<span class="ditto-link-text">${renderLinkText(text)}</span>`
+        }
         return renderDittoLinkButton({
           kind: dittoLink.kind,
           id: dittoLink.id,
@@ -766,48 +808,157 @@ const renderedMarkdownPurifyConfig: DOMPurifyConfig = {
   ADD_TAGS: ["semantics", "annotation"],
 }
 
+// A purifier of its own with the config set once: passing a config to every
+// sanitize call makes DOMPurify rebuild its allowlists each time, a large
+// share of the time spent on a streaming block. Its own instance also keeps
+// this config away from the app's other DOMPurify callers.
+const markdownPurifier = DOMPurify(window)
+markdownPurifier.setConfig(renderedMarkdownPurifyConfig)
+
 const sanitizeRenderedMarkdown = (parsed: string) =>
-  DOMPurify.sanitize(
-    repairStyledInlineSpansInParsedMarkdown(parsed),
-    renderedMarkdownPurifyConfig
-  )
+  markdownPurifier.sanitize(parsed)
 
 // Rendered HTML of one top-level block, by everything that decides it: the
 // block's source, whether math is on and typeset, and the document's link
 // reference definitions (the lexer resolves [text][ref] against them).
 const blockHtmlCache = new BlockHtmlCache()
+// The block a reply is still writing, kept apart so its many intermediate
+// versions do not crowd finished blocks out of blockHtmlCache. It still needs
+// a cache: a pass whose new text is held back (a half-written link or table
+// row) asks for the same version again.
+const streamingTailCache = new BlockHtmlCache(8)
+// The tables replies are writing, as last rendered. A streaming table renders
+// once per row (closeStreamingMarkdown holds back the row still arriving), and
+// rendering and sanitizing only that row, then splicing it in, keeps each
+// row's cost from growing with the table. A few are kept so replies streaming
+// at the same time each find their own; a table finds the one it extends.
+interface StreamingTable {
+  context: string
+  raw: string
+  rows: number
+  html: string
+  /** marked's inline state after its last cell; the next row starts there. */
+  state: InlineLexState
+}
+const streamingTables: StreamingTable[] = []
 
 /**
  * Render markdown as its top-level blocks, each lexed once with the whole
  * source and then parsed and sanitized on its own (cached by its source), so
- * a growing reply re-renders only its last block. Joined, the blocks are the
- * same HTML a single marked.parse of the source produces: this marked
- * instance has no hooks or walkTokens, and its parser renders tokens
- * independently.
+ * a growing reply re-renders only its last block. A cached block is not even
+ * inline-lexed (lexBlocks). Joined, the blocks are the same HTML a single
+ * marked.parse of the source produces: this marked instance has no hooks or
+ * walkTokens, and its parser renders tokens independently. (One exception,
+ * from lexBlocks: an unclosed raw <a>, <pre>, <code>, <kbd> or <script> tag
+ * no longer changes how later blocks lex.)
+ *
+ * While `streaming`, the last block is still being written, and its versions
+ * go to streamingTailCache instead: kept in blockHtmlCache, every
+ * intermediate version of a long code block stayed alive until the LRU
+ * evicted it.
  */
-export const renderMarkdownBlocks = (source: string, math = false) => {
+export const renderMarkdownBlocks = (
+  source: string,
+  math = false,
+  streaming = false,
+  disableDittoLinks = false
+) => {
   const run = () => {
     const preprocessed = decorateContextMentionsForMarkdown(
       sanitizeStyledHtmlInMarkdown(decodeEscapedSafeMarkdownHtml(source))
     )
-    const tokens = marked.lexer(preprocessed)
+    const { blocks: tokens, lexInline } = lexBlocks(
+      preprocessed,
+      marked.defaults
+    )
     const links = Object.keys(tokens.links ?? {}).length
       ? JSON.stringify(tokens.links)
       : ""
     const mode = math ? (mathRendererReady() ? "math+" : "math") : "plain"
+    const dittoMode = disableDittoLinks ? "nolinks" : "links"
     // A branded connector's mention draws as its app once its server list
     // has loaded; a block rendered before that renders again.
     const brands = /ditto-context:\/\/mcp_server\//.test(preprocessed)
       ? brandedConnectorsVersion()
       : 0
-    return tokens.map((token) =>
-      blockHtmlCache.get(
-        `${mode}\u0000${brands}\u0000${links}\u0000${token.raw}`,
-        () => sanitizeRenderedMarkdown(marked.parser([token]) as string)
+    const render = (token: Token) =>
+      sanitizeRenderedMarkdown(marked.parser([token]) as string)
+    let growing = -1
+    if (streaming)
+      for (let index = tokens.length - 1; index >= 0; index -= 1)
+        if (tokens[index]!.type !== "space") {
+          growing = index
+          break
+        }
+    const context = `${mode}\u0000${dittoMode}\u0000${brands}\u0000${links}`
+    // The growing table with the rows it gained since it was last rendered.
+    const renderTable = (table: Tokens.Table, index: number) => {
+      const at = streamingTables.findIndex(
+        (previous) =>
+          previous.context === context &&
+          previous.rows > 0 &&
+          table.rows.length > previous.rows &&
+          // Every row it had is a finished line, unchanged.
+          table.raw.startsWith(`${previous.raw}\n`)
       )
-    )
+      const previous = at === -1 ? undefined : streamingTables[at]
+      let html: string | undefined
+      // marked's inline state after the table's last cell.
+      let state: InlineLexState | undefined
+      if (previous) {
+        const rows = table.rows.slice(previous.rows)
+        // The new cells start where the table's earlier cells left marked's
+        // inline state (an unclosed raw <code> in one cell reaches the next).
+        state = lexInline(
+          index,
+          new Set(rows.flat().map((cell) => cell.tokens)),
+          previous.state
+        )
+        html = spliceTableRows(
+          previous.html,
+          render({ ...table, header: [], rows } as Tokens.Table)
+        )
+      }
+      if (html === undefined || state === undefined) {
+        // Whatever is not lexed yet: every cell, or the header and the rows
+        // before the new ones (which then come first, as in a full lex).
+        const rest = lexInline(index)
+        state ??= rest
+        html = render(table)
+      }
+      if (previous) streamingTables.splice(at, 1)
+      streamingTables.unshift({
+        context,
+        raw: table.raw,
+        rows: table.rows.length,
+        html,
+        state,
+      })
+      streamingTables.length = Math.min(streamingTables.length, 4)
+      return html
+    }
+    return tokens.map((token, index) => {
+      const key = `${context}\u0000${token.raw}`
+      const renderBlock = () => {
+        lexInline(index)
+        return render(token)
+      }
+      if (index === growing)
+        return streamingTailCache.get(key, () =>
+          token.type === "table"
+            ? renderTable(token as Tokens.Table, index)
+            : renderBlock()
+        )
+      // A block that just stopped growing was last rendered as the tail.
+      return blockHtmlCache.get(
+        key,
+        () => streamingTailCache.peek(key) ?? renderBlock()
+      )
+    })
   }
-  return math ? withMath(run) : run()
+  const runWithLinks = () =>
+    disableDittoLinks ? withDittoLinksDisabled(run) : run()
+  return math ? withMath(runWithLinks) : runWithLinks()
 }
 
 const markLoadedMarkdownImage = (event: Event) => {
@@ -816,26 +967,40 @@ const markLoadedMarkdownImage = (event: Event) => {
     target.classList.add("loaded")
 }
 
-// Mention ids of one rendered block. Blocks repeat across streaming passes, so
-// the parse is cached with the block.
-const blockMentionCache = new Map<string, string[]>()
+// Mention ids of one rendered block, by attribute. Every pass asks again for
+// every block, and a block's HTML is the same string from pass to pass, so
+// the answer (most often "none") is cached with the block: scanning the whole
+// reply's HTML on each pass cost more than rendering its last block. The last
+// block is scanned uncached: while a reply streams it is a new string on every
+// pass, and caching each version would keep them all alive.
+const blockMentionCaches = new Map<string, Map<string, readonly string[]>>()
+const noMentions: readonly string[] = []
+const scanMentionIds = (
+  html: string,
+  attribute: string,
+  read: (node: HTMLElement) => string
+): readonly string[] => {
+  if (!html.includes(`${attribute}=`)) return noMentions
+  const template = document.createElement("template")
+  template.innerHTML = html
+  return Array.from(
+    template.content.querySelectorAll<HTMLElement>(`[${attribute}]`)
+  ).map(read)
+}
 const blockMentionIds = (
   html: string,
   attribute: string,
   read: (node: HTMLElement) => string
-): string[] => {
-  const key = `${attribute}\u0000${html}`
-  const hit = blockMentionCache.get(key)
+): readonly string[] => {
+  let cache = blockMentionCaches.get(attribute)
+  if (!cache) blockMentionCaches.set(attribute, (cache = new Map()))
+  const hit = cache.get(html)
   if (hit) return hit
-  const template = document.createElement("template")
-  template.innerHTML = html
-  const ids = Array.from(
-    template.content.querySelectorAll<HTMLElement>(`[${attribute}]`)
-  ).map(read)
-  blockMentionCache.set(key, ids)
-  if (blockMentionCache.size > 500) {
-    const oldest = blockMentionCache.keys().next().value
-    if (oldest !== undefined) blockMentionCache.delete(oldest)
+  const ids = scanMentionIds(html, attribute, read)
+  cache.set(html, ids)
+  if (cache.size > 2000) {
+    const oldest = cache.keys().next().value
+    if (oldest !== undefined) cache.delete(oldest)
   }
   return ids
 }
@@ -879,16 +1044,23 @@ interface MarkdownRendererProps {
    * CommonMark documents "\(" is an escaped parenthesis.
    */
   math?: boolean
+  /**
+   * Disable signed-in Ditto cloud link viewers and mention queries (used by
+   * the signed-out desktop local-first shell).
+   */
+  disableDittoLinks?: boolean
 }
 
-const MarkdownRenderer = (props: MarkdownRendererProps) => {
-  const t = useT()
-  const cssClass = () => props.class || props.className || ""
+interface MarkdownRendererBodyProps extends MarkdownRendererProps {
+  viewArtifact?: (artifactID: string, agentID?: string) => void
+  viewMemory?: (pairID: string) => Promise<void> | void
+  viewSubjectById?: (subjectID: string) => Promise<void> | void
+}
 
-  // Use the shared viewer hooks for handling memory and subject links
-  const { viewArtifact } = useArtifactViewer()
-  const { viewMemory } = useMemoryViewer()
-  const { viewSubjectById } = useSubjectViewer()
+const MarkdownRendererBody = (props: MarkdownRendererBodyProps) => {
+  const t = useT()
+  const followDesktopLink = useDesktopAppLink()
+  const cssClass = () => props.class || props.className || ""
 
   // Coalesce parses with a leading+trailing throttle. `marked.parse` runs over
   // the ENTIRE accumulated string and replaces innerHTML, so re-parsing on every
@@ -934,20 +1106,28 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
     const source = parseSource()
     if (!source) return [] as string[]
     const markdown = props.streaming ? closeStreamingMarkdown(source) : source
-    return renderMarkdownBlocks(markdown, !!props.math)
+    return renderMarkdownBlocks(
+      markdown,
+      !!props.math,
+      !!props.streaming,
+      !!props.disableDittoLinks
+    )
   })
-  // The whole rendered document; it changes whenever a block does, which is
-  // when the mention hydrators below must look at the DOM again.
-  const htmlContent = createMemo(() => blocks().join(""))
-
   let contentElement: HTMLDivElement | undefined
   const mentionIds = (attribute: string, read: (node: HTMLElement) => string) =>
     createMemo(() => {
       const found = new Set<string>()
-      for (const html of blocks()) {
-        if (!html.includes(`${attribute}=`)) continue
-        for (const id of blockMentionIds(html, attribute, read)) found.add(id)
-      }
+      const all = blocks()
+      // The last block with content: a trailing blank line renders empty.
+      let last = all.length - 1
+      while (last > 0 && !all[last]) last -= 1
+      all.forEach((html, index) => {
+        const ids =
+          index === last
+            ? scanMentionIds(html, attribute, read)
+            : blockMentionIds(html, attribute, read)
+        for (const id of ids) found.add(id)
+      })
       return [...found]
     })
   const memoryMentionIds = mentionIds(
@@ -963,11 +1143,17 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
   const handleClick = async (e: MouseEvent) => {
     const target = e.target as HTMLElement
 
+    if (followDesktopLink(e)) return
+
     // Check for artifact link button
     const artifactButton = target.closest(
       ".artifact-link-button"
     ) as HTMLButtonElement
-    if (artifactButton && artifactButton.dataset.artifactid) {
+    if (
+      artifactButton &&
+      artifactButton.dataset.artifactid &&
+      props.viewArtifact
+    ) {
       e.preventDefault()
       e.stopPropagation()
       blurButtonBeforePanelOpen(artifactButton)
@@ -977,8 +1163,8 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
 
       try {
         const agentID = artifactButton.dataset.agentid
-        if (agentID) viewArtifact(artifactID, agentID)
-        else viewArtifact(artifactID)
+        if (agentID) props.viewArtifact(artifactID, agentID)
+        else props.viewArtifact(artifactID)
       } finally {
         artifactButton.classList.remove("loading")
       }
@@ -989,7 +1175,11 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
     const subjectButton = target.closest(
       ".subject-link-button"
     ) as HTMLButtonElement
-    if (subjectButton && subjectButton.dataset.subjectid) {
+    if (
+      subjectButton &&
+      subjectButton.dataset.subjectid &&
+      props.viewSubjectById
+    ) {
       e.preventDefault()
       e.stopPropagation()
       blurButtonBeforePanelOpen(subjectButton)
@@ -998,7 +1188,7 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
       subjectButton.classList.add("loading")
 
       try {
-        await viewSubjectById(subjectID)
+        await props.viewSubjectById(subjectID)
       } finally {
         subjectButton.classList.remove("loading")
       }
@@ -1009,7 +1199,7 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
     const memoryButton = target.closest(
       ".memory-link-button"
     ) as HTMLButtonElement
-    if (memoryButton && memoryButton.dataset.pairid) {
+    if (memoryButton && memoryButton.dataset.pairid && props.viewMemory) {
       e.preventDefault()
       e.stopPropagation()
       blurButtonBeforePanelOpen(memoryButton)
@@ -1021,7 +1211,7 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
 
       try {
         // Use the shared viewMemory function from the hook
-        await viewMemory(pairID)
+        await props.viewMemory(pairID)
       } finally {
         memoryButton.classList.remove("loading")
       }
@@ -1087,30 +1277,57 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
           contentElement = element
         }}
       />
-      <For each={memoryMentionIds()}>
-        {(shareId) => (
-          <MarkdownMemoryMention
-            shareId={shareId}
-            container={() => contentElement}
-            html={htmlContent()}
-          />
-        )}
-      </For>
-      <Show when={fileMentionIds().length > 0}>
-        <div class="flex flex-wrap gap-2" aria-label="Attached images">
-          <For each={fileMentionIds()}>
-            {(id) => (
-              <MarkdownFileMention
-                id={id}
-                container={() => contentElement}
-                html={htmlContent()}
-              />
-            )}
-          </For>
-        </div>
+      <Show when={!props.disableDittoLinks}>
+        <For each={memoryMentionIds()}>
+          {(shareId) => (
+            <MarkdownMemoryMention
+              shareId={shareId}
+              container={() => contentElement}
+              blocks={blocks()}
+            />
+          )}
+        </For>
+        <Show when={fileMentionIds().length > 0}>
+          <div class="flex flex-wrap gap-2" aria-label="Attached images">
+            <For each={fileMentionIds()}>
+              {(id) => (
+                <MarkdownFileMention
+                  id={id}
+                  container={() => contentElement}
+                  blocks={blocks()}
+                />
+              )}
+            </For>
+          </div>
+        </Show>
       </Show>
     </Show>
   )
 }
+
+const MarkdownRendererWithDittoLinks = (props: MarkdownRendererProps) => {
+  // Use the shared viewer hooks for handling artifact, memory, and subject links.
+  const { viewArtifact } = useArtifactViewer()
+  const { viewMemory } = useMemoryViewer()
+  const { viewSubjectById } = useSubjectViewer()
+
+  return (
+    <MarkdownRendererBody
+      {...props}
+      viewArtifact={viewArtifact}
+      viewMemory={viewMemory}
+      viewSubjectById={viewSubjectById}
+    />
+  )
+}
+
+const MarkdownRenderer = (props: MarkdownRendererProps) => (
+  <Show
+    when={!props.disableDittoLinks}
+    fallback={<MarkdownRendererBody {...props} />}
+  >
+    <MarkdownRendererWithDittoLinks {...props} />
+  </Show>
+)
 
 export default MarkdownRenderer

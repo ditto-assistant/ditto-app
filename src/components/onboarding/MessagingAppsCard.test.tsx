@@ -1,8 +1,11 @@
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { AGENTS_SUGGESTED } from "@/api/onboardingNotifications"
+import { ENCRYPTION_OFFER } from "@/api/onboardingNotifications"
 import { ConnectorSchema } from "@/api/connectors"
-import { messagingAppsCardApps } from "@/lib/systemNotificationEvent"
+import {
+  isEncryptionSetupCard,
+  messagingAppsCardApps,
+} from "@/lib/systemNotificationEvent"
 import { setTestFlags } from "@/test/featureFlags"
 import {
   claimSetupSteps,
@@ -70,13 +73,20 @@ vi.mock("@/components/chat-message/ChatAppConnectionsCard", () => ({
 }))
 const mocks = vi.hoisted(() => ({
   notifyError: vi.fn(),
+  invalidateConversation: vi.fn(),
   post: vi.fn(async (kind: string) => ({
     kind,
     messageId: "m1",
+    threadId: "main",
     created: true,
   })),
 }))
 vi.mock("@/lib/errors", () => ({ notifyError: mocks.notifyError }))
+vi.mock("@/hooks/useConversationHistory", () => ({
+  useConversationHistory: () => ({
+    invalidateConversation: mocks.invalidateConversation,
+  }),
+}))
 vi.mock("@/api/onboardingNotifications", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/onboardingNotifications")>()),
   postOnboardingNotification: mocks.post,
@@ -139,7 +149,7 @@ describe("MessagingAppsCard (DITTO-2777)", () => {
     expect(card.rendered).toEqual([])
   })
 
-  it("records the messaging step, then asks for the suggested agents", async () => {
+  it("records the messaging step, then asks for optional memory encryption", async () => {
     inSetup()
     render(() => <MessagingAppsCard apps={OFFERED} />)
     await fireEvent.click(screen.getByRole("button", { name: "Not now" }))
@@ -147,7 +157,8 @@ describe("MessagingAppsCard (DITTO-2777)", () => {
     expect(patch.mutate).toHaveBeenCalledExactlyOnceWith({
       steps: { apps: "skipped", messaging: "skipped" },
     })
-    expect(mocks.post).toHaveBeenCalledWith(AGENTS_SUGGESTED)
+    expect(mocks.post).toHaveBeenCalledWith(ENCRYPTION_OFFER)
+    expect(mocks.invalidateConversation).toHaveBeenCalledWith("main")
     expect(patch.mutate.mock.invocationCallOrder[0]).toBeLessThan(
       mocks.post.mock.invocationCallOrder[0]
     )
@@ -164,19 +175,20 @@ describe("MessagingAppsCard (DITTO-2777)", () => {
     expect(patch.mutate).toHaveBeenCalledExactlyOnceWith({
       steps: { apps: "completed", messaging: "completed" },
     })
+    expect(mocks.post).toHaveBeenCalledWith(ENCRYPTION_OFFER)
   })
 
   it("answers the step itself when none of the apps can be connected here", async () => {
     inSetup()
     catalog.connectors = [connector("googlemessages")]
     render(() => <MessagingAppsCard apps={OFFERED} />)
-    // Nothing to ask: no empty card, and setup moves on to the agents.
+    // Nothing to ask: no empty card, and setup moves on to encryption.
     expect(screen.queryByTestId("messaging-apps-card")).toBeNull()
     await waitFor(() => expect(mocks.post).toHaveBeenCalledOnce())
     expect(patch.mutate).toHaveBeenCalledExactlyOnceWith({
       steps: { apps: "skipped", messaging: "skipped" },
     })
-    expect(mocks.post).toHaveBeenCalledWith(AGENTS_SUGGESTED)
+    expect(mocks.post).toHaveBeenCalledWith(ENCRYPTION_OFFER)
   })
 
   it("draws nothing once setup is over, or the step is answered", () => {
@@ -230,5 +242,19 @@ describe("messagingAppsCardApps", () => {
         })
       )
     ).toEqual(["slack", "a", "b", "c", "d"])
+  })
+})
+
+describe("isEncryptionSetupCard", () => {
+  it("matches encryption_setup cards and rejects everything else", () => {
+    expect(
+      isEncryptionSetupCard(JSON.stringify({ kind: "encryption_setup" }))
+    ).toBe(true)
+    expect(
+      isEncryptionSetupCard(
+        JSON.stringify({ kind: "messaging_apps", data: { apps: OFFERED } })
+      )
+    ).toBe(false)
+    expect(isEncryptionSetupCard("not json")).toBe(false)
   })
 })

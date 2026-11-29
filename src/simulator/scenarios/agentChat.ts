@@ -81,6 +81,12 @@ interface Timing {
   dropAfterChunk: number
   /** Answer enqueue with stream.error instead of a reply. */
   failStream: boolean
+  /** Optional failure code when failStream is true (default: generation_failed). */
+  failCode?: string
+  /** Optional failure message when failStream is true. */
+  failError?: string
+  /** Optional retryable flag when failStream is true (default: true). */
+  failRetryable?: boolean
 }
 
 /** What the backend's queue worker emits when a running turn is cancelled. */
@@ -337,6 +343,7 @@ function agentChatStreams(timing: Timing) {
                 authorUID: SIMULATOR_USER_ID,
                 createdAt: ctx.clock.iso(),
               }
+              ctx.streams.publish(userTopic(SIMULATOR_USER_ID), requeued)
               const published = ctx.streams.publish(turn.topic, requeued) as {
                 eventID?: string
               }
@@ -404,6 +411,21 @@ function agentChatStreams(timing: Timing) {
             // The backend uses one id for the queue row and its turn.
             const messageID = ctx.rng.id("msg")
             const turnID = messageID
+            // A Ditto Code task's follow-up starts a continuation job, whose
+            // turn streams from Ditto Router rather than the chat queue
+            // worker; while a run is going it steers it.
+            const routerThread = isRouterCodeThread(threadID)
+            const routerStarts =
+              routerThread && !routerRunsByThread.has(threadID)
+            const starting = routerThread ? routerStarts : !threadBusy
+            const baseMetadata =
+              (payload.metadata as Record<string, unknown> | undefined) ?? null
+            // Non-router simulator turns wait in startWhenFree rather than
+            // preempting a running turn; only router follow-ups steer.
+            const steering = routerThread && !starting
+            const metadata = steering
+              ? { ...(baseMetadata ?? {}), steer: true }
+              : baseMetadata
             const message = {
               type: "message",
               id: messageID,
@@ -415,21 +437,13 @@ function agentChatStreams(timing: Timing) {
               role: "user",
               status: "queued",
               content: String(payload.content ?? ""),
-              metadata:
-                (payload.metadata as Record<string, unknown> | undefined) ??
-                null,
+              metadata,
               createdAt: ctx.clock.iso(),
             }
             // The backend publishes the inserted row to the user topic and the
             // thread topic before it answers the command.
             ctx.streams.publish(userTopic(SIMULATOR_USER_ID), message)
             const published = ctx.streams.publish(topic, message)
-            // A Ditto Code task's follow-up starts a continuation job, whose
-            // turn streams from Ditto Router rather than the chat queue
-            // worker; while a run is going it waits in the queue.
-            const routerThread = isRouterCodeThread(threadID)
-            const routerStarts =
-              routerThread && !routerRunsByThread.has(threadID)
             const ack = {
               type: "command.ack",
               commandID,
@@ -438,9 +452,11 @@ function agentChatStreams(timing: Timing) {
               data: {
                 turnID,
                 messageID,
-                disposition: (routerThread ? routerStarts : !threadBusy)
+                disposition: starting
                   ? "starting"
-                  : "queued",
+                  : steering
+                    ? "steering"
+                    : "queued",
                 revision: 1,
                 queuePosition: 0,
                 message: { ...message, topic, eventID: published.eventID },
@@ -680,15 +696,15 @@ function reply(
               threadID,
               graphID: "",
               seq: 2,
-              error: "simulated upstream failure",
-              retryable: true,
+              code: timing.failCode ?? "generation_failed",
+              error: timing.failError ?? "simulated upstream failure",
+              retryable: timing.failRetryable ?? true,
             })
             if (turn) publishPromptStatus(ctx.streams, topic, threadID, false)
             // Mirrors failAgentChatQueueMessage: the queue row turns `failed`
-            // with the default retryable failure, which is what renders the
-            // Retry card.
+            // with the configured failure, which is what renders the Retry card.
             if (turn) {
-              ctx.streams.publish(topic, {
+              const failedEvent = {
                 type: "message",
                 id: turn.messageID,
                 messageID: turn.messageID,
@@ -699,13 +715,17 @@ function reply(
                 status: "failed",
                 content: turn.content,
                 authorUID: SIMULATOR_USER_ID,
-                code: "generation_failed",
+                code: timing.failCode ?? "generation_failed",
                 error:
+                  timing.failError ??
                   "Ditto couldn't generate a response. Your message is saved and can be retried.",
-                retryable: true,
+                retryable: timing.failRetryable ?? true,
                 createdAt: ctx.clock.iso(),
-                failedAt: ctx.clock.iso(),
-              })
+                // Live failure toasts check failedAt against wall-clock Date.now().
+                failedAt: new Date().toISOString(),
+              }
+              ctx.streams.publish(userTopic(SIMULATOR_USER_ID), failedEvent)
+              ctx.streams.publish(topic, failedEvent)
             }
           },
           "stream.error"
@@ -1520,6 +1540,21 @@ export const agentChatVariants: AgentChatVariant[] = [
     description:
       "Every first attempt ends in stream.error and a failed queue row; Retry re-runs the same turn, which then streams normally.",
     timing: { startMs: 120, chunkMs: 40, dropAfterChunk: 0, failStream: true },
+  },
+  {
+    name: "agent-chat-out-of-credits",
+    label: "Out of credits",
+    description:
+      "Every first attempt fails with wallet_funds_exhausted (even with legacy retryable: false); Retry re-runs the same turn after credits or an API key are added.",
+    timing: {
+      startMs: 120,
+      chunkMs: 40,
+      dropAfterChunk: 0,
+      failStream: true,
+      failCode: "wallet_funds_exhausted",
+      failError: "You're out of credits. Add credits to keep going.",
+      failRetryable: false,
+    },
   },
   {
     name: "agent-chat-manual",

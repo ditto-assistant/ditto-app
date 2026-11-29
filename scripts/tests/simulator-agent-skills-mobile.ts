@@ -61,12 +61,15 @@ try {
     .getByRole("textbox", { name: "Message Ditto", exact: true })
     .fill("/")
   await page
-    .getByRole("heading", { name: "Choose a skill", exact: true })
+    .getByRole("heading", { name: "Choose a skill or workflow", exact: true })
     .waitFor()
   const option = page.getByRole("option", { name: /^\/release-review/ })
   await option.waitFor()
   await page
-    .getByRole("searchbox", { name: "Search skills", exact: true })
+    .getByRole("searchbox", {
+      name: "Search skills and workflows",
+      exact: true,
+    })
     .fill("release")
   await option.waitFor()
   await page.waitForTimeout(1500)

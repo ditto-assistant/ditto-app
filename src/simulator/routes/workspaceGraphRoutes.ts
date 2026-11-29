@@ -519,6 +519,43 @@ export const workspaceGraphRoutes: SimulatorRoute[] = [
   }),
   // Omni Aura's own share list stays with the legacy handler; every other
   // graph keeps its shares here.
+  route("GET", "/api/v5/graphs/:appId/settings", ({ params }) => {
+    const { app, error } = ownedApp(params.appId)
+    if (error) return error
+    const current = workspace.spacePrivacySettings[app.appID] ?? {
+      adminCanViewPrivateThreads: false,
+      privateMemberThreads: false,
+    }
+    return {
+      appId: app.appID,
+      adminCanViewPrivateThreads: current.adminCanViewPrivateThreads,
+      privateMemberThreads: current.privateMemberThreads,
+    }
+  }),
+  route("PATCH", "/api/v5/graphs/:appId/settings", ({ params, body }) => {
+    const { app, error } = ownedApp(params.appId)
+    if (error) return error
+    const current = workspace.spacePrivacySettings[app.appID] ?? {
+      adminCanViewPrivateThreads: false,
+      privateMemberThreads: false,
+    }
+    const next = {
+      adminCanViewPrivateThreads:
+        typeof body.adminCanViewPrivateThreads === "boolean"
+          ? body.adminCanViewPrivateThreads
+          : current.adminCanViewPrivateThreads,
+      privateMemberThreads:
+        typeof body.privateMemberThreads === "boolean"
+          ? body.privateMemberThreads
+          : current.privateMemberThreads,
+    }
+    workspace.spacePrivacySettings[app.appID] = next
+    return {
+      appId: app.appID,
+      adminCanViewPrivateThreads: next.adminCanViewPrivateThreads,
+      privateMemberThreads: next.privateMemberThreads,
+    }
+  }),
   route("GET", "/api/v5/graphs/:appId/shares", ({ params }) => ({
     shares: workspace.graphShares[params.appId] ?? [],
   })),

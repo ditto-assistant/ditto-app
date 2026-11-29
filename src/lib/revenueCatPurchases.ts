@@ -8,6 +8,9 @@ import type {
 import { isNativeIOSPlatform } from "@/lib/platform"
 import { getErrorCode } from "@/types/errors"
 
+export type NativeV5PlanKey = "solo" | "pro"
+export type NativePlanCatalog = "v5" | "legacy"
+
 export interface NativePurchasePlan {
   id: string
   billingPeriod: NativeBillingPeriod
@@ -22,6 +25,8 @@ export interface NativePurchasePlan {
   pricePerMonthText?: string
   periodText: string
   introOfferText?: string
+  catalog: NativePlanCatalog
+  planKey?: NativeV5PlanKey
   tierNumber: number
 }
 
@@ -124,6 +129,155 @@ export function getRevenueCatEntitlementId(): string {
     import.meta.env.VITE_REVENUECAT_ENTITLEMENT_PRO ||
     DEFAULT_REVENUECAT_ENTITLEMENT_ID
   )
+}
+
+function normalizeV5PlanKey(value: unknown): NativeV5PlanKey | undefined {
+  if (typeof value !== "string") return undefined
+  const normalized = value.trim().toLowerCase()
+  if (normalized === "solo" || normalized === "pro") return normalized
+  return undefined
+}
+
+function parseV5PlanMapJSON(raw: unknown): Record<string, NativeV5PlanKey> {
+  if (typeof raw !== "string" || !raw.trim()) return {}
+  try {
+    const parsed = JSON.parse(raw) as unknown
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return {}
+    }
+    const result: Record<string, NativeV5PlanKey> = {}
+    for (const [key, value] of Object.entries(parsed)) {
+      const normalizedKey = key.trim()
+      const planKey = normalizeV5PlanKey(value)
+      if (normalizedKey && planKey) {
+        result[normalizedKey] = planKey
+      }
+    }
+    return result
+  } catch {
+    return {}
+  }
+}
+
+function parseProductList(raw: unknown): string[] {
+  if (typeof raw !== "string" || !raw.trim()) return []
+  return raw
+    .split(/[,\s]+/)
+    .map((item) => item.trim())
+    .filter(Boolean)
+}
+
+function parseLegacyTierMapJSON(raw: unknown): Record<string, number> {
+  if (typeof raw !== "string" || !raw.trim()) return {}
+  try {
+    const parsed = JSON.parse(raw) as unknown
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return {}
+    }
+    const result: Record<string, number> = {}
+    for (const [key, value] of Object.entries(parsed)) {
+      const normalizedKey = key.trim()
+      const tier = typeof value === "number" ? value : Number(value)
+      if (normalizedKey && Number.isInteger(tier) && tier > 0) {
+        result[normalizedKey] = tier
+      }
+    }
+    return result
+  } catch {
+    return {}
+  }
+}
+
+export function getRevenueCatV5ProductPlanMap(): Record<
+  string,
+  NativeV5PlanKey
+> {
+  const map: Record<string, NativeV5PlanKey> = {}
+  for (const id of parseProductList(
+    import.meta.env.VITE_REVENUECAT_V5_PLUS_PRODUCT_IDS
+  )) {
+    map[id] = "solo"
+  }
+  for (const id of parseProductList(
+    import.meta.env.VITE_REVENUECAT_V5_PRO_PRODUCT_IDS
+  )) {
+    map[id] = "pro"
+  }
+  return {
+    ...map,
+    ...parseV5PlanMapJSON(import.meta.env.VITE_REVENUECAT_V5_PRODUCT_PLAN_MAP),
+  }
+}
+
+/**
+ * Explicit entitlement -> v5 plan key map. Defaults to empty so the legacy
+ * default "pro" entitlement is never confused with v5 plan key "pro".
+ */
+export function getRevenueCatV5EntitlementPlanMap(): Record<
+  string,
+  NativeV5PlanKey
+> {
+  return parseV5PlanMapJSON(
+    import.meta.env.VITE_REVENUECAT_V5_ENTITLEMENT_PLAN_MAP
+  )
+}
+
+export function getRevenueCatLegacyProductTierMap(): Record<string, number> {
+  return parseLegacyTierMapJSON(
+    import.meta.env.VITE_REVENUECAT_LEGACY_PRODUCT_TIER_MAP
+  )
+}
+
+export function resolveNativeV5PlanKeyForProduct(
+  productId: string | null | undefined
+): NativeV5PlanKey | undefined {
+  const normalized = productId?.trim()
+  if (!normalized) return undefined
+  return getRevenueCatV5ProductPlanMap()[normalized]
+}
+
+function v5PlanRank(planKey: NativeV5PlanKey | undefined): number {
+  if (planKey === "pro") return 2
+  if (planKey === "solo") return 1
+  return 0
+}
+
+export function resolveActiveNativeV5Plan(
+  customerInfo: CustomerInfo | null | undefined
+): { planKey: NativeV5PlanKey; productId?: string } | null {
+  if (!customerInfo) return null
+
+  const productPlanMap = getRevenueCatV5ProductPlanMap()
+  const entitlementPlanMap = getRevenueCatV5EntitlementPlanMap()
+
+  let best: { planKey: NativeV5PlanKey; productId?: string } | null = null
+  const consider = (
+    planKey: NativeV5PlanKey | undefined,
+    productId?: string
+  ) => {
+    if (!planKey) return
+    if (!best || v5PlanRank(planKey) > v5PlanRank(best.planKey)) {
+      best = { planKey, productId }
+    }
+  }
+
+  for (const [entitlementId, activeEntitlement] of Object.entries(
+    customerInfo.entitlements?.active ?? {}
+  )) {
+    const productId = stringValue(
+      objectRecord(activeEntitlement)?.productIdentifier
+    )
+    const mappedByProduct = productId ? productPlanMap[productId] : undefined
+    const mappedByEntitlement = entitlementPlanMap[entitlementId.trim()]
+    consider(mappedByProduct ?? mappedByEntitlement, productId || undefined)
+  }
+
+  for (const productId of customerInfo.activeSubscriptions ?? []) {
+    const normalized = productId.trim()
+    consider(productPlanMap[normalized], normalized || undefined)
+  }
+
+  return best
 }
 
 function getRevenueCatAPIKey(): string | undefined {
@@ -543,9 +697,50 @@ function planIdForPackage(aPackage: PurchasesPackage): string {
     .join(":")
 }
 
-function mapPackageToPlan(aPackage: PurchasesPackage): NativePurchasePlan {
+function extractOfferingV5PlanMaps(offering: unknown): {
+  productPlans: Record<string, NativeV5PlanKey>
+  packagePlans: Record<string, NativeV5PlanKey>
+} {
+  const metadata = objectRecord(objectRecord(offering)?.metadata)
+  const parseRecord = (candidate: unknown): Record<string, NativeV5PlanKey> => {
+    const record = objectRecord(candidate)
+    if (!record) return {}
+    const out: Record<string, NativeV5PlanKey> = {}
+    for (const [key, value] of Object.entries(record)) {
+      const normalizedKey = key.trim()
+      const planKey = normalizeV5PlanKey(value)
+      if (normalizedKey && planKey) {
+        out[normalizedKey] = planKey
+      }
+    }
+    return out
+  }
+  return {
+    productPlans: {
+      ...parseRecord(metadata?.productPlans),
+      ...parseRecord(metadata?.v5ProductPlans),
+    },
+    packagePlans: {
+      ...parseRecord(metadata?.packagePlans),
+      ...parseRecord(metadata?.v5PackagePlans),
+    },
+  }
+}
+
+function mapPackageToPlan(
+  aPackage: PurchasesPackage,
+  v5ProductPlans: Record<string, NativeV5PlanKey>,
+  v5PackagePlans: Record<string, NativeV5PlanKey>,
+  legacyProductTiers: Record<string, number>
+): NativePurchasePlan {
   const product = aPackage.product
   const billingPeriod = billingPeriodForPackage(aPackage)
+  const v5PlanKey =
+    v5ProductPlans[product.identifier.trim()] ??
+    v5PackagePlans[aPackage.identifier.trim()]
+  const legacyTier = v5PlanKey
+    ? 0
+    : (legacyProductTiers[product.identifier.trim()] ?? 0)
 
   return {
     id: planIdForPackage(aPackage),
@@ -561,7 +756,9 @@ function mapPackageToPlan(aPackage: PurchasesPackage): NativePurchasePlan {
     pricePerMonthText: pricePerMonthTextForPackage(aPackage, billingPeriod),
     periodText: formatPeriodText(aPackage),
     introOfferText: formatIntroOfferText(aPackage),
-    tierNumber: 0,
+    catalog: v5PlanKey ? "v5" : "legacy",
+    ...(v5PlanKey ? { planKey: v5PlanKey } : {}),
+    tierNumber: legacyTier,
   }
 }
 
@@ -579,6 +776,10 @@ function mapStoreProductToCreditProduct(
 }
 
 function comparePlans(a: NativePurchasePlan, b: NativePurchasePlan): number {
+  if (a.catalog !== b.catalog) {
+    return a.catalog === "v5" ? -1 : 1
+  }
+
   const periodOrder: Record<NativeBillingPeriod, number> = {
     monthly: 0,
     yearly: 1,
@@ -588,20 +789,19 @@ function comparePlans(a: NativePurchasePlan, b: NativePurchasePlan): number {
     periodOrder[a.billingPeriod] - periodOrder[b.billingPeriod]
   if (periodDelta !== 0) return periodDelta
 
+  if (a.catalog === "v5" && b.catalog === "v5") {
+    const rankDelta = v5PlanRank(a.planKey) - v5PlanRank(b.planKey)
+    if (rankDelta !== 0) return rankDelta
+  }
+
+  if (a.tierNumber > 0 && b.tierNumber > 0 && a.tierNumber !== b.tierNumber) {
+    return a.tierNumber - b.tierNumber
+  }
+
   const priceDelta = a.price - b.price
   if (priceDelta !== 0) return priceDelta
 
   return a.title.localeCompare(b.title)
-}
-
-function assignTierNumbers(plans: NativePurchasePlan[]): NativePurchasePlan[] {
-  const counts = new Map<NativeBillingPeriod, number>()
-
-  return [...plans].sort(comparePlans).map((plan) => {
-    const nextTierNumber = (counts.get(plan.billingPeriod) ?? 0) + 1
-    counts.set(plan.billingPeriod, nextTierNumber)
-    return { ...plan, tierNumber: nextTierNumber }
-  })
 }
 
 export async function loadRevenueCatPlans(
@@ -629,16 +829,30 @@ export async function loadRevenueCatPlans(
     })
   }
 
+  const offeringMaps = extractOfferingV5PlanMaps(offering)
+  const v5ProductPlans = {
+    ...offeringMaps.productPlans,
+    ...getRevenueCatV5ProductPlanMap(),
+  }
+  const v5PackagePlans = offeringMaps.packagePlans
+  const legacyProductTiers = getRevenueCatLegacyProductTierMap()
+
   const packagesByPlanId = new Map<string, PurchasesPackage>()
-  const plans = packages.map((aPackage) => {
-    const plan = mapPackageToPlan(aPackage)
-    packagesByPlanId.set(plan.id, aPackage)
-    return plan
-  })
-  const rankedPlans = assignTierNumbers(plans)
+  const plans = packages
+    .map((aPackage) => {
+      const plan = mapPackageToPlan(
+        aPackage,
+        v5ProductPlans,
+        v5PackagePlans,
+        legacyProductTiers
+      )
+      packagesByPlanId.set(plan.id, aPackage)
+      return plan
+    })
+    .sort(comparePlans)
 
   latestPackagesByPlanId = new Map(
-    rankedPlans
+    plans
       .map((plan) => [plan.id, packagesByPlanId.get(plan.id)] as const)
       .filter(
         (entry): entry is readonly [string, PurchasesPackage] =>
@@ -646,7 +860,7 @@ export async function loadRevenueCatPlans(
       )
   )
 
-  return rankedPlans
+  return plans
 }
 
 export async function loadRevenueCatCreditProducts(
@@ -728,9 +942,12 @@ async function getCreditProduct(
 export function hasActiveRevenueCatEntitlement(
   customerInfo: CustomerInfo
 ): boolean {
-  return (
-    typeof customerInfo.entitlements.active[getRevenueCatEntitlementId()] !==
-    "undefined"
+  const active = customerInfo.entitlements.active ?? {}
+  if (typeof active[getRevenueCatEntitlementId()] !== "undefined") {
+    return true
+  }
+  return Object.keys(getRevenueCatV5EntitlementPlanMap()).some(
+    (entitlementId) => typeof active[entitlementId] !== "undefined"
   )
 }
 

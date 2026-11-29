@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { DittoBackendError } from "@/types/errors"
+import { DesktopWalletError } from "@/lib/bittensorSignIn"
 import { toUserFacingError } from "./userFacingError"
 
 const backend = (status: number, code: string, action?: string) =>
@@ -91,5 +92,37 @@ describe("Sign in with Bittensor error copy", () => {
     const ue = toUserFacingError(backend(500, "bittensor_failed", "retry"))
     expect(ue.code).toBe("bittensor_failed")
     expect(`${ue.title} ${ue.message}`).not.toContain("internal")
+  })
+})
+
+describe("Desktop instant start error copy", () => {
+  it.each([
+    [
+      "unavailable",
+      "Instant start isn't available on this computer",
+      undefined,
+      false,
+    ],
+    ["failed", "Couldn't use this computer's wallet", "retry", true],
+  ] as const)(
+    "a desktop key that answers %s reads as %s",
+    (reason, title, action, retryable) => {
+      const ue = toUserFacingError(new DesktopWalletError(reason))
+      expect(ue.title).toBe(title)
+      expect(ue.action).toBe(action)
+      expect(ue.retryable).toBe(retryable)
+      expect(ue.reportable).toBe(false)
+      // The bridge's own reason never reaches the screen.
+      expect(`${ue.title} ${ue.message}`).not.toContain("desktop wallet:")
+    }
+  )
+
+  it("an old shell without the key reads as unavailable", () => {
+    expect(toUserFacingError(new DesktopWalletError("absent")).code).toBe(
+      "bittensor_device_wallet_unavailable"
+    )
+    expect(toUserFacingError(new DesktopWalletError("refused")).code).toBe(
+      "bittensor_device_wallet_failed"
+    )
   })
 })

@@ -15,7 +15,12 @@ export function activeBotFor(
   if (!threadId || threadId === "main") return undefined
   const session = sessions.find((row) => row.id === threadId)
   const agentId =
-    session?.agentId ?? agents.find((row) => row.mainThreadId === threadId)?.id
+    session?.agentId ??
+    agents.find(
+      (row) =>
+        row.mainThreadId === threadId ||
+        (!row.mainThreadId && row.id === threadId)
+    )?.id
   if (!agentId || agentId === "main") return undefined
   const agent = agents.find((row) => row.id === agentId)
   // A connector agent is the bridge for an outside chat (Telegram, Slack),

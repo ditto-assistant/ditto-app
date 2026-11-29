@@ -1,5 +1,11 @@
 import { queryData } from "@/lib/queryData"
-import { ChevronDown, ChevronUp, CreditCard, ExternalLink } from "lucide-solid"
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  CreditCard,
+  ExternalLink,
+} from "lucide-solid"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import {
   type Component,
@@ -9,6 +15,7 @@ import {
   Match,
   Show,
   Switch,
+  untrack,
 } from "solid-js"
 import {
   type AutoTopUp,
@@ -25,6 +32,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT, Var } from "@/i18n"
 import { isNativePlatform } from "@/lib/platform"
 import { notifyError } from "@/lib/errors"
+import { invalidateBillingQueries } from "@/lib/invalidateBillingQueries"
 import {
   markAutoTopUpSetupHandoff,
   peekAutoTopUpSetupHandoff,
@@ -33,6 +41,35 @@ import {
 import { hasErrorStatus } from "@/types/errors"
 
 const dollars = (cents: number) => `$${(cents / 100).toFixed(2)}`
+
+const DEFAULT_THRESHOLD_CENTS = 500
+const DEFAULT_AMOUNT_CENTS = 2500
+const DEFAULT_MONTHLY_BUDGET_CENTS = 10_000
+const DEFAULT_THRESHOLD_DOLLARS = String(DEFAULT_THRESHOLD_CENTS / 100)
+const DEFAULT_AMOUNT_DOLLARS = String(DEFAULT_AMOUNT_CENTS / 100)
+const DEFAULT_MONTHLY_BUDGET_DOLLARS = String(
+  DEFAULT_MONTHLY_BUDGET_CENTS / 100
+)
+
+/** Sensible prefilled limits for accounts that have not configured auto-top-up yet. */
+function baselineLimits(current: AutoTopUp) {
+  const unconfigured = !current.enabled && current.monthlyBudgetCents === 0
+  const amountCents =
+    unconfigured && current.amountCents < DEFAULT_AMOUNT_CENTS
+      ? DEFAULT_AMOUNT_CENTS
+      : current.amountCents
+  const thresholdCents =
+    unconfigured && current.thresholdCents === 0
+      ? DEFAULT_THRESHOLD_CENTS
+      : current.thresholdCents
+  const monthlyBudgetCents =
+    current.monthlyBudgetCents > 0
+      ? current.monthlyBudgetCents
+      : unconfigured
+        ? Math.max(DEFAULT_MONTHLY_BUDGET_CENTS, amountCents)
+        : current.monthlyBudgetCents
+  return { amountCents, thresholdCents, monthlyBudgetCents }
+}
 
 /** Web only. Saving a Stripe payment method never enables automatic charges. */
 type AutoTopUpCardProps = {
@@ -54,14 +91,18 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
     refetchInterval: 20_000,
   }))
   const [config, setConfig] = createSignal<AutoTopUp>()
-  const [amount, setAmount] = createSignal("25")
-  const [threshold, setThreshold] = createSignal("5")
-  const [budget, setBudget] = createSignal("")
+  const [amount, setAmount] = createSignal(DEFAULT_AMOUNT_DOLLARS)
+  const [threshold, setThreshold] = createSignal(DEFAULT_THRESHOLD_DOLLARS)
+  const [budget, setBudget] = createSignal(DEFAULT_MONTHLY_BUDGET_DOLLARS)
   const [consent, setConsent] = createSignal(false)
   const [editing, setEditing] = createSignal(false)
   const [dirty, setDirty] = createSignal(false)
   const [busy, setBusy] = createSignal(false)
   const [failure, setFailure] = createSignal("")
+  const [savedFeedback, setSavedFeedback] = createSignal<
+    "" | "enabled" | "saved"
+  >("")
+  const [justChargedCents, setJustChargedCents] = createSignal(0)
   // Turned off here while sales were paused: keep the card to confirm it.
   const [turnedOff, setTurnedOff] = createSignal(false)
   let identity = ""
@@ -72,13 +113,15 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
       if (identity !== next) {
         identity = next
         setConfig(undefined)
-        setAmount("25")
-        setThreshold("5")
-        setBudget("")
+        setAmount(DEFAULT_AMOUNT_DOLLARS)
+        setThreshold(DEFAULT_THRESHOLD_DOLLARS)
+        setBudget(DEFAULT_MONTHLY_BUDGET_DOLLARS)
         setConsent(false)
         setEditing(false)
         setDirty(false)
         setFailure("")
+        setSavedFeedback("")
+        setJustChargedCents(0)
         setBusy(false)
         setTurnedOff(false)
       }
@@ -86,13 +129,25 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
   )
   const adopt = (next: AutoTopUp, preserveDraft: boolean) => {
     setConfig(next)
-    if (!preserveDraft) {
-      setAmount(String(next.amountCents / 100))
-      setThreshold(String(next.thresholdCents / 100))
-      setBudget(
-        next.monthlyBudgetCents ? String(next.monthlyBudgetCents / 100) : ""
-      )
+    if (next.status === "failed" || next.status === "payment_hold") {
+      setSavedFeedback("")
+      setJustChargedCents(0)
     }
+    if (!preserveDraft) {
+      const defaults = baselineLimits(next)
+      setAmount(String(defaults.amountCents / 100))
+      setThreshold(String(defaults.thresholdCents / 100))
+      setBudget(String(defaults.monthlyBudgetCents / 100))
+    }
+  }
+  const refreshRelatedBilling = (uid: string | undefined) => {
+    if (!uid) return
+    void invalidateBillingQueries(
+      queryClient,
+      uid,
+      props.companyId ? [props.companyId] : [],
+      { exclude: ["autoTopUp"] }
+    )
   }
   // Effect reads don't subscribe any outer Suspense boundary. Preserve drafts
   // on refresh; drop financial state immediately when identity/access changes.
@@ -108,11 +163,20 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
         setConfig(undefined)
         setConsent(false)
         setEditing(false)
-        setAmount("25")
-        setThreshold("5")
-        setBudget("")
+        setAmount(DEFAULT_AMOUNT_DOLLARS)
+        setThreshold(DEFAULT_THRESHOLD_DOLLARS)
+        setBudget(DEFAULT_MONTHLY_BUDGET_DOLLARS)
         setDirty(false)
+        setSavedFeedback("")
+        setJustChargedCents(0)
       } else if (data) {
+        const previousSpent = untrack(() => config()?.monthlySpentCents)
+        if (
+          previousSpent !== undefined &&
+          data.monthlySpentCents > previousSpent
+        ) {
+          refreshRelatedBilling(user()?.uid)
+        }
         adopt(data, dirty)
       }
     }
@@ -147,13 +211,18 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
     value: string
   ) => {
     const current = config()
+    const base = current ? baselineLimits(current) : undefined
     const next = { ...limits(), [field]: autoTopUpDollarsToCents(value) }
-    setDirty(
-      !current ||
-        next.amountCents !== current.amountCents ||
-        next.thresholdCents !== current.thresholdCents ||
-        (next.monthlyBudgetCents ?? 0) !== (current.monthlyBudgetCents ?? 0)
-    )
+    const isDirty =
+      !base ||
+      next.amountCents !== base.amountCents ||
+      next.thresholdCents !== base.thresholdCents ||
+      next.monthlyBudgetCents !== base.monthlyBudgetCents
+    setDirty(isDirty)
+    if (isDirty) {
+      setSavedFeedback("")
+      setJustChargedCents(0)
+    }
   }
   const valid = () => {
     const next = limits()
@@ -197,18 +266,23 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
   const save = async (enable: boolean) => {
     if (enable ? !actionReady() : !disableReady()) return
     const snapshot = identity
-    const queryKey = ["autoTopUp", user()?.uid, props.companyId ?? "personal"]
+    const uid = user()?.uid
+    const queryKey = ["autoTopUp", uid, props.companyId ?? "personal"]
     const next = limits()
+    const wasEnabled = !!config()?.enabled
+    const prevSpent = config()?.monthlySpentCents ?? 0
     if (
       enable &&
       (!valid() ||
         !config()?.paymentMethodReady ||
-        (!config()?.enabled && !consent()))
+        (wasEnabled ? !dirty() : !consent()))
     )
       return
     const wasPaused = paused()
     setBusy(true)
     setFailure("")
+    setSavedFeedback("")
+    setJustChargedCents(0)
     try {
       const response = await updateAutoTopUp(
         enable
@@ -227,9 +301,16 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
         wasPaused && !enable ? { ...response, status: "unavailable" } : response
       // Keep the authoritative response with the payer that authorized it.
       queryClient.setQueryData(queryKey, updated)
+      if (enable || updated.monthlySpentCents !== prevSpent) {
+        refreshRelatedBilling(uid)
+      }
       if (snapshot !== identity) return
       setDirty(false)
       setConsent(false)
+      if (enable && updated.enabled) {
+        setJustChargedCents(Math.max(0, updated.monthlySpentCents - prevSpent))
+        setSavedFeedback(wasEnabled ? "saved" : "enabled")
+      }
       if (wasPaused && !updated.enabled) setTurnedOff(true)
       // The mutation response is authoritative; polling can refresh it later.
       adopt(updated, false)
@@ -396,6 +477,8 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
                     disabled={busy()}
                     onClick={() => {
                       setConsent(false)
+                      setSavedFeedback("")
+                      setJustChargedCents(0)
                       setEditing(!editing())
                     }}
                   >
@@ -483,9 +566,17 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
                         on the first day of each month (UTC).
                       </T>
                     </p>
-                    <div class="grid gap-3 sm:grid-cols-3">
-                      <label for={`${prefix()}-threshold`} class="text-sm">
-                        <T>Balance threshold (USD)</T>
+                    <div
+                      class="grid items-end gap-3 sm:grid-cols-3"
+                      data-testid="auto-top-up-limits-grid"
+                    >
+                      <label
+                        for={`${prefix()}-threshold`}
+                        class="flex flex-col gap-1.5 text-sm"
+                      >
+                        <span>
+                          <T>Balance threshold (USD)</T>
+                        </span>
                         <Input
                           id={`${prefix()}-threshold`}
                           type="text"
@@ -497,8 +588,13 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
                           }}
                         />
                       </label>
-                      <label for={`${prefix()}-amount`} class="text-sm">
-                        <T>Top-up amount (USD)</T>
+                      <label
+                        for={`${prefix()}-amount`}
+                        class="flex flex-col gap-1.5 text-sm"
+                      >
+                        <span>
+                          <T>Top-up amount (USD)</T>
+                        </span>
                         <Input
                           id={`${prefix()}-amount`}
                           type="text"
@@ -510,14 +606,19 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
                           }}
                         />
                       </label>
-                      <label for={`${prefix()}-budget`} class="text-sm">
-                        <T>Monthly auto-top-up budget (USD)</T>
+                      <label
+                        for={`${prefix()}-budget`}
+                        class="flex flex-col gap-1.5 text-sm"
+                      >
+                        <span>
+                          <T>Monthly budget (USD)</T>
+                        </span>
                         <Input
                           id={`${prefix()}-budget`}
                           type="text"
                           inputmode="decimal"
                           value={budget()}
-                          placeholder=""
+                          placeholder={DEFAULT_MONTHLY_BUDGET_DOLLARS}
                           onInput={(e) => {
                             setBudget(e.currentTarget.value)
                             updateDirty(
@@ -542,50 +643,153 @@ const WebAutoTopUpCard: Component<AutoTopUpCardProps> = (props) => {
                         credits already in your wallet is not limited.
                       </T>
                     </p>
-                    <h4 class="border-t pt-4 font-semibold">
-                      <Show
-                        when={current().enabled}
-                        fallback={<T>3. Turn on auto-top-up</T>}
-                      >
-                        <T>3. Save your changes</T>
-                      </Show>
-                    </h4>
-                    <Show when={!current().enabled}>
-                      <label class="flex min-h-11 cursor-pointer items-start gap-2 text-sm">
-                        <input
-                          type="checkbox"
-                          checked={consent()}
-                          onChange={(e) => setConsent(e.currentTarget.checked)}
-                          class="mt-1"
-                        />
-                        <span>
-                          <T>
-                            I authorize Ditto to charge my saved payment method
-                            automatically, including while I am away, up to the
-                            monthly budget I set.
-                          </T>
-                        </span>
-                      </label>
-                    </Show>
-                    <div class="flex flex-wrap gap-2">
-                      <Button
-                        type="submit"
-                        class="min-h-11 w-full sm:w-auto"
-                        disabled={
-                          !actionReady() ||
-                          !valid() ||
-                          !current().paymentMethodReady ||
-                          (!current().enabled && !consent())
-                        }
-                      >
+                    <Show
+                      when={current().enabled}
+                      fallback={
+                        <>
+                          <h4 class="border-t pt-4 font-semibold">
+                            <T>3. Turn on auto-top-up</T>
+                          </h4>
+                          <label class="flex min-h-11 cursor-pointer items-start gap-2 text-sm">
+                            <input
+                              type="checkbox"
+                              checked={consent()}
+                              onChange={(e) =>
+                                setConsent(e.currentTarget.checked)
+                              }
+                              class="mt-1"
+                            />
+                            <span>
+                              <T>
+                                I authorize Ditto to charge my saved payment
+                                method automatically, including while I am away,
+                                up to the monthly budget I set.
+                              </T>
+                            </span>
+                          </label>
+                          <div class="flex flex-wrap gap-2">
+                            <Button
+                              type="submit"
+                              class="min-h-11 w-full sm:w-auto"
+                              disabled={
+                                !actionReady() ||
+                                !valid() ||
+                                !current().paymentMethodReady ||
+                                !consent()
+                              }
+                            >
+                              <T>Enable auto-top-up</T>
+                            </Button>
+                          </div>
+                        </>
+                      }
+                    >
+                      <div class="space-y-3 border-t pt-4">
+                        <h4 class="font-semibold">
+                          <T>3. Auto-top-up active</T>
+                        </h4>
                         <Show
-                          when={current().enabled}
-                          fallback={<T>Enable auto-top-up</T>}
+                          when={dirty()}
+                          fallback={
+                            <p
+                              role="status"
+                              data-testid="auto-top-up-saved-status"
+                              class="flex items-start gap-2 text-sm text-foreground"
+                            >
+                              <Check
+                                aria-hidden="true"
+                                class="mt-0.5 h-4 w-4 shrink-0 text-primary"
+                              />
+                              <span>
+                                <Switch
+                                  fallback={
+                                    <T>
+                                      Auto-top-up is active with these saved
+                                      limits. Edit any field above to make
+                                      changes.
+                                    </T>
+                                  }
+                                >
+                                  <Match
+                                    when={
+                                      savedFeedback() === "enabled" &&
+                                      (current().pending ||
+                                        current().status === "pending")
+                                    }
+                                  >
+                                    <T>
+                                      Auto-top-up is active and your limits are
+                                      saved. A top-up payment is now in
+                                      progress.
+                                    </T>
+                                  </Match>
+                                  <Match
+                                    when={
+                                      savedFeedback() === "enabled" &&
+                                      justChargedCents() > 0
+                                    }
+                                  >
+                                    <T>
+                                      Auto-top-up is active and your limits are
+                                      saved. Charged{" "}
+                                      <Var>{dollars(justChargedCents())}</Var>{" "}
+                                      to top up your balance.
+                                    </T>
+                                  </Match>
+                                  <Match when={savedFeedback() === "enabled"}>
+                                    <T>
+                                      Auto-top-up is active and your limits are
+                                      saved.
+                                    </T>
+                                  </Match>
+                                  <Match
+                                    when={
+                                      savedFeedback() === "saved" &&
+                                      (current().pending ||
+                                        current().status === "pending")
+                                    }
+                                  >
+                                    <T>
+                                      Changes saved. A top-up payment is now in
+                                      progress.
+                                    </T>
+                                  </Match>
+                                  <Match
+                                    when={
+                                      savedFeedback() === "saved" &&
+                                      justChargedCents() > 0
+                                    }
+                                  >
+                                    <T>
+                                      Changes saved. Charged{" "}
+                                      <Var>{dollars(justChargedCents())}</Var>{" "}
+                                      to top up your balance.
+                                    </T>
+                                  </Match>
+                                  <Match when={savedFeedback() === "saved"}>
+                                    <T>Changes saved.</T>
+                                  </Match>
+                                </Switch>
+                              </span>
+                            </p>
+                          }
                         >
-                          <T>Save auto-top-up limits</T>
+                          <div class="flex flex-wrap gap-2">
+                            <Button
+                              type="submit"
+                              class="min-h-11 w-full sm:w-auto"
+                              disabled={
+                                !actionReady() ||
+                                !valid() ||
+                                !current().paymentMethodReady
+                              }
+                            >
+                              <T>Save changes</T>
+                            </Button>
+                          </div>
                         </Show>
-                      </Button>
-                    </div>
+                      </div>
+                    </Show>
                     <Show when={!current().paymentMethodReady}>
                       <p class="text-sm text-muted-foreground">
                         <T>

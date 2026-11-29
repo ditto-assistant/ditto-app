@@ -6,12 +6,14 @@ import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { conversationContext } from "./conversationContextData"
 import { msg, T, useT } from "@/i18n"
+import { useDesktopAppLink } from "@/hooks/useDesktopAppLink"
 import "./ConversationContext.css"
 
 export default function ConversationContext() {
   const history = useConversationHistory()
   const viewer = useArtifactViewer()
   const context = createMemo(() => conversationContext(history.messages()))
+  const followDesktopLink = useDesktopAppLink()
   const hasContent = () =>
     context().files.length +
       context().sources.length +
@@ -45,7 +47,10 @@ export default function ConversationContext() {
         </p>
       </Show>
       <Show when={context().files.length + context().sources.length > 0}>
-        <section aria-labelledby="v2-context-files-heading">
+        <section
+          aria-labelledby="v2-context-files-heading"
+          onClick={followDesktopLink}
+        >
           <h3 id="v2-context-files-heading">
             <T>Files & links</T>{" "}
             <span>{context().files.length + context().sources.length}</span>

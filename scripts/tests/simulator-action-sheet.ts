@@ -158,6 +158,8 @@ async function phoneRun(browser: Browser, dark: boolean) {
     const rows = [
       ...document.querySelectorAll(".chat-message-row.is-assistant-bubble"),
     ]
+    const answer = rows[0]?.querySelector<HTMLElement>(".chat-answer-bubble")
+    const answerStyle = answer ? getComputedStyle(answer) : null
     return {
       bubbles: rows.length,
       withSheet: rows.filter((r) => r.classList.contains("has-action-sheet"))
@@ -169,6 +171,17 @@ async function phoneRun(browser: Browser, dark: boolean) {
             rows[0].querySelector(".chat-message-card")!
           ).getPropertyValue("-webkit-touch-callout")
         : null,
+      answerBubble: answerStyle
+        ? {
+            backgroundColor: answerStyle.backgroundColor,
+            borderTopWidth: parseFloat(answerStyle.borderTopWidth),
+            borderTopLeftRadius: parseFloat(answerStyle.borderTopLeftRadius),
+            borderBottomLeftRadius: parseFloat(
+              answerStyle.borderBottomLeftRadius
+            ),
+            paddingLeft: parseFloat(answerStyle.paddingLeft),
+          }
+        : null,
     }
   })
   assert.ok(layout.bubbles > 0, "bubbles render")
@@ -178,6 +191,21 @@ async function phoneRun(browser: Browser, dark: boolean) {
     "every reply bubble has a sheet"
   )
   assert.equal(layout.footerRows, 0, "no action row inside phone bubbles")
+  assert.ok(layout.answerBubble, "phone assistant reply renders answer bubble")
+  assert.ok(
+    !/rgba\(0, 0, 0, 0\)|transparent/.test(
+      layout.answerBubble!.backgroundColor
+    ),
+    `phone ${tag} answer bubble has filled background (${layout.answerBubble!.backgroundColor})`
+  )
+  assert.ok(
+    layout.answerBubble!.borderTopWidth >= 0.5 &&
+      layout.answerBubble!.borderTopLeftRadius >= 18 &&
+      layout.answerBubble!.borderBottomLeftRadius > 0 &&
+      layout.answerBubble!.borderBottomLeftRadius <= 8 &&
+      layout.answerBubble!.paddingLeft >= 12,
+    `phone ${tag} answer bubble keeps SMS bubble styling (${JSON.stringify(layout.answerBubble)})`
+  )
   results[`${tag}.layout`] = layout
   await page.screenshot({ path: `${OUT}/phone-${tag}-chat.png` })
 
@@ -342,17 +370,48 @@ async function desktopRun(browser: Browser, dark: boolean) {
     const rows = [
       ...document.querySelectorAll(".chat-message-row.is-assistant-bubble"),
     ]
+    const answer = rows[0]?.querySelector<HTMLElement>(".chat-answer-bubble")
+    const answerStyle = answer ? getComputedStyle(answer) : null
     return {
       bubbles: rows.length,
       withSheet: rows.filter((r) => r.classList.contains("has-action-sheet"))
         .length,
       footerRows: rows.filter((r) => r.querySelector(".chat-message-meta"))
         .length,
+      answerBubble: answerStyle
+        ? {
+            backgroundColor: answerStyle.backgroundColor,
+            borderTopWidth: parseFloat(answerStyle.borderTopWidth),
+            borderTopLeftRadius: parseFloat(answerStyle.borderTopLeftRadius),
+            borderBottomLeftRadius: parseFloat(
+              answerStyle.borderBottomLeftRadius
+            ),
+            paddingLeft: parseFloat(answerStyle.paddingLeft),
+          }
+        : null,
     }
   })
   assert.ok(layout.bubbles > 0)
   assert.equal(layout.withSheet, 0, "desktop keeps inline actions")
   assert.ok(layout.footerRows > 0, "desktop bubbles keep their action row")
+  assert.ok(
+    layout.answerBubble,
+    "desktop assistant reply renders answer bubble"
+  )
+  assert.ok(
+    !/rgba\(0, 0, 0, 0\)|transparent/.test(
+      layout.answerBubble!.backgroundColor
+    ),
+    `desktop ${tag} answer bubble has filled background (${layout.answerBubble!.backgroundColor})`
+  )
+  assert.ok(
+    layout.answerBubble!.borderTopWidth >= 0.5 &&
+      layout.answerBubble!.borderTopLeftRadius >= 18 &&
+      layout.answerBubble!.borderBottomLeftRadius > 0 &&
+      layout.answerBubble!.borderBottomLeftRadius <= 8 &&
+      layout.answerBubble!.paddingLeft >= 16,
+    `desktop ${tag} answer bubble keeps SMS bubble styling (${JSON.stringify(layout.answerBubble)})`
+  )
   results[`desktop.${tag}`] = layout
   await page.screenshot({ path: `${OUT}/desktop-${tag}-chat.png` })
   await context.close()
@@ -373,11 +432,13 @@ async function codeRun(browser: Browser) {
   const code = await page.evaluate(() => ({
     bubbles: document.querySelectorAll(".chat-message-row.is-assistant-bubble")
       .length,
+    answerBubbles: document.querySelectorAll(".chat-answer-bubble").length,
     replies: document.querySelectorAll(
       ".chat-message-row.is-assistant, [data-testid='inference-trace-turn']"
     ).length,
   }))
   assert.equal(code.bubbles, 0, "Ditto Code stays flat")
+  assert.equal(code.answerBubbles, 0, "Ditto Code renders no answer bubbles")
   results.code = code
   await page.screenshot({ path: `${OUT}/desktop-code-flat.png` })
   await context.close()

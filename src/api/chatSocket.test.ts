@@ -3,6 +3,7 @@ import { DittoHTTPError } from "@/types/errors"
 import {
   CHAT_COMMAND_CAPABILITY,
   CHAT_COMPLETION_REPLAY_GRACE_MS,
+  CHAT_DRAFT_EMOTE_CAPABILITY,
   CHAT_SOCKET_SUBPROTOCOL,
   ChatCommandError,
   type ChatSocketEvent,
@@ -12,7 +13,6 @@ import {
   type ChatSocketTicket,
   type ChatWebSocketLike,
   createChatSocketClient,
-  editQueuedChatMessageREST,
   enqueueChatMessageREST,
   isDefinitiveCommandRejection,
   isUnknownCommandOutcome,
@@ -453,35 +453,21 @@ describe("createChatSocketClient", () => {
     client.close()
   })
 
-  it("sends claim, update, status, and steer verbs when open", async () => {
+  it("sends the status verb when open", async () => {
     const { client, sockets } = makeClient()
     client.connect()
     await flush()
     sockets[0].open()
 
-    expect(client.claim(userTopic("u1"))).toBe(true)
-    expect(client.update(userTopic("u1"), "m1", { content: "edited" })).toBe(
-      true
-    )
     expect(client.sendStatus(userTopic("u1"), "m1", "completed")).toBe(true)
-    expect(client.steer(userTopic("u1"), "m1")).toBe(true)
 
     expect(sockets[0].sentFrames()).toEqual([
-      { type: "claim", topic: "user:u1" },
-      {
-        type: "update",
-        topic: "user:u1",
-        messageID: "m1",
-        content: "edited",
-        metadata: { desktopToolsLease: "" },
-      },
       {
         type: "status",
         topic: "user:u1",
         messageID: "m1",
         status: "completed",
       },
-      { type: "steer", topic: "user:u1", messageID: "m1" },
     ])
     client.close()
   })
@@ -512,34 +498,28 @@ describe("createChatSocketClient", () => {
         () => "u2"
       )
       try {
-        for (const name of ["turn.submit", "turn.edit.commit"] as const) {
-          mocks.fetchDittoAPIOrThrow.mockResolvedValueOnce({
-            type: "command.ack",
-            commandID: name,
-            data: {},
-          })
-          const pending = client.executeCommand({
-            commandID: name,
-            name,
-            target: { threadID: "main" },
-            payload: {
-              content: "hello",
-              metadata: { custom: "keep", desktopToolsLease: "stale" },
-            },
-          })
-          const command =
-            transport === "socket"
-              ? sockets[0].sentFrames().at(-1)!
-              : mocks.fetchDittoAPIOrThrow.mock.calls.at(-1)![2].body
-          const ack = { type: "command.ack", commandID: name, data: {} }
-          if (transport === "socket") sockets[0].serverEvent(ack)
-          await pending
-          expect(command.payload.metadata).toEqual(
-            name === "turn.submit"
-              ? { custom: "keep" }
-              : { custom: "keep", desktopToolsLease: "" }
-          )
-        }
+        mocks.fetchDittoAPIOrThrow.mockResolvedValueOnce({
+          type: "command.ack",
+          commandID: "turn.submit",
+          data: {},
+        })
+        const pending = client.executeCommand({
+          commandID: "turn.submit",
+          name: "turn.submit",
+          target: { threadID: "main" },
+          payload: {
+            content: "hello",
+            metadata: { custom: "keep", desktopToolsLease: "stale" },
+          },
+        })
+        const command =
+          transport === "socket"
+            ? sockets[0].sentFrames().at(-1)!
+            : mocks.fetchDittoAPIOrThrow.mock.calls.at(-1)![2].body
+        const ack = { type: "command.ack", commandID: "turn.submit", data: {} }
+        if (transport === "socket") sockets[0].serverEvent(ack)
+        await pending
+        expect(command.payload.metadata).toEqual({ custom: "keep" })
       } finally {
         clearDesktopMusicLease("u2")
         client.close()
@@ -592,6 +572,80 @@ describe("createChatSocketClient", () => {
       })
     )
     expect(capabilityUpdates).toEqual([[], [CHAT_COMMAND_CAPABILITY]])
+    client.close()
+  })
+
+  it("sends draft.emote frames ephemerally only when open and negotiated", async () => {
+    const { client, sockets } = makeClient()
+    // Closed socket never queues draft.emote.
+    expect(
+      client.sendDraftEmote({
+        graphID: "",
+        threadID: "main",
+        content: "I am feeling sad today",
+        draftSeq: 1,
+      })
+    ).toBe(false)
+
+    client.connect()
+    await flush()
+    sockets[0].open()
+
+    // Open socket without capability returns false and sends nothing.
+    sockets[0].serverEvent({
+      type: "ready",
+      protocolVersion: 2,
+      capabilities: [CHAT_COMMAND_CAPABILITY],
+    })
+    expect(
+      client.sendDraftEmote({
+        graphID: "",
+        threadID: "main",
+        content: "I am feeling sad today",
+        draftSeq: 1,
+      })
+    ).toBe(false)
+    expect(
+      sockets[0].sentFrames().filter((f) => f.type === "draft.emote")
+    ).toHaveLength(0)
+
+    // Once draft_emote_v1 is negotiated, draft.emote transmits immediately.
+    sockets[0].serverEvent({
+      type: "ready",
+      protocolVersion: 2,
+      capabilities: [CHAT_COMMAND_CAPABILITY, CHAT_DRAFT_EMOTE_CAPABILITY],
+    })
+    expect(
+      client.sendDraftEmote({
+        graphID: "graph-1",
+        threadID: "thread-2",
+        content: "I am furious about this!",
+        draftSeq: 4,
+      })
+    ).toBe(true)
+    expect(sockets[0].sentFrames().at(-1)).toEqual({
+      type: "draft.emote",
+      graphID: "graph-1",
+      threadID: "thread-2",
+      content: "I am furious about this!",
+      draftSeq: 4,
+    })
+
+    client.close()
+    expect(client.supports(CHAT_DRAFT_EMOTE_CAPABILITY)).toBe(false)
+
+    // Reconnecting must not reuse the closed session's capabilities before ready.
+    client.connect()
+    await flush()
+    sockets[1].open()
+    expect(
+      client.sendDraftEmote({
+        graphID: "graph-1",
+        threadID: "thread-2",
+        content: "I am furious about this!",
+        draftSeq: 5,
+      })
+    ).toBe(false)
     client.close()
   })
 
@@ -1561,28 +1615,6 @@ describe("createChatSocketClient", () => {
 })
 
 describe("REST fallbacks", () => {
-  it("rebinds an edited queued message to the live music lease and explicitly clears a revoked lease", () => {
-    const input = {
-      content: "edited",
-      metadata: { custom: "keep", desktopToolsLease: "old" },
-    }
-    setDesktopMusicLease(
-      "u1",
-      "current",
-      "https://staging-api.heyditto.ai",
-      () => "u1"
-    )
-    editQueuedChatMessageREST("thread", "message", input, "")
-    expect(
-      mocks.fetchDittoAPIOrThrow.mock.calls.at(-1)?.[2].body.metadata
-    ).toEqual({ custom: "keep", desktopToolsLease: "current" })
-    clearDesktopMusicLease("u1")
-    editQueuedChatMessageREST("thread", "message", input, "")
-    expect(
-      mocks.fetchDittoAPIOrThrow.mock.calls.at(-1)?.[2].body.metadata
-    ).toEqual({ custom: "keep", desktopToolsLease: "" })
-    expect(input.metadata.desktopToolsLease).toBe("old")
-  })
   it("sends the canonical kg on non-main queue writes", () => {
     enqueueChatMessageREST(
       "thread-1",
@@ -1677,15 +1709,17 @@ describe("delivery origin forward compatibility", () => {
       }).messageOrigin
     ).toBe("mcp")
   })
-  it.each(["mcp", "workflow_authoring", "system_notification"])(
-    "retains recognized %s origin",
-    (origin) => {
-      expect(
-        ChatSocketEventSchema.parse({
-          type: "stream.start",
-          messageOrigin: origin,
-        }).messageOrigin
-      ).toBe(origin)
-    }
-  )
+  it.each([
+    "mcp",
+    "workflow_authoring",
+    "system_notification",
+    "background_task",
+  ])("retains recognized %s origin", (origin) => {
+    expect(
+      ChatSocketEventSchema.parse({
+        type: "stream.start",
+        messageOrigin: origin,
+      }).messageOrigin
+    ).toBe(origin)
+  })
 })

@@ -266,8 +266,7 @@ export const FeedbackApprovalCard: Component<{
       <Show when={state() === "error" && sendError()}>
         {(error) => (
           <p class="w-full text-xs text-destructive" role="alert">
-            <span class="font-medium">{error().title}.</span>{" "}
-            {error().message}
+            <span class="font-medium">{error().title}.</span> {error().message}
           </p>
         )}
       </Show>

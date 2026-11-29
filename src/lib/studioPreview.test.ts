@@ -18,7 +18,7 @@ describe("Studio internal preview gate", () => {
       const { PRIMARY_DESTINATIONS } = await import("./shell")
 
       expect(parsePathToView("/studio").surface).toBe(
-        enabled ? "studio" : "new-chat"
+        enabled ? "studio" : "chat"
       )
       expect(
         buildViewPath({
