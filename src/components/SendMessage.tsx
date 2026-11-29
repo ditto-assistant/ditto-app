@@ -1065,6 +1065,8 @@ export default function SendMessage(props: SendMessageProps) {
       setIsModelSwitchOpen(false)
     })
     requestAnimationFrame(() => {
+      // Reopened before this frame: the new opener owns focus now.
+      if (isModelSwitchOpen()) return
       if (target?.isConnected) target.focus({ preventScroll: true })
       setModelSwitchReturnFocusTo(null)
     })

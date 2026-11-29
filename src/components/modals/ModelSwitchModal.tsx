@@ -950,8 +950,12 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                 aria-controls={paymentOptionsId}
                 // Fusion's switch has to stay reachable while every row is a
                 // checkbox, so the section cannot fold until Fusion is off.
-                disabled={paymentOptionsPinned()}
-                onClick={() => setPaymentOptionsOpen(!paymentOptionsOpen())}
+                // aria-disabled, not disabled, so the reason is still read.
+                aria-disabled={paymentOptionsPinned() ? "true" : undefined}
+                onClick={() => {
+                  if (paymentOptionsPinned()) return
+                  setPaymentOptionsOpen(!paymentOptionsOpen())
+                }}
               >
                 <span class="min-w-0 truncate">
                   {paymentOptionsPinned()
@@ -998,8 +1002,11 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                   enabled={fusion.enabled()}
                   count={fusion.count()}
                   onToggle={() => {
-                    if (canWriteScope() && modelAccess() === "all")
-                      fusion.setEnabled(!fusion.enabled())
+                    if (!canWriteScope() || modelAccess() !== "all") return
+                    // Turning Fusion off from inside the folded section must
+                    // not fold it under the switch that still has focus.
+                    if (fusion.enabled()) setPaymentOptionsOpen(true)
+                    fusion.setEnabled(!fusion.enabled())
                   }}
                 />
               </Show>

@@ -113,7 +113,10 @@ describe("ModelFamilyRow", () => {
       ))
       flush()
       const trigger = screen.getByRole(fusion ? "checkbox" : "button", {
-        name: fusion ? "Remove GPT-5.6 from fusion" : "Select GPT-5.6",
+        // The accessible name matches the visible title: the exact variant.
+        name: fusion
+          ? "Remove GPT-5.6 Luna from fusion"
+          : "Select GPT-5.6 Luna",
       })
       expect(trigger).toHaveTextContent("Luna")
       fireEvent.click(trigger)

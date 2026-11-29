@@ -928,7 +928,10 @@ describe("ModelSwitchModal keyboard search navigation", () => {
     const toggle = screen.getByRole("button", {
       name: "Payment and Fusion · Fusion is on",
     })
-    expect(toggle).toBeDisabled()
+    expect(toggle).toHaveAttribute("aria-disabled", "true")
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    fireEvent.click(toggle)
+    flush()
     expect(toggle).toHaveAttribute("aria-expanded", "true")
   })
 

@@ -111,6 +111,10 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
       (flavor) => flavor.name === props.currentModelName
     )
 
+  // The in-use row names the exact model, as the composer chip does, so
+  // "GPT-5.6" here and "GPT-5.6 Luna" there do not read as two choices.
+  const rowName = () => activeFlavor()?.displayName || props.family.name
+
   const hasFlavors = () => props.family.flavors.length > 1
 
   const proVariantLayout = () =>
@@ -265,10 +269,10 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
             props.fusionEnabled
               ? isFusedFamily()
                 ? t(msg("Remove {{name}} from fusion"), {
-                    name: props.family.name,
+                    name: rowName(),
                   })
-                : t(msg("Add {{name}} to fusion"), { name: props.family.name })
-              : t(msg("Select {{name}}"), { name: props.family.name })
+                : t(msg("Add {{name}} to fusion"), { name: rowName() })
+              : t(msg("Select {{name}}"), { name: rowName() })
           }
         >
           <div class="model-family-provider-icon" aria-hidden="true">
@@ -282,12 +286,7 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
 
           <div class="min-w-0 flex-1">
             <div class="model-family-heading">
-              {/* The in-use row names the exact model, as the composer chip
-                  does, so "GPT-5.6" here and "GPT-5.6 Luna" there do not read
-                  as two different choices. */}
-              <span class="model-family-name">
-                {activeFlavor()?.displayName || props.family.name}
-              </span>
+              <span class="model-family-name">{rowName()}</span>
               <Show when={isRecommendedFamily()}>
                 <span class="model-family-recommendation">
                   {props.recommendationLabel || <T>Recommended</T>}
