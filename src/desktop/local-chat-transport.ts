@@ -9,7 +9,11 @@ import type {
   useConnectorMessages,
   UseConnectorMessagesResult,
 } from "@/hooks/useConnectorMessages"
-import { CONNECTOR_QUICK_REACTIONS } from "@/lib/connectorChat"
+import {
+  CONNECTOR_QUICK_REACTIONS,
+  forgetConnectorLocalAttachments,
+  rememberConnectorLocalAttachments,
+} from "@/lib/connectorChat"
 import {
   bridge,
   localSelection,
@@ -49,9 +53,26 @@ const DISCORD_COMMON_REACTIONS: { emoji: string; title: string }[] = [
   { emoji: "👎", title: "thumbs down" },
 ]
 
+function isOptimisticRow(row: ConnectorMessage): boolean {
+  return row.id.startsWith("optimistic:") && !row.messageId
+}
+
 function dedupeAndSortMessages(rows: ConnectorMessage[]): ConnectorMessage[] {
+  const canonicalActionIds = new Set<string>()
+  for (const row of rows) {
+    if (!isOptimisticRow(row) && row.clientActionId) {
+      canonicalActionIds.add(row.clientActionId)
+    }
+  }
   const byId = new Map<string, ConnectorMessage>()
   for (const row of rows) {
+    if (
+      isOptimisticRow(row) &&
+      row.clientActionId &&
+      canonicalActionIds.has(row.clientActionId)
+    ) {
+      continue
+    }
     byId.set(row.messageId || row.id, row)
   }
   return [...byId.values()].sort((a, b) => {
@@ -150,6 +171,7 @@ export function useLocalConnectorMessages(
             )
         if (!disposed) {
           const latestPage = rows.map(toConnector)
+          const pendingOptimistic = messages().filter(isOptimisticRow)
           if (preserveOlder && messages().length > pageSize) {
             const latestIds = new Set(
               latestPage.map((m) => m.messageId || m.id)
@@ -159,12 +181,21 @@ export function useLocalConnectorMessages(
               : Infinity
             const keptOlder = messages().filter(
               (m) =>
+                !isOptimisticRow(m) &&
                 !latestIds.has(m.messageId || m.id) &&
                 (Date.parse(m.sentAt) || 0) <= oldestInLatest
             )
-            setMessages(dedupeAndSortMessages([...keptOlder, ...latestPage]))
+            setMessages(
+              dedupeAndSortMessages([
+                ...keptOlder,
+                ...latestPage,
+                ...pendingOptimistic,
+              ])
+            )
           } else {
-            setMessages(latestPage)
+            setMessages(
+              dedupeAndSortMessages([...latestPage, ...pendingOptimistic])
+            )
             if (rows.length > 0) oldestRawId = rows[0].id
             setHasMore(isDiscord && rows.length >= pageSize)
           }
@@ -285,7 +316,9 @@ export function useLocalConnectorMessages(
                 text: event.data!.content !== undefined ? patch.text : msg.text,
                 editedAt: patch.editedAt || msg.editedAt,
                 attachments:
-                  event.data!.attachments !== undefined
+                  event.data!.attachments !== undefined ||
+                  event.data!.embeds !== undefined ||
+                  event.data!.stickers !== undefined
                     ? patch.attachments
                     : msg.attachments,
                 reactions:
@@ -560,6 +593,32 @@ export function useLocalConnectorMessages(
         replyToMessageId: options?.replyToMessageId ?? "",
         mentions: [...(options?.mentions ?? [])],
       }
+      const optimisticId = `optimistic:${sent.actionId}`
+      const localPreviews =
+        sent.files.length > 0
+          ? rememberConnectorLocalAttachments(sent.actionId, sent.files)
+          : []
+      const optimisticRow: ConnectorMessage = {
+        id: optimisticId,
+        messageId: "",
+        clientActionId: sent.actionId,
+        senderId: accountId(),
+        senderName: "You",
+        senderAvatarUrl: "",
+        text: sent.text,
+        sentAt: new Date().toISOString(),
+        editedAt: "",
+        replyToMessageId: sent.replyToMessageId,
+        reactions: [],
+        isFromSelf: true,
+        attachments: localPreviews,
+      }
+      setMessages((current) =>
+        dedupeAndSortMessages([
+          ...current.filter((m) => m.id !== optimisticId),
+          optimisticRow,
+        ])
+      )
       void sendLocalMessage(bridge(), destination, text, {
         ...options,
         retryActionId: sent.actionId,
@@ -576,15 +635,30 @@ export function useLocalConnectorMessages(
                 typeof (receipt as LocalMessage).id === "string"
               ) {
                 const mapped = toConnector(receipt as LocalMessage)
+                const canonical: ConnectorMessage = {
+                  ...mapped,
+                  clientActionId: mapped.clientActionId || sent.actionId,
+                }
                 setMessages((current) =>
-                  dedupeAndSortMessages([...current, mapped])
+                  dedupeAndSortMessages([
+                    ...current.filter((m) => m.id !== optimisticId),
+                    canonical,
+                  ])
+                )
+              } else {
+                setMessages((current) =>
+                  current.filter((m) => m.id !== optimisticId)
                 )
               }
             }
             await refresh(true)
           },
           (error) => {
+            forgetConnectorLocalAttachments(sent.actionId)
             if (!disposed) {
+              setMessages((current) =>
+                current.filter((m) => m.id !== optimisticId)
+              )
               opts?.onSendError?.(
                 sent.text,
                 id,

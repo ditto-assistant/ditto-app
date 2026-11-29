@@ -118,6 +118,7 @@ type sidecar struct {
 	authGeneration uint64
 	sendMu         sync.Mutex
 	receipts       map[string]sendReceipt
+	nonceToKey     map[string]string
 	receiptPath    string
 	readStates     map[string]readStateEntry
 	guildOrder     map[string]int
@@ -189,12 +190,30 @@ type wireConversation struct {
 }
 
 type wireAttachment struct {
-	ID          string `json:"id"`
+	ID           string  `json:"id"`
+	Filename     string  `json:"filename,omitempty"`
+	ContentType  string  `json:"contentType,omitempty"`
+	Size         int     `json:"size,omitempty"`
+	URL          string  `json:"url,omitempty"`
+	ProxyURL     string  `json:"proxyUrl,omitempty"`
+	Width        int     `json:"width,omitempty"`
+	Height       int     `json:"height,omitempty"`
+	Description  string  `json:"description,omitempty"`
+	DurationSecs float64 `json:"durationSecs,omitempty"`
+	Flags        uint32  `json:"flags,omitempty"`
+}
+
+type wireSticker struct {
+	ID         string `json:"id"`
+	Name       string `json:"name,omitempty"`
+	FormatType int    `json:"formatType,omitempty"`
+	URL        string `json:"url,omitempty"`
+}
+
+type sendAttachmentInput struct {
+	Path        string `json:"path"`
 	Filename    string `json:"filename,omitempty"`
 	ContentType string `json:"contentType,omitempty"`
-	Size        int    `json:"size,omitempty"`
-	URL         string `json:"url,omitempty"`
-	ProxyURL    string `json:"proxyUrl,omitempty"`
 }
 
 type wireMessage struct {
@@ -207,6 +226,7 @@ type wireMessage struct {
 	EditedAt       string            `json:"editedAt,omitempty"`
 	Author         wireParticipant   `json:"author"`
 	Attachments    []wireAttachment  `json:"attachments"`
+	Stickers       []wireSticker     `json:"stickers,omitempty"`
 	Reactions      []wireReaction    `json:"reactions,omitempty"`
 	Embeds         []wireEmbed       `json:"embeds,omitempty"`
 	Mentions       []wireParticipant `json:"mentions,omitempty"`
@@ -352,21 +372,40 @@ func (s *sidecar) dispatch(method string, params json.RawMessage) (any, error) {
 		return s.readSendReceiptForAccount(strings.TrimSpace(input.AccountID), input.ChannelID, input.Key)
 	case "message.send":
 		var input struct {
-			AccountID       string   `json:"accountId,omitempty"`
-			ChannelID       string   `json:"channelId"`
-			GuildID         string   `json:"guildId,omitempty"`
-			Content         string   `json:"content"`
-			ReplyToID       string   `json:"replyToId,omitempty"`
-			AttachmentPaths []string `json:"attachmentPaths,omitempty"`
-			IdempotencyKey  string   `json:"idempotencyKey"`
+			AccountID       string                `json:"accountId,omitempty"`
+			ChannelID       string                `json:"channelId"`
+			GuildID         string                `json:"guildId,omitempty"`
+			Content         string                `json:"content"`
+			ReplyToID       string                `json:"replyToId,omitempty"`
+			AttachmentPaths []string              `json:"attachmentPaths,omitempty"`
+			Attachments     []sendAttachmentInput `json:"attachments,omitempty"`
+			IdempotencyKey  string                `json:"idempotencyKey"`
 		}
 		if err := json.Unmarshal(params, &input); err != nil || input.ChannelID == "" || input.IdempotencyKey == "" {
 			return nil, errors.New("channelId and idempotencyKey are required")
 		}
-		if strings.TrimSpace(input.Content) == "" && len(input.AttachmentPaths) == 0 {
+		uploads := input.Attachments
+		if len(uploads) == 0 && len(input.AttachmentPaths) > 0 {
+			uploads = make([]sendAttachmentInput, len(input.AttachmentPaths))
+			for idx, p := range input.AttachmentPaths {
+				uploads[idx] = sendAttachmentInput{Path: p}
+			}
+		}
+		if strings.TrimSpace(input.Content) == "" && len(uploads) == 0 {
 			return nil, errors.New("message content or an attachment is required")
 		}
-		return s.sendMessageForAccount(strings.TrimSpace(input.AccountID), input.ChannelID, input.GuildID, input.Content, input.ReplyToID, input.IdempotencyKey, input.AttachmentPaths)
+		return s.sendMessageWithAttachmentsForAccount(strings.TrimSpace(input.AccountID), input.ChannelID, input.GuildID, input.Content, input.ReplyToID, input.IdempotencyKey, uploads)
+	case "attachments.refresh":
+		var input struct {
+			AccountID string   `json:"accountId,omitempty"`
+			URLs      []string `json:"urls"`
+			ChannelID string   `json:"channelId,omitempty"`
+			MessageID string   `json:"messageId,omitempty"`
+		}
+		if err := json.Unmarshal(params, &input); err != nil || len(input.URLs) == 0 {
+			return nil, errors.New("urls is required")
+		}
+		return s.refreshAttachmentURLs(strings.TrimSpace(input.AccountID), input.URLs, strings.TrimSpace(input.ChannelID), strings.TrimSpace(input.MessageID))
 	case "message.edit":
 		var input struct {
 			AccountID string `json:"accountId,omitempty"`
@@ -1510,6 +1549,44 @@ func (s *sidecar) sendMessage(channelID, guildID, content, replyToID, nonce stri
 }
 
 func (s *sidecar) sendMessageForAccount(accountID, channelID, guildID, content, replyToID, nonce string, paths []string) (wireMessage, error) {
+	uploads := make([]sendAttachmentInput, len(paths))
+	for idx, p := range paths {
+		uploads[idx] = sendAttachmentInput{Path: p}
+	}
+	return s.sendMessageWithAttachmentsForAccount(accountID, channelID, guildID, content, replyToID, nonce, uploads)
+}
+
+func (s *sidecar) recordTransportNonceLocked(actionID string) string {
+	transport := discordTransportNonce(actionID)
+	if transport == "" || transport == actionID {
+		return transport
+	}
+	if s.nonceToKey == nil {
+		s.nonceToKey = make(map[string]string)
+	}
+	if len(s.nonceToKey) >= 1024 {
+		for k := range s.nonceToKey {
+			delete(s.nonceToKey, k)
+			break
+		}
+	}
+	s.nonceToKey[transport] = actionID
+	return transport
+}
+
+func (s *sidecar) resolveTransportNonce(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	s.sendMu.Lock()
+	defer s.sendMu.Unlock()
+	if original, ok := s.nonceToKey[raw]; ok && original != "" {
+		return original
+	}
+	return raw
+}
+
+func (s *sidecar) sendMessageWithAttachmentsForAccount(accountID, channelID, guildID, content, replyToID, nonce string, inputs []sendAttachmentInput) (wireMessage, error) {
 	s.sendMu.Lock()
 	defer s.sendMu.Unlock()
 	acct, err := s.resolveAccount(accountID)
@@ -1526,11 +1603,19 @@ func (s *sidecar) sendMessageForAccount(accountID, channelID, guildID, content, 
 					s.receipts[receiptStorageKey(resolvedID, nonce)] = receipt
 					delete(s.receipts, nonce)
 					_ = s.saveReceipts()
-					return s.messageForAccount(acct, message), nil
+					wire := s.messageForAccountLocked(acct, message)
+					if wire.Nonce == "" {
+						wire.Nonce = nonce
+					}
+					return wire, nil
 				}
 				// Legacy receipt belongs to a different account; proceed to send for resolvedID.
 			} else {
-				return s.messageForAccount(acct, message), nil
+				wire := s.messageForAccountLocked(acct, message)
+				if wire.Nonce == "" {
+					wire.Nonce = nonce
+				}
+				return wire, nil
 			}
 		} else {
 			return wireMessage{}, fmt.Errorf("verify previous Discord send receipt: %w", fetchErr)
@@ -1540,11 +1625,12 @@ func (s *sidecar) sendMessageForAccount(accountID, channelID, guildID, content, 
 	// write_guard.go. Read paths never carry it.
 	intent := withSendIntent(s.ctx)
 	options := []discordgo.RequestOption{sendReferer(acct.session, channelID, guildID), discordgo.WithContext(intent)}
-	attachments, err := uploadAttachments(intent, acct.session, channelID, paths, options)
+	attachments, err := uploadAttachmentsWithMeta(intent, acct.session, channelID, inputs, options)
 	if err != nil {
 		return wireMessage{}, err
 	}
-	payload := &discordgo.MessageSend{Content: content, Nonce: discordTransportNonce(nonce), Attachments: attachments}
+	transportNonce := s.recordTransportNonceLocked(nonce)
+	payload := &discordgo.MessageSend{Content: content, Nonce: transportNonce, Attachments: attachments}
 	if replyToID != "" {
 		keepIfMissing := false
 		payload.Reference = &discordgo.MessageReference{MessageID: replyToID, ChannelID: channelID, GuildID: guildID, FailIfNotExists: &keepIfMissing}
@@ -1567,7 +1653,11 @@ func (s *sidecar) sendMessageForAccount(accountID, channelID, guildID, content, 
 	if err := s.saveReceipts(); err != nil {
 		s.emit(event{Event: "receipt.persistence_failed", AccountID: resolvedID, Data: map[string]string{"message": "The delivery receipt could not be saved across restarts."}})
 	}
-	return s.messageForAccount(acct, message), nil
+	wire := s.messageForAccountLocked(acct, message)
+	if wire.Nonce == "" {
+		wire.Nonce = nonce
+	}
+	return wire, nil
 }
 
 // sendReferer makes the request look like it came from the conversation's own
@@ -1619,21 +1709,93 @@ type pendingUpload struct {
 	data        []byte
 }
 
+var wellKnownAttachmentMIME = map[string]string{
+	".png":  "image/png",
+	".jpg":  "image/jpeg",
+	".jpeg": "image/jpeg",
+	".gif":  "image/gif",
+	".webp": "image/webp",
+	".avif": "image/avif",
+	".bmp":  "image/bmp",
+	".mp4":  "video/mp4",
+	".mov":  "video/quicktime",
+	".webm": "video/webm",
+	".m4v":  "video/x-m4v",
+	".mkv":  "video/x-matroska",
+	".mp3":  "audio/mpeg",
+	".wav":  "audio/wav",
+	".ogg":  "audio/ogg",
+	".oga":  "audio/ogg",
+	".opus": "audio/opus",
+	".m4a":  "audio/mp4",
+	".flac": "audio/flac",
+	".aac":  "audio/aac",
+	".pdf":  "application/pdf",
+	".zip":  "application/zip",
+	".gz":   "application/gzip",
+	".tar":  "application/x-tar",
+	".7z":   "application/x-7z-compressed",
+	".json": "application/json",
+	".csv":  "text/csv",
+	".md":   "text/markdown",
+	".txt":  "text/plain",
+	".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+	".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+	".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+}
+
+func sanitizeMIME(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	mediaType, _, err := mime.ParseMediaType(trimmed)
+	if err != nil || !strings.Contains(mediaType, "/") {
+		return ""
+	}
+	return mediaType
+}
+
+func attachmentContentType(filename, explicit string) string {
+	if clean := sanitizeMIME(explicit); clean != "" {
+		return clean
+	}
+	ext := strings.ToLower(filepath.Ext(filename))
+	if ext == "" {
+		return ""
+	}
+	if byExt := sanitizeMIME(mime.TypeByExtension(ext)); byExt != "" {
+		return byExt
+	}
+	return wellKnownAttachmentMIME[ext]
+}
+
 // uploadAttachments uses the web client's three-step flow: ask Discord for
 // upload slots, PUT each file to its slot, then reference the uploaded
 // objects from the message body instead of sending multipart file parts.
 func uploadAttachments(ctx context.Context, session *discordgo.Session, channelID string, paths []string, options []discordgo.RequestOption) ([]*discordgo.MessageAttachment, error) {
-	if len(paths) == 0 {
+	inputs := make([]sendAttachmentInput, len(paths))
+	for idx, p := range paths {
+		inputs[idx] = sendAttachmentInput{Path: p}
+	}
+	return uploadAttachmentsWithMeta(ctx, session, channelID, inputs, options)
+}
+
+func uploadAttachmentsWithMeta(ctx context.Context, session *discordgo.Session, channelID string, inputs []sendAttachmentInput, options []discordgo.RequestOption) ([]*discordgo.MessageAttachment, error) {
+	if len(inputs) == 0 {
 		return nil, nil
 	}
-	if len(paths) > maxAttachmentCount {
+	if len(inputs) > maxAttachmentCount {
 		return nil, fmt.Errorf("Discord messages support at most %d attachments", maxAttachmentCount)
 	}
-	uploads := make([]pendingUpload, 0, len(paths))
+	uploads := make([]pendingUpload, 0, len(inputs))
 	total := 0
-	for _, path := range paths {
-		name := filepath.Base(path)
-		data, err := os.ReadFile(path)
+	for _, input := range inputs {
+		name := filepath.Base(input.Path)
+		if explicitName := filepath.Base(strings.TrimSpace(input.Filename)); explicitName != "" && explicitName != "." && explicitName != string(filepath.Separator) {
+			name = explicitName
+		}
+		data, err := os.ReadFile(input.Path)
 		if err != nil {
 			return nil, fmt.Errorf("open attachment %q: %w", name, err)
 		}
@@ -1644,7 +1806,11 @@ func uploadAttachments(ctx context.Context, session *discordgo.Session, channelI
 		if total > maxUploadBytes {
 			return nil, errors.New("attachments exceed the 100 MB local safety limit")
 		}
-		uploads = append(uploads, pendingUpload{name: name, contentType: mime.TypeByExtension(filepath.Ext(name)), data: data})
+		uploads = append(uploads, pendingUpload{
+			name:        name,
+			contentType: attachmentContentType(name, input.ContentType),
+			data:        data,
+		})
 	}
 
 	request := &discordgo.ReqPrepareAttachments{Files: make([]*discordgo.FilePrepare, len(uploads))}
@@ -1660,9 +1826,22 @@ func uploadAttachments(ctx context.Context, session *discordgo.Session, channelI
 		return nil, errors.New("Discord returned an incomplete attachment upload plan")
 	}
 
+	slotsByID := make(map[int64]*discordgo.FilePrepareResult, len(slots.Attachments))
+	for _, slot := range slots.Attachments {
+		if slot != nil {
+			slotsByID[slot.ID] = slot
+		}
+	}
+
 	attachments := make([]*discordgo.MessageAttachment, len(uploads))
 	for index, upload := range uploads {
-		slot := slots.Attachments[index]
+		slot := slotsByID[int64(index)]
+		if slot == nil {
+			slot = slots.Attachments[index]
+		}
+		if slot == nil || !strings.HasPrefix(strings.ToLower(slot.UploadURL), "https://") || slot.UploadFilename == "" {
+			return nil, errors.New("Discord returned an incomplete attachment upload plan")
+		}
 		if err := putAttachment(ctx, session.Client, slot.UploadURL, upload.data); err != nil {
 			return nil, fmt.Errorf("upload Discord attachment %q: %w", upload.name, err)
 		}
@@ -1736,6 +1915,25 @@ func (s *sidecar) message(message *discordgo.Message) wireMessage {
 }
 
 func (s *sidecar) messageForAccount(acct *discordAccount, message *discordgo.Message) wireMessage {
+	wire := s.buildWireMessage(acct, message)
+	if wire.Nonce != "" {
+		wire.Nonce = s.resolveTransportNonce(wire.Nonce)
+	}
+	return wire
+}
+
+// messageForAccountLocked builds a wireMessage when the caller already holds s.sendMu.
+func (s *sidecar) messageForAccountLocked(acct *discordAccount, message *discordgo.Message) wireMessage {
+	wire := s.buildWireMessage(acct, message)
+	if wire.Nonce != "" && s.nonceToKey != nil {
+		if original, ok := s.nonceToKey[wire.Nonce]; ok && original != "" {
+			wire.Nonce = original
+		}
+	}
+	return wire
+}
+
+func (s *sidecar) buildWireMessage(acct *discordAccount, message *discordgo.Message) wireMessage {
 	if message == nil {
 		return wireMessage{}
 	}
@@ -1756,7 +1954,45 @@ func (s *sidecar) messageForAccount(acct *discordAccount, message *discordgo.Mes
 	}
 	attachments := make([]wireAttachment, 0, len(message.Attachments))
 	for _, attachment := range message.Attachments {
-		attachments = append(attachments, wireAttachment{ID: attachment.ID, Filename: attachment.Filename, ContentType: attachment.ContentType, Size: attachment.Size, URL: attachment.URL, ProxyURL: attachment.ProxyURL})
+		if attachment == nil {
+			continue
+		}
+		ct := attachment.ContentType
+		if ct == "" {
+			ct = attachmentContentType(attachment.Filename, "")
+		}
+		attachments = append(attachments, wireAttachment{
+			ID:           attachment.ID,
+			Filename:     attachment.Filename,
+			ContentType:  ct,
+			Size:         attachment.Size,
+			URL:          attachment.URL,
+			ProxyURL:     attachment.ProxyURL,
+			Width:        attachment.Width,
+			Height:       attachment.Height,
+			Description:  attachment.Description,
+			DurationSecs: attachment.DurationSeconds,
+			Flags:        uint32(attachment.Flags),
+		})
+	}
+	var stickers []wireSticker
+	if len(message.StickerItems) > 0 {
+		stickers = make([]wireSticker, 0, len(message.StickerItems))
+		for _, sticker := range message.StickerItems {
+			if sticker == nil || sticker.ID == "" {
+				continue
+			}
+			stickerURL := ""
+			if sticker.FormatType != discordgo.StickerFormatTypeLottie {
+				stickerURL = sticker.URL()
+			}
+			stickers = append(stickers, wireSticker{
+				ID:         sticker.ID,
+				Name:       sticker.Name,
+				FormatType: int(sticker.FormatType),
+				URL:        stickerURL,
+			})
+		}
 	}
 	reactions := make([]wireReaction, 0, len(message.Reactions))
 	for _, reaction := range message.Reactions {
@@ -1781,6 +2017,7 @@ func (s *sidecar) messageForAccount(acct *discordAccount, message *discordgo.Mes
 		Timestamp:   safeTimestamp(message.Timestamp),
 		Author:      participantFromUser(message.Author, isSelfUser(message.Author)),
 		Attachments: attachments,
+		Stickers:    stickers,
 		Reactions:   reactions,
 		Embeds:      embedsFromMessage(message.Embeds),
 		Mentions:    mentions,
@@ -1905,6 +2142,8 @@ func errorCode(err error) string {
 			return "authentication_failed"
 		case http.StatusBadRequest:
 			return "invalid_request"
+		case http.StatusRequestEntityTooLarge:
+			return "payload_too_large"
 		}
 	}
 	message := err.Error()

@@ -4,10 +4,15 @@ import {
   isLocalSessionID,
   localConnection,
   localSelection,
+  resolveConversationAccountId,
 } from "@/desktop/local-chat-state"
 import {
   extractLocalMessageId,
+  localError,
   localSessionID,
+  MAX_DISCORD_ATTACHMENT_BYTES,
+  MAX_DISCORD_ATTACHMENTS,
+  MAX_DISCORD_TOTAL_BYTES,
 } from "@/desktop/local-chat-model"
 import { messageRenderKey } from "@/lib/messageRenderKeys"
 import { useLocalConnectorMessages } from "@/desktop/local-chat-transport"
@@ -146,7 +151,9 @@ import {
   connectorTimeLabel,
   connectorVisibleReactions,
   filterConnectorParticipants,
+  formatAttachmentSize,
 } from "@/lib/connectorChat"
+import { downloadBlob } from "@/lib/artifactDownloads"
 import {
   connectorReactionCanAdd,
   connectorReactionIdentity,
@@ -458,8 +465,61 @@ type AttachmentLoadState = "idle" | "loading" | "ready" | "error"
  * retryable "unavailable" chip as a failed fetch. Successfully fetched bytes
  * remain downloadable even when the browser cannot decode their format.
  */
+type LocalDiscordAttachmentContext = {
+  accountId: string
+  channelId: string
+  messageId: string
+}
+
+function isDiscordCDNURL(url: string): boolean {
+  try {
+    const parsed = new URL(url)
+    return (
+      parsed.protocol === "https:" &&
+      (parsed.hostname === "cdn.discordapp.com" ||
+        parsed.hostname === "media.discordapp.net")
+    )
+  } catch {
+    return false
+  }
+}
+
+async function fetchLocalDiscordAttachmentBlob(
+  url: string,
+  ctx: LocalDiscordAttachmentContext,
+  fallbackName?: string,
+  fallbackContentType?: string
+): Promise<{ blob: Blob; filename: string; contentType: string }> {
+  const fetcher = localBridge()?.channelFetchAttachment
+  if (!fetcher) {
+    throw new Error("Local attachment download is unavailable")
+  }
+  const result = await fetcher(
+    "discord",
+    url,
+    ctx.accountId,
+    ctx.channelId,
+    ctx.messageId
+  )
+  const rawBytes = result.bytes
+  const bytes =
+    rawBytes instanceof Uint8Array
+      ? rawBytes
+      : new Uint8Array(rawBytes as ArrayBufferLike)
+  const copy = new Uint8Array(bytes.byteLength)
+  copy.set(bytes)
+  const contentType =
+    result.contentType || fallbackContentType || "application/octet-stream"
+  return {
+    blob: new Blob([copy], { type: contentType }),
+    filename: fallbackName || result.filename || "attachment",
+    contentType,
+  }
+}
+
 export const ConnectorAttachmentView: Component<{
   attachment: ConnectorAttachment
+  localDiscord?: LocalDiscordAttachmentContext
   onImageClick?: (url: string) => void
   onImageReady?: (url: string) => void
   imageLabel?: string
@@ -471,10 +531,47 @@ export const ConnectorAttachmentView: Component<{
   const [localURL, setLocalURL] = createSignal("")
   const [error, setError] = createSignal("")
 
+  const canFetchViaLocalDiscord = (url = localURL() || props.attachment.url) =>
+    !!props.localDiscord?.accountId &&
+    !url.startsWith("blob:") &&
+    isDiscordCDNURL(url) &&
+    !!localBridge()?.channelFetchAttachment
+
   /** Opens media in the app's viewer instead of navigating away. */
   const openMedia = (url: string): void => {
     if (!url) return
-    setMediaUrl(url)
+    const ctx = props.localDiscord
+    const useLocalDownload = canFetchViaLocalDiscord(url) && !!ctx
+    const hasMetadata =
+      useLocalDownload ||
+      !!props.attachment.contentType ||
+      typeof props.attachment.size === "number"
+    if (hasMetadata) {
+      setMediaUrl(url, {
+        ...(props.attachment.name ? { filename: props.attachment.name } : {}),
+        ...(props.attachment.contentType
+          ? { contentType: props.attachment.contentType }
+          : {}),
+        ...(typeof props.attachment.size === "number"
+          ? { sizeBytes: props.attachment.size }
+          : {}),
+        ...(useLocalDownload
+          ? {
+              onDownload: async () => {
+                const fetched = await fetchLocalDiscordAttachmentBlob(
+                  url,
+                  ctx,
+                  props.attachment.name,
+                  props.attachment.contentType
+                )
+                downloadBlob(fetched.blob, fetched.filename)
+              },
+            }
+          : {}),
+      })
+    } else {
+      setMediaUrl(url)
+    }
     track("media", { action: "view", context: "connector_attachment" })
     modal.createOpenHandler(ModalId.imageViewer)()
   }
@@ -482,6 +579,8 @@ export const ConnectorAttachmentView: Component<{
   let objectURL = ""
   let localBlob: Blob | undefined
   let controller: AbortController | undefined
+  let refreshedOnce = false
+  let refreshToken = 0
 
   const isAuthenticated = () => props.attachment.url.startsWith("/api/")
   // Memoized primitive key: Solid 2 re-runs createEffect whenever its compute
@@ -541,6 +640,52 @@ export const ConnectorAttachmentView: Component<{
   const failed = (url: string): void => {
     const current = localURL()
     if (!current || url !== new URL(current, window.location.href).href) return
+    const ctx = props.localDiscord
+    const refresher = localBridge()?.channelRefreshAttachments
+    if (
+      ctx?.accountId &&
+      !refreshedOnce &&
+      isDiscordCDNURL(current) &&
+      refresher
+    ) {
+      refreshedOnce = true
+      const token = ++refreshToken
+      setState("loading")
+      setError("")
+      void refresher(
+        "discord",
+        [current],
+        ctx.accountId,
+        ctx.channelId,
+        ctx.messageId
+      ).then(
+        (result) => {
+          if (token !== refreshToken || !root()?.isConnected) return
+          const refreshed =
+            result?.refreshedUrls?.find(
+              (entry) => entry.original === current && entry.refreshed
+            )?.refreshed || result?.refreshedUrls?.[0]?.refreshed
+          if (
+            refreshed &&
+            refreshed !== current &&
+            isDiscordCDNURL(refreshed)
+          ) {
+            setLocalURL(refreshed)
+            setState("ready")
+            props.onImageReady?.(refreshed)
+            return
+          }
+          setError(t(msg("Attachment unavailable")))
+          setState("error")
+        },
+        () => {
+          if (token !== refreshToken) return
+          setError(t(msg("Attachment unavailable")))
+          setState("error")
+        }
+      )
+      return
+    }
     setError(t(msg("Attachment unavailable")))
     setState("error")
   }
@@ -552,15 +697,73 @@ export const ConnectorAttachmentView: Component<{
       objectURL = ""
     }
     localBlob = undefined
+    refreshedOnce = false
+    refreshToken += 1
     setLocalURL("")
     setState("idle")
     void load(true)
   }
 
-  const isPDF = () => /\.pdf$/i.test(props.attachment.name.trim())
+  const isPDF = () =>
+    /\.pdf$/i.test(props.attachment.name.trim()) ||
+    props.attachment.contentType?.split(";")[0].trim().toLowerCase() ===
+      "application/pdf"
+
+  const loadLocalDiscordFile = async (): Promise<
+    { blob: Blob; filename: string; contentType: string } | undefined
+  > => {
+    const ctx = props.localDiscord
+    if (!ctx?.accountId) return undefined
+    if (localBlob) {
+      return {
+        blob: localBlob,
+        filename: props.attachment.name || "attachment",
+        contentType:
+          localBlob.type ||
+          props.attachment.contentType ||
+          "application/octet-stream",
+      }
+    }
+    const token = ++refreshToken
+    setState("loading")
+    setError("")
+    try {
+      const fetched = await fetchLocalDiscordAttachmentBlob(
+        localURL() || props.attachment.url,
+        ctx,
+        props.attachment.name,
+        props.attachment.contentType
+      )
+      if (token !== refreshToken) return undefined
+      localBlob = fetched.blob
+      setState("ready")
+      return fetched
+    } catch (err) {
+      if (token !== refreshToken) return undefined
+      const message = localError(err)
+      setError(message)
+      setState("error")
+      toast.error(message)
+      return undefined
+    }
+  }
 
   const openFile = async () => {
     if (!isPDF()) return download()
+    if (canFetchViaLocalDiscord(props.attachment.url)) {
+      const fetched = await loadLocalDiscordFile()
+      if (!fetched || !root()?.isConnected) return
+      const viewerURL = URL.createObjectURL(fetched.blob)
+      setMediaUrl(viewerURL, {
+        ownedObjectURL: true,
+        contentType: "application/pdf",
+        filename: fetched.filename,
+        sizeBytes: props.attachment.size ?? fetched.blob.size,
+      })
+      track("media", { action: "view", context: "connector_attachment" })
+      modal.createOpenHandler(ModalId.imageViewer)()
+      return
+    }
     const href = await load()
     if (!href || !root()?.isConnected || href !== localURL()) return
     const viewerURL = localBlob ? URL.createObjectURL(localBlob) : href
@@ -568,12 +771,19 @@ export const ConnectorAttachmentView: Component<{
       ownedObjectURL: !!localBlob,
       contentType: "application/pdf",
       filename: props.attachment.name,
+      sizeBytes: props.attachment.size,
     })
     track("media", { action: "view", context: "connector_attachment" })
     modal.createOpenHandler(ModalId.imageViewer)()
   }
 
   const download = async () => {
+    if (canFetchViaLocalDiscord(props.attachment.url)) {
+      const fetched = await loadLocalDiscordFile()
+      if (!fetched) return
+      downloadBlob(fetched.blob, fetched.filename)
+      return
+    }
     const href = await load()
     if (!href) return
     const anchor = document.createElement("a")
@@ -589,6 +799,8 @@ export const ConnectorAttachmentView: Component<{
     if (objectURL) URL.revokeObjectURL(objectURL)
     objectURL = ""
     localBlob = undefined
+    refreshedOnce = false
+    refreshToken += 1
     setLocalURL("")
     setState("idle")
     setError("")
@@ -631,11 +843,13 @@ export const ConnectorAttachmentView: Component<{
   })
 
   onCleanup(() => {
+    refreshToken += 1
     controller?.abort()
     if (objectURL) URL.revokeObjectURL(objectURL)
   })
 
   const label = () => connectorAttachmentLabel(props.attachment)
+  const fileSizeLabel = () => formatAttachmentSize(props.attachment.size)
   return (
     <div
       ref={setRoot}
@@ -730,11 +944,22 @@ export const ConnectorAttachmentView: Component<{
             >
               <AttachmentIcon type={props.attachment.type} />
             </Show>
-            <span>{state() === "error" ? t(msg("Try again")) : label()}</span>
+            <span>
+              {state() === "error"
+                ? t(msg("Try again"))
+                : fileSizeLabel()
+                  ? `${label()} · ${fileSizeLabel()}`
+                  : label()}
+            </span>
           </button>
         </Match>
         <Match when={state() === "error"}>
-          <Show when={localURL().startsWith("blob:")}>
+          <Show
+            when={
+              localURL().startsWith("blob:") ||
+              canFetchViaLocalDiscord(props.attachment.url)
+            }
+          >
             <button
               type="button"
               class="connector-attachment-chip"
@@ -776,6 +1001,7 @@ export const ConnectorAttachmentView: Component<{
 const ConnectorImageCollage: Component<{
   images: ConnectorAttachment[]
   messageId: string
+  localDiscord?: LocalDiscordAttachmentContext
 }> = (props) => {
   const t = useT()
   const modal = useModal()
@@ -823,15 +1049,40 @@ const ConnectorImageCollage: Component<{
   }
 
   const openGallery = (index: number) => {
+    const ctx = props.localDiscord
     viewer.setMediaGallery(
       galleryId,
-      props.images.map((image, position) => ({
-        url: urls()[position] || "",
-        filename: image.name || t(msg("Image attachment")),
-        ...(image.url.startsWith("/api/") && {
-          retry: () => fetchGalleryImage(props.images[position], position),
-        }),
-      })),
+      props.images.map((image, position) => {
+        const resolvedUrl = urls()[position] || ""
+        const downloadUrl = resolvedUrl || image.url
+        const useLocalDownload =
+          !!ctx?.accountId &&
+          !downloadUrl.startsWith("blob:") &&
+          isDiscordCDNURL(downloadUrl) &&
+          !!localBridge()?.channelFetchAttachment
+        return {
+          url: resolvedUrl,
+          filename: image.name || t(msg("Image attachment")),
+          contentType: image.contentType || undefined,
+          sizeBytes: image.size,
+          ...(useLocalDownload
+            ? {
+                onDownload: async () => {
+                  const fetched = await fetchLocalDiscordAttachmentBlob(
+                    urls()[position] || image.url,
+                    ctx,
+                    image.name,
+                    image.contentType
+                  )
+                  downloadBlob(fetched.blob, fetched.filename)
+                },
+              }
+            : {}),
+          ...(image.url.startsWith("/api/") && {
+            retry: () => fetchGalleryImage(props.images[position], position),
+          }),
+        }
+      }),
       index
     )
     track("media", { action: "view", context: "connector_attachment" })
@@ -857,6 +1108,7 @@ const ConnectorImageCollage: Component<{
       <div class="image-collage-featured">
         <ConnectorAttachmentView
           attachment={props.images[0]}
+          localDiscord={props.localDiscord}
           onImageReady={(url) => imageReady(0, url)}
           onImageClick={() => openGallery(0)}
           imageLabel={t(msg("Open {{name}}, image {{index}} of {{count}}"), {
@@ -875,6 +1127,7 @@ const ConnectorImageCollage: Component<{
             <div class="image-collage-tile">
               <ConnectorAttachmentView
                 attachment={props.images[position()]}
+                localDiscord={props.localDiscord}
                 onImageReady={(url) => imageReady(position(), url)}
                 onImageClick={() => openGallery(position())}
                 imageLabel={t(
@@ -1840,6 +2093,7 @@ const PlatformMessageRow: Component<{
   actions: MessageRowActions
   onJumpToParent: (messageID: string) => void
   scopeKey: string
+  localDiscord?: LocalDiscordAttachmentContext
 }> = (props) => {
   const t = useT()
   const item = () => props.item
@@ -2335,7 +2589,12 @@ const PlatformMessageRow: Component<{
                   attachment().type
                 )
               }
-              fallback={<ConnectorAttachmentView attachment={attachment()} />}
+              fallback={
+                <ConnectorAttachmentView
+                  attachment={attachment()}
+                  localDiscord={props.localDiscord}
+                />
+              }
             >
               <GroupMeRichContent
                 attachment={attachment()}
@@ -2351,11 +2610,15 @@ const PlatformMessageRow: Component<{
             : current.attachments
         }
         return current.attachments.length === 1 ? (
-          <ConnectorAttachmentView attachment={images()[0]} />
+          <ConnectorAttachmentView
+            attachment={images()[0]}
+            localDiscord={props.localDiscord}
+          />
         ) : (
           <ConnectorImageCollage
             images={images()}
             messageId={`${item().message.id}-${current.start}`}
+            localDiscord={props.localDiscord}
           />
         )
       }}
@@ -4081,7 +4344,10 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     typingPingedAt = now
     if (local()) {
       const selected = localSelection()
-      const accountId = localChannels().discord?.status?.user?.id || ""
+      const accountId = resolveConversationAccountId(
+        "discord",
+        selected?.conversation
+      )
       if (
         selected?.service === "discord" &&
         selected.conversation &&
@@ -4402,9 +4668,11 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
 
   // -------------------------------------------------------------- composer
 
+  const localSupportsAttachments = () => !local() || platform() === "discord"
+
   /** Stages files for the next message sent to the connector thread. */
   const attachFiles = (incoming: readonly File[]): void => {
-    if (local()) {
+    if (!localSupportsAttachments()) {
       toast.error("Local chats currently send text only")
       return
     }
@@ -4430,10 +4698,21 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         ? file
         : new File([file], name, { type: file.type })
     })
-    const selection = addConnectorFiles(files(), named, {
-      maxFiles: CONNECTOR_SEND_MAX_FILES,
-      maxBytes: CONNECTOR_SEND_MAX_BYTES,
-    })
+    const isLocalDiscord = local() && platform() === "discord"
+    const selection = addConnectorFiles(
+      files(),
+      named,
+      isLocalDiscord
+        ? {
+            maxFiles: MAX_DISCORD_ATTACHMENTS,
+            maxBytes: MAX_DISCORD_TOTAL_BYTES,
+            maxFileBytes: MAX_DISCORD_ATTACHMENT_BYTES,
+          }
+        : {
+            maxFiles: CONNECTOR_SEND_MAX_FILES,
+            maxBytes: CONNECTOR_SEND_MAX_BYTES,
+          }
+    )
     setFiles(selection.files)
     const capturedKey = composerDraft.scopeKey()
     const principal = user()
@@ -4498,7 +4777,8 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
 
   /** Why attaching is unavailable right now, or "" when it is fine. */
   const attachDisabledReason = (): string => {
-    if (local()) return "Local chats currently send text only"
+    if (!localSupportsAttachments())
+      return "Local chats currently send text only"
     if (editing()) return t(msg("Editing your message"))
     if (!composer().enabled) return composer().hint
     return thread.isSending() ? t(msg("Sending…")) : ""
@@ -4729,7 +5009,10 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       ) {
         return (message: ConnectorMessage) => {
           const selected = localSelection()
-          const accountId = localChannels().discord?.status?.user?.id || ""
+          const accountId = resolveConversationAccountId(
+            "discord",
+            selected?.conversation
+          )
           if (!selected?.conversation || !accountId) {
             toast.error(t(msg("Couldn't pin this message")))
             return
@@ -4737,7 +5020,8 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
           const rawId = extractLocalMessageId(
             "discord",
             selected.conversation.id,
-            message.messageId
+            message.messageId,
+            selected.conversation.accountId
           )
           void localBridge()
             .channelPin?.(
@@ -4815,8 +5099,17 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         setLocalDiscordMembers([])
       }
       let cancelled = false
+      const memberAccountId =
+        resolveConversationAccountId("discord", conv) || undefined
       void localBridge()
-        .channelMembers?.("discord", conv.id, conv.guildId, query, 25)
+        .channelMembers?.(
+          "discord",
+          conv.id,
+          conv.guildId,
+          query,
+          25,
+          memberAccountId
+        )
         .then((rows) => {
           if (cancelled || !Array.isArray(rows)) return
           setLocalDiscordMembers(
@@ -5391,6 +5684,25 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
                         actions={messageActions}
                         onJumpToParent={jumpToMessage}
                         scopeKey={`${user()?.uid ?? ""}\u0000${accountScopedStateVersion()}\u0000${props.session.id}`}
+                        localDiscord={
+                          local() &&
+                          platform() === "discord" &&
+                          localSelection()?.conversation
+                            ? {
+                                accountId: resolveConversationAccountId(
+                                  "discord",
+                                  localSelection()!.conversation
+                                ),
+                                channelId: localSelection()!.conversation!.id,
+                                messageId: extractLocalMessageId(
+                                  "discord",
+                                  localSelection()!.conversation!.id,
+                                  item().message.messageId,
+                                  localSelection()!.conversation!.accountId
+                                ),
+                              }
+                            : undefined
+                        }
                       />
                     </>
                   )}
@@ -5445,7 +5757,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
             !props.privateMode && !composer().enabled ? "true" : undefined
           }
           onDragOver={(event) => {
-            if (!composer().enabled) return
+            if (!composer().enabled || !localSupportsAttachments()) return
             if (!event.dataTransfer?.types.includes("Files")) return
             // Without this the browser navigates away to the dropped file.
             event.preventDefault()
@@ -5709,12 +6021,20 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
                 {(file, index) => (
                   <li class="connector-attach-chip">
                     <ComposerFilePreview file={file} />
-                    <span class="connector-attach-name" title={file.name}>
+                    <span
+                      class="connector-attach-name"
+                      title={
+                        formatAttachmentSize(file.size)
+                          ? `${file.name} (${formatAttachmentSize(file.size)})`
+                          : file.name
+                      }
+                    >
                       {file.name}
                     </span>
                     <button
                       type="button"
                       class="connector-attach-remove"
+                      disabled={thread.isSending()}
                       onClick={() => removeFile(index())}
                       aria-label={t(msg("Remove {{name}}"), {
                         name: file.name,
@@ -5894,7 +6214,14 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
                     setMentionCaret(event.currentTarget.selectionStart ?? 0)
                   }
                   onPaste={(event) => {
-                    const pasted = [...(event.clipboardData?.files ?? [])]
+                    const directFiles = [...(event.clipboardData?.files ?? [])]
+                    const pasted =
+                      directFiles.length > 0
+                        ? directFiles
+                        : [...(event.clipboardData?.items ?? [])]
+                            .filter((item) => item.kind === "file")
+                            .map((item) => item.getAsFile())
+                            .filter((file): file is File => file !== null)
                     if (pasted.length === 0) return
                     // A screenshot paste carries both an image file and (on some
                     // platforms) a junk text/html fallback. Take the files and stop

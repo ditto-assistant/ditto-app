@@ -423,3 +423,210 @@ describe("Multi-account Discord session scoping and directory separation", () =>
     ).toEqual(["legacy-1"])
   })
 })
+
+describe("Discord attachments, stickers, embeds, and multi-account send checks", () => {
+  it("maps images, videos, audio, PDFs, generic files, proxyUrl fallbacks, stickers, and playable embed videos", () => {
+    const mapped = localConnectorMessage(
+      "discord",
+      "chan-media",
+      {
+        id: "m-media",
+        content: "",
+        timestamp: "2026-11-29T12:00:00Z",
+        nonce: "action-uuid-123",
+        attachments: [
+          {
+            id: "a1",
+            filename: "photo.webp",
+            contentType: "image/webp",
+            size: 12000,
+            width: 640,
+            height: 480,
+            url: "https://cdn.discordapp.com/attachments/chan-media/a1/photo.webp",
+          },
+          {
+            id: "a2",
+            filename: "clip.mp4",
+            proxyUrl:
+              "https://media.discordapp.net/attachments/chan-media/a2/clip.mp4",
+          },
+          {
+            id: "a3",
+            filename: "voice-message.ogg",
+            contentType: "audio/ogg; codecs=opus",
+            durationSecs: 9.4,
+            url: "https://cdn.discordapp.com/attachments/chan-media/a3/voice-message.ogg",
+          },
+          {
+            id: "a4",
+            filename: "spec.pdf",
+            size: 4096,
+            url: "https://cdn.discordapp.com/attachments/chan-media/a4/spec.pdf",
+          },
+          {
+            id: "a5",
+            filename: "archive.zip",
+            contentType: "application/zip",
+            size: 8192,
+            url: "https://cdn.discordapp.com/attachments/chan-media/a5/archive.zip",
+          },
+        ],
+        stickers: [
+          {
+            id: "st-1",
+            name: "Wave",
+            formatType: 1,
+            url: "https://cdn.discordapp.com/stickers/st-1.png",
+          },
+          {
+            id: "st-2",
+            name: "PartyLottie",
+            formatType: 3,
+          },
+        ],
+        embeds: [
+          {
+            type: "gifv",
+            title: "Reaction GIF",
+            videoUrl: "https://media.tenor.com/abc/clip.mp4",
+            thumbnailProxyUrl: "https://media.discordapp.net/thumb.png",
+          },
+          {
+            type: "video",
+            title: "YouTube Link",
+            videoUrl: "https://www.youtube.com/embed/dQw4w9WgXcQ",
+          },
+        ],
+      },
+      "acct-a"
+    )
+
+    expect(mapped.clientActionId).toBe("action-uuid-123")
+    expect(mapped.attachments).toEqual([
+      {
+        type: "image",
+        name: "photo.webp",
+        url: "https://cdn.discordapp.com/attachments/chan-media/a1/photo.webp",
+        sourceId: "a1",
+        contentType: "image/webp",
+        size: 12000,
+        width: 640,
+        height: 480,
+      },
+      {
+        type: "video",
+        name: "clip.mp4",
+        url: "https://media.discordapp.net/attachments/chan-media/a2/clip.mp4",
+        sourceId: "a2",
+        proxyUrl:
+          "https://media.discordapp.net/attachments/chan-media/a2/clip.mp4",
+      },
+      {
+        type: "audio",
+        name: "voice-message.ogg",
+        url: "https://cdn.discordapp.com/attachments/chan-media/a3/voice-message.ogg",
+        sourceId: "a3",
+        contentType: "audio/ogg; codecs=opus",
+        durationSecs: 9.4,
+      },
+      {
+        type: "file",
+        name: "spec.pdf",
+        url: "https://cdn.discordapp.com/attachments/chan-media/a4/spec.pdf",
+        sourceId: "a4",
+        size: 4096,
+      },
+      {
+        type: "file",
+        name: "archive.zip",
+        url: "https://cdn.discordapp.com/attachments/chan-media/a5/archive.zip",
+        sourceId: "a5",
+        contentType: "application/zip",
+        size: 8192,
+      },
+      {
+        type: "image",
+        name: "Wave",
+        url: "https://cdn.discordapp.com/stickers/st-1.png",
+        sourceId: "st-1",
+      },
+      {
+        type: "video",
+        name: "Reaction GIF",
+        url: "https://media.tenor.com/abc/clip.mp4",
+      },
+    ])
+    // Non-playable YouTube iframe embed is NOT turned into a broken <video> attachment.
+    expect(mapped.attachments.some((a) => a.url.includes("youtube.com"))).toBe(
+      false
+    )
+  })
+
+  it("renders a text fallback for Lottie-only stickers with no text", () => {
+    const mapped = localConnectorMessage("discord", "chan-1", {
+      id: "m-lottie",
+      content: "",
+      timestamp: "2026-11-29T12:00:00Z",
+      stickers: [{ id: "st-lottie", name: "Confetti", formatType: 3 }],
+    })
+    expect(mapped.text).toBe("[Sticker: Confetti]")
+  })
+
+  it("forwards contentType, rejects cross-account mismatch, and enforces Discord file limits", async () => {
+    const channelSend = vi.fn().mockResolvedValue({ id: "sent-2" })
+    const pdf = new File(["%PDF-1.4"], "plan.pdf", { type: "application/pdf" })
+    const selection = {
+      service: "discord" as const,
+      conversation: {
+        id: "chan-shared",
+        accountId: "acct-a",
+        title: "general",
+        kind: "channel",
+        guildId: "g-1",
+      },
+    }
+
+    // Mismatched localAccountId must fail closed before calling channelSend.
+    await expect(
+      sendLocalMessage({ channelSend }, selection, "", {
+        files: [pdf],
+        localAccountId: "acct-b",
+      })
+    ).rejects.toThrow(/does not match this conversation/i)
+    expect(channelSend).not.toHaveBeenCalled()
+
+    // Valid send passes accountId and exact contentType.
+    await sendLocalMessage({ channelSend }, selection, "", {
+      files: [pdf],
+      localAccountId: "acct-a",
+    })
+    expect(channelSend).toHaveBeenCalledTimes(1)
+    expect(channelSend.mock.calls[0][5]).toBe("acct-a")
+    expect(channelSend.mock.calls[0][6].attachments[0]).toMatchObject({
+      name: "plan.pdf",
+      contentType: "application/pdf",
+    })
+
+    // >10 attachments rejected before reading bytes or calling bridge.
+    const eleven = Array.from(
+      { length: 11 },
+      (_, i) => new File(["x"], `f${i}.txt`, { type: "text/plain" })
+    )
+    await expect(
+      sendLocalMessage({ channelSend }, selection, "", {
+        files: eleven,
+        localAccountId: "acct-a",
+      })
+    ).rejects.toThrow(/at most 10 attachments/i)
+
+    // >25 MB single file rejected.
+    const bigFile = new File(["x"], "huge.zip", { type: "application/zip" })
+    Object.defineProperty(bigFile, "size", { value: 25 * 1024 * 1024 + 1 })
+    await expect(
+      sendLocalMessage({ channelSend }, selection, "", {
+        files: [bigFile],
+        localAccountId: "acct-a",
+      })
+    ).rejects.toThrow(/25 MB/i)
+  })
+})

@@ -453,8 +453,12 @@ class LocalChannels {
       service === "discord" && Array.isArray(options?.attachmentPaths)
         ? options.attachmentPaths
         : [];
+    const attachments =
+      service === "discord" && Array.isArray(options?.attachments)
+        ? options.attachments
+        : [];
     const safeAccountId = validateAccountId(options?.accountId);
-    const hasAttachments = attachmentPaths.length > 0;
+    const hasAttachments = attachmentPaths.length > 0 || attachments.length > 0;
     const text = typeof content === "string" ? content : "";
     if ((!text.trim() && !hasAttachments) || text.length > 8000)
       throw new Error("Enter a message under 8,000 characters.");
@@ -498,9 +502,14 @@ class LocalChannels {
       ...(safeAccountId ? { accountId: safeAccountId } : {}),
       ...(service === "discord" && options?.guildId ? { guildId: options.guildId } : {}),
       ...(service === "discord" && options?.replyToId ? { replyToId: options.replyToId } : {}),
-      ...(hasAttachments ? { attachmentPaths } : {}),
+      ...(attachmentPaths.length > 0 ? { attachmentPaths } : {}),
+      ...(attachments.length > 0 ? { attachments } : {}),
     };
-    return this.sidecar(service).request("message.send", params, 90000);
+    return this.sidecar(service).request(
+      "message.send",
+      params,
+      hasAttachments ? 180000 : 90000,
+    );
   }
 
   discordSidecar(service) {
@@ -696,6 +705,20 @@ class LocalChannels {
       "emojis.list",
       Object.keys(params).length > 0 ? params : undefined,
       15000,
+    );
+  }
+
+  async refreshAttachments(service, urls, accountId = "", channelId = "", messageId = "") {
+    const safeAccountId = validateAccountId(accountId);
+    return this.discordSidecar(service).request(
+      "attachments.refresh",
+      {
+        urls,
+        ...(safeAccountId ? { accountId: safeAccountId } : {}),
+        ...(channelId ? { channelId } : {}),
+        ...(messageId ? { messageId } : {}),
+      },
+      30000,
     );
   }
 

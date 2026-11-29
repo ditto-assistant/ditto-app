@@ -51,6 +51,18 @@ function sanitizeFailureReason(reason) {
   const cleaned = reason.replace(/[\x00-\x1f\x7f]+/g, " ").trim();
   return cleaned ? cleaned.slice(0, 280) : "";
 }
+function inferSyncAttachmentType(contentType, filename) {
+  const major =
+    typeof contentType === "string"
+      ? contentType.split(";")[0].trim().toLowerCase().split("/")[0]
+      : "";
+  if (major === "image" || major === "audio" || major === "video") return major;
+  const ext = typeof filename === "string" ? path.extname(filename).toLowerCase() : "";
+  if ([".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".bmp"].includes(ext)) return "image";
+  if ([".mp4", ".mov", ".webm", ".m4v", ".ogv", ".mkv"].includes(ext)) return "video";
+  if ([".mp3", ".wav", ".ogg", ".oga", ".opus", ".m4a", ".flac", ".aac"].includes(ext)) return "audio";
+  return "file";
+}
 function normalizedMessage(conversation, message) {
   if (!message.id || !Number.isFinite(Date.parse(message.timestamp)))
     throw new Error("A local message has no stable identity or timestamp.");
@@ -61,11 +73,12 @@ function normalizedMessage(conversation, message) {
   if (rawAttachments.length > MAX_ATTACHMENTS)
     throw new Error("This conversation has a message with more attachments than cloud sync supports.");
   const attachments = rawAttachments.map((a) => ({
-    type: ["image", "audio", "video"].includes(a.contentType?.split("/")[0])
-      ? a.contentType.split("/")[0]
-      : "file",
+    type: inferSyncAttachmentType(a.contentType, a.filename),
     name: utf8Truncate(a.filename || "Attachment", MAX_ATTACHMENT_NAME_BYTES) || "Attachment",
-    url: a.url || "",
+    url: a.url || a.proxyUrl || "",
+    ...(typeof a.id === "string" && a.id
+      ? { sourceId: utf8Truncate(a.id, 256) }
+      : {}),
   }));
   if (attachments.some((a) => !isSafeHttpsUrl(a.url)))
     throw new Error("This conversation has an attachment that cannot yet sync securely.");
