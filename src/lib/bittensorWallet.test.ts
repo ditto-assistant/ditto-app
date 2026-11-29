@@ -387,4 +387,48 @@ describe("bittensorWallet", () => {
       code: "bittensor_wallet_connect_failed",
     })
   })
+
+  it("classifies plain-object rejections as rejected and mixed runtime+empty failures as connect_failed", async () => {
+    window.injectedWeb3 = {
+      taostats: {
+        enable: vi.fn(async () => {
+          throw { message: "User cancelled" }
+        }),
+        version: "1",
+      },
+    } as unknown as NonNullable<Window["injectedWeb3"]>
+    await expect(connectWalletSource("taostats")).rejects.toMatchObject({
+      kind: "rejected",
+      code: "bittensor_wallet_rejected",
+    })
+
+    resetWalletConnections()
+    window.injectedWeb3 = {
+      taostats: {
+        enable: vi.fn(async () => {
+          throw new Error(
+            "The message port closed before a response was received."
+          )
+        }),
+        version: "1",
+      },
+      talisman: extension([]),
+    } as unknown as NonNullable<Window["injectedWeb3"]>
+    await expect(connectWallets({ waitMs: 0 })).rejects.toMatchObject({
+      kind: "connect_failed",
+      code: "bittensor_wallet_connect_failed",
+    })
+  })
+
+  it("recognizes Crucible Wallet by friendly name and orders it near the top", () => {
+    install({
+      "polkadot-js": extension([{ address: ALICE }]),
+      "crucible-wallet": extension([{ address: BOB }]),
+    })
+    expect(walletDisplayName("crucible-wallet")).toBe("Crucible")
+    expect(listInjectedWallets().map((w) => w.source)).toEqual([
+      "crucible-wallet",
+      "polkadot-js",
+    ])
+  })
 })

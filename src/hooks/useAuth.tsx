@@ -54,6 +54,10 @@ import {
   sharedSessionSupported,
 } from "../lib/sharedSession"
 import {
+  consumeAuthPortalReturnPending,
+  isAuthPortalReturnPending,
+} from "../lib/authPortalRedirect"
+import {
   ACCOUNT_SESSIONS_STORAGE_KEY,
   ACTIVE_ACCOUNT_STORAGE_KEY,
 } from "../lib/authStorageKeys"
@@ -296,14 +300,19 @@ export const AuthProvider = (props: AuthProviderProps) => {
             setIsLoading(false)
           }
           if (firebaseUser) {
-            // Read the stored address before syncActiveAccountSession
-            // overwrites it, so a change is still detectable here.
-            const storedEmail =
-              listAccountSessions().find(
-                (account) => account.id === subscribedAccountID
-              )?.email ?? null
+            // Read the stored account before syncActiveAccountSession
+            // overwrites it, so an email change or first-time email addition
+            // on an existing wallet-only account is still detectable here.
+            const storedAccount = listAccountSessions().find(
+              (account) => account.id === subscribedAccountID
+            )
+            const storedEmail = storedAccount?.email ?? null
             syncActiveAccountSession(firebaseUser, subscribedAccountID)
-            if (storedEmail && firebaseUser.email !== storedEmail) {
+            if (
+              storedAccount &&
+              (!storedAccount.uid || storedAccount.uid === firebaseUser.uid) &&
+              (firebaseUser.email ?? "") !== (storedEmail ?? "")
+            ) {
               void reconcileChangedEmail(firebaseUser)
             }
             // A sign-in that just happened also becomes the active shared
@@ -427,28 +436,43 @@ export const AuthProvider = (props: AuthProviderProps) => {
         console.warn("[sharedSession] could not hydrate account", err)
       }
     }
-    // Only a browser that never chose a slot adopts a shared account. After
-    // Log out or Add account the active slot is a fresh empty one, and the
-    // user picks from the chooser instead of being signed in silently.
-    if (
-      firstHydratedID &&
-      getActiveAccountID() === DEFAULT_ACCOUNT_ID &&
+    // Only a browser that never chose a slot adopts a shared account — unless
+    // this tab explicitly returned from an auth.heyditto.ai portal sign-in to a
+    // non-login app destination. Returning to /login or /signup (e.g. pressing
+    // Back without signing in) clears the return marker so a stale account is
+    // never silently adopted.
+    const onAuthRoute =
+      typeof window !== "undefined" &&
+      (window.location.pathname === "/login" ||
+        window.location.pathname === "/signup")
+    const portalReturn = onAuthRoute
+      ? (consumeAuthPortalReturnPending(), false)
+      : isAuthPortalReturnPending()
+    const targetSessionID =
+      (portalReturn && shared.userID
+        ? listAccountSessions().find((entry) => entry.uid === shared.userID)?.id
+        : undefined) ?? firstHydratedID
+    const canAdopt = () =>
+      (portalReturn || getActiveAccountID() === DEFAULT_ACCOUNT_ID) &&
       !getActiveAuth().currentUser &&
       !user()
-    ) {
+    if (targetSessionID && canAdopt()) {
       await runAccountTransition(
         () => {
-          setActiveAccountSession(firstHydratedID)
+          consumeAuthPortalReturnPending()
+          setActiveAccountSession(targetSessionID)
           resetAccountScopedState()
         },
+        canAdopt,
         () =>
-          getActiveAccountID() === DEFAULT_ACCOUNT_ID &&
-          !getActiveAuth().currentUser &&
-          !user(),
-        () =>
-          getActiveAccountID() === DEFAULT_ACCOUNT_ID &&
+          (portalReturn || getActiveAccountID() === DEFAULT_ACCOUNT_ID) &&
           !getActiveAuth().currentUser
       )
+    } else if (
+      portalReturn &&
+      (getActiveAuth().currentUser || user() || !shared.userID)
+    ) {
+      consumeAuthPortalReturnPending()
     }
   }
 
@@ -801,7 +825,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
       setUser(current, { force: true })
       const storedEmail = account?.email ?? null
       syncActiveAccountSession(current, accountID)
-      if (storedEmail && current.email !== storedEmail) {
+      if (account && (current.email ?? "") !== (storedEmail ?? "")) {
         void reconcileChangedEmail(current)
       }
       return

@@ -23,6 +23,7 @@ import {
 } from "./conversationalOnboardingState"
 import { reportSetupWrite } from "./reportSetupWrite"
 import SetupConversation from "./SetupConversation"
+import SetupEmailStep, { useSetupEmailStep } from "./SetupEmailStep"
 import SetupNameStep, { useSetupNameStep } from "./SetupNameStep"
 import {
   initialSignupEmailChoices,
@@ -65,9 +66,12 @@ export default function ConversationalWelcome(props: {
   // them with a 400.
   const updateOnly = () =>
     reconsent() || terms.tos.status?.ever_accepted === true
+  const hasEmail = () => Boolean(user()?.email?.trim())
+  const showEmailChoices = () => !updateOnly() && hasEmail()
   const terms = useAcceptTerms({ updateOnly })
   const patch = usePatchOnboardingProfile()
   const fallbackNameStep = useSetupNameStep()
+  const fallbackEmailStep = useSetupEmailStep()
   const [newsletter, setNewsletter] = createSignal(false)
   const [openPanel, setOpenPanel] = createSignal<"terms" | "ai" | null>(null)
   const [failedSaves, setFailedSaves] = createSignal(0)
@@ -225,7 +229,7 @@ export default function ConversationalWelcome(props: {
                 {/* The setup-email notice the backend records as v4
                     (campaignmail.SignupNoticeVersion): changing this line
                     or the box below needs a new notice version there first. */}
-                <Show when={!updateOnly()}>
+                <Show when={showEmailChoices()}>
                   <li class="ditto-welcome__point">
                     <span class="ditto-welcome__point-icon" aria-hidden="true">
                       <BrandIcon name="mail" size={18} />
@@ -272,7 +276,7 @@ export default function ConversationalWelcome(props: {
                 </div>
               </Show>
 
-              <Show when={!updateOnly()}>
+              <Show when={showEmailChoices()}>
                 <label class="ditto-welcome__optin">
                   <input
                     type="checkbox"
@@ -335,6 +339,13 @@ export default function ConversationalWelcome(props: {
               </div>
               <SetupNameStep state={fallbackNameStep} />
               <Show when={!fallbackNameStep.holding()}>
+                <SetupEmailStep state={fallbackEmailStep} />
+              </Show>
+              <Show
+                when={
+                  !fallbackNameStep.holding() && !fallbackEmailStep.holding()
+                }
+              >
                 <div class="ditto-welcome__group">
                   <span
                     class="ditto-welcome__avatar"

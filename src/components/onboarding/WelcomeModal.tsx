@@ -97,6 +97,7 @@ export default function WelcomeModal(props: {
   // Same rule as the /onboarding Terms step.
   const updateOnly = () => terms.tos.status?.ever_accepted === true
   const terms = useAcceptTerms({ updateOnly })
+  const hasEmail = () => terms.hasEmail?.() ?? true
   const [agreed, setAgreed] = createSignal(false)
   const [emailChoices, setEmailChoices] = createSignal(
     initialSignupEmailChoices()
@@ -317,9 +318,10 @@ export default function WelcomeModal(props: {
                   <AIDataConsentDetails error={terms.saveError()} />
                 </div>
               </Disclosure>
-              {/* Shown once the Terms status says this is a first acceptance; an
-                  account re-accepting cannot record signup choices. */}
-              <Show when={terms.tos.status && !updateOnly()}>
+              {/* Shown once the Terms status says this is a first acceptance
+                  and the account has an email address; wallet-only and
+                  re-accepting accounts cannot record signup choices. */}
+              <Show when={terms.tos.status && !updateOnly() && hasEmail()}>
                 <Disclosure
                   id="welcome-email-choices"
                   label={<T>Emails from Ditto</T>}

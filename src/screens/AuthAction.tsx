@@ -229,7 +229,7 @@ const AuthAction = () => {
         case "verifyEmail":
           return <T>Verifying your email</T>
         case "verifyAndChangeEmail":
-          return <T>Updating your email</T>
+          return <T>Confirming your email</T>
         case "recoverEmail":
           return <T>Restoring your email</T>
         default:
@@ -246,7 +246,7 @@ const AuthAction = () => {
         case "verifyEmail":
           return <T>Email verified</T>
         case "verifyAndChangeEmail":
-          return <T>Email address updated</T>
+          return <T>Email address confirmed</T>
         case "recoverEmail":
           return <T>Email address restored</T>
         default:
@@ -280,7 +280,7 @@ const AuthAction = () => {
         case "verifyEmail":
           return <T>We confirmed your email. You can use it with Ditto now.</T>
         case "verifyAndChangeEmail":
-          return <T>Your Ditto account now uses your new email address.</T>
+          return <T>Your Ditto account now uses this email address.</T>
         case "recoverEmail":
           return accountEmail() ? (
             <T>

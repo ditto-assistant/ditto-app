@@ -50,10 +50,22 @@ export interface AuthConsentStep {
   replay: Array<[string, string]>
 }
 
+export type AuthLoginContext =
+  | { kind: "company_invite"; companyName: string }
+  | { kind: "mcp_link" }
+  | { kind: "cli_connect"; label: string }
+  | { kind: "template_docs_notion" }
+  | { kind: "signup" }
+  | { kind: "app_signin" }
+
 /** Everything serialized into HTML must be safe for the person viewing it. */
 export interface AuthPageData {
   path: string
   returnTo: string
+  /** Validated relative path on appURL to return to after app sign-in. */
+  appReturn?: string
+  /** Contextual sign-in copy derived from appReturn or /signup. */
+  loginContext?: AuthLoginContext
   csrfToken: string
   session: AuthSession | null
   error: AuthPublicError | null

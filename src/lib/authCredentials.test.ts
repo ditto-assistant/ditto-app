@@ -48,6 +48,38 @@ const mocks = vi.hoisted(() => {
       async (_auth: unknown, _token: string) => ({})
     ),
     remintActiveSession: vi.fn(async () => true),
+    listBittensorIdentities: vi.fn(
+      async (): Promise<
+        Array<{
+          id: string
+          address: string
+          publicKey: string
+          cryptoType: string
+          kind: string
+          createdAt: string
+        }>
+      > => []
+    ),
+    createBittensorChallenge: vi.fn(async () => ({
+      challengeId: "ch-1",
+      message: "sign-this",
+      expiresAt: "2026-12-01T00:00:00Z",
+    })),
+    verifyBittensorChallenge: vi.fn(async () => ({
+      userID: "uid-1",
+      customToken: "custom-tao-token",
+    })),
+    connectWallets: vi.fn(
+      async (): Promise<
+        Array<{
+          address: string
+          name: string
+          source: string
+          cryptoType: "sr25519" | "ed25519"
+        }>
+      > => []
+    ),
+    signWithWallet: vi.fn(async () => "0xsig"),
   }
 })
 
@@ -115,6 +147,18 @@ vi.mock("@/lib/authActionCodeSettings", () => ({
   withActionCodeSettingsFallback: (
     send: (settings?: unknown) => Promise<unknown>
   ) => send(ACTION_CODE_SETTINGS),
+}))
+
+vi.mock("@/api/bittensorAuth", () => ({
+  listBittensorIdentities: mocks.listBittensorIdentities,
+  createBittensorChallenge: mocks.createBittensorChallenge,
+  verifyBittensorChallenge: mocks.verifyBittensorChallenge,
+}))
+
+vi.mock("@/lib/bittensorWallet", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/bittensorWallet")>()),
+  connectWallets: mocks.connectWallets,
+  signWithWallet: mocks.signWithWallet,
 }))
 
 import {
@@ -294,6 +338,7 @@ describe("describeProviders", () => {
       hasPassword: true,
       federated: [],
       canSetPassword: false,
+      isCustomAuthOnly: false,
     })
   })
 
@@ -324,6 +369,7 @@ describe("describeProviders", () => {
       hasPassword: false,
       federated: [],
       canSetPassword: false,
+      isCustomAuthOnly: false,
     })
   })
 })
@@ -905,6 +951,93 @@ describe("credential lifecycle", () => {
     expect(mocks.reauthenticateWithCredential).toHaveBeenCalledOnce()
     expect(mocks.updatePassword).toHaveBeenCalledOnce()
   })
+
+  it("fails closed when listing Bittensor identities fails during wallet re-auth", async () => {
+    signIn({ email: null, providers: [] })
+    mocks.listBittensorIdentities.mockRejectedValueOnce(new Error("offline"))
+
+    const op = vi
+      .fn()
+      .mockRejectedValueOnce(codedError("auth/requires-recent-login"))
+    await expect(
+      withReauth(op, async () => ({ kind: "bittensor" }))
+    ).rejects.toThrow("offline")
+
+    expect(mocks.connectWallets).not.toHaveBeenCalled()
+    expect(mocks.createBittensorChallenge).not.toHaveBeenCalled()
+  })
+
+  it("refuses wallet re-auth when the account has no sign-in Bittensor identity", async () => {
+    signIn({ email: null, providers: [] })
+    mocks.listBittensorIdentities.mockResolvedValueOnce([
+      {
+        id: "dep-1",
+        address: "5DepositOnlyKey",
+        publicKey: "0x01",
+        cryptoType: "sr25519",
+        kind: "deposit-key",
+        createdAt: "2026-11-29T00:00:00Z",
+      },
+    ])
+
+    const op = vi
+      .fn()
+      .mockRejectedValueOnce(codedError("auth/requires-recent-login"))
+    await expect(
+      withReauth(op, async () => ({ kind: "bittensor" }))
+    ).rejects.toMatchObject({ code: "auth/user-mismatch" })
+
+    expect(mocks.connectWallets).not.toHaveBeenCalled()
+    expect(mocks.createBittensorChallenge).not.toHaveBeenCalled()
+  })
+
+  it("re-authenticates only with a wallet matching a linked sign-in identity", async () => {
+    const ownedKey = "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY"
+    const unrelatedKey = "5FHneW46xGXgs5mUiveU4sbTyGBzmstUspZC92UhjJM694ty"
+    signIn({ email: null, providers: [] })
+    mocks.listBittensorIdentities.mockResolvedValueOnce([
+      {
+        id: "id-1",
+        address: ownedKey,
+        publicKey: "0x02",
+        cryptoType: "sr25519",
+        kind: "sign-in",
+        createdAt: "2026-11-29T00:00:00Z",
+      },
+    ])
+    mocks.connectWallets.mockResolvedValueOnce([
+      {
+        address: unrelatedKey,
+        name: "Other",
+        source: "crucible-wallet",
+        cryptoType: "sr25519",
+      },
+      {
+        address: ownedKey,
+        name: "Main",
+        source: "crucible-wallet",
+        cryptoType: "sr25519",
+      },
+    ])
+
+    const op = vi
+      .fn()
+      .mockRejectedValueOnce(codedError("auth/requires-recent-login"))
+      .mockResolvedValueOnce("ok")
+
+    const result = await withReauth(op, async () => ({ kind: "bittensor" }))
+
+    expect(result).toBe("ok")
+    expect(mocks.createBittensorChallenge).toHaveBeenCalledWith({
+      address: ownedKey,
+      cryptoType: "sr25519",
+      purpose: "sign-in",
+    })
+    expect(mocks.signInWithCustomToken).toHaveBeenCalledWith(
+      expect.anything(),
+      "custom-tao-token"
+    )
+  })
 })
 
 describe("mapCredentialError", () => {
@@ -917,7 +1050,7 @@ describe("mapCredentialError", () => {
     ["auth/weak-password", "Please use at least 6 characters."],
     [
       "auth/provider-already-linked",
-      "This account already has a password. Use Change password instead.",
+      "This sign-in method is already linked to your account.",
     ],
     [
       "auth/credential-already-in-use",
