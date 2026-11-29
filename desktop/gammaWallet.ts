@@ -81,6 +81,8 @@ export type GammaWalletErrorCode =
   | "cancelled"
   /** Ditto's services document could not be read or is not valid. */
   | "offline"
+  /** The pricing document gave no valid default model to send. */
+  | "unpriced"
   | "failed"
 
 export class GammaWalletError extends Error {
@@ -322,17 +324,31 @@ type Sr25519 = {
  * Desktop's own payment key is ed25519 and needs only node:crypto.
  */
 let sr25519Loader: Promise<Sr25519> | undefined
-export function loadSr25519(): Promise<Sr25519> {
-  sr25519Loader ??= import("@polkadot/util-crypto").then(async (crypto) => {
-    await crypto.cryptoWaitReady()
-    return {
-      sign: (message, publicKey, secretKey) =>
-        crypto.sr25519Sign(message, { publicKey, secretKey }),
-      verify: (message, signature, publicKey) =>
-        crypto.sr25519Verify(message, signature, publicKey),
-      pairFromSeed: (seed) => crypto.sr25519PairFromSeed(seed),
-    }
-  })
+/** Tests: forget the cached loader so a load can be observed again. */
+export function resetSr25519Loader(): void {
+  sr25519Loader = undefined
+}
+
+export function loadSr25519(
+  importCrypto: () => Promise<typeof import("@polkadot/util-crypto")> = () =>
+    import("@polkadot/util-crypto")
+): Promise<Sr25519> {
+  sr25519Loader ??= importCrypto()
+    .then(async (crypto): Promise<Sr25519> => {
+      await crypto.cryptoWaitReady()
+      return {
+        sign: (message, publicKey, secretKey) =>
+          crypto.sr25519Sign(message, { publicKey, secretKey }),
+        verify: (message, signature, publicKey) =>
+          crypto.sr25519Verify(message, signature, publicKey),
+        pairFromSeed: (seed) => crypto.sr25519PairFromSeed(seed),
+      }
+    })
+    .catch((error: unknown): never => {
+      // A failed load is not remembered, so a later attempt can retry.
+      sr25519Loader = undefined
+      throw error
+    })
   return sr25519Loader
 }
 
@@ -809,9 +825,12 @@ export class GammaClient {
   /** The OpenAI-compatible base (`…/v1`) and default model, for local chat. */
   async chatTarget(): Promise<{ baseUrl: string; model: string }> {
     const services = await this.discover()
+    // No priced default model means discovery is incomplete: refuse here
+    // rather than send a request with no model.
+    if (!services.defaultModel) throw new GammaWalletError("unpriced")
     return {
       baseUrl: `${services.inferenceBase}/v1`,
-      model: services.defaultModel ?? "",
+      model: services.defaultModel,
     }
   }
 }

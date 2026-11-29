@@ -88,6 +88,9 @@ describe("balances", () => {
     expect(formatGammaUsd("0")).toBe("$0.00")
     expect(formatGammaUsd("1.5")).toBe("$1.50")
     expect(formatGammaUsd("0.001250")).toBe("$0.00125")
+    // An overdrawn balance puts the sign before the currency symbol.
+    expect(formatGammaUsd("-1.23")).toBe("-$1.23")
+    expect(formatGammaUsd("-0.5")).toBe("-$0.50")
   })
 })
 

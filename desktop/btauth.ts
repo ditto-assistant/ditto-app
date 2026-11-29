@@ -103,6 +103,11 @@ export async function btauthHeaders(
   signer: BtauthSigner,
   input: SignRequestInput
 ): Promise<Record<string, string>> {
+  // Ditto always names its publisher hotkey, and the header must carry the
+  // exact receiver the payload signs, so an unbound request ("" or "-") is
+  // refused rather than signed as "-" under a header that disagrees.
+  if (!isSs58Address(input.receiver))
+    throw new Error("btauth: the receiver must be an SS58 hotkey")
   const nonce = input.nonce ?? freshNonce()
   const payload = btauthPayload({
     scheme: signer.scheme,

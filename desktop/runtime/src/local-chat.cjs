@@ -352,6 +352,8 @@ function gammaWalletFailure(error) {
     offline:
       "Could not reach Ditto's gamma service document. Check your connection and retry.",
     refused: "That Ditto Router request is not allowed.",
+    unpriced:
+      "Ditto's gamma price list did not name a model to use. Retry in a moment or switch engines.",
   }
   return new Error(
     messages[error.code] || "The payment hotkey could not sign this request."

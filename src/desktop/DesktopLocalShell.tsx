@@ -274,14 +274,20 @@ export default function DesktopLocalShell() {
       if (isGammaFunded(balance.value)) setGammaNeedsFunding(false)
       else setGammaNeedsFunding(true)
     } else {
+      // A failed read must not leave an old amount on screen as current.
+      setGammaBalance(null)
       setGammaBalanceError(true)
     }
   }
 
-  /** Picking the gamma engine creates the dedicated payment hotkey once. */
-  const ensureGammaKey = async () => {
+  /**
+   * Picking the gamma engine creates the dedicated payment hotkey once.
+   * Answers whether a key now exists; a failure has already been shown.
+   */
+  const ensureGammaKey = async (): Promise<boolean> => {
     const wallet = gammaWallet()
-    if (!wallet || gammaStatus()?.hasKey) return
+    if (!wallet) return false
+    if (gammaStatus()?.hasKey) return true
     const created = await wallet.address().catch(() => null)
     if (!created?.ok) {
       toast.error(
@@ -293,9 +299,10 @@ export default function DesktopLocalShell() {
             )
           : t(msg("Could not create a payment hotkey. Try again."))
       )
-      return
+      return false
     }
     await refreshGamma()
+    return true
   }
 
   const handleImportBtcli = async () => {
@@ -591,8 +598,16 @@ export default function DesktopLocalShell() {
     }
 
     try {
-      if (engine.id === GAMMA_ENGINE_ID && !gammaStatus()?.hasKey) {
-        await ensureGammaKey()
+      if (engine.id === GAMMA_ENGINE_ID && !(await ensureGammaKey())) {
+        // No payment hotkey, so the runtime would refuse the turn: stop here
+        // instead of sending a request that cannot succeed.
+        if (sendSeq === activeSendSeq) {
+          activeSendRunId = null
+          setSendingSessionId(null)
+          rollbackOptimistic()
+          setIsSending(false)
+        }
+        return
       }
       let trialSession:
         | { baseUrl: string; apiKey: string; model: string }

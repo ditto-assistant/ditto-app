@@ -303,3 +303,23 @@ describe("ss58Decode", () => {
     expect(isSs58Address(42)).toBe(false)
   })
 })
+
+// After "nonce": a real-time signature here would move the nonce floor.
+describe("receiver", () => {
+  it("refuses to sign without a real receiver instead of a header that disagrees with the payload", async () => {
+    for (const receiver of ["", "-", "not-an-address"])
+      await expect(
+        btauthHeaders(edSigner(), {
+          method: "GET",
+          url: "https://router.heyditto.ai/v1/models",
+          receiver,
+        })
+      ).rejects.toThrow(/receiver/)
+    const headers = await btauthHeaders(edSigner(), {
+      method: "GET",
+      url: "https://router.heyditto.ai/v1/models",
+      receiver: BOB,
+    })
+    expect(headers["X-Bittensor-Receiver"]).toBe(BOB)
+  })
+})

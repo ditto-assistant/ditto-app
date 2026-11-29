@@ -162,7 +162,7 @@ test("LocalChatController gamma engine signs through main, threads the Router se
     gammaTransport: {
       chatTarget: async () => ({
         baseUrl: "https://router.heyditto.ai/v1",
-        model: "",
+        model: "ditto-auto",
       }),
       signedFetch: async (url, init) => {
         calls.push({ url, init })
@@ -193,7 +193,7 @@ test("LocalChatController gamma engine signs through main, threads the Router se
     )
     assert.equal("Authorization" in calls[0].init.headers, false)
     const body = JSON.parse(calls[0].init.body)
-    assert.equal("model" in body, false)
+    assert.equal(body.model, "ditto-auto")
     assert.equal(body.stream, true)
     assert.doesNotMatch(JSON.stringify(body), /local secret memory/)
     assert.deepEqual(recalled, [])

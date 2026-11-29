@@ -44,12 +44,13 @@ export const isGammaFunded = (
   balance: DittoDesktopGammaBalance | null | undefined
 ) => isPositiveUsd(balance?.remaining_usd)
 
-/** "$3.75"; balances are decimal strings and stay strings. */
+/** "$3.75" or "-$1.23"; balances are decimal strings and stay strings. */
 export function formatGammaUsd(value: string): string {
-  const [whole, fraction = ""] = value.split(".")
+  const negative = value.startsWith("-")
+  const [whole, fraction = ""] = (negative ? value.slice(1) : value).split(".")
   const cents = (fraction + "00").slice(0, 2)
   const rest = fraction.slice(2).replace(/0+$/, "")
-  return `$${whole}.${cents}${rest}`
+  return `${negative ? "-" : ""}$${whole}.${cents}${rest}`
 }
 
 /**

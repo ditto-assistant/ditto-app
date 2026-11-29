@@ -70,7 +70,9 @@ const {
   GammaWalletError,
   isAllowedGammaRequest,
   isTrustedDittoUrl,
+  loadSr25519,
   parseBtcliHotkey,
+  resetSr25519Loader,
   parseGammaBalance,
   parseGammaServices,
   registerGammaWallet,
@@ -609,6 +611,55 @@ describe("GammaClient", () => {
         "x"
       )
     ).toThrow()
+  })
+})
+
+describe("review fixes", () => {
+  it("does not keep a failed sr25519 load, so a later attempt retries", async () => {
+    resetSr25519Loader()
+    const failing = vi.fn(async () => {
+      throw new Error("wasm init failed")
+    })
+    await expect(loadSr25519(failing as never)).rejects.toThrow(
+      "wasm init failed"
+    )
+    const real = vi.fn(() => import("@polkadot/util-crypto"))
+    const sr = await loadSr25519(real)
+    expect(real).toHaveBeenCalledOnce()
+    const message = new Uint8Array([7, 7, 7])
+    expect(
+      sr.verify(
+        message,
+        sr.sign(message, devSr.publicKey, devSr.secretKey),
+        devSr.publicKey
+      )
+    ).toBe(true)
+    // A good load is cached: no third import.
+    await loadSr25519(real)
+    expect(real).toHaveBeenCalledOnce()
+  })
+
+  it("refuses gamma chat when pricing gives no usable default model", async () => {
+    const root = mkdtempSync(join(tmpdir(), "ditto-gamma-unpriced-"))
+    try {
+      for (const pricing of [
+        () => new Response("down", { status: 503 }),
+        () => Response.json({ default_model: "" }),
+        () => Response.json({ default_model: "bad model; rm" }),
+      ]) {
+        const { fetch } = fakeFetch({ [PRICING_URL]: pricing })
+        const gamma = new GammaClient({
+          key: new GammaPaymentKey(root, fakeCipher(), "darwin"),
+          apiBase: API,
+          fetchImpl: fetch,
+        })
+        await expect(gamma.chatTarget()).rejects.toMatchObject({
+          code: "unpriced",
+        })
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 })
 
