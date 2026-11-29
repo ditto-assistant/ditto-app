@@ -2019,15 +2019,6 @@ html[data-interface-input="keyboard"]
   }
 }
 
-@media (max-width: 1023px) {
-  html .studio-shell.product-shell .mobile-command-region {
-    background: var(--app-header-surface);
-    border: 1px solid var(--app-bar-border);
-    border-bottom: 0;
-    box-shadow: none;
-  }
-}
-
 /* ---------------------------------------------------------------------------
    Desktop: one pane in the sidebar track, no icon rail (DITTO-1753). The
    top-bar sidebar button folds the whole pane; tools live in its launcher. */

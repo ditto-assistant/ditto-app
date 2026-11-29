@@ -4550,4 +4550,44 @@ describe("live session lifecycle", () => {
     expect(live().isActive()).toBe(false)
     expect(mocks.liveAudioSession.stop).toHaveBeenCalled()
   })
+
+  it("advertises delegated_task capability on WS connect and logs deduplicated warnings for unknown frames", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      const live = renderLiveModeProvider()
+      await live().startLiveMode()
+      const socket = openSession()
+
+      const parsedUrl = new URL(socket.url)
+      expect(parsedUrl.searchParams.get("client_caps")).toBe("delegated_task")
+
+      const unknownEvent = {
+        data: JSON.stringify({
+          type: "future_rollout_frame",
+          secretText: "should-not-be-logged",
+        }),
+      } as MessageEvent
+      socket.onmessage?.(unknownEvent)
+      socket.onmessage?.(unknownEvent)
+      flush()
+
+      const unknownWarnings = warnSpy.mock.calls.filter(
+        (call) =>
+          typeof call[0] === "string" &&
+          call[0].includes("Ignored unknown server frame type")
+      )
+      expect(unknownWarnings).toHaveLength(1)
+      expect(unknownWarnings[0]?.[1]).toMatchObject({
+        type: "future_rollout_frame",
+      })
+      expect(JSON.stringify(unknownWarnings[0])).not.toContain(
+        "should-not-be-logged"
+      )
+
+      live().stopLiveMode()
+      flush()
+    } finally {
+      warnSpy.mockRestore()
+    }
+  })
 })

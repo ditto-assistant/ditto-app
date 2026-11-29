@@ -2833,11 +2833,11 @@ const LoginForm = (props: LoginFormProps) => {
                   <Show when={isCreatingAccount()}>
                     <Collapsible open={!emailSignupMode()}>
                       <div class="flex flex-col gap-2 sm:gap-3">
-                        <SocialProviderList />
                         <BittensorSignInButton
                           disabled={isAuthBusy()}
                           onSession={handleBittensorSession}
                         />
+                        <SocialProviderList />
                         <Button
                           variant="outline"
                           class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
@@ -3080,11 +3080,11 @@ const LoginForm = (props: LoginFormProps) => {
                 </div>
               </div>
               <div class="flex flex-col gap-2 sm:gap-3">
-                <SocialProviderList />
                 <BittensorSignInButton
                   disabled={isAuthBusy()}
                   onSession={handleBittensorSession}
                 />
+                <SocialProviderList />
               </div>
             </Show>
 

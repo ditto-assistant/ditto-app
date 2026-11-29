@@ -1,7 +1,8 @@
 /**
- * Polkadot-compatible browser wallets for Sign in with Bittensor (DITTO-2803):
- * Polkadot.js, Talisman, SubWallet, and any other extension that injects
- * itself into `window.injectedWeb3` (Taostats' wallet, when it does).
+ * Substrate / Bittensor browser wallets for Sign in with TAO (DITTO-2803):
+ * Taostats, Talisman, SubWallet, Polkadot.js, Nova, Fearless, Enkrypt,
+ * PolkaGate, and any other Substrate wallet extension that injects itself into
+ * `window.injectedWeb3`.
  *
  * This speaks the injected-web3 interface directly rather than loading
  * `@polkadot/extension-dapp`. Sign-in needs two calls, `enable(origin)` and
@@ -15,11 +16,18 @@
 
 export type WalletCryptoType = "sr25519" | "ed25519"
 
+export type InjectedWalletInfo = {
+  /** The `window.injectedWeb3` key, e.g. "taostats", "talisman", "subwallet-js". */
+  source: string
+  /** Friendly display name shown in the UI. */
+  name: string
+}
+
 export type WalletAccount = {
   address: string
   /** The name the person gave the account in their wallet. */
   name: string
-  /** The injectedWeb3 key of the extension holding it, e.g. "talisman". */
+  /** The injectedWeb3 key of the extension holding it, e.g. "taostats". */
   source: string
   cryptoType: WalletCryptoType
 }
@@ -84,6 +92,8 @@ export type WalletErrorKind =
   | "no_accounts"
   /** The person declined the connection or the signature. */
   | "rejected"
+  /** The extension threw an unexpected runtime error while connecting. */
+  | "connect_failed"
   /** The extension cannot sign raw messages. */
   | "unsupported"
   /** The extension returned something that is not a signature. */
@@ -113,6 +123,113 @@ function injectedWeb3(): Record<string, InjectedExtension> {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
+const KNOWN_WALLET_NAMES: Record<string, string> = {
+  taostats: "Taostats",
+  "bittensor-wallet": "Bittensor Wallet",
+  bittensor: "Bittensor Wallet",
+  talisman: "Talisman",
+  "subwallet-js": "SubWallet",
+  subwallet: "SubWallet",
+  "polkadot-js": "Polkadot.js",
+  nova: "Nova Wallet",
+  "fearless-wallet": "Fearless Wallet",
+  enkrypt: "Enkrypt",
+  polkagate: "PolkaGate",
+}
+
+const KNOWN_WALLET_ORDER = [
+  "taostats",
+  "bittensor-wallet",
+  "bittensor",
+  "talisman",
+  "subwallet-js",
+  "subwallet",
+  "polkadot-js",
+  "nova",
+  "fearless-wallet",
+  "enkrypt",
+  "polkagate",
+]
+
+/** Friendly label for an `injectedWeb3` extension key. */
+export function walletDisplayName(source: string): string {
+  const lower = source.toLowerCase()
+  if (Object.hasOwn(KNOWN_WALLET_NAMES, lower)) {
+    return KNOWN_WALLET_NAMES[lower]!
+  }
+  if (lower.startsWith("taostats")) return "Taostats"
+  return source
+    .replace(/[-_]+/g, " ")
+    .replace(/\b\w/g, (ch) => ch.toUpperCase())
+}
+
+function walletSortRank(source: string): number {
+  const lower = source.toLowerCase()
+  if (lower.startsWith("taostats")) return 0
+  const idx = KNOWN_WALLET_ORDER.indexOf(lower)
+  return idx >= 0 ? idx : KNOWN_WALLET_ORDER.length
+}
+
+/**
+ * Passively lists Substrate wallet extensions currently injected into
+ * `window.injectedWeb3`. Never calls `enable()`, so no wallet popup opens.
+ */
+export function listInjectedWallets(): InjectedWalletInfo[] {
+  const registry = injectedWeb3()
+  const sources = Object.keys(registry).filter(
+    (key) => typeof registry[key]?.enable === "function"
+  )
+  sources.sort((a, b) => walletSortRank(a) - walletSortRank(b))
+  return sources.map((source) => ({
+    source,
+    name: walletDisplayName(source),
+  }))
+}
+
+const DEFAULT_DETECTION_DELAYS_MS = [100, 300, 700, 1500, 2500]
+const DEFAULT_POLL_INTERVAL_MS = 1000
+
+/**
+ * Passively watches `window.injectedWeb3` for Substrate wallet extensions,
+ * catching extensions that inject asynchronously after initial script load.
+ * Never calls `enable()`. Returns a cleanup function.
+ */
+export function watchInjectedWallets(
+  onChange: (wallets: InjectedWalletInfo[]) => void,
+  options: {
+    delaysMs?: number[]
+    pollIntervalMs?: number
+    emitInitial?: boolean
+  } = {}
+): () => void {
+  const keyOf = (wallets: InjectedWalletInfo[]) =>
+    wallets.map((w) => w.source).join("\0")
+  let hasEmitted = false
+  let lastKey =
+    options.emitInitial === false ? keyOf(listInjectedWallets()) : ""
+  const emit = () => {
+    const wallets = listInjectedWallets()
+    const key = keyOf(wallets)
+    if ((hasEmitted || options.emitInitial === false) && key === lastKey) return
+    hasEmitted = true
+    lastKey = key
+    onChange(wallets)
+  }
+  if (options.emitInitial !== false) emit()
+  if (typeof window === "undefined") return () => {}
+
+  const delays = options.delaysMs ?? DEFAULT_DETECTION_DELAYS_MS
+  const pollMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS
+  const timers = delays.map((delay) => setTimeout(emit, delay))
+  const lateTimer = pollMs > 0 ? window.setInterval(emit, pollMs) : undefined
+  window.addEventListener("load", emit, { once: true })
+  return () => {
+    for (const timer of timers) clearTimeout(timer)
+    if (lateTimer !== undefined) window.clearInterval(lateTimer)
+    window.removeEventListener("load", emit)
+  }
+}
+
 /**
  * Extensions inject their entry when the page loads, a moment after our
  * script can run, so look for a short while before deciding there are none.
@@ -120,9 +237,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 export async function injectedWalletSources(waitMs = 1200): Promise<string[]> {
   const deadline = Date.now() + waitMs
   for (;;) {
-    const sources = Object.keys(injectedWeb3()).filter(
-      (key) => typeof injectedWeb3()[key]?.enable === "function"
-    )
+    const sources = listInjectedWallets().map((wallet) => wallet.source)
     if (sources.length > 0 || Date.now() >= deadline) return sources
     await sleep(100)
   }
@@ -146,40 +261,98 @@ async function enable(source: string): Promise<Injected> {
   return injected
 }
 
+async function accountsFromSource(source: string): Promise<WalletAccount[]> {
+  const injected = await enable(source)
+  const accounts = await injected.accounts.get()
+  return accounts.flatMap((account): WalletAccount[] => {
+    const cryptoType = cryptoTypeOf(account)
+    if (!cryptoType || typeof account.address !== "string") return []
+    return [
+      {
+        address: account.address,
+        name: account.name?.trim() || shortAddress(account.address),
+        source,
+        cryptoType,
+      },
+    ]
+  })
+}
+
+function isUserRejection(error: unknown): boolean {
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof error === "string"
+        ? error
+        : ""
+  if (/message port|port closed|receiving end does not exist/i.test(message)) {
+    return false
+  }
+  return /reject|cancel|declin|denied|not allow|unauthoriz|(?:popup|window|dialog)\s+closed/i.test(
+    message
+  )
+}
+
 /**
- * Asks every installed wallet to connect and lists the accounts that can be
- * Bittensor coldkeys. A wallet the person declines is skipped; only when all
- * of them decline is that the answer.
+ * Connects one specific wallet extension (e.g. "taostats") and returns its
+ * sr25519/ed25519 accounts without prompting any other installed extension.
+ */
+export async function connectWalletSource(
+  source: string
+): Promise<WalletAccount[]> {
+  if (typeof injectedWeb3()[source]?.enable !== "function") {
+    throw new WalletError(
+      listInjectedWallets().length > 0 ? "connect_failed" : "no_extension"
+    )
+  }
+  let accounts: WalletAccount[]
+  try {
+    accounts = await accountsFromSource(source)
+  } catch (caught) {
+    if (caught instanceof WalletError) throw caught
+    throw new WalletError(
+      isUserRejection(caught) ? "rejected" : "connect_failed"
+    )
+  }
+  if (accounts.length > 0) return dedupeAccounts(accounts)
+  throw new WalletError("no_accounts")
+}
+
+/**
+ * Asks installed wallets to connect and lists the accounts that can be
+ * Bittensor coldkeys. Pass `sources` to connect only chosen wallets. A wallet
+ * the person declines is skipped; only when all of them decline is that the
+ * answer.
  */
 export async function connectWallets(
-  options: { waitMs?: number } = {}
+  options: { waitMs?: number; sources?: string[] } = {}
 ): Promise<WalletAccount[]> {
-  const sources = await injectedWalletSources(options.waitMs)
-  if (sources.length === 0) throw new WalletError("no_extension")
+  const requested = Boolean(options.sources && options.sources.length > 0)
+  const sources = requested
+    ? options.sources!.filter(
+        (source) => typeof injectedWeb3()[source]?.enable === "function"
+      )
+    : await injectedWalletSources(options.waitMs)
+  if (sources.length === 0) {
+    throw new WalletError(
+      requested && listInjectedWallets().length > 0
+        ? "connect_failed"
+        : "no_extension"
+    )
+  }
   const results = await Promise.allSettled(
-    sources.map(async (source) => {
-      const injected = await enable(source)
-      const accounts = await injected.accounts.get()
-      return accounts.flatMap((account): WalletAccount[] => {
-        const cryptoType = cryptoTypeOf(account)
-        if (!cryptoType || typeof account.address !== "string") return []
-        return [
-          {
-            address: account.address,
-            name: account.name?.trim() || shortAddress(account.address),
-            source,
-            cryptoType,
-          },
-        ]
-      })
-    })
+    sources.map((source) => accountsFromSource(source))
   )
   const accounts = results.flatMap((r) =>
     r.status === "fulfilled" ? r.value : []
   )
   if (accounts.length > 0) return dedupeAccounts(accounts)
   if (results.every((r) => r.status === "rejected")) {
-    throw new WalletError("rejected")
+    throw new WalletError(
+      results.every((r) => isUserRejection(r.reason))
+        ? "rejected"
+        : "connect_failed"
+    )
   }
   throw new WalletError("no_accounts")
 }

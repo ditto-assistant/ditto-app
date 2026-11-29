@@ -71,6 +71,13 @@ const ERROR_CODE_LABELS: Record<string, string> = {
   TIMEOUT: msg("Timed out"),
   DISPATCH_FAILED: msg("Never started"),
   RUNNER_START_FAILED: msg("Didn't start in time"),
+  MODEL_ERROR: msg("Model error"),
+  INFERENCE_LEASE_DECLINED: msg("Model session declined"),
+  TERMINATED: msg("Interrupted"),
+  HARNESS_KEY_MISSING: msg("Missing API key"),
+  HARNESS_EXIT_1: msg("Agent exited with an error"),
+  ACCESS_REVOKED: msg("Access revoked"),
+  SPACE_ARCHIVED: msg("Space archived"),
 }
 
 // Live countdown of the agent's remaining run time. The wall-clock timeout keeps

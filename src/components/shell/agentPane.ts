@@ -256,14 +256,25 @@ export function useAgentPaneDirectory() {
     agents().filter((agent) => agent.kind !== "main")
   )
   const clients = createMemo(() => listed().filter(isCodingClient))
-  const apps = createMemo(() =>
-    (threads.sidebarCounts?.()?.providers ?? [])
+  const apps = createMemo(() => {
+    const rows = (threads.sidebarCounts?.()?.providers ?? [])
       .map((row) => ({
         ...row,
         provider: normalizeChatSidebarProvider(row.provider),
       }))
       .filter((row) => MESSAGING_APPS.has(row.provider) && row.total > 0)
-  )
+    // On Ditto Desktop, Discord combines local user accounts and the cloud
+    // Ditto Bot under one unified Discord entry instead of a separate
+    // "Discord on this Mac" tile.
+    if (
+      typeof window !== "undefined" &&
+      window.dittoDesktop?.channels &&
+      !rows.some((row) => row.provider === "discord")
+    ) {
+      return [...rows, { provider: "discord", total: 0, pinned: 0, unread: 0 }]
+    }
+    return rows
+  })
   const unreadApps = createMemo(() =>
     apps().reduce((total, app) => total + (app.unread ?? 0), 0)
   )

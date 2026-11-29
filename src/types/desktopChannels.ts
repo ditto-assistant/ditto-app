@@ -218,5 +218,9 @@ export interface DesktopSyncBridge {
   ): Promise<void>
   chatSyncAck(uid: string, key: string, receipt: ReceiptValue): Promise<void>
   chatSyncPaused(uid: string, key: string): Promise<void>
-  chatSyncFailed(uid: string, key: string): Promise<void>
+  chatSyncFailed(
+    uid: string,
+    key: string,
+    detail?: { reason?: string; code?: string; status?: number }
+  ): Promise<void>
 }
