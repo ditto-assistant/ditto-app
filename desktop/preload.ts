@@ -171,6 +171,10 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
       key: string,
       detail?: { reason?: string; code?: string; status?: number }
     ) => syncCall("failed", uid, key, detail),
+    channelRelayLink: (uid: string, token: string, apiBase: string) =>
+      relayCall("link", uid, token, apiBase),
+    channelRelayUnlink: () => relayCall("unlink"),
+    channelRelayStatus: () => relayCall("status"),
     onChannelEvent(callback: (event: unknown) => void) {
       const listener = (_event: IpcRendererEvent, value: unknown) =>
         callback(value)
@@ -283,6 +287,11 @@ async function channelCall(method: string, ...args: unknown[]) {
 async function syncCall(method: string, ...args: unknown[]) {
   return unwrapChannel(
     await ipcRenderer.invoke("desktop:chat-sync", method, ...args)
+  )
+}
+async function relayCall(method: string, ...args: unknown[]) {
+  return unwrapChannel(
+    await ipcRenderer.invoke("desktop:channel-relay", method, ...args)
   )
 }
 function unwrapChannel(

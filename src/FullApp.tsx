@@ -85,6 +85,9 @@ const DesktopMusicController = lazy(
 const DesktopEgressController = lazy(
   () => import("@/desktop/DesktopEgressController")
 )
+const DesktopChannelRelayController = lazy(
+  () => import("@/desktop/DesktopChannelRelayController")
+)
 
 const Login = lazy(() => import("@/components/Login"))
 const AuthAction = lazy(() => import("@/screens/AuthAction"))
@@ -786,6 +789,16 @@ const FullApp = () => {
                               >
                                 <Loading fallback={null}>
                                   <DesktopEgressController />
+                                </Loading>
+                              </Show>
+                              <Show
+                                when={
+                                  window.dittoDesktop?.channels
+                                    ?.channelRelayLink
+                                }
+                              >
+                                <Loading fallback={null}>
+                                  <DesktopChannelRelayController />
                                 </Loading>
                               </Show>
                               <NativeNotificationsController />

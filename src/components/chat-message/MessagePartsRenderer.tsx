@@ -292,6 +292,31 @@ const TOOL_META: Record<
     activeLabel: msg("Searching Discord messages..."),
     doneLabel: msg("Searched Discord messages"),
   },
+  discord_search_chats: {
+    icon: Hash,
+    activeLabel: msg("Searching Discord chats..."),
+    doneLabel: msg("Searched Discord chats"),
+  },
+  discord_resolve_user: {
+    icon: Hash,
+    activeLabel: msg("Finding Discord person..."),
+    doneLabel: msg("Found Discord person"),
+  },
+  discord_send_message: {
+    icon: Hash,
+    activeLabel: msg("Sending Discord message..."),
+    doneLabel: msg("Sent Discord message"),
+  },
+  discord_reply_message: {
+    icon: Hash,
+    activeLabel: msg("Replying on Discord..."),
+    doneLabel: msg("Replied on Discord"),
+  },
+  discord_react_message: {
+    icon: Hash,
+    activeLabel: msg("Reacting on Discord..."),
+    doneLabel: msg("Reacted on Discord"),
+  },
   search_instagram: {
     icon: Camera,
     activeLabel: msg("Searching Instagram..."),

@@ -5,6 +5,7 @@ import {
   ipcMain,
   Menu,
   nativeTheme,
+  powerMonitor,
   session,
   shell,
 } from "electron"
@@ -111,6 +112,8 @@ let channelRuntime:
         uid: unknown,
         ...args: unknown[]
       ): Promise<unknown>
+      relayCall(method: string, ...args: unknown[]): Promise<unknown>
+      stopRelayForSuspend(): void
       close(): Promise<void>
     }
   | undefined
@@ -137,6 +140,7 @@ function getChannelRuntime() {
     channelRuntime = new ChannelRuntime({
       home: join(app.getPath("userData"), "local-channels"),
       binaryDir,
+      allowLocal: !app.isPackaged,
       emit: (event: unknown) => {
         for (const window of BrowserWindow.getAllWindows())
           if (desktopAppWebContents.has(window.webContents))
@@ -147,9 +151,10 @@ function getChannelRuntime() {
   return channelRuntime!
 }
 
-for (const [channel, sync] of [
-  ["desktop:channels", false],
-  ["desktop:chat-sync", true],
+for (const [channel, mode] of [
+  ["desktop:channels", "channel"],
+  ["desktop:chat-sync", "sync"],
+  ["desktop:channel-relay", "relay"],
 ] as const) {
   ipcMain.handle(
     channel,
@@ -157,18 +162,29 @@ for (const [channel, sync] of [
       if (quitting || !trustedSender(event) || typeof method !== "string")
         return { ok: false, code: "unauthorized" }
       try {
-        if (!sync && method === "messages-settings" && scope === "imessage") {
+        if (
+          mode === "channel" &&
+          method === "messages-settings" &&
+          scope === "imessage"
+        ) {
           await shell.openExternal(
             "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
           )
           return { ok: true }
         }
         const runtime = getChannelRuntime()
+        const value =
+          mode === "relay"
+            ? await runtime.relayCall(
+                method,
+                ...(scope === undefined ? [] : [scope, ...args])
+              )
+            : mode === "sync"
+              ? await runtime.syncCall(method, scope, ...args)
+              : await runtime.call(method, scope, ...args)
         return {
           ok: true,
-          value: await (sync
-            ? runtime.syncCall(method, scope, ...args)
-            : runtime.call(method, scope, ...args)),
+          value,
         }
       } catch (error) {
         logDesktopError("Local chat operation failed", error)
@@ -177,6 +193,10 @@ for (const [channel, sync] of [
     }
   )
 }
+
+powerMonitor.on("suspend", () => {
+  channelRuntime?.stopRelayForSuspend?.()
+})
 
 function trustedSender(event: Electron.IpcMainInvokeEvent): boolean {
   return (

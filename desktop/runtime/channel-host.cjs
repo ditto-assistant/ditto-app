@@ -4,6 +4,7 @@ const path = require("node:path")
 const { createHash } = require("node:crypto")
 const { SendClaims } = require("./send-claims.cjs")
 const { LocalChannels } = require("./src/channels.cjs")
+const { ChannelRelay } = require("./src/channel-relay.cjs")
 const { DesktopChatSync } = require("./src/chat-sync.cjs")
 const { createKnowledgePacket } = require("./src/packets.cjs")
 const {
@@ -111,6 +112,8 @@ class ChannelRuntime {
     emit = () => {},
     Channels = LocalChannels,
     Sync = DesktopChatSync,
+    Relay = ChannelRelay,
+    allowLocal = false,
     multiAccountEnabled = false,
   }) {
     fs.mkdirSync(home, { recursive: true, mode: 0o700 })
@@ -131,8 +134,24 @@ class ChannelRuntime {
     }
     this.mux = new ChatAccountMultiplexer()
     this.multiAccountEnabled = Boolean(multiAccountEnabled)
-    this.channels = new Channels(binaryDir, this.home, emit)
+    const forwardEmit = (event) => {
+      emit(event)
+      if (
+        event &&
+        event.service === "discord" &&
+        [
+          "login.completed",
+          "connection.ready",
+          "connection.status",
+          "directory.changed",
+        ].includes(event.event)
+      ) {
+        this.relay?.refreshPresence()
+      }
+    }
+    this.channels = new Channels(binaryDir, this.home, forwardEmit)
     this.sync = new Sync(this.home, this.channels)
+    this.relay = new Relay({ channelRuntime: this, allowLocal })
     this.sends = new SendClaims(path.join(this.home, "send-claims.sqlite"))
     this.tails = new Map()
     this.operations = new Set()
@@ -317,7 +336,12 @@ class ChannelRuntime {
             this.mux.resolve(service, "", status)
           }
         }
-        return this.channels.logout(service, requested || undefined)
+        const loggedOut = await this.channels.logout(
+          service,
+          requested || undefined
+        )
+        if (service === "discord") this.relay?.refreshPresence()
+        return loggedOut
       }
       case "messages": {
         const id = conversation(args[0])
@@ -680,9 +704,38 @@ class ChannelRuntime {
         throw new Error("Unsupported local sync operation.")
     }
   }
+  relayCall(method, ...args) {
+    return this.track(this.performRelay(method, ...args))
+  }
+  async performRelay(method, ...args) {
+    if (this.closing) throw new Error("Local chats are closing.")
+    switch (method) {
+      case "status":
+        return this.relay.status()
+      case "link": {
+        const [uid, token, apiBase] = args
+        if (
+          typeof uid !== "string" ||
+          typeof token !== "string" ||
+          typeof apiBase !== "string"
+        ) {
+          throw new Error("Invalid local chat relay link arguments.")
+        }
+        return this.relay.link(uid, token, apiBase)
+      }
+      case "unlink":
+        return this.relay.stop()
+      default:
+        throw new Error("Unsupported local chat relay operation.")
+    }
+  }
+  stopRelayForSuspend() {
+    this.relay?.stop()
+  }
   close() {
     if (this.closed) return this.closed
     this.closing = true
+    this.relay?.stop()
     const children = Object.values(this.channels.clients)
       .map((client) => client.child)
       .filter(Boolean)
