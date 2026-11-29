@@ -743,8 +743,8 @@ describe("BrowserSurface computer desktop mode", () => {
       let resolveSuspend!: () => void
       vi.mocked(suspendBrowserSession).mockImplementationOnce(
         () =>
-          new Promise<void>((resolve) => {
-            resolveSuspend = resolve
+          new Promise<undefined>((resolve) => {
+            resolveSuspend = () => resolve(undefined)
           })
       )
       const desktopSession = {

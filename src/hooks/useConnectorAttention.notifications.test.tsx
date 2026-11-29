@@ -163,6 +163,7 @@ describe("Telegram reconnect notification", () => {
     mount()
     await waitFor(() => expect(unreadNotificationCount()).toBe(1))
     markNotificationSeen(notificationList()[0].id)
+    flush()
     expect(unreadNotificationCount()).toBe(0)
     setUser({ uid: "other-owner" })
     flush()
@@ -214,6 +215,7 @@ describe("Telegram reconnect notification", () => {
     await waitFor(() => expect(mocks.list).toHaveBeenCalledTimes(2))
     expect(notificationList()).toHaveLength(1)
     markNotificationSeen(notificationList()[0].id)
+    flush()
     expect(unreadNotificationCount()).toBe(0)
     mocks.list.mockResolvedValue({
       ok: [{ ...broken, status: "active", needsReconnect: false }],

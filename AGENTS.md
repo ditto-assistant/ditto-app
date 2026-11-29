@@ -3,11 +3,30 @@
 ## Temporary CI cost pause (DITTO-843)
 
 Automatic validation is paused; retained workflows have `.yml.disabled`
-extensions. Run the affected lint/tests locally and record their scope/results
-in the PR. Keep Ditto Review and user-visible manual QA. Do not routinely
-substitute Depot preflights for the paused jobs. See
+extensions. Run the affected lint/tests locally (or on an Omni Aura Boat
+sandbox) and record their scope/results in the PR. Keep Ditto Review and
+user-visible manual QA. Do not routinely substitute Depot preflights for the
+paused jobs. See
 [the canonical cost audit and pause policy](https://github.com/ditto-assistant/backend/blob/main/docs/ci-cost-pause.md).
 Keep preview, release, migration-numbering and cleanup workflows active.
+
+### Verified green baseline on `main`
+
+The core validation baseline on `main` is maintained **green** (zero skipped
+or quarantined tests; do not re-prove a clean `origin/main` checkout side by
+side before trusting failures on your branch):
+
+- `bun run typecheck` (`tsgo -p . && tsgo -p apps/auth`)
+- `bun run lint` (`oxlint -c .oxlintrc.json`)
+- `bun run format:check` (`oxfmt --check`)
+- `bun run test` (full Vitest unit suite; never run against a symlinked `node_modules`)
+- `bun run test:lint-rules` and `bun run capabilities:check`
+- `bun test ./scripts/ci ./scripts/tests/ui-stability-mutation-utils.test.ts ./scripts/tests/backroomPreviewOAuth.test.ts ./scripts/tests/sessionCookieScope.test.ts ./scripts/tests/shareBridgeDiagnosis.test.ts`
+
+Separate static/coverage audits that were paused with CI
+(`check:notification-surfaces`, `check:feed-scroll-writers`,
+`check:simulator-coverage`) still carry pre-existing violations on `main` and
+are tracked separately from the core baseline above.
 
 ## Graphs & Companies — GLOSSARY (read this first)
 
