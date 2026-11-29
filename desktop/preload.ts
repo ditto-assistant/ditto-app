@@ -166,7 +166,11 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
     chatSyncAck: (uid: string, key: string, receipt: unknown) =>
       syncCall("ack", uid, key, receipt),
     chatSyncPaused: (uid: string, key: string) => syncCall("paused", uid, key),
-    chatSyncFailed: (uid: string, key: string) => syncCall("failed", uid, key),
+    chatSyncFailed: (
+      uid: string,
+      key: string,
+      detail?: { reason?: string; code?: string; status?: number }
+    ) => syncCall("failed", uid, key, detail),
     onChannelEvent(callback: (event: unknown) => void) {
       const listener = (_event: IpcRendererEvent, value: unknown) =>
         callback(value)

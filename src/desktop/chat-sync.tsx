@@ -3,6 +3,14 @@ import { z } from "zod"
 import type { User } from "firebase/auth"
 import { useAuth } from "@/hooks/useAuth"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import {
+  AuthRequiredError,
+  DittoBackendError,
+  DittoHTTPError,
+  ProblemDetailError,
+  ResponseValidationError,
+} from "@/types/errors"
+import type { DesktopSyncBridge } from "@/types/desktopChannels"
 import { localError, type LocalSelection } from "./local-chat-model"
 
 interface SyncStatus {
@@ -13,6 +21,11 @@ interface SyncStatus {
   error: string
   lastSynced: string
   queued: boolean
+}
+interface SyncFailureDetail {
+  reason?: string
+  code?: string
+  status?: number
 }
 const Receipt = z.object({
   sourceId: z.string().uuid(),
@@ -32,9 +45,84 @@ interface Work {
   }
   batch?: { previousCursor: string; cursor: string; messages: unknown[] }
 }
-import type { DesktopSyncBridge } from "@/types/desktopChannels"
-const bridge = () => window.dittoDesktop?.channels as DesktopSyncBridge
+
+const DEFAULT_SYNC_WAIT_MESSAGE =
+  "Cloud sync is waiting. Your local chats and queued page are safe. Retry when the service is available."
+
+const bridge = () =>
+  window.dittoDesktop?.channels as Partial<DesktopSyncBridge> | undefined
+
+function hasChatSyncBridge(
+  candidate = bridge()
+): candidate is DesktopSyncBridge {
+  return (
+    typeof candidate?.chatSyncStatus === "function" &&
+    typeof candidate?.chatSyncPrepare === "function" &&
+    typeof candidate?.chatSyncSelect === "function" &&
+    typeof candidate?.chatSyncRegistered === "function" &&
+    typeof candidate?.chatSyncAck === "function" &&
+    typeof candidate?.chatSyncPaused === "function" &&
+    typeof candidate?.chatSyncFailed === "function"
+  )
+}
+
+function describeSyncFailure(failure: unknown): SyncFailureDetail {
+  if (failure instanceof AuthRequiredError) {
+    return {
+      status: 401,
+      code: "auth_required",
+      reason: "Sign in with Ditto again to resume cloud sync.",
+    }
+  }
+  if (failure instanceof DittoBackendError) {
+    const status = failure.status
+    const code = failure.payload.code
+    const message = failure.backendMessage?.trim()
+    const reason =
+      code === "desktop_chat_unavailable"
+        ? "Desktop cloud sync is not enabled on this Ditto server yet. Your local chats are safe."
+        : code === "desktop_chat_checkpoint_conflict" || status === 409
+          ? "Cloud sync checkpoint changed. Reconciling on the next sync."
+          : message || failure.message
+    return {
+      status,
+      ...(code ? { code } : {}),
+      reason: reason.slice(0, 280),
+    }
+  }
+  if (failure instanceof ProblemDetailError) {
+    const code =
+      typeof failure.problem.code === "string"
+        ? failure.problem.code
+        : undefined
+    const reason = (
+      failure.problem.detail ||
+      failure.problem.title ||
+      failure.message
+    ).trim()
+    return {
+      status: failure.status,
+      ...(code ? { code } : {}),
+      reason: reason.slice(0, 280),
+    }
+  }
+  if (failure instanceof DittoHTTPError) {
+    return {
+      status: failure.status,
+      reason: failure.message.slice(0, 280),
+    }
+  }
+  if (failure instanceof ResponseValidationError) {
+    return {
+      code: "invalid_response",
+      reason: failure.message.slice(0, 280),
+    }
+  }
+  return { reason: localError(failure) || DEFAULT_SYNC_WAIT_MESSAGE }
+}
+
 const [statuses, setStatuses] = createSignal<SyncStatus[]>([])
+const [loopError, setLoopError] = createSignal("")
 let kick: (() => void) | undefined
 let cancelCurrent: (() => void) | undefined
 
@@ -49,31 +137,53 @@ export function DesktopChatSync(props: {
 }
 
 export function initializeDesktopChatSync(user: () => User | null | undefined) {
-  if (!window.dittoDesktop?.channels) return
+  if (!hasChatSyncBridge()) return
   createEffect(user, (principal) => {
     setStatuses([])
+    setLoopError("")
     if (!principal) return
     const uid = principal.uid
     let stopped = false
     let running = false
+    let pendingKick = false
     let consentGeneration = 0
     let timer: ReturnType<typeof setTimeout> | undefined
     let request: AbortController | undefined
     const current = () => !stopped && user()?.uid === uid
     const refresh = async () => {
-      const next = await bridge().chatSyncStatus(uid)
-      if (current()) setStatuses(next)
+      const api = bridge()
+      if (!hasChatSyncBridge(api)) return
+      try {
+        const next = await api.chatSyncStatus(uid)
+        if (current()) setStatuses(next)
+      } catch (failure) {
+        console.warn("[desktop-chat-sync] status refresh failed", {
+          error: localError(failure),
+        })
+      }
     }
     const run = async () => {
-      if (!current() || running) return
+      if (!current()) return
+      if (running) {
+        pendingKick = true
+        return
+      }
+      const api = bridge()
+      if (!hasChatSyncBridge(api)) return
       clearTimeout(timer)
       running = true
+      pendingKick = false
       const generation = consentGeneration
       let work: Work | null = null
       let failed = false
+      let cancelled = false
       try {
-        work = await bridge().chatSyncPrepare(uid)
-        if (!current() || generation !== consentGeneration) return
+        work = await api.chatSyncPrepare(uid)
+        if (!current()) return
+        if (generation !== consentGeneration) {
+          cancelled = true
+          return
+        }
         if (work) {
           request = new AbortController()
           const path = `/api/v5/users/${encodeURIComponent(uid)}/desktop-chats/${work.provider}/sources`
@@ -84,15 +194,14 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
               z.object({ paused: z.boolean() }),
               { ...options, method: "DELETE" }
             )
-            if (current()) await bridge().chatSyncPaused(uid, work.key)
+            if (current()) await api.chatSyncPaused(uid, work.key)
           } else if (work.kind === "register") {
             const receipt = await fetchDittoAPIOrThrow(path, Receipt, {
               ...options,
               method: "POST",
               body: work.registration,
             })
-            if (current())
-              await bridge().chatSyncRegistered(uid, work.key, receipt)
+            if (current()) await api.chatSyncRegistered(uid, work.key, receipt)
           } else {
             const receipt = await fetchDittoAPIOrThrow(
               `${path}/${work.sourceId}/ingest`,
@@ -103,25 +212,55 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
                 body: work.batch,
               }
             )
-            if (current()) await bridge().chatSyncAck(uid, work.key, receipt)
+            if (current()) await api.chatSyncAck(uid, work.key, receipt)
           }
         }
-      } catch {
-        failed = true
-        if (current() && work) await bridge().chatSyncFailed(uid, work.key)
+        if (current()) setLoopError("")
+      } catch (failure) {
+        if (
+          generation !== consentGeneration ||
+          (failure instanceof Error && failure.name === "AbortError")
+        ) {
+          cancelled = true
+        } else {
+          failed = true
+          const detail = describeSyncFailure(failure)
+          console.warn("[desktop-chat-sync] sync step failed", {
+            kind: work?.kind ?? "prepare",
+            provider: work?.provider ?? "unknown",
+            status: detail.status,
+            code: detail.code,
+          })
+          if (current() && work) {
+            setLoopError("")
+            try {
+              await api.chatSyncFailed(uid, work.key, detail)
+            } catch {
+              // Older shells may reject extra arguments; fall back to two-arg signature.
+              await api.chatSyncFailed(uid, work.key).catch(() => {})
+            }
+          } else if (current()) {
+            setLoopError(localError(failure) || DEFAULT_SYNC_WAIT_MESSAGE)
+          }
+        }
       } finally {
+        request = undefined
         running = false
         if (current()) {
           await refresh()
-          timer = setTimeout(
-            () => void run(),
-            failed ? 60000 : work ? 2000 : 15000
-          )
+          const delay =
+            pendingKick || cancelled ? 0 : failed ? 60000 : work ? 2000 : 15000
+          pendingKick = false
+          timer = setTimeout(() => void run(), delay)
         }
       }
     }
     const trigger = () => {
       clearTimeout(timer)
+      if (running) {
+        pendingKick = true
+        return
+      }
       void run()
     }
     kick = trigger
@@ -151,10 +290,13 @@ export function LocalChatCloudSync(props: {
   const [confirm, setConfirm] = createSignal(false)
   const [busy, setBusy] = createSignal(false)
   const [error, setError] = createSignal("")
+  const effectiveAccountId = () =>
+    props.accountId || props.selection?.conversation?.accountId || ""
   createEffect(
     () => [
       props.selection?.service,
       props.selection?.conversation?.id,
+      effectiveAccountId(),
       user()?.uid,
     ],
     () => {
@@ -162,14 +304,19 @@ export function LocalChatCloudSync(props: {
       setError("")
     }
   )
-  const effectiveAccountId = () =>
-    props.accountId || props.selection?.conversation?.accountId || ""
-  const source = () =>
-    statuses().find(
-      (s) =>
-        s.provider === props.selection?.service &&
-        s.accountId === effectiveAccountId()
-    )
+  const source = () => {
+    const provider = props.selection?.service
+    if (!provider) return undefined
+    const accountId = effectiveAccountId()
+    if (accountId) {
+      return statuses().find(
+        (s) => s.provider === provider && s.accountId === accountId
+      )
+    }
+    if (props.selection?.conversation?.accountId) return undefined
+    const matching = statuses().filter((s) => s.provider === provider)
+    return matching.length === 1 ? matching[0] : undefined
+  }
   const enabled = () =>
     source()?.chats.some(
       (c) => c.id === props.selection?.conversation?.id && c.enabled
@@ -179,11 +326,16 @@ export function LocalChatCloudSync(props: {
     const service = props.selection?.service
     const conversation = props.selection?.conversation
     if (!principal || !service || !conversation) return
+    const api = bridge()
+    if (!hasChatSyncBridge(api)) {
+      setError("Update Ditto Desktop to enable cloud sync for local chats.")
+      return
+    }
     setBusy(true)
     setError("")
     cancelCurrent?.()
     try {
-      const next = await bridge().chatSyncSelect(
+      const next = await api.chatSyncSelect(
         principal.uid,
         service,
         conversation.id,
@@ -220,13 +372,14 @@ export function LocalChatCloudSync(props: {
         <Show when={enabled()}>
           <span role="status">
             {source()?.error ||
+              loopError() ||
               (source()?.queued
                 ? "Queued for cloud sync"
                 : source()?.lastSynced
                   ? "Synced to Ditto Cloud"
                   : "Waiting for cloud sync")}
           </span>
-          <Show when={source()?.error}>
+          <Show when={source()?.error || loopError()}>
             <button type="button" onClick={() => kick?.()}>
               Retry
             </button>
