@@ -16,30 +16,15 @@ export const REVIEW_BOT = 288481362
 // (verified live on ditto-app#4415: { __typename: "Bot", login: "ditto-code" }).
 export const REVIEW_BOT_GRAPHQL_LOGIN = "ditto-code"
 export const MAX_REVIEW_REQUESTS_PER_HEAD = 2
-const REVIEW_CHECKS = [
+const PREVIEW_BUILD_CHECK = "Firebase Preview / build_and_preview"
+export const REQUIRED_CHECKS = new Map([
   ["validate", 15368],
   ["Ditto Review", 3889634],
-]
-export const PREVIEW_BUILD_CHECK = {
-  depot: "Depot Preview Deployment / build_and_preview",
-  github: "Firebase Preview / build_and_preview",
-}
-export const REQUIRED_CHECKS = {
-  depot: new Map([
-    ...REVIEW_CHECKS,
-    ["Depot Preview Deployment / route", 219785],
-    ["Depot Preview Deployment / changes", 219785],
-    [PREVIEW_BUILD_CHECK.depot, 219785],
-    ["Deploy Preview", 219785],
-  ]),
-  github: new Map([
-    ...REVIEW_CHECKS,
-    ["Firebase Preview / route", 15368],
-    ["Firebase Preview / changes", 15368],
-    [PREVIEW_BUILD_CHECK.github, 15368],
-    ["Deploy Preview", 15368],
-  ]),
-}
+  ["Firebase Preview / route", 15368],
+  ["Firebase Preview / changes", 15368],
+  [PREVIEW_BUILD_CHECK, 15368],
+  ["Deploy Preview", 15368],
+])
 const SEMVER = /^\d+\.\d+\.\d+$/
 const SHA = /^[a-f0-9]{40}$/
 const NOTES = "src/components/WhatsNew/versions/"
@@ -398,26 +383,19 @@ export function assess(snapshot) {
     }
   }
 
-  let provider = snapshot.previewProvider
-  if (provider === "depot" && String(pr.number) === snapshot.previewCanaryPR)
-    provider = "github"
-  else if (
-    provider === "github" &&
-    pr.labels?.some((label) => label.name === "depot-preview")
-  )
-    provider = "depot"
+  const provider = snapshot.previewProvider
   if (provider === "paused")
     return { action: "wait", reason: "frontend previews are paused" }
-  if (provider !== "depot" && provider !== "github")
+  if (provider !== "github")
     return {
       action: "wait",
       terminal: true,
       reason: "invalid frontend preview owner",
     }
-  for (const [name, app] of REQUIRED_CHECKS[provider]) {
+  for (const [name, app] of REQUIRED_CHECKS) {
     const check = latest.get(`${app}:${name}`)
     const skippedBuild =
-      name === PREVIEW_BUILD_CHECK[provider] && check?.conclusion === "skipped"
+      name === PREVIEW_BUILD_CHECK && check?.conclusion === "skipped"
     if (!check || check.status !== "completed")
       return { action: "wait", reason: `waiting for successful ${name}` }
     if (check.conclusion !== "success" && !skippedBuild)
@@ -749,7 +727,6 @@ export function loadSnapshot(number, request = api, { gates = true } = {}) {
   snapshot.previewProvider = JSON.parse(
     content(main, ".github/preview-deployer.json", request)
   ).provider
-  snapshot.previewCanaryPR = process.env.APP_PREVIEW_CANARY_PR
   snapshot.reviews = list(
     `repos/${REPOSITORY}/pulls/${number}/reviews?per_page=100`
   )

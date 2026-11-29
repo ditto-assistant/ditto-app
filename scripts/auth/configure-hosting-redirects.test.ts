@@ -149,7 +149,7 @@ test("production workflow gates generation immediately before live Hosting deplo
   )
   const preview = readFileSync(
     new URL(
-      "../../.depot/workflows/firebase-hosting-pull-request.yml",
+      "../../.github/workflows/firebase-hosting-pull-request.yml",
       import.meta.url
     ),
     "utf8"

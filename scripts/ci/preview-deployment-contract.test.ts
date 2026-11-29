@@ -35,14 +35,10 @@ type Workflow = {
 }
 const read = (file: string) =>
   readFileSync(new URL(`../../${file}`, import.meta.url), "utf8")
-const workflows = Object.fromEntries(
-  ["depot"].map((provider) => [
-    provider,
-    Bun.YAML.parse(
-      read(`.${provider}/workflows/firebase-hosting-pull-request.yml`)
-    ) as Workflow,
-  ])
-)
+const github = Bun.YAML.parse(
+  read(".github/workflows/firebase-hosting-pull-request.yml")
+) as Workflow
+const workflows = { github }
 const routeScript = (workflow: Workflow) =>
   workflow.jobs.route.steps[0].with!.script
 
@@ -158,20 +154,14 @@ test("shared-session QA uses the controller-validated companion backlink", () =>
 })
 
 // Execute the actual inline action with a mocked GitHub API. The PR's copy of
-// the switch must never influence the owner; Depot reads main's copy.
-async function resolveOwner(
-  content: unknown,
-  status?: number,
-  labels: string[] = [],
-  canary?: string
-) {
+// the switch must never influence the owner. The workflow reads main's copy.
+async function resolveOwner(content: unknown, status?: number) {
   const calls: unknown[] = []
   const fn = new Function(
     "github",
     "context",
     "core",
-    "process",
-    `return (async () => { ${routeScript(workflows.depot)} })()`
+    `return (async () => { ${routeScript(github)} })()`
   )
   const result = await fn(
     {
@@ -197,13 +187,12 @@ async function resolveOwner(
       repo: { owner: "ditto-assistant", repo: "ditto-app" },
       payload: {
         repository: { default_branch: "trusted-default" },
-        pull_request: { number: 42, labels: labels.map((name) => ({ name })) },
+        pull_request: { number: 42 },
       },
       ref: "untrusted-pr",
       sha: "untrusted-head",
     },
-    { info: () => {} },
-    { env: { APP_PREVIEW_CANARY_PR: canary } }
+    { info: () => {} }
   )
   assert.deepEqual(calls, [
     {
@@ -217,9 +206,6 @@ async function resolveOwner(
 }
 
 test("GitHub preview keeps the fork guard and scopes OIDC to the deploy job", () => {
-  const github = Bun.YAML.parse(
-    read(".github/workflows/firebase-hosting-pull-request.yml")
-  ) as Workflow
   assert.match(github.jobs.route.if, /head.repo.full_name == github.repository/)
   const deploy = github.jobs.build_and_preview
   assert.match(deploy.if, /head.repo.full_name == github.repository/)
@@ -230,44 +216,10 @@ test("GitHub preview keeps the fork guard and scopes OIDC to the deploy job", ()
   assert.equal(github.concurrency["cancel-in-progress"], false)
 })
 
-test("owner lookup handles activation, pause, and pre-migration absence", async () => {
-  for (const provider of ["github", "depot", "paused"])
+test("owner lookup handles activation and explicit pause", async () => {
+  for (const provider of ["github", "paused"])
     assert.equal(await resolveOwner({ provider }), provider)
-  assert.equal(await resolveOwner(null, 404), "github")
-})
-
-test("a single configured GitHub canary uses the same gate as Depot", async () => {
-  assert.equal(
-    await resolveOwner({ provider: "depot" }, undefined, [], "42"),
-    "github"
-  )
-  assert.equal(
-    await resolveOwner({ provider: "depot" }, undefined, [], "43"),
-    "depot"
-  )
-  assert.equal(
-    await resolveOwner({ provider: "paused" }, undefined, [], "42"),
-    "paused"
-  )
-})
-
-test("a labeled PR can test Depot before cutover but cannot override a pause", async () => {
-  assert.equal(
-    await resolveOwner({ provider: "github" }, undefined, ["depot-preview"]),
-    "depot"
-  )
-  assert.equal(await resolveOwner(null, 404, ["depot-preview"]), "depot")
-  assert.equal(
-    await resolveOwner({ provider: "paused" }, undefined, ["depot-preview"]),
-    "paused"
-  )
-  assert.equal(
-    await resolveOwner({ provider: "github" }, undefined, ["unrelated"]),
-    "github"
-  )
-  await assert.rejects(
-    resolveOwner({ provider: "invalid" }, undefined, ["depot-preview"])
-  )
+  await assert.rejects(resolveOwner(null, 404))
 })
 
 test("invalid config, denied credentials, and outages never activate either provider", async () => {
@@ -287,17 +239,13 @@ test("deployment and cleanup are gated together, including forks and close event
     )
     assert.equal(changes.needs, "route")
     assert.deepEqual(build.needs, ["route", "changes"])
-    // Close events skip changes. Cleanup must not depend on that skipped job.
-    const cleanup = workflow.jobs.cleanup_backend
-    if (provider === "github") assert.equal(cleanup.needs, "route")
-    else assert.equal(cleanup, undefined)
-    for (const job of [changes, build, ...(cleanup ? [cleanup] : [])])
+    // The trusted push/close cleanup has its own workflow and concurrency lock.
+    assert.equal(workflow.jobs.cleanup_backend, undefined)
+    for (const job of [changes, build])
       assert.ok(
         job.if.includes(`needs.route.outputs.provider == '${provider}'`)
       )
     assert.ok(changes.if.includes("github.event.action != 'closed'"))
-    if (cleanup)
-      assert.ok(cleanup.if.includes("github.event.action == 'closed'"))
     assert.equal(workflow.concurrency["cancel-in-progress"], false)
     assert.deepEqual(workflow.on.pull_request.types, [
       "opened",
@@ -305,7 +253,6 @@ test("deployment and cleanup are gated together, including forks and close event
       "reopened",
       "ready_for_review",
       "edited",
-      ...(provider === "github" ? ["closed"] : []),
     ])
     const checkouts = build.steps.filter((step) =>
       step.uses?.startsWith("actions/checkout@")
@@ -347,29 +294,22 @@ test("deployment and cleanup are gated together, including forks and close event
     )
     assert.ok(holdsSecret.length >= 2)
     for (const step of holdsSecret) {
-      assert.ok(step.run!.startsWith("bun .preview-control/scripts/"))
+      assert.equal(step["working-directory"], ".preview-control")
+      assert.ok(step.run!.startsWith("bun scripts/"))
       assert.ok(build.steps.indexOf(step) > build.steps.indexOf(checkouts[2]))
     }
-    if (cleanup)
-      assert.equal(
-        cleanup.steps.find((step) =>
-          step.uses?.startsWith("actions/checkout@")
-        )!.with!.ref,
-        "${{ github.event.pull_request.base.ref }}"
-      )
   }
 })
 
-test("Depot retains the preview lifecycle with Linux browser dependencies", () => {
-  for (const job of Object.values(workflows.depot.jobs))
-    assert.match(job["runs-on"] as string, /^depot-ubuntu-24\.04(?:-4)?$/)
-  const steps = workflows.depot.jobs.build_and_preview.steps
+test("GitHub retains the preview lifecycle with Linux browser dependencies", () => {
+  for (const job of Object.values(github.jobs))
+    assert.match(job["runs-on"] as string, /^ubuntu-24\.04$/)
+  const steps = github.jobs.build_and_preview.steps
   assert.equal(
     steps.find((step) => step.name === "Install browser for unified preview QA")
       ?.run,
     "bunx playwright install --with-deps chromium"
   )
-  // Assert the deployed path directly now that the GitHub mirror is retired.
   const provision = steps.find(
     (step) => step.name === "Provision selected backend"
   )
@@ -425,7 +365,6 @@ const GITHUB_APP = "github-actions"
 // Execute the actual inline action with a mocked GitHub API.
 async function dedupe(options: {
   action: string
-  provider?: string
   eventHead?: string
   liveHead?: string
   state?: string
@@ -434,66 +373,58 @@ async function dedupe(options: {
   apiError?: boolean
 }) {
   const head = options.eventHead ?? "a".repeat(40)
-  const provider = options.provider ?? "depot"
   const fn = new Function(
     "github",
     "context",
     "core",
-    `return (async () => { ${dedupeScript(workflows.depot)} })()`
+    `return (async () => { ${dedupeScript(github)} })()`
   )
   const listForRef = async () => {}
   const listEventsForTimeline = async () => {}
-  const previous = process.env.PREVIEW_PROVIDER
-  process.env.PREVIEW_PROVIDER = provider
-  try {
-    return await fn(
-      {
-        rest: {
-          pulls: {
-            get: async () => ({
-              data: {
-                state: options.state ?? "open",
-                head: { sha: options.liveHead ?? head },
-              },
-            }),
-          },
-          checks: { listForRef },
-          issues: { listEventsForTimeline },
+  return await fn(
+    {
+      rest: {
+        pulls: {
+          get: async () => ({
+            data: {
+              state: options.state ?? "open",
+              head: { sha: options.liveHead ?? head },
+            },
+          }),
         },
-        paginate: async (
-          method: unknown,
-          input: { ref?: string; issue_number?: number }
-        ) => {
-          if (options.apiError)
-            throw Object.assign(new Error("API error"), { status: 403 })
-          if (method === listEventsForTimeline) {
-            assert.equal(input.issue_number, 7)
-            return (options.timeline ?? []).map((event) => ({ event }))
-          }
-          assert.equal(method, listForRef)
-          assert.equal(input.ref, head)
-          return (options.checks ?? []).map((run) => ({
-            html_url: "https://example.test/run",
-            ...run,
-          }))
-        },
+        checks: { listForRef },
+        issues: { listEventsForTimeline },
       },
-      {
-        repo: { owner: "ditto-assistant", repo: "ditto-app" },
-        payload: {
-          action: options.action,
-          pull_request: { number: 7, head: { sha: head } },
-        },
+      paginate: async (
+        method: unknown,
+        input: { ref?: string; issue_number?: number }
+      ) => {
+        if (options.apiError)
+          throw Object.assign(new Error("API error"), { status: 403 })
+        if (method === listEventsForTimeline) {
+          assert.equal(input.issue_number, 7)
+          return (options.timeline ?? []).map((event) => ({ event }))
+        }
+        assert.equal(method, listForRef)
+        assert.equal(input.ref, head)
+        return (options.checks ?? []).map((run) => ({
+          html_url: "https://example.test/run",
+          ...run,
+        }))
       },
-      { notice: () => {}, warning: () => {} }
-    )
-  } finally {
-    if (previous === undefined) delete process.env.PREVIEW_PROVIDER
-    else process.env.PREVIEW_PROVIDER = previous
-  }
+    },
+    {
+      repo: { owner: "ditto-assistant", repo: "ditto-app" },
+      payload: {
+        action: options.action,
+        pull_request: { number: 7, head: { sha: head } },
+      },
+    },
+    { notice: () => {}, warning: () => {} }
+  )
 }
 
-test("Depot applies preview dedupe before change detection", () => {
+test("GitHub applies preview dedupe before change detection", () => {
   for (const workflow of Object.values(workflows)) {
     const steps = workflow.jobs.changes.steps
     const detect = steps.find(
@@ -504,10 +435,7 @@ test("Depot applies preview dedupe before change detection", () => {
     ) as Step & {
       env?: Record<string, string>
     }
-    assert.equal(
-      step.env?.PREVIEW_PROVIDER,
-      "${{ needs.route.outputs.provider }}"
-    )
+    assert.ok(steps.indexOf(step) < steps.indexOf(detect))
     assert.equal(detect.env?.DEDUPE, "${{ steps.dedupe.outputs.result }}")
     assert.match(
       detect.run!,
@@ -530,8 +458,8 @@ test("a superseded or closed head never deploys", async () => {
 
 test("ready_for_review reuses only a successful build of the same head", async () => {
   const run = (conclusion: string | null, completed_at: string | null) => ({
-    name: "Depot Preview Deployment / build_and_preview",
-    app: { slug: DEPOT_APP },
+    name: "Firebase Preview / build_and_preview",
+    app: { slug: GITHUB_APP },
     conclusion,
     completed_at,
   })
@@ -590,83 +518,47 @@ test("ready_for_review reuses only a successful build of the same head", async (
   )
 })
 
-test("ready_for_review reuses only this provider's own build", async () => {
-  const done = "2026-10-07T10:00:00Z"
-  const depot = {
-    name: "Depot Preview Deployment / build_and_preview",
-    app: { slug: DEPOT_APP },
-    conclusion: "success",
-    completed_at: done,
-  }
-  const github = {
-    name: "build_and_preview",
+test("ready_for_review reuses only its GitHub Actions preview check", async () => {
+  const build = {
+    name: "Firebase Preview / build_and_preview",
     app: { slug: GITHUB_APP },
     conclusion: "success",
-    completed_at: done,
+    completed_at: "2026-10-07T10:00:00Z",
   }
-  const ready = (provider: string, checks: CheckRun[]) =>
-    dedupe({ action: "ready_for_review", provider, checks })
-  assert.equal(await ready("depot", [depot]), "already-built")
-  assert.equal(await ready("github", [github]), "already-built")
-  assert.equal(await ready("depot", [github]), "")
-  assert.equal(await ready("github", [depot]), "")
-  // A name alone is not identity: another app reusing either name never counts.
-  assert.equal(
-    await ready("depot", [{ ...depot, app: { slug: "other-app" } }]),
-    ""
-  )
-  assert.equal(
-    await ready("github", [{ ...github, app: { slug: "other-app" } }]),
-    ""
-  )
+  const ready = (checks: CheckRun[]) =>
+    dedupe({ action: "ready_for_review", checks })
+  assert.equal(await ready([build]), "already-built")
+  assert.equal(await ready([{ ...build, app: { slug: "other-app" } }]), "")
+  assert.equal(await ready([{ ...build, app: { slug: DEPOT_APP } }]), "")
 })
 
 test("a retargeted PR always rebuilds and a failed lookup deploys", async () => {
   const checks = [
     {
-      name: "Depot Preview Deployment / build_and_preview",
-      app: { slug: DEPOT_APP },
+      name: "Firebase Preview / build_and_preview",
+      app: { slug: GITHUB_APP },
       conclusion: "success",
       completed_at: "2026-10-07T10:00:00Z",
     },
   ]
-  for (const provider of ["depot", "github"]) {
-    const own =
-      provider === "depot"
-        ? checks
-        : [
-            {
-              ...checks[0],
-              name: "build_and_preview",
-              app: { slug: GITHUB_APP },
-            },
-          ]
-    assert.equal(
-      await dedupe({
-        action: "ready_for_review",
-        provider,
-        checks: own,
-        timeline: ["committed", "base_ref_changed", "reviewed"],
-      }),
-      ""
-    )
-    assert.equal(
-      await dedupe({
-        action: "ready_for_review",
-        provider,
-        checks: own,
-        timeline: ["committed", "renamed"],
-      }),
-      "already-built"
-    )
-    assert.equal(
-      await dedupe({
-        action: "ready_for_review",
-        provider,
-        checks: own,
-        apiError: true,
-      }),
-      ""
-    )
-  }
+  assert.equal(
+    await dedupe({
+      action: "ready_for_review",
+      checks,
+      timeline: ["committed", "base_ref_changed", "reviewed"],
+    }),
+    ""
+  )
+  assert.equal(
+    await dedupe({
+      action: "ready_for_review",
+      checks,
+      timeline: ["committed", "renamed"],
+    }),
+    "already-built"
+  )
+  assert.equal(
+    await dedupe({ action: "ready_for_review", checks, apiError: true }),
+    ""
+  )
 })

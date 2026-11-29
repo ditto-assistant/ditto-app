@@ -16,12 +16,12 @@ while IFS= read -r file; do
       ;;
   esac
   case "$file" in
-    src/*|apps/auth/*|public/*|simulator/*|scripts/*|tests/*|test/*|__tests__/*|index.html|package.json|bun.lock|bun.lockb|faircopy.config.ts|tsconfig*.json|vite.config.*|vitest.config.*|oxlint.json|.oxlintrc*|.github/workflows/ci.yml|.github/workflows/ci-fast.yml|.depot/workflows/*)
+    src/*|apps/auth/*|public/*|simulator/*|scripts/*|tests/*|test/*|__tests__/*|index.html|package.json|bun.lock|bun.lockb|faircopy.config.ts|tsconfig*.json|vite.config.*|vitest.config.*|oxlint.json|.oxlintrc*|.github/workflows/ci.yml|.github/workflows/ci-fast.yml)
       app=true
       ;;
   esac
   case "$file" in
-    scripts/ci/*|scripts/github/*|scripts/lint/*|.depot/workflows/backend-preview.yml|.depot/workflows/backroom-preview.yml|.depot/workflows/preview-cleanup.yml|.depot/workflows/scheduled-preview-cleanup.yml|.depot/workflows/firebase-hosting-pull-request.yml)
+    scripts/ci/*|scripts/github/*|scripts/lint/*)
       ;;
     *) browser=true ;;
   esac
