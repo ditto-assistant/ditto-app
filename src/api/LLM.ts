@@ -5,6 +5,7 @@ import { getToken } from "@/api/auth"
 import type { ConversationSurfaceContext } from "@/api/sessions"
 import { routes, getAPIBaseURL } from "@/firebaseConfig"
 import { desktopMusicLease } from "@/desktop/desktopMusicTools"
+import { desktopObsidianLease } from "@/desktop/desktopObsidianTools"
 import type { ConversationStart } from "@/lib/conversationStart"
 import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
 import { fetchEventSource } from "@/lib/fetch-event-source"
@@ -644,6 +645,11 @@ export async function prompt(opts: {
     }
     const localMusicLease = desktopMusicLease(getAPIBaseURL(), tok.ok.userID)
     if (localMusicLease) body.desktopToolsLease = localMusicLease
+    const localObsidianLease = desktopObsidianLease(
+      getAPIBaseURL(),
+      tok.ok.userID
+    )
+    if (localObsidianLease) body.desktopObsidianLease = localObsidianLease
     if (opts.clientMessageID) {
       body.clientMessageID = opts.clientMessageID
     }
