@@ -14189,11 +14189,19 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
      edge the old in-flow drawer had. */
   .product-shell .mobile-command-region .composer-form-body {
     --app-mobile-model-drawer-height: min(240px, calc(52dvh - 52px));
-    --app-mobile-picker-height: min(
-      588px,
-      calc(
-        var(--app-picker-viewport-height, 100dvh) - 202px -
-          env(safe-area-inset-top, 0px)
+    /* The picker reaches up from the card to just under the top bar.
+       --app-picker-space is the measured room above the card (SendMessage);
+       the fallback assumes a one-line composer. It never grows past that
+       room, so the close button and search stay on screen when a keyboard or
+       a tall draft leaves little of it. */
+    --app-mobile-picker-height: max(
+      0px,
+      min(
+        720px,
+        calc(
+          var(--app-picker-space, calc(100dvh - 107px)) - 72px -
+            env(safe-area-inset-top, 0px)
+        )
       )
     );
   }
@@ -14310,6 +14318,28 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
     outline: none;
   }
 
+  /* Too little room above the card (SendMessage sets data-picker-cramped):
+     the picker runs from under the top bar down over the card, so its title,
+     close button and search stay on screen. */
+  .product-shell
+    .mobile-command-region
+    .composer-form-body[data-picker-cramped="true"]
+    .composer-model-picker-panel {
+    top: calc(
+      72px + env(safe-area-inset-top, 0px) - var(--app-picker-space, 0px)
+    );
+    bottom: 0;
+    height: auto;
+  }
+  /* The send control shares the deck's layer; covering the card means the
+     picker must sit above it. */
+  .product-shell
+    .mobile-command-region
+    .composer-form-body[data-picker-cramped="true"]
+    .composer-context-deck {
+    z-index: 3;
+  }
+
   .product-shell .mobile-command-region .model-picker {
     display: block;
     height: 100%;
@@ -14321,19 +14351,97 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
     scrollbar-width: thin;
   }
 
+  /* Title, close and search stay pinned while the list scrolls under them. */
   .product-shell .mobile-command-region .model-picker-header {
     position: sticky;
     top: 0;
     z-index: 2;
+    display: grid;
+    gap: 4px;
     min-height: 44px;
-    padding: 0 4px;
+    padding: 0 4px 8px;
     border: 0;
+    border-bottom: 1px solid var(--app-line);
     background: var(--app-surface);
   }
 
+  .product-shell .mobile-command-region .model-picker-search input {
+    height: 40px;
+    border-color: var(--app-line);
+    background: var(--app-raised, var(--muted));
+    font-size: 16px; /* below 16px iOS zooms the page on focus */
+  }
+
+  /* A quiet disclosure row, not a heading: most people never open it. */
+  .product-shell .mobile-command-region .model-picker-payment-toggle {
+    color: var(--app-muted, var(--muted-foreground));
+    font-size: 13px;
+    font-weight: 500;
+  }
+
   .product-shell .mobile-command-region .model-picker-controls {
-    padding: 4px 4px 10px;
+    padding: 10px 4px 6px;
     background: transparent;
+  }
+
+  /* Provider chips scroll sideways; the fade says there are more. */
+  .product-shell .mobile-command-region .model-picker-providers {
+    -webkit-mask-image: linear-gradient(
+      to right,
+      #000 calc(100% - 28px),
+      transparent
+    );
+    mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+    padding-right: 28px;
+    scrollbar-width: none;
+  }
+
+  /* Compact rows: name, one line of capabilities, one line of price. */
+  .product-shell .mobile-command-region .model-picker .model-family-select {
+    min-height: 60px;
+    gap: 10px;
+    padding: 8px;
+  }
+
+  .product-shell
+    .mobile-command-region
+    .model-picker
+    .model-family-provider-icon {
+    flex-basis: 32px;
+    width: 32px;
+    height: 32px;
+    padding: 7px;
+    border-radius: 10px;
+  }
+
+  .product-shell .mobile-command-region .model-picker .model-family-metadata {
+    display: block;
+    overflow: hidden;
+    margin-top: 1px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .product-shell
+    .mobile-command-region
+    .model-picker
+    .model-family-metadata
+    > .model-family-cost {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .product-shell
+    .mobile-command-region
+    .model-picker
+    .model-family-metadata
+    > .model-family-cost::before {
+    content: none;
+  }
+
+  .product-shell .mobile-command-region .model-picker .model-family-options {
+    padding: 0 8px 10px 50px;
   }
 
   .product-shell .mobile-command-region .model-picker-results {

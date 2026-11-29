@@ -710,6 +710,46 @@ function buildUploadFailureToast(failures: UploadFailure[]): string {
 
 /** Max time to wait for the server to ack an enqueue before treating it failed. */
 const ENQUEUE_ACK_TIMEOUT_MS = 10_000
+// Room above the composer card the phone model picker needs for its title
+// and search: about 128px of sheet plus the 72px it keeps clear of the top bar.
+const MIN_MOBILE_PICKER_ROOM_PX = 200
+
+// Drops the click a touch tap sends after its pointerup, when the pointerup
+// already acted and moved something new under the finger. Only a click at
+// that tap's point counts, so a tap that sends no click cannot cost the next,
+// unrelated one.
+function swallowTapClick(
+  tap: { clientX: number; clientY: number },
+  windowMs = 400
+): void {
+  const stop = (event: MouseEvent) => {
+    if (
+      Math.abs(event.clientX - tap.clientX) > 10 ||
+      Math.abs(event.clientY - tap.clientY) > 10
+    )
+      return
+    event.preventDefault()
+    event.stopPropagation()
+    remove()
+  }
+  const remove = () =>
+    document.removeEventListener("click", stop, { capture: true })
+  document.addEventListener("click", stop, { capture: true })
+  setTimeout(remove, windowMs)
+}
+
+// The resolved env(safe-area-inset-top), which CSS custom properties cannot
+// resolve for script.
+function readSafeAreaTopPx(): number {
+  const probe = document.createElement("div")
+  probe.setAttribute("data-safe-area-probe", "")
+  probe.style.cssText =
+    "position:fixed;visibility:hidden;pointer-events:none;padding-top:env(safe-area-inset-top, 0px)"
+  document.body.append(probe)
+  const inset = Number.parseFloat(getComputedStyle(probe).paddingTop) || 0
+  probe.remove()
+  return inset
+}
 
 const MEMORY_RECALL_STORAGE_KEY = "ditto-memory-recall"
 const MEMORY_RECALL_ON_MESSAGE = msg("Automatic memory recall is on")
@@ -1048,13 +1088,25 @@ export default function SendMessage(props: SendMessageProps) {
     })
   }
   const closeModelSwitch = () => {
-    const target = modelSwitchReturnFocusTo()
+    // The chip that opens the phone picker is disabled once the composer
+    // collapses, so focus would fall to the body. Hand it back to the draft
+    // instead. Any other opener (the switch-model hotkey) keeps its target.
+    const opener = modelSwitchReturnFocusTo()
+    const target =
+      isMobileModelPickerOpen() &&
+      opener === modelContextTriggerRef &&
+      textAreaRef?.isConnected
+        ? textAreaRef
+        : opener
     updateModelDrawerLayout(() => {
-      if (target === modelContextTriggerRef) setIsContextFocused(true)
+      if (target === modelContextTriggerRef || target === textAreaRef)
+        setIsContextFocused(true)
       if (isMobileModelPickerOpen()) target?.focus({ preventScroll: true })
       setIsModelSwitchOpen(false)
     })
     requestAnimationFrame(() => {
+      // Reopened before this frame: the new opener owns focus now.
+      if (isModelSwitchOpen()) return
       if (target?.isConnected) target.focus({ preventScroll: true })
       setModelSwitchReturnFocusTo(null)
     })
@@ -1085,6 +1137,13 @@ export default function SendMessage(props: SendMessageProps) {
   const toggleModelDrawer = (): void => {
     if (isMobileModelPickerOpen()) {
       closeModelSwitch()
+      return
+    }
+    // On a phone or tablet the model is one tap away: the chip opens the
+    // picker itself, which carries Auto and the in-use model's reasoning
+    // effort. The reasoning drawer stays a desktop shortcut.
+    if (!isDesktopViewport()) {
+      openComposerModelSwitch()
       return
     }
     updateModelDrawerLayout(() => {
@@ -2011,25 +2070,48 @@ export default function SendMessage(props: SendMessageProps) {
     isModelSwitchOpen() && !isDesktopViewport()
   const [isMobileModelPickerMounted, setIsMobileModelPickerMounted] =
     createSignal(false)
-  const [composerDrawerViewportHeight, setComposerDrawerViewportHeight] =
-    createSignal<number | undefined>()
+  // Room between the top of the visible viewport and the composer card, read
+  // while the picker is open. The picker grows up from the card, so a
+  // multi-line draft or an attachment row must shorten it, not push it under
+  // the top bar.
+  const [composerPickerSpace, setComposerPickerSpace] = createSignal<
+    number | undefined
+  >()
+  // Too little room for the picker's title and search, after the top
+  // safe-area inset the CSS also keeps clear.
+  const [isComposerPickerCramped, setIsComposerPickerCramped] =
+    createSignal(false)
   let mobileModelPickerRef: HTMLDivElement | undefined
   createEffect(
     () => isMobileModelPickerOpen(),
     () => {
       if (!isMobileModelPickerOpen()) return
-      // Every expanded bottom drawer uses the visible viewport. Read afresh on
-      // open so a keyboard transition or previous picker cannot leave stale room.
-      const updateViewport = () =>
-        updateModelDrawerLayout(() =>
-          setComposerDrawerViewportHeight(
-            window.visualViewport?.height ?? window.innerHeight
-          )
-        )
+      // Measured against the visible viewport, so an open keyboard counts.
+      // Read afresh on open so a keyboard transition or previous picker
+      // cannot leave stale room.
+      const updateViewport = () => {
+        const body = composerBodyRef
+        if (!body) return
+        const space =
+          body.getBoundingClientRect().top -
+          (window.visualViewport?.offsetTop ?? 0)
+        const cramped =
+          space - readSafeAreaTopPx() < MIN_MOBILE_PICKER_ROOM_PX
+        updateModelDrawerLayout(() => {
+          setComposerPickerSpace(Math.max(0, Math.round(space)))
+          setIsComposerPickerCramped(cramped)
+        })
+      }
       updateViewport()
+      const resizeObserver =
+        typeof ResizeObserver === "undefined"
+          ? undefined
+          : new ResizeObserver(updateViewport)
+      if (composerBodyRef) resizeObserver?.observe(composerBodyRef)
       window.visualViewport?.addEventListener("resize", updateViewport)
       window.addEventListener("resize", updateViewport)
       return () => {
+        resizeObserver?.disconnect()
         window.visualViewport?.removeEventListener("resize", updateViewport)
         window.removeEventListener("resize", updateViewport)
       }
@@ -8989,11 +9071,19 @@ export default function SendMessage(props: SendMessageProps) {
           data-composer-mode={composerVisualMode()}
           data-v2-composer-layout={composerLayout()}
           data-v2-composer-flow={composerFlowLayout()}
+          // A tall draft on a short screen leaves too little room above the
+          // card for the picker's title and search, so it covers the card.
+          data-picker-cramped={
+            isMobileModelPickerOpen() && isComposerPickerCramped()
+              ? "true"
+              : undefined
+          }
           data-voice-recording={isVoiceRecording() ? "true" : undefined}
           style={{
-            "--app-picker-viewport-height": composerDrawerViewportHeight()
-              ? `${composerDrawerViewportHeight()}px`
-              : undefined,
+            "--app-picker-space":
+              composerPickerSpace() !== undefined
+                ? `${composerPickerSpace()}px`
+                : undefined,
             "--composer-agent-bg": codeChromeActive()
               ? "var(--app-ink)"
               : composerActionPalette().bg,
@@ -9831,6 +9921,11 @@ export default function SendMessage(props: SendMessageProps) {
                               !isDesktopViewport() &&
                               completeComposerContextTap(event)
                             ) {
+                              // The tap's click follows this pointerup. When
+                              // the picker opens over the card (a cramped
+                              // screen) that click would land inside it.
+                              if (!isMobileModelPickerOpen())
+                                swallowTapClick(event)
                               toggleModelDrawer()
                             }
                           }}

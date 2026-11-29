@@ -4,6 +4,7 @@ import {
   Globe,
   LayoutGrid,
   List,
+  ListFilter,
   RefreshCw,
   ShieldCheck,
   SlidersHorizontal,
@@ -685,7 +686,10 @@ const ManualModelPreferences: Component<{
             onClick={() => setSetupOpen(!setupOpen())}
           >
             <SlidersHorizontal class="size-4" aria-hidden="true" />
-            <span class="hidden sm:inline">
+            {/* Payment, keys and Fusion live behind this button, so it says
+                so at every width rather than sharing an unlabeled icon with
+                Filters. */}
+            <span>
               <T>Options</T>
             </span>
           </Button>
@@ -854,7 +858,7 @@ const ManualModelPreferences: Component<{
               if (!isDesktop()) setSetupOpen(false)
             }}
           >
-            <SlidersHorizontal class="size-4" aria-hidden="true" />
+            <ListFilter class="size-4" aria-hidden="true" />
             <span class="model-browser-filter-label">
               <T>Filters</T>
             </span>

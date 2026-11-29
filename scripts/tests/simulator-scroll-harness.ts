@@ -4434,9 +4434,11 @@ async function main() {
             )
           }
 
-          const drawer = deck.getByRole("menu", {
-            name: "Model context options",
-          })
+          // On a phone the chip opens the full picker in one tap; the
+          // reasoning drawer is a desktop shortcut.
+          const drawer = deck.locator(
+            '.composer-model-picker-panel[data-active="true"]'
+          )
           await drawer.waitFor({ state: "visible", timeout: 15_000 })
           await page
             .waitForFunction(
@@ -4473,17 +4475,17 @@ async function main() {
                   }))
               )
               throw new Error(
-                `model drawer did not settle: ${String(error)}; animations=${JSON.stringify(animations)}`
+                `model picker did not settle: ${String(error)}; animations=${JSON.stringify(animations)}`
               )
             })
           const drawerMetrics = await page.evaluate(() => {
             const command = document.querySelector(".mobile-command-region")
             const form = command?.querySelector(".composer-form-body")
             const deck = form?.querySelector(".composer-context-deck")
-            const drawer = deck?.querySelector(".composer-model-drawer-panel")
+            const drawer = deck?.querySelector(".composer-model-picker-panel")
             const context = deck?.querySelector(".composer-context-panel")
             if (!command || !form || !deck || !drawer || !context) {
-              throw new Error("mobile model drawer is incomplete")
+              throw new Error("mobile model picker is incomplete")
             }
             const bounds = (element: Element) => {
               const box = element.getBoundingClientRect()
@@ -4508,9 +4510,13 @@ async function main() {
               layout: deck.getAttribute("data-layout"),
               owned: form.contains(drawer) && command.contains(deck),
               horizontalOverflow: drawer.scrollWidth - drawer.clientWidth,
-              optionTargets: Array.from(drawer.querySelectorAll("button")).map(
-                bounds
-              ),
+              optionTargets: Array.from(
+                drawer.querySelectorAll(".model-picker-header button")
+              ).map(bounds),
+              reasoningDrawerActive:
+                deck
+                  .querySelector(".composer-model-drawer-panel")
+                  ?.getAttribute("data-active") === "true",
               portalCount: document.querySelectorAll(
                 ".composer-context-menu, .composer-context-submenu"
               ).length,
@@ -4527,12 +4533,13 @@ async function main() {
             drawerMetrics.feedHeight !== feedHeightBefore
           ) {
             throw new Error(
-              `opening the model drawer resized the feed: ${feedHeightBefore} -> ${drawerMetrics.feedHeight}`
+              `opening the model picker resized the feed: ${feedHeightBefore} -> ${drawerMetrics.feedHeight}`
             )
           }
           if (
             !drawerMetrics.owned ||
-            drawerMetrics.layout !== "model" ||
+            drawerMetrics.layout !== "picker" ||
+            drawerMetrics.reasoningDrawerActive ||
             drawerMetrics.portalCount !== 0 ||
             // The deck sits in the card's action line and stays static, so
             // the drawer anchors to the card, not the chips (DITTO-2180).
@@ -4543,7 +4550,7 @@ async function main() {
             Math.abs(drawerMetrics.deck.width - contextBox.width) > 1
           ) {
             throw new Error(
-              `model settings escaped the attached mobile drawer: ${JSON.stringify(drawerMetrics)}`
+              `the model picker escaped the attached mobile overlay: ${JSON.stringify(drawerMetrics)}`
             )
           }
           if (
@@ -4560,7 +4567,7 @@ async function main() {
                 box.right > drawerMetrics.viewportWidth + 1 ||
                 box.bottom > drawerMetrics.viewportHeight + 1
             ) ||
-            // The drawer opens above the card, never over the field.
+            // The picker opens above the card, never over the field.
             drawerMetrics.drawer.bottom > drawerMetrics.form.top + 1 ||
             drawerMetrics.drawer.bottom > drawerMetrics.deck.top + 1 ||
             drawerMetrics.drawer.bottom > drawerMetrics.context.top + 1 ||
@@ -4570,41 +4577,35 @@ async function main() {
             drawerMetrics.horizontalOverflow > 1
           ) {
             throw new Error(
-              `mobile model drawer clips or leaves the bottom card: ${JSON.stringify(drawerMetrics)}`
+              `mobile model picker clips or leaves the bottom card: ${JSON.stringify(drawerMetrics)}`
             )
           }
           if (
-            drawerMetrics.optionTargets.length < 2 ||
+            drawerMetrics.optionTargets.length < 1 ||
             drawerMetrics.optionTargets.some(
               (box) => box.width < 44 || box.height < 44
             )
           ) {
             throw new Error(
-              `model options lost their 44px touch targets: ${JSON.stringify(drawerMetrics.optionTargets)}`
+              `the picker's close control lost its 44px touch target: ${JSON.stringify(drawerMetrics.optionTargets)}`
             )
           }
-          const lastOption = drawer.locator("button").last()
-          await lastOption.scrollIntoViewIfNeeded()
-          const lastBox = await lastOption.boundingBox()
-          const drawerBox = await drawer.boundingBox()
-          if (
-            !lastBox ||
-            !drawerBox ||
-            lastBox.y < drawerBox.y - 1 ||
-            lastBox.y + lastBox.height > drawerBox.y + drawerBox.height + 1
-          ) {
-            throw new Error(
-              "the last model option cannot be reached inside the drawer"
-            )
-          }
+          const closeButton = drawer.getByRole("button", {
+            name: "Close model picker",
+          })
 
           // Exercise dismissal without changing the account's model preferences.
-          await lastOption.focus()
+          await closeButton.focus()
           await page.keyboard.press("Escape")
           await drawer.waitFor({ state: "hidden", timeout: 15_000 })
           await page
             .waitForFunction(
-              () => document.activeElement?.matches(".composer-model-chip"),
+              // Closing hands focus back to the draft: the chip is
+              // disabled once the composer collapses.
+              () =>
+                document.activeElement?.matches(
+                  'textarea[data-testid="chat-composer-textarea"]'
+                ),
               undefined,
               { timeout: 5000 }
             )
@@ -4619,7 +4620,7 @@ async function main() {
                   ?.getAttribute("data-layout"),
               }))
               throw new Error(
-                `model drawer did not restore focus: ${String(error)}; state=${JSON.stringify(focus)}`
+                `model picker did not restore focus: ${String(error)}; state=${JSON.stringify(focus)}`
               )
             })
           const afterClose = await page.evaluate(() => ({
@@ -4644,7 +4645,7 @@ async function main() {
             (await textarea.inputValue()) !== draftBefore
           ) {
             throw new Error(
-              `model drawer dismissal changed the composer or its preferences: ${JSON.stringify(afterClose)}`
+              `model picker dismissal changed the composer or its preferences: ${JSON.stringify(afterClose)}`
             )
           }
 
@@ -4654,11 +4655,7 @@ async function main() {
             modelExpandedBefore,
             modelExpandedAfter,
             ...metrics,
-            drawer: `${drawerMetrics.deck.width}×${drawerMetrics.deck.height}`,
-            optionCount: drawerMetrics.optionTargets.length,
-            minOptionHeight: Math.min(
-              ...drawerMetrics.optionTargets.map((box) => box.height)
-            ),
+            picker: `${drawerMetrics.drawer.width}×${drawerMetrics.drawer.height}`,
             focusReturned: true,
             ...afterClose,
           }
@@ -4762,11 +4759,8 @@ async function main() {
             bottomGaps[stage] = after.distanceFromBottom
           }
           try {
+            // One tap: the chip opens the picker itself on a phone.
             await trigger.click()
-            await page
-              .getByRole("menu", { name: "Model context options" })
-              .getByRole("menuitem", { name: /^Choose model/ })
-              .click()
             await panel.waitFor({ state: "visible" })
             const search = panel.getByPlaceholder("Search models", {
               exact: true,
