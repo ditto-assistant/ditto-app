@@ -41,6 +41,7 @@ import {
   type DatabaseMode,
   describeDatabaseMode,
   ignoredDatabaseMarkerNote,
+  isTesterDatabaseScope,
   isValidBackendBranch,
   parseBackendSelection,
   previewAPIURL,
@@ -151,8 +152,9 @@ function callPreviewHost(request: Record<string, unknown>): Manifest {
     const manifest = previewHostTransport({
       ...request,
       require_database_policy: REQUIRED_DATABASE_POLICY,
+      allow_synthetic_database: true,
     })
-    if (manifest.database_scope !== "trimmed") {
+    if (!isTesterDatabaseScope(manifest.database_scope)) {
       // A policy-advertising controller violated its contract. Do not publish or
       // mint logins; retire the unexpected generation before reporting failure.
       let cleanupStatus = "preview destroyed"
@@ -457,11 +459,12 @@ if (selection.kind === "preview") {
     manifest.api_url !== api ||
     !/^[a-f0-9]{40}$/.test(String(manifest.sha)) ||
     !manifest.app_url ||
+    !isTesterDatabaseScope(manifest.database_scope) ||
     !manifest.database ||
     !manifest.generation
   ) {
     throw new Error(
-      "The referenced preview must already be ready with an exact backend commit"
+      "The referenced preview must be ready with an exact backend commit and a tester database"
     )
   }
   if (action === "deploy") {

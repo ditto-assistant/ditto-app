@@ -40,6 +40,7 @@ test("unmarked frontend previews select production without backend credentials",
 for (const kind of ["frontend", "backend", "backroom"] as const) {
   for (const mode of [
     "safe",
+    "synthetic",
     "legacy",
     "missing",
     "full",
@@ -77,7 +78,7 @@ if (request.action === "destroy" && process.env.POLICY_MODE === "cleanup-failed"
 if (request.action === "capabilities") {
   console.log(JSON.stringify(process.env.POLICY_MODE === "legacy" ? {} : {database_policy:"named-previews-trimmed-v1"}))
 } else {
-  console.log(JSON.stringify({status:request.action === "destroy" ? "destroyed" : "ready",api_url:"https://${prefix}-12-api.heyditto.ai", ...(process.env.POLICY_MODE === "missing" ? {} : {database_scope:["full", "cleanup-failed"].includes(process.env.POLICY_MODE) ? "full" : "trimmed"}), sha:"a".repeat(40)}))
+  console.log(JSON.stringify({status:request.action === "destroy" ? "destroyed" : "ready",api_url:"https://${prefix}-12-api.heyditto.ai", ...(process.env.POLICY_MODE === "missing" ? {} : {database_scope:process.env.POLICY_MODE === "synthetic" ? "synthetic" : ["full", "cleanup-failed"].includes(process.env.POLICY_MODE) ? "full" : "trimmed"}), sha:"a".repeat(40)}))
 }
 `,
               { mode: 0o700 }
@@ -126,9 +127,10 @@ if (request.action === "capabilities") {
                 request.require_database_policy,
                 "named-previews-trimmed-v1"
               )
+              assert.equal(request.allow_synthetic_database, true)
               assert.equal(request.branch, "feature/test")
               assert.equal(request.kind ?? "frontend", kind)
-              if (mode !== "safe") {
+              if (mode !== "safe" && mode !== "synthetic") {
                 assert.notEqual(result.status, 0)
                 assert.equal(requests[2].action, "destroy")
                 assert.equal(Bun.file(output).size, 0)
@@ -141,7 +143,10 @@ if (request.action === "capabilities") {
                 assert.equal(result.status, 0, result.stderr)
                 assert.match(
                   readFileSync(output, "utf8"),
-                  /database_mode=trimmed/
+                  new RegExp(
+                    "database_mode=" +
+                      (mode === "synthetic" ? "synthetic" : "trimmed")
+                  )
                 )
                 if (kind === "frontend")
                   assert.match(

@@ -35,7 +35,11 @@ export function parseBackendSelection(title: string): BackendSelection {
 }
 
 /** Database provenance reported by the coordinator, not a title selection. */
-export type DatabaseMode = "trimmed" | "full"
+export type DatabaseMode = "trimmed" | "synthetic" | "full"
+
+export function isTesterDatabaseScope(scope: unknown): boolean {
+  return scope === "trimmed" || scope === "synthetic"
+}
 
 /** Stale database markers are inert, including malformed or duplicate ones. */
 export function ignoredDatabaseMarkerNote(title: string): string | null {
@@ -51,6 +55,8 @@ export function describeDatabaseMode(mode: string): string {
   if (mode === "full-fallback")
     return "full production clone from a legacy coordinator fallback; reinstall the coordinator and recreate this preview"
   if (mode === "trimmed") return "trimmed to allowlisted testers"
+  if (mode === "synthetic")
+    return "synthetic tester data with no imported production records"
   return "unknown coordinator provenance (" + mode + ")"
 }
 
