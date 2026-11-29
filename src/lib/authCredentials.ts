@@ -373,8 +373,18 @@ async function reauthenticateBittensorWallet(user: User): Promise<void> {
     }
   }
 
-  const identities = await listBittensorIdentities().catch(() => [])
+  // Fail closed: never sign a `purpose: "sign-in"` challenge unless the wallet
+  // matches a verified `sign-in` identity already owned by this account, since
+  // VerifyBittensorChallenge creates a new account for unregistered keys.
+  const identities = await listBittensorIdentities()
   assertStillActive()
+  const signInIdentities = identities.filter((id) => id.kind === "sign-in")
+  if (signInIdentities.length === 0) {
+    throw Object.assign(
+      new Error("This account has no Bittensor sign-in wallet linked"),
+      { code: "auth/user-mismatch" }
+    )
+  }
 
   let verified: { userID?: string; customToken?: string } | null = null
 
@@ -385,14 +395,16 @@ async function reauthenticateBittensorWallet(user: User): Promise<void> {
       if (status?.available && status.hasWallet) {
         const address = await localWallet.address()
         assertStillActive()
-        const matchedIdentity = identities.find((id) =>
-          sameWalletKey(id.address, address.value)
-        )
-        if (address.ok && (identities.length === 0 || matchedIdentity)) {
+        const matchedIdentity = address.ok
+          ? signInIdentities.find((id) =>
+              sameWalletKey(id.address, address.value)
+            )
+          : undefined
+        if (matchedIdentity) {
           const challenge = await createBittensorChallenge({
             address: address.value,
             cryptoType:
-              matchedIdentity?.cryptoType === "sr25519" ? "sr25519" : "ed25519",
+              matchedIdentity.cryptoType === "sr25519" ? "sr25519" : "ed25519",
             purpose: "sign-in",
           })
           assertStillActive()
@@ -416,12 +428,9 @@ async function reauthenticateBittensorWallet(user: User): Promise<void> {
   if (!verified) {
     const accounts = await connectWallets()
     assertStillActive()
-    const matched =
-      identities.length > 0
-        ? accounts.find((account) =>
-            identities.some((id) => sameWalletKey(account.address, id.address))
-          )
-        : accounts[0]
+    const matched = accounts.find((account) =>
+      signInIdentities.some((id) => sameWalletKey(account.address, id.address))
+    )
     if (!matched) {
       throw Object.assign(
         new Error("That wallet does not contain this account's coldkey"),

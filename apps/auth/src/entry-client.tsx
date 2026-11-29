@@ -73,6 +73,14 @@ function stripEmailLinkQueryParams(href: string): string {
   return `${url.pathname}${search ? `?${search}` : ""}${url.hash}`
 }
 
+function isRetryableEmailLinkError(code: string): boolean {
+  return (
+    code === "auth/invalid-email" ||
+    code === "auth/too-many-requests" ||
+    code === "auth/network-request-failed"
+  )
+}
+
 function isIncomingEmailSignInURL(href: string): boolean {
   try {
     const url = new URL(href)
@@ -392,7 +400,7 @@ export function wireAuthLoginForm(form: HTMLFormElement): () => void {
             error && typeof error === "object" && "code" in error
               ? String((error as { code?: unknown }).code)
               : ""
-          if (code === "auth/invalid-email") {
+          if (isRetryableEmailLinkError(code)) {
             if (emailLinkPanel) {
               emailLinkPanel.hidden = false
               if (emailLinkInput && !emailLinkInput.value) {
@@ -439,10 +447,10 @@ export function wireAuthLoginForm(form: HTMLFormElement): () => void {
           error && typeof error === "object" && "code" in error
             ? String((error as { code?: unknown }).code)
             : ""
-        // Keep the captured href only when Firebase rejected the typed address
-        // without consuming the one-time link; otherwise clear it so retries
-        // do not resubmit an already-consumed code.
-        if (code !== "auth/invalid-email") {
+        // Keep the captured href when Firebase rejected the attempt without
+        // consuming the one-time link (invalid email, rate limit, or network);
+        // otherwise clear it so retries do not resubmit a consumed code.
+        if (!isRetryableEmailLinkError(code)) {
           pendingIncomingEmailLinkHref = null
           if (emailLinkPanel) emailLinkPanel.hidden = true
         }
