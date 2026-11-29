@@ -13,9 +13,7 @@ import {
   assertGenesis,
   ChainGammaError,
   depositFromJSON,
-  encodeQuoteArgs,
   quoteGammaFromJSON,
-  quoteGammaFromScale,
   trustedRpcUrl,
 } from "./chainCodec"
 import type { ChainEndpoint, ChainGammaChain } from "./payment"
@@ -147,15 +145,12 @@ export async function connectChainGamma(
 
   return {
     async quote(amountRao) {
+      // The backend quote comes first (payment.ts); this is its fallback.
       const call = runtimeCall(api, "simMintGamma")
-      if (call)
-        return quoteGammaFromJSON((await call(netuid, amountRao)).toJSON())
-      const args = encodeQuoteArgs(netuid, amountRao)
-      const raw = await api.rpc.state.call(
-        "GammaRuntimeApi_sim_mint_gamma",
-        args
-      )
-      return quoteGammaFromScale(raw.toU8a(true))
+      if (!call) {
+        throw new ChainGammaError("chain_gamma_quote_failed", "no runtime API")
+      }
+      return quoteGammaFromJSON((await call(netuid, amountRao)).toJSON())
     },
 
     async deposit(hotkey) {

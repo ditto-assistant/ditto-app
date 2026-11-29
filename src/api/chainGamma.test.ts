@@ -13,7 +13,9 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
 
 const {
   ChainGammaStatusSchema,
+  fetchChainGammaQuote,
   fetchChainGammaStatus,
+  isNetworkFailure,
   refreshChainGamma,
   unlinkChainGammaKey,
 } = await import("./chainGamma")
@@ -70,6 +72,25 @@ describe("chain gamma API", () => {
         keys: [{ ...STATUS.keys[0], deposit: null }],
       }).keys[0]?.deposit
     ).toBeNull()
+    // Chain down: uncredited amounts are unknown (null); credited ones still
+    // come from the ledger and stay required.
+    const chainDown = {
+      ...STATUS,
+      chainAvailable: false,
+      keys: [
+        { ...STATUS.keys[0], uncreditedGamma: null, uncreditedUnits: null },
+      ],
+    }
+    expect(ChainGammaStatusSchema.parse(chainDown).keys[0]).toMatchObject({
+      uncreditedUnits: null,
+      creditedUnits: "12500000000",
+    })
+    expect(
+      ChainGammaStatusSchema.safeParse({
+        ...chainDown,
+        keys: [{ ...chainDown.keys[0], creditedUnits: null }],
+      }).success
+    ).toBe(false)
     // A transaction amount must come as an integer string.
     expect(
       ChainGammaStatusSchema.safeParse({ ...STATUS, creditedUnits: "12.5" })
@@ -117,6 +138,55 @@ describe("chain gamma API", () => {
       "/api/v5/chain-gamma/refresh"
     )
     expect(options).toEqual({ method: "POST" })
+  })
+
+  it("reads the backend quote as exact units", async () => {
+    mocks.fetchDittoAPIOrThrow.mockResolvedValue({
+      amountRao: "1000000000",
+      gammaUnits: "12500000000",
+      gamma: "12.5",
+      minGammaUnits: "11875000000",
+      alphaBurned: "300000000000",
+      taoValueRao: "1000000000",
+      block: 7_000_000,
+      toleranceBps: 500,
+    })
+    await expect(fetchChainGammaQuote(1_000_000_000n)).resolves.toEqual({
+      gammaUnits: 12_500_000_000n,
+      minGammaUnits: 11_875_000_000n,
+    })
+    const [url] = mocks.fetchDittoAPIOrThrow.mock.calls[0]!
+    expect((url as (uid: string) => string)("u1")).toBe(
+      "/api/v5/chain-gamma/quote?amountRao=1000000000"
+    )
+  })
+
+  it("refuses a quote for another amount", async () => {
+    mocks.fetchDittoAPIOrThrow.mockResolvedValue({
+      amountRao: "2",
+      gammaUnits: "1",
+      gamma: "0.000000001",
+      minGammaUnits: "0",
+      alphaBurned: "0",
+      taoValueRao: "0",
+      block: 1,
+      toleranceBps: 500,
+    })
+    await expect(fetchChainGammaQuote(1n)).rejects.toMatchObject({
+      code: "chain_gamma_quote_failed",
+    })
+  })
+
+  it("passes a 409 refusal through", async () => {
+    const refusal = new DittoHTTPError(409, "refused")
+    mocks.fetchDittoAPIOrThrow.mockRejectedValue(refusal)
+    await expect(fetchChainGammaQuote(1n)).rejects.toBe(refusal)
+  })
+
+  it("calls only an unreached request a network failure", () => {
+    expect(isNetworkFailure(new TypeError("Failed to fetch"))).toBe(true)
+    expect(isNetworkFailure(new DittoHTTPError(503, "down"))).toBe(false)
+    expect(isNetworkFailure(new Error("boom"))).toBe(false)
   })
 
   it("unlinks a key by id", async () => {

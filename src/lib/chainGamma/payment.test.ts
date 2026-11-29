@@ -19,6 +19,7 @@ const {
 } = await import("./payment")
 const { loadOrCreateLocalPaymentKey } = await import("./localKey")
 const {
+  btcliMoveCommand,
   btcliMintCommand,
   btcliSignHotkeyCommand,
   btcliSpendCommand,
@@ -127,6 +128,10 @@ function deps(chain: Chain, overrides: Partial<Deps> = {}): Deps {
       signPayload: vi.fn(),
     })),
     refresh: vi.fn(async () => status({ creditedUnits: "1990000000" })),
+    backendQuote: vi.fn(async () => ({
+      gammaUnits: 2_000_000_000n,
+      minGammaUnits: 1_900_000_000n,
+    })),
     ...overrides,
   }
 }
@@ -196,7 +201,9 @@ describe("payWithTao", () => {
       "done",
     ])
     expect(d.linkKey).toHaveBeenCalledWith(fakeKey)
-    expect(chain.quote).toHaveBeenCalledWith(1_000_000_000n)
+    // The backend quote is used; the chain is not asked for one.
+    expect(d.backendQuote).toHaveBeenCalledWith(1_000_000_000n)
+    expect(chain.quote).not.toHaveBeenCalled()
     expect(chain.mint).toHaveBeenCalledWith(
       expect.objectContaining({
         coldkey: BOB,
@@ -215,9 +222,73 @@ describe("payWithTao", () => {
     )
     // Mint is final before the spend starts; the connection is closed.
     expect(chain.calls).toEqual(["mint", "spend", "disconnect"])
-    expect(d.refresh).toHaveBeenCalledTimes(1)
+    // Once to read the deposit before the spend, once to credit it.
+    expect(d.refresh).toHaveBeenCalledTimes(2)
     expect(result.spentUnits).toBe(1_990_000_000n)
     expect(result.status?.creditedUnits).toBe("1990000000")
+  })
+
+  it("falls back to the chain quote only on a network failure", async () => {
+    const chain = fakeChain()
+    const d = deps(chain, {
+      backendQuote: vi.fn(async () => {
+        throw new TypeError("Failed to fetch")
+      }),
+    })
+    await payWithTao(
+      { uid: "user-1", status: status(), account, amountRao: 1_000_000_000n },
+      () => undefined,
+      d
+    )
+    expect(chain.quote).toHaveBeenCalledWith(1_000_000_000n)
+    // 95% of the chain's 2 gamma quote.
+    expect(chain.mint).toHaveBeenCalledWith(
+      expect.objectContaining({ minAmountOut: 1_900_000_000n }),
+      expect.any(Function)
+    )
+  })
+
+  it("shows a backend refusal instead of asking the chain", async () => {
+    const chain = fakeChain()
+    const refusal = Object.assign(new Error("409"), {
+      status: 409,
+      code: "chain_gamma_mint_unavailable",
+    })
+    const d = deps(chain, {
+      backendQuote: vi.fn(async () => {
+        throw refusal
+      }),
+    })
+    await expect(
+      payWithTao(
+        { uid: "user-1", status: status(), account, amountRao: 1n },
+        () => undefined,
+        d
+      )
+    ).rejects.toBe(refusal)
+    expect(d.connect).not.toHaveBeenCalled()
+    expect(d.linkKey).not.toHaveBeenCalled()
+    expect(d.transactionSigner).not.toHaveBeenCalled()
+  })
+
+  it("spends what refresh reads at the finalized head, before asking the chain", async () => {
+    const chain = fakeChain({ depositAfterMint: 1_990_000_000n })
+    const fresh = status({
+      keys: [
+        linkedKey(ALICE, { balance: "1980000000", spendable: "1980000000" }),
+      ],
+    })
+    const d = deps(chain, { refresh: vi.fn(async () => fresh) })
+    const result = await payWithTao(
+      { uid: "user-1", status: status(), account, amountRao: 1n },
+      () => undefined,
+      d
+    )
+    expect(chain.deposit).not.toHaveBeenCalled()
+    expect(chain.spend).toHaveBeenCalledWith(
+      expect.objectContaining({ units: 1_980_000_000n })
+    )
+    expect(result.spentUnits).toBe(1_980_000_000n)
   })
 
   it("skips linking when the key is already on the account", async () => {
@@ -383,6 +454,12 @@ describe("btcli commands (subtensor v497 CLI)", () => {
     )
     expect(btcliSpendCommand(SERVICE, "0.3")).toBe(
       `btcli gamma spend --netuid 118 --service-hotkey ${SERVICE} --amount-gamma 0.3 -H ditto_pay`
+    )
+    expect(btcliMoveCommand(ALICE, BOB)).toBe(
+      `btcli gamma move --netuid 118 --origin-hotkey ${ALICE} --destination-hotkey ${BOB} --amount-gamma all`
+    )
+    expect(btcliMoveCommand(ALICE, null)).toContain(
+      "--destination-hotkey <new key> --amount-gamma all"
     )
     expect(btcliSpendCommand(SERVICE, null)).toContain(
       "--amount-gamma <spendable>"

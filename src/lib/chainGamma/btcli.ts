@@ -5,8 +5,10 @@
  * MintGamma / SpendGamma intents): `gamma mint` takes `--hotkey` (an ss58
  * or a local hotkey name) and `--amount-tao`; `gamma spend` is signed by
  * the deposit's hotkey (`-H`), takes `--service-hotkey` and an exact
- * `--amount-gamma` (spend has no `all`); `wallet sign --use-hotkey` signs
- * with the hotkey instead of the coldkey.
+ * `--amount-gamma` (spend has no `all`); `gamma move` is signed by the
+ * deposit's coldkey and takes `--origin-hotkey`, `--destination-hotkey` and
+ * `--amount-gamma all`; `wallet sign --use-hotkey` signs with the hotkey
+ * instead of the coldkey.
  */
 import {
   type BtcliShell,
@@ -55,4 +57,16 @@ export function btcliSpendCommand(
   amountGamma: string | null
 ): string {
   return `btcli gamma spend --netuid ${SN118_NETUID} --service-hotkey ${serviceHotkey} --amount-gamma ${amountGamma ?? "<spendable>"} -H ${BTCLI_PAYMENT_HOTKEY}`
+}
+
+/**
+ * Moves a deposit's whole balance from a payment key this browser lost to a
+ * new one. Signed by the deposit's coldkey, which always owns it; the app
+ * only shows the command and never signs a move.
+ */
+export function btcliMoveCommand(
+  originHotkey: string,
+  destinationHotkey: string | null
+): string {
+  return `btcli gamma move --netuid ${SN118_NETUID} --origin-hotkey ${originHotkey} --destination-hotkey ${destinationHotkey ?? "<new key>"} --amount-gamma all`
 }

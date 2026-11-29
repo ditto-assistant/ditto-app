@@ -181,11 +181,18 @@ export function bittensorRefusal(
     case "chain_gamma_rpc_untrusted":
     case "chain_gamma_wrong_chain":
     case "chain_gamma_unavailable":
+    case "chain_gamma_chain_unavailable":
       return verdict(
         t(msg("Paying with TAO is unavailable right now")),
         t(msg("Nothing was charged. Try again in a few minutes.")),
         "retry",
         true
+      )
+    case "chain_gamma_mint_unavailable":
+      return verdict(
+        t(msg("Paying with TAO isn't available for this amount right now")),
+        t(msg("Nothing was charged. Try another amount, or try later.")),
+        "fix_input"
       )
     case "chain_gamma_quote_failed":
       return verdict(

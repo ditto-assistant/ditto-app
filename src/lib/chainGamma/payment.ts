@@ -4,11 +4,15 @@
  * 1. The browser's payment key (an ed25519 API-key hotkey, `localKey.ts`)
  *    is linked to the Ditto account by signing a backend challenge.
  * 2. The person's wallet coldkey signs `mint_gamma(paymentKey, 118, rao,
- *    95% of the quote, None)`: SN118 alpha is bought with the TAO and burned,
- *    and its dollar value lands as gamma in the payment key's deposit.
+ *    minGammaUnits, None)`: SN118 alpha is bought with the TAO and burned,
+ *    and its dollar value lands as gamma in the payment key's deposit. The
+ *    quote and its 95% minimum come from the backend; only when that request
+ *    cannot reach the backend at all is the chain's runtime API asked.
  * 3. Once that is finalized, the payment key signs the fee-free
  *    `spend_gamma(serviceHotkey, 118, spendable)`, and once that is
- *    finalized the backend refresh credits the account.
+ *    finalized the backend refresh credits the account. The spendable
+ *    amount comes from refresh, which reads the deposit at the finalized
+ *    head; the in-browser runtime call is only its fallback.
  *
  * If the tab closes between 2 and 3 the deposit keeps its gamma; status
  * shows it as spendable and `finishPendingDeposit` runs step 3 alone.
@@ -22,7 +26,10 @@ import {
 } from "@/api/bittensorAuth"
 import {
   type ChainGammaKey,
+  type ChainGammaQuote,
   type ChainGammaStatus,
+  fetchChainGammaQuote,
+  isNetworkFailure,
   refreshChainGamma,
 } from "@/api/chainGamma"
 import {
@@ -54,7 +61,10 @@ type TxProgress = () => void
 
 /** What the payment steps need from the chain; faked in tests. */
 export interface ChainGammaChain {
-  /** Gamma units a mint of `amountRao` would credit now. */
+  /**
+   * Gamma units a mint of `amountRao` would credit now, from the runtime API.
+   * Only a fallback for when the backend quote cannot be reached.
+   */
   quote(amountRao: bigint): Promise<bigint>
   /** The deposit at `hotkey`, or null when there is none (or unreadable). */
   deposit(hotkey: string): Promise<DepositOnChain | null>
@@ -99,6 +109,8 @@ export type PaymentDeps = {
   connect(endpoint: ChainEndpoint): Promise<ChainGammaChain>
   transactionSigner(account: WalletAccount): Promise<WalletTransactionSigner>
   refresh(): Promise<ChainGammaStatus | null>
+  /** The backend's quote; 409/503 are answers, not network failures. */
+  backendQuote(amountRao: bigint): Promise<ChainGammaQuote>
 }
 
 export type PaymentResult = {
@@ -176,33 +188,74 @@ export const defaultPaymentDeps: PaymentDeps = {
     (await import("./polkadotChain")).connectChainGamma(endpoint),
   transactionSigner: walletTransactionSigner,
   refresh: refreshChainGamma,
+  backendQuote: fetchChainGammaQuote,
 }
 
-/** The amount to spend: what the chain says is spendable, never above it. */
-async function spendableNow(
-  chain: ChainGammaChain,
-  key: LocalPaymentKey,
-  fallback: () => Promise<ChainGammaKey | undefined>
-): Promise<bigint> {
-  const onChain = await chain.deposit(key.address)
-  if (onChain) {
-    if (!spendAllowed(onChain.spendable, onChain.balance)) {
-      throw new ChainGammaError(
-        onChain.balance === 0n
-          ? "chain_gamma_no_deposit"
-          : "chain_gamma_spend_too_small"
-      )
-    }
-    return onChain.spendable
+/**
+ * The quote a mint uses: the backend's, with its minGammaUnits as
+ * min_amount_out. The chain's runtime API is asked only when the backend
+ * request failed on the network; a refusal (409 mint unavailable, 503 chain
+ * unavailable) is shown as it is.
+ */
+async function quoteMint(
+  deps: Pick<PaymentDeps, "backendQuote">,
+  amountRao: bigint,
+  chainFor: () => Promise<ChainGammaChain>
+): Promise<ChainGammaQuote> {
+  let quote: ChainGammaQuote
+  try {
+    quote = await deps.backendQuote(amountRao)
+  } catch (error) {
+    if (!isNetworkFailure(error)) throw error
+    const gammaUnits = await (await chainFor()).quote(amountRao)
+    quote = { gammaUnits, minGammaUnits: minAmountOut(gammaUnits) }
   }
-  // No deposit read from the runtime API: fall back to the backend's view.
-  const deposit = (await fallback())?.deposit
-  const spendable = parseUnitsString(deposit?.spendableUnits) ?? 0n
-  const balance = parseUnitsString(deposit?.balanceUnits) ?? 0n
+  if (
+    quote.gammaUnits <= 0n ||
+    quote.minGammaUnits <= 0n ||
+    quote.minGammaUnits > quote.gammaUnits
+  ) {
+    throw new ChainGammaError("chain_gamma_quote_failed")
+  }
+  return quote
+}
+
+function spendableFrom(balance: bigint, spendable: bigint): bigint {
   if (!spendAllowed(spendable, balance)) {
-    throw new ChainGammaError("chain_gamma_no_deposit")
+    throw new ChainGammaError(
+      balance === 0n ? "chain_gamma_no_deposit" : "chain_gamma_spend_too_small"
+    )
   }
   return spendable
+}
+
+/**
+ * The amount to spend. First the backend's refresh, which reads the deposit
+ * live at the finalized head; then the runtime API from this browser; then
+ * the status the card already had.
+ */
+async function spendableNow(
+  deps: PaymentDeps,
+  chain: ChainGammaChain,
+  key: LocalPaymentKey,
+  known: ChainGammaKey | undefined
+): Promise<bigint> {
+  const fresh = await deps.refresh().catch(() => null)
+  const live = fresh ? linkedKeyFor(fresh, key)?.deposit : undefined
+  if (live) {
+    return spendableFrom(
+      parseUnitsString(live.balanceUnits) ?? 0n,
+      parseUnitsString(live.spendableUnits) ?? 0n
+    )
+  }
+  const onChain = await chain.deposit(key.address).catch(() => null)
+  if (onChain) return spendableFrom(onChain.balance, onChain.spendable)
+  const deposit = known?.deposit
+  if (!deposit) throw new ChainGammaError("chain_gamma_no_deposit")
+  return spendableFrom(
+    parseUnitsString(deposit.balanceUnits) ?? 0n,
+    parseUnitsString(deposit.spendableUnits) ?? 0n
+  )
 }
 
 async function spendAndCredit(
@@ -246,35 +299,34 @@ export async function payWithTao(
     throw new ChainGammaError("chain_gamma_quote_failed", "amount")
   }
   const endpoint = endpointOf(status)
-  const key = await deps.loadOrCreateKey(input.uid)
-  if (!linkedKeyFor(status, key)) {
-    onPhase("linking")
-    await deps.linkKey(key)
-  }
-  const signer = await deps.transactionSigner(input.account)
-  const chain = await deps.connect(endpoint)
+  let chain: ChainGammaChain | null = null
+  const chainFor = async () => (chain ??= await deps.connect(endpoint))
   try {
-    const quote = await chain.quote(input.amountRao)
-    if (quote <= 0n) throw new ChainGammaError("chain_gamma_quote_failed")
+    // Quote first: a refused mint should not link a key or open a wallet.
+    const quote = await quoteMint(deps, input.amountRao, chainFor)
+    const key = await deps.loadOrCreateKey(input.uid)
+    if (!linkedKeyFor(status, key)) {
+      onPhase("linking")
+      await deps.linkKey(key)
+    }
+    const signer = await deps.transactionSigner(input.account)
+    const connected = await chainFor()
     onPhase("wallet")
-    await chain.mint(
+    await connected.mint(
       {
         coldkey: input.account.address,
         signer,
         hotkey: key.address,
         amountRao: input.amountRao,
-        minAmountOut: minAmountOut(quote),
+        minAmountOut: quote.minGammaUnits,
       },
       () => onPhase("minting")
     )
     onPhase("minted")
-    const units = await spendableNow(chain, key, async () => {
-      const fresh = await deps.refresh().catch(() => null)
-      return fresh ? linkedKeyFor(fresh, key) : undefined
-    })
-    return await spendAndCredit(deps, chain, status, key, units, onPhase)
+    const units = await spendableNow(deps, connected, key, undefined)
+    return await spendAndCredit(deps, connected, status, key, units, onPhase)
   } finally {
-    await chain.disconnect()
+    await (chain as ChainGammaChain | null)?.disconnect()
   }
 }
 
@@ -296,29 +348,34 @@ export async function finishPendingDeposit(
   if (!key || !pending) throw new ChainGammaError("chain_gamma_key_missing")
   const chain = await deps.connect(endpointOf(status))
   try {
-    const units = await spendableNow(chain, key, async () => pending)
+    const units = await spendableNow(deps, chain, key, pending)
     return await spendAndCredit(deps, chain, status, key, units, onPhase)
   } finally {
     await chain.disconnect()
   }
 }
 
-/** A live quote for the amount field, through one shared connection. */
+/**
+ * A live quote for the amount field: the backend's, with the chain (one
+ * shared connection, opened only if needed) as the network-failure fallback.
+ */
 export function createQuoter(
   endpoint: ChainEndpoint,
-  connect: PaymentDeps["connect"] = defaultPaymentDeps.connect
+  deps: Pick<PaymentDeps, "backendQuote" | "connect"> = defaultPaymentDeps
 ) {
   let chain: Promise<ChainGammaChain> | null = null
+  const chainFor = () => {
+    if (!chain) {
+      chain = deps.connect(endpoint)
+      chain.catch(() => {
+        chain = null
+      })
+    }
+    return chain
+  }
   return {
-    async quote(amountRao: bigint): Promise<bigint> {
-      if (!chain) {
-        chain = connect(endpoint)
-        chain.catch(() => {
-          chain = null
-        })
-      }
-      return (await chain).quote(amountRao)
-    },
+    quote: (amountRao: bigint): Promise<ChainGammaQuote> =>
+      quoteMint(deps, amountRao, chainFor),
     async close(): Promise<void> {
       const pending = chain
       chain = null

@@ -111,32 +111,6 @@ export function quoteGammaFromJSON(json: unknown): bigint {
   )
 }
 
-/**
- * The raw SCALE answer of `GammaRuntimeApi_sim_mint_gamma` via state_call:
- * a Result whose Ok holds three little-endian u64s.
- */
-export function quoteGammaFromScale(bytes: Uint8Array): bigint {
-  if (bytes.length < 25 || bytes[0] !== 0) {
-    throw new ChainGammaError("chain_gamma_quote_failed", "quote refused")
-  }
-  let gamma = 0n
-  for (let i = 7; i >= 0; i--) gamma = (gamma << 8n) | BigInt(bytes[17 + i]!)
-  return gamma
-}
-
-/** SCALE for (u16 netuid, u64 amount): the sim_mint_gamma arguments. */
-export function encodeQuoteArgs(netuid: number, amountRao: bigint): Uint8Array {
-  const out = new Uint8Array(10)
-  out[0] = netuid & 0xff
-  out[1] = (netuid >> 8) & 0xff
-  let value = amountRao
-  for (let i = 0; i < 8; i++) {
-    out[2 + i] = Number(value & 0xffn)
-    value >>= 8n
-  }
-  return out
-}
-
 export type DepositOnChain = { balance: bigint; spendable: bigint }
 
 /**

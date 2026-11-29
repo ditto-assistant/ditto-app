@@ -30,8 +30,10 @@ const ChainGammaKeySchema = z.object({
   createdAt: z.string(),
   creditedGamma: GammaString,
   creditedUnits: UnitsString,
-  uncreditedGamma: GammaString,
-  uncreditedUnits: UnitsString,
+  // Null when the chain could not be read (status.chainAvailable false);
+  // credited amounts come from the ledger and are always present.
+  uncreditedGamma: GammaString.nullable(),
+  uncreditedUnits: UnitsString.nullable(),
   deposit: ChainGammaDepositSchema.nullable(),
 })
 export type ChainGammaKey = z.infer<typeof ChainGammaKeySchema>
@@ -80,6 +82,53 @@ export async function refreshChainGamma(): Promise<ChainGammaStatus | null> {
   if (result.ok) return result.ok
   if (getErrorStatus(result.err) === 404) return null
   throw result.err
+}
+
+const ChainGammaQuoteSchema = z.object({
+  amountRao: UnitsString,
+  gammaUnits: UnitsString,
+  gamma: GammaString,
+  /** 95% of gammaUnits: mint_gamma's min_amount_out, passed as is. */
+  minGammaUnits: UnitsString,
+  alphaBurned: UnitsString,
+  taoValueRao: UnitsString,
+  block: z.number().int(),
+  toleranceBps: z.number().int(),
+})
+
+export type ChainGammaQuote = { gammaUnits: bigint; minGammaUnits: bigint }
+
+/**
+ * What a mint of `amountRao` would credit now, quoted by the backend at the
+ * finalized head (`GammaRuntimeApi.sim_mint_gamma`). Throws the backend's
+ * error: 409 `chain_gamma_mint_unavailable` when the chain refuses the mint,
+ * 503 `chain_gamma_chain_unavailable` when the backend cannot reach it.
+ */
+export async function fetchChainGammaQuote(
+  amountRao: bigint
+): Promise<ChainGammaQuote> {
+  const body = await fetchDittoAPIOrThrow(
+    () => `${BASE}/quote?amountRao=${amountRao.toString()}`,
+    ChainGammaQuoteSchema
+  )
+  if (body.amountRao !== amountRao.toString()) {
+    throw Object.assign(new Error("quote for another amount"), {
+      code: "chain_gamma_quote_failed",
+    })
+  }
+  return {
+    gammaUnits: BigInt(body.gammaUnits),
+    minGammaUnits: BigInt(body.minGammaUnits),
+  }
+}
+
+/**
+ * A request that never reached the backend (offline, DNS, CORS, a dropped
+ * connection): fetch rejects with a TypeError and there is no HTTP status.
+ * Only this lets the card fall back to quoting from the chain itself.
+ */
+export function isNetworkFailure(error: unknown): boolean {
+  return error instanceof TypeError && getErrorStatus(error) === undefined
 }
 
 /** Unlinks a payment key. Credits it already earned stay on the account. */

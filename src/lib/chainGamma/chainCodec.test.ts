@@ -2,10 +2,8 @@ import { describe, expect, it } from "vitest"
 import {
   assertGenesis,
   depositFromJSON,
-  encodeQuoteArgs,
   FINNEY_GENESIS,
   quoteGammaFromJSON,
-  quoteGammaFromScale,
   toBigInt,
   trustedRpcUrl,
 } from "./chainCodec"
@@ -69,21 +67,6 @@ describe("chain gamma codec", () => {
       expect.objectContaining({ code: "chain_gamma_quote_failed" })
     )
     expect(() => quoteGammaFromJSON(null)).toThrow()
-  })
-
-  it("decodes the raw SCALE quote and encodes its arguments", () => {
-    const bytes = new Uint8Array(25)
-    bytes[0] = 0 // Ok
-    // gamma = 0x0102 at offset 17, little-endian.
-    bytes[17] = 0x02
-    bytes[18] = 0x01
-    expect(quoteGammaFromScale(bytes)).toBe(0x0102n)
-    const err = new Uint8Array(25)
-    err[0] = 1
-    expect(() => quoteGammaFromScale(err)).toThrow()
-    expect(Array.from(encodeQuoteArgs(118, 1_000_000_000n))).toEqual([
-      118, 0, 0x00, 0xca, 0x9a, 0x3b, 0, 0, 0, 0,
-    ])
   })
 
   it("reads a deposit and caps spendable at its balance", () => {

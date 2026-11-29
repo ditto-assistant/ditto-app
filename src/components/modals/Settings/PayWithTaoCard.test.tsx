@@ -8,6 +8,8 @@ const api = vi.hoisted(() => ({
   fetchChainGammaStatus: vi.fn(),
   refreshChainGamma: vi.fn(),
   unlinkChainGammaKey: vi.fn(),
+  fetchChainGammaQuote: vi.fn(),
+  isNetworkFailure: (error: unknown) => error instanceof TypeError,
 }))
 vi.mock("@/api/chainGamma", () => api)
 vi.mock("@/hooks/useAuth", () => ({
@@ -71,7 +73,12 @@ const localKey = {
   seed: () => new Uint8Array(32),
 }
 
-function fakeDeps(options: { refreshed?: ChainGammaStatus } = {}) {
+function fakeDeps(
+  options: {
+    refreshed?: ChainGammaStatus
+    backendQuote?: PaymentDeps["backendQuote"]
+  } = {}
+) {
   const chain = {
     quote: vi.fn(async (rao: bigint) => rao * 2n),
     deposit: vi.fn(async () => ({
@@ -92,6 +99,13 @@ function fakeDeps(options: { refreshed?: ChainGammaStatus } = {}) {
     connect: vi.fn(async () => chain),
     transactionSigner: vi.fn(async () => ({ signPayload: vi.fn() })),
     refresh: vi.fn(async () => options.refreshed ?? status()),
+    backendQuote: vi.fn(
+      options.backendQuote ??
+        (async (rao: bigint) => ({
+          gammaUnits: rao * 2n,
+          minGammaUnits: (rao * 2n * 95n) / 100n,
+        }))
+    ),
   }
   return { chain, deps }
 }
@@ -187,12 +201,77 @@ describe("PayWithTaoCard", () => {
     expect(notices.notifyError).not.toHaveBeenCalled()
   })
 
+  it("says when the chain refuses a mint of this amount", async () => {
+    api.fetchChainGammaStatus.mockResolvedValue(status())
+    const { chain, deps } = fakeDeps({
+      backendQuote: async () => {
+        throw Object.assign(new Error("409"), {
+          status: 409,
+          code: "chain_gamma_mint_unavailable",
+        })
+      },
+    })
+    renderCard({ deps, desktop: false })
+    fireEvent.input(await screen.findByLabelText("Amount in TAO"), {
+      target: { value: "0.5" },
+    })
+    expect(
+      await screen.findByText(
+        "Paying with TAO isn't available for this amount right now."
+      )
+    ).toBeInTheDocument()
+    expect(chain.quote).not.toHaveBeenCalled()
+  })
+
+  it("shows how to move a balance this browser has no key for", async () => {
+    api.fetchChainGammaStatus.mockResolvedValue(status({ keys: [pendingKey] }))
+    const { deps } = fakeDeps()
+    deps.loadKey = vi.fn(async () => null)
+    renderCard({ deps, desktop: false })
+    expect(
+      await screen.findByTestId("pay-with-tao-btcli-move")
+    ).toHaveTextContent(
+      `btcli gamma move --netuid 118 --origin-hotkey ${ALICE} --destination-hotkey <new key> --amount-gamma all`
+    )
+    // Not offered as Finish: this browser cannot sign for that key.
+    expect(screen.queryByTestId("pay-with-tao-pending")).toBeNull()
+  })
+
+  it("shows ledger credit and no uncredited figure while the chain is down", async () => {
+    api.fetchChainGammaStatus.mockResolvedValue(
+      status({
+        chainAvailable: false,
+        keys: [
+          {
+            ...pendingKey,
+            creditedGamma: "2",
+            creditedUnits: "2000000000",
+            uncreditedGamma: null,
+            uncreditedUnits: null,
+            deposit: null,
+          },
+        ],
+      })
+    )
+    const { deps } = fakeDeps()
+    renderCard({ deps, desktop: false })
+    expect(
+      await screen.findByText("Paying with TAO is unavailable right now.")
+    ).toBeInTheDocument()
+    const keys = screen.getByRole("list", { name: "Payment keys" })
+    expect(keys).toHaveTextContent("$2.00")
+    expect(keys).not.toHaveTextContent("null")
+    expect(keys).not.toHaveTextContent("NaN")
+  })
+
   it("offers Finish for a deposit a closed tab left behind", async () => {
     api.fetchChainGammaStatus.mockResolvedValue(status({ keys: [pendingKey] }))
     const { chain, deps } = fakeDeps()
     renderCard({ deps, desktop: false })
     const waiting = await screen.findByTestId("pay-with-tao-pending")
     expect(waiting).toHaveTextContent("$0.30")
+    // This browser holds the key, so no move hint.
+    expect(screen.queryByTestId("pay-with-tao-btcli-move")).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Finish" }))
     expect(await screen.findByText("Credit added.")).toBeInTheDocument()
     expect(chain.mint).not.toHaveBeenCalled()

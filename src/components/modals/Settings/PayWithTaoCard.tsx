@@ -14,6 +14,7 @@ import {
 import { createBittensorChallenge } from "@/api/bittensorAuth"
 import {
   type ChainGammaKey,
+  type ChainGammaQuote,
   type ChainGammaStatus,
   fetchChainGammaStatus,
   unlinkChainGammaKey,
@@ -36,6 +37,7 @@ import {
 import {
   BTCLI_PAYMENT_KEY_TYPE,
   btcliMintCommand,
+  btcliMoveCommand,
   btcliNewHotkeyCommand,
   btcliShowCommand,
   btcliSignHotkeyCommand,
@@ -155,6 +157,17 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
     return current ? pendingDeposit(current, local()) : undefined
   }
 
+  // Linked keys holding gamma that this browser cannot sign for (cleared
+  // site data, another browser, btcli). The deposit's coldkey can move it.
+  const stranded = () => {
+    const current = status()
+    if (!current) return []
+    const mine = linkedKeyFor(current, local())?.id
+    return current.keys.filter(
+      (key) => key.id !== mine && unitsOf(key.deposit?.balanceUnits) > 0n
+    )
+  }
+
   const [phase, setPhase] = createSignal<PaymentPhase | null>(null)
   const [busy, setBusy] = createSignal(false)
   const [lastResult, setLastResult] = createSignal<PaymentResult | null>(null)
@@ -170,6 +183,8 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
     | { state: "loading" }
     | { state: "ready"; rao: bigint; gamma: bigint }
     | { state: "error" }
+    /** The chain refuses a mint of this amount now (409). */
+    | { state: "refused" }
   >({ state: "idle" })
   let quoter: ReturnType<typeof createQuoter> | null = null
   let quoterEndpoint = ""
@@ -178,7 +193,10 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
     const key = `${endpoint.rpcUrl}|${endpoint.genesisHash}|${endpoint.netuid}`
     if (!quoter || quoterEndpoint !== key) {
       void quoter?.close()
-      quoter = createQuoter(endpoint, (e) => deps().connect(e))
+      quoter = createQuoter(endpoint, {
+        connect: (e) => deps().connect(e),
+        backendQuote: (rao) => deps().backendQuote(rao),
+      })
       quoterEndpoint = key
     }
     return quoter
@@ -196,7 +214,7 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
       const timer = setTimeout(() => {
         const current = status()
         if (!current) return
-        let pendingQuote: Promise<bigint>
+        let pendingQuote: Promise<ChainGammaQuote>
         try {
           pendingQuote = quoterFor(current).quote(rao)
         } catch {
@@ -204,11 +222,18 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
           return
         }
         pendingQuote.then(
-          (gamma) => {
-            if (live) setQuote({ state: "ready", rao, gamma })
+          (answer) => {
+            if (live)
+              setQuote({ state: "ready", rao, gamma: answer.gammaUnits })
           },
-          () => {
-            if (live) setQuote({ state: "error" })
+          (error: unknown) => {
+            if (!live) return
+            setQuote({
+              state:
+                getErrorCode(error) === "chain_gamma_mint_unavailable"
+                  ? "refused"
+                  : "error",
+            })
           }
         )
       }, QUOTE_DELAY_MS)
@@ -406,6 +431,41 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
                   )}
                 </Show>
 
+                <For each={stranded()} keyed={(key) => key.id}>
+                  {(key) => (
+                    <div
+                      class="space-y-2 rounded-md border p-3"
+                      data-testid="pay-with-tao-stranded"
+                    >
+                      <p class="text-sm">
+                        <T>
+                          <Var>
+                            {formatGammaUsd(
+                              unitsOf(key().deposit?.balanceUnits)
+                            )}
+                          </Var>{" "}
+                          is waiting on payment key{" "}
+                          <Var>{shortAddress(key().address)}</Var>, which this
+                          browser can't use.
+                        </T>
+                      </p>
+                      <p class="text-xs text-muted-foreground">
+                        <T>
+                          This payment key's balance can be moved to a new key
+                          with your wallet:
+                        </T>
+                      </p>
+                      <CommandBlock
+                        command={btcliMoveCommand(
+                          key().address,
+                          localAddress()
+                        )}
+                        testId="pay-with-tao-btcli-move"
+                      />
+                    </div>
+                  )}
+                </For>
+
                 <Show when={!desktop}>
                   <fieldset class="space-y-3" disabled={!!block() || busy()}>
                     <div class="space-y-1">
@@ -437,6 +497,12 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
                           </Match>
                           <Match when={quote().state === "loading"}>
                             <T>Getting a price…</T>
+                          </Match>
+                          <Match when={quote().state === "refused"}>
+                            <T>
+                              Paying with TAO isn't available for this amount
+                              right now.
+                            </T>
                           </Match>
                           <Match when={quote().state === "error"}>
                             <T>Couldn't get a price right now.</T>
