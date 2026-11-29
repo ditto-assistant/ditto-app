@@ -1,4 +1,5 @@
 import type {
+  LocalAccountStatus,
   LocalConversation,
   LocalGuildEmoji,
   LocalMessage,
@@ -8,6 +9,7 @@ import type {
 } from "@/desktop/local-chat-model"
 export interface ChannelEventData {
   id?: string
+  accountId?: string
   channelId?: string
   messageId?: string
   guildId?: string
@@ -40,6 +42,7 @@ export interface ChannelEventData {
 export interface ChannelEvent {
   service: LocalService
   event: string
+  accountId?: string
   data?: ChannelEventData
 }
 export interface LocalSendAttachmentPayload {
@@ -53,12 +56,20 @@ export interface LocalSendOptions {
 }
 export interface DesktopChannelBridge {
   channelStatus: (service: LocalService) => Promise<LocalStatus>
-  channelConversations: (service: LocalService) => Promise<LocalConversation[]>
+  channelAccounts?: (service: LocalService) => Promise<LocalAccountStatus[]>
+  channelSetMultiAccount?: (
+    enabled: boolean
+  ) => Promise<{ multiAccountEnabled: boolean }>
+  channelConversations: (
+    service: LocalService,
+    accountId?: string
+  ) => Promise<LocalConversation[]>
   channelMessages: (
     service: LocalService,
     id: string,
     limit: number,
-    beforeId?: string
+    beforeId?: string,
+    accountId?: string
   ) => Promise<LocalMessage[]>
   channelSend: (
     service: LocalService,
@@ -93,7 +104,11 @@ export interface DesktopChannelBridge {
     accountId: string,
     guildId?: string
   ) => Promise<{ ok: boolean }>
-  channelPins?: (service: LocalService, id: string) => Promise<LocalMessage[]>
+  channelPins?: (
+    service: LocalService,
+    id: string,
+    accountId?: string
+  ) => Promise<LocalMessage[]>
   channelPin?: (
     service: LocalService,
     id: string,
@@ -119,9 +134,13 @@ export interface DesktopChannelBridge {
     id: string,
     guildId?: string,
     query?: string,
-    limit?: number
+    limit?: number,
+    accountId?: string
   ) => Promise<LocalParticipant[]>
-  channelFriends?: (service: LocalService) => Promise<LocalParticipant[]>
+  channelFriends?: (
+    service: LocalService,
+    accountId?: string
+  ) => Promise<LocalParticipant[]>
   channelOpenDm?: (
     service: LocalService,
     userId: string,
@@ -137,18 +156,20 @@ export interface DesktopChannelBridge {
   ) => Promise<LocalConversation>
   channelEmojis?: (
     service: LocalService,
-    guildId?: string
+    guildId?: string,
+    accountId?: string
   ) => Promise<LocalGuildEmoji[]>
   channelLogin: (
     service: LocalService,
-    method?: string
+    options?: { addAccount?: boolean }
   ) => Promise<LocalStatus & { expiresInSeconds?: number }>
   channelCancelLogin: (service: LocalService) => Promise<unknown>
-  channelLogout: (service: LocalService) => Promise<unknown>
+  channelLogout: (service: LocalService, accountId?: string) => Promise<unknown>
   messagesSettings: () => Promise<unknown>
   createPacket: (
     service: LocalService,
-    id: string
+    id: string,
+    accountId?: string
   ) => Promise<{ path: string; messageCount: number }>
   onChannelEvent: (listener: (event: ChannelEvent) => void) => () => void
 }
@@ -186,7 +207,8 @@ export interface DesktopSyncBridge {
     uid: string,
     provider: string,
     id: string,
-    enabled: boolean
+    enabled: boolean,
+    accountId?: string
   ): Promise<SyncStatus[]>
   chatSyncPrepare(uid: string): Promise<Work | null>
   chatSyncRegistered(

@@ -22,18 +22,24 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
   channels: {
     messagesSettings: () => channelCall("messages-settings", "imessage"),
     channelStatus: (service: string) => channelCall("status", service),
-    channelConversations: (service: string) =>
-      channelCall("conversations", service),
+    channelAccounts: (service: string) => channelCall("accounts", service),
+    channelSetMultiAccount: (enabled: boolean) =>
+      channelCall("set-multi-account", Boolean(enabled)),
+    channelConversations: (service: string, accountId?: string) =>
+      channelCall("conversations", service, accountId),
     channelMessages: (
       service: string,
       id: string,
       limit: number,
-      beforeId?: string
-    ) => channelCall("messages", service, id, limit, beforeId),
-    channelLogin: (service: string) => channelCall("login", service),
+      beforeId?: string,
+      accountId?: string
+    ) => channelCall("messages", service, id, limit, beforeId, accountId),
+    channelLogin: (service: string, options?: { addAccount?: boolean }) =>
+      channelCall("login", service, options),
     channelCancelLogin: (service: string) =>
       channelCall("cancel-login", service),
-    channelLogout: (service: string) => channelCall("logout", service),
+    channelLogout: (service: string, accountId?: string) =>
+      channelCall("logout", service, accountId),
     channelSend: (
       service: string,
       id: string,
@@ -91,8 +97,8 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
         accountId,
         guildId
       ),
-    channelPins: (service: string, id: string) =>
-      channelCall("pins", service, id),
+    channelPins: (service: string, id: string, accountId?: string) =>
+      channelCall("pins", service, id, accountId),
     channelPin: (
       service: string,
       id: string,
@@ -118,9 +124,11 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
       id: string,
       guildId?: string,
       query?: string,
-      limit?: number
-    ) => channelCall("members", service, id, guildId, query, limit),
-    channelFriends: (service: string) => channelCall("friends", service),
+      limit?: number,
+      accountId?: string
+    ) => channelCall("members", service, id, guildId, query, limit, accountId),
+    channelFriends: (service: string, accountId?: string) =>
+      channelCall("friends", service, accountId),
     channelOpenDm: (service: string, userId: string, accountId: string) =>
       channelCall("open-dm", service, userId, accountId),
     channelCreateThread: (
@@ -140,18 +148,19 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
         accountId,
         guildId
       ),
-    channelEmojis: (service: string, guildId?: string) =>
-      channelCall("emojis", service, guildId),
-    createPacket: (service: string, id: string) =>
-      channelCall("packet", service, id),
+    channelEmojis: (service: string, guildId?: string, accountId?: string) =>
+      channelCall("emojis", service, guildId, accountId),
+    createPacket: (service: string, id: string, accountId?: string) =>
+      channelCall("packet", service, id, accountId),
     chatSyncStatus: (uid: string) => syncCall("status", uid),
     chatSyncPrepare: (uid: string) => syncCall("prepare", uid),
     chatSyncSelect: (
       uid: string,
       service: string,
       id: string,
-      enabled: boolean
-    ) => syncCall("select", uid, service, id, enabled),
+      enabled: boolean,
+      accountId?: string
+    ) => syncCall("select", uid, service, id, enabled, accountId),
     chatSyncRegistered: (uid: string, key: string, receipt: unknown) =>
       syncCall("registered", uid, key, receipt),
     chatSyncAck: (uid: string, key: string, receipt: unknown) =>

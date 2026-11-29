@@ -153,8 +153,8 @@ export function LocalChatCloudSync(props: {
   const [error, setError] = createSignal("")
   createEffect(
     () => [
-      props.selection.service,
-      props.selection.conversation?.id,
+      props.selection?.service,
+      props.selection?.conversation?.id,
       user()?.uid,
     ],
     () => {
@@ -162,29 +162,33 @@ export function LocalChatCloudSync(props: {
       setError("")
     }
   )
+  const effectiveAccountId = () =>
+    props.accountId || props.selection?.conversation?.accountId || ""
   const source = () =>
     statuses().find(
       (s) =>
-        s.provider === props.selection.service &&
-        s.accountId === props.accountId
+        s.provider === props.selection?.service &&
+        s.accountId === effectiveAccountId()
     )
   const enabled = () =>
     source()?.chats.some(
-      (c) => c.id === props.selection.conversation?.id && c.enabled
+      (c) => c.id === props.selection?.conversation?.id && c.enabled
     ) || false
   const select = async (value: boolean) => {
     const principal = user()
-    const conversation = props.selection.conversation
-    if (!principal || !conversation) return
+    const service = props.selection?.service
+    const conversation = props.selection?.conversation
+    if (!principal || !service || !conversation) return
     setBusy(true)
     setError("")
     cancelCurrent?.()
     try {
       const next = await bridge().chatSyncSelect(
         principal.uid,
-        props.selection.service,
+        service,
         conversation.id,
-        value
+        value,
+        effectiveAccountId() || undefined
       )
       if (user()?.uid === principal.uid) {
         setStatuses(next)
@@ -200,7 +204,7 @@ export function LocalChatCloudSync(props: {
   return (
     <Show
       when={
-        props.selection.service === "discord" && props.selection.conversation
+        props.selection?.service === "discord" && props.selection?.conversation
       }
     >
       <div class="ditto-chat-sync">
