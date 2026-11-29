@@ -233,11 +233,11 @@ export const resolveContextMentionDisplay = (
   }
 }
 
-// Agent/user IDs may contain internal colons (e.g. `main:app_123`), so allow
-// colons only between word/dot/hyphen segments — never trailing punctuation
-// like `@agent:main--main: quick question` — and keep legacy kinds (`app`,
-// `mcp`, `file`, `workflow`) strictly colon-free.
-const entityMentionSlugPattern = "[\\w.-]+(?::[\\w.-]+)*"
+// Agent/user IDs may contain internal colons or slashes (e.g. `main:app_123`),
+// so allow `:` and `/` only between word/dot/hyphen segments — never trailing
+// punctuation like `@agent:main--main: quick question` — and keep legacy kinds
+// (`app`, `mcp`, `file`, `workflow`) strictly colon/slash-free.
+const entityMentionSlugPattern = "[\\w.-]+(?:[:/][\\w.-]+)*"
 
 export const serializedContextMentionPattern = new RegExp(
   `@repo:([\\w.-]+\\/[\\w.-]+)|@(app|mcp|file|workflow):([\\w.-]+)|@(agent|user):(${entityMentionSlugPattern})|${memoryMentionPattern.source}`,

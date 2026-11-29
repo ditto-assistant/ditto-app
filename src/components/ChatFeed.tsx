@@ -3027,7 +3027,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
                   {(props.message.metadata?.mentionChain?.hop ?? 0) > 0
                     ? t(
                         msg(
-                          "Mention chain paused at hop limit ({hop}/{maxHops})"
+                          "Mention chain paused at hop limit ({{hop}}/{{maxHops}})"
                         ),
                         {
                           hop: props.message.metadata?.mentionChain?.hop ?? 0,

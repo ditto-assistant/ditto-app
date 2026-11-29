@@ -59,11 +59,36 @@ describe("agent and user mentions", () => {
     expect(removed).toEqual({ message: "Hey ", caret: 4 })
   })
 
-  it("rehydrates display mentions from a reloaded draft", () => {
+  it("rehydrates display mentions from a reloaded draft without prefix collisions", () => {
     const tokenShort = agentMentionToken("Research", "a-short")
     const tokenLong = agentMentionToken("Research Assistant", "a-long")
+    const tokenAlice = userMentionToken("@alice", "u-alice")
     const found = rehydrateDisplayMentions(
-      "Please ask @Research Assistant about Q4",
+      "Please ask @Research Assistant. Ignore @alice-2 and @alice.smith!",
+      [
+        {
+          displayToken: "@Research",
+          mention: { type: "agent", id: "a-short", token: tokenShort },
+        },
+        {
+          displayToken: "@Research Assistant",
+          mention: { type: "agent", id: "a-long", token: tokenLong },
+        },
+        {
+          displayToken: "@alice",
+          mention: { type: "user", id: "u-alice", token: tokenAlice },
+        },
+      ]
+    )
+    expect(found).toHaveLength(1)
+    expect(found[0]?.mention.id).toBe("a-long")
+  })
+
+  it("serializes overlapping display mentions longest-first regardless of pick order", () => {
+    const tokenShort = agentMentionToken("Research", "a-short")
+    const tokenLong = agentMentionToken("Research Assistant", "a-long")
+    const serialized = serializeComposerMentions(
+      "Ask @Research and @Research Assistant",
       [
         {
           displayToken: "@Research",
@@ -75,8 +100,7 @@ describe("agent and user mentions", () => {
         },
       ]
     )
-    expect(found).toHaveLength(1)
-    expect(found[0]?.mention.id).toBe("a-long")
+    expect(serialized).toBe(`Ask ${tokenShort} and ${tokenLong}`)
   })
 
   it("splits and decorates serialized agent/user mentions for chips and markdown", () => {
@@ -104,17 +128,18 @@ describe("agent and user mentions", () => {
     expect(display.accessibleLabel).toBe("Agent: Researcher")
 
     const withColons = splitSerializedContextMentions(
-      "@agent:main-agent--main:app_123: check @app:github:status"
+      "@agent:main-agent--main:app_123: check @agent:ns--org/agent-9: and @app:github:status"
     )
     const colonMentions = withColons
       .filter((s) => s.mention)
       .map((s) => ({ kind: s.mention?.kind, id: s.mention?.id }))
     expect(colonMentions).toEqual([
       { kind: "agent", id: "main-agent--main:app_123" },
+      { kind: "agent", id: "ns--org/agent-9" },
       { kind: "app", id: "github" },
     ])
     expect(withColons.map((s) => s.text).join("")).toBe(
-      "@agent:main-agent--main:app_123: check @app:github:status"
+      "@agent:main-agent--main:app_123: check @agent:ns--org/agent-9: and @app:github:status"
     )
   })
 

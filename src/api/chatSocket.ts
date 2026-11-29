@@ -1,4 +1,5 @@
 import { MessageContextSchema } from "@/types/messageContext"
+import type { MessageMention } from "@/api/LLM"
 import {
   MessageMentionSchema,
   RespondingAgentSchema,
@@ -350,12 +351,7 @@ export interface EnqueueChatMessageInput {
   clientMessageID: string
   content: string
   metadata?: Record<string, unknown>
-  mentions?: Array<{
-    type: "agent" | "user"
-    id: string
-    name?: string
-    token?: string
-  }>
+  mentions?: MessageMention[]
 }
 
 /** Idempotency key for enqueue verbs; server dedupes on clientMessageID. */

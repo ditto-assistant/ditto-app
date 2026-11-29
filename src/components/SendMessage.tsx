@@ -2840,6 +2840,94 @@ export default function SendMessage(props: SendMessageProps) {
             : undefined
         )
   )
+  const addressableMentionOptions = createMemo<MentionOption[]>(() => {
+    if (
+      !agentMentionsEnabled() ||
+      codeChromeActive() ||
+      temporaryComposerActive()
+    ) {
+      return []
+    }
+    void mentionAgents.dataUpdatedAt
+    const currentAgentThreadId =
+      pendingAgentThread()?.agentId ?? activeThreadId() ?? MAIN_SESSION_ID
+    const addressableAgents: MentionOption[] =
+      mentionAgents.status !== "success"
+        ? []
+        : (() => {
+            const allRows = untrackedQueryData(mentionAgents)?.agents ?? []
+            const hasMain = allRows.some(
+              (a) => a.kind === "main" || a.id === MAIN_SESSION_ID
+            )
+            const activeRows = allRows.filter(
+              (agent) => agent.status === "active"
+            )
+            const list = hasMain
+              ? activeRows
+              : [
+                  {
+                    id: MAIN_SESSION_ID,
+                    name: t(msg("Main Agent")),
+                    kind: "main",
+                    mainThreadId: MAIN_SESSION_ID,
+                    status: "active",
+                  },
+                  ...activeRows,
+                ]
+            return list
+              .sort((a, b) => {
+                const aCurrent =
+                  a.id === currentAgentThreadId ||
+                  a.mainThreadId === currentAgentThreadId
+                const bCurrent =
+                  b.id === currentAgentThreadId ||
+                  b.mainThreadId === currentAgentThreadId
+                if (aCurrent !== bCurrent) return aCurrent ? -1 : 1
+                return a.name.localeCompare(b.name)
+              })
+              .map((agent) => {
+                const token = agentMentionToken(agent.name, agent.id)
+                const isCurrent =
+                  agent.id === currentAgentThreadId ||
+                  agent.mainThreadId === currentAgentThreadId
+                return {
+                  key: `agent:${agent.id}`,
+                  kind: "agent" as const,
+                  label: agent.name,
+                  displayLabel: agent.name,
+                  detail:
+                    agent.kind === "main"
+                      ? t(msg("Main Ditto agent"))
+                      : t(msg("Ditto agent")),
+                  trailing: isCurrent ? t(msg("Current")) : undefined,
+                  token,
+                  contextMention: {
+                    type: "agent" as const,
+                    id: agent.id,
+                    token,
+                  },
+                }
+              })
+          })()
+    const addressablePeople: MentionOption[] = mentionPeople().map((person) => {
+      const token = userMentionToken(person.handle, person.uid)
+      return {
+        key: `user:${person.uid}`,
+        kind: "user" as const,
+        label: person.displayName,
+        displayLabel: person.handle.replace(/^@/, ""),
+        detail: person.detail || t(msg("Workspace member")),
+        token,
+        contextMention: {
+          type: "user" as const,
+          id: person.uid,
+          token,
+        },
+      }
+    })
+    return [...addressableAgents, ...addressablePeople]
+  })
+
   // `enabled: mentionActive` keeps this query in status:"pending" /
   // fetchStatus:"idle" until the user types "@" (isLoading FALSE, .data
   // undefined). This memo is eager and runs during the composer's setup on
@@ -3068,91 +3156,8 @@ export default function SendMessage(props: SendMessageProps) {
                 },
               }
             })
-    void mentionAgents.dataUpdatedAt
-    const currentAgentThreadId =
-      pendingAgentThread()?.agentId ?? activeThreadId() ?? MAIN_SESSION_ID
-    const addressableAgents: MentionOption[] =
-      !agentMentionsEnabled() ||
-      codeChromeActive() ||
-      temporaryComposerActive() ||
-      mentionAgents.status !== "success"
-        ? []
-        : (() => {
-            const rows = (
-              untrackedQueryData(mentionAgents)?.agents ?? []
-            ).filter((agent) => agent.status === "active")
-            const hasMain = rows.some(
-              (a) => a.kind === "main" || a.id === MAIN_SESSION_ID
-            )
-            const list = hasMain
-              ? rows
-              : [
-                  {
-                    id: MAIN_SESSION_ID,
-                    name: t(msg("Main Agent")),
-                    kind: "main",
-                    mainThreadId: MAIN_SESSION_ID,
-                    status: "active",
-                  },
-                  ...rows,
-                ]
-            return list
-              .sort((a, b) => {
-                const aCurrent =
-                  a.id === currentAgentThreadId ||
-                  a.mainThreadId === currentAgentThreadId
-                const bCurrent =
-                  b.id === currentAgentThreadId ||
-                  b.mainThreadId === currentAgentThreadId
-                if (aCurrent !== bCurrent) return aCurrent ? -1 : 1
-                return a.name.localeCompare(b.name)
-              })
-              .map((agent) => {
-                const token = agentMentionToken(agent.name, agent.id)
-                const isCurrent =
-                  agent.id === currentAgentThreadId ||
-                  agent.mainThreadId === currentAgentThreadId
-                return {
-                  key: `agent:${agent.id}`,
-                  kind: "agent" as const,
-                  label: agent.name,
-                  displayLabel: agent.name,
-                  detail:
-                    agent.kind === "main"
-                      ? t(msg("Main Ditto agent"))
-                      : t(msg("Ditto agent")),
-                  trailing: isCurrent ? t(msg("Current")) : undefined,
-                  token,
-                  contextMention: {
-                    type: "agent" as const,
-                    id: agent.id,
-                    token,
-                  },
-                }
-              })
-          })()
-    const addressablePeople: MentionOption[] =
-      !agentMentionsEnabled() || codeChromeActive() || temporaryComposerActive()
-        ? []
-        : mentionPeople().map((person) => {
-            const token = userMentionToken(person.handle, person.uid)
-            return {
-              key: `user:${person.uid}`,
-              kind: "user" as const,
-              label: person.displayName,
-              displayLabel: person.handle.replace(/^@/, ""),
-              detail: person.detail,
-              token,
-              contextMention: {
-                type: "user" as const,
-                id: person.uid,
-                token,
-              },
-            }
-          })
     retainedMentionItems = [
-      ...addressableAgents,
-      ...addressablePeople,
+      ...addressableMentionOptions(),
       ...workflows,
       ...files,
       ...apps,
@@ -5844,14 +5849,20 @@ export default function SendMessage(props: SendMessageProps) {
       audios: [...audios()],
     }
     const submittedMentions = [...composerMentions()]
-    const submittedMentionCatalog = [...mentionItems()]
+    const liveAddressableCatalog = addressableMentionOptions()
+    const seenCatalogKeys = new Set(liveAddressableCatalog.map((i) => i.key))
+    const submittedMentionCatalog = [
+      ...liveAddressableCatalog,
+      ...mentionItems().filter((i) => !seenCatalogKeys.has(i.key)),
+    ]
     // If a draft containing `@AgentName` was restored across a reload,
-    // rehydrate display-token mentions from the active agent/member catalog so
-    // the turn still sends structured mention IDs and serialized tokens.
+    // rehydrate display-token mentions from the live agent/member catalog so
+    // the turn still sends structured mention IDs and serialized tokens even
+    // when the `@` picker was never opened after reload.
     const rehydratedDisplayMentions = agentMentionsEnabled()
       ? rehydrateDisplayMentions(
           submittedMessageText,
-          submittedMentionCatalog.flatMap((item) =>
+          liveAddressableCatalog.flatMap((item) =>
             item.contextMention &&
             (item.contextMention.type === "agent" ||
               item.contextMention.type === "user")

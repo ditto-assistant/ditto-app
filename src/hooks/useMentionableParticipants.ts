@@ -81,7 +81,7 @@ export function useMentionableParticipants(
         uid: m.userUid,
         handle: username ? `@${username}` : handle,
         displayName: fullName || (username ? `@${username}` : emailLocal),
-        detail: m.role || m.email || "Workspace member",
+        detail: m.role || m.email || "",
       })
     }
     return out

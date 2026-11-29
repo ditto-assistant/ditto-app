@@ -65,8 +65,15 @@ export const rehydrateDisplayMentions = (
       if (overlapsOccupied(idx, end)) continue
       const before = idx > 0 ? message[idx - 1] : ""
       const after = message[end] ?? ""
+      const afterNext = message[end + 1] ?? ""
       const validBefore = !before || !/[A-Za-z0-9_.-]/.test(before)
-      const validAfter = !after || /[\s,.:;!?)\]}"'/-]/.test(after)
+      // Reject slug-continuation characters (`-`, `_`, alnum, `/`, or mid-token `.`)
+      // so `@alice` does not match inside `@alice-2` or `@alice.smith`, while
+      // still matching sentence-ending punctuation like `Ask @Researcher.`.
+      const validAfter =
+        !after ||
+        /[\s,;:!?)\]}"']/.test(after) ||
+        (after === "." && (!afterNext || /[\s,;:!?)\]}"']/.test(afterNext)))
       if (validBefore && validAfter) {
         seen.add(key)
         occupied.push([idx, end])
@@ -147,15 +154,30 @@ export const activeComposerContextMentions = (
   })
 }
 
+const escapeRegExp = (value: string) =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+
 export const serializeComposerMentions = (
   message: string,
   mentions: readonly ComposerContextMention[]
-): string =>
-  activeComposerContextMentions(message, mentions).reduce(
-    (value, { mention, displayToken }) =>
-      value.replaceAll(displayToken, mention.token),
-    message
+): string => {
+  const active = activeComposerContextMentions(message, mentions).sort(
+    (a, b) => b.displayToken.length - a.displayToken.length
   )
+  if (active.length === 0) return message
+  const byDisplay = new Map<string, string>()
+  for (const { mention, displayToken } of active) {
+    if (!byDisplay.has(displayToken)) byDisplay.set(displayToken, mention.token)
+  }
+  const pattern = new RegExp(
+    [...byDisplay.keys()].map(escapeRegExp).join("|"),
+    "g"
+  )
+  return message.replace(
+    pattern,
+    (matched) => byDisplay.get(matched) ?? matched
+  )
+}
 
 export const removeComposerMentionBeforeCaret = (
   message: string,
