@@ -1,4 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { z } from "zod/v4"
+import { fetchDittoAPI as simFetchDittoAPI } from "@/simulator/mockFetchDittoAPI"
+import {
+  createSimulatorWalletChallenge,
+  resetSimulatorVault,
+  simulatorVaultPassphraseMatches,
+  simulatorVerifyWalletProof,
+} from "@/simulator/routes/connectionsSecrets"
 import {
   connectMatchingBrowserWallet,
   findMatchingWalletAccount,
@@ -236,5 +244,104 @@ describe("bittensorVault cryptographic invariants", () => {
       "btcli wallet sign --message 'Set up encrypted Ditto vault'"
     )
     expect(flow.mode).toBe("wallet_challenge")
+  })
+})
+
+describe("simulator wallet vault challenge expiry and passphrase isolation", () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    resetSimulatorVault()
+  })
+
+  it("rejects expired wallet challenges and blocks passphrase auth on wallet-only vaults", async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date("2026-11-29T20:00:00Z"))
+    resetSimulatorVault()
+
+    // Clear the seeded passphrase vault so we can configure a wallet-only vault.
+    await simFetchDittoAPI("/api/v5/secrets/keyring", z.unknown(), {
+      method: "DELETE",
+      body: { passphrase: "seeded-passphrase" },
+    })
+
+    const setupChallenge = createSimulatorWalletChallenge({
+      address: ALICE_SR,
+      cryptoType: "sr25519",
+      purpose: "vault-setup",
+    })
+    const created = await simFetchDittoAPI(
+      "/api/v5/secrets/keyring/wallet",
+      z.unknown(),
+      {
+        method: "POST",
+        body: {
+          challengeId: setupChallenge.challengeId,
+          signature: SIG_A,
+        },
+      }
+    )
+    expect(created.err).toBeUndefined()
+    // Wallet-only vault has no passphrase: the seeded null-passphrase sentinel must reject.
+    expect(simulatorVaultPassphraseMatches("any non-empty passphrase")).toBe(
+      false
+    )
+
+    // Both graph encryption routes reject passphrase without walletProof on wallet-only vault.
+    const enrolPass = await simFetchDittoAPI(
+      "/api/v5/graphs/kg-wallet-test/encryption",
+      z.unknown(),
+      {
+        method: "POST",
+        body: { passphrase: "any non-empty passphrase" },
+      }
+    )
+    expect(enrolPass.err).toBeDefined()
+
+    const enablePass = await simFetchDittoAPI(
+      "/api/v5/graphs/kg-wallet-test/encryption/enable",
+      z.unknown(),
+      {
+        method: "POST",
+        body: { passphrase: "any non-empty passphrase" },
+      }
+    )
+    expect(enablePass.err).toBeDefined()
+
+    // Challenge created now expires after 5 minutes.
+    const unlockChallenge = createSimulatorWalletChallenge({
+      address: ALICE_SR,
+      cryptoType: "sr25519",
+      purpose: "vault-unlock",
+    })
+    vi.advanceTimersByTime(5 * 60_000 + 1)
+    const expired = simulatorVerifyWalletProof({
+      challengeId: unlockChallenge.challengeId,
+      signature: SIG_B,
+    })
+    expect(expired.ok).toBe(false)
+    if (!expired.ok) {
+      expect(expired.code).toBe("bittensor_challenge_expired")
+    }
+
+    // Fresh challenge succeeds on graph encryption enable.
+    const freshChallenge = createSimulatorWalletChallenge({
+      address: ALICE_SR,
+      cryptoType: "sr25519",
+      purpose: "vault-unlock",
+    })
+    const enableWallet = await simFetchDittoAPI(
+      "/api/v5/graphs/kg-wallet-test/encryption/enable",
+      z.unknown(),
+      {
+        method: "POST",
+        body: {
+          walletProof: {
+            challengeId: freshChallenge.challengeId,
+            signature: SIG_B,
+          },
+        },
+      }
+    )
+    expect(enableWallet.err).toBeUndefined()
   })
 })

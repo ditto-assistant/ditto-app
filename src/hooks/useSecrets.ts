@@ -192,6 +192,15 @@ export function useVerifyWalletVaultUnlock() {
       mutationFn: async (walletProof) => {
         const result = await verifyWalletVaultUnlock(walletProof)
         if (result.err) throw result.err
+        if (!result.ok.unlocked || !result.ok.graphKeyOpened) {
+          throw new Error(
+            t(
+              msg(
+                "Wallet signature verified, but Ditto couldn't unlock your encrypted memories. Try again or use your recovery kit."
+              )
+            )
+          )
+        }
         return result.ok
       },
       onSuccess: () => {

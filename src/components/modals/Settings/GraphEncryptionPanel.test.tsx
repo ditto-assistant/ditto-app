@@ -16,6 +16,16 @@ import {
 } from "./GraphEncryptionPanel"
 
 const [server, setServer] = createSignal<GraphEncryption | undefined>()
+const [mockIdentities, setMockIdentities] = createSignal<
+  Array<{
+    id: string
+    address: string
+    publicKey: string
+    cryptoType: string
+    kind: string
+    createdAt: string
+  }>
+>([])
 const mocks = vi.hoisted(() => ({
   enable: vi.fn().mockResolvedValue(undefined),
   setup: vi.fn(),
@@ -28,14 +38,6 @@ const mocks = vi.hoisted(() => ({
     verifiedAt: "2026-11-29T20:00:00Z",
     graphKeyOpened: true,
   }),
-  identities: [] as Array<{
-    id: string
-    address: string
-    publicKey: string
-    cryptoType: string
-    kind: string
-    createdAt: string
-  }>,
   invalidate: vi.fn(),
   unseal: vi.fn(),
   confirm: vi.fn(),
@@ -45,7 +47,7 @@ const mocks = vi.hoisted(() => ({
 }))
 vi.mock("@/hooks/useBittensorSignIn", () => ({
   useBittensorSignInIdentities: () => ({
-    identities: () => mocks.identities,
+    identities: mockIdentities,
     isPending: () => false,
   }),
   useInjectedBittensorWallets: () => () => [],
@@ -155,10 +157,10 @@ const saveKit = () => {
 afterEach(() => {
   cleanup()
   setServer(undefined)
+  setMockIdentities([])
   flush()
   mocks.error = false
   mocks.pending = false
-  mocks.identities = []
   for (const f of [
     mocks.enable,
     mocks.setup,
@@ -505,7 +507,7 @@ describe("truthful completion", async () => {
   })
 
   it("offers TAO wallet setup for linked coldkey users and allows switching to passphrase", async () => {
-    mocks.identities = [
+    setMockIdentities([
       {
         id: "tao-1",
         address: "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY",
@@ -514,7 +516,7 @@ describe("truthful completion", async () => {
         kind: "sign-in",
         createdAt: "2026-11-29T00:00:00Z",
       },
-    ]
+    ])
     setServer(
       graph({
         vaultConfigured: false,
@@ -533,6 +535,36 @@ describe("truthful completion", async () => {
     fireEvent.click(screen.getByTestId("wallet-vault-switch-passphrase"))
     flush()
     expect(screen.getByLabelText("Choose a passphrase")).toBeTruthy()
+  })
+
+  it("keeps the passphrase recovery kit mounted if wallet identities arrive mid-setup", async () => {
+    setServer(
+      graph({
+        vaultConfigured: false,
+        canEnableEncryption: false,
+        enableBlockedReason: "vault_not_configured",
+      })
+    )
+    flush()
+    mount()
+    begin()
+    await setupVault()
+    expect(screen.getByTestId("secrets-recovery-code")).toBeTruthy()
+    // Simulate late async arrival of Bittensor sign-in identities.
+    setMockIdentities([
+      {
+        id: "tao-late",
+        address: "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY",
+        publicKey: `0x${"11".repeat(32)}`,
+        cryptoType: "sr25519",
+        kind: "sign-in",
+        createdAt: "2026-11-29T00:00:00Z",
+      },
+    ])
+    flush()
+    // Recovery kit must still be on screen — never unmounted by late identities.
+    expect(screen.getByTestId("secrets-recovery-code")).toBeTruthy()
+    expect(screen.queryByTestId("wallet-vault-setup-card")).toBeNull()
   })
 
   it("shows TAO wallet unlock status and verify action on an encrypted wallet-backed graph", async () => {

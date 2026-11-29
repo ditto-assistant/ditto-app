@@ -70,6 +70,9 @@ const SecretsTabContent: Component = () => {
   const deleteSecret = useDeleteSecret()
   const destroyVault = useDestroyVault()
   const [preferPassphraseSetup, setPreferPassphraseSetup] = createSignal(false)
+  const [lockedSetupMode, setLockedSetupMode] = createSignal<
+    "wallet" | "passphrase" | null
+  >(null)
 
   const [formOpen, setFormOpen] = createSignal(false)
   const [initialProvider, setInitialProvider] = createSignal<"discord">()
@@ -166,15 +169,24 @@ const SecretsTabContent: Component = () => {
         <Match when={setupActive() || configured() === false}>
           <Show
             when={
-              walletIdentities.identities().length > 0 &&
-              !preferPassphraseSetup()
+              lockedSetupMode() === "wallet" ||
+              (lockedSetupMode() === null &&
+                walletIdentities.identities().length > 0 &&
+                !preferPassphraseSetup())
             }
             fallback={
               <div class="space-y-2">
                 <VaultSetupCard
-                  onSetupStarted={() => setSetupActive(true)}
-                  onSetupFailed={() => setSetupActive(false)}
+                  onSetupStarted={() => {
+                    setLockedSetupMode("passphrase")
+                    setSetupActive(true)
+                  }}
+                  onSetupFailed={() => {
+                    setLockedSetupMode(null)
+                    setSetupActive(false)
+                  }}
                   onCreated={() => {
+                    setLockedSetupMode(null)
                     setSetupActive(false)
                     void keyringQuery.refetch()
                   }}
@@ -200,10 +212,17 @@ const SecretsTabContent: Component = () => {
           >
             <WalletVaultSetupCard
               identities={walletIdentities.identities()}
-              onSetupStarted={() => setSetupActive(true)}
-              onSetupFailed={() => setSetupActive(false)}
+              onSetupStarted={() => {
+                setLockedSetupMode("wallet")
+                setSetupActive(true)
+              }}
+              onSetupFailed={() => {
+                setLockedSetupMode(null)
+                setSetupActive(false)
+              }}
               onUsePassphrase={() => setPreferPassphraseSetup(true)}
               onCreated={() => {
+                setLockedSetupMode(null)
                 setSetupActive(false)
                 void keyringQuery.refetch()
               }}

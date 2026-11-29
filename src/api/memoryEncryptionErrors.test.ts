@@ -35,6 +35,8 @@ const CODES: Array<[string, RegExp]> = [
   ["unattended_unavailable", /Background access needs to be restored/],
   ["mode_irreversible", /can't be turned off from the app/],
   ["kdf_busy", /busy checking passphrases/],
+  ["wallet_sr25519_not_deterministic", /randomized signatures/],
+  ["bittensor_signature_malformed", /64-byte signature/],
 ]
 
 describe("memoryEncryptionErrorMessage", () => {

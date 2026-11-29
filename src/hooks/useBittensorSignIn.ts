@@ -145,6 +145,7 @@ export function useBittensorSignInIdentities(
     () => enabled(),
     (isEnabled) => {
       if (!isEnabled) {
+        requestSeq += 1
         setRaw([])
         setPending(false)
         return

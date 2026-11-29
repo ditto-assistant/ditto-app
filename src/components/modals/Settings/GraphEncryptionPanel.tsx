@@ -66,6 +66,9 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
   const consentID = createUniqueId()
   const [passphrase, setPassphrase] = createSignal("")
   const [preferPassphrase, setPreferPassphrase] = createSignal(false)
+  const [lockedSetupMode, setLockedSetupMode] = createSignal<
+    "wallet" | "passphrase" | null
+  >(null)
   const [walletCreated, setWalletCreated] =
     createSignal<WalletVaultCreatedInfo | null>(null)
   const [verifyOpen, setVerifyOpen] = createSignal(false)
@@ -81,6 +84,7 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
     disposed = true
     setPassphrase("")
     setDraft(null)
+    setLockedSetupMode(null)
   })
   createEffect(
     props.kg,
@@ -91,7 +95,10 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
       setVerifyError(null)
       // Keep the one-time recovery kit visible even if the graph changes.
       // Its acknowledgement must NEVER authorize the newly selected graph.
-      if (!holdRecovery()) setDraft(null)
+      if (!holdRecovery()) {
+        setDraft(null)
+        setLockedSetupMode(null)
+      }
     },
     { defer: true }
   )
@@ -157,15 +164,16 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
   }
   const verifyWalletUnlock = async (walletProof: WalletUnlockProof) => {
     if (disposed || verifyWallet.isPending) return
+    const targetKg = props.kg()
     setVerifyError(null)
     try {
       await verifyWallet.mutate(walletProof)
-      if (!disposed) {
+      if (!disposed && props.kg() === targetKg) {
         setVerifySuccess(true)
         setVerifyOpen(false)
       }
     } catch (caught) {
-      if (!disposed) {
+      if (!disposed && props.kg() === targetKg) {
         setVerifySuccess(false)
         setVerifyError(memoryEncryptionErrorMessage(caught, t))
       }
@@ -521,19 +529,32 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
               }
             >
               <Show
-                when={hasWalletIdentity() && !preferPassphrase()}
+                when={
+                  lockedSetupMode() === "wallet" ||
+                  (lockedSetupMode() === null &&
+                    hasWalletIdentity() &&
+                    !preferPassphrase())
+                }
                 fallback={
                   <div class="space-y-2">
                     <VaultSetupCard
                       purpose="memories"
-                      onSetupStarted={() => setHoldRecovery(true)}
+                      onSetupStarted={() => {
+                        setLockedSetupMode("passphrase")
+                        setHoldRecovery(true)
+                      }}
                       onSetupFailed={() => {
+                        setLockedSetupMode(null)
                         setHoldRecovery(false)
                         if (props.kg() !== d().kgID) setDraft(null)
                       }}
-                      onRecoveryCodeShown={() => setHoldRecovery(true)}
+                      onRecoveryCodeShown={() => {
+                        setLockedSetupMode("passphrase")
+                        setHoldRecovery(true)
+                      }}
                       onCreated={() => invalidate(props.kg())}
                       onCreatedWithPassphrase={(pass) => {
+                        setLockedSetupMode(null)
                         setHoldRecovery(false)
                         const kgID = d().kgID
                         // A graph switch invalidates this consent, not the newly saved vault.
@@ -563,15 +584,23 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
                 <WalletVaultSetupCard
                   purpose="memories"
                   identities={walletIdentities.identities()}
-                  onSetupStarted={() => setHoldRecovery(true)}
+                  onSetupStarted={() => {
+                    setLockedSetupMode("wallet")
+                    setHoldRecovery(true)
+                  }}
                   onSetupFailed={() => {
+                    setLockedSetupMode(null)
                     setHoldRecovery(false)
                     if (props.kg() !== d().kgID) setDraft(null)
                   }}
-                  onRecoveryCodeShown={() => setHoldRecovery(true)}
+                  onRecoveryCodeShown={() => {
+                    setLockedSetupMode("wallet")
+                    setHoldRecovery(true)
+                  }}
                   onUsePassphrase={() => setPreferPassphrase(true)}
                   onCreated={() => invalidate(props.kg())}
                   onCreatedWithWallet={(info) => {
+                    setLockedSetupMode(null)
                     setHoldRecovery(false)
                     setWalletCreated(info)
                     const kgID = d().kgID

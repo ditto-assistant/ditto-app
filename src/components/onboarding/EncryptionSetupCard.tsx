@@ -61,6 +61,9 @@ export default function EncryptionSetupCard() {
     boolean | null
   >(null)
   const [preferPassphrase, setPreferPassphrase] = createSignal(false)
+  const [lockedSetupMode, setLockedSetupMode] = createSignal<
+    "wallet" | "passphrase" | null
+  >(null)
   const [walletCreated, setWalletCreated] =
     createSignal<WalletVaultCreatedInfo | null>(null)
   const passphraseId = createUniqueId()
@@ -72,6 +75,7 @@ export default function EncryptionSetupCard() {
   onCleanup(() => {
     disposed = true
     setPassphrase("")
+    setLockedSetupMode(null)
   })
 
   const kgID = createMemo(() => {
@@ -423,14 +427,28 @@ export default function EncryptionSetupCard() {
               }
             >
               <Show
-                when={hasWalletIdentity() && !preferPassphrase()}
+                when={
+                  lockedSetupMode() === "wallet" ||
+                  (lockedSetupMode() === null &&
+                    hasWalletIdentity() &&
+                    !preferPassphrase())
+                }
                 fallback={
                   <div class="space-y-2">
                     <VaultSetupCard
                       purpose="memories"
-                      onSetupStarted={() => setHoldRecovery(true)}
-                      onSetupFailed={() => setHoldRecovery(false)}
-                      onRecoveryCodeShown={() => setHoldRecovery(true)}
+                      onSetupStarted={() => {
+                        setLockedSetupMode("passphrase")
+                        setHoldRecovery(true)
+                      }}
+                      onSetupFailed={() => {
+                        setLockedSetupMode(null)
+                        setHoldRecovery(false)
+                      }}
+                      onRecoveryCodeShown={() => {
+                        setLockedSetupMode("passphrase")
+                        setHoldRecovery(true)
+                      }}
                       onCreated={() => {
                         const target = kgID()
                         if (target) invalidate(target)
@@ -438,6 +456,7 @@ export default function EncryptionSetupCard() {
                       onCreatedWithPassphrase={(pass) => {
                         const target = kgID()
                         setPassphrase(pass)
+                        setLockedSetupMode(null)
                         setHoldRecovery(false)
                         setNeedsVaultOverride(false)
                         enableWithPassphrase(pass, target)
@@ -460,9 +479,18 @@ export default function EncryptionSetupCard() {
                 <WalletVaultSetupCard
                   purpose="memories"
                   identities={walletIdentities.identities()}
-                  onSetupStarted={() => setHoldRecovery(true)}
-                  onSetupFailed={() => setHoldRecovery(false)}
-                  onRecoveryCodeShown={() => setHoldRecovery(true)}
+                  onSetupStarted={() => {
+                    setLockedSetupMode("wallet")
+                    setHoldRecovery(true)
+                  }}
+                  onSetupFailed={() => {
+                    setLockedSetupMode(null)
+                    setHoldRecovery(false)
+                  }}
+                  onRecoveryCodeShown={() => {
+                    setLockedSetupMode("wallet")
+                    setHoldRecovery(true)
+                  }}
                   onUsePassphrase={() => setPreferPassphrase(true)}
                   onCreated={() => {
                     const target = kgID()
@@ -470,6 +498,7 @@ export default function EncryptionSetupCard() {
                   }}
                   onCreatedWithWallet={(info) => {
                     setWalletCreated(info)
+                    setLockedSetupMode(null)
                     setHoldRecovery(false)
                     setNeedsVaultOverride(false)
                   }}
@@ -486,6 +515,7 @@ export default function EncryptionSetupCard() {
                   onClick={() => {
                     setPassphrase("")
                     setEnableError(null)
+                    setLockedSetupMode(null)
                     setStarted(false)
                   }}
                 >
@@ -499,6 +529,7 @@ export default function EncryptionSetupCard() {
                   onClick={() => {
                     setPassphrase("")
                     setEnableError(null)
+                    setLockedSetupMode(null)
                     setStarted(false)
                     recordStep("skipped", "manual")
                   }}

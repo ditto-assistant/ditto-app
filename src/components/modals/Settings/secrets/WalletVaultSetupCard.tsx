@@ -88,6 +88,7 @@ export default function WalletVaultSetupCard(props: WalletVaultSetupCardProps) {
   const [copiedCmd, setCopiedCmd] = createSignal(false)
 
   let disposed = false
+  let probeSeq = 0
   onCleanup(() => {
     disposed = true
   })
@@ -110,10 +111,12 @@ export default function WalletVaultSetupCard(props: WalletVaultSetupCardProps) {
   createEffect(
     () => selectedIdentity(),
     (identity) => {
+      const seq = ++probeSeq
       setHasDesktopLocalMatch(false)
       if (!identity) return
       void matchingDesktopLocalWalletAddress(identity).then((addr) => {
-        if (!disposed) setHasDesktopLocalMatch(addr !== null)
+        if (!disposed && seq === probeSeq)
+          setHasDesktopLocalMatch(addr !== null)
       })
     }
   )

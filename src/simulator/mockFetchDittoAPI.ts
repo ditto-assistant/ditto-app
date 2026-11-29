@@ -3938,7 +3938,16 @@ const handleSimulatorRequest = (
           "Set up your secrets vault before encrypting memories."
         )
       }
-      if (!simulatorVaultPassphraseMatches(body.passphrase ?? "")) {
+      if (body.walletProof) {
+        const walletCheck = simulatorVerifyWalletProof(body.walletProof)
+        if (!walletCheck.ok) {
+          return simulatorEncryptionProblem(
+            walletCheck.status,
+            walletCheck.code,
+            walletCheck.detail
+          )
+        }
+      } else if (!simulatorVaultPassphraseMatches(body.passphrase ?? "")) {
         return simulatorEncryptionProblem(
           403,
           "bad_passphrase",

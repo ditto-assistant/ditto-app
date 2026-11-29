@@ -260,6 +260,7 @@ type SimulatorWalletChallenge = {
   purpose: string
   message: string
   mode?: "ed25519_hkdf" | "wallet_challenge"
+  expiresAtMs: number
   consumed: boolean
 }
 
@@ -330,6 +331,7 @@ export function createSimulatorWalletChallenge(input: {
     mode === "ed25519_hkdf"
       ? `Unlock encrypted Ditto vault (simulator.heyditto.ai) | purpose: vault-key-derivation-v1 | account: sim-user | address: ${input.address} | salt: 0123456789abcdef0123456789abcdef | no transaction, no fee`
       : `Unlock encrypted Ditto vault for account sim-user on simulator.heyditto.ai | purpose: ${input.purpose} | address: ${input.address} | nonce: sim-${challengeCounter} | no transaction, no fee`
+  const expiresAtMs = Date.now() + 5 * 60_000
   walletChallenges.set(challengeId, {
     challengeId,
     address: input.address,
@@ -337,12 +339,13 @@ export function createSimulatorWalletChallenge(input: {
     purpose: input.purpose,
     message,
     mode,
+    expiresAtMs,
     consumed: false,
   })
   return {
     challengeId,
     message,
-    expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+    expiresAt: new Date(expiresAtMs).toISOString(),
     ...(mode ? { mode } : {}),
   }
 }
@@ -367,7 +370,7 @@ function consumeSimulatorWalletChallenge(
     }
   }
   const ch = walletChallenges.get(challengeId)
-  if (!ch || ch.consumed) {
+  if (!ch || ch.consumed || Date.now() >= ch.expiresAtMs) {
     return {
       err: reply(
         {
@@ -466,6 +469,7 @@ export const simulatorDiscordBot = (scope: string, name: string) =>
 export const simulatorVaultConfigured = () => vault.configured
 export const simulatorVaultPassphraseMatches = (passphrase: string) =>
   vault.configured &&
+  vault.hasPassphrase &&
   passphrase.length > 0 &&
   checkPassphrase(passphrase) === null
 

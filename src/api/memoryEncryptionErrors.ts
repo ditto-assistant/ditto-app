@@ -101,6 +101,9 @@ const CODE_COPY: Record<string, string> = {
   bittensor_wallet_bad_signature: msg(
     "Your wallet returned an unreadable signature. Try again."
   ),
+  bittensor_signature_malformed: msg(
+    "That doesn't look like a valid 64-byte signature. Paste the full 0x-prefixed hex signature btcli printed, then try again."
+  ),
   bittensor_signature_unreadable: msg(
     "Paste the 64-byte signature btcli printed, then try again."
   ),

@@ -310,6 +310,7 @@ describe("EncryptionSetupCard (DITTO-2779)", () => {
     })
     encState.enableMutate.mockRejectedValueOnce(
       new ProblemDetailError({
+        type: "https://heyditto.ai/problems/memory-encryption/bad_passphrase",
         status: 400,
         code: "bad_passphrase",
         title: "Bad passphrase",

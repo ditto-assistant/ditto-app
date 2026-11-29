@@ -52,6 +52,7 @@ export default function WalletUnlockPrompt(props: WalletUnlockPromptProps) {
   const [copiedCmd, setCopiedCmd] = createSignal(false)
 
   let disposed = false
+  let probeSeq = 0
   onCleanup(() => {
     disposed = true
   })
@@ -59,9 +60,11 @@ export default function WalletUnlockPrompt(props: WalletUnlockPromptProps) {
   createEffect(
     () => ({ address: props.address, cryptoType: props.cryptoType }),
     (target) => {
+      const seq = ++probeSeq
       setHasDesktopLocalMatch(false)
       void matchingDesktopLocalWalletAddress(target).then((addr) => {
-        if (!disposed) setHasDesktopLocalMatch(addr !== null)
+        if (!disposed && seq === probeSeq)
+          setHasDesktopLocalMatch(addr !== null)
       })
     }
   )

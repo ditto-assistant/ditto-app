@@ -206,4 +206,58 @@ describe("WalletVaultSetupCard", () => {
     fireEvent.click(screen.getByTestId("wallet-vault-switch-passphrase"))
     expect(onUsePassphrase).toHaveBeenCalledTimes(1)
   })
+
+  it("ignores a stale desktop-wallet probe after switching selected coldkeys", async () => {
+    let resolveFirst!: (val: { ok: true; value: string }) => void
+    let calls = 0
+    ;(window as unknown as { dittoDesktop?: unknown }).dittoDesktop = {
+      platform: "electron",
+      bittensor: {
+        btcliAvailable: false,
+        localWallet: {
+          status: vi.fn().mockResolvedValue({
+            available: true,
+            hasWallet: true,
+            address: ALICE_ED,
+          }),
+          address: vi.fn(() => {
+            calls += 1
+            if (calls === 1) {
+              return new Promise((resolve) => {
+                resolveFirst = resolve
+              })
+            }
+            return Promise.resolve({
+              ok: true,
+              value: "5DifferentDesktopKey11111111111111111111111111111",
+            })
+          }),
+          signChallenge: vi.fn(),
+        },
+      },
+    }
+    try {
+      render(() => (
+        <WalletVaultSetupCard
+          identities={[edIdentity, srIdentity]}
+          onCreated={vi.fn()}
+        />
+      ))
+      flush()
+      // Switch to srIdentity before the first identity's probe settles.
+      fireEvent.click(screen.getByRole("button", { name: /sr25519/i }))
+      flush()
+      await Promise.resolve()
+      // Now resolve the older probe with a matching Ed25519 desktop key.
+      resolveFirst({ ok: true, value: ALICE_ED })
+      await Promise.resolve()
+      flush()
+      // Selected identity is srIdentity, so the button must NOT switch to local desktop key.
+      expect(
+        screen.getByTestId("wallet-vault-setup-sign").textContent
+      ).not.toContain("Sign with this computer's TAO key")
+    } finally {
+      delete (window as unknown as { dittoDesktop?: unknown }).dittoDesktop
+    }
+  })
 })

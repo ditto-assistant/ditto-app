@@ -85,13 +85,7 @@ export type GraphEncryptionUnlockVars =
 export function useEnrolGraphEncryption() {
   const t = useT()
   return useEncryptionMutation(
-    (vars: GraphEncryptionUnlockVars) =>
-      enrolGraphEncryption(
-        vars.kgID,
-        vars.walletProof
-          ? { walletProof: vars.walletProof }
-          : { passphrase: vars.passphrase ?? "" }
-      ),
+    (vars: GraphEncryptionUnlockVars) => enrolGraphEncryption(vars.kgID, vars),
     () => t(msg("Encryption is on for this graph"))
   )
 }
@@ -99,13 +93,7 @@ export function useEnrolGraphEncryption() {
 export function useEnableGraphEncryption() {
   const t = useT()
   return useEncryptionMutation(
-    (vars: GraphEncryptionUnlockVars) =>
-      enableGraphEncryption(
-        vars.kgID,
-        vars.walletProof
-          ? { walletProof: vars.walletProof }
-          : { passphrase: vars.passphrase ?? "" }
-      ),
+    (vars: GraphEncryptionUnlockVars) => enableGraphEncryption(vars.kgID, vars),
     () => t(msg("Encryption started. You can keep using this Memory."))
   )
 }
