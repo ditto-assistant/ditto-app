@@ -6763,9 +6763,9 @@ ${instruction}`
       )
     }
     const read = selectedRead()
-    if (!read) return
+    if (!read) return false
     if (!canReadArtifactContent(artifact, draftContent()) || !artifact.editable)
-      return
+      return false
     setArtifactAssistantComposerOpen(true)
     setPendingArtifactAssistantEdit(null)
     const conversation = artifactAssistantMessages()

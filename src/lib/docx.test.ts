@@ -482,6 +482,29 @@ describe("real-world OOXML compatibility and hardening", () => {
         wordRootedImage.paragraph.image?.dataUrl
     ).toMatch(/^data:image\/png;base64,/)
 
+    const legacyRootedRels = relationships.replace(
+      "media/image1.png",
+      "/media/image1.png"
+    )
+    const legacyRootedModel = parseDocx(
+      fixture({ "word/_rels/document.xml.rels": strToU8(legacyRootedRels) })
+    )
+    const legacyRootedImage = legacyRootedModel.blocks.at(-1)
+    expect(
+      legacyRootedImage?.type === "paragraph" &&
+        legacyRootedImage.paragraph.image?.dataUrl
+    ).toMatch(/^data:image\/png;base64,/)
+
+    const badRootedRels = relationships.replace(
+      "media/image1.png",
+      "/../etc/passwd"
+    )
+    expect(() =>
+      parseDocx(
+        fixture({ "word/_rels/document.xml.rels": strToU8(badRootedRels) })
+      )
+    ).toThrow(/Unsafe DOCX package path/)
+
     const badRels = relationships.replace(
       "media/image1.png",
       "../../../etc/passwd"

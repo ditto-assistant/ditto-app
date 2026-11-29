@@ -37,7 +37,7 @@ vi.mock("@/hooks/useArtifactViewer", () => ({
   useArtifactViewer: () => ({ viewArtifact: vi.fn() }),
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphState: () => () => ({ canWrite: true, ...mocks.graph }),
+  useActiveGraphState: () => () => ({ ...mocks.graph, canWrite: true }),
 }))
 vi.mock("@/hooks/useAgentTaskNavigation", () => ({
   requestAgentTask: vi.fn(),

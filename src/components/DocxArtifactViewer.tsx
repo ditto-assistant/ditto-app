@@ -216,7 +216,7 @@ export default function DocxArtifactViewer(props: Props) {
     const availableWidth = Math.max(0, frame.clientWidth)
     const naturalPageWidth = firstPage?.offsetWidth ?? 0
     if (wrapper && availableWidth > 0 && naturalPageWidth > availableWidth) {
-      const scale = Math.max(0.25, availableWidth / naturalPageWidth)
+      const scale = availableWidth / naturalPageWidth
       wrapper.style.transformOrigin = "top left"
       wrapper.style.transform = `scale(${scale})`
       wrapper.style.width = `${naturalPageWidth}px`
@@ -254,7 +254,11 @@ export default function DocxArtifactViewer(props: Props) {
     document.addEventListener("keyup", emitSelection)
   }
 
-  const load = async (artifact = sourceArtifact(), kg = sourceKG()) => {
+  const load = async (
+    artifact = sourceArtifact(),
+    kg = sourceKG(),
+    identity = untrack(contentIdentity)
+  ) => {
     const generation = ++loadGeneration
     parseController?.abort()
     parseController = new AbortController()
@@ -334,6 +338,7 @@ export default function DocxArtifactViewer(props: Props) {
       if (generation !== loadGeneration) return
       setSavedBytes(bytes)
       setModel(parsedModel)
+      setLoadedIdentity(identity)
       setRevision(authoritativeRevision)
       setSourceArtifact((artifact) => ({
         ...artifact,
@@ -385,8 +390,7 @@ export default function DocxArtifactViewer(props: Props) {
       const detached = snapshot(artifact)
       setSourceArtifact(detached)
       setSourceKG(kg)
-      setLoadedIdentity(identity)
-      void load(detached, kg)
+      void load(detached, kg, identity)
     }
   )
 

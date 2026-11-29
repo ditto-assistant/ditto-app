@@ -350,8 +350,14 @@ const relationshipTargetPath = (target: string) => {
     throw new DocxValidationError(`Unsafe DOCX package path: ${target}`)
   }
   const rooted = cleaned.startsWith("/")
-  const baseSegments = rooted || cleaned.startsWith("word/") ? [] : ["word"]
   const rawSegments = cleaned.replace(/^\/+/, "").split("/")
+  const hasParentSegment = rawSegments.includes("..")
+  const baseSegments =
+    (rooted && hasParentSegment) ||
+    cleaned.startsWith("word/") ||
+    cleaned.startsWith("/word/")
+      ? []
+      : ["word"]
   const resolved: string[] = [...baseSegments]
   for (const segment of rawSegments) {
     if (!segment || segment === ".") continue
