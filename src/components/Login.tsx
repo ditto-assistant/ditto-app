@@ -79,6 +79,13 @@ import { track } from "@/lib/analytics"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import { withActionCodeSettingsFallback } from "@/lib/authActionCodeSettings"
 import {
+  buildAuthPortalLoginURL,
+  fetchAuthPortalRedirectEnabled,
+  markAuthPortalReturnPending,
+  resolveAuthPortalOrigin,
+  shouldRedirectToAuthPortal,
+} from "@/lib/authPortalRedirect"
+import {
   SiApple,
   SiGithub,
   SiGoogle,
@@ -622,6 +629,49 @@ const LoginForm = (props: LoginFormProps) => {
         clearPendingRedirect()
         navigate(redirect)
       }
+    }
+  )
+
+  // Flagged browser-only redirect to auth.heyditto.ai: keeps app.heyditto.ai/login
+  // intact for native iOS/Android, desktop, simulator, incoming email links,
+  // and fallback whenever the global `web_auth_portal_redirect` flag is off.
+  let portalRedirectChecked = false
+  createEffect(
+    () => ({
+      authenticated: canAccessAuthenticatedRoutes(authUser()),
+      pathname: location.pathname,
+      search: location.search,
+    }),
+    ({ authenticated, pathname, search }) => {
+      if (portalRedirectChecked) return
+      const origin = window.location.origin
+      if (
+        !shouldRedirectToAuthPortal({
+          locationOrigin: origin,
+          search,
+          hasIncomingEmailLink: incomingEmailLink !== null,
+          hasPendingGoogleRedirect: pendingGoogleRedirect,
+          isAuthenticated: authenticated,
+        })
+      ) {
+        return
+      }
+      const authOrigin = resolveAuthPortalOrigin(origin)
+      if (!authOrigin) return
+      portalRedirectChecked = true
+      void fetchAuthPortalRedirectEnabled().then((enabled) => {
+        if (!enabled || canAccessAuthenticatedRoutes(authUser())) return
+        const params = new URLSearchParams(search)
+        markAuthPortalReturnPending()
+        window.location.replace(
+          buildAuthPortalLoginURL({
+            authOrigin,
+            pathname,
+            appReturn: redirectTo(),
+            add: params.get("add") === "1",
+          })
+        )
+      })
     }
   )
 

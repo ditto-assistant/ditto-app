@@ -100,6 +100,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 const KNOWN_WALLET_NAMES: Record<string, string> = {
   taostats: "Taostats",
+  "crucible-wallet": "Crucible",
   "bittensor-wallet": "Bittensor Wallet",
   bittensor: "Bittensor Wallet",
   talisman: "Talisman",
@@ -114,6 +115,7 @@ const KNOWN_WALLET_NAMES: Record<string, string> = {
 
 const KNOWN_WALLET_ORDER = [
   "taostats",
+  "crucible-wallet",
   "bittensor-wallet",
   "bittensor",
   "talisman",
@@ -259,7 +261,12 @@ function isUserRejection(error: unknown): boolean {
       ? error.message
       : typeof error === "string"
         ? error
-        : ""
+        : typeof error === "object" &&
+            error !== null &&
+            "message" in error &&
+            typeof error.message === "string"
+          ? error.message
+          : ""
   if (/message port|port closed|receiving end does not exist/i.test(message)) {
     return false
   }
@@ -322,12 +329,13 @@ export async function connectWallets(
     r.status === "fulfilled" ? r.value : []
   )
   if (accounts.length > 0) return dedupeAccounts(accounts)
+  if (
+    results.some((r) => r.status === "rejected" && !isUserRejection(r.reason))
+  ) {
+    throw new WalletError("connect_failed")
+  }
   if (results.every((r) => r.status === "rejected")) {
-    throw new WalletError(
-      results.every((r) => isUserRejection(r.reason))
-        ? "rejected"
-        : "connect_failed"
-    )
+    throw new WalletError("rejected")
   }
   throw new WalletError("no_accounts")
 }

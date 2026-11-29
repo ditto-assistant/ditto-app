@@ -53,6 +53,7 @@ import {
   requestHandoff,
   sharedSessionSupported,
 } from "../lib/sharedSession"
+import { consumeAuthPortalReturnPending } from "../lib/authPortalRedirect"
 import {
   ACCOUNT_SESSIONS_STORAGE_KEY,
   ACTIVE_ACCOUNT_STORAGE_KEY,
@@ -296,14 +297,20 @@ export const AuthProvider = (props: AuthProviderProps) => {
             setIsLoading(false)
           }
           if (firebaseUser) {
-            // Read the stored address before syncActiveAccountSession
-            // overwrites it, so a change is still detectable here.
-            const storedEmail =
-              listAccountSessions().find(
-                (account) => account.id === subscribedAccountID
-              )?.email ?? null
+            // Read the stored account before syncActiveAccountSession
+            // overwrites it, so an email change or first-time email addition
+            // on an existing wallet-only account is still detectable here.
+            const storedAccount = listAccountSessions().find(
+              (account) => account.id === subscribedAccountID
+            )
+            const storedEmail = storedAccount?.email ?? null
             syncActiveAccountSession(firebaseUser, subscribedAccountID)
-            if (storedEmail && firebaseUser.email !== storedEmail) {
+            if (
+              storedAccount &&
+              (!storedAccount.uid || storedAccount.uid === firebaseUser.uid) &&
+              firebaseUser.email &&
+              firebaseUser.email !== (storedEmail ?? "")
+            ) {
               void reconcileChangedEmail(firebaseUser)
             }
             // A sign-in that just happened also becomes the active shared
@@ -427,26 +434,29 @@ export const AuthProvider = (props: AuthProviderProps) => {
         console.warn("[sharedSession] could not hydrate account", err)
       }
     }
-    // Only a browser that never chose a slot adopts a shared account. After
-    // Log out or Add account the active slot is a fresh empty one, and the
-    // user picks from the chooser instead of being signed in silently.
-    if (
-      firstHydratedID &&
-      getActiveAccountID() === DEFAULT_ACCOUNT_ID &&
+    // Only a browser that never chose a slot adopts a shared account — unless
+    // this tab explicitly returned from an auth.heyditto.ai portal sign-in.
+    // After Log out or Add account without a portal return, the active slot is
+    // a fresh empty one and the user picks from the chooser instead of being
+    // signed in silently.
+    const portalReturn = consumeAuthPortalReturnPending()
+    const targetSessionID =
+      (shared.userID
+        ? listAccountSessions().find((entry) => entry.uid === shared.userID)?.id
+        : undefined) ?? firstHydratedID
+    const canAdopt = () =>
+      (portalReturn || getActiveAccountID() === DEFAULT_ACCOUNT_ID) &&
       !getActiveAuth().currentUser &&
       !user()
-    ) {
+    if (targetSessionID && canAdopt()) {
       await runAccountTransition(
         () => {
-          setActiveAccountSession(firstHydratedID)
+          setActiveAccountSession(targetSessionID)
           resetAccountScopedState()
         },
+        canAdopt,
         () =>
-          getActiveAccountID() === DEFAULT_ACCOUNT_ID &&
-          !getActiveAuth().currentUser &&
-          !user(),
-        () =>
-          getActiveAccountID() === DEFAULT_ACCOUNT_ID &&
+          (portalReturn || getActiveAccountID() === DEFAULT_ACCOUNT_ID) &&
           !getActiveAuth().currentUser
       )
     }

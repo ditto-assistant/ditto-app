@@ -26,15 +26,19 @@ import {
   createPassword,
   describeProviders,
   isCancelledCredentialError,
+  linkableFederatedProviders,
+  linkSignInProvider,
   mapCredentialError,
   providerLabel,
   ReauthCancelledError,
   type ReauthInput,
   ReauthUnavailableError,
+  sendEmailSignInLinkToSelf,
   sendPasswordResetToSelf,
   type SignInProviderID,
   unlinkSignInProvider,
 } from "@/lib/authCredentials"
+import { emailLinkSignInAvailable } from "@/lib/emailLinkSignIn"
 import { getActiveAccountID } from "@/lib/firebase"
 import type { FederatedProviderID } from "@/lib/authProviders"
 import type { JSX } from "@solidjs/web"
@@ -43,11 +47,23 @@ const MIN_PASSWORD_LENGTH = 6
 
 type Mode = "idle" | "email" | "password" | "createPassword"
 
-type PendingReauth = {
-  providerID: FederatedProviderID
-  resolve: (input: ReauthInput) => void
-  reject: (error: unknown) => void
-}
+type PendingReauth =
+  | {
+      kind: "password"
+      resolve: (input: ReauthInput) => void
+      reject: (error: unknown) => void
+    }
+  | {
+      kind: "oauth"
+      providerID: FederatedProviderID
+      resolve: (input: ReauthInput) => void
+      reject: (error: unknown) => void
+    }
+  | {
+      kind: "bittensor"
+      resolve: (input: ReauthInput) => void
+      reject: (error: unknown) => void
+    }
 
 const emptyForm = () => ({
   newEmail: "",
@@ -65,7 +81,7 @@ export const SignInSecuritySection: Component<{
   fallbackEmail?: Accessor<string | undefined>
 }> = (props) => {
   const t = useT()
-  const { user: authUser } = useAuth()
+  const { user: authUser, refreshUser } = useAuth()
 
   // Firebase mutates the SAME User instance on link/unlink and only notifies
   // its auth listeners when the uid changes, so `authUser()` never re-emits
@@ -91,6 +107,7 @@ export const SignInSecuritySection: Component<{
   const [pendingReauth, setPendingReauth] = createSignal<PendingReauth | null>(
     null
   )
+  const [reauthPassword, setReauthPassword] = createSignal("")
   const [formError, setFormError] = createSignal("")
   const [pendingEmail, setPendingEmail] = createSignal("")
   const [showCurrent, setShowCurrent] = createSignal(false)
@@ -139,23 +156,55 @@ export const SignInSecuritySection: Component<{
     }
 
     const providerID = summary.federated[0]
-    if (!providerID) return Promise.reject(new ReauthUnavailableError())
+    if (providerID) {
+      return new Promise<ReauthInput>((resolve, reject) => {
+        setPendingReauth({ kind: "oauth", providerID, resolve, reject })
+      })
+    }
 
-    return new Promise<ReauthInput>((resolve, reject) => {
-      setPendingReauth({ providerID, resolve, reject })
-    })
+    if (summary.isCustomAuthOnly) {
+      return new Promise<ReauthInput>((resolve, reject) => {
+        setPendingReauth({ kind: "bittensor", resolve, reject })
+      })
+    }
+
+    return Promise.reject(new ReauthUnavailableError())
+  }
+
+  const resolveLinkReauth = (): Promise<ReauthInput> => {
+    const summary = providers()
+    if (summary.hasPassword) {
+      setReauthPassword("")
+      return new Promise<ReauthInput>((resolve, reject) => {
+        setPendingReauth({ kind: "password", resolve, reject })
+      })
+    }
+    return resolveReauth()
   }
 
   const confirmReauth = () => {
     const pending = pendingReauth()
     if (!pending) return
+    if (pending.kind === "password") {
+      const password = reauthPassword()
+      if (!password) return
+      setReauthPassword("")
+      setPendingReauth(null)
+      pending.resolve({ kind: "password", password })
+      return
+    }
     setPendingReauth(null)
+    if (pending.kind === "bittensor") {
+      pending.resolve({ kind: "bittensor" })
+      return
+    }
     pending.resolve({ kind: "oauth", providerID: pending.providerID })
   }
 
   const cancelReauth = () => {
     const pending = pendingReauth()
     if (!pending) return
+    setReauthPassword("")
     setPendingReauth(null)
     pending.reject(new ReauthCancelledError())
   }
@@ -239,6 +288,32 @@ export const SignInSecuritySection: Component<{
       )
     })
 
+  const sendSignInLink = () =>
+    void run(async () => {
+      const { email: sentTo } = await sendEmailSignInLinkToSelf()
+      toast.success(
+        t(msg("Sign-in link sent to {{email}}. Check your inbox."), {
+          email: sentTo,
+        })
+      )
+    })
+
+  const linkableProviders = createMemo(() => {
+    credentialVersion()
+    return linkableFederatedProviders(authUser())
+  })
+
+  const linkProvider = (providerID: FederatedProviderID) =>
+    void run(async () => {
+      await linkSignInProvider(providerID, resolveLinkReauth)
+      await refreshUser?.().catch(() => undefined)
+      toast.success(
+        t(msg("{{provider}} added as a sign-in method."), {
+          provider: providerLabel(providerID),
+        })
+      )
+    })
+
   const busy = () => submitting() || !!pendingReauth()
 
   const canRemove = (providerID: SignInProviderID) => {
@@ -312,18 +387,34 @@ export const SignInSecuritySection: Component<{
                 {email() || t(msg("No email address"))}
               </p>
             </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              class="min-h-11"
-              disabled={busy()}
-              onClick={() =>
-                mode() === "email" ? closeForm() : openForm("email")
-              }
-            >
-              <T>Change email</T>
-            </Button>
+            <div class="flex flex-wrap items-center gap-2">
+              <Show when={providers().email && emailLinkSignInAvailable()}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  class="min-h-11"
+                  disabled={busy()}
+                  onClick={sendSignInLink}
+                >
+                  <T>Email sign-in link</T>
+                </Button>
+              </Show>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                class="min-h-11"
+                disabled={busy()}
+                onClick={() =>
+                  mode() === "email" ? closeForm() : openForm("email")
+                }
+              >
+                <Show when={email()} fallback={<T>Add email</T>}>
+                  <T>Change email</T>
+                </Show>
+              </Button>
+            </div>
           </div>
 
           <Show when={pendingEmail()}>
@@ -332,11 +423,24 @@ export const SignInSecuritySection: Component<{
                 class="rounded-md bg-muted/60 p-3 text-xs leading-5 text-muted-foreground"
                 aria-live="polite"
               >
-                <T>
-                  We sent a confirmation link to <Var>{requested()}</Var>. Your
-                  email changes only after you open that link. If that address
-                  already belongs to a Ditto account, you won't receive a link.
-                </T>
+                <Show
+                  when={email()}
+                  fallback={
+                    <T>
+                      We sent a confirmation link to <Var>{requested()}</Var>.
+                      Your email is added once you open that link. If that
+                      address already belongs to a Ditto account, you won't
+                      receive a link.
+                    </T>
+                  }
+                >
+                  <T>
+                    We sent a confirmation link to <Var>{requested()}</Var>.
+                    Your email changes only after you open that link. If that
+                    address already belongs to a Ditto account, you won't
+                    receive a link.
+                  </T>
+                </Show>
               </p>
             )}
           </Show>
@@ -345,7 +449,9 @@ export const SignInSecuritySection: Component<{
             <form onSubmit={submitEmail} class="space-y-3 border-t pt-4">
               <div class="space-y-2">
                 <Label for="new-email">
-                  <T>New email address</T>
+                  <Show when={email()} fallback={<T>Email address</T>}>
+                    <T>New email address</T>
+                  </Show>
                 </Label>
                 <Input
                   id="new-email"
@@ -406,7 +512,46 @@ export const SignInSecuritySection: Component<{
               <For each={providers().federated}>
                 {(providerID) => signInMethod(providerID)}
               </For>
+              <Show when={providers().isCustomAuthOnly}>
+                <Badge variant="outline">
+                  <T>Bittensor wallet</T>
+                </Badge>
+              </Show>
             </div>
+            <Show when={linkableProviders().length > 0}>
+              <div class="mt-3 space-y-2">
+                <p class="text-xs text-muted-foreground">
+                  <T>
+                    Add another way to sign in to this account across devices:
+                  </T>
+                </p>
+                <div class="flex flex-wrap gap-2">
+                  <For each={linkableProviders()}>
+                    {(providerID) => (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        class="min-h-11"
+                        disabled={
+                          busy() || mode() !== "idle" || !!pendingUnlink()
+                        }
+                        onClick={() => linkProvider(providerID)}
+                      >
+                        <T>
+                          Add <Var>{providerLabel(providerID)}</Var>
+                        </T>
+                      </Button>
+                    )}
+                  </For>
+                </div>
+              </div>
+            </Show>
+            <Show when={mode() === "idle" && !pendingUnlink() && formError()}>
+              <p role="alert" class="mt-2 text-sm text-destructive">
+                {formError()}
+              </p>
+            </Show>
             <Show
               when={
                 (providers().hasPassword && !canRemove("password")) ||
@@ -656,42 +801,100 @@ export const SignInSecuritySection: Component<{
           </div>
 
           <Show when={pendingReauth()}>
-            {(pending) => (
-              <div class="space-y-2 rounded-md border border-dashed p-3">
-                <p class="text-sm font-medium">
-                  <T>Confirm it's you</T>
-                </p>
-                <p class="text-xs leading-5 text-muted-foreground">
-                  <T>
-                    For your security, sign in again with{" "}
-                    <Var>{providerLabel(pending().providerID)}</Var> to finish
-                    this change.
-                  </T>
-                </p>
-                <div class="flex flex-wrap gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    class="min-h-11"
-                    onClick={confirmReauth}
+            {(pending) => {
+              const current = () => pending()
+              const label = () => {
+                const entry = current()
+                if (entry.kind === "bittensor") {
+                  return t(msg("Bittensor wallet"))
+                }
+                if (entry.kind === "oauth") {
+                  return providerLabel(entry.providerID)
+                }
+                return t(msg("Password"))
+              }
+              return (
+                <div class="space-y-2 rounded-md border border-dashed p-3">
+                  <p class="text-sm font-medium">
+                    <T>Confirm it's you</T>
+                  </p>
+                  <Show
+                    when={current().kind === "password"}
+                    fallback={
+                      <>
+                        <p class="text-xs leading-5 text-muted-foreground">
+                          <T>
+                            For your security, sign in again with{" "}
+                            <Var>{label()}</Var> to finish this change.
+                          </T>
+                        </p>
+                        <div class="flex flex-wrap gap-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            class="min-h-11"
+                            onClick={confirmReauth}
+                          >
+                            <T>
+                              Continue with <Var>{label()}</Var>
+                            </T>
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            class="min-h-11"
+                            onClick={cancelReauth}
+                          >
+                            <T>Not now</T>
+                          </Button>
+                        </div>
+                      </>
+                    }
                   >
-                    <T>
-                      Continue with{" "}
-                      <Var>{providerLabel(pending().providerID)}</Var>
-                    </T>
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    class="min-h-11"
-                    onClick={cancelReauth}
-                  >
-                    <T>Not now</T>
-                  </Button>
+                    <p class="text-xs leading-5 text-muted-foreground">
+                      <T>
+                        For your security, enter your password to finish this
+                        change.
+                      </T>
+                    </p>
+                    <PasswordInput
+                      id="reauth-current-password"
+                      label={t(msg("Current password"))}
+                      placeholder={t(msg("Your current password"))}
+                      value={reauthPassword()}
+                      onInput={(e) => setReauthPassword(e.currentTarget.value)}
+                      showPassword={showCurrent()}
+                      togglePasswordVisibility={() =>
+                        setShowCurrent(!showCurrent())
+                      }
+                      autoComplete="current-password"
+                      required
+                    />
+                    <div class="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        class="min-h-11"
+                        disabled={!reauthPassword()}
+                        onClick={confirmReauth}
+                      >
+                        <T>Continue</T>
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        class="min-h-11"
+                        onClick={cancelReauth}
+                      >
+                        <T>Not now</T>
+                      </Button>
+                    </div>
+                  </Show>
                 </div>
-              </div>
-            )}
+              )
+            }}
           </Show>
         </CardContent>
       </Card>

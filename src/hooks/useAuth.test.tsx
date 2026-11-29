@@ -1304,6 +1304,24 @@ describe("AuthProvider email drift", () => {
     })
     expect(queryClientMocks.clearQueryCaches).not.toHaveBeenCalled()
   })
+
+  it("refreshes the token and profile when a wallet-only account adds its first email", async () => {
+    firebaseMocks.state.sessions = [
+      { id: "default", uid: "user-123", email: null },
+    ]
+    const getIdToken = signedInWith("wallet-added@example.com")
+
+    renderProvider()
+
+    await waitFor(() => {
+      expect(getIdToken).toHaveBeenCalledWith(true)
+    })
+    await waitFor(() => {
+      expect(queryClientMocks.invalidateQueries).toHaveBeenCalledWith({
+        queryKey: ["user", "user-123"],
+      })
+    })
+  })
 })
 
 // ============================================================================

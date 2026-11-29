@@ -41,6 +41,7 @@ import { msg, T, useT, Var } from "@/i18n"
 import {
   buildMergePlan,
   canContinue,
+  confirmTargetForMergeAccount,
   reviewBlockReason,
   type ReviewBlockReason,
   defaultSpaceChoices,
@@ -303,7 +304,12 @@ export function AccountMergeWizard(props: {
     }
   )
 
-  const sourceEmail = () => previewData()?.account.email ?? ""
+  const sourceConfirmTarget = () =>
+    confirmTargetForMergeAccount(previewData()?.account)
+  const sourceLabel = () =>
+    previewData()?.account.email?.trim() ||
+    previewData()?.account.displayName?.trim() ||
+    t(msg("this account"))
   const issues = createMemo(() => {
     const data = previewData()
     return data ? planIssues(data.spaces, choices()) : {}
@@ -316,7 +322,7 @@ export function AccountMergeWizard(props: {
       (targetSpacesState() === "none" || targetSpacesState() === "ready"),
     blocked: (previewData()?.blockers.length ?? 0) > 0,
     planValid: Object.keys(issues()).length === 0,
-    confirmed: emailsMatch(confirmText(), sourceEmail()),
+    confirmed: emailsMatch(confirmText(), sourceConfirmTarget()),
     running: run.isPending || switching(),
   })
   const mode = () => mergeRunMode(!!targetSide())
@@ -695,14 +701,16 @@ export function AccountMergeWizard(props: {
       })
       toast.success(
         t(msg("Merge started. You're now using {{account}}."), {
-          account: session.email ?? identityLabel(sessionIdentity(session)),
+          account:
+            session.email?.trim() || identityLabel(sessionIdentity(session)),
         })
       )
     } catch (err) {
       console.warn("[account merge] couldn't switch accounts", err)
       toast.error(
         t(msg("Switch to {{account}} from the account menu."), {
-          account: session.email ?? "",
+          account:
+            session.email?.trim() || identityLabel(sessionIdentity(session)),
         })
       )
     } finally {
@@ -888,8 +896,12 @@ export function AccountMergeWizard(props: {
             <Match when={phase() === "waiting"}>
               <WaitingStep
                 request={liveFinished()}
-                sourceEmail={sourceEmail()}
-                targetEmail={otherIdentity()?.email ?? ""}
+                sourceEmail={sourceLabel()}
+                targetEmail={
+                  otherIdentity()?.email?.trim() ||
+                  (otherIdentity() ? identityLabel(otherIdentity()!) : "") ||
+                  t(msg("the other account"))
+                }
                 onSignIn={() => void addAccount()}
               />
             </Match>
@@ -897,7 +909,7 @@ export function AccountMergeWizard(props: {
               <DoneStep
                 request={liveFinished()}
                 preview={previewData()}
-                sourceEmail={sourceEmail()}
+                sourceEmail={sourceLabel()}
                 targetName={targetName()}
                 keepsThisAccount={direction() === "in"}
               />
@@ -1008,7 +1020,7 @@ export function AccountMergeWizard(props: {
                     <T>
                       Continue as{" "}
                       <Var name="account">
-                        {session().email ??
+                        {session().email?.trim() ||
                           identityLabel(sessionIdentity(session()))}
                       </Var>
                     </T>
@@ -1037,7 +1049,10 @@ function AccountsStep(props: {
   onAddAccount: () => void
 }) {
   const t = useT()
-  const myEmail = () => props.me?.email ?? t(msg("this account"))
+  const myEmail = () =>
+    props.me?.email?.trim() ||
+    props.me?.displayName?.trim() ||
+    t(msg("this account"))
   // Which account stays and which is deleted, once both are known.
   const deleteSummary = () => {
     const chosen = props.others.find((a) => a.id === props.otherChoice)
@@ -1256,8 +1271,12 @@ function SpacesStep(props: {
         >
           <p class="text-sm font-semibold text-foreground">
             <T>
-              <Var name="email">{props.preview.account.email}</Var> can't be
-              merged yet
+              <Var name="email">
+                {props.preview.account.email?.trim() ||
+                  props.preview.account.displayName?.trim() ||
+                  t(msg("This account"))}
+              </Var>{" "}
+              can't be merged yet
             </T>
           </p>
           <ul class="space-y-2">
@@ -1583,7 +1602,13 @@ function ReviewStep(props: {
         moves={moves()}
         notMoved={notMovedItems(t, props.preview.notMoved)}
       />
-      <DeletionWarning email={props.preview.account.email}>
+      <DeletionWarning
+        email={
+          props.preview.account.email?.trim() ||
+          props.preview.account.displayName?.trim() ||
+          t(msg("This account"))
+        }
+      >
         <Show when={props.mode === "source_only"}>
           <p class="text-muted-foreground">
             <T>
@@ -1598,7 +1623,12 @@ function ReviewStep(props: {
             <p class="text-muted-foreground">
               <T>
                 To keep a copy, export it while signed in to{" "}
-                <Var name="email">{props.preview.account.email}</Var>.
+                <Var name="email">
+                  {props.preview.account.email?.trim() ||
+                    props.preview.account.displayName?.trim() ||
+                    t(msg("this account"))}
+                </Var>
+                .
               </T>
             </p>
           }
@@ -1636,14 +1666,25 @@ function ReviewStep(props: {
       <label class="block space-y-1.5" for={emailId}>
         <span class="block text-sm text-foreground">
           <T>
-            Type <Var name="email">{props.preview.account.email}</Var> to
-            confirm
+            Type{" "}
+            <Var name="email">
+              {confirmTargetForMergeAccount(props.preview.account)}
+            </Var>{" "}
+            to confirm
           </T>
         </span>
         <Input
           id={emailId}
-          type="email"
-          inputmode="email"
+          type={
+            confirmTargetForMergeAccount(props.preview.account).includes("@")
+              ? "email"
+              : "text"
+          }
+          inputmode={
+            confirmTargetForMergeAccount(props.preview.account).includes("@")
+              ? "email"
+              : "text"
+          }
           autocomplete="off"
           autocapitalize="off"
           spellcheck={false}

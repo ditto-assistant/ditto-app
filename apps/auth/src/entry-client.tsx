@@ -57,10 +57,106 @@ async function fetchBittensorEnabled(
   }
 }
 
+const EMAIL_LINK_QUERY_KEYS = [
+  "apiKey",
+  "oobCode",
+  "mode",
+  "lang",
+  "continueUrl",
+  "tenantId",
+] as const
+
+function stripEmailLinkQueryParams(href: string): string {
+  const url = new URL(href)
+  for (const key of EMAIL_LINK_QUERY_KEYS) url.searchParams.delete(key)
+  const search = url.searchParams.toString()
+  return `${url.pathname}${search ? `?${search}` : ""}${url.hash}`
+}
+
+function isIncomingEmailSignInURL(href: string): boolean {
+  try {
+    const url = new URL(href)
+    return (
+      url.searchParams.get("mode") === "signIn" &&
+      Boolean(url.searchParams.get("oobCode"))
+    )
+  } catch {
+    return false
+  }
+}
+
 export function wireAuthLoginForm(form: HTMLFormElement): () => void {
   let pending = false
   let stopWatchingWallets: (() => void) | null = null
   const status = form.querySelector<HTMLElement>("[data-auth-status]")!
+  const info = form.querySelector<HTMLElement>("[data-auth-info]")
+  const emailInput = form.querySelector<HTMLInputElement>("input[name='email']")
+  const conflictBanner = form.querySelector<HTMLElement>(
+    "[data-auth-conflict-banner]"
+  )
+  const conflictText = form.querySelector<HTMLElement>(
+    "[data-auth-conflict-text]"
+  )
+  const conflictCancel = form.querySelector<HTMLButtonElement>(
+    "[data-auth-conflict-cancel]"
+  )
+  const emailLinkPanel = form.querySelector<HTMLElement>(
+    "[data-auth-email-link-panel]"
+  )
+  const emailLinkInput = form.querySelector<HTMLInputElement>(
+    "[data-auth-email-link-input]"
+  )
+  const emailLinkComplete = form.querySelector<HTMLButtonElement>(
+    "[data-auth-email-link-complete]"
+  )
+  const emailLinkCancel = form.querySelector<HTMLButtonElement>(
+    "[data-auth-email-link-cancel]"
+  )
+  const sendEmailLinkBtn = form.querySelector<HTMLButtonElement>(
+    "[data-auth-send-email-link]"
+  )
+  const forgotPasswordBtn = form.querySelector<HTMLButtonElement>(
+    "[data-auth-forgot-password]"
+  )
+  const resetPanel = form.querySelector<HTMLElement>("[data-auth-reset-panel]")
+  const resetEmailInput = form.querySelector<HTMLInputElement>(
+    "[data-auth-reset-email]"
+  )
+  const resetSubmitBtn = form.querySelector<HTMLButtonElement>(
+    "[data-auth-reset-submit]"
+  )
+  const resetCancelBtn = form.querySelector<HTMLButtonElement>(
+    "[data-auth-reset-cancel]"
+  )
+
+  const formFields = () => {
+    const fields = new FormData(form)
+    if (form.dataset.authApiUrl) fields.set("apiURL", form.dataset.authApiUrl)
+    if (form.dataset.authAppUrl) fields.set("appURL", form.dataset.authAppUrl)
+    return fields
+  }
+
+  const clearMessages = () => {
+    status.hidden = true
+    status.textContent = ""
+    if (info) {
+      info.hidden = true
+      info.textContent = ""
+    }
+  }
+
+  const showInfo = (message: string) => {
+    status.hidden = true
+    status.textContent = ""
+    if (info) {
+      info.textContent = message
+      info.hidden = false
+    } else {
+      status.textContent = message
+      status.hidden = false
+    }
+  }
+
   const setPending = (value: boolean) => {
     pending = value
     for (const button of form.querySelectorAll<HTMLButtonElement>("button"))
@@ -78,8 +174,25 @@ export function wireAuthLoginForm(form: HTMLFormElement): () => void {
       localizedTaoErrors = undefined
     }
   }
-  const showError = (error: unknown, walletMessage?: string) => {
-    status.textContent = errorMessageFor(form, error, walletMessage)
+  const showError = (error: unknown, customMessage?: string) => {
+    if (info) {
+      info.hidden = true
+      info.textContent = ""
+    }
+    const code =
+      error &&
+      typeof error === "object" &&
+      "code" in error &&
+      typeof error.code === "string"
+        ? error.code
+        : undefined
+    const resolved =
+      customMessage ||
+      (code === "auth/conflict-email-mismatch"
+        ? form.dataset.authConflictMismatch ||
+          "Sign in with the same email address to finish linking your account."
+        : undefined)
+    status.textContent = errorMessageFor(form, error, resolved)
     status.hidden = false
   }
   const finish = async (
@@ -87,7 +200,7 @@ export function wireAuthLoginForm(form: HTMLFormElement): () => void {
   ) => {
     if (pending) return
     setPending(true)
-    status.hidden = true
+    clearMessages()
     let client: typeof import("./loginClient") | null = null
     try {
       client = await import("./loginClient")
@@ -106,7 +219,7 @@ export function wireAuthLoginForm(form: HTMLFormElement): () => void {
     const submitted = event as SubmitEvent
     const intent =
       (submitted.submitter as HTMLButtonElement | null)?.value || "signin"
-    const fields = new FormData(form)
+    const fields = formFields()
     if (
       intent === "signup" &&
       (!String(fields.get("firstName") || "").trim() ||
@@ -134,17 +247,148 @@ export function wireAuthLoginForm(form: HTMLFormElement): () => void {
     "[data-auth-provider]"
   )) {
     button.addEventListener("click", () => {
-      const fields = new FormData(form)
-      void finish((client) =>
-        client.providerSignIn(button.dataset.authProvider!, fields)
-      )
+      const fields = formFields()
+      void finish(async (client) => {
+        const outcome = await client.providerSignIn(
+          button.dataset.authProvider!,
+          fields
+        )
+        if (outcome?.kind === "conflict") {
+          if (conflictBanner && conflictText) {
+            const prefix =
+              form.dataset.authConflictPrefix ||
+              "An account with this email already exists using another sign-in method. Sign in with your existing method to link"
+            const emailPart = outcome.email ? ` (${outcome.email})` : ""
+            conflictText.textContent = `${prefix} ${outcome.providerLabel}${emailPart}.`
+            conflictBanner.hidden = false
+          }
+          if (emailInput && outcome.email && !emailInput.value) {
+            emailInput.value = outcome.email
+          }
+        }
+      })
     })
   }
+  conflictCancel?.addEventListener("click", () => {
+    if (conflictBanner) conflictBanner.hidden = true
+    void import("./loginClient").then((client) => client.clearPendingConflict())
+  })
+  sendEmailLinkBtn?.addEventListener("click", () => {
+    const email = (emailInput?.value || "").trim()
+    if (!email || !email.includes("@")) {
+      status.textContent =
+        form.dataset.authEmailRequired || "Please enter your email address."
+      status.hidden = false
+      emailInput?.focus()
+      return
+    }
+    const fields = formFields()
+    void finish(async (client) => {
+      await client.sendAuthEmailSignInLink(email, fields)
+      showInfo(
+        form.dataset.authEmailLinkSent ||
+          "Check your inbox for a sign-in link to finish signing in."
+      )
+    })
+  })
+  forgotPasswordBtn?.addEventListener("click", () => {
+    if (!resetPanel) return
+    const opening = resetPanel.hidden
+    resetPanel.hidden = !opening
+    if (opening && resetEmailInput) {
+      resetEmailInput.value = (emailInput?.value || "").trim()
+      resetEmailInput.focus()
+    }
+  })
+  resetCancelBtn?.addEventListener("click", () => {
+    if (resetPanel) resetPanel.hidden = true
+  })
+  resetSubmitBtn?.addEventListener("click", () => {
+    const email = (resetEmailInput?.value || "").trim()
+    if (!email || !email.includes("@")) {
+      status.textContent =
+        form.dataset.authEmailRequired || "Please enter your email address."
+      status.hidden = false
+      resetEmailInput?.focus()
+      return
+    }
+    const fields = formFields()
+    void finish(async (client) => {
+      await client.sendAuthPasswordReset(email, fields)
+      if (resetPanel) resetPanel.hidden = true
+      showInfo(
+        form.dataset.authResetSent ||
+          "If an account exists for that email, we sent a password reset link."
+      )
+    })
+  })
+
+  // Incoming passwordless email link: capture and immediately strip oobCode
+  // from the address bar so the bearer code never stays in history or Referer.
+  let pendingIncomingEmailLinkHref: string | null = null
+  if (
+    typeof window !== "undefined" &&
+    isIncomingEmailSignInURL(window.location.href)
+  ) {
+    pendingIncomingEmailLinkHref = window.location.href
+    try {
+      window.history.replaceState(
+        null,
+        "",
+        stripEmailLinkQueryParams(pendingIncomingEmailLinkHref)
+      )
+    } catch {
+      // History replacement may be restricted in synthetic test environments.
+    }
+    const capturedHref = pendingIncomingEmailLinkHref
+    void finish(async (client) => {
+      if (!client.isAuthEmailSignInLink(capturedHref)) {
+        pendingIncomingEmailLinkHref = null
+        return
+      }
+      const storedEmail = client.readPendingAuthEmail()
+      if (storedEmail) {
+        await client.completeAuthEmailLinkSignIn(
+          storedEmail,
+          capturedHref,
+          formFields()
+        )
+        pendingIncomingEmailLinkHref = null
+      } else if (emailLinkPanel) {
+        emailLinkPanel.hidden = false
+        emailLinkInput?.focus()
+      }
+    })
+  }
+  emailLinkCancel?.addEventListener("click", () => {
+    pendingIncomingEmailLinkHref = null
+    if (emailLinkPanel) emailLinkPanel.hidden = true
+  })
+  emailLinkComplete?.addEventListener("click", () => {
+    if (!pendingIncomingEmailLinkHref) return
+    const email = (emailLinkInput?.value || "").trim()
+    if (!email || !email.includes("@")) {
+      status.textContent =
+        form.dataset.authEmailLinkConfirm ||
+        "Enter the email address where you received this sign-in link."
+      status.hidden = false
+      emailLinkInput?.focus()
+      return
+    }
+    const capturedHref = pendingIncomingEmailLinkHref
+    const fields = formFields()
+    void finish(async (client) => {
+      await client.completeAuthEmailLinkSignIn(email, capturedHref, fields)
+      pendingIncomingEmailLinkHref = null
+      if (emailLinkPanel) emailLinkPanel.hidden = true
+    })
+  })
+
   form
     .querySelector<HTMLButtonElement>("[data-auth-resend]")
     ?.addEventListener("click", () => {
       void finish(async (client) => {
-        await client.resendVerification(new FormData(form))
+        await client.resendVerification(formFields())
         status.textContent =
           form.dataset.authVerify || "Verify your email, then sign in again."
         status.hidden = false
@@ -209,7 +453,7 @@ export function wireAuthLoginForm(form: HTMLFormElement): () => void {
     }
 
     const signWithAccount = (account: WalletAccount) => {
-      const fields = new FormData(form)
+      const fields = formFields()
       void finish(async (client) => {
         const outcome = await client.bittensorWalletSignIn(
           apiURL,

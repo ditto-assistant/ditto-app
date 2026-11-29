@@ -30,7 +30,7 @@ export function endedSessionMessage(
   account: AccountIdentity
 ): string {
   return t(msg("{{account}} was signed out on this device. Sign in again."), {
-    account: account.email ?? t(accountLabel(account)),
+    account: account.email?.trim() || t(accountLabel(account)),
   })
 }
 
