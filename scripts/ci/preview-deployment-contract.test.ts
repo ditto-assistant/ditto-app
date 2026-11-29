@@ -105,7 +105,7 @@ test("GitHub preview rebuilds on retargets and skips description-only edits even
     mkdirSync(join(cwd, "scripts/ci"), { recursive: true })
     const comparison = join(cwd, "scripts/ci/comparison-files.sh")
     const output = join(cwd, "output")
-    for (const body of ["echo README.md", "exit 1"]) {
+    for (const body of ["echo README.md", "echo firebase.v2.json", "exit 1"]) {
       writeFileSync(comparison, body)
       for (const previousBase of ["", "main"]) {
         writeFileSync(output, "")
@@ -124,6 +124,10 @@ test("GitHub preview rebuilds on retargets and skips description-only edits even
           },
         })
         assert.equal(result.status, 0, result.stderr)
+        assert.equal(
+          result.stdout.includes("::warning::This preview uses"),
+          body.includes("firebase.v2.json")
+        )
         assert.match(
           readFileSync(output, "utf8"),
           new RegExp(`^preview=${Boolean(previousBase)}$`, "m")

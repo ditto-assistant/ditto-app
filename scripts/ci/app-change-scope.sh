@@ -21,7 +21,7 @@ while IFS= read -r file; do
       ;;
   esac
   case "$file" in
-    scripts/ci/*|scripts/github/*|scripts/lint/*|.depot/workflows/preview-cleanup.yml|.depot/workflows/scheduled-preview-cleanup.yml|.depot/workflows/firebase-hosting-pull-request.yml)
+    scripts/ci/*|scripts/github/*|scripts/lint/*|.depot/workflows/backend-preview.yml|.depot/workflows/backroom-preview.yml|.depot/workflows/preview-cleanup.yml|.depot/workflows/scheduled-preview-cleanup.yml|.depot/workflows/firebase-hosting-pull-request.yml)
       ;;
     *) browser=true ;;
   esac

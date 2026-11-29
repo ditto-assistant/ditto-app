@@ -159,6 +159,9 @@ jobs:
             fi
             exit 0
           fi
+          if grep -Eq '^(firebase(\.v2)?\.json|\.firebaserc)$' <<< "$changed_files"; then
+            echo "::warning::This preview uses the default branch's Firebase Hosting configuration. Hosting configuration changes in this PR need separate validation."
+          fi
           account_files="$changed_files"
           if grep -Eq '^(src/components/(ActingAccountChooser|AccountIdentity|Login)\.tsx|src/screens/(OAuthConsent|AgentClaim|SlackLinkScreen|DiscordLinkScreen)\.tsx|src/components/shell/(StudioSidebar|SidebarAccountSwitcher)\.tsx|src/hooks/useAuth\.tsx|src/lib/(firebase|sharedSession)\.ts|scripts/tests/(sidebar-)?account-switcher-preview-smoke\.ts)$' <<< "$account_files"; then
             echo "account_switcher=true" >> "$GITHUB_OUTPUT"

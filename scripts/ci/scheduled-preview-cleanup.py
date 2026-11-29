@@ -135,8 +135,10 @@ def main():
             raise ValueError("Unknown preview owner")
         provider = os.environ.get("PREVIEW_CLEANUP_PROVIDER", "depot")
         canary = os.environ.get("APP_PREVIEW_CANARY_PR", "")
-        if provider not in ("depot", "github") or (canary and not re.fullmatch(r"[1-9][0-9]*", canary)):
-            raise ValueError("Invalid scheduled cleanup provider or canary")
+        if provider not in ("depot", "github"):
+            raise ValueError("Invalid scheduled cleanup provider")
+        if owner == "depot" and canary and not re.fullmatch(r"[1-9][0-9]*", canary):
+            raise ValueError("Invalid scheduled cleanup canary")
 
         def allowed(pr):
             return effective_provider(owner, canary, pr) == provider

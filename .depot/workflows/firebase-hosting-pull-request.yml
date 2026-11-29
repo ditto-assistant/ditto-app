@@ -230,7 +230,7 @@ jobs:
       - name: Mint read-only token for unified preview sources
         if: steps.backend_alias.outputs.kind == 'branch'
         id: preview_sources_token
-        uses: actions/create-github-app-token@v2
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
         with:
           app-id: ${{ secrets.PREVIEW_SOURCES_APP_ID }}
           private-key: ${{ secrets.PREVIEW_SOURCES_APP_PRIVATE_KEY }}
