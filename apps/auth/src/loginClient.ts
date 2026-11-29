@@ -8,6 +8,7 @@ import {
   inMemoryPersistence,
   OAuthProvider,
   sendEmailVerification,
+  signInWithCustomToken,
   signInWithEmailAndPassword,
   signInWithPopup,
   TwitterAuthProvider,
@@ -16,6 +17,14 @@ import {
 import type { User } from "firebase/auth"
 import type { AuthFirebaseConfig } from "./contracts"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
+import {
+  connectWalletSource,
+  shortAddress,
+  signWithWallet,
+  type WalletAccount,
+  walletDisplayName,
+} from "@/lib/bittensorWallet"
+import { bittensorRefusal } from "@/lib/errors/bittensorRefusal"
 
 const config: AuthFirebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY || "",
@@ -157,4 +166,110 @@ export async function resendVerification(fields: FormData): Promise<void> {
   if (!auth.currentUser)
     throw new Error("Sign in before requesting verification")
   await sendVerification(auth.currentUser, fields)
+}
+
+function validAPIOrigin(value: string): string {
+  const url = new URL(value)
+  const loopback =
+    url.hostname === "localhost" ||
+    url.hostname === "127.0.0.1" ||
+    url.hostname === "[::1]"
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && loopback)) {
+    throw new Error("Unsupported auth API origin")
+  }
+  return url.origin
+}
+
+async function postBittensorJSON<T>(
+  apiOrigin: string,
+  path: string,
+  body: unknown
+): Promise<T> {
+  const response = await fetch(new URL(path, apiOrigin).toString(), {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+    cache: "no-store",
+  })
+  const raw = (await response.json().catch(() => null)) as Record<
+    string,
+    unknown
+  > | null
+  if (!response.ok) {
+    const error = new Error("Bittensor wallet sign-in failed") as Error & {
+      code?: string
+      referenceId?: string
+    }
+    if (typeof raw?.code === "string") error.code = raw.code
+    const ref =
+      response.headers.get("Request-Id") ||
+      (typeof raw?.ref === "string" ? raw.ref : undefined)
+    if (ref) error.referenceId = ref
+    throw error
+  }
+  return raw as T
+}
+
+const identityTranslate = ((text: string) => text) as Parameters<
+  typeof bittensorRefusal
+>[1]
+
+export { connectWalletSource, shortAddress, walletDisplayName }
+
+export function formatBittensorAuthError(error: unknown): string | undefined {
+  const code =
+    error &&
+    typeof error === "object" &&
+    "code" in error &&
+    typeof error.code === "string"
+      ? error.code
+      : undefined
+  const verdict = bittensorRefusal(code, identityTranslate)
+  return verdict ? `${verdict.title}. ${verdict.message}` : undefined
+}
+
+/**
+ * Browser-only Sign in with TAO on auth.heyditto.ai:
+ * challenge → wallet signRaw → verify → signInWithCustomToken → /auth/session.
+ */
+export async function bittensorWalletSignIn(
+  apiURL: string,
+  account: WalletAccount,
+  fields: FormData
+): Promise<void> {
+  const origin = validAPIOrigin(apiURL)
+  const challenge = await postBittensorJSON<{
+    challengeId?: unknown
+    message?: unknown
+  }>(origin, "/api/v5/auth/bittensor/challenge", {
+    address: account.address,
+    cryptoType: account.cryptoType,
+    purpose: "sign-in",
+  })
+  if (
+    typeof challenge?.challengeId !== "string" ||
+    !challenge.challengeId ||
+    typeof challenge.message !== "string" ||
+    !challenge.message
+  ) {
+    throw Object.assign(new Error("Invalid wallet sign-in challenge"), {
+      code: "bittensor_failed",
+    })
+  }
+  const signature = await signWithWallet(account, challenge.message)
+  const verified = await postBittensorJSON<{ customToken?: unknown }>(
+    origin,
+    "/api/v5/auth/bittensor/verify",
+    { challengeId: challenge.challengeId, signature }
+  )
+  if (typeof verified?.customToken !== "string" || !verified.customToken) {
+    throw Object.assign(new Error("Wallet sign-in returned no session"), {
+      code: "bittensor_failed",
+    })
+  }
+  const result = await signInWithCustomToken(auth, verified.customToken)
+  await finishSignIn(result.user, fields)
 }

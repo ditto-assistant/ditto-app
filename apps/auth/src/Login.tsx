@@ -8,6 +8,7 @@ import {
   SiGithub,
   SiGoogle,
   SiMicrosoft,
+  SiTao,
   SiTwitter,
 } from "@/lib/brand-icons"
 import { oauthClientDisplayName } from "@/lib/oauthConsent"
@@ -73,6 +74,7 @@ export default function Login(props: { page: AuthPageData }) {
         method="post"
         action="/auth/login"
         data-auth-login
+        data-auth-api-url={props.page.apiURL || ""}
         data-auth-failure={t(
           msg(
             "Sign-in could not be completed. Check your sign-in method and try again."
@@ -87,10 +89,30 @@ export default function Login(props: { page: AuthPageData }) {
           msg("Enter your first and last name to create an account.")
         )}
         data-auth-reference={t(msg("Reference"))}
+        data-auth-tao-choose-wallet={t(
+          msg("Choose a wallet extension to continue:")
+        )}
+        data-auth-tao-choose-account={t(msg("Choose your Bittensor coldkey:"))}
+        data-auth-tao-cancel={t(msg("Cancel"))}
       >
         <input type="hidden" name="csrfToken" value={props.page.csrfToken} />
         <input type="hidden" name="returnTo" value={props.page.returnTo} />
         <div class="grid gap-2 sm:gap-3">
+          <Button
+            variant="outline"
+            class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none [&[hidden]]:hidden"
+            type="button"
+            data-auth-bittensor
+            hidden
+          >
+            <SiTao class="h-4 w-4" aria-hidden="true" />
+            <T>Sign in with TAO</T>
+          </Button>
+          <div
+            data-auth-bittensor-panel
+            hidden
+            class="space-y-2 rounded-md border border-border bg-muted/35 p-3 [&[hidden]]:hidden"
+          />
           <For
             each={PROVIDERS.filter(
               (provider) =>

@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   connectWallets,
+  connectWalletSource,
+  listInjectedWallets,
   normalizeSignature,
   publicKeyHex,
   resetWalletConnections,
@@ -8,7 +10,9 @@ import {
   shortAddress,
   signWithWallet,
   utf8ToHex,
+  walletDisplayName,
   WalletError,
+  watchInjectedWallets,
 } from "./bittensorWallet"
 
 // Substrate development keys (//Alice, //Bob): public test vectors, never funds.
@@ -186,5 +190,71 @@ describe("bittensorWallet", () => {
     expect(sameWalletKey(ALICE, ALICE_POLKADOT)).toBe(true)
     expect(sameWalletKey(ALICE, BOB)).toBe(false)
     expect(publicKeyHex("not-an-address")).toBeNull()
+  })
+
+  it("passively detects Substrate extensions with Taostats prioritized without calling enable()", () => {
+    const polkadot = extension([{ address: ALICE }])
+    const taostats = extension([{ address: BOB }])
+    const talisman = extension([{ address: ALICE }])
+    install({
+      "polkadot-js": polkadot,
+      talisman,
+      taostats,
+      "custom-tao": extension([{ address: ALICE }]),
+    })
+
+    const wallets = listInjectedWallets()
+
+    expect(wallets).toEqual([
+      { source: "taostats", name: "Taostats" },
+      { source: "talisman", name: "Talisman" },
+      { source: "polkadot-js", name: "Polkadot.js" },
+      { source: "custom-tao", name: "Custom Tao" },
+    ])
+    expect(polkadot.enable).not.toHaveBeenCalled()
+    expect(taostats.enable).not.toHaveBeenCalled()
+    expect(talisman.enable).not.toHaveBeenCalled()
+    expect(walletDisplayName("subwallet-js")).toBe("SubWallet")
+  })
+
+  it("watches for late-injecting extensions without calling enable()", async () => {
+    vi.useFakeTimers()
+    try {
+      const seen: string[][] = []
+      const stop = watchInjectedWallets(
+        (wallets) => seen.push(wallets.map((w) => w.source)),
+        { delaysMs: [50, 200] }
+      )
+      expect(seen).toEqual([[]])
+
+      const taostats = extension([{ address: ALICE }])
+      install({ taostats })
+      await vi.advanceTimersByTimeAsync(60)
+
+      expect(seen).toEqual([[], ["taostats"]])
+      expect(taostats.enable).not.toHaveBeenCalled()
+      stop()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("connectWalletSource connects only the chosen extension", async () => {
+    const taostats = extension([{ address: ALICE, name: "TAO Coldkey" }])
+    const talisman = extension([{ address: BOB, name: "Talisman Key" }])
+    install({ taostats, talisman })
+
+    const accounts = await connectWalletSource("taostats")
+
+    expect(accounts).toEqual([
+      {
+        address: ALICE,
+        name: "TAO Coldkey",
+        source: "taostats",
+        cryptoType: "sr25519",
+      },
+    ])
+    expect(taostats.enable).toHaveBeenCalledWith("Ditto")
+    expect(talisman.enable).not.toHaveBeenCalled()
   })
 })

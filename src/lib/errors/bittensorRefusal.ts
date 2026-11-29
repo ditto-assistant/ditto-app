@@ -30,7 +30,7 @@ export function bittensorRefusal(
         t(msg("No wallet found")),
         t(
           msg(
-            "Install a wallet that works with Polkadot, such as Talisman, SubWallet or Polkadot.js. Add your coldkey, then try again."
+            "Install a Bittensor-compatible wallet, such as Taostats, Talisman, SubWallet or Polkadot.js. Add your coldkey, then try again."
           )
         ),
         "fix_input"
@@ -58,7 +58,7 @@ export function bittensorRefusal(
         t(msg("This wallet can't sign in to Ditto")),
         t(
           msg(
-            "It can't sign a plain message. Try Talisman, SubWallet or Polkadot.js."
+            "It can't sign a plain message. Try Taostats, Talisman, SubWallet or Polkadot.js."
           )
         ),
         "fix_input"

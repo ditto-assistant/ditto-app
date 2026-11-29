@@ -1,11 +1,16 @@
 import { For, Show } from "solid-js"
 import { ChevronDown } from "lucide-solid"
 import { Button } from "@/components/ui/button"
-import { T } from "@/i18n"
+import { msg, T, useT } from "@/i18n"
 import type { AuthPageData } from "./contracts"
 
 export default function AccountChooser(props: { page: AuthPageData }) {
+  const t = useT()
   const session = () => props.page.session
+  const activeAccount = () =>
+    session()?.accounts.find((entry) => entry.userID === session()?.userID)
+  const activeLabel = () =>
+    activeAccount()?.displayName || session()?.email || t(msg("Wallet account"))
   return (
     <Show when={session()?.accounts.length}>
       <section
@@ -19,7 +24,7 @@ export default function AccountChooser(props: { page: AuthPageData }) {
           <T>Connecting as</T>
         </p>
         <Show when={session()?.userID}>
-          <p class="mt-1 truncate font-medium">{session()?.email}</p>
+          <p class="mt-1 truncate font-medium">{activeLabel()}</p>
         </Show>
         <details class="group mt-2">
           <summary class="flex w-fit list-none items-center gap-1 text-sm underline [&::-webkit-details-marker]:hidden">
@@ -49,7 +54,9 @@ export default function AccountChooser(props: { page: AuthPageData }) {
                     class="h-11 w-full justify-start rounded-md border-border bg-input font-medium shadow-none"
                     type="submit"
                   >
-                    {account.displayName || account.email}
+                    {account.displayName ||
+                      account.email ||
+                      t(msg("Wallet account"))}
                   </Button>
                 </form>
               )}

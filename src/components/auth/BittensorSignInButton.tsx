@@ -1,4 +1,3 @@
-import { Wallet } from "lucide-solid"
 import { createSignal, Show } from "solid-js"
 import { BittensorWalletFlow } from "@/components/auth/BittensorWalletFlow"
 import { Button } from "@/components/ui/button"
@@ -12,10 +11,12 @@ import {
 import { useBittensorSignInAvailable } from "@/hooks/useBittensorSignIn"
 import { msg, T, useT } from "@/i18n"
 import type { WalletSignInResult } from "@/lib/bittensorSignIn"
+import { SiTao } from "@/lib/brand-icons"
 
 /**
- * "Bittensor wallet" on the sign-in and create-account cards (DITTO-2803).
- * Renders nothing on native iOS/Android or while the backend's flag is off.
+ * "Sign in with TAO" on the sign-in and create-account cards (DITTO-2803).
+ * In browsers it appears only when a Substrate wallet extension is detected
+ * and the backend flag is on; absent on native iOS/Android.
  * The flow hands back a custom token; the caller signs in with it and runs
  * the usual post-sign-in path.
  */
@@ -32,22 +33,22 @@ export function BittensorSignInButton(props: {
       <Button
         variant="outline"
         class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
-        aria-label={t(msg("Continue with a Bittensor wallet"))}
+        aria-label={t(msg("Sign in with TAO"))}
         disabled={props.disabled}
         onClick={() => setOpen(true)}
         data-testid="bittensor-sign-in"
       >
-        <Wallet class="h-4 w-4" />
-        <T>Bittensor wallet</T>
+        <SiTao class="h-4 w-4" aria-hidden="true" />
+        <T>Sign in with TAO</T>
       </Button>
       <Dialog open={open()} onOpenChange={setOpen}>
         <DialogContent class="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>
-              <T>Sign in with Bittensor</T>
+              <T>Sign in with TAO</T>
             </DialogTitle>
             <DialogDescription>
-              <T>Use your coldkey. No email or ID needed.</T>
+              <T>Use your Bittensor coldkey. No email or ID needed.</T>
             </DialogDescription>
           </DialogHeader>
           <Show when={open()}>

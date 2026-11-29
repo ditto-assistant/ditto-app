@@ -1,9 +1,59 @@
 // Consent and account forms stay unhydrated: a client render never rewrites native choices.
 import "./styles.css"
-for (const form of document.querySelectorAll<HTMLFormElement>(
-  "form[data-auth-login]"
-)) {
+import {
+  type InjectedWalletInfo,
+  type WalletAccount,
+  watchInjectedWallets,
+} from "@/lib/bittensorWallet"
+
+function errorMessageFor(
+  form: HTMLFormElement,
+  error: unknown,
+  walletMessage?: string
+): string {
+  let message =
+    walletMessage ||
+    form.dataset.authFailure ||
+    "Sign-in could not be completed. Please try again."
+  const reference =
+    error && typeof error === "object" && "referenceId" in error
+      ? error.referenceId
+      : null
+  if (typeof reference === "string" && /^[A-Za-z0-9_-]{1,160}$/.test(reference))
+    message +=
+      " " + (form.dataset.authReference || "Reference") + " " + reference
+  return message
+}
+
+async function fetchBittensorEnabled(apiURL: string): Promise<boolean> {
+  try {
+    const parsed = new URL(apiURL)
+    const loopback =
+      parsed.hostname === "localhost" ||
+      parsed.hostname === "127.0.0.1" ||
+      parsed.hostname === "[::1]"
+    if (
+      parsed.protocol !== "https:" &&
+      !(parsed.protocol === "http:" && loopback)
+    )
+      return false
+    const response = await fetch(
+      new URL("/api/v5/auth/bittensor/status", parsed.origin).toString(),
+      { headers: { Accept: "application/json" }, cache: "no-store" }
+    )
+    if (!response.ok) return false
+    const body = (await response.json().catch(() => null)) as {
+      enabled?: unknown
+    } | null
+    return body?.enabled === true
+  } catch {
+    return false
+  }
+}
+
+export function wireAuthLoginForm(form: HTMLFormElement): () => void {
   let pending = false
+  let stopWatchingWallets: (() => void) | null = null
   const status = form.querySelector<HTMLElement>("[data-auth-status]")!
   const setPending = (value: boolean) => {
     pending = value
@@ -11,30 +61,22 @@ for (const form of document.querySelectorAll<HTMLFormElement>(
       button.disabled = value
     form.setAttribute("aria-busy", String(value))
   }
+  const showError = (error: unknown, walletMessage?: string) => {
+    status.textContent = errorMessageFor(form, error, walletMessage)
+    status.hidden = false
+  }
   const finish = async (
     run: (client: typeof import("./loginClient")) => Promise<void>
   ) => {
     if (pending) return
     setPending(true)
     status.hidden = true
+    let client: typeof import("./loginClient") | null = null
     try {
-      const client = await import("./loginClient")
+      client = await import("./loginClient")
       await run(client)
     } catch (error) {
-      status.textContent =
-        form.dataset.authFailure ||
-        "Sign-in could not be completed. Please try again."
-      const reference =
-        error && typeof error === "object" && "referenceId" in error
-          ? error.referenceId
-          : null
-      if (
-        typeof reference === "string" &&
-        /^[A-Za-z0-9_-]{1,160}$/.test(reference)
-      )
-        status.textContent +=
-          " " + (form.dataset.authReference || "Reference") + " " + reference
-      status.hidden = false
+      showError(error, client?.formatBittensorAuthError(error))
     } finally {
       setPending(false)
     }
@@ -88,6 +130,154 @@ for (const form of document.querySelectorAll<HTMLFormElement>(
         status.hidden = false
       })
     })
+
+  // Browser-only Sign in with TAO: passively watch window.injectedWeb3 and
+  // reveal the top provider button only when a Substrate wallet is present
+  // and the backend flag is on.
+  const taoButton = form.querySelector<HTMLButtonElement>(
+    "[data-auth-bittensor]"
+  )
+  const taoPanel = form.querySelector<HTMLElement>(
+    "[data-auth-bittensor-panel]"
+  )
+  const apiURL = form.dataset.authApiUrl || ""
+  if (taoButton && taoPanel && apiURL) {
+    let detectedWallets: InjectedWalletInfo[] = []
+    let probed = false
+
+    const closePanel = () => {
+      taoPanel.hidden = true
+      taoPanel.replaceChildren()
+    }
+
+    const createPanelButton = (
+      primary: string,
+      secondary?: string
+    ): HTMLButtonElement => {
+      const btn = document.createElement("button")
+      btn.type = "button"
+      btn.className =
+        "flex min-h-11 w-full flex-col items-start justify-center rounded-md border border-border bg-input px-3 py-2 text-left text-sm font-medium text-foreground transition-colors hover:bg-accent"
+      const title = document.createElement("span")
+      title.className = "block w-full truncate"
+      title.textContent = primary
+      btn.appendChild(title)
+      if (secondary) {
+        const sub = document.createElement("span")
+        sub.className =
+          "block w-full truncate font-mono text-xs font-normal text-muted-foreground"
+        sub.textContent = secondary
+        btn.appendChild(sub)
+      }
+      return btn
+    }
+
+    const appendCancelButton = () => {
+      const cancel = document.createElement("button")
+      cancel.type = "button"
+      cancel.className =
+        "w-full rounded-md py-2 text-center text-xs font-medium text-muted-foreground hover:text-foreground"
+      cancel.textContent = form.dataset.authTaoCancel || "Cancel"
+      cancel.addEventListener("click", () => {
+        if (!pending) closePanel()
+      })
+      taoPanel.appendChild(cancel)
+    }
+
+    const signWithAccount = (account: WalletAccount) => {
+      const fields = new FormData(form)
+      void finish((client) =>
+        client.bittensorWalletSignIn(apiURL, account, fields)
+      )
+    }
+
+    const showAccountPicker = (
+      client: typeof import("./loginClient"),
+      accounts: WalletAccount[]
+    ) => {
+      taoPanel.replaceChildren()
+      const heading = document.createElement("p")
+      heading.className = "text-xs font-medium text-muted-foreground"
+      heading.textContent =
+        form.dataset.authTaoChooseAccount || "Choose your Bittensor coldkey:"
+      taoPanel.appendChild(heading)
+      for (const account of accounts) {
+        const btn = createPanelButton(
+          account.name,
+          `${client.shortAddress(account.address)} · ${client.walletDisplayName(account.source)}`
+        )
+        btn.addEventListener("click", () => signWithAccount(account))
+        taoPanel.appendChild(btn)
+      }
+      appendCancelButton()
+      taoPanel.hidden = false
+    }
+
+    const connectSource = async (source: string) => {
+      if (pending) return
+      setPending(true)
+      status.hidden = true
+      let client: typeof import("./loginClient") | null = null
+      let accounts: WalletAccount[] | null = null
+      try {
+        client = await import("./loginClient")
+        accounts = await client.connectWalletSource(source)
+      } catch (error) {
+        showError(error, client?.formatBittensorAuthError(error))
+        return
+      } finally {
+        setPending(false)
+      }
+      if (accounts.length === 1) {
+        closePanel()
+        signWithAccount(accounts[0]!)
+      } else if (client) {
+        showAccountPicker(client, accounts)
+      }
+    }
+
+    const showWalletPicker = (wallets: InjectedWalletInfo[]) => {
+      taoPanel.replaceChildren()
+      const heading = document.createElement("p")
+      heading.className = "text-xs font-medium text-muted-foreground"
+      heading.textContent =
+        form.dataset.authTaoChooseWallet ||
+        "Choose a wallet extension to continue:"
+      taoPanel.appendChild(heading)
+      for (const wallet of wallets) {
+        const btn = createPanelButton(wallet.name)
+        btn.addEventListener("click", () => void connectSource(wallet.source))
+        taoPanel.appendChild(btn)
+      }
+      appendCancelButton()
+      taoPanel.hidden = false
+    }
+
+    taoButton.addEventListener("click", () => {
+      if (pending || detectedWallets.length === 0) return
+      if (detectedWallets.length === 1) {
+        void connectSource(detectedWallets[0]!.source)
+      } else {
+        showWalletPicker(detectedWallets)
+      }
+    })
+
+    stopWatchingWallets = watchInjectedWallets((wallets) => {
+      detectedWallets = wallets
+      if (wallets.length === 0 || probed) return
+      probed = true
+      void fetchBittensorEnabled(apiURL).then((enabled) => {
+        if (enabled && detectedWallets.length > 0) taoButton.hidden = false
+      })
+    })
+  }
+  return () => stopWatchingWallets?.()
+}
+
+for (const form of document.querySelectorAll<HTMLFormElement>(
+  "form[data-auth-login]"
+)) {
+  wireAuthLoginForm(form)
 }
 // Prevent accidental repeated decisions without disabling fields before the
 // browser captures native FormData. No values or checked states are rewritten.
