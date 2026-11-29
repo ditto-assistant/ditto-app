@@ -674,7 +674,8 @@ interface GitHubComment {
 class GitHubError extends Error {
   constructor(
     public readonly status: number,
-    message: string
+    message: string,
+    public readonly rateLimited: boolean
   ) {
     super(message)
   }
@@ -695,16 +696,18 @@ async function github<T>(
       ...(init.headers ?? {}),
     },
   })
-  if (!response.ok)
+  if (!response.ok) {
+    const detail = await response.text()
     throw new GitHubError(
       response.status,
-      "github " +
-        path +
-        " failed: " +
-        response.status +
-        " " +
-        (await response.text())
+      `github ${path} failed: ${response.status} ${detail}`,
+      response.status === 429 ||
+        (response.status === 403 &&
+          (response.headers.get("x-ratelimit-remaining") === "0" ||
+            response.headers.has("retry-after") ||
+            /rate limit/i.test(detail)))
     )
+  }
   return (await response.json()) as T
 }
 
@@ -766,6 +769,7 @@ async function upsertStickyComment(
 function isAccessDenied(error: unknown): boolean {
   return (
     error instanceof GitHubError &&
+    !error.rateLimited &&
     (error.status === 401 || error.status === 403 || error.status === 404)
   )
 }

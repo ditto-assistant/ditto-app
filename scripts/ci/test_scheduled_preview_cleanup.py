@@ -46,6 +46,22 @@ class ScheduledCleanupTests(unittest.TestCase):
         self.assertEqual(m.discover(report(entry("be-3"), entry("pr-2")), repo,
                                     lambda n: pr(n, repository=repo), NOW), [3])
 
+    def test_github_schedule_recovers_only_its_canary_during_depot_ownership(self):
+        data = report(entry("pr-1"), entry("pr-2"))
+        github = lambda value: m.effective_provider("depot", "2", value) == "github"
+        depot = lambda value: m.effective_provider("depot", "2", value) == "depot"
+        self.assertEqual(m.discover(data, REPO, pr, NOW, github), [2])
+        self.assertEqual(m.discover(data, REPO, pr, NOW, depot), [1])
+        self.assertEqual(m.effective_provider("paused", "2", pr(2)), "paused")
+        labeled = dict(pr(2), labels=[{"name": "depot-preview"}])
+        self.assertEqual(m.effective_provider("github", "2", labeled), "depot")
+
+    def test_cleanup_rechecks_the_owner_before_destroy(self):
+        def host(request):
+            self.assertEqual(request["action"], "status")
+            return dict(status="ready", name="pr-1")
+        self.assertEqual(m.cleanup(1, REPO, pr, host, NOW, lambda _: False), "kept")
+
     def test_unknown_identity_state_and_api_failure_fail_closed(self):
         for value in [pr(99), pr(1, "unknown"), pr(1, ended=None), pr(1, repository="foreign/repo")]:
             with self.assertRaises(ValueError):

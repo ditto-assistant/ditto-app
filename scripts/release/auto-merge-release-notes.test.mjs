@@ -370,6 +370,21 @@ test("a skipped preview build requires a successfully published current-head pre
   }
 })
 
+test("release preview checks follow the routing overrides and global pause", () => {
+  const canary = fixture("github")
+  canary.previewProvider = "depot"
+  canary.previewCanaryPR = String(canary.pr.number)
+  canary.pr.labels = [{ name: "depot-preview" }]
+  assert.equal(assess(canary).action, "merge")
+  canary.previewProvider = "paused"
+  assert.equal(assess(canary).action, "wait")
+
+  const depot = fixture("depot")
+  depot.previewProvider = "github"
+  depot.pr.labels = [{ name: "depot-preview" }]
+  assert.equal(assess(depot).action, "merge")
+})
+
 test("per-head review requests are deduplicated by trusted identity", () => {
   const s = fixture()
   s.reviews = []

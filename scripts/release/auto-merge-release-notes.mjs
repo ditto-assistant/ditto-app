@@ -398,7 +398,14 @@ export function assess(snapshot) {
     }
   }
 
-  const provider = snapshot.previewProvider
+  let provider = snapshot.previewProvider
+  if (provider === "depot" && String(pr.number) === snapshot.previewCanaryPR)
+    provider = "github"
+  else if (
+    provider === "github" &&
+    pr.labels?.some((label) => label.name === "depot-preview")
+  )
+    provider = "depot"
   if (provider === "paused")
     return { action: "wait", reason: "frontend previews are paused" }
   if (provider !== "depot" && provider !== "github")
@@ -742,6 +749,7 @@ export function loadSnapshot(number, request = api, { gates = true } = {}) {
   snapshot.previewProvider = JSON.parse(
     content(main, ".github/preview-deployer.json", request)
   ).provider
+  snapshot.previewCanaryPR = process.env.APP_PREVIEW_CANARY_PR
   snapshot.reviews = list(
     `repos/${REPOSITORY}/pulls/${number}/reviews?per_page=100`
   )

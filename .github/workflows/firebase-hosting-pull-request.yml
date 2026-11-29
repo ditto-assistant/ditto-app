@@ -141,16 +141,18 @@ jobs:
           PR_ACTION: ${{ github.event.action }}
           DEDUPE: ${{ steps.dedupe.outputs.result }}
           PREVIOUS_PR_TITLE: ${{ github.event.changes.title.from }}
-          CURRENT_PR_TITLE: ${{ github.event.pull_request.title }}
+          PREVIOUS_BASE: ${{ github.event.changes.base.ref.from }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
 
           # Account-switching surfaces get the two-account consent QA below.
-          if ! changed_files="$(bash scripts/ci/comparison-files.sh "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}")"; then
+          if ! changed_files="$(bash scripts/ci/comparison-files.sh "$BASE_SHA" "$HEAD_SHA")"; then
             echo "account_switcher=true" >> "$GITHUB_OUTPUT"
             if [[ -n "$DEDUPE" ]]; then
               echo "preview=false" >> "$GITHUB_OUTPUT"
-            elif [[ "$PR_ACTION" == "edited" && -z "$PREVIOUS_PR_TITLE" ]]; then
+            elif [[ "$PR_ACTION" == "edited" && -z "$PREVIOUS_PR_TITLE" && -z "$PREVIOUS_BASE" ]]; then
               echo "preview=false" >> "$GITHUB_OUTPUT"
             else
               echo "preview=true" >> "$GITHUB_OUTPUT"
@@ -169,9 +171,9 @@ jobs:
           fi
 
           if [[ "$PR_ACTION" == "edited" ]]; then
-            # Description edits (including review/status updates) do not
-            # select a backend and should not redeploy a healthy preview.
-            if [[ -n "$PREVIOUS_PR_TITLE" ]]; then
+            # Titles select a backend, and a new base can select a new site.
+            # Description edits alone leave an existing preview in place.
+            if [[ -n "$PREVIOUS_PR_TITLE" || -n "$PREVIOUS_BASE" ]]; then
               echo "preview=true" >> "$GITHUB_OUTPUT"
             else
               echo "preview=false" >> "$GITHUB_OUTPUT"
@@ -240,29 +242,6 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
       - run: bun install --frozen-lockfile
 
-      - name: Mint read-only token for unified preview sources
-        if: steps.backend_alias.outputs.kind == 'branch'
-        id: preview_sources_token
-        uses: actions/create-github-app-token@v2
-        with:
-          app-id: ${{ secrets.PREVIEW_SOURCES_APP_ID }}
-          private-key: ${{ secrets.PREVIEW_SOURCES_APP_PRIVATE_KEY }}
-          owner: ditto-assistant
-          repositories: |
-            console
-            landing-astro
-            backroom
-          permission-contents: read
-          permission-checks: read
-
-      - name: Resolve exact service preview builds
-        if: steps.backend_alias.outputs.kind == 'branch'
-        env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          PREVIEW_SERVICES_GITHUB_TOKEN: ${{ steps.preview_sources_token.outputs.token }}
-          PREVIEW_SERVICES_FILE: ${{ runner.temp }}/preview-services.json
-        run: bun scripts/resolve-preview-services.ts
-
       - run: bun run build:staging:backend "${{ steps.backend_alias.outputs.backend_alias }}"
         env:
           VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
@@ -301,10 +280,53 @@ jobs:
         if: hashFiles('apps/auth/vite.config.ts') != ''
         run: echo 'Auth SSR client/server artifact built and uploaded. This job does not host the auth service or change the consent URL.' >> "$GITHUB_STEP_SUMMARY"
 
+      # The PR checkout cleans the workspace. Restore default-branch code
+      # before reading private sources, deploying, or minting test accounts.
+      - name: Re-checkout trusted preview control
+        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: .preview-control
+          persist-credentials: false
+
+      - name: Mint read-only token for unified preview sources
+        if: steps.backend_alias.outputs.kind == 'branch'
+        id: preview_sources_token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.PREVIEW_SOURCES_APP_ID }}
+          private-key: ${{ secrets.PREVIEW_SOURCES_APP_PRIVATE_KEY }}
+          owner: ditto-assistant
+          repositories: |
+            console
+            landing-astro
+            backroom
+          permission-contents: read
+          permission-checks: read
+
+      - name: Resolve exact service preview builds
+        if: steps.backend_alias.outputs.kind == 'branch'
+        working-directory: .preview-control
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PREVIEW_SERVICES_GITHUB_TOKEN: ${{ steps.preview_sources_token.outputs.token }}
+          PREVIEW_SERVICES_FILE: ${{ runner.temp }}/preview-services.json
+        run: bun scripts/resolve-preview-services.ts
+
+      # Firebase runs deploy hooks from firebase.json. Use the trusted Hosting
+      # configuration and copy only the built candidate web assets into it.
+      - name: Stage candidate assets for trusted Firebase deployment
+        run: |
+          set -euo pipefail
+          test -d build && test ! -L build
+          mkdir -p .preview-control/build
+          rsync --recursive build/ .preview-control/build/
+
       # PRs targeting v2 must use the same dedicated Hosting site as the V2
       # app. The default firebase.json deploys to the V1/main site instead.
       - name: Select V2 Hosting site for V2 pull requests
         if: github.event.pull_request.base.ref == 'v2'
+        working-directory: .preview-control
         run: cp firebase.v2.json firebase.json
 
       - uses: omniaura/firebase-action-hosting-deploy@669b2fdca5cbb93da69aefedf2f49818d7cf8fce # v1.1.2
@@ -313,6 +335,7 @@ jobs:
           repoToken: ${{ secrets.GITHUB_TOKEN }}
           firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
           projectId: ditto-app-dev
+          entryPoint: .preview-control
 
       # Register this PR's ephemeral web.app domain with Firebase Auth so
       # Google OAuth (signInWithPopup) works on the preview. Incremental
@@ -321,6 +344,7 @@ jobs:
       # here must not fail the deploy (it surfaces as a warning instead).
       - name: Register preview domain with Firebase Auth
         continue-on-error: true
+        working-directory: .preview-control
         env:
           PREVIEW_URL: ${{ steps.firebase_deploy.outputs.details_url }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
@@ -334,6 +358,7 @@ jobs:
       - name: Link ephemeral backend to this frontend
         id: unified_link
         if: steps.backend_alias.outputs.kind == 'branch'
+        working-directory: .preview-control
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -345,6 +370,7 @@ jobs:
 
       - name: Link companion frontend without replacing its shared backend
         if: steps.backend_alias.outputs.kind == 'preview'
+        working-directory: .preview-control
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -397,22 +423,12 @@ jobs:
               }
             }
 
-      # The PR-head checkout above cleans the workspace (git clean -ffdx),
-      # which removes the earlier .preview-control checkout. Restore the
-      # trusted default branch right before the steps that hold the secret.
-      - name: Re-checkout trusted preview control
-        if: steps.backend_alias.outputs.mint == 'true'
-        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
-        with:
-          ref: ${{ github.event.repository.default_branch }}
-          path: .preview-control
-          persist-credentials: false
-
       # Deterministic QA logins so agents can sign in to the preview without a
       # human OAuth step on opted-in backends. Firebase users are per-PR
       # and deleted on close.
       - name: Mint preview test accounts
         if: steps.backend_alias.outputs.mint == 'true'
+        working-directory: .preview-control
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_BODY: ${{ github.event.pull_request.body }}
@@ -438,17 +454,18 @@ jobs:
         # trusted .preview-control checkout), never the PR head's. A stale
         # branch can therefore not post a password with pre-DITTO-2431 code.
         # The script imports only node builtins and repository files.
-        run: bun .preview-control/scripts/manage-preview-test-accounts.ts seed
+        run: bun scripts/manage-preview-test-accounts.ts seed
 
       # The smoke tests below run the PR head's code, so they get only this
       # preview's password, in a file written by trusted code, never the
       # secret that derives every preview's password.
       - name: Write this preview's QA password for the smoke tests
         if: steps.backend_alias.outputs.mint == 'true'
+        working-directory: .preview-control
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_LOGIN_SECRET }}
-        run: bun .preview-control/scripts/ci/write-preview-qa-password.ts "$RUNNER_TEMP/preview-qa-password"
+        run: bun scripts/ci/write-preview-qa-password.ts "$RUNNER_TEMP/preview-qa-password"
 
       # Also serves the account switcher QA further down.
       - name: Install browser for unified preview QA
@@ -523,6 +540,7 @@ jobs:
           if-no-files-found: ignore
       - name: Retire a previous branch backend after switching to production
         if: steps.backend_alias.outputs.kind == 'alias'
+        working-directory: .preview-control
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}

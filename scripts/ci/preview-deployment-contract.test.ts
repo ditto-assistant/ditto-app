@@ -1,5 +1,14 @@
 import { strict as assert } from "node:assert"
-import { readFileSync } from "node:fs"
+import { spawnSync } from "node:child_process"
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import test from "node:test"
 
 type Step = {
@@ -7,6 +16,7 @@ type Step = {
   name?: string
   uses?: string
   run?: string
+  "working-directory"?: string
   if?: string
   with?: Record<string, string>
   env?: Record<string, string>
@@ -35,6 +45,95 @@ const workflows = Object.fromEntries(
 )
 const routeScript = (workflow: Workflow) =>
   workflow.jobs.route.steps[0].with!.script
+
+const githubPreview = Bun.YAML.parse(
+  read(".github/workflows/firebase-hosting-pull-request.yml")
+) as Workflow
+
+test("GitHub preview deploys candidate assets with trusted configurations and credential-bearing scripts", () => {
+  const steps = githubPreview.jobs.build_and_preview.steps
+  const checkout = steps.findIndex(
+    (step) => step.name === "Re-checkout trusted preview control"
+  )
+  assert.equal(
+    steps[checkout].with!.ref,
+    "${{ github.event.repository.default_branch }}"
+  )
+  assert.equal(steps[checkout].with!.path, ".preview-control")
+  assert.equal(steps[checkout].with!["persist-credentials"], false)
+  assert.ok(
+    steps.findIndex((step) =>
+      step.run?.startsWith("bun run build:staging:backend")
+    ) < checkout
+  )
+  for (const name of [
+    "Resolve exact service preview builds",
+    "Select V2 Hosting site for V2 pull requests",
+    "Register preview domain with Firebase Auth",
+    "Link ephemeral backend to this frontend",
+    "Link companion frontend without replacing its shared backend",
+    "Mint preview test accounts",
+    "Write this preview's QA password for the smoke tests",
+    "Retire a previous branch backend after switching to production",
+  ]) {
+    const index = steps.findIndex((step) => step.name === name)
+    assert.ok(index > checkout, name)
+    assert.equal(steps[index]["working-directory"], ".preview-control", name)
+  }
+  assert.equal(
+    steps.find((step) => step.id === "firebase_deploy")?.with?.entryPoint,
+    ".preview-control"
+  )
+  assert.equal(
+    steps.find(
+      (step) => step.name === "QA shared session across app and consoles"
+    )?.["working-directory"],
+    undefined
+  )
+})
+
+test("GitHub preview rebuilds on retargets and skips description-only edits even if comparison fails", () => {
+  const step = githubPreview.jobs.changes.steps.find(
+    (step) => step.id === "changed"
+  )!
+  assert.equal(
+    step.env!.PREVIOUS_BASE,
+    "${{ github.event.changes.base.ref.from }}"
+  )
+  const cwd = mkdtempSync(join(tmpdir(), "preview-edit-"))
+  try {
+    mkdirSync(join(cwd, "scripts/ci"), { recursive: true })
+    const comparison = join(cwd, "scripts/ci/comparison-files.sh")
+    const output = join(cwd, "output")
+    for (const body of ["echo README.md", "exit 1"]) {
+      writeFileSync(comparison, body)
+      for (const previousBase of ["", "main"]) {
+        writeFileSync(output, "")
+        const result = spawnSync("bash", ["-c", step.run!], {
+          cwd,
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            PR_ACTION: "edited",
+            DEDUPE: "",
+            PREVIOUS_PR_TITLE: "",
+            PREVIOUS_BASE: previousBase,
+            BASE_SHA: "base",
+            HEAD_SHA: "head",
+            GITHUB_OUTPUT: output,
+          },
+        })
+        assert.equal(result.status, 0, result.stderr)
+        assert.match(
+          readFileSync(output, "utf8"),
+          new RegExp(`^preview=${Boolean(previousBase)}$`, "m")
+        )
+      }
+    }
+  } finally {
+    rmSync(cwd, { recursive: true })
+  }
+})
 
 test("shared-session QA uses the controller-validated companion backlink", () => {
   for (const workflow of Object.values(workflows)) {

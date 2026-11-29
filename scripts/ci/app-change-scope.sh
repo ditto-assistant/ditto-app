@@ -10,12 +10,18 @@ while IFS= read -r file; do
   [[ -n "$file" ]] || continue
   count=$((count + 1))
   case "$file" in
+    .github/preview-deployer.json|.github/workflows/backend-preview.yml|.github/workflows/backroom-preview.yml|.github/workflows/preview-cleanup.yml|.github/workflows/scheduled-preview-cleanup.yml|.github/workflows/firebase-hosting-pull-request.yml)
+      app=true
+      continue
+      ;;
+  esac
+  case "$file" in
     src/*|apps/auth/*|public/*|simulator/*|scripts/*|tests/*|test/*|__tests__/*|index.html|package.json|bun.lock|bun.lockb|faircopy.config.ts|tsconfig*.json|vite.config.*|vitest.config.*|oxlint.json|.oxlintrc*|.github/workflows/ci.yml|.github/workflows/ci-fast.yml|.depot/workflows/*)
       app=true
       ;;
   esac
   case "$file" in
-    scripts/ci/*|scripts/github/*|scripts/lint/*|.github/workflows/preview-cleanup.yml|.github/workflows/scheduled-preview-cleanup.yml|.github/workflows/firebase-hosting-pull-request.yml|.depot/workflows/preview-cleanup.yml|.depot/workflows/scheduled-preview-cleanup.yml|.depot/workflows/firebase-hosting-pull-request.yml)
+    scripts/ci/*|scripts/github/*|scripts/lint/*|.depot/workflows/preview-cleanup.yml|.depot/workflows/scheduled-preview-cleanup.yml|.depot/workflows/firebase-hosting-pull-request.yml)
       ;;
     *) browser=true ;;
   esac

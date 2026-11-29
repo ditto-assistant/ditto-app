@@ -31,6 +31,20 @@ test("tooling and preview-only edits skip browser jobs", () => {
   })
 })
 
+test("GitHub preview workflow and ownership edits run the static gate", () => {
+  for (const file of [
+    ".github/preview-deployer.json",
+    ...[
+      "backend-preview",
+      "backroom-preview",
+      "preview-cleanup",
+      "scheduled-preview-cleanup",
+      "firebase-hosting-pull-request",
+    ].map((name) => `.github/workflows/${name}.yml`),
+  ])
+    assert.deepEqual(classify([file]), { js: "true", browser: "false" }, file)
+})
+
 test("shell, composer, scroll, simulator and unknown edits keep full coverage", () => {
   for (const file of [
     "src/FullApp.tsx",

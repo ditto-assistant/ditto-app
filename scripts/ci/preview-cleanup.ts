@@ -123,10 +123,17 @@ export async function eligibleCleanupPR(
   ) as { provider: string }
   if (!["github", "depot", "paused"].includes(provider))
     throw new Error("Invalid preview owner")
-  const owner =
-    provider === "depot" && String(number) === process.env.APP_PREVIEW_CANARY_PR
-      ? "github"
-      : provider
+  let owner = provider
+  if (
+    provider === "depot" &&
+    String(number) === process.env.APP_PREVIEW_CANARY_PR
+  )
+    owner = "github"
+  else if (
+    provider === "github" &&
+    pr.labels.some(({ name }) => name === "depot-preview")
+  )
+    owner = "depot"
   if (owner !== cleanupProvider()) return null
   if (reconcile) return pr
   const comments = await pages<{

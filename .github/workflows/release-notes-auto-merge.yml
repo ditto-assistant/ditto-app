@@ -33,6 +33,9 @@ permissions:
   checks: read
   statuses: read
 
+env:
+  APP_PREVIEW_CANARY_PR: ${{ vars.APP_PREVIEW_CANARY_PR }}
+
 jobs:
   auto-merge:
     name: Release notes auto-merge

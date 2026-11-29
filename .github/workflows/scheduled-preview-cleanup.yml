@@ -18,6 +18,8 @@ on:
 permissions:
   contents: read
   pull-requests: read
+env:
+  APP_PREVIEW_CANARY_PR: ${{ vars.APP_PREVIEW_CANARY_PR }}
 concurrency:
   group: scheduled-preview-cleanup-${{ github.event_name == 'pull_request' && github.event.pull_request.number || 'main' }}
   cancel-in-progress: false
@@ -62,7 +64,14 @@ jobs:
           provider=$(gh api "repos/$GITHUB_REPOSITORY/contents/.github/preview-deployer.json" --jq .content | base64 -d | jq -er .provider)
           case "$provider" in
             github) echo "run=true" >> "$GITHUB_OUTPUT" ;;
-            depot|paused) echo "previews=[]" >> "$GITHUB_OUTPUT" ;;
+            depot)
+              if [[ "$APP_PREVIEW_CANARY_PR" =~ ^[1-9][0-9]*$ ]]; then
+                echo "run=true" >> "$GITHUB_OUTPUT"
+              else
+                echo "previews=[]" >> "$GITHUB_OUTPUT"
+              fi
+              ;;
+            paused) echo "previews=[]" >> "$GITHUB_OUTPUT" ;;
             *) exit 1 ;;
           esac
       - name: Join the preview tailnet over OIDC
@@ -117,7 +126,8 @@ jobs:
           use-cache: "false"
       - name: Disable advertised subnet routes
         run: sudo tailscale set --accept-routes=false
-      - run: python3 scripts/ci/scheduled-preview-cleanup.py cleanup
+      - id: reconcile
+        run: python3 scripts/ci/scheduled-preview-cleanup.py cleanup
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PREVIEW_CLEANUP_PROVIDER: github
@@ -133,6 +143,7 @@ jobs:
         with:
           bun-version: 1.3.14
       - run: bun scripts/preview-account-sweep.ts --scope "pr$PREVIEW_NUMBER" --apply
+        if: steps.reconcile.outputs.reconcile_accounts == 'true'
         env:
           PREVIEW_NUMBER: ${{ matrix.pr }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
