@@ -437,7 +437,7 @@ test("channel-agent bridge requires explicit accountId when >1 connected and enf
   assert.equal(approvalRequests.length, 1)
   assert.equal(approvalRequests[0].accountId, "acct-alpha")
 
-  // 5. Errored approval fails closed (never auto-sends).
+  // 5. Errored approval fails closed (never auto-sends) and reports approval error distinctly.
   approvalMode = "throw"
   const errored = await callTool({
     action: "reply_message",
@@ -448,7 +448,7 @@ test("channel-agent bridge requires explicit accountId when >1 connected and enf
     content: "also blocked",
   })
   assert.equal(errored.status, 400)
-  assert.match(errored.body.error, /declined/i)
+  assert.match(errored.body.error, /Could not complete send approval/i)
 
   // Verify neither blocked send landed in the fixture.
   const alphaAfterDecline = await host.call(

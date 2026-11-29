@@ -199,7 +199,7 @@ class DesktopChatSync {
           conversation.id,
           100,
           conversation.before,
-          connectedAccounts.length > 1 ? source.accountId : undefined,
+          source.provider === "discord" ? source.accountId : undefined,
         );
         // Recheck consent and identity after asynchronous provider work.
         const currentStatus = await this.channels.status(source.provider);

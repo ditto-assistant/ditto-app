@@ -59,8 +59,10 @@ function supportsMultiAccount(service) {
  */
 function normalizeAccounts(service, status) {
   if (!status || typeof status !== "object") return []
+  const serviceConnected = status.connected !== false
   const rawList = Array.isArray(status.accounts) ? status.accounts : null
   if (rawList) {
+    if (!serviceConnected) return []
     const out = []
     const seen = new Set()
     for (const item of rawList) {
@@ -77,7 +79,7 @@ function normalizeAccounts(service, status) {
       out.push({
         service,
         accountId: id,
-        connected: item.connected !== false,
+        connected: item.connected === true,
         displayName:
           typeof user.displayName === "string" && user.displayName
             ? user.displayName

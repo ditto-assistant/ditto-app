@@ -116,7 +116,13 @@ func (v *sessionVault) LoadAll() (map[string]string, string, error) {
 						continue
 					}
 					tok, tokErr := v.keys.Get(v.service, "account:"+id)
-					if tokErr == nil && tok != "" {
+					if tokErr != nil {
+						if errors.Is(tokErr, keyring.ErrNotFound) {
+							continue
+						}
+						return nil, "", errors.New("could not read a saved Discord credential from the system credential store")
+					}
+					if tok != "" {
 						result[id] = tok
 					}
 				}
@@ -201,9 +207,11 @@ func (v *sessionVault) Delete(accountID, matchingToken string) error {
 		}
 	}
 
-	// Clean up legacy single-account credential when logging out that account.
-	if legacy, err := v.keys.Get(v.service, keyringAccount); err == nil {
-		if matchingToken == "" || legacy == matchingToken {
+	// Clean up legacy single-account credential only when its token explicitly
+	// matches the account being logged out. Never delete an unrelated legacy
+	// credential when matchingToken is empty.
+	if matchingToken != "" {
+		if legacy, err := v.keys.Get(v.service, keyringAccount); err == nil && legacy == matchingToken {
 			if delErr := v.keys.Delete(v.service, keyringAccount); delErr != nil && !errors.Is(delErr, keyring.ErrNotFound) {
 				return errors.New("could not remove the legacy Discord credential")
 			}

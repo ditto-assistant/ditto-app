@@ -292,15 +292,18 @@ registerDesktopCapabilities({
   logError: logDesktopError,
   getChannelRuntime,
   approveChannelAction: async (details, signal) => {
+    const focused = BrowserWindow.getFocusedWindow()
     const window =
-      BrowserWindow.getFocusedWindow() ??
-      BrowserWindow.getAllWindows().find(
-        (candidate) =>
-          !candidate.isDestroyed() &&
-          desktopAppWebContents.has(candidate.webContents)
-      )
-    if (!window || !desktopAppWebContents.has(window.webContents))
-      return "decline"
+      focused &&
+      !focused.isDestroyed() &&
+      desktopAppWebContents.has(focused.webContents)
+        ? focused
+        : BrowserWindow.getAllWindows().find(
+            (candidate) =>
+              !candidate.isDestroyed() &&
+              desktopAppWebContents.has(candidate.webContents)
+          )
+    if (!window) return "decline"
     const accountSummary = details.accountLabel
       ? `${details.accountLabel} (${details.accountId})`
       : details.accountId

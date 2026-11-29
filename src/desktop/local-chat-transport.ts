@@ -75,12 +75,14 @@ export function useLocalConnectorMessages(
     conversation: { ...selection.conversation },
   }
   const isDiscord = destination.service === "discord"
-  const convAccountId = destination.conversation.accountId || ""
+  const convAccountId =
+    destination.conversation.accountId ||
+    resolveConversationAccountId(destination.service, destination.conversation)
   const pageSize = isDiscord ? DISCORD_PAGE_SIZE : DEFAULT_PAGE_SIZE
   const id = localSessionID(
     destination.service,
     destination.conversation.id,
-    convAccountId || undefined
+    destination.conversation.accountId
   )
   const { user } = useAuth()
   const [messages, setMessages] = createSignal<ConnectorMessage[]>([])
@@ -241,8 +243,7 @@ export function useLocalConnectorMessages(
         event.data?.channelId !== destination.conversation.id
       )
         return
-      if (convAccountId && eventAccountId && eventAccountId !== convAccountId)
-        return
+      if (convAccountId && eventAccountId !== convAccountId) return
       if (event.event === "message.created") {
         if (event.data.id && typeof event.data.timestamp === "string") {
           const incoming = toConnector(event.data as LocalMessage)

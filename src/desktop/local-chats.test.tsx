@@ -76,7 +76,9 @@ const {
       ]),
     channelSetMultiAccount: vi
       .fn()
-      .mockResolvedValue({ multiAccountEnabled: false }),
+      .mockImplementation(async (enabled: boolean) => ({
+        multiAccountEnabled: Boolean(enabled),
+      })),
   }
 })
 

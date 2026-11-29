@@ -695,7 +695,7 @@ func (s *sidecar) restore() statusResult {
 		if s.isAccountConnected(id) {
 			continue
 		}
-		if _, connErr := s.connectAccount(tok, generation, true); connErr != nil && !errors.Is(connErr, context.Canceled) {
+		if _, _, connErr := s.connectAccount(tok, generation, true); connErr != nil && !errors.Is(connErr, context.Canceled) {
 			if firstErr == nil {
 				firstErr = connErr
 			}
@@ -703,16 +703,16 @@ func (s *sidecar) restore() statusResult {
 	}
 
 	if legacyToken != "" && !seenTokens[legacyToken] {
-		acctID, connErr := s.connectAccount(legacyToken, generation, true)
+		acct, _, connErr := s.connectAccount(legacyToken, generation, true)
 		if connErr != nil && !errors.Is(connErr, context.Canceled) {
 			if firstErr == nil {
 				firstErr = connErr
 			}
-		} else if connErr == nil && acctID != "" {
+		} else if connErr == nil && acct != nil && acct.id != "" {
 			// Best-effort migration of the legacy default entry into the
 			// encrypted vault while keeping the legacy slot intact until logout.
 			s.credMu.Lock()
-			_ = s.sessionVault().Save(acctID, legacyToken)
+			_ = s.sessionVault().Save(acct.id, legacyToken)
 			s.credMu.Unlock()
 		}
 	}
@@ -810,17 +810,18 @@ func (s *sidecar) finishLogin(generation uint64, cancel context.CancelFunc, resu
 		return
 	}
 
-	accountID, err := s.connectAccount(result.user.Token, generation, false)
+	acct, acctGen, err := s.connectAccount(result.user.Token, generation, false)
 	if err != nil {
 		if !errors.Is(err, context.Canceled) {
 			s.failLogin(generation, err.Error())
 		}
 		return
 	}
+	accountID := acct.id
 
 	s.credMu.Lock()
 	s.mu.RLock()
-	current := s.authGeneration == generation
+	current := s.authGeneration == generation && s.isAccountGenerationCurrentLocked(acct, acctGen)
 	s.mu.RUnlock()
 	var saveErr error
 	if current {
@@ -861,6 +862,7 @@ func (s *sidecar) logout(accountID string, all bool) (map[string]any, error) {
 	}
 	s.mu.RUnlock()
 
+	explicitRequested := accountID != ""
 	if accountID == "" {
 		if count > 1 {
 			return nil, errAccountRequired
@@ -877,7 +879,19 @@ func (s *sidecar) logout(accountID string, all bool) (map[string]any, error) {
 		return map[string]any{"loggedOut": true, "accounts": s.listAccounts()}, nil
 	}
 
-	matchingToken := s.closeAccountSession(accountID)
+	matchingToken, existedActive := s.closeAccountSessionWithStatus(accountID)
+	existedSaved := false
+	if matchingToken == "" {
+		if savedMap, _, loadErr := s.sessionVault().LoadAll(); loadErr == nil {
+			if tok, ok := savedMap[accountID]; ok && tok != "" {
+				matchingToken = tok
+				existedSaved = true
+			}
+		}
+	}
+	if explicitRequested && !existedActive && !existedSaved {
+		return nil, errAccountNotFound
+	}
 	if err := s.sessionVault().Delete(accountID, matchingToken); err != nil {
 		return nil, fmt.Errorf("remove Discord credential: %w", err)
 	}
@@ -913,13 +927,14 @@ func (s *sidecar) clearPendingLogin(generation uint64) {
 	s.mu.Unlock()
 }
 
-func (s *sidecar) openDiscordSession(token string) (*discordgo.Session, *discordgo.User, error) {
+func (s *sidecar) prepareDiscordSession(token string) (*discordgo.Session, *discordgo.User, bool, error) {
 	if s.sessionOpener != nil {
-		return s.sessionOpener(token)
+		session, self, err := s.sessionOpener(token)
+		return session, self, false, err
 	}
 	session, err := discordgo.New(token)
 	if err != nil {
-		return nil, nil, fmt.Errorf("create Discord session: %w", err)
+		return nil, nil, false, fmt.Errorf("create Discord session: %w", err)
 	}
 	session.Client = guardWrites(session.Client)
 	baseCtx := s.ctx
@@ -927,37 +942,33 @@ func (s *sidecar) openDiscordSession(token string) (*discordgo.Session, *discord
 		baseCtx = context.Background()
 	}
 	if err := session.LoadMainPage(baseCtx); err != nil {
-		return nil, nil, fmt.Errorf("load Discord client metadata: %w", err)
-	}
-	if err := session.Open(); err != nil {
-		return nil, nil, fmt.Errorf("open Discord gateway: %w", err)
+		return nil, nil, false, fmt.Errorf("load Discord client metadata: %w", err)
 	}
 	self, err := session.User("@me")
 	if err != nil {
-		_ = session.Close()
-		return nil, nil, fmt.Errorf("load Discord identity: %w", err)
+		return nil, nil, false, fmt.Errorf("load Discord identity: %w", err)
 	}
-	return session, self, nil
+	return session, self, true, nil
 }
 
-func (s *sidecar) connectAccount(token string, expectedLoginGen uint64, isRestore bool) (string, error) {
+func (s *sidecar) connectAccount(token string, expectedLoginGen uint64, isRestore bool) (*discordAccount, uint64, error) {
 	s.connectMu.Lock()
 	defer s.connectMu.Unlock()
 
 	s.mu.RLock()
 	if s.authGeneration != expectedLoginGen {
 		s.mu.RUnlock()
-		return "", context.Canceled
+		return nil, 0, context.Canceled
 	}
 	s.mu.RUnlock()
 
-	session, self, err := s.openDiscordSession(token)
+	session, self, needsOpen, err := s.prepareDiscordSession(token)
 	if err != nil {
-		return "", err
+		return nil, 0, err
 	}
 	if self == nil || strings.TrimSpace(self.ID) == "" {
 		_ = session.Close()
-		return "", errors.New("Discord returned an empty user identity")
+		return nil, 0, errors.New("Discord returned an empty user identity")
 	}
 	acctID := self.ID
 
@@ -965,16 +976,17 @@ func (s *sidecar) connectAccount(token string, expectedLoginGen uint64, isRestor
 	if s.authGeneration != expectedLoginGen {
 		s.mu.Unlock()
 		_ = session.Close()
-		return "", context.Canceled
+		return nil, 0, context.Canceled
 	}
 	if s.accounts == nil {
 		s.accounts = make(map[string]*discordAccount)
 	}
 	if isRestore {
 		if existing, ok := s.accounts[acctID]; ok && existing.session != nil {
+			existingGen := existing.authGeneration
 			s.mu.Unlock()
 			_ = session.Close()
-			return acctID, nil
+			return existing, existingGen, nil
 		}
 	}
 	previous := s.accounts[acctID]
@@ -993,18 +1005,36 @@ func (s *sidecar) connectAccount(token string, expectedLoginGen uint64, isRestor
 		relationships:  make(map[string]*discordgo.Relationship),
 		readyUsers:     make(map[string]*discordgo.User),
 	}
+	// Register gateway handlers BEFORE session.Open() so READY is never missed.
 	s.attachAccountHandlers(acct, nextGen)
 	s.accounts[acctID] = acct
 	s.syncLegacyFieldsLocked()
 	s.connectionErr = ""
-	statusSnapshot := s.statusLocked()
 	s.mu.Unlock()
+
+	if needsOpen {
+		if openErr := session.Open(); openErr != nil {
+			s.mu.Lock()
+			if s.accounts[acctID] == acct {
+				acct.authGeneration++
+				if previous != nil {
+					s.accounts[acctID] = previous
+				} else {
+					delete(s.accounts, acctID)
+				}
+				s.syncLegacyFieldsLocked()
+			}
+			s.mu.Unlock()
+			_ = session.Close()
+			return nil, 0, fmt.Errorf("open Discord gateway: %w", openErr)
+		}
+	}
 
 	if previous != nil && previous.session != nil {
 		_ = previous.session.Close()
 	}
-	s.emit(event{Event: "connection.ready", AccountID: acctID, Data: statusSnapshot})
-	return acctID, nil
+	s.emit(event{Event: "connection.ready", AccountID: acctID, Data: s.status()})
+	return acct, nextGen, nil
 }
 
 func (s *sidecar) attachAccountHandlers(acct *discordAccount, gen uint64) {
@@ -1177,19 +1207,31 @@ func (s *sidecar) syncLegacyFieldsLocked() {
 	}
 	s.session = nil
 	s.self = nil
+	s.readStates = nil
+	s.guildOrder = nil
+	s.relationships = nil
+	s.readyUsers = nil
 }
 
 func (s *sidecar) closeAccountSession(accountID string) string {
+	token, _ := s.closeAccountSessionWithStatus(accountID)
+	return token
+}
+
+func (s *sidecar) closeAccountSessionWithStatus(accountID string) (string, bool) {
 	s.mu.Lock()
 	var session *discordgo.Session
 	var token string
+	var existed bool
 	if acct, ok := s.accounts[accountID]; ok && acct != nil {
+		existed = true
 		acct.authGeneration++
 		session = acct.session
 		token = acct.token
 		delete(s.accounts, accountID)
 		s.syncLegacyFieldsLocked()
 	} else if len(s.accounts) == 0 && s.session != nil {
+		existed = true
 		s.authGeneration++
 		session = s.session
 		s.session = nil
@@ -1203,7 +1245,7 @@ func (s *sidecar) closeAccountSession(accountID string) string {
 	if session != nil {
 		_ = session.Close()
 	}
-	return token
+	return token, existed
 }
 
 func (s *sidecar) closeAllSessions() {

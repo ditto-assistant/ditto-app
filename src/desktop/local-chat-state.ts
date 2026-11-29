@@ -47,6 +47,9 @@ function sameConversation(
 ): boolean {
   if (row.id !== conversationId) return false
   if (accountId && row.accountId) return row.accountId === accountId
+  // Do not let an unscoped event (no accountId) match an account-tagged row
+  // when multiple accounts could share the same channelId.
+  if (!accountId && row.accountId) return false
   return true
 }
 
@@ -83,7 +86,7 @@ export async function refreshChannel(service: LocalService): Promise<void> {
       let rows: LocalConversation[] = []
       if (status.connected) {
         if (service === "discord" && connected.length > 1) {
-          const settled = await Promise.allSettled(
+          const perAccount = await Promise.all(
             connected.map(async (acct) => {
               const list = await bridge().channelConversations(
                 service,
@@ -95,9 +98,7 @@ export async function refreshChannel(service: LocalService): Promise<void> {
               }))
             })
           )
-          rows = settled.flatMap((result) =>
-            result.status === "fulfilled" ? result.value : []
-          )
+          rows = perAccount.flat()
         } else {
           rows = await bridge().channelConversations(service)
         }

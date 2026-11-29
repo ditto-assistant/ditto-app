@@ -152,12 +152,18 @@ class LocalChannels {
             "directory.changed",
           ].includes(message.event)
         ) {
-          const evtAccountId =
-            typeof message.accountId === "string"
-              ? message.accountId
-              : typeof message.data?.accountId === "string"
-                ? message.data.accountId
-                : "";
+          let evtAccountId = "";
+          try {
+            const rawAcct =
+              typeof message.accountId === "string"
+                ? message.accountId
+                : typeof message.data?.accountId === "string"
+                  ? message.data.accountId
+                  : "";
+            evtAccountId = validateAccountId(rawAcct);
+          } catch {
+            evtAccountId = "";
+          }
           this.invalidateConversations(service, evtAccountId);
         }
         // Message contents only travel to the inbox; diagnostics contain no content or credentials.
@@ -362,8 +368,8 @@ class LocalChannels {
     const key = safeAccountId ? this.mux.cacheKey(service, safeAccountId) : service;
     const cached = this.cache.get(key);
     if (cached && Date.now() - cached.at < 15000) return cached.value;
-    const serviceVersion = this.conversationVersions.get(service);
-    const scopedVersion = this.conversationVersions.get(key);
+    const serviceVersion = this.conversationVersions.get(service) || 0;
+    const scopedVersion = this.conversationVersions.get(key) || 0;
     let value;
     if (service === "imessage") {
       const rows = await sqliteRows(
@@ -389,8 +395,8 @@ class LocalChannels {
     }
     // A response from before Disconnect/sign-in must not refill the next account's cache.
     if (
-      serviceVersion !== this.conversationVersions.get(service) ||
-      scopedVersion !== this.conversationVersions.get(key)
+      serviceVersion !== (this.conversationVersions.get(service) || 0) ||
+      scopedVersion !== (this.conversationVersions.get(key) || 0)
     )
       throw new Error("Chat connection changed. Refresh the conversation list.");
     this.cache.set(key, { at: Date.now(), value });

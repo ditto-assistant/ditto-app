@@ -153,6 +153,45 @@ func (s *sidecar) recordReadyStateForAccount(acct *discordAccount, ready *discor
 	if !s.isAccountGenerationCurrentLocked(acct, expectedGen) {
 		return
 	}
+	if acct.legacy {
+		if s.readStates == nil {
+			s.readStates = make(map[string]readStateEntry)
+		}
+		if ready.ReadState != nil {
+			for _, entry := range ready.ReadState.Entries {
+				if entry == nil || entry.ID == "" {
+					continue
+				}
+				s.readStates[entry.ID] = readStateEntry{
+					LastMessageID: string(entry.LastMessageID),
+					MentionCount:  entry.MentionCount,
+				}
+			}
+		}
+		if ready.Settings != nil && len(ready.Settings.GuildPositions) > 0 {
+			s.guildOrder = make(map[string]int, len(ready.Settings.GuildPositions))
+			for idx, guildID := range ready.Settings.GuildPositions {
+				s.guildOrder[guildID] = idx + 1
+			}
+		}
+		if len(ready.Relationships) > 0 {
+			s.relationships = make(map[string]*discordgo.Relationship, len(ready.Relationships))
+			for _, rel := range ready.Relationships {
+				if rel != nil && rel.ID != "" {
+					s.relationships[rel.ID] = rel
+				}
+			}
+		}
+		if len(ready.Users) > 0 {
+			s.readyUsers = make(map[string]*discordgo.User, len(ready.Users))
+			for _, u := range ready.Users {
+				if u != nil && u.ID != "" {
+					s.readyUsers[u.ID] = u
+				}
+			}
+		}
+		return
+	}
 	if acct.readStates == nil {
 		acct.readStates = make(map[string]readStateEntry)
 	}

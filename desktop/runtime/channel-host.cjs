@@ -59,23 +59,23 @@ const toUploadBuffer = (bytes) => {
 function writeTailAccountArg(method, args) {
   switch (method) {
     case "send":
-      return typeof args[3] === "string" ? args[3] : ""
+      return args[3]
     case "edit":
-      return typeof args[3] === "string" ? args[3] : ""
+      return args[3]
     case "delete":
-      return typeof args[2] === "string" ? args[2] : ""
+      return args[2]
     case "react":
-      return typeof args[4] === "string" ? args[4] : ""
+      return args[4]
     case "pin":
-      return typeof args[3] === "string" ? args[3] : ""
+      return args[3]
     case "ack":
-      return typeof args[2] === "string" ? args[2] : ""
+      return args[2]
     case "open-dm":
-      return typeof args[1] === "string" ? args[1] : ""
+      return args[1]
     case "create-thread":
-      return typeof args[3] === "string" ? args[3] : ""
+      return args[3]
     case "logout":
-      return typeof args[0] === "string" ? args[0] : ""
+      return args[0]
     default:
       return ""
   }
@@ -145,11 +145,15 @@ class ChannelRuntime {
       ].includes(method)
     ) {
       let tailKey = service
-      try {
-        const acctArg = writeTailAccountArg(method, args)
-        if (acctArg) tailKey = this.mux.writeTailKey(service, acctArg)
-      } catch {
-        tailKey = service
+      const rawAcctArg = writeTailAccountArg(method, args)
+      if (rawAcctArg !== undefined && rawAcctArg !== null && rawAcctArg !== "") {
+        let safeAcctArg
+        try {
+          safeAcctArg = validateAccountId(rawAcctArg)
+        } catch (error) {
+          return this.track(Promise.reject(error))
+        }
+        if (safeAcctArg) tailKey = this.mux.writeTailKey(service, safeAcctArg)
       }
       operation = (this.tails.get(tailKey) || Promise.resolve())
         .catch(() => {})
@@ -176,7 +180,11 @@ class ChannelRuntime {
     const connected = this.mux.listConnected(service, status)
     const safeRequested = validateAccountId(requestedAccountId)
     if (connected.length === 0) {
-      return safeRequested
+      if (safeRequested) {
+        // Fail closed when caller requested a specific accountId while none are connected.
+        this.mux.resolve(service, safeRequested, status)
+      }
+      return ""
     }
     if (connected.length > 1 || safeRequested) {
       const target = this.mux.resolve(service, safeRequested, status)
@@ -267,7 +275,11 @@ class ChannelRuntime {
         if (service === "discord") {
           const status = await this.status(service)
           const connected = this.mux.listConnected(service, status)
-          if (connected.length > 1 && !requested) {
+          if (requested) {
+            this.mux.resolve(service, requested, status, {
+              requireExplicit: true,
+            })
+          } else if (connected.length > 1) {
             this.mux.resolve(service, "", status)
           }
         }

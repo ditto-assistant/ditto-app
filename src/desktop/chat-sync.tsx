@@ -162,11 +162,13 @@ export function LocalChatCloudSync(props: {
       setError("")
     }
   )
+  const effectiveAccountId = () =>
+    props.accountId || props.selection?.conversation?.accountId || ""
   const source = () =>
     statuses().find(
       (s) =>
         s.provider === props.selection?.service &&
-        s.accountId === props.accountId
+        s.accountId === effectiveAccountId()
     )
   const enabled = () =>
     source()?.chats.some(
@@ -185,7 +187,7 @@ export function LocalChatCloudSync(props: {
         props.selection.service,
         conversation.id,
         value,
-        props.accountId || conversation.accountId
+        effectiveAccountId() || undefined
       )
       if (user()?.uid === principal.uid) {
         setStatuses(next)

@@ -33,8 +33,11 @@ async function startChannelAgent({
     let decision = "decline"
     try {
       decision = await approve(details, signal)
-    } catch {
-      decision = "decline"
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error)
+      throw new Error(
+        `Could not complete send approval dialog; message was not sent (${reason || "approval unavailable"}).`,
+      )
     }
     if (decision !== "accept") {
       throw new Error("Message send was declined by the user.")

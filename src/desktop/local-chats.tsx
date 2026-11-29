@@ -229,6 +229,16 @@ function DiscordOrganizedDirectory(props: {
   const [dmLimit, setDmLimit] = createSignal(50)
   const [serverLimit, setServerLimit] = createSignal(25)
 
+  createEffect(
+    () => props.activeAccountFilter,
+    () => {
+      setDmPickerOpen(false)
+      setDmAccountId("")
+      setDmFriends([])
+      setDmQuery("")
+    }
+  )
+
   const hasMultipleAccounts = () => props.accounts.length > 1
   const accountBadgeMap = createMemo(() => {
     const map = new Map<string, string>()
@@ -909,8 +919,21 @@ function LocalChatSurfaceInner(props: {
   const state = () => channels()[service()]
   const surfaces = useSurfaceCoordinator()
   const multiAccountFlag = useMultiAccountChatEnabled()
+  const [runtimeMultiAccountReady, setRuntimeMultiAccountReady] =
+    createSignal(false)
   createEffect(multiAccountFlag, (enabled) => {
-    void bridge()?.channelSetMultiAccount?.(enabled)?.catch?.(() => {})
+    if (!enabled) {
+      setRuntimeMultiAccountReady(false)
+    }
+    const syncCall = bridge()?.channelSetMultiAccount?.(enabled)
+    if (!syncCall) {
+      setRuntimeMultiAccountReady(false)
+      return
+    }
+    void syncCall.then(
+      (res) => setRuntimeMultiAccountReady(Boolean(enabled && res?.multiAccountEnabled !== false)),
+      () => setRuntimeMultiAccountReady(false)
+    )
   })
   const connectedAccounts = createMemo(() =>
     connectedLocalAccounts(state()?.status)
@@ -926,6 +949,7 @@ function LocalChatSurfaceInner(props: {
   const canAddDiscordAccount = () =>
     service() === "discord" &&
     multiAccountFlag() &&
+    runtimeMultiAccountReady() &&
     state()?.status?.configured !== false
   const [busy, setBusy] = createSignal(false)
   const [addingAccount, setAddingAccount] = createSignal(false)
@@ -966,7 +990,7 @@ function LocalChatSurfaceInner(props: {
     const count = connectedLocalAccounts(status).length
     setQR(status?.qrDataUrl || "")
     const completed = isAddAccount
-      ? count > previousAccountCount || !status?.loginPending
+      ? count > previousAccountCount
       : Boolean(status?.connected)
     if (completed) {
       setBusy(false)
@@ -997,6 +1021,11 @@ function LocalChatSurfaceInner(props: {
       setBusy(false)
       setAddingAccount(false)
       setQR("")
+      if (isAddAccount) {
+        setError(
+          status?.detail || "Sign-in ended before an account was added."
+        )
+      }
     }
   }
   createEffect(service, (provider) => {
@@ -1377,7 +1406,7 @@ function LocalChatSurfaceInner(props: {
     >
       <LocalChatCloudSync
         selection={selection()}
-        accountId={activeConvAccountId() || state()?.status?.user?.id}
+        accountId={activeConvAccountId() || undefined}
       />
       <Show when={!selection().conversation}>
         <header class="ditto-integrated-chat-head">

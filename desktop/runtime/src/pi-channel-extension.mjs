@@ -8,6 +8,8 @@ import { defineTool } from "@earendil-works/pi-coding-agent";
 const port = process.env.DITTO_CHANNEL_AGENT_PORT;
 const token = process.env.DITTO_CHANNEL_AGENT_TOKEN;
 
+const MAX_TOOL_TEXT = 30000;
+
 async function call(action, values = {}) {
   if (!port || !token) throw new Error("Local chat tools are unavailable in this session.");
   const response = await fetch(`http://127.0.0.1:${port}/channel`, {
@@ -16,9 +18,30 @@ async function call(action, values = {}) {
     body: JSON.stringify({ service: "discord", action, ...values }),
     signal: AbortSignal.timeout(120000),
   });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error || "Local chat action failed.");
-  return { content: [{ type: "text", text: JSON.stringify(result).slice(0, 30000) }], details: result };
+  const raw = await response.text();
+  let result = null;
+  if (raw) {
+    try {
+      result = JSON.parse(raw);
+    } catch {
+      result = null;
+    }
+  }
+  if (!response.ok) {
+    throw new Error(
+      (result && typeof result.error === "string" && result.error) ||
+        `Local chat action failed (HTTP ${response.status}).`,
+    );
+  }
+  if (result === null) {
+    throw new Error("Local chat tool bridge returned an empty response.");
+  }
+  const serialized = JSON.stringify(result);
+  const text =
+    serialized.length > MAX_TOOL_TEXT
+      ? `${serialized.slice(0, MAX_TOOL_TEXT)}\n... [truncated ${serialized.length - MAX_TOOL_TEXT} chars; retry with a narrower query or smaller limit]`
+      : serialized;
+  return { content: [{ type: "text", text }], details: result };
 }
 
 function register(pi, name, label, description, action, parameters, values = (params) => params) {

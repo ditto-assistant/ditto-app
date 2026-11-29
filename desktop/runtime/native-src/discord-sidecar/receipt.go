@@ -49,8 +49,16 @@ func (s *sidecar) lookupReceiptLocked(accountID, key string) (sendReceipt, bool)
 		}
 	}
 	if r, ok := s.receipts[key]; ok {
-		if r.AccountID == "" || accountID == "" || r.AccountID == accountID {
+		if accountID == "" || r.AccountID == accountID {
 			return r, true
+		}
+		if r.AccountID == "" {
+			s.mu.RLock()
+			singleOrLegacy := len(s.accounts) <= 1
+			s.mu.RUnlock()
+			if singleOrLegacy {
+				return r, true
+			}
 		}
 	}
 	return sendReceipt{}, false
