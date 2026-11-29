@@ -40,7 +40,7 @@ import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import nativeColors from "../public/assets/brand-kit/themes-hex.json"
 import { formatDesktopLogDetail, sanitizeDesktopLogValue } from "./logging"
-import { installDesktopUpdater } from "./update"
+import { type DesktopUpdaterHandle, installDesktopUpdater } from "./update"
 import {
   buildDesktopContextMenuTemplate,
   buildDesktopMenuTemplate,
@@ -947,6 +947,14 @@ ipcMain.handle("desktop:smoke-persist-window-state", (event) => {
   return { ok: true }
 })
 
+// The renderer's update button. Builds without the updater (development,
+// staging, unsigned) answer null and the button stays hidden.
+let desktopUpdater: DesktopUpdaterHandle | undefined
+ipcMain.handle("desktop:update", (event, method: unknown) => {
+  if (!trustedSender(event)) return null
+  return desktopUpdater?.handle(method, event.sender) ?? null
+})
+
 app.whenReady().then(async () => {
   app.setAppUserModelId("ai.omniaura.ditto.desktop")
   app.setName("Ditto")
@@ -968,6 +976,7 @@ app.whenReady().then(async () => {
     appOrigin: desktopAppURL.origin,
     logError: logDesktopError,
   })
+  desktopUpdater = updater
   createAppMenu(updater?.check)
   createMainWindow()
 

@@ -400,7 +400,7 @@ async function reauthenticateBittensorWallet(user: User): Promise<void> {
               sameWalletKey(id.address, address.value)
             )
           : undefined
-        if (matchedIdentity) {
+        if (address.ok && matchedIdentity) {
           const challenge = await createBittensorChallenge({
             address: address.value,
             cryptoType:
