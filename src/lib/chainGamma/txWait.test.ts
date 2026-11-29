@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { sendUntilFinalized, TX_DEADLINE_MS, type TxResult } from "./txWait"
 
 const statusOf = (
-  kind: "ready" | "inBlock" | "finalized" | "dropped"
+  kind: "ready" | "inBlock" | "finalized" | "dropped" | "finalityTimeout"
 ): TxResult["status"] => ({
   type: kind,
   isReady: kind === "ready",
@@ -12,7 +12,7 @@ const statusOf = (
   isDropped: kind === "dropped",
   isInvalid: false,
   isUsurped: false,
-  isFinalityTimeout: false,
+  isFinalityTimeout: kind === "finalityTimeout",
   asFinalized: { toHex: () => "0xfinal" },
 })
 
@@ -123,6 +123,20 @@ describe("sendUntilFinalized", () => {
         { describeFailure: () => "x" }
       )
     ).rejects.toMatchObject({ code: "chain_gamma_tx_dropped" })
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it("reports a finality timeout as may-still-land, not a retryable drop", async () => {
+    await expect(
+      sendUntilFinalized(
+        async (callback) => {
+          callback({ status: statusOf("inBlock") })
+          callback({ status: statusOf("finalityTimeout") })
+          return () => undefined
+        },
+        { describeFailure: () => "x" }
+      )
+    ).rejects.toMatchObject({ code: "chain_gamma_tx_pending" })
     expect(vi.getTimerCount()).toBe(0)
   })
 

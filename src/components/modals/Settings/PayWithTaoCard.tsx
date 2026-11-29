@@ -68,6 +68,7 @@ import {
 } from "@/lib/chainGamma/units"
 import type { StakePosition } from "@/lib/chainGamma/chainCodec"
 import { copyTextToClipboard } from "@/lib/clipboard"
+import { cn } from "@/lib/utils"
 import { notifyError } from "@/lib/errors"
 import { invalidateBillingQueries } from "@/lib/invalidateBillingQueries"
 import { isCryptoPurchaseSurface, isDesktopApp } from "@/lib/platform"
@@ -564,34 +565,47 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
                 <Show when={!desktop}>
                   <fieldset class="space-y-3" disabled={!!block() || busy()}>
                     <Show when={positions().length > 0}>
-                      <div
-                        role="radiogroup"
-                        aria-label={t(msg("Pay with"))}
-                        class="flex flex-wrap gap-2"
-                      >
-                        <Button
-                          type="button"
-                          role="radio"
-                          aria-checked={mode() === "tao" ? "true" : "false"}
-                          variant={mode() === "tao" ? "default" : "outline"}
-                          size="sm"
-                          class="min-h-11"
-                          onClick={() => setMode("tao")}
+                      {/* Native radios: the browser gives the group one tab
+                          stop and arrow-key selection (WAI-ARIA radio group),
+                          styled like the Settings segmented choices. */}
+                      <fieldset class="flex flex-wrap gap-2">
+                        <legend class="sr-only">
+                          <T>Pay with</T>
+                        </legend>
+                        <For
+                          each={[
+                            {
+                              id: "tao" as const,
+                              label: t(msg("Buy with TAO")),
+                            },
+                            {
+                              id: "stake" as const,
+                              label: t(msg("Use my $DITTO")),
+                            },
+                          ]}
                         >
-                          <T>Buy with TAO</T>
-                        </Button>
-                        <Button
-                          type="button"
-                          role="radio"
-                          aria-checked={mode() === "stake" ? "true" : "false"}
-                          variant={mode() === "stake" ? "default" : "outline"}
-                          size="sm"
-                          class="min-h-11"
-                          onClick={() => setMode("stake")}
-                        >
-                          <T>Use my $DITTO</T>
-                        </Button>
-                      </div>
+                          {(option) => (
+                            <label
+                              class={cn(
+                                "flex min-h-11 cursor-pointer items-center justify-center rounded-md border px-3 text-sm font-medium transition-colors focus-within:ring-2 focus-within:ring-ring",
+                                mode() === option.id
+                                  ? "border-foreground bg-foreground text-background"
+                                  : "border-border bg-background text-foreground hover:bg-muted"
+                              )}
+                            >
+                              <input
+                                type="radio"
+                                name="pay-with-tao-source"
+                                value={option.id}
+                                class="sr-only"
+                                checked={mode() === option.id}
+                                onChange={() => setMode(option.id)}
+                              />
+                              {option.label}
+                            </label>
+                          )}
+                        </For>
+                      </fieldset>
                     </Show>
                     <Show when={mode() === "stake" && positions().length > 0}>
                       <div class="space-y-1">

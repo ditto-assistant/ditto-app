@@ -77,5 +77,7 @@ describe("chain gamma units", () => {
     expect(spendAllowed(99_999_999n, 500_000_000n)).toBe(false)
     expect(spendAllowed(50_000_000n, 50_000_000n)).toBe(true)
     expect(spendAllowed(0n, 0n)).toBe(false)
+    // An inconsistent read: more spendable than the deposit holds.
+    expect(spendAllowed(200_000_000n, 100_000_000n)).toBe(false)
   })
 })

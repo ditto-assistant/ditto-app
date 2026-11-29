@@ -509,7 +509,7 @@ describe("after a mint, when the deposit can't be read", () => {
     expect(chain.spend).not.toHaveBeenCalled()
   })
 
-  it("falls back to the deposit the card already knew for this key", async () => {
+  it("never spends the card's pre-mint deposit figure", async () => {
     const chain = fakeChain()
     chain.deposit = vi.fn(async () => null)
     const d = deps(chain, {
@@ -522,14 +522,82 @@ describe("after a mint, when the deposit can't be read", () => {
         linkedKey(ALICE, { balance: "400000000", spendable: "400000000" }),
       ],
     })
-    await payWithTao(
-      { uid: "user-1", status: known, account, amountRao: 1n },
-      () => undefined,
-      d
-    )
-    expect(chain.spend).toHaveBeenCalledWith(
-      expect.objectContaining({ units: 400_000_000n })
-    )
+    await expect(
+      payWithTao(
+        { uid: "user-1", status: known, account, amountRao: 1n },
+        () => undefined,
+        d
+      )
+    ).rejects.toMatchObject({ code: "chain_gamma_deposit_unreadable" })
+    expect(chain.spend).not.toHaveBeenCalled()
+  })
+
+  it("never reports too little after a finalized mint it couldn't read", async () => {
+    // The pre-mint status held a deposit too small to spend on its own.
+    const chain = fakeChain()
+    chain.deposit = vi.fn(async () => null)
+    const d = deps(chain, {
+      refresh: vi.fn(async () => {
+        throw new TypeError("Failed to fetch")
+      }),
+    })
+    const known = status({
+      keys: [linkedKey(ALICE, { balance: "500000000", spendable: "50000000" })],
+    })
+    await expect(
+      payWithTao(
+        { uid: "user-1", status: known, account, amountRao: 1n },
+        () => undefined,
+        d
+      )
+    ).rejects.toMatchObject({ code: "chain_gamma_deposit_unreadable" })
+  })
+})
+
+describe("Finish reads the deposit fresh", () => {
+  const pendingStatus = () =>
+    status({
+      keys: [
+        linkedKey(ALICE, { balance: "300000000", spendable: "300000000" }),
+      ],
+    })
+
+  it("does not spend the card's figure when refresh says nothing is there", async () => {
+    const chain = fakeChain()
+    chain.deposit = vi.fn(async () => null)
+    const d = deps(chain, {
+      refresh: vi.fn(async () =>
+        status({ keys: [linkedKey(ALICE, { balance: "0", spendable: "0" })] })
+      ),
+    })
+    await expect(
+      finishPendingDeposit(
+        { uid: "user-1", status: pendingStatus() },
+        () => undefined,
+        d
+      )
+    ).rejects.toMatchObject({ code: "chain_gamma_no_deposit" })
+    expect(chain.spend).not.toHaveBeenCalled()
+  })
+
+  it("does not spend the card's figure when nothing can be read", async () => {
+    const chain = fakeChain()
+    chain.deposit = vi.fn(async () => {
+      throw new Error("runtime API down")
+    })
+    const d = deps(chain, {
+      refresh: vi.fn(async () => {
+        throw new TypeError("Failed to fetch")
+      }),
+    })
+    await expect(
+      finishPendingDeposit(
+        { uid: "user-1", status: pendingStatus() },
+        () => undefined,
+        d
+      )
+    ).rejects.toMatchObject({ code: "chain_gamma_unavailable" })
+    expect(chain.spend).not.toHaveBeenCalled()
   })
 })
 

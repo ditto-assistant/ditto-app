@@ -252,7 +252,18 @@ describe("PayWithTaoCard", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Connect wallet" })
     )
-    fireEvent.click(await screen.findByRole("radio", { name: "Use my $DITTO" }))
+    const stakeChoice = await screen.findByRole("radio", {
+      name: "Use my $DITTO",
+    })
+    // Native radios in one named group: the browser provides one tab stop
+    // and arrow-key selection.
+    const taoChoice = screen.getByRole("radio", { name: "Buy with TAO" })
+    expect(stakeChoice.tagName).toBe("INPUT")
+    expect(taoChoice).toHaveAttribute("name", stakeChoice.getAttribute("name"))
+    expect(taoChoice).toBeChecked()
+    fireEvent.click(stakeChoice)
+    await waitFor(() => expect(stakeChoice).toBeChecked())
+    expect(taoChoice).not.toBeChecked()
     // Payment keys are excluded from the stake read (the local key here).
     expect(chain.stakePositions).toHaveBeenCalledWith(
       BOB,

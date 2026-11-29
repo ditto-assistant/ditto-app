@@ -127,12 +127,16 @@ export function sendUntilFinalized<R extends TxResult>(
           finish(() => resolve({ blockHash: status.asFinalized.toHex() }))
           return
         }
-        if (
-          status.isDropped ||
-          status.isInvalid ||
-          status.isUsurped ||
-          status.isFinalityTimeout
-        ) {
+        // Not finalized in the node's window: it was in a block and may
+        // still finalize, so this is "may still land", never a retryable
+        // drop that invites a second payment.
+        if (status.isFinalityTimeout) {
+          finish(() =>
+            reject(new ChainGammaError("chain_gamma_tx_pending", status.type))
+          )
+          return
+        }
+        if (status.isDropped || status.isInvalid || status.isUsurped) {
           finish(() =>
             reject(new ChainGammaError("chain_gamma_tx_dropped", status.type))
           )

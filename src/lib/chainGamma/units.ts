@@ -72,9 +72,10 @@ export function minAmountOut(quoteUnits: bigint): bigint {
 
 /**
  * Whether a deposit can spend `spendable` now: at least 0.1 gamma, or the
- * deposit's whole balance.
+ * deposit's whole balance. A spendable figure above the balance is an
+ * inconsistent read, never spent.
  */
 export function spendAllowed(spendable: bigint, balance: bigint): boolean {
-  if (spendable <= 0n) return false
+  if (spendable <= 0n || spendable > balance) return false
   return spendable >= MIN_SPEND_UNITS || spendable === balance
 }

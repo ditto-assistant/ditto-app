@@ -271,50 +271,44 @@ function spendableFrom(balance: bigint, spendable: bigint): bigint {
 }
 
 /**
- * The amount to spend. First the backend's refresh, which reads the deposit
- * live at the finalized head; then the runtime API from this browser; then
- * the status the card already had.
+ * The amount to spend, from fresh reads only: the backend's refresh (the
+ * deposit at the finalized head), then the runtime API from this browser.
+ * Never the card's cached status, which can be stale either way.
+ *
+ * - Finish (`afterMint: false`): the first fresh answer decides; one that
+ *   is not spendable refuses.
+ * - After a finalized mint: a refreshed zero can be a stale read, so the
+ *   chain is asked too. If neither can be read, or both still show nothing,
+ *   the TAO is spent and the deposit exists, so it is
+ *   `chain_gamma_deposit_unreadable` ("went through, use Finish"), never
+ *   "too little" or "nothing to finish".
  */
 async function spendableNow(
   deps: PaymentDeps,
   chain: ChainGammaChain,
   key: LocalPaymentKey,
-  known: ChainGammaKey | undefined,
   options: { afterMint: boolean }
 ): Promise<bigint> {
-  try {
-    const fresh = await deps.refresh().catch(() => null)
-    const live = fresh ? linkedKeyFor(fresh, key)?.deposit : undefined
-    // Only a spendable refreshed deposit is final; a zero right after a mint
-    // can be a stale read, so the chain is asked before giving up.
-    if (live) {
-      const balance = parseUnitsString(live.balanceUnits) ?? 0n
-      const spendable = parseUnitsString(live.spendableUnits) ?? 0n
-      if (spendAllowed(spendable, balance)) return spendable
-    }
-    const onChain = await chain.deposit(key.address).catch(() => null)
-    if (onChain) return spendableFrom(onChain.balance, onChain.spendable)
-    // Last, the status the card already had. After a mint it predates the
-    // mint, so it can only be lower than what the deposit holds now:
-    // spending it is safe, and the rest stays for Finish.
-    const deposit = known?.deposit
-    if (!deposit) throw new ChainGammaError("chain_gamma_no_deposit")
-    return spendableFrom(
-      parseUnitsString(deposit.balanceUnits) ?? 0n,
-      parseUnitsString(deposit.spendableUnits) ?? 0n
-    )
-  } catch (error) {
-    // The mint is final, so the TAO is spent and the deposit exists: a
-    // deposit nobody could read is not "nothing to finish".
-    if (
-      options.afterMint &&
-      error instanceof ChainGammaError &&
-      error.code === "chain_gamma_no_deposit"
-    ) {
+  const fresh = await deps.refresh().catch(() => null)
+  const live = fresh ? linkedKeyFor(fresh, key)?.deposit : undefined
+  if (live) {
+    const balance = parseUnitsString(live.balanceUnits) ?? 0n
+    const spendable = parseUnitsString(live.spendableUnits) ?? 0n
+    if (spendAllowed(spendable, balance)) return spendable
+    if (!options.afterMint) return spendableFrom(balance, spendable)
+  }
+  const onChain = await chain.deposit(key.address).catch(() => null)
+  if (onChain) {
+    if (options.afterMint && onChain.balance === 0n) {
       throw new ChainGammaError("chain_gamma_deposit_unreadable")
     }
-    throw error
+    return spendableFrom(onChain.balance, onChain.spendable)
   }
+  throw new ChainGammaError(
+    options.afterMint
+      ? "chain_gamma_deposit_unreadable"
+      : "chain_gamma_unavailable"
+  )
 }
 
 async function spendAndCredit(
@@ -386,13 +380,9 @@ export async function payWithTao(
       () => onPhase("minting")
     )
     onPhase("minted")
-    const units = await spendableNow(
-      deps,
-      connected,
-      key,
-      linkedKeyFor(status, key),
-      { afterMint: true }
-    )
+    const units = await spendableNow(deps, connected, key, {
+      afterMint: true,
+    })
     return await spendAndCredit(deps, connected, status, key, units, onPhase)
   } finally {
     await (chain as ChainGammaChain | null)?.disconnect()
@@ -485,13 +475,9 @@ export async function payWithStake(
       () => onPhase("minting")
     )
     onPhase("minted")
-    const units = await spendableNow(
-      deps,
-      connected,
-      key,
-      linkedKeyFor(status, key),
-      { afterMint: true }
-    )
+    const units = await spendableNow(deps, connected, key, {
+      afterMint: true,
+    })
     return await spendAndCredit(deps, connected, status, key, units, onPhase)
   } finally {
     await (chain as ChainGammaChain | null)?.disconnect()
@@ -518,9 +504,7 @@ export async function finishPendingDeposit(
   if (!pending) throw new ChainGammaError("chain_gamma_nothing_pending")
   const chain = await deps.connect(endpointOf(status))
   try {
-    const units = await spendableNow(deps, chain, key, pending, {
-      afterMint: false,
-    })
+    const units = await spendableNow(deps, chain, key, { afterMint: false })
     return await spendAndCredit(deps, chain, status, key, units, onPhase)
   } finally {
     await chain.disconnect()
