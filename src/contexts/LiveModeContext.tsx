@@ -48,7 +48,7 @@ import {
   toggleDesktopLive,
 } from "@/desktop/liveLauncherState"
 
-type LiveModeState =
+export type LiveModeState =
   | "idle"
   | "connecting"
   | "reconnecting"
@@ -58,10 +58,6 @@ type LiveModeState =
   | "resume_unavailable"
 
 export type LiveSessionMode = "live" | "meeting"
-
-/** How a live (not meeting) session is presented: the floating orb in the
- * chat feed, or the full-screen view. Switching never touches the socket. */
-export type LiveView = "orb" | "expanded"
 
 interface Transcript {
   role: "user" | "assistant"
@@ -386,8 +382,6 @@ interface LiveModeContextValue {
   flipCamera: () => void
   toggleCamera: () => void
   getVideoElement: () => HTMLVideoElement | null
-  liveView: Accessor<LiveView>
-  setLiveView: (view: LiveView) => void
   /**
    * The thread the running call is attached to, captured when it started:
    * `null` is the main agent, `undefined` means no call. Like a phone call it
@@ -468,12 +462,10 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   }
 
   const [isActive, setIsActive] = createSignal(false)
-  const [liveView, setLiveView] = createSignal<LiveView>("orb")
   const [actionCaption, setActionCaption] = createSignal<string | null>(null)
-  // Every session opens as the orb; presentation never outlives its session.
+  // Action feedback belongs to the call that produced it.
   createEffect(isActive, (active, previous) => {
     if (previous === undefined || active) return
-    setLiveView("orb")
     setActionCaption(null)
   })
   const [mode, setMode] = createSignal<LiveSessionMode>("live")
@@ -805,7 +797,6 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   let contextSocket: WebSocket | null = null
   const clientActions = createLiveClientActions({
     driver: liveActionDriver,
-    setLiveView: () => setLiveView,
     sessionReady: () =>
       !!ws && ws === contextSocket && ws.readyState === WebSocket.OPEN,
     sendContext: (message) => ws?.send(JSON.stringify(message)),
@@ -2367,8 +2358,6 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     flipCamera,
     toggleCamera,
     getVideoElement: camera.getVideoElement,
-    liveView,
-    setLiveView,
     callThreadId,
     callGraph,
     callStartedAt,

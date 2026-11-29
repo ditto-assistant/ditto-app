@@ -756,19 +756,6 @@
     "route": "/chat"
   },
   {
-    "id": "element-live-mode-face-live-mode-face",
-    "label": "Live Mode Face",
-    "group": "Shared",
-    "source": "src/components/LiveModeFace.tsx",
-    "kind": "composite",
-    "exportName": "default",
-    "line": 77,
-    "endLine": 114,
-    "route": "/chat",
-    "screenId": "live-mode",
-    "contextDepth": 1
-  },
-  {
     "id": "element-login-login",
     "label": "Login",
     "group": "Shared",

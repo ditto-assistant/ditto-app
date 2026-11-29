@@ -4461,7 +4461,7 @@ describe("Live camera connection safety", () => {
   })
 })
 
-describe("live view state", () => {
+describe("live session lifecycle", () => {
   function openSession(): MockWebSocket {
     const socket = webSockets[0]
     socket.readyState = MockWebSocket.OPEN
@@ -4481,71 +4481,11 @@ describe("live view state", () => {
     return socket
   }
 
-  it("opens every session as the orb", async () => {
-    const live = renderLiveModeProvider()
-
-    flush()
-    expect(live().liveView()).toBe("orb")
-    await live().startLiveMode()
-
-    openSession()
-
-    flush()
-    expect(live().isActive()).toBe(true)
-
-    flush()
-    expect(live().liveView()).toBe("orb")
-  })
-
-  it("expands and minimizes without touching the socket", async () => {
-    const live = renderLiveModeProvider()
-    await live().startLiveMode()
-
-    const socket = openSession()
-    socket.send.mockClear()
-
-    live().setLiveView("expanded")
-    flush()
-
-    flush()
-    expect(live().liveView()).toBe("expanded")
-
-    live().setLiveView("orb")
-    flush()
-
-    flush()
-    expect(live().liveView()).toBe("orb")
-
-    live().setLiveView("expanded")
-    flush()
-
-    flush()
-    expect(webSockets).toHaveLength(1)
-
-    flush()
-    expect(socket.close).not.toHaveBeenCalled()
-
-    flush()
-    expect(socket.send).not.toHaveBeenCalled()
-
-    flush()
-    expect(mocks.audio.stopCapture).not.toHaveBeenCalled()
-
-    flush()
-    expect(live().isActive()).toBe(true)
-
-    flush()
-    expect(live().state()).toBe("listening")
-  })
-
-  it("resets view and action caption when the session ends", async () => {
+  it("clears the action caption when the session ends", async () => {
     const live = renderLiveModeProvider()
     await live().startLiveMode()
 
     openSession()
-
-    live().setLiveView("expanded")
-    flush()
 
     live().setActionCaption("Opening Memory settings…")
     flush()
@@ -4558,9 +4498,6 @@ describe("live view state", () => {
 
     flush()
     expect(live().isActive()).toBe(false)
-
-    flush()
-    expect(live().liveView()).toBe("orb")
 
     flush()
     expect(live().actionCaption()).toBeNull()

@@ -564,14 +564,10 @@ vi.mock("@/contexts/ChatSocketContext", () => ({
   }),
 }))
 
-const liveCall = createSignal<null | {
-  mode: "live" | "meeting"
-  view: "orb" | "expanded"
-}>(null)
+const liveCall = createSignal<"live" | "meeting" | null>(null)
 const liveModeTestDouble = () => ({
   isActive: () => liveCall[0]() !== null,
-  mode: () => liveCall[0]()?.mode ?? "live",
-  liveView: () => liveCall[0]()?.view ?? "orb",
+  mode: () => liveCall[0]() ?? "live",
   state: () => "idle",
   transcripts: () => [],
   activeToolCall: () => null,
@@ -583,14 +579,20 @@ const liveModeTestDouble = () => ({
   sendText: vi.fn(),
   isMuted: () => false,
   toggleMute: vi.fn(),
-  // Read by Pixel's live controls while a minimized call sits beside it.
+  // Read by Pixel's live controls while a live call sits beside it.
   actionCaption: () => null,
   recoveryNeedsInput: () => false,
   recoveryNeedsUnmute: () => false,
   pendingApproval: () => null,
   callThreadId: () => undefined,
   callStartedAt: () => null,
-  setLiveView: vi.fn(),
+  transcriptMayBeIncomplete: () => false,
+  callControlNotice: () => false,
+  cameraOn: () => false,
+  cameraBusy: () => false,
+  cameraAvailable: () => true,
+  cameras: () => [],
+  selectedCameraId: () => "",
   restartLiveMode: vi.fn(),
 })
 vi.mock("@/contexts/LiveModeContext", () => ({
@@ -1552,6 +1554,7 @@ vi.mock("lucide-solid", () => ({
   Brain: () => <span data-testid="icon-brain" />,
   Bot: () => <span data-testid="icon-bot" />,
   Camera: () => <span data-testid="icon-camera" />,
+  CameraOff: () => <span data-testid="icon-camera-off" />,
   Check: () => <span data-testid="icon-check" />,
   Clock: () => <span data-testid="icon-clock" />,
   ChevronLeft: () => <span data-testid="icon-chevron-left" />,
@@ -5521,7 +5524,7 @@ describe("SendMessage", () => {
       expect(screen.getByLabelText("Dictate message")).toBe(mic)
     })
 
-    it("leaves a minimized call's voice controls to Pixel on mobile (DITTO-3042)", () => {
+    it("leaves a live call's voice controls to Pixel on mobile (DITTO-3042)", () => {
       Object.assign(mockPlatformInfo, { isMobile: true })
       // jsdom has no layout; report Pixel as on screen the way a browser would.
       vi.stubGlobal(
@@ -5538,9 +5541,9 @@ describe("SendMessage", () => {
       )
       try {
         renderSendMessage()
-        liveCall[1]({ mode: "live", view: "orb" })
+        liveCall[1]("live")
         flush()
-        // Pixel's live controls mute, reopen and end the call (no floating
+        // Pixel's live controls mute and end the call (no floating
         // orb over Pixel); the composer still texts.
         const controls = screen.getByTestId("pixel-live-controls")
         expect(controls).toContainElement(
@@ -5557,17 +5560,11 @@ describe("SendMessage", () => {
         expect(screen.queryByTestId("live-mode-launcher")).toBeNull()
         expect(screen.getByLabelText("Send message")).toBeInTheDocument()
 
-        // With no dock on screen the composer keeps the way back to the call.
-        for (const call of [
-          { mode: "live", view: "expanded" },
-          { mode: "meeting", view: "orb" },
-        ] as const) {
-          liveCall[1](call)
-          flush()
-          expect(screen.queryByTestId("pixel-live-controls")).toBeNull()
-          expect(screen.getByLabelText("Show live mode")).toBeInTheDocument()
-          expect(screen.getByLabelText("Dictate message")).toBeDisabled()
-        }
+        liveCall[1]("meeting")
+        flush()
+        expect(screen.queryByTestId("pixel-live-controls")).toBeNull()
+        expect(screen.queryByTestId("live-mode-launcher")).toBeNull()
+        expect(screen.getByLabelText("Dictate message")).toBeDisabled()
 
         liveCall[1](null)
         flush()

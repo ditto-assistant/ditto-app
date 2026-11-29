@@ -6,9 +6,8 @@
  * LIVE_CONTROLS_ARTIFACT_DIR=/absolute/dir saves one screenshot per case/phase.
  *
  * The orb is mounted through the simulator-devtools preview hook, because the
- * simulator gates real voice sessions. The expanded view and a real call are
- * preview QA, not this probe. Desktop is the control: its composer keeps the
- * Live button beside Send, so an orb that hides controls everywhere fails.
+ * simulator gates real voice sessions. An idle composer still needs a Live
+ * launcher at every width.
  */
 import { mkdir } from "node:fs/promises"
 import { chromium, type Page } from "playwright"
@@ -30,7 +29,7 @@ interface Controls {
   send: number
   stop: number
   mute: number
-  expand: number
+  fullscreenControls: number
   end: number
   restart: number
   unreachable: string[]
@@ -80,7 +79,9 @@ async function controls(page: Page): Promise<Controls> {
       mute: visible(
         '.live-dock-capsule [aria-label="Mute microphone"], .live-dock-capsule [aria-label="Unmute microphone"]'
       ).length,
-      expand: visible('[aria-label="Expand live mode"]').length,
+      fullscreenControls: document.querySelectorAll(
+        '[aria-label="Expand live mode"], [data-testid="live-mode-expanded"]'
+      ).length,
       end: visible('[aria-label="End live mode"]').length,
       restart: visible('[aria-label="Start new call"]').length,
       unreachable: visible(".live-dock-capsule button")
@@ -159,11 +160,11 @@ try {
         // The dock is always complete and reachable ...
         check(live.mute === (lost ? 0 : 1), phase, `mute ${json(live)}`)
         check(live.restart === (lost ? 1 : 0), phase, `restart ${json(live)}`)
-        check(live.expand === 1, phase, `expand ${json(live)}`)
+        check(live.fullscreenControls === 0, phase, `fullscreen ${json(live)}`)
         check(live.end === 1, phase, `end ${json(live)}`)
         check(live.unreachable.length === 0, phase, `covered ${json(live)}`)
         check(live.headerLive === 0, phase, `header Live ${json(live)}`)
-        // ... and while minimized the dock owns voice controls; text can still be sent.
+        // ... and the dock owns voice controls; text can still be sent.
         check(live.send === 1, phase, `one Send ${json(live)}`)
         check(!live.sendCovered, phase, "Send covered by the dock")
         check(live.composerLive === 0, phase, `composer Live ${json(live)}`)

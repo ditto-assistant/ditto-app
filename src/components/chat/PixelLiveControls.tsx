@@ -1,20 +1,19 @@
-import { Maximize2, Mic, MicOff, PhoneOff, RotateCcw } from "lucide-solid"
+import { Mic, MicOff, PhoneOff, RotateCcw } from "lucide-solid"
 import { createMemo, Show } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import {
   useLiveAgentLabel,
   useLiveCallElapsed,
   useLiveOrbStatus,
-  useReturnToLiveCall,
+  useLiveSessionNotice,
 } from "@/components/live/LiveModeDock"
+import { LiveCameraPreview, LiveCameraToggle } from "@/components/VideoPreview"
 import { useLiveMode } from "@/contexts/LiveModeContext"
 import { msg, useT } from "@/i18n"
 import "./PixelLiveControls.css"
 
 /**
- * A minimized live call's controls, a strip the chat composer grows upward
- * for Pixel to rise out of: a status line that reopens the full call when
- * tapped, then mute and end. The transcript and caption stay in the expanded view.
+ * The call controls above the composer, beside Pixel.
  *
  * This replaces the floating orb dock on chat surfaces. The orb floated
  * bottom-right over the composer, exactly where Pixel peeks above the rim, so
@@ -32,8 +31,14 @@ export function PixelLiveControls(props: {
   const state = () => live.state()
   const status = useLiveOrbStatus(state)
   const agent = useLiveAgentLabel()
+  const callLabel = () => {
+    const name = agent()
+    return name
+      ? t(msg("Live mode with {{agent}}"), { agent: name })
+      : t(msg("Live mode"))
+  }
   const elapsed = useLiveCallElapsed()
-  const returnToCall = useReturnToLiveCall()
+  const notice = useLiveSessionNotice()
   const lost = () => state() === "resume_unavailable"
   const level = createMemo(() => {
     if (live.isMuted() && state() !== "speaking") return 0
@@ -50,23 +55,23 @@ export function PixelLiveControls(props: {
       data-state={state()}
       data-muted={live.isMuted() ? "" : undefined}
       role="group"
-      aria-label={
-        agent()
-          ? t(msg("Live mode with {{agent}}"), { agent: agent() })
-          : t(msg("Live mode"))
-      }
+      aria-label={callLabel()}
       style={{
         "--pixel-live-tint": props.tint ?? "#5CE1E6",
         "--live-level": String(level()),
       }}
     >
-      {/* The status line is the way back into the full call, so the strip
-        needs only two buttons of its own. */}
-      <button
-        type="button"
-        class="pixel-live-status"
-        onClick={() => returnToCall()}
-      >
+      <div class="absolute inset-x-0 bottom-full">
+        <LiveCameraPreview />
+        <Show when={notice()}>
+          {(message) => (
+            <p class="pixel-live-notice" role="status" aria-live="polite">
+              {message()}
+            </p>
+          )}
+        </Show>
+      </div>
+      <div class="pixel-live-status">
         <span class="pixel-live-dot" aria-hidden="true" />
         <span
           class="pixel-live-state"
@@ -87,11 +92,8 @@ export function PixelLiveControls(props: {
             </>
           )}
         </Show>
-        {/* No aria-label: the name is the visible status and timer plus the
-          action, so a screen reader hears what is on screen. */}
-        <span class="sr-only"> {t(msg("Expand live mode"))}</span>
-        <Maximize2 class="pixel-live-expand-glyph" aria-hidden="true" />
-      </button>
+      </div>
+      <LiveCameraToggle class="pixel-live-button" />
       <Show
         when={!lost()}
         fallback={
