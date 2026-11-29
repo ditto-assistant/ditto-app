@@ -798,3 +798,79 @@ it("keeps a restored unsaved draft when revalidation lands", async () => {
       .extensions[0].text
   ).toBe("My unsaved draft")
 })
+
+it("ignores a revalidation that started before a save and lands after it", async () => {
+  const [stamp, setStamp] = createSignal(1)
+  mocks.stamp = stamp
+  mount()
+  const input = await screen.findByRole("textbox", { name: "Style" })
+  fireEvent.input(input, { target: { value: "Saved edit" } })
+  flush()
+  const saved = initial()
+  saved.revision = 2
+  saved.settings.extensions[0].text = "Saved edit"
+  mocks.save.mockResolvedValue({ ok: saved })
+  fireEvent.click(screen.getByRole("button", { name: "Save instructions" }))
+  flush()
+  await screen.findByText("Saved. Your next message uses these instructions.")
+  // The fetch begun before the save returns now: revision 1, old text.
+  const late = initial()
+  late.settings.extensions[0].text = "Keep it clear"
+  mocks.data = late
+  setStamp(2)
+  flush()
+  await Promise.resolve()
+  expect(screen.getByRole("textbox", { name: "Style" })).toHaveValue(
+    "Saved edit"
+  )
+  // A genuinely newer view, such as the worker's next run, still lands.
+  const worker = initial()
+  worker.revision = 3
+  worker.settings.extensions[0].text = "Saved edit"
+  mocks.data = {
+    ...worker,
+    learning: {
+      state: "scheduled",
+      nextCheckAt: "2026-11-30T21:46:54Z",
+      lastRun: {
+        at: "2026-11-29T21:46:54Z",
+        outcome: "abstained",
+        reason: "no_evidence",
+      },
+      sources: 0,
+    },
+  }
+  setStamp(3)
+  flush()
+  await waitFor(() =>
+    expect(screen.getByTestId("instruction-learning-status")).toHaveTextContent(
+      "Ditto found no direct preference"
+    )
+  )
+  // The next save sends the newest revision, so it does not conflict.
+  fireEvent.input(screen.getByRole("textbox", { name: "Style" }), {
+    target: { value: "Another edit" },
+  })
+  flush()
+  fireEvent.click(screen.getByRole("button", { name: "Save instructions" }))
+  flush()
+  await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(2))
+  expect(mocks.save.mock.calls[1][2]).toBe(3)
+})
+
+it("loads another scope even when its revision is lower than the current one", async () => {
+  const account = initial()
+  account.revision = 9
+  const agent = { ...initial(), scope: { userId: "u", agentId: "main" } }
+  agent.settings.extensions[0].text = "Agent instruction"
+  mocks.scopeData = (scope) => (scope === "main" ? agent : account)
+  mount()
+  await screen.findByRole("textbox", { name: "Style" })
+  press(await screen.findByRole("button", { name: "Apply to" }))
+  press(await screen.findByRole("menuitemradio", { name: "Main Agent" }))
+  await waitFor(() =>
+    expect(screen.getByRole("textbox", { name: "Style" })).toHaveValue(
+      "Agent instruction"
+    )
+  )
+})

@@ -140,6 +140,18 @@ export default function InstructionExtensionsSection() {
         data.scope.userId !== auth.user()?.uid
       )
         return
+      // Revisions only grow within one account and scope. A revalidation
+      // that started before a save can land after it; never let that older
+      // response replace the saved view (and its newer revision). Applies
+      // only to the scope already loaded: switching scope or account clears
+      // loadedScope first, so another scope's revision never blocks it.
+      const accepted = untrack(() => draft.view?.revision)
+      if (
+        key === loadedScope &&
+        accepted !== undefined &&
+        data.revision < accepted
+      )
+        return
       if (key !== loadedScope || !untrack(dirty)) {
         let restored: InstructionView | null = null
         if (key !== loadedScope) {
