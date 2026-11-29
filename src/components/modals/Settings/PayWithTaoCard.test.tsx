@@ -9,6 +9,7 @@ const api = vi.hoisted(() => ({
   refreshChainGamma: vi.fn(),
   unlinkChainGammaKey: vi.fn(),
   fetchChainGammaQuote: vi.fn(),
+  fetchChainGammaStakeQuote: vi.fn(),
   isNetworkFailure: (error: unknown) => error instanceof TypeError,
 }))
 vi.mock("@/api/chainGamma", () => api)
@@ -37,6 +38,8 @@ const { PayWithTaoCard } = await import("./PayWithTaoCard")
 const ALICE = "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY"
 const BOB = "5FHneW46xGXgs5mUiveU4sbTyGBzmstUspZC92UhjJM694ty"
 const SERVICE = "5FLSigC9HGRKVhB9FiEo4Y3koPsNmBmLJbpXg2mp1hXcS59Y"
+// //Dave stands in for a validator hotkey holding the user's $DITTO.
+const VALIDATOR = "5DAAnrj7VHTznn2AWBemMuyBwZWs6FNFjdyVXUeYum3PTXFy"
 
 function status(overrides: Partial<ChainGammaStatus> = {}): ChainGammaStatus {
   return {
@@ -89,6 +92,7 @@ function fakeDeps(
   options: {
     refreshed?: ChainGammaStatus
     backendQuote?: PaymentDeps["backendQuote"]
+    positions?: { hotkey: string; alphaUnits: bigint }[]
   } = {}
 ) {
   const chain = {
@@ -102,6 +106,18 @@ function fakeDeps(
       return { blockHash: "0x1" }
     }),
     spend: vi.fn(async () => ({ blockHash: "0x2" })),
+    quoteWithStake: vi.fn(async (alpha: bigint) => alpha),
+    stakePositions: vi.fn(
+      async (
+        _coldkey: string,
+        _exclude: readonly string[]
+      ): Promise<{ hotkey: string; alphaUnits: bigint }[]> =>
+        options.positions ?? []
+    ),
+    mintWithStake: vi.fn(async (_input: unknown, onSubmitted?: () => void) => {
+      onSubmitted?.()
+      return { blockHash: "0x3" }
+    }),
     disconnect: vi.fn(async () => undefined),
   }
   const deps: PaymentDeps = {
@@ -118,6 +134,11 @@ function fakeDeps(
           minGammaUnits: (rao * 2n * 95n) / 100n,
         }))
     ),
+    // $DITTO quotes at a quarter of its alpha amount, 95% minimum.
+    backendStakeQuote: vi.fn(async (alpha: bigint) => ({
+      gammaUnits: alpha / 4n,
+      minGammaUnits: ((alpha / 4n) * 95n) / 100n,
+    })),
   }
   return { chain, deps }
 }
@@ -212,6 +233,109 @@ describe("PayWithTaoCard", () => {
     expect(deps.refresh).toHaveBeenCalled()
     expect(notices.success).toHaveBeenCalled()
     expect(notices.notifyError).not.toHaveBeenCalled()
+  })
+
+  it("uses $DITTO staked on a validator: pick, Max, quote, pay", async () => {
+    api.fetchChainGammaStatus.mockResolvedValue(status())
+    const { chain, deps } = fakeDeps({
+      positions: [{ hotkey: VALIDATOR, alphaUnits: 8_000_000_000n }],
+    })
+    const connectWallets = vi.fn(async () => [
+      {
+        address: BOB,
+        name: "Bob",
+        source: "talisman",
+        cryptoType: "sr25519" as const,
+      },
+    ])
+    renderCard({ deps, connectWallets, desktop: false })
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Connect wallet" })
+    )
+    fireEvent.click(await screen.findByRole("radio", { name: "Use my $DITTO" }))
+    // Payment keys are excluded from the stake read (the local key here).
+    expect(chain.stakePositions).toHaveBeenCalledWith(
+      BOB,
+      expect.arrayContaining([ALICE])
+    )
+    expect(await screen.findByLabelText("Amount in $DITTO")).toBeInTheDocument()
+    fireEvent.click(await screen.findByRole("button", { name: "Max" }))
+    await waitFor(() =>
+      expect(screen.getByLabelText("Amount in $DITTO")).toHaveValue("8")
+    )
+    // 8 $DITTO quotes as $2.00 (a quarter).
+    expect(await screen.findByTestId("pay-with-tao-quote")).toHaveTextContent(
+      "$2.00"
+    )
+    expect(deps.backendStakeQuote).toHaveBeenCalledWith(8_000_000_000n)
+    expect(
+      screen.getByTestId("pay-with-tao-btcli-mint-stake")
+    ).toHaveTextContent(`--origin-hotkey '${VALIDATOR}' --amount-alpha 8`)
+    const pay = screen.getByRole("button", { name: "Pay" })
+    await waitFor(() => expect(pay).not.toBeDisabled())
+    fireEvent.click(pay)
+    expect(await screen.findByText("Credit added.")).toBeInTheDocument()
+    expect(chain.mintWithStake).toHaveBeenCalledWith(
+      expect.objectContaining({
+        coldkey: BOB,
+        hotkey: ALICE,
+        originHotkey: VALIDATOR,
+        amountAlpha: 8_000_000_000n,
+        minAmountOut: 1_900_000_000n,
+      }),
+      expect.any(Function)
+    )
+    expect(chain.mint).not.toHaveBeenCalled()
+    expect(chain.spend).toHaveBeenCalled()
+  })
+
+  it("refuses more $DITTO than the validator holds", async () => {
+    api.fetchChainGammaStatus.mockResolvedValue(status())
+    const { deps } = fakeDeps({
+      positions: [{ hotkey: VALIDATOR, alphaUnits: 1_000_000_000n }],
+    })
+    const connectWallets = vi.fn(async () => [
+      {
+        address: BOB,
+        name: "Bob",
+        source: "talisman",
+        cryptoType: "sr25519" as const,
+      },
+    ])
+    renderCard({ deps, connectWallets, desktop: false })
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Connect wallet" })
+    )
+    fireEvent.click(await screen.findByRole("radio", { name: "Use my $DITTO" }))
+    fireEvent.input(await screen.findByLabelText("Amount in $DITTO"), {
+      target: { value: "2" },
+    })
+    expect(
+      await screen.findByText("That's more than you have staked there.")
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Pay" })).toBeDisabled()
+    expect(deps.backendStakeQuote).not.toHaveBeenCalled()
+  })
+
+  it("offers no $DITTO choice when the coldkey has no SN118 stake", async () => {
+    api.fetchChainGammaStatus.mockResolvedValue(status())
+    const { chain, deps } = fakeDeps({ positions: [] })
+    const connectWallets = vi.fn(async () => [
+      {
+        address: BOB,
+        name: "Bob",
+        source: "talisman",
+        cryptoType: "sr25519" as const,
+      },
+    ])
+    renderCard({ deps, connectWallets, desktop: false })
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Connect wallet" })
+    )
+    await screen.findByRole("button", { name: "Pay" })
+    await waitFor(() => expect(chain.stakePositions).toHaveBeenCalled())
+    expect(screen.queryByRole("radio", { name: "Use my $DITTO" })).toBeNull()
+    expect(screen.getByLabelText("Amount in TAO")).toBeInTheDocument()
   })
 
   it("says when the chain refuses a mint of this amount", async () => {

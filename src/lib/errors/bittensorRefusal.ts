@@ -257,6 +257,26 @@ export function bittensorRefusal(
         t(msg("This payment key isn't in this browser")),
         t(msg("Finish from the browser or btcli wallet that made the payment."))
       )
+    case "chain_gamma_stake_too_low":
+      return verdict(
+        t(msg("Not that much $DITTO there")),
+        t(
+          msg(
+            "Nothing was used. That validator holds less of your $DITTO than this amount. Lower it or use Max."
+          )
+        ),
+        "fix_input"
+      )
+    case "chain_gamma_stake_origin_invalid":
+      return verdict(
+        t(msg("Pick where your $DITTO is staked")),
+        t(
+          msg(
+            "Nothing was used. Choose one of your validators, not a payment key."
+          )
+        ),
+        "fix_input"
+      )
     case "chain_gamma_nothing_pending":
       return verdict(
         t(msg("Nothing to finish")),

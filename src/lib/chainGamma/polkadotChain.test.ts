@@ -20,6 +20,10 @@ vi.mock("@polkadot/keyring", () => ({ Keyring: class {} }))
 
 const { connectChainGamma } = await import("./polkadotChain")
 
+// Public dev addresses: //Alice as the payment key, //Dave as a validator.
+const PAYMENT_KEY = "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY"
+const VALIDATOR = "5DAAnrj7VHTznn2AWBemMuyBwZWs6FNFjdyVXUeYum3PTXFy"
+
 const endpoint = {
   rpcUrl: "wss://entrypoint-finney.opentensor.ai:443",
   genesisHash: FINNEY_GENESIS,
@@ -107,6 +111,59 @@ describe("mint deadline", () => {
     approve({ id: 1, signature: "0x01" })
     await vi.advanceTimersByTimeAsync(0)
     expect(submitted).not.toHaveBeenCalled()
+  })
+})
+
+describe("stake calls", () => {
+  it("sends mint_gamma_with_stake with v497 argument order and reads stake", async () => {
+    const signAndSend = vi.fn(async () => () => undefined)
+    const mintGammaWithStake = vi.fn(() => ({ signAndSend }))
+    const getStakeInfoForColdkey = vi.fn(async () => ({
+      toJSON: () => [
+        { hotkey: VALIDATOR, coldkey: "5c", netuid: 118, stake: 7_000_000_000 },
+        { hotkey: VALIDATOR, coldkey: "5c", netuid: 3, stake: 1 },
+      ],
+    }))
+    fake.create.mockResolvedValue({
+      genesisHash: { toHex: () => FINNEY_GENESIS },
+      disconnect: fake.apiDisconnect,
+      tx: { subtensorModule: { mintGammaWithStake } },
+      registry: {},
+      call: { stakeInfoRuntimeApi: { getStakeInfoForColdkey } },
+    })
+    const chain = await connectChainGamma(endpoint)
+    await expect(chain.stakePositions("5coldkey", [])).resolves.toEqual([
+      { hotkey: VALIDATOR, alphaUnits: 7_000_000_000n },
+    ])
+    expect(getStakeInfoForColdkey).toHaveBeenCalledWith("5coldkey")
+    void chain.mintWithStake({
+      coldkey: "5coldkey",
+      signer: { signPayload: vi.fn() },
+      hotkey: PAYMENT_KEY,
+      originHotkey: VALIDATOR,
+      amountAlpha: 7_000_000_000n,
+      minAmountOut: 6_000_000n,
+    })
+    expect(mintGammaWithStake).toHaveBeenCalledWith(
+      VALIDATOR,
+      PAYMENT_KEY,
+      118,
+      7_000_000_000n,
+      6_000_000n,
+      null
+    )
+    // The payment key can never be the origin.
+    await expect(
+      chain.mintWithStake({
+        coldkey: "5coldkey",
+        signer: { signPayload: vi.fn() },
+        hotkey: PAYMENT_KEY,
+        originHotkey: PAYMENT_KEY,
+        amountAlpha: 1n,
+        minAmountOut: 1n,
+      })
+    ).rejects.toMatchObject({ code: "chain_gamma_stake_origin_invalid" })
+    expect(mintGammaWithStake).toHaveBeenCalledTimes(1)
   })
 })
 

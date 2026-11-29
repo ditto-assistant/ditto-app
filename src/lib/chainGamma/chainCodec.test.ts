@@ -3,7 +3,10 @@ import {
   assertGenesis,
   depositFromJSON,
   FINNEY_GENESIS,
+  mintGammaArgs,
+  mintGammaWithStakeArgs,
   quoteGammaFromJSON,
+  stakePositionsFromJSON,
   toBigInt,
   trustedRpcUrl,
 } from "./chainCodec"
@@ -81,5 +84,68 @@ describe("chain gamma codec", () => {
       spendable: 1n,
     })
     expect(depositFromJSON(null)).toBeNull()
+  })
+
+  // Public dev addresses: //Alice (payment key), //Dave and //Eve (validators).
+  const PAYMENT_KEY = "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY"
+  const PAYMENT_KEY_POLKADOT =
+    "15oF4uVJwmo4TdGW7VfQxNLavjCXviqxT9S1MgbjMNHr6Sp5"
+  const DAVE = "5DAAnrj7VHTznn2AWBemMuyBwZWs6FNFjdyVXUeYum3PTXFy"
+  const EVE = "5HGjWAeFDfFCWPsjFQdVV2Msvz2XtMktvgocEZcCj68kUMaw"
+
+  it("lists only SN118 positions with stake, never a payment key", () => {
+    const json = [
+      { hotkey: DAVE, coldkey: "5c", netuid: 118, stake: 2_000_000_000 },
+      { hotkey: EVE, coldkey: "5c", netuid: 118, stake: "0x2540be400" },
+      { hotkey: DAVE, coldkey: "5c", netuid: 1, stake: 9_000_000_000 },
+      { hotkey: EVE, coldkey: "5c", netuid: 118, stake: 0 },
+      // The payment key, under another SS58 prefix, is still excluded.
+      { hotkey: PAYMENT_KEY_POLKADOT, coldkey: "5c", netuid: 118, stake: 5 },
+      { coldkey: "5c", netuid: 118, stake: 7 },
+    ]
+    expect(stakePositionsFromJSON(json, 118, [PAYMENT_KEY])).toEqual([
+      { hotkey: EVE, alphaUnits: 10_000_000_000n },
+      { hotkey: DAVE, alphaUnits: 2_000_000_000n },
+    ])
+    expect(stakePositionsFromJSON(null, 118)).toEqual([])
+  })
+
+  it("builds mint_gamma (166) arguments in dispatch order", () => {
+    expect(
+      mintGammaArgs({
+        hotkey: PAYMENT_KEY,
+        netuid: 118,
+        amountRao: 5n,
+        minAmountOut: 4n,
+      })
+    ).toEqual([PAYMENT_KEY, 118, 5n, 4n, null])
+  })
+
+  it("builds mint_gamma_with_stake (167) arguments in v497 dispatch order", () => {
+    // origin_hotkey, destination_hotkey, netuid, alpha_amount,
+    // min_amount_out, daily_spend_cap (None).
+    expect(
+      mintGammaWithStakeArgs({
+        originHotkey: DAVE,
+        destinationHotkey: PAYMENT_KEY,
+        netuid: 118,
+        amountAlpha: 12_500_000_000n,
+        minAmountOut: 11_000_000n,
+      })
+    ).toEqual([DAVE, PAYMENT_KEY, 118, 12_500_000_000n, 11_000_000n, null])
+  })
+
+  it("refuses the payment key as the stake origin", () => {
+    expect(() =>
+      mintGammaWithStakeArgs({
+        originHotkey: PAYMENT_KEY_POLKADOT,
+        destinationHotkey: PAYMENT_KEY,
+        netuid: 118,
+        amountAlpha: 1n,
+        minAmountOut: 1n,
+      })
+    ).toThrowError(
+      expect.objectContaining({ code: "chain_gamma_stake_origin_invalid" })
+    )
   })
 })

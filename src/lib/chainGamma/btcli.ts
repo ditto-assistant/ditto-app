@@ -47,10 +47,29 @@ export function btcliSignHotkeyCommand(
 const BTCLI_TAO_PLACEHOLDER = "TAO_AMOUNT"
 const BTCLI_SPENDABLE_PLACEHOLDER = "SPENDABLE_GAMMA"
 const BTCLI_NEW_KEY_PLACEHOLDER = "NEW_KEY_ADDRESS"
+const BTCLI_VALIDATOR_PLACEHOLDER = "VALIDATOR_HOTKEY"
+const BTCLI_ALPHA_PLACEHOLDER = "ALPHA_AMOUNT"
 
 /** `amountTao` is the decimal the person typed, already validated. */
 export function btcliMintCommand(amountTao: string | null): string {
   return `btcli gamma mint --netuid ${SN118_NETUID} --hotkey ${BTCLI_PAYMENT_HOTKEY} --amount-tao ${amountTao ?? BTCLI_TAO_PLACEHOLDER}`
+}
+
+/**
+ * Burns SN118 stake held on a validator into gamma at `ditto_pay`
+ * (`btcli gamma mint-with-stake`, the MintGammaWithStake intent at v497:
+ * `--hotkey` is the deposit, `--origin-hotkey` the validator the stake is
+ * on, `--amount-alpha` the alpha burned). Signed by the coldkey.
+ */
+export function btcliMintWithStakeCommand(
+  originHotkey: string | null,
+  amountAlpha: string | null,
+  shell: BtcliShell = btcliShell()
+): string {
+  const origin = originHotkey
+    ? quote(originHotkey, shell)
+    : BTCLI_VALIDATOR_PLACEHOLDER
+  return `btcli gamma mint-with-stake --netuid ${SN118_NETUID} --hotkey ${BTCLI_PAYMENT_HOTKEY} --origin-hotkey ${origin} --amount-alpha ${amountAlpha ?? BTCLI_ALPHA_PLACEHOLDER}`
 }
 
 export function btcliShowCommand(): string {

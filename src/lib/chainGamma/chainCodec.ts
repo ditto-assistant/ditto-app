@@ -1,3 +1,5 @@
+import { sameWalletKey } from "@/lib/bittensorWallet"
+
 /**
  * Pure checks and decoders for the Pay with TAO chain adapter. Kept apart
  * from `polkadotChain.ts` so they are testable without loading `@polkadot/api`.
@@ -33,6 +35,8 @@ export class ChainGammaError extends Error {
       | "chain_gamma_deposit_unreadable"
       | "chain_gamma_wallet_timeout"
       | "chain_gamma_tx_pending"
+      | "chain_gamma_stake_origin_invalid"
+      | "chain_gamma_stake_too_low"
       | "chain_gamma_unavailable",
     readonly detail?: string
   ) {
@@ -128,4 +132,83 @@ export function depositFromJSON(json: unknown): DepositOnChain | null {
   const spendable = toBigInt(pick(json, "spendable"))
   if (balance === null || spendable === null) return null
   return { balance, spendable: spendable > balance ? balance : spendable }
+}
+
+/** One SN118 stake position of a coldkey: alpha staked on a validator. */
+export type StakePosition = {
+  /** The validator hotkey the stake is on: mint_gamma_with_stake's origin. */
+  hotkey: string
+  /** Alpha staked, 1e9 units per alpha. */
+  alphaUnits: bigint
+}
+
+/**
+ * The coldkey's positions on `netuid` from
+ * `StakeInfoRuntimeApi.get_stake_info_for_coldkey` as codec JSON (an array of
+ * `{ hotkey, coldkey, netuid, stake, ... }`), largest first. Leaves out empty
+ * positions and any hotkey in `excludeHotkeys` (payment keys: a deposit
+ * hotkey is never a stake origin).
+ */
+export function stakePositionsFromJSON(
+  json: unknown,
+  netuid: number,
+  excludeHotkeys: readonly string[] = []
+): StakePosition[] {
+  if (!Array.isArray(json)) return []
+  const byHotkey = new Map<string, bigint>()
+  for (const entry of json) {
+    const hotkey = pick(entry, "hotkey")
+    const entryNetuid = toBigInt(pick(entry, "netuid"))
+    const stake = toBigInt(pick(entry, "stake"))
+    if (typeof hotkey !== "string" || !hotkey) continue
+    if (entryNetuid !== BigInt(netuid) || stake === null || stake <= 0n)
+      continue
+    if (excludeHotkeys.some((excluded) => sameWalletKey(excluded, hotkey)))
+      continue
+    byHotkey.set(hotkey, (byHotkey.get(hotkey) ?? 0n) + stake)
+  }
+  return [...byHotkey]
+    .map(([hotkey, alphaUnits]) => ({ hotkey, alphaUnits }))
+    .sort((a, b) =>
+      a.alphaUnits === b.alphaUnits ? 0 : a.alphaUnits > b.alphaUnits ? -1 : 1
+    )
+}
+
+/** `SubtensorModule.mint_gamma` (call 166) arguments, in dispatch order. */
+export function mintGammaArgs(input: {
+  hotkey: string
+  netuid: number
+  amountRao: bigint
+  minAmountOut: bigint
+}): [string, number, bigint, bigint, null] {
+  return [input.hotkey, input.netuid, input.amountRao, input.minAmountOut, null]
+}
+
+/**
+ * `SubtensorModule.mint_gamma_with_stake` (call 167) arguments, in dispatch
+ * order at subtensor v497: origin_hotkey, destination_hotkey, netuid,
+ * alpha_amount, min_amount_out, daily_spend_cap (None). Refuses an origin
+ * that is the destination payment key.
+ */
+export function mintGammaWithStakeArgs(input: {
+  originHotkey: string
+  destinationHotkey: string
+  netuid: number
+  amountAlpha: bigint
+  minAmountOut: bigint
+}): [string, string, number, bigint, bigint, null] {
+  if (
+    !input.originHotkey ||
+    sameWalletKey(input.originHotkey, input.destinationHotkey)
+  ) {
+    throw new ChainGammaError("chain_gamma_stake_origin_invalid")
+  }
+  return [
+    input.originHotkey,
+    input.destinationHotkey,
+    input.netuid,
+    input.amountAlpha,
+    input.minAmountOut,
+    null,
+  ]
 }

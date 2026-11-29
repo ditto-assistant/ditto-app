@@ -85,10 +85,13 @@ export async function refreshChainGamma(): Promise<ChainGammaStatus | null> {
 }
 
 const ChainGammaQuoteSchema = z.object({
-  amountRao: UnitsString,
+  /** Set for a TAO quote; omitted for a stake quote. */
+  amountRao: UnitsString.optional(),
+  /** Set for a stake (alpha) quote; omitted for a TAO quote. */
+  amountAlpha: UnitsString.optional(),
   gammaUnits: UnitsString,
   gamma: GammaString,
-  /** 95% of gammaUnits: mint_gamma's min_amount_out, passed as is. */
+  /** 95% of gammaUnits: the mint's min_amount_out, passed as is. */
   minGammaUnits: UnitsString,
   alphaBurned: UnitsString,
   taoValueRao: UnitsString,
@@ -98,20 +101,16 @@ const ChainGammaQuoteSchema = z.object({
 
 export type ChainGammaQuote = { gammaUnits: bigint; minGammaUnits: bigint }
 
-/**
- * What a mint of `amountRao` would credit now, quoted by the backend at the
- * finalized head (`GammaRuntimeApi.sim_mint_gamma`). Throws the backend's
- * error: 409 `chain_gamma_mint_unavailable` when the chain refuses the mint,
- * 503 `chain_gamma_chain_unavailable` when the backend cannot reach it.
- */
-export async function fetchChainGammaQuote(
-  amountRao: bigint
+async function fetchQuote(
+  param: "amountRao" | "amountAlpha",
+  amount: bigint
 ): Promise<ChainGammaQuote> {
   const body = await fetchDittoAPIOrThrow(
-    () => `${BASE}/quote?amountRao=${amountRao.toString()}`,
+    () => `${BASE}/quote?${param}=${amount.toString()}`,
     ChainGammaQuoteSchema
   )
-  if (body.amountRao !== amountRao.toString()) {
+  // The answer must be for this amount, of this kind.
+  if (body[param] !== amount.toString()) {
     throw Object.assign(new Error("quote for another amount"), {
       code: "chain_gamma_quote_failed",
     })
@@ -120,6 +119,29 @@ export async function fetchChainGammaQuote(
     gammaUnits: BigInt(body.gammaUnits),
     minGammaUnits: BigInt(body.minGammaUnits),
   }
+}
+
+/**
+ * What a mint of `amountRao` would credit now, quoted by the backend at the
+ * finalized head (`GammaRuntimeApi.sim_mint_gamma`). Throws the backend's
+ * error: 409 `chain_gamma_mint_unavailable` when the chain refuses the mint,
+ * 503 `chain_gamma_chain_unavailable` when the backend cannot reach it.
+ */
+export function fetchChainGammaQuote(
+  amountRao: bigint
+): Promise<ChainGammaQuote> {
+  return fetchQuote("amountRao", amountRao)
+}
+
+/**
+ * What burning `amountAlpha` (1e9 units per alpha) of SN118 stake would
+ * credit now (`mint_gamma_with_stake`). The backend reads no stake: the app
+ * checks the position itself before asking.
+ */
+export function fetchChainGammaStakeQuote(
+  amountAlpha: bigint
+): Promise<ChainGammaQuote> {
+  return fetchQuote("amountAlpha", amountAlpha)
 }
 
 /**

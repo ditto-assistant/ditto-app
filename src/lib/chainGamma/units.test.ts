@@ -65,6 +65,13 @@ describe("chain gamma units", () => {
     expect(minAmountOut(0n)).toBe(0n)
   })
 
+  it("counts $DITTO (SN118 alpha) in the same 1e9 units", () => {
+    expect(parseCoinUnits("12.5")).toBe(12_500_000_000n)
+    // Max writes the exact position back into the field.
+    const held = 123_456_789_012n
+    expect(parseCoinUnits(formatCoinUnits(held))).toBe(held)
+  })
+
   it("allows a spend of at least 0.1 gamma or the whole balance", () => {
     expect(spendAllowed(100_000_000n, 500_000_000n)).toBe(true)
     expect(spendAllowed(99_999_999n, 500_000_000n)).toBe(false)

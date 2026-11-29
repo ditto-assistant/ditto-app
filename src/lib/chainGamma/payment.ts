@@ -29,6 +29,7 @@ import {
   type ChainGammaQuote,
   type ChainGammaStatus,
   fetchChainGammaQuote,
+  fetchChainGammaStakeQuote,
   isNetworkFailure,
   refreshChainGamma,
 } from "@/api/chainGamma"
@@ -42,6 +43,7 @@ import {
   ChainGammaError,
   type DepositOnChain,
   SN118_NETUID,
+  type StakePosition,
   trustedRpcUrl,
 } from "./chainCodec"
 import {
@@ -79,6 +81,30 @@ export interface ChainGammaChain {
     },
     onSubmitted?: TxProgress
   ): Promise<{ blockHash: string }>
+  /** Like `quote`, for burning `amountAlpha` of SN118 stake. Fallback only. */
+  quoteWithStake(amountAlpha: bigint): Promise<bigint>
+  /**
+   * The coldkey's SN118 stake positions, largest first, leaving out
+   * `excludeHotkeys` (payment keys are never a stake origin).
+   */
+  stakePositions(
+    coldkey: string,
+    excludeHotkeys: readonly string[]
+  ): Promise<StakePosition[]>
+  /** `mint_gamma_with_stake`, signed by the wallet's coldkey. */
+  mintWithStake(
+    input: {
+      coldkey: string
+      signer: WalletTransactionSigner
+      /** The payment key whose deposit is credited (destination). */
+      hotkey: string
+      /** The validator hotkey the burned stake is on. */
+      originHotkey: string
+      amountAlpha: bigint
+      minAmountOut: bigint
+    },
+    onSubmitted?: TxProgress
+  ): Promise<{ blockHash: string }>
   spend(
     input: { key: LocalPaymentKey; service: string; units: bigint },
     onSubmitted?: TxProgress
@@ -111,6 +137,8 @@ export type PaymentDeps = {
   refresh(): Promise<ChainGammaStatus | null>
   /** The backend's quote; 409/503 are answers, not network failures. */
   backendQuote(amountRao: bigint): Promise<ChainGammaQuote>
+  /** The backend's quote for burning stake (`?amountAlpha=`). */
+  backendStakeQuote(amountAlpha: bigint): Promise<ChainGammaQuote>
 }
 
 export type PaymentResult = {
@@ -189,7 +217,13 @@ export const defaultPaymentDeps: PaymentDeps = {
   transactionSigner: walletTransactionSigner,
   refresh: refreshChainGamma,
   backendQuote: fetchChainGammaQuote,
+  backendStakeQuote: fetchChainGammaStakeQuote,
 }
+
+/** What a mint is paid with: TAO, or SN118 alpha already staked. */
+export type MintSource =
+  | { kind: "tao"; amountRao: bigint }
+  | { kind: "stake"; amountAlpha: bigint }
 
 /**
  * The quote a mint uses: the backend's, with its minGammaUnits as
@@ -198,16 +232,23 @@ export const defaultPaymentDeps: PaymentDeps = {
  * unavailable) is shown as it is.
  */
 async function quoteMint(
-  deps: Pick<PaymentDeps, "backendQuote">,
-  amountRao: bigint,
+  deps: Pick<PaymentDeps, "backendQuote" | "backendStakeQuote">,
+  source: MintSource,
   chainFor: () => Promise<ChainGammaChain>
 ): Promise<ChainGammaQuote> {
   let quote: ChainGammaQuote
   try {
-    quote = await deps.backendQuote(amountRao)
+    quote =
+      source.kind === "tao"
+        ? await deps.backendQuote(source.amountRao)
+        : await deps.backendStakeQuote(source.amountAlpha)
   } catch (error) {
     if (!isNetworkFailure(error)) throw error
-    const gammaUnits = await (await chainFor()).quote(amountRao)
+    const chain = await chainFor()
+    const gammaUnits =
+      source.kind === "tao"
+        ? await chain.quote(source.amountRao)
+        : await chain.quoteWithStake(source.amountAlpha)
     quote = { gammaUnits, minGammaUnits: minAmountOut(gammaUnits) }
   }
   if (
@@ -321,7 +362,11 @@ export async function payWithTao(
   const chainFor = async () => (chain ??= await deps.connect(endpoint))
   try {
     // Quote first: a refused mint should not link a key or open a wallet.
-    const quote = await quoteMint(deps, input.amountRao, chainFor)
+    const quote = await quoteMint(
+      deps,
+      { kind: "tao", amountRao: input.amountRao },
+      chainFor
+    )
     const key = await deps.loadOrCreateKey(input.uid)
     if (!linkedKeyFor(status, key)) {
       onPhase("linking")
@@ -336,6 +381,105 @@ export async function payWithTao(
         signer,
         hotkey: key.address,
         amountRao: input.amountRao,
+        minAmountOut: quote.minGammaUnits,
+      },
+      () => onPhase("minting")
+    )
+    onPhase("minted")
+    const units = await spendableNow(
+      deps,
+      connected,
+      key,
+      linkedKeyFor(status, key),
+      { afterMint: true }
+    )
+    return await spendAndCredit(deps, connected, status, key, units, onPhase)
+  } finally {
+    await (chain as ChainGammaChain | null)?.disconnect()
+  }
+}
+
+/**
+ * Hotkeys that are never a stake origin: this browser's payment key and
+ * every payment key linked to the account.
+ */
+export function paymentKeyHotkeys(
+  status: ChainGammaStatus,
+  local: Pick<LocalPaymentKey, "address"> | null
+): string[] {
+  return [
+    ...(local ? [local.address] : []),
+    ...status.keys.map((key) => key.address),
+  ]
+}
+
+/**
+ * Use $DITTO already held: burn SN118 stake on `originHotkey` into gamma at
+ * this browser's payment key (`mint_gamma_with_stake`, signed by the
+ * coldkey), then spend and credit exactly as a TAO payment does.
+ */
+export async function payWithStake(
+  input: {
+    uid: string
+    status: ChainGammaStatus
+    account: WalletAccount
+    originHotkey: string
+    amountAlpha: bigint
+  },
+  onPhase: (phase: PaymentPhase) => void,
+  deps: PaymentDeps = defaultPaymentDeps
+): Promise<PaymentResult> {
+  const { status } = input
+  if (paymentBlock(status)) {
+    throw new ChainGammaError("chain_gamma_unavailable")
+  }
+  if (input.amountAlpha <= 0n) {
+    throw new ChainGammaError("chain_gamma_quote_failed", "amount")
+  }
+  // A payment key is never the origin, before anything else happens.
+  if (
+    status.keys.some((key) => sameWalletKey(key.address, input.originHotkey))
+  ) {
+    throw new ChainGammaError("chain_gamma_stake_origin_invalid")
+  }
+  const endpoint = endpointOf(status)
+  let chain: ChainGammaChain | null = null
+  const chainFor = async () => (chain ??= await deps.connect(endpoint))
+  try {
+    const quote = await quoteMint(
+      deps,
+      { kind: "stake", amountAlpha: input.amountAlpha },
+      chainFor
+    )
+    const key = await deps.loadOrCreateKey(input.uid)
+    if (sameWalletKey(key.address, input.originHotkey)) {
+      throw new ChainGammaError("chain_gamma_stake_origin_invalid")
+    }
+    const connected = await chainFor()
+    // The backend quote reads no stake: check the position now. The chain
+    // burns at most what is staked, which would then miss min_amount_out.
+    const position = (
+      await connected.stakePositions(
+        input.account.address,
+        paymentKeyHotkeys(status, key)
+      )
+    ).find((candidate) => sameWalletKey(candidate.hotkey, input.originHotkey))
+    if (!position || position.alphaUnits < input.amountAlpha) {
+      throw new ChainGammaError("chain_gamma_stake_too_low")
+    }
+    if (!linkedKeyFor(status, key)) {
+      onPhase("linking")
+      await deps.linkKey(key)
+    }
+    const signer = await deps.transactionSigner(input.account)
+    onPhase("wallet")
+    await connected.mintWithStake(
+      {
+        coldkey: input.account.address,
+        signer,
+        hotkey: key.address,
+        originHotkey: position.hotkey,
+        amountAlpha: input.amountAlpha,
         minAmountOut: quote.minGammaUnits,
       },
       () => onPhase("minting")
@@ -389,7 +533,10 @@ export async function finishPendingDeposit(
  */
 export function createQuoter(
   endpoint: ChainEndpoint,
-  deps: Pick<PaymentDeps, "backendQuote" | "connect"> = defaultPaymentDeps
+  deps: Pick<
+    PaymentDeps,
+    "backendQuote" | "backendStakeQuote" | "connect"
+  > = defaultPaymentDeps
 ) {
   let chain: Promise<ChainGammaChain> | null = null
   const chainFor = () => {
@@ -402,8 +549,14 @@ export function createQuoter(
     return chain
   }
   return {
-    quote: (amountRao: bigint): Promise<ChainGammaQuote> =>
-      quoteMint(deps, amountRao, chainFor),
+    quote: (source: MintSource): Promise<ChainGammaQuote> =>
+      quoteMint(deps, source, chainFor),
+    /** The coldkey's SN118 positions, over the same lazy connection. */
+    stakePositions: async (
+      coldkey: string,
+      excludeHotkeys: readonly string[]
+    ): Promise<StakePosition[]> =>
+      (await chainFor()).stakePositions(coldkey, excludeHotkeys),
     async close(): Promise<void> {
       const pending = chain
       chain = null

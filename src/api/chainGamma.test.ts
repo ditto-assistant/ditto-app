@@ -14,6 +14,7 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
 const {
   ChainGammaStatusSchema,
   fetchChainGammaQuote,
+  fetchChainGammaStakeQuote,
   fetchChainGammaStatus,
   isNetworkFailure,
   refreshChainGamma,
@@ -159,6 +160,37 @@ describe("chain gamma API", () => {
     expect((url as (uid: string) => string)("u1")).toBe(
       "/api/v5/chain-gamma/quote?amountRao=1000000000"
     )
+  })
+
+  it("asks for a stake quote with amountAlpha and checks the echo", async () => {
+    const stakeQuote = {
+      amountAlpha: "10000000000",
+      gammaUnits: "4000000000",
+      gamma: "4",
+      minGammaUnits: "3800000000",
+      alphaBurned: "10000000000",
+      taoValueRao: "4000000000",
+      block: 7_000_001,
+      toleranceBps: 500,
+    }
+    mocks.fetchDittoAPIOrThrow.mockResolvedValue(stakeQuote)
+    await expect(fetchChainGammaStakeQuote(10_000_000_000n)).resolves.toEqual({
+      gammaUnits: 4_000_000_000n,
+      minGammaUnits: 3_800_000_000n,
+    })
+    const [url] = mocks.fetchDittoAPIOrThrow.mock.calls[0]!
+    expect((url as (uid: string) => string)("u1")).toBe(
+      "/api/v5/chain-gamma/quote?amountAlpha=10000000000"
+    )
+    // A TAO answer to a stake question is refused.
+    mocks.fetchDittoAPIOrThrow.mockResolvedValue({
+      ...stakeQuote,
+      amountAlpha: undefined,
+      amountRao: "10000000000",
+    })
+    await expect(
+      fetchChainGammaStakeQuote(10_000_000_000n)
+    ).rejects.toMatchObject({ code: "chain_gamma_quote_failed" })
   })
 
   it("refuses a quote for another amount", async () => {

@@ -38,6 +38,7 @@ import {
 import {
   BTCLI_PAYMENT_KEY_TYPE,
   btcliMintCommand,
+  btcliMintWithStakeCommand,
   btcliMoveCommand,
   btcliNewHotkeyCommand,
   btcliShowCommand,
@@ -52,8 +53,10 @@ import {
   linkedKeyFor,
   paymentBlock,
   type PaymentDeps,
+  paymentKeyHotkeys,
   type PaymentPhase,
   type PaymentResult,
+  payWithStake,
   payWithTao,
   pendingDeposit,
 } from "@/lib/chainGamma/payment"
@@ -63,6 +66,7 @@ import {
   parseCoinUnits,
   parseUnitsString,
 } from "@/lib/chainGamma/units"
+import type { StakePosition } from "@/lib/chainGamma/chainCodec"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { notifyError } from "@/lib/errors"
 import { invalidateBillingQueries } from "@/lib/invalidateBillingQueries"
@@ -175,12 +179,28 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
   const [removing, setRemoving] = createSignal<string | null>(null)
   const [lastResult, setLastResult] = createSignal<PaymentResult | null>(null)
 
+  // What the payment uses: TAO, or $DITTO (SN118 alpha) already staked.
+  // Both count 1e9 units per coin, so one amount field serves both.
+  const [mode, setMode] = createSignal<"tao" | "stake">("tao")
+  const [positions, setPositions] = createSignal<StakePosition[]>([])
+  const [origin, setOrigin] = createSignal("")
+  const position = () =>
+    positions().find((candidate) => candidate.hotkey === origin())
+
   // Amount and its live quote.
   const [amount, setAmount] = createSignal("")
-  const amountRao = createMemo(() => {
+  const amountUnits = createMemo(() => {
     const units = parseCoinUnits(amount())
     return units && units > 0n ? units : null
   })
+  /** A stake amount above what the chosen validator holds. */
+  const overStake = () => {
+    const units = amountUnits()
+    const held = position()?.alphaUnits
+    return mode() === "stake" && units !== null && held !== undefined
+      ? units > held
+      : false
+  }
   const [quote, setQuote] = createSignal<
     | { state: "idle" }
     | { state: "loading" }
@@ -199,6 +219,7 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
       quoter = createQuoter(endpoint, {
         connect: (e) => deps().connect(e),
         backendQuote: (rao) => deps().backendQuote(rao),
+        backendStakeQuote: (alpha) => deps().backendStakeQuote(alpha),
       })
       quoterEndpoint = key
     }
@@ -206,8 +227,12 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
   }
   onCleanup(() => void quoter?.close())
   createEffect(
-    () => ({ rao: amountRao(), open: !block() && !!status() }),
-    ({ rao, open }) => {
+    () => ({
+      rao: amountUnits(),
+      kind: mode(),
+      open: !block() && !!status() && !overStake(),
+    }),
+    ({ rao, kind, open }) => {
       if (!rao || !open) {
         setQuote({ state: "idle" })
         return
@@ -219,7 +244,11 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
         if (!current) return
         let pendingQuote: Promise<ChainGammaQuote>
         try {
-          pendingQuote = quoterFor(current).quote(rao)
+          pendingQuote = quoterFor(current).quote(
+            kind === "tao"
+              ? { kind: "tao", amountRao: rao }
+              : { kind: "stake", amountAlpha: rao }
+          )
         } catch {
           setQuote({ state: "error" })
           return
@@ -274,6 +303,50 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
     }
   }
 
+  // The chosen coldkey's SN118 stake, read once per account and status
+  // endpoint. "Use my $DITTO" appears only when there is some. Payment keys
+  // are left out: a deposit hotkey is never a stake origin.
+  createEffect(
+    () => ({
+      coldkey: account()?.address ?? "",
+      current: status(),
+      exclude: local()?.address ?? "",
+    }),
+    ({ coldkey, current, exclude }) => {
+      if (!coldkey || !current || block()) {
+        setPositions([])
+        return
+      }
+      let live = true
+      let reading: Promise<StakePosition[]>
+      try {
+        reading = quoterFor(current).stakePositions(
+          coldkey,
+          paymentKeyHotkeys(current, exclude ? { address: exclude } : null)
+        )
+      } catch {
+        setPositions([])
+        return
+      }
+      reading.then(
+        (found) => {
+          if (!live) return
+          setPositions(found)
+          if (!found.some((candidate) => candidate.hotkey === origin())) {
+            setOrigin(found[0]?.hotkey ?? "")
+          }
+          if (found.length === 0) setMode("tao")
+        },
+        () => {
+          if (live) setPositions([])
+        }
+      )
+      return () => {
+        live = false
+      }
+    }
+  )
+
   const finished = (result: PaymentResult) => {
     setLastResult(result)
     adoptStatus(result.status)
@@ -316,11 +389,29 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
 
   const pay = () => {
     const chosen = account()
-    const rao = amountRao()
-    if (!chosen || !rao) return
+    const units = amountUnits()
+    if (!chosen || !units) return
+    if (mode() === "stake") {
+      const from = position()
+      if (!from || units > from.alphaUnits) return
+      void run(t(msg("Couldn't use your $DITTO")), (owner, current) =>
+        payWithStake(
+          {
+            uid: owner,
+            status: current,
+            account: chosen,
+            originHotkey: from.hotkey,
+            amountAlpha: units,
+          },
+          setPhase,
+          deps()
+        )
+      )
+      return
+    }
     void run(t(msg("Couldn't pay with TAO")), (owner, current) =>
       payWithTao(
-        { uid: owner, status: current, account: chosen, amountRao: rao },
+        { uid: owner, status: current, account: chosen, amountRao: units },
         setPhase,
         deps()
       )
@@ -472,10 +563,84 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
 
                 <Show when={!desktop}>
                   <fieldset class="space-y-3" disabled={!!block() || busy()}>
+                    <Show when={positions().length > 0}>
+                      <div
+                        role="radiogroup"
+                        aria-label={t(msg("Pay with"))}
+                        class="flex flex-wrap gap-2"
+                      >
+                        <Button
+                          type="button"
+                          role="radio"
+                          aria-checked={mode() === "tao" ? "true" : "false"}
+                          variant={mode() === "tao" ? "default" : "outline"}
+                          size="sm"
+                          class="min-h-11"
+                          onClick={() => setMode("tao")}
+                        >
+                          <T>Buy with TAO</T>
+                        </Button>
+                        <Button
+                          type="button"
+                          role="radio"
+                          aria-checked={mode() === "stake" ? "true" : "false"}
+                          variant={mode() === "stake" ? "default" : "outline"}
+                          size="sm"
+                          class="min-h-11"
+                          onClick={() => setMode("stake")}
+                        >
+                          <T>Use my $DITTO</T>
+                        </Button>
+                      </div>
+                    </Show>
+                    <Show when={mode() === "stake" && positions().length > 0}>
+                      <div class="space-y-1">
+                        <Label for="pay-with-tao-origin">
+                          <T>Staked with</T>
+                        </Label>
+                        <select
+                          id="pay-with-tao-origin"
+                          class="border-input h-11 w-full rounded-md border bg-transparent px-3 text-sm"
+                          value={origin()}
+                          onChange={(e) => setOrigin(e.currentTarget.value)}
+                        >
+                          <For each={positions()}>
+                            {(option) => (
+                              <option value={option.hotkey}>
+                                {shortAddress(option.hotkey)} ·{" "}
+                                {formatCoinUnits(option.alphaUnits)} $DITTO
+                              </option>
+                            )}
+                          </For>
+                        </select>
+                      </div>
+                    </Show>
                     <div class="space-y-1">
-                      <Label for="pay-with-tao-amount">
-                        <T>Amount in TAO</T>
-                      </Label>
+                      <div class="flex items-center justify-between gap-2">
+                        <Label for="pay-with-tao-amount">
+                          <Show
+                            when={mode() === "stake"}
+                            fallback={<T>Amount in TAO</T>}
+                          >
+                            <T>Amount in $DITTO</T>
+                          </Show>
+                        </Label>
+                        <Show when={mode() === "stake" && position()}>
+                          {(from) => (
+                            <Button
+                              type="button"
+                              variant="link"
+                              size="sm"
+                              class="h-auto min-h-11 p-0"
+                              onClick={() =>
+                                setAmount(formatCoinUnits(from().alphaUnits))
+                              }
+                            >
+                              <T>Max</T>
+                            </Button>
+                          )}
+                        </Show>
+                      </div>
                       <Input
                         id="pay-with-tao-amount"
                         inputmode="decimal"
@@ -483,7 +648,7 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
                         placeholder="0.1"
                         value={amount()}
                         aria-invalid={
-                          amount().trim() !== "" && !amountRao()
+                          amount().trim() !== "" && !amountUnits()
                             ? "true"
                             : undefined
                         }
@@ -496,8 +661,13 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
                         aria-live="polite"
                       >
                         <Switch>
-                          <Match when={amount().trim() !== "" && !amountRao()}>
+                          <Match
+                            when={amount().trim() !== "" && !amountUnits()}
+                          >
                             <T>Enter an amount like 0.5.</T>
+                          </Match>
+                          <Match when={overStake()}>
+                            <T>That's more than you have staked there.</T>
                           </Match>
                           <Match when={quote().state === "loading"}>
                             <T>Getting a price…</T>
@@ -571,7 +741,12 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
                           <Button
                             type="button"
                             class="min-h-11"
-                            disabled={!account() || !amountRao()}
+                            disabled={
+                              !account() ||
+                              !amountUnits() ||
+                              overStake() ||
+                              (mode() === "stake" && !position())
+                            }
                             onClick={pay}
                           >
                             <Show when={busy()}>
@@ -689,7 +864,12 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
                   status={current()}
                   open={btcliOpen()}
                   onToggle={setBtcliOpen}
-                  amount={amountRao()}
+                  amount={mode() === "tao" ? amountUnits() : null}
+                  stake={
+                    mode() === "stake"
+                      ? { origin: origin() || null, amount: amountUnits() }
+                      : null
+                  }
                   desktop={desktop}
                   onLinked={() => adoptStatus(null)}
                 />
@@ -775,6 +955,8 @@ const BtcliSection: Component<{
   open: boolean
   onToggle: (open: boolean) => void
   amount: bigint | null
+  /** The stake source and alpha amount chosen above, in stake mode. */
+  stake: { origin: string | null; amount: bigint | null } | null
   desktop: boolean
   onLinked: () => void
 }> = (props) => {
@@ -954,6 +1136,16 @@ const BtcliSection: Component<{
             props.amount ? formatCoinUnits(props.amount) : null
           )}
           testId="pay-with-tao-btcli-mint"
+        />
+        <p class="text-sm">
+          <T>Or use $DITTO you have staked, from your coldkey:</T>
+        </p>
+        <CommandBlock
+          command={btcliMintWithStakeCommand(
+            props.stake?.origin ?? null,
+            props.stake?.amount ? formatCoinUnits(props.stake.amount) : null
+          )}
+          testId="pay-with-tao-btcli-mint-stake"
         />
         <Show
           when={props.status.serviceHotkey}

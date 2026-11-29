@@ -14,11 +14,13 @@ const {
   defaultPaymentDeps,
   finishPendingDeposit,
   paymentBlock,
+  payWithStake,
   payWithTao,
   pendingDeposit,
 } = await import("./payment")
 const { loadOrCreateLocalPaymentKey } = await import("./localKey")
 const {
+  btcliMintWithStakeCommand,
   btcliMoveCommand,
   btcliMintCommand,
   btcliSignHotkeyCommand,
@@ -33,6 +35,8 @@ type Chain = Awaited<ReturnType<Deps["connect"]>>
 const ALICE = "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY"
 const BOB = "5FHneW46xGXgs5mUiveU4sbTyGBzmstUspZC92UhjJM694ty"
 const SERVICE = "5FLSigC9HGRKVhB9FiEo4Y3koPsNmBmLJbpXg2mp1hXcS59Y"
+// //Dave: stands in for a validator hotkey holding the user's SN118 stake.
+const VALIDATOR = "5DAAnrj7VHTznn2AWBemMuyBwZWs6FNFjdyVXUeYum3PTXFy"
 
 function status(overrides: Partial<ChainGammaStatus> = {}): ChainGammaStatus {
   return {
@@ -107,6 +111,15 @@ function fakeChain(options: { depositAfterMint?: bigint } = {}) {
       onSubmitted?.()
       return { blockHash: "0xmint" }
     }),
+    quoteWithStake: vi.fn(async () => 3_000_000_000n),
+    stakePositions: vi.fn(async () => [
+      { hotkey: VALIDATOR, alphaUnits: 50_000_000_000n },
+    ]),
+    mintWithStake: vi.fn(async (_input, onSubmitted) => {
+      calls.push("mintWithStake")
+      onSubmitted?.()
+      return { blockHash: "0xstake" }
+    }),
     spend: vi.fn(async () => {
       calls.push("spend")
       return { blockHash: "0xspend" }
@@ -131,6 +144,10 @@ function deps(chain: Chain, overrides: Partial<Deps> = {}): Deps {
     backendQuote: vi.fn(async () => ({
       gammaUnits: 2_000_000_000n,
       minGammaUnits: 1_900_000_000n,
+    })),
+    backendStakeQuote: vi.fn(async () => ({
+      gammaUnits: 4_000_000_000n,
+      minGammaUnits: 3_800_000_000n,
     })),
     ...overrides,
   }
@@ -516,6 +533,125 @@ describe("after a mint, when the deposit can't be read", () => {
   })
 })
 
+describe("payWithStake (use my $DITTO)", () => {
+  const stakeInput = (
+    overrides: Partial<Parameters<typeof payWithStake>[0]> = {}
+  ) => ({
+    uid: "user-1",
+    status: status(),
+    account,
+    originHotkey: VALIDATOR,
+    amountAlpha: 10_000_000_000n,
+    ...overrides,
+  })
+
+  it("burns stake into the payment key's deposit, then spends and credits as for TAO", async () => {
+    const chain = fakeChain()
+    const d = deps(chain)
+    const phases: string[] = []
+    const result = await payWithStake(
+      stakeInput(),
+      (phase) => phases.push(phase),
+      d
+    )
+    expect(phases).toEqual([
+      "linking",
+      "wallet",
+      "minting",
+      "minted",
+      "spending",
+      "crediting",
+      "done",
+    ])
+    expect(d.backendStakeQuote).toHaveBeenCalledWith(10_000_000_000n)
+    expect(d.backendQuote).not.toHaveBeenCalled()
+    expect(chain.stakePositions).toHaveBeenCalledWith(
+      BOB,
+      expect.arrayContaining([ALICE])
+    )
+    expect(chain.mintWithStake).toHaveBeenCalledWith(
+      {
+        coldkey: BOB,
+        signer: expect.anything(),
+        hotkey: ALICE,
+        originHotkey: VALIDATOR,
+        amountAlpha: 10_000_000_000n,
+        minAmountOut: 3_800_000_000n,
+      },
+      expect.any(Function)
+    )
+    expect(chain.mint).not.toHaveBeenCalled()
+    expect(chain.calls).toEqual(["mintWithStake", "spend", "disconnect"])
+    expect(result.spentUnits).toBe(1_990_000_000n)
+  })
+
+  it("never burns from the payment key, linked or local", async () => {
+    const chain = fakeChain()
+    const linked = status({ keys: [linkedKey(SERVICE)] })
+    const d = deps(chain)
+    await expect(
+      payWithStake(
+        stakeInput({ status: linked, originHotkey: SERVICE }),
+        () => undefined,
+        d
+      )
+    ).rejects.toMatchObject({ code: "chain_gamma_stake_origin_invalid" })
+    expect(d.backendStakeQuote).not.toHaveBeenCalled()
+    // This browser's own key (ALICE) as the origin.
+    await expect(
+      payWithStake(stakeInput({ originHotkey: ALICE }), () => undefined, d)
+    ).rejects.toMatchObject({ code: "chain_gamma_stake_origin_invalid" })
+    expect(chain.mintWithStake).not.toHaveBeenCalled()
+    expect(d.transactionSigner).not.toHaveBeenCalled()
+  })
+
+  it("refuses more than the position holds, before any signature", async () => {
+    const chain = fakeChain()
+    const d = deps(chain)
+    await expect(
+      payWithStake(
+        stakeInput({ amountAlpha: 50_000_000_001n }),
+        () => undefined,
+        d
+      )
+    ).rejects.toMatchObject({ code: "chain_gamma_stake_too_low" })
+    chain.stakePositions = vi.fn(async () => [])
+    await expect(
+      payWithStake(stakeInput(), () => undefined, d)
+    ).rejects.toMatchObject({ code: "chain_gamma_stake_too_low" })
+    expect(chain.mintWithStake).not.toHaveBeenCalled()
+    expect(d.linkKey).not.toHaveBeenCalled()
+  })
+
+  it("falls back to the chain's stake quote only on a network failure", async () => {
+    const chain = fakeChain()
+    const d = deps(chain, {
+      backendStakeQuote: vi.fn(async () => {
+        throw new TypeError("Failed to fetch")
+      }),
+    })
+    await payWithStake(stakeInput(), () => undefined, d)
+    expect(chain.quoteWithStake).toHaveBeenCalledWith(10_000_000_000n)
+    expect(chain.mintWithStake).toHaveBeenCalledWith(
+      expect.objectContaining({ minAmountOut: 2_850_000_000n }),
+      expect.any(Function)
+    )
+  })
+
+  it("is refused like a TAO payment while the service is unpublished", async () => {
+    const chain = fakeChain()
+    const d = deps(chain)
+    await expect(
+      payWithStake(
+        stakeInput({ status: status({ servicePublished: false }) }),
+        () => undefined,
+        d
+      )
+    ).rejects.toMatchObject({ code: "chain_gamma_unavailable" })
+    expect(d.connect).not.toHaveBeenCalled()
+  })
+})
+
 describe("btcli commands (subtensor v497 CLI)", () => {
   it("writes the exact commands", () => {
     expect(btcliNewHotkeyCommand()).toBe("btcli wallet new-hotkey -H ditto_pay")
@@ -540,6 +676,15 @@ describe("btcli commands (subtensor v497 CLI)", () => {
     )
     expect(btcliMoveCommand(ALICE, BOB, "posix")).toBe(
       `btcli gamma move --netuid 118 --origin-hotkey '${ALICE}' --destination-hotkey '${BOB}' --amount-gamma all`
+    )
+  })
+
+  it("writes the mint-with-stake command (v497 MintGammaWithStake flags)", () => {
+    expect(btcliMintWithStakeCommand(null, null)).toBe(
+      "btcli gamma mint-with-stake --netuid 118 --hotkey ditto_pay --origin-hotkey VALIDATOR_HOTKEY --amount-alpha ALPHA_AMOUNT"
+    )
+    expect(btcliMintWithStakeCommand(VALIDATOR, "12.5", "posix")).toBe(
+      `btcli gamma mint-with-stake --netuid 118 --hotkey ditto_pay --origin-hotkey '${VALIDATOR}' --amount-alpha 12.5`
     )
   })
 
