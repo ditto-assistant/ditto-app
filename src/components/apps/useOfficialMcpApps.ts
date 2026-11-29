@@ -27,6 +27,7 @@ import { watchOAuthCompletion } from "@/lib/oauthCompletionWatch"
 import {
   openSignInPopup,
   requireSafeAuthorizationURL,
+  severOpener,
   UnsafeAuthorizationURLError,
 } from "@/lib/oauthNavigation"
 import { queryData } from "@/lib/queryData"
@@ -230,6 +231,8 @@ export function useOfficialMcpApps(options: {
       request.popup === undefined
         ? (openSignInPopup() ?? undefined)
         : (request.popup ?? undefined)
+    // A caller's window may have been opened without this.
+    severOpener(popup)
     setBusy(app.id, "connecting")
     const wasConnected = officialMcpAppStatus(existing) === "connected"
     try {

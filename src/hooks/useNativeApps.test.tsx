@@ -750,17 +750,20 @@ describe("native app OAuth completion", () => {
     flush()
     expect(window.open).toHaveBeenNthCalledWith(
       1,
-      "",
+      "about:blank",
       "_blank",
       "popup,width=560,height=760"
     )
     flush()
     expect(window.open).toHaveBeenNthCalledWith(
       2,
-      "",
+      "about:blank",
       "_blank",
       "popup,width=560,height=760"
     )
+    // The provider's sign-in page cannot redirect Ditto (DITTO-3203).
+    expect((popup as { opener?: unknown }).opener).toBeNull()
+    expect((other as { opener?: unknown }).opener).toBeNull()
     firstConnected = true
     await vi.advanceTimersByTimeAsync(2500)
     flush()

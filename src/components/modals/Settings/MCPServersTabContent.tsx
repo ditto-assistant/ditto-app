@@ -52,6 +52,7 @@ import { watchOAuthCompletion } from "@/lib/oauthCompletionWatch"
 import {
   openSignInPopup,
   requireSafeAuthorizationURL,
+  severOpener,
   UnsafeAuthorizationURLError,
 } from "@/lib/oauthNavigation"
 import { clearMCPReconnect, pendingReconnect } from "@/lib/mcpReconnect"
@@ -891,6 +892,8 @@ const MCPServersTabContent: Component = () => {
   ) => {
     const popup =
       existingPopup === undefined ? openSignInPopup() : existingPopup
+    // A handed-in window may have been opened without this.
+    severOpener(popup)
     if (popup) oauthPopups.set(popup, serverId)
     try {
       track("mcp_servers", { action: "oauth_start" })
@@ -969,10 +972,7 @@ const MCPServersTabContent: Component = () => {
   const handleCreateServer = async (request: CreateMCPServerRequest) => {
     const isOAuth = request.config.auth_type === "oauth"
     // Open the popup inside the submit gesture so it isn't blocked.
-    const popup = isOAuth
-      ? (window.open("about:blank", "_blank", "width=600,height=720") ??
-        undefined)
-      : undefined
+    const popup = isOAuth ? (openSignInPopup() ?? undefined) : undefined
     try {
       track("mcp_servers", { action: "create" })
       const created = await createServerMutation.mutate(request)

@@ -14,7 +14,11 @@ import { getErrorMessage, hasErrorStatus } from "@/types/errors"
 import { notifyError } from "@/lib/errors"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import { closeConnectionWindow } from "@/lib/connectionWindow"
-import { requireSafeAuthorizationURL } from "@/lib/oauthNavigation"
+import {
+  openSignInPopup,
+  requireSafeAuthorizationURL,
+  UnsafeAuthorizationURLError,
+} from "@/lib/oauthNavigation"
 
 export const NATIVE_APPS_QUERY_KEY = "native-apps"
 
@@ -300,7 +304,7 @@ export function useConnectNativeApp() {
     forget()
     clearTimeout(settle)
     settle = undefined
-    popup = window.open("", "_blank", "popup,width=560,height=760")
+    popup = openSignInPopup("popup,width=560,height=760")
     if (!popup) {
       toast.error(t(msg("Allow pop-ups to connect this app.")))
       return
@@ -349,7 +353,15 @@ export function useConnectNativeApp() {
       closePopup(candidate.popup)
       popup = null
       forget()
-      toast.error(getErrorMessage(error))
+      toast.error(
+        error instanceof UnsafeAuthorizationURLError
+          ? t(
+              msg(
+                "This server's sign-in page isn't a secure https address, so Ditto didn't open it."
+              )
+            )
+          : getErrorMessage(error)
+      )
     }
   }
   return { connect, busyApp, checkApp, isChecking, isConnecting }

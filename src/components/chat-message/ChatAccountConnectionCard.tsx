@@ -25,6 +25,7 @@ import { watchOAuthCompletion } from "@/lib/oauthCompletionWatch"
 import {
   openSignInPopup,
   requireSafeAuthorizationURL,
+  UnsafeAuthorizationURLError,
 } from "@/lib/oauthNavigation"
 import { queryData } from "@/lib/queryData"
 import { findStructuredOutputRecord } from "@/lib/structuredToolOutput"
@@ -433,11 +434,21 @@ function McpServerSignInButton(props: {
       }
     } catch (error) {
       popup?.close()
-      notifyError(error, t, {
-        operation: t(msg("Couldn't start the {{appName}} sign-in"), {
-          appName: props.appName,
-        }),
-      })
+      // An unsafe sign-in URL is an expected refusal, not a failure to report.
+      if (error instanceof UnsafeAuthorizationURLError)
+        toast.error(
+          t(
+            msg(
+              "This server's sign-in page isn't a secure https address, so Ditto didn't open it."
+            )
+          )
+        )
+      else
+        notifyError(error, t, {
+          operation: t(msg("Couldn't start the {{appName}} sign-in"), {
+            appName: props.appName,
+          }),
+        })
     } finally {
       setBusy(false)
     }
