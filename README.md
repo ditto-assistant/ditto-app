@@ -10,7 +10,7 @@ A branch preview uses `https://pr-N-app.heyditto.ai`, where N is the **ditto-app
 
 The PR title selects `[backend:branch]` and optionally `[console:branch]`, `[landing:branch]`, and `[backroom:branch]`. Console defaults to a resolved main commit. Landing and Backroom remain unlinked without explicit markers. Every requested service must already have a successful build for its resolved SHA before linking; the workflow reports those revisions and tests app-to-console login and reload in Chromium, landing signed-in links, Backroom membership restrictions, and the share account roster. Firebase preview channels can change, so the workflow records the deployment revision verified at link time.
 
-A frontend-only preview on the shared QA lane keeps its Firebase URL. Preview credentials are never valid on production. Rebuilding only the frontend against the same healthy backend SHA preserves the preview database and its QA setup.
+A frontend-only preview on the shared QA lane keeps its Firebase URL. The lane must report a trimmed tester database before a preview can use it. Preview credentials are never valid on production. Rebuilding only the frontend against the same healthy backend SHA preserves the preview database and its QA setup.
 
 ## What Ditto can do
 
