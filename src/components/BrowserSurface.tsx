@@ -571,6 +571,10 @@ export default function BrowserSurface() {
   const showTabStrip = () => !minimized() && !isDesktop() && tabs().length > 1
 
   const desktopHeaderLabel = () => {
+    // With several desktop tabs Chrome's own strip names the page, and a tab
+    // the user clicks there never reaches our selection, so any title we
+    // showed (open or minimized) could name the wrong one.
+    if (isDesktop() && tabs().length > 1) return ""
     const tab = tabs().find((candidate) => candidate.id === selectedTabID())
     const page = viewSession()?.page
     return tab?.title || tab?.url || page?.title || page?.url || ""
@@ -720,10 +724,7 @@ export default function BrowserSurface() {
                         Cloud egress
                       </span>
                     </Show>
-                    {/* With several tabs Chrome's own strip names the page,
-                        and a tab the user clicks there never reaches our
-                        selection, so a title here could name the wrong one. */}
-                    <Show when={tabs().length <= 1 && desktopHeaderLabel()}>
+                    <Show when={desktopHeaderLabel()}>
                       <span class="truncate text-xs text-muted-foreground">
                         {desktopHeaderLabel()}
                       </span>

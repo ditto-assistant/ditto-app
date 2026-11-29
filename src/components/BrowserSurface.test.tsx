@@ -790,6 +790,12 @@ describe("BrowserSurface computer desktop mode", () => {
       expect(screen.getByText("Live computer")).toBeInTheDocument()
       // The stream's Chrome window names the page; a second title could lag it.
       expect(screen.queryByText("Tab 1")).toBeNull()
+
+      // Collapsed, the window names no page either, only that it is live.
+      fireEvent.click(screen.getByRole("button", { name: "Minimize browser" }))
+      flush()
+      expect(screen.getByText("Live computer")).toBeInTheDocument()
+      expect(screen.queryByText(/Tab 1/)).toBeNull()
     } finally {
       vi.useRealTimers()
     }
