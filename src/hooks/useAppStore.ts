@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import { Accessor } from "solid-js"
+import { notifyError } from "@/lib/errors"
 import { toast } from "@/lib/toast"
 import {
   acceptAppInvite,
@@ -222,9 +223,10 @@ export function useUpdateSpacePrivacySettings(appId: Accessor<string>) {
       })
     },
     onError: (e: Error) =>
-      toast.error(
-        e.message || t(msg("Failed to update Space privacy settings"))
-      ),
+      notifyError(e, t, {
+        operation: t(msg("Couldn't update Space privacy settings")),
+        where: "Settings › Spaces › Thread privacy",
+      }),
   }))
 }
 

@@ -1,4 +1,11 @@
-import { LogOut, Megaphone, Moon, Sun, UserRound } from "lucide-solid"
+import {
+  LogOut,
+  Megaphone,
+  Moon,
+  ScreenShare,
+  Sun,
+  UserRound,
+} from "lucide-solid"
 import { useAppearance } from "@/components/appearance-provider"
 import { brandPaletteFor, type Theme } from "@/lib/appearance"
 import { keyboardShortcut, shortcutDisplayParts } from "@/lib/keyboardShortcuts"
@@ -44,6 +51,12 @@ import { destinationForSurface, shouldShowChatHistory } from "@/lib/shell"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useAuth } from "@/hooks/useAuth"
 import { useStartFeedbackReport } from "@/hooks/useStartFeedbackReport"
+import { computerLiveBridge } from "@/desktop/desktopComputerLive"
+import {
+  computerLiveAvailable,
+  desktopLiveActive,
+  toggleDesktopLive,
+} from "@/desktop/liveLauncherState"
 import { msg, T, useT } from "@/i18n"
 import { useStudioSettingsItems } from "./StudioSettingsLayout"
 import StudioSettingsNav from "./StudioSettingsNav"
@@ -97,6 +110,8 @@ export default function StudioSidebar(props: {
   const t = useT()
   const surfaces = useSurfaceCoordinator()
   const showChatHistory = () => shouldShowChatHistory(mainSurface())
+  const destination = () => destinationForSurface(mainSurface())
+  const codeActive = () => destination() === "code"
   const navigate = (action: () => void) => {
     action()
     props.onNavigate?.()
@@ -105,7 +120,10 @@ export default function StudioSidebar(props: {
   // The "Agents" heading (screen readers only) heads the list itself, not an
   // app's chats or a history drilled into from it.
   const onAgentsList = () =>
-    showChatHistory() && mainSurface() !== "temporary" && !sidebarDrill()
+    showChatHistory() &&
+    mainSurface() !== "temporary" &&
+    !codeActive() &&
+    !sidebarDrill()
   return (
     <div class="studio-sidebar is-mobile is-mobile-home">
       {/* Phones have no drawer: this is the home screen (option A inbox).
@@ -140,31 +158,63 @@ export default function StudioSidebar(props: {
           </Loading>
         </div>
       </header>
+      <Show
+        when={(showChatHistory() || codeActive()) && chrome.shows("navigation")}
+      >
+        <WorkspaceModeTabs
+          mode={codeActive() ? "code" : "chat"}
+          mobile
+          onSelectChat={() => navigate(() => surfaces.openPrimary("chats"))}
+          onSelectCode={() => navigate(() => surfaces.openPrimary("code"))}
+        />
+      </Show>
       <Show when={onAgentsList()}>
         <h1 class="sr-only">
           <T>Agents</T>
         </h1>
       </Show>
+      <Show when={codeActive()}>
+        <h1 class="sr-only">
+          <T>Code</T>
+        </h1>
+      </Show>
       <div class="studio-sidebar-scroll">
-        <Show when={!showChatHistory()}>
+        <Show when={!showChatHistory() && !codeActive()}>
           <BackToAgents onNavigate={props.onNavigate} />
         </Show>
-        <Loading
+        <Show
+          when={codeActive()}
           fallback={
-            <p class="studio-sidebar-status" role="status">
-              <T>Loading agents…</T>
-            </p>
+            <Loading
+              fallback={
+                <p class="studio-sidebar-status" role="status">
+                  <T>Loading agents…</T>
+                </p>
+              }
+            >
+              <Show
+                when={mainSurface() === "temporary"}
+                fallback={<BotSidebar mobile onNavigate={props.onNavigate} />}
+              >
+                <BackToAgents onNavigate={props.onNavigate} />
+                <TemporaryChatsSidebar onNavigate={props.onNavigate} />
+              </Show>
+            </Loading>
           }
         >
-          <Show
-            when={mainSurface() === "temporary"}
-            fallback={<BotSidebar mobile onNavigate={props.onNavigate} />}
+          <Errored
+            fallback={
+              <p class="studio-sidebar-status" role="alert">
+                <T>Couldn't load Code. Reload to try again.</T>
+              </p>
+            }
           >
-            <BackToAgents onNavigate={props.onNavigate} />
-            <TemporaryChatsSidebar onNavigate={props.onNavigate} />
-          </Show>
-        </Loading>
-        <Show when={chrome.shows("settings")}>
+            <Loading fallback={null}>
+              <CodeSidebarPanel onNavigate={props.onNavigate} hideHeading />
+            </Loading>
+          </Errored>
+        </Show>
+        <Show when={chrome.shows("settings") && !codeActive()}>
           <div class="mobile-home__connect">
             <ConnectAppsCard onNavigate={props.onNavigate} />
           </div>
@@ -281,6 +331,19 @@ function StudioDesktopSidebar(props: {
           </button>
           <Launcher onNavigate={props.onNavigate} />
         </header>
+        <Show
+          when={
+            (agentsActive() || codeActive()) &&
+            destination() !== "friends" &&
+            chrome.shows("navigation")
+          }
+        >
+          <WorkspaceModeTabs
+            mode={codeActive() ? "code" : "chat"}
+            onSelectChat={() => navigate(() => surfaces.openPrimary("chats"))}
+            onSelectCode={() => navigate(() => surfaces.openPrimary("code"))}
+          />
+        </Show>
         {/* Settings leaves for the chat (or page) it was opened from, and is
           named for it (ditto-app#2962). */}
         <Show when={settingsActive()}>
@@ -307,7 +370,7 @@ function StudioDesktopSidebar(props: {
         <Show when={settingsActive() && !props.collapsed}>
           <StudioSidebarSettings onNavigate={props.onNavigate} />
         </Show>
-        <Show when={!agentsActive() && !settingsActive()}>
+        <Show when={!agentsActive() && !settingsActive() && !codeActive()}>
           <BackToAgents onNavigate={props.onNavigate} />
         </Show>
         <Show when={codeActive()}>
@@ -426,6 +489,47 @@ function StudioDesktopSidebar(props: {
           )}
         />
       </Show>
+    </div>
+  )
+}
+
+function WorkspaceModeTabs(props: {
+  mode: "chat" | "code"
+  mobile?: boolean
+  onSelectChat: () => void
+  onSelectCode: () => void
+}) {
+  const t = useT()
+  return (
+    <div
+      class={["studio-mode-tabs", { "is-mobile": !!props.mobile }]}
+      role="group"
+      aria-label={t(msg("Workspace mode"))}
+    >
+      <button
+        type="button"
+        class="studio-mode-tab"
+        aria-pressed={props.mode === "chat" ? "true" : "false"}
+        data-mode="chat"
+        onClick={() => props.onSelectChat()}
+      >
+        <BrandIcon name="chats" size={16} aria-hidden="true" />
+        <span>
+          <T>Chat</T>
+        </span>
+      </button>
+      <button
+        type="button"
+        class="studio-mode-tab"
+        aria-pressed={props.mode === "code" ? "true" : "false"}
+        data-mode="code"
+        onClick={() => props.onSelectCode()}
+      >
+        <BrandIcon name="code-mode" size={16} aria-hidden="true" />
+        <span>
+          <T>Code</T>
+        </span>
+      </button>
     </div>
   )
 }
@@ -698,6 +802,23 @@ function StudioAccount(props: {
           <Megaphone size={16} aria-hidden="true" />
           <T>Send feedback</T>
         </DropdownMenuItem>
+        {/* Ditto Desktop with `desktop_live_mode`: Live that sees the screen
+            and can use the computer, separate from the composer's Live. */}
+        <Show when={computerLiveAvailable()}>
+          <DropdownMenuItem
+            onSelect={() =>
+              go(() => void toggleDesktopLive(computerLiveBridge()))
+            }
+          >
+            <ScreenShare size={16} aria-hidden="true" />
+            <Show
+              when={desktopLiveActive()}
+              fallback={<T>Computer Use Live</T>}
+            >
+              <T>Stop Computer Use Live</T>
+            </Show>
+          </DropdownMenuItem>
+        </Show>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => void signOut().catch(() => {})}>
           <LogOut size={16} aria-hidden="true" />

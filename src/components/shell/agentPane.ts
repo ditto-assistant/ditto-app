@@ -60,13 +60,16 @@ export const RECENT_THREAD_WINDOW_MS = 24 * 60 * 60 * 1000
 
 /**
  * A row MCP auto-save made for itself (DITTO-2192): a client's container, the
- * "Other apps" inbox, or a topical agent from routing before 2026-10-16. The
- * server projects the markers from the row's main thread. None of them is an
- * agent the person made, so none is listed as one; nothing is deleted.
+ * "Other apps" inbox, or a legacy per-source `kind === "mcp"` container from
+ * routing before 2026-10-16. The server projects the markers from the row's
+ * main thread. None of them is an agent the person made, so none is listed as
+ * one; nothing is deleted.
  */
 export function isMCPContainer(agent: ChatAgent): boolean {
   return (
-    agent.metadata.mcpAutoCreated === true || agent.metadata.mcpInbox === true
+    agent.kind === "mcp" ||
+    agent.metadata.mcpAutoCreated === true ||
+    agent.metadata.mcpInbox === true
   )
 }
 
@@ -77,20 +80,19 @@ export function isOtherAppsContainer(agent: ChatAgent): boolean {
 
 /**
  * A coding client paired over MCP (Claude Code, Codex…): an MCP-made
- * container carrying the harness it was detected as, the "Other apps"
- * container, or an agent registered with a brand logo. A harness alone is not
- * enough: before DITTO-2192 a person's own agent titled "Claude" could be
- * stamped with one, and it stays in their agent list.
+ * container carrying the harness it was detected as or a named MCP OAuth
+ * connection, the "Other apps" container, or an agent registered with a brand
+ * logo. A harness alone is not enough: before DITTO-2192 a person's own agent
+ * titled "Claude" could be stamped with one, and it stays in their agent list.
  */
 export function isCodingClient(agent: ChatAgent): boolean {
   const harness = agent.metadata.mcpHarness
   const logoKey = agent.metadata.logoKey
-  const madeByMCP = isMCPContainer(agent) || agent.kind === "mcp"
+  const madeByMCP = isMCPContainer(agent)
   return (
     (madeByMCP &&
-      !!harness &&
-      typeof harness === "object" &&
-      "id" in harness) ||
+      ((!!harness && typeof harness === "object" && "id" in harness) ||
+        agent.metadata.mcpConnection === true)) ||
     isOtherAppsContainer(agent) ||
     (typeof logoKey === "string" && logoKey.trim() !== "")
   )
@@ -256,14 +258,25 @@ export function useAgentPaneDirectory() {
     agents().filter((agent) => agent.kind !== "main")
   )
   const clients = createMemo(() => listed().filter(isCodingClient))
-  const apps = createMemo(() =>
-    (threads.sidebarCounts?.()?.providers ?? [])
+  const apps = createMemo(() => {
+    const rows = (threads.sidebarCounts?.()?.providers ?? [])
       .map((row) => ({
         ...row,
         provider: normalizeChatSidebarProvider(row.provider),
       }))
       .filter((row) => MESSAGING_APPS.has(row.provider) && row.total > 0)
-  )
+    // On Ditto Desktop, Discord combines local user accounts and the cloud
+    // Ditto Bot under one unified Discord entry instead of a separate
+    // "Discord on this Mac" tile.
+    if (
+      typeof window !== "undefined" &&
+      window.dittoDesktop?.channels &&
+      !rows.some((row) => row.provider === "discord")
+    ) {
+      return [...rows, { provider: "discord", total: 0, pinned: 0, unread: 0 }]
+    }
+    return rows
+  })
   const unreadApps = createMemo(() =>
     apps().reduce((total, app) => total + (app.unread ?? 0), 0)
   )

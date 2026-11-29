@@ -108,16 +108,18 @@ export function useAgentJobScope(jobId: () => string | undefined) {
  */
 export function useAgentJobArtifacts(
   jobId: () => string | undefined,
-  enabled?: () => boolean
+  enabled?: () => boolean,
+  kgIDOverride?: () => string | undefined
 ) {
   const activeKgID = useActiveGraphKgID()
+  const resolvedKgID = () => kgIDOverride?.() ?? activeKgID()
   return useDittoQuery({
-    queryKey: () => ["agent-job-artifacts", jobId() ?? "", activeKgID()],
+    queryKey: () => ["agent-job-artifacts", jobId() ?? "", resolvedKgID()],
     url: (userId) =>
-      `/api/v2/users/${userId}/agent/jobs/${jobId()}/artifacts${activeKgID() ? `?kg=${encodeURIComponent(activeKgID()!)}` : ""}`,
+      `/api/v2/users/${userId}/agent/jobs/${jobId()}/artifacts${resolvedKgID() ? `?kg=${encodeURIComponent(resolvedKgID()!)}` : ""}`,
     schema: AgentJobArtifactsResponseSchema,
     enabled: () =>
-      activeKgID() !== undefined && !!jobId() && (enabled ? enabled() : true),
+      resolvedKgID() !== undefined && !!jobId() && (enabled ? enabled() : true),
     staleTime: 30_000,
   })
 }

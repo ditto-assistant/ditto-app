@@ -6,11 +6,11 @@ Live at [heyditto.ai](https://heyditto.ai).
 
 ## Unified PR previews
 
-A branch preview uses `https://pr-N-app.heyditto.ai`, where N is the **ditto-app PR number**. Sign in there with the minted preview account from the PR's sticky comment. The matching platform/admin consoles reuse that session at `https://pr-N-platform.heyditto.ai` and `https://pr-N-admin.heyditto.ai`; `api` and `share` use the same naming pattern. Firebase/Workers build URLs remain deployment upstreams; use the canonical first-party URLs for shared-session QA.
+A branch preview uses `https://pr-N-app.heyditto.ai`, where N is the **ditto-app PR number**. Staff can get preview credentials in Backroom using the link in the PR's preview comment. The matching platform/admin consoles reuse that session at `https://pr-N-platform.heyditto.ai` and `https://pr-N-admin.heyditto.ai`; `api` and `share` use the same naming pattern. Firebase/Workers build URLs remain deployment upstreams; use the canonical first-party URLs for shared-session QA.
 
 The PR title selects `[backend:branch]` and optionally `[console:branch]`, `[landing:branch]`, and `[backroom:branch]`. Console defaults to a resolved main commit. Landing and Backroom remain unlinked without explicit markers. Every requested service must already have a successful build for its resolved SHA before linking; the workflow reports those revisions and tests app-to-console login and reload in Chromium, landing signed-in links, Backroom membership restrictions, and the share account roster. Firebase preview channels can change, so the workflow records the deployment revision verified at link time.
 
-A frontend-only preview on the shared QA lane keeps its Firebase URL. Preview credentials are never valid on production. Rebuilding only the frontend against the same healthy backend SHA preserves the preview database and its QA setup.
+A frontend-only preview on the shared QA lane keeps its Firebase URL. The lane must report a trimmed tester database before a preview can use it. Preview credentials are never valid on production. Rebuilding only the frontend against the same healthy backend SHA preserves the preview database and its QA setup.
 
 ## What Ditto can do
 
@@ -123,6 +123,8 @@ bun test
 ```
 
 ### For external contributors
+
+Read the [Contributor License Agreement](CLA.md) and post its acceptance statement as a comment on your pull request.
 
 See [local QA setup](docs/local-qa.md) for supported ports, Google popup
 sign-in, account selection and troubleshooting. Local-QA setup does not require
@@ -263,9 +265,4 @@ bun run simulator
 
 ## License
 
-This project uses dual licensing:
-
-- **Apache 2.0**: Free for individuals and organizations with annual revenue under $1M USD.
-- **Commercial License**: Required for organizations with annual revenue over $1M USD.
-
-See [LICENSE.md](LICENSE.md) for details.
+Ditto App is licensed under the [Apache License, Version 2.0](LICENSE). See [NOTICE](NOTICE) for attribution.

@@ -163,6 +163,101 @@ describe("BrowserSurface connection failures", () => {
     expect(document.activeElement).toBe(draft)
   })
 
+  it("shows boot and connect progress instead of a black window", async () => {
+    const desktopSession = {
+      id: "ditto-c-booting",
+      viewUrl: "/api/v5/browser/sessions/ditto-c-booting/view/?ticket=t1",
+      mode: "desktop" as const,
+      page: { title: "Desktop", url: "https://example.com" },
+    }
+    requestedSessionState.current = { ...desktopSession, viewUrl: "" }
+    let resolve!: (
+      session: Awaited<ReturnType<typeof createBrowserSession>>
+    ) => void
+    vi.mocked(createBrowserSession).mockReturnValueOnce(
+      new Promise((done) => {
+        resolve = done
+      })
+    )
+    render(() => <BrowserSurface />)
+    flush()
+    expect(screen.getByText("Starting your computer…")).toBeInTheDocument()
+    expect(
+      screen.getByText(/a fresh computer can take up to a minute/)
+    ).toBeInTheDocument()
+
+    resolve(desktopSession)
+    const iframe = (await screen.findByTitle(
+      "Remote computer desktop"
+    )) as HTMLIFrameElement
+    expect(screen.queryByText("Starting your computer…")).toBeNull()
+    expect(screen.getByText("Connecting to the desktop…")).toBeInTheDocument()
+
+    fireEvent(
+      window,
+      new MessageEvent("message", {
+        data: { type: "ditto-desktop-state", state: "connected" },
+        origin: window.location.origin,
+        source: iframe.contentWindow,
+      })
+    )
+    await waitFor(() =>
+      expect(screen.queryByText("Connecting to the desktop…")).toBeNull()
+    )
+  })
+
+  it("mints a fresh desktop ticket when the view reports an expired ticket", async () => {
+    const first = {
+      id: "ditto-c-expired",
+      viewUrl: "/api/v5/browser/sessions/ditto-c-expired/view/?ticket=t1",
+      mode: "desktop" as const,
+      page: { title: "Desktop", url: "https://example.com" },
+    }
+    requestedSessionState.current = { ...first, viewUrl: "" }
+    vi.mocked(createBrowserSession)
+      .mockResolvedValueOnce(first)
+      .mockResolvedValueOnce({
+        ...first,
+        viewUrl: first.viewUrl.replace("t1", "t2"),
+      })
+      .mockResolvedValue({
+        ...first,
+        viewUrl: first.viewUrl.replace("t1", "t3"),
+      })
+    render(() => <BrowserSurface />)
+    await screen.findByTitle("Remote computer desktop")
+    expect(createBrowserSession).toHaveBeenCalledTimes(1)
+    // The keyed view remounts its iframe for each fresh ticket, so always send
+    // from the frame currently on screen.
+    const expire = () => {
+      const iframe = screen.getByTitle(
+        "Remote computer desktop"
+      ) as HTMLIFrameElement
+      fireEvent(
+        window,
+        new MessageEvent("message", {
+          data: { type: "ditto-desktop-state", state: "expired" },
+          origin: window.location.origin,
+          source: iframe.contentWindow,
+        })
+      )
+    }
+    const onTicket = (ticket: string) =>
+      waitFor(() =>
+        expect(
+          screen.getByTitle("Remote computer desktop").getAttribute("src")
+        ).toContain(ticket)
+      )
+    expire()
+    await onTicket("t2")
+    expire()
+    await onTicket("t3")
+    expect(createBrowserSession).toHaveBeenCalledTimes(3)
+    expire()
+    await screen.findByText(/The live view disconnected/)
+    expect(createBrowserSession).toHaveBeenCalledTimes(3)
+  })
+
   it("stops polling tabs when the browser window unmounts", async () => {
     const clearInterval = vi.spyOn(window, "clearInterval")
     vi.mocked(createBrowserSession).mockResolvedValueOnce({

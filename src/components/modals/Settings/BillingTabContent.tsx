@@ -69,6 +69,7 @@ import { showDemoHandoff } from "@/simulator/demoHandoff"
 import CreditTopUpCard from "./CreditTopUpCard"
 import ResourcePlanCard from "./ResourcePlanCard"
 import NewsletterOfferCard from "./NewsletterOfferCard"
+import PayWithTaoSection from "./PayWithTaoCard"
 import ResourceUsageCard from "./ResourceUsageCard"
 import AutoTopUpCard from "./AutoTopUpCard"
 import AutoTopUpOffer from "./AutoTopUpOffer"
@@ -440,6 +441,8 @@ const WebBillingTabContent: Component<{
       <div id="personal-auto-top-up" tabindex={-1}>
         <AutoTopUpCard openRequest={autoTopUpOpenRequest()} />
       </div>
+      {/* Pay with TAO (DITTO-2803): web, PWA and desktop, behind its flag. */}
+      <PayWithTaoSection />
       <details class="border-t">
         <summary class="billing-disclosure">
           <T>Usage details and spending controls</T>

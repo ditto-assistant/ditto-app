@@ -233,6 +233,14 @@ const ArtifactAudioPlayer: Component<ArtifactAudioPlayerProps> = (props) => {
   onCleanup(() => {
     requestSeq += 1
     activeController?.abort()
+    // A detached <audio> keeps its range connection and decoded buffer until
+    // GC. Drop the source so the stream (and its signed URL) is released now.
+    const audio = audioRef
+    if (audio) {
+      audio.pause()
+      audio.removeAttribute("src")
+      audio.load()
+    }
   })
 
   const syncDuration = () => {

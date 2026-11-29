@@ -105,6 +105,8 @@ vi.mock("./AutoTopUpCard", () => ({
     </div>
   ),
 }))
+// Pay with TAO has its own tests (PayWithTaoCard.test.tsx).
+vi.mock("./PayWithTaoCard", () => ({ default: () => null }))
 vi.mock("./AutoTopUpOffer", () => ({
   default: (props: { onSetUp: () => void }) => (
     <button type="button" onClick={() => props.onSetUp()}>

@@ -1,4 +1,4 @@
-import { createSignal } from "solid-js"
+import { createSignal, snapshot } from "solid-js"
 import type { ChatAgent } from "@/api/chatAgents"
 
 export interface CustomizeAgentModalTarget {
@@ -15,8 +15,10 @@ export function openCustomizeAgentModal(
   agent: ChatAgent,
   options?: { focusField?: "name" | "avatar" }
 ): void {
+  // Callers pass live directory rows. Detach them: a background refetch must
+  // not rewrite the agent under an open form (AGENTS.md, Solid 2 contracts).
   setCustomizeAgentTarget({
-    agent,
+    agent: snapshot(agent),
     focusField: options?.focusField ?? "avatar",
   })
 }

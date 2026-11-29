@@ -538,3 +538,67 @@ describe("simulator conversation move back", () => {
       simulatorConversationsBySession.delete(id)
   })
 })
+
+describe("simulator agent thread filtering", () => {
+  it("treats missing threadKind as normal, includes folded on status=all, and excludes deleted", () => {
+    const agent = ChatAgentSchema.parse(
+      handleMockChatAgents("/api/v5/chat-agents", {
+        method: "POST",
+        body: { name: "Filter test agent" },
+      })?.body
+    )
+    const now = new Date().toISOString()
+    const base = {
+      userId: SIMULATOR_USER_ID,
+      agentId: agent.id,
+      type: "chat" as const,
+      pinned: false,
+      createdAt: now,
+      updatedAt: now,
+    }
+    simulatorSessions.push(
+      {
+        ...base,
+        id: "sim-thread-legacy-normal",
+        title: "Legacy plain chat",
+        status: "folded",
+      },
+      {
+        ...base,
+        id: "sim-thread-deleted-normal",
+        title: "Deleted chat",
+        status: "deleted",
+        threadKind: "normal",
+      },
+      {
+        ...base,
+        id: "sim-thread-mcp",
+        title: "MCP session",
+        status: "active",
+        threadKind: "mcp_session",
+      }
+    )
+
+    const normalAll = ChatAgentThreadsResponseSchema.parse(
+      handleMockChatAgents(
+        `/api/v5/chat-agents/${agent.id}/threads?status=all&thread_kind=normal&limit=500`,
+        { method: "GET" }
+      )?.body
+    )
+    expect(normalAll.items.map((row) => row.id)).toContain(
+      "sim-thread-legacy-normal"
+    )
+    expect(normalAll.items.map((row) => row.id)).not.toContain(
+      "sim-thread-deleted-normal"
+    )
+    expect(normalAll.items.map((row) => row.id)).not.toContain("sim-thread-mcp")
+
+    const mcpOnly = ChatAgentThreadsResponseSchema.parse(
+      handleMockChatAgents(
+        `/api/v5/chat-agents/${agent.id}/threads?status=all&thread_kind=mcp_session`,
+        { method: "GET" }
+      )?.body
+    )
+    expect(mcpOnly.items.map((row) => row.id)).toEqual(["sim-thread-mcp"])
+  })
+})

@@ -1370,7 +1370,7 @@ export default function RemoteControlComposer(
             onClick={() => void allowRetry()}
             data-testid="remote-control-allow-retry"
           >
-            <T>I checked the terminal—allow retry</T>
+            <T>I checked the terminal. Allow retry</T>
           </button>
         </div>
       </Show>

@@ -1,0 +1,834 @@
+import { IDBFactory } from "fake-indexeddb"
+import { ed25519Verify } from "@polkadot/util-crypto"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { ChainGammaStatus } from "@/api/chainGamma"
+import type { WalletAccount } from "@/lib/bittensorWallet"
+
+const auth = vi.hoisted(() => ({
+  createBittensorChallenge: vi.fn(),
+  verifyBittensorChallenge: vi.fn(),
+}))
+vi.mock("@/api/bittensorAuth", () => auth)
+
+const {
+  defaultPaymentDeps,
+  finishPendingDeposit,
+  paymentBlock,
+  payWithStake,
+  payWithTao,
+  pendingDeposit,
+} = await import("./payment")
+const { loadOrCreateLocalPaymentKey } = await import("./localKey")
+const {
+  btcliMintWithStakeCommand,
+  btcliMoveCommand,
+  btcliMintCommand,
+  btcliSignHotkeyCommand,
+  btcliSpendCommand,
+  btcliNewHotkeyCommand,
+} = await import("./btcli")
+
+type Deps = typeof defaultPaymentDeps
+type Chain = Awaited<ReturnType<Deps["connect"]>>
+
+// Public Substrate dev addresses (//Alice, //Bob); no funds, no real keys.
+const ALICE = "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY"
+const BOB = "5FHneW46xGXgs5mUiveU4sbTyGBzmstUspZC92UhjJM694ty"
+const SERVICE = "5FLSigC9HGRKVhB9FiEo4Y3koPsNmBmLJbpXg2mp1hXcS59Y"
+// //Dave: stands in for a validator hotkey holding the user's SN118 stake.
+const VALIDATOR = "5DAAnrj7VHTznn2AWBemMuyBwZWs6FNFjdyVXUeYum3PTXFy"
+
+function status(overrides: Partial<ChainGammaStatus> = {}): ChainGammaStatus {
+  return {
+    netuid: 118,
+    genesisHash:
+      "0x2f0555cc76fc2840a25a6ea3b9637146806f1f44b090c175ffde2a7e5ab36c03",
+    rpcUrl: "wss://entrypoint-finney.opentensor.ai:443",
+    serviceHotkey: SERVICE,
+    chainAvailable: true,
+    servicePublished: true,
+    gammaEnabled: true,
+    tokensPerDollar: 1_000_000_000,
+    creditedGamma: "0",
+    creditedUnits: "0",
+    lastScanBlock: 1,
+    keys: [],
+    ...overrides,
+  }
+}
+
+function linkedKey(
+  address: string,
+  deposit: { balance: string; spendable: string } | null = null
+): ChainGammaStatus["keys"][number] {
+  return {
+    id: `id-${address.slice(0, 6)}`,
+    address,
+    cryptoType: "ed25519",
+    createdAt: "2026-11-29T10:00:00Z",
+    creditedGamma: "0",
+    creditedUnits: "0",
+    uncreditedGamma: "0",
+    uncreditedUnits: "0",
+    deposit: deposit && {
+      coldkey: BOB,
+      balanceGamma: "x",
+      balanceUnits: deposit.balance,
+      spendableGamma: "x",
+      spendableUnits: deposit.spendable,
+    },
+  }
+}
+
+const fakeKey = {
+  uid: "user-1",
+  address: ALICE,
+  publicKey: "0x00",
+  cryptoType: "ed25519" as const,
+  createdAt: "",
+  sign: vi.fn(async () => `0x${"ab".repeat(64)}`),
+  seed: () => new Uint8Array(32),
+}
+
+const account: WalletAccount = {
+  address: BOB,
+  name: "Bob",
+  source: "talisman",
+  cryptoType: "sr25519",
+}
+
+function fakeChain(options: { depositAfterMint?: bigint } = {}) {
+  const calls: string[] = []
+  const chain: Chain & { calls: string[] } = {
+    calls,
+    quote: vi.fn(async () => 2_000_000_000n),
+    deposit: vi.fn(async () => {
+      const units = options.depositAfterMint ?? 1_990_000_000n
+      return { balance: units, spendable: units }
+    }),
+    mint: vi.fn(async (_input, onSubmitted) => {
+      calls.push("mint")
+      onSubmitted?.()
+      return { blockHash: "0xmint" }
+    }),
+    quoteWithStake: vi.fn(async () => 3_000_000_000n),
+    stakePositions: vi.fn(async () => [
+      { hotkey: VALIDATOR, alphaUnits: 50_000_000_000n },
+    ]),
+    mintWithStake: vi.fn(async (_input, onSubmitted) => {
+      calls.push("mintWithStake")
+      onSubmitted?.()
+      return { blockHash: "0xstake" }
+    }),
+    spend: vi.fn(async () => {
+      calls.push("spend")
+      return { blockHash: "0xspend" }
+    }),
+    disconnect: vi.fn(async () => {
+      calls.push("disconnect")
+    }),
+  }
+  return chain
+}
+
+function deps(chain: Chain, overrides: Partial<Deps> = {}): Deps {
+  return {
+    loadOrCreateKey: vi.fn(async () => fakeKey),
+    loadKey: vi.fn(async () => fakeKey),
+    linkKey: vi.fn(async () => undefined),
+    connect: vi.fn(async () => chain),
+    transactionSigner: vi.fn(async () => ({
+      signPayload: vi.fn(),
+    })),
+    refresh: vi.fn(async () => status({ creditedUnits: "1990000000" })),
+    backendQuote: vi.fn(async () => ({
+      gammaUnits: 2_000_000_000n,
+      minGammaUnits: 1_900_000_000n,
+    })),
+    backendStakeQuote: vi.fn(async () => ({
+      gammaUnits: 4_000_000_000n,
+      minGammaUnits: 3_800_000_000n,
+    })),
+    ...overrides,
+  }
+}
+
+beforeEach(() => {
+  auth.createBittensorChallenge.mockReset()
+  auth.verifyBittensorChallenge.mockReset()
+})
+
+describe("linking the browser payment key", () => {
+  beforeEach(() => vi.stubGlobal("indexedDB", new IDBFactory()))
+  afterEach(() => vi.unstubAllGlobals())
+
+  it("signs the exact challenge bytes and verifies as a deposit key", async () => {
+    const key = await loadOrCreateLocalPaymentKey("user-1")
+    const message = `Link payment key ${key.address} to Ditto | nonce 7 | é`
+    auth.createBittensorChallenge.mockResolvedValue({
+      challengeId: "c1",
+      message,
+      expiresAt: "2026-11-29T10:05:00Z",
+    })
+    auth.verifyBittensorChallenge.mockResolvedValue({ identity: {} })
+
+    await defaultPaymentDeps.linkKey(key)
+
+    expect(auth.createBittensorChallenge).toHaveBeenCalledWith({
+      address: key.address,
+      cryptoType: "ed25519",
+      purpose: "link-deposit-key",
+    })
+    const [request, options] = auth.verifyBittensorChallenge.mock.calls[0]!
+    expect(options).toEqual({ purpose: "link-deposit-key" })
+    expect(request.challengeId).toBe("c1")
+    expect(request.signature).toMatch(/^0x[0-9a-f]{128}$/)
+    expect(
+      ed25519Verify(
+        new TextEncoder().encode(message),
+        request.signature,
+        key.publicKey
+      )
+    ).toBe(true)
+  })
+})
+
+describe("payWithTao", () => {
+  it("links, mints with 95% min-out, spends what the deposit holds, then refreshes", async () => {
+    const chain = fakeChain()
+    const d = deps(chain)
+    const phases: string[] = []
+    const result = await payWithTao(
+      {
+        uid: "user-1",
+        status: status(),
+        account,
+        amountRao: 1_000_000_000n,
+      },
+      (phase) => phases.push(phase),
+      d
+    )
+    expect(phases).toEqual([
+      "linking",
+      "wallet",
+      "minting",
+      "minted",
+      "spending",
+      "crediting",
+      "done",
+    ])
+    expect(d.linkKey).toHaveBeenCalledWith(fakeKey)
+    // The backend quote is used; the chain is not asked for one.
+    expect(d.backendQuote).toHaveBeenCalledWith(1_000_000_000n)
+    expect(chain.quote).not.toHaveBeenCalled()
+    expect(chain.mint).toHaveBeenCalledWith(
+      expect.objectContaining({
+        coldkey: BOB,
+        hotkey: ALICE,
+        amountRao: 1_000_000_000n,
+        minAmountOut: 1_900_000_000n,
+      }),
+      expect.any(Function)
+    )
+    expect(chain.spend).toHaveBeenCalledWith(
+      expect.objectContaining({
+        key: fakeKey,
+        service: SERVICE,
+        units: 1_990_000_000n,
+      })
+    )
+    // Mint is final before the spend starts; the connection is closed.
+    expect(chain.calls).toEqual(["mint", "spend", "disconnect"])
+    // Once to read the deposit before the spend, once to credit it.
+    expect(d.refresh).toHaveBeenCalledTimes(2)
+    expect(result.spentUnits).toBe(1_990_000_000n)
+    expect(result.status?.creditedUnits).toBe("1990000000")
+  })
+
+  it("falls back to the chain quote only on a network failure", async () => {
+    const chain = fakeChain()
+    const d = deps(chain, {
+      backendQuote: vi.fn(async () => {
+        throw new TypeError("Failed to fetch")
+      }),
+    })
+    await payWithTao(
+      { uid: "user-1", status: status(), account, amountRao: 1_000_000_000n },
+      () => undefined,
+      d
+    )
+    expect(chain.quote).toHaveBeenCalledWith(1_000_000_000n)
+    // 95% of the chain's 2 gamma quote.
+    expect(chain.mint).toHaveBeenCalledWith(
+      expect.objectContaining({ minAmountOut: 1_900_000_000n }),
+      expect.any(Function)
+    )
+  })
+
+  it("shows a backend refusal instead of asking the chain", async () => {
+    const chain = fakeChain()
+    const refusal = Object.assign(new Error("409"), {
+      status: 409,
+      code: "chain_gamma_mint_unavailable",
+    })
+    const d = deps(chain, {
+      backendQuote: vi.fn(async () => {
+        throw refusal
+      }),
+    })
+    await expect(
+      payWithTao(
+        { uid: "user-1", status: status(), account, amountRao: 1n },
+        () => undefined,
+        d
+      )
+    ).rejects.toBe(refusal)
+    expect(d.connect).not.toHaveBeenCalled()
+    expect(d.linkKey).not.toHaveBeenCalled()
+    expect(d.transactionSigner).not.toHaveBeenCalled()
+  })
+
+  it("spends what refresh reads at the finalized head, before asking the chain", async () => {
+    const chain = fakeChain({ depositAfterMint: 1_990_000_000n })
+    const fresh = status({
+      keys: [
+        linkedKey(ALICE, { balance: "1980000000", spendable: "1980000000" }),
+      ],
+    })
+    const d = deps(chain, { refresh: vi.fn(async () => fresh) })
+    const result = await payWithTao(
+      { uid: "user-1", status: status(), account, amountRao: 1n },
+      () => undefined,
+      d
+    )
+    expect(chain.deposit).not.toHaveBeenCalled()
+    expect(chain.spend).toHaveBeenCalledWith(
+      expect.objectContaining({ units: 1_980_000_000n })
+    )
+    expect(result.spentUnits).toBe(1_980_000_000n)
+  })
+
+  it("skips linking when the key is already on the account", async () => {
+    const chain = fakeChain()
+    const d = deps(chain)
+    const phases: string[] = []
+    await payWithTao(
+      {
+        uid: "user-1",
+        status: status({ keys: [linkedKey(ALICE)] }),
+        account,
+        amountRao: 1n,
+      },
+      (phase) => phases.push(phase),
+      d
+    )
+    expect(d.linkKey).not.toHaveBeenCalled()
+    expect(phases[0]).toBe("wallet")
+  })
+
+  it("finishes even when refresh is rate limited", async () => {
+    const chain = fakeChain()
+    const d = deps(chain, {
+      refresh: vi.fn(async () => {
+        throw Object.assign(new Error("429"), { status: 429 })
+      }),
+    })
+    const phases: string[] = []
+    const result = await payWithTao(
+      { uid: "user-1", status: status(), account, amountRao: 1n },
+      (phase) => phases.push(phase),
+      d
+    )
+    expect(result.status).toBeNull()
+    expect(phases.at(-1)).toBe("done")
+  })
+
+  it("does not spend when the mint fails, and closes the connection", async () => {
+    const chain = fakeChain()
+    chain.mint = vi.fn(async () => {
+      throw Object.assign(new Error("rejected"), {
+        code: "bittensor_wallet_rejected",
+      })
+    })
+    const d = deps(chain)
+    await expect(
+      payWithTao(
+        { uid: "user-1", status: status(), account, amountRao: 1n },
+        () => undefined,
+        d
+      )
+    ).rejects.toMatchObject({ code: "bittensor_wallet_rejected" })
+    expect(chain.spend).not.toHaveBeenCalled()
+    expect(chain.disconnect).toHaveBeenCalled()
+    expect(d.refresh).not.toHaveBeenCalled()
+  })
+
+  it("refuses while the service is not published, before any chain work", async () => {
+    const chain = fakeChain()
+    const d = deps(chain)
+    const closed = status({ servicePublished: false })
+    expect(paymentBlock(closed)).toBe("opening_soon")
+    expect(paymentBlock(status({ gammaEnabled: null }))).toBe("opening_soon")
+    expect(paymentBlock(status({ serviceHotkey: null }))).toBe("opening_soon")
+    expect(paymentBlock(status({ chainAvailable: false }))).toBe("unavailable")
+    expect(paymentBlock(status())).toBeNull()
+    await expect(
+      payWithTao(
+        { uid: "user-1", status: closed, account, amountRao: 1n },
+        () => undefined,
+        d
+      )
+    ).rejects.toMatchObject({ code: "chain_gamma_unavailable" })
+    expect(d.connect).not.toHaveBeenCalled()
+    expect(d.loadOrCreateKey).not.toHaveBeenCalled()
+  })
+
+  it("never dials an RPC the app does not trust", async () => {
+    const chain = fakeChain()
+    const d = deps(chain)
+    await expect(
+      payWithTao(
+        {
+          uid: "user-1",
+          status: status({ rpcUrl: "wss://evil.example:443" }),
+          account,
+          amountRao: 1n,
+        },
+        () => undefined,
+        d
+      )
+    ).rejects.toMatchObject({ code: "chain_gamma_rpc_untrusted" })
+    expect(d.connect).not.toHaveBeenCalled()
+  })
+})
+
+describe("finishPendingDeposit (resume after a closed tab)", () => {
+  it("spends the waiting deposit without minting", async () => {
+    const chain = fakeChain({ depositAfterMint: 300_000_000n })
+    const d = deps(chain)
+    const pendingStatus = status({
+      keys: [
+        linkedKey(ALICE, { balance: "300000000", spendable: "300000000" }),
+      ],
+    })
+    expect(pendingDeposit(pendingStatus, fakeKey)?.address).toBe(ALICE)
+    const phases: string[] = []
+    const result = await finishPendingDeposit(
+      { uid: "user-1", status: pendingStatus },
+      (phase) => phases.push(phase),
+      d
+    )
+    expect(chain.mint).not.toHaveBeenCalled()
+    expect(chain.spend).toHaveBeenCalledWith(
+      expect.objectContaining({ units: 300_000_000n, service: SERVICE })
+    )
+    expect(phases).toEqual(["spending", "crediting", "done"])
+    expect(result.spentUnits).toBe(300_000_000n)
+  })
+
+  it("does not offer to finish a deposit below 0.1 gamma that is not the whole balance", () => {
+    const small = status({
+      keys: [linkedKey(ALICE, { balance: "500000000", spendable: "50000000" })],
+    })
+    expect(pendingDeposit(small, fakeKey)).toBeUndefined()
+  })
+
+  it("refuses when this browser does not hold the payment key", async () => {
+    const chain = fakeChain()
+    const d = deps(chain, { loadKey: vi.fn(async () => null) })
+    await expect(
+      finishPendingDeposit(
+        {
+          uid: "user-1",
+          status: status({
+            keys: [
+              linkedKey(ALICE, {
+                balance: "300000000",
+                spendable: "300000000",
+              }),
+            ],
+          }),
+        },
+        () => undefined,
+        d
+      )
+    ).rejects.toMatchObject({ code: "chain_gamma_key_missing" })
+    expect(d.connect).not.toHaveBeenCalled()
+  })
+
+  it("says nothing is pending when the key is here but holds nothing", async () => {
+    const chain = fakeChain()
+    const d = deps(chain)
+    await expect(
+      finishPendingDeposit(
+        { uid: "user-1", status: status({ keys: [linkedKey(ALICE)] }) },
+        () => undefined,
+        d
+      )
+    ).rejects.toMatchObject({ code: "chain_gamma_nothing_pending" })
+    expect(d.connect).not.toHaveBeenCalled()
+  })
+})
+
+describe("after a mint, when the deposit can't be read", () => {
+  it("asks the chain when refresh shows a stale zero deposit", async () => {
+    const chain = fakeChain({ depositAfterMint: 1_990_000_000n })
+    const stale = status({
+      keys: [linkedKey(ALICE, { balance: "0", spendable: "0" })],
+    })
+    const d = deps(chain, { refresh: vi.fn(async () => stale) })
+    await payWithTao(
+      { uid: "user-1", status: status(), account, amountRao: 1n },
+      () => undefined,
+      d
+    )
+    expect(chain.deposit).toHaveBeenCalledWith(ALICE)
+    expect(chain.spend).toHaveBeenCalledWith(
+      expect.objectContaining({ units: 1_990_000_000n })
+    )
+  })
+
+  it("reports it unreadable, never as nothing to spend", async () => {
+    const chain = fakeChain()
+    chain.deposit = vi.fn(async () => {
+      throw new Error("runtime API down")
+    })
+    const d = deps(chain, {
+      refresh: vi.fn(async () => {
+        throw new TypeError("Failed to fetch")
+      }),
+    })
+    await expect(
+      payWithTao(
+        { uid: "user-1", status: status(), account, amountRao: 1n },
+        () => undefined,
+        d
+      )
+    ).rejects.toMatchObject({ code: "chain_gamma_deposit_unreadable" })
+    expect(chain.mint).toHaveBeenCalled()
+    expect(chain.spend).not.toHaveBeenCalled()
+  })
+
+  it("never spends the card's pre-mint deposit figure", async () => {
+    const chain = fakeChain()
+    chain.deposit = vi.fn(async () => null)
+    const d = deps(chain, {
+      refresh: vi.fn(async () => {
+        throw new TypeError("Failed to fetch")
+      }),
+    })
+    const known = status({
+      keys: [
+        linkedKey(ALICE, { balance: "400000000", spendable: "400000000" }),
+      ],
+    })
+    await expect(
+      payWithTao(
+        { uid: "user-1", status: known, account, amountRao: 1n },
+        () => undefined,
+        d
+      )
+    ).rejects.toMatchObject({ code: "chain_gamma_deposit_unreadable" })
+    expect(chain.spend).not.toHaveBeenCalled()
+  })
+
+  it("never reports too little after a finalized mint it couldn't read", async () => {
+    // The pre-mint status held a deposit too small to spend on its own.
+    const chain = fakeChain()
+    chain.deposit = vi.fn(async () => null)
+    const d = deps(chain, {
+      refresh: vi.fn(async () => {
+        throw new TypeError("Failed to fetch")
+      }),
+    })
+    const known = status({
+      keys: [linkedKey(ALICE, { balance: "500000000", spendable: "50000000" })],
+    })
+    await expect(
+      payWithTao(
+        { uid: "user-1", status: known, account, amountRao: 1n },
+        () => undefined,
+        d
+      )
+    ).rejects.toMatchObject({ code: "chain_gamma_deposit_unreadable" })
+  })
+})
+
+describe("Finish reads the deposit fresh", () => {
+  const pendingStatus = () =>
+    status({
+      keys: [
+        linkedKey(ALICE, { balance: "300000000", spendable: "300000000" }),
+      ],
+    })
+
+  it("does not spend the card's figure when refresh says nothing is there", async () => {
+    const chain = fakeChain()
+    chain.deposit = vi.fn(async () => null)
+    const d = deps(chain, {
+      refresh: vi.fn(async () =>
+        status({ keys: [linkedKey(ALICE, { balance: "0", spendable: "0" })] })
+      ),
+    })
+    await expect(
+      finishPendingDeposit(
+        { uid: "user-1", status: pendingStatus() },
+        () => undefined,
+        d
+      )
+    ).rejects.toMatchObject({ code: "chain_gamma_no_deposit" })
+    expect(chain.spend).not.toHaveBeenCalled()
+  })
+
+  it("asks the chain when refresh shows nothing, and spends what the chain reads", async () => {
+    const chain = fakeChain({ depositAfterMint: 250_000_000n })
+    const d = deps(chain, {
+      refresh: vi.fn(async () =>
+        status({ keys: [linkedKey(ALICE, { balance: "0", spendable: "0" })] })
+      ),
+    })
+    const result = await finishPendingDeposit(
+      { uid: "user-1", status: pendingStatus() },
+      () => undefined,
+      d
+    )
+    expect(chain.deposit).toHaveBeenCalledWith(ALICE)
+    // The chain's fresh 0.25, not the card's cached 0.3.
+    expect(chain.spend).toHaveBeenCalledWith(
+      expect.objectContaining({ units: 250_000_000n })
+    )
+    expect(result.spentUnits).toBe(250_000_000n)
+  })
+
+  it("refuses when refresh and the chain both show nothing spendable", async () => {
+    const chain = fakeChain({ depositAfterMint: 0n })
+    const d = deps(chain, {
+      refresh: vi.fn(async () =>
+        status({ keys: [linkedKey(ALICE, { balance: "0", spendable: "0" })] })
+      ),
+    })
+    await expect(
+      finishPendingDeposit(
+        { uid: "user-1", status: pendingStatus() },
+        () => undefined,
+        d
+      )
+    ).rejects.toMatchObject({ code: "chain_gamma_no_deposit" })
+    expect(chain.spend).not.toHaveBeenCalled()
+  })
+
+  it("refuses a chain read whose spendable exceeds its balance", async () => {
+    const chain = fakeChain()
+    chain.deposit = vi.fn(async () => ({
+      balance: 100_000_000n,
+      spendable: 200_000_000n,
+    }))
+    const d = deps(chain, {
+      refresh: vi.fn(async () => {
+        throw new TypeError("Failed to fetch")
+      }),
+    })
+    await expect(
+      finishPendingDeposit(
+        { uid: "user-1", status: pendingStatus() },
+        () => undefined,
+        d
+      )
+    ).rejects.toMatchObject({ code: "chain_gamma_spend_too_small" })
+    expect(chain.spend).not.toHaveBeenCalled()
+  })
+
+  it("does not spend the card's figure when nothing can be read", async () => {
+    const chain = fakeChain()
+    chain.deposit = vi.fn(async () => {
+      throw new Error("runtime API down")
+    })
+    const d = deps(chain, {
+      refresh: vi.fn(async () => {
+        throw new TypeError("Failed to fetch")
+      }),
+    })
+    await expect(
+      finishPendingDeposit(
+        { uid: "user-1", status: pendingStatus() },
+        () => undefined,
+        d
+      )
+    ).rejects.toMatchObject({ code: "chain_gamma_unavailable" })
+    expect(chain.spend).not.toHaveBeenCalled()
+  })
+})
+
+describe("payWithStake (use my $DITTO)", () => {
+  const stakeInput = (
+    overrides: Partial<Parameters<typeof payWithStake>[0]> = {}
+  ) => ({
+    uid: "user-1",
+    status: status(),
+    account,
+    originHotkey: VALIDATOR,
+    amountAlpha: 10_000_000_000n,
+    ...overrides,
+  })
+
+  it("burns stake into the payment key's deposit, then spends and credits as for TAO", async () => {
+    const chain = fakeChain()
+    const d = deps(chain)
+    const phases: string[] = []
+    const result = await payWithStake(
+      stakeInput(),
+      (phase) => phases.push(phase),
+      d
+    )
+    expect(phases).toEqual([
+      "linking",
+      "wallet",
+      "minting",
+      "minted",
+      "spending",
+      "crediting",
+      "done",
+    ])
+    expect(d.backendStakeQuote).toHaveBeenCalledWith(10_000_000_000n)
+    expect(d.backendQuote).not.toHaveBeenCalled()
+    expect(chain.stakePositions).toHaveBeenCalledWith(
+      BOB,
+      expect.arrayContaining([ALICE])
+    )
+    expect(chain.mintWithStake).toHaveBeenCalledWith(
+      {
+        coldkey: BOB,
+        signer: expect.anything(),
+        hotkey: ALICE,
+        originHotkey: VALIDATOR,
+        amountAlpha: 10_000_000_000n,
+        minAmountOut: 3_800_000_000n,
+      },
+      expect.any(Function)
+    )
+    expect(chain.mint).not.toHaveBeenCalled()
+    expect(chain.calls).toEqual(["mintWithStake", "spend", "disconnect"])
+    expect(result.spentUnits).toBe(1_990_000_000n)
+  })
+
+  it("never burns from the payment key, linked or local", async () => {
+    const chain = fakeChain()
+    const linked = status({ keys: [linkedKey(SERVICE)] })
+    const d = deps(chain)
+    await expect(
+      payWithStake(
+        stakeInput({ status: linked, originHotkey: SERVICE }),
+        () => undefined,
+        d
+      )
+    ).rejects.toMatchObject({ code: "chain_gamma_stake_origin_invalid" })
+    expect(d.backendStakeQuote).not.toHaveBeenCalled()
+    // This browser's own key (ALICE) as the origin.
+    await expect(
+      payWithStake(stakeInput({ originHotkey: ALICE }), () => undefined, d)
+    ).rejects.toMatchObject({ code: "chain_gamma_stake_origin_invalid" })
+    expect(chain.mintWithStake).not.toHaveBeenCalled()
+    expect(d.transactionSigner).not.toHaveBeenCalled()
+  })
+
+  it("refuses more than the position holds, before any signature", async () => {
+    const chain = fakeChain()
+    const d = deps(chain)
+    await expect(
+      payWithStake(
+        stakeInput({ amountAlpha: 50_000_000_001n }),
+        () => undefined,
+        d
+      )
+    ).rejects.toMatchObject({ code: "chain_gamma_stake_too_low" })
+    chain.stakePositions = vi.fn(async () => [])
+    await expect(
+      payWithStake(stakeInput(), () => undefined, d)
+    ).rejects.toMatchObject({ code: "chain_gamma_stake_too_low" })
+    expect(chain.mintWithStake).not.toHaveBeenCalled()
+    expect(d.linkKey).not.toHaveBeenCalled()
+  })
+
+  it("falls back to the chain's stake quote only on a network failure", async () => {
+    const chain = fakeChain()
+    const d = deps(chain, {
+      backendStakeQuote: vi.fn(async () => {
+        throw new TypeError("Failed to fetch")
+      }),
+    })
+    await payWithStake(stakeInput(), () => undefined, d)
+    expect(chain.quoteWithStake).toHaveBeenCalledWith(10_000_000_000n)
+    expect(chain.mintWithStake).toHaveBeenCalledWith(
+      expect.objectContaining({ minAmountOut: 2_850_000_000n }),
+      expect.any(Function)
+    )
+  })
+
+  it("is refused like a TAO payment while the service is unpublished", async () => {
+    const chain = fakeChain()
+    const d = deps(chain)
+    await expect(
+      payWithStake(
+        stakeInput({ status: status({ servicePublished: false }) }),
+        () => undefined,
+        d
+      )
+    ).rejects.toMatchObject({ code: "chain_gamma_unavailable" })
+    expect(d.connect).not.toHaveBeenCalled()
+  })
+})
+
+describe("btcli commands (subtensor v497 CLI)", () => {
+  it("writes the exact commands", () => {
+    expect(btcliNewHotkeyCommand()).toBe("btcli wallet new-hotkey -H ditto_pay")
+    expect(btcliSignHotkeyCommand("Link it | n 1", "posix")).toBe(
+      "btcli wallet sign --use-hotkey -H ditto_pay --message 'Link it | n 1'"
+    )
+    expect(btcliSignHotkeyCommand("Link it | n 1", "cmd")).toBe(
+      'btcli wallet sign --use-hotkey -H ditto_pay --message "Link it | n 1"'
+    )
+    expect(btcliMintCommand("0.5")).toBe(
+      "btcli gamma mint --netuid 118 --hotkey ditto_pay --amount-tao 0.5"
+    )
+    expect(btcliMintCommand(null)).toBe(
+      "btcli gamma mint --netuid 118 --hotkey ditto_pay --amount-tao TAO_AMOUNT"
+    )
+    // Backend-sourced addresses are quoted for the shell.
+    expect(btcliSpendCommand(SERVICE, "0.3", "posix")).toBe(
+      `btcli gamma spend --netuid 118 --service-hotkey '${SERVICE}' --amount-gamma 0.3 -H ditto_pay`
+    )
+    expect(btcliSpendCommand(SERVICE, "0.3", "cmd")).toBe(
+      `btcli gamma spend --netuid 118 --service-hotkey "${SERVICE}" --amount-gamma 0.3 -H ditto_pay`
+    )
+    expect(btcliMoveCommand(ALICE, BOB, "posix")).toBe(
+      `btcli gamma move --netuid 118 --origin-hotkey '${ALICE}' --destination-hotkey '${BOB}' --amount-gamma all`
+    )
+  })
+
+  it("writes the mint-with-stake command (v497 MintGammaWithStake flags)", () => {
+    expect(btcliMintWithStakeCommand(null, null)).toBe(
+      "btcli gamma mint-with-stake --netuid 118 --hotkey ditto_pay --origin-hotkey VALIDATOR_HOTKEY --amount-alpha ALPHA_AMOUNT"
+    )
+    expect(btcliMintWithStakeCommand(VALIDATOR, "12.5", "posix")).toBe(
+      `btcli gamma mint-with-stake --netuid 118 --hotkey ditto_pay --origin-hotkey '${VALIDATOR}' --amount-alpha 12.5`
+    )
+  })
+
+  it("never puts shell operators in a copied command", () => {
+    const hostile = "5Evil; rm -rf ~ && echo $(id) > /tmp/x"
+    const commands = [
+      btcliMoveCommand(ALICE, null, "posix"),
+      btcliSpendCommand(SERVICE, null, "posix"),
+      btcliMintCommand(null),
+    ]
+    expect(commands[0]).toContain(
+      "--destination-hotkey NEW_KEY_ADDRESS --amount-gamma all"
+    )
+    expect(commands[1]).toContain("--amount-gamma SPENDABLE_GAMMA -H")
+    for (const command of commands) expect(command).not.toMatch(/[<>;&|$`]/)
+    // A hostile service hotkey from the backend stays one quoted argument.
+    expect(btcliSpendCommand(hostile, "1", "posix")).toContain(
+      `--service-hotkey '${hostile}' --amount-gamma 1`
+    )
+  })
+})

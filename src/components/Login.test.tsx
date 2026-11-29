@@ -46,6 +46,7 @@ const mocks = vi.hoisted(() => ({
   googleCustomParameters: vi.fn(),
   hasPendingGoogleRedirect: false,
   platform: {
+    isDesktopApp: false,
     isIOS: false,
     isMac: false,
     isMobile: false,
@@ -106,6 +107,7 @@ vi.mock("@/hooks/useBittensorSignIn", async (importOriginal) => ({
 
 vi.mock("@/api/bittensorAuth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/bittensorAuth")>()),
+  fetchBittensorStatus: () => mocks.bittensorStatus(),
   createBittensorChallenge: (...args: unknown[]) =>
     mocks.createBittensorChallenge(...args),
   verifyBittensorChallenge: (...args: unknown[]) =>
@@ -296,6 +298,7 @@ vi.mock("@/lib/googleAuthRedirect", () => ({
 
 vi.mock("@/lib/platform", () => ({
   getPlatformInfo: () => mocks.platform,
+  isDesktopApp: () => mocks.platform.isDesktopApp,
 }))
 
 vi.mock("@/components/ui/TermsOfServiceDialog", () => ({
@@ -336,6 +339,7 @@ describe("Login", () => {
     mocks.googleCustomParameters.mockReset()
     mocks.hasPendingGoogleRedirect = false
     Object.assign(mocks.platform, {
+      isDesktopApp: false,
       isIOS: false,
       isMac: false,
       isMobile: false,
@@ -398,9 +402,11 @@ describe("Login", () => {
     mocks.getAdditionalUserInfo.mockReset().mockReturnValue({ isNewUser: true })
     mocks.reauthenticateWithCredential.mockReset().mockResolvedValue({})
     mocks.authStateReady.mockReset().mockResolvedValue(undefined)
-    mocks.bittensorStatus
-      .mockReset()
-      .mockResolvedValue({ enabled: false, instantStart: false })
+    mocks.bittensorStatus.mockReset().mockResolvedValue({
+      enabled: false,
+      instantStart: false,
+      mobileEnabled: false,
+    })
     mocks.createBittensorChallenge.mockReset()
     mocks.verifyBittensorChallenge.mockReset()
     resetInstantStartAutoForTests()
@@ -2805,6 +2811,7 @@ describe("Login", () => {
       mocks.bittensorStatus.mockResolvedValue({
         enabled: true,
         instantStart: true,
+        mobileEnabled: false,
       })
       mocks.createBittensorChallenge.mockResolvedValue({
         challengeId: "c-1",
@@ -2884,6 +2891,7 @@ describe("Login", () => {
       mocks.bittensorStatus.mockResolvedValue({
         enabled: true,
         instantStart: false,
+        mobileEnabled: false,
       })
       const wallet = desktopWallet(true)
       render(() => <Login />)
@@ -2998,6 +3006,58 @@ describe("Login", () => {
       await waitFor(() => expect(mocks.signOut).toHaveBeenCalledOnce())
       await waitFor(() => expect(startNow()).not.toBeDisabled())
       expect(mocks.navigate).not.toHaveBeenCalledWith("/")
+    })
+  })
+
+  describe("Sign in with TAO browser extension detection", () => {
+    beforeEach(async () => {
+      const { resetBittensorSignInStatus } =
+        await import("@/hooks/useBittensorSignIn")
+      resetBittensorSignInStatus()
+    })
+
+    afterEach(() => {
+      delete window.injectedWeb3
+    })
+
+    it("hides Sign in with TAO on the web when no Substrate wallet is installed", async () => {
+      vi.useFakeTimers()
+      try {
+        mocks.bittensorStatus.mockResolvedValue({
+          enabled: true,
+          instantStart: false,
+          mobileEnabled: false,
+        })
+        render(() => <Login />)
+        await vi.advanceTimersByTimeAsync(3000)
+        expect(screen.queryByTestId("bittensor-sign-in")).toBeNull()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it("places Sign in with TAO first in the provider list when a Substrate wallet is detected", async () => {
+      mocks.bittensorStatus.mockResolvedValue({
+        enabled: true,
+        instantStart: false,
+        mobileEnabled: false,
+      })
+      window.injectedWeb3 = {
+        taostats: {
+          enable: vi.fn(async () => ({
+            accounts: { get: vi.fn(async () => []) },
+          })),
+          version: "1.0.0",
+        },
+      } as unknown as NonNullable<Window["injectedWeb3"]>
+
+      render(() => <Login />)
+      const taoButton = await screen.findByTestId("bittensor-sign-in")
+      const providerButtons = Array.from(
+        taoButton.parentElement?.querySelectorAll("button") ?? []
+      )
+      expect(providerButtons[0]).toBe(taoButton)
+      expect(taoButton).toHaveTextContent("Sign in with TAO")
     })
   })
 })
