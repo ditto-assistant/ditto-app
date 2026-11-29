@@ -267,6 +267,34 @@ describe("live controls on Pixel", () => {
     expect(screen.getByTestId("live-orb")).toBeInTheDocument()
   })
 
+  it("keeps the orb for a Pixel that is mounted but hidden, even with no IntersectionObserver", () => {
+    vi.stubGlobal("IntersectionObserver", undefined)
+    // A composer kept mounted with display: none has no layout boxes.
+    const rects = vi
+      .spyOn(HTMLElement.prototype, "getClientRects")
+      .mockReturnValue([] as unknown as DOMRectList)
+    try {
+      render(() => (
+        <>
+          <LiveModeDock />
+          <ComposerPixel />
+        </>
+      ))
+      setActive(true)
+      flush()
+      expect(screen.getByTestId("live-dock")).toHaveAttribute(
+        "data-view",
+        "orb"
+      )
+      expect(screen.getByTestId("live-orb")).toBeInTheDocument()
+      expect(
+        screen.queryByTestId("pixel-live-controls")
+      ).not.toBeInTheDocument()
+    } finally {
+      rects.mockRestore()
+    }
+  })
+
   it("reopens the full call from Pixel's status line", () => {
     render(() => (
       <>

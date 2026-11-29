@@ -39,9 +39,12 @@ export function pixelLiveHostRef(): (el: HTMLElement) => void {
   onSettled(() => {
     const el = element
     if (!el) return
+    // Seed from layout right away: a composer mounted with display: none has
+    // no boxes. The observer's first callback is async, and until then the
+    // orb would otherwise flash over Pixel or Pixel's controls would mount
+    // hidden.
+    setHostVisible(el, el.getClientRects().length > 0)
     if (typeof IntersectionObserver === "undefined") {
-      // No observer (old engines, jsdom): trust that a mounted Pixel shows.
-      setHostVisible(el, true)
       return () => setHostVisible(el, false)
     }
     const observer = new IntersectionObserver((entries) => {

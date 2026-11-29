@@ -32,7 +32,8 @@
   pointer-events: auto;
   transition:
     bottom 0.25s ease,
-    opacity 0.2s ease;
+    opacity 0.2s ease,
+    visibility 0.2s;
 }
 
 /* The composer hands its top edge to the strip: square, borderless top
@@ -90,6 +91,9 @@ html:is(.dark, :not(.dark))
     [data-v2-composer-layout="picker"]
   )
   > .pixel-live-controls {
+  /* visibility, not just opacity: hidden controls must leave the tab order
+     and the accessibility tree too. */
+  visibility: hidden;
   opacity: 0;
   pointer-events: none;
 }

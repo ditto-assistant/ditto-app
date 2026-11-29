@@ -5523,6 +5523,19 @@ describe("SendMessage", () => {
 
     it("leaves a minimized call's voice controls to Pixel on mobile (DITTO-3042)", () => {
       Object.assign(mockPlatformInfo, { isMobile: true })
+      // jsdom has no layout; report Pixel as on screen the way a browser would.
+      vi.stubGlobal(
+        "IntersectionObserver",
+        class {
+          constructor(
+            private cb: (entries: { isIntersecting: boolean }[]) => void
+          ) {}
+          observe() {
+            this.cb([{ isIntersecting: true }])
+          }
+          disconnect() {}
+        }
+      )
       try {
         renderSendMessage()
         liveCall[1]({ mode: "live", view: "orb" })
@@ -5563,6 +5576,7 @@ describe("SendMessage", () => {
       } finally {
         liveCall[1](null)
         flush()
+        vi.unstubAllGlobals()
       }
     })
 
