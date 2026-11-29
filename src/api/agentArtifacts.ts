@@ -20,6 +20,7 @@ export const AgentArtifactSchema = z.object({
   downloadURL: z.string().optional().default(""),
   fileURL: z.string().optional().default(""),
   previewURL: z.string().optional().default(""),
+  contentURL: z.string().optional(),
   storageKey: z.string().optional().default(""),
   fileID: z.string().optional().default(""),
   originalFilename: z.string().optional().default(""),
@@ -306,6 +307,46 @@ export const agentArtifactContentPath = (
   if (options.download) params.set("download", "1")
   const query = params.toString()
   return `${artifactPath(agentId, artifactId)}/content${query ? `?${query}` : ""}`
+}
+
+export const ArtifactStreamTokenResponseSchema = z.object({
+  streamURL: z.string(),
+  expiresAt: z.string(),
+  ttlSeconds: z.number(),
+  canDownload: z.boolean().optional().default(false),
+  contentType: z.string().optional().default(""),
+  sizeBytes: z.number().optional().default(0),
+})
+
+export type ArtifactStreamTokenResponse = z.infer<
+  typeof ArtifactStreamTokenResponseSchema
+>
+
+export const agentArtifactStreamTokenPath = (
+  agentId: string,
+  artifactId: string,
+  kg?: string
+) => `${artifactPath(agentId, artifactId)}/stream-token${kgQuery(kg)}`
+
+/**
+ * Mints a short-lived signed stream URL for inline audio playback through the
+ * backend HTTP 206 range proxy. Membership and ACLs are still verified on every
+ * range request server-side; viewers never receive a raw or presigned storage URL.
+ */
+export function mintAgentArtifactStreamToken(
+  agentId: string,
+  artifactId: string,
+  options: { kg?: string; signal?: AbortSignal } = {}
+) {
+  return fetchDittoAPIOrThrow(
+    () => agentArtifactStreamTokenPath(agentId, artifactId, options.kg),
+    ArtifactStreamTokenResponseSchema,
+    {
+      method: "POST",
+      body: {},
+      signal: options.signal,
+    }
+  )
 }
 
 /**

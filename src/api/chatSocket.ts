@@ -88,6 +88,8 @@ export const CHAT_SERVER_EVENT_TYPES = [
   "message",
   "stream.start",
   "chat.content",
+  "chat.emote",
+  "chat.progress",
   "chat.usage",
   "workflow.suggestion",
   "chat.compaction",
@@ -108,6 +110,8 @@ export const CHAT_SERVER_EVENT_TYPES = [
   "stream.error",
   "prompt.status",
   "compaction.status",
+  "background.task.status",
+  "account_merge.updated",
   "connector.messages.updated",
   "connector.threads.updated",
   "connector.connection.updated",
@@ -164,6 +168,7 @@ export const ChatSocketEventSchema = z.object({
       "approval_outcome",
       "workflow_authoring",
       "system_notification",
+      "background_task",
     ])
     .optional()
     .catch(undefined),
@@ -218,25 +223,22 @@ const ChatSocketTicketSchema = z.object({
 })
 
 export const CHAT_COMMAND_CAPABILITY = "chat_commands_v2"
-export const CHAT_EDIT_LEASE_CAPABILITY = "queue_edit_leases_v1"
 export const CHAT_FAILED_TURN_RETRY_CAPABILITY = "failed_turn_retry_v1"
-export const CHAT_QUEUE_REORDER_CAPABILITY = "queue_reorder_v1"
 export const CONNECTOR_MESSAGE_EVENTS_CAPABILITY = "connector_message_events_v1"
-/** `turn.steer`: end the running turn at its next tool call, then run this queued message next. */
-export const CHAT_QUEUE_STEER_CAPABILITY = "queue_steer_inline_v1"
+export const CHAT_PROGRESS_CAPABILITY = "chat_progress_v1"
+export const CHAT_DRAFT_EMOTE_CAPABILITY = "draft_emote_v1"
+
+export interface DraftEmoteInput {
+  graphID: string
+  threadID: string
+  content: string
+  draftSeq: number
+}
 
 export const CHAT_COMMAND_NAMES = [
   "turn.submit",
   "turn.retry",
   "turn.cancel",
-  "turn.promote",
-  "turn.steer",
-  "turn.reorder",
-  "queue.pause",
-  "turn.edit.begin",
-  "turn.edit.renew",
-  "turn.edit.commit",
-  "turn.edit.release",
 ] as const
 
 export type ChatCommandName = (typeof CHAT_COMMAND_NAMES)[number]
@@ -550,8 +552,7 @@ function musicCommand(
   command: ChatCommandRequest,
   userID?: string
 ): ChatCommandRequest {
-  if (command.name !== "turn.submit" && command.name !== "turn.edit.commit")
-    return command
+  if (command.name !== "turn.submit") return command
   const value = command.payload.metadata
   const metadata =
     value && typeof value === "object" && !Array.isArray(value)
@@ -562,13 +563,7 @@ function musicCommand(
     ...command,
     payload: {
       ...command.payload,
-      metadata:
-        command.name === "turn.edit.commit"
-          ? {
-              ...current,
-              desktopToolsLease: desktopMusicLease(getAPIBaseURL(), userID),
-            }
-          : current,
+      metadata: current,
     },
   }
 }
@@ -639,24 +634,17 @@ export interface ChatSocketClient {
   /** Execute one correlated, idempotent v2 command over WS or REST fallback. */
   executeCommand(command: ChatCommandInput): Promise<ChatSocketEvent>
   enqueue(topic: string, input: EnqueueChatMessageInput): boolean
-  claim(topic: string): boolean
-  update(
-    topic: string,
-    messageID: string,
-    input: { content: string; metadata?: Record<string, unknown> }
-  ): boolean
   sendStatus(
     topic: string,
     messageID: string,
     status: ChatMessageTerminalStatus
   ): boolean
   /**
-   * Interrupt the in-flight turn and run an ALREADY-QUEUED message now. Unlike
-   * sendStatus/update (which mutate a queued row in place) this preempts the
-   * running turn, so it needs its own verb. Returns whether the frame was
-   * sent/buffered (mirrors enqueue).
+   * Ask the backend decision model to classify the caller's unsent composer
+   * draft over the open WebSocket. Ephemeral: never queued if the socket is
+   * closed; returns false when the caller should fall back or skip.
    */
-  steer(topic: string, messageID: string): boolean
+  sendDraftEmote(input: DraftEmoteInput): boolean
 }
 
 const PERSIST_DEBOUNCE_MS = 250
@@ -1087,10 +1075,7 @@ export function createChatSocketClient(
     } else if (result?.message) {
       handleServerEvent(result.message)
     }
-    if (
-      result?.turnID &&
-      (command.name === "turn.submit" || command.name === "turn.promote")
-    ) {
+    if (result?.turnID && command.name === "turn.submit") {
       void startTurnEventFallback(result.turnID)
     }
     return event
@@ -1572,6 +1557,7 @@ export function createChatSocketClient(
       activeStreams.clear()
       backgrounded = false
       flushPersist()
+      setCapabilities([])
       setStatus("idle")
     },
     status: () => status,
@@ -1673,25 +1659,6 @@ export function createChatSocketClient(
         ),
       })
     },
-    claim(topic) {
-      return sendFrame({ type: "claim", topic })
-    },
-    update(topic, messageID, input) {
-      return sendFrame({
-        type: "update",
-        topic,
-        messageID,
-        content: input.content,
-        metadata: {
-          ...withDesktopMusicMetadata(
-            input.metadata,
-            getAPIBaseURL(),
-            options.userID
-          ),
-          desktopToolsLease: desktopMusicLease(getAPIBaseURL(), options.userID),
-        },
-      })
-    },
     sendStatus(topic, messageID, statusValue) {
       return sendFrame({
         type: "status",
@@ -1700,8 +1667,30 @@ export function createChatSocketClient(
         status: statusValue,
       })
     },
-    steer(topic, messageID) {
-      return sendFrame({ type: "steer", topic, messageID })
+    sendDraftEmote(input) {
+      if (
+        !started ||
+        !socket ||
+        !socketOpen ||
+        socket.readyState !== WS_OPEN ||
+        !negotiatedCapabilities.includes(CHAT_DRAFT_EMOTE_CAPABILITY)
+      ) {
+        return false
+      }
+      try {
+        socket.send(
+          JSON.stringify({
+            type: "draft.emote",
+            graphID: input.graphID,
+            threadID: input.threadID,
+            content: input.content,
+            draftSeq: input.draftSeq,
+          })
+        )
+        return true
+      } catch {
+        return false
+      }
     },
   }
 }
@@ -1723,6 +1712,59 @@ export function emitSimulatorChatFrame(partial: Record<string, unknown>) {
   if (!import.meta.env.VITE_SIMULATOR || !simulatorEmitFrame) return false
   simulatorEmitFrame(partial)
   return true
+}
+
+const SIMULATOR_CAPABILITIES = [CHAT_DRAFT_EMOTE_CAPABILITY] as const
+
+function classifySimulatorDraftEmote(content: string): {
+  mood: string
+  motion: string
+} {
+  const lower = content.toLowerCase()
+  if (
+    /angry|furious|mad|pissed|annoyed|hate|frustrated|unacceptable/.test(lower)
+  ) {
+    return { mood: "stern", motion: "" }
+  }
+  if (
+    /sad|cry|crying|heartbroken|depressed|lonely|sorry|miss you|devastated/.test(
+      lower
+    )
+  ) {
+    return { mood: "sad", motion: "" }
+  }
+  if (
+    /let's go|lets go|crush it|motivat|unstoppable|we got this|ship it|pump|grind/.test(
+      lower
+    )
+  ) {
+    return { mood: "determined", motion: "" }
+  }
+  if (
+    /celebrat|\bwon\b|milestone|birthday|congrats|promoted/.test(lower) &&
+    !/tired|sleepy|exhausted|late night|yawn/.test(lower)
+  ) {
+    return { mood: "celebrate", motion: "hop" }
+  }
+  if (/urgent|outage|emergency|broken prod|deadline/.test(lower)) {
+    return { mood: "alarm", motion: "shake" }
+  }
+  if (/oh no|shocked|what\?!|unbelievable|no way/.test(lower)) {
+    return { mood: "shocked", motion: "hop" }
+  }
+  if (/tired|sleepy|exhausted|late night|yawn/.test(lower)) {
+    return { mood: "sleepy", motion: "lie" }
+  }
+  if (/love|thank|grateful|lifesaver|appreciate/.test(lower)) {
+    return { mood: "love", motion: "hop" }
+  }
+  if (/nervous|worried|anxious|scared|stress/.test(lower)) {
+    return { mood: "nervous", motion: "" }
+  }
+  if (/happy|awesome|excited|amazing|yay/.test(lower)) {
+    return { mood: "excited", motion: "hop" }
+  }
+  return { mood: "curious", motion: "" }
 }
 
 function createSimulatorChatSocketClient(
@@ -1769,7 +1811,11 @@ function createSimulatorChatSocketClient(
     connect() {
       if (status === "open") return
       setStatus("open")
-      emit({ type: "ready", topic: userTopic(options.userID) })
+      emit({
+        type: "ready",
+        topic: userTopic(options.userID),
+        capabilities: [...SIMULATOR_CAPABILITIES],
+      })
     },
     close() {
       setStatus("idle")
@@ -1782,11 +1828,12 @@ function createSimulatorChatSocketClient(
     },
     onCapabilities(listener) {
       capabilityListeners.add(listener)
-      listener([])
+      listener(SIMULATOR_CAPABILITIES)
       return () => capabilityListeners.delete(listener)
     },
-    capabilities: () => [],
-    supports: () => false,
+    capabilities: () => SIMULATOR_CAPABILITIES,
+    supports: (capability) =>
+      (SIMULATOR_CAPABILITIES as readonly string[]).includes(capability),
     onEvent(listener) {
       eventListeners.add(listener)
       return () => eventListeners.delete(listener)
@@ -1819,18 +1866,24 @@ function createSimulatorChatSocketClient(
       })
       return true
     },
-    claim: () => true,
-    update: () => true,
     sendStatus: () => true,
-    steer(topic, messageID) {
-      // Echo the steered row as running so simulator panels reflect the promote.
+    sendDraftEmote(input) {
+      if (status !== "open") return false
+      const trimmed = input.content.trim()
+      if (trimmed.length < 6) return true
+      const { mood, motion } = classifySimulatorDraftEmote(trimmed)
       emit({
-        type: "message",
-        topic,
-        id: messageID,
-        messageID,
-        status: "running",
-        role: "user",
+        type: "chat.emote",
+        threadID: input.threadID,
+        agentID: input.threadID,
+        graphID: input.graphID,
+        seq: input.draftSeq,
+        data: {
+          mood,
+          phase: "draft",
+          motion,
+          confidence: 0.91,
+        },
       })
       return true
     },
@@ -1882,42 +1935,6 @@ export async function listChatMessagesREST(
   return result.ok
 }
 
-export function editQueuedChatMessageREST(
-  agentID: string,
-  messageID: string,
-  input: { content: string; metadata?: Record<string, unknown> },
-  kgID: string
-) {
-  return fetchDittoAPIOrThrow(
-    () =>
-      `/api/v5/agents/${encodeURIComponent(
-        agentID || "main"
-      )}/chat/messages/${encodeURIComponent(messageID)}?kg=${encodeURIComponent(kgID)}`,
-    ChatSocketEventSchema,
-    {
-      method: "PATCH",
-      body: {
-        ...input,
-        metadata: {
-          ...withDesktopMusicMetadata(input.metadata, getAPIBaseURL()),
-          desktopToolsLease: desktopMusicLease(getAPIBaseURL()),
-        },
-      },
-    }
-  )
-}
-
-export function claimChatMessageREST(agentID: string, kgID: string) {
-  return fetchDittoAPIOrThrow(
-    () =>
-      `/api/v5/agents/${encodeURIComponent(
-        agentID || "main"
-      )}/chat/messages/claim?kg=${encodeURIComponent(kgID)}`,
-    ChatSocketEventSchema,
-    { method: "POST", body: {} }
-  )
-}
-
 export function updateChatMessageStatusREST(
   agentID: string,
   messageID: string,
@@ -1940,25 +1957,6 @@ export function cancelChatMessageREST(
   kgID: string
 ) {
   return updateChatMessageStatusREST(agentID, messageID, "canceled", kgID)
-}
-
-/**
- * REST fallback for the socket `steer` verb: interrupt the running turn and run
- * an already-queued message now. Used when the socket isn't open.
- */
-export function steerChatMessageREST(
-  agentID: string,
-  messageID: string,
-  kgID: string
-) {
-  return fetchDittoAPIOrThrow(
-    () =>
-      `/api/v5/agents/${encodeURIComponent(
-        agentID || "main"
-      )}/chat/messages/steer?kg=${encodeURIComponent(kgID)}`,
-    ChatSocketEventSchema,
-    { method: "POST", body: { messageID } }
-  )
 }
 
 export async function listChatQueueSummariesREST(): Promise<ChatQueueSummaryList> {

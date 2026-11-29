@@ -17,6 +17,30 @@ export function mainAgentDisplayName(name?: string): string {
 }
 
 /**
+ * True when Main Ditto has been given a custom name (e.g. "Charles", "Jim").
+ * Note: Postgres stores Main's default title in `chat_threads.title` as
+ * "Main Ditto" (with legacy placeholders "Main Agent" / "New Chat") without a
+ * separate `is_custom_name` column, so those sentinel values represent the
+ * default uncustomized state.
+ */
+export function hasCustomMainAgentName(name?: string): boolean {
+  return mainAgentDisplayName(name) !== "Main Ditto"
+}
+
+/**
+ * Visible short name for Main Ditto in sidebar, rail, composer, and menus:
+ * shows any custom name the user chose, or `defaultLabel` ("Ditto") when
+ * Main Ditto still carries its default name.
+ */
+export function mainAgentVisibleName(
+  name?: string,
+  defaultLabel = "Ditto"
+): string {
+  const display = mainAgentDisplayName(name)
+  return display === "Main Ditto" ? defaultLabel : display
+}
+
+/**
  * Whether an agent id names a Main: the personal alias "main", or a Space's
  * Main, whose identity is always minted as `main:<kgID>` (see
  * `isCanonicalSpaceMainSession`).

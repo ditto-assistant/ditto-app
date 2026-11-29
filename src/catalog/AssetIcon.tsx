@@ -361,7 +361,6 @@ function componentProps(
       return {
         streaming: true,
         compact: true,
-        queuedCount: 2,
         children: <span>AI</span>,
       }
     case "FileStarIcon":

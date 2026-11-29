@@ -1,4 +1,4 @@
-import { deep } from "solid-js"
+import { deep, snapshot } from "solid-js"
 import { queryData } from "@/lib/queryData"
 import {
   AlertTriangle,
@@ -1207,7 +1207,7 @@ const SlackInstallRow: Component<{
   // accumulate into a draft and resync from server truth when the persisted
   // settings change (each mutation refetch reflects our just-saved value).
   const [draft, setDraft] = createSignal<SlackInstallSettings>(
-    props.install.settings ?? {}
+    snapshot(props.install.settings ?? {})
   )
   createEffect(
     () => deep(props.install.settings ?? {}),

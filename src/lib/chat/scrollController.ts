@@ -33,6 +33,12 @@
 export const CHAT_SCROLL_SELECTOR = ".messages-scroll-view"
 /** Within this many px of the origin the reader is "at the latest message". */
 export const AT_LATEST_TOLERANCE_PX = 24
+/** Minimum viewport shrink (px) treated as a soft keyboard opening (vs tiny composer/chrome jitter). */
+const KEYBOARD_SHRINK_MIN_PX = 80
+/** Max gap (ms) between consecutive resize frames belonging to one animated keyboard transition. */
+const KEYBOARD_SHRINK_BURST_MS = 450
+/** Desktop breakpoint: window resizes above this without `kb-open` are not soft keyboards. */
+const DESKTOP_VIEWPORT_MIN_PX = 1024
 /** Within this many px of the far end the reader is "at the oldest loaded row". */
 export const AT_OLDEST_TOLERANCE_PX = 150
 /** Beyond this many viewports a smooth scroll lands wherever late rows leave it. */
@@ -331,18 +337,30 @@ export function createChatScrollController(
     Math.abs(element.scrollTop - target) <=
       element.clientHeight * SMOOTH_MAX_VIEWPORTS
 
-  /* Lifted. A send reserves the viewport for its turn (CSS), so the prompt
-     starts at the top with the reply below. The scroller's origin is the
-     bottom, so once the reply outgrows the viewport, staying at the origin
-     would carry the prompt up and out of view: the feed would follow the
-     stream. While lifted, a growth that moves the turn's top above its inset
-     is answered here, before paint, by scrolling up by exactly that much.
-     A finger, wheel, key or pointer on the feed ends it, as does any other
-     request (Jump to latest, a thread opening, a restore). */
+  let lastClientHeight = element.clientHeight
+  let pinnedToLatest = readChatScroll(element).atLatest
+  const syncPinnedToLatest = () => {
+    pinnedToLatest = readChatScroll(element).atLatest
+  }
+
+  /* Lifted. A send gives its turn a compact CSS buffer so short replies sit
+     comfortably in context without emptying the viewport. The scroller's
+     origin is the bottom, so once a longer reply outgrows the viewport,
+     staying at the origin would carry the prompt up and out of view: the feed
+     would follow the stream. While lifted, a growth that moves the turn's top
+     above its inset is answered here, before paint, by scrolling up by
+     exactly that much. A finger, wheel, key or pointer on the feed ends it,
+     as does any other request (Jump to latest, a thread opening, a restore),
+     or a viewport shrink (such as opening a mobile keyboard) while pinned to
+     the latest message. */
   let lifted: { row: HTMLElement | null; turnKey?: string } | null = null
   let liftObserver: ResizeObserver | undefined
+  let cumulativeKeyboardShrinkPx = 0
+  let lastShrinkAt = 0
   const endLift = () => {
     lifted = null
+    cumulativeKeyboardShrinkPx = 0
+    lastShrinkAt = 0
   }
   const holdLift = () => {
     if (!lifted) return
@@ -362,7 +380,10 @@ export function createChatScrollController(
     const top =
       row.getBoundingClientRect().top - element.getBoundingClientRect().top
     const drift = LIFT_TOP_INSET_PX - top
-    if (drift > 0.5) write(element.scrollTop - drift, "lift")
+    if (drift > 0.5) {
+      write(element.scrollTop - drift, "lift")
+      syncPinnedToLatest()
+    }
   }
   const userMoves = ["wheel", "touchstart", "pointerdown", "keydown"] as const
   const onUserMove = (event: Event) => {
@@ -395,7 +416,11 @@ export function createChatScrollController(
     nodeTop: number
   } | null = null
   let fallbackObserver: ResizeObserver | undefined
+  let viewportObserver: ResizeObserver | undefined
+  const useFallbackAnchoring =
+    !supportsNativeAnchoring() && typeof ResizeObserver !== "undefined"
   const rememberFallbackAnchor = () => {
+    if (!useFallbackAnchoring) return
     if (readChatScroll(element).atLatest) {
       fallbackAnchor = null
       return
@@ -413,9 +438,77 @@ export function createChatScrollController(
       nodeTop: topFromBottom(element, node),
     }
   }
-  const onScroll = () => rememberFallbackAnchor()
-  if (!supportsNativeAnchoring() && typeof ResizeObserver !== "undefined") {
-    element.addEventListener("scroll", onScroll, { passive: true })
+
+  /* Viewport shrink (e.g. mobile soft keyboard opening): when the reader was
+     at the latest message, keep the bottom pinned (scrollTop === 0) and release
+     any post-send lift. Without this, Chromium's overflow-anchor shifts a
+     slightly-negative scrollTop (within AT_LATEST_TOLERANCE_PX) by the full
+     keyboard height, and a lingering post-send lift scrolls up into the turn,
+     breaking bottom-stickiness and popping up "Jump to latest". */
+  const isMobileKeyboardViewport = () =>
+    (typeof document !== "undefined" &&
+      document.body.classList.contains("kb-open")) ||
+    (typeof window !== "undefined" &&
+      window.innerWidth < DESKTOP_VIEWPORT_MIN_PX)
+
+  const handleViewportResize = () => {
+    const nextHeight = element.clientHeight
+    const shrinkPx =
+      lastClientHeight > 0 && nextHeight > 0 ? lastClientHeight - nextHeight : 0
+    lastClientHeight = nextHeight
+    if (shrinkPx < 0) {
+      cumulativeKeyboardShrinkPx = 0
+      lastShrinkAt = 0
+    }
+    const keyboardViewport = isMobileKeyboardViewport()
+    if (shrinkPx > 0 && (pinnedToLatest || (lifted && keyboardViewport))) {
+      // Accumulate consecutive shrink callbacks within one mobile keyboard
+      // animation burst so animated soft keyboards (whose per-frame deltas are
+      // each < KEYBOARD_SHRINK_MIN_PX) release an active lift without treating
+      // ordinary desktop window resizes or spaced-out typing as keyboard opens.
+      if (lifted && keyboardViewport) {
+        const now = Date.now()
+        if (lastShrinkAt > 0 && now - lastShrinkAt > KEYBOARD_SHRINK_BURST_MS) {
+          cumulativeKeyboardShrinkPx = 0
+        }
+        lastShrinkAt = now
+        cumulativeKeyboardShrinkPx += shrinkPx
+        if (cumulativeKeyboardShrinkPx >= KEYBOARD_SHRINK_MIN_PX) {
+          endLift()
+        }
+      }
+      if (!lifted) {
+        fallbackAnchor = null
+        if (element.scrollTop !== 0) write(0, "latest")
+        pinnedToLatest = true
+        return true
+      }
+      return false
+    }
+    syncPinnedToLatest()
+    return false
+  }
+
+  const onScroll = () => {
+    if (
+      lastClientHeight > 0 &&
+      element.clientHeight > 0 &&
+      element.clientHeight < lastClientHeight
+    ) {
+      if (handleViewportResize()) return
+    } else {
+      syncPinnedToLatest()
+    }
+    rememberFallbackAnchor()
+  }
+  element.addEventListener("scroll", onScroll, { passive: true })
+  if (typeof ResizeObserver !== "undefined") {
+    viewportObserver = new ResizeObserver(() => {
+      handleViewportResize()
+    })
+    viewportObserver.observe(element)
+  }
+  if (useFallbackAnchoring) {
     fallbackObserver = new ResizeObserver(() => {
       // Lifted owns the position while the turn grows.
       if (lifted) return
@@ -450,6 +543,7 @@ export function createChatScrollController(
       restoreRun += 1
       endLift()
       fallbackAnchor = null
+      pinnedToLatest = true
       if (element.scrollTop === 0) return
       write(0, reason, shouldSmooth(0, smooth))
     },
@@ -458,6 +552,7 @@ export function createChatScrollController(
       endLift()
       const target = nativeTopFor(element, -nativeTop)
       write(target, "offset", shouldSmooth(target, smooth))
+      syncPinnedToLatest()
       rememberFallbackAnchor()
     },
     reveal: (target, { block = "nearest", smooth } = {}) => {
@@ -478,14 +573,18 @@ export function createChatScrollController(
       const top = Math.min(0, Math.max(-max, element.scrollTop + delta))
       if (top === element.scrollTop) return
       write(top, "reveal", shouldSmooth(top, smooth))
+      syncPinnedToLatest()
       rememberFallbackAnchor()
     },
     liftLatest: (turnKey) => {
       lifted = { row: null, turnKey }
+      cumulativeKeyboardShrinkPx = 0
       if (!liftObserver && typeof ResizeObserver !== "undefined") {
         liftObserver = new ResizeObserver(holdLift)
+        // Observe content growth only: shrinking the viewport (e.g. opening
+        // the mobile keyboard) must not trigger lift to pull the reader away
+        // from the bottom.
         liftObserver.observe(content)
-        liftObserver.observe(element)
         for (const type of userMoves)
           element.addEventListener(type, onUserMove, { passive: true })
       }
@@ -513,6 +612,7 @@ export function createChatScrollController(
               position.anchor.fromBottom - rowFromBottom(element, row)
             if (Math.abs(drift) > 0.5)
               write(element.scrollTop + drift, "restore")
+            syncPinnedToLatest()
             rememberFallbackAnchor()
             return resolve(true)
           }
@@ -524,6 +624,7 @@ export function createChatScrollController(
           // The row is gone (deleted, or beyond the loaded page): the reader
           // gets the newest message, never a stranded offset.
           if (element.scrollTop !== 0) write(0, "restore")
+          syncPinnedToLatest()
           resolve(false)
         }
         attempt()
@@ -533,6 +634,7 @@ export function createChatScrollController(
       restoreRun += 1
       endLift()
       element.removeEventListener("scroll", onScroll)
+      viewportObserver?.disconnect()
       fallbackObserver?.disconnect()
       liftObserver?.disconnect()
       for (const type of userMoves)

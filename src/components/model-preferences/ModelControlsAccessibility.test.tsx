@@ -125,6 +125,9 @@ vi.mock("@/hooks/useAuth", () => ({
     isLoading: () => mocks.authLoading,
   }),
 }))
+vi.mock("./TrajectoryControl", () => ({
+  TrajectoryControl: () => null,
+}))
 vi.mock("@/hooks/useAutoModel", () => ({
   useAutoModel: () => ({
     level: () =>
@@ -167,6 +170,7 @@ vi.mock("@/components/model-preferences/ModelBillingSource", () => ({
 
 vi.mock("@/hooks/useAllServices", () => ({
   useAllServices: () => ({
+    promptModels: () => mocks.readCatalog!().models,
     filteredPromptModels: () =>
       mocks.readCatalog!().models.filter(
         (model) =>
@@ -265,6 +269,7 @@ vi.mock("@/lib/brand-icons", () => {
   return {
     SiAnthropic: Icon,
     SiChutes: Icon,
+    SiDittoRouter: Icon,
     SiEngy: Icon,
     SiInstant: Icon,
     SiGM: Icon,
@@ -673,8 +678,12 @@ describe("Models settings controls", () => {
         const fusion = screen.getByRole("switch", {
           name: "Toggle Fusion mode",
         })
+        const teeSwitch = screen.getByRole("switch", {
+          name: "TEE-only mode",
+        })
         expect(fusion).toHaveAttribute("aria-disabled", "true")
-        expect(screen.getByText("Read-only workspace")).toBeTruthy()
+        expect(teeSwitch).toHaveAttribute("aria-disabled", "true")
+        expect(screen.getAllByText("Read-only workspace")).toHaveLength(2)
         expect(screen.queryByText("Checking model access…")).toBeNull()
         fireEvent.click(fusion)
         flush()
@@ -1501,5 +1510,97 @@ describe("Models settings controls", () => {
     flush()
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
     await waitFor(() => expect(options).toHaveFocus())
+  })
+
+  it("toggles TEE-only mode in Options, falls back non-TEE manual models to Auto, and restricts catalogs to TEE providers", () => {
+    const [prefs, setPrefs] = createSignal<ModelPreferences>({
+      mainModel: "openai/gpt-6-luna",
+      reasoningEffort: "medium",
+      teeOnly: false,
+    })
+    mocks.readPreferences = prefs
+    mocks.updatePreferences.mockImplementation(
+      (patch: Partial<ModelPreferences>) => {
+        setPrefs((prev) => ({ ...prev, ...patch }))
+      }
+    )
+
+    render(() => <ModelPreferencesModal />)
+    flush()
+
+    expect(screen.queryByTestId("tee-only-active-banner")).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: "Model options" }))
+    flush()
+
+    const teeSwitch = screen.getByRole("switch", { name: "TEE-only mode" })
+    expect(teeSwitch).toHaveAttribute("aria-checked", "false")
+    fireEvent.click(teeSwitch)
+    flush()
+
+    expect(mocks.updatePreferences).toHaveBeenCalledWith({
+      teeOnly: true,
+      mainModel: "ditto/auto",
+      reasoningEffort: "",
+    })
+    expect(screen.getByTestId("tee-only-active-banner")).toBeVisible()
+    expect(screen.getByText("TEE only")).toBeVisible()
+    expect(mocks.readFilters!().catalogProvider).toBe("gm")
+
+    fireEvent.click(
+      within(screen.getByTestId("tee-only-active-banner")).getByRole("button", {
+        name: "Turn off",
+      })
+    )
+    flush()
+
+    expect(mocks.updatePreferences).toHaveBeenLastCalledWith({
+      teeOnly: false,
+    })
+    expect(screen.queryByTestId("tee-only-active-banner")).toBeNull()
+  })
+
+  it("preserves a backend-flagged TEE model from another catalog tab without a -tee suffix when enabling TEE-only mode", () => {
+    mocks.writeFilters!({
+      ...mocks.readFilters!(),
+      catalogProvider: "openrouter",
+    })
+    mocks.writeCatalog!({
+      ...mocks.readCatalog!(),
+      models: [
+        {
+          ...mocks.readCatalog!().models[0],
+          name: "gm/custom-confidential",
+          displayName: "Custom Confidential",
+          provider: "gm",
+          catalogProvider: "gm",
+          tee: true,
+        },
+      ],
+    })
+    const [prefs, setPrefs] = createSignal<ModelPreferences>({
+      mainModel: "gm/custom-confidential",
+      reasoningEffort: "high",
+      teeOnly: false,
+    })
+    mocks.readPreferences = prefs
+    mocks.updatePreferences.mockImplementation(
+      (patch: Partial<ModelPreferences>) => {
+        setPrefs((prev) => ({ ...prev, ...patch }))
+      }
+    )
+
+    render(() => <ModelPreferencesModal />)
+    flush()
+
+    fireEvent.click(screen.getByRole("button", { name: "Model options" }))
+    flush()
+
+    fireEvent.click(screen.getByRole("switch", { name: "TEE-only mode" }))
+    flush()
+
+    expect(mocks.updatePreferences).toHaveBeenCalledWith({
+      teeOnly: true,
+    })
   })
 })

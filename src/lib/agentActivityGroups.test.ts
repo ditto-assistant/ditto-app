@@ -13,12 +13,6 @@ const memory = (id: string): ChatTimelineEntry => ({
   kind: "memory",
   message: { id } as Memory,
 })
-const compaction = (id: string): ChatTimelineEntry =>
-  ({
-    key: `compaction:${id}`,
-    kind: "compaction",
-    entry: { id },
-  }) as unknown as ChatTimelineEntry
 const day = (id: string): ChatTimelineEntry =>
   ({ key: `day:${id}`, kind: "day", at: new Date() }) as ChatTimelineEntry
 
@@ -29,14 +23,12 @@ const options = (pinned: string[] = []) => ({
 })
 
 describe("agentActivityGroups", () => {
-  it("collapses a run of notes and compaction markers between real messages", () => {
+  it("collapses a run of notes between real messages", () => {
     const timeline = [
       memory("human-1"),
       memory("note:Claude:1"),
-      compaction("c1"),
       memory("note:Gmail Desk:2"),
       memory("note:Claude:3"),
-      compaction("c2"),
       memory("human-2"),
     ]
     const groups = agentActivityGroups(timeline, options())
@@ -44,29 +36,19 @@ describe("agentActivityGroups", () => {
     expect(group).toBeDefined()
     expect(group!.memberKeys).toEqual([
       "memory:note:Claude:1",
-      "compaction:c1",
       "memory:note:Gmail Desk:2",
       "memory:note:Claude:3",
-      "compaction:c2",
     ])
     expect(group!.senders).toEqual(["Claude", "Gmail Desk"])
     expect(group!.messages).toBe(3)
-    expect(group!.compactions).toBe(2)
-    expect(groups.get("compaction:c2")).toEqual({ group, index: 4 })
+    expect(groups.get("memory:note:Claude:3")).toEqual({ group, index: 2 })
     expect(groups.has("memory:human-1")).toBe(false)
     expect(groups.has("memory:human-2")).toBe(false)
   })
 
-  it("never groups a lone note, or compaction markers with no agent traffic", () => {
+  it("never groups a lone note", () => {
     const groups = agentActivityGroups(
-      [
-        memory("human-1"),
-        memory("note:Claude:1"),
-        memory("human-2"),
-        compaction("c1"),
-        compaction("c2"),
-        memory("human-3"),
-      ],
+      [memory("human-1"), memory("note:Claude:1"), memory("human-2")],
       options()
     )
     expect(groups.size).toBe(0)
@@ -128,7 +110,6 @@ describe("agentActivityGroupSummary", () => {
       memberKeys: [],
       senders: ["Claude", "Gmail Desk", "Codex", "Cursor", "Grok Bot"],
       messages: 12,
-      compactions: 3,
     }
     expect(agentActivityGroupSummary(group)).toEqual({
       names: "Claude, Gmail Desk",
@@ -147,7 +128,6 @@ describe("agentActivityMemberHidden", () => {
       memberKeys: ["memory:note:a", "memory:note:b"],
       senders: [],
       messages: 2,
-      compactions: 0,
     },
     index: 1,
   }

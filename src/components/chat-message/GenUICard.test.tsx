@@ -69,7 +69,9 @@ it("renders trusted billing controls and suppresses model-authored generic appro
     />
   ))
   // The billing control loads on demand (DITTO-2802).
-  expect(await screen.findByText("Trusted account billing controls")).toBeTruthy()
+  expect(
+    await screen.findByText("Trusted account billing controls")
+  ).toBeTruthy()
   expect(screen.queryByRole("button", { name: "Approve" })).toBeNull()
   expect(screen.getByText("12 slides")).toBeTruthy()
   expect(invokeHost.approveTask).not.toHaveBeenCalled()
@@ -86,7 +88,9 @@ it("never renders a free-text agent reply for a pending billing card", async () 
       }}
     />
   ))
-  expect(await screen.findByText("Trusted account billing controls")).toBeTruthy()
+  expect(
+    await screen.findByText("Trusted account billing controls")
+  ).toBeTruthy()
   expect(screen.queryByRole("textbox")).toBeNull()
 })
 describe("GenUICard", () => {

@@ -160,8 +160,8 @@ export function shouldShowDock(_surface: MainSurface): boolean {
 export function shouldShowComposer(
   surface: MainSurface,
   _filesView: "list" | "create" | "editor" = "list",
-  isDesktop = true,
-  hasPendingChat = false,
+  _isDesktop = true,
+  _hasPendingChat = false,
   // Code mode's start view (no task open) writes new tasks with the chat
   // composer; every other agent-tasks view keeps it hidden.
   codeStartView = false
@@ -169,7 +169,6 @@ export function shouldShowComposer(
   if (surface === "agent-tasks" && codeStartView) return true
   switch (surface) {
     case "new-chat":
-      return isDesktop || hasPendingChat
     case "chat":
     case "temporary":
       return true

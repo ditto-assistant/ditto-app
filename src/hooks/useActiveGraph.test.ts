@@ -4,7 +4,10 @@ import { createComponent, createMemo, flush } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  activeGraphCanChat,
   activeGraphTargetMatches,
+  chatableActiveGraphTarget,
+  chatableActiveGraphTargetMatches,
   useActiveGraphKgID,
   useActiveGraphState,
   writableActiveGraphTarget,
@@ -41,7 +44,13 @@ vi.mock("@/hooks/activeGraphParam", () => ({
     candidate.replace(/^@/, "") === requested.replace(/^@/, ""),
 }))
 
-vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
+vi.mock("@/hooks/useAccessibleKnowledgeGraphs", async (importOriginal) => ({
+  // The real cache reader: each render seeds the cache below.
+  useCachedAccessibleKnowledgeGraphs: (
+    await importOriginal<
+      typeof import("@/hooks/useAccessibleKnowledgeGraphs")
+    >()
+  ).useCachedAccessibleKnowledgeGraphs,
   useAccessibleKnowledgeGraphs: () => mocks.queryOverride ?? mocks.query,
   findKnowledgeGraphByAlias: (list: Record<string, unknown>[], alias: string) =>
     list.find(
@@ -104,7 +113,10 @@ describe("useActiveGraphState", () => {
       status: "main",
       label: "Personal Space",
       canWrite: true,
+      canChat: true,
       canAdminister: true,
+      owned: true,
+      mode: "personal",
       ready: true,
     })
   })
@@ -271,6 +283,7 @@ describe("useActiveGraphState", () => {
       status: "resolved",
       label: "Team Space",
       canWrite: true,
+      canChat: true,
       canAdminister: false,
       ready: true,
       companyID: "company-id",
@@ -316,6 +329,7 @@ describe("useActiveGraphState", () => {
       status: "resolved",
       label: "Engineering",
       canWrite: true,
+      canChat: true,
       canAdminister: false,
       ready: true,
     })
@@ -444,5 +458,41 @@ describe("useActiveGraphState", () => {
       expect(runs).toBe(1)
       cleanup()
     }
+  })
+
+  it("allows student Spaces to chat without granting KG write access", () => {
+    mocks.alias = "course-101"
+    mocks.query.data = {
+      knowledgeGraphs: [
+        {
+          alias: "course-101",
+          kgID: "app_course_owner",
+          name: "Course 101",
+          role: "student",
+          canRead: true,
+          canChat: true,
+          canWrite: false,
+        },
+      ],
+    }
+    const { result } = renderState(useActiveGraphState)
+    expect(result()).toMatchObject({
+      status: "resolved",
+      ready: true,
+      canWrite: false,
+      canChat: true,
+    })
+    expect(activeGraphCanChat(result())).toBe(true)
+    expect(writableActiveGraphTarget(result())).toBeNull()
+    const chatTarget = chatableActiveGraphTarget(result())
+    expect(chatTarget).toEqual({
+      alias: "course-101",
+      kgID: "app_course_owner",
+      label: "Course 101",
+      companyID: undefined,
+      companySlug: undefined,
+      companyName: undefined,
+    })
+    expect(chatableActiveGraphTargetMatches(chatTarget!, result())).toBe(true)
   })
 })

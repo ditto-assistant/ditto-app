@@ -23,8 +23,8 @@
  *
  *   draft \ turn   Idle                 Submitting / Waiting / Streaming
  *   Empty          Live                 Stop
- *   Drafting       Send                 Queue
- *   Composing      Send, commits word   Queue, commits word
+ *   Drafting       Send                 Send (steers the running turn)
+ *   Composing      Send, commits word   Send, commits word
  *
  * The functions here are the whole decision; SendMessage supplies the inputs
  * and renders the result. They hold no state of their own.
@@ -33,7 +33,7 @@
 export type DraftState = "empty" | "drafting" | "composing"
 export type TurnState = "idle" | "submitting" | "waiting" | "streaming"
 
-export type SendAction = "live" | "send" | "queue" | "stop"
+export type SendAction = "live" | "send" | "stop"
 export type SendControl = {
   action: SendAction
   /** An IME composition is open: commit the word before reading the field. */
@@ -44,7 +44,7 @@ export type SendControl = {
  * The value the device capture and the stylesheet read from
  * `data-composer-mode`. Kept from before the machines existed.
  */
-export type ComposerMode = "idle" | "ready" | "queue" | "stop"
+export type ComposerMode = "idle" | "ready" | "stop"
 
 export function draftStateFor(input: {
   hasContent: boolean
@@ -76,17 +76,9 @@ export function turnStateFor(input: {
 
 export const turnIsBusy = (turn: TurnState): boolean => turn !== "idle"
 
-/**
- * `queues` says whether a send now would join the chat's queue rather than
- * start a turn. It is wider than "the visible turn is busy": a backlog, or a
- * reply streaming in another chat, also routes a new message to the queue,
- * and a surface without a queue (a temporary chat, a new code task) never
- * shows Queue even while it is busy.
- */
 export function sendControlFor(
   draft: DraftState,
-  turn: TurnState,
-  options: { queues: boolean }
+  turn: TurnState
 ): SendControl {
   const commitsWordFirst = draft === "composing"
   if (draft === "empty") {
@@ -95,7 +87,7 @@ export function sendControlFor(
       commitsWordFirst: false,
     }
   }
-  return { action: options.queues ? "queue" : "send", commitsWordFirst }
+  return { action: "send", commitsWordFirst }
 }
 
 export function composerModeFor(control: SendControl): ComposerMode {
@@ -104,8 +96,6 @@ export function composerModeFor(control: SendControl): ComposerMode {
       return "idle"
     case "send":
       return "ready"
-    case "queue":
-      return "queue"
     case "stop":
       return "stop"
   }

@@ -524,11 +524,11 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     tab: "security",
     category: "memory",
     summary:
-      "Turn on encryption for a Space's memories with a passphrase Ditto never stores, check how much is encrypted, and unlock an encrypted Space.",
+      "Encrypt a Space's memories in Ditto's database with keys stored separately, check how much is encrypted, and unlock an encrypted Space. Ditto's servers can still decrypt them to answer you; this is not end-to-end encryption.",
     exampleQueries: [
       "how do I encrypt my memories",
       "is my memory encrypted",
-      "turn on end-to-end encryption",
+      "is Ditto end-to-end encrypted",
       "privacy and security settings",
       "unlock my encrypted space",
     ],
@@ -536,6 +536,10 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "Open Settings → Privacy & security → Encryption",
       "Pick the Space to protect",
       "Set or enter your vault passphrase, then turn on encryption",
+    ],
+    constraints: [
+      "Not end-to-end encryption: Ditto's servers can decrypt encrypted memories to run features, and AI model providers see what is sent to them",
+      "Protects the selected Space's memories and search data, not chat-app message history or files",
     ],
   },
   {
@@ -687,7 +691,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     constraints: [
       "Both accounts approve an account merge, each with its own sign-in; the merged account is then deleted and can't be restored.",
       "Connected apps, API and MCP keys, vault secrets, team memberships and the plan don't move with an account merge.",
-      "Encrypted Spaces and team Spaces can't be merged.",
+      "Team Spaces can't be merged. Encrypted Spaces merge and stay encrypted: a Space an encrypted Space merges into becomes encrypted too.",
     ],
   },
 ]
@@ -2068,11 +2072,12 @@ export const curatedCapabilities: AuthoredCapability[] = [
     id: "about.privacy",
     title: "How Ditto handles your data",
     summary:
-      "Your conversations, the topics Ditto learns, and your usage are stored to power memory; data is encrypted in transit, and you can delete memories or your whole account anytime.",
+      "Your conversations, the topics Ditto learns, and your usage are stored to power memory. Data is encrypted in transit, Ditto is not end-to-end encrypted, and you can delete memories or your whole account anytime.",
     category: "about",
     kind: "concept",
     exampleQueries: [
       "is my data private",
+      "is Ditto end-to-end encrypted",
       "how do you handle my data",
       "can I delete my data",
       "do you train on my conversations",
@@ -2080,6 +2085,8 @@ export const curatedCapabilities: AuthoredCapability[] = [
     howTo: [
       "Ditto stores your memories and the subjects it extracts so it can recall them later",
       "Data is encrypted in transit between you, Ditto, and the model providers",
+      "Ditto is not end-to-end encrypted: its servers process your content to run features, and AI model providers see what is sent to them",
+      "You can encrypt a Space's memories in Ditto's database from Settings → Privacy & security → Encryption. The keys are stored separately, and Ditto's servers can still decrypt them to answer you",
       "You can delete any memory, or delete your entire account from Settings → Account → Merge or delete account",
       "You control what connected apps and friends can see of your memory",
     ],

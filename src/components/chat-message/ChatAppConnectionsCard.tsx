@@ -27,6 +27,7 @@ import { getAPIBaseURL } from "@/lib/apiBase"
 import { normalizeConnectSlug } from "@/lib/composioConnectFlow"
 import { queryData } from "@/lib/queryData"
 import { findStructuredOutputRecord } from "@/lib/structuredToolOutput"
+import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
 import { useConversationalOnboarding } from "@/components/onboarding/conversationalOnboardingState"
 import { setupTileId, useChatAppSetup } from "./chatAppSetupContext"
 import { ChatComposioConnectButton } from "./ChatComposioConnectButton"
@@ -125,11 +126,16 @@ export function ChatAppConnectionsCard(props: {
   return (
     <Show when={enabled() && props.apps.length > 0}>
       <Show when={inOnboarding()} fallback={<CardBody {...props} />}>
-        <Loading fallback={<CardBody {...props} setupLoading />}>
-          <ChatAppSetupProvider>
-            <CardBody {...props} />
-          </ChatAppSetupProvider>
-        </Loading>
+        <OptionalLazyBoundary
+          name="ChatAppSetupProvider"
+          fallback={<CardBody {...props} setupLoading />}
+        >
+          <Loading fallback={<CardBody {...props} setupLoading />}>
+            <ChatAppSetupProvider>
+              <CardBody {...props} />
+            </ChatAppSetupProvider>
+          </Loading>
+        </OptionalLazyBoundary>
       </Show>
     </Show>
   )

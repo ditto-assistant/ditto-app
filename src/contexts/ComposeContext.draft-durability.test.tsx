@@ -16,6 +16,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { ComposeProvider, useComposeContext } from "./ComposeContext"
 import {
+  clearPendingAgentThread,
+  newThreadDraftAgentID,
+  startNewAgentThread,
+} from "@/hooks/usePendingAgentThread"
+import {
   consumeComposerPrefill,
   queueComposerPrefill,
 } from "@/lib/pendingComposerPrefill"
@@ -113,10 +118,96 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  clearPendingAgentThread()
   cleanup()
   flush()
   queryClient.clear()
   vi.useRealTimers()
+})
+
+// DITTO-3043: a New Thread has no thread id yet, and its composer used Main's.
+describe("New Thread drafts", () => {
+  const openNewThread = (agentId: string) => {
+    startNewAgentThread({ agentId, agentName: agentId })
+    flush()
+  }
+  const openMain = () => {
+    clearPendingAgentThread()
+    flush()
+  }
+
+  it("keeps Main's draft and each agent's New Thread draft apart", () => {
+    const { compose } = mountComposer()
+    compose().setMessage("for Ditto")
+    flush()
+    openNewThread("research")
+    expect(compose().message()).toBe("")
+    compose().setMessage("for research")
+    flush()
+    openNewThread("planning")
+    expect(compose().message()).toBe("")
+    openNewThread("research")
+    expect(compose().message()).toBe("for research")
+    openMain()
+    expect(compose().message()).toBe("for Ditto")
+  })
+
+  it("restores both after a reload", async () => {
+    const first = mountComposer()
+    first.compose().setMessage("for Ditto")
+    flush()
+    openNewThread("research")
+    first.compose().setMessage("for research")
+    flush()
+    first.view.unmount()
+    clearPendingAgentThread()
+    const second = mountComposer()
+    await waitFor(() => expect(second.compose().message()).toBe("for Ditto"))
+    openNewThread("research")
+    expect(second.compose().message()).toBe("for research")
+  })
+
+  it("consumes only its own draft on send", () => {
+    const { compose } = mountComposer()
+    compose().setMessage("for Ditto")
+    flush()
+    openNewThread("research")
+    compose().setMessage("first message")
+    flush()
+    compose().setMessage("")
+    flush()
+    openMain()
+    expect(compose().message()).toBe("for Ditto")
+    openNewThread("research")
+    expect(compose().message()).toBe("")
+  })
+
+  it("never writes a thread that does not exist to the server", async () => {
+    vi.useFakeTimers()
+    const { compose } = mountComposer()
+    openNewThread("research")
+    compose().setMessage("for research")
+    flush()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(api.save).not.toHaveBeenCalled()
+  })
+
+  it("shares Main's draft when the target is Main itself", () => {
+    expect(
+      newThreadDraftAgentID({ agentId: "main", agentName: "Ditto", main: true })
+    ).toBeNull()
+    expect(newThreadDraftAgentID(null)).toBeNull()
+  })
+
+  it("applies a starter queued for the New Thread, not to Main", () => {
+    const { compose } = mountComposer()
+    openNewThread("research")
+    queueComposerPrefill("user-a", newThreadDraftAgentID()!, "starter")
+    openMain()
+    expect(compose().message()).toBe("")
+    openNewThread("research")
+    expect(compose().message()).toBe("starter")
+  })
 })
 
 describe("Ditto composer draft durability", () => {

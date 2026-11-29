@@ -1,3 +1,4 @@
+import type { QueryClient } from "@tanstack/solid-query"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import { agentInferenceEndpointId, type ChatAgent } from "@/api/chatAgents"
 import type { InferenceEndpoint } from "@/api/inferenceEndpoints"
@@ -10,6 +11,55 @@ import { MAIN_AGENT_ID } from "@/components/threads/agentFolders"
 /** "" and "main" both address the caller's personal main memory. */
 export function normalizeKg(kg: string | undefined | null): string {
   return !kg || kg === "main" ? "" : kg
+}
+
+/**
+ * Whether an agent may be moved to another Space, merged away, or transferred.
+ * Main Agents (personal "main" and per-Space "main:<kg>" / kind="main"),
+ * template agents, and synthetic sidebar containers stay put.
+ */
+export function canMoveChatAgent(
+  agent: Pick<ChatAgent, "id" | "kind"> | undefined | null
+): boolean {
+  if (!agent) return false
+  if (
+    agent.kind === "main" ||
+    agent.id === MAIN_AGENT_ID ||
+    agent.id.startsWith("main:")
+  ) {
+    return false
+  }
+  if (agent.id.startsWith("template-")) return false
+  if (agent.id === "other-apps") return false
+  return true
+}
+
+/**
+ * Whether the caller can write to an agent's source Space. When the agent
+ * belongs to the active Space (treating "" and "main" as equivalent), reuse
+ * the active Space's `canWrite`; otherwise check only the active account's
+ * cached `accessibleKnowledgeGraphs` entry and fail closed if read-only or
+ * unknown.
+ */
+export function canWriteAgentSourceSpace(
+  agentKgId: string | undefined | null,
+  activeKgId: string | undefined | null,
+  activeCanWrite: boolean,
+  queryClient?: QueryClient,
+  userUid?: string | null
+): boolean {
+  if (agentKgId == null) return activeCanWrite
+  const agentKg = normalizeKg(agentKgId)
+  const activeKg = normalizeKg(activeKgId)
+  if (agentKg === activeKg) return activeCanWrite
+  if (!queryClient || !userUid) return false
+  const data = queryClient.getQueryData<{
+    knowledgeGraphs?: readonly AccessibleKnowledgeGraph[]
+  }>(["accessibleKnowledgeGraphs", userUid])
+  const match = data?.knowledgeGraphs?.find((g) =>
+    agentKg === "" ? g.isMain : g.kgID === agentKg
+  )
+  return match ? match.canWrite : false
 }
 
 /** The `targetKg` a move / accept sends for a destination graph. */

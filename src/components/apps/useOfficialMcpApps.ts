@@ -4,6 +4,7 @@ import {
   createMemo,
   createSignal,
   onCleanup,
+  snapshot,
 } from "solid-js"
 import { useBrandedConnectors } from "@/api/brandedConnectors"
 import type { MCPServer } from "@/api/mcpServers"
@@ -321,7 +322,7 @@ export function useOfficialMcpApps(options: {
           ? {
               vendor: app.name,
               installed: !!installForApp(app.id, listed?.installs ?? []),
-              onAdd: () => setSkillsReview(app),
+              onAdd: () => setSkillsReview(snapshot(app)),
             }
           : undefined,
       }

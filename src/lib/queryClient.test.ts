@@ -117,6 +117,12 @@ describe("queryClient", () => {
     const defaults = queryClient.getDefaultOptions()
     expect(defaults.queries?.retry).toBe(1)
   })
+
+  it("disables index-based structuralSharing so Solid projections never alias sibling arrays", async () => {
+    const { queryClient } = await freshImport()
+    const defaults = queryClient.getDefaultOptions()
+    expect(defaults.queries?.structuralSharing).toBe(false)
+  })
 })
 
 // ============================================================================
@@ -158,9 +164,17 @@ describe("persistOptions", () => {
       client.setQueryData(["recipe-run", "run-1", "uid"], { big: "run" })
       client.setQueryData(["recipe-runs", "recipe-1", "uid"], { big: "runs" })
       client.setQueryData(["automation-tools", "uid"], { big: "tools" })
+      client.setQueryData(["openRouterModels"], { big: "models" })
+      client.setQueryData(["modelsV5"], { big: "v5-models" })
+      client.setQueryData(["agent-artifacts", "uid"], { big: "artifacts" })
+      client.setQueryData(["memory-search", "uid"], { big: "search" })
+      client.setQueryData(["memory-graph", "uid"], { big: "graph" })
+      client.setQueryData(["memory-facts", "uid"], { big: "facts" })
+      client.setQueryData(["personality", "uid"], { kept: "personality" })
       client.setQueryData(["conversations", "uid", ""], { kept: true })
       const persisted = dehydrate(client, persistOptions.dehydrateOptions)
       expect(persisted.queries.map((q) => q.queryKey[0])).toEqual([
+        "personality",
         "conversations",
       ])
     } finally {

@@ -470,6 +470,23 @@ declare global {
 }
 
 /**
+ * What the dock floats right now: the orb of a running, minimized session, or
+ * nothing (idle, expanded to full screen, meeting mode). Shared with the
+ * compact composer, which drops its own voice controls only while the orb's
+ * mute, expand and end controls are really there (DITTO-3042).
+ */
+export function useLiveDockView(): () => "none" | "orb" {
+  const auth = useAuth()
+  const live = useLiveMode()
+  return createMemo(() => {
+    if (simulatorDevtoolsEnabled() && dockPreview()) return "orb"
+    if (!auth.user() || !live.isActive()) return "none"
+    if (live.mode() !== "live") return "none"
+    return live.liveView() === "orb" ? "orb" : "none"
+  })
+}
+
+/**
  * The always-present live-mode affordance, anchored bottom-right: a waveform
  * button while idle, the floating orb while a live session is minimized, and
  * nothing while the session is expanded to full screen or in meeting mode.
@@ -531,12 +548,7 @@ export function LiveModeDock(): JSX.Element {
 
   // Idle, the entry point lives in the composer or header (LiveModeButton);
   // the dock only floats the orb of a running, minimized session.
-  const view = createMemo<"none" | "orb">(() => {
-    if (preview()) return "orb"
-    if (!auth.user() || !live.isActive()) return "none"
-    if (live.mode() !== "live") return "none"
-    return live.liveView() === "orb" ? "orb" : "none"
-  })
+  const view = useLiveDockView()
 
   const agent = useLiveAgentLabel()
   const elapsed = useLiveCallElapsed()

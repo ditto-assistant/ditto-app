@@ -178,10 +178,50 @@ const screens: DocScreenSpec[] = [
     settleMs: 1500,
   },
   {
+    name: "personality-insights",
+    title: "Ditto personality insights",
+    desc: "The Memories surface on the Insights tab showing the Personality sub-tab with personality assessments.",
+    snapshot: "memories:insights",
+    viewport: DESKTOP,
+    settleMs: 1500,
+    prepare: async (page) => {
+      const tab = page.locator("#insights-tab-personality")
+      await tab.waitFor({ timeout: 15_000 })
+      await tab.click()
+      await page.waitForTimeout(800)
+    },
+  },
+  {
+    name: "message-actions-menu",
+    title: "Ditto message actions menu",
+    desc: "A chat reply with the More actions menu open, showing options such as Read aloud, Bookmark, and memory controls.",
+    snapshot: "chat",
+    viewport: DESKTOP,
+    settleMs: 1000,
+    prepare: async (page) => {
+      const moreButton = page
+        .locator('button[aria-label="More actions"]')
+        .last()
+      await moreButton.scrollIntoViewIfNeeded()
+      await moreButton.click({ force: true })
+      await page
+        .getByRole("menuitem", { name: "Read aloud" })
+        .waitFor({ timeout: 10_000 })
+      await page.waitForTimeout(300)
+    },
+  },
+  {
     name: "settings-account",
     title: "Ditto account settings",
-    desc: "The Settings surface on the Account tab: profile, linked accounts, and display options.",
+    desc: "The Settings surface on the Profile tab: profile details, signed-in accounts, Ditto handle, and privacy controls.",
     snapshot: "settings:general",
+    viewport: DESKTOP,
+  },
+  {
+    name: "settings-instructions",
+    title: "Ditto instructions and style settings",
+    desc: "The Settings surface on the Instructions & style tab: custom instructions, personality, and writing preferences.",
+    snapshot: "settings:instructions",
     viewport: DESKTOP,
   },
   {
@@ -224,9 +264,16 @@ const screens: DocScreenSpec[] = [
   },
   {
     name: "settings-mcp",
-    title: "Ditto MCP settings",
-    desc: "The Settings surface on the MCP tab: API keys and connected MCP servers.",
+    title: "Ditto MCP servers settings",
+    desc: "The Settings surface on the MCP servers tab: connected third-party MCP servers and tools.",
     snapshot: "settings:mcp",
+    viewport: DESKTOP,
+  },
+  {
+    name: "settings-ditto-mcp",
+    title: "Use Ditto in other apps settings",
+    desc: "The Settings surface on the Use Ditto in other apps tab: setup steps for Claude, Codex, Cursor, and other MCP clients, plus API key management.",
+    snapshot: "settings:ditto-mcp",
     viewport: DESKTOP,
   },
   {
@@ -469,7 +516,7 @@ async function capture(page: Page, spec: DocScreenSpec): Promise<string> {
   await page.waitForFunction(
     () => document.documentElement.dataset.snapshotReady === "true",
     undefined,
-    { timeout: 15_000 }
+    { timeout: 45_000 }
   )
   await page.addStyleTag({
     content:
@@ -502,8 +549,35 @@ if (only && selected.length === 0) {
   throw new Error(`Unknown screen "${only}"`)
 }
 
+// Build the simulator bundle once and serve static files via `vite preview`
+// rather than `vite dev`: the dev server serves thousands of unbundled modules
+// on cold start (causing the first capture to time out on 2-vCPU CI runners
+// and taking ~10s per screen). Pass DOCS_SCREENS_SKIP_BUILD=1 to reuse an
+// existing `build/` output during local iteration.
+if (process.env.DOCS_SCREENS_SKIP_BUILD !== "1") {
+  const build = Bun.spawn(["bun", "run", "build:simulator"], {
+    cwd: APP_DIR,
+    env: { ...process.env, VITE_SIMULATOR: "true" },
+    stdout: "inherit",
+    stderr: "inherit",
+  })
+  const buildExit = await build.exited
+  if (buildExit !== 0) {
+    throw new Error(`bun run build:simulator exited with code ${buildExit}`)
+  }
+}
+
 const server = Bun.spawn(
-  ["bun", "run", "simulator", "--host", "127.0.0.1", "--port", String(PORT)],
+  [
+    "bunx",
+    "vite",
+    "preview",
+    "--host",
+    "127.0.0.1",
+    "--port",
+    String(PORT),
+    "--strictPort",
+  ],
   {
     cwd: APP_DIR,
     env: { ...process.env, VITE_SIMULATOR: "true" },
