@@ -38,6 +38,31 @@ export const isPayWithTaoEntry = (chunk: BundleChunk): boolean =>
     PAY_WITH_TAO_MODULE.test(id)
   )
 
+/** Any Polkadot package module, by resolved id. */
+export const POLKADOT_MODULE = /[\\/]node_modules[\\/]@polkadot[\\/]/
+
+/**
+ * Chunks outside `excluded` that contain a module matching `pattern`, by
+ * module id (facade, `moduleIds`, `modules`), never by emitted code, which
+ * the bundler rewrites into relative chunk imports.
+ */
+export function chunksContaining(
+  bundle: Record<string, BundleItem>,
+  pattern: RegExp,
+  excluded: ReadonlySet<string>
+): string[] {
+  return Object.values(bundle).flatMap((item) => {
+    if (item.type !== "chunk" || excluded.has(item.fileName)) return []
+    const modules = (item as { modules?: Record<string, unknown> }).modules
+    const ids = [
+      item.facadeModuleId ?? "",
+      ...(item.moduleIds ?? []),
+      ...Object.keys(modules ?? {}),
+    ]
+    return ids.some((id) => pattern.test(id)) ? [item.fileName] : []
+  })
+}
+
 export function lazyOnlyChunks(
   bundle: Record<string, BundleItem>,
   isGatedEntry: (chunk: BundleChunk) => boolean

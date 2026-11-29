@@ -120,9 +120,14 @@ export async function connectChainGamma(
                 throw new ChainGammaError("chain_gamma_wallet_timeout")
               }
               const signed = await input.signer.signPayload(payload)
+              // Expired while the wallet was open: the timeout already said
+              // nothing was sent, so this signature is dropped unsubmitted.
               if (deadline.expired()) {
                 throw new ChainGammaError("chain_gamma_wallet_timeout")
               }
+              // From here a timeout means "may still land", never "nothing
+              // was sent" (same tick as the check above, so no gap).
+              deadline.markSigned()
               return signed
             },
           }
@@ -150,7 +155,12 @@ export async function connectChainGamma(
       try {
         return await sendUntilFinalized<SubmittableResult>(
           (callback) => tx.signAndSend(pair, callback),
-          { onSubmitted, describeFailure: (result) => failureName(api, result) }
+          {
+            onSubmitted,
+            describeFailure: (result) => failureName(api, result),
+            // The payment key signs inside signAndSend, at once.
+            signed: true,
+          }
         )
       } finally {
         keyring.removePair(pair.address)

@@ -40,6 +40,35 @@ describe("sendUntilFinalized", () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
+  it("never says nothing was sent once a signature exists", async () => {
+    // The wallet signed in time; the deadline passes before any status.
+    const waiting = sendUntilFinalized(
+      (_callback, deadline) => {
+        deadline.markSigned()
+        return new Promise(() => undefined)
+      },
+      { describeFailure: () => "x", timeoutMs: 1_000 }
+    )
+    const settled = expect(waiting).rejects.toMatchObject({
+      code: "chain_gamma_tx_pending",
+    })
+    await vi.advanceTimersByTimeAsync(1_000)
+    await settled
+  })
+
+  it("treats a locally signed extrinsic as signed from the start", async () => {
+    const waiting = sendUntilFinalized(() => new Promise(() => undefined), {
+      describeFailure: () => "x",
+      timeoutMs: 1_000,
+      signed: true,
+    })
+    const settled = expect(waiting).rejects.toMatchObject({
+      code: "chain_gamma_tx_pending",
+    })
+    await vi.advanceTimersByTimeAsync(1_000)
+    await settled
+  })
+
   it("reports a submitted transaction that timed out as possibly landing", async () => {
     const unsubscribe = vi.fn()
     const onSubmitted = vi.fn()

@@ -244,11 +244,12 @@ async function spendableNow(
   try {
     const fresh = await deps.refresh().catch(() => null)
     const live = fresh ? linkedKeyFor(fresh, key)?.deposit : undefined
+    // Only a spendable refreshed deposit is final; a zero right after a mint
+    // can be a stale read, so the chain is asked before giving up.
     if (live) {
-      return spendableFrom(
-        parseUnitsString(live.balanceUnits) ?? 0n,
-        parseUnitsString(live.spendableUnits) ?? 0n
-      )
+      const balance = parseUnitsString(live.balanceUnits) ?? 0n
+      const spendable = parseUnitsString(live.spendableUnits) ?? 0n
+      if (spendAllowed(spendable, balance)) return spendable
     }
     const onChain = await chain.deposit(key.address).catch(() => null)
     if (onChain) return spendableFrom(onChain.balance, onChain.spendable)

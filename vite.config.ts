@@ -17,8 +17,10 @@ import {
 } from "./scripts/build/release-notes-cache"
 import {
   type BundleChunk,
+  chunksContaining,
   isPayWithTaoEntry,
   lazyOnlyChunks,
+  POLKADOT_MODULE,
 } from "./scripts/build/lazy-only-chunks"
 
 const isSimulator = process.env.VITE_SIMULATOR === "true"
@@ -39,22 +41,16 @@ const payWithTaoLazyChunks = (): Plugin => ({
     payWithTaoChunks.clear()
     const items = bundle as unknown as Record<
       string,
-      (BundleChunk & { code?: string }) | { type: "asset"; fileName: string }
+      BundleChunk | { type: "asset"; fileName: string }
     >
     for (const name of lazyOnlyChunks(items, isPayWithTaoEntry)) {
       payWithTaoChunks.add(name)
     }
-    for (const item of Object.values(items)) {
-      if (item.type !== "chunk" || payWithTaoChunks.has(item.fileName)) continue
-      if (
-        /["']@polkadot\/(api|util-crypto|keyring|rpc-provider)["']/.test(
-          item.code ?? ""
-        )
-      ) {
-        this.error(
-          `${item.fileName} is precached but holds Polkadot code; keep @polkadot behind import()`
-        )
-      }
+    const leaked = chunksContaining(items, POLKADOT_MODULE, payWithTaoChunks)
+    if (leaked.length > 0) {
+      this.error(
+        `${leaked.join(", ")} would be precached but hold @polkadot modules; keep @polkadot behind import()`
+      )
     }
   },
 })

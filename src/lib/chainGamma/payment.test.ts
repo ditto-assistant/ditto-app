@@ -454,6 +454,23 @@ describe("finishPendingDeposit (resume after a closed tab)", () => {
 })
 
 describe("after a mint, when the deposit can't be read", () => {
+  it("asks the chain when refresh shows a stale zero deposit", async () => {
+    const chain = fakeChain({ depositAfterMint: 1_990_000_000n })
+    const stale = status({
+      keys: [linkedKey(ALICE, { balance: "0", spendable: "0" })],
+    })
+    const d = deps(chain, { refresh: vi.fn(async () => stale) })
+    await payWithTao(
+      { uid: "user-1", status: status(), account, amountRao: 1n },
+      () => undefined,
+      d
+    )
+    expect(chain.deposit).toHaveBeenCalledWith(ALICE)
+    expect(chain.spend).toHaveBeenCalledWith(
+      expect.objectContaining({ units: 1_990_000_000n })
+    )
+  })
+
   it("reports it unreadable, never as nothing to spend", async () => {
     const chain = fakeChain()
     chain.deposit = vi.fn(async () => {

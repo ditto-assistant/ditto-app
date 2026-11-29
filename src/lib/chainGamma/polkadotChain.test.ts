@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { FINNEY_GENESIS } from "./chainCodec"
+import { TX_DEADLINE_MS } from "./txWait"
 
 // A fake @polkadot/api: no socket is opened and nothing is signed.
 const fake = vi.hoisted(() => ({
@@ -32,6 +33,80 @@ beforeEach(() => {
   fake.create.mockReset().mockResolvedValue({
     genesisHash: { toHex: () => FINNEY_GENESIS },
     disconnect: fake.apiDisconnect,
+  })
+})
+
+describe("mint deadline", () => {
+  afterEach(() => vi.useRealTimers())
+
+  // A fake extrinsic whose signAndSend asks the signer, as @polkadot/api
+  // does, then hears nothing back from the node.
+  function withFakeMint() {
+    const submitted = vi.fn()
+    const signAndSend = vi.fn(
+      async (
+        _address: string,
+        options: { signer: { signPayload(p: unknown): Promise<unknown> } }
+      ) => {
+        await options.signer.signPayload({ address: "5x" })
+        submitted()
+        return () => undefined
+      }
+    )
+    fake.create.mockResolvedValue({
+      genesisHash: { toHex: () => FINNEY_GENESIS },
+      disconnect: fake.apiDisconnect,
+      tx: { subtensorModule: { mintGamma: () => ({ signAndSend }) } },
+      registry: {},
+      call: {},
+    })
+    return { submitted }
+  }
+
+  const mintWith = async (
+    signPayload: () => Promise<{ id: number; signature: string }>
+  ) => {
+    const chain = await connectChainGamma(endpoint)
+    return chain.mint({
+      coldkey: "5x",
+      signer: { signPayload },
+      hotkey: "5y",
+      amountRao: 1n,
+      minAmountOut: 1n,
+    })
+  }
+
+  it("says the payment may still land when the wallet signed in time", async () => {
+    const { submitted } = withFakeMint()
+    vi.useFakeTimers()
+    const waiting = mintWith(async () => ({ id: 1, signature: "0x01" }))
+    const settled = expect(waiting).rejects.toMatchObject({
+      code: "chain_gamma_tx_pending",
+    })
+    await vi.advanceTimersByTimeAsync(TX_DEADLINE_MS)
+    await settled
+    expect(submitted).toHaveBeenCalled()
+  })
+
+  it("says nothing was sent, and sends nothing, when the wallet answers too late", async () => {
+    const { submitted } = withFakeMint()
+    vi.useFakeTimers()
+    let approve: (value: { id: number; signature: string }) => void = () =>
+      undefined
+    const waiting = mintWith(
+      () =>
+        new Promise((resolve) => {
+          approve = resolve
+        })
+    )
+    const settled = expect(waiting).rejects.toMatchObject({
+      code: "chain_gamma_wallet_timeout",
+    })
+    await vi.advanceTimersByTimeAsync(TX_DEADLINE_MS)
+    await settled
+    approve({ id: 1, signature: "0x01" })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(submitted).not.toHaveBeenCalled()
   })
 })
 

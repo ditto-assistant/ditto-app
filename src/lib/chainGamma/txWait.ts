@@ -32,6 +32,12 @@ export type TxResult = {
 export type TxDeadline = {
   /** True once the wait has given up; a late wallet approval must not send. */
   expired(): boolean
+  /**
+   * Record that a signature now exists (the wallet returned one in time).
+   * From here a timeout can no longer say nothing was sent: the signed
+   * extrinsic may still be submitted and land.
+   */
+  markSigned(): void
 }
 
 /**
@@ -39,10 +45,13 @@ export type TxDeadline = {
  * Rejects when it failed, was dropped or refused, or when `timeoutMs`
  * passes first:
  *
- * - before anything was submitted (the wallet never answered):
- *   `chain_gamma_wallet_timeout`, nothing was sent;
- * - after it was submitted: `chain_gamma_tx_pending`, it may still land, so
- *   the person checks Finish later instead of paying again.
+ * - before any signature existed (the wallet never answered):
+ *   `chain_gamma_wallet_timeout`, nothing was sent, and a later approval is
+ *   refused (`expired()`);
+ * - once a signature exists (`markSigned`, or `signed: true` for a key the
+ *   app signs with itself) or anything was submitted:
+ *   `chain_gamma_tx_pending`, it may still land, so the person checks Finish
+ *   later instead of paying again.
  *
  * The timer is cleared whichever way it settles.
  */
@@ -55,6 +64,8 @@ export function sendUntilFinalized<R extends TxResult>(
     onSubmitted?: () => void
     describeFailure: (result: R) => string
     timeoutMs?: number
+    /** The extrinsic is signed as soon as `send` runs (a local key). */
+    signed?: boolean
   }
 ): Promise<{ blockHash: string }> {
   return new Promise((resolve, reject) => {
@@ -62,6 +73,7 @@ export function sendUntilFinalized<R extends TxResult>(
     let settled = false
     let announced = false
     let expired = false
+    let signed = options.signed === true
     const finish = (fn: () => void) => {
       if (settled) return
       settled = true
@@ -74,12 +86,19 @@ export function sendUntilFinalized<R extends TxResult>(
       finish(() =>
         reject(
           new ChainGammaError(
-            announced ? "chain_gamma_tx_pending" : "chain_gamma_wallet_timeout"
+            announced || signed
+              ? "chain_gamma_tx_pending"
+              : "chain_gamma_wallet_timeout"
           )
         )
       )
     }, options.timeoutMs ?? TX_DEADLINE_MS)
-    const deadline: TxDeadline = { expired: () => expired }
+    const deadline: TxDeadline = {
+      expired: () => expired,
+      markSigned: () => {
+        signed = true
+      },
+    }
 
     let sending: Promise<() => void>
     try {

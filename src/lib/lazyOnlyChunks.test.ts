@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest"
 import {
   type BundleChunk,
+  chunksContaining,
   isPayWithTaoEntry,
   lazyOnlyChunks,
+  POLKADOT_MODULE,
 } from "../../scripts/build/lazy-only-chunks"
 
 const chunk = (
@@ -69,6 +71,27 @@ describe("lazyOnlyChunks (Pay with TAO precache exclusion)", () => {
     expect(gated.has("assets/shared.js")).toBe(false)
     expect(gated.has("assets/Settings.js")).toBe(false)
     expect(gated.has("assets/main.js")).toBe(false)
+  })
+
+  it("finds a precached chunk that bundles a Polkadot module, by module id", () => {
+    const gated = lazyOnlyChunks(bundle, isPayWithTaoEntry)
+    expect(chunksContaining(bundle, POLKADOT_MODULE, gated)).toEqual([])
+    // A static import pulled @polkadot/util into a precached chunk. Its code
+    // would name only relative chunk paths; the module ids still say it.
+    const leaked = {
+      ...bundle,
+      "assets/shared.js": chunk("assets/shared.js", {
+        moduleIds: ["/app/node_modules/@polkadot/util/is/hex.js"],
+      }),
+      "assets/other.js": {
+        ...chunk("assets/other.js"),
+        modules: { "/app/node_modules/@polkadot/util-crypto/sr25519/x.js": {} },
+      },
+    }
+    expect(chunksContaining(leaked, POLKADOT_MODULE, gated).sort()).toEqual([
+      "assets/other.js",
+      "assets/shared.js",
+    ])
   })
 
   it("gates nothing when no entry is gated", () => {
