@@ -46,6 +46,8 @@ export function PromptSuggestionGhost(props: {
   scrollTop: number
   onAccept: () => void
   onDismiss: () => void
+  /** Focus entered or left the Insert/Dismiss buttons. */
+  onActionsFocusChange?: () => void
   textarea: HTMLTextAreaElement | undefined
   onHeight: (height: number) => void
 }) {
@@ -293,6 +295,8 @@ export function PromptSuggestionGhost(props: {
         class="prompt-suggestion-actions"
         data-testid="prompt-suggestion-actions"
         data-prompt-suggestion-idle={current() ? undefined : ""}
+        onFocusIn={() => props.onActionsFocusChange?.()}
+        onFocusOut={() => props.onActionsFocusChange?.()}
       >
         <button
           type="button"

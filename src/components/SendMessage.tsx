@@ -2080,6 +2080,7 @@ export default function SendMessage(props: SendMessageProps) {
   const isNativeApp = isNativePlatform()
   const isCompactViewport = useMediaQuery("(max-width: 767px)")
   const isDesktopViewport = useMediaQuery(DESKTOP_MEDIA_QUERY)
+  const hasFinePointer = useMediaQuery("(pointer: fine)")
   const isMobileModelPickerOpen = () =>
     isModelSwitchOpen() && !isDesktopViewport()
   const [isMobileModelPickerMounted, setIsMobileModelPickerMounted] =
@@ -2461,6 +2462,20 @@ export default function SendMessage(props: SendMessageProps) {
   let initialFocusObserver: MutationObserver | null = null
   let pendingMentionFocusFrame: number | null = null
   const [isTextareaFocused, setIsTextareaFocused] = createSignal(false)
+  // Whether focus is in the field or on the suggestion's own Insert/Dismiss
+  // buttons. A screen reader moving to those buttons blurs the field; treating
+  // that as leaving the composer cleared the suggestion under the button.
+  // Read once focus has settled: blur/focusin order and relatedTarget vary.
+  const [promptFocusWithin, setPromptFocusWithin] = createSignal(false)
+  const syncPromptFocus = () =>
+    queueMicrotask(() => {
+      const active = document.activeElement
+      const within =
+        !!active &&
+        (active === textAreaRef ||
+          !!active.closest?.(".prompt-suggestion-actions"))
+      if (untrack(promptFocusWithin) !== within) setPromptFocusWithin(within)
+    })
 
   const scheduleMentionTextareaFocus = (
     options: { force?: boolean; caretPosition?: number } = {}
@@ -5131,13 +5146,6 @@ export default function SendMessage(props: SendMessageProps) {
   // back, so following the ghost alone would flip pill/card while typing.
   const [promptSuggestionCardLatch, setPromptSuggestionCardLatch] =
     createSignal(false)
-  createEffect(
-    () => composerText() === "",
-    (empty) => {
-      if (empty && untrack(promptSuggestionCardLatch))
-        setPromptSuggestionCardLatch(false)
-    }
-  )
   let measuredCompactSlotWidth: number | null = null
   let measuredCompactFormHeight: number | null = null
   const hasComposerAttachments = () =>
@@ -5221,7 +5229,9 @@ export default function SendMessage(props: SendMessageProps) {
         wasExpanded: prev,
         forceExpanded: forced,
       })
+      // Latch only when the suggestion is what opened the card.
       if (
+        !prev &&
         next &&
         (ghost || untrack(promptSuggestionNeedsCard)) &&
         draft !== "" &&
@@ -8418,7 +8428,7 @@ export default function SendMessage(props: SendMessageProps) {
         (isVisibleAgentStreaming() ||
           isThreadWaiting(activeAgentId()) ||
           activeQueuedRows().length > 0)),
-    focused: isTextareaFocused,
+    focused: promptFocusWithin,
     text: composerText,
     selection: promptSelection,
     composing: promptComposing,
@@ -8460,11 +8470,7 @@ export default function SendMessage(props: SendMessageProps) {
         ? null
         : promptSuggestions.suggestion()
       if (!suggestion) return { ghost: "", card: false }
-      const finePointer =
-        typeof window !== "undefined" &&
-        typeof window.matchMedia === "function" &&
-        window.matchMedia("(pointer: fine)").matches
-      if (!finePointer) return { ghost: "", card: true }
+      if (!hasFinePointer()) return { ghost: "", card: true }
       // Em spaces and the key names stand in for the inline keycaps' width.
       return {
         ghost: `${suggestion.prefix}${suggestion.text}\u2003\u2003Tab\u2003Esc`,
@@ -8475,6 +8481,24 @@ export default function SendMessage(props: SendMessageProps) {
       if (untrack(promptGhostDraft) !== ghost) setPromptGhostDraft(ghost)
       if (untrack(promptSuggestionNeedsCard) !== card)
         setPromptSuggestionNeedsCard(card)
+    }
+  )
+  // The latch belongs to one draft: drop it when the draft is sent or cleared,
+  // the account is masked, or the composer moves to another thread or agent.
+  let latchedThreadKey: string | undefined
+  createEffect(
+    () =>
+      [
+        composerText() === "",
+        accountTransitionMasked(),
+        `${activeThreadId() ?? ""}\0${pendingAgentThread()?.agentId ?? ""}`,
+      ] as const,
+    ([empty, masked, threadKey]) => {
+      const moved =
+        latchedThreadKey !== undefined && latchedThreadKey !== threadKey
+      latchedThreadKey = threadKey
+      if ((empty || masked || moved) && untrack(promptSuggestionCardLatch))
+        setPromptSuggestionCardLatch(false)
     }
   )
   const acceptPromptSuggestion = () => {
@@ -9749,10 +9773,12 @@ export default function SendMessage(props: SendMessageProps) {
                   }
                   onFocus={(event) => {
                     setIsTextareaFocused(true)
+                    syncPromptFocus()
                     updatePromptSelection(event.currentTarget)
                   }}
                   onBlur={(event) => {
                     setIsTextareaFocused(false)
+                    syncPromptFocus()
                     if (!hasComposerFocusLease()) return
                     if (!shouldAutoFocusTextarea()) {
                       clearComposerFocusLease()
@@ -9820,7 +9846,18 @@ export default function SendMessage(props: SendMessageProps) {
                   scrollTop={composerScrollTop()}
                   onHeight={setPromptGhostHeight}
                   onAccept={acceptPromptSuggestion}
-                  onDismiss={promptSuggestions.dismiss}
+                  onDismiss={() => {
+                    promptSuggestions.dismiss()
+                    // The dismissed control disappears; give focus back to
+                    // the draft rather than dropping it on the page.
+                    const active = document.activeElement
+                    if (
+                      active?.closest?.(".prompt-suggestion-actions") &&
+                      canFocusTextareaNode(textAreaRef)
+                    )
+                      textAreaRef.focus({ preventScroll: true })
+                  }}
+                  onActionsFocusChange={syncPromptFocus}
                 />
               </div>
 
