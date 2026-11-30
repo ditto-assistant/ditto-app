@@ -63,7 +63,11 @@ export type WakeWordStatus =
   | { kind: "starting" }
   | { kind: "listening" }
   | { kind: "paused"; reason: "live" | "hidden" }
-  | { kind: "error"; reason: "permission" | "unsupported" | "failed" }
+  | {
+      kind: "error"
+      // "update-desktop": an older Ditto Desktop blocks WebAssembly.
+      reason: "permission" | "unsupported" | "update-desktop" | "failed"
+    }
 
 const [status, setStatus] = createSignal<WakeWordStatus>({ kind: "off" })
 export const wakeWordStatus = status

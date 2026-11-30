@@ -40,7 +40,13 @@ export function WakeWordSettings() {
             )
           : status.reason === "unsupported"
             ? t(msg("This browser can't run the wake word."))
-            : t(msg("The wake word stopped. Turn it off and on to retry."))
+            : status.reason === "update-desktop"
+              ? t(
+                  msg(
+                    "Update Ditto Desktop to use the wake word. This version can't run it."
+                  )
+                )
+              : t(msg("The wake word stopped. Turn it off and on to retry."))
     }
   }
   const sensitivityOptions = (): {
