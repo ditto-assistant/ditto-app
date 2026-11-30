@@ -217,6 +217,7 @@ describe("buildIsolatedBrowserArgs", () => {
     expect(args).toContain("--user-data-dir=/tmp/ditto-profile")
     expect(args).toContain("--remote-debugging-port=0")
     expect(args).toContain("--remote-debugging-address=127.0.0.1")
+    expect(args).toContain("--test-type")
     expect(args).toContain("--disable-blink-features=AutomationControlled")
     expect(args).toContain(
       "--app=https://accounts.google.com/AccountChooser?continue=https://messages.google.com/web/config"
@@ -672,6 +673,37 @@ describe("signInWithIsolatedBrowser", () => {
         `Failed to delete Google Messages sign-in temp profile ${profileDir}`,
         cleanupError
       )
+    } finally {
+      if (profileDir) rmSync(profileDir, { recursive: true, force: true })
+    }
+  })
+
+  it("does not reject when the cleanup error logger itself throws", async () => {
+    let profileDir = ""
+
+    try {
+      const outcome = await signInWithIsolatedBrowser({
+        binaryPath: "/fake/broken-chrome",
+        signInUrl:
+          "https://accounts.google.com/AccountChooser?continue=https://messages.google.com/web/config",
+        timeoutMs: 10_000,
+        pollIntervalMs: 10,
+        startupTimeoutMs: 500,
+        logError: () => {
+          throw new Error("logger failed")
+        },
+        removeDir: () => Promise.reject(new Error("EBUSY")),
+        spawnProcess: (_bin, args) => {
+          profileDir = args
+            .find((arg) => arg.startsWith("--user-data-dir="))!
+            .slice("--user-data-dir=".length)
+          const child = new FakeChildProcess()
+          queueMicrotask(() => child.markExited(1))
+          return child as unknown as ChildProcess
+        },
+      })
+
+      expect(outcome).toEqual({ status: "launch-failed" })
     } finally {
       if (profileDir) rmSync(profileDir, { recursive: true, force: true })
     }

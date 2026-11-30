@@ -132,6 +132,10 @@ export function buildIsolatedBrowserArgs(
     "--no-default-browser-check",
     "--disable-default-apps",
     "--disable-sync",
+    // Suppress Chrome's "unsupported command-line flag" infobar for
+    // `--disable-blink-features=AutomationControlled` while keeping the flag
+    // active (matches ChromeDriver and backend#5140).
+    "--test-type",
     "--disable-blink-features=AutomationControlled",
     "--window-size=560,760",
     `--app=${signInUrl}`,
@@ -290,10 +294,14 @@ async function removeProfileDir(
   try {
     await removeDir(profileDir)
   } catch (error) {
-    logError(
-      `Failed to delete Google Messages sign-in temp profile ${profileDir}`,
-      error
-    )
+    try {
+      logError(
+        `Failed to delete Google Messages sign-in temp profile ${profileDir}`,
+        error
+      )
+    } catch {
+      // Best-effort cleanup must never reject if logging itself fails.
+    }
   }
 }
 
