@@ -511,6 +511,55 @@ describe("BrowserSurface clipboard drawer feedback", () => {
     expect(screen.queryByRole("status")).toBeNull()
   })
 
+  it("explains how to grant clipboard access when the read is refused", async () => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        readText: vi
+          .fn()
+          .mockRejectedValue(new DOMException("denied", "NotAllowedError")),
+      },
+    })
+    await mount()
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Paste from clipboard into remote browser",
+      })
+    )
+    await waitFor(() =>
+      expect(feedback.error).toHaveBeenCalledWith(
+        "Clipboard access needed",
+        expect.objectContaining({
+          description: expect.stringContaining("press Paste again"),
+          duration: 6000,
+        })
+      )
+    )
+    expect(transferBrowserClipboard).not.toHaveBeenCalled()
+  })
+
+  it("asks for a focused remote field when delivery fails after a read", async () => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { readText: vi.fn().mockResolvedValue("hello") },
+    })
+    vi.mocked(transferBrowserClipboard).mockRejectedValue(new Error("no focus"))
+    await mount()
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Paste from clipboard into remote browser",
+      })
+    )
+    await waitFor(() =>
+      expect(feedback.error).toHaveBeenCalledWith(
+        "Couldn’t paste",
+        expect.objectContaining({
+          description: "Click a text field on the remote page, then try again.",
+        })
+      )
+    )
+  })
+
   it.each(["unmount", "account change"])(
     "does not publish a delayed outcome after %s",
     async (end) => {

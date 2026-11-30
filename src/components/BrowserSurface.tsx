@@ -359,12 +359,26 @@ export default function BrowserSurface() {
 
   const pasteClipboard = async () => {
     const scopeRev = getNotificationScopeRevision()
+    // Read on the user's click, then forward directly to the focused remote
+    // page. The value is never placed in app state, logs, or chat history.
+    // Reading triggers the permission prompt (the browser's, or the desktop
+    // app's own dialog), so a failure here means access was refused, not
+    // that the remote page lost focus — say which, and how to fix it.
+    let text: string
     try {
       if (!navigator.clipboard?.readText)
         throw new Error("Clipboard access unavailable")
-      // Read on the user's click, then forward directly to the focused remote
-      // page. The value is never placed in app state, logs, or chat history.
-      const text = await navigator.clipboard.readText()
+      text = await navigator.clipboard.readText()
+    } catch {
+      clipboardNotice("Clipboard access needed", scopeRev, {
+        status: "error",
+        description: isDesktop()
+          ? "Choose Allow when Ditto asks to read your clipboard, then press Paste again."
+          : "Allow clipboard access for this site in your browser settings, then press Paste again.",
+      })
+      return
+    }
+    try {
       if (!text) {
         clipboardNotice("Clipboard is empty", scopeRev)
         return
@@ -390,7 +404,7 @@ export default function BrowserSurface() {
     } catch {
       clipboardNotice("Couldn’t paste", scopeRev, {
         status: "error",
-        description: "Check clipboard permission and focus a field first.",
+        description: "Click a text field on the remote page, then try again.",
       })
     }
   }
