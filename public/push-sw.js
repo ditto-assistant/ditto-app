@@ -50,6 +50,19 @@ const ANSWER_KEYS = [
   "title",
 ]
 const MAX_FIELDS = 6
+const MAX_DEPTH = 16
+
+// A JSON object, array or string, as text.
+function isJsonDocument(text) {
+  const trimmed = typeof text === "string" ? text.trim() : ""
+  if (!/^[[{"]/.test(trimmed)) return false
+  try {
+    JSON.parse(trimmed)
+    return true
+  } catch {
+    return false
+  }
+}
 
 function humanizeKey(key) {
   const words = String(key)
@@ -63,15 +76,12 @@ function humanizeKey(key) {
 }
 
 function readableValue(value, depth) {
-  if (value === null || value === undefined) return ""
+  if (value === null || value === undefined || depth > MAX_DEPTH) return ""
   if (typeof value === "string") {
     const text = value.trim()
-    if (depth < 2 && /^[[{]/.test(text)) {
-      try {
-        return readableValue(JSON.parse(text), depth + 1)
-      } catch {
-        return text
-      }
+    // A string that is itself a JSON document (re-encoded output).
+    if (isJsonDocument(text)) {
+      return readableValue(JSON.parse(text), depth + 1)
     }
     return text
   }
@@ -106,8 +116,10 @@ function readableValue(value, depth) {
         continue
       }
       if (typeof field === "string") {
-        const text = field.trim().replace(/\s+/g, " ")
-        if (text) shown.push(`${label}: ${text.slice(0, 80)}`)
+        const text = readableValue(field, depth + 1).replace(/\s+/g, " ")
+        if (text && !isJsonDocument(text)) {
+          shown.push(`${label}: ${text.slice(0, 80)}`)
+        }
       } else if (typeof field === "boolean") {
         ;(field ? shown : quiet).push(`${label}: ${field ? "yes" : "no"}`)
       } else {
@@ -125,15 +137,17 @@ function readableValue(value, depth) {
 }
 
 function readableText(text, fallback) {
-  const trimmed = typeof text === "string" ? text.trim() : ""
-  if (!/^[[{"]/.test(trimmed) && trimmed !== "null") return text
-  let parsed
-  try {
-    parsed = JSON.parse(trimmed)
-  } catch {
-    return text
+  let readable
+  if (typeof text !== "string") {
+    // A title or body sent as a JSON value rather than text.
+    readable = readableValue(text, 0)
+  } else {
+    const trimmed = text.trim()
+    if (trimmed !== "null" && !isJsonDocument(trimmed)) return text
+    readable = readableValue(JSON.parse(trimmed), 0)
   }
-  return readableValue(parsed, 0) || fallback
+  // Never a JSON document, however deeply it was nested or re-encoded.
+  return readable && !isJsonDocument(readable) ? readable : fallback
 }
 
 function parsePush(event) {

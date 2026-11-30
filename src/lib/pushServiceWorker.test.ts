@@ -129,6 +129,23 @@ describe("web push service worker", () => {
     expect(await pushBody('"{\\"digest\\":\\"inside\\"}"')).toBe("inside")
     expect(await pushBody('["one", "two"]')).toBe("one; two")
     expect(await pushBody("{}")).toBe("Open Ditto to see the details.")
+    expect(
+      await pushBody('{"detail": "{\\"failed\\":0,\\"created\\":2}"}')
+    ).toBe("Detail: Created: 2")
+    expect(
+      await pushBody(
+        JSON.stringify({
+          result: JSON.stringify(JSON.stringify(JSON.stringify({ x: 1 }))),
+        })
+      )
+    ).toBe("X: 1")
+    // Nested past the depth cap: the fallback, never a RangeError.
+    expect(await pushBody("[".repeat(40) + '"deep"' + "]".repeat(40))).toBe(
+      "Open Ditto to see the details."
+    )
+    expect(await pushBody({ created: 2 } as unknown as string)).toBe(
+      "Created: 2"
+    )
     expect(await pushBody("{not json} at all")).toBe("{not json} at all")
     expect(await pushBody("Plain words stay.")).toBe("Plain words stay.")
   })
