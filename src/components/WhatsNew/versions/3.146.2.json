@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Play Telegram videos in chat",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Load videos and keep playback going",
+          "description": "Telegram videos now load directly in their conversation and continue playing when the transcript updates."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Know when an away summary is from",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See the date on your away summary",
+          "description": "The summary shown when you return now includes its date, so you can tell when it was prepared."
+        }
+      ]
+    }
+  ]
+}

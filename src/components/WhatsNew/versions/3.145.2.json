@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Clearer controls and message reports",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See one set of voice controls during mobile calls",
+          "description": "Voice controls now appear in one place during a mobile call, making it easier to manage the conversation without duplicate controls."
+        },
+        {
+          "type": "improved",
+          "title": "See when a message failed",
+          "description": "The report option on a failed message now includes when the failure happened, giving you useful context before you send feedback."
+        }
+      ]
+    }
+  ]
+}
