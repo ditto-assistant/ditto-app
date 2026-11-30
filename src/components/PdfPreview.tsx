@@ -83,21 +83,27 @@ const PdfPreview: Component<{
       setIsLoading(true)
 
       const render = async () => {
-        let blob: Blob
+        const loadPdfDocument = async (blob: Blob) => {
+          loadingTask = pdfjs.getDocument({
+            data: new Uint8Array(await blob.arrayBuffer()),
+          })
+          return loadingTask.promise
+        }
+
+        let pdf: pdfjs.PDFDocumentProxy
         if (sourceURL) {
           try {
-            blob = await fetchPdfPreviewBlob(sourceURL)
+            pdf = await loadPdfDocument(await fetchPdfPreviewBlob(sourceURL))
           } catch (error) {
             if (!loadFallback || disposed) throw error
-            blob = await loadFallback(controller.signal)
+            await loadingTask?.destroy()
+            loadingTask = undefined
+            pdf = await loadPdfDocument(await loadFallback(controller.signal))
           }
         } else {
           if (!loadFallback) throw new Error("No PDF source is available")
-          blob = await loadFallback(controller.signal)
+          pdf = await loadPdfDocument(await loadFallback(controller.signal))
         }
-        const bytes = new Uint8Array(await blob.arrayBuffer())
-        loadingTask = pdfjs.getDocument({ data: bytes })
-        const pdf = await loadingTask.promise
         if (disposed) return
 
         setPageCount(pdf.numPages)

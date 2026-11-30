@@ -126,6 +126,28 @@ describe("PDF preview recovery", () => {
     expect(loadFallback).toHaveBeenCalledOnce()
   })
 
+  it("retries API content when a stored URL returns an invalid PDF", async () => {
+    renderablePdf()
+    const destroy = vi.fn(async () => {})
+    fetchPdfPreviewBlob.mockResolvedValueOnce(
+      new Blob(["expired URL returned HTML"], { type: "application/pdf" })
+    )
+    getDocument.mockReturnValueOnce({
+      promise: Promise.reject(new Error("Invalid PDF structure")),
+      destroy,
+    })
+    const loadFallback = vi.fn(
+      async () => new Blob(["pdf"], { type: "application/pdf" })
+    )
+    renderPreview({ loadFallback })
+
+    expect(
+      await screen.findByRole("img", { name: "Report.PDF, page 1" })
+    ).toBeVisible()
+    expect(loadFallback).toHaveBeenCalledOnce()
+    expect(destroy).toHaveBeenCalledOnce()
+  })
+
   it("offers the artifact download from the failure state in Electron", async () => {
     vi.stubGlobal("dittoDesktop", { platform: "electron" })
     const onDownload = vi.fn(async () => {})
