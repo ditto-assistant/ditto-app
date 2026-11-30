@@ -613,3 +613,86 @@
 .desktop-local-header-badge {
   margin-left: 2px;
 }
+
+/* Ditto Router (gamma): hotkey, balance and funding steps. */
+.desktop-gamma-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 8px;
+  min-width: 0;
+}
+
+.desktop-gamma-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.desktop-gamma-label {
+  flex-shrink: 0;
+  color: var(--app-muted);
+  font-size: 12px;
+}
+
+.desktop-gamma-address {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.desktop-gamma-balance {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.desktop-gamma-funding {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.desktop-gamma-funding p {
+  margin: 0;
+}
+
+.desktop-gamma-step {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.desktop-gamma-command {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.desktop-gamma-command code {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: color-mix(in oklch, var(--app-muted) 12%, transparent);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.desktop-gamma-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.desktop-gamma-funding-card {
+  width: min(100%, var(--app-message-rail-max));
+  margin: 8px auto 0;
+}

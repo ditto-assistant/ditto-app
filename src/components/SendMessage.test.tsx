@@ -1558,6 +1558,7 @@ vi.mock("lucide-solid", () => ({
   CameraOff: () => <span data-testid="icon-camera-off" />,
   Check: () => <span data-testid="icon-check" />,
   Clock: () => <span data-testid="icon-clock" />,
+  CornerDownLeft: () => <span data-testid="icon-corner-down-left" />,
   ChevronLeft: () => <span data-testid="icon-chevron-left" />,
   ChevronRight: () => <span data-testid="icon-chevron-right" />,
   Layers: () => <span data-testid="icon-layers" />,
@@ -2120,6 +2121,51 @@ describe("prompt autocomplete in the real composer", () => {
     observer.disconnect()
     expect(screen.getByTestId("prompt-suggestion-ghost")).toBe(ghost)
     expect(structural).toEqual([])
+  })
+
+  it("keeps the suggestion while focus moves to its own Insert button", async () => {
+    // A screen reader moving to the native button blurs the field; counting
+    // that as leaving the composer cleared the suggestion under the button.
+    const h = await begin()
+    h.finished.resolve(true)
+    await waitFor(() =>
+      expect(
+        screen
+          .getByTestId("prompt-suggestion-ghost")
+          .getAttribute("data-streaming")
+      ).toBe("false")
+    )
+    const accept = screen.getByTestId("prompt-suggestion-accept")
+    accept.focus()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(shownGhost()).not.toBeNull()
+    fireEvent.click(accept)
+    expect(h.textarea.value).toBe("Make a checklist of the decisions.")
+    expect(document.activeElement).toBe(h.textarea)
+  })
+
+  it("returns focus to the draft after dismissing from the Dismiss button", async () => {
+    const h = await begin()
+    h.finished.resolve(true)
+    await waitFor(() => expect(shownGhost()).not.toBeNull())
+    const dismiss = screen.getByTestId("prompt-suggestion-dismiss")
+    dismiss.focus()
+    fireEvent.click(dismiss)
+    await waitFor(() => expect(shownGhost()).toBeNull())
+    expect(h.textarea.value).toBe("Make a")
+    expect(document.activeElement).toBe(h.textarea)
+  })
+
+  it("Escape on a focused suggestion button dismisses it and returns focus to the draft", async () => {
+    const h = await begin()
+    h.finished.resolve(true)
+    await waitFor(() => expect(shownGhost()).not.toBeNull())
+    const accept = screen.getByTestId("prompt-suggestion-accept")
+    accept.focus()
+    fireEvent.keyDown(accept, { key: "Escape" })
+    await waitFor(() => expect(shownGhost()).toBeNull())
+    expect(h.textarea.value).toBe("Make a")
+    expect(document.activeElement).toBe(h.textarea)
   })
 
   it.each(["prompt-suggestion-text", "prompt-suggestion-accept"])(

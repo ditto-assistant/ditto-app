@@ -55,6 +55,18 @@ import type {
   DesktopMemoryStatus,
   DesktopT3ThreadSummary,
 } from "@/types/desktopCapabilities"
+import type {
+  DittoDesktopGammaBalance,
+  DittoDesktopGammaKeyStatus,
+} from "@/types/desktop"
+import DesktopGammaPanel from "./DesktopGammaPanel"
+import {
+  GAMMA_ENGINE_ID,
+  GAMMA_INSUFFICIENT_BALANCE,
+  gammaWallet,
+  isGammaFunded,
+  withGammaEngine,
+} from "./desktopGamma"
 import "./DesktopLocalShell.css"
 
 const LOCAL_UID = "local"
@@ -179,6 +191,15 @@ export default function DesktopLocalShell() {
   const [t3Threads, setT3Threads] = createSignal<DesktopT3ThreadSummary[]>([])
   const [t3TaskPrompt, setT3TaskPrompt] = createSignal("")
   const [t3Dispatching, setT3Dispatching] = createSignal(false)
+  // Ditto Router (gamma): the no-sign-in hotkey path (desktopGamma.ts).
+  const [gammaStatus, setGammaStatus] =
+    createSignal<DittoDesktopGammaKeyStatus | null>(null)
+  const [gammaBalance, setGammaBalance] =
+    createSignal<DittoDesktopGammaBalance | null>(null)
+  const [gammaBalanceError, setGammaBalanceError] = createSignal(false)
+  const [gammaPublisher, setGammaPublisher] = createSignal<string | null>(null)
+  const [gammaNeedsFunding, setGammaNeedsFunding] = createSignal(false)
+  const [gammaBusy, setGammaBusy] = createSignal(false)
 
   useAutoResizeTextarea(textareaEl, { value: prompt })
 
@@ -200,18 +221,126 @@ export default function DesktopLocalShell() {
     persistSidebarCollapsed(next)
   }
 
-  const activeEngine = createMemo<DesktopLocalEngine | null>(() => {
+  // The runtime's engines plus Ditto Router (gamma) when this shell has the
+  // gamma bridge. Until the person picks one, the recommendation follows the
+  // hotkey's balance (withGammaEngine).
+  const engineChoices = createMemo(() => {
     const currentEnv = env()
     if (!currentEnv) return null
+    if (!gammaWallet())
+      return {
+        engines: currentEnv.engines,
+        recommendedEngineId: currentEnv.recommendedEngineId,
+      }
+    return withGammaEngine(currentEnv, isGammaFunded(gammaBalance()))
+  })
+
+  const activeEngine = createMemo<DesktopLocalEngine | null>(() => {
+    const choices = engineChoices()
+    if (!choices) return null
     return (
-      currentEnv.engines.find((item) => item.id === selectedEngineId()) ??
-      currentEnv.engines.find(
-        (item) => item.id === currentEnv.recommendedEngineId
-      ) ??
-      currentEnv.engines[0] ??
+      choices.engines.find((item) => item.id === selectedEngineId()) ??
+      choices.engines.find((item) => item.id === choices.recommendedEngineId) ??
+      choices.engines[0] ??
       null
     )
   })
+
+  const gammaActive = () => activeEngine()?.id === GAMMA_ENGINE_ID
+  const showGammaPanel = () =>
+    Boolean(gammaWallet()) &&
+    (gammaActive() ||
+      isGammaFunded(gammaBalance()) ||
+      gammaStatus()?.hasKey === true)
+
+  let gammaReqSeq = 0
+  /** Reads the key status, the service and the public balance. No key is made here. */
+  const refreshGamma = async () => {
+    const wallet = gammaWallet()
+    if (!wallet) return
+    const req = ++gammaReqSeq
+    const status = await wallet.status().catch(() => null)
+    if (req !== gammaReqSeq) return
+    if (status?.ok) setGammaStatus(status.value)
+    const services = await wallet.services().catch(() => null)
+    if (req !== gammaReqSeq) return
+    if (services?.ok) setGammaPublisher(services.value.publisher)
+    if (!status?.ok || !status.value.hasKey) return
+    const balance = await wallet.balance().catch(() => null)
+    if (req !== gammaReqSeq) return
+    if (balance?.ok) {
+      setGammaBalance(balance.value)
+      setGammaBalanceError(false)
+      if (isGammaFunded(balance.value)) setGammaNeedsFunding(false)
+      else setGammaNeedsFunding(true)
+    } else {
+      // A failed read must not leave an old amount on screen as current.
+      setGammaBalance(null)
+      setGammaBalanceError(true)
+    }
+  }
+
+  /**
+   * Picking the gamma engine creates the dedicated payment hotkey once.
+   * Answers whether a key now exists; a failure has already been shown.
+   */
+  const ensureGammaKey = async (): Promise<boolean> => {
+    const wallet = gammaWallet()
+    if (!wallet) return false
+    if (gammaStatus()?.hasKey) return true
+    const created = await wallet.address().catch(() => null)
+    if (!created?.ok) {
+      toast.error(
+        created?.code === "unavailable"
+          ? t(
+              msg(
+                "This computer cannot seal a payment hotkey. Use another engine."
+              )
+            )
+          : t(msg("Could not create a payment hotkey. Try again."))
+      )
+      return false
+    }
+    await refreshGamma()
+    return true
+  }
+
+  const handleImportBtcli = async () => {
+    const wallet = gammaWallet()
+    if (!wallet || gammaBusy()) return
+    setGammaBusy(true)
+    try {
+      const result = await wallet.importBtcliHotkey().catch(() => null)
+      if (result?.ok) {
+        setGammaStatus(result.value)
+        setGammaBalance(null)
+        toast.success(t(msg("Using your btcli hotkey for Ditto Router.")))
+        await refreshGamma()
+      } else if (result?.code === "unsupported") {
+        toast.error(
+          t(
+            msg(
+              "That file is not an unencrypted btcli hotkey. Choose a file under ~/.bittensor/wallets/<wallet>/hotkeys."
+            )
+          )
+        )
+      } else if (result?.code !== "cancelled") {
+        toast.error(t(msg("Could not use that hotkey. Try again.")))
+      }
+    } finally {
+      setGammaBusy(false)
+    }
+  }
+
+  const handleRefreshGamma = async () => {
+    if (gammaBusy()) return
+    setGammaBusy(true)
+    try {
+      await refreshGamma()
+    } finally {
+      setGammaBusy(false)
+    }
+  }
 
   const activeSession = createMemo(
     () => sessions().find((s) => s.session_id === activeSessionId()) ?? null
@@ -229,9 +358,6 @@ export default function DesktopLocalShell() {
       if (result.ok) {
         setEnv(result.value)
         setErrorText(null)
-        if (!selectedEngineId()) {
-          setSelectedEngineId(result.value.recommendedEngineId)
-        }
         if (result.value.t3Detected) {
           void refreshT3Threads()
         }
@@ -319,6 +445,7 @@ export default function DesktopLocalShell() {
     void refreshEnvironment()
     void refreshHistory()
     void refreshMemories()
+    void refreshGamma()
 
     unsubscribeCapabilities?.()
     unsubscribeCapabilities = window.dittoDesktop?.capabilities?.onEvent?.(
@@ -360,7 +487,12 @@ export default function DesktopLocalShell() {
                 void refreshHistory(event.sessionId)
               }
               void refreshMemories()
+              if (gammaActive()) void refreshGamma()
             } else if (event.type === "error") {
+              if (event.code === GAMMA_INSUFFICIENT_BALANCE) {
+                setGammaNeedsFunding(true)
+                void refreshGamma()
+              }
               if (event.sessionId === activeSessionId()) {
                 setErrorText(
                   typeof event.message === "string"
@@ -436,6 +568,9 @@ export default function DesktopLocalShell() {
 
     setErrorText(null)
     setPrompt("")
+    // The engine a turn ran on stays chosen, so a balance change (a funded
+    // hotkey running out) never silently moves the chat to another engine.
+    if (!selectedEngineId()) setSelectedEngineId(engine.id)
     const sendSeq = ++activeSendSeq
     activeSendRunId = null
     activeSendAccumulated = ""
@@ -463,6 +598,17 @@ export default function DesktopLocalShell() {
     }
 
     try {
+      if (engine.id === GAMMA_ENGINE_ID && !(await ensureGammaKey())) {
+        // No payment hotkey, so the runtime would refuse the turn: stop here
+        // instead of sending a request that cannot succeed.
+        if (sendSeq === activeSendSeq) {
+          activeSendRunId = null
+          setSendingSessionId(null)
+          rollbackOptimistic()
+          setIsSending(false)
+        }
+        return
+      }
       let trialSession:
         | { baseUrl: string; apiKey: string; model: string }
         | undefined
@@ -916,6 +1062,32 @@ export default function DesktopLocalShell() {
                       </For>
                     </div>
                   </Show>
+                </section>
+              </Show>
+
+              {/* Ditto Router (gamma): hotkey, balance and funding */}
+              <Show when={showGammaPanel()}>
+                <section
+                  class="studio-section desktop-local-section-divider"
+                  aria-label={t(msg("Ditto Router (gamma)"))}
+                >
+                  <div class="studio-section-head">
+                    <span class="studio-section-toggle">
+                      <span>
+                        <T>Ditto Router (gamma)</T>
+                      </span>
+                    </span>
+                  </div>
+                  <DesktopGammaPanel
+                    status={gammaStatus()}
+                    balance={gammaBalance()}
+                    publisher={gammaPublisher()}
+                    showFunding={false}
+                    busy={gammaBusy()}
+                    balanceError={gammaBalanceError()}
+                    onRefresh={() => void handleRefreshGamma()}
+                    onImportBtcli={() => void handleImportBtcli()}
+                  />
                 </section>
               </Show>
 
@@ -1379,6 +1551,26 @@ export default function DesktopLocalShell() {
                             </div>
                           )}
                         </Show>
+
+                        <Show when={gammaActive() && gammaNeedsFunding()}>
+                          <Card
+                            class="desktop-local-cloud-card desktop-gamma-funding-card py-0"
+                            data-testid="desktop-gamma-funding-card"
+                          >
+                            <CardContent class="p-3 sm:p-4">
+                              <DesktopGammaPanel
+                                status={gammaStatus()}
+                                balance={gammaBalance()}
+                                publisher={gammaPublisher()}
+                                showFunding
+                                busy={gammaBusy()}
+                                balanceError={gammaBalanceError()}
+                                onRefresh={() => void handleRefreshGamma()}
+                                onImportBtcli={() => void handleImportBtcli()}
+                              />
+                            </CardContent>
+                          </Card>
+                        </Show>
                       </div>
                     </div>
                   </div>
@@ -1455,7 +1647,12 @@ export default function DesktopLocalShell() {
                                       <DropdownMenuLabel class="composer-context-menu-label">
                                         <T>Local inference engine</T>
                                       </DropdownMenuLabel>
-                                      <For each={loadedEnv().engines}>
+                                      <For
+                                        each={
+                                          engineChoices()?.engines ??
+                                          loadedEnv().engines
+                                        }
+                                      >
                                         {(engine) => (
                                           <DropdownMenuItem
                                             data-testid={`local-engine-option-${engine.id}`}
@@ -1463,6 +1660,8 @@ export default function DesktopLocalShell() {
                                             onSelect={() => {
                                               setSelectedEngineId(engine.id)
                                               setEnginePickerOpen(false)
+                                              if (engine.id === GAMMA_ENGINE_ID)
+                                                void ensureGammaKey()
                                             }}
                                           >
                                             <div class="desktop-local-engine-option-copy">

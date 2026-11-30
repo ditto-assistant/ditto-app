@@ -344,7 +344,10 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useComposerDraft } from "@/hooks/useComposerDraft"
 import { usePromptAutocomplete } from "@/hooks/usePromptAutocompletePreference"
 import { usePromptSuggestions } from "@/hooks/usePromptSuggestions"
-import { PromptSuggestionGhost } from "@/components/composer/PromptSuggestionGhost"
+import {
+  PROMPT_SUGGESTION_ACTIONS_SELECTOR,
+  PromptSuggestionGhost,
+} from "@/components/composer/PromptSuggestionGhost"
 import {
   CODE_NEW_TASK_DRAFT_AGENT,
   codeTaskDraft,
@@ -2080,6 +2083,7 @@ export default function SendMessage(props: SendMessageProps) {
   const isNativeApp = isNativePlatform()
   const isCompactViewport = useMediaQuery("(max-width: 767px)")
   const isDesktopViewport = useMediaQuery(DESKTOP_MEDIA_QUERY)
+  const hasFinePointer = useMediaQuery("(pointer: fine)")
   const isMobileModelPickerOpen = () =>
     isModelSwitchOpen() && !isDesktopViewport()
   const [isMobileModelPickerMounted, setIsMobileModelPickerMounted] =
@@ -2461,6 +2465,31 @@ export default function SendMessage(props: SendMessageProps) {
   let initialFocusObserver: MutationObserver | null = null
   let pendingMentionFocusFrame: number | null = null
   const [isTextareaFocused, setIsTextareaFocused] = createSignal(false)
+  // Whether focus is in the field or on the suggestion's own Insert/Dismiss
+  // buttons. A screen reader moving to those buttons blurs the field; treating
+  // that as leaving the composer cleared the suggestion under the button.
+  // Read once focus has settled: blur/focusin order and relatedTarget vary.
+  const [promptFocusWithin, setPromptFocusWithin] = createSignal(false)
+  const syncPromptFocus = () =>
+    queueMicrotask(() => {
+      const active = document.activeElement
+      const within =
+        !!active &&
+        (active === textAreaRef ||
+          !!active.closest?.(PROMPT_SUGGESTION_ACTIONS_SELECTOR))
+      if (untrack(promptFocusWithin) !== within) setPromptFocusWithin(within)
+    })
+  // A focused node removed by a surface or account transition may not fire
+  // blur; re-read focus whenever those change.
+  createEffect(
+    () =>
+      [
+        temporaryComposerActive(),
+        codeChromeActive(),
+        accountTransitionMasked(),
+      ] as const,
+    () => syncPromptFocus()
+  )
 
   const scheduleMentionTextareaFocus = (
     options: { force?: boolean; caretPosition?: number } = {}
@@ -5117,6 +5146,20 @@ export default function SendMessage(props: SendMessageProps) {
   // bottom button bar once the draft approaches the inline buttons or media is
   // attached.
   const [composerExpanded, setComposerExpanded] = createSignal(false)
+  // The draft as it reads with the visible autocomplete/follow-up ghost, plus
+  // room for its inline accept hint. The pill sizes for what is painted, so a
+  // suggestion that would not fit inline opens the card instead of wrapping
+  // inside the pill. Set from the suggestion hook further down.
+  const [promptGhostDraft, setPromptGhostDraft] = createSignal("")
+  // Touch has no Tab or Escape: a visible suggestion needs the card's action
+  // row, so it opens the card even from the compact pill.
+  const [promptSuggestionNeedsCard, setPromptSuggestionNeedsCard] =
+    createSignal(false)
+  // Once a suggestion opens the card it stays open until the draft is sent or
+  // cleared. Each keystroke clears the suggestion and the next one may bring it
+  // back, so following the ghost alone would flip pill/card while typing.
+  const [promptSuggestionCardLatch, setPromptSuggestionCardLatch] =
+    createSignal(false)
   let measuredCompactSlotWidth: number | null = null
   let measuredCompactFormHeight: number | null = null
   const hasComposerAttachments = () =>
@@ -5146,6 +5189,14 @@ export default function SendMessage(props: SendMessageProps) {
         (isContextMenuOpen() || isMobileModelPickerOpen()))
     )
   })
+  // Kept apart from composerForceExpanded so the latch can tell whether the
+  // suggestion, rather than the draft or another force, opened the card.
+  const promptSuggestionForcesCard = createMemo(
+    () =>
+      !isVoiceRecording() &&
+      !showUsageLimitCard() &&
+      (promptSuggestionNeedsCard() || promptSuggestionCardLatch())
+  )
   const sampleCompactSlotWidth = (
     textarea: HTMLTextAreaElement | undefined
   ) => {
@@ -5175,8 +5226,20 @@ export default function SendMessage(props: SendMessageProps) {
         showDictationButton(),
         composerForceExpanded(),
         isVoiceRecording(),
+        promptGhostDraft(),
+        promptSuggestionForcesCard(),
       ] as const,
-    ([text, width, textarea, hasMic, forced, recording]) => {
+    ([
+      draft,
+      width,
+      textarea,
+      hasMic,
+      forced,
+      recording,
+      ghost,
+      suggestionForced,
+    ]) => {
+      const text = ghost || draft
       if (recording) {
         if (untrack(composerExpanded)) setComposerExpanded(false)
         return
@@ -5194,8 +5257,24 @@ export default function SendMessage(props: SendMessageProps) {
         measuredTextWidth,
         compactSlotWidth,
         wasExpanded: prev,
-        forceExpanded: forced,
+        forceExpanded: forced || suggestionForced,
       })
+      // Latch only when the suggestion is what opened the card: the draft and
+      // every other force alone would have left the pill compact.
+      if (
+        !prev &&
+        next &&
+        (ghost || suggestionForced) &&
+        !untrack(promptSuggestionCardLatch) &&
+        !resolveComposerExpanded({
+          text: draft,
+          measuredTextWidth: measureComposerTextWidth(draft, textarea),
+          compactSlotWidth,
+          wasExpanded: prev,
+          forceExpanded: forced,
+        })
+      )
+        setPromptSuggestionCardLatch(true)
       if (next === prev) return
       const snap = captureComposerMorph(composerBodyRef)
       setComposerExpanded(next)
@@ -8386,7 +8465,7 @@ export default function SendMessage(props: SendMessageProps) {
         (isVisibleAgentStreaming() ||
           isThreadWaiting(activeAgentId()) ||
           activeQueuedRows().length > 0)),
-    focused: isTextareaFocused,
+    focused: promptFocusWithin,
     text: composerText,
     selection: promptSelection,
     composing: promptComposing,
@@ -8422,6 +8501,51 @@ export default function SendMessage(props: SendMessageProps) {
     socketSupportsDraftEmote: () =>
       chatSocket.supports(CHAT_DRAFT_EMOTE_CAPABILITY),
   })
+  createEffect(
+    () => {
+      const suggestion = accountTransitionMasked()
+        ? null
+        : promptSuggestions.suggestion()
+      if (!suggestion) return { ghost: "", card: false }
+      if (!hasFinePointer()) return { ghost: "", card: true }
+      // Em spaces and the key names stand in for the inline keycaps' width.
+      return {
+        ghost: `${suggestion.prefix}${suggestion.text}\u2003\u2003Tab\u2003Esc`,
+        card: false,
+      }
+    },
+    ({ ghost, card }) => {
+      if (untrack(promptGhostDraft) !== ghost) setPromptGhostDraft(ghost)
+      if (untrack(promptSuggestionNeedsCard) !== card)
+        setPromptSuggestionNeedsCard(card)
+    }
+  )
+  // The latch belongs to one draft: drop it when the draft is sent or cleared,
+  // the account is masked, or the composer moves to another thread or agent.
+  let latchedThreadKey: string | undefined
+  createEffect(
+    () =>
+      [
+        composerText() === "",
+        accountTransitionMasked(),
+        // Thread, agent and composer surface: a temporary or code composer
+        // never shows suggestions, so a latch must not follow the draft there.
+        [
+          activeThreadId() ?? "",
+          pendingAgentThread()?.agentId ?? "",
+          temporaryComposerActive(),
+          codeChromeActive(),
+          codeThreadComposerActive(),
+        ].join("\0"),
+      ] as const,
+    ([empty, masked, threadKey]) => {
+      const moved =
+        latchedThreadKey !== undefined && latchedThreadKey !== threadKey
+      latchedThreadKey = threadKey
+      if ((empty || masked || moved) && untrack(promptSuggestionCardLatch))
+        setPromptSuggestionCardLatch(false)
+    }
+  )
   const acceptPromptSuggestion = () => {
     const accepted = promptSuggestions.accept()
     if (accepted === null) return false
@@ -9559,7 +9683,14 @@ export default function SendMessage(props: SendMessageProps) {
                   </For>
                 </div>
               </Show>
-              <div class="composer-message-box-row relative w-full mb-2">
+              <div
+                class="composer-message-box-row relative w-full mb-2"
+                data-has-prompt-suggestion={
+                  !accountTransitionMasked() && promptSuggestions.suggestion()
+                    ? "true"
+                    : undefined
+                }
+              >
                 <Loading fallback={null}>
                   <RepoMentionPopover
                     items={mentionFiltered()}
@@ -9687,10 +9818,12 @@ export default function SendMessage(props: SendMessageProps) {
                   }
                   onFocus={(event) => {
                     setIsTextareaFocused(true)
+                    syncPromptFocus()
                     updatePromptSelection(event.currentTarget)
                   }}
                   onBlur={(event) => {
                     setIsTextareaFocused(false)
+                    syncPromptFocus()
                     if (!hasComposerFocusLease()) return
                     if (!shouldAutoFocusTextarea()) {
                       clearComposerFocusLease()
@@ -9758,7 +9891,22 @@ export default function SendMessage(props: SendMessageProps) {
                   scrollTop={composerScrollTop()}
                   onHeight={setPromptGhostHeight}
                   onAccept={acceptPromptSuggestion}
-                  onDismiss={promptSuggestions.dismiss}
+                  onDismiss={() => {
+                    // Read focus first: hiding the row can drop it on <body>.
+                    const fromActions = !!document.activeElement?.closest?.(
+                      PROMPT_SUGGESTION_ACTIONS_SELECTOR
+                    )
+                    promptSuggestions.dismiss()
+                    // The dismissed control disappears; give focus back to
+                    // the draft rather than dropping it on the page.
+                    if (fromActions && canFocusTextareaNode(textAreaRef))
+                      textAreaRef.focus({ preventScroll: true })
+                  }}
+                  onRestoreFocus={() => {
+                    if (canFocusTextareaNode(textAreaRef))
+                      textAreaRef.focus({ preventScroll: true })
+                  }}
+                  onActionsFocusChange={syncPromptFocus}
                 />
               </div>
 
