@@ -564,6 +564,7 @@ export function DiscordBotCloudSyncControl(props: {
   connectionId?: string
   syncPaused: boolean
 }) {
+  const { user } = useAuth()
   let queryClient: ReturnType<typeof useQueryClient> | null = null
   try {
     queryClient = useQueryClient()
@@ -585,9 +586,14 @@ export function DiscordBotCloudSyncControl(props: {
         toast.error(localError(result.err))
         return
       }
+      const uid = user()?.uid
       await queryClient?.invalidateQueries({
-        queryKey: ["connector-connections"],
+        queryKey: uid
+          ? ["connector-connections", uid]
+          : ["connector-connections"],
       })
+    } catch (failure) {
+      toast.error(localError(failure))
     } finally {
       setBusy(false)
     }

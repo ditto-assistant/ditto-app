@@ -219,15 +219,17 @@ test("diverged server cursor auto-reconciles on register without throwing confli
   const reconcile = await f.queue.prepare("owner");
   assert.equal(reconcile.kind, "register");
   // Previously this threw "Cloud sync checkpoint differs from this Mac. Pause sync and reconnect."
+  // Now it adopts the server's authoritative cursor and rebases the pending batch so no messages are lost.
   f.queue.registered("owner", reconcile.key, { sourceId, cursor: "newer-server-cursor" });
   assert.equal(f.queue.status("owner")[0].error, "");
-  assert.equal(f.queue.status("owner")[0].queued, false);
+  assert.equal(f.queue.status("owner")[0].queued, true);
 
-  // Next ingest uses the adopted server cursor as previousCursor.
-  f.advance(6 * 60 * 1000);
+  // Next ingest replays the preserved pending batch rebased onto the adopted server cursor.
   const nextPage = await f.queue.prepare("owner");
   assert.equal(nextPage.kind, "ingest");
   assert.equal(nextPage.batch.previousCursor, "newer-server-cursor");
+  assert.notEqual(nextPage.batch.cursor, page.batch.cursor);
+  assert.deepEqual(nextPage.batch.messages, page.batch.messages);
 });
 
 test("multiple Discord accounts maintain independent sync toggles and catalogs", async (t) => {

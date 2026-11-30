@@ -3967,10 +3967,10 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
   const canRequestDesktopDiscordOlder = () =>
     isDesktopSyncedDiscord() &&
     thread.messages().length > 0 &&
+    Boolean(thread.messages()[0]?.messageId?.trim()) &&
     !thread.hasMore() &&
     desktopDiscordHasMore() &&
-    desktopDiscordHydrate() !== "offline" &&
-    desktopDiscordHydrate() !== "error"
+    desktopDiscordHydrate() !== "offline"
   createEffect(
     () => ({
       key: `${user()?.uid ?? ""}:${props.session.id}`,
@@ -4786,9 +4786,12 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
               thread.hasMore() ? thread.fetchOlder() : undefined
             )
           : canRequestDesktopDiscordOlder()
-            ? requestDesktopDiscordHistory(
-                thread.messages()[0]?.messageId || ""
-              )
+            ? (() => {
+                const oldestId = thread.messages()[0]?.messageId?.trim() || ""
+                return oldestId
+                  ? requestDesktopDiscordHistory(oldestId)
+                  : undefined
+              })()
             : undefined,
       props.hasOlderPrivateMessages
         ? props.onLoadOlderPrivateMessages?.()

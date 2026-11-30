@@ -934,11 +934,10 @@ class ChannelRuntime {
           optionalId(args[3], 256)
         )
       case "account":
-        if (
-          !["discord", "googlemessages"].includes(args[0]) ||
-          typeof args[2] !== "boolean"
-        )
-          throw new Error("Unsupported local account sync setting.")
+        if (args[0] !== "discord" || typeof args[2] !== "boolean")
+          throw new Error(
+            "Account-level cloud sync is supported only for Discord."
+          )
         return this.sync.setAccountSync(
           uid,
           args[0],
@@ -946,8 +945,8 @@ class ChannelRuntime {
           args[2]
         )
       case "touch":
-        if (!["discord", "googlemessages"].includes(args[0]))
-          throw new Error("Unsupported local sync touch.")
+        if (args[0] !== "discord")
+          throw new Error("On-demand sync touch is supported only for Discord.")
         return this.sync.touchChat(
           uid,
           args[0],

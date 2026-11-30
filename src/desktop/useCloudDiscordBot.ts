@@ -52,13 +52,41 @@ export function useCloudDiscordBot(
         !connection.desktopOnly
     )
     const hasActiveConnection = Boolean(hostedBot)
-    const providers = threads?.sidebarCounts?.()?.providers ?? []
-    let threadCount = 0
-    for (const row of providers) {
-      if (normalizeChatSidebarProvider(row.provider) === "discord") {
-        threadCount += row.total
+    const loadedSessions = threads?.sessions?.() ?? []
+    let desktopLocalDiscordCount = 0
+    let hostedBotDiscordCount = 0
+    for (const session of loadedSessions) {
+      if (
+        session.status === "archived" ||
+        session.status === "deleted" ||
+        normalizeChatSidebarProvider(
+          typeof session.metadata?.provider === "string"
+            ? session.metadata.provider
+            : undefined
+        ) !== "discord"
+      ) {
+        continue
+      }
+      if (session.metadata?.source === "desktop-local") {
+        desktopLocalDiscordCount += 1
+      } else {
+        hostedBotDiscordCount += 1
       }
     }
+    const providers = threads?.sidebarCounts?.()?.providers ?? []
+    let providerTotal = 0
+    for (const row of providers) {
+      if (normalizeChatSidebarProvider(row.provider) === "discord") {
+        providerTotal += row.total
+      }
+    }
+    const threadCount =
+      desktopLocalDiscordCount > 0
+        ? Math.max(
+            hostedBotDiscordCount,
+            providerTotal - desktopLocalDiscordCount
+          )
+        : Math.max(hostedBotDiscordCount, providerTotal)
     const connected =
       connections?.isSuccess || connections?.isError
         ? hasActiveConnection

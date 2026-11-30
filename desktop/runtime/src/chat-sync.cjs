@@ -322,8 +322,8 @@ class DesktopChatSync {
   }
 
   async setAccountSync(uid, provider, accountId, enabled) {
-    if (!allowed(provider) || typeof enabled !== "boolean")
-      throw new Error("Unsupported chat sync setting.");
+    if (provider !== "discord" || typeof enabled !== "boolean")
+      throw new Error("Account-level cloud sync is supported only for Discord.");
     this.all(uid);
     const trimmedAccountId = typeof accountId === "string" ? accountId.trim() : "";
     let target = null;
@@ -885,11 +885,19 @@ class DesktopChatSync {
       this.acknowledge(uid, key, receipt);
     } else if (receipt.cursor !== source.cursor) {
       // Auto-reconcile diverged server checkpoints instead of stranding the user
-      // on a permanent conflict error. Backend message ingest is idempotent and
-      // deduplicated by provider message ID, so re-queuing with the server's
-      // authoritative cursor is always safe.
+      // on a permanent conflict error. Preserve any unacknowledged non-cancelled
+      // pending batch by rebasing it onto the server's authoritative cursor so
+      // messages are never dropped if they age out of the provider's newest page.
       source.cursor = receipt.cursor;
-      source.pending = null;
+      if (source.pending && !source.pending.cancelled) {
+        source.pending.batch = {
+          ...source.pending.batch,
+          previousCursor: receipt.cursor,
+          cursor: crypto.randomUUID(),
+        };
+      } else {
+        source.pending = null;
+      }
       this.save(source);
     }
     const afterPending = this.get(uid, key);
