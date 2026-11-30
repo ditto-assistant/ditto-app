@@ -61,6 +61,18 @@ vi.mock("@/lib/analytics", () => ({
   track: mocks.track,
 }))
 
+const copy = vi.hoisted(() => ({
+  text: vi.fn(),
+  success: vi.fn(),
+  error: vi.fn(),
+}))
+vi.mock("@/lib/clipboard", () => ({
+  copyTextToClipboard: copy.text,
+}))
+vi.mock("@/lib/toast", () => ({
+  toast: { success: copy.success, error: copy.error },
+}))
+
 import WorkspaceStrip from "./WorkspaceStrip"
 
 function graph(
@@ -616,5 +628,45 @@ describe("WorkspaceStrip", () => {
     } finally {
       unregister()
     }
+  })
+
+  // FB-114: point a member at the Space you are in.
+  describe("Copy link to this Space", () => {
+    beforeEach(() => {
+      copy.text.mockReset().mockResolvedValue(true)
+      copy.success.mockReset()
+      copy.error.mockReset()
+    })
+
+    it("copies the active Space's ?graph= link", async () => {
+      mocks.activeWorkspace.mockImplementation(() => nested)
+      render(() => <WorkspaceStrip />)
+      openMenu()
+      selectMenuItem(
+        within(screen.getByRole("menu")).getByRole("menuitem", {
+          name: "Copy link to this Space",
+        })
+      )
+      await Promise.resolve()
+      flush()
+      expect(copy.text).toHaveBeenCalledWith(
+        `${window.location.origin}/?graph=acme%2Fditto%2Fsubnet`
+      )
+      expect(copy.success).toHaveBeenCalledWith(
+        "Link copied. Only members of this Space can open it."
+      )
+    })
+
+    it("is not offered for Personal Space or a subscribed graph", () => {
+      render(() => <WorkspaceStrip />)
+      openMenu()
+      expect(screen.queryByTestId("copy-space-link")).not.toBeInTheDocument()
+      document.body.innerHTML = ""
+
+      mocks.activeWorkspace.mockImplementation(() => readOnly)
+      render(() => <WorkspaceStrip />)
+      openMenu()
+      expect(screen.queryByTestId("copy-space-link")).not.toBeInTheDocument()
+    })
   })
 })

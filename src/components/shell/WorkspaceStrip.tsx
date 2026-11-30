@@ -26,6 +26,9 @@ import {
 } from "@/hooks/useWorkspaceDirectory"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
+import { copyTextToClipboard } from "@/lib/clipboard"
+import { buildSpaceLink } from "@/lib/spaceLink"
+import { toast } from "@/lib/toast"
 
 // Main Memory and personal spaces share one section in both memory menus.
 const PERSONAL_GROUP_LABEL = "Personal"
@@ -142,6 +145,28 @@ export default function WorkspaceStrip(props: WorkspaceStripProps) {
     if (isCurrent(graph)) return
     track("graph_switcher", { action: "switch", readonly: !graph.canWrite })
     directory.selectWorkspace(graph)
+  }
+
+  // FB-114: the Space you are in, as a link to send its members. Personal
+  // Space is each viewer's own and a subscribed graph (@handle) is not a
+  // membership, so neither offers one.
+  const activeSpaceLink = createMemo(() => {
+    const active = directory.activeWorkspace()
+    if (!active || active.isMain || active.alias.startsWith("@")) return null
+    return buildSpaceLink(active.alias)
+  })
+
+  const copySpaceLink = async (): Promise<void> => {
+    const link = activeSpaceLink()
+    if (!link) return
+    track("graph_switcher", { action: "copy_link" })
+    if (await copyTextToClipboard(link)) {
+      toast.success(
+        t(msg("Link copied. Only members of this Space can open it."))
+      )
+    } else {
+      toast.error(t(msg("Failed to copy link")))
+    }
   }
 
   const openCreateDialog = (): void => {
@@ -277,6 +302,18 @@ export default function WorkspaceStrip(props: WorkspaceStripProps) {
               </For>
             </DropdownMenuRadioGroup>
           </div>
+          <Show when={activeSpaceLink()}>
+            <div class="workspace-menu-actions">
+              <DropdownMenuItem
+                class="workspace-menu-action"
+                data-testid="copy-space-link"
+                onSelect={() => void copySpaceLink()}
+              >
+                <BrandIcon name="link" />
+                <T>Copy link to this Space</T>
+              </DropdownMenuItem>
+            </div>
+          </Show>
           <Show when={canCreateSpace()}>
             <div class="workspace-menu-actions">
               <DropdownMenuItem

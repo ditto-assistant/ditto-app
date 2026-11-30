@@ -2,6 +2,7 @@ import { useLocation, useNavigate } from "@solidjs/router"
 import { createEffect } from "solid-js"
 import { useAuth } from "@/hooks/useAuth"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
+import { signedOutSpaceDestination } from "@/lib/spaceLink"
 import type { JSX } from "@solidjs/web"
 
 type AuthenticatedRouteProps = {
@@ -66,7 +67,13 @@ export default function AuthenticatedRoute(props: AuthenticatedRouteProps) {
           !invitationDestination &&
           !connectorDestination
         ) {
-          navigate(`${target}?authReason=${reason}`)
+          // A Space link (FB-114) keeps only its Space through sign-in.
+          const space = signedOutSpaceDestination(search)
+          navigate(
+            space
+              ? `${target}?authReason=${reason}&redirect=${encodeURIComponent(space)}`
+              : `${target}?authReason=${reason}`
+          )
           return
         }
         // Preserve the full target URL (e.g. /agent/claim?t=...) so Login can
