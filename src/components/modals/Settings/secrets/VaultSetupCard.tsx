@@ -141,7 +141,7 @@ export default function VaultSetupCard(props: VaultSetupCardProps) {
             <ShieldCheck class="h-5 w-5 text-primary" aria-hidden="true" />
             <Show
               when={props.purpose === "memories"}
-              fallback={<T>Set up your secrets vault</T>}
+              fallback={<T>Create your vault</T>}
             >
               <T>Create your passphrase</T>
             </Show>
@@ -151,9 +151,9 @@ export default function VaultSetupCard(props: VaultSetupCardProps) {
               when={props.purpose === "memories"}
               fallback={
                 <T>
-                  Choose a separate passphrase for your vault. Save it in your
-                  password manager. You'll also get a recovery kit in case you
-                  forget it.
+                  Pick a passphrase to lock your logins. Make it different from
+                  your Ditto password and save it in your password manager.
+                  You'll get a recovery kit next.
                 </T>
               }
             >
