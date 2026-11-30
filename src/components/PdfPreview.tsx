@@ -11,6 +11,7 @@ import {
   Show,
 } from "solid-js"
 import { Button } from "@/components/ui/button"
+import { isDesktopApp } from "@/lib/platform"
 import { msg, T, useT, Var } from "@/i18n"
 import { fetchPdfPreviewBlob } from "@/lib/pdfPreview"
 import { cn } from "@/lib/utils"
@@ -186,10 +187,12 @@ const PdfPreview: Component<{
                   </T>
                 </p>
               </div>
-              <Button size="sm" variant="outline" onClick={openPDF}>
-                <ExternalLink class="h-4 w-4" />
-                <T>Open PDF</T>
-              </Button>
+              <Show when={!isDesktopApp()}>
+                <Button size="sm" variant="outline" onClick={openPDF}>
+                  <ExternalLink class="h-4 w-4" />
+                  <T>Open PDF</T>
+                </Button>
+              </Show>
             </Show>
           </div>
         }

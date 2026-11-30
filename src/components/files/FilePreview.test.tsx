@@ -410,6 +410,7 @@ describe("FilePreview", () => {
   })
   afterEach(() => {
     cleanup()
+    vi.unstubAllGlobals()
     vi.useRealTimers()
     vi.restoreAllMocks()
   })
@@ -838,6 +839,51 @@ describe("FilePreview", () => {
         "Delete",
       ]) {
         expect(screen.getByRole("menuitem", { name: action })).toBeVisible()
+      }
+    }
+  )
+
+  it.each([false, true])(
+    "keeps raw storage URL opens on web only (desktop=%s)",
+    async (desktop) => {
+      const file = {
+        ...artifact,
+        title: "Vendor archive",
+        path: "exports/vendor-backup.bin",
+        artifactType: "attachment",
+        fileType: "bin",
+        contentType: "application/octet-stream",
+        editable: false,
+        fileURL: "https://s3.hippius.com/vendor-backup.bin",
+        downloadURL: "https://s3.hippius.com/vendor-backup.bin",
+      } as AgentArtifact
+      mocks.read.data = { artifact: file, content: "", revision: 3 }
+      if (desktop) vi.stubGlobal("dittoDesktop", { platform: "electron" })
+      renderPreview()
+
+      if (desktop) {
+        expect(screen.queryByRole("link", { name: "Open file" })).toBeNull()
+      } else {
+        expect(screen.getByRole("link", { name: "Open file" })).toHaveAttribute(
+          "href",
+          file.fileURL
+        )
+      }
+
+      await fireEvent.click(
+        screen.getByRole("button", {
+          name: "More file actions for Vendor archive",
+        })
+      )
+      expect(screen.getByRole("menuitem", { name: "Download" })).toBeVisible()
+      if (desktop) {
+        expect(
+          screen.queryByRole("menuitem", { name: "Open in new tab" })
+        ).toBeNull()
+      } else {
+        expect(
+          screen.getByRole("menuitem", { name: "Open in new tab" })
+        ).toBeVisible()
       }
     }
   )
