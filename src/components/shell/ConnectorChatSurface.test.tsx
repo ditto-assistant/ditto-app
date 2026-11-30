@@ -4114,6 +4114,30 @@ describe("ConnectorChatSurface draft durability", () => {
     await waitFor(() => expect(field().value).toBe("the newest thing I typed"))
   })
 
+  it("persists a reply target picked while a send is still in flight", async () => {
+    const active = session()
+    const store = await import("@/lib/composerDrafts")
+    render(() => <ConnectorChatSurface session={active} />)
+    type("in flight")
+    submitViaEnter()
+    await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledOnce())
+    expect(field().value).toBe("")
+    fireEvent.click(screen.getAllByTestId("action-reply")[0])
+    flush()
+    await Promise.resolve()
+    flush()
+    const scope = {
+      accountVersion: 0,
+      uid: draftMocks.uid,
+      agentID: active.id,
+      kgID: null,
+    }
+    expect(store.readLocalDraft(scope)?.meta?.replyTo?.messageId).toBe(
+      platformMessage.messageId
+    )
+    expect(store.readLocalDraft(scope)?.prompt ?? "").toBe("")
+  })
+
   it("preserves composer state on a cross-principal success before the draft scope advances", async () => {
     const active = session()
     const store = await import("@/lib/composerDrafts")

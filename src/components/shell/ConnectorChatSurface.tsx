@@ -3639,15 +3639,19 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         setReplyTo(null)
         pendingReplyToMessageId = ""
       }
-      setMentions((current) =>
-        current.filter(
-          (mention) =>
-            !sent.mentions.some(
-              (item) =>
-                item.userId === mention.userId && item.label === mention.label
-            )
-        )
-      )
+      // One removal per sent mention: a fresh mention of the same person in
+      // the newer text is the user's and stays.
+      setMentions((current) => {
+        const next = [...current]
+        for (const item of sent.mentions) {
+          const index = next.findIndex(
+            (mention) =>
+              mention.userId === item.userId && mention.label === item.label
+          )
+          if (index !== -1) next.splice(index, 1)
+        }
+        return next
+      })
     }
     flush()
     persistDraft(draft())
@@ -3863,7 +3867,8 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         if (
           !switching &&
           composerClearedForSend() &&
-          resolved.meta?.connectorSend?.actionId === sendIntent()?.actionId
+          (resolved.meta?.connectorSend?.actionId ??
+            resolved.meta?.connectorRetry?.actionId) === sendIntent()?.actionId
         )
           return
         const meta = resolved.meta
@@ -5584,6 +5589,10 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       )
       return
     }
+    // A newer send supersedes the previous capture; its late receipt can no
+    // longer reach the cleanup, so retire its merge record here.
+    const superseded = sentDrafts.get(scope.agentID)
+    if (superseded) mergedFailedSends.delete(superseded.actionId)
     sentDrafts.set(scope.agentID, {
       scope,
       actionId,
