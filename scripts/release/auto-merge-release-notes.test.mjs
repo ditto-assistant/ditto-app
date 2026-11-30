@@ -390,13 +390,16 @@ test("writes are an exact-head merge only after fresh guards pass", async () => 
     attempts: 1,
     send: (endpoint, options) => {
       sent.push({ endpoint, options })
+      if (endpoint.endsWith("/git/ref/heads/main"))
+        return { object: { sha: base } }
       return endpoint.endsWith("/merge") ? { merged: true, sha: base } : s.pr
     },
   })
   assert.equal(result.action, "merged")
-  assert.equal(sent.length, 2)
-  assert.deepEqual(sent[1].options.body, { sha: head, merge_method: "squash" })
-  assert.equal(sent[1].options.token, "test-only-token")
+  assert.equal(sent.length, 3)
+  assert.match(sent[1].endpoint, /\/git\/ref\/heads\/main$/)
+  assert.deepEqual(sent[2].options.body, { sha: head, merge_method: "squash" })
+  assert.equal(sent[2].options.token, "test-only-token")
 })
 
 test("a push between the initial gate and final API read aborts the merge", async () => {
@@ -457,6 +460,8 @@ test("a review is requested once, and the wait resumes through real gates", asyn
     },
     send: (endpoint, options) => {
       sent.push({ endpoint, options })
+      if (endpoint.endsWith("/git/ref/heads/main"))
+        return { object: { sha: base } }
       return endpoint.endsWith("/merge") ? { merged: true, sha: base } : s.pr
     },
   })
@@ -476,8 +481,11 @@ test("GitHub rejection is never reported as a merge", async () => {
     act(123, head, {
       load: () => fixture(),
       attempts: 1,
-      send: (endpoint) =>
-        endpoint.endsWith("/merge") ? { merged: false } : fixture().pr,
+      send: (endpoint) => {
+        if (endpoint.endsWith("/git/ref/heads/main"))
+          return { object: { sha: base } }
+        return endpoint.endsWith("/merge") ? { merged: false } : fixture().pr
+      },
     }),
     /refused/
   )
@@ -649,14 +657,20 @@ test("missing and malformed contributor data rejects one PR without swallowing A
         load: () => (number === 123 ? invalid : fixture()),
         send: (endpoint) => {
           written.push(endpoint)
+          if (endpoint.endsWith("/git/ref/heads/main"))
+            return { object: { sha: base } }
           return endpoint.endsWith("/merge")
             ? { merged: true, sha: base }
             : fixture().pr
         },
       })
     }
-    assert.equal(written.length, 2)
-    assert.ok(written.every((endpoint) => endpoint.includes("/124")))
+    assert.equal(written.length, 3)
+    assert.ok(written.every((endpoint) => !endpoint.includes("/123")))
+    assert.equal(
+      written.filter((endpoint) => endpoint.endsWith("/124/merge")).length,
+      1
+    )
   }
   assert.throws(
     () =>
@@ -717,15 +731,81 @@ test("a concurrent push aborts branch update and a main advance aborts merge", a
       attempts: 1,
       send: (endpoint) => {
         sent.push(endpoint)
+        if (endpoint.endsWith("/git/ref/heads/main"))
+          return { object: { sha: main } }
         const live = structuredClone(s.pr)
         if (updating) live.head.sha = main
-        else live.base.sha = main
         return live
       },
     })
     assert.equal(result.action, "ignore")
-    assert.equal(sent.length, 1)
+    assert.equal(sent.length, updating ? 1 : 2)
+    assert.equal(
+      sent.filter((endpoint) => endpoint.endsWith("/merge")).length,
+      0
+    )
   }
+})
+
+test("a clean PR behind main merges on the first attempt despite stale pr.base.sha", async () => {
+  const s = fixture()
+  s.behind = 5
+  s.baseSha = main
+  s.pr.base.sha = base // GitHub keeps pr.base.sha on the PR's original base commit
+  s.mergeState = "CLEAN"
+  s.pr.mergeable = true
+
+  let polls = 0
+  const sent = []
+  const result = await act(123, head, {
+    writeToken: "test-token",
+    attempts: 3,
+    pause: async () => {
+      throw new Error(
+        "should not sleep when live main matches snapshot.baseSha"
+      )
+    },
+    load: () => {
+      polls++
+      return s
+    },
+    send: (endpoint, options) => {
+      sent.push({ endpoint, options })
+      if (endpoint.endsWith("/git/ref/heads/main"))
+        return { object: { sha: main } }
+      return endpoint.endsWith("/merge") ? { merged: true, sha: main } : s.pr
+    },
+  })
+  assert.equal(result.action, "merged")
+  assert.equal(polls, 1)
+  assert.equal(sent.filter((req) => req.endpoint.endsWith("/merge")).length, 1)
+
+  // If refs/heads/main genuinely advances during the check, act loops once to
+  // revalidate against the new main and then merges cleanly.
+  const nextMain = "d".repeat(40)
+  let revalidatePolls = 0
+  let pauses = 0
+  const revalidated = await act(123, head, {
+    writeToken: "test-token",
+    attempts: 3,
+    pause: async () => {
+      pauses++
+    },
+    load: () => {
+      revalidatePolls++
+      return { ...s, baseSha: revalidatePolls === 1 ? main : nextMain }
+    },
+    send: (endpoint) => {
+      if (endpoint.endsWith("/git/ref/heads/main"))
+        return { object: { sha: nextMain } }
+      return endpoint.endsWith("/merge")
+        ? { merged: true, sha: nextMain }
+        : s.pr
+    },
+  })
+  assert.equal(revalidated.action, "merged")
+  assert.equal(revalidatePolls, 2)
+  assert.equal(pauses, 1)
 })
 
 test("missing or invalid base comparison never permits a write", () => {
@@ -764,6 +844,8 @@ test("behind merge conflicts never request an update or block later PRs", async 
       attempts: 1,
       send: (endpoint) => {
         writes.push(endpoint)
+        if (endpoint.endsWith("/git/ref/heads/main"))
+          return { object: { sha: base } }
         return endpoint.endsWith("/merge") ? { merged: true, sha: base } : s.pr
       },
     })
@@ -1277,8 +1359,11 @@ test("transient BLOCKED merge state after all gates pass stays non-terminal so a
       next.mergeState = count++ === 0 ? "BLOCKED" : "CLEAN"
       return next
     },
-    send: (endpoint) =>
-      endpoint.endsWith("/merge") ? { merged: true, sha: base } : s.pr,
+    send: (endpoint) => {
+      if (endpoint.endsWith("/git/ref/heads/main"))
+        return { object: { sha: base } }
+      return endpoint.endsWith("/merge") ? { merged: true, sha: base } : s.pr
+    },
   })
   assert.equal(result.action, "merged")
 })
