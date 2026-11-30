@@ -59425,6 +59425,222 @@
     "Workflow and Ditto Code task cards now explain common failure and access states in clearer terms. If a run fails temporarily while reserving wallet funds, you can run it again.": {
       "hash": "faf3de1e47f8afaf",
       "source": "Workflow and Ditto Code task cards now explain common failure and access states in clearer terms. If a run fails temporarily while reserving wallet funds, you can run it again."
+    },
+    "A clearer way to use writing suggestions": {
+      "hash": "31a62624dbe47a1c",
+      "source": "A clearer way to use writing suggestions"
+    },
+    "A secret with unrestricted destinations now appears as Any site in your list. Ditto keeps that choice when you edit the secret, until you change the allowed destinations.": {
+      "hash": "e099e170ab7d8e4e",
+      "source": "A secret with unrestricted destinations now appears as Any site in your list. Ditto keeps that choice when you edit the secret, until you change the allowed destinations."
+    },
+    "Add logins the agent can use": {
+      "hash": "dfebf19ae7dc0e40",
+      "source": "Add logins the agent can use"
+    },
+    "An MCP sign-in card that cannot load its server details no longer takes over the whole conversation. You can keep chatting if a connection card runs into a problem.": {
+      "hash": "ad6a58c710ae2021",
+      "source": "An MCP sign-in card that cannot load its server details no longer takes over the whole conversation. You can keep chatting if a connection card runs into a problem."
+    },
+    "Avoid duplicate tabs on desktop sessions": {
+      "hash": "8be247df03729e3a",
+      "source": "Avoid duplicate tabs on desktop sessions"
+    },
+    "Bring local Discord into agent chats": {
+      "hash": "dbf5fb3a1b8ec6b9",
+      "source": "Bring local Discord into agent chats"
+    },
+    "Chat from Ditto Desktop without signing in": {
+      "hash": "7c4c24c0123e77fb",
+      "source": "Chat from Ditto Desktop without signing in"
+    },
+    "Choose where a secret works": {
+      "hash": "632a72f133326021",
+      "source": "Choose where a secret works"
+    },
+    "Choose whether Ditto can read your clipboard": {
+      "hash": "3bafb8447bd413c5",
+      "source": "Choose whether Ditto can read your clipboard"
+    },
+    "Connect Google Messages from Ditto Desktop with a guided sign-in and pairing flow. If a page fails to load or a QR code needs a restart, the flow explains what to do next.": {
+      "hash": "62c5c10c552da643",
+      "source": "Connect Google Messages from Ditto Desktop with a guided sign-in and pairing flow. If a page fails to load or a QR code needs a restart, the flow explains what to do next."
+    },
+    "Connect Google Messages on desktop": {
+      "hash": "77c5123aa9885394",
+      "source": "Connect Google Messages on desktop"
+    },
+    "Connect Obsidian with Ditto Desktop": {
+      "hash": "f71b5b349c1a1cb5",
+      "source": "Connect Obsidian with Ditto Desktop"
+    },
+    "Dates in saved app data now remain usable after Ditto restores its local cache. This prevents screens that rely on dates from failing during a fresh launch.": {
+      "hash": "60f13665ae478c79",
+      "source": "Dates in saved app data now remain usable after Ditto restores its local cache. This prevents screens that rely on dates from failing during a fresh launch."
+    },
+    "Desktop Discord chats now load more reliably when you use multiple accounts, and the sidebar updates as activity changes. Read status and connection counts stay consistent across accounts.": {
+      "hash": "3399c2af7bdafcd1",
+      "source": "Desktop Discord chats now load more reliably when you use multiple accounts, and the sidebar updates as activity changes. Read status and connection counts stay consistent across accounts."
+    },
+    "Ditto Desktop can now relay your connected local Discord accounts to conversations with any Ditto agent, so you can work with those accounts beyond connector-specific chats.": {
+      "hash": "5ebf8b1ac7dd9459",
+      "source": "Ditto Desktop can now relay your connected local Discord accounts to conversations with any Ditto agent, so you can work with those accounts beyond connector-specific chats."
+    },
+    "Expand an app's Archived section": {
+      "hash": "6178bb18f9a7e0e6",
+      "source": "Expand an app's Archived section"
+    },
+    "If you have a funded Bittensor hotkey, Ditto Desktop can use it to connect to Ditto Router without a Ditto account or API key. Check the hotkey balance in the app, with funding guidance when the balance is low.": {
+      "hash": "fa64be49ea5e8cc1",
+      "source": "If you have a funded Bittensor hotkey, Ditto Desktop can use it to connect to Ditto Router without a Ditto account or API key. Check the hotkey balance in the app, with funding guidance when the balance is low."
+    },
+    "Inline suggestions now fit the composer without squeezing your draft. Use the Tab and Escape controls with a keyboard or mouse, or choose Insert and dismiss on touch; the suggestion stays available while you interact with it.": {
+      "hash": "e2cf7ad770b0faf8",
+      "source": "Inline suggestions now fit the composer without squeezing your draft. Use the Tab and Escape controls with a keyboard or mouse, or choose Insert and dismiss on touch; the suggestion stays available while you interact with it."
+    },
+    "Insert or dismiss suggestions from the composer": {
+      "hash": "17e543ed97081b9f",
+      "source": "Insert or dismiss suggestions from the composer"
+    },
+    "Keep account activity up to date": {
+      "hash": "b1f3dcdf79b784ee",
+      "source": "Keep account activity up to date"
+    },
+    "Keep code inside the conversation": {
+      "hash": "f83826792cbcc310",
+      "source": "Keep code inside the conversation"
+    },
+    "Keep dates valid after reopening Ditto": {
+      "hash": "3f3e34363945ca5a",
+      "source": "Keep dates valid after reopening Ditto"
+    },
+    "Keep your conversation available": {
+      "hash": "f4486aa2609bb69e",
+      "source": "Keep your conversation available"
+    },
+    "Live computer sessions on desktop now rely on the streamed browser's own tab strip instead of showing a second one. When several tabs are open, Ditto no longer labels the session with a page that may not be selected.": {
+      "hash": "18cb9f27f1e62c6b",
+      "source": "Live computer sessions on desktop now rely on the streamed browser's own tab strip instead of showing a second one. When several tabs are open, Ditto no longer labels the session with a page that may not be selected."
+    },
+    "Live computer tabs": {
+      "hash": "acc37932a2cfe859",
+      "source": "Live computer tabs"
+    },
+    "Long code blocks now stay within the connector conversation instead of stretching the message off screen. Scroll horizontally within the block to see longer lines.": {
+      "hash": "651f7fa67c4ca7d1",
+      "source": "Long code blocks now stay within the connector conversation instead of stretching the message off screen. Scroll horizontally within the block to see longer lines."
+    },
+    "Manage archived chats by connected app": {
+      "hash": "73a9cd2aa09c7c38",
+      "source": "Manage archived chats by connected app"
+    },
+    "Manage Obsidian sync and vault access": {
+      "hash": "ff0e968d20045c0a",
+      "source": "Manage Obsidian sync and vault access"
+    },
+    "More reliable desktop Discord chats": {
+      "hash": "18c8a05874772807",
+      "source": "More reliable desktop Discord chats"
+    },
+    "Multi-account Discord conversations on desktop now support image and file attachments, so you can share and open files while chatting.": {
+      "hash": "50c32986c407cd16",
+      "source": "Multi-account Discord conversations on desktop now support image and file attachments, so you can share and open files while chatting."
+    },
+    "Pair Google Messages with Ditto": {
+      "hash": "df47a97fd41d60fc",
+      "source": "Pair Google Messages with Ditto"
+    },
+    "Paste into a live computer more easily": {
+      "hash": "21f500953ab48e3c",
+      "source": "Paste into a live computer more easily"
+    },
+    "Protect memories with a TAO wallet": {
+      "hash": "35beb3a66d8be714",
+      "source": "Protect memories with a TAO wallet"
+    },
+    "Read long code blocks in connector chats": {
+      "hash": "28e690fead3963f4",
+      "source": "Read long code blocks in connector chats"
+    },
+    "Recover from MCP connection card errors": {
+      "hash": "08dedee7d43bc60b",
+      "source": "Recover from MCP connection card errors"
+    },
+    "Recover when @ mention tools cannot load": {
+      "hash": "51a18888387b110c",
+      "source": "Recover when @ mention tools cannot load"
+    },
+    "Refresh tools from an MCP server": {
+      "hash": "8313ed6217c07df8",
+      "source": "Refresh tools from an MCP server"
+    },
+    "Restore saved data more reliably": {
+      "hash": "630ed94d1ac54e0b",
+      "source": "Restore saved data more reliably"
+    },
+    "Retry the tool catalog": {
+      "hash": "6134217869dccb89",
+      "source": "Retry the tool catalog"
+    },
+    "Save website logins in Secrets": {
+      "hash": "ba589594436aa968",
+      "source": "Save website logins in Secrets"
+    },
+    "See and edit secrets allowed on any site": {
+      "hash": "1323a52c5bc5ac04",
+      "source": "See and edit secrets allowed on any site"
+    },
+    "Send and view attachments": {
+      "hash": "984fb438678a063e",
+      "source": "Send and view attachments"
+    },
+    "Set up and unlock wallet encryption": {
+      "hash": "aa9fad67cdeb131b",
+      "source": "Set up and unlock wallet encryption"
+    },
+    "Set up Obsidian from Settings and manage its sync connection in Ditto Desktop. Choose the right vault and keep protected paths out of the integration.": {
+      "hash": "65aa98cbed53fdac",
+      "source": "Set up Obsidian from Settings and manage its sync connection in Ditto Desktop. Choose the right vault and keep protected paths out of the integration."
+    },
+    "Share files in desktop Discord chats": {
+      "hash": "ddc5506b0d869e02",
+      "source": "Share files in desktop Discord chats"
+    },
+    "The @ mention picker now explains when its tool catalog fails to load and lets you retry, so a temporary issue does not leave you stuck without the list.": {
+      "hash": "967a8cbb9d4f975b",
+      "source": "The @ mention picker now explains when its tool catalog fails to load and lets you retry, so a temporary issue does not leave you stuck without the list."
+    },
+    "The sidebar now groups archived chats in a collapsible section for each connected app. Use a chat's menu to unarchive it and return it to the active list.": {
+      "hash": "5f625b626c881b48",
+      "source": "The sidebar now groups archived chats in a collapsible section for each connected app. Use a chat's menu to unarchive it and return it to the active list."
+    },
+    "Update a custom server's tool list": {
+      "hash": "424dcf675530156d",
+      "source": "Update a custom server's tool list"
+    },
+    "Use a Bittensor wallet to set up or unlock encrypted memories. You can also use a wallet-only vault, without first adding a passphrase.": {
+      "hash": "53a26e867dc260a7",
+      "source": "Use a Bittensor wallet to set up or unlock encrypted memories. You can also use a wallet-only vault, without first adding a passphrase."
+    },
+    "Use Ditto Router from a local hotkey": {
+      "hash": "2e90195d93c42ab4",
+      "source": "Use Ditto Router from a local hotkey"
+    },
+    "Use Refresh Tools in MCP server settings to fetch the latest tools from a custom server, such as after you change its available tools.": {
+      "hash": "5ac0f1c9cca26f7c",
+      "source": "Use Refresh Tools in MCP server settings to fetch the latest tools from a custom server, such as after you change its available tools."
+    },
+    "Use your Discord accounts with Ditto agents": {
+      "hash": "1577b47ba079c3ba",
+      "source": "Use your Discord accounts with Ditto agents"
+    },
+    "Website logins now lead the Secrets screen, with a simpler form for saving a site, username, and password. The screen groups API keys and tokens under Other secrets, while vault maintenance options are in Advanced.": {
+      "hash": "e2e5614c897f9364",
+      "source": "Website logins now lead the Secrets screen, with a simpler form for saving a site, username, and password. The screen groups API keys and tokens under Other secrets, while vault maintenance options are in Advanced."
+    },
+    "When you paste into a live computer from Ditto Desktop, a permission prompt lets you allow clipboard access for the current app run. If access or delivery fails, Ditto gives you clearer guidance.": {
+      "hash": "878f8be5b02ba07d",
+      "source": "When you paste into a live computer from Ditto Desktop, a permission prompt lets you allow clipboard access for the current app run. If access or delivery fails, Ditto gives you clearer guidance."
     }
   }
 }

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connect Google Messages on desktop",
+      "features": [
+        {
+          "type": "new",
+          "title": "Pair Google Messages with Ditto",
+          "description": "Connect Google Messages from Ditto Desktop with a guided sign-in and pairing flow. If a page fails to load or a QR code needs a restart, the flow explains what to do next."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Manage archived chats by connected app",
+      "features": [
+        {
+          "type": "new",
+          "title": "Expand an app's Archived section",
+          "description": "The sidebar now groups archived chats in a collapsible section for each connected app. Use a chat's menu to unarchive it and return it to the active list."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Protect memories with a TAO wallet",
+      "features": [
+        {
+          "type": "new",
+          "title": "Set up and unlock wallet encryption",
+          "description": "Use a Bittensor wallet to set up or unlock encrypted memories. You can also use a wallet-only vault, without first adding a passphrase."
+        }
+      ]
+    }
+  ]
+}
