@@ -1369,4 +1369,57 @@ describe("rejected connector intent retirement", () => {
       clock.mockRestore()
     }
   })
+
+  it("supports a local-only anonymousOwnerID when signed out without touching server drafts", () => {
+    currentUser = () => null
+    let localDraft!: ReturnType<typeof useComposerDraft>
+    let cloudDraft!: ReturnType<typeof useComposerDraft>
+    const Harness = () => {
+      localDraft = useComposerDraft({
+        agentID: () => "local:googlemessages:conv-1",
+        kgID: () => null,
+        localOnly: true,
+        anonymousOwnerID: () => "local:googlemessages:gm-pixel-1",
+      })
+      cloudDraft = useComposerDraft({
+        agentID: () => "cloud-thread-1",
+        kgID: () => null,
+        localOnly: false,
+        anonymousOwnerID: () => "local:googlemessages:gm-pixel-1",
+      })
+      return null
+    }
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <Harness />
+      </QueryClientProvider>
+    ))
+
+    expect(cloudDraft.scope()).toBeNull()
+    const captured = localDraft.scope()
+    expect(captured).toMatchObject({
+      uid: "local:googlemessages:gm-pixel-1",
+      agentID: "local:googlemessages:conv-1",
+      localOnly: true,
+    })
+
+    const sendIntent = {
+      actionId: "local-gm-send-1",
+      payload: JSON.stringify(["Hello offline", "", [], []]),
+    }
+    localDraft.save("Hello offline", {
+      connectorSend: sendIntent,
+      connectorRetry: sendIntent,
+    })
+    flush()
+    expect(readLocalDraft(captured!)).toMatchObject({
+      prompt: "Hello offline",
+    })
+    expect(api.save).not.toHaveBeenCalled()
+
+    expect(localDraft.discardSent(captured!, sendIntent.actionId)).toBe(true)
+    flush()
+    expect(readLocalDraft(captured!)).toBeNull()
+    expect(api.remove).not.toHaveBeenCalled()
+  })
 })

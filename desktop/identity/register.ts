@@ -111,6 +111,7 @@ export function registerDesktopIdentity(options: {
   smokeHooks: boolean
   desktopAppOrigin: string
   authProviderOrigins: readonly string[]
+  onAccountSwitch?: () => Promise<void> | void
 }): void {
   void app.whenReady().then(() => installPasskeySupport(options))
   const runtimeDir = app.isPackaged
@@ -187,6 +188,7 @@ export function registerDesktopIdentity(options: {
       tailscale,
       ws,
       allowLoopbackPeers: options.smokeHooks,
+      onAccountSwitch: options.onAccountSwitch,
     })
     return identity
   }

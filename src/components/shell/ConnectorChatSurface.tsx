@@ -3184,10 +3184,37 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
   // `/api/v5/agents/{id}/draft` behind `useComposerDraft` — keyed by this
   // connector session id, with the connection's own workspace resolved
   // server-side (`kgID: null`). Nothing here is a second draft system.
+  const localGoogleMessagesDraftOwner = (): string | null => {
+    if (
+      !local() ||
+      props.session.metadata?.provider?.toLowerCase() !== "googlemessages"
+    )
+      return null
+    const sel = localSelection()
+    const selectedConversation =
+      sel?.service === "googlemessages" &&
+      sel.conversation &&
+      localSessionID(
+        sel.service,
+        sel.conversation.id,
+        sel.conversation.accountId
+      ) === props.session.id
+        ? sel.conversation
+        : undefined
+    const acct =
+      resolveConversationAccountId("googlemessages", selectedConversation) ||
+      "default"
+    return `local:googlemessages:${acct}`
+  }
+  const activeDraftUid = (): string | undefined =>
+    user()?.uid ?? localGoogleMessagesDraftOwner() ?? undefined
   const composerDraft = useComposerDraft({
     agentID: () => props.session.id,
     // A local provider chat has no cloud thread to own its unsent draft.
     localOnly: local(),
+    // Local Google Messages works without a Ditto sign-in; keep its unsent
+    // draft strictly local and scoped to the paired local Google Messages id.
+    anonymousOwnerID: localGoogleMessagesDraftOwner,
     // A connector session belongs to its connection's graph, not to whatever
     // graph the app has active, so let the server derive it from the thread.
     kgID: () => null,
@@ -3397,7 +3424,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     if (
       captured &&
       (captured.actionId !== actionId ||
-        captured.scope.uid !== user()?.uid ||
+        captured.scope.uid !== activeDraftUid() ||
         captured.principal !== user())
     )
       return
@@ -3472,7 +3499,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     if (sent.sessionID !== props.session.id) return
     if (
       captured &&
-      (captured.scope.uid !== user()?.uid ||
+      (captured.scope.uid !== activeDraftUid() ||
         captured.scope.accountVersion !== accountScopedStateVersion())
     )
       return
@@ -5415,7 +5442,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         !composer().enabled ||
         revision !== composerRevision() ||
         parent?.messageId !== replyTo()?.messageId ||
-        scope.uid !== user()?.uid ||
+        scope.uid !== activeDraftUid() ||
         scope.accountVersion !== accountScopedStateVersion() ||
         scope.agentID !== props.session.id
       )

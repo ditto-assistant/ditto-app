@@ -13,10 +13,11 @@ const mocks = vi.hoisted(() => ({
   channelEmojis: vi.fn().mockResolvedValue([]),
   toastError: vi.fn(),
   listeners: new Set<(event: ChannelEvent) => void>(),
+  authUser: { uid: "user-1" } as { uid: string } | null,
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "user-1" }) }),
+  useAuth: () => ({ user: () => mocks.authUser }),
 }))
 
 vi.mock("@/lib/toast", () => ({
@@ -93,6 +94,7 @@ describe("useLocalConnectorMessages multi-account attachment delivery", () => {
   })
 
   afterEach(() => {
+    mocks.authUser = { uid: "user-1" }
     clearLocalSelection()
     setChannels({})
     resetConnectorLocalAttachments()
@@ -572,6 +574,71 @@ describe("useLocalConnectorMessages multi-account attachment delivery", () => {
 
       resolveSend({ id: "rest-skew-1" })
       await flushMicrotasks(6)
+    } finally {
+      dispose()
+    }
+  })
+
+  it("allows local Google Messages sending in no-sign-in / local-only Desktop mode", async () => {
+    mocks.authUser = null
+    setChannels({
+      googlemessages: {
+        status: {
+          connected: true,
+          accounts: [
+            {
+              accountId: "gm-pixel-1",
+              connected: true,
+              user: { id: "gm-pixel-1", displayName: "Pixel 9" },
+            },
+          ],
+        },
+        rows: [],
+      },
+    })
+    setLocalSelection({
+      service: "googlemessages",
+      conversation: {
+        id: "conv-sms-1",
+        title: "Mom",
+        kind: "direct",
+      },
+    })
+    flush()
+    const sessionId = localSessionID("googlemessages", "conv-sms-1")
+    const canonical = {
+      id: "gm-msg-100",
+      channelId: "conv-sms-1",
+      content: "On my way!",
+      timestamp: new Date().toISOString(),
+      author: { id: "self", displayName: "You", isSelf: true },
+      attachments: [],
+    }
+    mocks.channelSend.mockResolvedValue(canonical)
+    mocks.channelMessages
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([canonical])
+
+    let dispose!: () => void
+    let thread!: ReturnType<typeof useLocalConnectorMessages>
+    createRoot((d) => {
+      dispose = d
+      thread = useLocalConnectorMessages(() => sessionId)
+    })
+
+    try {
+      await flushMicrotasks()
+      thread.send("On my way!", { retryActionId: "act-local-gm-1" })
+      flush()
+      await flushMicrotasks(10)
+      flush()
+
+      expect(mocks.channelSend).toHaveBeenCalledTimes(1)
+      expect(mocks.channelSend.mock.calls[0][0]).toBe("googlemessages")
+      expect(mocks.channelSend.mock.calls[0][1]).toBe("conv-sms-1")
+      expect(mocks.channelSend.mock.calls[0][2]).toBe("On my way!")
+      expect(thread.messages()).toHaveLength(1)
+      expect(thread.messages()[0].text).toBe("On my way!")
     } finally {
       dispose()
     }

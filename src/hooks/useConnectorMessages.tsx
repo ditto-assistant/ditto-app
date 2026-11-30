@@ -196,8 +196,8 @@ export interface ConnectorSendErrorAction {
  * otherwise post the message to the NEW thread while the optimistic bubble
  * stayed on the old one.
  */
-interface ConnectorSendVariables {
-  principal: User
+export interface ConnectorSendSuccess {
+  principal: User | null
   text: string
   actionId: string
   sessionID: string
@@ -208,6 +208,10 @@ interface ConnectorSendVariables {
   replyToMessageId: string
   /** @mentions the composer resolved to real accounts. */
   mentions: ConnectorMention[]
+}
+
+interface ConnectorSendVariables extends ConnectorSendSuccess {
+  principal: User
 }
 
 interface ConnectorMessageOpVariables {
@@ -414,7 +418,7 @@ export function useConnectorMessages(
       error: unknown,
       composed: ConnectorSendArgs
     ) => ConnectorSendErrorAction | false | undefined
-    onSendSuccess?: (sent: ConnectorSendVariables) => void
+    onSendSuccess?: (sent: ConnectorSendSuccess) => void
   }
 ): UseConnectorMessagesResult {
   const { user } = useAuth()

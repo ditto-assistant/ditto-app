@@ -35,8 +35,10 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
       beforeId?: string,
       accountId?: string
     ) => channelCall("messages", service, id, limit, beforeId, accountId),
-    channelLogin: (service: string, options?: { addAccount?: boolean }) =>
-      channelCall("login", service, options),
+    channelLogin: (
+      service: string,
+      options?: { addAccount?: boolean; method?: "google" | "qr" }
+    ) => channelCall("login", service, options),
     channelCancelLogin: (service: string) =>
       channelCall("cancel-login", service),
     channelLogout: (service: string, accountId?: string) =>

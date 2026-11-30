@@ -192,7 +192,7 @@ export interface DesktopChannelBridge {
   ) => Promise<LocalFetchedAttachmentResult>
   channelLogin: (
     service: LocalService,
-    options?: { addAccount?: boolean }
+    options?: { addAccount?: boolean; method?: "google" | "qr" }
   ) => Promise<LocalStatus & { expiresInSeconds?: number }>
   channelCancelLogin: (service: LocalService) => Promise<unknown>
   channelLogout: (service: LocalService, accountId?: string) => Promise<unknown>

@@ -650,14 +650,19 @@ export function useLocalConnectorMessages(
     },
     send: (text, options) => {
       const principal = user()
-      if (!principal || sending() || sessionID() !== id) return
+      if (
+        (destination.service !== "googlemessages" && !principal) ||
+        sending() ||
+        sessionID() !== id
+      )
+        return
       setSending(true)
       const sent = {
-        principal,
+        principal: principal ?? null,
         text: text.trim(),
         sessionID: id,
         actionId: options?.retryActionId || crypto.randomUUID(),
-        key: ["connector-messages", principal.uid, id] as const,
+        key: ["connector-messages", principal?.uid, id] as const,
         files: [...(options?.files ?? [])],
         replyToMessageId: options?.replyToMessageId ?? "",
         mentions: [...(options?.mentions ?? [])],

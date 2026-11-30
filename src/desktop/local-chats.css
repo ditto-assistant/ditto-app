@@ -795,6 +795,17 @@
   border-radius: 12px;
   background: #fff;
 }
+.ditto-local-emoji-badge {
+  display: inline-grid;
+  place-items: center;
+  width: 96px;
+  height: 96px;
+  border-radius: 20px;
+  border: 1px solid color-mix(in oklch, var(--primary) 40%, transparent);
+  background: color-mix(in oklch, var(--primary) 12%, var(--ditto-canvas));
+  font-size: 52px;
+  line-height: 1;
+}
 .ditto-local-account-card {
   display: flex;
   align-items: center;
