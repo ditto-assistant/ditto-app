@@ -936,8 +936,10 @@ func (s *sidecar) startLogin(addAccount bool) (any, error) {
 			}
 			s.loginDetail = detail
 			status := s.statusLocked()
-			s.mu.Unlock()
+			// Emit while holding s.mu so login.cancel cannot finish before this
+			// snapshot is written to stdout.
 			s.emit(event{Event: "connection.status", Data: status})
+			s.mu.Unlock()
 		}
 	}
 	qr, result, err := client.start(ctx)

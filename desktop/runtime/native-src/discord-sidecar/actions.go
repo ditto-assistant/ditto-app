@@ -255,12 +255,18 @@ func (s *sidecar) recordReadyStateForAccount(acct *discordAccount, ready *discor
 		// invalidated pre-rotation token (lock ordering: credMu -> mu).
 		s.credMu.Lock()
 		s.mu.RLock()
-		stillCurrent := s.isAccountGenerationCurrentLocked(acct, expectedGen)
+		stillCurrent := s.isAccountGenerationCurrentLocked(acct, expectedGen) && acct.token == persistToken
 		s.mu.RUnlock()
+		var saveErr error
 		if stillCurrent {
-			_ = s.sessionVault().Save(persistAccountID, persistToken)
+			saveErr = s.sessionVault().Save(persistAccountID, persistToken)
 		}
 		s.credMu.Unlock()
+		if saveErr != nil {
+			s.emit(event{Event: "connection.error", AccountID: persistAccountID, Data: map[string]string{
+				"message": "Could not save the refreshed Discord credential in the encrypted local store.",
+			}})
+		}
 	}
 }
 

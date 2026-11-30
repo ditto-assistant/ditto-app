@@ -363,9 +363,10 @@ func TestExchangeRemoteAuthTicketSurfacesCaptchaError(t *testing.T) {
 func TestLongRateLimitGuardAllowsShortJSON429AndBlocksLongRetryAfter(t *testing.T) {
 	shortSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Server", "cloudflare")
 		w.Header().Set("Retry-After", "1")
 		w.WriteHeader(http.StatusTooManyRequests)
-		_, _ = w.Write([]byte(`{"message":"You are being rate limited.","retry_after":1.0,"global":false}`))
+		_, _ = w.Write([]byte(`{"message":"You are being rate limited via cloudflare.","retry_after":1.0,"global":false}`))
 	}))
 	defer shortSrv.Close()
 

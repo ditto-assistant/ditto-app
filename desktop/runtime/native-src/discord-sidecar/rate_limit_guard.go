@@ -99,10 +99,10 @@ func (t longRateLimitGuard) RoundTrip(req *http.Request) (*http.Response, error)
 	snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
 	trimmed := strings.TrimSpace(string(snippet))
 	lower := strings.ToLower(trimmed)
-	isCloudflare := strings.Contains(lower, "error code: 1015") ||
-		strings.Contains(lower, "cloudflare") ||
-		(strings.EqualFold(resp.Header.Get("Server"), "cloudflare") && !strings.HasPrefix(trimmed, "{"))
 	isNonJSON := trimmed == "" || !strings.HasPrefix(trimmed, "{")
+	isCloudflare := isNonJSON && (strings.Contains(lower, "error code: 1015") ||
+		strings.Contains(lower, "cloudflare") ||
+		strings.EqualFold(resp.Header.Get("Server"), "cloudflare"))
 
 	if retryAfter > maxAutoRetryAfter || isCloudflare || isNonJSON {
 		_ = resp.Body.Close()
