@@ -412,7 +412,9 @@ export default function BrowserSurface() {
     setStreamState("idle")
     // Minting a fresh ticket also wakes a computer that went to sleep, which
     // takes a while; say so rather than leaving the dead frame up silently.
-    setWakingDesktop(isDesktop())
+    // The view on screen decides: a later tool call can swap the requested
+    // session for a page-only one while the desktop is still showing.
+    setWakingDesktop(isDesktop() || isDesktopBrowserSession(viewSession()))
     setGeneration((value) => value + 1)
   }
   const retry = () => {
