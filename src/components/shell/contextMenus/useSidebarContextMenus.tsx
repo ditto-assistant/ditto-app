@@ -37,7 +37,7 @@ import {
   isCanonicalSpaceMainSession,
   mainAgentVisibleName,
 } from "@/lib/mainAgentIdentity"
-import { isNativePlatform } from "@/lib/platform"
+import { shareableAppOrigin } from "@/lib/spaceLink"
 import { toast } from "@/lib/toast"
 
 export type SidebarContextMenuTrigger =
@@ -48,15 +48,8 @@ export type SidebarContextMenuTrigger =
       readonly returnFocusTo?: HTMLElement | null
     }
 
-const PUBLIC_APP_ORIGIN = "https://app.heyditto.ai"
-
 function buildChatDeepLink(threadId: string | null): string {
-  const origin =
-    typeof window !== "undefined" &&
-    !isNativePlatform() &&
-    /^https?:\/\//i.test(window.location.origin)
-      ? window.location.origin
-      : PUBLIC_APP_ORIGIN
+  const origin = shareableAppOrigin()
   const path =
     threadId && threadId !== "main"
       ? `/chat/${encodeURIComponent(threadId)}`

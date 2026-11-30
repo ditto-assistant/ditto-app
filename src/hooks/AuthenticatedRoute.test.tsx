@@ -133,4 +133,37 @@ describe("AuthenticatedRoute", () => {
       )
     }
   )
+
+  // FB-114: a Space link keeps its Space, and only its Space, through
+  // sign-in; the stale path (a thread id) is still dropped.
+  it("keeps a Space link's Space through sign-in after logout", async () => {
+    mocks.location = {
+      pathname: "/chat/thread-1",
+      search: "?graph=acme%2Feng&artifact=a1",
+    }
+    render(() => (
+      <AuthenticatedRoute preserveRedirect={false}>
+        <div>Space</div>
+      </AuthenticatedRoute>
+    ))
+    await waitFor(() =>
+      expect(mocks.navigate).toHaveBeenCalledWith(
+        `/login?authReason=signed-out&redirect=${encodeURIComponent("/?graph=acme%2Feng")}`
+      )
+    )
+  })
+
+  it("does not carry Personal Space through sign-in", async () => {
+    mocks.location = { pathname: "/", search: "?graph=main" }
+    render(() => (
+      <AuthenticatedRoute preserveRedirect={false}>
+        <div>Main</div>
+      </AuthenticatedRoute>
+    ))
+    await waitFor(() =>
+      expect(mocks.navigate).toHaveBeenCalledWith(
+        "/login?authReason=signed-out"
+      )
+    )
+  })
 })
