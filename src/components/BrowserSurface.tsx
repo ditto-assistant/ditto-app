@@ -364,10 +364,18 @@ export default function BrowserSurface() {
     // Reading triggers the permission prompt (the browser's, or the desktop
     // app's own dialog), so a failure here means access was refused, not
     // that the remote page lost focus — say which, and how to fix it.
+    if (!navigator.clipboard?.readText) {
+      // No API at all (insecure or unsupported context): no permission can
+      // fix this, so don't tell the user to grant one.
+      clipboardNotice("Clipboard isn’t available here", scopeRev, {
+        status: "error",
+        description:
+          "This window can’t read your clipboard. Type the text in the remote page instead.",
+      })
+      return
+    }
     let text: string
     try {
-      if (!navigator.clipboard?.readText)
-        throw new Error("Clipboard access unavailable")
       text = await navigator.clipboard.readText()
     } catch {
       clipboardNotice("Clipboard access needed", scopeRev, {

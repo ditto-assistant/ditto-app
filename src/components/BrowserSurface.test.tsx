@@ -538,6 +538,30 @@ describe("BrowserSurface clipboard drawer feedback", () => {
     expect(transferBrowserClipboard).not.toHaveBeenCalled()
   })
 
+  it("does not blame permission when the clipboard API is missing", async () => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {},
+    })
+    await mount()
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Paste from clipboard into remote browser",
+      })
+    )
+    await waitFor(() =>
+      expect(feedback.error).toHaveBeenCalledWith(
+        "Clipboard isn’t available here",
+        expect.anything()
+      )
+    )
+    expect(feedback.error).not.toHaveBeenCalledWith(
+      "Clipboard access needed",
+      expect.anything()
+    )
+    expect(transferBrowserClipboard).not.toHaveBeenCalled()
+  })
+
   it("asks for a focused remote field when delivery fails after a read", async () => {
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
