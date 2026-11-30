@@ -195,10 +195,17 @@ export function PromptSuggestionGhost(props: {
     }
   )
 
+  // Whether a button in the actions row has focus. Hiding that row when the
+  // suggestion clears for another reason would drop focus on the page.
+  let actionsFocused = false
   createEffect(
     () => ({ suggestion: props.suggestion, textarea: props.textarea }),
     ({ suggestion, textarea }) => {
       if (!suggestion || !textarea) {
+        if (actionsFocused && textarea) {
+          actionsFocused = false
+          textarea.focus({ preventScroll: true })
+        }
         clearTail()
         props.onHeight(0)
         return
@@ -305,8 +312,16 @@ export function PromptSuggestionGhost(props: {
         data-prompt-suggestion-actions=""
         data-testid="prompt-suggestion-actions"
         data-prompt-suggestion-idle={current() ? undefined : ""}
-        onFocusIn={() => props.onActionsFocusChange?.()}
-        onFocusOut={() => props.onActionsFocusChange?.()}
+        onFocusIn={() => {
+          actionsFocused = true
+          props.onActionsFocusChange?.()
+        }}
+        onFocusOut={(event) => {
+          const next = event.relatedTarget
+          if (!(next instanceof Node) || !event.currentTarget.contains(next))
+            actionsFocused = false
+          props.onActionsFocusChange?.()
+        }}
       >
         <button
           type="button"

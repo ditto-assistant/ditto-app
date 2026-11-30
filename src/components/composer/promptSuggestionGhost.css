@@ -123,16 +123,17 @@ html:is(.dark, :not(.dark))
 }
 
 /* Present while streaming so the wrap point never jumps when it completes;
-   a dim pulse says the suggestion is still arriving. */
+   a pulsing border says the suggestion is still arriving, while the label
+   stays at a steady, readable dim. */
 .prompt-suggestion-key[data-ready="false"] {
-  opacity: 0.35;
+  opacity: 0.6;
   pointer-events: none;
   animation: prompt-suggestion-pending 1.2s ease-in-out infinite alternate;
 }
 
 @keyframes prompt-suggestion-pending {
   to {
-    opacity: 0.15;
+    border-color: transparent;
   }
 }
 

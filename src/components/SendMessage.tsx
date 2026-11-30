@@ -8518,7 +8518,15 @@ export default function SendMessage(props: SendMessageProps) {
       [
         composerText() === "",
         accountTransitionMasked(),
-        `${activeThreadId() ?? ""}\0${pendingAgentThread()?.agentId ?? ""}`,
+        // Thread, agent and composer surface: a temporary or code composer
+        // never shows suggestions, so a latch must not follow the draft there.
+        [
+          activeThreadId() ?? "",
+          pendingAgentThread()?.agentId ?? "",
+          temporaryComposerActive(),
+          codeChromeActive(),
+          codeThreadComposerActive(),
+        ].join("\0"),
       ] as const,
     ([empty, masked, threadKey]) => {
       const moved =
