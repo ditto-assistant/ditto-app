@@ -14,6 +14,11 @@ let swCallbacks: {
 } = {}
 
 const mockUpdateSW = vi.fn()
+const { isNativePlatform } = vi.hoisted(() => ({
+  isNativePlatform: vi.fn(() => false),
+}))
+
+vi.mock("@/lib/platform", () => ({ isNativePlatform }))
 
 vi.mock("virtual:pwa-register", () => ({
   registerSW: vi.fn((callbacks) => {
@@ -90,6 +95,7 @@ describe("updateService", () => {
 
     // Reset callbacks
     swCallbacks = {}
+    isNativePlatform.mockReturnValue(false)
 
     // Reset window.__updateSW
     delete window.__updateSW
@@ -396,6 +402,20 @@ describe("updateService", () => {
   // ==========================================================================
 
   describe("initUpdateService", () => {
+    it("records a native store upgrade without starting the PWA update service", async () => {
+      isNativePlatform.mockReturnValue(true)
+      mockLocalStorage.setItem("app-version", "1.2.2")
+      const { initUpdateService, getUpdateState } = await freshImport()
+      const { registerSW } = await import("virtual:pwa-register")
+
+      initUpdateService()
+
+      expect(mockLocalStorage.getItem("app-version")).toBe("1.2.3")
+      expect(getUpdateState().justUpdated).toBe(true)
+      expect(registerSW).not.toHaveBeenCalled()
+      expect(swCallbacks).toEqual({})
+    })
+
     it("should save the current version to localStorage", async () => {
       const { initUpdateService } = await freshImport()
 
