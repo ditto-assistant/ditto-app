@@ -167,8 +167,14 @@ export function findInstalledChromiumBrowsers(
       "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
       join(home, "Applications/Brave Browser.app/Contents/MacOS/Brave Browser"),
       "/Applications/Vivaldi.app/Contents/MacOS/Vivaldi",
+      join(home, "Applications/Vivaldi.app/Contents/MacOS/Vivaldi"),
       "/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary",
-      "/Applications/Chromium.app/Contents/MacOS/Chromium"
+      join(
+        home,
+        "Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary"
+      ),
+      "/Applications/Chromium.app/Contents/MacOS/Chromium",
+      join(home, "Applications/Chromium.app/Contents/MacOS/Chromium")
     )
   } else if (platform === "win32") {
     const roots = [

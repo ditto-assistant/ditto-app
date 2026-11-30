@@ -149,6 +149,25 @@ describe("findInstalledChromiumBrowsers", () => {
     ])
   })
 
+  it("discovers per-user ~/Applications installs for Vivaldi, Canary, and Chromium on macOS", () => {
+    const installed = new Set([
+      "/Users/tester/Applications/Chromium.app/Contents/MacOS/Chromium",
+      "/Users/tester/Applications/Vivaldi.app/Contents/MacOS/Vivaldi",
+      "/Users/tester/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary",
+    ])
+    expect(
+      findInstalledChromiumBrowsers({
+        platform: "darwin",
+        homeDir: "/Users/tester",
+        fileExists: (p) => installed.has(p),
+      })
+    ).toEqual([
+      "/Users/tester/Applications/Vivaldi.app/Contents/MacOS/Vivaldi",
+      "/Users/tester/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary",
+      "/Users/tester/Applications/Chromium.app/Contents/MacOS/Chromium",
+    ])
+  })
+
   it("finds Edge and Chrome from Windows program roots", () => {
     const edgePath = join(
       "C:\\Program Files (x86)",
