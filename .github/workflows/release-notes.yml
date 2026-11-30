@@ -33,7 +33,7 @@ on:
         required: false
       model:
         description: "Router model for the release-notes agent (ditto/<model id>)"
-        default: "ditto/gm/gemini-4-neon"
+        default: "ditto/gm/gpt-6-luna"
         required: false
 
 permissions:
@@ -201,7 +201,7 @@ jobs:
         env:
           # A dispatch input is caller-controlled text: passed through env and
           # jq --arg only, and limited to a Router model id.
-          MODEL: ${{ github.event.inputs.model || 'ditto/gm/gemini-4-neon' }}
+          MODEL: ${{ github.event.inputs.model || 'ditto/gm/gpt-6-luna' }}
         run: |
           set -euo pipefail
           if [[ ! "$MODEL" =~ ^ditto/[A-Za-z0-9._/-]+$ ]]; then
@@ -274,7 +274,7 @@ jobs:
           # ephemeral $OPENCODE_CONFIG. See the header comment. Deliberately no
           # GitHub token of any kind.
           DITTO_ROUTER_API_KEY: ${{ secrets.DITTO_ROUTER_RELEASE_NOTES_KEY }}
-          MODEL: ${{ github.event.inputs.model || 'ditto/gm/gemini-4-neon' }}
+          MODEL: ${{ github.event.inputs.model || 'ditto/gm/gpt-6-luna' }}
           PLAN_FILE: ${{ runner.temp }}/release-notes-input/plan.json
           RELEASE_VERSION: ${{ steps.gate.outputs.version }}
           FAIRCOPY_RECEIPT: ${{ runner.temp }}/release-tools/faircopy-receipt.jsonl
