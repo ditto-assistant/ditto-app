@@ -4725,15 +4725,30 @@ describe("SendMessage", () => {
       }
     })
 
-    it("surfaces agent-tool catalog errors instead of leaving a restricted @ picker loading and retries the catalog", () => {
+    it("surfaces agent-tool catalog errors only for restricted threads with resolved policy and ignores stale catalog errors elsewhere", () => {
       mockActiveThreadId[1]("thread-restricted")
+      const [policyMode, setPolicyMode] = createSignal<
+        "restricted" | "unrestricted" | "pending"
+      >("restricted")
       const refetchAgentTools = vi.fn(async () => {})
       realComposerQueries.set("thread-tool-policy", () => ({
-        status: "success",
-        isSuccess: true,
-        isPending: false,
-        dataUpdatedAt: 1,
-        data: ["github_list_repos"],
+        get status() {
+          return policyMode() === "pending" ? "pending" : "success"
+        },
+        get isSuccess() {
+          return policyMode() !== "pending"
+        },
+        get isPending() {
+          return policyMode() === "pending"
+        },
+        get dataUpdatedAt() {
+          return policyMode() === "pending" ? 0 : 1
+        },
+        get data() {
+          if (policyMode() === "restricted") return ["github_list_repos"]
+          if (policyMode() === "unrestricted") return []
+          return undefined
+        },
         refetch: vi.fn(async () => {}),
       }))
       realComposerQueries.set("agent-tools", () => ({
@@ -4752,12 +4767,28 @@ describe("SendMessage", () => {
         target: { value: "Check @" },
       })
 
-      const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
-      expect(props?.visible).toBe(true)
-      expect(props?.filesError).toBe(true)
-      expect(props?.isLoading).toBe(false)
+      const latestProps = () => mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      expect(latestProps()?.visible).toBe(true)
+      expect(latestProps()?.filesError).toBe(true)
+      expect(latestProps()?.isLoading).toBe(false)
 
-      props?.onRetryFiles?.()
+      latestProps()?.onRetryFiles?.()
+      expect(refetchAgentTools).toHaveBeenCalledTimes(1)
+
+      // Switching to an unrestricted thread in the same graph must ignore the stale catalog error.
+      setPolicyMode("unrestricted")
+      flush()
+      expect(latestProps()?.filesError).toBe(false)
+      expect(latestProps()?.isLoading).toBe(false)
+      latestProps()?.onRetryFiles?.()
+      expect(refetchAgentTools).toHaveBeenCalledTimes(1)
+
+      // While another thread's policy is still pending, show loading without a stale catalog error.
+      setPolicyMode("pending")
+      flush()
+      expect(latestProps()?.filesError).toBe(false)
+      expect(latestProps()?.isLoading).toBe(true)
+      latestProps()?.onRetryFiles?.()
       expect(refetchAgentTools).toHaveBeenCalledTimes(1)
     })
 

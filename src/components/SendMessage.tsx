@@ -2776,6 +2776,11 @@ export default function SendMessage(props: SendMessageProps) {
   const agentToolCatalog = useAgentTools(
     () => mentionActive() && (activeAllowedTools()?.length ?? 0) > 0
   )
+  const agentToolCatalogError = () =>
+    !threadPolicyPending() &&
+    (activeAllowedTools()?.length ?? 0) > 0 &&
+    activeGraph().canWrite &&
+    agentToolCatalog.isError
   const mentionPolicy = createMemo(() =>
     threadPolicyPending()
       ? ({ kind: "pending" } as const)
@@ -9621,7 +9626,7 @@ export default function SendMessage(props: SendMessageProps) {
                         ? skillCatalog.isError ||
                           savedWorkflows.isError ||
                           skillPolicyError()
-                        : mentionFiles.isError || agentToolCatalog.isError
+                        : mentionFiles.isError || agentToolCatalogError()
                     }
                     isLoading={
                       skillPickerActive()
@@ -9642,7 +9647,7 @@ export default function SendMessage(props: SendMessageProps) {
                             (mentionActive() &&
                               (threadPolicyPending() ||
                                 (mentionPolicy().kind === "pending" &&
-                                  !agentToolCatalog.isError &&
+                                  !agentToolCatalogError() &&
                                   activeGraph().canWrite))) ||
                             mentionFiles.isFetching
                           )
@@ -9657,7 +9662,7 @@ export default function SendMessage(props: SendMessageProps) {
                         if (policyThreadId()) void threadToolPolicy.refetch()
                       } else {
                         void mentionFiles.refetch()
-                        if (agentToolCatalog.isError) {
+                        if (agentToolCatalogError()) {
                           void agentToolCatalog.refetch()
                         }
                       }
