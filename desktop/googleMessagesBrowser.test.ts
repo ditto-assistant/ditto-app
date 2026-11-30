@@ -1,7 +1,7 @@
 // @vitest-environment node
 import type { ChildProcess } from "node:child_process"
 import { EventEmitter } from "node:events"
-import { existsSync, writeFileSync } from "node:fs"
+import { existsSync, rmSync, writeFileSync } from "node:fs"
 import type { AddressInfo } from "node:net"
 import { join } from "node:path"
 import { describe, expect, it, vi } from "vitest"
@@ -639,6 +639,41 @@ describe("signInWithIsolatedBrowser", () => {
       expect(existsSync(profileDir)).toBe(false)
     } finally {
       await new Promise<void>((resolve) => wss.close(() => resolve()))
+    }
+  })
+
+  it("logs the leftover profile path when temp profile deletion fails", async () => {
+    let profileDir = ""
+    const logError = vi.fn()
+    const cleanupError = new Error("EBUSY")
+
+    try {
+      const outcome = await signInWithIsolatedBrowser({
+        binaryPath: "/fake/broken-chrome",
+        signInUrl:
+          "https://accounts.google.com/AccountChooser?continue=https://messages.google.com/web/config",
+        timeoutMs: 10_000,
+        pollIntervalMs: 10,
+        startupTimeoutMs: 500,
+        logError,
+        removeDir: () => Promise.reject(cleanupError),
+        spawnProcess: (_bin, args) => {
+          profileDir = args
+            .find((arg) => arg.startsWith("--user-data-dir="))!
+            .slice("--user-data-dir=".length)
+          const child = new FakeChildProcess()
+          queueMicrotask(() => child.markExited(1))
+          return child as unknown as ChildProcess
+        },
+      })
+
+      expect(outcome).toEqual({ status: "launch-failed" })
+      expect(logError).toHaveBeenCalledWith(
+        `Failed to delete Google Messages sign-in temp profile ${profileDir}`,
+        cleanupError
+      )
+    } finally {
+      if (profileDir) rmSync(profileDir, { recursive: true, force: true })
     }
   })
 })

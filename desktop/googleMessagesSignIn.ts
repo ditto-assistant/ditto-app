@@ -73,6 +73,8 @@ export interface SignInToGoogleMessagesOptions {
   registerWebContents?: (contents: WebContents) => void
   /** Parent window so the fallback sign-in sheet stays visible over Ditto. */
   parent?: BrowserWindow | null
+  /** Optional desktop error logger for temp profile cleanup failures. */
+  logError?: (message: string, error?: unknown) => void
   /** Test seam for browser discovery. */
   findBrowsers?: () => string[]
   /** Test seam for running an isolated browser sign-in candidate. */
@@ -240,6 +242,7 @@ export async function signInToGoogleMessages(
         timeoutMs: SIGN_IN_TIMEOUT_MS,
         pollIntervalMs: COOKIE_POLL_INTERVAL_MS,
         onRegisterCancel: registerCancel,
+        logError: options.logError,
       })
       if (outcome.status === "completed") {
         return outcome.result

@@ -64,6 +64,8 @@ export interface IsolatedBrowserSignInOptions {
   readonly onRegisterCancel?: (
     cancel: (code: "closed" | "superseded") => void
   ) => void
+  /** Optional desktop error logger used if deleting the temp profile fails. */
+  readonly logError?: (message: string, error?: unknown) => void
   /** Test seam for spawning the browser process. */
   readonly spawnProcess?: (
     binaryPath: string,
@@ -71,6 +73,8 @@ export interface IsolatedBrowserSignInOptions {
   ) => ChildProcess
   /** Test seam for constructing the CDP WebSocket client. */
   readonly createWebSocket?: (url: string) => CdpWebSocket
+  /** Test seam for removing the temporary browser profile directory. */
+  readonly removeDir?: (profileDir: string) => Promise<void>
 }
 
 const DEFAULT_POLL_INTERVAL_MS = 750
@@ -278,16 +282,18 @@ async function shutdownBrowserProcess(
   await waitForChildExit(child, 500)
 }
 
-async function removeProfileDir(profileDir: string): Promise<void> {
+async function removeProfileDir(
+  profileDir: string,
+  logError: (message: string, error?: unknown) => void,
+  removeDir: (dir: string) => Promise<void>
+): Promise<void> {
   try {
-    await rm(profileDir, {
-      recursive: true,
-      force: true,
-      maxRetries: 5,
-      retryDelay: 150,
-    })
-  } catch {
-    // Best-effort cleanup; temp directory is outside app storage.
+    await removeDir(profileDir)
+  } catch (error) {
+    logError(
+      `Failed to delete Google Messages sign-in temp profile ${profileDir}`,
+      error
+    )
   }
 }
 
@@ -505,6 +511,20 @@ export async function signInWithIsolatedBrowser(
   const createWebSocket =
     options.createWebSocket ??
     ((url: string) => new WebSocket(url) as unknown as CdpWebSocket)
+  const logError =
+    options.logError ??
+    ((message: string, error?: unknown) => console.error(message, error))
+  const removeDir =
+    options.removeDir ??
+    ((dir: string) =>
+      rm(dir, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 150,
+      }))
+  const cleanupProfile = (dir: string) =>
+    removeProfileDir(dir, logError, removeDir)
 
   let cancelledCode: "closed" | "superseded" | null = null
   let activeCancel: ((code: "closed" | "superseded") => void) | null = null
@@ -524,7 +544,7 @@ export async function signInWithIsolatedBrowser(
   }
 
   if (cancelledCode !== null) {
-    await removeProfileDir(profileDir)
+    await cleanupProfile(profileDir)
     return {
       status: "completed",
       result: { ok: false, code: cancelledCode },
@@ -538,7 +558,7 @@ export async function signInWithIsolatedBrowser(
       buildIsolatedBrowserArgs(profileDir, options.signInUrl)
     )
   } catch {
-    await removeProfileDir(profileDir)
+    await cleanupProfile(profileDir)
     return { status: "launch-failed" }
   }
 
@@ -557,7 +577,7 @@ export async function signInWithIsolatedBrowser(
 
   if (cancelledCode !== null) {
     await shutdownBrowserProcess(child)
-    await removeProfileDir(profileDir)
+    await cleanupProfile(profileDir)
     return {
       status: "completed",
       result: { ok: false, code: cancelledCode },
@@ -566,7 +586,7 @@ export async function signInWithIsolatedBrowser(
 
   if (!endpoint || spawnErrored) {
     await shutdownBrowserProcess(child)
-    await removeProfileDir(profileDir)
+    await cleanupProfile(profileDir)
     return { status: "launch-failed" }
   }
 
@@ -575,7 +595,7 @@ export async function signInWithIsolatedBrowser(
     cdp = await connectCdp(endpoint.url, CDP_CALL_TIMEOUT_MS, createWebSocket)
   } catch {
     await shutdownBrowserProcess(child)
-    await removeProfileDir(profileDir)
+    await cleanupProfile(profileDir)
     if (cancelledCode !== null) {
       return {
         status: "completed",
@@ -590,7 +610,7 @@ export async function signInWithIsolatedBrowser(
       cdp.call("Browser.close").then(() => undefined)
     )
     cdp.close()
-    await removeProfileDir(profileDir)
+    await cleanupProfile(profileDir)
     return {
       status: "completed",
       result: { ok: false, code: cancelledCode },
@@ -620,7 +640,7 @@ export async function signInWithIsolatedBrowser(
       )
         .finally(() => {
           cdp.close()
-          return removeProfileDir(profileDir)
+          return cleanupProfile(profileDir)
         })
         .finally(() => resolve(outcome))
     }
