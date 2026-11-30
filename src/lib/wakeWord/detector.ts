@@ -61,6 +61,7 @@ export function thresholdFor(
 export class SampleRing {
   private readonly buffer: Float32Array
   private written = 0
+  private total = 0
 
   constructor(readonly size: number) {
     this.buffer = new Float32Array(size)
@@ -78,11 +79,22 @@ export class SampleRing {
       this.buffer.set(samples, this.size - samples.length)
     }
     this.written += samples.length
+    this.total += samples.length
   }
 
-  /** The current window, oldest sample first (a copy). */
-  snapshot(): Float32Array {
-    return this.buffer.slice()
+  /**
+   * Absolute stream index of the window's oldest sample. Keeps counting
+   * across `clear()`, so a stream position always names the same audio.
+   */
+  get position(): number {
+    return this.total - this.size
+  }
+
+  /** The current window, oldest sample first, copied into `into` if given. */
+  snapshot(into?: Float32Array): Float32Array {
+    if (!into) return this.buffer.slice()
+    into.set(this.buffer)
+    return into
   }
 
   clear(): void {

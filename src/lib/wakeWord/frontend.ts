@@ -90,8 +90,22 @@ function fft(
 
 export interface WakeWordFrontend {
   readonly frames: number
-  /** Window of `windowSamples` floats -> Float32Array(frames * nfilt). */
-  features(window: Float32Array, out?: Float32Array): Float32Array
+  /**
+   * Window of `windowSamples` floats -> Float32Array(frames * nfilt).
+   *
+   * Pass `position`, the absolute index of `window[0]` in a continuous
+   * stream, to reuse frames from earlier windows: a 100 ms hop moves the
+   * window by 10 frames, so only those (plus the two edge frames) are
+   * recomputed. Loudness normalisation is a per-window gain, which is a
+   * constant `2 * log(gain)` offset in the log domain, so cached frames hold
+   * unnormalised energies and the gain is applied on the way out. Omit
+   * `position` for an independent window (the parity fixtures).
+   */
+  features(
+    window: Float32Array,
+    out?: Float32Array,
+    position?: number
+  ): Float32Array
 }
 
 export function createWakeWordFrontend(
@@ -111,10 +125,36 @@ export function createWakeWordFrontend(
   const re = new Float64Array(nfft)
   const im = new Float64Array(nfft)
   const power = new Float64Array(bins)
+  // Unnormalised filterbank energies by absolute frame number, slot =
+  // frame % frames. Only frames that lie wholly inside a window and do not
+  // start at its first sample are cached: the first frame's pre-emphasis has
+  // no predecessor and the last frame runs into zero padding, so both depend
+  // on where the window sits.
+  const cache = new Float64Array(frames * nfilt)
+  const cachedFrame = new Float64Array(frames).fill(-1)
+  const lastInterior = Math.floor((windowSamples - frameLength) / frameStep)
+
+  /** Filterbank energies of the frame at `offset` in `padded`, into `dest`. */
+  const energies = (offset: number, dest: Float64Array, at: number): void => {
+    re.fill(0)
+    im.fill(0)
+    for (let i = 0; i < frameLength; i++) re[i] = padded[offset + i]
+    fft(re, im, cos, sin)
+    for (let k = 0; k < bins; k++) {
+      power[k] = (re[k] * re[k] + im[k] * im[k]) / nfft
+    }
+    for (let j = 0; j < nfilt; j++) {
+      let sum = 0
+      const row = j * bins
+      for (let k = 0; k < bins; k++) sum += power[k] * fb[row + k]
+      dest[at + j] = sum
+    }
+  }
+  const scratch = new Float64Array(nfilt)
 
   return {
     frames,
-    features(window, out = new Float32Array(frames * nfilt)) {
+    features(window, out = new Float32Array(frames * nfilt), position) {
       const n = Math.min(window.length, windowSamples)
       let energy = 0
       for (let i = 0; i < n; i++) energy += window[i] * window[i]
@@ -123,28 +163,40 @@ export function createWakeWordFrontend(
         config.targetRms / Math.max(rms, 1e-12),
         config.maxGain
       )
-      // Normalise, then pre-emphasise; samples past the window stay zero.
+      // Pre-emphasise the raw signal; samples past the window stay zero. The
+      // gain is linear, so it scales every frame's power by gain^2.
       padded.fill(0)
       let previous = 0
       for (let i = 0; i < windowSamples; i++) {
-        const sample = i < n ? window[i] * gain : 0
+        const sample = i < n ? window[i] : 0
         padded[i] = i === 0 ? sample : sample - config.preemphasis * previous
         previous = sample
       }
+      const offset = 2 * Math.log(gain)
+      const streaming =
+        position !== undefined &&
+        n === windowSamples &&
+        Number.isInteger(position / frameStep)
+      const firstFrame = streaming ? position / frameStep : 0
       for (let f = 0; f < frames; f++) {
-        const offset = f * frameStep
-        re.fill(0)
-        im.fill(0)
-        for (let i = 0; i < frameLength; i++) re[i] = padded[offset + i]
-        fft(re, im, cos, sin)
-        for (let k = 0; k < bins; k++) {
-          power[k] = (re[k] * re[k] + im[k] * im[k]) / nfft
+        let source = scratch
+        let at = 0
+        if (streaming && f > 0 && f <= lastInterior) {
+          const absolute = firstFrame + f
+          const slot = absolute % frames
+          at = slot * nfilt
+          source = cache
+          if (cachedFrame[slot] !== absolute) {
+            energies(f * frameStep, cache, at)
+            cachedFrame[slot] = absolute
+          }
+        } else {
+          energies(f * frameStep, scratch, 0)
         }
         for (let j = 0; j < nfilt; j++) {
-          let sum = 0
-          const row = j * bins
-          for (let k = 0; k < bins; k++) sum += power[k] * fb[row + k]
-          out[f * nfilt + j] = Math.log(sum === 0 ? EPS : sum)
+          const sum = source[at + j]
+          out[f * nfilt + j] =
+            sum === 0 ? Math.log(EPS) : Math.log(sum) + offset
         }
       }
       return out

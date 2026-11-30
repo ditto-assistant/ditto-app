@@ -124,6 +124,7 @@ export async function startWakeWordEngine(
   const ring = new SampleRing(fc.windowSamples)
   const hopSamples = Math.round(dc.hopSeconds * fc.sampleRate)
   const featureBuffer = new Float32Array(frontend.frames * fc.nfilt)
+  const windowBuffer = new Float32Array(fc.windowSamples)
 
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: {
@@ -164,7 +165,7 @@ export async function startWakeWordEngine(
       ring.push(event.data)
       // Drop a hop rather than queue work if inference falls behind.
       if (!ring.filled || busy) return
-      const window = ring.snapshot()
+      const window = ring.snapshot(windowBuffer)
       // A muted or disconnected track delivers exact zeros. The model never
       // trained on digital silence (training dithers every window), so score
       // it as "not the wake word" instead of trusting an out-of-range input.
@@ -174,7 +175,7 @@ export async function startWakeWordEngine(
         return
       }
       busy = true
-      const features = frontend.features(window, featureBuffer)
+      const features = frontend.features(window, featureBuffer, ring.position)
       const input = new ort.Tensor("float32", features, [
         1,
         frontend.frames,
