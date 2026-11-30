@@ -42,11 +42,6 @@ import {
   liveActionDriver,
 } from "@/lib/liveClientActions"
 import type { JSX } from "@solidjs/web"
-import { computerLiveBridge } from "@/desktop/desktopComputerLive"
-import {
-  desktopLiveRouted,
-  toggleDesktopLive,
-} from "@/desktop/liveLauncherState"
 
 export type LiveModeState =
   | "idle"
@@ -1900,13 +1895,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   }
 
   async function startLiveMode(): Promise<void> {
-    // Ditto Desktop with `desktop_live_mode`: Live runs in the native aura,
-    // which sees the screen and can use the computer once consented. Meeting
-    // mode keeps the in-app session.
-    if (desktopLiveRouted()) {
-      await toggleDesktopLive(computerLiveBridge())
-      return
-    }
+    // Live is the in-app session everywhere, Ditto Desktop included. The
+    // desktop's Computer Use Live is started from the account menu.
     flush()
     return startSession("live")
   }

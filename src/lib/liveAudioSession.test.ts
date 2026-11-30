@@ -587,13 +587,12 @@ describe("createLiveAudioSession", () => {
   it("stops the native session when the call ends while a rejected native start is pending (DITTO-3194)", async () => {
     mocks.isNative = true
     mocks.isNativeAndroid = true
-    let rejectStart: (error: Error) => void = () => {}
-    mocks.plugin.start.mockImplementationOnce(
-      () =>
-        new Promise<void>((_, reject) => {
-          rejectStart = reject
-        })
-    )
+    const startCalled = Promise.withResolvers<void>()
+    const nativeStart = Promise.withResolvers<void>()
+    mocks.plugin.start.mockImplementationOnce(() => {
+      startCalled.resolve()
+      return nativeStart.promise
+    })
     const session = createLiveAudioSession({
       onToggleMute: vi.fn(),
       onEndSession: vi.fn(),
@@ -605,11 +604,12 @@ describe("createLiveAudioSession", () => {
       muted: false,
       mode: "live",
     })
-    await vi.waitFor(() => expect(mocks.plugin.start).toHaveBeenCalledOnce())
+    await startCalled.promise
+    expect(mocks.plugin.start).toHaveBeenCalledOnce()
     await session.stop()
     expect(mocks.plugin.stop).not.toHaveBeenCalled()
 
-    rejectStart(new Error("ForegroundServiceStartNotAllowedException"))
+    nativeStart.reject(new Error("ForegroundServiceStartNotAllowedException"))
     await started
 
     expect(mocks.plugin.stop).toHaveBeenCalledOnce()

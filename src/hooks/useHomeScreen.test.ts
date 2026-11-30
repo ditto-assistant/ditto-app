@@ -559,8 +559,25 @@ describe("useHomeScreen browser auto-open", () => {
     expect(browserOpen()).toBe(true)
   })
 
+  it("opens expanded when the composer only keeps focus after a send", () => {
+    const textarea = document.createElement("textarea")
+    document.body.appendChild(textarea)
+    try {
+      // After sending, the composer is empty but still focused: that is the
+      // user waiting for the computer, not typing over it.
+      textarea.focus()
+      autoOpenBrowser()
+      flush()
+      expect(browserOpen()).toBe(true)
+      expect(browserMinimized()).toBe(false)
+    } finally {
+      textarea.remove()
+    }
+  })
+
   it("opens minimized when autoOpenBrowser fires while the user is typing in the composer or the mobile keyboard is open", () => {
     const textarea = document.createElement("textarea")
+    textarea.value = "drafting a reply"
     document.body.appendChild(textarea)
     try {
       textarea.focus()
@@ -686,6 +703,7 @@ describe("useHomeScreen browser auto-open", () => {
     editorHost.setAttribute("contenteditable", "true")
     const editorChild = document.createElement("span")
     editorChild.tabIndex = 0
+    editorChild.textContent = "a draft in progress"
     editorHost.appendChild(editorChild)
     document.body.appendChild(editorHost)
     try {

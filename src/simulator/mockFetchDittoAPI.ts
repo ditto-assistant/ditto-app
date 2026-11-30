@@ -2179,6 +2179,7 @@ const simulatorConnectorCatalog = [
     id: "googlemessages",
     name: "Google Messages",
     authKind: "qr",
+    authMethods: ["qr", "cookies"],
     logoKey: "googlemessages",
     description:
       "Sync SMS and RCS conversations through your paired Android phone.",
@@ -2187,8 +2188,8 @@ const simulatorConnectorCatalog = [
     officialApi: false,
     risk: "medium",
     setupSummary:
-      "Link Ditto as a Google Messages web device by scanning a QR code from Device pairing on Android. Availability depends on your account and region.",
-    setupUrl: "https://github.com/mautrix/gmessages",
+      "Link Ditto as a Google Messages web device: sign in with Google from Ditto Desktop and confirm the pairing emoji, or scan a QR code from Device pairing on Android. Availability depends on your account and region.",
+    setupUrl: "https://github.com/ditto-assistant/google-messages-bridge",
   },
 ]
 
@@ -4288,6 +4289,24 @@ const handleSimulatorRequest = (
         },
       }
     }
+    if (
+      provider === "googlemessages" &&
+      !creds._state &&
+      (creds.method === "google" || Boolean(creds.cookies))
+    ) {
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          challenge: {
+            field: "poll",
+            kind: "emoji",
+            prompt: "🐱",
+            state: "simulator-google-messages-pairing-state",
+          },
+        },
+      }
+    }
     if (catalogEntry?.authKind === "qr" && !creds._state) {
       const googleMessages = provider === "googlemessages"
       return {
@@ -5536,6 +5555,17 @@ const handleSimulatorRequest = (
         eligible: true,
         status: "pending",
         nextSyncAt: simulatorTimestamp,
+        // A scheduled check that found nothing, with its reason (DITTO-3245).
+        learning: {
+          state: "scheduled",
+          nextCheckAt: simulatorTimestamp,
+          lastRun: {
+            at: simulatorTimestamp,
+            outcome: "abstained",
+            reason: "no_evidence",
+          },
+          sources: 0,
+        },
         effective: [],
         effectivePrompt: "",
         settings: {
@@ -5565,6 +5595,17 @@ const handleSimulatorRequest = (
         ? view.settings.extensions.filter((e) => e.enabled)
         : []
       view.effectivePrompt = view.effective.map((e) => e.text).join("\n")
+      const learning = view.settings.enabled && view.settings.syncEnabled
+      view.learning = {
+        ...view.learning,
+        state: learning ? "scheduled" : "paused",
+        pausedBy: learning
+          ? undefined
+          : view.settings.enabled
+            ? "learning_off"
+            : "instructions_off",
+        nextCheckAt: learning ? simulatorTimestamp : null,
+      }
       instructionViews.set(agentId, view)
     }
     return { handled: true, status: 200, body: view }

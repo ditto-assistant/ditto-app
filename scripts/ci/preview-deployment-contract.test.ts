@@ -1,5 +1,14 @@
 import { strict as assert } from "node:assert"
-import { existsSync, readFileSync } from "node:fs"
+import { spawnSync } from "node:child_process"
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import test from "node:test"
 
 type Step = {
@@ -7,6 +16,7 @@ type Step = {
   name?: string
   uses?: string
   run?: string
+  "working-directory"?: string
   if?: string
   with?: Record<string, string>
   env?: Record<string, string>
@@ -36,6 +46,99 @@ const workflows = Object.fromEntries(
 const routeScript = (workflow: Workflow) =>
   workflow.jobs.route.steps[0].with!.script
 
+const githubPreview = Bun.YAML.parse(
+  read(".github/workflows/firebase-hosting-pull-request.yml")
+) as Workflow
+
+test("GitHub preview deploys candidate assets with trusted configurations and credential-bearing scripts", () => {
+  const steps = githubPreview.jobs.build_and_preview.steps
+  const checkout = steps.findIndex(
+    (step) => step.name === "Re-checkout trusted preview control"
+  )
+  assert.equal(
+    steps[checkout].with!.ref,
+    "${{ github.event.repository.default_branch }}"
+  )
+  assert.equal(steps[checkout].with!.path, ".preview-control")
+  assert.equal(steps[checkout].with!["persist-credentials"], false)
+  assert.ok(
+    steps.findIndex((step) =>
+      step.run?.startsWith("bun run build:staging:backend")
+    ) < checkout
+  )
+  for (const name of [
+    "Resolve exact service preview builds",
+    "Select V2 Hosting site for V2 pull requests",
+    "Register preview domain with Firebase Auth",
+    "Link ephemeral backend to this frontend",
+    "Link companion frontend without replacing its shared backend",
+    "Mint preview test accounts",
+    "Write this preview's QA password for the smoke tests",
+    "Retire a previous branch backend after switching to production",
+  ]) {
+    const index = steps.findIndex((step) => step.name === name)
+    assert.ok(index > checkout, name)
+    assert.equal(steps[index]["working-directory"], ".preview-control", name)
+  }
+  assert.equal(
+    steps.find((step) => step.id === "firebase_deploy")?.with?.entryPoint,
+    ".preview-control"
+  )
+  assert.equal(
+    steps.find(
+      (step) => step.name === "QA shared session across app and consoles"
+    )?.["working-directory"],
+    undefined
+  )
+})
+
+test("GitHub preview rebuilds on retargets and skips description-only edits even if comparison fails", () => {
+  const step = githubPreview.jobs.changes.steps.find(
+    (step) => step.id === "changed"
+  )!
+  assert.equal(
+    step.env!.PREVIOUS_BASE,
+    "${{ github.event.changes.base.ref.from }}"
+  )
+  const cwd = mkdtempSync(join(tmpdir(), "preview-edit-"))
+  try {
+    mkdirSync(join(cwd, "scripts/ci"), { recursive: true })
+    const comparison = join(cwd, "scripts/ci/comparison-files.sh")
+    const output = join(cwd, "output")
+    for (const body of ["echo README.md", "echo firebase.v2.json", "exit 1"]) {
+      writeFileSync(comparison, body)
+      for (const previousBase of ["", "main"]) {
+        writeFileSync(output, "")
+        const result = spawnSync("bash", ["-c", step.run!], {
+          cwd,
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            PR_ACTION: "edited",
+            DEDUPE: "",
+            PREVIOUS_PR_TITLE: "",
+            PREVIOUS_BASE: previousBase,
+            BASE_SHA: "base",
+            HEAD_SHA: "head",
+            GITHUB_OUTPUT: output,
+          },
+        })
+        assert.equal(result.status, 0, result.stderr)
+        assert.equal(
+          result.stdout.includes("::warning::This preview uses"),
+          body.includes("firebase.v2.json")
+        )
+        assert.match(
+          readFileSync(output, "utf8"),
+          new RegExp(`^preview=${Boolean(previousBase)}$`, "m")
+        )
+      }
+    }
+  } finally {
+    rmSync(cwd, { recursive: true })
+  }
+})
+
 test("shared-session QA uses the controller-validated companion backlink", () => {
   for (const workflow of Object.values(workflows)) {
     const steps = workflow.jobs.build_and_preview.steps
@@ -59,13 +162,15 @@ test("shared-session QA uses the controller-validated companion backlink", () =>
 async function resolveOwner(
   content: unknown,
   status?: number,
-  labels: string[] = []
+  labels: string[] = [],
+  canary?: string
 ) {
   const calls: unknown[] = []
   const fn = new Function(
     "github",
     "context",
     "core",
+    "process",
     `return (async () => { ${routeScript(workflows.depot)} })()`
   )
   const result = await fn(
@@ -92,12 +197,13 @@ async function resolveOwner(
       repo: { owner: "ditto-assistant", repo: "ditto-app" },
       payload: {
         repository: { default_branch: "trusted-default" },
-        pull_request: { labels: labels.map((name) => ({ name })) },
+        pull_request: { number: 42, labels: labels.map((name) => ({ name })) },
       },
       ref: "untrusted-pr",
       sha: "untrusted-head",
     },
-    { info: () => {} }
+    { info: () => {} },
+    { env: { APP_PREVIEW_CANARY_PR: canary } }
   )
   assert.deepEqual(calls, [
     {
@@ -110,26 +216,39 @@ async function resolveOwner(
   return result
 }
 
-test("Depot owns previews without a GitHub Actions routing workflow", () => {
-  assert.equal(
-    existsSync(
-      new URL(
-        "../../.github/workflows/firebase-hosting-pull-request.yml",
-        import.meta.url
-      )
-    ),
-    false
-  )
-  assert.equal(
-    JSON.parse(read(".github/preview-deployer.json")).provider,
-    "depot"
-  )
+test("GitHub preview keeps the fork guard and scopes OIDC to the deploy job", () => {
+  const github = Bun.YAML.parse(
+    read(".github/workflows/firebase-hosting-pull-request.yml")
+  ) as Workflow
+  assert.match(github.jobs.route.if, /head.repo.full_name == github.repository/)
+  const deploy = github.jobs.build_and_preview
+  assert.match(deploy.if, /head.repo.full_name == github.repository/)
+  assert.match(deploy.if, /provider == 'github'/)
+  assert.equal(deploy.permissions?.["id-token"], "write")
+  assert.equal(github.jobs.route.permissions?.["id-token"], undefined)
+  assert.equal(deploy["runs-on"], "ubuntu-24.04")
+  assert.equal(github.concurrency["cancel-in-progress"], false)
 })
 
 test("owner lookup handles activation, pause, and pre-migration absence", async () => {
   for (const provider of ["github", "depot", "paused"])
     assert.equal(await resolveOwner({ provider }), provider)
   assert.equal(await resolveOwner(null, 404), "github")
+})
+
+test("a single configured GitHub canary uses the same gate as Depot", async () => {
+  assert.equal(
+    await resolveOwner({ provider: "depot" }, undefined, [], "42"),
+    "github"
+  )
+  assert.equal(
+    await resolveOwner({ provider: "depot" }, undefined, [], "43"),
+    "depot"
+  )
+  assert.equal(
+    await resolveOwner({ provider: "paused" }, undefined, [], "42"),
+    "paused"
+  )
 })
 
 test("a labeled PR can test Depot before cutover but cannot override a pause", async () => {

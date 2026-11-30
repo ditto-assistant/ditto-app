@@ -5,7 +5,9 @@ import {
   chatSidebarListUrl,
   ChatSidebarMarkReadSchema,
   ChatSidebarReadAllSchema,
+  dedupeAgents,
 } from "@/api/chatSidebar"
+import { ChatAgentSchema } from "@/api/chatAgents"
 
 const now = "2026-09-13T18:00:00.000Z"
 
@@ -301,5 +303,22 @@ describe("chat sidebar API adapters", () => {
     expect(() =>
       ChatSidebarReadAllSchema.parse({ scope: "providerX", markedChats: 1 })
     ).toThrow()
+  })
+})
+
+describe("dedupeAgents", () => {
+  it("drops the legacy Instruction keeper from every agent list, and only it", () => {
+    const agent = (id: string, name: string) =>
+      ChatAgentSchema.parse({ id, name, kind: "chat", status: "active" })
+    const listed = dedupeAgents([
+      agent("helper", "Helper"),
+      agent("ditto-instruction-sync", "Instruction keeper"),
+      agent("helper", "Helper again"),
+      agent("ditto-instruction-sync-2", "Someone's own agent"),
+    ])
+    expect(listed.map((row) => row.id)).toEqual([
+      "helper",
+      "ditto-instruction-sync-2",
+    ])
   })
 })

@@ -50,7 +50,15 @@ def closed(pr, number, repository, now):
     return now - ended.timestamp() >= CLOSE_GRACE
 
 
-def discover(report, repository, get_pr, now):
+def effective_provider(owner, canary, pr):
+    if owner == "depot" and str(pr["number"]) == canary:
+        return "github"
+    if owner == "github" and any(label["name"] == "depot-preview" for label in pr.get("labels", [])):
+        return "depot"
+    return owner
+
+
+def discover(report, repository, get_pr, now, eligible=lambda pr: True):
     prefix, _ = REPOSITORIES[repository]
     if report.get("status") != "swept" or report.get("dry_run") is not True:
         raise ValueError("Expected a read-only controller inventory")
@@ -71,7 +79,8 @@ def discover(report, repository, get_pr, now):
                 print("Needs manual inspection: " + name, file=sys.stderr)
                 continue
             number = int(match[1])
-            if closed(get_pr(number), number, repository, now):
+            pr = get_pr(number)
+            if closed(pr, number, repository, now) and eligible(pr):
                 candidates.append(number)
     if len(candidates) > MAX_CLEANUP:
         raise ValueError("Cleanup exceeds 10 previews; inspect the backlog before retrying")
@@ -79,14 +88,15 @@ def discover(report, repository, get_pr, now):
     return sorted(candidates)
 
 
-def cleanup(number, repository, get_pr, host, now):
+def cleanup(number, repository, get_pr, host, now, eligible=lambda pr: True):
     prefix, kind = REPOSITORIES[repository]
     if type(number) is not int or number <= 0:
         raise ValueError("Invalid preview number")
     # Recheck after waiting for the per-preview job lock. Missing/inaccessible
     # PRs raise, never count as closed. No age-based expiry of open previews.
     status = host(dict(action="status", kind=kind, pr=number))
-    if not closed(get_pr(number), number, repository, now):
+    pr = get_pr(number)
+    if not closed(pr, number, repository, now) or not eligible(pr):
         return "kept"
     if status.get("status") == "absent":
         return "absent"
@@ -113,13 +123,27 @@ def main():
         with urllib.request.urlopen(request, timeout=30) as response:
             return json.load(response)
 
-    # Honor the existing trusted frontend owner switch, including a live pause.
+    def allowed(pr):
+        return True
+
+    # Honor the trusted frontend owner and per-PR overrides. Backend uses
+    # its own schedule and does not have a provider switch.
     if repository.endswith("/ditto-app"):
         payload = api("/contents/.github/preview-deployer.json")
         owner = json.loads(base64.b64decode(payload["content"]))["provider"]
         if owner not in ("github", "depot", "paused"):
             raise ValueError("Unknown preview owner")
-        if owner != "depot":
+        provider = os.environ.get("PREVIEW_CLEANUP_PROVIDER", "depot")
+        canary = os.environ.get("APP_PREVIEW_CANARY_PR", "")
+        if provider not in ("depot", "github"):
+            raise ValueError("Invalid scheduled cleanup provider")
+        if owner == "depot" and canary and not re.fullmatch(r"[1-9][0-9]*", canary):
+            raise ValueError("Invalid scheduled cleanup canary")
+
+        def allowed(pr):
+            return effective_provider(owner, canary, pr) == provider
+
+        if owner == "paused" or (owner == "depot" and provider == "github" and not canary):
             if sys.argv[1] == "discover":
                 with open(os.environ["GITHUB_OUTPUT"], "a") as output:
                     output.write("previews=[]\n")
@@ -149,12 +173,16 @@ def main():
         get_pr = lambda number: api("/pulls/" + str(number))
         if sys.argv[1] == "discover":
             report = host(dict(action="sweep", dry_run=True))
-            candidates = discover(report, repository, get_pr, time.time())
+            candidates = discover(report, repository, get_pr, time.time(), allowed)
             with open(os.environ["GITHUB_OUTPUT"], "a") as output:
                 output.write("previews=" + json.dumps(candidates) + "\n")
         elif sys.argv[1] == "cleanup":
             number = int(os.environ["PREVIEW_NUMBER"])
-            print(f"Preview {number}: " + cleanup(number, repository, get_pr, host, time.time()))
+            result = cleanup(number, repository, get_pr, host, time.time(), allowed)
+            print(f"Preview {number}: {result}")
+            if result in ("deleted", "absent") and os.environ.get("GITHUB_OUTPUT"):
+                with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+                    output.write("reconcile_accounts=true\n")
         else:
             raise ValueError("Expected discover or cleanup")
 

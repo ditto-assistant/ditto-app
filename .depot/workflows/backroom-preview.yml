@@ -41,9 +41,27 @@ jobs:
           bun-version: 1.3.14
       - run: bun test ./scripts/ci/standalone-preview-relay.test.ts
       - run: python3 -m unittest discover -s scripts/ci -p test_install_preview_transport.py
-  preview:
-    needs: test
+  route:
     if: github.event_name == 'repository_dispatch'
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      provider: ${{ steps.owner.outputs.provider }}
+    steps:
+      - id: owner
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          provider=$(gh api "repos/$GITHUB_REPOSITORY/contents/.github/preview-deployer.json" --jq .content | base64 -d | jq -er .provider)
+          case "$provider" in
+            github|depot|paused) echo "provider=$provider" >> "$GITHUB_OUTPUT" ;;
+            *) exit 1 ;;
+          esac
+
+  preview:
+    needs: [test, route]
+    if: needs.route.outputs.provider == 'depot'
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -90,7 +108,7 @@ jobs:
       - name: Mint read-only token for the Backroom build check
         if: env.PREVIEW_ACTION == 'deploy'
         id: preview_sources_token
-        uses: actions/create-github-app-token@v2
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
         with:
           app-id: ${{ secrets.PREVIEW_SOURCES_APP_ID }}
           private-key: ${{ secrets.PREVIEW_SOURCES_APP_PRIVATE_KEY }}
