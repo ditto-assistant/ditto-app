@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A smoother passkey setup",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Add passkey works in Ditto Desktop",
+          "description": "Fixed an issue that could prevent the passkey setup flow from loading correctly in Ditto Desktop. The Add passkey control now also uses the intended button style."
+        }
+      ]
+    }
+  ]
+}

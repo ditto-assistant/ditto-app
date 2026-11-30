@@ -59641,6 +59641,206 @@
     "When you paste into a live computer from Ditto Desktop, a permission prompt lets you allow clipboard access for the current app run. If access or delivery fails, Ditto gives you clearer guidance.": {
       "hash": "878f8be5b02ba07d",
       "source": "When you paste into a live computer from Ditto Desktop, a permission prompt lets you allow clipboard access for the current app run. If access or delivery fails, Ditto gives you clearer guidance."
+    },
+    "A better connected-chat composer": {
+      "hash": "7fc66db4d233849c",
+      "source": "A better connected-chat composer"
+    },
+    "A more comfortable artifact workspace": {
+      "hash": "2a96395de7a16a33",
+      "source": "A more comfortable artifact workspace"
+    },
+    "A more expressive Live mode on desktop": {
+      "hash": "f8b0e2ae5fe3bffc",
+      "source": "A more expressive Live mode on desktop"
+    },
+    "A smoother passkey setup": {
+      "hash": "b06194d4eabcc0c1",
+      "source": "A smoother passkey setup"
+    },
+    "Add passkey works in Ditto Desktop": {
+      "hash": "6ab557d7f8b4c4a4",
+      "source": "Add passkey works in Ditto Desktop"
+    },
+    "After you send a connected-chat message, the composer clears right away so you can start the next one. If a send fails, its text and attachments are restored without overwriting newer work; pressing Enter during a send queues the next message when the composer has not changed.": {
+      "hash": "0e8f07f3b0239d7d",
+      "source": "After you send a connected-chat message, the composer clears right away so you can start the next one. If a send fails, its text and attachments are restored without overwriting newer work; pressing Enter during a send queues the next message when the composer has not changed."
+    },
+    "Chat apps now match the sidebar's active state": {
+      "hash": "3e55a92b5b067547",
+      "source": "Chat apps now match the sidebar's active state"
+    },
+    "Connect Google Messages on Ditto Desktop": {
+      "hash": "98b240be9233dcd2",
+      "source": "Connect Google Messages on Ditto Desktop"
+    },
+    "Connected chat apps in the sidebar now show clear hover and selected states, with a subtle icon animation that matches the agent list. It is easier to spot the app you are viewing, including from the collapsed sidebar.": {
+      "hash": "eb373fe01ec209fc",
+      "source": "Connected chat apps in the sidebar now show clear hover and selected states, with a subtle icon animation that matches the agent list. It is easier to spot the app you are viewing, including from the collapsed sidebar."
+    },
+    "Copy a link to a shared Space from the Space switcher and send it to a teammate. After signing in, members can open that Space directly; the link does not grant access to anyone who is not already a member.": {
+      "hash": "5d44676f0e44b2c6",
+      "source": "Copy a link to a shared Space from the Space switcher and send it to a teammate. After signing in, members can open that Space directly; the link does not grant access to anyone who is not already a member."
+    },
+    "Ditto Desktop can connect to Google Messages on your computer. Pair with your Google account using the on-screen code or QR option, then browse conversations and send messages from the local chat view.": {
+      "hash": "db61fd0a2b14f734",
+      "source": "Ditto Desktop can connect to Google Messages on your computer. Pair with your Google account using the on-screen code or QR option, then browse conversations and send messages from the local chat view."
+    },
+    "Ditto Desktop can pass a connected security key through to supported sign-in and approval flows. When a key or passkey is needed, the app guides you through the verification step.": {
+      "hash": "1a4b7f53c38f860a",
+      "source": "Ditto Desktop can pass a connected security key through to supported sign-in and approval flows. When a key or passkey is needed, the app guides you through the verification step."
+    },
+    "Ditto Desktop can sync your Discord chat history across your Ditto account, so conversations are available from your other devices. Review the account-level sync consent before enabling it, and use remote control to manage the connected Discord session.": {
+      "hash": "ea71478924a4abd5",
+      "source": "Ditto Desktop can sync your Discord chat history across your Ditto account, so conversations are available from your other devices. Review the account-level sync consent before enabling it, and use remote control to manage the connected Discord session."
+    },
+    "Ditto Desktop's Live mode now uses a floating Pixel companion, bringing its live presence and controls together in a compact window. The updated experience keeps your conversation visible while you work.": {
+      "hash": "a05023df4784dac1",
+      "source": "Ditto Desktop's Live mode now uses a floating Pixel companion, bringing its live presence and controls together in a compact window. The updated experience keeps your conversation visible while you work."
+    },
+    "Fixed an issue on mobile where the app could fail to start the newly installed bundle after updating.": {
+      "hash": "f12dee5100ec9346",
+      "source": "Fixed an issue on mobile where the app could fail to start the newly installed bundle after updating."
+    },
+    "Fixed an issue that could prevent the passkey setup flow from loading correctly in Ditto Desktop. The Add passkey control now also uses the intended button style.": {
+      "hash": "8f56d3a6d32f86f0",
+      "source": "Fixed an issue that could prevent the passkey setup flow from loading correctly in Ditto Desktop. The Add passkey control now also uses the intended button style."
+    },
+    "If Ditto Desktop cannot detect the wake word, its settings now tell you to update the app. Other unsupported environments explain that the wake word cannot run there, instead of suggesting a retry that will not help.": {
+      "hash": "031c39f3952ecd5a",
+      "source": "If Ditto Desktop cannot detect the wake word, its settings now tell you to update the app. Other unsupported environments explain that the wake word cannot run there, instead of suggesting a retry that will not help."
+    },
+    "Invite Space members with a link": {
+      "hash": "a06674adf19070a1",
+      "source": "Invite Space members with a link"
+    },
+    "Keep Discord chats in sync on desktop": {
+      "hash": "db6b9724017aa886",
+      "source": "Keep Discord chats in sync on desktop"
+    },
+    "Keep Pixel with you during Live mode": {
+      "hash": "cb0ec9d269bcb897",
+      "source": "Keep Pixel with you during Live mode"
+    },
+    "Keep typing while a message sends": {
+      "hash": "9243a8d44ced2d35",
+      "source": "Keep typing while a message sends"
+    },
+    "Know when Ditto Desktop needs an update": {
+      "hash": "5638a5a9e730e647",
+      "source": "Know when Ditto Desktop needs an update"
+    },
+    "Manage passkeys in Settings": {
+      "hash": "3590b1864193ca56",
+      "source": "Manage passkeys in Settings"
+    },
+    "Manage shared MCP connections": {
+      "hash": "b81e44520af9194d",
+      "source": "Manage shared MCP connections"
+    },
+    "More control over passkeys and security keys": {
+      "hash": "a5bf932715f013fe",
+      "source": "More control over passkeys and security keys"
+    },
+    "More reliable app updates": {
+      "hash": "a40db011d32e4837",
+      "source": "More reliable app updates"
+    },
+    "Open the installed app after an update": {
+      "hash": "6858254726f100d1",
+      "source": "Open the installed app after an update"
+    },
+    "Pair your Google account to chat locally": {
+      "hash": "657220b75327f88b",
+      "source": "Pair your Google account to chat locally"
+    },
+    "Polished connected-app icons": {
+      "hash": "65995d91a1eeec27",
+      "source": "Polished connected-app icons"
+    },
+    "Reconnect Discord more easily": {
+      "hash": "db4e92f3e45c1515",
+      "source": "Reconnect Discord more easily"
+    },
+    "Recover from a revoked Discord session": {
+      "hash": "3ecd49f0d68de74b",
+      "source": "Recover from a revoked Discord session"
+    },
+    "Review Google Messages actions in chat": {
+      "hash": "f9668f322c5aaa9f",
+      "source": "Review Google Messages actions in chat"
+    },
+    "Say “Hey Ditto” to begin": {
+      "hash": "d2b313684b4a0a3e",
+      "source": "Say “Hey Ditto” to begin"
+    },
+    "See the full icon during hover animation": {
+      "hash": "693f91cd844c0c9e",
+      "source": "See the full icon during hover animation"
+    },
+    "See which connected chat is open": {
+      "hash": "6f123b31a82d4f1a",
+      "source": "See which connected chat is open"
+    },
+    "Send messages with Google Messages": {
+      "hash": "2fa82db5237329d3",
+      "source": "Send messages with Google Messages"
+    },
+    "Share a link to your Space": {
+      "hash": "43145efddb3de339",
+      "source": "Share a link to your Space"
+    },
+    "Share custom connections in Spaces": {
+      "hash": "a38478634937b8e5",
+      "source": "Share custom connections in Spaces"
+    },
+    "Space owners can share custom MCP server connections with Space members and revoke access when it is no longer needed. Members can see the connections available to their Space.": {
+      "hash": "e8da75de9553e8b0",
+      "source": "Space owners can share custom MCP server connections with Space members and revoke access when it is no longer needed. Members can see the connections available to their Space."
+    },
+    "Start Live mode hands-free": {
+      "hash": "6a8b20875a3f626e",
+      "source": "Start Live mode hands-free"
+    },
+    "Sync Discord conversations across your account": {
+      "hash": "8368fbdb79ddf181",
+      "source": "Sync Discord conversations across your account"
+    },
+    "The chat now shows Google Messages actions and their approval prompts in a familiar format, including a clear “Message yourself” label when you choose your own number as the recipient.": {
+      "hash": "ade535eb1ee74332",
+      "source": "The chat now shows Google Messages actions and their approval prompts in a familiar format, including a clear “Message yourself” label when you choose your own number as the recipient."
+    },
+    "The Main Chat artifact viewer has a clearer layout, improved fullscreen controls, and more reliable keyboard and focus behavior. Move between files and the surrounding workspace without losing your place.": {
+      "hash": "10ea1bb8de8facab",
+      "source": "The Main Chat artifact viewer has a clearer layout, improved fullscreen controls, and more reliable keyboard and focus behavior. Move between files and the surrounding workspace without losing your place."
+    },
+    "The sidebar now shows connected-app logos in full as they lift on hover.": {
+      "hash": "537bb0f579d1b082",
+      "source": "The sidebar now shows connected-app logos in full as they lift on hover."
+    },
+    "Turn on the optional wake word in Settings under Voice & audio to start Live mode by saying “Hey Ditto.” You can adjust its sensitivity or leave the feature off; browsers pause listening while hidden, while Ditto Desktop can listen in the background.": {
+      "hash": "3b170e096174a153",
+      "source": "Turn on the optional wake word in Settings under Voice & audio to start Live mode by saying “Hey Ditto.” You can adjust its sensitivity or leave the feature off; browsers pause listening while hidden, while Ditto Desktop can listen in the background."
+    },
+    "Use a hardware security key in supported desktop flows": {
+      "hash": "b7ae96c71b9e465e",
+      "source": "Use a hardware security key in supported desktop flows"
+    },
+    "View and edit files with more room": {
+      "hash": "20cf289d2a0e190d",
+      "source": "View and edit files with more room"
+    },
+    "When Discord revokes a connected session, Ditto Desktop now handles the sign-in error cleanly and keeps QR-code reconnection available, so you can pair the account again.": {
+      "hash": "48bc83e4288f0b96",
+      "source": "When Discord revokes a connected session, Ditto Desktop now handles the sign-in error cleanly and keeps QR-code reconnection available, so you can pair the account again."
+    },
+    "When the wake word is unavailable": {
+      "hash": "9229853eea2f84b8",
+      "source": "When the wake word is unavailable"
+    },
+    "Where passkeys are available for your account, you can review and manage them in the new Security Keys area in Settings. Some sensitive changes ask you to verify with a passkey before continuing.": {
+      "hash": "a423c5ba4f3da3fe",
+      "source": "Where passkeys are available for your account, you can review and manage them in the new Security Keys area in Settings. Some sensitive changes ask you to verify with a passkey before continuing."
     }
   }
 }
