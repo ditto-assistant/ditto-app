@@ -2706,8 +2706,14 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           originToolName ?? part.toolCallResponse?.originToolName,
           rawOutput
         )
+        // The card reads live account and server queries; a failure there
+        // drops only the card, never the whole conversation.
         if (accountAction)
-          return <ChatAccountConnectionCard action={accountAction} />
+          return (
+            <OptionalLazyBoundary name="ChatAccountConnectionCard">
+              <ChatAccountConnectionCard action={accountAction} />
+            </OptionalLazyBoundary>
+          )
 
         const generativeCard = renderGenerativeCard(rawOutput, {
           // Code Mode cards have synthetic IDs without a model-issued call.

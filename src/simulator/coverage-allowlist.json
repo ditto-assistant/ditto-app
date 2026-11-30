@@ -141,6 +141,31 @@
       "reason": "Native push registration; runs only in Capacitor builds"
     },
     {
+      "method": "GET",
+      "path": "/api/v5/obsidian/connections",
+      "reason": "Experimental Obsidian Headless Sync connector behind the obsidian feature flag (off in the public simulator)"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v5/obsidian/auth",
+      "reason": "Experimental Obsidian Headless Sync sign-in behind the obsidian feature flag (off in the public simulator)"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v5/obsidian/connections",
+      "reason": "Experimental Obsidian Headless Sync vault connect behind the obsidian feature flag (off in the public simulator)"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v5/obsidian/connections/:id/test",
+      "reason": "Experimental Obsidian Headless Sync test behind the obsidian feature flag (off in the public simulator)"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v5/obsidian/connections/:id",
+      "reason": "Experimental Obsidian Headless Sync disconnect behind the obsidian feature flag (off in the public simulator)"
+    },
+    {
       "method": "POST",
       "path": "/api/v5/tryout/:token/accept",
       "reason": "Tryout deep link (/tryout/:token); not reachable by clicking inside the demo"

@@ -35,6 +35,15 @@ export type DittoDesktopDittoSignInResult =
   | { ok: true; customToken: string }
   | { ok: false; code: "cancelled" | "timeout" | "failed" }
 
+export type DittoDesktopGoogleMessagesSignInResult =
+  | { ok: true; cookies: Record<string, string> }
+  | { ok: false; code: "closed" | "timeout" | "superseded" | "failed" }
+
+export interface DittoDesktopGoogleMessagesAPI {
+  signIn(): Promise<DittoDesktopGoogleMessagesSignInResult>
+  cancelSignIn(): Promise<{ ok: boolean }>
+}
+
 export interface DittoDesktopAuthAPI {
   /** Single-button sign-in through auth.heyditto.ai in the default browser. */
   dittoSignIn?(options: {
@@ -103,8 +112,44 @@ export interface DittoDesktopBittensorAPI {
   localWallet?: DittoDesktopLocalWalletAPI
 }
 
+/** desktop/update.ts DesktopUpdateSnapshot, as the renderer receives it. */
+export interface DittoDesktopUpdateSnapshot {
+  kind:
+    | "idle"
+    | "checking"
+    | "current"
+    | "available"
+    | "downloading"
+    | "ready"
+    | "error"
+    | "uncertain"
+  version: string | null
+  currentVersion: string
+  percent: number | null
+  manual: boolean
+  failed: "check" | "download" | null
+  checkedAt: number | null
+  seq: number
+}
+
+/**
+ * Software updates for the sidebar button. Shells before the button do not
+ * publish it; builds without the updater answer `state()` with null.
+ */
+export interface DittoDesktopUpdatesAPI {
+  /** The current state; also subscribes this page to `onState`. */
+  state(): Promise<unknown>
+  check(): Promise<unknown>
+  /** Download the offered release, or retry one that failed. */
+  download(): Promise<unknown>
+  /** Quit, install the staged release and reopen. */
+  install(): Promise<unknown>
+  onState(callback: (state: unknown) => void): () => void
+}
+
 export interface DittoDesktopAPI {
   platform: "electron"
+  updates?: DittoDesktopUpdatesAPI
   bittensor?: DittoDesktopBittensorAPI
   capabilities?: DesktopCapabilitiesBridge
   channels?: DesktopChannelBridge & DesktopSyncBridge
@@ -114,6 +159,7 @@ export interface DittoDesktopAPI {
   computerLive?: DittoDesktopComputerLiveAPI
   edgeNode?: DittoDesktopEdgeNodeAPI
   egressTunnel?: DittoDesktopEgressTunnelAPI
+  googleMessages?: DittoDesktopGoogleMessagesAPI
   auth?: DittoDesktopAuthAPI
   clearAuthSession(): Promise<DittoDesktopAuthSessionClearResult>
   openExternal(url: string): Promise<DittoDesktopOpenExternalResult>

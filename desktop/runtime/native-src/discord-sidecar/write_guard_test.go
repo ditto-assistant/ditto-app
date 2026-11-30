@@ -45,6 +45,48 @@ func TestWriteGuardRefusesEveryWriteWithoutSendIntent(t *testing.T) {
 	}
 }
 
+func TestWriteGuardAttachmentRefreshIntentOnlyAllowsRefreshEndpoint(t *testing.T) {
+	reached := 0
+	client := guardWrites(&http.Client{Transport: directoryTransport(func(req *http.Request) (*http.Response, error) {
+		reached++
+		return jsonResponse(req, 200, `{}`), nil
+	})})
+
+	// Unmarked POST to refresh-urls is still blocked.
+	unmarked, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, "https://discord.com/api/v9/attachments/refresh-urls", strings.NewReader(`{"attachment_urls":[]}`))
+	if _, err := client.Do(unmarked); !errors.Is(err, errWriteOutsideSend) {
+		t.Fatalf("unmarked refresh-urls: err = %v", err)
+	}
+
+	// Refresh intent allows POST /attachments/refresh-urls.
+	allowed, _ := http.NewRequestWithContext(withAttachmentRefreshIntent(t.Context()), http.MethodPost, "https://discord.com/api/v9/attachments/refresh-urls", strings.NewReader(`{"attachment_urls":[]}`))
+	if _, err := client.Do(allowed); err != nil {
+		t.Fatalf("refresh intent refused refresh-urls: %v", err)
+	}
+
+	// Refresh intent must NEVER allow message/attachment write endpoints or non-discord.com hosts/schemes.
+	for _, target := range []struct {
+		method string
+		url    string
+	}{
+		{http.MethodPost, "https://discord.com/api/v9/channels/c/messages"},
+		{http.MethodPost, "https://discord.com/api/v9/channels/c/attachments"},
+		{http.MethodDelete, "https://discord.com/api/v9/attachments/refresh-urls"},
+		{http.MethodPost, "https://evil.example/api/v9/attachments/refresh-urls"},
+		{http.MethodPost, "https://sub.discord.com/api/v9/attachments/refresh-urls"},
+		{http.MethodPost, "http://discord.com/api/v9/attachments/refresh-urls"},
+		{http.MethodPost, "https://discord.com:8443/api/v9/attachments/refresh-urls"},
+	} {
+		req, _ := http.NewRequestWithContext(withAttachmentRefreshIntent(t.Context()), target.method, target.url, strings.NewReader(`{}`))
+		if _, err := client.Do(req); !errors.Is(err, errWriteOutsideSend) {
+			t.Fatalf("%s %s with refresh intent: err = %v", target.method, target.url, err)
+		}
+	}
+	if reached != 1 {
+		t.Fatalf("reached = %d, want 1", reached)
+	}
+}
+
 // DITTO-2701 regression: an agent looking for a person posted its search
 // terms into a server channel. Drive every read method the sidecar exposes
 // with search-shaped input, plus a direct discordgo send from a read context,

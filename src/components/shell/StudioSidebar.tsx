@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/tooltip"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { useHasConnectedApps } from "@/hooks/useHasConnectedApps"
+import { DesktopUpdateButton } from "@/desktop/DesktopUpdateButton"
 import { AppMark, BrandIcon } from "./Brand"
 import TemporaryChatsSidebar from "./TemporaryChatsSidebar"
 import { useProfileIdentity } from "./ProfileMenu"
@@ -448,6 +449,7 @@ function StudioDesktopSidebar(props: {
             >
               <StudioAccount onNavigate={props.onNavigate} />
             </Loading>
+            <DesktopUpdateButton />
             <Show when={chrome.shows("settings")}>
               <SettingsButton
                 active={settingsActive()}
@@ -478,11 +480,14 @@ function StudioDesktopSidebar(props: {
             </Loading>
           }
           settings={
-            <SettingsButton
-              active={settingsActive()}
-              rail
-              onNavigate={props.onNavigate}
-            />
+            <>
+              <DesktopUpdateButton rail />
+              <SettingsButton
+                active={settingsActive()}
+                rail
+                onNavigate={props.onNavigate}
+              />
+            </>
           }
           settingsNav={() => (
             <StudioSidebarSettings collapsed onNavigate={props.onNavigate} />

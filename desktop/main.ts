@@ -19,6 +19,10 @@ import { registerComputerLive } from "./computerLive"
 import { registerEdgeNode } from "./edgeNode"
 import { registerEgressTunnel } from "./egressTunnel"
 import { btcliAvailable } from "./btcli"
+import {
+  cancelGoogleMessagesSignIn,
+  signInToGoogleMessages,
+} from "./googleMessagesSignIn"
 import { registerLocalWallet } from "./localWallet"
 import {
   type BrowserSignInHandle,
@@ -40,8 +44,9 @@ import {
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import nativeColors from "../public/assets/brand-kit/themes-hex.json"
+import { classifyChannelError } from "./channelErrors"
 import { formatDesktopLogDetail, sanitizeDesktopLogValue } from "./logging"
-import { installDesktopUpdater } from "./update"
+import { type DesktopUpdaterHandle, installDesktopUpdater } from "./update"
 import {
   buildDesktopContextMenuTemplate,
   buildDesktopMenuTemplate,
@@ -83,6 +88,7 @@ const desktopAppURL = resolveDesktopAppURL({
   runtimeOverride: process.env.DITTO_DESKTOP_URL,
 })
 const authNavigationWebContents = new WeakSet<WebContents>()
+const googleMessagesSignInWebContents = new WeakSet<WebContents>()
 const desktopAppWebContents = new WeakSet<WebContents>()
 const guardedWebContents = new WeakSet<WebContents>()
 const nativeRequire = createRequire(import.meta.url)
@@ -195,7 +201,7 @@ for (const [channel, mode] of [
             message: error.message.slice(0, 300),
           }
         }
-        return { ok: false, code: "local-operation-failed" }
+        return { ok: false, ...classifyChannelError(error) }
       }
     }
   )
@@ -408,6 +414,7 @@ registerDesktopIdentity({
 let drained = false
 let quitting = false
 app.on("before-quit", (event) => {
+  cancelGoogleMessagesSignIn("closed")
   if ((!localRuntime && !channelRuntime) || drained) return
   event.preventDefault()
   quitting = true
@@ -618,7 +625,12 @@ function installNavigationGuards(contents: WebContents): void {
   if (guardedWebContents.has(contents)) return
   guardedWebContents.add(contents)
 
-  contents.setWindowOpenHandler(({ url }) => handleWindowOpen(url))
+  contents.setWindowOpenHandler(({ url }) => {
+    if (googleMessagesSignInWebContents.has(contents)) {
+      return { action: "deny" as const }
+    }
+    return handleWindowOpen(url)
+  })
 
   contents.on("did-create-window", (window, details) => {
     if (
@@ -635,6 +647,8 @@ function installNavigationGuards(contents: WebContents): void {
       desktopAppURL.origin,
       {
         allowAuthNavigation: authNavigationWebContents.has(contents),
+        allowGoogleMessagesSignIn:
+          googleMessagesSignInWebContents.has(contents),
       }
     )
 
@@ -944,6 +958,37 @@ ipcMain.handle("desktop:browser-sign-in-cancel", (event) => {
   return { ok: true }
 })
 
+// Google Messages Account pairing: opens an isolated in-memory sign-in window
+// and returns only the filtered Google auth cookies so the renderer can start
+// emoji pairing through Ditto's hosted backend (no AGPL code in Desktop).
+ipcMain.handle("desktop:google-messages-sign-in", async (event) => {
+  if (quitting || !trustedSender(event)) return { ok: false, code: "failed" }
+  try {
+    const parent = BrowserWindow.fromWebContents(event.sender)
+    const result = await signInToGoogleMessages({
+      parent,
+      registerWebContents: (contents) => {
+        googleMessagesSignInWebContents.add(contents)
+      },
+    })
+    if (result.ok && parent && !parent.isDestroyed()) {
+      if (parent.isMinimized()) parent.restore()
+      parent.show()
+      app.focus({ steal: true })
+    }
+    return result
+  } catch (error) {
+    logDesktopError("Google Messages sign-in window failed", error)
+    return { ok: false, code: "failed" }
+  }
+})
+
+ipcMain.handle("desktop:google-messages-sign-in-cancel", (event) => {
+  if (!trustedSender(event)) return { ok: false }
+  cancelGoogleMessagesSignIn("closed")
+  return { ok: true }
+})
+
 // Sign in with Bittensor offers "Sign with btcli" only where btcli is
 // installed. A file lookup on PATH: nothing runs and no wallet is read.
 ipcMain.handle("desktop:bittensor-btcli", async (event) => {
@@ -970,6 +1015,14 @@ ipcMain.handle("desktop:smoke-persist-window-state", (event) => {
   return { ok: true }
 })
 
+// The renderer's update button. Builds without the updater (development,
+// staging, unsigned) answer null and the button stays hidden.
+let desktopUpdater: DesktopUpdaterHandle | undefined
+ipcMain.handle("desktop:update", (event, method: unknown) => {
+  if (!trustedSender(event)) return null
+  return desktopUpdater?.handle(method, event.sender) ?? null
+})
+
 app.whenReady().then(async () => {
   app.setAppUserModelId("ai.omniaura.ditto.desktop")
   app.setName("Ditto")
@@ -994,6 +1047,7 @@ app.whenReady().then(async () => {
     appOrigin: desktopAppURL.origin,
     logError: logDesktopError,
   })
+  desktopUpdater = updater
   createAppMenu(updater?.check)
   createMainWindow()
 

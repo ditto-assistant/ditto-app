@@ -9,12 +9,17 @@ import type {
   useConnectorMessages,
   UseConnectorMessagesResult,
 } from "@/hooks/useConnectorMessages"
-import { CONNECTOR_QUICK_REACTIONS } from "@/lib/connectorChat"
+import {
+  CONNECTOR_QUICK_REACTIONS,
+  forgetConnectorLocalAttachments,
+  rememberConnectorLocalAttachments,
+} from "@/lib/connectorChat"
 import {
   bridge,
   localSelection,
   markLocalConversationRead,
   resolveConversationAccountId,
+  touchLocalConversationActivity,
 } from "./local-chat-state"
 import {
   extractLocalMessageId,
@@ -49,9 +54,84 @@ const DISCORD_COMMON_REACTIONS: { emoji: string; title: string }[] = [
   { emoji: "👎", title: "thumbs down" },
 ]
 
-function dedupeAndSortMessages(rows: ConnectorMessage[]): ConnectorMessage[] {
+function isOptimisticRow(row: ConnectorMessage): boolean {
+  return row.id.startsWith("optimistic:") && !row.messageId
+}
+
+function matchesOptimisticMessage(
+  canonical: ConnectorMessage,
+  optimistic: ConnectorMessage
+): boolean {
+  if (!canonical.isFromSelf) return false
+  if (canonical.clientActionId && optimistic.clientActionId) {
+    return canonical.clientActionId === optimistic.clientActionId
+  }
+  const cTime = Date.parse(canonical.sentAt) || 0
+  const oTime = Date.parse(optimistic.sentAt) || 0
+  if (cTime && oTime && (cTime < oTime - 60_000 || cTime > oTime + 240_000)) {
+    return false
+  }
+  const canonicalText = canonical.text.trim()
+  const optimisticText = optimistic.text.trim()
+  if (
+    canonicalText !== optimisticText &&
+    !(
+      optimisticText.length > 0 &&
+      canonicalText.startsWith(`${optimisticText}\n\n`)
+    )
+  ) {
+    return false
+  }
+  if (
+    optimistic.attachments.length > 0 &&
+    canonical.attachments.length !== optimistic.attachments.length
+  )
+    return false
+  if (
+    optimistic.attachments.length > 0 &&
+    !optimistic.attachments.every((opt, i) => {
+      const cand = canonical.attachments[i]
+      return (
+        cand &&
+        cand.type === opt.type &&
+        (!opt.name || !cand.name || cand.name === opt.name)
+      )
+    })
+  ) {
+    return false
+  }
+  return true
+}
+
+export function dedupeAndSortMessages(
+  rows: ConnectorMessage[]
+): ConnectorMessage[] {
+  const canonicalRows = rows.filter((row) => !isOptimisticRow(row))
+  const canonicalByActionId = new Map<string, ConnectorMessage>()
+  for (const row of canonicalRows) {
+    if (row.clientActionId) {
+      canonicalByActionId.set(row.clientActionId, row)
+    }
+  }
   const byId = new Map<string, ConnectorMessage>()
+  const matchedCanonicalRows = new Set<ConnectorMessage>()
   for (const row of rows) {
+    if (isOptimisticRow(row)) {
+      if (row.clientActionId) {
+        const exactCanonical = canonicalByActionId.get(row.clientActionId)
+        if (exactCanonical) {
+          matchedCanonicalRows.add(exactCanonical)
+          continue
+        }
+      }
+      const matchedCanonical = canonicalRows.find(
+        (c) => !matchedCanonicalRows.has(c) && matchesOptimisticMessage(c, row)
+      )
+      if (matchedCanonical) {
+        matchedCanonicalRows.add(matchedCanonical)
+        continue
+      }
+    }
     byId.set(row.messageId || row.id, row)
   }
   return [...byId.values()].sort((a, b) => {
@@ -150,6 +230,7 @@ export function useLocalConnectorMessages(
             )
         if (!disposed) {
           const latestPage = rows.map(toConnector)
+          const pendingOptimistic = messages().filter(isOptimisticRow)
           if (preserveOlder && messages().length > pageSize) {
             const latestIds = new Set(
               latestPage.map((m) => m.messageId || m.id)
@@ -159,12 +240,21 @@ export function useLocalConnectorMessages(
               : Infinity
             const keptOlder = messages().filter(
               (m) =>
+                !isOptimisticRow(m) &&
                 !latestIds.has(m.messageId || m.id) &&
                 (Date.parse(m.sentAt) || 0) <= oldestInLatest
             )
-            setMessages(dedupeAndSortMessages([...keptOlder, ...latestPage]))
+            setMessages(
+              dedupeAndSortMessages([
+                ...keptOlder,
+                ...latestPage,
+                ...pendingOptimistic,
+              ])
+            )
           } else {
-            setMessages(latestPage)
+            setMessages(
+              dedupeAndSortMessages([...latestPage, ...pendingOptimistic])
+            )
             if (rows.length > 0) oldestRawId = rows[0].id
             setHasMore(isDiscord && rows.length >= pageSize)
           }
@@ -287,7 +377,19 @@ export function useLocalConnectorMessages(
                 attachments:
                   event.data!.attachments !== undefined
                     ? patch.attachments
-                    : msg.attachments,
+                    : event.data!.embeds !== undefined ||
+                        event.data!.stickers !== undefined
+                      ? [
+                          ...msg.attachments,
+                          ...patch.attachments.filter(
+                            (added) =>
+                              !msg.attachments.some(
+                                (existing) =>
+                                  existing.url && existing.url === added.url
+                              )
+                          ),
+                        ]
+                      : msg.attachments,
                 reactions:
                   event.data!.reactions !== undefined
                     ? patch.reactions
@@ -560,6 +662,32 @@ export function useLocalConnectorMessages(
         replyToMessageId: options?.replyToMessageId ?? "",
         mentions: [...(options?.mentions ?? [])],
       }
+      const optimisticId = `optimistic:${sent.actionId}`
+      const localPreviews =
+        sent.files.length > 0
+          ? rememberConnectorLocalAttachments(sent.actionId, sent.files)
+          : []
+      const optimisticRow: ConnectorMessage = {
+        id: optimisticId,
+        messageId: "",
+        clientActionId: sent.actionId,
+        senderId: accountId(),
+        senderName: "You",
+        senderAvatarUrl: "",
+        text: sent.text,
+        sentAt: new Date().toISOString(),
+        editedAt: "",
+        replyToMessageId: sent.replyToMessageId,
+        reactions: [],
+        isFromSelf: true,
+        attachments: localPreviews,
+      }
+      setMessages((current) =>
+        dedupeAndSortMessages([
+          ...current.filter((m) => m.id !== optimisticId),
+          optimisticRow,
+        ])
+      )
       void sendLocalMessage(bridge(), destination, text, {
         ...options,
         retryActionId: sent.actionId,
@@ -575,16 +703,40 @@ export function useLocalConnectorMessages(
                 "id" in receipt &&
                 typeof (receipt as LocalMessage).id === "string"
               ) {
-                const mapped = toConnector(receipt as LocalMessage)
+                const localMsg = receipt as LocalMessage
+                const mapped = toConnector(localMsg)
+                const canonical: ConnectorMessage = {
+                  ...mapped,
+                  clientActionId: mapped.clientActionId || sent.actionId,
+                }
                 setMessages((current) =>
-                  dedupeAndSortMessages([...current, mapped])
+                  dedupeAndSortMessages([
+                    ...current.filter((m) => m.id !== optimisticId),
+                    canonical,
+                  ])
+                )
+                touchLocalConversationActivity(
+                  destination.service,
+                  destination.conversation!.id,
+                  {
+                    accountId:
+                      accountId() || destination.conversation?.accountId,
+                    messageId: localMsg.id,
+                    timestamp: localMsg.timestamp || new Date().toISOString(),
+                    isSelf: true,
+                    isViewing: true,
+                  }
                 )
               }
             }
             await refresh(true)
           },
           (error) => {
+            forgetConnectorLocalAttachments(sent.actionId)
             if (!disposed) {
+              setMessages((current) =>
+                current.filter((m) => m.id !== optimisticId)
+              )
               opts?.onSendError?.(
                 sent.text,
                 id,

@@ -1,6 +1,6 @@
 name: Continuous Integration
 
-# Depot CI is the automatic validation path. Keep manual rollback available.
+# Heavy validation is paused. Use the fast GitHub Actions gate for PRs.
 on:
   workflow_dispatch:
 

@@ -150,6 +150,7 @@ class LocalChannels {
             "connection.ready",
             "connection.status",
             "directory.changed",
+            "message.created",
           ].includes(message.event)
         ) {
           let evtAccountId = "";
@@ -164,7 +165,19 @@ class LocalChannels {
           } catch {
             evtAccountId = "";
           }
-          this.invalidateConversations(service, evtAccountId);
+          // Auth transition events invalidate in-flight conversation lists for
+          // the affected account (or service if unscoped) so a prior account's
+          // response cannot leak. Directory/ready/message events only clear the
+          // short-lived cache so active accounts never abort mid-load and new
+          // DMs/guilds are never hidden behind a 15-second stale cache.
+          if (
+            message.event === "login.completed" ||
+            message.event === "connection.status"
+          ) {
+            this.invalidateConversations(service, evtAccountId);
+          } else {
+            this.clearConversationCache(service, evtAccountId);
+          }
         }
         // Message contents only travel to the inbox; diagnostics contain no content or credentials.
         if (
@@ -203,7 +216,10 @@ class LocalChannels {
     };
     this.imessageDatabase = path.join(os.homedir(), "Library", "Messages", "chat.db");
     this.cache = new Map();
+    this.cacheVersions = new Map();
+    this.serviceCacheVersions = new Map();
     this.conversationVersions = new Map();
+    this.serviceAuthVersions = new Map();
     this.telegramRestore = null;
     this.telegramRestoreSettled = false;
     this.telegramRestoreChild = null;
@@ -340,27 +356,49 @@ class LocalChannels {
     return this.sidecar(service).request("logout", params);
   }
 
-  invalidateConversations(service, accountId = "") {
+  clearConversationCache(service, accountId = "") {
     const safeAccountId = validateAccountId(accountId);
     if (safeAccountId) {
       const scoped = this.mux.cacheKey(service, safeAccountId);
       this.cache.delete(scoped);
       this.cache.delete(service);
-      this.conversationVersions.set(scoped, (this.conversationVersions.get(scoped) || 0) + 1);
-      this.conversationVersions.set(service, (this.conversationVersions.get(service) || 0) + 1);
+      this.cacheVersions.set(scoped, (this.cacheVersions.get(scoped) || 0) + 1);
+      this.cacheVersions.set(service, (this.cacheVersions.get(service) || 0) + 1);
       return;
     }
-    // Clear both legacy service key and every per-account cache key for this service.
     const prefix = `${service}:`;
     for (const key of [...this.cache.keys()]) {
       if (key === service || key.startsWith(prefix)) this.cache.delete(key);
     }
+    for (const key of [...this.cacheVersions.keys()]) {
+      if (key.startsWith(prefix)) {
+        this.cacheVersions.set(key, (this.cacheVersions.get(key) || 0) + 1);
+      }
+    }
+    this.cacheVersions.set(service, (this.cacheVersions.get(service) || 0) + 1);
+    this.serviceCacheVersions.set(service, (this.serviceCacheVersions.get(service) || 0) + 1);
+  }
+
+  invalidateConversations(service, accountId = "") {
+    const safeAccountId = validateAccountId(accountId);
+    this.clearConversationCache(service, safeAccountId);
+    if (safeAccountId) {
+      const scoped = this.mux.cacheKey(service, safeAccountId);
+      // Invalidate the disconnected account and any unscoped service flight,
+      // without aborting sibling connected accounts' scoped flights.
+      this.conversationVersions.set(scoped, (this.conversationVersions.get(scoped) || 0) + 1);
+      this.conversationVersions.set(service, (this.conversationVersions.get(service) || 0) + 1);
+      return;
+    }
+    // Service-wide disconnect/replacement invalidates every per-account flight.
+    const prefix = `${service}:`;
     for (const key of [...this.conversationVersions.keys()]) {
       if (key.startsWith(prefix)) {
         this.conversationVersions.set(key, (this.conversationVersions.get(key) || 0) + 1);
       }
     }
     this.conversationVersions.set(service, (this.conversationVersions.get(service) || 0) + 1);
+    this.serviceAuthVersions.set(service, (this.serviceAuthVersions.get(service) || 0) + 1);
   }
 
   async conversations(service, accountId = "") {
@@ -368,8 +406,10 @@ class LocalChannels {
     const key = safeAccountId ? this.mux.cacheKey(service, safeAccountId) : service;
     const cached = this.cache.get(key);
     if (cached && Date.now() - cached.at < 15000) return cached.value;
-    const serviceVersion = this.conversationVersions.get(service) || 0;
+    const serviceAuthVersion = this.serviceAuthVersions.get(service) || 0;
     const scopedVersion = this.conversationVersions.get(key) || 0;
+    const scopedCacheVersion = this.cacheVersions.get(key) || 0;
+    const serviceCacheVersion = this.serviceCacheVersions.get(service) || 0;
     let value;
     if (service === "imessage") {
       const rows = await sqliteRows(
@@ -393,13 +433,20 @@ class LocalChannels {
       const params = safeAccountId ? { accountId: safeAccountId } : undefined;
       value = await this.sidecar(service).request("conversations.list", params, 60000);
     }
-    // A response from before Disconnect/sign-in must not refill the next account's cache.
+    // A response from before Disconnect/replacement must not leak into the next account.
     if (
-      serviceVersion !== (this.conversationVersions.get(service) || 0) ||
+      serviceAuthVersion !== (this.serviceAuthVersions.get(service) || 0) ||
       scopedVersion !== (this.conversationVersions.get(key) || 0)
     )
       throw new Error("Chat connection changed. Refresh the conversation list.");
-    this.cache.set(key, { at: Date.now(), value });
+    // Only populate the short-lived cache if no directory/message event invalidated
+    // this key while the request was in flight; still return the fetched rows.
+    if (
+      scopedCacheVersion === (this.cacheVersions.get(key) || 0) &&
+      serviceCacheVersion === (this.serviceCacheVersions.get(service) || 0)
+    ) {
+      this.cache.set(key, { at: Date.now(), value });
+    }
     return value;
   }
 
@@ -453,8 +500,12 @@ class LocalChannels {
       service === "discord" && Array.isArray(options?.attachmentPaths)
         ? options.attachmentPaths
         : [];
+    const attachments =
+      service === "discord" && Array.isArray(options?.attachments)
+        ? options.attachments
+        : [];
     const safeAccountId = validateAccountId(options?.accountId);
-    const hasAttachments = attachmentPaths.length > 0;
+    const hasAttachments = attachmentPaths.length > 0 || attachments.length > 0;
     const text = typeof content === "string" ? content : "";
     if ((!text.trim() && !hasAttachments) || text.length > 8000)
       throw new Error("Enter a message under 8,000 characters.");
@@ -498,9 +549,14 @@ class LocalChannels {
       ...(safeAccountId ? { accountId: safeAccountId } : {}),
       ...(service === "discord" && options?.guildId ? { guildId: options.guildId } : {}),
       ...(service === "discord" && options?.replyToId ? { replyToId: options.replyToId } : {}),
-      ...(hasAttachments ? { attachmentPaths } : {}),
+      ...(attachmentPaths.length > 0 ? { attachmentPaths } : {}),
+      ...(attachments.length > 0 ? { attachments } : {}),
     };
-    return this.sidecar(service).request("message.send", params, 90000);
+    return this.sidecar(service).request(
+      "message.send",
+      params,
+      hasAttachments ? 180000 : 90000,
+    );
   }
 
   discordSidecar(service) {
@@ -696,6 +752,20 @@ class LocalChannels {
       "emojis.list",
       Object.keys(params).length > 0 ? params : undefined,
       15000,
+    );
+  }
+
+  async refreshAttachments(service, urls, accountId = "", channelId = "", messageId = "") {
+    const safeAccountId = validateAccountId(accountId);
+    return this.discordSidecar(service).request(
+      "attachments.refresh",
+      {
+        urls,
+        ...(safeAccountId ? { accountId: safeAccountId } : {}),
+        ...(channelId ? { channelId } : {}),
+        ...(messageId ? { messageId } : {}),
+      },
+      30000,
     );
   }
 

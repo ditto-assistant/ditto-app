@@ -1,8 +1,10 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"sort"
 	"strconv"
@@ -34,15 +36,25 @@ type wireEmbedField struct {
 }
 
 type wireEmbed struct {
-	Title        string           `json:"title,omitempty"`
-	Description  string           `json:"description,omitempty"`
-	URL          string           `json:"url,omitempty"`
-	AuthorName   string           `json:"authorName,omitempty"`
-	FooterText   string           `json:"footerText,omitempty"`
-	ImageURL     string           `json:"imageUrl,omitempty"`
-	ThumbnailURL string           `json:"thumbnailUrl,omitempty"`
-	Color        int              `json:"color,omitempty"`
-	Fields       []wireEmbedField `json:"fields,omitempty"`
+	Type              string           `json:"type,omitempty"`
+	Title             string           `json:"title,omitempty"`
+	Description       string           `json:"description,omitempty"`
+	URL               string           `json:"url,omitempty"`
+	AuthorName        string           `json:"authorName,omitempty"`
+	FooterText        string           `json:"footerText,omitempty"`
+	ImageURL          string           `json:"imageUrl,omitempty"`
+	ImageProxyURL     string           `json:"imageProxyUrl,omitempty"`
+	ThumbnailURL      string           `json:"thumbnailUrl,omitempty"`
+	ThumbnailProxyURL string           `json:"thumbnailProxyUrl,omitempty"`
+	VideoURL          string           `json:"videoUrl,omitempty"`
+	VideoProxyURL     string           `json:"videoProxyUrl,omitempty"`
+	Color             int              `json:"color,omitempty"`
+	Fields            []wireEmbedField `json:"fields,omitempty"`
+}
+
+type wireRefreshedAttachmentURL struct {
+	Original  string `json:"original"`
+	Refreshed string `json:"refreshed"`
 }
 
 type wireGuildEmoji struct {
@@ -851,6 +863,7 @@ func embedsFromMessage(embeds []*discordgo.MessageEmbed) []wireEmbed {
 			continue
 		}
 		w := wireEmbed{
+			Type:        string(embed.Type),
 			Title:       embed.Title,
 			Description: embed.Description,
 			URL:         embed.URL,
@@ -864,9 +877,15 @@ func embedsFromMessage(embeds []*discordgo.MessageEmbed) []wireEmbed {
 		}
 		if embed.Image != nil {
 			w.ImageURL = embed.Image.URL
+			w.ImageProxyURL = embed.Image.ProxyURL
 		}
 		if embed.Thumbnail != nil {
 			w.ThumbnailURL = embed.Thumbnail.URL
+			w.ThumbnailProxyURL = embed.Thumbnail.ProxyURL
+		}
+		if embed.Video != nil {
+			w.VideoURL = embed.Video.URL
+			w.VideoProxyURL = embed.Video.ProxyURL
 		}
 		if len(embed.Fields) > 0 {
 			fields := make([]wireEmbedField, 0, len(embed.Fields))
@@ -884,7 +903,7 @@ func embedsFromMessage(embeds []*discordgo.MessageEmbed) []wireEmbed {
 				w.Fields = fields
 			}
 		}
-		if w.Title != "" || w.Description != "" || w.URL != "" || w.AuthorName != "" || w.FooterText != "" || w.ImageURL != "" || w.ThumbnailURL != "" || len(w.Fields) > 0 {
+		if w.Title != "" || w.Description != "" || w.URL != "" || w.AuthorName != "" || w.FooterText != "" || w.ImageURL != "" || w.ImageProxyURL != "" || w.ThumbnailURL != "" || w.ThumbnailProxyURL != "" || w.VideoURL != "" || w.VideoProxyURL != "" || len(w.Fields) > 0 {
 			out = append(out, w)
 		}
 	}
@@ -892,6 +911,163 @@ func embedsFromMessage(embeds []*discordgo.MessageEmbed) []wireEmbed {
 		return nil
 	}
 	return out
+}
+
+const maxRefreshAttachmentURLs = 25
+
+func isDiscordAttachmentCDNURL(raw string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || parsed.Scheme != "https" || parsed.User != nil || parsed.Port() != "" {
+		return false
+	}
+	host := strings.ToLower(parsed.Hostname())
+	return host == "cdn.discordapp.com" || host == "media.discordapp.net"
+}
+
+func attachmentURLPathKey(raw string) string {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimRight(parsed.Path, "/")
+}
+
+// refreshAttachmentURLs re-signs expiring Discord CDN URLs using the exact
+// owning account's session. When Discord's refresh-urls endpoint fails or omits
+// a URL and channelId+messageId are supplied, falls back to reading that
+// message via the same account session and matching attachments by path.
+func (s *sidecar) refreshAttachmentURLs(accountID string, rawURLs []string, channelID, messageID string) (map[string]any, error) {
+	acct, err := s.resolveAccount(accountID)
+	if err != nil {
+		return nil, err
+	}
+	if len(rawURLs) == 0 || len(rawURLs) > maxRefreshAttachmentURLs {
+		return nil, fmt.Errorf("provide between 1 and %d attachment URLs to refresh", maxRefreshAttachmentURLs)
+	}
+	urls := make([]string, 0, len(rawURLs))
+	seen := make(map[string]bool, len(rawURLs))
+	for _, raw := range rawURLs {
+		trimmed := strings.TrimSpace(raw)
+		if !isDiscordAttachmentCDNURL(trimmed) {
+			return nil, errors.New("only Discord CDN attachment URLs can be refreshed")
+		}
+		if seen[trimmed] {
+			continue
+		}
+		seen[trimmed] = true
+		urls = append(urls, trimmed)
+	}
+
+	refreshedByOriginal := make(map[string]string, len(urls))
+	endpoint := discordgo.EndpointAPI + "attachments/refresh-urls"
+	reqBody := map[string]any{"attachment_urls": urls}
+	refreshCtx := withAttachmentRefreshIntent(s.ctx)
+	respBytes, refreshErr := acct.session.RequestWithBucketID(
+		http.MethodPost,
+		endpoint,
+		reqBody,
+		endpoint,
+		discordgo.WithContext(refreshCtx),
+	)
+	if refreshErr == nil && len(respBytes) > 0 {
+		var parsed struct {
+			RefreshedURLs []struct {
+				Original  string `json:"original"`
+				Refreshed string `json:"refreshed"`
+			} `json:"refreshed_urls"`
+		}
+		if err := json.Unmarshal(respBytes, &parsed); err != nil {
+			refreshErr = fmt.Errorf("decode Discord attachment refresh response: %w", err)
+		} else {
+			for _, item := range parsed.RefreshedURLs {
+				if item.Original != "" && isDiscordAttachmentCDNURL(item.Refreshed) {
+					refreshedByOriginal[item.Original] = item.Refreshed
+				}
+			}
+		}
+	}
+
+	missing := false
+	for _, u := range urls {
+		if refreshedByOriginal[u] == "" {
+			missing = true
+			break
+		}
+	}
+	var fallbackErr error
+	if missing && channelID != "" && messageID != "" {
+		msg, msgErr := acct.session.ChannelMessage(channelID, messageID)
+		if msgErr == nil && msg != nil {
+			byPath := make(map[string]string)
+			record := func(candidate string) {
+				if !isDiscordAttachmentCDNURL(candidate) {
+					return
+				}
+				if key := attachmentURLPathKey(candidate); key != "" && byPath[key] == "" {
+					byPath[key] = candidate
+				}
+			}
+			for _, att := range msg.Attachments {
+				if att != nil {
+					record(att.URL)
+					record(att.ProxyURL)
+				}
+			}
+			for _, embed := range msg.Embeds {
+				if embed == nil {
+					continue
+				}
+				if embed.Image != nil {
+					record(embed.Image.URL)
+					record(embed.Image.ProxyURL)
+				}
+				if embed.Thumbnail != nil {
+					record(embed.Thumbnail.URL)
+					record(embed.Thumbnail.ProxyURL)
+				}
+				if embed.Video != nil {
+					record(embed.Video.URL)
+					record(embed.Video.ProxyURL)
+				}
+			}
+			for _, u := range urls {
+				if refreshedByOriginal[u] != "" {
+					continue
+				}
+				if fresh := byPath[attachmentURLPathKey(u)]; fresh != "" {
+					refreshedByOriginal[u] = fresh
+				}
+			}
+		} else if msgErr != nil {
+			fallbackErr = fmt.Errorf("fetch message for Discord attachment refresh: %w", msgErr)
+		} else {
+			fallbackErr = errors.New("message not found for Discord attachment refresh")
+		}
+	}
+
+	out := make([]wireRefreshedAttachmentURL, 0, len(urls))
+	for _, u := range urls {
+		if fresh := refreshedByOriginal[u]; fresh != "" {
+			out = append(out, wireRefreshedAttachmentURL{Original: u, Refreshed: fresh})
+		}
+	}
+	if len(out) != len(urls) {
+		if refreshErr != nil && fallbackErr != nil {
+			return nil, fmt.Errorf("refresh Discord attachment URLs: %w (%v)", refreshErr, fallbackErr)
+		}
+		if fallbackErr != nil {
+			return nil, fallbackErr
+		}
+		if refreshErr != nil {
+			return nil, fmt.Errorf("refresh Discord attachment URLs: %w", refreshErr)
+		}
+		return nil, errors.New("could not refresh all Discord attachment URLs")
+	}
+	res := map[string]any{"refreshedUrls": out}
+	if acctID := acct.accountID(); acctID != "" {
+		res["accountId"] = acctID
+	}
+	return res, nil
 }
 
 func channelAvatarURL(channel *discordgo.Channel) string {

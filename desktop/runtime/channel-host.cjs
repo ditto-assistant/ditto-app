@@ -15,6 +15,13 @@ const {
 const MAX_ATTACHMENTS = 10
 const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024
 const MAX_TOTAL_UPLOAD_BYTES = 100 * 1024 * 1024
+const MAX_DOWNLOAD_ATTACHMENT_BYTES = 100 * 1024 * 1024
+const MAX_REFRESH_ATTACHMENT_URLS = 25
+const DISCORD_CDN_HOSTS = new Set([
+  "cdn.discordapp.com",
+  "media.discordapp.net",
+])
+const SAFE_MIME_PATTERN = /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i
 
 const services = new Set([
   "discord",
@@ -67,8 +74,115 @@ const safeAttachmentFilename = (name, index) => {
   const base = path
     .basename(String(name || "attachment"))
     .replace(/[^\w. -]/g, "_")
-  const cleaned = base.replace(/^[.\s]+/, "").slice(0, 120)
-  return cleaned || `attachment-${index + 1}`
+  const trimmed = base.replace(/^[.\s]+/, "")
+  if (!trimmed) return `attachment-${index + 1}`
+  if (trimmed.length <= 120) return trimmed
+  const ext = path.extname(trimmed)
+  if (ext && ext.length <= 20 && ext.length < trimmed.length) {
+    const stem = trimmed.slice(0, 120 - ext.length).replace(/[.\s]+$/, "")
+    return `${stem || `attachment-${index + 1}`}${ext}`
+  }
+  return trimmed.slice(0, 120)
+}
+const safeAttachmentContentType = (value) => {
+  if (typeof value !== "string") return ""
+  const base = value.split(";")[0].trim().toLowerCase()
+  return base.length <= 128 && SAFE_MIME_PATTERN.test(base) ? base : ""
+}
+const validateDiscordCdnUrl = (raw) => {
+  if (typeof raw !== "string" || !raw.trim() || raw.length > 4096)
+    throw new Error("Only Discord attachment URLs are supported.")
+  let parsed
+  try {
+    parsed = new URL(raw.trim())
+  } catch {
+    throw new Error("Only Discord attachment URLs are supported.")
+  }
+  if (
+    parsed.protocol !== "https:" ||
+    parsed.username ||
+    parsed.password ||
+    parsed.port ||
+    !DISCORD_CDN_HOSTS.has(parsed.hostname.toLowerCase())
+  ) {
+    throw new Error("Only Discord attachment URLs are supported.")
+  }
+  return parsed.toString()
+}
+async function downloadDiscordCdnUrl(rawUrl, maxBytes) {
+  const validUrl = validateDiscordCdnUrl(rawUrl)
+  const controller = new AbortController()
+  const headerTimer = setTimeout(() => {
+    controller.abort(new Error("Attachment download timed out."))
+  }, 60000)
+  let response
+  try {
+    response = await fetch(validUrl, {
+      redirect: "manual",
+      signal: controller.signal,
+    })
+  } finally {
+    clearTimeout(headerTimer)
+  }
+  if (response.status === 403 || response.status === 404) {
+    await response.body?.cancel().catch(() => {})
+    const err = new Error(
+      `Attachment expired or unavailable (HTTP ${response.status}).`
+    )
+    err.httpStatus = response.status
+    throw err
+  }
+  if (!response.ok || !response.body) {
+    await response.body?.cancel().catch(() => {})
+    const err = new Error(`Attachment host returned HTTP ${response.status}.`)
+    err.httpStatus = response.status
+    throw err
+  }
+  const declared = Number(response.headers.get("content-length") || 0)
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    await response.body.cancel().catch(() => {})
+    throw new Error("Attachment exceeds the 100 MB download safety limit.")
+  }
+  const chunks = []
+  let total = 0
+  let idleTimer = null
+  const resetIdleTimer = () => {
+    if (idleTimer) clearTimeout(idleTimer)
+    idleTimer = setTimeout(() => {
+      controller.abort(new Error("Attachment download stalled."))
+    }, 60000)
+  }
+  resetIdleTimer()
+  try {
+    for await (const chunk of response.body) {
+      resetIdleTimer()
+      const buf = Buffer.from(chunk)
+      total += buf.byteLength
+      if (total > maxBytes) {
+        await response.body.cancel().catch(() => {})
+        throw new Error("Attachment exceeds the 100 MB download safety limit.")
+      }
+      chunks.push(buf)
+    }
+  } finally {
+    if (idleTimer) clearTimeout(idleTimer)
+  }
+  const parsed = new URL(validUrl)
+  const rawBase = path.basename(parsed.pathname) || "attachment"
+  let urlBase = rawBase
+  try {
+    urlBase = decodeURIComponent(rawBase)
+  } catch {
+    // Keep literal basename when percent escapes are malformed.
+  }
+  return {
+    bytes: new Uint8Array(Buffer.concat(chunks, total)),
+    contentType: safeAttachmentContentType(
+      response.headers.get("content-type") || ""
+    ),
+    filename: safeAttachmentFilename(urlBase, 0),
+    url: validUrl,
+  }
 }
 const toUploadBuffer = (bytes) => {
   if (Buffer.isBuffer(bytes)) return bytes
@@ -244,7 +358,7 @@ class ChannelRuntime {
   }
   stageAttachments(attachments) {
     if (!Array.isArray(attachments) || attachments.length === 0)
-      return { dir: null, paths: [], hashes: [] }
+      return { dir: null, paths: [], items: [], hashes: [] }
     if (attachments.length > MAX_ATTACHMENTS)
       throw new Error(
         `Discord messages support at most ${MAX_ATTACHMENTS} attachments.`
@@ -252,6 +366,7 @@ class ChannelRuntime {
     const dir = fs.mkdtempSync(path.join(this.home, `.upload-${process.pid}-`))
     fs.chmodSync(dir, 0o700)
     const paths = []
+    const items = []
     const hashes = []
     let total = 0
     try {
@@ -259,23 +374,29 @@ class ChannelRuntime {
         const item = attachments[i]
         if (!item || typeof item !== "object")
           throw new Error("Attachment data is invalid.")
+        const name = safeAttachmentFilename(item.name, i)
         const buffer = toUploadBuffer(item.bytes)
         if (buffer.byteLength > MAX_ATTACHMENT_BYTES)
-          throw new Error("An attachment exceeds the 25 MB local safety limit.")
+          throw new Error(`"${name}" exceeds the 25 MB local safety limit.`)
         total += buffer.byteLength
         if (total > MAX_TOTAL_UPLOAD_BYTES)
           throw new Error("Attachments exceed the 100 MB local safety limit.")
-        const name = safeAttachmentFilename(item.name, i)
+        const contentType = safeAttachmentContentType(item.contentType)
         const subdir = path.join(dir, String(i))
         fs.mkdirSync(subdir, { mode: 0o700 })
         const target = path.join(subdir, name)
         fs.writeFileSync(target, buffer, { mode: 0o600 })
         paths.push(target)
+        items.push({
+          path: target,
+          filename: name,
+          ...(contentType ? { contentType } : {}),
+        })
         hashes.push(
           `${name}:${buffer.byteLength}:${createHash("sha256").update(buffer).digest("hex")}`
         )
       }
-      return { dir, paths, hashes }
+      return { dir, paths, items, hashes }
     } catch (error) {
       fs.rmSync(dir, { recursive: true, force: true })
       throw error
@@ -425,6 +546,7 @@ class ChannelRuntime {
                       guildId,
                       replyToId,
                       attachmentPaths: staged.paths,
+                      attachments: staged.items,
                     }
                   : undefined
               ),
@@ -622,6 +744,77 @@ class ChannelRuntime {
           throw new Error("Custom emojis are supported only for local Discord.")
         const accountId = await this.resolveReadAccount(service, args[1])
         return this.channels.listEmojis(service, optionalId(args[0]), accountId)
+      }
+      case "refresh-attachments": {
+        if (service !== "discord")
+          throw new Error(
+            "Attachment refresh is supported only for local Discord."
+          )
+        const rawUrls = Array.isArray(args[0]) ? args[0] : []
+        if (
+          rawUrls.length === 0 ||
+          rawUrls.length > MAX_REFRESH_ATTACHMENT_URLS
+        )
+          throw new Error(
+            `Choose between 1 and ${MAX_REFRESH_ATTACHMENT_URLS} attachments to refresh.`
+          )
+        const urls = rawUrls.map((u) => validateDiscordCdnUrl(u))
+        const accountId = await this.resolveReadAccount(service, args[1])
+        const channelId = optionalId(args[2])
+        const messageId = optionalId(args[3])
+        return this.channels.refreshAttachments(
+          service,
+          urls,
+          accountId,
+          channelId,
+          messageId
+        )
+      }
+      case "fetch-attachment": {
+        if (service !== "discord")
+          throw new Error(
+            "Attachment downloads are supported only for local Discord."
+          )
+        const targetUrl = validateDiscordCdnUrl(args[0])
+        const accountId = await this.resolveReadAccount(service, args[1])
+        const channelId = optionalId(args[2])
+        const messageId = optionalId(args[3])
+        try {
+          const downloaded = await downloadDiscordCdnUrl(
+            targetUrl,
+            MAX_DOWNLOAD_ATTACHMENT_BYTES
+          )
+          return { ...downloaded, refreshed: false }
+        } catch (error) {
+          if (
+            (error?.httpStatus === 403 || error?.httpStatus === 404) &&
+            typeof this.channels.refreshAttachments === "function"
+          ) {
+            let refreshed
+            try {
+              refreshed = await this.channels.refreshAttachments(
+                service,
+                [targetUrl],
+                accountId,
+                channelId,
+                messageId
+              )
+            } catch {
+              throw error
+            }
+            const freshUrl = refreshed?.refreshedUrls?.find(
+              (entry) => entry && entry.refreshed
+            )?.refreshed
+            if (freshUrl) {
+              const downloaded = await downloadDiscordCdnUrl(
+                freshUrl,
+                MAX_DOWNLOAD_ATTACHMENT_BYTES
+              )
+              return { ...downloaded, refreshed: true }
+            }
+          }
+          throw error
+        }
       }
       case "packet": {
         const accountId = await this.resolveReadAccount(service, args[1])

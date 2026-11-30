@@ -1,5 +1,6 @@
 import { createMemo, createSignal } from "solid-js"
 import type { ChatAgent } from "@/api/chatAgents"
+import { LEGACY_INSTRUCTION_KEEPER_ID } from "@/api/instructionExtensions"
 import type { Session } from "@/api/sessions"
 import {
   isMainThread,
@@ -201,6 +202,19 @@ export function fallbackMainAgent(
   }
 }
 
+/**
+ * An unarchived row of a kind the pane lists. The legacy Instruction keeper
+ * is not an agent to talk to: learning is Main Ditto's, in Instructions &
+ * style (DITTO-3245). Its row and history are kept, just not offered.
+ */
+export function isPaneAgent(agent: ChatAgent): boolean {
+  return (
+    AGENT_KINDS.has(agent.kind) &&
+    agent.status !== "archived" &&
+    agent.id !== LEGACY_INSTRUCTION_KEEPER_ID
+  )
+}
+
 /** The agent directory split into agents, coding clients and apps. */
 export function useAgentPaneDirectory() {
   const activeGraph = useActiveGraphState()
@@ -209,13 +223,7 @@ export function useAgentPaneDirectory() {
     () => true,
     () => ""
   )
-  const active = createMemo(() =>
-    directory
-      .agents()
-      .filter(
-        (agent) => AGENT_KINDS.has(agent.kind) && agent.status !== "archived"
-      )
-  )
+  const active = createMemo(() => directory.agents().filter(isPaneAgent))
   // Router endpoints (DITTO-2489) are dev work, listed under Code with Ditto
   // Code, never with the person's agents. The Ditto Code endpoint itself is
   // the launcher's Ditto Code cell, so it is not repeated among them.

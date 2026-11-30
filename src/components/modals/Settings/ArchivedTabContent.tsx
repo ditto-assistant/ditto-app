@@ -18,6 +18,7 @@ import {
 } from "solid-js"
 import { createStore, reconcile } from "solid-js"
 import { toast } from "@/lib/toast"
+import { isLegacyInstructionKeeperSession } from "@/api/instructionExtensions"
 import type { Session } from "@/api/sessions"
 import { SessionListSchema } from "@/api/sessions"
 import { Button } from "@/components/ui/button"
@@ -98,7 +99,16 @@ const ArchivedTabContent: Component = () => {
       ) {
         setArchivedSessions(reconcile([], "id"))
       } else if (items) {
-        setArchivedSessions(reconcile(items, "id"))
+        // The legacy Instruction keeper is not offered for unarchiving:
+        // learning is Main Ditto's now (DITTO-3245). Its history is kept.
+        setArchivedSessions(
+          reconcile(
+            items.filter(
+              (session) => !isLegacyInstructionKeeperSession(session)
+            ),
+            "id"
+          )
+        )
       }
     }
   )

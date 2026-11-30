@@ -163,6 +163,7 @@ import {
   refreshChannel,
   setDiscordAccountFilter,
   setLocalSelection,
+  touchLocalConversationActivity,
   upsertLocalConversation,
 } from "./local-chat-state"
 import { LocalChatRows, LocalChatSurface } from "./local-chats"
@@ -1088,6 +1089,179 @@ describe("Local Discord organized directory UI", () => {
     await waitFor(() => {
       expect(surface.getByText("Connected Discord accounts (1)")).toBeTruthy()
       expect(surface.queryByTestId("discord-bot-account-card")).toBeNull()
+    })
+  })
+
+  it("queues a trailing refreshChannel when triggered while another refresh is already in flight", async () => {
+    setTestFlags({ desktop_multi_account_chat: true })
+    let resolveFirst!: (rows: LocalConversation[]) => void
+    let callCount = 0
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      multiAccountSupported: true,
+      multiAccountEnabled: true,
+      accounts: [
+        {
+          accountId: "acct-alpha",
+          connected: true,
+          user: { id: "acct-alpha", displayName: "Alpha", handle: "alpha_dev" },
+        },
+        {
+          accountId: "acct-beta",
+          connected: true,
+          user: { id: "acct-beta", displayName: "Beta", handle: "beta_ops" },
+        },
+      ],
+    })
+    channelConversations.mockImplementation(
+      async (_service: string, acctId?: string) => {
+        if (acctId === "acct-beta") {
+          callCount += 1
+          if (callCount === 1) {
+            return new Promise<LocalConversation[]>((resolve) => {
+              resolveFirst = resolve
+            })
+          }
+          return [
+            {
+              id: "dm-beta-loaded",
+              accountId: "acct-beta",
+              title: "Beta Loaded",
+              kind: "direct",
+            },
+          ]
+        }
+        return [
+          {
+            id: "dm-alpha",
+            accountId: "acct-alpha",
+            title: "Alpha DM",
+            kind: "direct",
+          },
+        ]
+      }
+    )
+
+    const first = refreshChannel("discord")
+    await waitFor(() => {
+      expect(callCount).toBe(1)
+    })
+    // Trigger a second refresh while the first is still in flight (e.g. directory.changed).
+    void refreshChannel("discord")
+    // First flight resolves empty for beta; trailing refresh must run automatically and load Beta Loaded.
+    resolveFirst([])
+    await first
+
+    await waitFor(() => {
+      expect(
+        channels().discord?.rows.some((r) => r.id === "dm-beta-loaded")
+      ).toBe(true)
+    })
+  })
+
+  it("updates sidebar activity immediately via touchLocalConversationActivity including provisional new DMs", async () => {
+    await refreshChannel("discord")
+    const { getByText } = render(() => <LocalChatRows provider="discord" />)
+
+    await waitFor(() => {
+      expect(getByText("Maya Chen")).toBeTruthy()
+    })
+
+    // Provisional new DM appears immediately without waiting for refreshChannel.
+    const found = touchLocalConversationActivity("discord", "dm-new-1", {
+      messageId: "999999999999999999",
+      timestamp: "2026-11-29T22:55:00Z",
+      isSelf: false,
+      isViewing: false,
+      provisionalDM: { title: "Omar Zanji", handle: "omarzanji" },
+    })
+    expect(found).toBe(false)
+    await waitFor(() => {
+      expect(getByText("Omar Zanji")).toBeTruthy()
+    })
+
+    // Subsequent activity on existing DM updates its snowflake and moves it to the top.
+    const updated = touchLocalConversationActivity("discord", "1000000001", {
+      messageId: "9999999999999999999",
+      timestamp: "2026-11-29T22:56:00Z",
+      isSelf: true,
+      isViewing: true,
+    })
+    expect(updated).toBe(true)
+    await waitFor(() => {
+      const maya = channels().discord?.rows.find((r) => r.id === "1000000001")
+      expect(maya?.lastMessageId).toBe("9999999999999999999")
+      expect(maya?.hasUnread).toBe(false)
+    })
+  })
+
+  it("preserves optimistic read state for non-active conversations when an in-flight directory fetch resolves", async () => {
+    await refreshChannel("discord")
+    let resolveStale: ((rows: LocalConversation[]) => void) | undefined
+    channelConversations.mockImplementationOnce(
+      () =>
+        new Promise<LocalConversation[]>((resolve) => {
+          resolveStale = resolve
+        })
+    )
+
+    const inFlight = refreshChannel("discord")
+    await waitFor(() => {
+      expect(resolveStale).toBeDefined()
+    })
+    // User reads Maya Chen then switches away to another conversation while the fetch is in flight.
+    markLocalConversationRead("discord", "1000000001", "900")
+    setLocalSelection({
+      service: "discord",
+      conversation: mockConversations[1],
+    })
+
+    resolveStale!(mockConversations)
+    await inFlight
+
+    await waitFor(() => {
+      const maya = channels().discord?.rows.find((r) => r.id === "1000000001")
+      expect(maya?.hasUnread).toBe(false)
+      expect(maya?.mentionCount).toBe(0)
+    })
+  })
+
+  it("counts a disconnected cloud Discord bot with existing threads consistently in the Accounts button", async () => {
+    setTestFlags({ desktop_multi_account_chat: true })
+    setMockCloudConnections([{ provider: "discord", status: "disconnected" }])
+    setMockSidebarProviders([{ provider: "discord", total: 2 }])
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      multiAccountSupported: true,
+      multiAccountEnabled: true,
+      accounts: [
+        {
+          accountId: "acct-alpha",
+          connected: true,
+          user: { id: "acct-alpha", displayName: "Alpha", handle: "alpha_dev" },
+        },
+      ],
+    })
+    await refreshChannel("discord")
+    setLocalSelection({
+      service: "discord",
+      conversation: {
+        id: "1000000001",
+        accountId: "acct-alpha",
+        title: "Maya Chen",
+        kind: "direct",
+      },
+    })
+
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+
+    await waitFor(() => {
+      expect(surface.getByRole("button", { name: "Accounts (2)" })).toBeTruthy()
     })
   })
 })

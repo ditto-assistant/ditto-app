@@ -24,6 +24,7 @@ import {
   type BrowserSessionScope,
   type BrowserTab,
   browserViewURL,
+  closedTabSwitchTabs,
   createBrowserSession,
   isDesktopBrowserSession,
   listBrowserTabs,
@@ -56,6 +57,10 @@ const WINDOW_SHADOW =
 export default function BrowserSurface() {
   const [liveViewFrame, setLiveViewFrame] = createSignal<HTMLIFrameElement>()
   let refreshingTabs = false
+  // A plain flag, not only the signal: a signal write is not visible to a
+  // read until the next flush, so a second click in the same tick (seen on
+  // prod as two activate requests in one millisecond) got past the guard.
+  let tabSwitchInFlight = false
   let disposed = false
   let sessionRequestSeq = 0
   let expiredReconnects = 0
@@ -217,7 +222,8 @@ export default function BrowserSurface() {
     (streamState() === "idle" || streamState() === "connecting")
 
   const switchToTab = async (tabID: string) => {
-    if (!tabID || switchingTab()) return
+    if (!tabID || tabSwitchInFlight) return
+    tabSwitchInFlight = true
     const seq = sessionRequestSeq
     setSwitchingTab(true)
     try {
@@ -241,9 +247,21 @@ export default function BrowserSurface() {
       setDisconnected(false)
       setConnectionError(false)
       setStreamState((prev) => (prev === "disconnected" ? "idle" : prev))
-    } catch {
-      if (!disposed && seq === sessionRequestSeq) setConnectionError(true)
+    } catch (error) {
+      if (disposed || seq !== sessionRequestSeq) return
+      const current = closedTabSwitchTabs(error)
+      if (current) {
+        // The tab closed after the last poll (an OAuth popup, say). The live
+        // view is fine: redraw the tab strip from the list the backend sent.
+        setTabs(current)
+        setKnownTabIDs(new Set(current.map((tab) => tab.id)))
+        const active = current.find((tab) => tab.active) ?? current[0]
+        setSelectedTabID(active?.id ?? "")
+        return
+      }
+      setConnectionError(true)
     } finally {
+      tabSwitchInFlight = false
       setSwitchingTab(false)
     }
   }
@@ -565,7 +583,16 @@ export default function BrowserSurface() {
   const activeEgress = () =>
     viewSession() ? viewSession()?.egress : requestedBrowserSession?.()?.egress
 
+  // A desktop session streams the whole Chrome window, which already carries
+  // its own tab strip, so a second strip of ours would only duplicate it. A
+  // Browserbase session streams just the page, so there ours is the only one.
+  const showTabStrip = () => !minimized() && !isDesktop() && tabs().length > 1
+
   const desktopHeaderLabel = () => {
+    // With several desktop tabs Chrome's own strip names the page, and a tab
+    // the user clicks there never reaches our selection, so any title we
+    // showed (open or minimized) could name the wrong one.
+    if (isDesktop() && tabs().length > 1) return ""
     const tab = tabs().find((candidate) => candidate.id === selectedTabID())
     const page = viewSession()?.page
     return tab?.title || tab?.url || page?.title || page?.url || ""
@@ -681,7 +708,7 @@ export default function BrowserSurface() {
         onPointerDown={startDrag}
       >
         <Show
-          when={!minimized() && tabs().length > 1}
+          when={showTabStrip()}
           fallback={
             <div class="flex min-w-0 flex-1 items-center gap-2">
               <Show
@@ -918,7 +945,7 @@ export default function BrowserSurface() {
             style={{ display: minimized() ? "none" : undefined }}
             role="tabpanel"
             aria-labelledby={
-              tabs().length > 1 && selectedTabID()
+              showTabStrip() && selectedTabID()
                 ? `browser-tab-${selectedTabID()}`
                 : undefined
             }

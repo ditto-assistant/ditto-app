@@ -90,6 +90,7 @@ function fixture() {
         body: `<!-- ditto-review-verdict:v1:APPROVE:${head} -->`,
       },
     ],
+    previewProvider: "github",
     checks: [...REQUIRED_CHECKS].map(([name, id], i) => ({
       id: i + 1,
       name,
@@ -347,6 +348,17 @@ test("the latest rerun and latest trusted verdict win", () => {
   assert.equal(assess(s).action, "wait")
 })
 
+test("the trusted preview owner determines which exact-head checks qualify", () => {
+  const s = fixture()
+  assert.equal(assess(s).action, "merge")
+  const deploy = s.checks.find((c) => c.name === "Deploy Preview")
+  deploy.app.id = 219785
+  assert.equal(assess(s).action, "wait")
+  deploy.app.id = 15368
+  s.previewProvider = "paused"
+  assert.equal(assess(s).action, "wait")
+})
+
 test("a skipped preview build requires a successfully published current-head preview", () => {
   const s = fixture()
   s.checks.find((c) => c.name.endsWith("build_and_preview")).conclusion =
@@ -462,7 +474,7 @@ test("a review is requested once, and the wait resumes through real gates", asyn
 test("GitHub rejection is never reported as a merge", async () => {
   await assert.rejects(
     act(123, head, {
-      load: fixture,
+      load: () => fixture(),
       attempts: 1,
       send: (endpoint) =>
         endpoint.endsWith("/merge") ? { merged: false } : fixture().pr,
@@ -513,6 +525,15 @@ test("complete REST inventories and all GraphQL thread pages are inspected", () 
         content: Buffer.from(s.headPackage).toString("base64"),
       }
     if (endpoint.includes("/contents/")) {
+      if (endpoint.includes(".github/preview-deployer.json")) {
+        assert.ok(endpoint.endsWith(main))
+        return {
+          encoding: "base64",
+          content: Buffer.from(JSON.stringify({ provider: "github" })).toString(
+            "base64"
+          ),
+        }
+      }
       if (endpoint.includes("package.json") && endpoint.endsWith(head))
         return { encoding: "none", sha: head }
       const value = endpoint.includes("solid-translate.config.json")

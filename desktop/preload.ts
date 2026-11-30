@@ -50,7 +50,11 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
       options?: {
         guildId?: string
         replyToId?: string
-        attachments?: { name: string; bytes: Uint8Array }[]
+        attachments?: {
+          name: string
+          bytes: Uint8Array
+          contentType?: string
+        }[]
       }
     ) =>
       channelCall(
@@ -150,6 +154,36 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
       ),
     channelEmojis: (service: string, guildId?: string, accountId?: string) =>
       channelCall("emojis", service, guildId, accountId),
+    channelRefreshAttachments: (
+      service: string,
+      urls: string[],
+      accountId?: string,
+      channelId?: string,
+      messageId?: string
+    ) =>
+      channelCall(
+        "refresh-attachments",
+        service,
+        urls,
+        accountId,
+        channelId,
+        messageId
+      ),
+    channelFetchAttachment: (
+      service: string,
+      url: string,
+      accountId?: string,
+      channelId?: string,
+      messageId?: string
+    ) =>
+      channelCall(
+        "fetch-attachment",
+        service,
+        url,
+        accountId,
+        channelId,
+        messageId
+      ),
     createPacket: (service: string, id: string, accountId?: string) =>
       channelCall("packet", service, id, accountId),
     chatSyncStatus: (uid: string) => syncCall("status", uid),
@@ -185,6 +219,11 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
   computerLive: computerLivePreload,
   edgeNode: edgeNodePreload,
   egressTunnel: egressTunnelPreload,
+  googleMessages: {
+    signIn: () => ipcRenderer.invoke("desktop:google-messages-sign-in"),
+    cancelSignIn: () =>
+      ipcRenderer.invoke("desktop:google-messages-sign-in-cancel"),
+  },
   auth: {
     dittoSignIn: (options: { pairingCode: string }) =>
       ipcRenderer.invoke("desktop:ditto-sign-in", {
@@ -251,6 +290,21 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
     schedule: (uid: string, reviewID: string) =>
       ipcRenderer.invoke("desktop:legacy-import", "schedule", uid, reviewID),
     restart: () => ipcRenderer.invoke("desktop:legacy-import", "restart"),
+  },
+  // Software update state for the sidebar button. `state()` also subscribes
+  // this page to `onState`; until a page subscribes, Ditto uses its native
+  // dialogs. Channel names repeat update.ts: preload must not import main code.
+  updates: {
+    state: () => ipcRenderer.invoke("desktop:update", "state"),
+    check: () => ipcRenderer.invoke("desktop:update", "check"),
+    download: () => ipcRenderer.invoke("desktop:update", "download"),
+    install: () => ipcRenderer.invoke("desktop:update", "install"),
+    onState(callback: (state: unknown) => void) {
+      const listener = (_event: IpcRendererEvent, value: unknown) =>
+        callback(value)
+      ipcRenderer.on("desktop:update-state", listener)
+      return () => ipcRenderer.removeListener("desktop:update-state", listener)
+    },
   },
   openExternal(url: string): Promise<ExternalOpenResult> {
     return ipcRenderer.invoke("desktop:open-external", url)

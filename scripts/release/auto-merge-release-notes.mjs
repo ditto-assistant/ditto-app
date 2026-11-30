@@ -16,13 +16,14 @@ export const REVIEW_BOT = 288481362
 // (verified live on ditto-app#4415: { __typename: "Bot", login: "ditto-code" }).
 export const REVIEW_BOT_GRAPHQL_LOGIN = "ditto-code"
 export const MAX_REVIEW_REQUESTS_PER_HEAD = 2
+const PREVIEW_BUILD_CHECK = "Firebase Preview / build_and_preview"
 export const REQUIRED_CHECKS = new Map([
   ["validate", 15368],
-  ["Depot Preview Deployment / route", 219785],
-  ["Depot Preview Deployment / changes", 219785],
-  ["Depot Preview Deployment / build_and_preview", 219785],
-  ["Deploy Preview", 219785],
   ["Ditto Review", 3889634],
+  ["Firebase Preview / route", 15368],
+  ["Firebase Preview / changes", 15368],
+  [PREVIEW_BUILD_CHECK, 15368],
+  ["Deploy Preview", 15368],
 ])
 const SEMVER = /^\d+\.\d+\.\d+$/
 const SHA = /^[a-f0-9]{40}$/
@@ -382,11 +383,19 @@ export function assess(snapshot) {
     }
   }
 
+  const provider = snapshot.previewProvider
+  if (provider === "paused")
+    return { action: "wait", reason: "frontend previews are paused" }
+  if (provider !== "github")
+    return {
+      action: "wait",
+      terminal: true,
+      reason: "invalid frontend preview owner",
+    }
   for (const [name, app] of REQUIRED_CHECKS) {
     const check = latest.get(`${app}:${name}`)
     const skippedBuild =
-      name === "Depot Preview Deployment / build_and_preview" &&
-      check?.conclusion === "skipped"
+      name === PREVIEW_BUILD_CHECK && check?.conclusion === "skipped"
     if (!check || check.status !== "completed")
       return { action: "wait", reason: `waiting for successful ${name}` }
     if (check.conclusion !== "success" && !skippedBuild)
@@ -715,6 +724,9 @@ export function loadSnapshot(number, request = api, { gates = true } = {}) {
     }
   }
   if (recoveryScopeProblem(snapshot) || !gates) return snapshot
+  snapshot.previewProvider = JSON.parse(
+    content(main, ".github/preview-deployer.json", request)
+  ).provider
   snapshot.reviews = list(
     `repos/${REPOSITORY}/pulls/${number}/reviews?per_page=100`
   )

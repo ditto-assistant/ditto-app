@@ -82,6 +82,9 @@ const DesktopLocalShell = lazy(() => import("@/desktop/DesktopLocalShell"))
 const DesktopMusicController = lazy(
   () => import("@/desktop/DesktopMusicController")
 )
+const DesktopObsidianController = lazy(
+  () => import("@/desktop/DesktopObsidianController")
+)
 const DesktopEgressController = lazy(
   () => import("@/desktop/DesktopEgressController")
 )
@@ -777,6 +780,16 @@ const FullApp = () => {
                               >
                                 <Loading fallback={null}>
                                   <DesktopMusicController />
+                                </Loading>
+                              </Show>
+                              <Show
+                                when={
+                                  window.dittoDesktop?.capabilities
+                                    ?.obsidianRelayLink
+                                }
+                              >
+                                <Loading fallback={null}>
+                                  <DesktopObsidianController />
                                 </Loading>
                               </Show>
                               <Show when={window.dittoDesktop?.computerLive}>

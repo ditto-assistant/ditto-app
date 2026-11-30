@@ -1,0 +1,243 @@
+/* Ditto Desktop's update button, beside Settings in the sidebar footer.
+   Shaped after T3 Code's sidebar update pill. */
+.desktop-update {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--app-studio-hover, var(--app-raised));
+  color: var(--app-ink);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  white-space: nowrap;
+  cursor: pointer;
+  outline: none;
+  animation: desktop-update-in 180ms ease-out;
+  transition:
+    background-color 120ms ease,
+    width 180ms ease;
+}
+
+.desktop-update:hover:not([aria-disabled="true"]) {
+  background: color-mix(in srgb, var(--app-ink) 12%, transparent);
+}
+
+.desktop-update:focus-visible {
+  box-shadow: 0 0 0 2px var(--app-action, #4c8dff);
+}
+
+.desktop-update[aria-disabled="true"] {
+  cursor: default;
+}
+
+/* An update to take: the one state that uses the accent. */
+.desktop-update.is-available,
+.desktop-update.is-ready {
+  background: color-mix(in srgb, var(--app-action, #4c8dff) 16%, transparent);
+  color: var(--app-action, #4c8dff);
+}
+
+.desktop-update.is-available:hover,
+.desktop-update.is-ready:hover {
+  background: color-mix(in srgb, var(--app-action, #4c8dff) 24%, transparent);
+}
+
+.desktop-update.is-checking,
+.desktop-update.is-current {
+  background: transparent;
+  color: var(--app-muted);
+}
+
+.desktop-update.is-warning {
+  color: var(--app-warning, #c27a00);
+}
+
+/* A manual check's answer: the button widens into a small capsule. */
+.desktop-update.has-label {
+  width: auto;
+  padding: 0 10px 0 8px;
+}
+
+.desktop-update__label {
+  color: var(--app-muted);
+}
+
+.desktop-update__glyph,
+.desktop-update__ring-wrap {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+}
+
+.desktop-update__ring-wrap {
+  width: 32px;
+  height: 32px;
+}
+
+.desktop-update__dot {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+  box-shadow: 0 0 0 2px var(--app-surface, #fff);
+}
+
+.desktop-update__badge {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: grid;
+  place-items: center;
+  width: 11px;
+  height: 11px;
+  border-radius: 999px;
+  background: currentColor;
+  box-shadow: 0 0 0 2px var(--app-surface, #fff);
+}
+
+.desktop-update__badge > svg {
+  color: var(--app-surface, #fff);
+}
+
+.desktop-update__ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+  pointer-events: none;
+}
+
+.desktop-update__ring circle {
+  fill: none;
+  stroke-width: 1.75;
+}
+
+.desktop-update__ring-track {
+  stroke: color-mix(in srgb, currentColor 22%, transparent);
+}
+
+.desktop-update__ring-fill {
+  stroke: currentColor;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 300ms ease-out;
+}
+
+/* No progress number yet: a short arc that circles. */
+.desktop-update__ring[data-indeterminate] {
+  animation: desktop-update-spin 1s linear infinite;
+}
+
+.desktop-update__spin {
+  animation: desktop-update-spin 900ms linear infinite;
+}
+
+.desktop-update__confirm {
+  width: 248px;
+  padding: 12px;
+}
+
+.desktop-update__confirm-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.desktop-update__confirm-body {
+  margin: 2px 0 10px;
+  color: var(--app-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.desktop-update__confirm-error {
+  margin: -4px 0 10px;
+  color: var(--app-danger, #d14343);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.desktop-update__confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.desktop-update__confirm-actions > button {
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.desktop-update__later {
+  background: transparent;
+  color: var(--app-muted);
+}
+
+.desktop-update__later:hover {
+  background: var(--app-studio-hover, var(--app-raised));
+  color: var(--app-ink);
+}
+
+.desktop-update__restart {
+  background: var(--app-action, #4c8dff);
+  color: var(--app-action-ink, #fff);
+}
+
+.desktop-update__restart:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+@keyframes desktop-update-in {
+  from {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+}
+
+@keyframes desktop-update-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* The ring keeps its -90deg start while spinning. */
+.desktop-update__ring[data-indeterminate] {
+  animation-name: desktop-update-ring-spin;
+}
+
+@keyframes desktop-update-ring-spin {
+  from {
+    transform: rotate(-90deg);
+  }
+  to {
+    transform: rotate(270deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .desktop-update,
+  .desktop-update__spin,
+  .desktop-update__ring[data-indeterminate] {
+    animation: none;
+  }
+  .desktop-update__ring-fill {
+    transition: none;
+  }
+}

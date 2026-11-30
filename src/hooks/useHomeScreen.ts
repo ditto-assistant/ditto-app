@@ -108,18 +108,26 @@ const isUserActivelyTyping = (): boolean => {
   }
   if (softKeyboardOpen()) return true
   if (!(active instanceof HTMLElement)) return false
+  // Focus alone is not typing: the composer keeps focus after a send, so
+  // treating focus as typing minimized every agent-opened computer on the
+  // turn the user was waiting for it (DITTO-3079). Only a draft in progress
+  // counts.
+  if (active.matches("textarea")) {
+    return (active as HTMLTextAreaElement).value.trim().length > 0
+  }
   const editableHost = active.closest("[contenteditable]")
   if (
-    active.matches("textarea") ||
     active.isContentEditable ||
     (editableHost !== null &&
       editableHost.getAttribute("contenteditable") !== "false")
   ) {
-    return true
+    const host = (editableHost as HTMLElement | null) ?? active
+    return (host.textContent ?? "").trim().length > 0
   }
   if (active.tagName === "INPUT") {
-    const type = ((active as HTMLInputElement).type || "text").toLowerCase()
-    return !NON_TEXT_INPUT_TYPES.has(type)
+    const input = active as HTMLInputElement
+    const type = (input.type || "text").toLowerCase()
+    return !NON_TEXT_INPUT_TYPES.has(type) && input.value.trim().length > 0
   }
   return false
 }
