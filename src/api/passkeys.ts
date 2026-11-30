@@ -298,7 +298,7 @@ export function formatPasskeyError(
     return {
       message: t(
         msg(
-          "Sign out and sign back in to confirm your identity before adding a passkey."
+          "Sign out and sign back in to confirm your identity before changing your passkeys."
         )
       ),
       isUnexpected: false,

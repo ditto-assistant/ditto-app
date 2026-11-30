@@ -463,8 +463,8 @@ export default function SecurityKeysTabContent() {
                 }
               >
                 <T>
-                  Passkeys can be added and used to approve purchases on
-                  heyditto.ai in a browser or in Ditto Desktop.
+                  Passkeys can be added, removed, and used to approve purchases
+                  on heyditto.ai in a browser or in Ditto Desktop.
                 </T>
               </Show>
             </p>
@@ -582,9 +582,18 @@ export default function SecurityKeysTabContent() {
                                 )
                               : undefined
                           }
-                          aria-label={t(msg("Remove {{name}}"), {
-                            name: pk.name,
-                          })}
+                          aria-label={
+                            nativeMobile
+                              ? t(
+                                  msg(
+                                    "Remove {{name}} (available on heyditto.ai or Ditto Desktop)"
+                                  ),
+                                  { name: pk.name }
+                                )
+                              : t(msg("Remove {{name}}"), {
+                                  name: pk.name,
+                                })
+                          }
                           class="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive disabled:opacity-40"
                         >
                           <Trash2 size={14} />

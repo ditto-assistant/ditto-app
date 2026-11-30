@@ -48,6 +48,7 @@ const ToolApprovalSchema = z.object({
   createdAt: z.string().optional().default(""),
   expiresAt: z.string().optional().default(""),
   executedAt: z.string().optional(),
+  requiresPasskey: z.boolean().optional().default(false),
 })
 
 export type ToolApproval = z.infer<typeof ToolApprovalSchema>
@@ -93,11 +94,19 @@ export async function listDecidableToolApprovals(): Promise<ToolApproval[]> {
  * side effect twice: the second call answers 409 rather than deleting anything
  * a second time.
  */
-export async function approveToolApproval(id: string): Promise<ToolApproval> {
+export async function approveToolApproval(
+  id: string,
+  options?: { passkeyProof?: string }
+): Promise<ToolApproval> {
   return fetchDittoAPIOrThrow(
     () => `/api/v5/tool-approvals/${encodeURIComponent(id)}/approve`,
     ToolApprovalSchema,
-    { method: "POST" }
+    {
+      method: "POST",
+      ...(options?.passkeyProof
+        ? { body: { passkeyProof: options.passkeyProof } }
+        : {}),
+    }
   )
 }
 
