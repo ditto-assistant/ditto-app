@@ -59841,6 +59841,18 @@
     "Where passkeys are available for your account, you can review and manage them in the new Security Keys area in Settings. Some sensitive changes ask you to verify with a passkey before continuing.": {
       "hash": "a423c5ba4f3da3fe",
       "source": "Where passkeys are available for your account, you can review and manage them in the new Security Keys area in Settings. Some sensitive changes ask you to verify with a passkey before continuing."
+    },
+    "Live Mode feedback includes device and app details": {
+      "hash": "54aab0993ac2bf13",
+      "source": "Live Mode feedback includes device and app details"
+    },
+    "More context in Live Mode feedback": {
+      "hash": "b99ce5fecc6242a5",
+      "source": "More context in Live Mode feedback"
+    },
+    "When you share feedback from Live Mode, it now includes your device, app version, and platform so the team has more context to investigate an issue.": {
+      "hash": "92f9d06a76ced55d",
+      "source": "When you share feedback from Live Mode, it now includes your device, app version, and platform so the team has more context to investigate an issue."
     }
   }
 }
