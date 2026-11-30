@@ -9,7 +9,6 @@ type PR = {
   body: string | null
   closed_at: string | null
   head: { sha: string; repo: { full_name: string } | null }
-  labels: { name: string }[]
 }
 type Event = {
   action?: string
@@ -24,13 +23,6 @@ const repository = "ditto-assistant/ditto-app"
 const root = `repos/${repository}`
 const depotMarker = "<!-- depot-preview-cleanup-v2 -->"
 const githubMarker = "<!-- github-preview-cleanup-v1 -->"
-
-function cleanupProvider() {
-  const provider = process.env.PREVIEW_CLEANUP_PROVIDER ?? "depot"
-  if (provider !== "depot" && provider !== "github")
-    throw new Error("Invalid cleanup runner provider")
-  return provider
-}
 
 async function pages<T>(api: API, route: string): Promise<T[]> {
   const all: T[] = []
@@ -121,20 +113,8 @@ export async function eligibleCleanupPR(
   const { provider } = JSON.parse(
     await content(api, ".github/preview-deployer.json")
   ) as { provider: string }
-  if (!["github", "depot", "paused"].includes(provider))
-    throw new Error("Invalid preview owner")
-  let owner = provider
-  if (
-    provider === "depot" &&
-    String(number) === process.env.APP_PREVIEW_CANARY_PR
-  )
-    owner = "github"
-  else if (
-    provider === "github" &&
-    pr.labels.some(({ name }) => name === "depot-preview")
-  )
-    owner = "depot"
-  if (owner !== cleanupProvider()) return null
+  if (provider === "paused") return null
+  if (provider !== "github") throw new Error("Invalid preview owner")
   if (reconcile) return pr
   const comments = await pages<{
     body: string
@@ -178,9 +158,8 @@ export async function cleanupPreview(
   }
   if (failures.length)
     throw new Error(`Preview cleanup failed: ${failures.join(", ")}`)
-  const marker = cleanupProvider() === "github" ? githubMarker : depotMarker
   await api(`${root}/issues/${number}/comments`, {
-    body: `${marker}\n${pr.head.sha} ${pr.closed_at}\n\nRemoved this closed PR's preview accounts, Firebase Hosting channels, Firebase Auth domain, and ephemeral backend.`,
+    body: `${githubMarker}\n${pr.head.sha} ${pr.closed_at}\n\nRemoved this closed PR's preview accounts, Firebase Hosting channels, Firebase Auth domain, and ephemeral backend.`,
   })
   return true
 }
