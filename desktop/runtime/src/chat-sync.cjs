@@ -148,7 +148,7 @@ class DesktopChatSync {
     return this.all(uid).find((s) => s.key === key);
   }
   status(uid) {
-    return this.all(uid).map(({ key, provider, accountId, chats, error, lastSynced, pending }) => ({
+    return this.all(uid).map(({ key, provider, accountId, chats, error, lastSynced, pending, paused }) => ({
       key,
       provider,
       accountId,
@@ -156,7 +156,20 @@ class DesktopChatSync {
       error: error || "",
       lastSynced: lastSynced || "",
       queued: !!pending && !pending.cancelled,
+      label: paused ? "Cloud sync paused" : "Syncing selected chats",
     }));
+  }
+  // One switch pauses or resumes cloud sync for the whole account while
+  // keeping each chat's selection for when it resumes.
+  setAccountPaused(uid, provider, accountId, paused) {
+    if (!allowed(provider) || typeof paused !== "boolean")
+      throw new Error("Unsupported chat sync selection.");
+    const source = this.get(uid, digest([uid, provider, accountId]));
+    if (!source) return this.status(uid);
+    source.paused = paused;
+    source.error = "";
+    this.save(source);
+    return this.status(uid);
   }
   async select(uid, provider, conversationId, enabled, accountId = "") {
     if (!allowed(provider) || typeof enabled !== "boolean")
