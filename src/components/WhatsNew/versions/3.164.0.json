@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Mobile navigation that follows your path",
+      "features": [
+        {
+          "type": "new",
+          "title": "Open row actions with a long press",
+          "description": "On mobile, press and hold a row to open its actions without selecting its text. You can also use Back to return to the Agents home, with your navigation history kept in step."
+        }
+      ]
+    }
+  ]
+}

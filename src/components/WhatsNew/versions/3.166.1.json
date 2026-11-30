@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Live Mode controls stay close at hand",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Manage a minimized call from the composer",
+          "description": "When you minimize Live Mode, its status and timer sit beside the composer, with quick controls to mute or end the call. Tap the status to reopen the full call."
+        }
+      ]
+    }
+  ]
+}

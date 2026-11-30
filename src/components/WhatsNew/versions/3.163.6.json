@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A steadier mobile chat",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep queued messages in order",
+          "description": "Queued turns now stay in the order you sent them. The chat also stays anchored to the latest message as the mobile keyboard opens or closes."
+        }
+      ]
+    }
+  ]
+}

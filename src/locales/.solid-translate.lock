@@ -58945,6 +58945,254 @@
     "You can create a replacement recovery kit from Secrets settings after confirming your passphrase. After recovering a forgotten passphrase, Ditto can also offer to issue a new kit.": {
       "hash": "f8a4aed8eecccd45",
       "source": "You can create a replacement recovery kit from Secrets settings after confirming your passphrase. After recovering a forgotten passphrase, Ditto can also offer to issue a new kit."
+    },
+    "A cleaner mobile Agents home": {
+      "hash": "fd3e8bd9d9fef747",
+      "source": "A cleaner mobile Agents home"
+    },
+    "A glass-style header for agent chats": {
+      "hash": "2d58ce560db7f78c",
+      "source": "A glass-style header for agent chats"
+    },
+    "A more polished mobile chat header": {
+      "hash": "a6be2b4d3c766e32",
+      "source": "A more polished mobile chat header"
+    },
+    "A steadier mobile chat": {
+      "hash": "c873a7c4e7782a99",
+      "source": "A steadier mobile chat"
+    },
+    "A unified desktop account switcher": {
+      "hash": "6fb60bf013ea4d9e",
+      "source": "A unified desktop account switcher"
+    },
+    "Add Discord accounts by scanning a QR code, then choose which account to use for a conversation. Each account’s chats and activity stay associated with that account.": {
+      "hash": "99ef2b0c6fb8a1c0",
+      "source": "Add Discord accounts by scanning a QR code, then choose which account to use for a conversation. Each account’s chats and activity stay associated with that account."
+    },
+    "Agent filters and folded chat groups now use current visibility data, so filter results better match the conversations available to you.": {
+      "hash": "94acaa1705bb3d05",
+      "source": "Agent filters and folded chat groups now use current visibility data, so filter results better match the conversations available to you."
+    },
+    "Back button support on mobile": {
+      "hash": "ba19739cbcff37cb",
+      "source": "Back button support on mobile"
+    },
+    "Back out of Chat Apps and drilled-in lists": {
+      "hash": "b8be289014828f3d",
+      "source": "Back out of Chat Apps and drilled-in lists"
+    },
+    "Chat and Code in one workspace": {
+      "hash": "cf51853ebf429838",
+      "source": "Chat and Code in one workspace"
+    },
+    "Chat replies no longer fall back to raw browser tool data or show blank cards when a session has no useful content. Sign-in details stay out of session cards, while genuine tool errors remain visible.": {
+      "hash": "e8a60b2a5037c67d",
+      "source": "Chat replies no longer fall back to raw browser tool data or show blank cards when a session has no useful content. Sign-in details stay out of session cards, while genuine tool errors remain visible."
+    },
+    "Cleaner browser session cards": {
+      "hash": "7dcf2d69d06afda9",
+      "source": "Cleaner browser session cards"
+    },
+    "Clearer computer session replies": {
+      "hash": "ef5a2ff521a2dad2",
+      "source": "Clearer computer session replies"
+    },
+    "Clearer spending limit errors": {
+      "hash": "6f2015a2f8b0b90a",
+      "source": "Clearer spending limit errors"
+    },
+    "Computer sessions in temporary chats": {
+      "hash": "dfd66be3ecbcab36",
+      "source": "Computer sessions in temporary chats"
+    },
+    "Connect multiple Discord accounts on desktop": {
+      "hash": "95352860be06f567",
+      "source": "Connect multiple Discord accounts on desktop"
+    },
+    "Discord accounts and Ditto Bot now appear together in the desktop account switcher, making it easier to choose the account for a conversation. Ditto Bot’s status now reflects its current connection state.": {
+      "hash": "87adb996963d71af",
+      "source": "Discord accounts and Ditto Bot now appear together in the desktop account switcher, making it easier to choose the account for a conversation. Ditto Bot’s status now reflects its current connection state."
+    },
+    "Discord chat sync now handles threads and announcements more reliably and recovers better from interrupted or unsuccessful updates, helping preserve conversations already on your device.": {
+      "hash": "038486be8d473a5b",
+      "source": "Discord chat sync now handles threads and announcements more reliably and recovers better from interrupted or unsuccessful updates, helping preserve conversations already on your device."
+    },
+    "Easier Discord account setup": {
+      "hash": "1a4d1f60830da75d",
+      "source": "Easier Discord account setup"
+    },
+    "Find Discord and Ditto Bot accounts together": {
+      "hash": "5335d0a1633893ff",
+      "source": "Find Discord and Ditto Bot accounts together"
+    },
+    "Find the QR sign-in for another account": {
+      "hash": "0a9c4fcf7a768bd6",
+      "source": "Find the QR sign-in for another account"
+    },
+    "Get back to your agents faster": {
+      "hash": "220e60a023b5dd2c",
+      "source": "Get back to your agents faster"
+    },
+    "Give the prompt pill more room": {
+      "hash": "89bf2210cb030733",
+      "source": "Give the prompt pill more room"
+    },
+    "Hide raw tool output and empty browser cards": {
+      "hash": "4bb7b7c24f6be49f",
+      "source": "Hide raw tool output and empty browser cards"
+    },
+    "Keep agent filters in sync with chat visibility": {
+      "hash": "5b7555d2759b06e6",
+      "source": "Keep agent filters in sync with chat visibility"
+    },
+    "Keep browser replies focused on the session": {
+      "hash": "d6a73c97c0f1fafc",
+      "source": "Keep browser replies focused on the session"
+    },
+    "Keep calls in your chat": {
+      "hash": "b726bde6bdfc3fd0",
+      "source": "Keep calls in your chat"
+    },
+    "Keep local chats in sync through interruptions": {
+      "hash": "5bcf76ebdd18b113",
+      "source": "Keep local chats in sync through interruptions"
+    },
+    "Keep queued messages in order": {
+      "hash": "b54c21684d41947e",
+      "source": "Keep queued messages in order"
+    },
+    "Keep the keyboard open when opening the plus menu": {
+      "hash": "55ab4f8c6c3599d7",
+      "source": "Keep the keyboard open when opening the plus menu"
+    },
+    "Keep typing while choosing attachments": {
+      "hash": "41ee1400310bc26b",
+      "source": "Keep typing while choosing attachments"
+    },
+    "Live Mode call layout": {
+      "hash": "8771ba7eabd7e9c0",
+      "source": "Live Mode call layout"
+    },
+    "Live Mode controls stay close at hand": {
+      "hash": "b16bc33751fa9654",
+      "source": "Live Mode controls stay close at hand"
+    },
+    "Live Mode stays alongside your conversation instead of switching to a separate fullscreen view. Its controls remain available when you minimize the call.": {
+      "hash": "710d84ecb68111fe",
+      "source": "Live Mode stays alongside your conversation instead of switching to a separate fullscreen view. Its controls remain available when you minimize the call."
+    },
+    "Manage a minimized call from the composer": {
+      "hash": "75fbcc8cd69d8198",
+      "source": "Manage a minimized call from the composer"
+    },
+    "Mobile navigation that follows your path": {
+      "hash": "066055179c2ec875",
+      "source": "Mobile navigation that follows your path"
+    },
+    "More accurate chat filtering": {
+      "hash": "c0c264d03e6fb19e",
+      "source": "More accurate chat filtering"
+    },
+    "More reliable chat controls": {
+      "hash": "27abda29f087cae9",
+      "source": "More reliable chat controls"
+    },
+    "More reliable Discord chat sync": {
+      "hash": "d99dd31ccd72049c",
+      "source": "More reliable Discord chat sync"
+    },
+    "More ways to connect Discord": {
+      "hash": "874bc39b14e36974",
+      "source": "More ways to connect Discord"
+    },
+    "On mobile, press and hold a row to open its actions without selecting its text. You can also use Back to return to the Agents home, with your navigation history kept in step.": {
+      "hash": "4f1756aed737579a",
+      "source": "On mobile, press and hold a row to open its actions without selecting its text. You can also use Back to return to the Agents home, with your navigation history kept in step."
+    },
+    "On mobile, tapping the composer’s plus menu no longer dismisses the keyboard, so you can choose an attachment and continue typing without reopening it.": {
+      "hash": "cd693ec45ff3cf46",
+      "source": "On mobile, tapping the composer’s plus menu no longer dismisses the keyboard, so you can choose an attachment and continue typing without reopening it."
+    },
+    "On smaller screens, the composer prompt pill now sits without an extra rounded panel behind it, keeping the chat area cleaner and less crowded.": {
+      "hash": "2d699712d3b0f86c",
+      "source": "On smaller screens, the composer prompt pill now sits without an extra rounded panel behind it, keeping the chat area cleaner and less crowded."
+    },
+    "Open row actions with a long press": {
+      "hash": "7dd6b87c710ae25e",
+      "source": "Open row actions with a long press"
+    },
+    "Open the live computer viewer automatically": {
+      "hash": "8a6c13b0c2583e8a",
+      "source": "Open the live computer viewer automatically"
+    },
+    "Queued turns now stay in the order you sent them. The chat also stays anchored to the latest message as the mobile keyboard opens or closes.": {
+      "hash": "7d6a114a0c7a0da4",
+      "source": "Queued turns now stay in the order you sent them. The chat also stays anchored to the latest message as the mobile keyboard opens or closes."
+    },
+    "Return home without a chat left selected": {
+      "hash": "9236d77a762adf1d",
+      "source": "Return home without a chat left selected"
+    },
+    "Review a reached spending limit": {
+      "hash": "f90f4b1d7a689c6d",
+      "source": "Review a reached spending limit"
+    },
+    "See your mobile Agents home right away": {
+      "hash": "a8f1e8e1e882b1ec",
+      "source": "See your mobile Agents home right away"
+    },
+    "Stop responds reliably while Ditto is busy": {
+      "hash": "8aa101ca9131495b",
+      "source": "Stop responds reliably while Ditto is busy"
+    },
+    "Switch between Chat and Code": {
+      "hash": "eb2819c29041c74d",
+      "source": "Switch between Chat and Code"
+    },
+    "The composer no longer gets stuck showing a busy Stop state after work has finished. Ditto has also removed the separate Interrupt control for a simpler set of chat controls.": {
+      "hash": "d30034b7306da258",
+      "source": "The composer no longer gets stuck showing a busy Stop state after work has finished. Ditto has also removed the separate Interrupt control for a simpler set of chat controls."
+    },
+    "The desktop Discord account list now has a prominent Add account action that starts QR sign-in. If your desktop app needs an update for this, Ditto shows an update prompt instead of a missing control.": {
+      "hash": "b38c1e7abdcacdf2",
+      "source": "The desktop Discord account list now has a prominent Add account action that starts QR sign-in. If your desktop app needs an update for this, Ditto shows an update prompt instead of a missing control."
+    },
+    "The mobile Agents home no longer leaves an agent selected or shows it as though you were still departing from the home screen.": {
+      "hash": "3c5de32edd856652",
+      "source": "The mobile Agents home no longer leaves an agent selected or shows it as though you were still departing from the home screen."
+    },
+    "The mobile Back button now returns you from Chat Apps and opened lists to the previous screen, making it easier to move through nested views.": {
+      "hash": "3be7a388054554d0",
+      "source": "The mobile Back button now returns you from Chat Apps and opened lists to the previous screen, making it easier to move through nested views."
+    },
+    "The mobile chat header now has a lighter glass look, with the agent’s name and avatar together and the main chat actions grouped nearby. Tap the agent’s name to open chat details.": {
+      "hash": "fa6168681ec96c7a",
+      "source": "The mobile chat header now has a lighter glass look, with the agent’s name and avatar together and the main chat actions grouped nearby. Tap the agent’s name to open chat details."
+    },
+    "Use the new workspace tabs to move between Chat and Code. When an agent needs GitHub access, you can review and respond to its access request in an inline card.": {
+      "hash": "238f4e8e6e5cba96",
+      "source": "Use the new workspace tabs to move between Chat and Code. When an agent needs GitHub access, you can review and respond to its access request in an inline card."
+    },
+    "When a chat reply includes a remote browser session, Ditto now shows the session card without exposing technical run details. If the run fails, the reply still shows the error instead of suggesting the browser is ready.": {
+      "hash": "d152b3c22bbbe646",
+      "source": "When a chat reply includes a remote browser session, Ditto now shows the session card without exposing technical run details. If the run fails, the reply still shows the error instead of suggesting the browser is ready."
+    },
+    "When a temporary chat starts a live computer session, its desktop viewer now opens automatically so you can follow along.": {
+      "hash": "8b108d3688d0a930",
+      "source": "When a temporary chat starts a live computer session, its desktop viewer now opens automatically so you can follow along."
+    },
+    "When an organization reaches its monthly spending limit, Ditto explains the limit and offers a shortcut to Usage settings instead of reporting that you’re out of credits. You can retry after an owner raises the limit.": {
+      "hash": "e2d23f4878415fee",
+      "source": "When an organization reaches its monthly spending limit, Ditto explains the limit and offers a shortcut to Usage settings instead of reporting that you’re out of credits. You can retry after an owner raises the limit."
+    },
+    "When you minimize Live Mode, its status and timer sit beside the composer, with quick controls to mute or end the call. Tap the status to reopen the full call.": {
+      "hash": "d2ab7bc36363bae3",
+      "source": "When you minimize Live Mode, its status and timer sit beside the composer, with quick controls to mute or end the call. Tap the status to reopen the full call."
+    },
+    "When you open Ditto on mobile, your Agents home appears immediately with your remembered agents and personal space while the latest details load.": {
+      "hash": "e2e0f64b8ede876e",
+      "source": "When you open Ditto on mobile, your Agents home appears immediately with your remembered agents and personal space while the latest details load."
     }
   }
 }

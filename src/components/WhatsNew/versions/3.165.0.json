@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Back button support on mobile",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Back out of Chat Apps and drilled-in lists",
+          "description": "The mobile Back button now returns you from Chat Apps and opened lists to the previous screen, making it easier to move through nested views."
+        }
+      ]
+    }
+  ]
+}

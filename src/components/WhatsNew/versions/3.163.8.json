@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A cleaner mobile Agents home",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Return home without a chat left selected",
+          "description": "The mobile Agents home no longer leaves an agent selected or shows it as though you were still departing from the home screen."
+        }
+      ]
+    }
+  ]
+}
