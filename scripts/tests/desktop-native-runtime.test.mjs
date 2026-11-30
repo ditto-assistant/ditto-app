@@ -14,7 +14,7 @@ import {
   verifyNativeRuntime,
 } from "../desktop-native-runtime.mjs"
 
-test("the packaged capability host loads without workspace dependencies", async () => {
+test("the packaged native runtime hosts load without workspace dependencies", async () => {
   const app = mkdtempSync(join(tmpdir(), "desktop-capability-package-"))
   try {
     const source = resolve("desktop/runtime")
@@ -25,18 +25,22 @@ test("the packaged capability host loads without workspace dependencies", async 
     })
     await bundleNativeRuntime(process.cwd(), app)
     verifyNativeRuntime(app)
-    const relay = join(app, "desktop/runtime/src/omnisynth-relay.cjs")
-    const bundled = readFileSync(relay)
-    writeFileSync(
-      relay,
-      readFileSync("desktop/runtime/src/omnisynth-relay.cjs")
-    )
-    assert.throws(
-      () => verifyNativeRuntime(app),
-      /Cannot find module 'ws'/,
-      "The unbundled regression must be detected"
-    )
-    writeFileSync(relay, bundled)
+    for (const rel of [
+      "desktop/runtime/src/omnisynth-relay.cjs",
+      "desktop/runtime/src/channel-relay.cjs",
+      "desktop/runtime/src/egress-tunnel.cjs",
+      "desktop/runtime/src/computer-relay.cjs",
+    ]) {
+      const target = join(app, rel)
+      const bundled = readFileSync(target)
+      writeFileSync(target, readFileSync(rel))
+      assert.throws(
+        () => verifyNativeRuntime(app),
+        /Cannot find module 'ws'/,
+        `Unbundled ${rel} regression must be detected`
+      )
+      writeFileSync(target, bundled)
+    }
   } finally {
     rmSync(app, { recursive: true, force: true })
   }
