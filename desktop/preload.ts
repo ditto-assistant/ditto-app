@@ -295,14 +295,16 @@ async function relayCall(method: string, ...args: unknown[]) {
   )
 }
 function unwrapChannel(
-  result: { ok: boolean; value?: unknown },
+  result: { ok: boolean; value?: unknown; message?: string },
   sending = false
 ) {
   if (!result?.ok)
     throw new Error(
-      sending
-        ? "Check the latest messages before retrying this send."
-        : "Check this local connection and try again."
+      typeof result?.message === "string" && result.message.trim()
+        ? result.message
+        : sending
+          ? "Check the latest messages before retrying this send."
+          : "Check this local connection and try again."
     )
   return result.value
 }

@@ -188,6 +188,13 @@ for (const [channel, mode] of [
         }
       } catch (error) {
         logDesktopError("Local chat operation failed", error)
+        if (mode === "relay" && error instanceof Error && error.message) {
+          return {
+            ok: false,
+            code: "local-operation-failed",
+            message: error.message.slice(0, 300),
+          }
+        }
         return { ok: false, code: "local-operation-failed" }
       }
     }
