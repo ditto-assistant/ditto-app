@@ -1,12 +1,12 @@
 {
   "sections": [
     {
-      "title": "More helpful Live Mode feedback",
+      "title": "More context in Live Mode feedback",
       "features": [
         {
           "type": "improved",
-          "title": "Include app and device details with feedback",
-          "description": "When you send feedback from Live Mode, Ditto now includes your app version, platform, and device information so the team has more context to investigate the issue."
+          "title": "Live Mode feedback includes device and app details",
+          "description": "When you share feedback from Live Mode, it now includes your device, app version, and platform so the team has more context to investigate an issue."
         }
       ]
     }

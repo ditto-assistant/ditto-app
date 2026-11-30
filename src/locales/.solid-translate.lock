@@ -59842,17 +59842,17 @@
       "hash": "a423c5ba4f3da3fe",
       "source": "Where passkeys are available for your account, you can review and manage them in the new Security Keys area in Settings. Some sensitive changes ask you to verify with a passkey before continuing."
     },
-    "Include app and device details with feedback": {
-      "hash": "1002b734fa090679",
-      "source": "Include app and device details with feedback"
+    "Live Mode feedback includes device and app details": {
+      "hash": "54aab0993ac2bf13",
+      "source": "Live Mode feedback includes device and app details"
     },
-    "More helpful Live Mode feedback": {
-      "hash": "0bbceb7eb12acd90",
-      "source": "More helpful Live Mode feedback"
+    "More context in Live Mode feedback": {
+      "hash": "b99ce5fecc6242a5",
+      "source": "More context in Live Mode feedback"
     },
-    "When you send feedback from Live Mode, Ditto now includes your app version, platform, and device information so the team has more context to investigate the issue.": {
-      "hash": "45ca1a1fa19b4227",
-      "source": "When you send feedback from Live Mode, Ditto now includes your app version, platform, and device information so the team has more context to investigate the issue."
+    "When you share feedback from Live Mode, it now includes your device, app version, and platform so the team has more context to investigate an issue.": {
+      "hash": "92f9d06a76ced55d",
+      "source": "When you share feedback from Live Mode, it now includes your device, app version, and platform so the team has more context to investigate an issue."
     }
   }
 }
