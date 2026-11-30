@@ -377,6 +377,11 @@ describe("desktop security policy", () => {
       isAllowedExternalURL("mailto:a@b.example?bcc=attacker@evil.example")
     ).toBe(false)
     expect(isAllowedExternalURL("mailto:a@b.example?subject=Hi")).toBe(false)
+    expect(
+      isAllowedExternalURL(
+        "mailto:me@example.com%0d%0aBcc:attacker@evil.example"
+      )
+    ).toBe(false)
     // Links to this machine would reach local services through the browser.
     for (const url of [
       "http://localhost:3000/",
@@ -388,6 +393,15 @@ describe("desktop security policy", () => {
       "http://[::1]:8080/",
       "http://[::ffff:127.0.0.1]/",
       "http://2130706433/",
+      "http://127.1/",
+      "http://0x7f000001/",
+      "http://0/",
+      "http://localhost.localdomain:3000/",
+      "http://[::]/",
+      "http://[::7f00:1]/",
+      "http://[::127.0.0.1]/",
+      "http://[::ffff:0.0.0.0]/",
+      "http://[0:0:0:0:0:0:0:1]/",
       "http://0.0.0.0:3000/",
     ])
       expect(isAllowedExternalURL(url), url).toBe(false)

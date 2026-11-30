@@ -47,25 +47,30 @@ const AUTH_CALLBACK_PATH_PREFIXES = ["/__/auth/"] as const
 const EXTERNAL_WEB_PROTOCOLS = new Set(["https:", "http:"])
 
 /**
- * A bare mailto: address opens the person's mail app. No query: a chat link
- * must not prefill hidden cc/bcc recipients.
+ * A bare mailto: address opens the person's mail app. No query and no percent
+ * escapes: a chat link must not prefill hidden cc/bcc recipients or headers.
  */
-const MAILTO_PATTERN = /^mailto:[^\s@/?#]+@[^\s@/?#]+$/i
+const MAILTO_PATTERN = /^mailto:[^\s@/?#%]+@[^\s@/?#%]+$/i
 
 /**
  * Hosts on this machine. A chat link to one would have the browser send a
  * request to a local service (a dev server, a wallet RPC), so it never leaves
- * the app.
+ * the app. `hostname` is WHATWG-normalized, so short, hex and decimal IPv4
+ * forms arrive dotted and IPv6 literals arrive compressed.
  */
+const THIS_MACHINE_IPV6_HOSTS = new Set(["[::]", "[::1]", "[::ffff:0:0]"])
+
 function isThisMachineHost(hostname: string): boolean {
   const host = hostname.toLowerCase().replace(/\.$/, "")
   return (
     host === "localhost" ||
     host.endsWith(".localhost") ||
-    host === "[::1]" ||
-    host.startsWith("[::ffff:7f") ||
+    host === "localhost.localdomain" ||
     host === "0.0.0.0" ||
-    /^127(?:\.\d{1,3}){3}$/.test(host)
+    /^127(?:\.\d{1,3}){3}$/.test(host) ||
+    THIS_MACHINE_IPV6_HOSTS.has(host) ||
+    // IPv4-mapped (::ffff:127.x) and IPv4-compatible (::127.x) loopback.
+    /^\[::(?:ffff:)?7f[0-9a-f]{2}:[0-9a-f]{1,4}\]$/.test(host)
   )
 }
 
