@@ -57,6 +57,7 @@ import {
 } from "@/hooks/useHomeScreen"
 import { settingsReturnLabel } from "@/lib/settingsReturnLabel"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { installDesktopCommandHandler } from "@/lib/desktopCommands"
 import { createHotkey } from "@/lib/hotkeys"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { registerableKeyboardShortcut } from "@/lib/keyboardShortcuts"
@@ -1017,17 +1018,24 @@ export default function Shell(props: ShellProps) {
     },
     { ignoreInputs: false }
   )
+  const openNewChat = (entry: "keyboard_shortcut" | "desktop_menu") => {
+    // One chat per agent under fold_threads (DITTO-2110).
+    if (threadsFolded()) return
+    // A new chat leaves Ditto's onboarding chat: navigation, held with it.
+    if (!chrome.shows("navigation")) return
+    track("threads", { action: "new_chat", entry })
+    shellSurfaces.openNewChat()
+  }
   createHotkey(
     () => registerableKeyboardShortcut("new-chat"),
-    () => {
-      // One chat per agent under fold_threads (DITTO-2110).
-      if (threadsFolded()) return
-      // A new chat leaves Ditto's onboarding chat: navigation, held with it.
-      if (!chrome.shows("navigation")) return
-      track("threads", { action: "new_chat", entry: "keyboard_shortcut" })
-      shellSurfaces.openNewChat()
-    },
+    () => openNewChat("keyboard_shortcut"),
     { ignoreInputs: false }
+  )
+  onSettled(() =>
+    installDesktopCommandHandler({
+      openNewChat: () => openNewChat("desktop_menu"),
+      openSettings: shellSurfaces.openSettings,
+    })
   )
   onSettled(() => {
     const disposeKeyboardMotion = isNativePlatform()
