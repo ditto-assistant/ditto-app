@@ -218,6 +218,7 @@ export default defineConfig(({ mode }) => ({
       ? []
       : [
           VitePWA({
+            disable: mode === "capacitor",
             // "prompt", NOT autoUpdate. In autoUpdate mode vite-plugin-pwa's
             // register client reloads the page itself the moment a new worker
             // activates (`activated` with `event.isUpdate`), and never calls
@@ -271,6 +272,8 @@ export default defineConfig(({ mode }) => ({
               // again on every deploy that touches a string. They're picked up
               // by the runtimeCaching rule below on first actual use instead.
               globIgnores: [
+                // Android needs to fetch this document directly from its package.
+                "api/ditto-native-start.html",
                 `assets/{${[
                   i18nConfig.sourceLocale,
                   ...i18nConfig.targetLocales,
@@ -419,7 +422,18 @@ export default defineConfig(({ mode }) => ({
               ],
             },
           }),
-          darkManifestPlugin(),
+          ...(mode === "capacitor"
+            ? [
+                {
+                  name: "ditto:omit-native-manifest",
+                  transformIndexHtml: (html: string) =>
+                    html.replace(
+                      '<link rel="manifest" href="/manifest.webmanifest" />',
+                      ""
+                    ),
+                },
+              ]
+            : [darkManifestPlugin()]),
         ]),
   ],
   assetsInclude: ["**/*.png", "**/*.jpg", "**/*.svg"],

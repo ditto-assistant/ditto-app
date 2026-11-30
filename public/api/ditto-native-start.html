@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Ditto</title>
+    <style>
+      body {
+        margin: 2rem;
+        font:
+          1rem system-ui,
+          sans-serif;
+      }
+      button {
+        min-height: 44px;
+        padding: 0 1rem;
+        font: inherit;
+      }
+    </style>
+  </head>
+  <body>
+    <p id="startup-error" role="alert" hidden>
+      Ditto couldn’t load the installed version.
+    </p>
+    <button id="retry" type="button" hidden>Retry</button>
+    <script>
+      async function retireOldWorker() {
+        const workers = navigator.serviceWorker
+        if (!workers) return
+        const registration = await workers.getRegistration("/")
+        if (!registration) return
+        await registration.unregister()
+        if (await workers.getRegistration("/")) {
+          throw new Error("The previous app worker is still registered")
+        }
+      }
+
+      const errorMessage = document.getElementById("startup-error")
+      const retry = document.getElementById("retry")
+      async function start() {
+        let timer
+        errorMessage.hidden = true
+        retry.hidden = true
+        try {
+          if (window.androidBridge && location.hostname === "localhost") {
+            const timeout = new Promise(function (_, reject) {
+              timer = setTimeout(function () {
+                reject(new Error("Timed out checking the previous app worker"))
+              }, 5000)
+            })
+            await Promise.race([retireOldWorker(), timeout])
+          }
+          // A new document uses the packaged shell and keeps the same origin,
+          // including auth, drafts and the rest of the WebView's storage.
+          location.replace("/")
+        } catch (error) {
+          console.warn("Could not unregister the previous app worker", error)
+          errorMessage.hidden = false
+          retry.hidden = false
+        } finally {
+          clearTimeout(timer)
+        }
+      }
+
+      retry.addEventListener("click", start)
+      start()
+    </script>
+  </body>
+</html>
