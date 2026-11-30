@@ -31,6 +31,7 @@ export const CHAT_SEND_APPS: Readonly<Record<string, string>> = {
   telegram: "Telegram",
   whatsapp: "WhatsApp",
   slack: "Slack",
+  googlemessages: "Google Messages",
 }
 
 export type TelegramCardState =

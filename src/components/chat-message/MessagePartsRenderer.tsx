@@ -317,6 +317,46 @@ const TOOL_META: Record<
     activeLabel: msg("Reacting on Discord..."),
     doneLabel: msg("Reacted on Discord"),
   },
+  google_messages_list_connections: {
+    icon: MessageSquare,
+    activeLabel: msg("Checking Google Messages connection..."),
+    doneLabel: msg("Checked Google Messages connection"),
+  },
+  google_messages_list_conversations: {
+    icon: MessageSquare,
+    activeLabel: msg("Listing Google Messages conversations..."),
+    doneLabel: msg("Listed Google Messages conversations"),
+  },
+  google_messages_read_messages: {
+    icon: MessageSquare,
+    activeLabel: msg("Reading Google Messages..."),
+    doneLabel: msg("Read Google Messages"),
+  },
+  google_messages_search_messages: {
+    icon: MessageSquare,
+    activeLabel: msg("Searching Google Messages..."),
+    doneLabel: msg("Searched Google Messages"),
+  },
+  google_messages_search_chats: {
+    icon: MessageSquare,
+    activeLabel: msg("Searching Google Messages chats..."),
+    doneLabel: msg("Searched Google Messages chats"),
+  },
+  google_messages_resolve_contact: {
+    icon: MessageSquare,
+    activeLabel: msg("Finding Google Messages contact..."),
+    doneLabel: msg("Found Google Messages contact"),
+  },
+  google_messages_send_message: {
+    icon: MessageSquare,
+    activeLabel: msg("Sending Google Messages text..."),
+    doneLabel: msg("Sent Google Messages text"),
+  },
+  google_messages_get_send_operation: {
+    icon: MessageSquare,
+    activeLabel: msg("Checking Google Messages send status..."),
+    doneLabel: msg("Checked Google Messages send status"),
+  },
   search_instagram: {
     icon: Camera,
     activeLabel: msg("Searching Instagram..."),
