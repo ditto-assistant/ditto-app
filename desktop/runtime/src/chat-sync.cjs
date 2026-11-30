@@ -211,6 +211,40 @@ class DesktopChatSync {
     this.save(source);
     return this.status(uid);
   }
+  // A newly connected account starts with every conversation selected, so
+  // the cloud copy is complete from the first sync.
+  async ensureAccountSources(uid, provider) {
+    if (!allowed(provider)) return;
+    const status = await this.channels.status(provider);
+    const connected = normalizeAccounts(provider, status).filter((acct) => acct.connected);
+    for (const acct of connected) {
+      const key = digest([uid, provider, acct.accountId]);
+      if (this.get(uid, key)) continue;
+      const conversations = await this.channels.conversations(
+        provider,
+        provider === "discord" ? acct.accountId : undefined,
+      );
+      this.save({
+        key,
+        uid,
+        provider,
+        accountId: acct.accountId,
+        displayName: acct.displayName || "",
+        cursor: "",
+        sourceId: "",
+        chats: conversations.map((c) => ({
+          id: c.id,
+          title: c.title,
+          kind: c.kind,
+          enabled: true,
+          before: "",
+          complete: false,
+        })),
+        next: 0,
+        needsRegistration: true,
+      });
+    }
+  }
   async prepare(uid) {
     if (this.preparing) return null;
     this.preparing = this.prepareOne(uid);
@@ -221,6 +255,13 @@ class DesktopChatSync {
     }
   }
   async prepareOne(uid) {
+    for (const provider of ["discord", "googlemessages"]) {
+      try {
+        await this.ensureAccountSources(uid, provider);
+      } catch {
+        // A provider that is not connected has nothing to enrol.
+      }
+    }
     const sources = this.all(uid).sort((a, b) => (a.lastAttempt || 0) - (b.lastAttempt || 0));
     for (let source of sources) {
       try {
