@@ -607,6 +607,9 @@ final class FIDOHIDDevice {
         switch exchange(cid: cid, cmd: CTAPHID_CMD_CBOR, payload: payload, timeoutSec: timeoutSec, onTouchNeeded: onTouchNeeded) {
         case .timedOut:
             cancel()
+            // Drain any late response packets belonging to the canceled transaction
+            // so they cannot be mistaken for the next command's reply.
+            while readPacket(timeoutSec: 0.15) != nil {}
             return .cbor(status: 0x3A, body: Data())
         case .transportError:
             return .transportLost
@@ -710,8 +713,16 @@ func acquirePinTokenWithProtocol(
         (.int(1), .int(protoVer)),
         (.int(2), .int(2)), // subCommand = getKeyAgreement
     ])
-    guard let (kaStatus, kaBody) = device.ctapCBOR(command: 0x06, body: kaReq, timeoutSec: 5.0, onTouchNeeded: {}) else {
+    let kaStatus: UInt8
+    let kaBody: Data
+    switch device.ctapCBORResult(command: 0x06, body: kaReq, timeoutSec: 5.0, onTouchNeeded: {}) {
+    case .cbor(let st, let b):
+        kaStatus = st
+        kaBody = b
+    case .transportLost:
         return .transportError
+    case .hidError:
+        return .unsupportedProtocol
     }
     guard kaStatus == 0x00,
           let kaMap = try? decodeCBOR(kaBody),
@@ -800,18 +811,22 @@ func acquirePinTokenWithProtocol(
             (.int(9), .int(Int64(permission))),
             (.int(10), .text(rpId)),
         ])
-        guard let (tokStatus, tokBody) = device.ctapCBOR(command: 0x06, body: permReq, timeoutSec: 5.0, onTouchNeeded: {}) else {
+        switch device.ctapCBORResult(command: 0x06, body: permReq, timeoutSec: 5.0, onTouchNeeded: {}) {
+        case .transportLost:
             return .transportError
-        }
-        if tokStatus == 0x00,
-           let tokMap = try? decodeCBOR(tokBody),
-           let encToken = tokMap.mapGet(int: 2)?.bytesValue,
-           let pinToken = decryptToken(encToken) {
-            return .ok(pinUvAuthToken: pinToken, protocolVersion: protoVer)
-        }
-        // Invalid PIN / blocked PIN must not fall through and burn another retry.
-        if isTerminalPinStatus(tokStatus) {
-            return .terminalError(tokStatus)
+        case .hidError:
+            break
+        case .cbor(let tokStatus, let tokBody):
+            if tokStatus == 0x00,
+               let tokMap = try? decodeCBOR(tokBody),
+               let encToken = tokMap.mapGet(int: 2)?.bytesValue,
+               let pinToken = decryptToken(encToken) {
+                return .ok(pinUvAuthToken: pinToken, protocolVersion: protoVer)
+            }
+            // Invalid PIN / blocked PIN must not fall through and burn another retry.
+            if isTerminalPinStatus(tokStatus) {
+                return .terminalError(tokStatus)
+            }
         }
     }
 
@@ -821,8 +836,16 @@ func acquirePinTokenWithProtocol(
         (.int(3), cosePlatformKey),
         (.int(6), .bytes(encPinHash)),
     ])
-    guard let (tokStatus, tokBody) = device.ctapCBOR(command: 0x06, body: tokenReq, timeoutSec: 5.0, onTouchNeeded: {}) else {
+    let tokStatus: UInt8
+    let tokBody: Data
+    switch device.ctapCBORResult(command: 0x06, body: tokenReq, timeoutSec: 5.0, onTouchNeeded: {}) {
+    case .transportLost:
         return .transportError
+    case .hidError:
+        return .unsupportedProtocol
+    case .cbor(let st, let b):
+        tokStatus = st
+        tokBody = b
     }
     if isTerminalPinStatus(tokStatus) {
         return .terminalError(tokStatus)

@@ -1,11 +1,14 @@
 import { z } from "zod"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
+import { toUserFacingError } from "@/lib/errors"
+import { getErrorCode, getErrorStatus } from "@/types/errors"
 import {
   authenticateBrowserPasskey,
   createBrowserPasskey,
   type PasskeyAssertionPublicKeyJSON,
   type PasskeyCreationPublicKeyJSON,
 } from "@/lib/webauthn"
+import { msg } from "@/i18n"
 import type { Result } from "@/types/common"
 
 export const PasskeySchema = z.object({
@@ -78,11 +81,14 @@ export function getDesktopSecurityKeyServerStatus(): Promise<
   )
 }
 
-export function beginPasskeyRegistration() {
+export function beginPasskeyRegistration(passkeyProof?: string) {
   return fetchDittoAPI(
     "/api/v5/passkeys/register/options",
     PasskeyRegisterOptionsSchema,
-    { method: "POST", body: {} }
+    {
+      method: "POST",
+      body: passkeyProof ? { passkeyProof } : {},
+    }
   )
 }
 
@@ -140,23 +146,79 @@ export function renamePasskey(passkeyId: string, name: string) {
   )
 }
 
-export function deletePasskey(passkeyId: string) {
+export function deletePasskey(passkeyId: string, passkeyProof?: string) {
   return fetchDittoAPI(
     `/api/v5/passkeys/${encodeURIComponent(passkeyId)}`,
     PasskeyDeleteSchema,
-    { method: "DELETE" }
+    {
+      method: "DELETE",
+      ...(passkeyProof
+        ? { headers: { "X-Ditto-Passkey-Proof": passkeyProof } }
+        : {}),
+    }
   )
 }
 
 /**
- * End-to-end passkey registration flow: fetches a server-minted challenge,
- * prompts the OS/browser authenticator via WebAuthn, and verifies/persists the
- * credential on the backend.
+ * Prompts the user to verify with an existing passkey for a management step-up
+ * target (e.g. "passkey:register" or "passkey:delete:<id>").
+ */
+export async function requestPasskeyVerificationProof(
+  targetId: string
+): Promise<Result<string>> {
+  const opts = await beginPasskeyAuthentication("verify", targetId)
+  if (opts.err || !opts.ok) {
+    return {
+      err: opts.err ?? new Error("Could not start passkey verification."),
+    }
+  }
+  let assertion
+  try {
+    assertion = await authenticateBrowserPasskey(opts.ok.publicKey)
+  } catch (error) {
+    return {
+      err:
+        error instanceof Error
+          ? error
+          : new Error("Passkey verification was cancelled."),
+    }
+  }
+  const verified = await finishPasskeyAuthentication({
+    challengeId: opts.ok.challengeId,
+    credentialId: assertion.credentialId,
+    clientDataJSON: assertion.clientDataJSON,
+    authenticatorData: assertion.authenticatorData,
+    signature: assertion.signature,
+    userHandle: assertion.userHandle,
+  })
+  if (verified.err || !verified.ok?.verified || !verified.ok.approvalProof) {
+    return { err: verified.err ?? new Error("Passkey verification failed.") }
+  }
+  return { ok: verified.ok.approvalProof }
+}
+
+/**
+ * End-to-end passkey registration flow: fetches a server-minted challenge
+ * (automatically performing existing-passkey step-up when adding another
+ * passkey), prompts the OS/browser authenticator via WebAuthn, and persists the
+ * verified credential on the backend.
  */
 export async function registerNewPasskey(
   name?: string
 ): Promise<Result<UserPasskey>> {
-  const opts = await beginPasskeyRegistration()
+  let opts = await beginPasskeyRegistration()
+  if (
+    opts.err &&
+    (getErrorCode(opts.err) === "passkey_step_up_required" ||
+      (getErrorStatus(opts.err) === 428 &&
+        getErrorCode(opts.err) !== "passkey_reauth_required"))
+  ) {
+    const stepUp = await requestPasskeyVerificationProof("passkey:register")
+    if (stepUp.err || !stepUp.ok) {
+      return { err: stepUp.err ?? opts.err }
+    }
+    opts = await beginPasskeyRegistration(stepUp.ok)
+  }
   if (opts.err || !opts.ok) {
     return {
       err: opts.err ?? new Error("Could not start passkey registration."),
@@ -188,6 +250,81 @@ export async function registerNewPasskey(
     }
   }
   return { ok: verified.ok.passkey }
+}
+
+/**
+ * Removes a passkey, performing existing-passkey step-up verification when the
+ * server requires it (preventing session-only removal of the purchase gate).
+ */
+export async function removePasskeyWithStepUp(
+  passkeyId: string
+): Promise<Result<{ deleted: boolean }>> {
+  const first = await deletePasskey(passkeyId)
+  if (
+    !first.err ||
+    (getErrorCode(first.err) !== "passkey_step_up_required" &&
+      getErrorStatus(first.err) !== 428)
+  ) {
+    return first
+  }
+  const stepUp = await requestPasskeyVerificationProof(
+    `passkey:delete:${passkeyId}`
+  )
+  if (stepUp.err || !stepUp.ok) {
+    return { err: stepUp.err ?? first.err }
+  }
+  return deletePasskey(passkeyId, stepUp.ok)
+}
+
+export function formatPasskeyError(
+  error: unknown,
+  t: (descriptor: ReturnType<typeof msg>) => string
+): { message: string; isUnexpected: boolean } {
+  const code = getErrorCode(error)
+  const status = getErrorStatus(error)
+  if (code === "passkey_origin_rejected" || status === 403) {
+    return {
+      message: t(
+        msg(
+          "Passkeys can't be used here. Approve or manage passkeys on heyditto.ai or in Ditto Desktop."
+        )
+      ),
+      isUnexpected: false,
+    }
+  }
+  if (code === "passkey_reauth_required") {
+    return {
+      message: t(
+        msg(
+          "Sign out and sign back in to confirm your identity before adding a passkey."
+        )
+      ),
+      isUnexpected: false,
+    }
+  }
+  if (code === "passkey_step_up_required") {
+    return {
+      message: t(
+        msg(
+          "Verify with an existing passkey, or sign out and back in if you lost your keys."
+        )
+      ),
+      isUnexpected: false,
+    }
+  }
+  if (
+    error instanceof Error &&
+    (error.name === "AbortError" || error.name === "NotAllowedError")
+  ) {
+    return {
+      message: t(msg("Passkey verification was cancelled.")),
+      isUnexpected: false,
+    }
+  }
+  return {
+    message: toUserFacingError(error, t).message,
+    isUnexpected: true,
+  }
 }
 
 /**

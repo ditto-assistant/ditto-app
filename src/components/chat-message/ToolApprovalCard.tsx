@@ -19,7 +19,8 @@ import {
   type SendEdits,
   type ToolApproval,
 } from "@/api/chatToolApprovals"
-import { requestPasskeyApprovalProof } from "@/api/passkeys"
+import { formatPasskeyError, requestPasskeyApprovalProof } from "@/api/passkeys"
+import { isNativePlatform } from "@/lib/platform"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
 import { refreshAgentDirectoryHeads } from "@/hooks/useChatAgentDirectory"
@@ -540,6 +541,14 @@ export const ToolApprovalCard: Component<{
     setDeciding(decision)
     let passkeyProof: string | undefined
     if (decision !== "reject" && row()?.requiresPasskey) {
+      if (isNativePlatform()) {
+        decisionInFlight = false
+        setDecisionError(
+          t(msg("Approve this purchase on heyditto.ai or in Ditto Desktop."))
+        )
+        setDeciding(null)
+        return
+      }
       const proofRes = await requestPasskeyApprovalProof(id)
       if (
         generation !== decisionGeneration ||
@@ -549,9 +558,7 @@ export const ToolApprovalCard: Component<{
         return
       if (proofRes.err || !proofRes.ok) {
         decisionInFlight = false
-        setDecisionError(
-          t(msg("Passkey verification is required to approve this purchase."))
-        )
+        setDecisionError(formatPasskeyError(proofRes.err, t).message)
         setDeciding(null)
         return
       }
@@ -567,15 +574,25 @@ export const ToolApprovalCard: Component<{
           passkeyProof,
         }))
 
-    // If the server responds 428 passkey_required (e.g. a passkey was added
-    // after the card loaded), prompt for passkey verification once and retry.
+    // If the server responds 428 passkey_required or 400 passkey_always_not_allowed
+    // (e.g. a passkey was added after the card loaded), prompt for passkey
+    // verification once and retry as a single approval.
     if (
       decision !== "reject" &&
       !passkeyProof &&
       response.err &&
       (getErrorStatus(response.err) === 428 ||
-        getErrorCode(response.err) === "passkey_required")
+        getErrorCode(response.err) === "passkey_required" ||
+        getErrorCode(response.err) === "passkey_always_not_allowed")
     ) {
+      if (isNativePlatform()) {
+        decisionInFlight = false
+        setDecisionError(
+          t(msg("Approve this purchase on heyditto.ai or in Ditto Desktop."))
+        )
+        setDeciding(null)
+        return
+      }
       const proofRes = await requestPasskeyApprovalProof(id)
       if (
         generation !== decisionGeneration ||
@@ -585,9 +602,7 @@ export const ToolApprovalCard: Component<{
         return
       if (proofRes.err || !proofRes.ok) {
         decisionInFlight = false
-        setDecisionError(
-          t(msg("Passkey verification is required to approve this purchase."))
-        )
+        setDecisionError(formatPasskeyError(proofRes.err, t).message)
         setDeciding(null)
         return
       }
@@ -938,9 +953,29 @@ export const ToolApprovalCard: Component<{
             </details>
 
             <Show when={state() === "pending" || state() === "loading"}>
-              <p class="mt-2 text-xs text-muted-foreground">
-                <T>Nothing happens unless you tap Approve.</T>
-              </p>
+              <Show
+                when={row()?.requiresPasskey && isNativePlatform()}
+                fallback={
+                  <p class="mt-2 text-xs text-muted-foreground">
+                    <T>Nothing happens unless you tap Approve.</T>
+                  </p>
+                }
+              >
+                <p class="mt-2 text-xs text-muted-foreground">
+                  <T>
+                    Passkey required. Approve this purchase on{" "}
+                    <a
+                      href="https://assistant.heyditto.ai"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="underline underline-offset-2 hover:text-foreground"
+                    >
+                      heyditto.ai
+                    </a>{" "}
+                    or in Ditto Desktop.
+                  </T>
+                </p>
+              </Show>
             </Show>
 
             <Show when={decisionError() && state() === "pending"}>

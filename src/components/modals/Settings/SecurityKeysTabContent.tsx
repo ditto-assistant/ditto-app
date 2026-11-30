@@ -5,13 +5,15 @@ import { useAuth } from "@/hooks/useAuth"
 import { toUserFacingError } from "@/lib/errors"
 import { toast } from "@/lib/toast"
 import {
-  deletePasskey,
+  formatPasskeyError,
   getDesktopSecurityKeyServerStatus,
   listPasskeys,
   registerNewPasskey,
+  removePasskeyWithStepUp,
   renamePasskey,
   type UserPasskey,
 } from "@/api/passkeys"
+import { isNativePlatform } from "@/lib/platform"
 import { isWebAuthnSupported } from "@/lib/webauthn"
 import {
   SettingsGroup,
@@ -80,7 +82,8 @@ export default function SecurityKeysTabContent() {
   const auth = useAuth()
   const queryClient = useQueryClient()
   const desktopApi = window.dittoDesktop?.securityKeyBridge
-  const webAuthnAvailable = isWebAuthnSupported()
+  const nativeMobile = isNativePlatform()
+  const webAuthnAvailable = !nativeMobile && isWebAuthnSupported()
 
   // Desktop hardware security key bridge state (only when running inside Ditto Desktop).
   const [desktopStatus, setDesktopStatus] =
@@ -162,13 +165,13 @@ export default function SecurityKeysTabContent() {
   }
 
   const handleAddPasskey = async () => {
-    if (addingPasskey()) return
+    if (addingPasskey() || !webAuthnAvailable) return
     setAddingPasskey(true)
     setPasskeyError("")
     try {
       const res = await registerNewPasskey()
       if (res.err) {
-        setPasskeyError(toUserFacingError(res.err, t).message)
+        setPasskeyError(formatPasskeyError(res.err, t).message)
         return
       }
       toast.success(t(msg("Passkey added.")))
@@ -176,7 +179,7 @@ export default function SecurityKeysTabContent() {
         queryKey: [...PASSKEYS_QUERY_KEY],
       })
     } catch (err) {
-      setPasskeyError(toUserFacingError(err, t).message)
+      setPasskeyError(formatPasskeyError(err, t).message)
     } finally {
       setAddingPasskey(false)
     }
@@ -214,9 +217,9 @@ export default function SecurityKeysTabContent() {
     setMutatingId(passkeyId)
     setPasskeyError("")
     try {
-      const res = await deletePasskey(passkeyId)
+      const res = await removePasskeyWithStepUp(passkeyId)
       if (res.err) {
-        setPasskeyError(toUserFacingError(res.err, t).message)
+        setPasskeyError(formatPasskeyError(res.err, t).message)
         return
       }
       if (editingId() === passkeyId) setEditingId(null)
@@ -450,9 +453,28 @@ export default function SecurityKeysTabContent() {
 
           <Show when={!webAuthnAvailable}>
             <p class="text-xs text-muted-foreground">
+              <Show
+                when={nativeMobile}
+                fallback={
+                  <T>
+                    Passkeys are not supported in this browser. Open Ditto in a
+                    WebAuthn-capable browser or Ditto Desktop to add a passkey.
+                  </T>
+                }
+              >
+                <T>
+                  Passkeys can be added and used to approve purchases on
+                  heyditto.ai in a browser or in Ditto Desktop.
+                </T>
+              </Show>
+            </p>
+          </Show>
+
+          <Show when={webAuthnAvailable}>
+            <p class="text-xs text-muted-foreground">
               <T>
-                Passkeys are not supported in this browser. Open Ditto in a
-                WebAuthn-capable browser or Ditto Desktop to add a passkey.
+                Once a passkey is added, purchase approvals require verifying on
+                heyditto.ai or in Ditto Desktop.
               </T>
             </p>
           </Show>

@@ -27,8 +27,17 @@ vi.mock("@/api/passkeys", () => ({
   registerNewPasskey: (...args: unknown[]) => mockRegisterNewPasskey(...args),
   renamePasskey: (...args: unknown[]) => mockRenamePasskey(...args),
   deletePasskey: (...args: unknown[]) => mockDeletePasskey(...args),
+  removePasskeyWithStepUp: (...args: unknown[]) => mockDeletePasskey(...args),
+  formatPasskeyError: (err: unknown) => ({
+    message: err instanceof Error ? err.message : "Error",
+    isUnexpected: true,
+  }),
   getDesktopSecurityKeyServerStatus: (...args: unknown[]) =>
     mockGetServerStatus(...args),
+}))
+
+vi.mock("@/lib/platform", () => ({
+  isNativePlatform: () => false,
 }))
 
 vi.mock("@/lib/webauthn", () => ({

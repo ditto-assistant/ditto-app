@@ -93,6 +93,15 @@ function createSecurityKeyHost({
     }
   }
 
+  const MAX_RECONNECT_ATTEMPTS = 12
+
+  function isDeterministicLinkError(error) {
+    const msg = String(error?.message || "")
+    return /missing credentials|not allowed|invalid .*url|token.*does not match|401|403/i.test(
+      msg
+    )
+  }
+
   function scheduleReconnect() {
     if (
       closed ||
@@ -100,7 +109,8 @@ function createSecurityKeyHost({
       !supported ||
       !settings.enabled ||
       !lastCreds ||
-      reconnectTimer
+      reconnectTimer ||
+      reconnectAttempts >= MAX_RECONNECT_ATTEMPTS
     ) {
       return
     }
@@ -109,17 +119,7 @@ function createSecurityKeyHost({
     reconnectAttempts += 1
     reconnectTimer = setTimeout(() => {
       reconnectTimer = null
-      void connectIfEnabled().then(() => {
-        if (
-          !closed &&
-          !suspended &&
-          settings.enabled &&
-          lastCreds &&
-          !client.status().connected
-        ) {
-          scheduleReconnect()
-        }
-      })
+      void connectIfEnabled()
     }, delay)
     reconnectTimer.unref?.()
   }
@@ -373,7 +373,9 @@ function createSecurityKeyHost({
       await client.link(lastCreds.uid, lastCreds.token, lastCreds.apiBase)
     } catch (error) {
       logError("Security key bridge link failed", error)
-      scheduleReconnect()
+      if (!isDeterministicLinkError(error)) {
+        scheduleReconnect()
+      }
     }
     return status()
   }
