@@ -1,3 +1,4 @@
+// Public fork CI canary.
 import { version as packageJsonVersion } from "../../package.json"
 
 // Strict semver: X.Y.Z with numbers only (matches updateService validation).
