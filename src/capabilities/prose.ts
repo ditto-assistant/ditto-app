@@ -543,6 +543,38 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     ],
   },
   {
+    tab: "security-keys",
+    category: "account",
+    summary:
+      "Forward a hardware security key (such as a YubiKey) connected to your computer to Ditto's cloud browser with mandatory per-use approval, and manage passkeys used to approve purchases from this computer.",
+    exampleQueries: [
+      "use my YubiKey in the cloud browser",
+      "turn on hardware security keys",
+      "add a passkey for purchases",
+      "manage my passkeys",
+      "hardware security key passthrough",
+    ],
+    howTo: [
+      "Open Settings → Privacy & security → Security keys & passkeys (or /settings?id=security-keys)",
+      "Toggle Use hardware security keys in Ditto Desktop on macOS or Windows; you will be prompted to approve each use before your key is touched",
+      "Choose Add passkey to register a WebAuthn passkey for approving purchases from this computer",
+    ],
+    keywords: [
+      "security key",
+      "hardware security key",
+      "yubikey",
+      "fido2",
+      "webauthn",
+      "passkey",
+      "passkeys",
+      "purchase approval",
+    ],
+    constraints: [
+      "Hardware security key passthrough requires Ditto Desktop on macOS or Windows (not supported on Linux) and always requires explicit per-use approval",
+      "Passkeys require a WebAuthn-capable browser or Ditto Desktop",
+    ],
+  },
+  {
     tab: "secrets",
     category: "account",
     summary:

@@ -907,14 +907,17 @@ export function answerRecipeRun(
 export function applyRecipeAction(
   userId: string,
   actionId: string,
-  opts: { always?: boolean } = {}
+  opts: { always?: boolean; passkeyProof?: string } = {}
 ): Promise<Result<RecipeProposedAction>> {
   return fetchDittoAPI(
     `${userBase(userId)}/recipe-actions/${encodeURIComponent(actionId)}/apply`,
     RecipeProposedActionSchema,
     {
       method: "POST",
-      body: { always: opts.always ?? false },
+      body: {
+        always: opts.always ?? false,
+        ...(opts.passkeyProof ? { passkeyProof: opts.passkeyProof } : {}),
+      },
     }
   )
 }

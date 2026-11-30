@@ -91,6 +91,9 @@ const DesktopEgressController = lazy(
 const DesktopChannelRelayController = lazy(
   () => import("@/desktop/DesktopChannelRelayController")
 )
+const DesktopSecurityKeyController = lazy(
+  () => import("@/desktop/DesktopSecurityKeyController")
+)
 
 const Login = lazy(() => import("@/components/Login"))
 const AuthAction = lazy(() => import("@/screens/AuthAction"))
@@ -812,6 +815,15 @@ const FullApp = () => {
                               >
                                 <Loading fallback={null}>
                                   <DesktopChannelRelayController />
+                                </Loading>
+                              </Show>
+                              <Show
+                                when={
+                                  window.dittoDesktop?.securityKeyBridge?.link
+                                }
+                              >
+                                <Loading fallback={null}>
+                                  <DesktopSecurityKeyController />
                                 </Loading>
                               </Show>
                               <NativeNotificationsController />

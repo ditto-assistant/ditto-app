@@ -62,6 +62,8 @@ export const ToolApprovalSchema = z.object({
    * `editableFields` lists what approving may change.
    */
   presentation: SendPresentationSchema.nullish().catch(undefined),
+  /** True when the server requires a verified passkey proof to approve this purchase. */
+  requiresPasskey: z.boolean().nullish().catch(undefined),
 })
 
 export type ToolApproval = z.infer<typeof ToolApprovalSchema>
@@ -86,17 +88,20 @@ export function approveToolApproval(
     always?: boolean
     edits?: SendEdits
     expectedSender?: string
+    passkeyProof?: string
   } = {}
 ): Promise<Result<ToolApproval>> {
   const body: {
     always?: true
     edits?: SendEdits
     expectedSender?: string
+    passkeyProof?: string
   } = {}
-  if (options.always) body.always = true
+  if (options.always && !options.passkeyProof) body.always = true
   if (options.edits && Object.keys(options.edits).length > 0)
     body.edits = options.edits
   if (options.expectedSender) body.expectedSender = options.expectedSender
+  if (options.passkeyProof) body.passkeyProof = options.passkeyProof
   return fetchDittoAPI(
     `${toolApprovalPath(approvalId)}/approve`,
     ToolApprovalSchema,

@@ -482,6 +482,7 @@ export type SettingsSurfaceTab =
   | "mcp"
   | "ditto-mcp"
   | "security"
+  | "security-keys"
   | "secrets"
   | "consoles"
   | "import"
@@ -517,6 +518,7 @@ export const normalizeSettingsSurfaceTab = (
     case "mcp":
     case "ditto-mcp":
     case "security":
+    case "security-keys":
     case "secrets":
     case "consoles":
     case "import":
@@ -588,6 +590,10 @@ export const normalizeSettingsSurfaceTab = (
     case "privacy":
     case "privacy-security":
       return "security"
+    case "passkeys":
+    case "security-key":
+    case "hardware-keys":
+      return "security-keys"
     default:
       return null
   }

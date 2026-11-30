@@ -19,6 +19,8 @@ import {
   type SendEdits,
   type ToolApproval,
 } from "@/api/chatToolApprovals"
+import { formatPasskeyError, requestPasskeyApprovalProof } from "@/api/passkeys"
+import { isNativePlatform } from "@/lib/platform"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
 import { refreshAgentDirectoryHeads } from "@/hooks/useChatAgentDirectory"
@@ -391,7 +393,8 @@ export const ToolApprovalCard: Component<{
     props.proposal.spec.toolName
 
   const appName = () => props.proposal.spec.app?.trim() || undefined
-  const offersAlwaysAllow = () => !!props.proposal.spec.alwaysAllowKey
+  const offersAlwaysAllow = () =>
+    !!props.proposal.spec.alwaysAllowKey && !row()?.requiresPasskey
   // A held send the agent talked around ("ready for you to send"); anything
   // else stopped the agent, which carries on once this is decided.
   const isSend = () => !!props.proposal.spec.continue
@@ -537,13 +540,81 @@ export const ToolApprovalCard: Component<{
     const generation = decisionGeneration
     setDecisionError("")
     setDeciding(decision)
-    const response = await (decision === "reject"
+    let passkeyProof: string | undefined
+    if (decision !== "reject" && row()?.requiresPasskey) {
+      if (isNativePlatform()) {
+        decisionInFlight = false
+        setDecisionError(
+          t(msg("Approve this purchase on heyditto.ai or in Ditto Desktop."))
+        )
+        setDeciding(null)
+        return
+      }
+      const proofRes = await requestPasskeyApprovalProof(id)
+      if (
+        generation !== decisionGeneration ||
+        approvalId() !== id ||
+        auth.user()?.uid !== uid
+      )
+        return
+      if (proofRes.err || !proofRes.ok) {
+        decisionInFlight = false
+        setDecisionError(formatPasskeyError(proofRes.err, t).message)
+        setDeciding(null)
+        return
+      }
+      passkeyProof = proofRes.ok
+    }
+
+    let response = await (decision === "reject"
       ? rejectToolApproval(id)
       : approveToolApproval(id, {
-          always: decision === "always",
+          always: decision === "always" && !passkeyProof,
           edits: send.edits,
           expectedSender: send.expectedSender,
+          passkeyProof,
         }))
+
+    // If the server responds 428 passkey_required or 400 passkey_always_not_allowed
+    // (e.g. a passkey was added after the card loaded), prompt for passkey
+    // verification once and retry as a single approval.
+    if (
+      decision !== "reject" &&
+      !passkeyProof &&
+      response.err &&
+      (getErrorStatus(response.err) === 428 ||
+        getErrorCode(response.err) === "passkey_required" ||
+        getErrorCode(response.err) === "passkey_always_not_allowed")
+    ) {
+      if (isNativePlatform()) {
+        decisionInFlight = false
+        setDecisionError(
+          t(msg("Approve this purchase on heyditto.ai or in Ditto Desktop."))
+        )
+        setDeciding(null)
+        return
+      }
+      const proofRes = await requestPasskeyApprovalProof(id)
+      if (
+        generation !== decisionGeneration ||
+        approvalId() !== id ||
+        auth.user()?.uid !== uid
+      )
+        return
+      if (proofRes.err || !proofRes.ok) {
+        decisionInFlight = false
+        setDecisionError(formatPasskeyError(proofRes.err, t).message)
+        setDeciding(null)
+        return
+      }
+      passkeyProof = proofRes.ok
+      response = await approveToolApproval(id, {
+        always: false,
+        edits: send.edits,
+        expectedSender: send.expectedSender,
+        passkeyProof,
+      })
+    }
     // Whatever the outcome, the server row moved (or was already settled), so
     // the agent pane's "needs you" badge is re-read.
     void refreshAgentDirectoryHeads(queryClient)
@@ -555,7 +626,18 @@ export const ToolApprovalCard: Component<{
       return
     decisionInFlight = false
     if (!response.err) {
-      setAlwaysAllowed(decision === "always")
+      const downgradedFromAlways =
+        decision === "always" && Boolean(passkeyProof)
+      setAlwaysAllowed(decision === "always" && !passkeyProof)
+      if (downgradedFromAlways) {
+        toast.info(
+          t(
+            msg(
+              "Approved once. Passkey-protected purchases can't be always allowed."
+            )
+          )
+        )
+      }
       setConfirmed(response.ok)
       queryClient.setQueryData([...toolApprovalQueryKey(id), uid], response.ok)
       // The response already contains the authoritative outcome. Settling it
@@ -583,6 +665,13 @@ export const ToolApprovalCard: Component<{
         // A failed dismiss changes nothing about the draft: the edits and
         // any earlier send refusal stay (review f_99fa5f4a59d3).
         setDecisionError(t(msg("Couldn't dismiss this draft. Try again.")))
+      } else if (
+        decision !== "reject" &&
+        (status === 428 || getErrorCode(response.err) === "passkey_required")
+      ) {
+        setDecisionError(
+          t(msg("Passkey verification is required to approve this purchase."))
+        )
       } else {
         setDecisionError(decisionErrorText(response.err))
         if (decision !== "reject")
@@ -865,9 +954,29 @@ export const ToolApprovalCard: Component<{
             </details>
 
             <Show when={state() === "pending" || state() === "loading"}>
-              <p class="mt-2 text-xs text-muted-foreground">
-                <T>Nothing happens unless you tap Approve.</T>
-              </p>
+              <Show
+                when={row()?.requiresPasskey && isNativePlatform()}
+                fallback={
+                  <p class="mt-2 text-xs text-muted-foreground">
+                    <T>Nothing happens unless you tap Approve.</T>
+                  </p>
+                }
+              >
+                <p class="mt-2 text-xs text-muted-foreground">
+                  <T>
+                    Passkey required. Approve this purchase on{" "}
+                    <a
+                      href="https://assistant.heyditto.ai"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="underline underline-offset-2 hover:text-foreground"
+                    >
+                      heyditto.ai
+                    </a>{" "}
+                    or in Ditto Desktop.
+                  </T>
+                </p>
+              </Show>
             </Show>
 
             <Show when={decisionError() && state() === "pending"}>

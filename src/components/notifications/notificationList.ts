@@ -182,6 +182,8 @@ export type Notification = {
   approvalId?: string
   /** The tool being asked about, for the row's buttons and confirmation copy. */
   approvalTool?: string
+  /** True when approving this row requires a WebAuthn passkey ceremony. */
+  approvalRequiresPasskey?: boolean
   /**
    * Set on error entries: the client-safe facts behind the row's detail view
    * and its buttons. Never raw error text — only what the toast could show.

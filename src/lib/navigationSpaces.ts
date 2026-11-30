@@ -31,6 +31,7 @@ export const SETTINGS_TAB_LAYOUTS = {
     // Where your data and credentials live (DITTO-2126); /connections/secrets
     // and /connections/storage open them here.
     "security",
+    "security-keys",
     "secrets",
     "storage",
     "danger",

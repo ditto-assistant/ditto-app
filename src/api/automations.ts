@@ -428,12 +428,18 @@ export function getAutomationRun(
 
 export function applyAutomationAction(
   userId: string,
-  actionId: string
+  actionId: string,
+  opts?: { passkeyProof?: string }
 ): Promise<Result<ProposedAction>> {
   return fetchDittoAPI(
     `${userBase(userId)}/automation-actions/${encodeURIComponent(actionId)}/apply`,
     ProposedActionSchema,
-    { method: "POST" }
+    {
+      method: "POST",
+      ...(opts?.passkeyProof
+        ? { body: { passkeyProof: opts.passkeyProof } }
+        : {}),
+    }
   )
 }
 

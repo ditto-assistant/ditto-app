@@ -28,6 +28,11 @@ import {
   type WorkflowAuthoringDecisionRequest,
 } from "@/api/recipes"
 import { AutomationToolsResponseSchema } from "@/api/automations"
+import {
+  formatPasskeyError,
+  isPasskeyGuidanceError,
+  resolveApprovalWithPasskeyRetry,
+} from "@/api/passkeys"
 import { track } from "@/lib/analytics"
 import { notifyError, workflowInvalidReason } from "@/lib/errors"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
@@ -552,18 +557,38 @@ export function useResolveRecipeAction() {
   const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const downgradedAlwaysActions = new WeakSet<RecipeProposedAction>()
   return useMutation<
     RecipeProposedAction,
     Error,
     { actionId: string; apply: boolean; runId?: string; always?: boolean }
   >(() => ({
-    mutationFn: async ({ actionId, apply, always }) =>
-      unwrap(
-        await (apply
-          ? applyRecipeAction(user()!.uid, actionId, { always })
-          : rejectRecipeAction(user()!.uid, actionId))
-      ),
+    mutationFn: async ({ actionId, apply, always }) => {
+      if (!apply) {
+        return unwrap(await rejectRecipeAction(user()!.uid, actionId))
+      }
+      let downgradedAlways = false
+      const resolved = unwrap(
+        await resolveApprovalWithPasskeyRetry(
+          actionId,
+          (passkeyProof) =>
+            passkeyProof
+              ? applyRecipeAction(user()!.uid, actionId, {
+                  always: false,
+                  passkeyProof,
+                })
+              : applyRecipeAction(user()!.uid, actionId, { always }),
+          () => {
+            if (always) downgradedAlways = true
+          }
+        )
+      )
+      if (downgradedAlways) downgradedAlwaysActions.add(resolved)
+      return resolved
+    },
     onSuccess: (action, vars) => {
+      const downgradedFromAlways = downgradedAlwaysActions.has(action)
+      const wasAlways = Boolean(vars.always && !downgradedFromAlways)
       track("recipes", {
         action: vars.apply ? "apply_action" : "reject_action",
       })
@@ -574,7 +599,7 @@ export function useResolveRecipeAction() {
         toast.warning(
           t(msg("{{tool}} didn't go through"), { tool: action.toolName }),
           {
-            description: vars.always
+            description: wasAlways
               ? t(
                   msg(
                     "The app reported an error, so nothing was changed. The workflow continued without it, and this step won't ask again."
@@ -592,12 +617,22 @@ export function useResolveRecipeAction() {
       toast.success(
         !vars.apply
           ? t(msg("Action rejected"))
-          : vars.always
-            ? t(msg("Approved. This step won't ask again"))
-            : t(msg("Action applied"))
+          : downgradedFromAlways
+            ? t(
+                msg(
+                  "Approved once with passkey — purchases always require verification."
+                )
+              )
+            : wasAlways
+              ? t(msg("Approved. This step won't ask again"))
+              : t(msg("Action applied"))
       )
     },
     onError: (e, vars) => {
+      if (vars.apply && isPasskeyGuidanceError(e)) {
+        toast.error(formatPasskeyError(e, t).message)
+        return
+      }
       notifyError(e, t, {
         operation: vars.apply
           ? t(msg("Couldn't apply this action"))

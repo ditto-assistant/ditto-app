@@ -1,0 +1,109 @@
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { allowToolApproval } from "./toolApprovalDecisions"
+
+const mocks = vi.hoisted(() => ({
+  approveToolApproval: vi.fn(),
+  rejectToolApproval: vi.fn(),
+  requestPasskeyApprovalProof: vi.fn(),
+  refreshNotificationInbox: vi.fn(),
+  isNativePlatform: vi.fn(() => false),
+  toastSuccess: vi.fn(),
+  toastError: vi.fn(),
+}))
+
+vi.mock("@/api/toolApprovals", () => ({
+  approveToolApproval: mocks.approveToolApproval,
+  rejectToolApproval: mocks.rejectToolApproval,
+}))
+
+vi.mock("@/api/passkeys", () => ({
+  requestPasskeyApprovalProof: mocks.requestPasskeyApprovalProof,
+}))
+
+vi.mock("@/hooks/useNotificationInbox", () => ({
+  refreshNotificationInbox: mocks.refreshNotificationInbox,
+}))
+
+vi.mock("@/lib/platform", () => ({
+  isNativePlatform: mocks.isNativePlatform,
+}))
+
+vi.mock("@/lib/toast", () => ({
+  toast: {
+    success: mocks.toastSuccess,
+    error: mocks.toastError,
+  },
+}))
+
+describe("allowToolApproval passkey support", () => {
+  afterEach(() => {
+    vi.clearAllMocks()
+    mocks.isNativePlatform.mockReturnValue(false)
+  })
+
+  it("runs WebAuthn passkey ceremony and submits passkeyProof when requiresPasskey is set", async () => {
+    mocks.requestPasskeyApprovalProof.mockResolvedValue({ ok: "proof-123" })
+    mocks.approveToolApproval.mockResolvedValue({
+      id: "apr-1",
+      status: "applied",
+      toolName: "charge_card",
+      toolTitle: "Charge card",
+    })
+
+    const ok = await allowToolApproval("apr-1", { requiresPasskey: true })
+    expect(ok).toBe(true)
+    expect(mocks.requestPasskeyApprovalProof).toHaveBeenCalledWith("apr-1")
+    expect(mocks.approveToolApproval).toHaveBeenCalledWith("apr-1", {
+      passkeyProof: "proof-123",
+    })
+    expect(mocks.toastSuccess).toHaveBeenCalledWith("Charge card ran")
+  })
+
+  it("retries with passkey ceremony when server answers 428 passkey_required", async () => {
+    const err428 = Object.assign(new Error("Approve with passkey"), {
+      status: 428,
+      code: "passkey_required",
+    })
+    mocks.approveToolApproval
+      .mockRejectedValueOnce(err428)
+      .mockResolvedValueOnce({
+        id: "apr-2",
+        status: "applied",
+        toolName: "stripe__create_payout",
+      })
+    mocks.requestPasskeyApprovalProof.mockResolvedValue({ ok: "proof-456" })
+
+    const ok = await allowToolApproval("apr-2")
+    expect(ok).toBe(true)
+    expect(mocks.approveToolApproval).toHaveBeenNthCalledWith(1, "apr-2")
+    expect(mocks.requestPasskeyApprovalProof).toHaveBeenCalledWith("apr-2")
+    expect(mocks.approveToolApproval).toHaveBeenNthCalledWith(2, "apr-2", {
+      passkeyProof: "proof-456",
+    })
+  })
+
+  it("guides native mobile users to heyditto.ai or Ditto Desktop instead of calling WebAuthn", async () => {
+    mocks.isNativePlatform.mockReturnValue(true)
+
+    const ok = await allowToolApproval("apr-3", { requiresPasskey: true })
+    expect(ok).toBe(false)
+    expect(mocks.requestPasskeyApprovalProof).not.toHaveBeenCalled()
+    expect(mocks.approveToolApproval).not.toHaveBeenCalled()
+    expect(mocks.toastError).toHaveBeenCalledWith(
+      "Approve this purchase on heyditto.ai or in Ditto Desktop."
+    )
+  })
+
+  it("reports cancellation cleanly without submitting approval", async () => {
+    const abortErr = new Error("cancelled")
+    abortErr.name = "NotAllowedError"
+    mocks.requestPasskeyApprovalProof.mockResolvedValue({ err: abortErr })
+
+    const ok = await allowToolApproval("apr-4", { requiresPasskey: true })
+    expect(ok).toBe(false)
+    expect(mocks.approveToolApproval).not.toHaveBeenCalled()
+    expect(mocks.toastError).toHaveBeenCalledWith(
+      "Passkey verification was cancelled."
+    )
+  })
+})

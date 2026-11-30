@@ -19,6 +19,7 @@ import { registerDesktopIdentity } from "./identity/register"
 import { registerComputerLive } from "./computerLive"
 import { registerEdgeNode } from "./edgeNode"
 import { registerEgressTunnel } from "./egressTunnel"
+import { registerSecurityKeyBridge } from "./securityKeyBridge"
 import { btcliAvailable } from "./btcli"
 import {
   cancelGoogleMessagesSignIn,
@@ -456,6 +457,14 @@ registerEdgeNode({
 })
 
 registerEgressTunnel({
+  desktopMainDir,
+  nativeRequire,
+  trustedSender,
+  isAppContents: (contents) => desktopAppWebContents.has(contents),
+  logError: logDesktopError,
+})
+
+registerSecurityKeyBridge({
   desktopMainDir,
   nativeRequire,
   trustedSender,

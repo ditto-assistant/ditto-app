@@ -5,7 +5,33 @@ import {
   rejectToolApproval,
   type ToolApproval,
 } from "@/api/toolApprovals"
+import { requestPasskeyApprovalProof } from "@/api/passkeys"
+import { getErrorCode, getErrorStatus } from "@/types/errors"
+import { isNativePlatform } from "@/lib/platform"
 import { refreshNotificationInbox } from "@/hooks/useNotificationInbox"
+
+const NATIVE_PASSKEY_APPROVAL_GUIDANCE =
+  "Approve this purchase on heyditto.ai or in Ditto Desktop."
+
+function isPasskeyRequiredError(error: unknown): boolean {
+  return (
+    getErrorCode(error) === "passkey_required" || getErrorStatus(error) === 428
+  )
+}
+
+function passkeyErrorText(error: unknown): string {
+  const code = getErrorCode(error)
+  if (code === "passkey_origin_rejected") {
+    return NATIVE_PASSKEY_APPROVAL_GUIDANCE
+  }
+  if (
+    error instanceof Error &&
+    (error.name === "AbortError" || error.name === "NotAllowedError")
+  ) {
+    return "Passkey verification was cancelled."
+  }
+  return errorText(error, "Passkey verification failed.")
+}
 
 /**
  * Decide one gated tool call.
@@ -36,16 +62,51 @@ import { refreshNotificationInbox } from "@/hooks/useNotificationInbox"
  * The server claims the row before executing, so a second click cannot send the
  * side effect twice — it answers 409 instead.
  */
-export async function allowToolApproval(id: string): Promise<boolean> {
+export async function allowToolApproval(
+  id: string,
+  options?: { requiresPasskey?: boolean }
+): Promise<boolean> {
   const revision = getNotificationScopeRevision()
+  const approveWithPasskey = async (): Promise<ToolApproval | null> => {
+    if (isNativePlatform()) {
+      if (revision === getNotificationScopeRevision()) {
+        toast.error(NATIVE_PASSKEY_APPROVAL_GUIDANCE)
+      }
+      return null
+    }
+    const proof = await requestPasskeyApprovalProof(id)
+    if (revision !== getNotificationScopeRevision()) return null
+    if (proof.err || !proof.ok) {
+      toast.error(passkeyErrorText(proof.err))
+      return null
+    }
+    return approveToolApproval(id, { passkeyProof: proof.ok })
+  }
   try {
-    const approval = await approveToolApproval(id)
+    let approval: ToolApproval | null
+    if (options?.requiresPasskey) {
+      approval = await approveWithPasskey()
+      if (!approval) return false
+    } else {
+      try {
+        approval = await approveToolApproval(id)
+      } catch (error) {
+        if (!isPasskeyRequiredError(error)) throw error
+        approval = await approveWithPasskey()
+        if (!approval) return false
+      }
+    }
     if (revision !== getNotificationScopeRevision()) return false
     reportDecision(approval)
     return true
   } catch (error) {
     if (revision === getNotificationScopeRevision())
-      toast.error(errorText(error, "Could not run that tool"))
+      toast.error(
+        isPasskeyRequiredError(error) ||
+          getErrorCode(error) === "passkey_origin_rejected"
+          ? passkeyErrorText(error)
+          : errorText(error, "Could not run that tool")
+      )
     return false
   } finally {
     if (revision === getNotificationScopeRevision()) refreshNotificationInbox()

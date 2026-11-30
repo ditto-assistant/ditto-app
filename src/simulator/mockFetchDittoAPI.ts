@@ -3095,6 +3095,107 @@ const handleSimulatorRequest = (
   // Empty by default: the simulator has no parked calls, so no inbox row should
   // render as answerable. `canDecide` mirrors the real default scope, which is
   // decidable by construction.
+  if (method === "GET" && path === "/api/v5/passkeys") {
+    return {
+      handled: true,
+      status: 200,
+      body: { passkeys: [] },
+    }
+  }
+  if (method === "POST" && path === "/api/v5/passkeys/register/options") {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        challengeId: "sim-passkey-reg-challenge",
+        publicKey: {
+          challenge: "c2ltLXBhc3NrZXktY2hhbGxlbmdlLTAxMjM0NTY3ODk",
+          rp: { id: "localhost", name: "Ditto" },
+          user: {
+            id: "c2ltLXVzZXI",
+            name: "simulator@heyditto.ai",
+            displayName: "Simulator",
+          },
+          pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+          timeout: 60000,
+          attestation: "none",
+        },
+      },
+    }
+  }
+  if (method === "POST" && path === "/api/v5/passkeys/register/verify") {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        passkey: {
+          id: "sim-passkey-1",
+          name: "Simulator passkey",
+          createdAt: new Date().toISOString(),
+          transports: ["internal"],
+          backupEligible: true,
+          backupState: true,
+        },
+      },
+    }
+  }
+  if (method === "POST" && path === "/api/v5/passkeys/authenticate/options") {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        challengeId: "sim-passkey-auth-challenge",
+        publicKey: {
+          challenge: "c2ltLXBhc3NrZXktYXV0aC1jaGFsbGVuZ2UtMDEyMzQ1",
+          rpId: "localhost",
+          timeout: 60000,
+          userVerification: "required",
+        },
+      },
+    }
+  }
+  if (method === "POST" && path === "/api/v5/passkeys/authenticate/verify") {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        verified: true,
+        approvalProof: "ditto_pkp_simulator_00000000000000000000000000000000",
+        expiresAt: new Date(Date.now() + 120_000).toISOString(),
+      },
+    }
+  }
+  if (method === "PATCH" && path.startsWith("/api/v5/passkeys/")) {
+    const id = decodeURIComponent(path.slice("/api/v5/passkeys/".length))
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        passkey: {
+          id,
+          name: "Renamed passkey",
+          createdAt: new Date().toISOString(),
+          transports: ["internal"],
+          backupEligible: true,
+          backupState: true,
+        },
+      },
+    }
+  }
+  if (method === "DELETE" && path.startsWith("/api/v5/passkeys/")) {
+    return {
+      handled: true,
+      status: 200,
+      body: { deleted: true },
+    }
+  }
+  if (method === "GET" && path === "/api/v5/desktop/security-keys/status") {
+    return {
+      handled: true,
+      status: 200,
+      body: { connected: false, supported: false },
+    }
+  }
   if (method === "GET" && path.startsWith("/api/v5/tool-approvals")) {
     return {
       handled: true,

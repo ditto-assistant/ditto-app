@@ -85,6 +85,7 @@ import {
   formatErrorDetails,
   userFacingErrorFromEntry,
 } from "@/lib/errors"
+import { isNativePlatform } from "@/lib/platform"
 
 const kindIcon = (entry: Notification) => {
   if (entry.feedback?.status === "loading") return LoaderCircle
@@ -180,12 +181,17 @@ export async function runNotificationApproval(
   if (!approvalId) return
   const revision = getNotificationScopeRevision()
   await runNotificationTask(entry.id, decision, async () => {
-    const accepted = await (
-      decision === "approve" ? allowToolApproval : declineToolApproval
-    )(approvalId)
+    const accepted = await (decision === "approve"
+      ? entry.approvalRequiresPasskey
+        ? allowToolApproval(approvalId, { requiresPasskey: true })
+        : allowToolApproval(approvalId)
+      : declineToolApproval(approvalId))
     if (revision !== getNotificationScopeRevision()) return false
     const current = getNotification(entry.id)
     if (!accepted) {
+      if (decision === "approve" && entry.approvalRequiresPasskey) {
+        return false
+      }
       if (current)
         upsertNotification({
           ...current,
@@ -207,27 +213,51 @@ export const NotificationApprovalActions: Component<{
   entry: Notification
 }> = (props) => {
   const t = useT()
+  const nativePasskeyBlocked = () =>
+    Boolean(props.entry.approvalRequiresPasskey && isNativePlatform())
   return (
     <>
       <button
         type="button"
         class="notification-action is-primary"
-        disabled={isNotificationPending(props.entry.id)}
+        disabled={
+          isNotificationPending(props.entry.id) || nativePasskeyBlocked()
+        }
+        title={
+          nativePasskeyBlocked()
+            ? t(
+                msg("Approve this purchase on heyditto.ai or in Ditto Desktop.")
+              )
+            : undefined
+        }
         aria-busy={
           isNotificationActionPending(props.entry.id, "approve")
             ? "true"
             : "false"
         }
-        aria-label={t(
-          isNotificationActionPending(props.entry.id, "approve")
-            ? msg("Allowing {{tool}}…")
-            : msg("Allow {{tool}}"),
-          { tool: props.entry.approvalTool || props.entry.title }
-        )}
+        aria-label={
+          nativePasskeyBlocked()
+            ? t(
+                msg(
+                  "Allow {{tool}} (approve on heyditto.ai or in Ditto Desktop)"
+                ),
+                { tool: props.entry.approvalTool || props.entry.title }
+              )
+            : t(
+                isNotificationActionPending(props.entry.id, "approve")
+                  ? msg("Allowing {{tool}}…")
+                  : msg("Allow {{tool}}"),
+                { tool: props.entry.approvalTool || props.entry.title }
+              )
+        }
         onClick={() => void runNotificationApproval(props.entry, "approve")}
       >
         <NotificationActionLabel
-          label={t(msg("Allow"))}
+          label={
+            nativePasskeyBlocked()
+              ? t(msg("Approve on web/Desktop"))
+              : t(msg("Allow"))
+          }
           pendingLabel={t(msg("Allowing…"))}
           pending={isNotificationActionPending(props.entry.id, "approve")}
         />
