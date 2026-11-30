@@ -253,6 +253,7 @@ export function chatSidebarListUrl(
   userId: string,
   options: {
     kgID: string
+    status?: "active" | "archived"
     q?: string
     provider?: string
     /**
@@ -274,7 +275,7 @@ export function chatSidebarListUrl(
     agentCursor?: string
   }
 ) {
-  const params = new URLSearchParams({ status: "active" })
+  const params = new URLSearchParams({ status: options.status ?? "active" })
   if (options.kgID) params.set("kg", options.kgID)
   if (options.q) params.set("q", options.q)
   if (options.provider) params.set("provider", options.provider)

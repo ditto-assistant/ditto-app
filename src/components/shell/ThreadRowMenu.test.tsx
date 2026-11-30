@@ -430,6 +430,28 @@ describe("ThreadRowMenu", () => {
     expect(mocks.updateThread).not.toHaveBeenCalled()
   })
 
+  it("offers Unarchive for an already-archived chat and restores it to active", async () => {
+    render(() => <ThreadRowMenu session={{ ...session, status: "archived" }} />)
+    fireEvent.pointerDown(
+      screen.getByRole("button", { name: /^Chat actions for / }),
+      {
+        button: 0,
+        pointerType: "mouse",
+      }
+    )
+    flush()
+    const item = await screen.findByRole("menuitem", { name: "Unarchive" })
+    fireEvent.click(item)
+    flush()
+
+    await waitFor(() =>
+      expect(mocks.updateThread).toHaveBeenCalledWith("thread-1", {
+        status: "active",
+        pinned: false,
+      })
+    )
+  })
+
   it("shows an in-place error saying the pin did not stick when pinning fails", async () => {
     mocks.updateThread.mockRejectedValueOnce(new Error("PATCH 500"))
     render(() => <ThreadRowMenu session={{ ...session, pinned: false }} />)

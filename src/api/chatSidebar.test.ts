@@ -258,8 +258,23 @@ describe("chat sidebar API adapters", () => {
       "https://example.test"
     ).searchParams
 
+    expect(params.get("status")).toBe("active")
     expect(params.get("provider")).toBe("telegram")
     expect(params.has("router")).toBe(false)
+  })
+
+  it("supports requesting archived chats for a specific provider", () => {
+    const params = new URL(
+      chatSidebarListUrl("user-1", {
+        kgID: "",
+        provider: "googlemessages",
+        status: "archived",
+      }),
+      "https://example.test"
+    ).searchParams
+
+    expect(params.get("status")).toBe("archived")
+    expect(params.get("provider")).toBe("googlemessages")
   })
 
   it("accepts authoritative mark-read item payloads", () => {
