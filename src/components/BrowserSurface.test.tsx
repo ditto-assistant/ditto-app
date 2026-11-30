@@ -8,7 +8,10 @@ import {
 import { createSignal, Errored, flush, omit } from "solid-js"
 import type { ComponentProps } from "@solidjs/web"
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest"
-import BrowserSurface, { liveViewReconnectDelay } from "./BrowserSurface"
+import BrowserSurface, {
+  liveViewReconnectDelay,
+  measureComposerTop,
+} from "./BrowserSurface"
 import {
   activateBrowserTab,
   createBrowserSession,
@@ -1608,5 +1611,80 @@ describe("BrowserSurface live view auto-recovery", () => {
     for (const call of vi.mocked(createBrowserSession).mock.calls) {
       expect(call[0]).toEqual({ computerSessionId: "ditto-c-autorecover" })
     }
+  })
+})
+
+describe("BrowserSurface stays clear of the composer", () => {
+  const addComposer = (rect: { top: number; height: number; width?: number }) => {
+    const el = document.createElement("div")
+    el.className = "composer-form-body"
+    el.getBoundingClientRect = () =>
+      ({
+        top: rect.top,
+        bottom: rect.top + rect.height,
+        left: 0,
+        right: rect.width ?? 600,
+        width: rect.width ?? 600,
+        height: rect.height,
+        x: 0,
+        y: rect.top,
+        toJSON: () => ({}),
+      }) as DOMRect
+    document.body.appendChild(el)
+    onTestFinished(() => el.remove())
+    return el
+  }
+  const setViewport = (width: number, height: number) => {
+    const w = window.innerWidth
+    const h = window.innerHeight
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: width })
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: height })
+    onTestFinished(() => {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: w })
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: h })
+    })
+  }
+
+  it("measures the visible composer lowest on the page", () => {
+    setViewport(1024, 768)
+    addComposer({ top: 300, height: 80 })
+    addComposer({ top: 668, height: 88 })
+    addComposer({ top: 500, height: 0 }) // hidden behind another surface
+    expect(measureComposerTop()).toBe(668)
+  })
+
+  it("rests above the composer at 1024x768 instead of covering it", async () => {
+    setViewport(1024, 768)
+    addComposer({ top: 668, height: 88 })
+    vi.mocked(createBrowserSession).mockResolvedValueOnce({
+      id: "ditto-c-composer",
+      viewUrl: "/view?ticket=t1",
+      mode: "desktop",
+      page: { url: "about:blank", title: "" },
+    })
+    render(() => <BrowserSurface />)
+    await screen.findByTitle("Remote computer desktop")
+    const section = screen.getByLabelText("Remote browser")
+    // 768 - 668 + 8px gap: the window's bottom edge sits above the chat box.
+    expect(section.style.bottom).toBe("108px")
+    expect(section.style.height).toBe("min(33.75rem, 596px)")
+
+    // Collapsed, the bar also stays off the composer's send button.
+    fireEvent.click(screen.getByRole("button", { name: "Minimize browser" }))
+    flush()
+    expect(section.style.bottom).toBe("108px")
+    expect(section.style.height).toBe("2.25rem")
+  })
+
+  it("keeps the old resting spot when no composer is on screen", async () => {
+    setViewport(1024, 768)
+    vi.mocked(createBrowserSession).mockResolvedValueOnce({
+      id: "qa",
+      viewUrl: "/view",
+      page: { url: "about:blank", title: "" },
+    })
+    render(() => <BrowserSurface />)
+    await screen.findByTitle("Remote browser control")
+    expect(screen.getByLabelText("Remote browser").style.bottom).toBe("1.5rem")
   })
 })
