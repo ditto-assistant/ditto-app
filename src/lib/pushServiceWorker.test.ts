@@ -100,6 +100,39 @@ describe("web push service worker", () => {
     expect(worker.navigator.setAppBadge).toHaveBeenCalledWith(3)
   })
 
+  // Chrome on Android flagged app.heyditto.ai as possible spam after a push
+  // whose body was a workflow's raw result object (2026-11-30).
+  it("never shows a JSON document as the notification text", async () => {
+    const { worker, dispatch } = loadWorker(CHROME)
+    const show = worker.registration.showNotification
+    const pushBody = async (body: string) => {
+      show.mockClear()
+      await dispatch(
+        "push",
+        fcmPush({
+          notification: { title: "Feedback triage finished", body },
+          data: { notificationId: "n-json" },
+        })
+      )
+      return (show.mock.calls[0] as unknown as [string, { body: string }])[1]
+        .body
+    }
+
+    expect(
+      await pushBody(
+        '{"failed": 0, "linked": 0, "created": 2, "decided": 3, "pending": 3, "outcomes": [{"action": "create_issue", "issueUrl": "https://github.com/x/y/issues/1"}]}'
+      )
+    ).toBe("Created: 2 · Decided: 3 · Pending: 3 · Outcomes: 1")
+    expect(await pushBody('{"count": 3, "summary": "Three new issues"}')).toBe(
+      "Three new issues"
+    )
+    expect(await pushBody('"{\\"digest\\":\\"inside\\"}"')).toBe("inside")
+    expect(await pushBody('["one", "two"]')).toBe("one; two")
+    expect(await pushBody("{}")).toBe("Open Ditto to see the details.")
+    expect(await pushBody("{not json} at all")).toBe("{not json} at all")
+    expect(await pushBody("Plain words stay.")).toBe("Plain words stay.")
+  })
+
   it("leaves the alert to the focused window outside WebKit", async () => {
     const focused = { focused: true, visibilityState: "visible" }
     const { worker, dispatch } = loadWorker(CHROME, [focused])

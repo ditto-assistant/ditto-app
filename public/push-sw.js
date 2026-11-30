@@ -31,6 +31,111 @@ const UNREADABLE_PUSH = mustShowEveryPush
   ? { id: "", title: "Ditto", body: "", data: {} }
   : null
 
+// A raw JSON document on a lock screen is unreadable, and Chrome on Android
+// flags an origin that shows one as possible spam (observed 2026-11-30 on a
+// workflow result push). The backend words every notification before it is
+// stored; this is the last guard for anything that still arrives as JSON.
+const ANSWER_KEYS = [
+  "summary",
+  "digest",
+  "result",
+  "report",
+  "answer",
+  "text",
+  "message",
+  "content",
+  "body",
+  "output",
+  "description",
+  "title",
+]
+const MAX_FIELDS = 6
+
+function humanizeKey(key) {
+  const words = String(key)
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .split(/[\s_.-]+/)
+    .filter(Boolean)
+    .map((word) => word.toLowerCase())
+  if (words.length === 0) return ""
+  const label = words.join(" ")
+  return label.charAt(0).toUpperCase() + label.slice(1)
+}
+
+function readableValue(value, depth) {
+  if (value === null || value === undefined) return ""
+  if (typeof value === "string") {
+    const text = value.trim()
+    if (depth < 2 && /^[[{]/.test(text)) {
+      try {
+        return readableValue(JSON.parse(text), depth + 1)
+      } catch {
+        return text
+      }
+    }
+    return text
+  }
+  if (Array.isArray(value)) {
+    if (value.length === 0) return ""
+    if (value.every((item) => typeof item === "string")) {
+      return value
+        .map((item) => item.trim())
+        .filter(Boolean)
+        .join("; ")
+    }
+    if (value.length === 1) return readableValue(value[0], depth + 1)
+    return `${value.length} items`
+  }
+  if (typeof value === "object") {
+    const keys = Object.keys(value)
+    for (const want of ANSWER_KEYS) {
+      const key = keys.find((k) => k.toLowerCase() === want)
+      if (key && typeof value[key] === "string" && value[key].trim()) {
+        return readableValue(value[key], depth + 1)
+      }
+    }
+    const shown = []
+    const quiet = []
+    for (const key of keys) {
+      const label = humanizeKey(key)
+      const field = value[key]
+      if (!label || field === null || typeof field === "object") {
+        if (Array.isArray(field)) {
+          ;(field.length ? shown : quiet).push(`${label}: ${field.length}`)
+        }
+        continue
+      }
+      if (typeof field === "string") {
+        const text = field.trim().replace(/\s+/g, " ")
+        if (text) shown.push(`${label}: ${text.slice(0, 80)}`)
+      } else if (typeof field === "boolean") {
+        ;(field ? shown : quiet).push(`${label}: ${field ? "yes" : "no"}`)
+      } else {
+        ;(field ? shown : quiet).push(`${label}: ${field}`)
+      }
+    }
+    const parts = shown.length ? shown : quiet
+    if (parts.length > MAX_FIELDS) {
+      const more = parts.length - MAX_FIELDS
+      return [...parts.slice(0, MAX_FIELDS), `and ${more} more`].join(" · ")
+    }
+    return parts.join(" · ")
+  }
+  return String(value)
+}
+
+function readableText(text, fallback) {
+  const trimmed = typeof text === "string" ? text.trim() : ""
+  if (!/^[[{"]/.test(trimmed) && trimmed !== "null") return text
+  let parsed
+  try {
+    parsed = JSON.parse(trimmed)
+  } catch {
+    return text
+  }
+  return readableValue(parsed, 0) || fallback
+}
+
 function parsePush(event) {
   if (!event.data) return UNREADABLE_PUSH
   try {
@@ -39,8 +144,11 @@ function parsePush(event) {
     const data = payload.data || {}
     return {
       id: data.notificationId || notification.tag || "",
-      title: notification.title || data.title || "Ditto",
-      body: notification.body || data.body || "",
+      title: readableText(notification.title || data.title || "Ditto", "Ditto"),
+      body: readableText(
+        notification.body || data.body || "",
+        "Open Ditto to see the details."
+      ),
       data,
     }
   } catch {
