@@ -66,6 +66,7 @@ function createSecurityKeyHost({
   resourcesPath,
   emit = () => {},
   onPrompt = () => {},
+  getParentWindowHandle = () => "",
   logError = () => {},
   allowLocal = false,
   WebSocketImpl,
@@ -212,14 +213,39 @@ function createSecurityKeyHost({
       }
 
       const abortController = new AbortController()
+      const requestTimeoutMs = Math.max(
+        10_000,
+        Math.min(120_000, Number(req.timeoutMs) || policy.DEFAULT_TIMEOUT_MS)
+      )
+      const requestDeadline = Date.now() + requestTimeoutMs
       const awaitUserDecision = (phase, pinError = "") =>
         new Promise((resolve) => {
+          const remainingMs = requestDeadline - Date.now()
+          if (remainingMs <= 0) {
+            resolve({ approved: false, reason: "timeout" })
+            return
+          }
+          let settled = false
+          const finishDecision = (val) => {
+            if (settled) return
+            settled = true
+            clearTimeout(decisionTimer)
+            resolve(val)
+          }
+          const decisionTimer = setTimeout(() => {
+            if (pending && pending.request.requestId === req.requestId) {
+              clearPending("timeout")
+            } else {
+              finishDecision({ approved: false, reason: "timeout" })
+            }
+          }, remainingMs)
+          decisionTimer.unref?.()
           pending = {
             request: req,
             phase,
             pinError,
             requestedAt: pending?.requestedAt || Date.now(),
-            resolveDecision: resolve,
+            resolveDecision: finishDecision,
             abortController,
           }
           publish()
@@ -249,9 +275,14 @@ function createSecurityKeyHost({
             publish()
           }
 
+          const parentHwnd =
+            typeof getParentWindowHandle === "function"
+              ? getParentWindowHandle() || undefined
+              : undefined
           const result = await authDriver.execute({
             request: req,
             pin: decision.pin,
+            parentHwnd,
             signal: abortController.signal,
             onProgress: (event) => {
               if (!pending || pending.request.requestId !== req.requestId)

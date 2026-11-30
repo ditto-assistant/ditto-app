@@ -17,6 +17,7 @@ import (
 	"io"
 	"os"
 	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 	"unicode/utf16"
@@ -161,6 +162,7 @@ type helperRequest struct {
 	RPName             string `json:"rpName"`
 	ClientDataJSON     string `json:"clientDataJSON"`
 	TimeoutMs          uint32 `json:"timeoutMs"`
+	ParentHwnd         string `json:"parentHwnd"`
 	UserVerification       string `json:"userVerification"`
 	ResidentKey            string `json:"residentKey"`
 	Attestation            string `json:"attestation"`
@@ -258,9 +260,14 @@ func main() {
 		fail("NotSupportedError", "webauthn_dll_missing", "Windows WebAuthn API is not available on this system.")
 		return
 	}
-	user32 := syscall.NewLazyDLL("user32.dll")
-	getForegroundWindow := user32.NewProc("GetForegroundWindow")
-	hwnd, _, _ := getForegroundWindow.Call()
+	// Use Ditto Desktop's explicit window handle when provided, or a null HWND
+	// fallback so Windows WebAuthn UI is never parented to an unrelated foreground app.
+	var hwnd uintptr
+	if trimmed := strings.TrimSpace(req.ParentHwnd); trimmed != "" {
+		if parsed, parseErr := strconv.ParseUint(trimmed, 10, 64); parseErr == nil {
+			hwnd = uintptr(parsed)
+		}
+	}
 
 	cdBytes, err := b64urlDecode(req.ClientDataJSON)
 	if err != nil || len(cdBytes) == 0 {
@@ -310,8 +317,8 @@ func main() {
 		runtime.KeepAlive(sha256Alg)
 		runtime.KeepAlive(pubKeyType)
 		runtime.KeepAlive(rpID)
-		if hr != 0 || assertionPtr == nil {
-			fail("NotAllowedError", fmt.Sprintf("win_hr_0x%x", uint32(hr)), winHResultMessage(uint32(hr)))
+		if hr32 := uint32(hr); hr32 != 0 || assertionPtr == nil {
+			fail("NotAllowedError", fmt.Sprintf("win_hr_0x%x", hr32), winHResultMessage(hr32))
 			return
 		}
 		defer procFree.Call(uintptr(unsafe.Pointer(assertionPtr)))
@@ -431,8 +438,8 @@ func main() {
 		runtime.KeepAlive(cdBytes)
 		runtime.KeepAlive(sha256Alg)
 		runtime.KeepAlive(pubKeyType)
-		if hr != 0 || attPtr == nil {
-			fail("NotAllowedError", fmt.Sprintf("win_hr_0x%x", uint32(hr)), winHResultMessage(uint32(hr)))
+		if hr32 := uint32(hr); hr32 != 0 || attPtr == nil {
+			fail("NotAllowedError", fmt.Sprintf("win_hr_0x%x", hr32), winHResultMessage(hr32))
 			return
 		}
 		defer procFree.Call(uintptr(unsafe.Pointer(attPtr)))

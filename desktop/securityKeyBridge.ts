@@ -55,6 +55,22 @@ export function registerSecurityKeyBridge(
     }
   }
 
+  const getParentWindowHandle = (): string => {
+    if (process.platform !== "win32") return ""
+    const win = BrowserWindow.getAllWindows().find(
+      (w) => !w.isDestroyed() && options.isAppContents(w.webContents)
+    )
+    if (!win) return ""
+    try {
+      const buf = win.getNativeWindowHandle()
+      if (buf.length >= 8) return buf.readBigUInt64LE(0).toString(10)
+      if (buf.length >= 4) return String(buf.readUInt32LE(0))
+    } catch {
+      // Fall back to null HWND in helper.
+    }
+    return ""
+  }
+
   const getHost = () => {
     if (!host) {
       const { createSecurityKeyHost } = options.nativeRequire(
@@ -73,6 +89,7 @@ export function registerSecurityKeyBridge(
         allowLocal: !app.isPackaged,
         emit,
         onPrompt,
+        getParentWindowHandle,
         logError: options.logError,
       })
     }

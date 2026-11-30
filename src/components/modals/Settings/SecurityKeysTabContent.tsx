@@ -85,18 +85,30 @@ export default function SecurityKeysTabContent() {
   // Desktop hardware security key bridge state (only when running inside Ditto Desktop).
   const [desktopStatus, setDesktopStatus] =
     createSignal<DesktopSecurityKeyBridgeStatus>()
+  const [desktopStatusError, setDesktopStatusError] = createSignal(false)
   const [toggleBusy, setToggleBusy] = createSignal(false)
   const [toggleError, setToggleError] = createSignal(false)
 
+  const loadDesktopStatus = async () => {
+    if (!desktopApi) return
+    setDesktopStatusError(false)
+    try {
+      const result = await desktopApi.status()
+      if (result?.ok) {
+        setDesktopStatus(result.value)
+      } else {
+        setDesktopStatusError(true)
+      }
+    } catch {
+      setDesktopStatusError(true)
+    }
+  }
+
   onSettled(() => {
     if (!desktopApi) return
-    void desktopApi.status().then(
-      (result) => {
-        if (result?.ok) setDesktopStatus(result.value)
-      },
-      () => {}
-    )
+    void loadDesktopStatus()
     return desktopApi.onStatus((next) => {
+      setDesktopStatusError(false)
       setDesktopStatus(next)
     })
   })
@@ -163,6 +175,8 @@ export default function SecurityKeysTabContent() {
       await queryClient.invalidateQueries({
         queryKey: [...PASSKEYS_QUERY_KEY],
       })
+    } catch (err) {
+      setPasskeyError(toUserFacingError(err, t).message)
     } finally {
       setAddingPasskey(false)
     }
@@ -264,6 +278,25 @@ export default function SecurityKeysTabContent() {
           />
 
           <Show when={desktopApi}>
+            <Show when={desktopStatusError() && !desktopStatus()}>
+              <div
+                role="alert"
+                class="flex items-center justify-between gap-3 text-sm text-destructive"
+              >
+                <span>
+                  <T>
+                    Couldn&apos;t load desktop security key status. Try again.
+                  </T>
+                </span>
+                <ModalButton
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => void loadDesktopStatus()}
+                >
+                  <T>Retry</T>
+                </ModalButton>
+              </div>
+            </Show>
             <p
               class="text-sm text-muted-foreground"
               role="status"
@@ -369,17 +402,19 @@ export default function SecurityKeysTabContent() {
               </span>
             }
             description={
-              passkeys().length === 0
-                ? t(
-                    msg(
-                      "No passkeys yet. Add one to approve purchases from this computer."
+              passkeysQuery.isError
+                ? t(msg("Couldn't load your passkeys. Try again."))
+                : passkeys().length === 0
+                  ? t(
+                      msg(
+                        "No passkeys yet. Add one to approve purchases from this computer."
+                      )
                     )
-                  )
-                : t(
-                    msg(
-                      "Use a passkey on this computer to verify purchase approvals."
+                  : t(
+                      msg(
+                        "Use a passkey on this computer to verify purchase approvals."
+                      )
                     )
-                  )
             }
             action={
               <ModalButton
@@ -394,6 +429,24 @@ export default function SecurityKeysTabContent() {
               </ModalButton>
             }
           />
+
+          <Show when={passkeysQuery.isError}>
+            <div
+              role="alert"
+              class="flex items-center justify-between gap-3 text-sm text-destructive"
+            >
+              <span>
+                <T>Couldn&apos;t load your passkeys.</T>
+              </span>
+              <ModalButton
+                size="sm"
+                variant="secondary"
+                onClick={() => void passkeysQuery.refetch()}
+              >
+                <T>Retry</T>
+              </ModalButton>
+            </div>
+          </Show>
 
           <Show when={!webAuthnAvailable}>
             <p class="text-xs text-muted-foreground">

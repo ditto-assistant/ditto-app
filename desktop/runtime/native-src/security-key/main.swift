@@ -412,7 +412,20 @@ func computePinUvAuthParam(token: Data, protocolVersion: Int64, message: Data) -
     return protocolVersion == 2 ? full : Data(full.prefix(16))
 }
 
-// MARK: - IOKit FIDO HID Transport
+enum CTAPCBORResult {
+    case cbor(status: UInt8, body: Data)
+    case hidError(UInt8)
+    case transportLost
+}
+
+func ctapHIDErrorDescription(_ code: UInt8) -> (String, String, String) {
+    switch code {
+    case 0x06: return ("NotAllowedError", "hid_busy", "Security key is busy with another request. Try again.")
+    case 0x0B: return ("NotAllowedError", "hid_invalid_channel", "Security key channel was reset. Try again.")
+    case 0x05: return ("NotAllowedError", "hid_timeout", "Timed out communicating with the security key.")
+    default:   return ("NotAllowedError", String(format: "hid_0x%02x", code), String(format: "Security key HID error 0x%02x.", code))
+    }
+}
 
 final class FIDOHIDDevice {
     let device: IOHIDDevice
@@ -571,17 +584,28 @@ final class FIDOHIDDevice {
         return cid != 0
     }
 
-    func ctapCBOR(command: UInt8, body: CBORValue?, timeoutSec: Double, onTouchNeeded: () -> Void) -> (UInt8, Data)? {
+    func ctapCBORResult(command: UInt8, body: CBORValue?, timeoutSec: Double, onTouchNeeded: () -> Void) -> CTAPCBORResult {
         var payload = Data([command])
         if let body = body {
             payload.append(encodeCBOR(body))
         }
-        guard let (respCmd, data) = exchange(cid: cid, cmd: CTAPHID_CMD_CBOR, payload: payload, timeoutSec: timeoutSec, onTouchNeeded: onTouchNeeded),
-              respCmd == CTAPHID_CMD_CBOR,
-              let status = data.first else {
-            return nil
+        guard let (respCmd, data) = exchange(cid: cid, cmd: CTAPHID_CMD_CBOR, payload: payload, timeoutSec: timeoutSec, onTouchNeeded: onTouchNeeded) else {
+            return .transportLost
         }
-        return (status, data.dropFirst())
+        if respCmd == CTAPHID_CMD_ERROR {
+            return .hidError(data.first ?? 0x7F)
+        }
+        guard respCmd == CTAPHID_CMD_CBOR, let status = data.first else {
+            return .transportLost
+        }
+        return .cbor(status: status, body: data.dropFirst())
+    }
+
+    func ctapCBOR(command: UInt8, body: CBORValue?, timeoutSec: Double, onTouchNeeded: () -> Void) -> (UInt8, Data)? {
+        if case .cbor(let status, let respBody) = ctapCBORResult(command: command, body: body, timeoutSec: timeoutSec, onTouchNeeded: onTouchNeeded) {
+            return (status, respBody)
+        }
+        return nil
     }
 
     func cancel() {
@@ -645,7 +669,7 @@ enum PinAcquireResult {
 }
 
 func isTerminalPinStatus(_ status: UInt8) -> Bool {
-    status == 0x31 || status == 0x32 || status == 0x34
+    status == 0x31 || status == 0x32 || status == 0x34 || status == 0x36
 }
 
 func acquirePinTokenWithProtocol(
@@ -772,25 +796,34 @@ func acquirePinTokenWithProtocol(
     return .ok(pinUvAuthToken: pinToken, protocolVersion: protoVer)
 }
 
-func acquirePinToken(device: FIDOHIDDevice, pin: String, permission: UInt8, rpId: String) -> (pinUvAuthToken: Data, protocolVersion: Int64)? {
+func acquirePinToken(device: FIDOHIDDevice, pin: String, permission: UInt8, rpId: String) -> PinAcquireResult {
     for protoVer in supportedPinProtocols(device: device) {
-        switch acquirePinTokenWithProtocol(
+        let res = acquirePinTokenWithProtocol(
             device: device,
             pin: pin,
             protoVer: protoVer,
             permission: permission,
             rpId: rpId
-        ) {
-        case .ok(let token, let ver):
-            return (token, ver)
-        case .terminalError:
-            // Stop immediately on invalid/blocked PIN so we never burn a second retry.
-            return nil
+        )
+        switch res {
+        case .ok, .terminalError:
+            return res
         case .unsupportedProtocol:
             continue
         }
     }
-    return nil
+    return .unsupportedProtocol
+}
+
+func pinAcquireErrorResponse(_ res: PinAcquireResult) -> [String: Any] {
+    if case .terminalError(let status) = res {
+        if status == 0x36 {
+            return ["ok": false, "errorName": "NotAllowedError", "errorCode": "pin_not_set", "error": "This security key does not have a PIN configured."]
+        }
+        let (name, code, msg) = ctapErrorDescription(status)
+        return ["ok": false, "errorName": name, "errorCode": code, "error": msg]
+    }
+    return ["ok": false, "errorName": "NotAllowedError", "errorCode": "pin_invalid", "error": "Could not verify security key PIN."]
 }
 
 // MARK: - CTAP2 Operations
@@ -838,8 +871,9 @@ func runGetAssertion(device: FIDOHIDDevice, req: [String: Any]) -> [String: Any]
     var optionsPairs: [(CBORValue, CBORValue)] = [(.text("up"), .bool(true))]
     let uvRequested = (req["userVerification"] as? String)?.lowercased() == "required"
     if let pin = req["pin"] as? String, !pin.isEmpty {
-        guard let (pinToken, protoVer) = acquirePinToken(device: device, pin: pin, permission: 0x02, rpId: rpId) else {
-            return ["ok": false, "errorName": "NotAllowedError", "errorCode": "pin_invalid", "error": "Could not verify security key PIN."]
+        let pinRes = acquirePinToken(device: device, pin: pin, permission: 0x02, rpId: rpId)
+        guard case .ok(let pinToken, let protoVer) = pinRes else {
+            return pinAcquireErrorResponse(pinRes)
         }
         let pinAuth = computePinUvAuthParam(token: pinToken, protocolVersion: protoVer, message: cdHash)
         mapPairs.append((.int(6), .bytes(pinAuth)))
@@ -850,9 +884,19 @@ func runGetAssertion(device: FIDOHIDDevice, req: [String: Any]) -> [String: Any]
     mapPairs.append((.int(5), .map(optionsPairs)))
 
     let timeoutSec = min(120.0, max(5.0, Double((req["timeoutMs"] as? Int) ?? 90_000) / 1000.0))
-    guard let (status, body) = device.ctapCBOR(command: 0x02, body: .map(mapPairs), timeoutSec: timeoutSec, onTouchNeeded: {
+    let cborRes = device.ctapCBORResult(command: 0x02, body: .map(mapPairs), timeoutSec: timeoutSec, onTouchNeeded: {
         emitJSON(["event": "touch_required"])
-    }) else {
+    })
+    let status: UInt8
+    let body: Data
+    switch cborRes {
+    case .cbor(let s, let b):
+        status = s
+        body = b
+    case .hidError(let code):
+        let (name, errCode, msg) = ctapHIDErrorDescription(code)
+        return ["ok": false, "errorName": name, "errorCode": errCode, "error": msg]
+    case .transportLost:
         return ["ok": false, "errorName": "NotAllowedError", "errorCode": "transport_error", "error": "Lost connection to security key."]
     }
 
@@ -956,8 +1000,9 @@ func runMakeCredential(device: FIDOHIDDevice, req: [String: Any]) -> [String: An
         ((req["userVerification"] as? String)?.lowercased() == "required") ||
         ((authSel?["userVerification"] as? String)?.lowercased() == "required")
     if let pin = req["pin"] as? String, !pin.isEmpty {
-        guard let (pinToken, protoVer) = acquirePinToken(device: device, pin: pin, permission: 0x01, rpId: rpId) else {
-            return ["ok": false, "errorName": "NotAllowedError", "errorCode": "pin_invalid", "error": "Could not verify security key PIN."]
+        let pinRes = acquirePinToken(device: device, pin: pin, permission: 0x01, rpId: rpId)
+        guard case .ok(let pinToken, let protoVer) = pinRes else {
+            return pinAcquireErrorResponse(pinRes)
         }
         let pinAuth = computePinUvAuthParam(token: pinToken, protocolVersion: protoVer, message: cdHash)
         mapPairs.append((.int(8), .bytes(pinAuth)))
@@ -970,9 +1015,19 @@ func runMakeCredential(device: FIDOHIDDevice, req: [String: Any]) -> [String: An
     }
 
     let timeoutSec = min(120.0, max(5.0, Double((req["timeoutMs"] as? Int) ?? 90_000) / 1000.0))
-    guard let (status, body) = device.ctapCBOR(command: 0x01, body: .map(mapPairs), timeoutSec: timeoutSec, onTouchNeeded: {
+    let cborRes = device.ctapCBORResult(command: 0x01, body: .map(mapPairs), timeoutSec: timeoutSec, onTouchNeeded: {
         emitJSON(["event": "touch_required"])
-    }) else {
+    })
+    let status: UInt8
+    let body: Data
+    switch cborRes {
+    case .cbor(let s, let b):
+        status = s
+        body = b
+    case .hidError(let code):
+        let (name, errCode, msg) = ctapHIDErrorDescription(code)
+        return ["ok": false, "errorName": name, "errorCode": errCode, "error": msg]
+    case .transportLost:
         return ["ok": false, "errorName": "NotAllowedError", "errorCode": "transport_error", "error": "Lost connection to security key."]
     }
 

@@ -222,7 +222,7 @@ export async function requestPasskeyApprovalProof(
     signature: assertion.signature,
     userHandle: assertion.userHandle,
   })
-  if (verified.err || !verified.ok?.approvalProof) {
+  if (verified.err || !verified.ok?.verified || !verified.ok.approvalProof) {
     return { err: verified.err ?? new Error("Passkey verification failed.") }
   }
   return { ok: verified.ok.approvalProof }

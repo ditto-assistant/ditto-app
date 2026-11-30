@@ -7,7 +7,7 @@ const { validateJwtClaimsForUid } = require("./egress-tunnel.cjs")
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/
 const HEARTBEAT_INTERVAL_MS = 20_000
 const PONG_STALE_MS = 60_000
-const MAX_PAYLOAD_BYTES = 64 * 1024
+const MAX_PAYLOAD_BYTES = 128 * 1024
 
 function securityKeyRelayURL(base, allowLocal = false) {
   const url = new URL(base)

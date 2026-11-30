@@ -163,7 +163,7 @@ function createHardwareKeyAuthenticator({
     supported: policy.isPlatformSupported(platform),
     platform: policy.platformName(platform),
     helperAvailable: () => Boolean(resolveBinary()),
-    async execute({ request, pin, signal, onProgress }) {
+    async execute({ request, pin, parentHwnd, signal, onProgress }) {
       if (!policy.isPlatformSupported(platform)) {
         return {
           ok: false,
@@ -229,6 +229,7 @@ function createHardwareKeyAuthenticator({
         excludeCredentials: request.excludeCredentials,
         user: request.user,
         pubKeyCredParams: request.pubKeyCredParams,
+        ...(parentHwnd ? { parentHwnd: String(parentHwnd) } : {}),
         userVerification,
         residentKey,
         attestation,

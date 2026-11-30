@@ -6,7 +6,7 @@
  * - Linux: exits cleanly (hardware security key passthrough is unsupported on Linux)
  */
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync } from "node:fs"
+import { existsSync, mkdirSync, rmSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -21,8 +21,9 @@ if (process.platform === "darwin") {
   const src = join(srcDir, "main.swift")
   const out = join(outDir, "ditto-security-key")
   if (!existsSync("/usr/bin/swiftc")) {
+    rmSync(out, { force: true })
     console.warn(
-      "[security-key] /usr/bin/swiftc not found; skipping macOS helper build"
+      "[security-key] /usr/bin/swiftc not found; removed any stale binary and skipping macOS helper build"
     )
     process.exit(0)
   }
@@ -42,8 +43,9 @@ if (process.platform === "darwin") {
     console.log(`[security-key] built Windows helper at ${out}`)
   } catch (err) {
     if (err && typeof err === "object" && err.code === "ENOENT") {
+      rmSync(out, { force: true })
       console.warn(
-        "[security-key] Go toolchain not found in PATH; skipping optional Windows helper build"
+        "[security-key] Go toolchain not found in PATH; removed any stale binary and skipping optional Windows helper build"
       )
       process.exit(0)
     }
