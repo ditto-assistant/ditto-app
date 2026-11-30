@@ -736,23 +736,49 @@ func (s *sidecar) handleUnauthorizedAccount(acct *discordAccount, err error) {
 		return
 	}
 	acctID := acct.id
-	acctToken := acct.token
-	closedToken, existed := s.closeAccountSessionWithStatus(acctID)
+	revokedToken := acct.token
+	if revokedToken == "" && acct.session != nil {
+		revokedToken = acct.session.Token
+	}
+	closedToken, existed := s.closeMatchingAccountSession(acct)
 	if !existed {
 		return
 	}
 	if closedToken != "" {
-		acctToken = closedToken
+		revokedToken = closedToken
 	}
-	if acctToken != "" {
-		s.credMu.Lock()
-		_ = s.sessionVault().Delete(acctID, acctToken)
-		s.credMu.Unlock()
+	s.credMu.Lock()
+	saved, legacyTok, loadErr := s.sessionVault().LoadAll()
+	if loadErr == nil {
+		if revokedToken == "" && acct.legacy && legacyTok != "" {
+			// Legacy sessions constructed without a token field still own the
+			// default slot; prune only if no newer session has connected.
+			s.mu.RLock()
+			stillDisconnected := len(s.accounts) == 0 && s.session == nil
+			s.mu.RUnlock()
+			if stillDisconnected {
+				revokedToken = legacyTok
+			}
+		}
+		if revokedToken != "" {
+			if saved[acctID] == revokedToken {
+				_ = s.sessionVault().Delete(acctID, revokedToken)
+			} else if legacyTok == revokedToken {
+				// Either a legacy-only session or a concurrent re-login already
+				// persisted a newer token under acctID; only remove the matching
+				// revoked legacy slot so a newer credential is preserved.
+				_ = s.sessionVault().Delete("", revokedToken)
+			}
+		}
 	}
-	if !s.status().Connected {
-		s.setConnectionError(discordSessionExpiredMessage)
+	s.credMu.Unlock()
+	s.mu.Lock()
+	if len(s.accounts) == 0 && s.session == nil && s.loginStop == nil {
+		s.connectionErr = discordSessionExpiredMessage
 	}
-	s.emit(event{Event: "connection.status", AccountID: acctID, Data: s.status()})
+	status := s.statusLocked()
+	s.mu.Unlock()
+	s.emit(event{Event: "connection.status", AccountID: acctID, Data: status})
 }
 
 func (s *sidecar) restore() statusResult {
@@ -832,9 +858,13 @@ func (s *sidecar) restoreWithEvent(emitEvent bool) statusResult {
 
 	if !s.status().Connected {
 		if revokedCount > 0 {
-			s.setConnectionError(discordSessionExpiredMessage)
+			message := discordSessionExpiredMessage
+			if firstErr != nil {
+				message = fmt.Sprintf("%s Another account could not be restored: %v", message, firstErr)
+			}
+			s.setConnectionError(message)
 			if emitEvent {
-				s.emit(event{Event: "connection.error", Data: map[string]string{"message": discordSessionExpiredMessage}})
+				s.emit(event{Event: "connection.error", Data: map[string]string{"message": message}})
 			}
 		} else if firstErr != nil {
 			s.setConnectionError(firstErr.Error())
@@ -1357,6 +1387,41 @@ func (s *sidecar) closeAccountSession(accountID string) string {
 	return token
 }
 
+func (s *sidecar) closeMatchingAccountSession(acct *discordAccount) (string, bool) {
+	if acct == nil {
+		return "", false
+	}
+	s.mu.Lock()
+	var session *discordgo.Session
+	var token string
+	var existed bool
+	if acct.legacy {
+		if len(s.accounts) == 0 && s.session != nil && s.session == acct.session {
+			existed = true
+			s.authGeneration++
+			session = s.session
+			s.session = nil
+			s.self = nil
+			s.readStates = nil
+			s.guildOrder = nil
+			s.relationships = nil
+			s.readyUsers = nil
+		}
+	} else if current, ok := s.accounts[acct.id]; ok && current == acct {
+		existed = true
+		acct.authGeneration++
+		session = acct.session
+		token = acct.token
+		delete(s.accounts, acct.id)
+		s.syncLegacyFieldsLocked()
+	}
+	s.mu.Unlock()
+	if session != nil {
+		_ = session.Close()
+	}
+	return token, existed
+}
+
 func (s *sidecar) closeAccountSessionWithStatus(accountID string) (string, bool) {
 	s.mu.Lock()
 	var session *discordgo.Session
@@ -1706,6 +1771,7 @@ func (s *sidecar) sendMessageWithAttachmentsForAccount(accountID, channelID, gui
 				return wire, nil
 			}
 		} else {
+			s.handleUnauthorizedAccount(acct, fetchErr)
 			return wireMessage{}, fmt.Errorf("verify previous Discord send receipt: %w", fetchErr)
 		}
 	}
@@ -1715,6 +1781,7 @@ func (s *sidecar) sendMessageWithAttachmentsForAccount(accountID, channelID, gui
 	options := []discordgo.RequestOption{sendReferer(acct.session, channelID, guildID), discordgo.WithContext(intent)}
 	attachments, err := uploadAttachmentsWithMeta(intent, acct.session, channelID, inputs, options)
 	if err != nil {
+		s.handleUnauthorizedAccount(acct, err)
 		return wireMessage{}, err
 	}
 	transportNonce := s.recordTransportNonce(nonce)
@@ -1725,6 +1792,7 @@ func (s *sidecar) sendMessageWithAttachmentsForAccount(accountID, channelID, gui
 	}
 	message, err := acct.session.ChannelMessageSendComplex(channelID, payload, options...)
 	if err != nil {
+		s.handleUnauthorizedAccount(acct, err)
 		return wireMessage{}, fmt.Errorf("send Discord message: %w", err)
 	}
 	if s.receipts == nil {
