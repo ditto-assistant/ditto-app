@@ -21,11 +21,10 @@ test("tooling and preview-only edits skip browser jobs", () => {
     js: "true",
     browser: "false",
   })
-  for (const name of ["backend-preview", "backroom-preview", "preview-cleanup"])
-    assert.deepEqual(classify([`.depot/workflows/${name}.yml`]), {
-      js: "true",
-      browser: "false",
-    })
+  assert.deepEqual(classify([".github/workflows/preview-cleanup.yml"]), {
+    js: "true",
+    browser: "false",
+  })
   assert.deepEqual(classify(["scripts/lint/ditto-solid-query-plugin.mjs"]), {
     js: "true",
     browser: "false",
@@ -55,7 +54,7 @@ test("shell, composer, scroll, simulator and unknown edits keep full coverage", 
     "src/styles/layouts/chat.css",
     "scripts/tests/simulator-scroll-harness.ts",
     "simulator/routes/chat.ts",
-    ".depot/workflows/ci.yml",
+    ".github/workflows/ci.yml",
     ".github/workflows/ci.yml",
     "package.json",
   ]) {

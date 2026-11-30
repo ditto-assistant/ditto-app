@@ -8,8 +8,7 @@ extensions. A minimal GitHub Actions fast gate (`.github/workflows/ci-fast.yml` 
 `oxfmt --check`, `oxlint`, and `tsgo` on one standard runner) runs automatically on
 PRs to keep the core static baseline green. Run the affected unit/contract
 tests on an Omni Aura Boat sandbox and record their scope/results in the PR.
-Keep Ditto Review and user-visible manual QA. Do not routinely substitute Depot
-preflights for the paused heavy jobs. See
+Keep Ditto Review and user-visible manual QA. See
 [the canonical cost audit and pause policy](https://github.com/ditto-assistant/backend/blob/main/docs/ci-cost-pause.md).
 Keep preview, release, migration-numbering and cleanup workflows active.
 
@@ -205,7 +204,7 @@ lane and backend commit) is posted in a sticky PR comment starting with
 `<!-- preview-test-accounts -->`; read it with `gh pr view <N> --comments` or
 `gh api`. **This repository is public, so the password is never posted** — not
 in the comment, the job summary, a log or an artifact. All accounts of a
-preview share one password derived from the `PREVIEW_LOGIN_SECRET` Depot CI
+preview share one password derived from the `PREVIEW_LOGIN_SECRET` GitHub Actions
 secret (the scripts read it as `PREVIEW_TEST_ACCOUNT_SECRET`). It was renamed
 when it was rotated for the public flip, so a stale branch's workflow finds no
 secret and cannot post a password, and the PR-preview mint step runs the
@@ -316,7 +315,7 @@ origin's localStorage and keeps talking to `be-N` until you open the staging
 frontend with `?apiBase=prod` (or another backend). `app.heyditto.ai` is a
 separate origin, so a preview override never leaks into it.
 
-Provision from this repository (GitHub dispatch relay to Depot, same `DITTOBOX_*` SSH
+Provision from this repository (GitHub Actions, same `DITTOBOX_*` SSH
 secrets as the PR preview flow):
 
     gh workflow run backend-preview.yml -R ditto-assistant/ditto-app \

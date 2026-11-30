@@ -78,6 +78,14 @@ describe("MCPServerTransportSchema", () => {
     expect(MCPServerTransportSchema.parse("sse")).toBe("sse")
   })
 
+  // Production, 2026-11-30: a server added from chat is stored as
+  // streamable_http, and rejecting it failed GET /api/v2/mcp/servers.
+  it("accepts 'streamable_http'", () => {
+    expect(MCPServerTransportSchema.parse("streamable_http")).toBe(
+      "streamable_http"
+    )
+  })
+
   it("rejects invalid transport", () => {
     const result = MCPServerTransportSchema.safeParse("websocket")
     expect(result.success).toBe(false)
