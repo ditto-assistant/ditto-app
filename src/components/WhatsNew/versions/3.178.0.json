@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Live and Computer Use Live on desktop",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Start Live in the app",
+          "description": "The Live button and shortcut now start the in-app Live session on desktop, as they do on the web. When available for your account, start or stop Computer Use Live, which can see your screen, from the profile menu."
+        }
+      ]
+    }
+  ]
+}
