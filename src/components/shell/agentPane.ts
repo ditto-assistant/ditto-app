@@ -13,6 +13,7 @@ import {
   useActiveGraphState,
 } from "@/hooks/useActiveGraph"
 import { useChatAgentDirectory } from "@/hooks/useChatAgentDirectory"
+import { mainSurface } from "@/hooks/useHomeScreen"
 import { useThreads } from "@/hooks/useThreads"
 import { normalizeChatSidebarProvider } from "@/lib/chatSidebarProviders"
 import {
@@ -54,6 +55,33 @@ export const APP_LABELS: Record<string, string> = {
   discord: "Discord",
   googlemessages: "Google Messages",
   groupme: "GroupMe",
+}
+
+/**
+ * The messaging app a thread belongs to ("" when it is not an app chat), by
+ * the same normalized provider the pane's app rows are keyed by.
+ */
+export function appProviderOfThread(
+  sessions: readonly Session[],
+  threadId: string | null | undefined
+): string {
+  if (!threadId) return ""
+  const session = sessions.find((row) => row.id === threadId)
+  const provider = normalizeChatSidebarProvider(session?.metadata?.provider)
+  return MESSAGING_APPS.has(provider) ? provider : ""
+}
+
+/**
+ * The app whose chat is open, so an app row is marked selected by the same
+ * rule as an agent row: only while a chat is the main surface.
+ */
+export function useActiveAppProvider(): () => string {
+  const threads = useThreads()
+  return createMemo(() =>
+    mainSurface() === "chat"
+      ? appProviderOfThread(threads.sessions(), threads.activeThreadId())
+      : ""
+  )
 }
 
 /** How long a thread stays in the pane after its last activity. */

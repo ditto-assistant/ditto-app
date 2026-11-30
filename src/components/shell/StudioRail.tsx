@@ -9,7 +9,6 @@ import {
 import type { JSX } from "@solidjs/web"
 import type { ChatAgent } from "@/api/chatAgents"
 import { FLAG_FOLD_THREADS } from "@/api/features"
-import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import {
   Tooltip,
   TooltipContent,
@@ -35,6 +34,7 @@ import {
 } from "@/lib/pixelStage"
 import { destinationForSurface, shouldShowChatHistory } from "@/lib/shell"
 import AgentAvatar from "./AgentAvatar"
+import AppAvatar from "./AppAvatar"
 import { BrandIcon } from "./Brand"
 import { useSidebarContextMenus } from "./contextMenus/useSidebarContextMenus"
 import Launcher from "./Launcher"
@@ -44,6 +44,7 @@ import {
   isMainAgentActiveThread,
   mainThreadIdOf,
   setSidebarDrill,
+  useActiveAppProvider,
   useAgentPaneDirectory,
   workingAgentIds,
 } from "./agentPane"
@@ -150,6 +151,8 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
   const contextMenus = useSidebarContextMenus()
   const { streamingThreadIds, threadAgentId } = useThreadStreaming()
   const pane = useAgentPaneDirectory()
+  // The pane's rule, so the rail marks the same app as selected.
+  const activeApp = useActiveAppProvider()
   const { directory, agents, primary } = pane
   const working = createMemo(() => {
     const main = primary()
@@ -389,6 +392,7 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
             <RailItem
               class="studio-rail__app"
               label={APP_LABELS[app().provider] ?? app().provider}
+              current={activeApp() === app().provider}
               badge={unreadBadge(app().unread ?? 0)}
               onClick={() => openApp(app().provider)}
               onContextMenu={(event) =>
@@ -397,7 +401,11 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
                 })
               }
             >
-              <ConnectorLogo provider={app().provider} size={20} decorative />
+              <AppAvatar
+                provider={app().provider}
+                size={32}
+                active={activeApp() === app().provider}
+              />
             </RailItem>
           )}
         </For>

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import {
+  appProviderOfThread,
   fallbackMainAgent,
   isCodingClient,
   isMainAgentActiveThread,
@@ -229,5 +230,28 @@ describe("isPaneAgent", () => {
     expect(isPaneAgent(agent("main", { kind: "main" }))).toBe(true)
     expect(isPaneAgent(agent("old", { status: "archived" }))).toBe(false)
     expect(isPaneAgent(agent("slack", { kind: "connector" }))).toBe(false)
+  })
+})
+
+describe("appProviderOfThread", () => {
+  const chat = (id: string, provider?: string) =>
+    ({ id, metadata: provider ? { provider } : {} }) as unknown as Session
+  const sessions = [
+    chat("tg", "Telegram"),
+    chat("gm", "google_messages"),
+    chat("mail", "gmail"),
+    chat("plain"),
+  ]
+
+  it("names the messaging app by the pane's normalized provider", () => {
+    expect(appProviderOfThread(sessions, "tg")).toBe("telegram")
+    expect(appProviderOfThread(sessions, "gm")).toBe("googlemessages")
+  })
+
+  it("is empty for non-app, unknown or missing threads", () => {
+    expect(appProviderOfThread(sessions, "mail")).toBe("")
+    expect(appProviderOfThread(sessions, "plain")).toBe("")
+    expect(appProviderOfThread(sessions, "nope")).toBe("")
+    expect(appProviderOfThread(sessions, null)).toBe("")
   })
 })

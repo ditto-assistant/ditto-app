@@ -860,6 +860,55 @@ describe("BotSidebar", () => {
     ).toBeTruthy()
   })
 
+  // Chat apps share the agent rows' line, face motion and selected state,
+  // so the open app reads like the open agent instead of a static icon.
+  it("marks the chat app whose chat is open like an open agent", () => {
+    mocks.counts = {
+      providers: [
+        { provider: "telegram", total: 12 },
+        { provider: "slack", total: 4 },
+      ],
+    }
+    mocks.sessions = [thread("tg-chat", { metadata: { provider: "Telegram" } })]
+    mocks.activeThreadId = "tg-chat"
+    render(() => <BotSidebar />)
+    const apps = screen.getByRole("list", { name: "Chat apps" })
+    const telegram = screen.getByRole("button", { name: /Telegram/ })
+    const slack = screen.getByRole("button", { name: /Slack/ })
+    expect(telegram).toHaveAttribute("aria-current", "page")
+    expect(slack).not.toHaveAttribute("aria-current")
+    expect(telegram.parentElement).toHaveClass("bot-row__line")
+    expect(slack.parentElement).toHaveClass("bot-row__line")
+    expect(
+      telegram.querySelector(".app-avatar[data-provider='telegram']")
+    ).toHaveAttribute("data-active")
+    expect(slack.querySelector(".app-avatar")).not.toHaveAttribute(
+      "data-active"
+    )
+    // Ditto is not also marked: the open chat is Telegram's.
+    expect(screen.getByRole("button", { name: "Ditto" })).not.toHaveAttribute(
+      "aria-current"
+    )
+    expect(apps.querySelectorAll("[aria-current]")).toHaveLength(1)
+  })
+
+  it("marks no chat app outside a chat or on the phone home", () => {
+    mocks.counts = { providers: [{ provider: "telegram", total: 12 }] }
+    mocks.sessions = [thread("tg-chat", { metadata: { provider: "telegram" } })]
+    mocks.activeThreadId = "tg-chat"
+    mocks.surface = "settings"
+    const first = render(() => <BotSidebar />)
+    expect(
+      screen.getByRole("button", { name: /Telegram/ })
+    ).not.toHaveAttribute("aria-current")
+    first.unmount()
+    mocks.surface = "chat"
+    render(() => <BotSidebar mobile />)
+    expect(
+      screen.getByRole("button", { name: /Telegram/ })
+    ).not.toHaveAttribute("aria-current")
+  })
+
   it("opens an app's chats at the top of the pane", () => {
     mocks.counts = { providers: [{ provider: "telegram", total: 12 }] }
     const scrolled: number[] = []
