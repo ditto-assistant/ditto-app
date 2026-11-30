@@ -6,6 +6,7 @@ import {
   Key,
   Link2,
   Plus,
+  RefreshCw,
   Server,
   Trash2,
   Unlink,
@@ -43,6 +44,7 @@ import {
   useDisconnectMCPServerOAuth,
   useMCPServersList,
   useMCPServerTools,
+  useRefreshMCPServerTools,
   useStartMCPServerOAuth,
   useUpdateMCPServer,
 } from "@/hooks/useMCPServers"
@@ -83,7 +85,9 @@ const ServerRow: Component<{
   onToggleExpand: (id: string) => void
   onConnectOAuth: (id: string) => void
   onDisconnectOAuth: (id: string) => void
+  onRefreshTools: (server: MCPServer) => void
   isConnecting: boolean
+  isRefreshing: boolean
   isExpanded: boolean
   /** Opened from a "reconnect this server" notice (?reconnect=<id>). */
   isReconnectTarget?: boolean
@@ -148,6 +152,10 @@ const ServerRow: Component<{
 
   const isOAuth = () => props.server.config.auth_type === "oauth"
   const oauthStatus = () => props.server.oauth_status ?? "not_connected"
+  const canRefreshTools = () =>
+    props.server.enabled && (!isOAuth() || oauthStatus() !== "not_connected")
+  const knownToolCount = () =>
+    toolsResolved() ? tools().length : props.server.tool_count
   const oauthStatusLabel = () => {
     switch (oauthStatus()) {
       case "connected":
@@ -197,6 +205,13 @@ const ServerRow: Component<{
                 {oauthStatusLabel()}
               </span>
             </Show>
+            <Show when={knownToolCount() !== undefined}>
+              <span class="whitespace-nowrap rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+                {knownToolCount() === 1
+                  ? t(msg("1 tool"))
+                  : t(msg("{{count}} tools"), { count: knownToolCount()! })}
+              </span>
+            </Show>
           </span>
         }
         description={
@@ -235,6 +250,31 @@ const ServerRow: Component<{
                 <Show when={props.isReconnectTarget} fallback="Connect">
                   <T>Reconnect</T>
                 </Show>
+              </Button>
+            </Show>
+            <Show when={canRefreshTools()}>
+              <Button
+                variant="ghost"
+                size="sm"
+                class="h-11 w-11 p-0 text-muted-foreground hover:text-foreground"
+                onClick={() => props.onRefreshTools(props.server)}
+                disabled={props.isRefreshing}
+                aria-busy={props.isRefreshing ? "true" : undefined}
+                aria-label={
+                  props.isRefreshing
+                    ? t(msg("Refreshing tools…"))
+                    : t(msg("Refresh tools"))
+                }
+                title={
+                  props.isRefreshing
+                    ? t(msg("Refreshing tools…"))
+                    : t(msg("Refresh tools"))
+                }
+                data-mcp-refresh=""
+              >
+                <RefreshCw
+                  class={cn("h-4 w-4", props.isRefreshing && "animate-spin")}
+                />
               </Button>
             </Show>
             <Button
@@ -299,6 +339,16 @@ const ServerRow: Component<{
               </div>
             )}
           </Show>
+          <Show when={props.server.tools_refreshed_at}>
+            {(refreshedAt) => (
+              <div class="flex justify-between">
+                <span class="text-muted-foreground">
+                  <T>Tools Refreshed:</T>
+                </span>
+                <span>{formatDate(refreshedAt())}</span>
+              </div>
+            )}
+          </Show>
         </div>
 
         <Show when={isOAuth()}>
@@ -333,8 +383,33 @@ const ServerRow: Component<{
 
         <Show when={props.server.enabled}>
           <div class="mt-3">
-            <div class="text-xs font-medium mb-1">
-              <T>Available Tools:</T>
+            <div class="flex items-center justify-between gap-2 mb-1">
+              <div class="text-xs font-medium">
+                <T>Available Tools:</T>
+              </div>
+              <Show when={canRefreshTools()}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  class="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+                  onClick={() => props.onRefreshTools(props.server)}
+                  disabled={props.isRefreshing}
+                  data-mcp-refresh-panel=""
+                >
+                  <RefreshCw
+                    class={cn(
+                      "h-3.5 w-3.5 mr-1",
+                      props.isRefreshing && "animate-spin"
+                    )}
+                  />
+                  <Show
+                    when={props.isRefreshing}
+                    fallback={<T>Refresh tools</T>}
+                  >
+                    <T>Refreshing…</T>
+                  </Show>
+                </Button>
+              </Show>
             </div>
             <Switch>
               <Match when={toolsQuery.isPending && !toolsResolved()}>
@@ -486,7 +561,7 @@ const ServerForm: Component<{
     const request: CreateMCPServerRequest = {
       name: name().trim(),
       description: description().trim() || undefined,
-      transport: "sse",
+      transport: props.server?.transport ?? "sse",
       enabled: enabled(),
       config: {
         url: url().trim(),
@@ -685,8 +760,12 @@ const MCPServersTabContent: Component = () => {
   const deleteServerMutation = useDeleteMCPServer()
   const startOAuthMutation = useStartMCPServerOAuth()
   const disconnectOAuthMutation = useDisconnectMCPServerOAuth()
+  const refreshToolsMutation = useRefreshMCPServerTools()
   const { showConfirmationDialog } = useConfirmationDialog()
 
+  const [refreshingServerIds, setRefreshingServerIds] = createSignal<
+    Set<string>
+  >(new Set())
   const [showCreateForm, setShowCreateForm] = createSignal(false)
   const [editingServer, setEditingServer] = createSignal<MCPServer | null>(null)
   const [expandedServerId, setExpandedServerId] = createSignal<string | null>(
@@ -969,6 +1048,30 @@ const MCPServersTabContent: Component = () => {
     disconnectOAuthMutation.mutate(serverId)
   }
 
+  const handleRefreshTools = async (server: MCPServer) => {
+    if (refreshingServerIds().has(server.id)) return
+    setRefreshingServerIds((prev) => {
+      const next = new Set(prev)
+      next.add(server.id)
+      return next
+    })
+    try {
+      track("mcp_servers", { action: "refresh_tools" })
+      await refreshToolsMutation.mutate({
+        id: server.id,
+        name: server.name,
+      })
+    } catch {
+      // Error surfaced via notifyError in useRefreshMCPServerTools
+    } finally {
+      setRefreshingServerIds((prev) => {
+        const next = new Set(prev)
+        next.delete(server.id)
+        return next
+      })
+    }
+  }
+
   const handleCreateServer = async (request: CreateMCPServerRequest) => {
     const isOAuth = request.config.auth_type === "oauth"
     // Open the popup inside the submit gesture so it isn't blocked.
@@ -1194,7 +1297,9 @@ const MCPServersTabContent: Component = () => {
                         onToggleExpand={handleToggleExpand}
                         onConnectOAuth={connectOAuth}
                         onDisconnectOAuth={handleDisconnectOAuth}
+                        onRefreshTools={handleRefreshTools}
                         isConnecting={startOAuthMutation.isPending}
+                        isRefreshing={refreshingServerIds().has(server.id)}
                         isExpanded={expandedServerId() === server.id}
                         isReconnectTarget={reconnectTargetId() === server.id}
                       />

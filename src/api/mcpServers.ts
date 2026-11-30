@@ -40,6 +40,8 @@ export const MCPServerSchema = z.object({
   created_at: z.coerce.date(),
   updated_at: z.coerce.date(),
   last_used_at: z.coerce.date().optional().nullable(),
+  tool_count: z.number().int().nonnegative().optional(),
+  tools_refreshed_at: z.coerce.date().optional().nullable(),
   metadata: z.record(z.string(), z.any()).optional(),
   // Present only for servers with config.auth_type === "oauth"
   oauth_status: MCPServerOAuthStatusSchema.optional(),
@@ -66,6 +68,17 @@ export const MCPToolSchema = z.object({
 })
 
 export const MCPServerToolsResponseSchema = z.object({
+  tools: z.array(MCPToolSchema),
+})
+
+export const RefreshMCPServerToolsResponseSchema = z.object({
+  server_id: z.string(),
+  server_name: z.string(),
+  added: z.array(z.string()),
+  updated: z.array(z.string()),
+  removed: z.array(z.string()),
+  total: z.number().int().nonnegative(),
+  refreshedAt: z.coerce.date(),
   tools: z.array(MCPToolSchema),
 })
 
@@ -99,6 +112,9 @@ export type StartMCPServerOAuthResponse = z.infer<
 >
 type MCPServerListResponse = z.infer<typeof MCPServerListResponseSchema>
 type MCPServerToolsResponse = z.infer<typeof MCPServerToolsResponseSchema>
+export type RefreshMCPServerToolsResponse = z.infer<
+  typeof RefreshMCPServerToolsResponseSchema
+>
 export type CreateMCPServerRequest = z.infer<
   typeof CreateMCPServerRequestSchema
 >
@@ -151,6 +167,16 @@ export function listMCPServerTools(
   return fetchDittoAPI(
     `/api/v2/mcp/servers/${id}/tools`,
     MCPServerToolsResponseSchema
+  )
+}
+
+export function refreshMCPServerTools(
+  id: string
+): Promise<Result<RefreshMCPServerToolsResponse>> {
+  return fetchDittoAPI(
+    `/api/v2/mcp/servers/${encodeURIComponent(id)}/refresh`,
+    RefreshMCPServerToolsResponseSchema,
+    { method: "POST" }
   )
 }
 
