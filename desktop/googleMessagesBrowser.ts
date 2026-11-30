@@ -60,6 +60,7 @@ export interface IsolatedBrowserSignInOptions {
   readonly timeoutMs: number
   readonly pollIntervalMs?: number
   readonly startupTimeoutMs?: number
+  readonly zeroPagePollThreshold?: number
   readonly onRegisterCancel?: (
     cancel: (code: "closed" | "superseded") => void
   ) => void
@@ -79,6 +80,7 @@ const CDP_CALL_TIMEOUT_MS = 5_000
 const BROWSER_CLOSE_TIMEOUT_MS = 1_500
 const CHILD_EXIT_GRACE_MS = 2_000
 const CHILD_KILL_GRACE_MS = 1_000
+const CDP_DISCONNECT_EXIT_GRACE_MS = 1_000
 const ZERO_PAGE_CLOSE_POLLS = 20
 
 const DEVTOOLS_PATH_PATTERN = /^\/devtools\/browser\/[A-Za-z0-9._-]+$/
@@ -586,25 +588,23 @@ export async function signInWithIsolatedBrowser(
     }
   }
 
+  const zeroPagePollThreshold =
+    options.zeroPagePollThreshold ?? ZERO_PAGE_CLOSE_POLLS
+
   return new Promise<IsolatedBrowserSignInOutcome>((resolve) => {
     let settled = false
     let sawPageTarget = false
     let consecutiveZeroPagePolls = 0
     let pollTimer: ReturnType<typeof setTimeout> | null = null
     let timeoutTimer: ReturnType<typeof setTimeout> | null = null
+    let disconnectTimer: ReturnType<typeof setTimeout> | null = null
 
-    const finish = (
-      result:
-        | { readonly ok: true; readonly cookies: Record<string, string> }
-        | {
-            readonly ok: false
-            readonly code: "closed" | "timeout" | "superseded" | "failed"
-          }
-    ) => {
+    const finishOutcome = (outcome: IsolatedBrowserSignInOutcome) => {
       if (settled) return
       settled = true
       if (pollTimer !== null) clearTimeout(pollTimer)
       if (timeoutTimer !== null) clearTimeout(timeoutTimer)
+      if (disconnectTimer !== null) clearTimeout(disconnectTimer)
       child.removeListener("exit", onProcessExit)
       void shutdownBrowserProcess(child, () =>
         cdp.call("Browser.close").then(() => undefined)
@@ -613,17 +613,44 @@ export async function signInWithIsolatedBrowser(
           cdp.close()
           return removeProfileDir(profileDir)
         })
-        .finally(() => resolve({ status: "completed", result }))
+        .finally(() => resolve(outcome))
     }
 
+    const finish = (
+      result:
+        | { readonly ok: true; readonly cookies: Record<string, string> }
+        | {
+            readonly ok: false
+            readonly code: "closed" | "timeout" | "superseded" | "failed"
+          }
+    ) => finishOutcome({ status: "completed", result })
+
     const onProcessExit = () => {
-      finish({ ok: false, code: sawPageTarget ? "closed" : "failed" })
+      if (!sawPageTarget) {
+        finishOutcome({ status: "launch-failed" })
+        return
+      }
+      const cleanExit = child.signalCode === null && child.exitCode === 0
+      finish({ ok: false, code: cleanExit ? "closed" : "failed" })
     }
 
     activeCancel = (code) => finish({ ok: false, code })
     child.once("exit", onProcessExit)
     cdp.onClose(() => {
-      finish({ ok: false, code: sawPageTarget ? "closed" : "failed" })
+      if (settled) return
+      if (child.exitCode !== null || child.signalCode !== null) {
+        onProcessExit()
+        return
+      }
+      // The CDP socket often closes slightly before the OS reports child exit.
+      // Give the exit event a brief window to classify clean close vs crash.
+      disconnectTimer = setTimeout(() => {
+        if (!sawPageTarget) {
+          finishOutcome({ status: "launch-failed" })
+        } else {
+          finish({ ok: false, code: "failed" })
+        }
+      }, CDP_DISCONNECT_EXIT_GRACE_MS)
     })
 
     const pollOnce = async (): Promise<boolean> => {
@@ -658,8 +685,8 @@ export async function signInWithIsolatedBrowser(
           return true
         } else {
           consecutiveZeroPagePolls += 1
-          if (consecutiveZeroPagePolls >= ZERO_PAGE_CLOSE_POLLS) {
-            finish({ ok: false, code: "closed" })
+          if (consecutiveZeroPagePolls >= zeroPagePollThreshold) {
+            finishOutcome({ status: "launch-failed" })
             return true
           }
         }

@@ -401,4 +401,130 @@ describe("signInWithIsolatedBrowser", () => {
     })
     expect(existsSync(profileDir)).toBe(false)
   })
+
+  it("classifies a non-zero browser crash after CDP disconnect as failed rather than closed", async () => {
+    let profileDir = ""
+    let child!: FakeChildProcess
+    let ws!: FakeCdpWebSocket
+
+    const outcome = await signInWithIsolatedBrowser({
+      binaryPath: "/fake/chrome",
+      signInUrl:
+        "https://accounts.google.com/AccountChooser?continue=https://messages.google.com/web/config",
+      timeoutMs: 10_000,
+      pollIntervalMs: 10,
+      startupTimeoutMs: 2_000,
+      spawnProcess: (_bin, args) => {
+        profileDir = args
+          .find((arg) => arg.startsWith("--user-data-dir="))!
+          .slice("--user-data-dir=".length)
+        child = new FakeChildProcess()
+        writeFileSync(
+          join(profileDir, "DevToolsActivePort"),
+          "43213\n/devtools/browser/crash-test\n"
+        )
+        return child as unknown as ChildProcess
+      },
+      createWebSocket: () => {
+        let targetCalls = 0
+        ws = new FakeCdpWebSocket((method) => {
+          if (method === "Storage.getCookies") return { cookies: [] }
+          if (method === "Target.getTargets") {
+            targetCalls += 1
+            if (targetCalls === 2) {
+              queueMicrotask(() => {
+                ws.close()
+                setTimeout(() => child.markExited(139), 20)
+              })
+            }
+            return { targetInfos: [{ type: "page" }] }
+          }
+          return {}
+        })
+        return ws
+      },
+    })
+
+    expect(outcome).toEqual({
+      status: "completed",
+      result: { ok: false, code: "failed" },
+    })
+    expect(existsSync(profileDir)).toBe(false)
+  })
+
+  it("treats a browser that never opens a page target as a retryable launch-failed outcome", async () => {
+    let profileDir = ""
+    let child!: FakeChildProcess
+
+    const outcome = await signInWithIsolatedBrowser({
+      binaryPath: "/fake/chrome",
+      signInUrl:
+        "https://accounts.google.com/AccountChooser?continue=https://messages.google.com/web/config",
+      timeoutMs: 10_000,
+      pollIntervalMs: 10,
+      startupTimeoutMs: 2_000,
+      zeroPagePollThreshold: 3,
+      spawnProcess: (_bin, args) => {
+        profileDir = args
+          .find((arg) => arg.startsWith("--user-data-dir="))!
+          .slice("--user-data-dir=".length)
+        child = new FakeChildProcess()
+        writeFileSync(
+          join(profileDir, "DevToolsActivePort"),
+          "43214\n/devtools/browser/no-page\n"
+        )
+        return child as unknown as ChildProcess
+      },
+      createWebSocket: () =>
+        new FakeCdpWebSocket((method) => {
+          if (method === "Storage.getCookies") return { cookies: [] }
+          if (method === "Target.getTargets") return { targetInfos: [] }
+          if (method === "Browser.close") {
+            child.markExited(0)
+            return {}
+          }
+          return {}
+        }),
+    })
+
+    expect(outcome).toEqual({ status: "launch-failed" })
+    expect(existsSync(profileDir)).toBe(false)
+  })
+
+  it("treats a pre-page browser exit after DevTools connected as retryable launch-failed", async () => {
+    let profileDir = ""
+    let child!: FakeChildProcess
+
+    const outcome = await signInWithIsolatedBrowser({
+      binaryPath: "/fake/chrome",
+      signInUrl:
+        "https://accounts.google.com/AccountChooser?continue=https://messages.google.com/web/config",
+      timeoutMs: 10_000,
+      pollIntervalMs: 10,
+      startupTimeoutMs: 2_000,
+      spawnProcess: (_bin, args) => {
+        profileDir = args
+          .find((arg) => arg.startsWith("--user-data-dir="))!
+          .slice("--user-data-dir=".length)
+        child = new FakeChildProcess()
+        writeFileSync(
+          join(profileDir, "DevToolsActivePort"),
+          "43215\n/devtools/browser/pre-page-exit\n"
+        )
+        return child as unknown as ChildProcess
+      },
+      createWebSocket: () =>
+        new FakeCdpWebSocket((method) => {
+          if (method === "Storage.getCookies") return { cookies: [] }
+          if (method === "Target.getTargets") {
+            queueMicrotask(() => child.markExited(1))
+            return { targetInfos: [] }
+          }
+          return {}
+        }),
+    })
+
+    expect(outcome).toEqual({ status: "launch-failed" })
+    expect(existsSync(profileDir)).toBe(false)
+  })
 })
