@@ -373,6 +373,7 @@ function createSecurityKeyHost({
       await client.link(lastCreds.uid, lastCreds.token, lastCreds.apiBase)
     } catch (error) {
       logError("Security key bridge link failed", error)
+      scheduleReconnect()
     }
     return status()
   }

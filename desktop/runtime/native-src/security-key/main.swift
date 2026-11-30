@@ -606,6 +606,7 @@ final class FIDOHIDDevice {
         }
         switch exchange(cid: cid, cmd: CTAPHID_CMD_CBOR, payload: payload, timeoutSec: timeoutSec, onTouchNeeded: onTouchNeeded) {
         case .timedOut:
+            cancel()
             return .cbor(status: 0x3A, body: Data())
         case .transportError:
             return .transportLost
@@ -687,11 +688,14 @@ func supportedPinProtocols(device: FIDOHIDDevice) -> [Int64] {
 enum PinAcquireResult {
     case ok(pinUvAuthToken: Data, protocolVersion: Int64)
     case terminalError(UInt8)
+    case transportError
     case unsupportedProtocol
 }
 
 func isTerminalPinStatus(_ status: UInt8) -> Bool {
-    status == 0x31 || status == 0x32 || status == 0x34 || status == 0x36
+    // 0x31 PIN_INVALID, 0x32 PIN_BLOCKED, 0x34 PIN_AUTH_BLOCKED,
+    // 0x35 PIN_NOT_SET, 0x36 PIN_REQUIRED (PUAT_REQUIRED)
+    status == 0x31 || status == 0x32 || status == 0x34 || status == 0x35 || status == 0x36
 }
 
 func acquirePinTokenWithProtocol(
@@ -706,8 +710,10 @@ func acquirePinTokenWithProtocol(
         (.int(1), .int(protoVer)),
         (.int(2), .int(2)), // subCommand = getKeyAgreement
     ])
-    guard let (kaStatus, kaBody) = device.ctapCBOR(command: 0x06, body: kaReq, timeoutSec: 5.0, onTouchNeeded: {}),
-          kaStatus == 0x00,
+    guard let (kaStatus, kaBody) = device.ctapCBOR(command: 0x06, body: kaReq, timeoutSec: 5.0, onTouchNeeded: {}) else {
+        return .transportError
+    }
+    guard kaStatus == 0x00,
           let kaMap = try? decodeCBOR(kaBody),
           let keyAgreement = kaMap.mapGet(int: 1),
           let x = keyAgreement.mapGet(int: -2)?.bytesValue,
@@ -733,6 +739,11 @@ func acquirePinTokenWithProtocol(
     let sharedBytes = sharedSecret.withUnsafeBytes { Data($0) }
     let pinHash16 = Data(SHA256.hash(data: Data(pin.utf8)).prefix(16))
 
+    // FIDO2 CTAP 2.1 §6.5.6 (Protocol 1) and §6.5.7 (Protocol 2) both define
+    // encrypt(key, demPlaintext) as unpadded AES-256-CBC over exact 16-byte
+    // block multiples (LEFT(SHA-256(pin), 16) is 16 bytes; pinUvAuthToken is
+    // 16 or 32 bytes). Protocol 2 prepends a random 16-byte IV; PKCS#7 padding
+    // MUST NOT be applied (matches Yubico/python-fido2 PinProtocolV2).
     let aesKey: Data
     let encPinHash: Data
     if protoVer == 2 {
@@ -763,13 +774,19 @@ func acquirePinTokenWithProtocol(
     ])
 
     func decryptToken(_ encToken: Data) -> Data? {
+        // CTAP 2.1 §6.5.7: Protocol 2 ciphertext is 16-byte IV || AES-256-CBC-NoPadding(token),
+        // yielding an exact 32-byte pinUvAuthToken (16 or 32 bytes for Protocol 1).
         if protoVer == 2 {
             guard encToken.count >= 32, encToken.count % 16 == 0 else { return nil }
             let iv = Data(encToken.prefix(16))
             let ct = Data(encToken.dropFirst(16))
-            return aes256CBCDecrypt(key: aesKey, iv: iv, ciphertext: ct)
+            guard let pt = aes256CBCDecrypt(key: aesKey, iv: iv, ciphertext: ct),
+                  pt.count == 32 else { return nil }
+            return pt
         }
-        return aes256CBCDecrypt(key: aesKey, iv: Data(count: 16), ciphertext: encToken)
+        guard let pt = aes256CBCDecrypt(key: aesKey, iv: Data(count: 16), ciphertext: encToken),
+              pt.count == 16 || pt.count == 32 else { return nil }
+        return pt
     }
 
     // CTAP 2.1: prefer getPinUvAuthTokenUsingPinWithPermissions (0x09) on protocol 2,
@@ -783,17 +800,18 @@ func acquirePinTokenWithProtocol(
             (.int(9), .int(Int64(permission))),
             (.int(10), .text(rpId)),
         ])
-        if let (tokStatus, tokBody) = device.ctapCBOR(command: 0x06, body: permReq, timeoutSec: 5.0, onTouchNeeded: {}) {
-            if tokStatus == 0x00,
-               let tokMap = try? decodeCBOR(tokBody),
-               let encToken = tokMap.mapGet(int: 2)?.bytesValue,
-               let pinToken = decryptToken(encToken) {
-                return .ok(pinUvAuthToken: pinToken, protocolVersion: protoVer)
-            }
-            // Invalid PIN / blocked PIN must not fall through and burn another retry.
-            if isTerminalPinStatus(tokStatus) {
-                return .terminalError(tokStatus)
-            }
+        guard let (tokStatus, tokBody) = device.ctapCBOR(command: 0x06, body: permReq, timeoutSec: 5.0, onTouchNeeded: {}) else {
+            return .transportError
+        }
+        if tokStatus == 0x00,
+           let tokMap = try? decodeCBOR(tokBody),
+           let encToken = tokMap.mapGet(int: 2)?.bytesValue,
+           let pinToken = decryptToken(encToken) {
+            return .ok(pinUvAuthToken: pinToken, protocolVersion: protoVer)
+        }
+        // Invalid PIN / blocked PIN must not fall through and burn another retry.
+        if isTerminalPinStatus(tokStatus) {
+            return .terminalError(tokStatus)
         }
     }
 
@@ -804,7 +822,7 @@ func acquirePinTokenWithProtocol(
         (.int(6), .bytes(encPinHash)),
     ])
     guard let (tokStatus, tokBody) = device.ctapCBOR(command: 0x06, body: tokenReq, timeoutSec: 5.0, onTouchNeeded: {}) else {
-        return .unsupportedProtocol
+        return .transportError
     }
     if isTerminalPinStatus(tokStatus) {
         return .terminalError(tokStatus)
@@ -828,7 +846,7 @@ func acquirePinToken(device: FIDOHIDDevice, pin: String, permission: UInt8, rpId
             rpId: rpId
         )
         switch res {
-        case .ok, .terminalError:
+        case .ok, .terminalError, .transportError:
             return res
         case .unsupportedProtocol:
             continue
@@ -838,14 +856,18 @@ func acquirePinToken(device: FIDOHIDDevice, pin: String, permission: UInt8, rpId
 }
 
 func pinAcquireErrorResponse(_ res: PinAcquireResult) -> [String: Any] {
-    if case .terminalError(let status) = res {
+    switch res {
+    case .transportError:
+        return ["ok": false, "errorName": "NotAllowedError", "errorCode": "transport_error", "error": "Lost connection to your security key. Please reconnect it and try again."]
+    case .terminalError(let status):
         if status == 0x36 {
-            return ["ok": false, "errorName": "NotAllowedError", "errorCode": "pin_not_set", "error": "This security key does not have a PIN configured."]
+            emitJSON(["event": "pin_required"])
         }
         let (name, code, msg) = ctapErrorDescription(status)
         return ["ok": false, "errorName": name, "errorCode": code, "error": msg]
+    case .unsupportedProtocol, .ok:
+        return ["ok": false, "errorName": "NotAllowedError", "errorCode": "pin_invalid", "error": "Could not verify security key PIN."]
     }
-    return ["ok": false, "errorName": "NotAllowedError", "errorCode": "pin_invalid", "error": "Could not verify security key PIN."]
 }
 
 // MARK: - CTAP2 Operations
@@ -856,6 +878,8 @@ func ctapErrorDescription(_ status: UInt8) -> (String, String, String) {
     case 0x19: return ("InvalidStateError", "credential_excluded", "This security key is already registered for this site.")
     case 0x31: return ("NotAllowedError", "pin_invalid", "Incorrect security key PIN.")
     case 0x32: return ("NotAllowedError", "pin_blocked", "Security key PIN is blocked.")
+    case 0x34: return ("NotAllowedError", "pin_auth_blocked", "Security key PIN authentication is temporarily blocked. Reinsert your security key and try again.")
+    case 0x35: return ("NotAllowedError", "pin_not_set", "This security key does not have a PIN configured.")
     case 0x36: return ("NotAllowedError", "pin_required", "This security key requires a PIN.")
     case 0x3A: return ("NotAllowedError", "user_action_timeout", "Timed out waiting for you to touch your security key.")
     case 0x2D: return ("AbortError", "cancelled", "Security key request was cancelled.")

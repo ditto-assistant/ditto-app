@@ -234,8 +234,8 @@ class SecurityKeyBridgeClient {
         if (msg?.type === "webauthn_cancel") {
           const rid = typeof msg.requestId === "string" ? msg.requestId : ""
           if (rid && this.activeRequestId === rid) {
-            this.activeRequestId = null
-            this.onChange(this.status())
+            // Keep activeRequestId set until _handleRequest's finally block settles
+            // so a back-to-back request cannot overlap while teardown finishes.
             try {
               this.onCancel(rid, msg.reason || "cancelled")
             } catch {

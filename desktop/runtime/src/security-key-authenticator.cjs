@@ -49,10 +49,13 @@ function runNativeHelper({
 
     let settled = false
     let timer = null
+    let killTimer = null
+    let pendingStopResult = null
     const finish = (result) => {
       if (settled) return
       settled = true
       if (timer !== null) clearTimeout(timer)
+      if (killTimer !== null) clearTimeout(killTimer)
       if (signal) signal.removeEventListener("abort", onAbort)
       resolve(result)
     }
@@ -65,13 +68,34 @@ function runNativeHelper({
     // Prevent unhandled EPIPE crashes if the helper exits before stdin finishes writing.
     child.stdin.on("error", () => {})
 
-    const onAbort = () => {
+    // Wait for the helper process to actually close (releasing exclusive HID access)
+    // before resolving an abort/timeout, force-killing after a short grace period.
+    const stopHelper = (stopResult) => {
+      if (settled || pendingStopResult) return
+      pendingStopResult = stopResult
+      if (timer !== null) {
+        clearTimeout(timer)
+        timer = null
+      }
       try {
         child.kill("SIGTERM")
       } catch {
-        // ignore
+        finish(stopResult)
+        return
       }
-      finish({
+      killTimer = setTimeout(() => {
+        try {
+          child.kill("SIGKILL")
+        } catch {
+          // ignore
+        }
+        finish(stopResult)
+      }, 1500)
+      killTimer.unref?.()
+    }
+
+    const onAbort = () => {
+      stopHelper({
         ok: false,
         errorName: "AbortError",
         errorCode: "cancelled",
@@ -83,12 +107,7 @@ function runNativeHelper({
     }
 
     timer = setTimeout(() => {
-      try {
-        child.kill("SIGTERM")
-      } catch {
-        // ignore
-      }
-      finish({
+      stopHelper({
         ok: false,
         errorName: "NotAllowedError",
         errorCode: "timeout",
@@ -120,6 +139,10 @@ function runNativeHelper({
     })
 
     child.on("error", () => {
+      if (pendingStopResult) {
+        finish(pendingStopResult)
+        return
+      }
       finish({
         ok: false,
         errorName: "NotAllowedError",
@@ -129,6 +152,10 @@ function runNativeHelper({
     })
 
     child.on("close", () => {
+      if (pendingStopResult) {
+        finish(pendingStopResult)
+        return
+      }
       if (finalResp && typeof finalResp === "object") {
         finish(finalResp)
         return
