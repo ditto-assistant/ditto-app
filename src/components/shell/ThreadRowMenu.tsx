@@ -262,9 +262,20 @@ export default function ThreadRowMenu(props: {
             disabled={workflow.working()}
             onSelect={() => void makeWorkflow()}
           />
-          <DropdownMenuItem onClick={() => setConfirming(true)}>
-            <T>Archive</T>
-          </DropdownMenuItem>
+          <Show
+            when={props.session.status === "archived"}
+            fallback={
+              <DropdownMenuItem onClick={() => setConfirming(true)}>
+                <T>Archive</T>
+              </DropdownMenuItem>
+            }
+          >
+            <DropdownMenuItem
+              onClick={() => void unarchive(Boolean(props.session.pinned))}
+            >
+              <T>Unarchive</T>
+            </DropdownMenuItem>
+          </Show>
         </DropdownMenuContent>
       </DropdownMenu>
 

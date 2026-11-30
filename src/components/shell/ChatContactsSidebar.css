@@ -1114,6 +1114,21 @@
 .contact-resource-disclosure {
   border-top: 1px solid var(--app-line);
 }
+.chat-contact-archived {
+  margin-top: 8px;
+}
+.chat-contact-archived__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--app-muted);
+}
+.chat-contact-archived[open] .chat-contact-archived__label {
+  color: var(--app-ink);
+}
+.chat-contact-archived__body {
+  padding-bottom: 8px;
+}
 .contact-resource-disclosure summary {
   display: flex;
   min-height: 44px;

@@ -804,4 +804,37 @@ describe("mock chat sidebar handler", () => {
       0
     )
   })
+
+  it("filters sidebar list by status=archived without leaking active chats", () => {
+    const target = simulatorSessions.find(
+      (session) => session.status === "active"
+    )
+    if (!target) throw new Error("missing active simulator session")
+    const previousStatus = target.status
+    target.status = "archived"
+    try {
+      const archivedResult = handleMockChatSidebar(
+        `${base}?status=archived&limit=50`
+      )
+      expect(archivedResult?.status).toBe(200)
+      const archivedBody = ChatSidebarListSchema.parse(archivedResult?.body)
+      const archivedRows = [...archivedBody.pinned.items, ...archivedBody.items]
+      expect(archivedRows.map((item) => item.id)).toContain(target.id)
+      expect(archivedRows.every((item) => item.status === "archived")).toBe(
+        true
+      )
+
+      const activeResult = handleMockChatSidebar(
+        `${base}?status=active&limit=50`
+      )
+      expect(activeResult?.status).toBe(200)
+      const activeBody = ChatSidebarListSchema.parse(activeResult?.body)
+      const activeIds = [...activeBody.pinned.items, ...activeBody.items].map(
+        (item) => item.id
+      )
+      expect(activeIds).not.toContain(target.id)
+    } finally {
+      target.status = previousStatus
+    }
+  })
 })
