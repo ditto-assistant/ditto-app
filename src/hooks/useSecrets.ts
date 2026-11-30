@@ -374,8 +374,8 @@ export function usePutBrowserLogin() {
       invalidate()
       toast.success(t(msg("Login saved")))
     },
-    onError: (error: Error) =>
-      toast.error(error.message || t(msg("Couldn't save that login"))),
+    // No error toast: SaveBrowserLoginDialog, the only caller, shows the
+    // failure inline. A toast lands in the drawer the modal makes unreachable.
   }))
 }
 

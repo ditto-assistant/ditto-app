@@ -33,6 +33,7 @@ const mocks = vi.hoisted(() => ({
     configured: true,
     unattendedAvailable: true,
     secrets: [] as Array<Record<string, unknown>>,
+    logins: [] as Array<Record<string, unknown>>,
   },
 }))
 
@@ -48,6 +49,8 @@ vi.mock("@/components/shell/AppIcons", () => {
     Lock: Icon,
     ShieldCheck: Icon,
     Type: Icon,
+    Plus: Icon,
+    ChevronRight: Icon,
   }
 })
 vi.mock("@/lib/toast", () => ({
@@ -105,9 +108,13 @@ vi.mock("@/hooks/useSecrets", () => ({
     isSuccess: true,
   }),
   useBrowserLogins: () => ({
-    data: { logins: [] },
+    get data() {
+      return { logins: mocks.state.logins }
+    },
     isPending: false,
     isSuccess: true,
+    isError: false,
+    refetch: vi.fn(),
   }),
   useSecretsVocabulary: () => ({
     data: {
@@ -147,6 +154,29 @@ const secret = (over: Record<string, unknown> = {}) => ({
   lastUsedAt: null,
   ...over,
 })
+
+const login = (over: Record<string, unknown> = {}) => ({
+  name: "GITHUB_COM_LOGIN",
+  scope: "",
+  usernameHint: "oc***@example.test",
+  accessMode: "ask",
+  tier: "standard",
+  domains: ["github.com", "www.github.com"],
+  hasTotp: false,
+  ...over,
+})
+
+const showOthers = () => {
+  fireEvent.click(
+    screen.getByRole("button", { name: /^Show \d+ saved secret/ })
+  )
+  flush()
+}
+
+const openAdvanced = () => {
+  fireEvent.click(screen.getByRole("button", { name: /^Advanced/ }))
+  flush()
+}
 
 describe("SecretsTabContent", () => {
   it("opens a blank secure form for the current owner's chat request", () => {
@@ -200,6 +230,7 @@ describe("SecretsTabContent", () => {
     mocks.state.configured = true
     mocks.state.unattendedAvailable = true
     mocks.state.secrets = []
+    mocks.state.logins = []
     mocks.keyringConfigured = undefined
   })
 
@@ -208,7 +239,7 @@ describe("SecretsTabContent", () => {
     // button, because none of them mean anything yet.
     mocks.state.configured = false
     render(() => <SecretsTabContent />)
-    expect(screen.getByText("Set up your secrets vault")).toBeInTheDocument()
+    expect(screen.getByText("Create your vault")).toBeInTheDocument()
     expect(screen.queryByText("Active unlocks")).not.toBeInTheDocument()
   })
 
@@ -255,6 +286,7 @@ describe("SecretsTabContent", () => {
   it("never renders a secret's value, only its hint", () => {
     mocks.state.secrets = [secret()]
     render(() => <SecretsTabContent />)
+    showOthers()
     expect(screen.getByText("STRIPE_KEY")).toBeInTheDocument()
     expect(screen.getByText(/sk_l…9f2c/)).toBeInTheDocument()
   })
@@ -267,6 +299,7 @@ describe("SecretsTabContent", () => {
       secret({ name: "GITHUB_LOGIN", kind: "browser_login" }),
     ]
     render(() => <SecretsTabContent />)
+    showOthers()
     const rows = screen.getAllByText(/STRIPE_KEY|GITHUB_LOGIN/)
     expect(rows.some((el) => el.textContent === "STRIPE_KEY")).toBe(true)
     // GITHUB_LOGIN appears only in the logins section, which is empty here.
@@ -287,6 +320,7 @@ describe("SecretsTabContent", () => {
     // the passphrase, and the UI must not imply otherwise.
     mocks.state.secrets = [secret()]
     render(() => <SecretsTabContent />)
+    showOthers()
     fireEvent.click(screen.getByLabelText("Delete STRIPE_KEY"))
     flush()
     await waitFor(() =>
@@ -307,6 +341,7 @@ describe("SecretsTabContent", () => {
       }),
     ]
     render(() => <SecretsTabContent />)
+    showOthers()
     fireEvent.click(screen.getByLabelText("Delete STRIPE_KEY"))
     flush()
     await screen.findByText("Delete this secret?")
@@ -326,6 +361,7 @@ describe("SecretsTabContent", () => {
 
   it("confirms before opening the destroy-vault passphrase prompt", async () => {
     render(() => <SecretsTabContent />)
+    openAdvanced()
     fireEvent.click(screen.getByRole("button", { name: "Destroy" }))
     flush()
     await screen.findByText("Destroy the vault?")
@@ -344,6 +380,7 @@ describe("SecretsTabContent", () => {
   it("blocks destruction before asking for a passphrase when memories need the vault", async () => {
     mocks.checkVault.mockResolvedValue({ ok: true })
     render(() => <SecretsTabContent />)
+    openAdvanced()
     fireEvent.click(screen.getByRole("button", { name: "Destroy" }))
     flush()
     await screen.findByText("You can't destroy this vault")
@@ -370,6 +407,7 @@ describe("SecretsTabContent", () => {
         })
       )
       render(() => <SecretsTabContent />)
+      openAdvanced()
       fireEvent.click(screen.getByRole("button", { name: "Destroy" }))
       flush()
       const dialog = await screen.findByTestId("vault-destruction-dialog")
@@ -404,6 +442,7 @@ describe("SecretsTabContent", () => {
 
   it("offers a discrete Replace recovery kit action in the Vault section", async () => {
     render(() => <SecretsTabContent />)
+    openAdvanced()
     fireEvent.click(screen.getByRole("button", { name: "Replace" }))
     flush()
     const dialog = await screen.findByTestId("replace-recovery-kit-dialog")
@@ -422,5 +461,67 @@ describe("SecretsTabContent", () => {
     expect(
       within(dialog).getByTestId("reissued-recovery-code").textContent
     ).toBe(`ditto_rec_${"b".repeat(64)}`)
+  })
+
+  it("leads with website logins and an Add a login action", () => {
+    render(() => <SecretsTabContent />)
+    const headings = screen.getAllByRole("heading").map((h) => h.textContent)
+    expect(headings.indexOf("Website logins")).toBeLessThan(
+      headings.indexOf("Other secrets")
+    )
+    expect(screen.getByText("No logins yet")).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Add a login" })
+    ).toBeInTheDocument()
+  })
+
+  it("keeps unlocks, activity and vault actions behind Advanced", () => {
+    render(() => <SecretsTabContent />)
+    expect(screen.queryByText("Active unlocks")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Destroy" })).toBeNull()
+    const toggle = screen.getByRole("button", { name: /^Advanced/ })
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+    openAdvanced()
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByRole("button", { name: "Destroy" })).toBeInTheDocument()
+  })
+
+  it("lists a saved login by site and never shows a password", () => {
+    mocks.state.logins = [login({ description: "Work", hasTotp: true })]
+    render(() => <SecretsTabContent />)
+    const list = screen.getByTestId("browser-logins")
+    expect(within(list).getByText("github.com")).toBeInTheDocument()
+    expect(within(list).getByText(/oc\*\*\*@example\.test/)).toBeInTheDocument()
+    expect(within(list).getByText(/Work/)).toBeInTheDocument()
+    expect(within(list).getByText("2FA")).toBeInTheDocument()
+  })
+
+  it("asks for the passphrase, then removes a login by its vault name", async () => {
+    mocks.state.logins = [login()]
+    render(() => <SecretsTabContent />)
+    fireEvent.click(screen.getByLabelText("Remove login for github.com"))
+    flush()
+    await screen.findByText("Remove this login?")
+    expect(mocks.deleteSecret).not.toHaveBeenCalled()
+    fireEvent.input(screen.getByLabelText("Secrets passphrase"), {
+      target: { value: "synthetic-passphrase" },
+    })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: /^Remove$/ }))
+    flush()
+    expect(mocks.deleteSecret).toHaveBeenCalledWith({
+      name: "GITHUB_COM_LOGIN",
+      scope: "",
+      passphrase: "synthetic-passphrase",
+    })
+  })
+
+  it("folds other secrets behind a count until asked", () => {
+    mocks.state.secrets = [secret(), secret({ name: "OPENAI_KEY" })]
+    render(() => <SecretsTabContent />)
+    expect(screen.queryByText("STRIPE_KEY")).toBeNull()
+    showOthers()
+    expect(screen.getByText("STRIPE_KEY")).toBeInTheDocument()
+    expect(screen.getByText("OPENAI_KEY")).toBeInTheDocument()
   })
 })
