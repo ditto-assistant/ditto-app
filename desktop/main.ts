@@ -95,6 +95,7 @@ const desktopAppURL = resolveDesktopAppURL({
   runtimeOverride: process.env.DITTO_DESKTOP_URL,
 })
 const authNavigationWebContents = new WeakSet<WebContents>()
+const connectionPopupWebContents = new WeakSet<WebContents>()
 const googleMessagesSignInWebContents = new WeakSet<WebContents>()
 const desktopAppWebContents = new WeakSet<WebContents>()
 const guardedWebContents = new WeakSet<WebContents>()
@@ -620,10 +621,37 @@ function secureChildWindowOptions() {
   }
 }
 
-function handleWindowOpen(url: string) {
-  const decision = classifyWindowOpenURL(url, desktopAppURL.origin)
+function openerIsDesktopApp(contents: WebContents): boolean {
+  if (!desktopAppWebContents.has(contents)) return false
+  try {
+    return new URL(contents.getURL()).origin === desktopAppURL.origin
+  } catch {
+    return false
+  }
+}
 
-  if (decision === "allow-auth-popup") {
+function classifyWindowOpenFrom(
+  contents: WebContents,
+  url: string,
+  disposition: string
+) {
+  return classifyWindowOpenURL(url, desktopAppURL.origin, {
+    openerIsDesktopApp: openerIsDesktopApp(contents),
+    popupWindow: disposition === "new-window",
+  })
+}
+
+function handleWindowOpen(
+  contents: WebContents,
+  url: string,
+  disposition: string
+) {
+  const decision = classifyWindowOpenFrom(contents, url, disposition)
+
+  if (
+    decision === "allow-auth-popup" ||
+    decision === "allow-connection-popup"
+  ) {
     return {
       action: "allow" as const,
       overrideBrowserWindowOptions: secureChildWindowOptions(),
@@ -647,19 +675,23 @@ function installNavigationGuards(contents: WebContents): void {
   if (guardedWebContents.has(contents)) return
   guardedWebContents.add(contents)
 
-  contents.setWindowOpenHandler(({ url }) => {
+  contents.setWindowOpenHandler(({ url, disposition }) => {
     if (googleMessagesSignInWebContents.has(contents)) {
       return { action: "deny" as const }
     }
-    return handleWindowOpen(url)
+    return handleWindowOpen(contents, url, disposition)
   })
 
   contents.on("did-create-window", (window, details) => {
-    if (
-      classifyWindowOpenURL(details.url, desktopAppURL.origin) ===
-      "allow-auth-popup"
-    ) {
+    const decision = classifyWindowOpenFrom(
+      contents,
+      details.url,
+      details.disposition
+    )
+    if (decision === "allow-auth-popup") {
       authNavigationWebContents.add(window.webContents)
+    } else if (decision === "allow-connection-popup") {
+      connectionPopupWebContents.add(window.webContents)
     }
   })
 
@@ -669,6 +701,7 @@ function installNavigationGuards(contents: WebContents): void {
       desktopAppURL.origin,
       {
         allowAuthNavigation: authNavigationWebContents.has(contents),
+        allowConnectionNavigation: connectionPopupWebContents.has(contents),
         allowGoogleMessagesSignIn:
           googleMessagesSignInWebContents.has(contents),
       }

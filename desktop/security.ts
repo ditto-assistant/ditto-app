@@ -75,12 +75,28 @@ export type NavigationPolicyDecision =
 
 export type WindowOpenPolicyDecision =
   | "allow-auth-popup"
+  | "allow-connection-popup"
   | "block"
   | "open-external"
 
 interface NavigationPolicyOptions {
   allowAuthNavigation?: boolean
+  allowConnectionNavigation?: boolean
   allowGoogleMessagesSignIn?: boolean
+}
+
+interface WindowOpenPolicyOptions {
+  /**
+   * The window calling `window.open` is Ditto's own app window (not a popup,
+   * not a third-party page) and is currently on the desktop app's origin.
+   */
+  openerIsDesktopApp?: boolean
+  /**
+   * The page asked for a popup window (`window.open` with window features,
+   * Electron disposition `new-window`) rather than a new tab. Plain links
+   * (`_blank`, `noopener`) are tabs and keep opening in the system browser.
+   */
+  popupWindow?: boolean
 }
 
 interface DesktopAppURLOptions {
@@ -458,16 +474,51 @@ export function isGoogleMessagesSignInNavigationURL(value: string): boolean {
   return GOOGLE_MESSAGES_SIGN_IN_HOSTS.has(url.hostname)
 }
 
+/**
+ * A blank `window.open`: the connect flows (Composio apps such as Jira,
+ * connector OAuth, MCP sign-in) open an empty window inside the person's click,
+ * because popup blockers allow nothing later, and point it at the provider once
+ * the backend has minted a link. Electron reports that open as `about:blank`.
+ */
+export function isBlankPopupURL(value: string): boolean {
+  return value === "" || value === "about:blank"
+}
+
+/**
+ * Where a connection popup may go. The provider's sign-in page is whatever
+ * the backend minted (Composio, Atlassian, Microsoft, an MCP server), so no
+ * host list can name it: any credential-free HTTPS page is allowed, and the
+ * flow ends back on Ditto's own callback. The popup gets no preload, so a
+ * provider page has no desktop bridge.
+ */
+export function isConnectionPopupNavigationURL(
+  value: string,
+  desktopAppOrigin: string
+): boolean {
+  if (isTrustedAppURL(value, desktopAppOrigin)) return true
+  if (/[\u0000-\u001f\u007f]/.test(value)) return false
+  const url = parseURL(value)
+  if (!url || url.protocol !== "https:") return false
+  return !url.username && !url.password
+}
+
 export function classifyNavigationURL(
   value: string,
   desktopAppOrigin: string,
   {
     allowAuthNavigation = false,
+    allowConnectionNavigation = false,
     allowGoogleMessagesSignIn = false,
   }: NavigationPolicyOptions = {}
 ): NavigationPolicyDecision {
   if (allowGoogleMessagesSignIn) {
     return isGoogleMessagesSignInNavigationURL(value) ? "allow-in-app" : "block"
+  }
+
+  if (allowConnectionNavigation) {
+    return isConnectionPopupNavigationURL(value, desktopAppOrigin)
+      ? "allow-in-app"
+      : "block"
   }
 
   if (isTrustedAppURL(value, desktopAppOrigin)) {
@@ -490,10 +541,30 @@ export function classifyNavigationURL(
 
 export function classifyWindowOpenURL(
   value: string,
-  desktopAppOrigin: string
+  desktopAppOrigin: string,
+  {
+    openerIsDesktopApp = false,
+    popupWindow = false,
+  }: WindowOpenPolicyOptions = {}
 ): WindowOpenPolicyDecision {
+  // FB-13: denying this left every connect button on "Allow pop-ups" — the
+  // web app's window.open returned null before a link was even requested.
+  if (isBlankPopupURL(value)) {
+    return openerIsDesktopApp ? "allow-connection-popup" : "block"
+  }
+
   if (isAuthPopupURL(value, desktopAppOrigin)) {
     return "allow-auth-popup"
+  }
+
+  // The Slack and Discord connects open the provider's authorize page
+  // directly as a sized popup and wait for it, as a browser would let them.
+  if (
+    openerIsDesktopApp &&
+    popupWindow &&
+    isConnectionPopupNavigationURL(value, desktopAppOrigin)
+  ) {
+    return "allow-connection-popup"
   }
 
   if (isAllowedExternalURL(value)) {
