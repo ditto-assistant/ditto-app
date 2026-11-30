@@ -4697,6 +4697,7 @@ describe("SendMessage", () => {
     })
 
     it("surfaces loading state for placeholder-backed sources while fetching on cold @ open", () => {
+      const previousImplementation = mockUseComposioApps.getMockImplementation()
       mockUseComposioApps.mockReturnValue({
         data: { pages: [{ apps: [] }] },
         dataUpdatedAt: 0,
@@ -4707,13 +4708,21 @@ describe("SendMessage", () => {
         status: "success",
         isSuccess: true,
       } as unknown as MockComposioAppsResult)
-      renderSendMessage()
-      fireEvent.input(screen.getByTestId("chat-composer-textarea"), {
-        target: { value: "Check @" },
-      })
-      const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
-      expect(props?.visible).toBe(true)
-      expect(props?.isLoading).toBe(true)
+      try {
+        renderSendMessage()
+        fireEvent.input(screen.getByTestId("chat-composer-textarea"), {
+          target: { value: "Check @" },
+        })
+        const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+        expect(props?.visible).toBe(true)
+        expect(props?.isLoading).toBe(true)
+      } finally {
+        if (previousImplementation) {
+          mockUseComposioApps.mockImplementation(previousImplementation)
+        } else {
+          mockUseComposioApps.mockReset()
+        }
+      }
     })
 
     describe("native iOS composer taps", () => {
