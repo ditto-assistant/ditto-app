@@ -37,36 +37,48 @@ const AUTH_POPUP_NAVIGATION_HOSTS = new Set([
 
 const AUTH_CALLBACK_PATH_PREFIXES = ["/__/auth/"] as const
 
-const EXTERNAL_LINK_DOMAINS = [
-  // Ditto app, support, billing, auth, and source-control destinations.
-  "heyditto.ai",
-  "stripe.com",
-  "google.com",
-  "github.com",
-  "apple.com",
-  "twitter.com",
-  "x.com",
-  // Settings docs and integration provider key-management destinations.
-  "antigravity.google",
-  "anthropic.com",
-  "brave.com",
-  "cerebras.ai",
-  "chutes.ai",
-  "claude.com",
-  "clawhub.ai",
-  "cursor.com",
-  "desearch.ai",
-  "exa.ai",
-  "firecrawl.dev",
-  "jina.ai",
-  "nvidia.com",
-  "openai.com",
-  "openclaw.ai",
-  "opencode.ai",
-  "openrouter.ai",
-  "parallel.ai",
-  "perplexity.ai",
-] as const
+/**
+ * Web protocols a link may use to leave the app for the system browser. Chat
+ * messages carry links to arbitrary sites, so the host is not checked: any
+ * credential-free web page opens in the browser, like Slack or Discord desktop.
+ * Everything else (file:, javascript:, custom schemes that would launch a
+ * local program) stays blocked; discord: links have their own narrow rule.
+ */
+const EXTERNAL_WEB_PROTOCOLS = new Set(["https:", "http:"])
+
+/**
+ * A bare mailto: address opens the person's mail app. No query and no percent
+ * escapes: a chat link must not prefill hidden cc/bcc recipients or headers.
+ */
+const MAILTO_PATTERN = /^mailto:[^\s@/?#%]+@[^\s@/?#%]+$/i
+
+/**
+ * Hosts on this machine. A chat link to one would have the browser send a
+ * request to a local service (a dev server, a wallet RPC), so it never leaves
+ * the app. `hostname` is WHATWG-normalized, so short, hex and decimal IPv4
+ * forms arrive dotted. Raw IPv6 literals are refused as a class: loopback has
+ * too many spellings (mapped, compatible, zone ids) and chat links to real
+ * sites use names.
+ */
+const THIS_MACHINE_NAMES = new Set([
+  "localhost",
+  "localhost.localdomain",
+  "localhost6",
+  "localhost6.localdomain6",
+  "ip6-localhost",
+  "ip6-loopback",
+])
+
+function isThisMachineHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/\.$/, "")
+  return (
+    THIS_MACHINE_NAMES.has(host) ||
+    host.endsWith(".localhost") ||
+    host.startsWith("[") ||
+    host === "0.0.0.0" ||
+    /^127(?:\.\d{1,3}){3}$/.test(host)
+  )
+}
 
 export type NavigationPolicyDecision =
   | "allow-in-app"
@@ -208,10 +220,6 @@ function parseURL(value: string): URL | null {
   } catch {
     return null
   }
-}
-
-function hostMatchesDomain(hostname: string, domain: string): boolean {
-  return hostname === domain || hostname.endsWith(`.${domain}`)
 }
 
 function resolveReleaseChannelAppURL(value: string | undefined): URL | null {
@@ -418,21 +426,14 @@ export function isAllowedExternalURL(value: string): boolean {
     return /^discord:\/\/-\/channels\/(?:@me|\d{5,25})\/\d{5,25}(?:\/threads\/\d{5,25})?$/.test(
       url.href
     )
-  if (url.protocol !== "https:") return false
-  if (url.hostname === "discord.com")
-    return (
-      /^\/channels\/(?:@me|\d{5,25})\/\d{5,25}(?:\/threads\/\d{5,25})?$/.test(
-        url.pathname
-      ) &&
-      !url.search &&
-      !url.hash &&
-      !url.username &&
-      !url.password &&
-      !url.port
-    )
-
-  return EXTERNAL_LINK_DOMAINS.some((domain) =>
-    hostMatchesDomain(url.hostname, domain)
+  if (url.protocol === "mailto:") return MAILTO_PATTERN.test(value)
+  if (!EXTERNAL_WEB_PROTOCOLS.has(url.protocol)) return false
+  // user:pass@host links are a phishing shape ("https://bank.com@evil.example").
+  return (
+    Boolean(url.hostname) &&
+    !url.username &&
+    !url.password &&
+    !isThisMachineHost(url.hostname)
   )
 }
 
