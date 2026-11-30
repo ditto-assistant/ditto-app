@@ -454,6 +454,13 @@
   transition: box-shadow var(--app-motion-state) var(--app-ease-out-quart);
 }
 
+/* Brand glyphs fill their whole 24×24 view box, and an inner <svg> clips to
+   it by default, so the hover lift (`[data-sway]`) cut off the top of the
+   mark. Let it draw outside, as `.pixel-avatar__svg` does. */
+.app-avatar svg {
+  overflow: visible;
+}
+
 .app-avatar[data-active] {
   box-shadow:
     0 0 0 1.5px
