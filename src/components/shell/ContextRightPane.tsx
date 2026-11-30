@@ -8,9 +8,15 @@ import { FilesRightPaneContent } from "@/components/files/FilesRightPane"
 import { useFilesDirectory } from "@/components/files/FilesDirectory"
 import {
   rightPaneTab,
+  rightSidebarDirectPreview,
   setRightPaneTab,
+  setRightSidebarDirectPreview,
+  setRightSidebarFullscreen,
   setRightSidebarOpen,
 } from "@/hooks/useArtifactViewer"
+import { requestFiles } from "@/hooks/useHomeScreen"
+import { showChat } from "@/components/files/cardSurfaceState"
+import { requestFilePreview } from "@/lib/filePreview"
 import { msg, T, useT } from "@/i18n"
 import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { closeContextPane } from "./contextPaneNavigation"
@@ -32,11 +38,18 @@ export default function ContextRightPane(
   const directory = useFilesDirectory()
   const t = useT()
   const contact = useActiveChatContact()
+  const directPreview = () =>
+    !!directory.previewTarget() && rightSidebarDirectPreview()
   let paneRef: HTMLElement | undefined
   let closeRef: HTMLButtonElement | undefined
   let overviewRef: HTMLElement | undefined
   let overviewFocus: HTMLElement | undefined
   let overviewScrollTop = 0
+  let restoreOverviewFrame = 0
+  const cancelOverviewFocusRestore = () => {
+    if (restoreOverviewFrame) cancelAnimationFrame(restoreOverviewFrame)
+    restoreOverviewFrame = 0
+  }
   const returnFocus =
     typeof document === "undefined" ? null : document.activeElement
   createEffect(
@@ -45,7 +58,98 @@ export default function ContextRightPane(
       if (focus) queueMicrotask(() => closeRef?.focus({ preventScroll: true }))
     }
   )
+  createEffect(
+    () => directory.previewTarget()?.artifactId,
+    (artifactId) => {
+      if (!artifactId) {
+        setRightSidebarFullscreen(false)
+        return
+      }
+      cancelOverviewFocusRestore()
+      // Hiding/inerting the overview row (e.g. after pressing Enter on a Media
+      // or Files item) drops focus to document.body, and <Loading> can keep
+      // .file-preview hidden until readQuery resolves. Watch until it is
+      // visible so keyboard focus lands inside the opened preview reliably.
+      let disposed = false
+      let frame = 0
+      let observer: MutationObserver | undefined
+      const cleanup = () => {
+        disposed = true
+        if (frame) cancelAnimationFrame(frame)
+        frame = 0
+        observer?.disconnect()
+        observer = undefined
+      }
+      const moveFocusIntoPreview = (): boolean => {
+        if (disposed || !paneRef?.isConnected || !directory.previewTarget())
+          return true
+        const previewRoot = paneRef.querySelector<HTMLElement>(".file-preview")
+        const active = document.activeElement
+        if (
+          active instanceof Node &&
+          active !== document.body &&
+          active !== document.documentElement &&
+          !overviewRef?.contains(active)
+        ) {
+          return true
+        }
+        if (
+          previewRoot &&
+          previewRoot.getClientRects().length > 0 &&
+          !previewRoot.closest("[hidden], [inert]")
+        ) {
+          previewRoot.focus({ preventScroll: true })
+          return document.activeElement === previewRoot
+        }
+        return false
+      }
+      const attempt = () => {
+        if (moveFocusIntoPreview()) cleanup()
+      }
+      queueMicrotask(attempt)
+      if (typeof requestAnimationFrame === "function") {
+        frame = requestAnimationFrame(() => {
+          frame = 0
+          attempt()
+        })
+      }
+      if (paneRef && typeof MutationObserver === "function") {
+        observer = new MutationObserver(attempt)
+        observer.observe(paneRef, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeFilter: ["hidden", "style", "class", "inert"],
+        })
+      }
+      const timer = window.setTimeout(() => {
+        if (!disposed && paneRef?.isConnected && directory.previewTarget()) {
+          const active = document.activeElement
+          if (
+            !active ||
+            active === document.body ||
+            active === document.documentElement
+          ) {
+            const previewRoot =
+              paneRef.querySelector<HTMLElement>(".file-preview")
+            const fallback =
+              (previewRoot?.isConnected ? previewRoot : undefined) ??
+              (closeRef?.isConnected ? closeRef : undefined) ??
+              paneRef.closest<HTMLElement>("[tabindex]")
+            fallback?.focus({ preventScroll: true })
+          }
+        }
+        cleanup()
+      }, 1000)
+      return () => {
+        window.clearTimeout(timer)
+        cleanup()
+      }
+    }
+  )
   onCleanup(() => {
+    cancelOverviewFocusRestore()
+    setRightSidebarFullscreen(false)
     if (
       !props.headerDrawer &&
       paneRef?.contains(document.activeElement) &&
@@ -87,18 +191,34 @@ export default function ContextRightPane(
       first?.focus()
     }
   }
+  const restoreOverviewFocus = (remainingFrames: number): void => {
+    cancelOverviewFocusRestore()
+    if (!paneRef?.isConnected || directory.previewTarget()) return
+    if (overviewRef) overviewRef.scrollTop = overviewScrollTop
+    const target =
+      overviewFocus?.isConnected && overviewRef?.contains(overviewFocus)
+        ? overviewFocus
+        : closeRef
+    if (!target?.isConnected) return
+    if (!target.closest("[hidden], [inert]")) {
+      target.focus({ preventScroll: true })
+      if (document.activeElement === target) return
+    }
+    if (remainingFrames > 0 && typeof requestAnimationFrame === "function") {
+      restoreOverviewFrame = requestAnimationFrame(() => {
+        restoreOverviewFrame = 0
+        restoreOverviewFocus(remainingFrames - 1)
+      })
+    }
+  }
   const closeFilePreview = (): void => {
     runAfterSurfaceLeave(() => {
+      setRightSidebarFullscreen(false)
+      setRightSidebarDirectPreview(false)
       directory.showList()
       setRightPaneTab("files")
       setRightSidebarOpen(true)
-      queueMicrotask(() => {
-        if (!paneRef?.isConnected) return
-        if (overviewRef) overviewRef.scrollTop = overviewScrollTop
-        if (overviewFocus?.isConnected && overviewRef?.contains(overviewFocus))
-          overviewFocus.focus({ preventScroll: true })
-        else closeRef?.focus({ preventScroll: true })
-      })
+      queueMicrotask(() => restoreOverviewFocus(6))
     })
   }
   const handleContactNavigate = (): void => {
@@ -108,6 +228,18 @@ export default function ContextRightPane(
     })
   }
   const closePane = (): void => closeContextPane(directory.showList)
+  const openPreviewInLibrary = (): void => {
+    const target = directory.previewTarget()
+    if (!target) return
+    runAfterSurfaceLeave(() => {
+      setRightSidebarFullscreen(false)
+      setRightSidebarDirectPreview(false)
+      setRightSidebarOpen(false)
+      showChat()
+      requestFiles()
+      requestFilePreview(target.artifactId, target.agentId)
+    })
+  }
   const { activeThreadId } = useThreads()
 
   return (
@@ -126,6 +258,7 @@ export default function ContextRightPane(
             !props.headerDrawer && props.narrow,
           "col-start-2 row-start-1": !props.headerDrawer && !props.narrow,
           "is-header-drawer": props.headerDrawer,
+          "is-direct-preview": directPreview(),
         },
       ]}
       id={props.headerDrawer ? undefined : "v2-context-right-pane"}
@@ -133,24 +266,26 @@ export default function ContextRightPane(
       role={props.headerDrawer ? undefined : "complementary"}
       data-testid="v2-context-right-pane"
     >
-      <header class="context-pane__header">
-        <div class="context-pane__title-row">
-          <h2>
-            <T>Chat details</T>
-          </h2>
-          <button
-            type="button"
-            class="context-pane__close"
-            ref={(element) => {
-              closeRef = element
-            }}
-            aria-label={t(msg("Close chat details"))}
-            onClick={closePane}
-          >
-            <X class="h-4 w-4" aria-hidden="true" />
-          </button>
-        </div>
-      </header>
+      <Show when={!directPreview()}>
+        <header class="context-pane__header">
+          <div class="context-pane__title-row">
+            <h2>
+              <T>Chat details</T>
+            </h2>
+            <button
+              type="button"
+              class="context-pane__close"
+              ref={(element) => {
+                closeRef = element
+              }}
+              aria-label={t(msg("Close chat details"))}
+              onClick={closePane}
+            >
+              <X class="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        </header>
+      </Show>
       <section
         ref={(element) => {
           overviewRef = element
@@ -161,8 +296,18 @@ export default function ContextRightPane(
           if (!directory.previewTarget())
             overviewScrollTop = event.currentTarget.scrollTop
         }}
+        onPointerDown={(event) => {
+          if (directory.previewTarget() || !(event.target instanceof Element))
+            return
+          const focusable = event.target.closest<HTMLElement>(
+            'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex="0"]'
+          )
+          if (focusable && overviewRef?.contains(focusable))
+            overviewFocus = focusable
+        }}
         onFocusIn={(event) => {
-          if (event.target instanceof HTMLElement) overviewFocus = event.target
+          if (!directory.previewTarget() && event.target instanceof HTMLElement)
+            overviewFocus = event.target
         }}
         hidden={!!directory.previewTarget()}
         inert={!!directory.previewTarget()}
@@ -210,7 +355,12 @@ export default function ContextRightPane(
           id="v2-context-panel-files"
           class="flex min-h-0 flex-1 flex-col overflow-hidden"
         >
-          <FilesRightPaneContent onBack={closeFilePreview} />
+          <FilesRightPaneContent
+            onBack={() => (directPreview() ? closePane() : closeFilePreview())}
+            dismissStyle={directPreview() ? "close" : "back"}
+            onFullscreenChange={setRightSidebarFullscreen}
+            onOpenInLibrary={openPreviewInLibrary}
+          />
         </div>
       </Show>
     </Dynamic>

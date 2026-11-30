@@ -7625,6 +7625,7 @@ button.search-result {
 }
 
 .preview-rename {
+  width: 100%;
   min-width: 0;
   flex: 1;
   border: 1px solid var(--app-line);
@@ -20741,7 +20742,29 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
     border: 0;
   }
 }
+.header-context-drawer:not([data-fullscreen="true"])
+  .file-preview
+  .preview-bar {
+  min-height: 56px;
+  gap: 4px;
+  padding: 6px 8px;
+}
+@container file-preview (max-width: 680px) {
+  .file-preview .preview-identity {
+    min-width: 72px;
+  }
+  .file-preview.is-document .preview-title {
+    font-size: 16px;
+  }
+  .preview-document-icon,
+  .preview-title-pencil {
+    display: none;
+  }
+}
 @container file-preview (max-width: 580px) {
+  .preview-identity:has(.preview-rename) ~ .preview-actions {
+    display: none;
+  }
   .preview-edit-mode {
     width: 44px;
     min-height: 44px;
@@ -20755,7 +20778,51 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
     display: none;
   }
 }
+@container file-preview (max-width: 480px) {
+  .file-preview .preview-identity {
+    min-width: 44px;
+  }
+  .preview-status.is-edit-status {
+    display: none;
+  }
+  .file-preview .preview-save,
+  .file-preview.is-document .preview-save {
+    min-width: 48px;
+    padding-inline: 10px;
+    font-size: 12px;
+  }
+  .preview-actions:has(.preview-save) .document-assistant-trigger {
+    display: none;
+  }
+  .file-preview .preview-actions,
+  .file-preview.is-document .preview-actions {
+    gap: 0;
+  }
+  .preview-back:not(.has-label),
+  .preview-action,
+  .preview-edit-mode,
+  .document-outline-entry {
+    width: 38px;
+    min-width: 38px;
+    height: 44px;
+    min-height: 44px;
+  }
+}
 @media (max-width: 767px) {
+  .file-preview.is-fullscreen .preview-bar,
+  .file-preview.is-document.is-fullscreen .preview-bar {
+    min-height: 56px;
+    gap: 2px;
+    padding: 6px max(4px, env(safe-area-inset-right)) 6px
+      max(4px, env(safe-area-inset-left));
+  }
+  .header-context-drawer .file-preview:not(.is-fullscreen) .preview-bar,
+  .header-context-drawer
+    .file-preview.is-document:not(.is-fullscreen)
+    .preview-bar {
+    gap: 2px;
+    padding: 6px 4px;
+  }
   .file-preview.is-document .preview-document-secondary {
     display: none;
   }

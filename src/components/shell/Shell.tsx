@@ -92,7 +92,12 @@ import { normalizeChatSidebarProvider } from "@/lib/chatSidebarProviders"
 import { interfaceSpatialMotionAllowed } from "@/lib/interfaceMotion"
 import { useFilesDirectory } from "../files/FilesDirectory"
 import {
+  rightSidebarDirectPreview,
+  rightSidebarFullscreen,
   rightSidebarOpen,
+  setRightPaneTab,
+  setRightSidebarDirectPreview,
+  setRightSidebarFullscreen,
   setRightSidebarOpen,
 } from "@/hooks/useArtifactViewer"
 import { msg, T, useT } from "@/i18n"
@@ -1350,10 +1355,21 @@ function ShellHeader(props: {
       props.onCloseQuickSearch()
       setContextMounted(true)
       queueMicrotask(() => {
-        if (contextDrawerOpen()) contextPanel?.focus({ preventScroll: true })
+        if (
+          contextDrawerOpen() &&
+          contextPanel &&
+          !contextPanel.contains(document.activeElement)
+        )
+          contextPanel.focus({ preventScroll: true })
       })
     } else {
-      const hadFocus = contextPanel?.contains(document.activeElement)
+      setRightSidebarFullscreen(false)
+      setRightSidebarDirectPreview(false)
+      const hadFocus =
+        contextPanel?.contains(document.activeElement) ||
+        !document.activeElement ||
+        document.activeElement === document.body ||
+        document.activeElement === document.documentElement
       queueMicrotask(() => {
         if (
           !hadFocus ||
@@ -1386,8 +1402,13 @@ function ShellHeader(props: {
   })
   createEffect(contextDrawerOpen, (open) => {
     if (!open) return
-    // Menus render in a portal. Follow their labelled trigger back to this
-    // drawer so formatting and file actions do not count as leaving it.
+    // Menus, popovers, sheets and dialogs render in portals outside this
+    // drawer. Treat them as owned overlays so interacting with Share, Link,
+    // View, Details, Delete or toasts never dismisses the artifact viewer.
+    const OWNED_OVERLAY_SELECTOR =
+      "[role='dialog'], [role='alertdialog'], [data-modal-root], [data-slot='popover-content'], .share-popover, .doc-menu, .doc-link-popover, .doc-shortcuts-popover, .document-outline-popover, .sheet-overlay, [data-sonner-toaster], #v2-top-drawer-root .top-drawer-peek"
+    const OPEN_PORTALLED_OVERLAY_SELECTOR =
+      "[data-slot='popover-content'], .share-popover, .doc-menu, .doc-link-popover, .doc-shortcuts-popover, .document-outline-popover, .sheet-overlay, #v2-top-drawer-root [role='dialog']:not([aria-hidden='true']):not([inert]), #v2-top-drawer-root [role='alertdialog']:not([aria-hidden='true']):not([inert])"
     const ownsMenu = (target: Element) => {
       const menu = target.closest("[role='menu'], [role='listbox']")
       return (menu?.getAttribute("aria-labelledby")?.split(/\s+/) ?? []).some(
@@ -1395,6 +1416,7 @@ function ShellHeader(props: {
       )
     }
     const outside = (event: PointerEvent) => {
+      if (rightSidebarFullscreen()) return
       const target = event.target
       if (
         !(target instanceof Element) ||
@@ -1404,29 +1426,99 @@ function ShellHeader(props: {
       )
         return
       // Header controls switch drawers as one transaction on click.
-      if (
-        target.closest(
-          ".shell-header, [role='dialog'], [role='alertdialog'], [data-modal-root]"
-        )
-      )
-        return
+      if (target.closest(`.shell-header, ${OWNED_OVERLAY_SELECTOR}`)) return
       closeContextDrawer()
     }
     const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || event.isComposing)
         return
+      // Fullscreen preview, open portalled overlays (e.g. Share popover opened
+      // from the More menu before focus enters it), and inner sub-layers own
+      // Escape before the drawer itself closes.
+      if (
+        rightSidebarFullscreen() ||
+        document.querySelector(OPEN_PORTALLED_OVERLAY_SELECTOR) ||
+        contextPanel?.querySelector(
+          ".preview-actions-drawer, .preview-rename, .doc-search-panel, .document-workspace.is-outline-narrow.is-outline-open"
+        )
+      )
+        return
       if (
         event.target instanceof Element &&
-        (ownsMenu(event.target) ||
-          event.target.closest(
-            "[role='dialog'], [role='alertdialog'], [data-modal-root]"
-          ))
+        (ownsMenu(event.target) || event.target.closest(OWNED_OVERLAY_SELECTOR))
       )
         return
       event.preventDefault()
+      if (directory.previewTarget() && !rightSidebarDirectPreview()) {
+        const backButton = contextPanel?.querySelector<HTMLButtonElement>(
+          ".file-preview .preview-back"
+        )
+        if (backButton) {
+          backButton.click()
+        } else {
+          runAfterSurfaceLeave(() => {
+            setRightSidebarFullscreen(false)
+            setRightSidebarDirectPreview(false)
+            directory.showList()
+            setRightPaneTab("files")
+            setRightSidebarOpen(true)
+          })
+        }
+        return
+      }
       closeContextDrawer()
     }
+    const tabTrap = (event: KeyboardEvent) => {
+      if (
+        event.key !== "Tab" ||
+        event.defaultPrevented ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        !directory.previewTarget() ||
+        rightSidebarFullscreen() ||
+        !contextPanel
+      )
+        return
+      if (
+        document.querySelector(OPEN_PORTALLED_OVERLAY_SELECTOR) ||
+        (event.target instanceof Element &&
+          (ownsMenu(event.target) ||
+            event.target.closest(OWNED_OVERLAY_SELECTOR)))
+      )
+        return
+      const previewScope =
+        contextPanel.querySelector<HTMLElement>(".file-preview") ?? contextPanel
+      const active = document.activeElement
+      if (!(active instanceof Node) || !previewScope.contains(active)) return
+      const focusable = Array.from(
+        previewScope.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [contenteditable="true"], [tabindex]:not([tabindex="-1"])'
+        )
+      ).filter((el) => {
+        const collapsed = el.closest("details:not([open])")
+        return (
+          el.tabIndex >= 0 &&
+          !el.closest("[hidden], [inert]") &&
+          (!collapsed || el === collapsed.querySelector(":scope > summary")) &&
+          el.getClientRects().length > 0
+        )
+      })
+      if (focusable.length === 0) return
+      const first = focusable[0]!
+      const last = focusable[focusable.length - 1]!
+      if (event.shiftKey) {
+        if (active === first || active === previewScope) {
+          event.preventDefault()
+          last.focus({ preventScroll: true })
+        }
+      } else if (active === last) {
+        event.preventDefault()
+        first.focus({ preventScroll: true })
+      }
+    }
     const leaveFocus = (event: FocusEvent) => {
+      if (rightSidebarFullscreen() || directory.previewTarget()) return
       const target = event.target
       if (
         !(target instanceof Element) ||
@@ -1435,20 +1527,17 @@ function ShellHeader(props: {
         headerRef?.contains(target)
       )
         return
-      if (
-        target.closest(
-          "[role='dialog'], [role='alertdialog'], [data-modal-root]"
-        )
-      )
-        return
+      if (target.closest(OWNED_OVERLAY_SELECTOR)) return
       closeContextDrawer()
     }
     document.addEventListener("pointerdown", outside)
     document.addEventListener("keydown", escape)
+    document.addEventListener("keydown", tabTrap)
     document.addEventListener("focusin", leaveFocus)
     return () => {
       document.removeEventListener("pointerdown", outside)
       document.removeEventListener("keydown", escape)
+      document.removeEventListener("keydown", tabTrap)
       document.removeEventListener("focusin", leaveFocus)
     }
   })
@@ -1469,8 +1558,10 @@ function ShellHeader(props: {
           ? undefined
           : new ResizeObserver(() => schedule())
       // The bar's width moves the pane and the composer together (the
-      // sidebar folding, say) without resizing either.
+      // sidebar folding, say) without resizing either; observe the pane too
+      // so widening for a file preview re-checks composer overlap.
       if (headerRef) resize?.observe(headerRef)
+      resize?.observe(pane)
       const measure = () => {
         frame = 0
         const composer = document.querySelector(".composer-shell-root")
@@ -1481,8 +1572,11 @@ function ShellHeader(props: {
         }
         const paneBox = pane.getBoundingClientRect()
         const box = composer?.getBoundingClientRect()
+        // Only stop above a bottom-docked composer; a vertically centred
+        // empty-chat composer would crush the pane into the top half.
+        const bottomDocked = !!box && window.innerHeight - box.bottom < 160
         const overlaps =
-          !!box &&
+          bottomDocked &&
           box.bottom > 0 &&
           box.top < window.innerHeight &&
           box.right > paneBox.left
@@ -1639,7 +1733,8 @@ function ShellHeader(props: {
     })
 
   createEffect(
-    () => headerSearchOpen() || contextDrawerOpen(),
+    () =>
+      headerSearchOpen() || (contextDrawerOpen() && !directory.previewTarget()),
     (busy) => {
       setTopDrawerHeaderBusy(busy)
     }
@@ -1664,6 +1759,13 @@ function ShellHeader(props: {
     event: MouseEvent & { currentTarget: HTMLElement }
   ) => {
     event.currentTarget.focus({ preventScroll: true })
+    if (!rightSidebarOpen() && directory.previewTarget()) {
+      runAfterSurfaceLeave(() => {
+        directory.showList()
+        toggleContextPane(directory.showList)
+      })
+      return
+    }
     toggleContextPane(directory.showList)
   }
 
@@ -1926,6 +2028,8 @@ function ShellHeader(props: {
           // Desktop shows details as a pane on the right (Grok Bot's
           // pattern); phones keep the sheet attached under the bar.
           data-presentation={props.isDesktop ? "side" : "drawer"}
+          data-file-preview={directory.previewTarget() ? "true" : undefined}
+          data-fullscreen={rightSidebarFullscreen() ? "true" : undefined}
           role="region"
           aria-label="Chat details"
           tabindex="-1"

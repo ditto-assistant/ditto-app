@@ -30,6 +30,7 @@ export default function DocumentWorkspace(props: {
   let scrollOwner: HTMLElement | undefined
   let frame = 0
   let outlineChosen = false
+  let desktopOutlineDismissable = false
 
   const updateCurrent = () => {
     if (!scrollOwner) return
@@ -90,21 +91,45 @@ export default function DocumentWorkspace(props: {
   onSettled(() => {
     readHeadings()
     const closeOutline = (event: KeyboardEvent) => {
-      if (
-        event.key !== "Escape" ||
-        event.defaultPrevented ||
-        !narrow() ||
-        !mobileOpen()
-      )
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing)
         return
+      const isNarrowOpen = narrow() && mobileOpen()
+      const isDesktopOpen = !narrow() && expanded()
+      if (!isNarrowOpen && !isDesktopOpen) return
       if (
-        !(event.target instanceof Node) ||
-        !(
-          workspaceRef?.contains(event.target) ||
-          props.controlsHost?.contains(event.target)
+        event.target instanceof Element &&
+        event.target.closest(
+          '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-modal-root]'
         )
       )
         return
+      const preview = workspaceRef?.closest(".file-preview")
+      if (
+        event.target instanceof Node &&
+        event.target !== document.body &&
+        event.target !== document.documentElement &&
+        !(
+          workspaceRef?.contains(event.target) ||
+          props.controlsHost?.contains(event.target) ||
+          preview?.contains(event.target)
+        )
+      )
+        return
+      if (isDesktopOpen) {
+        const outlineEl = workspaceRef?.querySelector(".document-outline")
+        const targetInOutline =
+          event.target instanceof Node &&
+          (outlineEl?.contains(event.target) ||
+            outlineToggle?.contains(event.target))
+        if (!desktopOutlineDismissable && !targetInOutline) return
+        event.preventDefault()
+        event.stopPropagation()
+        outlineChosen = true
+        desktopOutlineDismissable = false
+        setExpanded(false)
+        outlineToggle?.focus()
+        return
+      }
       event.preventDefault()
       event.stopPropagation()
       setMobileOpen(false)
@@ -215,8 +240,13 @@ export default function DocumentWorkspace(props: {
       }
       onClick={() => {
         outlineChosen = true
-        if (narrow()) setMobileOpen(!mobileOpen())
-        else setExpanded(!expanded())
+        if (narrow()) {
+          setMobileOpen(!mobileOpen())
+        } else {
+          const next = !expanded()
+          desktopOutlineDismissable = next
+          setExpanded(next)
+        }
       }}
     >
       <Show
@@ -255,13 +285,20 @@ export default function DocumentWorkspace(props: {
           class="document-outline"
           aria-label={t(msg("Outline"))}
           onKeyDown={(event) => {
-            if (event.key === "Escape" && narrow()) {
+            if (event.key === "Escape") {
               event.preventDefault()
               event.stopPropagation()
-              setMobileOpen(false)
-              props.controlsHost
-                ?.querySelector<HTMLButtonElement>("button")
-                ?.focus()
+              if (narrow()) {
+                setMobileOpen(false)
+              } else {
+                outlineChosen = true
+                desktopOutlineDismissable = false
+                setExpanded(false)
+              }
+              ;(
+                outlineToggle ??
+                props.controlsHost?.querySelector<HTMLButtonElement>("button")
+              )?.focus()
             }
           }}
         >
@@ -272,6 +309,7 @@ export default function DocumentWorkspace(props: {
             onNavigate={(heading) => {
               navigate(heading)
               if (narrow()) setMobileOpen(false)
+              else desktopOutlineDismissable = true
             }}
           />
         </aside>

@@ -10,8 +10,12 @@ import type { ChatContact } from "./chatContacts"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   rightPaneTab,
+  rightSidebarDirectPreview,
+  rightSidebarFullscreen,
   rightSidebarOpen,
   setRightPaneTab,
+  setRightSidebarDirectPreview,
+  setRightSidebarFullscreen,
   setRightSidebarOpen,
 } from "@/hooks/useArtifactViewer"
 import ContextRightPane from "./ContextRightPane"
@@ -38,10 +42,22 @@ vi.mock("@/components/files/FilesDirectory", () => ({
   }),
 }))
 vi.mock("@/components/files/FilePreview", () => ({
-  default: (props: { onBack?: () => void }) => (
-    <section aria-label="File preview">
+  default: (props: {
+    onBack?: () => void
+    dismissStyle?: "back" | "close"
+    onFullscreenChange?: (fullscreen: boolean) => void
+    onOpenInLibrary?: () => void
+  }) => (
+    <section
+      aria-label="File preview"
+      data-dismiss-style={props.dismissStyle ?? "back"}
+    >
       <input aria-label="Unsaved file draft" />
       <button onClick={props.onBack}>Close file preview</button>
+      <button onClick={() => props.onFullscreenChange?.(true)}>
+        Mock enter fullscreen
+      </button>
+      <button onClick={props.onOpenInLibrary}>Mock open in library</button>
     </section>
   ),
 }))
@@ -446,6 +462,90 @@ describe("ContextRightPane", () => {
       expect(editor).toHaveValue("Keep header draft")
     } finally {
       unregister()
+    }
+  })
+
+  it("hides the Chat details header and closes directly to chat for direct chat previews", async () => {
+    setRightSidebarOpen(true)
+    setRightSidebarDirectPreview(true)
+    setRightPaneTab("files")
+    mocks.setPreviewTarget({
+      artifactId: "chat-doc.md",
+      agentId: "main",
+      artifact: null,
+    })
+    try {
+      render(() => <ContextRightPane headerDrawer />)
+      expect(
+        screen.queryByRole("heading", { name: "Chat details" })
+      ).not.toBeInTheDocument()
+      expect(
+        screen.getByRole("region", { name: "File preview" })
+      ).toHaveAttribute("data-dismiss-style", "close")
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Mock enter fullscreen" })
+      )
+      expect(rightSidebarFullscreen()).toBe(true)
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Close file preview" })
+      )
+      expect(mocks.showList).toHaveBeenCalledOnce()
+      expect(rightSidebarDirectPreview()).toBe(false)
+      expect(rightSidebarFullscreen()).toBe(false)
+    } finally {
+      setRightSidebarDirectPreview(false)
+      setRightSidebarFullscreen(false)
+    }
+  })
+
+  it("retries restoring overview focus across animation frames until hidden/inert clears", async () => {
+    mocks.contact = () => contactFixture()
+    render(() => <ContextRightPane headerDrawer />)
+    const opener = await screen.findByRole("button", {
+      name: "Open conversation file",
+    })
+    const overview = screen.getByRole("region", {
+      name: "Chat details overview",
+    })
+    opener.focus()
+    await fireEvent.click(opener)
+    expect(overview).toHaveAttribute("hidden")
+    expect(overview).toHaveAttribute("inert")
+    // Real browsers drop focus when a container becomes hidden/inert; jsdom does not.
+    opener.blur()
+
+    // Simulate a browser refusing focus while inert is still set on the initial
+    // microtask, then succeeding once inert/hidden clear before the next frame.
+    const rafCallbacks: FrameRequestCallback[] = []
+    const origRaf = window.requestAnimationFrame
+    window.requestAnimationFrame = vi.fn((cb: FrameRequestCallback) => {
+      rafCallbacks.push(cb)
+      return rafCallbacks.length
+    })
+    const focusSpy = vi.spyOn(opener, "focus")
+    const originalFocus = focusSpy.getMockImplementation()
+    let blockedOnce = true
+    focusSpy.mockImplementation((options?: FocusOptions) => {
+      if (blockedOnce) {
+        blockedOnce = false
+        return
+      }
+      if (originalFocus) originalFocus(options)
+      else HTMLElement.prototype.focus.call(opener, options)
+    })
+    try {
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Close file preview" })
+      )
+      await Promise.resolve()
+      expect(opener).not.toHaveFocus()
+      expect(rafCallbacks.length).toBeGreaterThan(0)
+      const cb = rafCallbacks.shift()
+      cb?.(16)
+      expect(opener).toHaveFocus()
+    } finally {
+      focusSpy.mockRestore()
+      window.requestAnimationFrame = origRaf
     }
   })
 })

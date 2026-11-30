@@ -1971,6 +1971,55 @@ html[data-interface-input="keyboard"]
   padding: 0;
   overflow: hidden;
 }
+/* Artifact previews opened on narrow screens fill the viewport below the bar
+   instead of hanging in the top half with dead chat peeking underneath. */
+.studio-shell
+  .shell-header
+  #v2-context-right-pane.header-context-drawer[data-presentation="drawer"][data-file-preview="true"] {
+  height: calc(100dvh - 100% - env(safe-area-inset-bottom, 0px));
+  max-height: calc(100dvh - 100%);
+  padding: 0;
+  border-radius: 0;
+}
+/* Fullscreen chat artifact preview escapes the header stacking context and
+   covers the full viewport cleanly on both desktop and mobile. */
+.studio-shell.product-shell
+  .shell-header:has(#v2-context-right-pane[data-fullscreen="true"]) {
+  z-index: 120;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  overflow: visible;
+}
+.studio-shell.product-shell
+  .shell-header
+  #v2-context-right-pane.header-context-drawer[data-fullscreen="true"] {
+  position: fixed;
+  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 120;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--app-surface) !important;
+  box-shadow: none;
+  transform: none;
+  transition: none;
+  clip-path: none;
+  isolation: auto;
+  overflow: hidden;
+}
+.studio-shell.product-shell
+  .shell-header
+  #v2-context-right-pane.header-context-drawer[data-fullscreen="true"]::before {
+  display: none;
+}
 .studio-shell .header-context-drawer:focus {
   outline: none;
 }
@@ -2625,6 +2674,33 @@ html:not(.dark) .studio-shell.product-shell {
   }
   .studio-shell.product-shell
     .shell-header[data-device="desktop"]
+    #v2-context-right-pane.header-context-drawer[data-presentation="side"][data-file-preview="true"] {
+    width: min(640px, calc(100% - 24px));
+  }
+  .studio-shell.product-shell
+    .shell-header[data-device="desktop"]
+    #v2-context-right-pane.header-context-drawer[data-presentation="side"][data-fullscreen="true"] {
+    position: fixed;
+    inset: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 120;
+    width: 100%;
+    max-width: none;
+    height: 100dvh;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+    background: var(--app-surface);
+    box-shadow: none;
+    transform: none;
+    transition: none;
+    isolation: auto;
+  }
+  .studio-shell.product-shell
+    .shell-header[data-device="desktop"]
     #v2-context-right-pane.header-context-drawer[data-presentation="side"][data-active="true"] {
     transform: none;
     transition-delay: 0s;
@@ -2633,7 +2709,9 @@ html:not(.dark) .studio-shell.product-shell {
      not make the pane a containing block for anything fixed inside it. */
   .studio-shell.product-shell
     .shell-header[data-device="desktop"]
-    #v2-context-right-pane.header-context-drawer[data-presentation="side"]::before {
+    #v2-context-right-pane.header-context-drawer[data-presentation="side"]:not(
+      [data-fullscreen="true"]
+    )::before {
     content: "";
     position: absolute;
     inset: 0;

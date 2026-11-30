@@ -3443,4 +3443,317 @@ describe("FilePreview", () => {
     ).toBeVisible()
     expect(screen.getByRole("button", { name: /^Public/ })).toBeVisible()
   })
+
+  it("exposes desktop fullscreen toggle, Open in Library, and layered Escape for embedded chat previews", async () => {
+    vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
+      matches: query === "(min-width: 1024px)",
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }))
+    const onBack = vi.fn()
+    const onFullscreenChange = vi.fn()
+    const onOpenInLibrary = vi.fn()
+
+    render(() => (
+      <FilePreview
+        target={{
+          artifactId: artifact.id,
+          agentId: artifact.agentId,
+          artifact,
+        }}
+        onBack={onBack}
+        backLabel="Close file preview"
+        dismissStyle="close"
+        onFullscreenChange={onFullscreenChange}
+        onOpenInLibrary={onOpenInLibrary}
+      />
+    ))
+
+    const toggle = screen.getByRole("button", { name: "View full screen" })
+    expect(toggle).not.toHaveClass("preview-document-secondary")
+    expect(toggle).toHaveAttribute("aria-pressed", "false")
+
+    await fireEvent.click(toggle)
+    expect(document.querySelector(".file-preview.is-fullscreen")).not.toBeNull()
+    expect(onFullscreenChange).toHaveBeenLastCalledWith(true)
+    expect(
+      screen.getByRole("button", { name: "Exit full screen" })
+    ).not.toHaveClass("preview-document-secondary")
+
+    // Opening More menu inside fullscreen: Escape closes ONLY the menu.
+    await fireEvent.click(
+      screen.getByRole("button", { name: /^More file actions/ })
+    )
+    expect(
+      screen.getByRole("menuitem", { name: "Exit full screen" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("menuitem", { name: "Open in Library" })
+    ).toBeInTheDocument()
+    await fireEvent.keyDown(
+      screen.getByRole("menu", { name: "File actions" }),
+      { key: "Escape" }
+    )
+    expect(screen.queryByRole("menu", { name: "File actions" })).toBeNull()
+    expect(document.querySelector(".file-preview.is-fullscreen")).not.toBeNull()
+
+    // Escape now exits fullscreen without closing the preview.
+    await fireEvent.keyDown(window, { key: "Escape" })
+    expect(document.querySelector(".file-preview.is-fullscreen")).toBeNull()
+    expect(onFullscreenChange).toHaveBeenLastCalledWith(false)
+    expect(onBack).not.toHaveBeenCalled()
+
+    // Open in Library fires the handoff callback.
+    await fireEvent.click(
+      screen.getByRole("button", { name: /^More file actions/ })
+    )
+    await fireEvent.click(
+      screen.getByRole("menuitem", { name: "Open in Library" })
+    )
+    expect(onOpenInLibrary).toHaveBeenCalledOnce()
+  })
+
+  it("preserves fullscreen mode across artifact metadata updates such as rename", async () => {
+    vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
+      matches: query === "(min-width: 1024px)",
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }))
+    const [read, setRead] = createSignal(mocks.read)
+    mocks.readAccessor.mockImplementation(() => read())
+    render(() => (
+      <FilePreview
+        target={{
+          artifactId: artifact.id,
+          agentId: artifact.agentId,
+          artifact,
+        }}
+        onBack={vi.fn()}
+        backLabel="Close file preview"
+      />
+    ))
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "View full screen" })
+    )
+    expect(document.querySelector(".file-preview.is-fullscreen")).not.toBeNull()
+
+    setRead({
+      ...mocks.read,
+      data: {
+        ...mocks.read.data!,
+        artifact: {
+          ...artifact,
+          title: "Renamed brief",
+          path: "docs/Renamed brief.md",
+          revision: 4,
+        },
+        revision: 4,
+      },
+    })
+    flush()
+
+    expect(document.querySelector(".file-preview.is-fullscreen")).not.toBeNull()
+  })
+
+  it("restores focus inside the preview after dismissing Delete confirmation", async () => {
+    render(() => (
+      <FilePreview
+        target={{
+          artifactId: artifact.id,
+          agentId: artifact.agentId,
+          artifact,
+        }}
+        onBack={vi.fn()}
+        backLabel="Close file preview"
+      />
+    ))
+
+    const more = screen.getByRole("button", { name: /^More file actions/ })
+    await fireEvent.click(more)
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }))
+    await fireEvent.click(await screen.findByRole("button", { name: "Cancel" }))
+
+    await waitFor(() => expect(document.activeElement).toBe(more))
+  })
+
+  it("moves focus into Share popover and consumes Escape even when focus leaves the popover", async () => {
+    const outerEscape = vi.fn()
+    const onDocumentKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") outerEscape(event)
+    }
+    document.addEventListener("keydown", onDocumentKeyDown)
+    try {
+      render(() => (
+        <FilePreview
+          target={{
+            artifactId: artifact.id,
+            agentId: artifact.agentId,
+            artifact,
+          }}
+          onBack={vi.fn()}
+          backLabel="Close file preview"
+        />
+      ))
+
+      const more = screen.getByRole("button", { name: /^More file actions/ })
+      await fireEvent.click(more)
+      await fireEvent.click(screen.getByRole("menuitem", { name: "Share" }))
+
+      const popover = await waitFor(() => {
+        const el = document.querySelector<HTMLElement>(".share-popover")
+        expect(el).not.toBeNull()
+        return el!
+      })
+      await waitFor(() =>
+        expect(popover.contains(document.activeElement)).toBe(true)
+      )
+
+      // Tabbing past the last control inside Share cycles cleanly inside the popover.
+      const buttons = Array.from(
+        popover.querySelectorAll<HTMLElement>("button:not(:disabled)")
+      )
+      expect(buttons.length).toBeGreaterThan(1)
+      buttons[buttons.length - 1]!.focus()
+      await fireEvent.keyDown(buttons[buttons.length - 1]!, { key: "Tab" })
+      expect(document.activeElement).toBe(buttons[0])
+      expect(document.querySelector(".share-popover")).not.toBeNull()
+
+      // Move focus outside the Share popover (e.g., back to header button), then press Escape.
+      more.focus()
+      await fireEvent.keyDown(more, { key: "Escape" })
+      await waitFor(() =>
+        expect(document.querySelector(".share-popover")).toBeNull()
+      )
+      expect(outerEscape).not.toHaveBeenCalled()
+    } finally {
+      document.removeEventListener("keydown", onDocumentKeyDown)
+    }
+  })
+
+  it("restores focus to the title button after committing a rename with Enter", async () => {
+    render(() => (
+      <FilePreview
+        target={{
+          artifactId: artifact.id,
+          agentId: artifact.agentId,
+          artifact,
+        }}
+        onBack={vi.fn()}
+        backLabel="Close file preview"
+      />
+    ))
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: /^More file actions/ })
+    )
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }))
+    const input = await screen.findByRole("textbox", { name: "File path" })
+    await fireEvent.input(input, { target: { value: "docs/renamed.md" } })
+    await fireEvent.keyDown(input, { key: "Enter" })
+
+    await waitFor(() => {
+      const titleBtn = document.querySelector<HTMLElement>(".preview-title")
+      expect(titleBtn).not.toBeNull()
+      expect(document.activeElement).toBe(titleBtn)
+    })
+  })
+
+  it("selects only the filename stem and preserves folder and extension for plain renames", async () => {
+    render(() => (
+      <FilePreview
+        target={{
+          artifactId: artifact.id,
+          agentId: artifact.agentId,
+          artifact,
+        }}
+        onBack={vi.fn()}
+        backLabel="Close file preview"
+      />
+    ))
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: /^More file actions/ })
+    )
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }))
+    const input = (await screen.findByRole("textbox", {
+      name: "File path",
+    })) as HTMLInputElement
+    expect(input.value).toBe("docs/Project brief.md")
+    expect(input.selectionStart).toBe("docs/".length)
+    expect(input.selectionEnd).toBe("docs/Project brief".length)
+
+    await fireEvent.input(input, { target: { value: "Memo QA title" } })
+    await fireEvent.keyDown(input, { key: "Enter" })
+
+    expect(mocks.rename).toHaveBeenCalledWith(
+      expect.objectContaining({
+        path: "docs/Memo QA title.md",
+        title: "Memo QA title",
+      })
+    )
+  })
+
+  it("preserves extension for dotted rename stems, honors explicit extensions, and rejects empty basenames", async () => {
+    render(() => (
+      <FilePreview
+        target={{
+          artifactId: artifact.id,
+          agentId: artifact.agentId,
+          artifact,
+        }}
+        onBack={vi.fn()}
+        backLabel="Close file preview"
+      />
+    ))
+
+    const renameWith = async (value: string) => {
+      await fireEvent.click(
+        screen.getByRole("button", { name: /^More file actions/ })
+      )
+      await fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }))
+      const input = (await screen.findByRole("textbox", {
+        name: "File path",
+      })) as HTMLInputElement
+      await fireEvent.input(input, { target: { value } })
+      await fireEvent.keyDown(input, { key: "Enter" })
+    }
+
+    await renameWith("sub/")
+    expect(mocks.rename).not.toHaveBeenCalled()
+
+    await renameWith("v1.2 notes")
+    expect(mocks.rename).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        path: "docs/v1.2 notes.md",
+        title: "v1.2 notes",
+      })
+    )
+
+    await renameWith("v1.2")
+    expect(mocks.rename).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        path: "docs/v1.2.md",
+        title: "v1.2",
+      })
+    )
+
+    await renameWith("v1.2.txt")
+    expect(mocks.rename).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        path: "docs/v1.2.txt",
+        title: "v1.2.txt",
+      })
+    )
+  })
 })
