@@ -11,6 +11,7 @@ import {
   isAuthPopupURL,
   isTrustedAppURL,
   resolveDesktopAppURL,
+  isDesktopClipboardReadConsentRequest,
   shouldGrantDesktopPermissionCheck,
   shouldGrantDesktopPermissionRequest,
   shouldInjectDesktopContentSecurityPolicy,
@@ -564,6 +565,45 @@ describe("desktop security policy", () => {
         permission: "clipboard-sanitized-write",
         requestingOrigin: hostedOrigin,
         requestingUrl: "https://assistant.heyditto.ai/chat",
+      })
+    ).toBe(false)
+  })
+
+  it("routes only trusted main-frame clipboard reads to the user prompt", () => {
+    expect(
+      isDesktopClipboardReadConsentRequest({
+        desktopAppOrigin: hostedOrigin,
+        isMainFrame: true,
+        permission: "clipboard-read",
+        requestingUrl: "https://assistant.heyditto.ai/chat",
+        securityOrigin: hostedOrigin,
+      })
+    ).toBe(true)
+    expect(
+      isDesktopClipboardReadConsentRequest({
+        desktopAppOrigin: hostedOrigin,
+        isMainFrame: true,
+        permission: "clipboard-read",
+        requestingUrl: "https://evil.example/chat",
+        securityOrigin: "https://evil.example",
+      })
+    ).toBe(false)
+    expect(
+      isDesktopClipboardReadConsentRequest({
+        desktopAppOrigin: hostedOrigin,
+        isMainFrame: false,
+        permission: "clipboard-read",
+        requestingUrl: "https://assistant.heyditto.ai/chat",
+        securityOrigin: hostedOrigin,
+      })
+    ).toBe(false)
+    expect(
+      isDesktopClipboardReadConsentRequest({
+        desktopAppOrigin: hostedOrigin,
+        isMainFrame: true,
+        permission: "geolocation",
+        requestingUrl: "https://assistant.heyditto.ai/chat",
+        securityOrigin: hostedOrigin,
       })
     ).toBe(false)
   })

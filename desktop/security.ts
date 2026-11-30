@@ -148,6 +148,18 @@ const CLIPBOARD_WRITE_PERMISSIONS = new Set([
   "clipboard-write",
 ])
 
+/**
+ * Clipboard reads are never granted silently. A trusted main-frame Ditto
+ * request is routed to the user consent prompt (see clipboardReadConsent.ts);
+ * everything else is denied.
+ */
+export function isDesktopClipboardReadConsentRequest(
+  options: DesktopPermissionCheckPolicyOptions
+): boolean {
+  if (options.permission !== "clipboard-read") return false
+  return isTrustedDesktopPermissionSource(options)
+}
+
 export function resolveDesktopAppURL({
   buildOverride,
   isPackaged,

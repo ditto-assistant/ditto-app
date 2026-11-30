@@ -1,3 +1,4 @@
+import { cn } from "@/lib/utils"
 import { queryData } from "@/lib/queryData"
 import {
   Component,
@@ -18,11 +19,15 @@ import {
 } from "@/lib/settingsAppRequest"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import type { SecretMetadata } from "@/api/secrets"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import ErrorState from "@/components/ui/ErrorState"
 import { Skeleton } from "@/components/ui/skeleton"
-import { KeyRound, RefreshCw, Trash2 } from "@/components/shell/AppIcons"
+import {
+  ChevronRight,
+  KeyRound,
+  RefreshCw,
+  Trash2,
+} from "@/components/shell/AppIcons"
 import {
   SettingsGroup,
   SettingsIntro,
@@ -52,7 +57,13 @@ import DestroyVaultDialog, {
 } from "./secrets/DestroyVaultDialog"
 
 /**
- * Settings → Secrets.
+ * Settings → Secrets, logins first.
+ *
+ * Website logins are what most people come here for (the agent signs in to
+ * sites with them), so they are the first and loudest thing on the page.
+ * API keys and tokens sit below as "Other secrets". Unlocks, the activity log
+ * and passphrase / recovery kit / destroy live behind "Advanced": they matter,
+ * but nobody needs them to save a login.
  *
  * Two states, and the difference matters more than a loading flag: a user with
  * no vault cannot be shown a list, a passphrase prompt, or a rotate button,
@@ -77,9 +88,17 @@ const SecretsTabContent: Component = () => {
   const [editing, setEditing] = createSignal<SecretMetadata | undefined>()
   const [rotateOpen, setRotateOpen] = createSignal(false)
   const [replaceKitOpen, setReplaceKitOpen] = createSignal(false)
-  const [pendingDelete, setPendingDelete] = createSignal<SecretMetadata | null>(
-    null
-  )
+  // One delete prompt for both kinds of row. A login is a vault secret of
+  // kind browser_login, so the same passphrase-gated delete removes it.
+  const [pendingDelete, setPendingDelete] = createSignal<{
+    name: string
+    scope: string
+    kind: "login" | "secret"
+  } | null>(null)
+  const [advancedOpen, setAdvancedOpen] = createSignal(false)
+  const [othersOpen, setOthersOpen] = createSignal(false)
+  const otherCount = () =>
+    secrets().filter((secret) => secret.kind !== "browser_login").length
   const [destroyOpen, setDestroyOpen] = createSignal(false)
   const [destroyConfirmationOpen, setDestroyConfirmationOpen] =
     createSignal(false)
@@ -161,8 +180,8 @@ const SecretsTabContent: Component = () => {
         title={<T>Secrets</T>}
         description={
           <T>
-            API keys and logins Ditto can use on your behalf. Encrypted with
-            your passphrase, which Ditto never stores.
+            Logins and keys Ditto can use for you, locked with a passphrase only
+            you know.
           </T>
         }
       />
@@ -194,35 +213,28 @@ const SecretsTabContent: Component = () => {
         </Match>
 
         <Match when={configured() === true}>
-          <SettingsGroup
-            title={<T>Your secrets</T>}
-            description={
-              <Show
-                when={sealed()}
-                fallback={
-                  <T>
-                    Ditto uses these in chat, in code, and in scheduled runs
-                    that happen while you are away.
-                  </T>
-                }
-              >
-                <T>
-                  Your vault is sealed: nothing here can be used unless you are
-                  present to unlock it. Scheduled runs cannot reach these.
-                </T>
-              </Show>
+          <BrowserLoginsSection
+            sealed={sealed()}
+            walletOnly={walletOnly()}
+            onSetPassphrase={() => setRotateOpen(true)}
+            onDelete={(login) =>
+              setPendingDelete({
+                name: login.name,
+                scope: login.scope ?? "",
+                kind: "login",
+              })
             }
+          />
+
+          <SettingsGroup
+            title={<T>Other secrets</T>}
+            description={<T>API keys and tokens, like a Discord bot token.</T>}
             action={
-              <div class="flex items-center gap-2">
-                <Show when={sealed()}>
-                  <Badge variant="secondary">
-                    <T>Sealed</T>
-                  </Badge>
-                </Show>
-                <Button size="sm" onClick={openCreate}>
+              <Show when={otherCount() > 0}>
+                <Button variant="outline" class="min-h-11" onClick={openCreate}>
                   <T>Add a secret</T>
                 </Button>
-              </div>
+              </Show>
             }
           >
             <Switch>
@@ -232,6 +244,21 @@ const SecretsTabContent: Component = () => {
                   message={t(msg("Check your connection and try again."))}
                   onRetry={() => secretsQuery.refetch()}
                 />
+              </Match>
+              <Match when={otherCount() > 0 && !othersOpen()}>
+                <button
+                  type="button"
+                  class="flex min-h-11 w-full items-center gap-2 px-3 py-2 text-left text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  aria-expanded="false"
+                  onClick={() => setOthersOpen(true)}
+                >
+                  <ChevronRight class="h-4 w-4" aria-hidden="true" />
+                  {otherCount() === 1
+                    ? t(msg("Show 1 saved secret"))
+                    : t(msg("Show {{count}} saved secrets"), {
+                        count: otherCount(),
+                      })}
+                </button>
               </Match>
               <Match when={true}>
                 <SecretsList
@@ -252,120 +279,155 @@ const SecretsTabContent: Component = () => {
                     setEditing(snapshot(secret))
                     setFormOpen(true)
                   }}
-                  onDelete={(secret) => setPendingDelete(snapshot(secret))}
+                  onDelete={(secret) =>
+                    setPendingDelete({
+                      name: secret.name,
+                      scope: secret.scope,
+                      kind: "secret",
+                    })
+                  }
                 />
               </Match>
             </Switch>
           </SettingsGroup>
 
-          <BrowserLoginsSection
-            walletOnly={walletOnly()}
-            onSetPassphrase={() => setRotateOpen(true)}
-          />
-          <GrantsSection />
-          <AccessLogSection />
+          <div>
+            <button
+              type="button"
+              class="flex min-h-11 items-start gap-2 rounded-md px-1 py-1 text-left text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              aria-expanded={advancedOpen() ? "true" : "false"}
+              aria-controls="secrets-advanced"
+              onClick={() => setAdvancedOpen((open) => !open)}
+            >
+              <ChevronRight
+                class={cn(
+                  "mt-0.5 h-4 w-4 shrink-0 transition-transform duration-150",
+                  advancedOpen() && "rotate-90"
+                )}
+                aria-hidden="true"
+              />
+              <span class="flex flex-col">
+                <span>
+                  <T>Advanced</T>
+                </span>
+                <span class="text-xs font-normal">
+                  <T>Unlocks, activity, passphrase and recovery kit</T>
+                </span>
+              </span>
+            </button>
+          </div>
 
-          <SettingsGroup
-            title={<T>Vault</T>}
-            description={
-              <T>
-                Change your passphrase, replace your recovery kit, or delete
-                everything.
-              </T>
-            }
-          >
-            <div class="settings-row">
-              <span class="settings-row-icon">
-                <RefreshCw class="h-4 w-4" />
-              </span>
-              <span class="settings-row-copy">
-                <span class="settings-row-title">
-                  <Show when={walletOnly()} fallback={<T>Change passphrase</T>}>
-                    <T>Set a passphrase with your recovery kit</T>
-                  </Show>
-                </span>
-                <span class="settings-row-description">
-                  <Show
-                    when={walletOnly()}
-                    fallback={
+          <Show when={advancedOpen()}>
+            <div id="secrets-advanced" class="contents">
+              <GrantsSection />
+              <AccessLogSection />
+
+              <SettingsGroup
+                title={<T>Vault</T>}
+                description={
+                  <T>
+                    Change your passphrase, replace your recovery kit, or delete
+                    everything.
+                  </T>
+                }
+              >
+                <div class="settings-row">
+                  <span class="settings-row-icon">
+                    <RefreshCw class="h-4 w-4" />
+                  </span>
+                  <span class="settings-row-copy">
+                    <span class="settings-row-title">
+                      <Show
+                        when={walletOnly()}
+                        fallback={<T>Change passphrase</T>}
+                      >
+                        <T>Set a passphrase with your recovery kit</T>
+                      </Show>
+                    </span>
+                    <span class="settings-row-description">
+                      <Show
+                        when={walletOnly()}
+                        fallback={
+                          <T>
+                            Your secrets stay as they are. Every active unlock
+                            is revoked.
+                          </T>
+                        }
+                      >
+                        <T>
+                          This vault currently unlocks with your TAO wallet. Add
+                          a passphrase using your recovery kit without losing
+                          your secrets.
+                        </T>
+                      </Show>
+                    </span>
+                  </span>
+                  <span class="settings-row-action">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setRotateOpen(true)}
+                    >
+                      <Show when={walletOnly()} fallback={<T>Change</T>}>
+                        <T>Set passphrase</T>
+                      </Show>
+                    </Button>
+                  </span>
+                </div>
+                <div class="settings-row">
+                  <span class="settings-row-icon">
+                    <KeyRound class="h-4 w-4" />
+                  </span>
+                  <span class="settings-row-copy">
+                    <span class="settings-row-title">
+                      <T>Replace recovery kit</T>
+                    </span>
+                    <span class="settings-row-description">
                       <T>
-                        Your secrets stay as they are. Every active unlock is
-                        revoked.
+                        Creates a new recovery kit and makes your previous
+                        recovery code stop working. Your passphrase and secrets
+                        stay the same.
                       </T>
-                    }
-                  >
-                    <T>
-                      This vault currently unlocks with your TAO wallet. Add a
-                      passphrase using your recovery kit without losing your
-                      secrets.
-                    </T>
-                  </Show>
-                </span>
-              </span>
-              <span class="settings-row-action">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setRotateOpen(true)}
-                >
-                  <Show when={walletOnly()} fallback={<T>Change</T>}>
-                    <T>Set passphrase</T>
-                  </Show>
-                </Button>
-              </span>
+                    </span>
+                  </span>
+                  <span class="settings-row-action">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setReplaceKitOpen(true)}
+                    >
+                      <T>Replace</T>
+                    </Button>
+                  </span>
+                </div>
+                <div class="settings-row">
+                  <span class="settings-row-icon">
+                    <Trash2 class="h-4 w-4" />
+                  </span>
+                  <span class="settings-row-copy">
+                    <span class="settings-row-title">
+                      <T>Destroy vault</T>
+                    </span>
+                    <span class="settings-row-description">
+                      <T>
+                        Deletes every secret. Unavailable while encrypted
+                        memories depend on this vault.
+                      </T>
+                    </span>
+                  </span>
+                  <span class="settings-row-action">
+                    <Button
+                      variant="destructive"
+                      size="sm"
+                      onClick={confirmDestroy}
+                    >
+                      <T>Destroy</T>
+                    </Button>
+                  </span>
+                </div>
+              </SettingsGroup>
             </div>
-            <div class="settings-row">
-              <span class="settings-row-icon">
-                <KeyRound class="h-4 w-4" />
-              </span>
-              <span class="settings-row-copy">
-                <span class="settings-row-title">
-                  <T>Replace recovery kit</T>
-                </span>
-                <span class="settings-row-description">
-                  <T>
-                    Creates a new recovery kit and makes your previous recovery
-                    code stop working. Your passphrase and secrets stay the
-                    same.
-                  </T>
-                </span>
-              </span>
-              <span class="settings-row-action">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setReplaceKitOpen(true)}
-                >
-                  <T>Replace</T>
-                </Button>
-              </span>
-            </div>
-            <div class="settings-row">
-              <span class="settings-row-icon">
-                <Trash2 class="h-4 w-4" />
-              </span>
-              <span class="settings-row-copy">
-                <span class="settings-row-title">
-                  <T>Destroy vault</T>
-                </span>
-                <span class="settings-row-description">
-                  <T>
-                    Deletes every secret. Unavailable while encrypted memories
-                    depend on this vault.
-                  </T>
-                </span>
-              </span>
-              <span class="settings-row-action">
-                <Button
-                  variant="destructive"
-                  size="sm"
-                  onClick={confirmDestroy}
-                >
-                  <T>Destroy</T>
-                </Button>
-              </span>
-            </div>
-          </SettingsGroup>
+          </Show>
         </Match>
       </Switch>
 
@@ -428,21 +490,41 @@ const SecretsTabContent: Component = () => {
 
       <PassphraseDialog
         open={pendingDelete() !== null}
-        title={t(msg("Delete this secret?"))}
-        description={
-          walletOnly()
-            ? t(
-                msg(
-                  "The encrypted value is deleted and cannot be recovered. Sign with your TAO wallet to confirm."
-                )
-              )
-            : t(
-                msg(
-                  "The encrypted value is deleted and cannot be recovered. Enter your passphrase to confirm."
-                )
-              )
+        title={
+          pendingDelete()?.kind === "login"
+            ? t(msg("Remove this login?"))
+            : t(msg("Delete this secret?"))
         }
-        confirmLabel={t(msg("Delete"))}
+        description={
+          pendingDelete()?.kind === "login"
+            ? walletOnly()
+              ? t(
+                  msg(
+                    "Ditto won't be able to sign in to this site for you anymore. Sign with your TAO wallet to confirm."
+                  )
+                )
+              : t(
+                  msg(
+                    "Ditto won't be able to sign in to this site for you anymore. Enter your passphrase to confirm."
+                  )
+                )
+            : walletOnly()
+              ? t(
+                  msg(
+                    "The encrypted value is deleted and cannot be recovered. Sign with your TAO wallet to confirm."
+                  )
+                )
+              : t(
+                  msg(
+                    "The encrypted value is deleted and cannot be recovered. Enter your passphrase to confirm."
+                  )
+                )
+        }
+        confirmLabel={
+          pendingDelete()?.kind === "login"
+            ? t(msg("Remove"))
+            : t(msg("Delete"))
+        }
         destructive
         pending={deleteSecret.isPending}
         wallet={vaultWallet()}
@@ -451,7 +533,12 @@ const SecretsTabContent: Component = () => {
         onConfirm={(passphrase) => {
           const secret = pendingDelete()
           if (!secret) return
-          track("secrets", { action: "delete_secret" })
+          track("secrets", {
+            action:
+              secret.kind === "login"
+                ? "delete_browser_login"
+                : "delete_secret",
+          })
           void deleteSecret
             .mutate({ name: secret.name, scope: secret.scope, passphrase })
             .then(() => {
@@ -464,7 +551,12 @@ const SecretsTabContent: Component = () => {
         onConfirmWallet={(walletProof) => {
           const secret = pendingDelete()
           if (!secret) return
-          track("secrets", { action: "delete_secret" })
+          track("secrets", {
+            action:
+              secret.kind === "login"
+                ? "delete_browser_login"
+                : "delete_secret",
+          })
           void deleteSecret
             .mutate({ name: secret.name, scope: secret.scope, walletProof })
             .then(() => {

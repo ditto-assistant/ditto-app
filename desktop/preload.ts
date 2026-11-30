@@ -50,7 +50,11 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
       options?: {
         guildId?: string
         replyToId?: string
-        attachments?: { name: string; bytes: Uint8Array }[]
+        attachments?: {
+          name: string
+          bytes: Uint8Array
+          contentType?: string
+        }[]
       }
     ) =>
       channelCall(
@@ -150,6 +154,36 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
       ),
     channelEmojis: (service: string, guildId?: string, accountId?: string) =>
       channelCall("emojis", service, guildId, accountId),
+    channelRefreshAttachments: (
+      service: string,
+      urls: string[],
+      accountId?: string,
+      channelId?: string,
+      messageId?: string
+    ) =>
+      channelCall(
+        "refresh-attachments",
+        service,
+        urls,
+        accountId,
+        channelId,
+        messageId
+      ),
+    channelFetchAttachment: (
+      service: string,
+      url: string,
+      accountId?: string,
+      channelId?: string,
+      messageId?: string
+    ) =>
+      channelCall(
+        "fetch-attachment",
+        service,
+        url,
+        accountId,
+        channelId,
+        messageId
+      ),
     createPacket: (service: string, id: string, accountId?: string) =>
       channelCall("packet", service, id, accountId),
     chatSyncStatus: (uid: string) => syncCall("status", uid),
@@ -306,14 +340,16 @@ async function syncCall(method: string, ...args: unknown[]) {
   )
 }
 function unwrapChannel(
-  result: { ok: boolean; value?: unknown },
+  result: { ok: boolean; value?: unknown; message?: string },
   sending = false
 ) {
   if (!result?.ok)
     throw new Error(
-      sending
-        ? "Check the latest messages before retrying this send."
-        : "Check this local connection and try again."
+      typeof result?.message === "string" && result.message
+        ? result.message
+        : sending
+          ? "Check the latest messages before retrying this send."
+          : "Check this local connection and try again."
     )
   return result.value
 }

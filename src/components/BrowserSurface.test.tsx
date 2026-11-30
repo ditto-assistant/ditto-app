@@ -511,6 +511,145 @@ describe("BrowserSurface clipboard drawer feedback", () => {
     expect(screen.queryByRole("status")).toBeNull()
   })
 
+  it("explains how to grant clipboard access when the read is refused", async () => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        readText: vi
+          .fn()
+          .mockRejectedValue(new DOMException("denied", "NotAllowedError")),
+      },
+    })
+    await mount()
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Paste from clipboard into remote browser",
+      })
+    )
+    await waitFor(() =>
+      expect(feedback.error).toHaveBeenCalledWith(
+        "Clipboard access needed",
+        expect.objectContaining({
+          description: expect.stringContaining("press Paste again"),
+          duration: 6000,
+        })
+      )
+    )
+    expect(transferBrowserClipboard).not.toHaveBeenCalled()
+  })
+
+  it("asks for focus, not permission, when the window lost focus", async () => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        readText: vi
+          .fn()
+          .mockRejectedValue(
+            new DOMException("Document is not focused.", "NotAllowedError")
+          ),
+      },
+    })
+    await mount()
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Paste from clipboard into remote browser",
+      })
+    )
+    await waitFor(() =>
+      expect(feedback.error).toHaveBeenCalledWith(
+        "Couldn’t read your clipboard",
+        expect.objectContaining({
+          description: "Click in the Ditto window, then press Paste again.",
+        })
+      )
+    )
+    expect(feedback.error).not.toHaveBeenCalledWith(
+      "Clipboard access needed",
+      expect.anything()
+    )
+  })
+
+  it("points Ditto Desktop users at the consent dialog in any session", async () => {
+    Object.defineProperty(window, "dittoDesktop", {
+      configurable: true,
+      value: { platform: "electron" },
+    })
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        readText: vi
+          .fn()
+          .mockRejectedValue(new DOMException("denied", "NotAllowedError")),
+      },
+    })
+    try {
+      // A cloud-browser session (not a remote computer desktop).
+      await mount()
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: "Paste from clipboard into remote browser",
+        })
+      )
+      await waitFor(() =>
+        expect(feedback.error).toHaveBeenCalledWith(
+          "Clipboard access needed",
+          expect.objectContaining({
+            description:
+              "Choose Allow when Ditto asks to read your clipboard, then press Paste again.",
+          })
+        )
+      )
+    } finally {
+      Reflect.deleteProperty(window, "dittoDesktop")
+    }
+  })
+
+  it("does not blame permission when the clipboard API is missing", async () => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {},
+    })
+    await mount()
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Paste from clipboard into remote browser",
+      })
+    )
+    await waitFor(() =>
+      expect(feedback.error).toHaveBeenCalledWith(
+        "Clipboard isn’t available here",
+        expect.anything()
+      )
+    )
+    expect(feedback.error).not.toHaveBeenCalledWith(
+      "Clipboard access needed",
+      expect.anything()
+    )
+    expect(transferBrowserClipboard).not.toHaveBeenCalled()
+  })
+
+  it("asks for a focused remote field when delivery fails after a read", async () => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { readText: vi.fn().mockResolvedValue("hello") },
+    })
+    vi.mocked(transferBrowserClipboard).mockRejectedValue(new Error("no focus"))
+    await mount()
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Paste from clipboard into remote browser",
+      })
+    )
+    await waitFor(() =>
+      expect(feedback.error).toHaveBeenCalledWith(
+        "Couldn’t paste",
+        expect.objectContaining({
+          description: "Click a text field on the remote page, then try again.",
+        })
+      )
+    )
+  })
+
   it.each(["unmount", "account change"])(
     "does not publish a delayed outcome after %s",
     async (end) => {

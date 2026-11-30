@@ -43,6 +43,11 @@ import {
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import nativeColors from "../public/assets/brand-kit/themes-hex.json"
+import { classifyChannelError } from "./channelErrors"
+import {
+  CLIPBOARD_READ_PROMPT_COPY,
+  createClipboardReadConsent,
+} from "./clipboardReadConsent"
 import { formatDesktopLogDetail, sanitizeDesktopLogValue } from "./logging"
 import { type DesktopUpdaterHandle, installDesktopUpdater } from "./update"
 import {
@@ -56,6 +61,7 @@ import {
   createSecureWebPreferences,
   DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS,
   isAllowedExternalURL,
+  isDesktopClipboardReadConsentRequest,
   resolveDesktopAppURL,
   shouldGrantDesktopPermissionCheck,
   shouldGrantDesktopPermissionRequest,
@@ -177,7 +183,7 @@ for (const [channel, sync] of [
         }
       } catch (error) {
         logDesktopError("Local chat operation failed", error)
-        return { ok: false, code: "local-operation-failed" }
+        return { ok: false, ...classifyChannelError(error) }
       }
     }
   )
@@ -670,6 +676,27 @@ function installNavigationGuards(contents: WebContents): void {
   })
 }
 
+// Paste in the live computer panel reads the clipboard on click. Electron has
+// no built-in permission prompt, so ask the user instead of silently denying.
+const clipboardReadConsent = createClipboardReadConsent(
+  async (webContents: WebContents) => {
+    const window = BrowserWindow.fromWebContents(webContents)
+    if (!window || window.isDestroyed()) return false
+    const result = await dialog.showMessageBox(window, {
+      type: "question",
+      title: CLIPBOARD_READ_PROMPT_COPY.title,
+      message: CLIPBOARD_READ_PROMPT_COPY.message,
+      detail: CLIPBOARD_READ_PROMPT_COPY.detail,
+      buttons: [...CLIPBOARD_READ_PROMPT_COPY.buttons],
+      // Enter must not grant access by accident: Allow is a deliberate click.
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    })
+    return result.response === 1
+  }
+)
+
 function installSessionGuards(): void {
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
     callback({
@@ -687,6 +714,20 @@ function installSessionGuards(): void {
     (webContents, permission, requestingOrigin, details) => {
       if (!webContents || !desktopAppWebContents.has(webContents)) {
         return false
+      }
+
+      if (
+        isDesktopClipboardReadConsentRequest({
+          desktopAppOrigin: desktopAppURL.origin,
+          isMainFrame: details.isMainFrame,
+          permission,
+          requestingOrigin,
+          requestingUrl: details.requestingUrl,
+          securityOrigin: details.securityOrigin,
+          webContentsUrl: webContents.getURL(),
+        })
+      ) {
+        return clipboardReadConsent.isGranted()
       }
 
       return shouldGrantDesktopPermissionCheck({
@@ -708,6 +749,21 @@ function installSessionGuards(): void {
         "mediaTypes" in details ? details.mediaTypes : undefined
       const securityOrigin =
         "securityOrigin" in details ? details.securityOrigin : undefined
+
+      if (
+        desktopAppWebContents.has(webContents) &&
+        isDesktopClipboardReadConsentRequest({
+          desktopAppOrigin: desktopAppURL.origin,
+          isMainFrame: details.isMainFrame,
+          permission,
+          requestingUrl: details.requestingUrl,
+          securityOrigin,
+          webContentsUrl: webContents.getURL(),
+        })
+      ) {
+        void clipboardReadConsent.request(webContents).then(callback)
+        return
+      }
 
       callback(
         desktopAppWebContents.has(webContents) &&

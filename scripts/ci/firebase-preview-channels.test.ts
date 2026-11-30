@@ -137,7 +137,7 @@ test("every Hosting site a preview can deploy to is cleaned", () => {
     }
   }
   const workflow = readFileSync(
-    ".depot/workflows/firebase-hosting-pull-request.yml",
+    ".github/workflows/firebase-hosting-pull-request.yml",
     "utf8"
   )
   for (const match of workflow.matchAll(

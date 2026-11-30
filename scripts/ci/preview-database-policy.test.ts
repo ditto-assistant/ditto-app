@@ -167,7 +167,7 @@ if (request.action === "capabilities") {
 test("workflow passes coordinator provenance to account comments, not title selection", () => {
   const workflow = readFileSync(
     new URL(
-      "../../.depot/workflows/firebase-hosting-pull-request.yml",
+      "../../.github/workflows/firebase-hosting-pull-request.yml",
       import.meta.url
     ),
     "utf8"

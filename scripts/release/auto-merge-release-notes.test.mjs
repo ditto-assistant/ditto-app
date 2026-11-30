@@ -48,7 +48,7 @@ const notes = {
     },
   ],
 }
-function fixture(previewProvider = "depot") {
+function fixture() {
   return {
     pr: {
       number: 123,
@@ -90,8 +90,8 @@ function fixture(previewProvider = "depot") {
         body: `<!-- ditto-review-verdict:v1:APPROVE:${head} -->`,
       },
     ],
-    previewProvider,
-    checks: [...REQUIRED_CHECKS[previewProvider]].map(([name, id], i) => ({
+    previewProvider: "github",
+    checks: [...REQUIRED_CHECKS].map(([name, id], i) => ({
       id: i + 1,
       name,
       app: { id },
@@ -275,7 +275,7 @@ test("notes-only backfill works without downgrading a newer package", () => {
 })
 
 test("every named CI job is required; absent checks never mean green", () => {
-  for (const [name] of REQUIRED_CHECKS.depot) {
+  for (const [name] of REQUIRED_CHECKS) {
     const s = fixture()
     s.checks = s.checks.filter((check) => check.name !== name)
     assert.notEqual(assess(s).action, "merge", name)
@@ -349,7 +349,7 @@ test("the latest rerun and latest trusted verdict win", () => {
 })
 
 test("the trusted preview owner determines which exact-head checks qualify", () => {
-  const s = fixture("github")
+  const s = fixture()
   assert.equal(assess(s).action, "merge")
   const deploy = s.checks.find((c) => c.name === "Deploy Preview")
   deploy.app.id = 219785
@@ -360,29 +360,12 @@ test("the trusted preview owner determines which exact-head checks qualify", () 
 })
 
 test("a skipped preview build requires a successfully published current-head preview", () => {
-  for (const provider of ["depot", "github"]) {
-    const s = fixture(provider)
-    s.checks.find((c) => c.name.endsWith("build_and_preview")).conclusion =
-      "skipped"
-    assert.equal(assess(s).action, "merge")
-    s.checks = s.checks.filter((c) => c.name !== "Deploy Preview")
-    assert.equal(assess(s).action, "wait")
-  }
-})
-
-test("release preview checks follow the routing overrides and global pause", () => {
-  const canary = fixture("github")
-  canary.previewProvider = "depot"
-  canary.previewCanaryPR = String(canary.pr.number)
-  canary.pr.labels = [{ name: "depot-preview" }]
-  assert.equal(assess(canary).action, "merge")
-  canary.previewProvider = "paused"
-  assert.equal(assess(canary).action, "wait")
-
-  const depot = fixture("depot")
-  depot.previewProvider = "github"
-  depot.pr.labels = [{ name: "depot-preview" }]
-  assert.equal(assess(depot).action, "merge")
+  const s = fixture()
+  s.checks.find((c) => c.name.endsWith("build_and_preview")).conclusion =
+    "skipped"
+  assert.equal(assess(s).action, "merge")
+  s.checks = s.checks.filter((c) => c.name !== "Deploy Preview")
+  assert.equal(assess(s).action, "wait")
 })
 
 test("per-head review requests are deduplicated by trusted identity", () => {
@@ -546,7 +529,7 @@ test("complete REST inventories and all GraphQL thread pages are inspected", () 
         assert.ok(endpoint.endsWith(main))
         return {
           encoding: "base64",
-          content: Buffer.from(JSON.stringify({ provider: "depot" })).toString(
+          content: Buffer.from(JSON.stringify({ provider: "github" })).toString(
             "base64"
           ),
         }
