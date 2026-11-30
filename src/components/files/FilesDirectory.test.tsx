@@ -69,6 +69,7 @@ const mocks = vi.hoisted(() => ({
   sessionsEmpty: false,
   agentMetadata: [] as { id: string; mainThreadId: string; name: string }[],
   createArtifact: vi.fn(),
+  downloadArtifactFile: vi.fn(),
   openFiles: vi.fn(),
   openImage: vi.fn(),
   storageStatus: {
@@ -129,6 +130,11 @@ vi.mock("@/hooks/useLibraryItems", () => ({
     setHidden: async () => {},
     setSourceEnabled: async () => {},
   }),
+}))
+
+vi.mock("@/lib/artifactFileDownload", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/artifactFileDownload")>()),
+  downloadArtifactFile: mocks.downloadArtifactFile,
 }))
 
 vi.mock("@/hooks/useImageViewerHandler", () => ({
@@ -2068,6 +2074,47 @@ describe("FilesDirectory", () => {
     expect(action.closest(".file-row-wrap")).toContainElement(row)
     expect(row).not.toContainElement(action)
   })
+
+  it.each(["", "https://storage.example.com/expired"] as const)(
+    "downloads a row through the workspace content API with stored link %j",
+    async (downloadURL) => {
+      const row = { ...artifact, downloadURL, fileURL: "" }
+      mocks.feed.loaded = [{ items: [row] }]
+      mocks.feed.bump()
+      mocks.scope = () => ({
+        uid: "user-1",
+        kgID: "app_team_owner",
+        surface: "files",
+      })
+      mocks.downloadArtifactFile.mockResolvedValue("Project brief.md")
+      const open = vi.spyOn(window, "open").mockReturnValue(null)
+      render(() => (
+        <FilesDirectoryProvider>
+          <FileDirectoryList variant="main" />
+        </FilesDirectoryProvider>
+      ))
+
+      await fireEvent.pointerDown(
+        screen.getByRole("button", { name: "File actions for Project brief" }),
+        { pointerType: "mouse", button: 0 }
+      )
+      flush()
+      const item = await screen.findByRole("menuitem", { name: "Download" })
+      await fireEvent.pointerDown(item, { pointerType: "mouse", button: 0 })
+      await fireEvent.pointerUp(item, { pointerType: "mouse", button: 0 })
+      await fireEvent.click(item)
+
+      await waitFor(() =>
+        expect(mocks.downloadArtifactFile).toHaveBeenCalledExactlyOnceWith(
+          row,
+          {
+            kg: "app_team_owner",
+          }
+        )
+      )
+      expect(open).not.toHaveBeenCalled()
+    }
+  )
 
   it("treats disabled Hippius storage as paused even with stale credentials", () => {
     mocks.storageStatus = {

@@ -22,11 +22,13 @@ vi.mock("@/hooks/useActiveGraph", () => ({
   }),
 }))
 
-vi.mock("@/hooks/useArtifactFileDownload", () => ({
-  useArtifactFileDownload: () => ({
-    download: mocks.download,
-    downloading: mocks.downloading,
-    downloadingId: () => null,
+vi.mock("@/components/files/FilesDirectory", () => ({
+  useFilesDirectory: () => ({
+    fileDownload: {
+      download: mocks.download,
+      downloading: mocks.downloading,
+      downloadingId: () => null,
+    },
   }),
 }))
 
@@ -88,6 +90,11 @@ describe("FileRowMenu audio download gating (DITTO-3138)", () => {
     await openRowMenu()
 
     const downloadItem = screen.getByRole("menuitem", { name: /download/i })
+    await fireEvent.pointerDown(downloadItem, {
+      pointerType: "mouse",
+      button: 0,
+    })
+    await fireEvent.pointerUp(downloadItem, { pointerType: "mouse", button: 0 })
     await fireEvent.click(downloadItem)
 
     expect(mocks.download).toHaveBeenCalledExactlyOnceWith(audioArtifact)

@@ -8,7 +8,7 @@ import {
 } from "@/components/artifacts/ArtifactDetailsDialog"
 import { getArtifactKindLabel, isAudioArtifact } from "@/lib/artifactTypes"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
-import { useArtifactFileDownload } from "@/hooks/useArtifactFileDownload"
+import { useFilesDirectory } from "@/components/files/FilesDirectory"
 import { formatTimestamp } from "@/lib/time"
 import {
   DropdownMenu,
@@ -72,7 +72,7 @@ export default function FileRowMenu(props: {
 }) {
   const t = useT()
   const activeGraph = useActiveGraphState()
-  const fileDownload = useArtifactFileDownload({ entry: "file_row_menu" })
+  const { fileDownload } = useFilesDirectory()
   const [details, setDetails] = createSignal<ArtifactDetailsData | null>(null)
 
   const openDetails = (): void => {
@@ -81,22 +81,13 @@ export default function FileRowMenu(props: {
   }
 
   const isAudio = (): boolean => isAudioArtifact(props.artifact)
-  const canDownloadAudio = (): boolean =>
-    isAudio() && activeGraph().canAdminister === true
-  const downloadURL = (): string =>
-    isAudio() ? "" : props.artifact.downloadURL || props.artifact.fileURL || ""
   const canDownload = (): boolean =>
-    canDownloadAudio() || Boolean(downloadURL())
+    !isAudio() || activeGraph().canAdminister === true
 
   const handleDownload = (): void => {
-    if (canDownloadAudio()) {
-      void fileDownload.download(props.artifact)
-      return
-    }
-    const url = downloadURL()
-    if (!url) return
+    if (!canDownload()) return
     track("files", { action: "download" })
-    window.open(url, "_blank", "noopener,noreferrer")
+    void fileDownload.download(props.artifact)
   }
 
   const copyPath = async (): Promise<void> => {
@@ -149,11 +140,15 @@ export default function FileRowMenu(props: {
           <Show when={canDownload()}>
             <DropdownMenuSeparator />
             <DropdownMenuItem
-              disabled={fileDownload.downloading(props.artifact.id)}
-              onClick={handleDownload}
+              disabled={fileDownload.downloadingId() !== null}
+              onSelect={handleDownload}
             >
               <BrandIcon name="down" />
-              <span>Download</span>
+              <span>
+                {fileDownload.downloading(props.artifact.id)
+                  ? t(msg("Downloading…"))
+                  : t(msg("Download"))}
+              </span>
             </DropdownMenuItem>
           </Show>
         </DropdownMenuContent>
