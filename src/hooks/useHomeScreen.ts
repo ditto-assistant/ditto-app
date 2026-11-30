@@ -183,6 +183,36 @@ const setMainSurface = (next: MainSurface): MainSurface => {
 // until they ask for something new; their next turn re-arms it.
 const [browserAutoOpenSuppressed, setBrowserAutoOpenSuppressed] =
   createSignal(false)
+// The floating computer window takes the screen (and covers what is under it)
+// only while someone is here to watch it: they touched this tab recently, or
+// sent the turn from it. An idle tab that receives a turn it did not send (a
+// queued or scheduled turn, another device, a stream replayed after the socket
+// reconnects) only gets the minimized pill, so it can never enter take-control
+// by itself and sit over the composer.
+const USER_PRESENT_AFTER_INTERACTION_MS = 2 * 60_000
+const USER_PRESENT_AFTER_LOCAL_SEND_MS = 10 * 60_000
+let lastUserInteractionAt = 0
+let lastLocalSendAt = 0
+if (typeof window !== "undefined") {
+  const noteInteraction = () => {
+    lastUserInteractionAt = Date.now()
+  }
+  for (const type of ["pointerdown", "keydown", "wheel", "touchstart"]) {
+    window.addEventListener(type, noteInteraction, {
+      capture: true,
+      passive: true,
+    })
+  }
+}
+const isUserPresent = (): boolean => {
+  if (typeof document !== "undefined" && document.visibilityState === "hidden")
+    return false
+  const now = Date.now()
+  return (
+    now - lastUserInteractionAt < USER_PRESENT_AFTER_INTERACTION_MS ||
+    now - lastLocalSendAt < USER_PRESENT_AFTER_LOCAL_SEND_MS
+  )
+}
 // Where Settings returns to. Settings is never its own return target: there is
 // one configuration surface (DITTO-2472), so a hop between its pages cannot
 // leave Back pointing at another configuration page.
@@ -299,7 +329,15 @@ const autoOpenBrowser = (session?: BrowserSession) => {
   const alreadyOpen = browserOpen()
   const typing = isUserActivelyTyping()
   applyRequestedBrowserSession(session, true)
-  if (!alreadyOpen) {
+  if (!isUserPresent()) {
+    // Nobody is watching: show that the agent is on the computer without
+    // taking the screen, and keep an already-open window as it is.
+    if (!alreadyOpen) {
+      browserAutoMinimized = false
+      browserAutoExpanded = false
+      setBrowserMinimizedSignal(true)
+    }
+  } else if (!alreadyOpen) {
     browserAutoMinimized = typing
     browserAutoExpanded = !typing
     setBrowserMinimizedSignal(typing)
@@ -316,8 +354,14 @@ const autoOpenBrowser = (session?: BrowserSession) => {
   }
   setBrowserOpen(true)
 }
-/** A new user turn earns a fresh auto-open. */
-const rearmBrowserAutoOpen = () => setBrowserAutoOpenSuppressed(false)
+/**
+ * A turn the user sent from this tab earns a fresh auto-open. Turns this tab
+ * did not send never re-arm it, so a close or hand-back holds through them.
+ */
+const rearmBrowserAutoOpen = () => {
+  lastLocalSendAt = Date.now()
+  setBrowserAutoOpenSuppressed(false)
+}
 const requestFilesRaw = (options: RequestFilesOptions = {}) => {
   if (deferSurfaceLeave(() => requestFilesRaw(options))) return
   const currentSurface = mainSurface()

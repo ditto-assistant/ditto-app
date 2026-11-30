@@ -3902,20 +3902,24 @@ describe("remote stream ingestion", () => {
     ])
   })
 
-  it("re-arms the live browser for a queued turn the composer never touched", () => {
-    // A command-scheduled or dequeued turn never calls addOptimisticMessage, so
-    // without this the user's close during one turn would suppress auto-open
-    // for the rest of the session.
+  it("keeps the live browser closed for a remote turn this tab did not send", () => {
+    // A scheduled turn, another device, or a stream replayed after the socket
+    // reconnects must not undo the user's close or hand-back: the window would
+    // pop back over the composer of an idle tab (soak, 2026-11-30).
     const get = renderProvider()
     autoOpenBrowser()
     flush()
     closeBrowser()
     flush()
+
+    get().startRemoteStream("main", "Scheduled check-in")
+    flush()
     autoOpenBrowser()
     flush()
     expect(browserOpen()).toBe(false)
 
-    get().startRemoteStream("main", "Queued question")
+    // The user's own next turn from this tab re-arms it.
+    rearmBrowserAutoOpen()
     flush()
     autoOpenBrowser()
     flush()
