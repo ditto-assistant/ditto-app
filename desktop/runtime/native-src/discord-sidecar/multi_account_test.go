@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -426,5 +427,369 @@ func TestSendFailsClosedWhenLegacyReceiptVerificationFails(t *testing.T) {
 	}
 	if sendCalls != 0 {
 		t.Fatalf("duplicate POST /messages sent (%d calls) after receipt lookup failed", sendCalls)
+	}
+}
+
+func TestRestorePrunesRevoked401TokenAndAllowsQRReconnect(t *testing.T) {
+	keys := newMemoryKeyStore()
+	vault := newSessionVault(t.TempDir(), keys)
+	const revokedTok = "synthetic-revoked-token-401"
+	const freshTok = "synthetic-fresh-qr-token"
+	if err := vault.Save("111111", revokedTok); err != nil {
+		t.Fatalf("save revoked token: %v", err)
+	}
+
+	srvFresh := startFakeRemoteAuthServer(t, "111111", "alice", freshTok)
+	defer srvFresh.Close()
+
+	var sentMu sync.Mutex
+	var sent []string
+	var wireOut syncBuffer
+	sessFresh, userFresh := newMockAccountSession(t, freshTok, "111111", "alice", &sent, &sentMu)
+
+	app := &sidecar{
+		ctx:      context.Background(),
+		out:      &output{encoder: json.NewEncoder(&wireOut)},
+		accounts: make(map[string]*discordAccount),
+		receipts: make(map[string]sendReceipt),
+		vault:    vault,
+		sessionOpener: func(token string) (*discordgo.Session, *discordgo.User, error) {
+			if token == revokedTok {
+				return nil, nil, fmt.Errorf("load Discord identity: %w", &discordgo.RESTError{
+					Response: &http.Response{StatusCode: http.StatusUnauthorized, Status: "401 Unauthorized"},
+					Message:  &discordgo.APIErrorMessage{Message: "401: Unauthorized"},
+				})
+			}
+			if token == freshTok {
+				return sessFresh, userFresh, nil
+			}
+			return nil, nil, fmt.Errorf("unexpected token %q", token)
+		},
+		remoteAuthFactory: func() (*remoteAuthClient, error) {
+			key, err := rsa.GenerateKey(rand.Reader, 2048)
+			if err != nil {
+				return nil, err
+			}
+			return &remoteAuthClient{
+				key:      key,
+				gateway:  "ws" + strings.TrimPrefix(srvFresh.URL, "http"),
+				header:   http.Header{},
+				exchange: func(ticket string) (string, error) { return ticket, nil },
+			}, nil
+		},
+	}
+
+	// 1. RPC connection.restore prunes the dead 401 credential, returns a friendly
+	// expired-session detail, and does NOT emit a connection.error echo event.
+	rawRes, err := app.dispatch("connection.restore", nil)
+	if err != nil {
+		t.Fatalf("connection.restore: %v", err)
+	}
+	res, ok := rawRes.(statusResult)
+	if !ok {
+		t.Fatalf("unexpected statusResult type %T", rawRes)
+	}
+	if res.Connected {
+		t.Fatalf("expected disconnected after 401, got %+v", res)
+	}
+	if res.Detail != discordSessionExpiredMessage {
+		t.Fatalf("expected friendly expired detail, got %q", res.Detail)
+	}
+	if strings.Contains(wireOut.String(), `"connection.error"`) {
+		t.Fatalf("RPC connection.restore must not echo connection.error events; got %s", wireOut.String())
+	}
+	saved, legacy, loadErr := vault.LoadAll()
+	if loadErr != nil {
+		t.Fatalf("vault LoadAll: %v", loadErr)
+	}
+	if len(saved) != 0 || legacy != "" {
+		t.Fatalf("expected revoked 401 credential to be pruned from vault, got saved=%v legacy=%q", saved, legacy)
+	}
+
+	// 2. Starting QR login reconnects cleanly and saves the fresh token.
+	loginRaw, err := app.dispatch("login.start", nil)
+	if err != nil {
+		t.Fatalf("login.start after 401: %v", err)
+	}
+	loginMap, ok := loginRaw.(map[string]any)
+	qrURL, _ := loginMap["qrUrl"].(string)
+	if !ok || !strings.HasPrefix(qrURL, remoteAuthQRPrefix+"fp-111111") {
+		t.Fatalf("expected QR URL after 401 reconnect, got %#v", loginRaw)
+	}
+	waitForAccounts(t, app, 1)
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) && !strings.Contains(wireOut.String(), `"login.completed"`) {
+		time.Sleep(15 * time.Millisecond)
+	}
+	if !strings.Contains(wireOut.String(), `"login.completed"`) {
+		t.Fatalf("timed out waiting for login.completed event; wireOut=%s", wireOut.String())
+	}
+	savedAfter, _, loadErr := vault.LoadAll()
+	if loadErr != nil || savedAfter["111111"] != freshTok {
+		t.Fatalf("expected fresh token persisted after QR reconnect, got %v err=%v", savedAfter, loadErr)
+	}
+}
+
+func TestMidSession401ClosesAccountAndPrunesRevokedToken(t *testing.T) {
+	keys := newMemoryKeyStore()
+	vault := newSessionVault(t.TempDir(), keys)
+	const revokedTok = "synthetic-mid-session-401-token"
+	if err := vault.Save("111111", revokedTok); err != nil {
+		t.Fatalf("save token: %v", err)
+	}
+
+	session, err := discordgo.New(revokedTok)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session.Client = guardWrites(&http.Client{Transport: directoryTransport(func(req *http.Request) (*http.Response, error) {
+		return jsonResponse(req, http.StatusUnauthorized, `{"message":"401: Unauthorized","code":0}`), nil
+	})})
+
+	var wireOut syncBuffer
+	app := &sidecar{
+		ctx: context.Background(),
+		out: &output{encoder: json.NewEncoder(&wireOut)},
+		accounts: map[string]*discordAccount{
+			"111111": {
+				id:      "111111",
+				session: session,
+				self:    &discordgo.User{ID: "111111", Username: "alice"},
+				token:   revokedTok,
+			},
+		},
+		receipts: make(map[string]sendReceipt),
+		vault:    vault,
+	}
+
+	_, listErr := app.listConversationsForAccount("111111")
+	if listErr == nil {
+		t.Fatal("expected 401 error from listConversationsForAccount")
+	}
+	st := app.status()
+	if st.Connected {
+		t.Fatalf("expected disconnected after mid-session 401, got %+v", st)
+	}
+	if st.Detail != discordSessionExpiredMessage {
+		t.Fatalf("expected friendly expired detail, got %q", st.Detail)
+	}
+	if !strings.Contains(wireOut.String(), `"connection.status"`) {
+		t.Fatalf("expected connection.status event after mid-session 401, got %s", wireOut.String())
+	}
+	saved, legacy, loadErr := vault.LoadAll()
+	if loadErr != nil || len(saved) != 0 || legacy != "" {
+		t.Fatalf("expected mid-session revoked credential pruned, got saved=%v legacy=%q err=%v", saved, legacy, loadErr)
+	}
+}
+
+func TestRestoreMixed401AndNonAuthFailurePreservesBothDetails(t *testing.T) {
+	keys := newMemoryKeyStore()
+	vault := newSessionVault(t.TempDir(), keys)
+	const revokedTok = "synthetic-mixed-revoked-token"
+	const transientTok = "synthetic-mixed-transient-token"
+	if err := vault.Save("111111", revokedTok); err != nil {
+		t.Fatalf("save revoked token: %v", err)
+	}
+	if err := vault.Save("222222", transientTok); err != nil {
+		t.Fatalf("save transient token: %v", err)
+	}
+
+	var wireOut syncBuffer
+	app := &sidecar{
+		ctx:      context.Background(),
+		out:      &output{encoder: json.NewEncoder(&wireOut)},
+		accounts: make(map[string]*discordAccount),
+		receipts: make(map[string]sendReceipt),
+		vault:    vault,
+		sessionOpener: func(token string) (*discordgo.Session, *discordgo.User, error) {
+			if token == revokedTok {
+				return nil, nil, fmt.Errorf("load Discord identity: %w", &discordgo.RESTError{
+					Response: &http.Response{StatusCode: http.StatusUnauthorized, Status: "401 Unauthorized"},
+					Message:  &discordgo.APIErrorMessage{Message: "401: Unauthorized"},
+				})
+			}
+			return nil, nil, fmt.Errorf("load Discord identity: dial tcp: temporary failure")
+		},
+	}
+
+	res := app.restore()
+	if res.Connected {
+		t.Fatalf("expected disconnected on mixed restore failure, got %+v", res)
+	}
+	if !strings.Contains(res.Detail, discordSessionExpiredMessage) || !strings.Contains(res.Detail, "temporary failure") {
+		t.Fatalf("expected both expired guidance and non-auth failure in detail, got %q", res.Detail)
+	}
+	if !strings.Contains(wireOut.String(), "temporary failure") {
+		t.Fatalf("expected connection.error event to include non-auth failure, got %s", wireOut.String())
+	}
+	saved, _, loadErr := vault.LoadAll()
+	if loadErr != nil {
+		t.Fatalf("LoadAll: %v", loadErr)
+	}
+	if _, stillHasRevoked := saved["111111"]; stillHasRevoked {
+		t.Fatalf("expected revoked account pruned from vault, got %v", saved)
+	}
+	if saved["222222"] != transientTok {
+		t.Fatalf("expected transient-failure account preserved in vault, got %v", saved)
+	}
+}
+
+func TestMidSession401PrunesLegacyCredential(t *testing.T) {
+	keys := newMemoryKeyStore()
+	const legacyTok = "synthetic-legacy-revoked-token"
+	if err := keys.Set(keyringService, keyringAccount, legacyTok); err != nil {
+		t.Fatalf("seed legacy keyring: %v", err)
+	}
+	vault := newSessionVault(t.TempDir(), keys)
+
+	session, err := discordgo.New(legacyTok)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session.Client = guardWrites(&http.Client{Transport: directoryTransport(func(req *http.Request) (*http.Response, error) {
+		return jsonResponse(req, http.StatusUnauthorized, `{"message":"401: Unauthorized","code":0}`), nil
+	})})
+
+	var wireOut syncBuffer
+	app := &sidecar{
+		ctx:      context.Background(),
+		out:      &output{encoder: json.NewEncoder(&wireOut)},
+		session:  session,
+		self:     &discordgo.User{ID: "111111", Username: "alice"},
+		receipts: make(map[string]sendReceipt),
+		vault:    vault,
+	}
+
+	if _, err := app.listMessages("chan-1", 10, ""); err == nil {
+		t.Fatal("expected 401 from listMessages on legacy session")
+	}
+	if app.status().Connected {
+		t.Fatalf("expected legacy session closed after 401")
+	}
+	_, legacyAfter, loadErr := vault.LoadAll()
+	if loadErr != nil || legacyAfter != "" {
+		t.Fatalf("expected legacy credential pruned after mid-session 401, got legacy=%q err=%v", legacyAfter, loadErr)
+	}
+}
+
+func TestMidSession401OnSendClosesAccountAndPrunesRevokedToken(t *testing.T) {
+	keys := newMemoryKeyStore()
+	vault := newSessionVault(t.TempDir(), keys)
+	const revokedTok = "synthetic-send-401-token"
+	if err := vault.Save("111111", revokedTok); err != nil {
+		t.Fatalf("save token: %v", err)
+	}
+
+	session, err := discordgo.New(revokedTok)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session.Client = guardWrites(&http.Client{Transport: directoryTransport(func(req *http.Request) (*http.Response, error) {
+		return jsonResponse(req, http.StatusUnauthorized, `{"message":"401: Unauthorized","code":0}`), nil
+	})})
+
+	var wireOut syncBuffer
+	app := &sidecar{
+		ctx: context.Background(),
+		out: &output{encoder: json.NewEncoder(&wireOut)},
+		accounts: map[string]*discordAccount{
+			"111111": {
+				id:      "111111",
+				session: session,
+				self:    &discordgo.User{ID: "111111", Username: "alice"},
+				token:   revokedTok,
+			},
+		},
+		receipts: make(map[string]sendReceipt),
+		vault:    vault,
+	}
+
+	if _, err := app.sendMessageForAccount("111111", "chan-1", "guild-1", "hello", "", "nonce-1", nil); err == nil {
+		t.Fatal("expected 401 error from sendMessageForAccount")
+	}
+	if app.status().Connected {
+		t.Fatalf("expected account closed after send 401")
+	}
+	saved, legacy, loadErr := vault.LoadAll()
+	if loadErr != nil || len(saved) != 0 || legacy != "" {
+		t.Fatalf("expected credential pruned after send 401, got saved=%v legacy=%q err=%v", saved, legacy, loadErr)
+	}
+	if !strings.Contains(wireOut.String(), `"connection.status"`) {
+		t.Fatalf("expected connection.status event after send 401, got %s", wireOut.String())
+	}
+}
+
+func TestStale401DoesNotCloseOrDeleteReplacementAccount(t *testing.T) {
+	keys := newMemoryKeyStore()
+	vault := newSessionVault(t.TempDir(), keys)
+	const oldTok = "synthetic-old-revoked-token"
+	const newTok = "synthetic-replacement-fresh-token"
+	if err := vault.Save("111111", newTok); err != nil {
+		t.Fatalf("save replacement token: %v", err)
+	}
+
+	oldSess, err := discordgo.New(oldTok)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newSess, err := discordgo.New(newTok)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	oldAcct := &discordAccount{
+		id:             "111111",
+		session:        oldSess,
+		self:           &discordgo.User{ID: "111111", Username: "alice"},
+		token:          oldTok,
+		authGeneration: 1,
+	}
+	newAcct := &discordAccount{
+		id:             "111111",
+		session:        newSess,
+		self:           &discordgo.User{ID: "111111", Username: "alice"},
+		token:          newTok,
+		authGeneration: 2,
+	}
+
+	var wireOut syncBuffer
+	app := &sidecar{
+		ctx: context.Background(),
+		out: &output{encoder: json.NewEncoder(&wireOut)},
+		accounts: map[string]*discordAccount{
+			"111111": newAcct,
+		},
+		receipts: make(map[string]sendReceipt),
+		vault:    vault,
+	}
+
+	stale401 := &discordgo.RESTError{
+		Response: &http.Response{StatusCode: http.StatusUnauthorized, Status: "401 Unauthorized"},
+		Message:  &discordgo.APIErrorMessage{Message: "401: Unauthorized"},
+	}
+	app.handleUnauthorizedAccount(oldAcct, stale401)
+
+	st := app.status()
+	if !st.Connected || len(st.Accounts) != 1 || st.Accounts[0].AccountID != "111111" {
+		t.Fatalf("expected replacement session to remain connected, got %+v", st)
+	}
+	if app.accounts["111111"] != newAcct {
+		t.Fatalf("expected replacement account instance to remain active")
+	}
+	saved, _, loadErr := vault.LoadAll()
+	if loadErr != nil || saved["111111"] != newTok {
+		t.Fatalf("expected replacement credential preserved in vault, got saved=%v err=%v", saved, loadErr)
+	}
+	if wireOut.String() != "" {
+		t.Fatalf("expected no stale connection.status event emitted, got %s", wireOut.String())
+	}
+
+	// Even if oldAcct was still mapped when closed while the vault already
+	// contains a newer replacement token, the newer vault token must be kept.
+	app.accounts["111111"] = oldAcct
+	app.handleUnauthorizedAccount(oldAcct, stale401)
+	savedAfter, _, loadErr := vault.LoadAll()
+	if loadErr != nil || savedAfter["111111"] != newTok {
+		t.Fatalf("expected newer vault token preserved when closing mismatched token, got saved=%v err=%v", savedAfter, loadErr)
 	}
 }

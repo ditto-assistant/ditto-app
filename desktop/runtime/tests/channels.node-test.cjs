@@ -212,3 +212,23 @@ test("per-account Discord invalidation does not abort a sibling account's in-fli
   const resultB = await flightB;
   assert.match(resultB.error?.message || "", /connection changed/i);
 });
+
+test("Discord only attempts connection.restore once per sidecar process after a failed restore", async () => {
+  const channels = new LocalChannels("/unused", "/unused");
+  const calls = [];
+  channels.clients.discord.request = async (method) => {
+    calls.push(method);
+    return {
+      connected: false,
+      detail: "Your Discord session expired or was signed out. Scan a QR code to reconnect.",
+    };
+  };
+
+  const first = await channels.status("discord");
+  assert.equal(first.connected, false);
+  const second = await channels.status("discord");
+  assert.equal(second.connected, false);
+  const third = await channels.status("discord");
+  assert.equal(third.connected, false);
+  assert.deepEqual(calls, ["status", "connection.restore", "status", "status"]);
+});

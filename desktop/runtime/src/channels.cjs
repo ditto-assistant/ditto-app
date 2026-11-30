@@ -231,6 +231,8 @@ class LocalChannels {
     this.serviceCacheVersions = new Map();
     this.conversationVersions = new Map();
     this.serviceAuthVersions = new Map();
+    this.discordRestoreSettled = false;
+    this.discordRestoreChild = null;
     this.telegramRestore = null;
     this.telegramRestoreSettled = false;
     this.telegramRestoreChild = null;
@@ -300,9 +302,23 @@ class LocalChannels {
     const client = this.sidecar(service);
     if (service === "discord") {
       const current = await client.request("status");
-      return current.connected || current.loginPending
-        ? current
-        : client.request("connection.restore", undefined, 30000).catch(() => current);
+      if (this.discordRestoreChild !== client.child) {
+        this.discordRestoreChild = client.child;
+        this.discordRestoreSettled = false;
+      }
+      if (current.connected || current.loginPending || this.discordRestoreSettled) {
+        return current;
+      }
+      const child = client.child;
+      try {
+        return await client.request("connection.restore", undefined, 30000);
+      } catch {
+        return current;
+      } finally {
+        if (this.discordRestoreChild === child) {
+          this.discordRestoreSettled = true;
+        }
+      }
     }
     const current = await client.request("status");
     // A replacement component starts disconnected even when its saved session remains valid.

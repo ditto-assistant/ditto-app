@@ -2277,10 +2277,22 @@ function LocalChatSurfaceInner(props: {
                 : `${localServiceName(service())} on this Mac`}
             </h2>
             <p role="status">
-              {error() ||
-                state()?.error ||
-                state()?.status?.detail ||
-                "Checking local connection…"}
+              {(() => {
+                const rawDetail =
+                  error() ||
+                  state()?.error ||
+                  state()?.status?.detail ||
+                  "Checking local connection…"
+                if (
+                  service() === "discord" &&
+                  /HTTP 401|401:\s*Unauthorized|authentication_failed/i.test(
+                    rawDetail
+                  )
+                ) {
+                  return "Your Discord session expired or was signed out. Scan a QR code to reconnect."
+                }
+                return rawDetail
+              })()}
             </p>
             <Show
               when={state()?.status?.connected}
@@ -2555,7 +2567,7 @@ function LocalChatSurfaceInner(props: {
                         type="button"
                         class="ditto-local-primary-action"
                         data-testid="add-discord-account-btn"
-                        disabled={state()?.loading}
+                        disabled={busy()}
                         onClick={() => void connect(true)}
                       >
                         {connectedAccounts().length > 1
@@ -2657,7 +2669,7 @@ function LocalChatSurfaceInner(props: {
                 <button
                   type="button"
                   class="ditto-local-primary-action"
-                  disabled={busy() || state()?.loading}
+                  disabled={busy()}
                   onClick={() =>
                     void connect(
                       false,
