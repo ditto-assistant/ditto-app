@@ -207,6 +207,20 @@ describe("a held WhatsApp or Slack message", () => {
     })
   })
 
+  it("names a Google Messages self-chat as Message yourself instead of Saved Messages", async () => {
+    api.get.mockResolvedValue(
+      chatRow("googlemessages", "google_messages_send_message", {
+        recipient: "",
+        recipientIsSelf: true,
+      })
+    )
+    renderCard("google_messages_send_message")
+    expect(
+      await screen.findByRole("heading", { name: "Message yourself" })
+    ).toBeTruthy()
+    expect(screen.queryByText("Saved Messages")).toBeNull()
+  })
+
   it("reads as the message, with no routing ids, and sends the edit once", async () => {
     api.get.mockResolvedValue(chatRow("whatsapp", "whatsapp_send_message"))
     api.approve.mockResolvedValue(
