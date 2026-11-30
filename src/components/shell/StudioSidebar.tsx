@@ -58,6 +58,7 @@ import {
   desktopComputerEnabled,
 } from "@/desktop/liveLauncherState"
 import { msg, T, useT } from "@/i18n"
+import { toast } from "@/lib/toast"
 import { useStudioSettingsItems } from "./StudioSettingsLayout"
 import StudioSettingsNav from "./StudioSettingsNav"
 import BotSidebar from "./BotSidebar"
@@ -814,9 +815,23 @@ function StudioAccount(props: {
               go(() => {
                 const bridge = computerLiveBridge()
                 if (!bridge) return
-                void (desktopComputerEnabled()
+                const request = desktopComputerEnabled()
                   ? bridge.revoke()
-                  : bridge.openSetup())
+                  : bridge.openSetup()
+                void request.then(
+                  (result) => {
+                    if (!result?.ok) {
+                      toast.error(
+                        t(msg("Couldn't update Computer Use. Try again."))
+                      )
+                    }
+                  },
+                  () => {
+                    toast.error(
+                      t(msg("Couldn't update Computer Use. Try again."))
+                    )
+                  }
+                )
               })
             }
           >

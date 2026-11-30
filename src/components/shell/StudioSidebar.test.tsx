@@ -19,6 +19,11 @@ import type { Session } from "@/api/sessions"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { FLAG_APPS, FLAG_NOTIFICATIONS } from "@/api/features"
+import {
+  setComputerLiveAvailable,
+  setDesktopComputerEnabled,
+} from "@/desktop/liveLauncherState"
+import { toast } from "@/lib/toast"
 import StudioSidebar from "./StudioSidebar"
 import { setSidebarDrill, sidebarDrill } from "./agentPane"
 vi.mock("./BotSidebar", () => ({
@@ -1053,5 +1058,60 @@ describe("mobile pane omits deprecated Home row", () => {
     expect(
       within(rail).getByRole("button", { name: "Personal Space" })
     ).toBeVisible()
+  })
+
+  it("surfaces Computer Use bridge refusal and rejection from the account menu", async () => {
+    const prevDesktop = window.dittoDesktop
+    const toastError = vi.spyOn(toast, "error").mockImplementation(() => "")
+    const openSetup = vi.fn(async () => ({
+      ok: false as const,
+      code: "unavailable" as const,
+    }))
+    const revoke = vi.fn(async () => {
+      throw new Error("bridge closed")
+    })
+    window.dittoDesktop = {
+      platform: "electron",
+      computerLive: {
+        openSetup,
+        revoke,
+      } as never,
+      clearAuthSession: async () => ({ ok: true }),
+      openExternal: async () => ({ ok: true }),
+      persistWindowStateForSmoke: async () => ({ ok: true }),
+      onCommand: () => () => {},
+    }
+    try {
+      setComputerLiveAvailable(true)
+      setDesktopComputerEnabled(false)
+      flush()
+
+      render(() => <StudioSidebar />)
+      await openMenu(
+        screen.getByRole("button", { name: "Account menu for Rowan Ellis" })
+      )
+      await choose(
+        await screen.findByRole("menuitem", { name: "Computer Use" })
+      )
+      await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1))
+      expect(openSetup).toHaveBeenCalledTimes(1)
+
+      setDesktopComputerEnabled(true)
+      flush()
+      await openMenu(
+        screen.getByRole("button", { name: "Account menu for Rowan Ellis" })
+      )
+      await choose(
+        await screen.findByRole("menuitem", { name: "Disable Computer Use" })
+      )
+      await waitFor(() => expect(toastError).toHaveBeenCalledTimes(2))
+      expect(revoke).toHaveBeenCalledTimes(1)
+    } finally {
+      setComputerLiveAvailable(false)
+      setDesktopComputerEnabled(false)
+      flush()
+      toastError.mockRestore()
+      window.dittoDesktop = prevDesktop
+    }
   })
 })

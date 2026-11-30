@@ -14,6 +14,7 @@ import {
   LiveModeButton,
   LiveModeDock,
   LiveModeHeaderButton,
+  LiveOrbView,
   useLiveDockView,
 } from "./LiveModeDock"
 
@@ -1069,5 +1070,27 @@ describe("unified floating Pixel avatar in LiveModeDock", () => {
     setDesktopOverlayOpen(true)
     flush()
     expect(screen.getByTestId("live-dock")).toHaveAttribute("data-view", "none")
+  })
+
+  it("propagates the resolved Pixel tint to the ancestor of the Seeing screen badge", () => {
+    render(() => (
+      <LiveOrbView
+        state="listening"
+        computerUseActive={true}
+        tint="#F5C451"
+        level={0}
+        muted={false}
+        status="Listening..."
+        caption={null}
+        agent={null}
+        onToggleMute={() => {}}
+        onEnd={() => {}}
+        onRestart={() => {}}
+      />
+    ))
+    const orb = screen.getByTestId("live-orb")
+    const badge = screen.getByTestId("live-orb-screen-badge")
+    expect(orb.contains(badge)).toBe(true)
+    expect(orb.style.getPropertyValue("--live-pixel-tint")).toBe("#F5C451")
   })
 })

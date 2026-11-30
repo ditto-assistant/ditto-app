@@ -143,6 +143,12 @@ body {
   color: var(--pixel-ink);
 }
 
+.ditto-pixel-screen-badge[hidden],
+.ditto-pixel-caption[hidden],
+.ditto-pixel-approval-summary[hidden] {
+  display: none;
+}
+
 .ditto-pixel-screen-badge {
   flex: none;
   display: inline-flex;
@@ -1050,6 +1056,10 @@ body {
   animation: pxmath 6s ease-in-out infinite both;
   transform-box: fill-box;
   transform-origin: center;
+}
+
+.ditto-pixel-live[data-state="idle"] .pixel-companion-svg * {
+  animation-play-state: paused;
 }
 
 @media (prefers-reduced-motion: reduce) {

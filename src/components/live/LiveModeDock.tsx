@@ -242,6 +242,7 @@ export function LiveOrbView(props: LiveOrbViewProps): JSX.Element {
       data-state={effectiveState()}
       data-pixel-mood={effectiveMood()}
       data-pixel-shape={displayShape()}
+      style={{ "--live-pixel-tint": displayTint() }}
     >
       <div class="live-dock-caption" data-testid="live-orb-caption">
         {/* Status, agent and caption are separate elements; the visually

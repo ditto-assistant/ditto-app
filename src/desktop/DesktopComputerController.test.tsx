@@ -185,13 +185,15 @@ describe("DesktopComputerController", () => {
     flush()
   })
 
-  it("retries a transiently failed overlayOpen while Live stays active and stops when inactive", async () => {
+  it("keeps retrying overlayOpen at the final interval while Live remains active and stops when inactive", async () => {
     vi.useFakeTimers()
     let calls = 0
     const { overlayOpen, overlayUpdate } = installDesktopBridge({
       overlayOpen: vi.fn(async () => {
         calls += 1
-        if (calls === 1) throw new Error("transient IPC failure")
+        // Fail initial + all 3 initial backoff steps (500 + 1500 + 3000 = 5000ms),
+        // then succeed on the 5th attempt (after another 3000ms).
+        if (calls <= 4) throw new Error("transient IPC failure")
         return { ok: true as const, value: true }
       }),
     })
@@ -204,10 +206,16 @@ describe("DesktopComputerController", () => {
     expect(calls).toBe(1)
     expect(desktopOverlayOpen()).toBe(false)
 
-    // First retry fires after 500ms and succeeds.
-    await vi.advanceTimersByTimeAsync(500)
+    // Exhaust the initial [500, 1500, 3000]ms sequence -> calls 2, 3, 4 fail.
+    await vi.advanceTimersByTimeAsync(500 + 1500 + 3000)
     flush()
-    expect(calls).toBe(2)
+    expect(calls).toBe(4)
+    expect(desktopOverlayOpen()).toBe(false)
+
+    // Continues retrying at the final 3000ms interval and opens when host recovers.
+    await vi.advanceTimersByTimeAsync(3000)
+    flush()
+    expect(calls).toBe(5)
     expect(desktopOverlayOpen()).toBe(true)
     expect(overlayUpdate).toHaveBeenCalled()
 

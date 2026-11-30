@@ -265,6 +265,7 @@ export function PixelCompanion(props: PixelCompanionProps) {
         emote &&
         emote.phase !== "draft" &&
         !serverHoldExpired() &&
+        liveEnteredAt() > 0 &&
         emote.at >= liveEnteredAt()
       ) {
         return emote.mood

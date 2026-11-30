@@ -272,48 +272,49 @@ export function createDesktopLiveSessionExtension(
     if (!bridge.runComputerTool) {
       return { ok: false, error: "Desktop tool bridge unavailable" }
     }
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const timeout = new Promise<DesktopToolOutcome>((resolve) => {
-      timer = setTimeout(
-        () =>
-          resolve({
-            ok: false,
-            error: `${call.name} timed out after ${toolTimeoutMs} ms`,
-          }),
-        toolTimeoutMs
-      )
-    })
+    let timedOut = false
+    const timer = setTimeout(() => {
+      timedOut = true
+    }, toolTimeoutMs)
     try {
-      return await Promise.race([
-        Promise.resolve()
-          .then(() => bridge.runComputerTool!(call.name, call.args))
-          .then(
-            (res) => {
-              if (!res.ok) {
-                return {
-                  ok: false,
-                  error:
-                    res.code === "unavailable"
-                      ? "Computer Use is not active"
-                      : `Desktop tool failed (${res.code})`,
-                }
+      // The desktop bridge executes host actions sequentially without a
+      // cancellation handle. Wait for the in-flight call to settle before
+      // reporting a timeout failure or advancing the queue so a retry or later
+      // call cannot execute a side-effectful action concurrently with it.
+      const outcome = await Promise.resolve()
+        .then(() => bridge.runComputerTool!(call.name, call.args))
+        .then(
+          (res) => {
+            if (!res.ok) {
+              return {
+                ok: false,
+                error:
+                  res.code === "unavailable"
+                    ? "Computer Use is not active"
+                    : `Desktop tool failed (${res.code})`,
               }
-              return normalizeToolOutcome(res.value)
-            },
-            (error: unknown) => ({
-              ok: false,
-              error:
-                error instanceof Error
-                  ? error.message || error.name
-                  : typeof error === "string" && error
-                    ? error
-                    : "Tool failed",
-            })
-          ),
-        timeout,
-      ])
+            }
+            return normalizeToolOutcome(res.value)
+          },
+          (error: unknown) => ({
+            ok: false,
+            error:
+              error instanceof Error
+                ? error.message || error.name
+                : typeof error === "string" && error
+                  ? error
+                  : "Tool failed",
+          })
+        )
+      if (timedOut) {
+        return {
+          ok: false,
+          error: `${call.name} timed out after ${toolTimeoutMs} ms`,
+        }
+      }
+      return outcome
     } finally {
-      if (timer !== undefined) clearTimeout(timer)
+      clearTimeout(timer)
     }
   }
 

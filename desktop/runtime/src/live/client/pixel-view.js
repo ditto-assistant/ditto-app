@@ -439,10 +439,15 @@ export function createPixelView({
     }
   }
 
+  let mirrorMode = false;
+
   function tickLevels() {
-    if (!levels) return;
-    const target =
-      current.state === "speaking"
+    if (!levels && !mirrorMode) return;
+    const target = mirrorMode
+      ? current.muted && current.state !== "speaking"
+        ? 0
+        : current.level
+      : current.state === "speaking"
         ? levels.output()
         : current.muted
           ? 0
@@ -452,7 +457,7 @@ export function createPixelView({
   }
 
   function syncLevelLoop() {
-    if (!levels) return;
+    if (!levels && !mirrorMode) return;
     const wants =
       !reducedMotion &&
       LEVEL_STATES.has(current.state) &&
@@ -610,6 +615,7 @@ export function createPixelView({
 
   return {
     setState(next) {
+      mirrorMode = false;
       current.state = next;
       current.mood = liveMoodForState(next);
       current.motion = "";
@@ -622,6 +628,7 @@ export function createPixelView({
     },
     setSnapshot(snapshot) {
       if (!snapshot || typeof snapshot !== "object") return;
+      mirrorMode = true;
       const nextState = typeof snapshot.state === "string" ? snapshot.state : current.state;
       const nextMood =
         typeof snapshot.mood === "string" && snapshot.mood
@@ -634,7 +641,9 @@ export function createPixelView({
         mood: nextMood,
       };
       if (typeof snapshot.level === "number") {
-        applyLevel(current.muted && nextState !== "speaking" ? 0 : snapshot.level);
+        const target = current.muted && nextState !== "speaking" ? 0 : snapshot.level;
+        shown = target;
+        applyLevel(target);
       }
       renderPixel();
       animateMoodTransition(current.mood, current.emoteSeq, current.motion);

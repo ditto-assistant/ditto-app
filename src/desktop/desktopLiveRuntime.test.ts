@@ -199,4 +199,80 @@ describe("desktopLiveRuntime", () => {
 
     ext.stop()
   })
+
+  it("does not report timeout failure or run queued tools concurrently while an in-flight tool has not settled", async () => {
+    vi.useFakeTimers()
+    const sent: DesktopLiveExtensionMessage[] = []
+    const executed: string[] = []
+    const first = deferred<{ ok: true; value: DesktopToolOutcome }>()
+    const second = deferred<{ ok: true; value: DesktopToolOutcome }>()
+
+    const ext = createDesktopLiveSessionExtension({
+      bridge: {
+        captureScreen: async () => ({
+          ok: true as const,
+          value: {
+            data: "frame",
+            mimeType: "image/jpeg",
+            width: 1280,
+            height: 720,
+            display: { x: 0, y: 0, width: 1280, height: 720, scaleFactor: 2 },
+          },
+        }),
+        frontmost: async () => ({
+          ok: true as const,
+          value: { app: "Ditto Desktop", isDitto: true },
+        }),
+        runComputerTool: (name) => {
+          executed.push(name)
+          return executed.length === 1 ? first.promise : second.promise
+        },
+      },
+      send: (message) => sent.push(message),
+      isOpen: () => true,
+      bufferedAmount: () => 0,
+      toolTimeoutMs: 5_000,
+    })
+
+    ext.start()
+    await vi.advanceTimersByTimeAsync(0)
+    sent.length = 0
+
+    ext.handleToolCall({ id: "t1", name: "computer_click", args: { x: 10 } })
+    ext.handleToolCall({ id: "t2", name: "computer_type_text", args: {} })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(executed).toEqual(["computer_click"])
+
+    // Past the timeout deadline while t1 is still in flight: neither a timeout
+    // result nor the queued t2 may run concurrently with t1.
+    await vi.advanceTimersByTimeAsync(6_000)
+    expect(executed).toEqual(["computer_click"])
+    expect(sent.filter((m) => m.type === "client_tool_result")).toEqual([])
+
+    // Once t1 actually stops, t1 reports timeout and only then does t2 start.
+    first.resolve({ ok: true, value: { ok: true, result: { clicked: true } } })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sent.filter((m) => m.type === "client_tool_result")).toEqual([
+      {
+        type: "client_tool_result",
+        id: "t1",
+        ok: false,
+        error: "computer_click timed out after 5000 ms",
+      },
+    ])
+    expect(executed).toEqual(["computer_click", "computer_type_text"])
+
+    second.resolve({ ok: true, value: { ok: true, result: { typed: true } } })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(
+      sent.find((m) => m.type === "client_tool_result" && m.id === "t2")
+    ).toEqual({
+      type: "client_tool_result",
+      id: "t2",
+      ok: true,
+      result: { typed: true },
+    })
+
+    ext.stop()
+  })
 })

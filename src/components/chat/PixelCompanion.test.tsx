@@ -435,4 +435,48 @@ describe("PixelCompanion", () => {
       "happy"
     )
   })
+
+  it("ignores a recent pre-call emote when entering Live Mode until a fresh in-call emote arrives", () => {
+    vi.useFakeTimers()
+    const [liveState, setLiveState] = createSignal<
+      "listening" | "speaking" | undefined
+    >(undefined)
+
+    render(() => (
+      <PixelCompanion
+        graphId=""
+        sessionId="main"
+        composerFocused={false}
+        draftText=""
+        isStreaming={false}
+        hasMessages={true}
+        liveState={liveState()}
+      />
+    ))
+
+    applyChatEmoteEvent("main", "", { mood: "proud", phase: "response" })
+    flush()
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-mood",
+      "proud"
+    )
+
+    // Advance slightly so liveEnteredAt() is strictly greater than the pre-call emote.
+    vi.advanceTimersByTime(50)
+    setLiveState("listening")
+    flush()
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-mood",
+      "curious"
+    )
+
+    // A fresh in-call emote after live entry is displayed.
+    vi.advanceTimersByTime(50)
+    applyChatEmoteEvent("main", "", { mood: "celebrate", phase: "response" })
+    flush()
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-mood",
+      "celebrate"
+    )
+  })
 })

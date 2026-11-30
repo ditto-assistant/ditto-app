@@ -257,8 +257,9 @@ export default function DesktopComputerController() {
       if (seq !== openSeq || !untrack(overlayWanted)) return
       const scheduleRetry = () => {
         if (seq !== openSeq || !untrack(overlayWanted)) return
-        const delay = OVERLAY_OPEN_RETRY_DELAYS_MS[attempt]
-        if (delay === undefined) return
+        const delay =
+          OVERLAY_OPEN_RETRY_DELAYS_MS[attempt] ??
+          OVERLAY_OPEN_RETRY_DELAYS_MS[OVERLAY_OPEN_RETRY_DELAYS_MS.length - 1]!
         retryTimer = setTimeout(() => {
           retryTimer = undefined
           attemptOpen(attempt + 1)
