@@ -739,6 +739,7 @@ const simulatorFeatureFlagSeedKeys = [
   "companies",
   "dedicated_graphs",
   "graph_sharing",
+  "space_shared_mcp",
   "company_group_chat",
   "automation_recipes",
   "code_mode",

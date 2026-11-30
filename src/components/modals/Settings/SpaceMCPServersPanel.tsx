@@ -253,9 +253,9 @@ export function SpaceMCPServersPanel(props: { appId: Accessor<string> }) {
         title={<T>Shared MCP connections</T>}
         description={
           <T>
-            Custom MCP connections shared with this Space run under their
-            owner's connection. Members can use their tools in Space chats
-            without seeing credentials.
+            Custom MCP connections shared with this Space run as their owner on
+            a shared session. Members can use their tools in Space chats without
+            seeing credentials.
           </T>
         }
         bodyClass="space-y-3"
