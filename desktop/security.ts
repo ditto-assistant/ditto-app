@@ -480,6 +480,8 @@ export function isGoogleMessagesSignInNavigationURL(value: string): boolean {
  * because popup blockers allow nothing later, and point it at the provider once
  * the backend has minted a link. Electron reports that open as `about:blank`.
  */
+const LOOPBACK_AUTH_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"])
+
 export function isBlankPopupURL(value: string): boolean {
   return value === "" || value === "about:blank"
 }
@@ -498,8 +500,11 @@ export function isConnectionPopupNavigationURL(
   if (isTrustedAppURL(value, desktopAppOrigin)) return true
   if (/[\u0000-\u001f\u007f]/.test(value)) return false
   const url = parseURL(value)
-  if (!url || url.protocol !== "https:") return false
-  return !url.username && !url.password
+  if (!url || url.username || url.password) return false
+  if (url.protocol === "https:") return true
+  // A local MCP server signs in over plain HTTP on this machine; the web app's
+  // safeAuthorizationURL allows exactly these hosts too.
+  return url.protocol === "http:" && LOOPBACK_AUTH_HOSTS.has(url.hostname)
 }
 
 export function classifyNavigationURL(

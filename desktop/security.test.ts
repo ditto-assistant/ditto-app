@@ -833,6 +833,10 @@ describe("desktop security policy", () => {
       "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
       "https://mcp.example.com/oauth/authorize",
       `${hostedOrigin}/settings/apps?composio_connection=complete`,
+      // A local MCP server's sign-in, as the web app's safeAuthorizationURL allows.
+      "http://localhost:8080/authorize?state=x",
+      "http://127.0.0.1:3000/oauth/authorize",
+      "http://[::1]:3000/oauth/authorize",
     ]) {
       expect(isConnectionPopupNavigationURL(url, hostedOrigin)).toBe(true)
       expect(
@@ -843,6 +847,9 @@ describe("desktop security policy", () => {
     }
     for (const url of [
       "http://connect.composio.dev/link/lk_test",
+      "http://192.168.1.10/authorize",
+      "http://localhost.evil.com/authorize",
+      "http://user:pass@localhost:8080/authorize",
       "https://user:pass@auth.atlassian.com/authorize",
       "javascript:alert(1)",
       "data:text/html,hi",
