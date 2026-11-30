@@ -202,6 +202,13 @@ export interface DesktopChannelBridge {
     id: string,
     accountId?: string
   ) => Promise<{ path: string; messageCount: number }>
+  channelRelayLink?: (
+    uid: string,
+    token: string,
+    apiBase: string
+  ) => Promise<{ connected: boolean; leaseID: string }>
+  channelRelayUnlink?: () => Promise<{ connected: boolean; leaseID: string }>
+  channelRelayStatus?: () => Promise<{ connected: boolean; leaseID: string }>
   onChannelEvent: (listener: (event: ChannelEvent) => void) => () => void
 }
 
