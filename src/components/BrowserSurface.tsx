@@ -55,6 +55,24 @@ const WINDOW_SHADOW =
   "0 12px 32px -8px color-mix(in oklch, var(--foreground) 18%, transparent)," +
   " 0 2px 8px -2px color-mix(in oklch, var(--foreground) 10%, transparent)"
 
+// A dropped live view (a backend rollout draining its sockets, a computer that
+// went to sleep and needs waking, a network blip) recovers by itself: retry
+// with exponential backoff while someone is looking at the window.
+export const LIVE_VIEW_RECONNECT_BASE_MS = 1_000
+export const LIVE_VIEW_RECONNECT_MAX_MS = 30_000
+
+export function liveViewReconnectDelay(
+  attempt: number,
+  random: () => number = Math.random
+): number {
+  const exp = Math.min(
+    LIVE_VIEW_RECONNECT_MAX_MS,
+    LIVE_VIEW_RECONNECT_BASE_MS * 2 ** Math.max(0, attempt)
+  )
+  // ±20% jitter so many windows reconnecting after one rollout spread out.
+  return Math.round(exp * (0.8 + random() * 0.4))
+}
+
 export default function BrowserSurface() {
   const [liveViewFrame, setLiveViewFrame] = createSignal<HTMLIFrameElement>()
   let refreshingTabs = false
@@ -65,6 +83,17 @@ export default function BrowserSurface() {
   let disposed = false
   let sessionRequestSeq = 0
   let expiredReconnects = 0
+  let autoReconnectAttempts = 0
+  let autoReconnectTimer: ReturnType<typeof setTimeout> | undefined
+  // A fresh ticket (and, for a computer that went to sleep, a wake) is being
+  // requested after the live view dropped.
+  const [wakingDesktop, setWakingDesktop] = createSignal(false)
+  const [offline, setOffline] = createSignal(
+    typeof navigator !== "undefined" && navigator.onLine === false
+  )
+  const [pageHidden, setPageHidden] = createSignal(
+    typeof document !== "undefined" && document.visibilityState === "hidden"
+  )
   const [generation, setGeneration] = createSignal(1)
   const [disconnected, setDisconnected] = createSignal(false)
   const [streamState, setStreamState] = createSignal<
@@ -166,6 +195,7 @@ export default function BrowserSurface() {
 
   createEffect(session, (result) => {
     if (disposed || result.seq !== sessionRequestSeq) return
+    setWakingDesktop(false)
     if (result.closed) {
       setViewSession(undefined)
       setTabs([])
@@ -178,6 +208,9 @@ export default function BrowserSurface() {
     }
     setConnectionError(result.failed)
     if (result.value) {
+      // A page-only browser view never reports "connected"; a session that
+      // opened is its success signal. A desktop view resets on "connected".
+      if (!isDesktopBrowserSession(result.value)) autoReconnectAttempts = 0
       setViewSession(result.value)
       setDisconnected(false)
       setStreamState("idle")
@@ -324,18 +357,62 @@ export default function BrowserSurface() {
     }
   }
 
-  const retry = () => {
-    const req = requestedBrowserSession?.()
-    const current = viewSession()
-    const errorBelongsToView =
-      connectionError() && req && current && req.id === current.id
-    if (connectionError() && !errorBelongsToView) {
-      clearRequestedBrowserSession?.()
+  const reconnect = (options: { auto?: boolean } = {}) => {
+    clearTimeout(autoReconnectTimer)
+    autoReconnectTimer = undefined
+    // A manual retry after the first open failed falls back to a default
+    // session; an automatic one keeps asking for the computer it was showing.
+    if (!options.auto) {
+      const req = requestedBrowserSession?.()
+      const current = viewSession()
+      const errorBelongsToView =
+        connectionError() && req && current && req.id === current.id
+      if (connectionError() && !errorBelongsToView) {
+        clearRequestedBrowserSession?.()
+      }
     }
     setConnectionError(false)
     setDisconnected(false)
     setStreamState("idle")
+    // Minting a fresh ticket also wakes a computer that went to sleep, which
+    // takes a while; say so rather than leaving the dead frame up silently.
+    setWakingDesktop(isDesktop())
     setGeneration((value) => value + 1)
+  }
+  const retry = () => {
+    autoReconnectAttempts = 0
+    reconnect()
+  }
+
+  // Nobody is watching a hidden or minimized window, so it neither wakes the
+  // computer nor spends requests; it reconnects as soon as it is seen again.
+  const needsRecovery = () =>
+    browserOpen?.() !== false && (disconnected() || connectionError())
+  const canAutoRecover = () =>
+    !minimized() && !offline() && !pageHidden() && !handingBack()
+  createEffect(
+    () => needsRecovery() && canAutoRecover(),
+    (shouldRecover) => {
+      if (!shouldRecover) return
+      const delay = liveViewReconnectDelay(autoReconnectAttempts)
+      autoReconnectTimer = setTimeout(() => {
+        autoReconnectTimer = undefined
+        if (disposed) return
+        autoReconnectAttempts += 1
+        reconnect({ auto: true })
+      }, delay)
+      return () => {
+        clearTimeout(autoReconnectTimer)
+        autoReconnectTimer = undefined
+      }
+    }
+  )
+  // Coming back online or to the tab is the moment a drop is most likely
+  // fixable, so skip the backoff wait.
+  const reconnectNowIfNeeded = () => {
+    if (disposed || !needsRecovery() || minimized() || handingBack()) return
+    autoReconnectAttempts = 0
+    reconnect({ auto: true })
   }
 
   const clipboardNotice = (
@@ -554,7 +631,10 @@ export default function BrowserSurface() {
       }
       return
     }
-    if (state === "connected") expiredReconnects = 0
+    if (state === "connected") {
+      expiredReconnects = 0
+      autoReconnectAttempts = 0
+    }
     const prevState = streamState()
     const effectiveState =
       state === "connecting" &&
@@ -591,14 +671,31 @@ export default function BrowserSurface() {
       attributeFilter: ["class"],
     })
     const interval = window.setInterval(refreshTabs, 3_000)
+    const goOnline = () => {
+      setOffline(false)
+      reconnectNowIfNeeded()
+    }
+    const goOffline = () => setOffline(true)
+    const syncVisibility = () => {
+      const hidden = document.visibilityState === "hidden"
+      setPageHidden(hidden)
+      if (!hidden) reconnectNowIfNeeded()
+    }
+    window.addEventListener("online", goOnline)
+    window.addEventListener("offline", goOffline)
+    document.addEventListener("visibilitychange", syncVisibility)
     return () => {
       window.clearInterval(interval)
+      window.removeEventListener("online", goOnline)
+      window.removeEventListener("offline", goOffline)
+      document.removeEventListener("visibilitychange", syncVisibility)
       window.removeEventListener("resize", syncViewport)
       observer?.disconnect()
     }
   })
   onCleanup(() => {
     disposed = true
+    clearTimeout(autoReconnectTimer)
     window.removeEventListener("message", handleMessage)
   })
 
@@ -930,11 +1027,47 @@ export default function BrowserSurface() {
         </div>
       </Show>
 
+      <Show when={!minimized() && wakingDesktop() && !startingComputer()}>
+        <div
+          class="flex shrink-0 items-center gap-2 bg-muted/60 px-3 py-1.5 text-xs text-muted-foreground"
+          role="status"
+          aria-live="polite"
+        >
+          <Loader2 size={13} class="shrink-0 animate-spin" />
+          <span>Starting up the desktop… Your session is safe.</span>
+        </div>
+      </Show>
+
       <Show when={!minimized() && disconnected()}>
-        <div class="flex shrink-0 items-center justify-between gap-3 bg-destructive/5 px-3 py-1.5 text-xs">
-          <span>The live view disconnected. Your session is saved.</span>
-          <Button variant="outline" size="sm" class="h-7" onClick={retry}>
-            Reconnect
+        <div
+          class="flex shrink-0 items-center justify-between gap-3 bg-muted/60 px-3 py-1.5 text-xs text-muted-foreground"
+          role="status"
+          aria-live="polite"
+        >
+          <span class="flex min-w-0 items-center gap-2">
+            <Show
+              when={offline()}
+              fallback={<Loader2 size={13} class="shrink-0 animate-spin" />}
+            >
+              <span
+                class="size-2 shrink-0 rounded-full bg-amber-500"
+                aria-hidden="true"
+              />
+            </Show>
+            <span>
+              {offline()
+                ? "You’re offline. The live view reconnects when you’re back online."
+                : "Live view interrupted. Reconnecting automatically… Your session is saved."}
+            </span>
+          </span>
+          <Button
+            variant="outline"
+            size="sm"
+            class="h-7 shrink-0"
+            disabled={offline()}
+            onClick={retry}
+          >
+            Reconnect now
           </Button>
         </div>
       </Show>
@@ -949,10 +1082,14 @@ export default function BrowserSurface() {
                 : "Couldn’t open the remote browser"}
             </div>
             <div class="mt-1 text-sm text-muted-foreground">
-              Your saved session is safe. Try reconnecting.
+              {offline()
+                ? "You’re offline. Your saved session is safe; it reconnects when you’re back online."
+                : "Your saved session is safe. Retrying automatically…"}
             </div>
           </div>
-          <Button onClick={retry}>Try again</Button>
+          <Button onClick={retry} disabled={offline()}>
+            Try again now
+          </Button>
         </div>
       </Show>
 
@@ -965,7 +1102,9 @@ export default function BrowserSurface() {
           <Loader2 size={28} class="animate-spin text-muted-foreground" />
           <div>
             <div class="font-medium">
-              {isDesktop() ? "Starting your computer…" : "Opening the browser…"}
+              {isDesktop()
+                ? "Starting up the desktop…"
+                : "Opening the browser…"}
             </div>
             <div class="mt-1 text-sm text-muted-foreground tabular-nums">
               {startingSeconds()}s · a fresh computer can take up to a minute
