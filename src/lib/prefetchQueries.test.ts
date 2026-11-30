@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   fetchConversationHistoryPage: vi.fn(),
   fetchDittoAPIOrThrow: vi.fn(),
   getUser: vi.fn(),
+  prefetchAccountMentionSources: vi.fn(),
   prefetchMentionSources: vi.fn(),
 }))
 
@@ -51,6 +52,7 @@ vi.mock("@/api/userContent", () => ({
 }))
 
 vi.mock("@/lib/prefetchMentionSources", () => ({
+  prefetchAccountMentionSources: mocks.prefetchAccountMentionSources,
   prefetchMentionSources: mocks.prefetchMentionSources,
 }))
 
@@ -75,7 +77,9 @@ describe("prefetchQueries", () => {
     mocks.fetchConversationHistoryPage.mockReset()
     mocks.fetchDittoAPIOrThrow.mockReset()
     mocks.getUser.mockReset()
+    mocks.prefetchAccountMentionSources.mockReset()
     mocks.prefetchMentionSources.mockReset()
+    window.history.replaceState(null, "", "/")
     mocks.fetchDittoAPIOrThrow.mockResolvedValue({ has_accepted: true })
     mocks.getUser.mockResolvedValue({ ok: { uid: "user-1" } })
     scheduledIdle = null
@@ -342,5 +346,23 @@ describe("prefetchQueries", () => {
       includeWorkflows: true,
       includeFiles: true,
     })
+  })
+
+  it("warms only account mention sources during auth idle when a non-main ?graph= route is open", () => {
+    window.history.replaceState(null, "", "/?graph=company-space")
+    mocks.fetchConversationHistoryPage.mockResolvedValue({
+      items: [],
+      nextCursor: "",
+    })
+
+    prefetchQueries("user-1")
+    scheduledIdle!({
+      didTimeout: false,
+      timeRemaining: () => 50,
+    })
+
+    expect(mocks.prefetchAccountMentionSources).toHaveBeenCalledTimes(1)
+    expect(mocks.prefetchAccountMentionSources).toHaveBeenCalledWith("user-1")
+    expect(mocks.prefetchMentionSources).not.toHaveBeenCalled()
   })
 })

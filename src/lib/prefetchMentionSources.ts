@@ -314,6 +314,8 @@ export function prefetchScopedMentionSources(
         staleTime: THREAD_POLICY_STALE_MS,
       })
       .then(() => {
+        // Mirrors useAgentTools (src/hooks/useAgentTools.ts), which only
+        // enables /agent-tools when graph().ready && graph().canWrite.
         if (!canWrite || getActiveAuth().currentUser?.uid !== uid) return
         const allowedTools = client.getQueryData<readonly string[] | null>(
           policyKey

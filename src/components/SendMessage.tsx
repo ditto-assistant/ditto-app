@@ -2671,11 +2671,23 @@ export default function SendMessage(props: SendMessageProps) {
       includeFiles: !pendingAgent,
     }
   }
-  let cancelFocusMentionPrefetch: (() => void) | undefined
-  onCleanup(() => {
-    cancelFocusMentionPrefetch?.()
-    cancelFocusMentionPrefetch = undefined
-  })
+  let cancelPendingMentionPrefetch: (() => void) | undefined
+  const cancelMentionPrefetch = () => {
+    cancelPendingMentionPrefetch?.()
+    cancelPendingMentionPrefetch = undefined
+  }
+  const scheduleComposerMentionPrefetch = (scope: MentionPrefetchScope) => {
+    cancelMentionPrefetch()
+    const cancel = scheduleMentionSourcesPrefetch(scope, queryClient)
+    cancelPendingMentionPrefetch = cancel
+    return () => {
+      if (cancelPendingMentionPrefetch === cancel) {
+        cancelPendingMentionPrefetch = undefined
+      }
+      cancel()
+    }
+  }
+  onCleanup(cancelMentionPrefetch)
   const mentionPrefetchEntry = createMemo(
     () => {
       const scope = currentMentionPrefetchScope()
@@ -2696,10 +2708,9 @@ export default function SendMessage(props: SendMessageProps) {
     { equals: (prev, next) => prev?.key === next?.key }
   )
   createEffect(mentionPrefetchEntry, (entry) => {
-    cancelFocusMentionPrefetch?.()
-    cancelFocusMentionPrefetch = undefined
+    cancelMentionPrefetch()
     if (!entry) return
-    return scheduleMentionSourcesPrefetch(entry.scope, queryClient)
+    return scheduleComposerMentionPrefetch(entry.scope)
   })
 
   // The mention catalog is ONE narrow request, not the agent's whole corpus
@@ -9755,11 +9766,7 @@ export default function SendMessage(props: SendMessageProps) {
                     updatePromptSelection(event.currentTarget)
                     if (!mentionActive()) {
                       const scope = currentMentionPrefetchScope()
-                      if (scope) {
-                        cancelFocusMentionPrefetch?.()
-                        cancelFocusMentionPrefetch =
-                          scheduleMentionSourcesPrefetch(scope, queryClient)
-                      }
+                      if (scope) scheduleComposerMentionPrefetch(scope)
                     }
                   }}
                   onBlur={(event) => {

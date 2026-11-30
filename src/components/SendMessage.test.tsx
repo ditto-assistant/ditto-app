@@ -4683,10 +4683,12 @@ describe("SendMessage", () => {
         expect(window.cancelIdleCallback).toHaveBeenCalledWith(1)
         expect(window.requestIdleCallback).toHaveBeenCalledTimes(2)
 
-        // Focusing the composer schedules an idle refresh while closed.
+        // Focusing the composer cancels the pending scope idle task and schedules one idle refresh while closed.
         const textarea = screen.getByTestId("chat-composer-textarea")
         fireEvent.focus(textarea)
+        expect(window.cancelIdleCallback).toHaveBeenCalledWith(2)
         expect(window.requestIdleCallback).toHaveBeenCalledTimes(3)
+        expect(scheduled.size).toBe(1)
         expect(prefetchQuery).not.toHaveBeenCalled()
       } finally {
         window.requestIdleCallback = originalIdle
