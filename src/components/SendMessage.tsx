@@ -5126,6 +5126,18 @@ export default function SendMessage(props: SendMessageProps) {
   // row, so it opens the card even from the compact pill.
   const [promptSuggestionNeedsCard, setPromptSuggestionNeedsCard] =
     createSignal(false)
+  // Once a suggestion opens the card it stays open until the draft is sent or
+  // cleared. Each keystroke clears the suggestion and the next one may bring it
+  // back, so following the ghost alone would flip pill/card while typing.
+  const [promptSuggestionCardLatch, setPromptSuggestionCardLatch] =
+    createSignal(false)
+  createEffect(
+    () => composerText() === "",
+    (empty) => {
+      if (empty && untrack(promptSuggestionCardLatch))
+        setPromptSuggestionCardLatch(false)
+    }
+  )
   let measuredCompactSlotWidth: number | null = null
   let measuredCompactFormHeight: number | null = null
   const hasComposerAttachments = () =>
@@ -5144,6 +5156,7 @@ export default function SendMessage(props: SendMessageProps) {
     return (
       hasComposerAttachments() ||
       promptSuggestionNeedsCard() ||
+      promptSuggestionCardLatch() ||
       visibleArtifactMentions().length > 0 ||
       (!accountTransitionMasked() && !!editingMessage()) ||
       (!accountTransitionMasked() && !!uploadProgress()) ||
@@ -5208,6 +5221,13 @@ export default function SendMessage(props: SendMessageProps) {
         wasExpanded: prev,
         forceExpanded: forced,
       })
+      if (
+        next &&
+        (ghost || untrack(promptSuggestionNeedsCard)) &&
+        draft !== "" &&
+        !untrack(promptSuggestionCardLatch)
+      )
+        setPromptSuggestionCardLatch(true)
       if (next === prev) return
       const snap = captureComposerMorph(composerBodyRef)
       setComposerExpanded(next)
