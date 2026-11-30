@@ -2688,29 +2688,16 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
   onCleanup(cancelMentionPrefetch)
-  const mentionPrefetchEntry = createMemo(
-    () => {
-      const scope = currentMentionPrefetchScope()
-      if (!scope) return null
-      return {
-        key: [
-          scope.uid,
-          accountScopedStateVersion(),
-          scope.kgID,
-          scope.threadId ?? "",
-          scope.canWrite ? "1" : "0",
-          scope.includeWorkflows ? "1" : "0",
-          scope.includeFiles ? "1" : "0",
-        ].join("\0"),
-        scope,
-      }
-    },
-    { equals: (prev, next) => prev?.key === next?.key }
-  )
-  createEffect(mentionPrefetchEntry, (entry) => {
+  const mentionPrefetchKey = createMemo(() => {
+    const scope = currentMentionPrefetchScope()
+    if (!scope) return null
+    return JSON.stringify([accountScopedStateVersion(), scope])
+  })
+  createEffect(mentionPrefetchKey, (serialized) => {
     cancelMentionPrefetch()
-    if (!entry) return
-    return scheduleComposerMentionPrefetch(entry.scope)
+    if (!serialized) return
+    const [, scope] = JSON.parse(serialized) as [number, MentionPrefetchScope]
+    return scheduleComposerMentionPrefetch(scope)
   })
 
   // The mention catalog is ONE narrow request, not the agent's whole corpus
