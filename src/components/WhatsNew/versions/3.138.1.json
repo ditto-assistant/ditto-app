@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep deleted messages out of chat",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Deleted messages stay deleted",
+          "description": "A message you delete no longer reappears while older chat history is loading or before the server finishes processing the deletion."
+        }
+      ]
+    }
+  ]
+}

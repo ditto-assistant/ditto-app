@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See your active agent at a glance",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Follow the agent switch animation",
+          "description": "The sidebar now gives the active agent a clearer highlight and shows an animated Memory Orb as its avatar moves between the sidebar and chat."
+        }
+      ]
+    }
+  ]
+}
