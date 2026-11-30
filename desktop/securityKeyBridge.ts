@@ -8,6 +8,7 @@ export const SECURITY_KEY_EVENT_CHANNEL = "desktop:security-key-event"
 interface SecurityKeyHost {
   handle(operation: unknown, ...args: unknown[]): Promise<unknown>
   stopForSuspend(): void
+  resumeFromSuspend(): Promise<void>
   close(): Promise<void>
 }
 
@@ -95,6 +96,14 @@ export function registerSecurityKeyBridge(
 
   powerMonitor.on("suspend", () => {
     host?.stopForSuspend()
+  })
+
+  powerMonitor.on("resume", () => {
+    if (!closing) {
+      void host?.resumeFromSuspend().catch((error) => {
+        options.logError("Security key bridge failed to resume", error)
+      })
+    }
   })
 
   let drained = false

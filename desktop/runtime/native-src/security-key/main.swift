@@ -433,7 +433,9 @@ final class FIDOHIDDevice {
         self.reportBuf.initialize(repeating: 0, count: CTAPHID_PACKET_SIZE)
         let ret = IOHIDDeviceOpen(device, IOOptionBits(kIOHIDOptionsTypeNone))
         guard ret == kIOReturnSuccess else {
-            self.reportBuf.deallocate()
+            // Returning nil after initializing all stored properties invokes deinit,
+            // which owns reportBuf.deallocate(). Mark closed so deinit skips IOHIDDeviceClose.
+            self.closed = true
             return nil
         }
 
@@ -636,13 +638,23 @@ func supportedPinProtocols(device: FIDOHIDDevice) -> [Int64] {
     return out.sorted(by: >)
 }
 
+enum PinAcquireResult {
+    case ok(pinUvAuthToken: Data, protocolVersion: Int64)
+    case terminalError(UInt8)
+    case unsupportedProtocol
+}
+
+func isTerminalPinStatus(_ status: UInt8) -> Bool {
+    status == 0x31 || status == 0x32 || status == 0x34
+}
+
 func acquirePinTokenWithProtocol(
     device: FIDOHIDDevice,
     pin: String,
     protoVer: Int64,
     permission: UInt8,
     rpId: String
-) -> (pinUvAuthToken: Data, protocolVersion: Int64)? {
+) -> PinAcquireResult {
     // 1. getKeyAgreement (subCommand = 0x02)
     let kaReq: CBORValue = .map([
         (.int(1), .int(protoVer)),
@@ -655,14 +667,14 @@ func acquirePinTokenWithProtocol(
           let x = keyAgreement.mapGet(int: -2)?.bytesValue,
           let y = keyAgreement.mapGet(int: -3)?.bytesValue,
           x.count == 32, y.count == 32 else {
-        return nil
+        return .unsupportedProtocol
     }
 
     var peerRaw = Data([0x04])
     peerRaw.append(x)
     peerRaw.append(y)
     guard let peerPub = try? P256.KeyAgreement.PublicKey(x963Representation: peerRaw) else {
-        return nil
+        return .unsupportedProtocol
     }
     let ephPriv = P256.KeyAgreement.PrivateKey()
     let ephX963 = ephPriv.publicKey.x963Representation
@@ -670,7 +682,7 @@ func acquirePinTokenWithProtocol(
     let ephY = Data(ephX963[33..<65])
 
     guard let sharedSecret = try? ephPriv.sharedSecretFromKeyAgreement(with: peerPub) else {
-        return nil
+        return .unsupportedProtocol
     }
     let sharedBytes = sharedSecret.withUnsafeBytes { Data($0) }
     let pinHash16 = Data(SHA256.hash(data: Data(pin.utf8)).prefix(16))
@@ -682,7 +694,7 @@ func acquirePinTokenWithProtocol(
         aesKey = derivedAES
         guard let iv = randomBytes(16),
               let ct = aes256CBCEncrypt(key: aesKey, iv: iv, plaintext: pinHash16) else {
-            return nil
+            return .unsupportedProtocol
         }
         var combined = Data()
         combined.append(iv)
@@ -691,7 +703,7 @@ func acquirePinTokenWithProtocol(
     } else {
         aesKey = Data(SHA256.hash(data: sharedBytes))
         guard let ct = aes256CBCEncrypt(key: aesKey, iv: Data(count: 16), plaintext: pinHash16) else {
-            return nil
+            return .unsupportedProtocol
         }
         encPinHash = ct
     }
@@ -730,11 +742,11 @@ func acquirePinTokenWithProtocol(
                let tokMap = try? decodeCBOR(tokBody),
                let encToken = tokMap.mapGet(int: 2)?.bytesValue,
                let pinToken = decryptToken(encToken) {
-                return (pinToken, protoVer)
+                return .ok(pinUvAuthToken: pinToken, protocolVersion: protoVer)
             }
-            // Invalid PIN / blocked PIN must not fall through to retry and burn attempts.
-            if tokStatus == 0x31 || tokStatus == 0x32 || tokStatus == 0x34 {
-                return nil
+            // Invalid PIN / blocked PIN must not fall through and burn another retry.
+            if isTerminalPinStatus(tokStatus) {
+                return .terminalError(tokStatus)
             }
         }
     }
@@ -745,26 +757,37 @@ func acquirePinTokenWithProtocol(
         (.int(3), cosePlatformKey),
         (.int(6), .bytes(encPinHash)),
     ])
-    guard let (tokStatus, tokBody) = device.ctapCBOR(command: 0x06, body: tokenReq, timeoutSec: 5.0, onTouchNeeded: {}),
-          tokStatus == 0x00,
+    guard let (tokStatus, tokBody) = device.ctapCBOR(command: 0x06, body: tokenReq, timeoutSec: 5.0, onTouchNeeded: {}) else {
+        return .unsupportedProtocol
+    }
+    if isTerminalPinStatus(tokStatus) {
+        return .terminalError(tokStatus)
+    }
+    guard tokStatus == 0x00,
           let tokMap = try? decodeCBOR(tokBody),
           let encToken = tokMap.mapGet(int: 2)?.bytesValue,
           let pinToken = decryptToken(encToken) else {
-        return nil
+        return .unsupportedProtocol
     }
-    return (pinToken, protoVer)
+    return .ok(pinUvAuthToken: pinToken, protocolVersion: protoVer)
 }
 
 func acquirePinToken(device: FIDOHIDDevice, pin: String, permission: UInt8, rpId: String) -> (pinUvAuthToken: Data, protocolVersion: Int64)? {
     for protoVer in supportedPinProtocols(device: device) {
-        if let res = acquirePinTokenWithProtocol(
+        switch acquirePinTokenWithProtocol(
             device: device,
             pin: pin,
             protoVer: protoVer,
             permission: permission,
             rpId: rpId
         ) {
-            return res
+        case .ok(let token, let ver):
+            return (token, ver)
+        case .terminalError:
+            // Stop immediately on invalid/blocked PIN so we never burn a second retry.
+            return nil
+        case .unsupportedProtocol:
+            continue
         }
     }
     return nil

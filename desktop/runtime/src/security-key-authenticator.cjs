@@ -179,6 +179,7 @@ function createHardwareKeyAuthenticator({
         challenge: request.challenge,
         origin: request.origin,
         crossOrigin: request.crossOrigin,
+        topOrigin: request.topOrigin,
       })
 
       const binary = resolveBinary()

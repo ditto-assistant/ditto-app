@@ -610,7 +610,18 @@ export const ToolApprovalCard: Component<{
       return
     decisionInFlight = false
     if (!response.err) {
+      const downgradedFromAlways =
+        decision === "always" && Boolean(passkeyProof)
       setAlwaysAllowed(decision === "always" && !passkeyProof)
+      if (downgradedFromAlways) {
+        toast.info(
+          t(
+            msg(
+              "Approved once. Passkey-protected purchases can't be always allowed."
+            )
+          )
+        )
+      }
       setConfirmed(response.ok)
       queryClient.setQueryData([...toolApprovalQueryKey(id), uid], response.ok)
       // The response already contains the authoritative outcome. Settling it
@@ -638,6 +649,13 @@ export const ToolApprovalCard: Component<{
         // A failed dismiss changes nothing about the draft: the edits and
         // any earlier send refusal stay (review f_99fa5f4a59d3).
         setDecisionError(t(msg("Couldn't dismiss this draft. Try again.")))
+      } else if (
+        decision !== "reject" &&
+        (status === 428 || getErrorCode(response.err) === "passkey_required")
+      ) {
+        setDecisionError(
+          t(msg("Passkey verification is required to approve this purchase."))
+        )
       } else {
         setDecisionError(decisionErrorText(response.err))
         if (decision !== "reject")

@@ -293,6 +293,7 @@ func main() {
 			UserVerification:        mapUV(req.UserVerification),
 		}
 		rpID := utf16Ptr(req.RPID)
+		emit(map[string]any{"event": "touch_required"})
 		var assertionPtr *webauthnAssertion
 		hr, _, _ := procGet.Call(
 			hwnd,
@@ -301,6 +302,8 @@ func main() {
 			uintptr(unsafe.Pointer(&opts)),
 			uintptr(unsafe.Pointer(&assertionPtr)),
 		)
+		runtime.KeepAlive(&cd)
+		runtime.KeepAlive(&opts)
 		runtime.KeepAlive(keepalive)
 		runtime.KeepAlive(credList)
 		runtime.KeepAlive(cdBytes)
@@ -405,6 +408,7 @@ func main() {
 			UserVerification:        mapUV(uvStr),
 			AttestationPreference:   attPref,
 		}
+		emit(map[string]any{"event": "touch_required"})
 		var attPtr *webauthnCredentialAttestation
 		hr, _, _ := procMake.Call(
 			hwnd,
@@ -415,6 +419,11 @@ func main() {
 			uintptr(unsafe.Pointer(&opts)),
 			uintptr(unsafe.Pointer(&attPtr)),
 		)
+		runtime.KeepAlive(&rp)
+		runtime.KeepAlive(&user)
+		runtime.KeepAlive(&params)
+		runtime.KeepAlive(&cd)
+		runtime.KeepAlive(&opts)
 		runtime.KeepAlive(keepalive)
 		runtime.KeepAlive(exclList)
 		runtime.KeepAlive(paramItems)

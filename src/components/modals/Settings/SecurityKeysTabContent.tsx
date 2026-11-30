@@ -486,22 +486,22 @@ export default function SecurityKeysTabContent() {
                         <button
                           type="button"
                           onClick={() => startRename(pk)}
-                          disabled={mutatingId() === pk.id}
+                          disabled={mutatingId() !== null}
                           aria-label={t(msg("Rename {{name}}"), {
                             name: pk.name,
                           })}
-                          class="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                          class="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40"
                         >
                           <Pencil size={14} />
                         </button>
                         <button
                           type="button"
                           onClick={() => void handleDeletePasskey(pk.id)}
-                          disabled={mutatingId() === pk.id}
+                          disabled={mutatingId() !== null}
                           aria-label={t(msg("Remove {{name}}"), {
                             name: pk.name,
                           })}
-                          class="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+                          class="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive disabled:opacity-40"
                         >
                           <Trash2 size={14} />
                         </button>

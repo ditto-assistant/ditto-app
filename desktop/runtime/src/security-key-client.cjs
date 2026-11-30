@@ -42,6 +42,7 @@ class SecurityKeyBridgeClient {
     onChange = () => {},
     onRequest = null,
     onCancel = () => {},
+    onDrop = () => {},
   } = {}) {
     this.platform = platform
     this.allowLocal = allowLocal
@@ -50,6 +51,7 @@ class SecurityKeyBridgeClient {
     this.onChange = onChange
     this.onRequest = onRequest
     this.onCancel = onCancel
+    this.onDrop = onDrop
 
     this.socket = null
     this.heartbeat = null
@@ -182,8 +184,17 @@ class SecurityKeyBridgeClient {
       const disconnected = () => {
         clearTimeout(timer)
         clearPending()
-        if (this.socket === socket) this.stop()
-        if (!ready) reject(new Error("Security key bridge disconnected."))
+        const wasCurrent = this.socket === socket
+        if (wasCurrent) this.stop()
+        if (!ready) {
+          reject(new Error("Security key bridge disconnected."))
+        } else if (wasCurrent) {
+          try {
+            this.onDrop()
+          } catch {
+            // ignore
+          }
+        }
       }
 
       socket.on("error", disconnected)

@@ -263,12 +263,21 @@ function validateWebAuthnRequest(raw) {
 // Reconstructs W3C WebAuthn clientDataJSON locally on Ditto Desktop from the
 // validated origin shown to the user in the approval dialog so a compromised
 // sandbox can never supply a forged clientDataHash.
-function buildClientDataJSON({ operation, challenge, origin, crossOrigin = false }) {
+function buildClientDataJSON({
+  operation,
+  challenge,
+  origin,
+  crossOrigin = false,
+  topOrigin,
+}) {
   const obj = {
     type: operation === "create" ? "webauthn.create" : "webauthn.get",
     challenge,
     origin,
     crossOrigin: Boolean(crossOrigin),
+  }
+  if (crossOrigin && typeof topOrigin === "string" && topOrigin) {
+    obj.topOrigin = topOrigin
   }
   const clientDataJSON = Buffer.from(JSON.stringify(obj), "utf8")
   const clientDataHash = crypto.createHash("sha256").update(clientDataJSON).digest()

@@ -80,7 +80,48 @@ function createSecurityKeyHost({
     : { enabled: false }
   let saving = Promise.resolve()
   let closed = false
+  let suspended = false
   let lastCreds = null // { uid, token, apiBase } in memory only, never persisted
+  let reconnectTimer = null
+  let reconnectAttempts = 0
+
+  function clearReconnectTimer() {
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer)
+      reconnectTimer = null
+    }
+  }
+
+  function scheduleReconnect() {
+    if (
+      closed ||
+      suspended ||
+      !supported ||
+      !settings.enabled ||
+      !lastCreds ||
+      reconnectTimer
+    ) {
+      return
+    }
+    const delays = [2_000, 5_000, 15_000, 30_000]
+    const delay = delays[Math.min(reconnectAttempts, delays.length - 1)]
+    reconnectAttempts += 1
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null
+      void connectIfEnabled().then(() => {
+        if (
+          !closed &&
+          !suspended &&
+          settings.enabled &&
+          lastCreds &&
+          !client.status().connected
+        ) {
+          scheduleReconnect()
+        }
+      })
+    }, delay)
+    reconnectTimer.unref?.()
+  }
 
   const authDriver =
     authenticator ||
@@ -136,7 +177,16 @@ function createSecurityKeyHost({
     allowLocal,
     skipJwtClaimCheck,
     WebSocketImpl,
-    onChange: () => publish(),
+    onChange: () => {
+      if (client.status().connected) {
+        reconnectAttempts = 0
+        clearReconnectTimer()
+      }
+      publish()
+    },
+    onDrop: () => {
+      scheduleReconnect()
+    },
     onCancel: (requestId, reason) => {
       if (pending && pending.request.requestId === requestId) {
         clearPending(reason)
@@ -298,6 +348,7 @@ function createSecurityKeyHost({
       }
       const enabled = args[0]
       if (!enabled) {
+        clearReconnectTimer()
         clearPending("disabled")
         client.stop()
       }
@@ -306,6 +357,8 @@ function createSecurityKeyHost({
         publish()
         return { ok: true, value: status() }
       }
+      reconnectAttempts = 0
+      clearReconnectTimer()
       await connectIfEnabled()
       publish()
       return { ok: true, value: status() }
@@ -321,6 +374,9 @@ function createSecurityKeyHost({
         return INVALID
       }
       lastCreds = { uid, token, apiBase }
+      suspended = false
+      reconnectAttempts = 0
+      clearReconnectTimer()
       if (!supported || !settings.enabled) {
         return { ok: true, value: status() }
       }
@@ -330,6 +386,8 @@ function createSecurityKeyHost({
 
     if (operation === "unlink") {
       lastCreds = null
+      reconnectAttempts = 0
+      clearReconnectTimer()
       clearPending("signed_out")
       client.stop()
       publish()
@@ -348,10 +406,13 @@ function createSecurityKeyHost({
       if (!pending.resolveDecision) {
         return { ok: false, code: "already-decided", value: status() }
       }
-      const pin =
-        opts && typeof opts === "object" && typeof opts.pin === "string"
-          ? opts.pin.slice(0, 64)
-          : undefined
+      let pin
+      if (opts && typeof opts === "object" && typeof opts.pin === "string") {
+        if (Buffer.byteLength(opts.pin, "utf8") > 63) {
+          return { ok: false, code: "pin-too-long", value: status() }
+        }
+        pin = opts.pin
+      }
       const resolve = pending.resolveDecision
       pending.resolveDecision = null
       resolve({ approved: true, pin })
@@ -378,14 +439,25 @@ function createSecurityKeyHost({
     handle,
     status,
     stopForSuspend() {
+      suspended = true
+      clearReconnectTimer()
       clearPending("suspended")
       client.stop()
+      publish()
+    },
+    async resumeFromSuspend() {
+      if (closed) return
+      suspended = false
+      reconnectAttempts = 0
+      clearReconnectTimer()
+      await connectIfEnabled()
       publish()
     },
     async close() {
       if (closed) return
       closed = true
       lastCreds = null
+      clearReconnectTimer()
       clearPending("closed")
       client.stop()
       await saving

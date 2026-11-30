@@ -66,9 +66,9 @@ export default function DesktopSecurityKeyApprovalDialog(
   const handleApprove = async () => {
     const req = props.request
     if (!req || submitting()) return
-    const trimmedPin = pin().trim()
-    if (req.phase === "pin_required" && !trimmedPin) return
-    if (trimmedPin && new TextEncoder().encode(trimmedPin).length > 63) {
+    const enteredPin = pin()
+    if (req.phase === "pin_required" && enteredPin.length === 0) return
+    if (enteredPin && new TextEncoder().encode(enteredPin).length > 63) {
       setLocalError(t(msg("Security key PIN must be 63 bytes or fewer.")))
       return
     }
@@ -77,7 +77,7 @@ export default function DesktopSecurityKeyApprovalDialog(
     try {
       await props.onApprove(
         req.requestId,
-        trimmedPin ? { pin: trimmedPin } : undefined
+        enteredPin.length > 0 ? { pin: enteredPin } : undefined
       )
     } catch {
       setLocalError(t(msg("Could not approve security key request.")))
@@ -141,7 +141,7 @@ export default function DesktopSecurityKeyApprovalDialog(
           !submitting() &&
           !isWorking() &&
           (req().phase === "awaiting_approval" ||
-            (req().phase === "pin_required" && pin().trim().length > 0))
+            (req().phase === "pin_required" && pin().length > 0))
 
         return (
           <div
