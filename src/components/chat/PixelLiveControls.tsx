@@ -1,4 +1,4 @@
-import { Mic, MicOff, PhoneOff, RotateCcw } from "lucide-solid"
+import { Mic, MicOff, Monitor, PhoneOff, RotateCcw } from "lucide-solid"
 import { createMemo, Show } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import {
@@ -29,7 +29,8 @@ export function PixelLiveControls(props: {
   const t = useT()
   const live = useLiveMode()
   const state = () => live.state()
-  const status = useLiveOrbStatus(state)
+  const acting = () => !!live.desktopActing?.()
+  const status = useLiveOrbStatus(state, acting)
   const agent = useLiveAgentLabel()
   const callLabel = () => {
     const name = agent()
@@ -40,6 +41,9 @@ export function PixelLiveControls(props: {
   const elapsed = useLiveCallElapsed()
   const notice = useLiveSessionNotice()
   const lost = () => state() === "resume_unavailable"
+  const desktopAvailable = () => !!live.desktopAvailable?.()
+  const computerEnabled = () =>
+    !!live.desktopComputerActive?.() || !!live.desktopComputerEnabled?.()
   const level = createMemo(() => {
     if (live.isMuted() && state() !== "speaking") return 0
     const raw =
@@ -52,7 +56,7 @@ export function PixelLiveControls(props: {
     <div
       class="pixel-live-controls"
       data-testid="pixel-live-controls"
-      data-state={state()}
+      data-state={acting() ? "acting" : state()}
       data-muted={live.isMuted() ? "" : undefined}
       role="group"
       aria-label={callLabel()}
@@ -93,6 +97,28 @@ export function PixelLiveControls(props: {
           )}
         </Show>
       </div>
+      <Show when={desktopAvailable()}>
+        <button
+          type="button"
+          class="pixel-live-button"
+          data-testid="pixel-live-computer-use"
+          data-active={computerEnabled() ? "" : undefined}
+          onClick={() => void live.toggleDesktopComputer?.()}
+          aria-pressed={computerEnabled() ? "true" : "false"}
+          aria-label={
+            computerEnabled()
+              ? t(msg("Turn off Computer Use"))
+              : t(msg("Turn on Computer Use"))
+          }
+          title={
+            computerEnabled()
+              ? t(msg("Computer Use is on"))
+              : t(msg("Enable Computer Use"))
+          }
+        >
+          <Monitor class="h-5 w-5" aria-hidden="true" />
+        </button>
+      </Show>
       <LiveCameraToggle class="pixel-live-button" />
       <Show
         when={!lost()}

@@ -946,6 +946,9 @@ function registerLiveBridge({
   return {
     startSession,
     stopSession,
+    capture: (options) => capture(options && typeof options === "object" ? options : {}),
+    frontmost: () => frontmost(),
+    tool: (name, args) => tool(name, args),
     onStop(listener) {
       stopListeners.add(listener);
       return () => stopListeners.delete(listener);

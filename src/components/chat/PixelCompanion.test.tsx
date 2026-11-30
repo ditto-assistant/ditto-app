@@ -87,6 +87,34 @@ describe("PixelCompanion", () => {
     expect(pixel).toHaveAttribute("data-pixel-mood", "bashful")
   })
 
+  it("shows determined mood while desktop Computer Use is acting and reacts to in-call chat.emote", () => {
+    const [acting, setActing] = createSignal(false)
+    render(() => (
+      <PixelCompanion
+        graphId=""
+        sessionId="main"
+        composerFocused={false}
+        draftText=""
+        isStreaming={false}
+        hasMessages={false}
+        liveState="listening"
+        liveActing={acting()}
+      />
+    ))
+    const pixel = screen.getByTestId("pixel-companion")
+    expect(pixel).toHaveAttribute("data-pixel-mood", "curious")
+
+    setActing(true)
+    flush()
+    expect(pixel).toHaveAttribute("data-pixel-mood", "determined")
+
+    setActing(false)
+    flush()
+    applyChatEmoteEvent("main", "", { mood: "celebrate", phase: "response" })
+    flush()
+    expect(pixel).toHaveAttribute("data-pixel-mood", "celebrate")
+  })
+
   it("reacts live to server chat.emote frames streamed over WebSocket", () => {
     render(() => (
       <PixelCompanion

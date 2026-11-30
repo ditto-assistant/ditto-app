@@ -33,18 +33,58 @@ export function followLiveActive(
   }
 }
 
-// Whether Computer Use Live (the desktop aura, which sees the screen and can
-// use the computer) can be started: the shell has the bridge and this account
-// has `desktop_live_mode`. Live itself is always ditto-app's in-window
-// session, as on the web; the aura is its own entry in the account menu.
-// DesktopComputerController owns both signals.
+// Main pushes `computer-enabled` on every consent grant/revoke transition.
+// The initial status read can resolve after a push; a push is newer, so a
+// late status never overrides it.
+export function followComputerEnabled(
+  desktop: Pick<DittoDesktopComputerLiveAPI, "status" | "onEvent">,
+  set: (enabled: boolean) => void
+): () => void {
+  let pushed = false
+  let disposed = false
+  const unsubscribe = onComputerLiveEvent(
+    desktop as DittoDesktopComputerLiveAPI,
+    "computer-enabled",
+    ({ enabled }) => {
+      pushed = true
+      if (!disposed) set(enabled)
+    }
+  )
+  desktop.status().then(
+    (status) => {
+      if (!pushed && !disposed) {
+        set(!!computerLiveValue(status)?.computer?.enabled)
+      }
+    },
+    () => {}
+  )
+  return () => {
+    disposed = true
+    unsubscribe()
+  }
+}
+
+// Unified Live Mode desktop state:
+// - `computerLiveAvailable`: Electron bridge is present AND this account has
+//   the `desktop_live_mode` flag (enables Computer Use screen/control affordances).
+// - `desktopComputerEnabled`: User granted Computer Use consent in the native
+//   setup window for this launch.
+// - `desktopOverlayOpen`: The floating native Ditto Pixel window is currently open.
+// - `desktopLiveActive`: Legacy standalone session active flag (kept for compat).
+// DesktopComputerController owns all four signals.
 const [computerLiveAvailable, setComputerLiveAvailable] = createSignal(false)
+const [desktopComputerEnabled, setDesktopComputerEnabled] = createSignal(false)
+const [desktopOverlayOpen, setDesktopOverlayOpen] = createSignal(false)
 const [desktopLiveActive, setDesktopLiveActive] = createSignal(false)
 export {
   computerLiveAvailable,
+  desktopComputerEnabled,
   desktopLiveActive,
+  desktopOverlayOpen,
   setComputerLiveAvailable,
+  setDesktopComputerEnabled,
   setDesktopLiveActive,
+  setDesktopOverlayOpen,
 }
 
 /**

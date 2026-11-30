@@ -55,8 +55,7 @@ import { useStartFeedbackReport } from "@/hooks/useStartFeedbackReport"
 import { computerLiveBridge } from "@/desktop/desktopComputerLive"
 import {
   computerLiveAvailable,
-  desktopLiveActive,
-  toggleDesktopLive,
+  desktopComputerEnabled,
 } from "@/desktop/liveLauncherState"
 import { msg, T, useT } from "@/i18n"
 import { useStudioSettingsItems } from "./StudioSettingsLayout"
@@ -807,20 +806,26 @@ function StudioAccount(props: {
           <Megaphone size={16} aria-hidden="true" />
           <T>Send feedback</T>
         </DropdownMenuItem>
-        {/* Ditto Desktop with `desktop_live_mode`: Live that sees the screen
-            and can use the computer, separate from the composer's Live. */}
+        {/* Ditto Desktop with `desktop_live_mode`: grant or revoke Computer Use
+            for the unified Live Mode session. */}
         <Show when={computerLiveAvailable()}>
           <DropdownMenuItem
             onSelect={() =>
-              go(() => void toggleDesktopLive(computerLiveBridge()))
+              go(() => {
+                const bridge = computerLiveBridge()
+                if (!bridge) return
+                void (desktopComputerEnabled()
+                  ? bridge.revoke()
+                  : bridge.openSetup())
+              })
             }
           >
             <ScreenShare size={16} aria-hidden="true" />
             <Show
-              when={desktopLiveActive()}
-              fallback={<T>Computer Use Live</T>}
+              when={desktopComputerEnabled()}
+              fallback={<T>Computer Use</T>}
             >
-              <T>Stop Computer Use Live</T>
+              <T>Disable Computer Use</T>
             </Show>
           </DropdownMenuItem>
         </Show>

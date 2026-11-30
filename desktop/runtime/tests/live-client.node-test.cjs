@@ -11,6 +11,8 @@ const modules = {
   session: () => import("../src/live/client/session.js"),
   mock: () => import("../src/live/client/mock.js"),
   actions: () => import("../src/live/client/actions.js"),
+  pixelEngine: () => import("../src/live/client/pixel-engine.js"),
+  pixelView: () => import("../src/live/client/pixel-view.js"),
 };
 const client = (name) => modules[name]();
 // Lets awaited promise chains settle between fake-timer ticks.
@@ -1021,4 +1023,55 @@ test("frames are skipped while the socket still has an unsent frame queued", asy
   t.mock.timers.tick(1000);
   await settle();
   assert.equal(frames(), before + 1);
+});
+
+test("shared pixel-engine computes every emotion and head shape and builds floating Pixel SVG", async () => {
+  const {
+    COMPANION_HEAD_SHAPES,
+    PIXEL_MOODS,
+    computePixelRenderVals,
+    liveMoodForState,
+  } = await client("pixelEngine");
+  const { buildPixelSvgMarkup } = await client("pixelView");
+
+  assert.equal(Object.keys(COMPANION_HEAD_SHAPES).length, 7);
+  assert.equal(PIXEL_MOODS.length, 35);
+  assert.equal(liveMoodForState("listening"), "curious");
+  assert.equal(liveMoodForState("speaking"), "chatty");
+  assert.equal(liveMoodForState("acting"), "determined");
+  assert.equal(liveMoodForState("tool_calling"), "thinking");
+  assert.equal(liveMoodForState("resume_unavailable"), "sad");
+
+  for (const mood of PIXEL_MOODS) {
+    const vals = computePixelRenderVals({
+      mood,
+      yaw: -8,
+      pitch: 4,
+      size: 112,
+      uid: `px-${mood}`,
+      animPhaseSeconds: 0.4,
+      tint: "#5CE1E6",
+    });
+    assert.ok(vals.gridFront.length > 0, mood);
+    assert.ok(vals.f.label.length > 0, mood);
+  }
+
+  const focused = computePixelRenderVals({
+    mood: "focused",
+    yaw: 0,
+    pitch: 0,
+    size: 112,
+    uid: "px-test",
+    animPhaseSeconds: 1.0,
+    tint: "#5AE89A",
+    bookImgSrc: "./openbook.png",
+  });
+  const svg = buildPixelSvgMarkup(focused, {
+    shape: "ears",
+    rimColor: "#86F7B8",
+    coreColor: "#0A2E1D",
+  });
+  assert.ok(svg.includes('class="pixel-companion-svg"'));
+  assert.ok(svg.includes('href="./openbook.png"'));
+  assert.ok(svg.includes(COMPANION_HEAD_SHAPES.ears.outer));
 });

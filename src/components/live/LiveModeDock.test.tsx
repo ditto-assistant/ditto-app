@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { LiveModeState } from "@/contexts/LiveModeContext"
 import { setConversationalOnboarding } from "@/components/onboarding/conversationalOnboardingState"
 import { PixelLiveControls } from "@/components/chat/PixelLiveControls"
+import { setDesktopOverlayOpen } from "@/desktop/liveLauncherState"
+import { applyChatEmoteEvent, resetChatEmotes } from "@/lib/chatEmote"
 import { liveDockLift } from "@/lib/liveDockObstacles"
 import { pixelLiveHostRef } from "@/lib/pixelLiveHost"
 import { registerSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
@@ -170,6 +172,8 @@ beforeEach(() => {
     { id: "t-codex", title: "Codex", type: "chat" },
     { id: "t-cursor", title: "Cursor", type: "chat" },
   ])
+  setDesktopOverlayOpen(false)
+  resetChatEmotes()
   flush()
   Object.values(mocks).forEach((mock) => mock.mockClear())
 })
@@ -994,5 +998,37 @@ describe("formatCallElapsed", () => {
     expect(formatCallElapsed(59_999)).toBe("0:59")
     expect(formatCallElapsed(65_000)).toBe("1:05")
     expect(formatCallElapsed(3_725_000)).toBe("1:02:05")
+  })
+})
+
+describe("unified floating Pixel avatar in LiveModeDock", () => {
+  it("renders a floating holographic Ditto Pixel avatar with emotions instead of a plain sphere", () => {
+    setCallStartedAt(Date.now() - 1000)
+    setActive(true)
+    flush()
+    render(() => <LiveModeDock />)
+
+    const dock = screen.getByTestId("live-orb")
+    expect(dock).toHaveAttribute("data-pixel-mood", "curious")
+    expect(dock.querySelector("svg.pixel-companion-svg")).not.toBeNull()
+
+    setState("speaking")
+    flush()
+    expect(dock).toHaveAttribute("data-pixel-mood", "chatty")
+
+    applyChatEmoteEvent("main", "", { mood: "celebrate", phase: "response" })
+    flush()
+    expect(dock).toHaveAttribute("data-pixel-mood", "celebrate")
+  })
+
+  it("defers the non-chat floating dock while Ditto Desktop's always-on-top Pixel window is open", () => {
+    setActive(true)
+    flush()
+    render(() => <LiveModeDock />)
+    expect(screen.getByTestId("live-dock")).toHaveAttribute("data-view", "orb")
+
+    setDesktopOverlayOpen(true)
+    flush()
+    expect(screen.getByTestId("live-dock")).toHaveAttribute("data-view", "none")
   })
 })

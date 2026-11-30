@@ -2,6 +2,8 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
   AURA_SIZE,
+  AURA_WINDOW_WIDTH,
+  AURA_WINDOW_HEIGHT,
   clampAuraPosition,
   createLiveController,
   createTokenRequester,
@@ -205,12 +207,16 @@ function loadAuraWindow() {
   class FakeWebContents {
     constructor() {
       this.listeners = new Map();
+      this.sent = [];
     }
     on(name, listener) {
       this.listeners.set(name, listener);
     }
     emit(name, ...args) {
       this.listeners.get(name)?.({}, ...args);
+    }
+    send(channel, payload) {
+      this.sent.push([channel, payload]);
     }
     setWindowOpenHandler() {}
   }
@@ -318,4 +324,33 @@ test("the initial aura stop request does not count as shutdown acknowledgement",
   assert.equal(windows[0].destroyed, false);
   ipcMain.emit("ditto-live:stop", event, "command");
   assert.equal(windows[0].destroyed, true);
+});
+
+test("floating Pixel aura window forwards mirror snapshots, allowlisted actions, and immediate close", async () => {
+  assert.ok(AURA_WINDOW_WIDTH >= AURA_SIZE);
+  assert.ok(AURA_WINDOW_HEIGHT >= AURA_SIZE);
+  const { createAuraWindow, windows, ipcMain } = loadAuraWindow();
+  const actions = [];
+  const aura = createAuraWindow({
+    getSetting: () => null,
+    setSetting() {},
+    onOverlayAction: (action) => actions.push(action),
+    onGone() {},
+  });
+
+  await aura.open({ skipMicCheck: true });
+  const win = windows[0];
+  assert.equal(aura.sendMirrorState({ state: "listening", mood: "curious" }), true);
+  assert.deepEqual(win.webContents.sent, [
+    ["ditto-live:mirror-state", { state: "listening", mood: "curious" }],
+  ]);
+
+  const event = { sender: win.webContents };
+  ipcMain.emit("ditto-live:overlay-action", event, "toggle-mute");
+  ipcMain.emit("ditto-live:overlay-action", event, "not-an-action");
+  ipcMain.emit("ditto-live:overlay-action", event, "focus-app");
+  assert.deepEqual(actions, ["toggle-mute", "focus-app"]);
+
+  aura.close({ immediate: true });
+  assert.equal(win.destroyed, true);
 });

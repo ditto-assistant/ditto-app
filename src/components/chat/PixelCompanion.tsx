@@ -22,56 +22,12 @@ import {
 import type { PixelShape } from "@/components/shell/PixelAvatar"
 import type { LiveModeState } from "@/contexts/LiveModeContext"
 import { pixelLiveHostRef } from "@/lib/pixelLiveHost"
-import { computePixelRenderVals } from "./pixelEngine"
+import {
+  COMPANION_HEAD_SHAPES,
+  computePixelRenderVals,
+  liveMoodForState,
+} from "./pixelEngine"
 import "./PixelCompanion.css"
-
-const COMPANION_HEAD_SHAPES: Record<
-  PixelShape,
-  { outer: string; inner: string }
-> = {
-  round: {
-    outer:
-      "M60 8c26 0 44 20 44 48 0 26-18 42-44 42S16 82 16 56c0-28 18-48 44-48z",
-    inner:
-      "M60 9.2c25.3 0 42.8 19.6 42.8 46.8 0 25.4-17.5 40.8-42.8 40.8S17.2 81.4 17.2 56c0-27.2 17.5-46.8 42.8-46.8z",
-  },
-  squircle: {
-    outer:
-      "M60 9C90 9 103 20 103 53C103 86 90 97 60 97C30 97 17 86 17 53C17 20 30 9 60 9Z",
-    inner:
-      "M60 10.4C89 10.4 101.6 21 101.6 53C101.6 85 89 95.6 60 95.6C31 95.6 18.4 85 18.4 53C18.4 21 31 10.4 60 10.4Z",
-  },
-  tall: {
-    outer:
-      "M60 3C84 3 96 23 96 54C96 83 83 100 60 100C37 100 24 83 24 54C24 23 36 3 60 3Z",
-    inner:
-      "M60 4.4C83 4.4 94.6 24 94.6 54C94.6 82 82 98.6 60 98.6C38 98.6 25.4 82 25.4 54C25.4 24 37 4.4 60 4.4Z",
-  },
-  wide: {
-    outer:
-      "M60 16C92 16 110 30 110 56C110 81 92 95 60 95C28 95 10 81 10 56C10 30 28 16 60 16Z",
-    inner:
-      "M60 17.4C91 17.4 108.6 31 108.6 56C108.6 80 91 93.6 60 93.6C29 93.6 11.4 80 11.4 56C11.4 31 29 17.4 60 17.4Z",
-  },
-  drop: {
-    outer:
-      "M60 2C67 16 102 33 102 60C102 85 84 98 60 98C36 98 18 85 18 60C18 33 53 16 60 2Z",
-    inner:
-      "M60 4C67 17.5 100.6 34 100.6 60C100.6 83.8 83 96.6 60 96.6C37 96.6 19.4 83.8 19.4 60C19.4 34 53 17.5 60 4Z",
-  },
-  ears: {
-    outer:
-      "M31 24L23 5L47 15C53 13 67 13 73 15L97 5L89 24C99 34 104 45 104 58C104 83 86 98 60 98C34 98 16 83 16 58C16 45 21 34 31 24Z",
-    inner:
-      "M32.4 25L25.4 8L47.5 16.5C53.2 14.6 66.8 14.6 72.5 16.5L94.6 8L87.6 25C97.4 34.8 102.6 45.6 102.6 58C102.6 82 85 96.6 60 96.6C35 96.6 17.4 82 17.4 58C17.4 45.6 22.6 34.8 32.4 25Z",
-  },
-  bean: {
-    outer:
-      "M68 8C93 8 105 27 103 55C101 84 84 98 56 97C30 96 15 81 17 59C19 40 29 32 35 22C40 13 51 8 68 8Z",
-    inner:
-      "M68 9.4C92 9.4 103.6 28 101.6 55C99.6 82.8 83 96.6 56 95.6C31 94.6 16.4 80 18.4 59C20.4 40.8 30 33 36.2 23C41.2 14.4 51.8 9.4 68 9.4Z",
-  },
-}
 
 export interface PixelCompanionProps {
   graphId?: string | null
@@ -99,24 +55,8 @@ export interface PixelCompanionProps {
    * null with no call there. Pixel stands fully up and acts out the call.
    */
   liveState?: LiveModeState | null
-}
-
-/** Pixel's mood for each live call state. */
-function liveMood(state: LiveModeState): ChatEmoteMood {
-  switch (state) {
-    case "speaking":
-      return "chatty"
-    case "tool_calling":
-    case "connecting":
-    case "reconnecting":
-      return "thinking"
-    case "resume_unavailable":
-      return "sad"
-    case "listening":
-      return "curious"
-    default:
-      return "warm"
-  }
+  /** True while a desktop Computer Use tool is actively running in Live Mode. */
+  liveActing?: boolean
 }
 
 const RISE = {
@@ -298,8 +238,18 @@ export function PixelCompanion(props: PixelCompanionProps) {
   })
 
   const isTyping = createMemo(() => props.composerFocused && hasDraftText())
+  const [liveEnteredAt, setLiveEnteredAt] = createSignal(0)
+  createEffect(
+    () => Boolean(props.liveState),
+    (active, prev) => {
+      if (active && !prev) setLiveEnteredAt(Date.now())
+      if (!active) setLiveEnteredAt(0)
+    }
+  )
 
   // Effective mood:
+  // - While in a live call, desktop acting shows "determined", fresh in-call
+  //   server emotes express for 7.5s, and otherwise Pixel acts out the live state.
   // - While streaming, live turn emotes win (falling back to "thinking").
   // - While composing with draft text, a Jev-classified `phase: "draft"` emote
   //   reacts live to the draft's sentiment; before one lands, Pixel leans in
@@ -308,7 +258,19 @@ export function PixelCompanion(props: PixelCompanionProps) {
   //   emote holds for 7.5s, then settles to warm / happy / bashful.
   const effectiveMood = createMemo<ChatEmoteMood>(() => {
     const live = props.liveState
-    if (live) return liveMood(live)
+    if (live) {
+      if (props.liveActing) return "determined"
+      const emote = serverEmote()
+      if (
+        emote &&
+        emote.phase !== "draft" &&
+        !serverHoldExpired() &&
+        emote.at >= liveEnteredAt()
+      ) {
+        return emote.mood
+      }
+      return liveMoodForState(live)
+    }
     const emote = serverEmote()
     if (emote) {
       if (emote.phase === "draft") {

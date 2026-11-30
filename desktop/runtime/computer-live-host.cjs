@@ -1,31 +1,53 @@
-// Computer Use and Live mode for the ditto-app desktop shell (DITTO-1606).
+// Computer Use and Unified Live Mode host for Ditto Desktop (DITTO-1606, DITTO-1001, DITTO-1420).
 //
-// Adapted from ditto-desktop feat/desktop-computer-use@d30f753 main.cjs
-// (setupLive, toggleLive, the ditto:computer-* and ditto:live-* handlers).
-// The extracted modules under ./src stay unchanged; this file only wires them.
-//
-// Default deny, three gates in order:
-//   1. availability: the signed-in renderer reports the per-user
-//      `desktop_live_mode` flag (off by default); nothing below runs without it.
-//   2. consent: Computer Use is off until the person presses Enable in the
-//      native setup window, after macOS Accessibility and Screen Recording are
-//      granted to the separate helper. Consent is never persisted: every app
-//      launch, revoke, sign-out, suspend and lock starts from off again.
-//   3. Live: starting Live requires 1 and 2; disabling Computer Use stops it.
-// The cloud relay (ComputerRelay, backend#3477) is not activated: the served
-// API has no relay contract, so no lease ever leaves this process.
+// Two cleanly separated capabilities share this host:
+//   1. Floating Ditto Pixel Live Overlay + Global Shortcut (Cmd+Shift+L):
+//      Available to every signed-in Ditto Desktop user. No Computer Use
+//      privileges, no Accessibility or Screen Recording access, and no
+//      native helper process. Mirrors unified LiveModeContext state/emotions
+//      into the always-on-top transparent floating Pixel window and forwards
+//      user control actions back to the main window.
+//   2. Desktop Computer Use (default deny, three gates in order):
+//      a. availability: the signed-in renderer reports `desktop_live_mode`.
+//      b. consent: Computer Use is off until the person presses Enable in the
+//         native setup window, after macOS Accessibility and Screen Recording
+//         are granted. Consent is never persisted across launches, revokes,
+//         sign-out, suspend, or lock-screen.
+//      c. active session: screen capture, frontmost-app context, and the 8
+//         desktop tools run only while a unified (or legacy) Live session has
+//         started a computer session with (a) and (b) satisfied.
 const fs = require("node:fs")
 const path = require("node:path")
 
 const OPERATIONS = Object.freeze([
   "status",
   "set-available",
+  "set-signed-in",
   "open-setup",
   "revoke",
   "live-toggle",
   "live-status",
   "live-stop",
   "live-token",
+  "overlay-open",
+  "overlay-close",
+  "overlay-update",
+  "focus-main",
+  "computer-session-start",
+  "computer-session-stop",
+  "computer-capture",
+  "computer-frontmost",
+  "computer-tool",
+])
+const DESKTOP_TOOLS = new Set([
+  "computer_click",
+  "computer_type_text",
+  "computer_press_key",
+  "computer_scroll",
+  "computer_drag",
+  "computer_open_app",
+  "computer_get_state",
+  "ditto_app",
 ])
 const LIVE_WS_URL = "wss://api.heyditto.ai/api/v2/realtime/ws"
 const LIVE_SHORTCUT = "CommandOrControl+Shift+L"
@@ -35,6 +57,66 @@ const INVALID = Object.freeze({ ok: false, code: "invalid-operation" })
 
 function errorMessage(error) {
   return error instanceof Error ? error.message : String(error)
+}
+
+function clipText(value, max) {
+  if (typeof value !== "string") return null
+  const trimmed = value.trim()
+  if (!trimmed) return null
+  return trimmed.length <= max ? trimmed : `${trimmed.slice(0, max - 1)}…`
+}
+
+function sanitizeMirrorSnapshot(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null
+  const approval =
+    raw.pendingApproval &&
+    typeof raw.pendingApproval === "object" &&
+    !Array.isArray(raw.pendingApproval) &&
+    typeof raw.pendingApproval.id === "string" &&
+    raw.pendingApproval.id
+      ? {
+          id: raw.pendingApproval.id.slice(0, 200),
+          title: clipText(raw.pendingApproval.title, 160) ?? "Approve action?",
+          summary: clipText(raw.pendingApproval.summary, 280),
+          delegated: raw.pendingApproval.delegated === true,
+        }
+      : null
+  return {
+    state: typeof raw.state === "string" ? raw.state.slice(0, 40) : "idle",
+    mood: typeof raw.mood === "string" ? raw.mood.slice(0, 40) : "",
+    motion: typeof raw.motion === "string" ? raw.motion.slice(0, 20) : "",
+    emoteSeq:
+      typeof raw.emoteSeq === "number" && Number.isFinite(raw.emoteSeq)
+        ? raw.emoteSeq
+        : 0,
+    level:
+      typeof raw.level === "number" && Number.isFinite(raw.level)
+        ? Math.max(0, Math.min(1, raw.level))
+        : 0,
+    muted: raw.muted === true,
+    status: clipText(raw.status, 80) ?? "",
+    caption: clipText(raw.caption, 280),
+    agent: clipText(raw.agent, 80),
+    shape: typeof raw.shape === "string" ? raw.shape.slice(0, 24) : "round",
+    tint: typeof raw.tint === "string" ? raw.tint.slice(0, 24) : "#5CE1E6",
+    rimColor:
+      typeof raw.rimColor === "string" ? raw.rimColor.slice(0, 24) : "#B9F6F8",
+    coreColor:
+      typeof raw.coreColor === "string"
+        ? raw.coreColor.slice(0, 24)
+        : "#0B2236",
+    startedAt:
+      typeof raw.startedAt === "number" && Number.isFinite(raw.startedAt)
+        ? raw.startedAt
+        : null,
+    cameraOn: raw.cameraOn === true,
+    cameraVisible: raw.cameraVisible === true,
+    cameraAvailable: raw.cameraAvailable === true,
+    computerUseAvailable: raw.computerUseAvailable === true,
+    computerUseEnabled: raw.computerUseEnabled === true,
+    computerUseActive: raw.computerUseActive === true,
+    pendingApproval: approval,
+  }
 }
 
 function readSettings(file) {
@@ -56,6 +138,7 @@ function createComputerLiveHost({
   logsDir,
   getMainWindow,
   emit,
+  focusApp = () => {},
   notify = () => {},
   logError = () => {},
   // Test seams; the extracted runtime modules by default.
@@ -98,13 +181,41 @@ function createComputerLiveHost({
   }
 
   let available = false
+  let signedIn = false
   let closed = false
   let shortcut = false
+  let overlayOpen = false
   let liveBridge = null
+  let computerBridge = null
+
+  const setMainBackgroundThrottling = (throttled) => {
+    try {
+      const win = getMainWindow?.()
+      if (win && !win.isDestroyed?.()) {
+        win.webContents?.setBackgroundThrottling?.(throttled)
+      }
+    } catch {
+      // Non-fatal in test doubles or windows without webContents.
+    }
+  }
+
+  const focusMainWindow = () => {
+    const win = getMainWindow?.()
+    if (!win || win.isDestroyed?.()) return false
+    if (win.isMinimized?.()) win.restore?.()
+    win.show?.()
+    win.focus?.()
+    focusApp()
+    return true
+  }
+
   const computer =
     modules.computer ?? new ComputerService({ dataDir: userDataDir })
   computer.onChange = (status) => {
-    if (!status.enabled) void live?.stop("computer-disabled")
+    if (!status.enabled) {
+      stopComputerSession("computer-disabled")
+      void live?.stop("computer-disabled")
+    }
     emit({ type: "computer-enabled", enabled: status.enabled === true })
   }
   // The setup window is the only place consent is given. It sees the service
@@ -136,8 +247,18 @@ function createComputerLiveHost({
   const aura = createAuraWindow({
     getSetting,
     setSetting,
+    onOverlayAction: (action) => {
+      if (action === "focus-app") focusMainWindow()
+      emit({ type: "overlay-action", action })
+    },
     onGone: (reason) => {
       diagnostics.record({ event: "aura-gone", reason })
+      if (overlayOpen) {
+        overlayOpen = false
+        setMainBackgroundThrottling(true)
+        emit({ type: "overlay-gone", reason })
+        return
+      }
       if (live?.state === "idle") return
       void live.stop(reason)
       notify(
@@ -155,6 +276,69 @@ function createComputerLiveHost({
       return true
     },
   })
+
+  function startComputerSession() {
+    if (!available || computer.enabled !== true) {
+      return { ok: false, code: "computer-disabled" }
+    }
+    if (computerBridge) return { ok: true, value: true }
+    computerBridge = registerLiveBridge({
+      ipcMain,
+      computer,
+      getMainWindow,
+      getAuraWindow: () => aura.window,
+      getSession: async () => ({
+        token: "",
+        wsUrl: LIVE_WS_URL,
+        sessionId: LIVE_CHAT_SESSION,
+      }),
+      emit: () => {},
+      recordDiagnostic: (entry) => diagnostics.record(entry),
+    })
+    computerBridge.startSession()
+    return { ok: true, value: true }
+  }
+
+  function stopComputerSession(reason = "stopped") {
+    const bridge = computerBridge
+    computerBridge = null
+    if (!bridge) return false
+    diagnostics.record({
+      event: "stop",
+      source: diagnosticsModule.liveDiagnosticStopSource(reason),
+    })
+    bridge.dispose()
+    return true
+  }
+
+  async function openOverlay() {
+    if (closed) return false
+    if (overlayOpen && aura.window) return true
+    overlayOpen = true
+    setMainBackgroundThrottling(false)
+    try {
+      await aura.open({ skipMicCheck: true })
+      if (!overlayOpen || closed) {
+        aura.close({ immediate: true })
+        setMainBackgroundThrottling(true)
+        return false
+      }
+      return true
+    } catch (error) {
+      overlayOpen = false
+      setMainBackgroundThrottling(true)
+      throw error
+    }
+  }
+
+  function closeOverlay() {
+    if (!overlayOpen) return false
+    overlayOpen = false
+    setMainBackgroundThrottling(true)
+    aura.close({ immediate: true })
+    return true
+  }
+
   const live = controllerModule.createLiveController({
     isComputerEnabled: () => available && computer.enabled === true,
     openComputerSetup: () => {
@@ -216,14 +400,24 @@ function createComputerLiveHost({
     return live.state !== "idle"
   }
 
-  function setShortcut(enabled) {
-    if (enabled && !shortcut) {
-      shortcut = globalShortcut.register(LIVE_SHORTCUT, () => void toggleLive())
+  function onGlobalShortcut() {
+    if (closed) return
+    if (signedIn) {
+      emit({ type: "live-toggle-request" })
+      return
+    }
+    if (available) void toggleLive()
+  }
+
+  function syncShortcut() {
+    const want = !closed && (signedIn || available)
+    if (want && !shortcut) {
+      shortcut = globalShortcut.register(LIVE_SHORTCUT, onGlobalShortcut)
       if (!shortcut)
         logError(
           `Ditto Live shortcut ${LIVE_SHORTCUT} is in use by another app.`
         )
-    } else if (!enabled && shortcut) {
+    } else if (!want && shortcut) {
       globalShortcut.unregister(LIVE_SHORTCUT)
       shortcut = false
     }
@@ -231,6 +425,7 @@ function createComputerLiveHost({
 
   // Ends Live and revokes Computer Use consent. Safe to repeat.
   async function revoke(reason) {
+    stopComputerSession(reason)
     await live.stop(reason)
     await computer.stop()
   }
@@ -252,7 +447,7 @@ function createComputerLiveHost({
         accessibility: computerStatus.accessibility === true,
         screenRecording: computerStatus.screenRecording === true,
       },
-      live: { active: live.state !== "idle" },
+      live: { active: live.state !== "idle" || overlayOpen },
     }
   }
 
@@ -265,10 +460,31 @@ function createComputerLiveHost({
       case "set-available": {
         if (typeof args[0] !== "boolean") return INVALID
         available = args[0]
-        setShortcut(available)
+        syncShortcut()
         if (!available) await revoke("unavailable")
         return { ok: true, value: await status() }
       }
+      case "set-signed-in": {
+        if (typeof args[0] !== "boolean") return INVALID
+        signedIn = args[0]
+        syncShortcut()
+        if (!signedIn) {
+          closeOverlay()
+          await revoke("signed-out")
+        }
+        return { ok: true, value: signedIn }
+      }
+      case "overlay-open":
+        return { ok: true, value: await openOverlay() }
+      case "overlay-close":
+        return { ok: true, value: closeOverlay() }
+      case "overlay-update": {
+        const snapshot = sanitizeMirrorSnapshot(args[0])
+        if (!snapshot) return INVALID
+        return { ok: true, value: aura.sendMirrorState?.(snapshot) === true }
+      }
+      case "focus-main":
+        return { ok: true, value: focusMainWindow() }
       case "live-token": {
         const [id, reply] = args
         if (typeof id !== "string" || !reply || typeof reply !== "object")
@@ -277,15 +493,26 @@ function createComputerLiveHost({
       }
       case "live-stop":
         // The renderer signed out; Live and Computer Use must not keep acting for it.
+        closeOverlay()
         await revoke("signed-out")
         return { ok: true, value: true }
       case "revoke":
         await revoke("revoked")
         return { ok: true, value: await status() }
       case "live-status":
-        return { ok: true, value: { active: live.state !== "idle" } }
+        return {
+          ok: true,
+          value: { active: live.state !== "idle" || overlayOpen },
+        }
+      case "computer-session-stop":
+        return {
+          ok: true,
+          value: stopComputerSession(
+            typeof args[0] === "string" ? args[0].slice(0, 80) : "stopped"
+          ),
+        }
     }
-    // Everything below needs the per-user flag.
+    // Everything below needs the per-user `desktop_live_mode` flag.
     if (!available) return { ok: false, code: "unavailable" }
     switch (operation) {
       case "open-setup":
@@ -293,6 +520,30 @@ function createComputerLiveHost({
         return { ok: true, value: true }
       case "live-toggle":
         return { ok: true, value: await toggleLive() }
+      case "computer-session-start":
+        return startComputerSession()
+      case "computer-capture": {
+        if (!computerBridge || computer.enabled !== true)
+          return { ok: false, code: "computer-disabled" }
+        const opts =
+          args[0] && typeof args[0] === "object" && !Array.isArray(args[0])
+            ? args[0]
+            : {}
+        return { ok: true, value: await computerBridge.capture(opts) }
+      }
+      case "computer-frontmost": {
+        if (!computerBridge || computer.enabled !== true)
+          return { ok: false, code: "computer-disabled" }
+        return { ok: true, value: await computerBridge.frontmost() }
+      }
+      case "computer-tool": {
+        if (!computerBridge || computer.enabled !== true)
+          return { ok: false, code: "computer-disabled" }
+        const [name, toolArgs] = args
+        if (typeof name !== "string" || !DESKTOP_TOOLS.has(name))
+          return { ok: false, code: "invalid-operation" }
+        return { ok: true, value: await computerBridge.tool(name, toolArgs) }
+      }
     }
     return { ok: false, code: "invalid-operation" }
   }
@@ -300,7 +551,12 @@ function createComputerLiveHost({
   return {
     handle,
     toggleLive,
-    stop: (reason) => live.stop(reason),
+    stop: async (reason) => {
+      closeOverlay()
+      stopComputerSession(reason)
+      emit({ type: "live-stop-request", reason })
+      await live.stop(reason)
+    },
     get available() {
       return available
     },
@@ -309,11 +565,14 @@ function createComputerLiveHost({
     },
     async close() {
       if (closed) return
+      closeOverlay()
       await revoke("quit").catch((error) =>
         logError("Failed to stop Computer Use", error)
       )
       closed = true
-      setShortcut(false)
+      signedIn = false
+      available = false
+      syncShortcut()
       stopDiagnostics()
       aura.dispose?.()
     },
@@ -325,4 +584,5 @@ module.exports = {
   OPERATIONS,
   LIVE_SHORTCUT,
   LIVE_WS_URL,
+  sanitizeMirrorSnapshot,
 }

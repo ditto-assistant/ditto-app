@@ -6,6 +6,7 @@ import type {
 import { answerDesktopLiveTokens } from "./desktopLive"
 import {
   desktopLiveActive,
+  followComputerEnabled,
   followLiveActive,
   toggleDesktopLive,
 } from "./liveLauncherState"
@@ -130,5 +131,39 @@ describe("desktop Live launcher state", () => {
     expect(await toggleDesktopLive(fakeBridge().bridge)).toBe(true)
     expect(desktopLiveActive()).toBe(true)
     expect(await toggleDesktopLive(undefined)).toBe(false)
+  })
+
+  it("follows main's computer-enabled consent transitions without late status clobbering", async () => {
+    let resolveStatus: (value: unknown) => void = () => {}
+    const fake = fakeBridge({
+      status: () =>
+        new Promise((resolve) => {
+          resolveStatus = resolve as (value: unknown) => void
+        }) as ReturnType<DittoDesktopComputerLiveAPI["status"]>,
+    })
+    const seen: boolean[] = []
+    const stop = followComputerEnabled(fake.bridge, (enabled) =>
+      seen.push(enabled)
+    )
+    fake.push({ type: "computer-enabled", enabled: true })
+    resolveStatus({
+      ok: true,
+      value: {
+        available: true,
+        computer: {
+          enabled: false,
+          running: false,
+          accessibility: false,
+          screenRecording: false,
+        },
+        live: { active: false },
+      },
+    })
+    await settle()
+    expect(seen).toEqual([true])
+    fake.push({ type: "computer-enabled", enabled: false })
+    expect(seen).toEqual([true, false])
+    stop()
+    expect(fake.listening()).toBe(false)
   })
 })
