@@ -287,10 +287,26 @@ func main() {
 		HashAlgID:      sha256Alg,
 	}
 
+	findProcs := func(names ...string) ([]*syscall.LazyProc, error) {
+		procs := make([]*syscall.LazyProc, len(names))
+		for i, name := range names {
+			p := dll.NewProc(name)
+			if findErr := p.Find(); findErr != nil {
+				return nil, fmt.Errorf("%s unavailable: %w", name, findErr)
+			}
+			procs[i] = p
+		}
+		return procs, nil
+	}
+
 	switch req.Operation {
 	case "get":
-		procGet := dll.NewProc("WebAuthNAuthenticatorGetAssertion")
-		procFree := dll.NewProc("WebAuthNFreeAssertion")
+		procs, procErr := findProcs("WebAuthNAuthenticatorGetAssertion", "WebAuthNFreeAssertion")
+		if procErr != nil {
+			fail("NotSupportedError", "webauthn_api_unsupported", "Windows WebAuthn API exports are not supported on this version of Windows.")
+			return
+		}
+		procGet, procFree := procs[0], procs[1]
 		creds, credList, keepalive := buildCredentials(req.AllowCredentials, pubKeyType)
 		opts := webauthnGetAssertionOptions{
 			Version:                 webauthnGetOptionsVersion,
@@ -352,8 +368,12 @@ func main() {
 			fail("TypeError", "invalid_user_id", "Invalid user id.")
 			return
 		}
-		procMake := dll.NewProc("WebAuthNAuthenticatorMakeCredential")
-		procFree := dll.NewProc("WebAuthNFreeCredentialAttestation")
+		procs, procErr := findProcs("WebAuthNAuthenticatorMakeCredential", "WebAuthNFreeCredentialAttestation")
+		if procErr != nil {
+			fail("NotSupportedError", "webauthn_api_unsupported", "Windows WebAuthn API exports are not supported on this version of Windows.")
+			return
+		}
+		procMake, procFree := procs[0], procs[1]
 
 		rpName := req.RPName
 		if strings.TrimSpace(rpName) == "" {

@@ -513,11 +513,12 @@ final class FIDOHIDDevice {
         let shouldJoin = runLoopStarted
         cond.broadcast()
         cond.unlock()
-        if let rl = rl {
-            CFRunLoopStop(rl)
-        }
-        if shouldJoin {
-            _ = runLoopDone.wait(timeout: .now() + .seconds(2))
+        if shouldJoin, let rl = rl {
+            CFRunLoopPerformBlock(rl, CFRunLoopMode.defaultMode.rawValue) {
+                CFRunLoopStop(rl)
+            }
+            CFRunLoopWakeUp(rl)
+            runLoopDone.wait()
         }
         IOHIDDeviceClose(device, IOOptionBits(kIOHIDOptionsTypeNone))
     }

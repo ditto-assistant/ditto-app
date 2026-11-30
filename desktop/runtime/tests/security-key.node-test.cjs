@@ -31,9 +31,30 @@ test("security-key policy enforces HTTPS origin and registrable rpId suffix", ()
     ["https://github.com", "com"],
     ["https://github.com", "google.com"],
     ["https://github.com/login", "github.com"],
+    ["https://tenant.onrender.com", "onrender.com"],
+    ["https://app.fly.dev", "fly.dev"],
   ]) {
     const res = policy.validateOriginAndRpId(orig, rp)
     assert.equal(res.ok, false, `expected failure for (${orig}, ${rp})`)
+  }
+
+  // Malformed WebAuthn policy enums must be rejected fail-closed.
+  for (const badPatch of [
+    { userVerification: " required" },
+    { userVerification: "unknown" },
+    { attestation: "direct " },
+    { authenticatorSelection: { userVerification: " required" } },
+    { authenticatorSelection: { residentKey: "always" } },
+  ]) {
+    const reqRes = policy.validateWebAuthnRequest({
+      requestId: "req-bad-policy",
+      operation: "get",
+      origin: "https://github.com",
+      rpId: "github.com",
+      challenge: SAMPLE_CHAL,
+      ...badPatch,
+    })
+    assert.equal(reqRes.ok, false, `expected policy rejection for ${JSON.stringify(badPatch)}`)
   }
 })
 

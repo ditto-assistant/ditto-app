@@ -90,7 +90,9 @@ export const securityKeyBridgePreload = Object.freeze({
     invoke(
       "approve-request",
       String(requestId),
-      opts && typeof opts.pin === "string" ? { pin: opts.pin } : undefined
+      opts && typeof opts.pin === "string" && opts.pin.length > 0
+        ? { pin: opts.pin }
+        : undefined
     ),
   denyRequest: (requestId: string) => invoke("deny-request", String(requestId)),
   onStatus(callback: (status: SecurityKeyBridgeStatus) => void): () => void {

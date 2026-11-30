@@ -37,6 +37,16 @@ function runNativeHelper({
   onProgress = () => {},
 }) {
   return new Promise((resolve) => {
+    if (signal?.aborted) {
+      resolve({
+        ok: false,
+        errorName: "AbortError",
+        errorCode: "cancelled",
+        error: "Security key request was cancelled.",
+      })
+      return
+    }
+
     let settled = false
     let timer = null
     const finish = (result) => {
@@ -69,10 +79,6 @@ function runNativeHelper({
       })
     }
     if (signal) {
-      if (signal.aborted) {
-        onAbort()
-        return
-      }
       signal.addEventListener("abort", onAbort, { once: true })
     }
 

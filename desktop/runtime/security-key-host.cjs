@@ -311,6 +311,19 @@ function createSecurityKeyHost({
             continue
           }
 
+          if (
+            !result?.ok &&
+            result?.errorCode === "pin_invalid" &&
+            !abortController.signal.aborted
+          ) {
+            return {
+              ok: false,
+              errorName: "NotAllowedError",
+              errorCode: "pin_invalid",
+              error: "Too many invalid PIN attempts.",
+            }
+          }
+
           return result
         }
         return {

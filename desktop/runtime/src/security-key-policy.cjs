@@ -38,7 +38,9 @@ function encodeBase64URL(buf) {
   return Buffer.from(buf).toString("base64url")
 }
 
-// Common multi-label public suffixes that must never be accepted as a bare rpId.
+// Common multi-label public and shared-hosting suffixes that must never be
+// accepted as a bare rpId on Desktop. (Ditto Backend also validates rpId
+// against the full Mozilla Public Suffix List before relaying to Desktop.)
 const MULTI_LABEL_PUBLIC_SUFFIXES = new Set([
   "co.uk",
   "org.uk",
@@ -62,16 +64,48 @@ const MULTI_LABEL_PUBLIC_SUFFIXES = new Set([
   "co.za",
   "co.il",
   "github.io",
+  "gitlab.io",
+  "bitbucket.io",
   "web.app",
   "firebaseapp.com",
   "pages.dev",
   "workers.dev",
   "appspot.com",
+  "run.app",
+  "googleusercontent.com",
   "cloudfront.net",
+  "amazonaws.com",
+  "s3.amazonaws.com",
+  "azurewebsites.net",
   "herokuapp.com",
   "vercel.app",
   "netlify.app",
+  "onrender.com",
+  "fly.dev",
+  "railway.app",
+  "up.railway.app",
+  "replit.dev",
+  "replit.app",
+  "glitch.me",
+  "surge.sh",
+  "deno.dev",
+  "supabase.co",
+  "ngrok.io",
+  "ngrok-free.app",
+  "trycloudflare.com",
+  "myshopify.com",
+  "wixsite.com",
+  "webflow.io",
+  "notion.site",
+  "carrd.co",
+  "blogspot.com",
+  "wordpress.com",
+  "tumblr.com",
 ])
+
+const VALID_USER_VERIFICATION = new Set(["required", "preferred", "discouraged"])
+const VALID_ATTESTATION = new Set(["none", "indirect", "direct", "enterprise"])
+const VALID_RESIDENT_KEY = new Set(["required", "preferred", "discouraged"])
 
 function validateOriginAndRpId(rawOrigin, rawRpId) {
   if (typeof rawOrigin !== "string" || !rawOrigin.trim()) {
@@ -224,6 +258,62 @@ function validateWebAuthnRequest(raw) {
         { type: "public-key", alg: -257 },
       ]
 
+  let userVerification = "preferred"
+  if (raw.userVerification !== undefined && raw.userVerification !== null && raw.userVerification !== "") {
+    if (typeof raw.userVerification !== "string" || !VALID_USER_VERIFICATION.has(raw.userVerification)) {
+      return { ok: false, error: "Invalid WebAuthn userVerification policy." }
+    }
+    userVerification = raw.userVerification
+  }
+
+  let attestation = "none"
+  if (raw.attestation !== undefined && raw.attestation !== null && raw.attestation !== "") {
+    if (typeof raw.attestation !== "string" || !VALID_ATTESTATION.has(raw.attestation)) {
+      return { ok: false, error: "Invalid WebAuthn attestation preference." }
+    }
+    attestation = raw.attestation
+  }
+
+  let authenticatorSelection
+  if (raw.authenticatorSelection !== undefined && raw.authenticatorSelection !== null) {
+    if (typeof raw.authenticatorSelection !== "object" || Array.isArray(raw.authenticatorSelection)) {
+      return { ok: false, error: "Invalid WebAuthn authenticatorSelection." }
+    }
+    let selResidentKey
+    if (
+      raw.authenticatorSelection.residentKey !== undefined &&
+      raw.authenticatorSelection.residentKey !== null &&
+      raw.authenticatorSelection.residentKey !== ""
+    ) {
+      if (
+        typeof raw.authenticatorSelection.residentKey !== "string" ||
+        !VALID_RESIDENT_KEY.has(raw.authenticatorSelection.residentKey)
+      ) {
+        return { ok: false, error: "Invalid WebAuthn residentKey policy." }
+      }
+      selResidentKey = raw.authenticatorSelection.residentKey
+    }
+    let selUV
+    if (
+      raw.authenticatorSelection.userVerification !== undefined &&
+      raw.authenticatorSelection.userVerification !== null &&
+      raw.authenticatorSelection.userVerification !== ""
+    ) {
+      if (
+        typeof raw.authenticatorSelection.userVerification !== "string" ||
+        !VALID_USER_VERIFICATION.has(raw.authenticatorSelection.userVerification)
+      ) {
+        return { ok: false, error: "Invalid WebAuthn authenticatorSelection userVerification." }
+      }
+      selUV = raw.authenticatorSelection.userVerification
+    }
+    authenticatorSelection = {
+      residentKey: selResidentKey,
+      requireResidentKey: Boolean(raw.authenticatorSelection.requireResidentKey),
+      userVerification: selUV,
+    }
+  }
+
   return {
     ok: true,
     value: {
@@ -236,27 +326,13 @@ function validateWebAuthnRequest(raw) {
       rpName: typeof raw.rpName === "string" ? raw.rpName.trim().slice(0, 128) : origCheck.rpId,
       challenge: encodeBase64URL(chalBuf),
       timeoutMs,
-      userVerification:
-        typeof raw.userVerification === "string" ? raw.userVerification : "preferred",
-      attestation: typeof raw.attestation === "string" ? raw.attestation : "none",
+      userVerification,
+      attestation,
       allowCredentials: allowRes.value,
       excludeCredentials: exclRes.value,
       user,
       pubKeyCredParams,
-      authenticatorSelection:
-        raw.authenticatorSelection && typeof raw.authenticatorSelection === "object"
-          ? {
-              residentKey:
-                typeof raw.authenticatorSelection.residentKey === "string"
-                  ? raw.authenticatorSelection.residentKey
-                  : undefined,
-              requireResidentKey: Boolean(raw.authenticatorSelection.requireResidentKey),
-              userVerification:
-                typeof raw.authenticatorSelection.userVerification === "string"
-                  ? raw.authenticatorSelection.userVerification
-                  : undefined,
-            }
-          : undefined,
+      authenticatorSelection,
     },
   }
 }
