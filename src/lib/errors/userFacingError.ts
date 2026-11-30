@@ -185,6 +185,13 @@ export function isOutOfCreditsErrorCode(code: string | undefined): boolean {
 }
 
 /**
+ * The org or member monthly spending limit was reached (backend DQ007).
+ */
+export function isSpendLimitErrorCode(code: string | undefined): boolean {
+  return code === "resource_spend_limit_reached"
+}
+
+/**
  * A connected-chat refusal the backend sends on purpose while a connection is
  * syncing, reconnecting or still settling a send. It clears on its own, so a
  * surface shows its own copy instead of a generic failure (DITTO-1228).
@@ -417,6 +424,22 @@ function classify(
         )
       ),
       action: "wait",
+      retryable: true,
+      reportable: false,
+    }
+  }
+  // An org's monthly spending limit (or this member's share of it) is used
+  // up. Credits may remain, so "add credits" would be wrong; an owner or admin
+  // raises the limit. Before the 402 fallback below.
+  if (isSpendLimitErrorCode(code)) {
+    return {
+      title: t(msg("Monthly spending limit reached")),
+      message: t(
+        msg(
+          "You've used your monthly spending limit for this organization. An owner or admin can raise it in Usage settings, or it resets next month."
+        )
+      ),
+      action: "update_settings",
       retryable: true,
       reportable: false,
     }

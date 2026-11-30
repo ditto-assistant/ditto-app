@@ -33,7 +33,7 @@ import {
   pixelStageKeyFor,
   stagedPixelAgentId,
 } from "@/lib/pixelStage"
-import { shouldShowChatHistory } from "@/lib/shell"
+import { destinationForSurface, shouldShowChatHistory } from "@/lib/shell"
 import AgentAvatar from "./AgentAvatar"
 import { BrandIcon } from "./Brand"
 import { useSidebarContextMenus } from "./contextMenus/useSidebarContextMenus"
@@ -80,6 +80,7 @@ export default function StudioRail(props: {
   const surfaces = useSurfaceCoordinator()
   const navigation = useShellNavigation()
   const settingsActive = () => mainSurface() === "settings"
+  const codeActive = () => destinationForSurface(mainSurface()) === "code"
   // The rail's scroller, handed to the agents so their read-ahead observer
   // has its root even when they are built before the rail is attached.
   const [scroller, setScroller] = createSignal<HTMLElement>()
@@ -110,6 +111,14 @@ export default function StudioRail(props: {
           </RailItem>
         </Show>
         <Launcher placement="right-start" onDrill={navigation.openSidebar} />
+        <RailItem
+          class="studio-rail__code"
+          label={t(msg("Code"))}
+          current={codeActive()}
+          onClick={() => surfaces.openPrimary("code")}
+        >
+          <BrandIcon name="code-mode" />
+        </RailItem>
       </div>
       <div ref={setScroller} class="studio-rail__scroll">
         <Show

@@ -12,9 +12,9 @@ import type {
 import { CONNECTOR_QUICK_REACTIONS } from "@/lib/connectorChat"
 import {
   bridge,
-  channels,
   localSelection,
   markLocalConversationRead,
+  resolveConversationAccountId,
 } from "./local-chat-state"
 import {
   extractLocalMessageId,
@@ -75,8 +75,16 @@ export function useLocalConnectorMessages(
     conversation: { ...selection.conversation },
   }
   const isDiscord = destination.service === "discord"
+  const explicitConvAccountId = destination.conversation.accountId || ""
+  const convAccountId =
+    explicitConvAccountId ||
+    resolveConversationAccountId(destination.service, destination.conversation)
   const pageSize = isDiscord ? DISCORD_PAGE_SIZE : DEFAULT_PAGE_SIZE
-  const id = localSessionID(destination.service, destination.conversation.id)
+  const id = localSessionID(
+    destination.service,
+    destination.conversation.id,
+    explicitConvAccountId || undefined
+  )
   const { user } = useAuth()
   const [messages, setMessages] = createSignal<ConnectorMessage[]>([])
   const [pending, setPending] = createSignal(true)
@@ -90,8 +98,16 @@ export function useLocalConnectorMessages(
   let disposed = false
   let inFlight: Promise<void> | null = null
 
+  const accountId = () =>
+    resolveConversationAccountId(destination.service, destination.conversation)
+
   const toConnector = (row: LocalMessage) =>
-    localConnectorMessage(destination.service, destination.conversation.id, row)
+    localConnectorMessage(
+      destination.service,
+      destination.conversation.id,
+      row,
+      explicitConvAccountId || undefined
+    )
 
   const ackLatest = (rows: readonly LocalMessage[]) => {
     const acct = accountId()
@@ -101,7 +117,8 @@ export function useLocalConnectorMessages(
     markLocalConversationRead(
       destination.service,
       destination.conversation.id,
-      latest.id
+      latest.id,
+      convAccountId || undefined
     )
     void bridge()
       .channelAck?.(
@@ -117,11 +134,20 @@ export function useLocalConnectorMessages(
     if (inFlight) return inFlight
     const request = (async () => {
       try {
-        const rows = await bridge().channelMessages(
-          destination.service,
-          destination.conversation.id,
-          pageSize
-        )
+        const acct = convAccountId || undefined
+        const rows = acct
+          ? await bridge().channelMessages(
+              destination.service,
+              destination.conversation.id,
+              pageSize,
+              undefined,
+              acct
+            )
+          : await bridge().channelMessages(
+              destination.service,
+              destination.conversation.id,
+              pageSize
+            )
         if (!disposed) {
           const latestPage = rows.map(toConnector)
           if (preserveOlder && messages().length > pageSize) {
@@ -164,12 +190,21 @@ export function useLocalConnectorMessages(
     if (!isDiscord || fetchingOlder() || !hasMore() || !oldestRawId) return
     setFetchingOlder(true)
     try {
-      const rows = await bridge().channelMessages(
-        destination.service,
-        destination.conversation.id,
-        pageSize,
-        oldestRawId
-      )
+      const acct = convAccountId || undefined
+      const rows = acct
+        ? await bridge().channelMessages(
+            destination.service,
+            destination.conversation.id,
+            pageSize,
+            oldestRawId,
+            acct
+          )
+        : await bridge().channelMessages(
+            destination.service,
+            destination.conversation.id,
+            pageSize,
+            oldestRawId
+          )
       if (!disposed) {
         if (rows.length > 0) {
           oldestRawId = rows[0].id
@@ -199,18 +234,25 @@ export function useLocalConnectorMessages(
     }
   })
 
-  const accountId = () =>
-    channels()[destination.service]?.status?.user?.id || ""
-
   let eventTimer: ReturnType<typeof setTimeout> | undefined
   // Listeners start once the owner settles so a scope disposed first leaks none.
   onSettled(() => {
     const unsubscribe = bridge().onChannelEvent((event) => {
+      const eventAccountId = event.accountId || event.data?.accountId || ""
       if (
         event.service !== destination.service ||
         event.data?.channelId !== destination.conversation.id
       )
         return
+      if (explicitConvAccountId) {
+        if (eventAccountId !== explicitConvAccountId) return
+      } else if (
+        convAccountId &&
+        eventAccountId &&
+        eventAccountId !== convAccountId
+      ) {
+        return
+      }
       if (event.event === "message.created") {
         if (event.data.id && typeof event.data.timestamp === "string") {
           const incoming = toConnector(event.data as LocalMessage)
@@ -226,9 +268,7 @@ export function useLocalConnectorMessages(
       }
       if (event.event === "message.updated") {
         if (event.data.id) {
-          const updatedId =
-            localSessionID(destination.service, destination.conversation.id) +
-            `:message:${event.data.id}`
+          const updatedId = `${id}:message:${event.data.id}`
           setMessages((current) =>
             current.map((msg) => {
               if (msg.messageId !== updatedId) return msg
@@ -263,9 +303,7 @@ export function useLocalConnectorMessages(
       }
       if (event.event === "message.deleted") {
         if (event.data.id) {
-          const deletedId =
-            localSessionID(destination.service, destination.conversation.id) +
-            `:message:${event.data.id}`
+          const deletedId = `${id}:message:${event.data.id}`
           setMessages((current) =>
             current.filter((msg) => msg.messageId !== deletedId)
           )
@@ -280,9 +318,7 @@ export function useLocalConnectorMessages(
           event.event === "message.reaction.removed") &&
         event.data.messageId
       ) {
-        const targetId =
-          localSessionID(destination.service, destination.conversation.id) +
-          `:message:${event.data.messageId}`
+        const targetId = `${id}:message:${event.data.messageId}`
         const added = event.event === "message.reaction.added"
         const emoji = event.data.emoji ?? ""
         const customEmojiId = event.data.customEmojiId ?? ""
@@ -324,9 +360,7 @@ export function useLocalConnectorMessages(
         return
       }
       if (event.event === "message.reactions.cleared" && event.data.messageId) {
-        const targetId =
-          localSessionID(destination.service, destination.conversation.id) +
-          `:message:${event.data.messageId}`
+        const targetId = `${id}:message:${event.data.messageId}`
         const emoji = event.data.emoji ?? ""
         const customEmojiId = event.data.customEmojiId ?? ""
         setMessages((current) =>
@@ -347,8 +381,13 @@ export function useLocalConnectorMessages(
     })
     void refresh(false)
     if (isDiscord && bridge().channelEmojis) {
+      const acct = convAccountId || undefined
       void bridge()
-        .channelEmojis?.(destination.service, destination.conversation.guildId)
+        .channelEmojis?.(
+          destination.service,
+          destination.conversation.guildId,
+          acct
+        )
         .then((list) => {
           if (!disposed && Array.isArray(list)) setGuildEmojis(list)
         })
@@ -385,7 +424,8 @@ export function useLocalConnectorMessages(
       const rawId = extractLocalMessageId(
         destination.service,
         destination.conversation.id,
-        messageID
+        messageID,
+        explicitConvAccountId || undefined
       )
       const target = messages().find((m) => m.messageId === messageID)
       let resolvedEmoji = emoji
@@ -435,7 +475,8 @@ export function useLocalConnectorMessages(
       const rawId = extractLocalMessageId(
         destination.service,
         destination.conversation.id,
-        messageID
+        messageID,
+        explicitConvAccountId || undefined
       )
       setMutating(true)
       try {
@@ -469,7 +510,8 @@ export function useLocalConnectorMessages(
       const rawId = extractLocalMessageId(
         destination.service,
         destination.conversation.id,
-        messageID
+        messageID,
+        explicitConvAccountId || undefined
       )
       const previous = messages()
       setMessages((current) =>

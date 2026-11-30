@@ -90,6 +90,7 @@ import {
   FLAG_CHAT_PLACEMENT,
   FLAG_CODE_TASK_FOLLOWUPS,
   FLAG_DOCX_ARTIFACTS,
+  FLAG_FOLD_THREADS,
   FLAG_GEN_UI,
 } from "@/api/features"
 import {
@@ -198,6 +199,7 @@ import { useDraftEmote } from "@/hooks/useDraftEmote"
 import { useFusionModels } from "@/hooks/useFusionModels"
 import { useFeature } from "@/hooks/useFeatures"
 import { PixelCompanion } from "@/components/chat/PixelCompanion"
+import { PixelLiveControls } from "@/components/chat/PixelLiveControls"
 import { storedPaperLook } from "@/components/shell/PaperAvatar"
 import {
   PIXEL_PALETTES,
@@ -464,6 +466,20 @@ import {
 import type { Model, Vendor } from "@/types/llm"
 import type { ReasoningEffort } from "@/api/userPreferences"
 
+/**
+ * True when a send targets the Main thread: the bare "main" alias or the
+ * Space-scoped `main:<kgID>` id the sidebar's materialized Main row carries.
+ * The chat-only (student) gate must catch both spellings.
+ */
+export function isMainThreadTarget(
+  threadId: string | null | undefined,
+  kgID: string | null | undefined
+): boolean {
+  if (!threadId) return false
+  if (threadId === MAIN_SESSION_ID) return true
+  return !!kgID && threadId === `main:${kgID}`
+}
+
 declare global {
   interface Window {
     __dittoDesktopInitialComposerAutofocusDone?: boolean
@@ -708,6 +724,46 @@ function buildUploadFailureToast(failures: UploadFailure[]): string {
 
 /** Max time to wait for the server to ack an enqueue before treating it failed. */
 const ENQUEUE_ACK_TIMEOUT_MS = 10_000
+// Room above the composer card the phone model picker needs for its title
+// and search: about 128px of sheet plus the 72px it keeps clear of the top bar.
+const MIN_MOBILE_PICKER_ROOM_PX = 200
+
+// Drops the click a touch tap sends after its pointerup, when the pointerup
+// already acted and moved something new under the finger. Only a click at
+// that tap's point counts, so a tap that sends no click cannot cost the next,
+// unrelated one.
+function swallowTapClick(
+  tap: { clientX: number; clientY: number },
+  windowMs = 400
+): void {
+  const stop = (event: MouseEvent) => {
+    if (
+      Math.abs(event.clientX - tap.clientX) > 10 ||
+      Math.abs(event.clientY - tap.clientY) > 10
+    )
+      return
+    event.preventDefault()
+    event.stopPropagation()
+    remove()
+  }
+  const remove = () =>
+    document.removeEventListener("click", stop, { capture: true })
+  document.addEventListener("click", stop, { capture: true })
+  setTimeout(remove, windowMs)
+}
+
+// The resolved env(safe-area-inset-top), which CSS custom properties cannot
+// resolve for script.
+function readSafeAreaTopPx(): number {
+  const probe = document.createElement("div")
+  probe.setAttribute("data-safe-area-probe", "")
+  probe.style.cssText =
+    "position:fixed;visibility:hidden;pointer-events:none;padding-top:env(safe-area-inset-top, 0px)"
+  document.body.append(probe)
+  const inset = Number.parseFloat(getComputedStyle(probe).paddingTop) || 0
+  probe.remove()
+  return inset
+}
 
 const MEMORY_RECALL_STORAGE_KEY = "ditto-memory-recall"
 const MEMORY_RECALL_ON_MESSAGE = msg("Automatic memory recall is on")
@@ -841,6 +897,7 @@ export default function SendMessage(props: SendMessageProps) {
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
   const genUIEnabled = useFeature(FLAG_GEN_UI)
   const chatPlacementEnabled = useFeature(FLAG_CHAT_PLACEMENT)
+  const foldThreadsEnabled = useFeature(FLAG_FOLD_THREADS)
   useTaskCards()
   const queryClient = useQueryClient()
   const activeGraph = useActiveGraphState()
@@ -1045,13 +1102,25 @@ export default function SendMessage(props: SendMessageProps) {
     })
   }
   const closeModelSwitch = () => {
-    const target = modelSwitchReturnFocusTo()
+    // The chip that opens the phone picker is disabled once the composer
+    // collapses, so focus would fall to the body. Hand it back to the draft
+    // instead. Any other opener (the switch-model hotkey) keeps its target.
+    const opener = modelSwitchReturnFocusTo()
+    const target =
+      isMobileModelPickerOpen() &&
+      opener === modelContextTriggerRef &&
+      textAreaRef?.isConnected
+        ? textAreaRef
+        : opener
     updateModelDrawerLayout(() => {
-      if (target === modelContextTriggerRef) setIsContextFocused(true)
+      if (target === modelContextTriggerRef || target === textAreaRef)
+        setIsContextFocused(true)
       if (isMobileModelPickerOpen()) target?.focus({ preventScroll: true })
       setIsModelSwitchOpen(false)
     })
     requestAnimationFrame(() => {
+      // Reopened before this frame: the new opener owns focus now.
+      if (isModelSwitchOpen()) return
       if (target?.isConnected) target.focus({ preventScroll: true })
       setModelSwitchReturnFocusTo(null)
     })
@@ -1082,6 +1151,13 @@ export default function SendMessage(props: SendMessageProps) {
   const toggleModelDrawer = (): void => {
     if (isMobileModelPickerOpen()) {
       closeModelSwitch()
+      return
+    }
+    // On a phone or tablet the model is one tap away: the chip opens the
+    // picker itself, which carries Auto and the in-use model's reasoning
+    // effort. The reasoning drawer stays a desktop shortcut.
+    if (!isDesktopViewport()) {
+      openComposerModelSwitch()
       return
     }
     updateModelDrawerLayout(() => {
@@ -2008,25 +2084,47 @@ export default function SendMessage(props: SendMessageProps) {
     isModelSwitchOpen() && !isDesktopViewport()
   const [isMobileModelPickerMounted, setIsMobileModelPickerMounted] =
     createSignal(false)
-  const [composerDrawerViewportHeight, setComposerDrawerViewportHeight] =
-    createSignal<number | undefined>()
+  // Room between the top of the visible viewport and the composer card, read
+  // while the picker is open. The picker grows up from the card, so a
+  // multi-line draft or an attachment row must shorten it, not push it under
+  // the top bar.
+  const [composerPickerSpace, setComposerPickerSpace] = createSignal<
+    number | undefined
+  >()
+  // Too little room for the picker's title and search, after the top
+  // safe-area inset the CSS also keeps clear.
+  const [isComposerPickerCramped, setIsComposerPickerCramped] =
+    createSignal(false)
   let mobileModelPickerRef: HTMLDivElement | undefined
   createEffect(
     () => isMobileModelPickerOpen(),
     () => {
       if (!isMobileModelPickerOpen()) return
-      // Every expanded bottom drawer uses the visible viewport. Read afresh on
-      // open so a keyboard transition or previous picker cannot leave stale room.
-      const updateViewport = () =>
-        updateModelDrawerLayout(() =>
-          setComposerDrawerViewportHeight(
-            window.visualViewport?.height ?? window.innerHeight
-          )
-        )
+      // Measured against the visible viewport, so an open keyboard counts.
+      // Read afresh on open so a keyboard transition or previous picker
+      // cannot leave stale room.
+      const updateViewport = () => {
+        const body = composerBodyRef
+        if (!body) return
+        const space =
+          body.getBoundingClientRect().top -
+          (window.visualViewport?.offsetTop ?? 0)
+        const cramped = space - readSafeAreaTopPx() < MIN_MOBILE_PICKER_ROOM_PX
+        updateModelDrawerLayout(() => {
+          setComposerPickerSpace(Math.max(0, Math.round(space)))
+          setIsComposerPickerCramped(cramped)
+        })
+      }
       updateViewport()
+      const resizeObserver =
+        typeof ResizeObserver === "undefined"
+          ? undefined
+          : new ResizeObserver(updateViewport)
+      if (composerBodyRef) resizeObserver?.observe(composerBodyRef)
       window.visualViewport?.addEventListener("resize", updateViewport)
       window.addEventListener("resize", updateViewport)
       return () => {
+        resizeObserver?.disconnect()
         window.visualViewport?.removeEventListener("resize", updateViewport)
         window.removeEventListener("resize", updateViewport)
       }
@@ -2132,6 +2230,7 @@ export default function SendMessage(props: SendMessageProps) {
       activeKgID(),
       activeThreadId(),
       chatPlacementEnabled(),
+      foldThreadsEnabled(),
       aiDataConsentAccepted(),
       temporaryComposerActive(),
       codeComposerActive(),
@@ -2145,6 +2244,7 @@ export default function SendMessage(props: SendMessageProps) {
         pending.continueMain ||
         activeThreadId() ||
         !chatPlacementEnabled() ||
+        foldThreadsEnabled() ||
         !aiDataConsentAccepted() ||
         temporaryComposerActive() ||
         codeComposerActive()
@@ -3713,24 +3813,21 @@ export default function SendMessage(props: SendMessageProps) {
   let compactAttachAction: (() => void) | undefined
   const compactMobileComposer = () =>
     !isDesktopViewport() && !codeChromeActive()
-  // A minimized call's dock already mutes, reopens and ends it, so while the
-  // orb is on screen we avoid duplicating Live and dictation controls inside
-  // the composer (DITTO-3042). Send takes the slot so texting during a call
-  // stays possible.
+  // When the call has its own controls, Send takes the place of the
+  // composer’s Live and dictation buttons so texting stays available.
   const liveDockView = useLiveDockView()
   const liveDockOwnsVoice = () =>
-    !codeChromeActive() && liveDockView() === "orb"
+    !codeChromeActive() && liveDockView() !== "none"
   const showDictationButton = () =>
     !codeChromeActive() && hasAudioInput() && !liveDockOwnsVoice()
   // Multipurpose primary action button: when the draft is empty and idle, it
-  // renders LiveModeButton ("Start live mode" when idle, or "Show live mode" to
-  // return to an active call/meeting when no minimized orb owns voice per
-  // DITTO-3042); when busy and empty it renders Stop; the moment text or an
-  // attachment is added (or an edit or blocked state is active), it becomes
-  // Send.
+  // renders LiveModeButton when the call controls are absent. When busy and
+  // empty it renders Stop. Text, attachments, edits, and blocked states
+  // switch the button to Send.
   const showComposerLiveAction = () =>
     !codeChromeActive() &&
     !liveDockOwnsVoice() &&
+    !(liveMode.isActive() && liveMode.mode() === "meeting") &&
     hasAudioInput() &&
     composerDraftState() === "empty" &&
     composerTurnState() === "idle" &&
@@ -5468,7 +5565,7 @@ export default function SendMessage(props: SendMessageProps) {
     if (
       !graph.canWrite &&
       ((draftForMainCheck?.main ??
-        effectiveTargetThreadID === MAIN_SESSION_ID) ||
+        isMainThreadTarget(effectiveTargetThreadID, graph.kgID)) ||
         draftForMainCheck?.continueMain)
     ) {
       toast.error(
@@ -5676,6 +5773,7 @@ export default function SendMessage(props: SendMessageProps) {
         !pendingAgent.continueMain &&
         !targetThreadId &&
         chatPlacementEnabled() &&
+        !foldThreadsEnabled() &&
         messageText.trim().length > 0
       ) {
         const placement = await homePlacementPrefetch.take({
@@ -8986,11 +9084,19 @@ export default function SendMessage(props: SendMessageProps) {
           data-composer-mode={composerVisualMode()}
           data-v2-composer-layout={composerLayout()}
           data-v2-composer-flow={composerFlowLayout()}
+          // A tall draft on a short screen leaves too little room above the
+          // card for the picker's title and search, so it covers the card.
+          data-picker-cramped={
+            isMobileModelPickerOpen() && isComposerPickerCramped()
+              ? "true"
+              : undefined
+          }
           data-voice-recording={isVoiceRecording() ? "true" : undefined}
           style={{
-            "--app-picker-viewport-height": composerDrawerViewportHeight()
-              ? `${composerDrawerViewportHeight()}px`
-              : undefined,
+            "--app-picker-space":
+              composerPickerSpace() !== undefined
+                ? `${composerPickerSpace()}px`
+                : undefined,
             "--composer-agent-bg": codeChromeActive()
               ? "var(--app-ink)"
               : composerActionPalette().bg,
@@ -9021,7 +9127,13 @@ export default function SendMessage(props: SendMessageProps) {
               draftText={composerText()}
               isStreaming={pixelEmoteStreaming()}
               hasMessages={pixelCompanionHasMessages()}
+              liveState={liveDockView() === "pixel" ? liveMode.state() : null}
             />
+            {/* A minimized call's controls grow out of Pixel's side rather
+              than floating as an orb over it (useLiveDockView). */}
+            <Show when={liveDockView() === "pixel"}>
+              <PixelLiveControls tint={activePixelStage().tint} />
+            </Show>
           </Show>
           <Show when={stopRequestHere()}>
             <p
@@ -9822,6 +9934,11 @@ export default function SendMessage(props: SendMessageProps) {
                               !isDesktopViewport() &&
                               completeComposerContextTap(event)
                             ) {
+                              // The tap's click follows this pointerup. When
+                              // the picker opens over the card (a cramped
+                              // screen) that click would land inside it.
+                              if (!isMobileModelPickerOpen())
+                                swallowTapClick(event)
                               toggleModelDrawer()
                             }
                           }}

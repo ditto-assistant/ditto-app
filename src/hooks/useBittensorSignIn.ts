@@ -1,7 +1,13 @@
-import { type Accessor, createSignal } from "solid-js"
+import { type Accessor, createEffect, createSignal, onCleanup } from "solid-js"
 import { type BittensorStatus, fetchBittensorStatus } from "@/api/bittensorAuth"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { bittensorSignInSurface } from "@/lib/bittensorSignIn"
+import {
+  type InjectedWalletInfo,
+  listInjectedWallets,
+  watchInjectedWallets,
+} from "@/lib/bittensorWallet"
+import { isDesktopApp } from "@/lib/platform"
 
 const STATUS_TTL_MS = 60_000
 const OFF: BittensorStatus = { enabled: false, instantStart: false }
@@ -33,12 +39,30 @@ export function bittensorStatus(): Promise<BittensorStatus> {
 }
 
 /**
- * Whether signed-out screens offer Sign in with Bittensor: this surface is
- * the web, the PWA or the desktop app (never native iOS/Android, which never
- * even asks), and the backend's `GET /api/v5/auth/bittensor/status` answers
- * enabled. That endpoint is a 404 while the `sign_in_with_bittensor` flag is
- * off, which reads as false, as does any failure. Keyed by API host so a
- * preview's `?apiBase=` override asks its own backend.
+ * Passively tracks installed Substrate wallet extensions in browser mode
+ * (`window.injectedWeb3`, e.g. Taostats, Talisman, SubWallet, Polkadot.js).
+ * Never calls `enable()`, and stays empty on native mobile and desktop.
+ */
+export function useInjectedBittensorWallets(): Accessor<InjectedWalletInfo[]> {
+  const browser = bittensorSignInSurface() && !isDesktopApp()
+  const [wallets, setWallets] = createSignal<InjectedWalletInfo[]>(
+    browser ? listInjectedWallets() : []
+  )
+  if (browser) {
+    const stop = watchInjectedWallets(setWallets, { emitInitial: false })
+    onCleanup(stop)
+  }
+  return wallets
+}
+
+/**
+ * Whether signed-out screens offer Sign in with TAO:
+ * - Native iOS/Android: never (never probes the backend).
+ * - Browser / PWA: only when a Substrate wallet extension is detected in
+ *   `window.injectedWeb3` AND `GET /api/v5/auth/bittensor/status` answers
+ *   enabled. Users without a wallet extension neither see the button nor
+ *   trigger a status request.
+ * - Desktop: unchanged (gated by backend status).
  *
  * A plain cached probe rather than a query: the sign-in card renders outside
  * any data the query cache should persist, and a stale persisted "on" would
@@ -46,10 +70,30 @@ export function bittensorStatus(): Promise<BittensorStatus> {
  */
 export function useBittensorSignInAvailable(): Accessor<boolean> {
   const surface = bittensorSignInSurface()
+  const desktop = isDesktopApp()
+  const wallets = useInjectedBittensorWallets()
   const [enabled, setEnabled] = createSignal(false)
-  if (surface)
+  let probed = false
+
+  const probe = () => {
+    if (probed) return
+    probed = true
     void bittensorStatus().then((status) => setEnabled(status.enabled))
-  return () => surface && enabled()
+  }
+
+  if (surface && desktop) {
+    probe()
+  } else if (surface) {
+    // Solid 2 createEffect(compute, effect): compute tracks wallets, effect runs probe.
+    createEffect(
+      () => wallets().length > 0,
+      (hasWallet) => {
+        if (hasWallet) probe()
+      }
+    )
+  }
+
+  return () => surface && enabled() && (desktop || wallets().length > 0)
 }
 
 /** Tests: forget the cached answer. */

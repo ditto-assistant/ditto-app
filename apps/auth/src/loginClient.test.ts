@@ -11,6 +11,7 @@ const sdk = vi.hoisted(() => ({
   },
   initializeAuth: vi.fn(),
   popup: vi.fn(),
+  customToken: vi.fn(),
   password: vi.fn(),
   signup: vi.fn(),
   verify: vi.fn(async () => {}),
@@ -56,6 +57,7 @@ vi.mock("firebase/auth", () => {
     },
     OAuthProvider: Provider,
     signInWithPopup: sdk.popup,
+    signInWithCustomToken: sdk.customToken,
     signInWithEmailAndPassword: sdk.password,
     createUserWithEmailAndPassword: sdk.signup,
     sendEmailVerification: sdk.verify,
@@ -99,6 +101,7 @@ describe("auth sign-in client", () => {
     })
     sdk.password.mockResolvedValue({ user: sdk.user })
     sdk.signup.mockResolvedValue({ user: sdk.user })
+    sdk.customToken.mockResolvedValue({ user: sdk.user })
     fetchMock.mockResolvedValue(
       new Response(
         JSON.stringify({ returnTo: "/oauth/consent?state=qa-state" }),
@@ -202,5 +205,89 @@ describe("auth sign-in client", () => {
       referenceId: "qa-reference",
     })
     expect(assign).not.toHaveBeenCalled()
+  })
+
+  it("signs in with a Bittensor wallet through challenge, signRaw, verify, customToken and /auth/session", async () => {
+    const ALICE = "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY"
+    const SIG = `0x${"ab".repeat(64)}`
+    const signRaw = vi.fn(async () => ({ id: 1, signature: SIG }))
+    const enable = vi.fn(async () => ({
+      accounts: { get: vi.fn(async () => [{ address: ALICE }]) },
+      signer: { signRaw },
+    }))
+    vi.stubGlobal("window", {
+      location: { origin: "https://auth.heyditto.ai", assign },
+      injectedWeb3: { taostats: { enable, version: "1.0.0" } },
+    })
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            challengeId: "ch-1",
+            message: "Sign in to Ditto as 5Grw",
+            expiresAt: "2026-11-29T16:00:00Z",
+          }),
+          { headers: { "Content-Type": "application/json" } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            userID: "wallet-uid",
+            customToken: "tao-custom-token",
+            newAccount: true,
+          }),
+          { headers: { "Content-Type": "application/json" } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ returnTo: "/oauth/consent?state=qa-state" }),
+          { headers: { "Content-Type": "application/json" } }
+        )
+      )
+
+    const client = await import("./loginClient")
+    await client.bittensorWalletSignIn(
+      "https://api.heyditto.ai",
+      {
+        address: ALICE,
+        name: "Taostats Coldkey",
+        source: "taostats",
+        cryptoType: "sr25519",
+      },
+      fields()
+    )
+
+    expect(signRaw).toHaveBeenCalledOnce()
+    expect(sdk.customToken).toHaveBeenCalledWith(
+      expect.anything(),
+      "tao-custom-token"
+    )
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      "https://api.heyditto.ai/api/v5/auth/bittensor/challenge",
+      expect.objectContaining({ method: "POST" })
+    )
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      "https://api.heyditto.ai/api/v5/auth/bittensor/verify",
+      expect.objectContaining({ method: "POST" })
+    )
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      3,
+      "/auth/session",
+      expect.objectContaining({ method: "POST", credentials: "same-origin" })
+    )
+    expect(assign).toHaveBeenCalledWith("/oauth/consent?state=qa-state")
+  })
+
+  it("maps Bittensor hotkey refusals to fixed user-facing copy", async () => {
+    const client = await import("./loginClient")
+    const message = client.formatBittensorAuthError({
+      code: "bittensor_hotkey_not_allowed",
+    })
+    expect(message).toContain("Use your coldkey")
+    expect(message?.toLowerCase()).not.toContain("hotkey")
   })
 })

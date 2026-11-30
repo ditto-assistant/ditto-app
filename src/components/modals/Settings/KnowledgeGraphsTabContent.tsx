@@ -402,12 +402,23 @@ const SpaceThreadPrivacyCard: Component<{ appId: Accessor<string> }> = (
   const update = useUpdateSpacePrivacySettings(props.appId)
   const settings = () => queryData(settingsQuery)
 
-  const togglePrivateThreads = (checked: boolean) => {
-    void update.mutate({ privateMemberThreads: checked }).catch(() => {})
+  // The checkbox is uncontrolled between renders: a failed save leaves the
+  // cached value unchanged, so Solid never rewrites `checked` and the browser
+  // would keep showing the rejected click. Put the box back on failure.
+  const togglePrivateThreads = (input: HTMLInputElement) => {
+    const checked = input.checked
+    void update.mutate({ privateMemberThreads: checked }).catch(() => {
+      input.checked = !checked
+    })
   }
-  const toggleAdminView = (checked: boolean) => {
-    void update.mutate({ adminCanViewPrivateThreads: checked }).catch(() => {})
+  const toggleAdminView = (input: HTMLInputElement) => {
+    const checked = input.checked
+    void update.mutate({ adminCanViewPrivateThreads: checked }).catch(() => {
+      input.checked = !checked
+    })
   }
+  const togglesDisabled = () =>
+    settingsQuery.isPending || settingsQuery.isError || update.isPending
 
   return (
     <SettingsGroup
@@ -435,8 +446,8 @@ const SpaceThreadPrivacyCard: Component<{ appId: Accessor<string> }> = (
             aria-label={t(msg("Private member threads"))}
             data-testid="space-private-member-threads-toggle"
             checked={settings()?.privateMemberThreads ?? false}
-            disabled={settingsQuery.isPending || update.isPending}
-            onChange={(e) => togglePrivateThreads(e.currentTarget.checked)}
+            disabled={togglesDisabled()}
+            onChange={(e) => togglePrivateThreads(e.currentTarget)}
           />
         }
       />
@@ -455,8 +466,8 @@ const SpaceThreadPrivacyCard: Component<{ appId: Accessor<string> }> = (
             aria-label={t(msg("Allow admins to view private threads"))}
             data-testid="space-admin-view-private-threads-toggle"
             checked={settings()?.adminCanViewPrivateThreads ?? false}
-            disabled={settingsQuery.isPending || update.isPending}
-            onChange={(e) => toggleAdminView(e.currentTarget.checked)}
+            disabled={togglesDisabled()}
+            onChange={(e) => toggleAdminView(e.currentTarget)}
           />
         }
       />

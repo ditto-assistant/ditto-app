@@ -62,6 +62,8 @@ vi.mock("@/hooks/useActiveGraph", () => ({
     canWrite: true,
     kgID: "app_team",
   }),
+  activeGraphCanChat: (graph: { canWrite: boolean; canChat?: boolean }) =>
+    graph.canChat ?? graph.canWrite,
 }))
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({

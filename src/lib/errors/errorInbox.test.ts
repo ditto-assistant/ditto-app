@@ -1,3 +1,4 @@
+import { flush as flushSolid } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { toast } from "@/lib/toast"
 import {
@@ -100,6 +101,7 @@ beforeEach(() => {
 afterEach(() => {
   resetErrorInboxForTest()
   resetNotificationsForTest()
+  flushSolid()
   vi.clearAllMocks()
   vi.restoreAllMocks()
 })
@@ -134,6 +136,7 @@ describe("errorReportFor", () => {
 describe("fileErrorNotification", () => {
   it("puts the error in the drawer at once, unread, with its facts", () => {
     fileErrorNotification(serverError(), { where: "Workflows › approvals" })
+    flushSolid()
 
     const [entry] = notificationList()
     expect(entry).toMatchObject({
@@ -266,6 +269,7 @@ describe("notifyError", () => {
       (key) => key,
       { operation: "Couldn't rename the chat", where: "Chats › rename" }
     )
+    flushSolid()
 
     expect(notificationList()).toHaveLength(1)
     expect(notificationPeek()?.title).toBe("Couldn't rename the chat")

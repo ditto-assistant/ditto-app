@@ -8,6 +8,7 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Automation } from "@/api/automations"
 
@@ -20,9 +21,6 @@ const state = vi.hoisted(() => ({
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),
-}))
-vi.mock("@tanstack/solid-query", () => ({
-  useQueryClient: () => ({ invalidateQueries: vi.fn() }),
 }))
 vi.mock("@/api/recipes", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/recipes")>()),
@@ -141,12 +139,17 @@ afterEach(cleanup)
 
 const open = (automation?: Automation) => {
   const closed = vi.fn()
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
   render(() => (
-    <WorkflowEditDialog
-      recipeId="r1"
-      automation={automation}
-      onClose={closed}
-    />
+    <QueryClientProvider client={client}>
+      <WorkflowEditDialog
+        recipeId="r1"
+        automation={automation}
+        onClose={closed}
+      />
+    </QueryClientProvider>
   ))
   return closed
 }

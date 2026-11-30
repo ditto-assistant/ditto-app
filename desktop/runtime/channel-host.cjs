@@ -6,6 +6,10 @@ const { SendClaims } = require("./send-claims.cjs")
 const { LocalChannels } = require("./src/channels.cjs")
 const { DesktopChatSync } = require("./src/chat-sync.cjs")
 const { createKnowledgePacket } = require("./src/packets.cjs")
+const {
+  ChatAccountMultiplexer,
+  validateAccountId,
+} = require("./src/account-mux.cjs")
 
 const MAX_ATTACHMENTS = 10
 const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024
@@ -37,6 +41,27 @@ const requiredMessageId = (value) => {
     throw new Error("Choose a message.")
   return value
 }
+const optionalSyncFailureDetail = (value) => {
+  if (value === undefined || value === null) return undefined
+  if (typeof value === "string") {
+    const reason = value.trim().slice(0, 280)
+    return reason ? { reason } : undefined
+  }
+  if (typeof value !== "object" || Array.isArray(value))
+    throw new Error("Invalid sync failure detail.")
+  const detail = {}
+  if (typeof value.reason === "string" && value.reason.trim())
+    detail.reason = value.reason.trim().slice(0, 280)
+  if (typeof value.code === "string" && /^[a-z0-9_.-]{1,64}$/i.test(value.code))
+    detail.code = value.code
+  if (
+    Number.isSafeInteger(value.status) &&
+    value.status >= 100 &&
+    value.status <= 599
+  )
+    detail.status = value.status
+  return Object.keys(detail).length > 0 ? detail : undefined
+}
 const safeAttachmentFilename = (name, index) => {
   const base = path
     .basename(String(name || "attachment"))
@@ -52,8 +77,33 @@ const toUploadBuffer = (bytes) => {
   throw new Error("Attachment data is invalid.")
 }
 
+function writeTailAccountArg(method, args) {
+  switch (method) {
+    case "send":
+      return args[3]
+    case "edit":
+      return args[3]
+    case "delete":
+      return args[2]
+    case "react":
+      return args[4]
+    case "pin":
+      return args[3]
+    case "ack":
+      return args[2]
+    case "open-dm":
+      return args[1]
+    case "create-thread":
+      return args[3]
+    case "logout":
+      return args[0]
+    default:
+      return ""
+  }
+}
+
 // Only named channel operations cross IPC. Provider credentials remain in the
-// original native credential store; no token or arbitrary process/file API is exposed.
+// encrypted native credential store; no token or arbitrary process/file API is exposed.
 class ChannelRuntime {
   constructor({
     home,
@@ -61,6 +111,7 @@ class ChannelRuntime {
     emit = () => {},
     Channels = LocalChannels,
     Sync = DesktopChatSync,
+    multiAccountEnabled = false,
   }) {
     fs.mkdirSync(home, { recursive: true, mode: 0o700 })
     this.home = fs.realpathSync(home)
@@ -78,12 +129,18 @@ class ChannelRuntime {
       if (!alive)
         fs.rmSync(path.join(this.home, entry), { recursive: true, force: true })
     }
+    this.mux = new ChatAccountMultiplexer()
+    this.multiAccountEnabled = Boolean(multiAccountEnabled)
     this.channels = new Channels(binaryDir, this.home, emit)
     this.sync = new Sync(this.home, this.channels)
     this.sends = new SendClaims(path.join(this.home, "send-claims.sqlite"))
     this.tails = new Map()
     this.operations = new Set()
     this.closing = false
+  }
+  setMultiAccountEnabled(enabled) {
+    this.multiAccountEnabled = Boolean(enabled)
+    return { multiAccountEnabled: this.multiAccountEnabled }
   }
   track(promise) {
     this.operations.add(promise)
@@ -108,12 +165,33 @@ class ChannelRuntime {
         "cancel-login",
       ].includes(method)
     ) {
-      operation = (this.tails.get(service) || Promise.resolve())
-        .catch(() => {})
-        .then(() => this.perform(method, service, ...args))
-      this.tails.set(service, operation)
+      let tailKey = service
+      const rawAcctArg = writeTailAccountArg(method, args)
+      if (
+        rawAcctArg !== undefined &&
+        rawAcctArg !== null &&
+        rawAcctArg !== ""
+      ) {
+        let safeAcctArg
+        try {
+          safeAcctArg = validateAccountId(rawAcctArg)
+        } catch (error) {
+          return this.track(Promise.reject(error))
+        }
+        if (safeAcctArg) tailKey = this.mux.writeTailKey(service, safeAcctArg)
+      }
+      const waits =
+        tailKey === service
+          ? [...this.tails.entries()]
+              .filter(([k]) => k === service || k.startsWith(`${service}:`))
+              .map(([, p]) => p)
+          : [this.tails.get(tailKey), this.tails.get(service)].filter(Boolean)
+      operation = Promise.allSettled(waits).then(() =>
+        this.perform(method, service, ...args)
+      )
+      this.tails.set(tailKey, operation)
       const done = () => {
-        if (this.tails.get(service) === operation) this.tails.delete(service)
+        if (this.tails.get(tailKey) === operation) this.tails.delete(tailKey)
       }
       operation.then(done, done)
     } else operation = this.perform(method, service, ...args)
@@ -123,9 +201,27 @@ class ChannelRuntime {
     if (typeof accountId !== "string" || !accountId || accountId.length > 256)
       throw new Error("Refresh this local account before acting.")
     const status = await this.status(service)
-    if (!status.connected || status.user?.id !== accountId)
-      throw new Error("This local account changed. Refresh before continuing.")
-    return status
+    const matched = this.mux.resolve(service, accountId, status, {
+      requireExplicit: true,
+    })
+    return { status, account: matched }
+  }
+  async resolveReadAccount(service, requestedAccountId) {
+    const status = await this.status(service)
+    const connected = this.mux.listConnected(service, status)
+    const safeRequested = validateAccountId(requestedAccountId)
+    if (connected.length === 0) {
+      if (safeRequested) {
+        // Fail closed when caller requested a specific accountId while none are connected.
+        this.mux.resolve(service, safeRequested, status)
+      }
+      return ""
+    }
+    if (connected.length > 1 || safeRequested) {
+      const target = this.mux.resolve(service, safeRequested, status)
+      return target.accountId
+    }
+    return connected[0].accountId
   }
   stageAttachments(attachments) {
     if (!Array.isArray(attachments) || attachments.length === 0)
@@ -168,25 +264,75 @@ class ChannelRuntime {
   }
   async perform(method, service, ...args) {
     if (this.closing) throw new Error("Local chats are closing.")
+    if (method === "set-multi-account") {
+      return this.setMultiAccountEnabled(Boolean(service))
+    }
     if (!services.has(service)) throw new Error("Choose a local chat service.")
     switch (method) {
       case "status":
         return this.status(service)
-      case "conversations":
-        return this.channels.conversations(service)
-      case "login":
-        return this.channels.startLogin(service)
+      case "accounts": {
+        const status = await this.status(service)
+        return this.mux.listConnected(service, status)
+      }
+      case "conversations": {
+        const accountId = await this.resolveReadAccount(service, args[0])
+        return this.channels.conversations(
+          service,
+          service === "discord" ? accountId : undefined
+        )
+      }
+      case "login": {
+        const options = args[0] && typeof args[0] === "object" ? args[0] : {}
+        const addAccount = Boolean(options.addAccount)
+        if (addAccount) {
+          if (!this.multiAccountEnabled) {
+            throw new Error(
+              "Multi-account chat login is not enabled for this account."
+            )
+          }
+          if (!this.mux.supportsMultiAccount(service)) {
+            throw new Error(
+              `Multi-account login is not yet supported for ${service}.`
+            )
+          }
+        }
+        return this.channels.startLogin(
+          service,
+          addAccount ? { addAccount: true } : undefined
+        )
+      }
       case "cancel-login":
         return this.channels.cancelLogin(service)
-      case "logout":
-        return this.channels.logout(service)
+      case "logout": {
+        const requested = validateAccountId(args[0])
+        if (service === "discord") {
+          const status = await this.status(service)
+          const connected = this.mux.listConnected(service, status)
+          if (requested) {
+            this.mux.resolve(service, requested, status, {
+              requireExplicit: true,
+            })
+          } else if (connected.length > 1) {
+            this.mux.resolve(service, "", status)
+          }
+        }
+        return this.channels.logout(service, requested || undefined)
+      }
       case "messages": {
         const id = conversation(args[0])
         const limit = args[1] ?? 80
         const beforeId = optionalId(args[2])
         if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200)
           throw new Error("Choose a supported history page size.")
-        return this.channels.messages(service, id, limit, beforeId)
+        const accountId = await this.resolveReadAccount(service, args[3])
+        return this.channels.messages(
+          service,
+          id,
+          limit,
+          beforeId,
+          service === "discord" ? accountId : undefined
+        )
       }
       case "send": {
         const id = conversation(args[0])
@@ -229,8 +375,7 @@ class ChannelRuntime {
         )
           throw new Error("This iMessage chat needs a verified recipient.")
         const status = await this.status(service)
-        if (!status.connected || status.user?.id !== accountId)
-          throw new Error("This local account changed. Refresh before sending.")
+        this.mux.resolve(service, accountId, status, { requireExplicit: true })
         const staged = this.stageAttachments(rawAttachments)
         try {
           return await this.sends.run(
@@ -252,6 +397,7 @@ class ChannelRuntime {
                 actionId,
                 service === "discord"
                   ? {
+                      accountId,
                       guildId,
                       replyToId,
                       attachmentPaths: staged.paths,
@@ -266,6 +412,7 @@ class ChannelRuntime {
                       .request("message.receipt", {
                         channelId: id,
                         idempotencyKey: actionId,
+                        ...(service === "discord" ? { accountId } : {}),
                       })
                   )?.receipt
                 : null
@@ -295,7 +442,8 @@ class ChannelRuntime {
           id,
           messageId,
           content,
-          guildId
+          guildId,
+          accountId
         )
       }
       case "delete": {
@@ -306,7 +454,13 @@ class ChannelRuntime {
         const accountId = args[2]
         const guildId = optionalId(args[3])
         await this.verifyAccount(service, accountId)
-        return this.channels.deleteMessage(service, id, messageId, guildId)
+        return this.channels.deleteMessage(
+          service,
+          id,
+          messageId,
+          guildId,
+          accountId
+        )
       }
       case "react": {
         if (service !== "discord")
@@ -326,15 +480,18 @@ class ChannelRuntime {
           messageId,
           emoji.trim(),
           remove,
-          guildId
+          guildId,
+          accountId
         )
       }
-      case "pins":
+      case "pins": {
         if (service !== "discord")
           throw new Error(
             "Pinned messages are supported only for local Discord."
           )
-        return this.channels.listPins(service, conversation(args[0]))
+        const accountId = await this.resolveReadAccount(service, args[1])
+        return this.channels.listPins(service, conversation(args[0]), accountId)
+      }
       case "pin": {
         if (service !== "discord")
           throw new Error(
@@ -346,7 +503,14 @@ class ChannelRuntime {
         const accountId = args[3]
         const guildId = optionalId(args[4])
         await this.verifyAccount(service, accountId)
-        return this.channels.pinMessage(service, id, messageId, pinned, guildId)
+        return this.channels.pinMessage(
+          service,
+          id,
+          messageId,
+          pinned,
+          guildId,
+          accountId
+        )
       }
       case "typing": {
         if (service !== "discord")
@@ -357,7 +521,7 @@ class ChannelRuntime {
         const accountId = args[1]
         const guildId = optionalId(args[2])
         await this.verifyAccount(service, accountId)
-        return this.channels.sendTyping(service, id, guildId)
+        return this.channels.sendTyping(service, id, guildId, accountId)
       }
       case "ack": {
         if (service !== "discord")
@@ -366,7 +530,7 @@ class ChannelRuntime {
         const messageId = requiredMessageId(args[1])
         const accountId = args[2]
         await this.verifyAccount(service, accountId)
-        return this.channels.ackChannel(service, id, messageId)
+        return this.channels.ackChannel(service, id, messageId, accountId)
       }
       case "members": {
         if (service !== "discord")
@@ -379,19 +543,29 @@ class ChannelRuntime {
             ? args[3]
             : 50
         if (!id && !guildId) throw new Error("Choose a conversation or server.")
-        return this.channels.listMembers(service, id, guildId, query, limit)
+        const accountId = await this.resolveReadAccount(service, args[4])
+        return this.channels.listMembers(
+          service,
+          id,
+          guildId,
+          query,
+          limit,
+          accountId
+        )
       }
-      case "friends":
+      case "friends": {
         if (service !== "discord")
           throw new Error("Friends list is supported only for local Discord.")
-        return this.channels.listFriends(service)
+        const accountId = await this.resolveReadAccount(service, args[0])
+        return this.channels.listFriends(service, accountId)
+      }
       case "open-dm": {
         if (service !== "discord")
           throw new Error("Opening DMs is supported only for local Discord.")
         const userId = requiredMessageId(args[0])
         const accountId = args[1]
         await this.verifyAccount(service, accountId)
-        return this.channels.openDm(service, userId)
+        return this.channels.openDm(service, userId, accountId)
       }
       case "create-thread": {
         if (service !== "discord")
@@ -415,29 +589,58 @@ class ChannelRuntime {
           id,
           name.trim(),
           messageId,
-          guildId
+          guildId,
+          accountId
         )
       }
-      case "emojis":
+      case "emojis": {
         if (service !== "discord")
           throw new Error("Custom emojis are supported only for local Discord.")
-        return this.channels.listEmojis(service, optionalId(args[0]))
-      case "packet":
+        const accountId = await this.resolveReadAccount(service, args[1])
+        return this.channels.listEmojis(service, optionalId(args[0]), accountId)
+      }
+      case "packet": {
+        const accountId = await this.resolveReadAccount(service, args[1])
         return createKnowledgePacket(
           this.home,
           this.channels,
           service,
-          conversation(args[0])
+          conversation(args[0]),
+          service === "discord" ? accountId : undefined
         )
+      }
       default:
         throw new Error("Unsupported local chat operation.")
     }
   }
   async status(service) {
     const status = await this.channels.status(service)
-    return service === "imessage" && status.connected
-      ? { ...status, user: { id: IMESSAGE_ACCOUNT, displayName: "This Mac" } }
-      : status
+    if (service === "imessage" && status.connected) {
+      const user = { id: IMESSAGE_ACCOUNT, displayName: "This Mac" }
+      return {
+        ...status,
+        user,
+        accounts: [{ accountId: IMESSAGE_ACCOUNT, connected: true, user }],
+      }
+    }
+    const accounts = this.mux.listConnected(service, status)
+    return {
+      ...status,
+      multiAccountSupported: this.mux.supportsMultiAccount(service),
+      multiAccountEnabled:
+        this.multiAccountEnabled && this.mux.supportsMultiAccount(service),
+      accounts: accounts.map((acct) => ({
+        accountId: acct.accountId,
+        connected: acct.connected,
+        user: {
+          id: acct.accountId,
+          displayName: acct.displayName,
+          handle: acct.handle,
+          avatarUrl: acct.avatarUrl,
+        },
+        detail: acct.detail,
+      })),
+    }
   }
   syncCall(method, uid, ...args) {
     return this.track(this.performSync(method, uid, ...args))
@@ -454,7 +657,13 @@ class ChannelRuntime {
       case "select":
         if (args[0] !== "discord" || typeof args[2] !== "boolean")
           throw new Error("Unsupported local sync selection.")
-        return this.sync.select(uid, args[0], conversation(args[1]), args[2])
+        return this.sync.select(
+          uid,
+          args[0],
+          conversation(args[1]),
+          args[2],
+          optionalId(args[3], 256)
+        )
       case "registered":
         return this.sync.registered(uid, args[0], args[1])
       case "ack":
@@ -462,7 +671,11 @@ class ChannelRuntime {
       case "paused":
         return this.sync.paused(uid, args[0])
       case "failed":
-        return this.sync.failed(uid, args[0])
+        return this.sync.failed(
+          uid,
+          args[0],
+          optionalSyncFailureDetail(args[1])
+        )
       default:
         throw new Error("Unsupported local sync operation.")
     }

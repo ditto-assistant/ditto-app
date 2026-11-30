@@ -251,6 +251,22 @@ test("Depot retains the preview lifecycle with Linux browser dependencies", () =
     "bunx playwright install --with-deps chromium"
   )
   // Assert the deployed path directly now that the GitHub mirror is retired.
+  const provision = steps.find(
+    (step) => step.name === "Provision selected backend"
+  )
+  assert.equal(
+    provision?.run,
+    "bun .preview-control/scripts/manage-preview-backend.ts deploy"
+  )
+  const candidateCheckout = steps.find(
+    (step) => step.with?.ref === "${{ github.event.pull_request.head.sha }}"
+  )
+  assert.ok(
+    provision &&
+      candidateCheckout &&
+      steps.indexOf(provision) < steps.indexOf(candidateCheckout)
+  )
+
   let previous = -1
   for (const name of [
     "Provision selected backend",
@@ -263,8 +279,10 @@ test("Depot retains the preview lifecycle with Linux browser dependencies", () =
     previous = index
   }
   assert.ok(
-    steps.some(
-      (step) => step.uses === "omniaura/firebase-action-hosting-deploy@v1"
+    steps.some((step) =>
+      /^omniaura\/firebase-action-hosting-deploy@[a-f0-9]{40}$/.test(
+        step.uses ?? ""
+      )
     )
   )
 })

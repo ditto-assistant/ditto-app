@@ -4,6 +4,7 @@ import {
   Globe,
   LayoutGrid,
   List,
+  ListFilter,
   RefreshCw,
   ShieldCheck,
   SlidersHorizontal,
@@ -685,7 +686,10 @@ const ManualModelPreferences: Component<{
             onClick={() => setSetupOpen(!setupOpen())}
           >
             <SlidersHorizontal class="size-4" aria-hidden="true" />
-            <span class="hidden sm:inline">
+            {/* Payment, keys and Fusion live behind this button, so it says
+                so at every width rather than sharing an unlabeled icon with
+                Filters. */}
+            <span>
               <T>Options</T>
             </span>
           </Button>
@@ -717,7 +721,7 @@ const ManualModelPreferences: Component<{
               />
               <span>
                 <T>
-                  TEE-only mode is on — only confidential TEE models are shown,
+                  TEE-only mode is on. Only confidential TEE models are shown,
                   and Auto routes strictly to TEE inference.
                 </T>
               </span>
@@ -854,7 +858,7 @@ const ManualModelPreferences: Component<{
               if (!isDesktop()) setSetupOpen(false)
             }}
           >
-            <SlidersHorizontal class="size-4" aria-hidden="true" />
+            <ListFilter class="size-4" aria-hidden="true" />
             <span class="model-browser-filter-label">
               <T>Filters</T>
             </span>

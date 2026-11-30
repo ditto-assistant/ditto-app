@@ -9,6 +9,9 @@ import { chromium, type Locator, type Page } from "playwright"
 import { version } from "../../package.json"
 import { handleMockChatSidebar } from "../../src/simulator/mockChatSidebar"
 import { SIMULATOR_USER_ID } from "../../src/simulator/simulatorConfig"
+import { openMobileAppMenu } from "./simulator-app-menu"
+
+export { openMobileAppMenu } from "./simulator-app-menu"
 
 const root = (page: Page) =>
   page
@@ -104,33 +107,6 @@ export async function selectChatFilter(
   await contacts
     .getByRole("button", { name: `Filter chats: ${value}`, exact: true })
     .waitFor()
-}
-
-/** Every narrow surface, Home included, exposes one dedicated app-menu control. */
-export async function openMobileAppMenu(page: Page) {
-  const menu = page.getByRole("dialog", { name: "App menu", exact: true })
-  // A closing drawer is briefly visible but no longer interactive. Wait for
-  // its real close before reopening, rather than clicking its outgoing rows.
-  if (await menu.isVisible()) {
-    if (await page.locator(".product-shell.is-mobile-sidebar-open").count())
-      return
-    await menu.waitFor({ state: "detached" })
-  }
-  const navigation = page.locator(".header-navigation, .studio-header-leading")
-  const trigger = navigation.getByRole("button", {
-    name: /^(Open navigation|Open app menu)$/,
-  })
-  await trigger.waitFor({ state: "visible" })
-  assert(
-    (await trigger.count()) === 1,
-    "Narrow header must expose one dedicated app-menu control"
-  )
-  await trigger.click()
-  await menu.waitFor()
-  await page.waitForFunction(() => {
-    const drawer = document.querySelector<HTMLElement>("#mobile-sidebar")
-    return !!drawer && drawer.getBoundingClientRect().left >= -0.1
-  })
 }
 
 export async function navigateMobilePrimary(
