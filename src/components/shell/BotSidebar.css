@@ -442,14 +442,32 @@
   }
 }
 
-.bot-row__logo {
+/* A chat app's face (AppAvatar): the agent avatar's round tile, sized
+   inline. Selected, it takes the open agent's accent ring and glow. */
+.app-avatar {
   display: inline-grid;
   flex: none;
   place-items: center;
-  width: 36px;
-  height: 36px;
   border-radius: 999px;
   background: var(--app-raised);
+  line-height: 0;
+  transition: box-shadow var(--app-motion-state) var(--app-ease-out-quart);
+}
+
+.app-avatar[data-active] {
+  box-shadow:
+    0 0 0 1.5px
+      color-mix(
+        in oklch,
+        var(--app-studio-accent, var(--app-action)) 72%,
+        transparent
+      ),
+    0 0 10px
+      color-mix(
+        in oklch,
+        var(--app-studio-accent, var(--app-action)) 34%,
+        transparent
+      );
 }
 
 .bot-row__live,

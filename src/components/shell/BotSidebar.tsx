@@ -65,6 +65,7 @@ import { AgentProjectsDialog } from "@/components/agents/AgentProjectsDialog"
 import { AgentSkillsDialog } from "@/components/agents/AgentSkillsDialog"
 import { createMobileLongPress } from "@/lib/mobileLongPress"
 import AgentAvatar from "./AgentAvatar"
+import AppAvatar from "./AppAvatar"
 import { BrandIcon } from "./Brand"
 import AgentRowMenu from "./AgentRowMenu"
 import ChatAppsSection from "./ChatAppsSection"
@@ -1707,11 +1708,7 @@ function BotThreads(props: {
       <div class="bot-threads__identity">
         <Show
           when={agent()}
-          fallback={
-            <span class="bot-row__logo">
-              <ConnectorLogo provider={provider()} size={18} />
-            </span>
-          }
+          fallback={<AppAvatar provider={provider()} size={32} />}
         >
           {(current) => (
             <AgentAvatar

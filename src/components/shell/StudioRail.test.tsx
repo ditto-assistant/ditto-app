@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   agents: (() => []) as () => ChatAgent[],
   apps: [] as { provider: string; unread?: number; total: number }[],
   activeThreadId: null as string | null,
+  sessions: [] as { id: string; metadata?: { provider?: string } }[],
   surface: "chat",
   openMainAgent: vi.fn(),
   openThread: vi.fn(),
@@ -61,7 +62,7 @@ vi.mock("./Launcher", () => ({
 }))
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
-    sessions: () => [],
+    sessions: () => mocks.sessions,
     activeThreadId: () => mocks.activeThreadId,
     registerThreadMetadata: vi.fn(),
     setEditingSession: vi.fn(),
@@ -164,6 +165,7 @@ beforeEach(() => {
     { provider: "groupme", unread: 0, total: 12 },
   ]
   mocks.activeThreadId = "thread-romanee"
+  mocks.sessions = []
   mocks.surface = "chat"
 })
 
@@ -233,6 +235,22 @@ describe("StudioRail", () => {
     expect(mocks.openNewAgent).toHaveBeenCalledOnce()
     await fireEvent.click(within(rail).getByRole("button", { name: "Code" }))
     expect(mocks.openPrimary).toHaveBeenCalledWith("code")
+  })
+
+  it("marks the chat app whose chat is open, as the pane does", () => {
+    mocks.sessions = [{ id: "tg-chat", metadata: { provider: "telegram" } }]
+    mocks.activeThreadId = "tg-chat"
+    renderRail()
+    const rail = screen.getByRole("navigation", { name: "Collapsed sidebar" })
+    const telegram = within(rail).getByRole("button", { name: /^Telegram/ })
+    expect(telegram).toHaveAttribute("aria-current", "page")
+    expect(telegram.querySelector(".app-avatar")).toHaveAttribute("data-active")
+    expect(
+      within(rail).getByRole("button", { name: "GroupMe" })
+    ).not.toHaveAttribute("aria-current")
+    expect(
+      within(rail).getByRole("button", { name: "Romanee" })
+    ).not.toHaveAttribute("aria-current")
   })
 
   it("unfolds the pane onto a chat app's chats, which need its width", async () => {
