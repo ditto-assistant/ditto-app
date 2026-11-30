@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A clearer way to use writing suggestions",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Insert or dismiss suggestions from the composer",
+          "description": "Inline suggestions now fit the composer without squeezing your draft. Use the Tab and Escape controls with a keyboard or mouse, or choose Insert and dismiss on touch; the suggestion stays available while you interact with it."
+        }
+      ]
+    }
+  ]
+}

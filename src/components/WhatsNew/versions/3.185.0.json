@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Use your Discord accounts with Ditto agents",
+      "features": [
+        {
+          "type": "new",
+          "title": "Bring local Discord into agent chats",
+          "description": "Ditto Desktop can now relay your connected local Discord accounts to conversations with any Ditto agent, so you can work with those accounts beyond connector-specific chats."
+        }
+      ]
+    }
+  ]
+}

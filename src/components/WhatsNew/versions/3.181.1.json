@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More reliable desktop Discord chats",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep account activity up to date",
+          "description": "Desktop Discord chats now load more reliably when you use multiple accounts, and the sidebar updates as activity changes. Read status and connection counts stay consistent across accounts."
+        }
+      ]
+    }
+  ]
+}

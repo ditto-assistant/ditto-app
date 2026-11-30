@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Live computer tabs",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Avoid duplicate tabs on desktop sessions",
+          "description": "Live computer sessions on desktop now rely on the streamed browser's own tab strip instead of showing a second one. When several tabs are open, Ditto no longer labels the session with a page that may not be selected."
+        }
+      ]
+    }
+  ]
+}
