@@ -352,10 +352,53 @@ describe("desktop updater wiring", () => {
     })
     await api.handle("state", page as unknown as Electron.WebContents)
     // The reloaded page may be an older bundle that draws no button.
+    // Electron 43 emits did-navigate only for a main-frame document change.
     page.emit("did-start-loading")
+    page.emit("did-navigate")
     fake.dialog.showMessageBox.mockResolvedValue({ response: 0 })
     await api.check()
     expect(fake.dialog.showMessageBox).toHaveBeenCalledOnce()
+  })
+
+  it("keeps the subscriber through iframe loads and in-app route changes", async () => {
+    class FakeUpdater extends EventEmitter {
+      updateConfigPath = ""
+      setFeedURL = vi.fn()
+      checkForUpdates = vi.fn(async () => ({
+        isUpdateAvailable: true,
+        updateInfo: info,
+      }))
+    }
+    const api = installDesktopUpdater({
+      nativeRequire: () => ({ MacUpdater: FakeUpdater }),
+      releaseChannel: "",
+      appOrigin: "https://assistant.heyditto.ai",
+      signedBuild: true,
+      logError: vi.fn(),
+    })!
+    const page = Object.assign(new EventEmitter(), {
+      isDestroyed: () => false,
+      send: vi.fn(),
+    })
+    await api.handle("state", page as unknown as Electron.WebContents)
+    // What Electron 43.8.6 emits for an iframe load and a pushState
+    // (measured on a real WebContents): did-start-loading both times, and
+    // no did-navigate. Treating these as a reload sent people back to the
+    // native dialogs on 3.187.2.
+    page.emit("did-start-loading")
+    page.emit("did-start-navigation", { isMainFrame: false })
+    page.emit("did-start-loading")
+    page.emit("did-start-navigation", {
+      isMainFrame: true,
+      isSameDocument: true,
+    })
+    page.emit("did-navigate-in-page")
+    await api.check()
+    expect(fake.dialog.showMessageBox).not.toHaveBeenCalled()
+    expect(page.send).toHaveBeenLastCalledWith(
+      "desktop:update-state",
+      expect.objectContaining({ kind: "available", manual: true })
+    )
   })
 
   it("labels a dialog-started download failure as a download failure for a late subscriber", async () => {
