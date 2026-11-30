@@ -4,6 +4,9 @@ const crypto = require("node:crypto");
 const { DatabaseSync } = require("node:sqlite");
 const { normalizeAccounts, resolveTargetAccount } = require("./account-mux.cjs");
 const CONSENT_VERSION = "2026-10-desktop-chat-v1";
+// Account-wide sync covers every chat of an account, a wider scope than the
+// per-chat consent above, so it has its own version the user must accept.
+const ACCOUNT_CONSENT_VERSION = "2026-11-desktop-chat-account-v1";
 const DEFAULT_SYNC_ERROR =
   "Cloud sync is waiting. Your local chats and queued page are safe. Retry when the service is available.";
 const MAX_TEXT_BYTES = 32 * 1024;
@@ -148,10 +151,11 @@ class DesktopChatSync {
     return this.all(uid).find((s) => s.key === key);
   }
   status(uid) {
-    return this.all(uid).map(({ key, provider, accountId, chats, error, lastSynced, pending }) => ({
+    return this.all(uid).map(({ key, provider, accountId, chats, error, lastSynced, pending, accountSync }) => ({
       key,
       provider,
       accountId,
+      accountSync: accountSync === true,
       chats: chats.map(({ id, enabled, complete }) => ({ id, enabled, complete })),
       error: error || "",
       lastSynced: lastSynced || "",
@@ -211,6 +215,48 @@ class DesktopChatSync {
     this.save(source);
     return this.status(uid);
   }
+  // Opting in syncs every chat of the account; it needs the account-wide
+  // consent version. Opting out stops the chats it added and keeps chats the
+  // user selected one by one.
+  async setAccountSync(uid, provider, accountId, enabled, acceptedVersion) {
+    if (provider !== "discord" || typeof enabled !== "boolean")
+      throw new Error("Account-wide cloud sync is supported only for Discord.");
+    if (enabled && acceptedVersion !== ACCOUNT_CONSENT_VERSION)
+      throw new Error("Review and accept account-wide cloud sync first.");
+    this.all(uid);
+    const status = await this.channels.status(provider);
+    const target = resolveTargetAccount(provider, accountId, status);
+    const key = digest([uid, provider, target.accountId]);
+    const source = this.get(uid, key);
+    if (!source && !enabled) return this.status(uid);
+    const next = source || {
+      key,
+      uid,
+      provider,
+      accountId: target.accountId,
+      displayName: target.displayName || "",
+      cursor: "",
+      sourceId: "",
+      chats: [],
+      next: 0,
+    };
+    if (enabled) {
+      const conversations = await this.channels.conversations(provider, target.accountId);
+      for (const c of conversations) {
+        if (next.chats.some((chat) => chat.id === c.id)) continue;
+        next.chats.push({ id: c.id, title: c.title, kind: c.kind, enabled: true, viaAccount: true, before: "", complete: false });
+      }
+    } else {
+      for (const chat of next.chats) if (chat.viaAccount) chat.enabled = false;
+      if (next.pending && !next.chats.some((c) => c.enabled && c.id === next.pending.conversation))
+        next.pending.cancelled = true;
+    }
+    next.accountSync = enabled;
+    next.error = "";
+    next.needsRegistration = true;
+    this.save(next);
+    return this.status(uid);
+  }
   async prepare(uid) {
     if (this.preparing) return null;
     this.preparing = this.prepareOne(uid);
@@ -252,7 +298,7 @@ class DesktopChatSync {
               accountId: source.accountId,
               deviceId: this.device,
               displayName: source.displayName,
-              consentVersion: CONSENT_VERSION,
+              consentVersion: source.accountSync ? ACCOUNT_CONSENT_VERSION : CONSENT_VERSION,
             },
           };
         if (source.pending)
