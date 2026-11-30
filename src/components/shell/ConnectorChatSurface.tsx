@@ -3434,7 +3434,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
    */
   const mergedFailedSends = new Map<
     string,
-    { prefix: string; reply: boolean }
+    { prefix: string; reply: ConnectorMessage | null }
   >()
   const bringBackFailedSend = (
     captured: NonNullable<ReturnType<typeof sentDrafts.get>>
@@ -3460,7 +3460,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     if (merged)
       mergedFailedSends.set(captured.actionId, {
         prefix: `${sent.text}\n\n`,
-        reply: restoreReply,
+        reply: restoreReply ? captured.replyTo : null,
       })
     const missingMentions = sent.mentions.filter(
       (mention) =>
@@ -3572,7 +3572,10 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       setFailedSendActionId(undefined)
     composerDraft.discardSent(captured.scope, captured.actionId)
     sentDrafts.delete(sent.sessionID)
-    if (sent.sessionID !== props.session.id) return
+    if (sent.sessionID !== props.session.id) {
+      mergedFailedSends.delete(sent.actionId)
+      return
+    }
     if (
       captured &&
       (captured.scope.uid !== activeDraftUid() ||
@@ -3631,7 +3634,8 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     if (merged && !ownsIntent) {
       if (draft().startsWith(merged.prefix))
         setDraftSignal(draft().slice(merged.prefix.length))
-      if (merged.reply && replyTo()?.messageId === sent.replyToMessageId) {
+      // Identity, not id: a chip the user dismissed and picked again is theirs.
+      if (merged.reply && replyTo() === merged.reply) {
         setReplyTo(null)
         pendingReplyToMessageId = ""
       }

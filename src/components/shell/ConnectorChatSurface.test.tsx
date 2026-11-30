@@ -2665,6 +2665,30 @@ describe("ConnectorChatSurface thread attachments", () => {
     )
   })
 
+  it("takes a restored reply chip back out when a late receipt proves the merged send was delivered", async () => {
+    const active = session()
+    render(() => <ConnectorChatSurface session={active} />)
+    fireEvent.click(screen.getAllByTestId("action-reply")[0])
+    flush()
+    type("answer")
+    submitViaEnter()
+    await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledOnce())
+    const [text, options] = mocks.threadSend.mock.calls[0]
+    type("later")
+    mocks.threadOnSendError?.(text, active.id, options.retryActionId, [])
+    flush()
+    expect(screen.getByTestId("composer-context")).toBeTruthy()
+    mocks.threadOnSendSuccess?.({
+      ...options,
+      text,
+      sessionID: active.id,
+      actionId: options.retryActionId,
+    })
+    flush()
+    expect(field().value).toBe("later")
+    expect(screen.queryByTestId("composer-context")).toBeNull()
+  })
+
   it("restores an untouched failed send exactly and retries it under the same action id", async () => {
     const active = session()
     render(() => <ConnectorChatSurface session={active} />)
