@@ -7,6 +7,7 @@ import { computerLivePreload } from "./preloadComputerLive"
 import { edgeNodePreload } from "./preloadEdgeNode"
 import { egressTunnelPreload } from "./preloadEgressTunnel"
 import { localWalletPreload } from "./preloadLocalWallet"
+import { gammaWalletPreload } from "./preloadGammaWallet"
 
 type DesktopCommand = "new-chat" | "settings"
 type ExternalOpenResult = { ok: true } | { error: string; ok: false }
@@ -268,6 +269,10 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
     // Desktop instant start: a key on this computer that signs Ditto
     // sign-in challenges and nothing else (localWallet.ts).
     localWallet: localWalletPreload,
+    // No-sign-in gamma path (DITTO-2803): a separate payment hotkey that
+    // signs btauth/1 requests to allowlisted Ditto Router routes only
+    // (gammaWallet.ts). It never signs sign-in challenges or transactions.
+    gammaWallet: gammaWalletPreload,
   },
   local: {
     networkStatus: () => ipcRenderer.invoke("desktop:local", "network-status"),
