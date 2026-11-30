@@ -118,9 +118,14 @@ function isNewerSnowflake(candidate?: string, current?: string): boolean {
 
 const flights = new Map<LocalService, Promise<void>>()
 const pendingRefreshes = new Set<LocalService>()
-export async function refreshChannel(service: LocalService): Promise<void> {
+export async function refreshChannel(
+  service: LocalService,
+  options?: { queueIfInFlight?: boolean }
+): Promise<void> {
   if (flights.has(service)) {
-    pendingRefreshes.add(service)
+    if (options?.queueIfInFlight !== false) {
+      pendingRefreshes.add(service)
+    }
     return flights.get(service)
   }
   const request = (async () => {
@@ -518,15 +523,17 @@ export function initializeLocalChannels() {
   bridge().onChannelEvent((event) => {
     const eventAccountId = event.accountId || event.data?.accountId || ""
     if (
-      [
-        "connection.ready",
-        "login.completed",
-        "connection.status",
-        "connection.error",
-        "login.failed",
-      ].includes(event.event)
+      ["connection.ready", "login.completed", "connection.status"].includes(
+        event.event
+      )
     ) {
       void refreshChannel(event.service)
+      return
+    }
+    if (["connection.error", "login.failed"].includes(event.event)) {
+      // Do not queue a trailing refresh when an error fires during an in-flight
+      // status/restore check; otherwise a failing restore loops indefinitely.
+      void refreshChannel(event.service, { queueIfInFlight: false })
       return
     }
     if (event.event === "directory.changed") {

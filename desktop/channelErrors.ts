@@ -70,6 +70,17 @@ export function classifyChannelError(error: unknown): {
     }
   }
   if (
+    errorCode === "authentication_failed" ||
+    (!isSidecarHttpError &&
+      /HTTP 401|401:\s*Unauthorized|authentication_failed/i.test(raw))
+  ) {
+    return {
+      code: "authentication_failed",
+      message:
+        "Your Discord session expired or was signed out. Scan a QR code to reconnect.",
+    }
+  }
+  if (
     /no default account|specify accountId explicitly|account_required/i.test(
       raw
     )

@@ -26,6 +26,20 @@ describe("classifyChannelError", () => {
     })
   })
 
+  it("classifies Discord 401 unauthorized errors as actionable session expiration", () => {
+    expect(
+      classifyChannelError(
+        new Error(
+          'load Discord identity: HTTP 401 Unauthorized, {"message": "401: Unauthorized", "code": 0}'
+        )
+      )
+    ).toEqual({
+      code: "authentication_failed",
+      message:
+        "Your Discord session expired or was signed out. Scan a QR code to reconnect.",
+    })
+  })
+
   it("classifies real GoogleMessagesSidecarError instances and vault/pairing errors safely", () => {
     expect(
       classifyChannelError(

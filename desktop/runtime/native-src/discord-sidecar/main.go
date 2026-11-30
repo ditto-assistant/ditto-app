@@ -316,7 +316,7 @@ func (s *sidecar) dispatch(method string, params json.RawMessage) (any, error) {
 	case "accounts.list":
 		return s.listAccounts(), nil
 	case "connection.restore":
-		return s.restore(), nil
+		return s.restoreWithEvent(false), nil
 	case "login.start":
 		var input struct {
 			AddAccount bool `json:"addAccount,omitempty"`
@@ -702,7 +702,64 @@ func (s *sidecar) resolveAccount(accountID string) (*discordAccount, error) {
 	return nil, errors.New("Discord is not connected")
 }
 
+const discordSessionExpiredMessage = "Your Discord session expired or was signed out. Scan a QR code to reconnect."
+
+func isUnauthorizedError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var apiError *discordgo.RESTError
+	if errors.As(err, &apiError) && apiError.Response != nil && apiError.Response.StatusCode == http.StatusUnauthorized {
+		return true
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "HTTP 401") || strings.Contains(msg, "401: Unauthorized")
+}
+
+func (s *sidecar) pruneRevokedCredential(accountID, token string, expectedGen uint64) {
+	if token == "" {
+		return
+	}
+	s.credMu.Lock()
+	defer s.credMu.Unlock()
+	s.mu.RLock()
+	stillCurrent := s.authGeneration == expectedGen
+	s.mu.RUnlock()
+	if !stillCurrent {
+		return
+	}
+	_ = s.sessionVault().Delete(accountID, token)
+}
+
+func (s *sidecar) handleUnauthorizedAccount(acct *discordAccount, err error) {
+	if acct == nil || acct.id == "" || !isUnauthorizedError(err) {
+		return
+	}
+	acctID := acct.id
+	acctToken := acct.token
+	closedToken, existed := s.closeAccountSessionWithStatus(acctID)
+	if !existed {
+		return
+	}
+	if closedToken != "" {
+		acctToken = closedToken
+	}
+	if acctToken != "" {
+		s.credMu.Lock()
+		_ = s.sessionVault().Delete(acctID, acctToken)
+		s.credMu.Unlock()
+	}
+	if !s.status().Connected {
+		s.setConnectionError(discordSessionExpiredMessage)
+	}
+	s.emit(event{Event: "connection.status", AccountID: acctID, Data: s.status()})
+}
+
 func (s *sidecar) restore() statusResult {
+	return s.restoreWithEvent(true)
+}
+
+func (s *sidecar) restoreWithEvent(emitEvent bool) statusResult {
 	s.credMu.Lock()
 	s.mu.RLock()
 	generation := s.authGeneration
@@ -712,7 +769,9 @@ func (s *sidecar) restore() statusResult {
 	if err != nil {
 		if !s.status().Connected {
 			s.setConnectionError("Could not read the saved Discord credential.")
-			s.emit(event{Event: "connection.error", Data: map[string]string{"message": s.status().Detail}})
+			if emitEvent {
+				s.emit(event{Event: "connection.error", Data: map[string]string{"message": s.status().Detail}})
+			}
 		}
 		return s.status()
 	}
@@ -727,6 +786,7 @@ func (s *sidecar) restore() statusResult {
 
 	seenTokens := make(map[string]bool, len(saved))
 	var firstErr error
+	revokedCount := 0
 	for _, id := range ids {
 		tok := saved[id]
 		if tok == "" {
@@ -737,7 +797,10 @@ func (s *sidecar) restore() statusResult {
 			continue
 		}
 		if _, _, connErr := s.connectAccount(tok, generation, true); connErr != nil && !errors.Is(connErr, context.Canceled) {
-			if firstErr == nil {
+			if isUnauthorizedError(connErr) {
+				s.pruneRevokedCredential(id, tok, generation)
+				revokedCount++
+			} else if firstErr == nil {
 				firstErr = connErr
 			}
 		}
@@ -746,7 +809,10 @@ func (s *sidecar) restore() statusResult {
 	if legacyToken != "" && !seenTokens[legacyToken] {
 		acct, _, connErr := s.connectAccount(legacyToken, generation, true)
 		if connErr != nil && !errors.Is(connErr, context.Canceled) {
-			if firstErr == nil {
+			if isUnauthorizedError(connErr) {
+				s.pruneRevokedCredential("", legacyToken, generation)
+				revokedCount++
+			} else if firstErr == nil {
 				firstErr = connErr
 			}
 		} else if connErr == nil && acct != nil && acct.id != "" {
@@ -764,9 +830,18 @@ func (s *sidecar) restore() statusResult {
 		}
 	}
 
-	if firstErr != nil && !s.status().Connected {
-		s.setConnectionError(firstErr.Error())
-		s.emit(event{Event: "connection.error", Data: map[string]string{"message": firstErr.Error()}})
+	if !s.status().Connected {
+		if revokedCount > 0 {
+			s.setConnectionError(discordSessionExpiredMessage)
+			if emitEvent {
+				s.emit(event{Event: "connection.error", Data: map[string]string{"message": discordSessionExpiredMessage}})
+			}
+		} else if firstErr != nil {
+			s.setConnectionError(firstErr.Error())
+			if emitEvent {
+				s.emit(event{Event: "connection.error", Data: map[string]string{"message": firstErr.Error()}})
+			}
+		}
 	}
 	return s.status()
 }
@@ -1368,6 +1443,7 @@ func (s *sidecar) listConversationsForAccount(accountID string) ([]wireConversat
 	}
 	privateChannels, err := session.UserChannels()
 	if err != nil {
+		s.handleUnauthorizedAccount(acct, err)
 		return nil, fmt.Errorf("list Discord direct messages: %w", err)
 	}
 	seenPrivate := make(map[string]bool, len(privateChannels))
@@ -1400,6 +1476,7 @@ func (s *sidecar) listConversationsForAccount(accountID string) ([]wireConversat
 	for page := 0; page < 5; page++ {
 		batch, guildErr := session.UserGuilds(200, "", afterID, true)
 		if guildErr != nil {
+			s.handleUnauthorizedAccount(acct, guildErr)
 			return nil, fmt.Errorf("list Discord servers: %w", guildErr)
 		}
 		guilds = append(guilds, batch...)
@@ -1537,6 +1614,7 @@ func (s *sidecar) listMessagesForAccount(accountID, channelID string, limit int,
 	}
 	messages, err := acct.session.ChannelMessages(channelID, limit, beforeID, "", "")
 	if err != nil {
+		s.handleUnauthorizedAccount(acct, err)
 		return nil, fmt.Errorf("list Discord messages: %w", err)
 	}
 	result := make([]wireMessage, 0, len(messages))

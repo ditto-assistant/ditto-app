@@ -13,6 +13,7 @@ const {
   channelLogout,
   channelFriends,
   channelSetMultiAccount,
+  channelEventListeners,
 } = vi.hoisted(() => {
   const conversations: LocalConversation[] = [
     {
@@ -80,6 +81,14 @@ const {
       .mockImplementation(async (enabled: boolean) => ({
         multiAccountEnabled: Boolean(enabled),
       })),
+    channelEventListeners: new Set<
+      (event: {
+        service: "discord" | "telegram" | "imessage" | "googlemessages"
+        event: string
+        accountId?: string
+        data?: Record<string, unknown>
+      }) => void
+    >(),
   }
 })
 
@@ -98,7 +107,17 @@ vi.hoisted(() => {
       channelOpenDm: openDm,
       channelAck: vi.fn().mockResolvedValue({ ok: true }),
       channelSetMultiAccount,
-      onChannelEvent: () => () => {},
+      onChannelEvent: (
+        fn: (event: {
+          service: "discord" | "telegram" | "imessage" | "googlemessages"
+          event: string
+          accountId?: string
+          data?: Record<string, unknown>
+        }) => void
+      ) => {
+        channelEventListeners.add(fn)
+        return () => channelEventListeners.delete(fn)
+      },
     },
   }
 })
@@ -158,6 +177,7 @@ import {
   clearLocalSelection,
   DISCORD_BOT_ACCOUNT_FILTER,
   discordAccountFilter,
+  initializeLocalChannels,
   localSelection,
   markLocalConversationRead,
   refreshChannel,
@@ -1533,5 +1553,107 @@ describe("Local Discord organized directory UI", () => {
       ).toBeTruthy()
     })
     expect(surface.queryByText(/Transient sibling listing error/i)).toBeNull()
+  })
+
+  it("does not loop refreshChannel on connection.error during restore, formats 401 cleanly, and keeps Connect Discord account (QR code) clickable while loading", async () => {
+    initializeLocalChannels()
+    channelStatus.mockClear()
+    channelLogin.mockClear()
+
+    let resolveStatus!: (value: unknown) => void
+    let statusCalls = 0
+    channelStatus.mockImplementation(() => {
+      statusCalls += 1
+      if (statusCalls === 1) {
+        return new Promise((resolve) => {
+          resolveStatus = resolve
+        })
+      }
+      return Promise.resolve({
+        connected: false,
+        configured: true,
+        loginPending: true,
+        qrDataUrl: "data:image/png;base64,RECONNECTQR",
+      })
+    })
+    channelLogin.mockResolvedValue({
+      connected: false,
+      qrDataUrl: "data:image/png;base64,RECONNECTQR",
+      expiresInSeconds: 180,
+    })
+
+    const flight = refreshChannel("discord")
+    await waitFor(() => {
+      expect(statusCalls).toBe(1)
+    })
+
+    // Emit connection.error while refreshChannel("discord") is in flight —
+    // must NOT queue a trailing refresh that loops infinitely.
+    for (const listener of channelEventListeners) {
+      listener({
+        service: "discord",
+        event: "connection.error",
+        data: {
+          message:
+            'load Discord identity: HTTP 401 Unauthorized, {"message": "401: Unauthorized", "code": 0}',
+        },
+      })
+    }
+
+    resolveStatus({
+      connected: false,
+      configured: true,
+      detail:
+        'load Discord identity: HTTP 401 Unauthorized, {"message": "401: Unauthorized", "code": 0}',
+    })
+    await flight
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(statusCalls).toBe(1)
+
+    setLocalSelection({ service: "discord" })
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+
+    await waitFor(() => {
+      expect(
+        surface.getByText(
+          "Your Discord session expired or was signed out. Scan a QR code to reconnect."
+        )
+      ).toBeTruthy()
+    })
+
+    // Even if a slow status refresh is currently loading, Connect Discord account (QR code)
+    // must remain enabled so the user can reconnect immediately via QR.
+    let resolveSlow!: (value: unknown) => void
+    channelStatus.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveSlow = resolve
+        })
+    )
+    const slowFlight = refreshChannel("discord")
+    const connectBtn = surface.getByRole("button", {
+      name: "Connect Discord account (QR code)",
+    }) as HTMLButtonElement
+    expect(connectBtn.disabled).toBe(false)
+
+    await fireEvent.click(connectBtn)
+    await waitFor(() => {
+      expect(channelLogin).toHaveBeenCalledWith("discord")
+      expect(
+        surface.getByAltText("Scan with Discord on your phone")
+      ).toBeTruthy()
+    })
+
+    resolveSlow({
+      connected: false,
+      configured: true,
+      loginPending: true,
+      qrDataUrl: "data:image/png;base64,RECONNECTQR",
+    })
+    await slowFlight
   })
 })
