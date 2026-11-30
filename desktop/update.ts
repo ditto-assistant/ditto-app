@@ -368,9 +368,19 @@ export function installDesktopUpdater(options: {
         case "state":
           if (!listeners.has(sender)) {
             listeners.add(sender)
-            const drop = () => listeners.delete(sender)
-            sender.once("destroyed", drop)
-            sender.once("did-start-loading", drop)
+            // Only a new document can be an older bundle without the button.
+            // Not "did-start-loading": Electron also fires it for an iframe
+            // load and an in-page pushState, so every route change in the
+            // app would silently drop the page.
+            const drop = () => {
+              listeners.delete(sender)
+              sender.off("destroyed", drop)
+              sender.off("did-navigate", drop)
+              sender.off("render-process-gone", drop)
+            }
+            sender.on("destroyed", drop)
+            sender.on("did-navigate", drop)
+            sender.on("render-process-gone", drop)
           }
           return snapshot()
         case "check":
