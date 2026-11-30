@@ -2,8 +2,10 @@
 import type { ChildProcess } from "node:child_process"
 import { EventEmitter } from "node:events"
 import { existsSync, writeFileSync } from "node:fs"
+import type { AddressInfo } from "node:net"
 import { join } from "node:path"
 import { describe, expect, it, vi } from "vitest"
+import { WebSocketServer } from "ws"
 import {
   buildIsolatedBrowserArgs,
   type CdpWebSocket,
@@ -201,6 +203,9 @@ describe("buildIsolatedBrowserArgs", () => {
       "--app=https://accounts.google.com/AccountChooser?continue=https://messages.google.com/web/config"
     )
     expect(args).not.toContain("--enable-automation")
+    expect(args.some((arg) => arg.startsWith("--remote-allow-origins"))).toBe(
+      false
+    )
   })
 })
 
@@ -526,5 +531,95 @@ describe("signInWithIsolatedBrowser", () => {
 
     expect(outcome).toEqual({ status: "launch-failed" })
     expect(existsSync(profileDir)).toBe(false)
+  })
+
+  it("connects with the default main-process WebSocket without sending an Origin header", async () => {
+    let seenOrigin: string | undefined = "sentinel"
+    let profileDir = ""
+    let child!: FakeChildProcess
+
+    const wss = new WebSocketServer({
+      host: "127.0.0.1",
+      port: 0,
+      path: "/devtools/browser/origin-check",
+    })
+    await new Promise<void>((resolve) => wss.once("listening", () => resolve()))
+    const { port } = wss.address() as AddressInfo
+
+    wss.on("connection", (socket, request) => {
+      seenOrigin = request.headers.origin
+      socket.on("message", (raw) => {
+        const req = JSON.parse(String(raw)) as { id: number; method: string }
+        if (req.method === "Storage.getCookies") {
+          socket.send(
+            JSON.stringify({
+              id: req.id,
+              result: {
+                cookies: [
+                  { name: "SID", value: "sid", domain: ".google.com" },
+                  { name: "HSID", value: "hsid", domain: ".google.com" },
+                  { name: "SSID", value: "ssid", domain: ".google.com" },
+                  { name: "APISID", value: "apisid", domain: ".google.com" },
+                  { name: "SAPISID", value: "sapisid", domain: ".google.com" },
+                  {
+                    name: "OSID",
+                    value: "osid",
+                    domain: "messages.google.com",
+                  },
+                ],
+              },
+            })
+          )
+          return
+        }
+        if (req.method === "Browser.close") {
+          socket.send(JSON.stringify({ id: req.id, result: {} }))
+          child.markExited(0)
+          return
+        }
+        socket.send(JSON.stringify({ id: req.id, result: {} }))
+      })
+    })
+
+    try {
+      const outcome = await signInWithIsolatedBrowser({
+        binaryPath: "/fake/chrome",
+        signInUrl:
+          "https://accounts.google.com/AccountChooser?continue=https://messages.google.com/web/config",
+        timeoutMs: 10_000,
+        pollIntervalMs: 10,
+        startupTimeoutMs: 2_000,
+        spawnProcess: (_bin, args) => {
+          profileDir = args
+            .find((arg) => arg.startsWith("--user-data-dir="))!
+            .slice("--user-data-dir=".length)
+          child = new FakeChildProcess()
+          writeFileSync(
+            join(profileDir, "DevToolsActivePort"),
+            `${port}\n/devtools/browser/origin-check\n`
+          )
+          return child as unknown as ChildProcess
+        },
+      })
+
+      expect(seenOrigin).toBeUndefined()
+      expect(outcome).toEqual({
+        status: "completed",
+        result: {
+          ok: true,
+          cookies: {
+            SID: "sid",
+            HSID: "hsid",
+            SSID: "ssid",
+            APISID: "apisid",
+            SAPISID: "sapisid",
+            OSID: "osid",
+          },
+        },
+      })
+      expect(existsSync(profileDir)).toBe(false)
+    } finally {
+      await new Promise<void>((resolve) => wss.close(() => resolve()))
+    }
   })
 })

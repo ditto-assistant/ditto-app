@@ -493,6 +493,9 @@ export async function signInWithIsolatedBrowser(
     options.spawnProcess ??
     ((binaryPath: string, args: readonly string[]) =>
       spawn(binaryPath, [...args], { stdio: "ignore", windowsHide: false }))
+  // Node/Electron main-process WebSocket (undici) sends no `Origin` header, so
+  // Chrome 111+ accepts our loopback CDP handshake without weakening security
+  // via `--remote-allow-origins=*` (which would expose CDP to browser tabs).
   const createWebSocket =
     options.createWebSocket ??
     ((url: string) => new WebSocket(url) as unknown as CdpWebSocket)
