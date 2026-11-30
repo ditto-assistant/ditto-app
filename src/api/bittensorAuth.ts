@@ -11,9 +11,15 @@ const BASE = "/api/v5/auth/bittensor"
 export type BittensorCryptoType = "sr25519" | "ed25519"
 /**
  * "link" adds a sign-in coldkey to the signed-in account; "link-deposit-key"
- * adds a payment key whose gamma spends credit it (Pay with TAO).
+ * adds a payment key whose gamma spends credit it (Pay with TAO);
+ * "vault-setup" and "vault-unlock" bind and unlock encrypted vaults/memories.
  */
-export type BittensorPurpose = "sign-in" | "link" | "link-deposit-key"
+export type BittensorPurpose =
+  | "sign-in"
+  | "link"
+  | "link-deposit-key"
+  | "vault-setup"
+  | "vault-unlock"
 
 /** Every purpose but sign-in is bound to the signed-in account. */
 const forAccount = (purpose: BittensorPurpose) => purpose !== "sign-in"
@@ -46,6 +52,8 @@ export const BittensorChallengeSchema = z.object({
   /** One line. Sign its exact UTF-8 bytes. */
   message: z.string().min(1),
   expiresAt: z.string(),
+  /** Vault unlock mode selected by the backend for vault-setup/vault-unlock. */
+  mode: z.enum(["ed25519_hkdf", "wallet_challenge"]).optional(),
 })
 export type BittensorChallenge = z.infer<typeof BittensorChallengeSchema>
 
@@ -117,8 +125,8 @@ export function createBittensorChallenge(request: {
   /** base64url(sha256(verifier)); sign-in from the desktop app only. */
   codeChallenge?: string
 }): Promise<BittensorChallenge> {
-  // Linking is bound to the signed-in account, so it must carry its token:
-  // the function-form URL refuses to send without one.
+  // Linking and vault challenges are bound to the signed-in account, so they
+  // must carry its token: the function-form URL refuses to send without one.
   const url = forAccount(request.purpose)
     ? () => `${BASE}/challenge`
     : `${BASE}/challenge`

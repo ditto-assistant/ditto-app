@@ -61,11 +61,6 @@
       "reason": "App invite deep link (/apps/invite/:token); not reachable by clicking inside the demo"
     },
     {
-      "method": "POST",
-      "path": "/api/v5/auth/bittensor/challenge",
-      "reason": "Sign in with Bittensor (DITTO-2803) needs a real wallet signature over a server challenge; the simulator is always signed in, has no wallet extension and answers status as off"
-    },
-    {
       "method": "GET",
       "path": "/api/v5/auth/bittensor/challenge/:challengeID",
       "reason": "Desktop wallet approval page (/oauth/bittensor); opened only by Ditto Desktop in the system browser, never from inside the demo"

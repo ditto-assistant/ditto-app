@@ -29,6 +29,27 @@ vi.mock("@/hooks/useAuth", () => ({
     },
   }),
 }))
+const walletIdState = vi.hoisted(() => ({
+  identities: [] as Array<{
+    id: string
+    address: string
+    publicKey: string
+    cryptoType: string
+    kind: string
+    createdAt: string
+  }>,
+  isError: false,
+  refetch: vi.fn(),
+}))
+vi.mock("@/hooks/useBittensorSignIn", () => ({
+  useBittensorSignInIdentities: () => ({
+    identities: () => walletIdState.identities,
+    isPending: () => false,
+    isError: () => walletIdState.isError,
+    refetch: walletIdState.refetch,
+  }),
+  useInjectedBittensorWallets: () => () => [],
+}))
 
 const setup = vi.hoisted(() => ({
   publish: (_steps: Record<string, "completed" | "skipped">) => {},
@@ -175,6 +196,9 @@ describe("EncryptionSetupCard (DITTO-2779)", () => {
     encState.isPending = false
     encState.isError = false
     encState.enablePending = false
+    walletIdState.identities = []
+    walletIdState.isError = false
+    walletIdState.refetch.mockReset()
     encState.enableMutate.mockResolvedValue({})
     patch.mutate.mockImplementation(async (body) => {
       setup.publish({
@@ -436,5 +460,18 @@ describe("EncryptionSetupCard (DITTO-2779)", () => {
     ).toHaveTextContent(
       "Couldn't enable memory encryption right now. Please try again."
     )
+  })
+
+  it("shows a retry alert when checking linked TAO wallets fails", async () => {
+    walletIdState.isError = true
+    inSetup()
+    render(() => <EncryptionSetupCard />)
+    await fireEvent.click(screen.getByTestId("setup-encryption-start"))
+    const alert = screen.getByTestId("setup-encryption-wallet-load-error")
+    expect(alert.textContent).toContain(
+      "Couldn't check your linked TAO wallets."
+    )
+    await fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(walletIdState.refetch).toHaveBeenCalledOnce()
   })
 })

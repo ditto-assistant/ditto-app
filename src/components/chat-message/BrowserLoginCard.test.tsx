@@ -8,8 +8,20 @@ const mocks = vi.hoisted(() => ({
   unlock: vi.fn(),
   forPage: vi.fn(),
   report: vi.fn(),
-  keyring: { configured: true } as { configured: boolean } | undefined,
+  keyring: { configured: true } as
+    | {
+        configured: boolean
+        hasPassphrase?: boolean
+        wallet?: {
+          mode: "wallet_challenge" | "ed25519_hkdf"
+          address: string
+          publicKey: string
+          cryptoType: "sr25519" | "ed25519"
+        }
+      }
+    | undefined,
   keyringError: false,
+  keyringRefetch: vi.fn(),
   grants: [] as unknown[],
   requestSettings: vi.fn(),
 }))
@@ -24,6 +36,7 @@ vi.mock("@/hooks/useSecrets", () => ({
     isSuccess: mocks.keyring !== undefined,
     isError: mocks.keyringError,
     data: mocks.keyring,
+    refetch: mocks.keyringRefetch,
   }),
   useSecretGrants: () => ({ isSuccess: true, data: { grants: mocks.grants } }),
   usePutBrowserLogin: () => ({ isPending: false, mutate: vi.fn() }),
@@ -35,6 +48,24 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   requestSettings: mocks.requestSettings,
 }))
 vi.mock("./cardOutcome", () => ({ useCardOutcome: () => mocks.report }))
+vi.mock("@/lib/bittensorVault", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/bittensorVault")>(
+    "@/lib/bittensorVault"
+  )
+  return {
+    ...actual,
+    connectMatchingBrowserWallet: vi.fn().mockResolvedValue({
+      address: "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY",
+      name: "Crucible",
+      source: "crucible-wallet",
+      cryptoType: "sr25519",
+    }),
+    signVaultUnlockWithBrowserWallet: vi.fn().mockResolvedValue({
+      challengeId: "ch-browser-login-1",
+      signature: `0x${"bb".repeat(64)}`,
+    }),
+  }
+})
 vi.mock("./BrowserSessionCard", () => ({
   BrowserSessionCard: () => <div data-testid="live-view" />,
 }))
@@ -311,5 +342,97 @@ describe("BrowserLoginCard", () => {
         "Unlocked EXAMPLE_LOGIN"
       )
     )
+  })
+
+  it("unlocks a saved login with TAO wallet proof on a wallet-only vault", async () => {
+    mocks.keyring = {
+      configured: true,
+      hasPassphrase: false,
+      wallet: {
+        mode: "wallet_challenge",
+        address: "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY",
+        publicKey: `0x${"11".repeat(32)}`,
+        cryptoType: "sr25519",
+      },
+    }
+    mocks.unlock.mockResolvedValue({ ok: { id: "g-wallet" } })
+    renderCard({
+      ...session,
+      kind: "browser_login_unlock",
+      status: "unlock_required",
+      host: "example.com",
+      login: "EXAMPLE_LOGIN",
+      scope: "work",
+      sessionKind: "chat_thread",
+      sessionId: "thread-wallet",
+    })
+    expect(screen.queryByLabelText("Vault passphrase")).toBeNull()
+    fireEvent.click(screen.getByTestId("browser-login-wallet-sign"))
+    await waitFor(() =>
+      expect(mocks.report).toHaveBeenCalledWith(
+        "approved",
+        "Unlocked EXAMPLE_LOGIN"
+      )
+    )
+    expect(mocks.unlock).toHaveBeenCalledWith({
+      sessionKind: "chat_thread",
+      sessionId: "thread-wallet",
+      walletProof: {
+        challengeId: "ch-browser-login-1",
+        signature: `0x${"bb".repeat(64)}`,
+      },
+      scope: "work",
+      names: ["EXAMPLE_LOGIN"],
+    })
+  })
+
+  it("does not show the passphrase form while the keyring is still loading", () => {
+    mocks.keyring = undefined
+    mocks.keyringError = false
+    renderCard(unlockResult)
+    expect(screen.queryByLabelText("Vault passphrase")).toBeNull()
+    expect(screen.queryByTestId("browser-login-wallet-sign")).toBeNull()
+    expect(screen.getByText(/checking vault/i)).toBeTruthy()
+  })
+
+  it("offers a retry control instead of a passphrase form when the keyring query fails", () => {
+    mocks.keyring = undefined
+    mocks.keyringError = true
+    mocks.keyringRefetch.mockClear()
+    renderCard(unlockResult)
+    expect(screen.queryByLabelText("Vault passphrase")).toBeNull()
+    expect(screen.queryByTestId("browser-login-wallet-sign")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: /retry/i }))
+    expect(mocks.keyringRefetch).toHaveBeenCalledTimes(1)
+  })
+
+  it("guides wallet-only users to set a passphrase instead of opening the passphrase-only login save form", () => {
+    mocks.keyring = {
+      configured: true,
+      hasPassphrase: false,
+      wallet: {
+        mode: "wallet_challenge",
+        address: "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY",
+        publicKey: `0x${"11".repeat(32)}`,
+        cryptoType: "sr25519",
+      },
+    }
+    mocks.keyringError = false
+    mocks.requestSettings.mockClear()
+    renderCard({
+      ...session,
+      kind: "browser_login",
+      status: "no_saved_login",
+      host: "example.com",
+    })
+    expect(
+      screen.queryByRole("button", { name: /save a login for/i })
+    ).toBeNull()
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /set a passphrase with your recovery kit/i,
+      })
+    )
+    expect(mocks.requestSettings).toHaveBeenCalledWith("secrets")
   })
 })

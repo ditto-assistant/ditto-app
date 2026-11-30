@@ -27,6 +27,8 @@ import SaveBrowserLoginDialog from "./SaveBrowserLoginDialog"
 export default function BrowserLoginsSection(props: {
   /** Set when the vault is sealed: logins only work while you are present. */
   sealed?: boolean
+  walletOnly?: boolean
+  onSetPassphrase?: () => void
   onDelete: (login: BrowserLogin) => void
 }) {
   const t = useT()
@@ -62,10 +64,27 @@ export default function BrowserLoginsSection(props: {
         }
         action={
           <Show when={logins().length > 0}>
-            <Button class="min-h-11" onClick={openForm}>
-              <Plus class="h-4 w-4" aria-hidden="true" />
-              <T>Add a login</T>
-            </Button>
+            <Show
+              when={!props.walletOnly}
+              fallback={
+                <Show when={props.onSetPassphrase}>
+                  {(onSet) => (
+                    <Button
+                      variant="outline"
+                      class="min-h-11"
+                      onClick={() => onSet()()}
+                    >
+                      <T>Set a passphrase</T>
+                    </Button>
+                  )}
+                </Show>
+              }
+            >
+              <Button class="min-h-11" onClick={openForm}>
+                <Plus class="h-4 w-4" aria-hidden="true" />
+                <T>Add a login</T>
+              </Button>
+            </Show>
           </Show>
         }
       >
@@ -88,20 +107,55 @@ export default function BrowserLoginsSection(props: {
               icon={<KeyRound class="h-5 w-5" />}
               title={<T>No logins yet</T>}
               description={
-                <T>
-                  Save a site's username and password, and Ditto can sign in
-                  there when it uses a browser for you.
-                </T>
+                <Show
+                  when={!props.walletOnly}
+                  fallback={
+                    <T>
+                      Saving website logins requires a vault passphrase for now.
+                      Set a passphrase with your recovery kit to save logins.
+                    </T>
+                  }
+                >
+                  <T>
+                    Save a site's username and password, and Ditto can sign in
+                    there when it uses a browser for you.
+                  </T>
+                </Show>
               }
               action={
-                <Button class="min-h-11" onClick={openForm}>
-                  <Plus class="h-4 w-4" aria-hidden="true" />
-                  <T>Add a login</T>
-                </Button>
+                <Show
+                  when={!props.walletOnly}
+                  fallback={
+                    <Show when={props.onSetPassphrase}>
+                      {(onSet) => (
+                        <Button
+                          variant="outline"
+                          class="min-h-11"
+                          onClick={() => onSet()()}
+                        >
+                          <T>Set a passphrase</T>
+                        </Button>
+                      )}
+                    </Show>
+                  }
+                >
+                  <Button class="min-h-11" onClick={openForm}>
+                    <Plus class="h-4 w-4" aria-hidden="true" />
+                    <T>Add a login</T>
+                  </Button>
+                </Show>
               }
             />
           </Match>
           <Match when={true}>
+            <Show when={props.walletOnly}>
+              <p class="px-4 pb-2 text-xs text-muted-foreground">
+                <T>
+                  Saving new website logins requires a vault passphrase for now.
+                  Set a passphrase with your recovery kit to add more.
+                </T>
+              </p>
+            </Show>
             <ul class="settings-composed-body" data-testid="browser-logins">
               <For each={logins()} keyed={(login) => login.name}>
                 {(login) => {
@@ -153,7 +207,7 @@ export default function BrowserLoginsSection(props: {
         </Switch>
       </SettingsGroup>
 
-      <Show when={showForm()}>
+      <Show when={showForm() && !props.walletOnly}>
         <SaveBrowserLoginDialog open onClose={() => setShowForm(false)} />
       </Show>
     </>

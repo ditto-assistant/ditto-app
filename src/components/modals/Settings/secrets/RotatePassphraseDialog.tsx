@@ -32,6 +32,7 @@ const MIN_PASSPHRASE_LENGTH = 12
 
 interface RotatePassphraseDialogProps {
   open: boolean
+  initialMode?: "passphrase" | "recovery"
   onClose: () => void
 }
 
@@ -65,7 +66,9 @@ export default function RotatePassphraseDialog(
   const [step, setStep] = createSignal<
     "form" | "offer-reissue" | "reissued-kit"
   >("form")
-  const [mode, setMode] = createSignal<"passphrase" | "recovery">("passphrase")
+  const [mode, setMode] = createSignal<"passphrase" | "recovery">(
+    props.initialMode ?? "passphrase"
+  )
   const [current, setCurrent] = createSignal("")
   const [recoveryCode, setRecoveryCode] = createSignal("")
   const [next, setNext] = createSignal("")
@@ -77,7 +80,7 @@ export default function RotatePassphraseDialog(
   const clearFields = () => {
     recoveredPassphrase = ""
     setStep("form")
-    setMode("passphrase")
+    setMode(props.initialMode ?? "passphrase")
     setCurrent("")
     setRecoveryCode("")
     setNext("")

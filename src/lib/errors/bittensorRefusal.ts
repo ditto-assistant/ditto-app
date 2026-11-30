@@ -30,7 +30,7 @@ export function bittensorRefusal(
         t(msg("No wallet found")),
         t(
           msg(
-            "Install a Bittensor-compatible wallet, such as Taostats, Talisman, SubWallet or Polkadot.js. Add your coldkey, then try again."
+            "Install a Bittensor-compatible wallet, such as Crucible, Taostats, Talisman, SubWallet or Polkadot.js. Add your coldkey, then try again."
           )
         ),
         "fix_input"
@@ -172,6 +172,55 @@ export function bittensorRefusal(
           )
         ),
         "update_settings"
+      )
+    case "bittensor_wallet_bound_to_vault":
+      return verdict(
+        t(msg("This coldkey protects your encrypted vault")),
+        t(
+          msg(
+            "Set a vault passphrase with your recovery kit before removing this coldkey."
+          )
+        ),
+        "update_settings"
+      )
+    case "bittensor_wallet_not_linked":
+      return verdict(
+        t(msg("Coldkey isn't linked")),
+        t(
+          msg(
+            "Link this coldkey to your Ditto account before using it for encryption."
+          )
+        ),
+        "update_settings"
+      )
+    case "wallet_mismatch":
+      return verdict(
+        t(msg("Wrong coldkey")),
+        t(
+          msg(
+            "That coldkey doesn't match the wallet protecting your encrypted vault."
+          )
+        ),
+        "fix_input"
+      )
+    case "wallet_sr25519_not_deterministic":
+      return verdict(
+        t(msg("Use wallet-challenge unlock for SR25519")),
+        t(
+          msg(
+            "SR25519 signatures use randomized nonces and can't derive an encryption key directly."
+          )
+        ),
+        "fix_input"
+      )
+    case "wallet_non_deterministic_signature":
+      return verdict(
+        t(msg("Wallet signature changed")),
+        t(
+          msg(
+            "Your wallet produced a different signature for the same derivation message. Use your recovery kit to recover access."
+          )
+        )
       )
     case "bittensor_link_account_mismatch":
       return verdict(

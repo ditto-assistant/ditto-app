@@ -1,4 +1,5 @@
 import { createEffect, createSignal, Show } from "solid-js"
+import type { KeyringWallet, WalletUnlockProof } from "@/api/secrets"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -21,9 +22,12 @@ import {
 import { toast } from "@/lib/toast"
 import RecoveryKitHandoff from "./RecoveryKitHandoff"
 import { useVaultDialogSession } from "./useVaultDialogSession"
+import WalletUnlockPrompt from "./WalletUnlockPrompt"
 
 interface ReplaceRecoveryKitDialogProps {
   open: boolean
+  wallet?: KeyringWallet | null
+  hasPassphrase?: boolean
   onClose: () => void
 }
 
@@ -86,16 +90,13 @@ export default function ReplaceRecoveryKitDialog(
     props.onClose()
   }
 
-  const submit = (e: Event) => {
-    e.preventDefault()
-    const currentPassphrase = passphrase()
-    if (!currentPassphrase || reissue.isPending) return
+  const runReissue = (auth: string | { walletProof: WalletUnlockProof }) => {
+    if (reissue.isPending) return
     const token = dialogSession.capture()
-    setPassphrase("")
     setProblem(undefined)
     track("secrets", { action: "reissue_recovery_kit" })
     void reissue
-      .mutate(currentPassphrase)
+      .mutate(auth)
       .then((res) => {
         if (!dialogSession.isCurrent(token)) {
           toast.warning(
@@ -117,6 +118,14 @@ export default function ReplaceRecoveryKitDialog(
           })
         )
       })
+  }
+
+  const submit = (e: Event) => {
+    e.preventDefault()
+    const currentPassphrase = passphrase()
+    if (!currentPassphrase || reissue.isPending) return
+    setPassphrase("")
+    runReissue(currentPassphrase)
   }
 
   return (
@@ -148,87 +157,155 @@ export default function ReplaceRecoveryKitDialog(
                 </DialogDescription>
               </DialogHeader>
 
-              <form onSubmit={submit} class="space-y-4">
-                <div class="space-y-1.5">
-                  <label
-                    for="replace-kit-passphrase"
-                    class="text-sm font-medium"
-                  >
-                    <T>Vault passphrase</T>
-                  </label>
-                  <Input
-                    id="replace-kit-passphrase"
-                    type="password"
-                    autocomplete="current-password"
-                    autofocus
-                    class="min-h-11"
-                    placeholder={t(msg("Enter your vault passphrase"))}
-                    value={passphrase()}
-                    onInput={(e) => setPassphrase(e.currentTarget.value)}
-                    disabled={reissue.isPending}
-                  />
-                </div>
-
-                <Show when={problem()}>
-                  {(failure) => (
-                    <div
-                      role="alert"
-                      class="space-y-1 text-sm text-destructive"
-                    >
-                      <p>{failure().message}</p>
-                      <Show when={failure().referenceId}>
-                        {(ref) => (
-                          <p class="text-xs">
-                            {t(msg("Reference: {{ref}}"), { ref: ref() })}
-                          </p>
-                        )}
-                      </Show>
-                      <Show when={failure().reportable}>
-                        <Button
-                          type="button"
-                          variant="link"
-                          onClick={() => {
-                            const captured = failure()
-                            close()
-                            sendErrorFeedback(
-                              captured,
-                              t,
-                              "Settings > Secrets > Replace recovery kit"
-                            )
-                          }}
-                        >
-                          <T>Send feedback</T>
-                        </Button>
-                      </Show>
+              <Show
+                when={
+                  props.wallet && props.hasPassphrase === false
+                    ? props.wallet
+                    : null
+                }
+                fallback={
+                  <form onSubmit={submit} class="space-y-4">
+                    <div class="space-y-1.5">
+                      <label
+                        for="replace-kit-passphrase"
+                        class="text-sm font-medium"
+                      >
+                        <T>Vault passphrase</T>
+                      </label>
+                      <Input
+                        id="replace-kit-passphrase"
+                        type="password"
+                        autocomplete="current-password"
+                        autofocus
+                        class="min-h-11"
+                        placeholder={t(msg("Enter your vault passphrase"))}
+                        value={passphrase()}
+                        onInput={(e) => setPassphrase(e.currentTarget.value)}
+                        disabled={reissue.isPending}
+                      />
                     </div>
-                  )}
-                </Show>
 
-                <DialogFooter class="gap-2">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    class="min-h-11"
-                    onClick={close}
-                    disabled={reissue.isPending}
-                  >
-                    <T>Cancel</T>
-                  </Button>
-                  <Button
-                    type="submit"
-                    class="min-h-11"
-                    disabled={!passphrase() || reissue.isPending}
-                    aria-busy={reissue.isPending ? "true" : "false"}
-                  >
-                    <Show
-                      when={reissue.isPending}
-                      fallback={<T>Replace recovery kit</T>}
-                    >
-                      <T>Replacing…</T>
+                    <Show when={problem()}>
+                      {(failure) => (
+                        <div
+                          role="alert"
+                          class="space-y-1 text-sm text-destructive"
+                        >
+                          <p>{failure().message}</p>
+                          <Show when={failure().referenceId}>
+                            {(ref) => (
+                              <p class="text-xs">
+                                {t(msg("Reference: {{ref}}"), { ref: ref() })}
+                              </p>
+                            )}
+                          </Show>
+                          <Show when={failure().reportable}>
+                            <Button
+                              type="button"
+                              variant="link"
+                              onClick={() => {
+                                const captured = failure()
+                                close()
+                                sendErrorFeedback(
+                                  captured,
+                                  t,
+                                  "Settings > Secrets > Replace recovery kit"
+                                )
+                              }}
+                            >
+                              <T>Send feedback</T>
+                            </Button>
+                          </Show>
+                        </div>
+                      )}
                     </Show>
-                  </Button>
-                </DialogFooter>
-              </form>
+
+                    <DialogFooter class="gap-2">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        class="min-h-11"
+                        onClick={close}
+                        disabled={reissue.isPending}
+                      >
+                        <T>Cancel</T>
+                      </Button>
+                      <Button
+                        type="submit"
+                        class="min-h-11"
+                        disabled={!passphrase() || reissue.isPending}
+                        aria-busy={reissue.isPending ? "true" : "false"}
+                      >
+                        <Show
+                          when={reissue.isPending}
+                          fallback={<T>Replace recovery kit</T>}
+                        >
+                          <T>Replacing…</T>
+                        </Show>
+                      </Button>
+                    </DialogFooter>
+                  </form>
+                }
+              >
+                {(wallet) => (
+                  <div class="space-y-4">
+                    <WalletUnlockPrompt
+                      address={wallet().address}
+                      cryptoType={wallet().cryptoType}
+                      mode={wallet().mode}
+                      actionLabel={t(msg("Sign with TAO wallet to replace"))}
+                      pending={reissue.isPending}
+                      onProof={(walletProof) => runReissue({ walletProof })}
+                      testIdPrefix="replace-kit-wallet"
+                    />
+                    <Show when={problem()}>
+                      {(failure) => (
+                        <div
+                          role="alert"
+                          class="space-y-1 text-sm text-destructive"
+                        >
+                          <p>{failure().message}</p>
+                          <Show when={failure().referenceId}>
+                            {(ref) => (
+                              <p class="text-xs">
+                                {t(msg("Reference: {{ref}}"), { ref: ref() })}
+                              </p>
+                            )}
+                          </Show>
+                          <Show when={failure().reportable}>
+                            <Button
+                              type="button"
+                              variant="link"
+                              onClick={() => {
+                                const captured = failure()
+                                close()
+                                sendErrorFeedback(
+                                  captured,
+                                  t,
+                                  "Settings > Secrets > Replace recovery kit"
+                                )
+                              }}
+                            >
+                              <T>Send feedback</T>
+                            </Button>
+                          </Show>
+                        </div>
+                      )}
+                    </Show>
+                    <DialogFooter class="gap-2">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        class="min-h-11"
+                        onClick={close}
+                        disabled={reissue.isPending}
+                      >
+                        <T>Cancel</T>
+                      </Button>
+                    </DialogFooter>
+                  </div>
+                )}
+              </Show>
             </>
           }
         >

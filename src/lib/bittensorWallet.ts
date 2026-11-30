@@ -124,8 +124,9 @@ function injectedWeb3(): Record<string, InjectedExtension> {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 const KNOWN_WALLET_NAMES: Record<string, string> = {
-  taostats: "Taostats",
   "crucible-wallet": "Crucible",
+  crucible: "Crucible",
+  taostats: "Taostats",
   "bittensor-wallet": "Bittensor Wallet",
   bittensor: "Bittensor Wallet",
   talisman: "Talisman",
@@ -139,8 +140,9 @@ const KNOWN_WALLET_NAMES: Record<string, string> = {
 }
 
 const KNOWN_WALLET_ORDER = [
-  "taostats",
   "crucible-wallet",
+  "crucible",
+  "taostats",
   "bittensor-wallet",
   "bittensor",
   "talisman",
@@ -159,6 +161,7 @@ export function walletDisplayName(source: string): string {
   if (Object.hasOwn(KNOWN_WALLET_NAMES, lower)) {
     return KNOWN_WALLET_NAMES[lower]!
   }
+  if (lower.startsWith("crucible")) return "Crucible"
   if (lower.startsWith("taostats")) return "Taostats"
   return source
     .replace(/[-_]+/g, " ")
@@ -167,7 +170,8 @@ export function walletDisplayName(source: string): string {
 
 function walletSortRank(source: string): number {
   const lower = source.toLowerCase()
-  if (lower.startsWith("taostats")) return 0
+  if (lower.startsWith("crucible")) return 0
+  if (lower.startsWith("taostats")) return 1
   const idx = KNOWN_WALLET_ORDER.indexOf(lower)
   return idx >= 0 ? idx : KNOWN_WALLET_ORDER.length
 }
