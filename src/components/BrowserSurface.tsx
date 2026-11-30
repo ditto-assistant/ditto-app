@@ -32,6 +32,7 @@ import {
   transferBrowserClipboard,
 } from "@/api/browserSessions"
 import { Button } from "@/components/ui/button"
+import { isDesktopApp } from "@/lib/platform"
 import { getNotificationScopeRevision } from "@/components/notifications/notificationList"
 import {
   browserMinimized,
@@ -359,12 +360,48 @@ export default function BrowserSurface() {
 
   const pasteClipboard = async () => {
     const scopeRev = getNotificationScopeRevision()
+    // Read on the user's click, then forward directly to the focused remote
+    // page. The value is never placed in app state, logs, or chat history.
+    // Reading triggers the permission prompt (the browser's, or the desktop
+    // app's own dialog), so a failure here means access was refused, not
+    // that the remote page lost focus — say which, and how to fix it.
+    if (!navigator.clipboard?.readText) {
+      // No API at all (insecure or unsupported context): no permission can
+      // fix this, so don't tell the user to grant one.
+      clipboardNotice("Clipboard isn’t available here", scopeRev, {
+        status: "error",
+        description:
+          "This window can’t read your clipboard. Type the text in the remote page instead.",
+      })
+      return
+    }
+    let text: string
     try {
-      if (!navigator.clipboard?.readText)
-        throw new Error("Clipboard access unavailable")
-      // Read on the user's click, then forward directly to the focused remote
-      // page. The value is never placed in app state, logs, or chat history.
-      const text = await navigator.clipboard.readText()
+      text = await navigator.clipboard.readText()
+    } catch (error) {
+      // Chromium also rejects with NotAllowedError when this window lost
+      // focus. That is not a refusal, so don't send the user to settings.
+      const focusLost =
+        error instanceof DOMException &&
+        /document is not focused/i.test(error.message)
+      // The read runs in the local shell (Ditto Desktop's Electron window or
+      // a browser tab), whatever kind of remote session is open, so pick the
+      // permission guidance from the local shell.
+      clipboardNotice(
+        focusLost ? "Couldn’t read your clipboard" : "Clipboard access needed",
+        scopeRev,
+        {
+          status: "error",
+          description: focusLost
+            ? "Click in the Ditto window, then press Paste again."
+            : isDesktopApp()
+              ? "Choose Allow when Ditto asks to read your clipboard, then press Paste again."
+              : "Allow clipboard access for this site in your browser settings, then press Paste again.",
+        }
+      )
+      return
+    }
+    try {
       if (!text) {
         clipboardNotice("Clipboard is empty", scopeRev)
         return
@@ -390,7 +427,7 @@ export default function BrowserSurface() {
     } catch {
       clipboardNotice("Couldn’t paste", scopeRev, {
         status: "error",
-        description: "Check clipboard permission and focus a field first.",
+        description: "Click a text field on the remote page, then try again.",
       })
     }
   }
