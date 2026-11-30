@@ -459,16 +459,22 @@ export function DiscordAccountCloudSyncControl(props: {
     if (!s) return false
     return s.syncMode === "account" && s.accountEnabled === true
   }
+  const legacyEnabledCount = () => {
+    const s = source()
+    if (!s || s.syncMode !== "chat") return 0
+    return (s.chats ?? []).filter((c) => c.enabled).length
+  }
+  const isLegacyPerChatActive = () => legacyEnabledCount() > 0
   const hasPriorRegistration = () =>
     Boolean(
       source()?.hasConsented ||
-      source()?.lastSynced ||
-      (source()?.catalogCount ?? 0) > 0
+      (source()?.syncMode === "account" &&
+        (source()?.lastSynced || (source()?.catalogCount ?? 0) > 0))
     )
   const excludedIds = () => source()?.excludedChatIds ?? []
   const retryableSyncError = () => source()?.error || loopError()
 
-  const toggleAccount = async () => {
+  const setAccountSyncEnabled = async (nextEnabled: boolean) => {
     const principal = user()
     if (!principal || statusUnknown()) return
     const api = bridge()
@@ -476,7 +482,6 @@ export function DiscordAccountCloudSyncControl(props: {
       setError("Update Ditto Desktop to manage account-level cloud sync.")
       return
     }
-    const nextEnabled = !accountEnabled()
     setBusy(true)
     setError("")
     cancelCurrent?.()
@@ -498,6 +503,8 @@ export function DiscordAccountCloudSyncControl(props: {
       setBusy(false)
     }
   }
+
+  const toggleAccount = () => setAccountSyncEnabled(!accountEnabled())
 
   const reincludeChat = async (chatId: string) => {
     const principal = user()
@@ -531,6 +538,12 @@ export function DiscordAccountCloudSyncControl(props: {
     if (!user()) return "Sign in with Ditto to sync"
     if (statusUnknown()) {
       return statusRefreshError() || "Checking cloud sync status…"
+    }
+    if (isLegacyPerChatActive()) {
+      const s = source()
+      if (s?.error) return s.error
+      const n = legacyEnabledCount()
+      return `Syncing ${n} ${n === 1 ? "chat" : "chats"} (per-chat). Stop syncing anytime, or enable whole-account cloud sync to include your conversation list, active chats, and messages you open (including other people's messages).`
     }
     if (!accountEnabled()) {
       return "Syncs this account's conversation list, active chats, and messages you open (including other people's messages) to Ditto Cloud. Exclude chats anytime; pausing stops future uploads without deleting history."
@@ -574,7 +587,8 @@ export function DiscordAccountCloudSyncControl(props: {
         <div class="ditto-local-account-sync-actions">
           <Show
             when={
-              (retryableSyncError() && accountEnabled()) ||
+              (retryableSyncError() &&
+                (accountEnabled() || isLegacyPerChatActive())) ||
               (statusUnknown() && statusRefreshError())
             }
           >
@@ -585,6 +599,16 @@ export function DiscordAccountCloudSyncControl(props: {
               onClick={() => kick?.()}
             >
               Retry
+            </button>
+          </Show>
+          <Show when={isLegacyPerChatActive()}>
+            <button
+              type="button"
+              class="ditto-discord-mini-btn"
+              disabled={busy() || !user()}
+              onClick={() => void setAccountSyncEnabled(false)}
+            >
+              Stop syncing
             </button>
           </Show>
           <button
@@ -606,9 +630,11 @@ export function DiscordAccountCloudSyncControl(props: {
               ? "Cloud sync…"
               : accountEnabled()
                 ? "Cloud sync: On"
-                : hasPriorRegistration()
-                  ? "Cloud sync: Paused"
-                  : "Enable cloud sync"}
+                : isLegacyPerChatActive()
+                  ? "Enable account sync"
+                  : hasPriorRegistration()
+                    ? "Cloud sync: Paused"
+                    : "Enable cloud sync"}
           </button>
         </div>
       </div>
@@ -704,8 +730,10 @@ export function DiscordBotCloudSyncControl(props: {
 
 /**
  * Subtle per-chat include/exclude button placed in the Discord channel header.
- * Whole-account sync is on by default; clicking lets the user exclude a noisy
- * or private chat without leaving the conversation.
+ * Once account-level cloud sync is enabled, clicking lets the user exclude or
+ * re-include an individual chat without leaving the conversation. Legacy
+ * per-chat Discord sources show synced chats accurately and let users stop
+ * syncing a chat without widening consent scope.
  */
 export function DiscordChatSyncHeaderButton(props: {
   conversationId: string
@@ -727,13 +755,26 @@ export function DiscordChatSyncHeaderButton(props: {
     if (!s) return false
     return s.syncMode === "account" && s.accountEnabled === true
   }
+  const isLegacyChatMode = () => source()?.syncMode === "chat"
+  const legacyChatEnabled = () =>
+    Boolean(
+      isLegacyChatMode() &&
+      source()?.chats?.some((c) => c.id === props.conversationId && c.enabled)
+    )
+  const hasPriorAccountConsent = () =>
+    Boolean(
+      source()?.hasConsented ||
+      (source()?.syncMode === "account" &&
+        (source()?.lastSynced || (source()?.catalogCount ?? 0) > 0))
+    )
   const excluded = () =>
     Boolean(source()?.excludedChatIds?.includes(props.conversationId))
+  const isSynced = () => (accountEnabled() ? !excluded() : legacyChatEnabled())
 
   const toggleChat = async () => {
     const principal = user()
     if (!principal || !props.conversationId || unresolvedMultiAccount()) return
-    if (!accountEnabled()) {
+    if (!accountEnabled() && !legacyChatEnabled()) {
       props.onOpenAccounts?.()
       return
     }
@@ -742,7 +783,7 @@ export function DiscordChatSyncHeaderButton(props: {
       toast.error("Update Ditto Desktop to manage cloud sync.")
       return
     }
-    const nextInclude = excluded()
+    const nextInclude = accountEnabled() ? excluded() : false
     setBusy(true)
     cancelCurrent?.()
     try {
@@ -768,23 +809,31 @@ export function DiscordChatSyncHeaderButton(props: {
     <Show when={user() && !unresolvedMultiAccount()}>
       <button
         type="button"
-        class={accountEnabled() && !excluded() ? "is-active" : "is-excluded"}
+        class={isSynced() ? "is-active" : "is-excluded"}
         disabled={busy()}
-        aria-pressed={accountEnabled() && !excluded() ? "true" : "false"}
+        aria-pressed={isSynced() ? "true" : "false"}
         title={
-          !accountEnabled()
-            ? "Cloud sync is paused for this Discord account — open Accounts to resume"
-            : excluded()
-              ? "Excluded from cloud sync — click to include this chat"
-              : "Synced to Ditto Cloud — click to exclude this chat"
+          isLegacyChatMode()
+            ? legacyChatEnabled()
+              ? "Synced to Ditto Cloud (per-chat) — click to stop syncing this chat"
+              : "Not synced to Ditto Cloud — open Accounts to manage cloud sync"
+            : !accountEnabled()
+              ? hasPriorAccountConsent()
+                ? "Cloud sync is paused for this Discord account — open Accounts to resume"
+                : "Cloud sync is off for this Discord account — open Accounts to enable"
+              : excluded()
+                ? "Excluded from cloud sync — click to include this chat"
+                : "Synced to Ditto Cloud — click to exclude this chat"
         }
         onClick={() => void toggleChat()}
       >
-        {!accountEnabled()
-          ? "Sync paused"
-          : excluded()
+        {isSynced()
+          ? "Cloud sync"
+          : accountEnabled()
             ? "Sync off"
-            : "Cloud sync"}
+            : hasPriorAccountConsent()
+              ? "Sync paused"
+              : "Cloud sync off"}
       </button>
     </Show>
   )

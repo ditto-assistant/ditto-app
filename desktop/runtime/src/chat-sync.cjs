@@ -182,12 +182,7 @@ function hydrateSourceShape(source) {
     ) {
       // Downgrade any persisted account-mode row that lacks an explicit
       // account-scope consent receipt so it cannot upload without fresh consent.
-      if (source.chats.some((c) => c.enabled)) {
-        source.syncMode = "chat";
-        source.accountEnabled = false;
-      } else {
-        source.accountEnabled = false;
-      }
+      source.accountEnabled = false;
     }
     if (typeof source.accountEnabled !== "boolean") {
       source.accountEnabled = false;
@@ -262,9 +257,7 @@ class DesktopChatSync {
       ...(source.provider === "discord"
         ? {
             accountEnabled: source.accountEnabled === true,
-            hasConsented: Boolean(
-              source.sourceId || source.consentVersion === ACCOUNT_CONSENT_VERSION,
-            ),
+            hasConsented: source.consentVersion === ACCOUNT_CONSENT_VERSION,
             excludedChatIds: [...(source.excludedChatIds || [])],
             catalogCount: Number(source.catalogCount) || 0,
           }
@@ -457,8 +450,7 @@ class DesktopChatSync {
         next: 0,
       });
 
-    if (provider === "discord") {
-      source.syncMode = "account";
+    if (provider === "discord" && source.syncMode === "account") {
       const excluded = new Set(source.excludedChatIds || []);
       if (enabled) {
         excluded.delete(conversationId);
@@ -489,11 +481,14 @@ class DesktopChatSync {
       return this.status(uid);
     }
 
-    // Google Messages keeps explicit per-chat opt-in semantics.
+    // Per-chat opt-in semantics (Google Messages and legacy per-chat Discord sources).
     let chat = source.chats.find((c) => c.id === conversationId);
     if (!chat) {
       if (!enabled) return this.status(uid);
-      const conversations = await this.channels.conversations(provider);
+      const conversations = await this.channels.conversations(
+        provider,
+        provider === "discord" ? target.accountId : undefined,
+      );
       const conversation = conversations.find((c) => c.id === conversationId);
       if (!conversation) throw new Error("This conversation is no longer available.");
       chat = {
@@ -510,7 +505,9 @@ class DesktopChatSync {
     source.error = "";
     if (!enabled && source.pending?.conversation === conversationId)
       source.pending.cancelled = true;
-    source.needsRegistration = true;
+    if (enabled || sourceIsActive(source)) {
+      source.needsRegistration = true;
+    }
     this.save(source);
     return this.status(uid);
   }
