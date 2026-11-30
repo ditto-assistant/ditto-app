@@ -18,7 +18,11 @@ import {
   recoveryCommit,
   resolveSupersededBotThreads,
 } from "./publish-release-recovery"
-import { extractReviewGuidance } from "./prepare-release-recovery"
+import {
+  extractReviewGuidance,
+  validateRecovery,
+} from "./prepare-release-recovery"
+import { RELEASE_BOT } from "./auto-merge-release-notes.mjs"
 import { purgeDefectiveTranslations } from "./generate-release-translations"
 
 const entry = (source: string, context?: string) => ({
@@ -382,6 +386,75 @@ describe("verified translation reuse", () => {
     expect(resolvedIds).toEqual(["T_old_bot", "T_old_bot_2"])
     expect(inventoryCalls).toBe(1)
     expect(singleThreadCalls).toBe(3)
+  })
+
+  it("allows recovery validation on PRs with translation quality defects while still rejecting structural defects", () => {
+    const head = "a".repeat(40)
+    const pkg = (version: string) => `{\n  "version": "${version}"\n}\n`
+    const snapshot = {
+      pr: {
+        number: 4419,
+        state: "open",
+        draft: false,
+        changed_files: 1,
+        user: {
+          id: RELEASE_BOT,
+          type: "Bot",
+          login: "ditto-release-notes[bot]",
+        },
+        title: "chore(release): v3.135.0 release notes and translations",
+        head: {
+          ref: "release-notes/v3.135.0",
+          sha: head,
+          repo: { id: 433285336 },
+        },
+        base: {
+          ref: "main",
+          repo: { id: 433285336, full_name: "ditto-assistant/ditto-app" },
+        },
+      },
+      files: [{ filename: "src/locales/zh-CN.json", status: "modified" }],
+      basePackage: pkg("3.128.5"),
+      headPackage: pkg("3.128.5"),
+      mainPackage: pkg("3.128.5"),
+      releaseTag: "refs/tags/v3.135.0",
+      notesTags: [],
+      notes: {},
+      translationConfig: { sourceLocale: "en", targetLocales: ["zh-CN"] },
+      translations: {
+        "src/locales/en.json": { Hello: "Hello" },
+        "src/locales/zh-CN.json": { Hello: "你好учиты" },
+        "src/locales/.solid-translate.lock": {
+          version: 1,
+          sourceLocale: "en",
+          keys: { Hello: entry("Hello") },
+        },
+      },
+      baseTranslations: { "src/locales/zh-CN.json": {} },
+    }
+    expect(
+      validateRecovery(snapshot as never, {
+        number: 4419,
+        head,
+        mode: "supersede",
+      })
+    ).toEqual({
+      number: 4419,
+      head,
+      branch: "release-notes/v3.135.0",
+      mode: "supersede",
+    })
+
+    const forged = structuredClone(snapshot)
+    forged.translations["src/locales/.solid-translate.lock"].keys.Hello.hash =
+      "forged"
+    expect(() =>
+      validateRecovery(forged as never, {
+        number: 4419,
+        head,
+        mode: "supersede",
+      })
+    ).toThrow(/Unsafe recovery scope/)
   })
 })
 

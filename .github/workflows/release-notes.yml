@@ -140,11 +140,20 @@ jobs:
           if [[ ! "$package_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then exit 1; fi
           # Recover the newest pending release first. Otherwise two conflicted
           # PRs can each defer to the other while main's package is still old.
+          # For non-in-place runs (normal generation, supersession, or clean
+          # fallback when an outgrown PR could not be reused), never defer to
+          # an open PR that the current plan has already outgrown.
           priority_version="$package_version"
-          if [ "$RECOVERY" = true ]; then
+          recovery_mode="$(jq -r '.recovery.mode // ""' "${RUNNER_TEMP}/release-notes-input/plan.json")"
+          if [ "$RECOVERY" = true ] && [ "$recovery_mode" != "supersede" ]; then
             recovery_version="$(jq -r '.recovery.branch | sub("^.*v"; "")' "${RUNNER_TEMP}/release-notes-input/plan.json")"
             if [[ ! "$recovery_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then exit 1; fi
             priority_version="$(jq -nr --arg a "$package_version" --arg b "$recovery_version" '[$a, $b] | max_by(split(".") | map(tonumber))')"
+          else
+            max_planned="$(jq -r '(.releases // []) | map(.version) | if length > 0 then max_by(split(".") | map(tonumber)) else "" end' "${RUNNER_TEMP}/release-notes-input/plan.json")"
+            if [[ "$max_planned" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              priority_version="$(jq -nr --arg a "$package_version" --arg b "$max_planned" '[$a, $b] | max_by(split(".") | map(tonumber))')"
+            fi
           fi
           open="$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/pulls?state=open&base=main&per_page=100" \
             | jq --arg package_version "$priority_version" --argjson recovery_pr "${RECOVERY_PR:-0}" '[.[][] | select(.number != $recovery_pr and .user.id == 316714704 and .head.repo.id == .base.repo.id and (.head.ref | test("^release-notes/v[0-9]+\\.[0-9]+\\.[0-9]+$")) and ((.head.ref | sub("^release-notes/v"; "") | split(".") | map(tonumber)) >= ($package_version | split(".") | map(tonumber))))] | length')"

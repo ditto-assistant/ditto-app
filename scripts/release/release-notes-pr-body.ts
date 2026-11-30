@@ -20,6 +20,43 @@ export function renderReleaseNotesMarkdown(notes: VersionNotes): string {
   return lines.join("\n").trimEnd()
 }
 
+// Keep PR bodies safely below GitHub's 65,536-character limit even on multi-release backfills.
+export const MAX_PR_BODY_CHARS = 55_000
+
+export function renderReleaseNotesPrBody(
+  entries: readonly { version: string; notes: VersionNotes }[],
+  maxChars = MAX_PR_BODY_CHARS
+): string {
+  const sections = entries.map(({ version, notes }) => {
+    const body = renderReleaseNotesMarkdown(notes)
+    return entries.length > 1 ? `## v${version}\n\n${body}` : body
+  })
+  const full = sections.join("\n\n")
+  if (full.length <= maxChars) return full
+  const kept: string[] = []
+  let length = 0
+  for (let i = 0; i < sections.length; i++) {
+    const remaining = sections.length - i
+    const notice = `\n\n_…and ${remaining} more release(s) included in this PR (truncated to fit GitHub's PR body limit)._`
+    const next = sections[i]
+    const separator = kept.length > 0 ? 2 : 0
+    if (length + separator + next.length + notice.length > maxChars) {
+      if (kept.length === 0) {
+        const singleNotice =
+          remaining > 1
+            ? `\n\n_…truncated (+ ${remaining - 1} more release(s)) to fit GitHub's PR body limit._`
+            : "\n\n_…truncated to fit GitHub's PR body limit._"
+        const budget = Math.max(0, maxChars - singleNotice.length)
+        return next.slice(0, budget).trimEnd() + singleNotice
+      }
+      return kept.join("\n\n") + notice
+    }
+    kept.push(next)
+    length += separator + next.length
+  }
+  return kept.join("\n\n")
+}
+
 if (import.meta.main) {
   const paths = process.argv.slice(2)
   if (paths.length === 0) {
@@ -28,18 +65,13 @@ if (import.meta.main) {
     )
     process.exit(1)
   }
-  console.log(
-    paths
-      .map((path) => {
-        const notes = renderReleaseNotesMarkdown(
-          JSON.parse(readFileSync(path, "utf8"))
-        )
-        const version = path
-          .split("/")
-          .at(-1)
-          ?.replace(/\.json$/, "")
-        return paths.length > 1 ? `## v${version}\n\n${notes}` : notes
-      })
-      .join("\n\n")
-  )
+  const entries = paths.map((path) => ({
+    version:
+      path
+        .split("/")
+        .at(-1)
+        ?.replace(/\.json$/, "") ?? "",
+    notes: JSON.parse(readFileSync(path, "utf8")) as VersionNotes,
+  }))
+  console.log(renderReleaseNotesPrBody(entries))
 }

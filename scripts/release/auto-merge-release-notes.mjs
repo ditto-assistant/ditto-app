@@ -101,7 +101,10 @@ export function eligible(pr) {
 }
 
 /** Author and branch are only the first gate: validate the actual immutable diff. */
-export function scopeProblem(snapshot, { allowEmpty = false } = {}) {
+export function scopeProblem(
+  snapshot,
+  { allowEmpty = false, checkTranslationQuality = true } = {}
+) {
   const { pr, files, basePackage, headPackage, mainPackage, notes } = snapshot
   const version = branchVersion(pr.head.ref)
   if (!eligible(pr))
@@ -177,7 +180,7 @@ export function scopeProblem(snapshot, { allowEmpty = false } = {}) {
       translationFiles,
       snapshot.translations,
       snapshot.translationConfig,
-      snapshot.baseTranslations ?? null
+      checkTranslationQuality ? (snapshot.baseTranslations ?? null) : null
     )
     if (problem) return problem
   }
@@ -189,13 +192,15 @@ export function scopeProblem(snapshot, { allowEmpty = false } = {}) {
 }
 
 export function recoveryScopeProblem(snapshot) {
-  const problem = scopeProblem(snapshot, { allowEmpty: true })
+  // Structural and security scope only: LLM translation quality defects (e.g.
+  // foreign-script bleed or placeholder mismatches) still block merging in
+  // scopeProblem(), but must allow bounded regeneration and cache reuse (where
+  // reuseReleaseTranslations filters out individual defective keys).
+  const options = { allowEmpty: true, checkTranslationQuality: false }
+  const problem = scopeProblem(snapshot, options)
   // An old package version forbids merging, not regenerating on current main.
   return problem === "release has been superseded by a newer package version"
-    ? scopeProblem(
-        { ...snapshot, mainPackage: snapshot.basePackage },
-        { allowEmpty: true }
-      )
+    ? scopeProblem({ ...snapshot, mainPackage: snapshot.basePackage }, options)
     : problem
 }
 export const recoveryTitle = (number, head) =>
@@ -336,17 +341,29 @@ export function assess(snapshot) {
     }
     if (reviewRequests.length === 0)
       return { action: "review", reason: "request current-head Ditto Review" }
+    // When a retry comment was just posted, the previous attempt's completed
+    // check run can still be the newest entry until Ditto Review starts. Do not
+    // treat an earlier completed run as the retry having finished.
+    const latestRequestAt = Date.parse(reviewRequests.at(-1)?.created_at ?? "")
+    const reviewCompletedAt = Date.parse(reviewCheck?.completed_at ?? "")
+    const reviewCompletedForLatestRequest =
+      reviewCheck?.status === "completed" &&
+      !(
+        Number.isFinite(latestRequestAt) &&
+        Number.isFinite(reviewCompletedAt) &&
+        reviewCompletedAt < latestRequestAt
+      )
     // If Ditto Review stopped/cancelled/failed without posting any verdict on
     // this head (e.g. "review stopped because the PR changed"), retry once.
     if (
-      reviewCheck?.status === "completed" &&
+      reviewCompletedForLatestRequest &&
       reviewRequests.length < MAX_REVIEW_REQUESTS_PER_HEAD
     )
       return {
         action: "review",
         reason: "retry stopped/incomplete Ditto Review on current head",
       }
-    if (reviewCheck?.status === "completed")
+    if (reviewCompletedForLatestRequest)
       return {
         action: "wait",
         terminal: true,
