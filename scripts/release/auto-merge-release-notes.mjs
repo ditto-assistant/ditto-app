@@ -902,13 +902,20 @@ export async function act(
       })
     }
     if (decision.action === "merge") {
-      // Refresh the head immediately before the server-side SHA guard.
+      // Refresh the head and live main ref immediately before the server-side
+      // SHA guard. GitHub's `pr.base.sha` stays on the PR's base snapshot when
+      // `behind > 0` instead of tracking `refs/heads/main`.
       const live = send(`repos/${REPOSITORY}/pulls/${number}`)
       if (!eligible(live) || live.head.sha !== expectedHead)
         return { action: "ignore", reason: "PR or main changed before merge" }
-      if (live.base.sha !== snapshot.baseSha) {
+      const liveMain = send(`repos/${REPOSITORY}/git/ref/heads/main`)?.object
+        ?.sha
+      if (!SHA.test(liveMain ?? "") || liveMain !== snapshot.baseSha) {
         // Main advanced during our check. On a single-attempt run abort cleanly;
         // otherwise loop to re-validate against the new main before merging.
+        console.log(
+          `#${number} ${expectedHead.slice(0, 7)}: main advanced during check; revalidating`
+        )
         if (attempt + 1 < attempts) {
           await pause(5000)
           continue
