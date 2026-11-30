@@ -1,0 +1,57 @@
+{
+  "model": "heyditto-v4",
+  "file": "heyditto-v4.onnx",
+  "sha256": "ae866c3e28f00ca03d0f619b51ebc1ac2178a14bf0badb57a79b2ebfa6ffda3b",
+  "input": {
+    "name": "features",
+    "shape": [-1, 149, 32, 1]
+  },
+  "output": {
+    "name": "prob"
+  },
+  "frontend": {
+    "sampleRate": 16000,
+    "windowSamples": 24000,
+    "frameLength": 400,
+    "frameStep": 160,
+    "nfft": 512,
+    "nfilt": 32,
+    "preemphasis": 0.97,
+    "targetRms": 0.1,
+    "maxGain": 100.0
+  },
+  "detector": {
+    "threshold": 0.995,
+    "hopSeconds": 0.1,
+    "minConsecutive": 2,
+    "cooldownSeconds": 2.0
+  },
+  "metrics": {
+    "operatingPoint": {
+      "threshold": 0.995,
+      "false_accepts": 26,
+      "false_accepts_per_hour": 25.43,
+      "false_accepts_by_kind": {
+        "speech_hard": 26
+      },
+      "recall": 0.9626,
+      "median_latency_s": 0.069,
+      "policy": "max 0.5 FA/h on held-out stream"
+    },
+    "clips": {
+      "clean": {
+        "auc": 0.9965,
+        "accuracy@0.5": 0.9593,
+        "recall@0.5": 0.8411,
+        "false_accept_rate@0.5": 0.0098
+      },
+      "noisy": {
+        "auc": 0.999,
+        "accuracy@0.5": 0.9826,
+        "recall@0.5": 0.972,
+        "false_accept_rate@0.5": 0.0147
+      }
+    },
+    "negativeHours": 1.022
+  }
+}

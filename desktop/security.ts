@@ -146,7 +146,9 @@ const DESKTOP_CONTENT_SECURITY_POLICY = [
   "base-uri 'self'",
   "object-src 'none'",
   "frame-ancestors 'none'",
-  "script-src 'self' 'unsafe-inline' https://apis.google.com https://www.gstatic.com https://plausible.io",
+  // 'wasm-unsafe-eval' lets onnxruntime-web compile its WebAssembly (Live mode
+  // VAD, the "Hey Ditto" wake word). It permits WebAssembly only, not eval().
+  "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://apis.google.com https://www.gstatic.com https://plausible.io",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data: https://fonts.gstatic.com",
