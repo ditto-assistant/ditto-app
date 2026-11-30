@@ -65,12 +65,14 @@ export function verifyNativeRuntime(app) {
           'const { createEgressTunnelHost } = require(process.argv[3]); if (typeof createEgressTunnelHost !== "function") throw new Error("Missing egress tunnel host");',
           'const { LocalRuntime } = require(process.argv[4]); if (typeof LocalRuntime !== "function") throw new Error("Missing local runtime host");',
           'const { ComputerRelay } = require(process.argv[5]); if (typeof ComputerRelay !== "function") throw new Error("Missing computer relay");',
+          'const { createSecurityKeyHost } = require(process.argv[6]); if (typeof createSecurityKeyHost !== "function") throw new Error("Missing security key host");',
         ].join(" "),
         join(isolated, "runtime/capability-host.cjs"),
         join(isolated, "runtime/channel-host.cjs"),
         join(isolated, "runtime/egress-tunnel-host.cjs"),
         join(isolated, "runtime/host.cjs"),
         join(isolated, "runtime/src/computer-relay.cjs"),
+        join(isolated, "runtime/security-key-host.cjs"),
       ],
       { cwd: isolated, env, encoding: "utf8" }
     )

@@ -1,6 +1,6 @@
 "use strict"
 
-const WebSocket = require("ws")
+const { WebSocket } = require("./ws.cjs")
 const policy = require("./security-key-policy.cjs")
 const { validateJwtClaimsForUid } = require("./egress-tunnel.cjs")
 

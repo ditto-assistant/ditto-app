@@ -421,7 +421,7 @@ export default function SecurityKeysTabContent() {
             }
             action={
               <ModalButton
-                variant="primary"
+                variant="default"
                 disabled={!webAuthnAvailable || addingPasskey()}
                 onClick={() => void handleAddPasskey()}
                 data-testid="add-passkey-btn"
