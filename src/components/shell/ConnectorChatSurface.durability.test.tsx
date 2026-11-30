@@ -696,7 +696,16 @@ it("drops failed input with its query removal without crossing another thread's 
   await tick()
   client.removeQueries({ queryKey: draftKey(), exact: true })
   navigate(scope.agentID)
-  await waitFor(() => expect(field().value).toBe("Physical A"))
+  await waitFor(() =>
+    expect(
+      client.getQueryCache().find({ queryKey: draftKey(), exact: true })
+    ).toBeTruthy()
+  )
+  await tick()
+  // "Physical A" is still in flight from this surface, so its stored record
+  // does not refill the box (that would invite a duplicate send), and the
+  // volatile text did not survive the storage fault.
+  expect(field().value).toBe("")
   expect(
     client.getQueryCache().find({ queryKey: draftKey(), exact: true })
   ).not.toBe(old)
@@ -900,9 +909,15 @@ it.each([
     if (change === "version") h.accountVersion = 2
     rejection(op)
     await tick()
+    // Submit emptied the composer, so "Newer input" was typed into an empty
+    // box; the refused message goes back above it rather than being lost.
     expect(readLocalDraft(scope)?.prompt).toBe(
-      change === "newer-input" ? "Newer input" : "Original input"
+      change === "newer-input"
+        ? "Original input\n\nNewer input"
+        : "Original input"
     )
+    if (change === "newer-input")
+      expect(field().value).toBe("Original input\n\nNewer input")
     expect(readLocalDraft(scope)?.meta?.connectorRetry?.actionId).toBe(
       change === "newer-input" || change === "inactive-thread"
         ? undefined

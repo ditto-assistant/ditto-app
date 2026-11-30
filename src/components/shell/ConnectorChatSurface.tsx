@@ -3266,8 +3266,30 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       actionId: string
       principal: ReturnType<typeof user>
       sent: SentThreadDraft
+      /** The reply target, so a failed send can bring its chip back. */
+      replyTo: ConnectorMessage | null
+      /** The provider call failed; the send is no longer in flight. */
+      failed?: boolean
     }
   >()
+  /**
+   * The composer was emptied by a send that has not been confirmed yet and the
+   * user has not typed since. Its stored record still holds the in-flight
+   * text, and neither persistence nor hydration may touch it.
+   */
+  const composerClearedForSend = (): boolean => {
+    const intent = sendIntent()
+    return (
+      !!intent &&
+      draft() === "" &&
+      sentDrafts.get(props.session.id)?.actionId === intent.actionId
+    )
+  }
+  /**
+   * Enter was pressed while a send was in flight: the composer revision at
+   * that moment. Sent once that send settles, only if nothing has changed.
+   */
+  let queuedSend: number | null = null
   /** A restored reply target whose message has not been fetched yet. */
   let pendingReplyToMessageId = ""
 
@@ -3346,6 +3368,9 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     (_, previous) => {
       if (previous === undefined) return
       if (props.privateMode) return
+      // A send just emptied the tray, reply and mentions; the stored record
+      // keeps them until the provider confirms or rejects that send.
+      if (untrack(composerClearedForSend)) return
       const text = draft()
       const meta = draftMeta()
       // Persist a reply target even with an empty textarea: picking a
@@ -3371,6 +3396,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
    * saved for the thread being opened.
    */
   const resetComposerForSession = (resetEditor = true): void => {
+    queuedSend = null
     cancelTyping()
     setDraftSignal("")
     lastAppliedDraft = null
@@ -3408,6 +3434,59 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
   // A restored reply target is a provider message id; the reply chip needs the
   // message itself, which may still be loading. Resolve it once it arrives.
 
+  /**
+   * Submit emptied the composer when it dispatched a send, so a failed or
+   * rejected send brings its message back. Untouched since, it returns exactly
+   * as it was and keeps its action id for a retry. Text typed meanwhile is the
+   * user's too: the failed message goes back above it, never silently lost.
+   */
+  const mergedFailedSends = new Map<
+    string,
+    { prefix: string; reply: ConnectorMessage | null }
+  >()
+  const bringBackFailedSend = (
+    captured: NonNullable<ReturnType<typeof sentDrafts.get>>
+  ): void => {
+    queuedSend = null
+    const sent = captured.sent
+    const current = draft()
+    const owned = composerClearedForSend()
+    // Retyped identically meanwhile: the text is already there, but the
+    // failed message's files, reply and mentions still have to come back.
+    const retyped = !owned && current.trim() === sent.text.trim()
+    const merged = !owned && !retyped && current.trim() !== ""
+    if (!retyped)
+      setDraftSignal(merged ? `${sent.text}\n\n${current}` : sent.text)
+    // Write only what is missing: Solid 2 effects have no equality, so even
+    // an equal list re-runs the metadata mirror and saves the record again.
+    const missingFiles = sent.files.filter((file) => !files().includes(file))
+    if (missingFiles.length) setFiles((staged) => [...missingFiles, ...staged])
+    const restoreReply = !replyTo() && !!captured.replyTo
+    if (restoreReply) setReplyTo(captured.replyTo)
+    // Merged with newer text, the failure may still turn out to be a lost
+    // response: remember what was put back so a late receipt can take it out
+    // again instead of inviting a duplicate send.
+    if (merged)
+      mergedFailedSends.set(captured.actionId, {
+        prefix: `${sent.text}\n\n`,
+        reply: restoreReply ? captured.replyTo : null,
+      })
+    const missingMentions = sent.mentions.filter(
+      (mention) =>
+        !mentions().some(
+          (item) =>
+            item.userId === mention.userId && item.label === mention.label
+        )
+    )
+    if (missingMentions.length)
+      setMentions((live) => [...missingMentions, ...live])
+    flush()
+    if (!owned) persistDraft(draft())
+    queueMicrotask(() => {
+      if (!disposed && fieldRef) autoGrow(fieldRef)
+    })
+  }
+
   const restoreThreadDraftAfterSendError = (
     text: string,
     forSessionID: string,
@@ -3415,9 +3494,13 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     _failedFiles: File[],
     error?: unknown
   ) => {
-    // Thread drafts stay in the composer until delivery succeeds. Bind retries
-    // to every part of the failed message, never just its caption.
+    // A failed send's message comes back to the composer (submit emptied it
+    // on dispatch). Bind retries to every part of the failed message, never
+    // just its caption.
     const captured = sentDrafts.get(forSessionID)
+    // A message queued behind this send must not go out on its own now.
+    if (forSessionID === props.session.id) queuedSend = null
+    if (captured?.actionId === actionId) captured.failed = true
     // Removing an inactive account advances the version for the same active
     // Firebase principal. Its permission error still belongs here, while its
     // old draft does not. A replacement login must never inherit this error.
@@ -3434,6 +3517,9 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       captured.scope.accountVersion === accountScopedStateVersion() &&
       isConnectorSendRejected(error, actionId, forSessionID)
     ) {
+      // The provider refused this message; the user fixes it in the box.
+      if (forSessionID === props.session.id && captured.actionId === actionId)
+        bringBackFailedSend(captured)
       if (composerDraft.retireRejected(captured.scope, actionId)) {
         sentDrafts.delete(forSessionID)
         if (forSessionID === props.session.id) {
@@ -3462,6 +3548,8 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         ref: failure.referenceId,
       })
     }
+    if (currentOwner && captured?.actionId === actionId)
+      bringBackFailedSend(captured)
     if (currentOwner && draft().trim() === text.trim() && sendIntent()) {
       setSendIntent({ ...sendIntent()!, actionId })
       flush()
@@ -3496,7 +3584,10 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       setFailedSendActionId(undefined)
     composerDraft.discardSent(captured.scope, captured.actionId)
     sentDrafts.delete(sent.sessionID)
-    if (sent.sessionID !== props.session.id) return
+    if (sent.sessionID !== props.session.id) {
+      mergedFailedSends.delete(sent.actionId)
+      return
+    }
     if (
       captured &&
       (captured.scope.uid !== activeDraftUid() ||
@@ -3547,6 +3638,32 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
             )
         )
       )
+    }
+    // A failure had put this message back above newer text; it was delivered
+    // after all, so take back exactly what was restored.
+    const merged = mergedFailedSends.get(sent.actionId)
+    mergedFailedSends.delete(sent.actionId)
+    if (merged && !ownsIntent) {
+      if (draft().startsWith(merged.prefix))
+        setDraftSignal(draft().slice(merged.prefix.length))
+      // Identity, not id: a chip the user dismissed and picked again is theirs.
+      if (merged.reply && replyTo() === merged.reply) {
+        setReplyTo(null)
+        pendingReplyToMessageId = ""
+      }
+      // One removal per sent mention: a fresh mention of the same person in
+      // the newer text is the user's and stays.
+      setMentions((current) => {
+        const next = [...current]
+        for (const item of sent.mentions) {
+          const index = next.findIndex(
+            (mention) =>
+              mention.userId === item.userId && mention.label === item.label
+          )
+          if (index !== -1) next.splice(index, 1)
+        }
+        return next
+      })
     }
     flush()
     persistDraft(draft())
@@ -3756,6 +3873,32 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       lastAppliedDraft = identity
       untrack(() => {
         if (!switching && draft() !== "" && draft() !== resolved.prompt) return
+        // The record of a send still in flight from THIS surface is not a
+        // draft to restore: the composer was emptied on purpose. A remount
+        // has no in-memory capture, so a reload still recovers it.
+        if (
+          !switching &&
+          composerClearedForSend() &&
+          (resolved.meta?.connectorSend?.actionId ??
+            resolved.meta?.connectorRetry?.actionId) === sendIntent()?.actionId
+        )
+          return
+        // Back on a thread whose send is still in flight from this surface:
+        // keep the box empty (it was emptied on dispatch) but take the send's
+        // intent back, so its receipt or failure is handled as before.
+        const inFlight = sentDrafts.get(props.session.id)
+        if (
+          switching &&
+          inFlight &&
+          !inFlight.failed &&
+          resolved.meta?.connectorSend?.actionId === inFlight.actionId
+        ) {
+          setSendIntent(resolved.meta.connectorSend)
+          setRetryIntent(
+            resolved.meta.connectorRetry ?? resolved.meta.connectorSend
+          )
+          return
+        }
         const meta = resolved.meta
         setSendIntent(meta?.connectorSend)
         setRetryIntent(meta?.connectorRetry ?? meta?.connectorSend)
@@ -4929,10 +5072,10 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         props.session.metadata?.threadKind
     ).canEdit
   }
-  const canSubmit = (): boolean => {
+  const canSubmit = (ignoreSending = false): boolean => {
     if (
       !composer().enabled ||
-      thread.isSending() ||
+      (!ignoreSending && thread.isSending()) ||
       preparingSend() ||
       savingEdit()
     )
@@ -5336,8 +5479,37 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     }
   }
 
+  // Enter while the previous send is still in flight: the composer is
+  // already empty and inviting the next message, so hold this one and send
+  // it, in order, once that send settles. A failure cancels it (the failed
+  // message comes back into this same box), as does leaving the thread.
+  createEffect(
+    () => thread.isSending(),
+    (sending) => {
+      if (sending || queuedSend === null) return
+      // A macrotask: the send's own success/failure handling runs first.
+      setTimeout(() => {
+        if (disposed || queuedSend === null || thread.isSending()) return
+        const queuedAt = queuedSend
+        queuedSend = null
+        // Only what was in the box at that Enter: any edit since (more text,
+        // a file, a reply, editing a message) bumped the revision, and the
+        // composer then waits for an explicit send.
+        if (editing() || composerRevision() !== queuedAt) return
+        if (failedSendActionId()) return
+        void submit()
+      }, 0)
+    }
+  )
+
   const submit = async (): Promise<void> => {
-    if (props.privateMode || !canSubmit()) return
+    if (props.privateMode) return
+    if (!editing() && thread.isSending() && canSubmit(true)) {
+      queuedSend = composerRevision()
+      return
+    }
+    if (!canSubmit()) return
+    queuedSend = null
     const text = (editing() ? editText() : draft()).trim()
     const target = editing()
     if (target) {
@@ -5474,6 +5646,10 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       )
       return
     }
+    // A newer send supersedes the previous capture; its late receipt can no
+    // longer reach the cleanup, so retire its merge record here.
+    const superseded = sentDrafts.get(scope.agentID)
+    if (superseded) mergedFailedSends.delete(superseded.actionId)
     sentDrafts.set(scope.agentID, {
       scope,
       actionId,
@@ -5486,6 +5662,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         replyToMessageId: parent?.messageId ?? "",
         mentions: [...sentMentions],
       },
+      replyTo: parent ? snapshot(parent) : null,
     })
     thread.send(text, {
       files: attached,
@@ -5493,6 +5670,21 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       replyToMessageId: parent?.messageId ?? "",
       mentions: sentMentions,
     })
+    // The optimistic bubble now shows the message, so the box empties at
+    // once, like every chat app. Waiting for the provider's receipt left the
+    // old text in place, and anything typed meanwhile invalidated the send
+    // and was appended to it. Only the VISIBLE composer is cleared here
+    // (`setDraftSignal`, no persist): the stored record keeps the in-flight
+    // text and its action id, so a reload before the receipt still recovers
+    // it, and a failure puts it back (`restoreThreadDraftAfterSendError`).
+    // `sendIntent` stays set: the empty composer still belongs to this send
+    // until the user types.
+    setDraftSignal("")
+    setFiles([])
+    setReplyTo(null)
+    pendingReplyToMessageId = ""
+    setMentions([])
+    setMentionCaret(0)
     // The message has landed, so the typing status must go with it — otherwise
     // the recipient sees "typing…" hanging under a message already sent.
     cancelTyping()
