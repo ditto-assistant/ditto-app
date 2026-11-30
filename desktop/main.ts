@@ -1022,6 +1022,7 @@ ipcMain.handle("desktop:google-messages-sign-in", async (event) => {
     const parent = BrowserWindow.fromWebContents(event.sender)
     const result = await signInToGoogleMessages({
       parent,
+      logError: logDesktopError,
       registerWebContents: (contents) => {
         googleMessagesSignInWebContents.add(contents)
       },

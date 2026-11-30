@@ -45,7 +45,17 @@ const { FakeBrowserWindow, state } = vi.hoisted(() => {
   const shared = {
     cookies: [] as Array<{ name: string; value: string; domain?: string }>,
     windows: [] as InstanceType<typeof MockBrowserWindow>[],
+    windowWaiters: [] as Array<
+      (win: InstanceType<typeof MockBrowserWindow>) => void
+    >,
     partitions: [] as string[],
+    userAgents: [] as string[],
+    beforeSendHandlers: [] as Array<
+      (
+        details: { requestHeaders: Record<string, string> },
+        callback: (res: { requestHeaders: Record<string, string> }) => void
+      ) => void
+    >,
     clearStorageData: vi.fn().mockResolvedValue(undefined),
     clearCache: vi.fn().mockResolvedValue(undefined),
   }
@@ -57,6 +67,8 @@ const { FakeBrowserWindow, state } = vi.hoisted(() => {
     constructor(_options: unknown) {
       super()
       shared.windows.push(this)
+      const waiter = shared.windowWaiters.shift()
+      waiter?.(this)
     }
 
     setMenuBarVisibility = vi.fn()
@@ -73,6 +85,7 @@ const { FakeBrowserWindow, state } = vi.hoisted(() => {
 
 vi.mock("electron", () => ({
   app: {
+    isPackaged: false,
     userAgentFallback:
       "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Ditto/1.0.0 Chrome/130.0.0.0 Electron/33.0.0 Safari/537.36",
   },
@@ -85,7 +98,14 @@ vi.mock("electron", () => ({
           () =>
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Ditto/1.0.0 Chrome/130.0.0.0 Electron/33.0.0 Safari/537.36"
         ),
-        setUserAgent: vi.fn(),
+        setUserAgent: vi.fn((ua: string) => {
+          state.userAgents.push(ua)
+        }),
+        webRequest: {
+          onBeforeSendHeaders: vi.fn((handler) => {
+            state.beforeSendHandlers.push(handler)
+          }),
+        },
         setPermissionRequestHandler: vi.fn(),
         setPermissionCheckHandler: vi.fn(),
         clearStorageData: state.clearStorageData,
@@ -98,21 +118,94 @@ vi.mock("electron", () => ({
   },
 }))
 
-import { signInToGoogleMessages } from "./googleMessagesSignIn"
+import {
+  cancelGoogleMessagesSignIn,
+  signInToGoogleMessages,
+} from "./googleMessagesSignIn"
 
 describe("signInToGoogleMessages", () => {
+  const waitForNextWindow = () =>
+    new Promise<InstanceType<typeof FakeBrowserWindow>>((resolve) => {
+      state.windowWaiters.push(resolve)
+    })
+
   beforeEach(() => {
+    cancelGoogleMessagesSignIn("closed")
     state.cookies = []
     state.windows = []
+    state.windowWaiters = []
     state.partitions = []
+    state.userAgents = []
+    state.beforeSendHandlers = []
     state.clearStorageData.mockClear()
     state.clearCache.mockClear()
   })
 
-  it("settles as failed immediately on a permanent main-frame did-fail-load", async () => {
-    const promise = signInToGoogleMessages()
-    const win = state.windows[0]
-    expect(win).toBeDefined()
+  it("prefers an installed desktop browser and does not open an Electron window when it completes", async () => {
+    const runIsolatedBrowser = vi.fn().mockResolvedValue({
+      status: "completed" as const,
+      result: {
+        ok: true as const,
+        cookies: {
+          SID: "sid",
+          HSID: "hsid",
+          SSID: "ssid",
+          APISID: "apisid",
+          SAPISID: "sapisid",
+          OSID: "osid",
+        },
+      },
+    })
+
+    const result = await signInToGoogleMessages({
+      findBrowsers: () => ["/Applications/Google Chrome.app/.../Google Chrome"],
+      runIsolatedBrowser,
+    })
+
+    expect(result).toEqual({
+      ok: true,
+      cookies: {
+        SID: "sid",
+        HSID: "hsid",
+        SSID: "ssid",
+        APISID: "apisid",
+        SAPISID: "sapisid",
+        OSID: "osid",
+      },
+    })
+    expect(runIsolatedBrowser).toHaveBeenCalledTimes(1)
+    expect(state.windows).toHaveLength(0)
+  })
+
+  it("falls back to the hardened Electron window when installed browsers fail to launch", async () => {
+    const runIsolatedBrowser = vi.fn().mockResolvedValue({
+      status: "launch-failed" as const,
+    })
+
+    const nextWindow = waitForNextWindow()
+    const promise = signInToGoogleMessages({
+      findBrowsers: () => ["/fake/broken-chrome"],
+      runIsolatedBrowser,
+    })
+
+    const win = await nextWindow
+
+    expect(state.userAgents[0]).toContain("Firefox/")
+    expect(state.beforeSendHandlers).toHaveLength(1)
+    let forwardedHeaders: Record<string, string> = {}
+    state.beforeSendHandlers[0](
+      {
+        requestHeaders: {
+          "Sec-CH-UA": '"Chromium";v="145"',
+          "sec-ch-ua-platform": '"macOS"',
+          Accept: "text/html",
+        },
+      },
+      ({ requestHeaders }) => {
+        forwardedHeaders = requestHeaders
+      }
+    )
+    expect(forwardedHeaders).toEqual({ Accept: "text/html" })
 
     win.webContents.emit(
       "did-fail-load",
@@ -128,10 +221,12 @@ describe("signInToGoogleMessages", () => {
     expect(state.clearStorageData).toHaveBeenCalledTimes(1)
   })
 
-  it("ignores ERR_ABORTED and subframe load errors and completes when cookies arrive", async () => {
-    const promise = signInToGoogleMessages()
-    const win = state.windows[0]
-    expect(win).toBeDefined()
+  it("ignores ERR_ABORTED and subframe load errors in the Electron fallback and completes when cookies arrive", async () => {
+    const nextWindow = waitForNextWindow()
+    const promise = signInToGoogleMessages({
+      findBrowsers: () => [],
+    })
+    const win = await nextWindow
 
     win.webContents.emit(
       "did-fail-load",
