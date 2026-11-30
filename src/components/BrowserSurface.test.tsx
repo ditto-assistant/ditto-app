@@ -8,7 +8,7 @@ import {
 import { createSignal, Errored, flush, omit } from "solid-js"
 import type { ComponentProps } from "@solidjs/web"
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest"
-import BrowserSurface from "./BrowserSurface"
+import BrowserSurface, { liveViewReconnectDelay } from "./BrowserSurface"
 import {
   activateBrowserTab,
   createBrowserSession,
@@ -229,7 +229,7 @@ describe("BrowserSurface connection failures", () => {
     )
     render(() => <BrowserSurface />)
     flush()
-    expect(screen.getByText("Starting your computer…")).toBeInTheDocument()
+    expect(screen.getByText("Starting up the desktop…")).toBeInTheDocument()
     expect(
       screen.getByText(/a fresh computer can take up to a minute/)
     ).toBeInTheDocument()
@@ -238,7 +238,7 @@ describe("BrowserSurface connection failures", () => {
     const iframe = (await screen.findByTitle(
       "Remote computer desktop"
     )) as HTMLIFrameElement
-    expect(screen.queryByText("Starting your computer…")).toBeNull()
+    expect(screen.queryByText("Starting up the desktop…")).toBeNull()
     expect(screen.getByText("Connecting to the desktop…")).toBeInTheDocument()
 
     fireEvent(
@@ -302,8 +302,13 @@ describe("BrowserSurface connection failures", () => {
     await onTicket("t3")
     expect(createBrowserSession).toHaveBeenCalledTimes(3)
     expire()
-    await screen.findByText(/The live view disconnected/)
+    // Past the quick ticket retries the window backs off instead of stopping:
+    // it says it is reconnecting and tries again without a click.
+    await screen.findByText(/Reconnecting automatically/)
     expect(createBrowserSession).toHaveBeenCalledTimes(3)
+    await waitFor(() => expect(createBrowserSession).toHaveBeenCalledTimes(4), {
+      timeout: 3_000,
+    })
   })
 
   it("stops polling tabs when the browser window unmounts", async () => {
@@ -354,7 +359,7 @@ describe("BrowserSurface connection failures", () => {
     ))
     await screen.findByText("Couldn’t open the remote browser")
     expect(screen.queryByText("Chat crashed")).toBeNull()
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    fireEvent.click(screen.getByRole("button", { name: "Try again now" }))
     await waitFor(() =>
       expect(screen.getByTitle("Remote browser control")).toBeInTheDocument()
     )
@@ -373,7 +378,9 @@ describe("BrowserSurface connection failures", () => {
     const iframe = await screen.findByTitle("Remote browser control")
     // Reconnect only exists where it is needed: the disconnected strip.
     disconnectLiveView()
-    fireEvent.click(await screen.findByRole("button", { name: "Reconnect" }))
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Reconnect now" })
+    )
     await screen.findByText("Couldn’t open the remote browser")
     expect(screen.getByTitle("Remote browser control")).toBe(iframe)
   })
@@ -429,7 +436,7 @@ describe("BrowserSurface chrome", () => {
     render(() => <BrowserSurface />)
     await screen.findByTitle("Remote browser control")
 
-    expect(screen.queryByRole("button", { name: "Reconnect" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Reconnect now" })).toBeNull()
     expect(
       screen.queryByText(/Sign-ins stay inside your isolated browser profile/)
     ).toBeNull()
@@ -829,7 +836,7 @@ describe("BrowserSurface computer desktop mode", () => {
         })
       )
     }
-    expect(screen.queryByRole("button", { name: "Reconnect" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Reconnect now" })).toBeNull()
 
     // Exact iframe source + expected origin marks disconnected.
     fireEvent(
@@ -840,7 +847,7 @@ describe("BrowserSurface computer desktop mode", () => {
         source: iframe.contentWindow,
       })
     )
-    await screen.findByRole("button", { name: "Reconnect" })
+    await screen.findByRole("button", { name: "Reconnect now" })
   })
 
   it("renders a freshly auto-opened desktop stream immediately without refetching, and refetches on reconnect", async () => {
@@ -875,7 +882,9 @@ describe("BrowserSurface computer desktop mode", () => {
         source: iframe.contentWindow,
       })
     )
-    fireEvent.click(await screen.findByRole("button", { name: "Reconnect" }))
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Reconnect now" })
+    )
     await waitFor(() =>
       expect(createBrowserSession).toHaveBeenCalledWith({
         computerSessionId: "ditto-c-freshstream",
@@ -928,7 +937,7 @@ describe("BrowserSurface computer desktop mode", () => {
         computerSessionId: "ditto-c-tabretry",
       })
 
-      const retryBtn = screen.getByRole("button", { name: "Try again" })
+      const retryBtn = screen.getByRole("button", { name: "Try again now" })
       fireEvent.click(retryBtn)
       await Promise.resolve()
       await Promise.resolve()
@@ -999,7 +1008,7 @@ describe("BrowserSurface computer desktop mode", () => {
 
       expect(activateBrowserTab).toHaveBeenCalledTimes(2)
       expect(screen.queryByRole("tab", { name: "Sign in" })).toBeNull()
-      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
+      expect(screen.queryByRole("button", { name: "Try again now" })).toBeNull()
       expect(screen.getByTitle("Remote browser control")).toBeInTheDocument()
     } finally {
       vi.useRealTimers()
@@ -1047,7 +1056,7 @@ describe("BrowserSurface computer desktop mode", () => {
       await Promise.resolve()
       await Promise.resolve()
       flush()
-      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
+      expect(screen.queryByRole("button", { name: "Try again now" })).toBeNull()
     } finally {
       vi.useRealTimers()
     }
@@ -1293,7 +1302,7 @@ describe("BrowserSurface computer desktop mode", () => {
         source: iframe.contentWindow,
       })
     )
-    await screen.findByRole("button", { name: "Reconnect" })
+    await screen.findByRole("button", { name: "Reconnect now" })
 
     // Connecting after a disconnect keeps the reconnecting banner visible until connected.
     fireEvent(
@@ -1316,7 +1325,7 @@ describe("BrowserSurface computer desktop mode", () => {
         source: iframe.contentWindow,
       })
     )
-    await screen.findByRole("button", { name: "Reconnect" })
+    await screen.findByRole("button", { name: "Reconnect now" })
     expect(document.querySelector(".bg-destructive")).not.toBeNull()
     vi.mocked(listBrowserTabs)
       .mockResolvedValueOnce([
@@ -1525,5 +1534,212 @@ describe("BrowserSurface computer desktop mode", () => {
     expect(
       screen.getByRole("region", { name: "Local Mac live view" })
     ).toBeVisible()
+  })
+})
+
+describe("BrowserSurface live view auto-recovery", () => {
+  const desktop = (ticket: string) => ({
+    id: "ditto-c-autorecover",
+    viewUrl: `/api/v5/browser/sessions/ditto-c-autorecover/view/?ticket=${ticket}`,
+    mode: "desktop" as const,
+    page: { title: "Desktop", url: "https://example.com" },
+  })
+  const settle = async () => {
+    for (let i = 0; i < 4; i++) await Promise.resolve()
+    flush()
+  }
+  const postState = (data: unknown) => {
+    const iframe = screen.getByTitle(
+      "Remote computer desktop"
+    ) as HTMLIFrameElement
+    fireEvent(
+      window,
+      new MessageEvent("message", {
+        data,
+        origin: window.location.origin,
+        source: iframe.contentWindow,
+      })
+    )
+    flush()
+  }
+  const setVisibility = (state: "hidden" | "visible") => {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => state,
+    })
+    fireEvent(document, new Event("visibilitychange"))
+    flush()
+  }
+  const setOnline = (online: boolean) => {
+    Object.defineProperty(navigator, "onLine", {
+      configurable: true,
+      get: () => online,
+    })
+    fireEvent(window, new Event(online ? "online" : "offline"))
+    flush()
+  }
+  const startDesktop = async () => {
+    requestedSessionState.current = { ...desktop("t0"), viewUrl: "" }
+    vi.mocked(createBrowserSession)
+      .mockResolvedValueOnce(desktop("t1"))
+      .mockResolvedValue(desktop("t2"))
+    render(() => <BrowserSurface />)
+    await settle()
+    expect(screen.getByTitle("Remote computer desktop")).toBeInTheDocument()
+    postState({ type: "ditto-desktop-state", state: "connected" })
+    expect(createBrowserSession).toHaveBeenCalledTimes(1)
+  }
+
+  afterEach(() => {
+    vi.useRealTimers()
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "visible",
+    })
+    Object.defineProperty(navigator, "onLine", {
+      configurable: true,
+      get: () => true,
+    })
+  })
+
+  it("backs off exponentially with jitter and caps the wait", () => {
+    expect(liveViewReconnectDelay(0, () => 0.5)).toBe(1_000)
+    expect(liveViewReconnectDelay(1, () => 0.5)).toBe(2_000)
+    expect(liveViewReconnectDelay(3, () => 0.5)).toBe(8_000)
+    expect(liveViewReconnectDelay(20, () => 0.5)).toBe(30_000)
+    expect(liveViewReconnectDelay(0, () => 0)).toBe(800)
+    expect(liveViewReconnectDelay(20, () => 1)).toBe(36_000)
+  })
+
+  it("reconnects a dropped desktop stream by itself, then backs off", async () => {
+    vi.useFakeTimers()
+    await startDesktop()
+
+    postState({ type: "ditto-desktop-state", state: "disconnected" })
+    expect(screen.getByText(/Reconnecting automatically/)).toBeInTheDocument()
+    expect(createBrowserSession).toHaveBeenCalledTimes(1)
+
+    // First retry lands within the jittered first step, no click needed.
+    await vi.advanceTimersByTimeAsync(1_250)
+    await settle()
+    expect(createBrowserSession).toHaveBeenCalledTimes(2)
+    expect(createBrowserSession).toHaveBeenLastCalledWith({
+      computerSessionId: "ditto-c-autorecover",
+    })
+    expect(
+      screen.getByTitle("Remote computer desktop").getAttribute("src")
+    ).toContain("t2")
+
+    // Still down: the next wait is longer (≥1.6s), not another 1s.
+    postState({ type: "ditto-desktop-state", state: "disconnected" })
+    await vi.advanceTimersByTimeAsync(1_250)
+    await settle()
+    expect(createBrowserSession).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(1_300)
+    await settle()
+    expect(createBrowserSession).toHaveBeenCalledTimes(3)
+
+    // A successful connect resets the backoff.
+    postState({ type: "ditto-desktop-state", state: "connected" })
+    postState({ type: "ditto-desktop-state", state: "disconnected" })
+    await vi.advanceTimersByTimeAsync(1_250)
+    await settle()
+    expect(createBrowserSession).toHaveBeenCalledTimes(4)
+  })
+
+  it("shows the desktop starting up while a dropped view is re-minted", async () => {
+    vi.useFakeTimers()
+    await startDesktop()
+    let resolve!: (
+      session: Awaited<ReturnType<typeof createBrowserSession>>
+    ) => void
+    vi.mocked(createBrowserSession).mockReturnValueOnce(
+      new Promise((done) => {
+        resolve = done
+      })
+    )
+    postState({ type: "ditto-desktop-state", state: "disconnected" })
+    await vi.advanceTimersByTimeAsync(1_250)
+    await settle()
+    expect(screen.getByText(/Starting up the desktop/)).toBeInTheDocument()
+    expect(screen.queryByText(/Reconnecting automatically/)).toBeNull()
+    resolve(desktop("t3"))
+    await settle()
+    expect(screen.queryByText(/Starting up the desktop/)).toBeNull()
+  })
+
+  it("waits while the page is hidden and reconnects as soon as it is visible", async () => {
+    vi.useFakeTimers()
+    await startDesktop()
+    setVisibility("hidden")
+    postState({ type: "ditto-desktop-state", state: "disconnected" })
+    await vi.advanceTimersByTimeAsync(60_000)
+    await settle()
+    // Nobody is watching: do not wake the computer.
+    expect(createBrowserSession).toHaveBeenCalledTimes(1)
+
+    setVisibility("visible")
+    await settle()
+    expect(createBrowserSession).toHaveBeenCalledTimes(2)
+  })
+
+  it("waits while offline and reconnects the moment the network returns", async () => {
+    vi.useFakeTimers()
+    await startDesktop()
+    setOnline(false)
+    postState({ type: "ditto-desktop-state", state: "disconnected" })
+    expect(screen.getByText(/You’re offline/)).toBeInTheDocument()
+    await vi.advanceTimersByTimeAsync(60_000)
+    await settle()
+    expect(createBrowserSession).toHaveBeenCalledTimes(1)
+
+    setOnline(true)
+    await settle()
+    expect(createBrowserSession).toHaveBeenCalledTimes(2)
+  })
+
+  it("does not reconnect a minimized window until it is restored", async () => {
+    vi.useFakeTimers()
+    await startDesktop()
+    fireEvent.click(screen.getByRole("button", { name: "Minimize browser" }))
+    flush()
+    postState({ type: "ditto-desktop-state", state: "disconnected" })
+    await vi.advanceTimersByTimeAsync(60_000)
+    await settle()
+    expect(createBrowserSession).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole("button", { name: "Restore browser" }))
+    flush()
+    await vi.advanceTimersByTimeAsync(1_250)
+    await settle()
+    expect(createBrowserSession).toHaveBeenCalledTimes(2)
+  })
+
+  it("keeps retrying a failed desktop request instead of stopping at an error", async () => {
+    vi.useFakeTimers()
+    requestedSessionState.current = { ...desktop("t0"), viewUrl: "" }
+    vi.mocked(createBrowserSession)
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValue(desktop("t1"))
+    render(() => <BrowserSurface />)
+    await settle()
+    expect(
+      screen.getByText("Couldn’t open the remote computer")
+    ).toBeInTheDocument()
+    expect(screen.getByText(/Retrying automatically/)).toBeInTheDocument()
+
+    await vi.advanceTimersByTimeAsync(1_250)
+    await settle()
+    expect(createBrowserSession).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(2_500)
+    await settle()
+    expect(createBrowserSession).toHaveBeenCalledTimes(3)
+    expect(screen.getByTitle("Remote computer desktop")).toBeInTheDocument()
+    // Automatic retries keep the computer the user opened.
+    expect(clearRequestedBrowserSession).not.toHaveBeenCalled()
+    for (const call of vi.mocked(createBrowserSession).mock.calls) {
+      expect(call[0]).toEqual({ computerSessionId: "ditto-c-autorecover" })
+    }
   })
 })
