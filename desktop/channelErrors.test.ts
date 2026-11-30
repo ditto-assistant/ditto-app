@@ -110,6 +110,18 @@ describe("classifyChannelError", () => {
     })
     expect(
       classifyChannelError(
+        new GoogleMessagesSidecarError(
+          "download_failed",
+          "Google Messages bridge download returned HTTP 403."
+        )
+      )
+    ).toEqual({
+      code: "sidecar_download_failed",
+      message:
+        "Could not download the Google Messages bridge. Check your connection and try again.",
+    })
+    expect(
+      classifyChannelError(
         new Error("OS keychain encryption is unavailable on this host")
       )
     ).toEqual({

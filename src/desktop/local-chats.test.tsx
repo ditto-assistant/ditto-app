@@ -1360,4 +1360,50 @@ describe("Local Discord organized directory UI", () => {
       ).toBeTruthy()
     })
   })
+
+  it("stops Google Messages sign-in polling and displays the refresh error when status polling fails", async () => {
+    channelStatus.mockResolvedValueOnce({
+      connected: false,
+      configured: true,
+      detail: "Sign in with Google to connect Google Messages locally.",
+    })
+    channelConversations.mockResolvedValue([])
+    await refreshChannel("googlemessages")
+    setLocalSelection({ service: "googlemessages" })
+
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+
+    await waitFor(() => {
+      expect(
+        surface.getByRole("button", { name: "Sign in with Google" })
+      ).toBeTruthy()
+    })
+
+    channelLogin.mockResolvedValueOnce({
+      connected: false,
+      configured: true,
+      loginPending: true,
+      pairingMethod: "google",
+      pairingEmoji: "🔥",
+      expiresInSeconds: 180,
+    })
+    // refreshChannel catches errors and writes them into channels().googlemessages.error
+    channelStatus.mockRejectedValueOnce(
+      new Error("Could not reach the local Google Messages bridge.")
+    )
+
+    await fireEvent.click(
+      surface.getByRole("button", { name: "Sign in with Google" })
+    )
+
+    await waitFor(() => {
+      expect(
+        surface.getByText(/Could not reach the local Google Messages bridge/i)
+      ).toBeTruthy()
+      expect(surface.queryByTestId("local-gm-pairing-emoji")).toBeNull()
+    })
+  })
 })

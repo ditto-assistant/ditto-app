@@ -866,7 +866,9 @@ class ChannelRuntime {
           this.channels,
           service,
           conversation(args[0]),
-          service === "discord" ? accountId : undefined
+          service === "discord" || service === "googlemessages"
+            ? accountId
+            : undefined
         )
       }
       default:

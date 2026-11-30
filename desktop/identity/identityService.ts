@@ -120,7 +120,7 @@ export interface IdentityDeps {
   /** Fixture-only: lets fake tailnet peers listen on plain loopback HTTP. */
   allowLoopbackPeers?: boolean
   /** Optional hook invoked only when the active desktop account actually changes. */
-  onAccountSwitch?: () => void
+  onAccountSwitch?: () => Promise<void> | void
   now?: () => number
 }
 
@@ -310,7 +310,7 @@ export class DesktopIdentity {
     // Everything running belongs to the previous account; stop it before any
     // state of the next account is read.
     await this.stopAccountServices()
-    this.deps.onAccountSwitch?.()
+    await this.notifyAccountSwitch()
     this.pending = null
     this.active = uid
     if (uid && this.deps.vault.hasKey(uid)) {
@@ -378,7 +378,7 @@ export class DesktopIdentity {
     if (uid === this.active) {
       const tailnet = this.deps.vault.readSettings(uid).tailnet
       await this.stopAccountServices()
-      this.deps.onAccountSwitch?.()
+      await this.notifyAccountSwitch()
       if (tailnet?.enrolled)
         await this.deps.tailscale.serveOff(tailnet.servePort).catch(() => {})
       this.active = null
@@ -397,6 +397,10 @@ export class DesktopIdentity {
       await this.deps.tailscale.serveOff(tailnet.servePort).catch(() => {})
     this.deps.vault.clear(uid)
     return this.publish()
+  }
+
+  private async notifyAccountSwitch(): Promise<void> {
+    await this.deps.onAccountSwitch?.()
   }
 
   private async stopAccountServices(): Promise<void> {

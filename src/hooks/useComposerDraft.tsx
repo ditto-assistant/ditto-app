@@ -51,6 +51,12 @@ export interface UseComposerDraftOptions {
    * An accessor when one composer moves between both kinds.
    */
   localOnly?: boolean | Accessor<boolean>
+  /**
+   * Optional local-only fallback owner key when there is no signed-in Ditto
+   * user (e.g. a local Google Messages chat before Ditto sign-in). Honored
+   * only when `localOnly` is true; server drafts still require a signed-in uid.
+   */
+  anonymousOwnerID?: Accessor<string | null>
   /** Gate both the fetch and the writes until the surrounding state is ready. */
   enabled?: Accessor<boolean>
 }
@@ -119,8 +125,16 @@ export function useComposerDraft(
       ? options.localOnly()
       : !!options.localOnly
 
+  const ownerUid = (): string | null => {
+    const signedInUid = user()?.uid
+    if (signedInUid) return signedInUid
+    if (!localOnly()) return null
+    const fallback = options.anonymousOwnerID?.()
+    return fallback ? fallback : null
+  }
+
   const scope = createMemo<DraftScope | null>(() => {
-    const uid = user()?.uid
+    const uid = ownerUid()
     if (!uid) return null
     const agentID = options.agentID()
     if (!agentID) return null
@@ -445,7 +459,7 @@ export function useComposerDraft(
     // A completed request must never recreate a pruned account's mirror or
     // dispatch a draft DELETE under the newly selected account.
     if (
-      captured.uid !== user()?.uid ||
+      captured.uid !== ownerUid() ||
       captured.accountVersion !== accountScopedStateVersion()
     )
       return false
@@ -492,7 +506,7 @@ export function useComposerDraft(
   const retireRejected = (captured: DraftScope, actionId: string): boolean => {
     if (
       !actionId ||
-      captured.uid !== user()?.uid ||
+      captured.uid !== ownerUid() ||
       captured.accountVersion !== accountScopedStateVersion()
     )
       return false

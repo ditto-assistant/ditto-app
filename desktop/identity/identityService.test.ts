@@ -213,6 +213,80 @@ describe("DesktopIdentity account boundary for devices, remote and Teleport", ()
     expect(h.vault.readKey("uid-b")).toBeNull()
   })
 
+  it("awaits async onAccountSwitch teardown before completing account switch and sign-out", async () => {
+    const dir = tempDir("ditto-identity-")
+    dirs.push(dir)
+    const steps: string[] = []
+    let notifyStarted: (() => void) | null = null
+    let teardownStarted = new Promise<void>((resolve) => {
+      notifyStarted = resolve
+    })
+    let releaseTeardown: (() => void) | null = null
+    const armTeardown = () => {
+      teardownStarted = new Promise<void>((resolve) => {
+        notifyStarted = resolve
+      })
+    }
+    const h = harness({
+      dir: dir.path,
+      onAccountSwitch: async () => {
+        steps.push("teardown:start")
+        notifyStarted?.()
+        await new Promise<void>((resolve) => {
+          releaseTeardown = resolve
+        })
+        steps.push("teardown:end")
+      },
+    })
+    h.vault.saveKey("uid-a", KEY_A, "https://api.heyditto.test")
+    h.vault.saveKey("uid-b", KEY_B, "https://api.heyditto.test")
+
+    // Initial sign-in from null -> uid-a awaits onAccountSwitch.
+    const initial = h.identity.dispatch("account.set-active", ["uid-a"])
+    await teardownStarted
+    releaseTeardown!()
+    releaseTeardown = null
+    await initial
+    steps.length = 0
+
+    // Switching uid-a -> uid-b must not resolve until async teardown finishes.
+    armTeardown()
+    let switchSettled = false
+    const switching = h.identity
+      .dispatch("account.set-active", ["uid-b"])
+      .then((res) => {
+        switchSettled = true
+        steps.push("switch:done")
+        return res
+      })
+    await teardownStarted
+    expect(steps).toEqual(["teardown:start"])
+    expect(switchSettled).toBe(false)
+    releaseTeardown!()
+    releaseTeardown = null
+    await switching
+    expect(steps).toEqual(["teardown:start", "teardown:end", "switch:done"])
+
+    // Signing out active uid-b must also await async teardown.
+    steps.length = 0
+    armTeardown()
+    let signOutSettled = false
+    const signingOut = h.identity
+      .dispatch("account.sign-out", ["uid-b"])
+      .then((res) => {
+        signOutSettled = true
+        steps.push("signout:done")
+        return res
+      })
+    await teardownStarted
+    expect(steps).toEqual(["teardown:start"])
+    expect(signOutSettled).toBe(false)
+    releaseTeardown!()
+    releaseTeardown = null
+    await signingOut
+    expect(steps).toEqual(["teardown:start", "teardown:end", "signout:done"])
+  })
+
   it("validates Remote Control and Teleport arguments before running anything", async () => {
     const h = setup()
     await h.identity.dispatch("account.set-active", ["uid-a"])

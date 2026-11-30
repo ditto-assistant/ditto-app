@@ -1315,19 +1315,18 @@ function LocalChatSurfaceInner(props: {
     isAddAccount = false,
     previousAccountIds: ReadonlySet<string> = new Set()
   ) => {
-    try {
-      await refreshChannel(provider)
-    } catch (failure) {
-      if (generation !== loginGeneration) return
+    await refreshChannel(provider)
+    if (generation !== loginGeneration) return
+    const refreshError = channels()[provider]?.error
+    if (refreshError) {
       clearTimeout(qrExpiryTimer)
       setBusy(false)
       setAddingAccount(false)
       setQR("")
       setPairingEmoji("")
-      setError(localError(failure))
+      setError(refreshError)
       return
     }
-    if (generation !== loginGeneration) return
     const status = channels()[provider]?.status
     const connected = connectedLocalAccounts(status)
     applyPairingVisuals(

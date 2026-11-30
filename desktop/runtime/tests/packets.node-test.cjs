@@ -11,6 +11,10 @@ for (const service of ["discord", "telegram", "imessage", "googlemessages"])
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), "ditto-packet-test-"));
     try {
       const channels = {
+        status: async (requested) => {
+          assert.equal(requested, service);
+          return { connected: true, user: { id: `${service}-acct-1` } };
+        },
         conversations: async (requested) => {
           assert.equal(requested, service);
           return [{ id: "123", title: "Build discussion", kind: "direct", service }];
@@ -271,6 +275,38 @@ test("version 2 packet caches are preserved without reusing attachment paths", a
       await fs.readFile(path.join(legacy, "INDEX.md"), "utf8"),
       "Existing version 2 packet",
     );
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("googlemessages packets bind to the resolved account and reject stale account IDs", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "ditto-packet-gm-acct-"));
+  let currentAccount = "gm-acct-a";
+  const seenAccountIds = [];
+  const channels = {
+    status: async () => ({ connected: true, user: { id: currentAccount } }),
+    conversations: async (_service, accountId) => {
+      seenAccountIds.push(`conv:${accountId}`);
+      return [{ id: "conv-1", title: "Family" }];
+    },
+    messages: async (_service, _id, _limit, _beforeId, accountId) => {
+      seenAccountIds.push(`msg:${accountId}`);
+      return [{ id: "m1", content: "Hello", attachments: [] }];
+    },
+  };
+  try {
+    const packetA = await createKnowledgePacket(dir, channels, "googlemessages", "conv-1", "gm-acct-a");
+    assert.deepEqual(seenAccountIds, ["conv:gm-acct-a", "msg:gm-acct-a"]);
+
+    await assert.rejects(
+      createKnowledgePacket(dir, channels, "googlemessages", "conv-1", "gm-acct-b"),
+      /local account changed/i,
+    );
+
+    currentAccount = "gm-acct-b";
+    const packetB = await createKnowledgePacket(dir, channels, "googlemessages", "conv-1");
+    assert.notEqual(packetA.folder, packetB.folder);
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }

@@ -653,7 +653,11 @@ class GoogleMessagesChannel {
 
         for (const raw of rawMessages) {
           const normalized = normalizeBridgeMessage(raw)
-          if (!normalized) continue
+          if (!normalized) {
+            throw new Error(
+              "Bridge returned a message without an id, thread, or readable timestamp.",
+            )
+          }
           const existed = Boolean(checkMsg.get(normalized.id))
           upsertMsg.run(
             normalized.id,
@@ -720,9 +724,21 @@ class GoogleMessagesChannel {
     }
   }
 
-  async conversations() {
+  async conversations(expectedAccountId = "") {
     const saved = this.vault?.read?.()
-    if (!saved) return []
+    if (!saved) {
+      if (expectedAccountId) {
+        throw new Error(
+          "This local account changed or is not connected. Refresh before continuing.",
+        )
+      }
+      return []
+    }
+    if (expectedAccountId && saved.accountId !== expectedAccountId) {
+      throw new Error(
+        "This local account changed or is not connected. Refresh before continuing.",
+      )
+    }
     const existingCount = this.db
       .prepare("SELECT COUNT(*) AS count FROM conversations")
       .get().count
@@ -730,6 +746,12 @@ class GoogleMessagesChannel {
       await this.syncNow({ force: existingCount === 0 })
     } catch (error) {
       if (existingCount === 0) throw error
+    }
+    const current = this.vault?.read?.()
+    if (!current || current.accountId !== saved.accountId) {
+      throw new Error(
+        "This local account changed or is not connected. Refresh before continuing.",
+      )
     }
     const rows = this.db
       .prepare(
@@ -745,10 +767,15 @@ class GoogleMessagesChannel {
     }))
   }
 
-  async messages(conversationId, limit = 80, beforeId = "") {
+  async messages(conversationId, limit = 80, beforeId = "", expectedAccountId = "") {
     const saved = this.vault?.read?.()
     if (!saved) {
       throw new Error("No connected Google Messages account. Sign in first.")
+    }
+    if (expectedAccountId && saved.accountId !== expectedAccountId) {
+      throw new Error(
+        "This local account changed or is not connected. Refresh before continuing.",
+      )
     }
     const safeLimit = Math.max(1, Math.min(200, Math.trunc(limit)))
     if (!beforeId) {
@@ -760,6 +787,12 @@ class GoogleMessagesChannel {
       } catch (error) {
         if (existingCount === 0) throw error
       }
+    }
+    const current = this.vault?.read?.()
+    if (!current || current.accountId !== saved.accountId) {
+      throw new Error(
+        "This local account changed or is not connected. Refresh before continuing.",
+      )
     }
 
     let rows

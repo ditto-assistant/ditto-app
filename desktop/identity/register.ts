@@ -111,7 +111,7 @@ export function registerDesktopIdentity(options: {
   smokeHooks: boolean
   desktopAppOrigin: string
   authProviderOrigins: readonly string[]
-  onAccountSwitch?: () => void
+  onAccountSwitch?: () => Promise<void> | void
 }): void {
   void app.whenReady().then(() => installPasskeySupport(options))
   const runtimeDir = app.isPackaged

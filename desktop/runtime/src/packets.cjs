@@ -59,21 +59,27 @@ async function createKnowledgePacket(
 ) {
   if (!["discord", "telegram", "imessage", "googlemessages"].includes(service))
     throw new Error("Unsupported chat source.");
-  if (service === "googlemessages" && accountId) {
+  let effectiveAccountId = accountId;
+  if (service === "googlemessages") {
     const status = await channels.status(service);
-    if (status?.user?.id !== accountId) {
-      throw new Error(
-        "This local account changed or is not connected. Refresh before continuing.",
-      );
+    const connectedAccountId = status?.user?.id || "";
+    if (effectiveAccountId) {
+      if (connectedAccountId !== effectiveAccountId) {
+        throw new Error(
+          "This local account changed or is not connected. Refresh before continuing.",
+        );
+      }
+    } else if (connectedAccountId) {
+      effectiveAccountId = connectedAccountId;
     }
   }
-  const conversations = accountId
-    ? await channels.conversations(service, accountId)
+  const conversations = effectiveAccountId
+    ? await channels.conversations(service, effectiveAccountId)
     : await channels.conversations(service);
   const conversation = conversations.find((item) => String(item.id) === conversationId);
   if (!conversation) throw new Error("Conversation is no longer available.");
-  const messages = accountId
-    ? await channels.messages(service, conversationId, 80, "", accountId)
+  const messages = effectiveAccountId
+    ? await channels.messages(service, conversationId, 80, "", effectiveAccountId)
     : await channels.messages(service, conversationId, 80);
   const digest = crypto
     .createHash("sha256")
@@ -81,7 +87,7 @@ async function createKnowledgePacket(
       JSON.stringify({
         version: PACKET_VERSION,
         service,
-        ...(accountId ? { accountId } : {}),
+        ...(effectiveAccountId ? { accountId: effectiveAccountId } : {}),
         conversationId,
         messages,
       }),

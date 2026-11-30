@@ -35,6 +35,7 @@ import {
   lstat,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   realpath,
   rename,
@@ -564,9 +565,32 @@ export class GoogleMessagesSidecarManager {
     const flight = this.installBinary()
     this.installFlight = flight
     try {
-      return await flight
+      const installedPath = await flight
+      await this.pruneSupersededVersions(installedPath)
+      return installedPath
     } finally {
       if (this.installFlight === flight) this.installFlight = null
+    }
+  }
+
+  private async pruneSupersededVersions(installedPath: string): Promise<void> {
+    try {
+      const bridgeRoot = dirname(dirname(installedPath))
+      for (const entry of await readdir(bridgeRoot)) {
+        if (
+          entry === this.manifest.version ||
+          entry.startsWith(".staging-") ||
+          !RELEASE_VERSION_PATTERN.test(entry)
+        ) {
+          continue
+        }
+        await rm(join(bridgeRoot, entry), {
+          recursive: true,
+          force: true,
+        }).catch(() => {})
+      }
+    } catch {
+      // Best-effort cleanup must never block a healthy installation.
     }
   }
 

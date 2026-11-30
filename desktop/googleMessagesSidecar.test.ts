@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto"
 import { spawn } from "node:child_process"
 import {
+  existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -322,6 +324,45 @@ describe("GoogleMessagesSidecarManager verified download & caching", () => {
     await expect(manager.ensureInstalled()).rejects.toMatchObject({
       code: "untrusted_url",
     })
+  })
+
+  it("prunes superseded release version directories after installing an updated manifest version", async () => {
+    const dir = makeTempDir()
+    tempDirs.push(dir)
+    const bridgeRoot = join(dir, "sidecars", "google-messages-bridge")
+    const oldVersionDir = join(bridgeRoot, "v0.0.9")
+    const stagingDir = join(bridgeRoot, ".staging-other")
+    const unrelatedDir = join(bridgeRoot, "notes")
+    mkdirSync(oldVersionDir, { recursive: true })
+    mkdirSync(stagingDir, { recursive: true })
+    mkdirSync(unrelatedDir, { recursive: true })
+    writeFileSync(
+      join(oldVersionDir, "google-messages-bridge-linux-x64"),
+      "old"
+    )
+
+    const nextManifest: GoogleMessagesSidecarManifest = {
+      ...validManifest,
+      version: "v0.2.0",
+    }
+    const fetchImpl = vi.fn(
+      async () => new Response(payload, { status: 200 })
+    ) as unknown as typeof fetch
+
+    const manager = new GoogleMessagesSidecarManager({
+      userDataDir: dir,
+      manifest: nextManifest,
+      platform: "linux",
+      arch: "x64",
+      fetchImpl,
+      chmodImpl: async () => {},
+    })
+
+    const installed = await manager.ensureInstalled()
+    expect(existsSync(installed)).toBe(true)
+    expect(existsSync(oldVersionDir)).toBe(false)
+    expect(existsSync(stagingDir)).toBe(true)
+    expect(existsSync(unrelatedDir)).toBe(true)
   })
 })
 

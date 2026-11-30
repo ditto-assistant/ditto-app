@@ -457,7 +457,7 @@ class LocalChannels {
     let value;
     if (service === "googlemessages") {
       if (!this.googleMessages) value = [];
-      else value = await this.googleMessages.conversations();
+      else value = await this.googleMessages.conversations(safeAccountId);
     } else if (service === "imessage") {
       const rows = await sqliteRows(
         this.imessageDatabase,
@@ -504,7 +504,7 @@ class LocalChannels {
       if (!this.googleMessages) {
         throw new Error("Local Google Messages bridge is not configured in this build.");
       }
-      return this.googleMessages.messages(conversationId, safeLimit, beforeId);
+      return this.googleMessages.messages(conversationId, safeLimit, beforeId, safeAccountId);
     }
     if (service === "imessage") {
       if (!/^\d+$/.test(conversationId)) throw new Error("Invalid iMessage conversation.");

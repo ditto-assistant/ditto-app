@@ -351,10 +351,14 @@ test("GoogleMessagesChannel pairs with Google emoji flow, seals session in vault
       /account/i,
     );
 
-    // Knowledge packet creation works for local googlemessages.
-    const packet = await runtime.call("packet", "googlemessages", "conv-1");
+    // Knowledge packet creation works for local googlemessages and binds accountId.
+    const packet = await runtime.call("packet", "googlemessages", "conv-1", accountId);
     assert.ok(packet.messageCount >= 3);
     assert.match(fs.readFileSync(packet.path, "utf8"), /Alice/);
+    await assert.rejects(
+      runtime.call("packet", "googlemessages", "conv-1", "gm-stale-account"),
+      /account/i,
+    );
 
     // Opt-in cloud sync selection works for googlemessages.
     const syncStatuses = await runtime.syncCall(
@@ -423,6 +427,94 @@ test("GoogleMessagesChannel supports QR fallback and cancel-login cleanly", asyn
   } finally {
     await runtime.close();
     await stub.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("GoogleMessagesChannel rolls back sync_cursor when bridge returns an invalid message", async () => {
+  const { GoogleMessagesChannel } = require("../src/google-messages-channel.cjs");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-gm-cursor-rollback-"));
+  const vault = createInMemoryVault(true);
+  vault.save({
+    accountId: "gm-rollback-1",
+    displayName: "Pixel 9",
+    session: "opaque-session",
+  });
+
+  let returnBadBatch = true;
+  const channel = new GoogleMessagesChannel({
+    stateDir: home,
+    vault,
+    syncMinIntervalMs: 0,
+    sidecar: {
+      isConfigured: () => true,
+      ensureRunning: async () => ({ port: 12345, token: "t" }),
+      stop: async () => {},
+      request: async (endpoint) => {
+        assert.equal(endpoint, "/v1/sync");
+        if (returnBadBatch) {
+          return {
+            threads: [
+              {
+                threadId: "conv-1",
+                threadName: "Alice",
+                threadKind: "direct",
+                lastMessageAt: "2026-11-29T10:00:00Z",
+              },
+            ],
+            messages: [
+              {
+                messageId: "gm-good-1",
+                threadId: "conv-1",
+                text: "Valid message",
+                timestamp: "2026-11-29T10:00:00Z",
+              },
+              {
+                messageId: "",
+                threadId: "conv-1",
+                text: "Missing ID should roll back batch",
+                timestamp: "not-a-timestamp",
+              },
+            ],
+            nextCursor: "cursor-should-not-commit",
+          };
+        }
+        return {
+          threads: [
+            {
+              threadId: "conv-1",
+              threadName: "Alice",
+              threadKind: "direct",
+              lastMessageAt: "2026-11-29T10:01:00Z",
+            },
+          ],
+          messages: [
+            {
+              messageId: "gm-good-1",
+              threadId: "conv-1",
+              text: "Valid message",
+              timestamp: "2026-11-29T10:00:00Z",
+            },
+          ],
+          nextCursor: "cursor-clean-1",
+        };
+      },
+    },
+  });
+
+  try {
+    await assert.rejects(
+      channel.syncNow({ force: true }),
+      /without an id, thread, or readable timestamp/i,
+    );
+    assert.equal(channel.getMeta("sync_cursor"), "");
+
+    returnBadBatch = false;
+    const ok = await channel.syncNow({ force: true });
+    assert.equal(ok.synced, true);
+    assert.equal(channel.getMeta("sync_cursor"), "cursor-clean-1");
+  } finally {
+    channel.close();
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
