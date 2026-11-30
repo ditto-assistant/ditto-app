@@ -156,6 +156,11 @@ const readPageBreaks = (view: EditorView): DocumentPageBreak[] => {
 
   const rootRect = root.getBoundingClientRect()
   const style = win.getComputedStyle(root)
+  if (style.getPropertyValue("--doc-paginated").trim() === "0") {
+    root.style.removeProperty("--doc-page-height")
+    root.style.removeProperty("--doc-page-gap")
+    return []
+  }
   const zoomValue = Number.parseFloat(style.getPropertyValue("zoom"))
   const zoom = Number.isFinite(zoomValue)
     ? zoomValue > 10

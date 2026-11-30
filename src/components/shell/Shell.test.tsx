@@ -87,6 +87,7 @@ import {
 import {
   rightSidebarOpen,
   setRightPaneTab,
+  setRightSidebarFullscreen,
   setRightSidebarOpen,
 } from "@/hooks/useArtifactViewer"
 
@@ -2179,6 +2180,80 @@ describe("Shell desktop sidebar", () => {
       expect(screen.getByRole("textbox", { name: "Draft" })).toBeVisible()
     }
   )
+
+  it("yields Escape and outside interactions while a chat artifact preview is fullscreen or has an owned overlay", async () => {
+    setIsDesktop(true)
+    flush()
+    mocks.mainSurface = "chat"
+    mocks.previewTarget = {
+      artifactId: "artifact-from-chat",
+      agentId: "agent-1",
+      artifact: null,
+    }
+    render(() => <Shell chatFeed={<input aria-label="Draft" />} />)
+    setRightSidebarOpen(true)
+    setRightSidebarFullscreen(true)
+    flush()
+    const pane = await screen.findByRole("region", { name: "Chat details" })
+    expect(pane).toHaveAttribute("data-fullscreen", "true")
+    expect(pane).toHaveAttribute("data-file-preview", "true")
+
+    // Escape in fullscreen must yield to FilePreview rather than closing the drawer.
+    await fireEvent.keyDown(pane, { key: "Escape" })
+    expect(rightSidebarOpen()).toBe(true)
+
+    // Pointer/focus outside while fullscreen must not dismiss the viewer.
+    const draft = screen.getByRole("textbox", { name: "Draft" })
+    await fireEvent.pointerDown(draft)
+    await fireEvent.focusIn(draft)
+    expect(rightSidebarOpen()).toBe(true)
+
+    // Exit fullscreen; owned portalled popover (e.g. Share) must keep the
+    // drawer open on pointer/focus AND yield Escape even while focus stays on
+    // a trigger inside the drawer.
+    setRightSidebarFullscreen(false)
+    flush()
+    expect(pane).not.toHaveAttribute("data-fullscreen")
+    const sharePopover = document.createElement("div")
+    sharePopover.className = "share-popover"
+    document.body.append(sharePopover)
+    try {
+      await fireEvent.pointerDown(sharePopover)
+      await fireEvent.focusIn(sharePopover)
+      await fireEvent.keyDown(pane, { key: "Escape" })
+      expect(rightSidebarOpen()).toBe(true)
+    } finally {
+      sharePopover.remove()
+    }
+
+    // Inner sub-layer (e.g. preview actions drawer) owns Escape before the drawer closes.
+    const actionsDrawer = document.createElement("div")
+    actionsDrawer.className = "preview-actions-drawer"
+    pane.append(actionsDrawer)
+    await fireEvent.keyDown(pane, { key: "Escape" })
+    expect(rightSidebarOpen()).toBe(true)
+    actionsDrawer.remove()
+
+    // Now Escape closes the drawer cleanly.
+    await fireEvent.keyDown(pane, { key: "Escape" })
+    expect(rightSidebarOpen()).toBe(false)
+  })
+
+  it("clears a stale file preview when opening Chat details from the header trigger", async () => {
+    setIsDesktop(true)
+    flush()
+    mocks.mainSurface = "chat"
+    mocks.previewTarget = {
+      artifactId: "stale-library-file",
+      agentId: "agent-1",
+      artifact: null,
+    }
+    render(() => <Shell chatFeed={<input aria-label="Draft" />} />)
+    const trigger = screen.getByRole("button", { name: /, chat details$/ })
+    await fireEvent.click(trigger)
+    expect(mocks.closeFilePreview).toHaveBeenCalledOnce()
+    expect(rightSidebarOpen()).toBe(true)
+  })
 
   it("retains a non-interactive details body for pointer exit and reuses it when reopened", async () => {
     const previousInput = document.documentElement.dataset.interfaceInput

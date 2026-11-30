@@ -368,4 +368,13 @@ describe("document formatting toolbar", () => {
     resize(899)
     expect(screen.getByRole("button", { name: "Font family" })).toBeVisible()
   })
+
+  it("keeps the desktop scrollbar mounted in narrow desktop panes when not on coarse touch mobile", () => {
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(1200)
+    mount("A document", 600)
+    expect(screen.getByRole("toolbar")).toHaveAttribute("data-narrow", "true")
+    expect(
+      screen.getByRole("scrollbar", { name: "Scroll formatting tools" })
+    ).toBeInTheDocument()
+  })
 })

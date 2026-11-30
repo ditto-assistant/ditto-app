@@ -25,9 +25,11 @@ import {
   ExternalLink,
   Eye,
   FileText,
+  FolderOpen,
   Loader2,
   Pencil,
   WandSparkles,
+  X,
 } from "lucide-solid"
 import type {
   AgentArtifact,
@@ -170,8 +172,12 @@ export default function FilePreview(props: {
   onBack: () => void
   backLabel?: string
   backText?: string
+  /** "close" renders a dismiss X for previews opened directly from chat. */
+  dismissStyle?: "back" | "close"
   /** Standalone Files documents open focused; embedded inspectors stay inline. */
   focusDocument?: boolean
+  onFullscreenChange?: (fullscreen: boolean) => void
+  onOpenInLibrary?: () => void
   onArtifactResolved?: (artifact: AgentArtifact) => void
 }) {
   if (
@@ -215,6 +221,22 @@ export default function FilePreview(props: {
   const [assistantApplied, setAssistantApplied] =
     createSignal<PreparedDocumentAssistantProposal | null>(null)
   const [fullscreen, setFullscreen] = createSignal(false)
+  let savedVisualScroll:
+    | {
+        ratio: number
+        anchorIndex: number
+        anchorText: string
+        anchorOffset: number
+        anchorFraction: number
+        sourceCandidates: {
+          text: string
+          offset: number
+          fraction: number
+          isHeading: boolean
+        }[]
+        sourceAppliedScrollTop?: number
+      }
+    | undefined
   const [renaming, setRenaming] = createSignal(false)
   const [confirmingDelete, setConfirmingDelete] = createSignal(false)
   const [documentOutlineHost, setDocumentOutlineHost] =
@@ -441,6 +463,7 @@ export default function FilePreview(props: {
         setDraft("")
         setDraftSourceContent("")
         setDraftBaseRevision(null)
+        savedVisualScroll = undefined
         setViewMode("preview")
         // Cache acknowledgements and refetches must preserve the chosen mode.
         setIsEditing(true)
@@ -589,22 +612,576 @@ export default function FilePreview(props: {
   let rootRef: HTMLDivElement | undefined
   let fullscreenRef: HTMLButtonElement | undefined
   let renameInputRef: HTMLInputElement | undefined
-
-  createEffect(
-    () =>
-      [draftKey(), displayKind(), props.focusDocument, isDesktop()] as const,
-    ([key, kind, focusDocument, desktop]) => {
-      if (!key || kind === "unknown") return
-      // Focused Files documents use the whole app shell on desktop. Mobile
-      // opens them as a full-screen surface to preserve the narrow viewport.
-      setFullscreen(kind === "markdown" && !!focusDocument && !desktop)
+  let titleButtonRef: HTMLButtonElement | undefined
+  let returnFocusAfterRename = false
+  let renameFocusFrame = 0
+  const focusTitleButton = (): void => {
+    const focus = () => {
+      if (disposed || renaming()) return
+      if (titleButtonRef?.isConnected) {
+        titleButtonRef.focus({ preventScroll: true })
+      } else if (rootRef?.isConnected) {
+        rootRef.focus({ preventScroll: true })
+      }
     }
-  )
+    focus()
+    queueMicrotask(focus)
+    if (typeof requestAnimationFrame === "function") {
+      if (renameFocusFrame) cancelAnimationFrame(renameFocusFrame)
+      renameFocusFrame = requestAnimationFrame(() => {
+        renameFocusFrame = 0
+        if (
+          !disposed &&
+          !renaming() &&
+          (!document.activeElement ||
+            document.activeElement === document.body ||
+            document.activeElement === document.documentElement)
+        ) {
+          focus()
+        }
+      })
+    }
+  }
+
+  const canFullscreen = () => !props.focusDocument || !isDesktop()
+
+  const fullscreenDefaultSignature = createMemo(() => {
+    const key = draftKey()
+    const kind = displayKind()
+    if (!key || kind === "unknown") return null
+    // Primitive memo so metadata updates (e.g. rename or save) on the same
+    // artifact never reset the user's fullscreen state.
+    const defaultFullscreen =
+      kind === "markdown" && !!props.focusDocument && !isDesktop()
+    return `${key}|${kind}|${props.focusDocument ? 1 : 0}|${isDesktop() ? 1 : 0}|${defaultFullscreen ? 1 : 0}`
+  })
+
+  createEffect(fullscreenDefaultSignature, (signature, previous) => {
+    if (!signature || signature === previous) return
+    // Focused Files documents use the whole app shell on desktop. Mobile
+    // opens them as a full-screen surface to preserve the narrow viewport.
+    setFullscreen(signature.endsWith("|1"))
+  })
+
+  let scrollRestoreCleanup: (() => void) | undefined
+  let focusRestoreFrame = 0
+  const cancelScrollRestore = () => {
+    scrollRestoreCleanup?.()
+    scrollRestoreCleanup = undefined
+  }
+  const SCROLL_ANCHOR_BLOCKS =
+    ".doc-page :is(h1,h2,h3,h4,h5,h6,p,li,tr,blockquote,pre), .artifact-markdown-preview :is(h1,h2,h3,h4,h5,h6,p,li,tr,blockquote,pre)"
+  const setFullscreenPreservingScroll = (next: boolean): void => {
+    cancelScrollRestore()
+    const scroller = rootRef?.querySelector<HTMLElement>(
+      ".doc-canvas, .document-content-scroll, .document-read-scroll, .preview-canvas textarea, .csv-preview, .pdf-preview"
+    )
+    let anchor: HTMLElement | null = null
+    let anchorIndex = -1
+    let anchorOffset = 0
+    let ratio: number | null = null
+    if (scroller && scroller.scrollTop > 0) {
+      const scrollerRect = scroller.getBoundingClientRect()
+      const max = scroller.scrollHeight - scroller.clientHeight
+      if (max > 0) ratio = scroller.scrollTop / max
+      const blocks = Array.from(
+        scroller.querySelectorAll<HTMLElement>(SCROLL_ANCHOR_BLOCKS)
+      )
+      for (let i = 0; i < blocks.length; i++) {
+        const block = blocks[i]!
+        const rect = block.getBoundingClientRect()
+        if (rect.height > 0 && rect.bottom > scrollerRect.top + 8) {
+          anchor = block
+          anchorIndex = i
+          anchorOffset = rect.top - scrollerRect.top
+          break
+        }
+      }
+    }
+    setFullscreen(next)
+    if (!scroller || (!anchor && ratio === null)) return
+    let frame = 0
+    let followup = 0
+    let active = true
+    const startedAt = Date.now()
+    const restore = () => {
+      if (!active || disposed || !scroller.isConnected) return
+      const target = anchor?.isConnected
+        ? anchor
+        : anchorIndex >= 0
+          ? (scroller.querySelectorAll<HTMLElement>(SCROLL_ANCHOR_BLOCKS)[
+              anchorIndex
+            ] ?? null)
+          : null
+      if (target) {
+        anchor = target
+        const scrollerRect = scroller.getBoundingClientRect()
+        const delta =
+          target.getBoundingClientRect().top - scrollerRect.top - anchorOffset
+        if (Math.abs(delta) > 1) {
+          scroller.scrollTop = Math.max(0, scroller.scrollTop + delta)
+        }
+      } else if (ratio !== null) {
+        const max = scroller.scrollHeight - scroller.clientHeight
+        if (max > 0) scroller.scrollTop = Math.round(ratio * max)
+      }
+    }
+    const scheduleRestore = () => {
+      if (!active || disposed) return
+      restore()
+      if (typeof requestAnimationFrame === "function") {
+        if (frame) cancelAnimationFrame(frame)
+        if (followup) cancelAnimationFrame(followup)
+        frame = requestAnimationFrame(() => {
+          frame = 0
+          restore()
+          // Pagination recalculates page-break spacers on the frame after width change.
+          followup = requestAnimationFrame(() => {
+            followup = 0
+            restore()
+          })
+        })
+      }
+    }
+    // Keep the reading anchor pinned across layout resizes and async
+    // pagination decoration updates, yielding once the user scrolls again.
+    const resizeObserver =
+      typeof ResizeObserver === "function"
+        ? new ResizeObserver(scheduleRestore)
+        : undefined
+    resizeObserver?.observe(scroller)
+    const content = scroller.querySelector<HTMLElement>(
+      ".doc-page, .artifact-markdown-preview"
+    )
+    if (content) resizeObserver?.observe(content)
+    const mutationObserver =
+      content && typeof MutationObserver === "function"
+        ? new MutationObserver(scheduleRestore)
+        : undefined
+    if (content) mutationObserver?.observe(content, { childList: true })
+    const stopOnUserInput = () => {
+      // Ignore trailing wheel inertia immediately following the mode toggle.
+      if (Date.now() - startedAt < 80) return
+      cancelScrollRestore()
+    }
+    scroller.addEventListener("wheel", stopOnUserInput, { passive: true })
+    scroller.addEventListener("touchstart", stopOnUserInput, { passive: true })
+    scroller.addEventListener("pointerdown", stopOnUserInput, { passive: true })
+    const timer = window.setTimeout(() => cancelScrollRestore(), 450)
+    scrollRestoreCleanup = () => {
+      active = false
+      window.clearTimeout(timer)
+      if (frame) cancelAnimationFrame(frame)
+      if (followup) cancelAnimationFrame(followup)
+      frame = 0
+      followup = 0
+      resizeObserver?.disconnect()
+      mutationObserver?.disconnect()
+      scroller.removeEventListener("wheel", stopOnUserInput)
+      scroller.removeEventListener("touchstart", stopOnUserInput)
+      scroller.removeEventListener("pointerdown", stopOnUserInput)
+    }
+    scheduleRestore()
+  }
+  const restoreDialogFocus = (): void => {
+    const restore = () => {
+      if (disposed || !rootRef?.isConnected) return
+      if (
+        document.activeElement instanceof Node &&
+        document.activeElement !== document.body &&
+        document.activeElement !== document.documentElement &&
+        rootRef.contains(document.activeElement)
+      )
+        return
+      if (actionsTrigger?.isConnected && !actionsTrigger.closest("[inert]")) {
+        actionsTrigger.focus({ preventScroll: true })
+      } else if (!rootRef.closest("[inert]")) {
+        rootRef.focus({ preventScroll: true })
+      }
+    }
+    queueMicrotask(restore)
+    if (typeof requestAnimationFrame === "function") {
+      if (focusRestoreFrame) cancelAnimationFrame(focusRestoreFrame)
+      focusRestoreFrame = requestAnimationFrame(() => {
+        focusRestoreFrame = 0
+        restore()
+      })
+    }
+  }
+
+  createEffect(fullscreen, (isFullscreen) => {
+    props.onFullscreenChange?.(isFullscreen)
+  })
+  onCleanup(() => {
+    cancelScrollRestore()
+    if (focusRestoreFrame) cancelAnimationFrame(focusRestoreFrame)
+    focusRestoreFrame = 0
+    if (renameFocusFrame) cancelAnimationFrame(renameFocusFrame)
+    renameFocusFrame = 0
+    props.onFullscreenChange?.(false)
+  })
 
   const toggleFullscreen = (): void => {
     const next = !fullscreen()
-    setFullscreen(next)
+    setFullscreenPreservingScroll(next)
     track("files", { action: next ? "fullscreen_on" : "fullscreen_off" })
+  }
+
+  const toggleViewModePreservingScroll = (): void => {
+    cancelScrollRestore()
+    const currentMode = viewMode()
+    const nextMode = currentMode === "source" ? "preview" : "source"
+    const currentScroller = rootRef?.querySelector<HTMLElement>(
+      ".doc-canvas, .document-content-scroll, .document-read-scroll, .preview-canvas textarea, .preview-source"
+    )
+    let ratio: number | null = null
+    if (currentScroller) {
+      const max = currentScroller.scrollHeight - currentScroller.clientHeight
+      ratio = max > 0 ? currentScroller.scrollTop / max : 0
+      if (currentMode === "preview") {
+        const sr = currentScroller.getBoundingClientRect()
+        let anchorIndex = -1
+        let anchorText = ""
+        let anchorOffset = 0
+        let anchorFraction = ratio
+        const sourceCandidates: {
+          text: string
+          offset: number
+          fraction: number
+          isHeading: boolean
+        }[] = []
+        const blocks = Array.from(
+          currentScroller.querySelectorAll<HTMLElement>(SCROLL_ANCHOR_BLOCKS)
+        )
+        const totalSpan = Math.max(1, blocks.length - 1)
+        for (let i = 0; i < blocks.length; i++) {
+          const block = blocks[i]!
+          const rect = block.getBoundingClientRect()
+          if (rect.height <= 0 || rect.bottom <= sr.top + 8) continue
+          if (anchorIndex < 0) {
+            anchorIndex = i
+            anchorText = block.textContent?.trim() ?? ""
+            anchorOffset = rect.top - sr.top
+            anchorFraction = i / totalSpan
+          }
+          if (rect.top >= sr.bottom - 8) break
+          const text = block.textContent?.trim() ?? ""
+          if (text && sourceCandidates.length < 10) {
+            sourceCandidates.push({
+              text,
+              offset: rect.top - sr.top,
+              fraction: i / totalSpan,
+              isHeading: /^H[1-6]$/.test(block.tagName),
+            })
+          }
+        }
+        savedVisualScroll = {
+          ratio,
+          anchorIndex,
+          anchorText,
+          anchorOffset,
+          anchorFraction,
+          sourceCandidates,
+        }
+      }
+    }
+    const currentScrollTop = currentScroller?.scrollTop ?? 0
+    const sourceMoved =
+      currentMode === "source" &&
+      !!currentScroller &&
+      savedVisualScroll?.sourceAppliedScrollTop !== undefined &&
+      Math.abs(currentScrollTop - savedVisualScroll.sourceAppliedScrollTop) > 16
+    setViewMode(nextMode)
+    if (sourceMoved) {
+      savedVisualScroll = undefined
+    }
+    const restoreSpec =
+      nextMode === "preview" && savedVisualScroll && !sourceMoved
+        ? savedVisualScroll
+        : nextMode === "source" && savedVisualScroll
+          ? savedVisualScroll
+          : ratio !== null
+            ? {
+                ratio,
+                anchorIndex: -1,
+                anchorText: "",
+                anchorOffset: 0,
+                anchorFraction: ratio,
+                sourceCandidates: [],
+              }
+            : undefined
+    if (!restoreSpec || restoreSpec.ratio <= 0) {
+      if (nextMode === "source" && savedVisualScroll) {
+        savedVisualScroll.sourceAppliedScrollTop = 0
+      }
+      return
+    }
+    let active = true
+    let frame = 0
+    let followup = 0
+    let resizeObserver: ResizeObserver | undefined
+    let mutationObserver: MutationObserver | undefined
+    let observedScroller: HTMLElement | undefined
+    const startedAt = Date.now()
+    const stopOnUserInput = () => {
+      if (Date.now() - startedAt < 80) return
+      cancelScrollRestore()
+    }
+    const restoreViewScroll = () => {
+      if (!active || disposed || !rootRef?.isConnected) return
+      const nextScroller = rootRef.querySelector<HTMLElement>(
+        nextMode === "source"
+          ? ".preview-canvas textarea, .preview-source"
+          : ".doc-canvas, .document-content-scroll, .document-read-scroll"
+      )
+      if (!nextScroller) return
+      if (observedScroller !== nextScroller) {
+        if (observedScroller) {
+          observedScroller.removeEventListener("wheel", stopOnUserInput)
+          observedScroller.removeEventListener("touchstart", stopOnUserInput)
+          observedScroller.removeEventListener("pointerdown", stopOnUserInput)
+        }
+        observedScroller = nextScroller
+        nextScroller.addEventListener("wheel", stopOnUserInput, {
+          passive: true,
+        })
+        nextScroller.addEventListener("touchstart", stopOnUserInput, {
+          passive: true,
+        })
+        nextScroller.addEventListener("pointerdown", stopOnUserInput, {
+          passive: true,
+        })
+        resizeObserver?.disconnect()
+        mutationObserver?.disconnect()
+        const content = nextScroller.querySelector<HTMLElement>(
+          ".doc-page, .artifact-markdown-preview"
+        )
+        resizeObserver =
+          typeof ResizeObserver === "function"
+            ? new ResizeObserver(scheduleViewRestore)
+            : undefined
+        resizeObserver?.observe(nextScroller)
+        if (content) resizeObserver?.observe(content)
+        mutationObserver =
+          content && typeof MutationObserver === "function"
+            ? new MutationObserver(scheduleViewRestore)
+            : undefined
+        if (content) mutationObserver?.observe(content, { childList: true })
+      }
+      if (nextMode === "preview") {
+        const blocks = Array.from(
+          nextScroller.querySelectorAll<HTMLElement>(SCROLL_ANCHOR_BLOCKS)
+        )
+        const indexed =
+          restoreSpec.anchorIndex >= 0
+            ? blocks[restoreSpec.anchorIndex]
+            : undefined
+        const target =
+          indexed &&
+          (!restoreSpec.anchorText ||
+            indexed.textContent?.trim() === restoreSpec.anchorText)
+            ? indexed
+            : restoreSpec.anchorText
+              ? blocks.find(
+                  (block) =>
+                    block.textContent?.trim() === restoreSpec.anchorText
+                )
+              : undefined
+        if (target) {
+          const sr = nextScroller.getBoundingClientRect()
+          const delta =
+            target.getBoundingClientRect().top -
+            sr.top -
+            restoreSpec.anchorOffset
+          if (Math.abs(delta) > 1) {
+            nextScroller.scrollTop = Math.max(0, nextScroller.scrollTop + delta)
+          }
+          return
+        }
+      }
+      if (
+        nextMode === "source" &&
+        (restoreSpec.sourceCandidates.length > 0 || restoreSpec.anchorText)
+      ) {
+        const textarea =
+          nextScroller instanceof HTMLTextAreaElement
+            ? nextScroller
+            : nextScroller.querySelector<HTMLTextAreaElement>("textarea")
+        if (textarea && textarea.value) {
+          const raw = textarea.value
+          const denom = Math.max(1, raw.length)
+          const findClosestMatch = (
+            needle: string,
+            targetFraction: number
+          ): {
+            index: number
+            occurrences: number
+            distance: number
+          } | null => {
+            if (!needle) return null
+            let bestIndex = -1
+            let bestDistance = Number.POSITIVE_INFINITY
+            let occurrences = 0
+            let from = 0
+            while (from <= raw.length) {
+              const found = raw.indexOf(needle, from)
+              if (found < 0) break
+              occurrences += 1
+              const dist = Math.abs(found / denom - targetFraction)
+              if (dist < bestDistance) {
+                bestDistance = dist
+                bestIndex = found
+              }
+              from = found + Math.max(1, needle.length)
+            }
+            return bestIndex >= 0
+              ? { index: bestIndex, occurrences, distance: bestDistance }
+              : null
+          }
+          const candidates =
+            restoreSpec.sourceCandidates.length > 0
+              ? restoreSpec.sourceCandidates
+              : [
+                  {
+                    text: restoreSpec.anchorText,
+                    offset: restoreSpec.anchorOffset,
+                    fraction: restoreSpec.anchorFraction,
+                    isHeading: false,
+                  },
+                ]
+          // Prefer visible headings first (usually unique section anchors),
+          // then other visible blocks, disambiguating repeated text by
+          // proximity to the block's fractional position in the document.
+          const ordered = [
+            ...candidates.filter((candidate) => candidate.isHeading),
+            ...candidates.filter((candidate) => !candidate.isHeading),
+          ]
+          let chosen:
+            | {
+                index: number
+                offset: number
+                unique: boolean
+                distance: number
+              }
+            | undefined
+          for (const candidate of ordered) {
+            const fullNeedle = candidate.text.trim()
+            const shortNeedle = fullNeedle.slice(0, 48).trim()
+            const match =
+              findClosestMatch(fullNeedle, candidate.fraction) ??
+              (shortNeedle.length >= 6
+                ? findClosestMatch(shortNeedle, candidate.fraction)
+                : null)
+            if (!match) continue
+            const unique = match.occurrences === 1
+            if (unique && match.distance <= 0.35) {
+              chosen = {
+                index: match.index,
+                offset: candidate.offset,
+                unique: true,
+                distance: match.distance,
+              }
+              break
+            }
+            if (
+              !chosen ||
+              (unique && !chosen.unique) ||
+              (unique === chosen.unique && match.distance < chosen.distance)
+            ) {
+              chosen = {
+                index: match.index,
+                offset: candidate.offset,
+                unique,
+                distance: match.distance,
+              }
+            }
+          }
+          if (chosen) {
+            const lineStart = raw.lastIndexOf("\n", chosen.index) + 1
+            const prefix = raw.slice(0, lineStart)
+            const style = window.getComputedStyle(textarea)
+            const mirror = document.createElement("div")
+            mirror.style.position = "fixed"
+            mirror.style.top = "-99999px"
+            mirror.style.left = "-99999px"
+            mirror.style.visibility = "hidden"
+            mirror.style.pointerEvents = "none"
+            mirror.style.whiteSpace = "pre-wrap"
+            mirror.style.overflowWrap = "break-word"
+            mirror.style.wordBreak = style.wordBreak
+            mirror.style.boxSizing = "border-box"
+            mirror.style.width = `${textarea.clientWidth}px`
+            mirror.style.paddingLeft = style.paddingLeft
+            mirror.style.paddingRight = style.paddingRight
+            mirror.style.paddingTop = style.paddingTop
+            mirror.style.paddingBottom = "0px"
+            mirror.style.font = style.font
+            mirror.style.fontFamily = style.fontFamily
+            mirror.style.fontSize = style.fontSize
+            mirror.style.lineHeight = style.lineHeight
+            mirror.style.letterSpacing = style.letterSpacing
+            mirror.style.tabSize = style.tabSize
+            mirror.textContent = prefix || "\u200b"
+            document.body.appendChild(mirror)
+            const measuredTop = prefix ? mirror.scrollHeight : 0
+            mirror.remove()
+            const padTop = Number.parseFloat(style.paddingTop) || 0
+            const viewportOffset = Math.max(
+              0,
+              Math.min(chosen.offset, Math.max(0, textarea.clientHeight - 48))
+            )
+            textarea.scrollTop = Math.max(
+              0,
+              measuredTop - padTop - viewportOffset
+            )
+            if (savedVisualScroll) {
+              savedVisualScroll.sourceAppliedScrollTop = textarea.scrollTop
+            }
+            return
+          }
+        }
+      }
+      const max = nextScroller.scrollHeight - nextScroller.clientHeight
+      if (max > 0) {
+        nextScroller.scrollTop = Math.round(restoreSpec.ratio * max)
+        if (nextMode === "source" && savedVisualScroll) {
+          savedVisualScroll.sourceAppliedScrollTop = nextScroller.scrollTop
+        }
+      }
+    }
+    const scheduleViewRestore = () => {
+      if (!active || disposed) return
+      restoreViewScroll()
+      if (typeof requestAnimationFrame === "function") {
+        if (frame) cancelAnimationFrame(frame)
+        if (followup) cancelAnimationFrame(followup)
+        frame = requestAnimationFrame(() => {
+          frame = 0
+          restoreViewScroll()
+          followup = requestAnimationFrame(() => {
+            followup = 0
+            restoreViewScroll()
+          })
+        })
+      }
+    }
+    const timer = window.setTimeout(() => cancelScrollRestore(), 450)
+    scrollRestoreCleanup = () => {
+      active = false
+      window.clearTimeout(timer)
+      if (frame) cancelAnimationFrame(frame)
+      if (followup) cancelAnimationFrame(followup)
+      frame = 0
+      followup = 0
+      resizeObserver?.disconnect()
+      mutationObserver?.disconnect()
+      if (observedScroller) {
+        observedScroller.removeEventListener("wheel", stopOnUserInput)
+        observedScroller.removeEventListener("touchstart", stopOnUserInput)
+        observedScroller.removeEventListener("pointerdown", stopOnUserInput)
+      }
+    }
+    scheduleViewRestore()
   }
 
   // File actions drawer: opens under the header from the "…" button.
@@ -665,6 +1242,7 @@ export default function FilePreview(props: {
   const onActionsKeyDown = (event: KeyboardEvent): void => {
     if (event.key === "Escape") {
       event.preventDefault()
+      event.stopPropagation()
       closeActions(true)
       return
     }
@@ -702,6 +1280,7 @@ export default function FilePreview(props: {
       disabled={action.disabled}
       tabindex="-1"
       class={["preview-drawer-item", { "menu-danger": !!action.danger }]}
+      onMouseDown={(event) => event.preventDefault()}
       onClick={() => {
         // Return focus to "…" before the action runs; an action that opens
         // a dialog then takes focus from there as usual.
@@ -718,43 +1297,90 @@ export default function FilePreview(props: {
     </button>
   )
 
-  createEffect(
-    () => !!props.focusDocument && displayKind() === "markdown" && fullscreen(),
-    (contain) => {
-      if (!contain || !rootRef) return
-      return containFocusedDocument(
-        rootRef,
-        documentReturnFocus,
-        rootRef.closest<HTMLElement>(".files-surface")
-      )
-    }
-  )
+  createEffect(fullscreen, (contain) => {
+    if (!contain || !rootRef) return
+    return containFocusedDocument(
+      rootRef,
+      documentReturnFocus,
+      rootRef.closest<HTMLElement>(".files-surface")
+    )
+  })
 
   // Focus follows the mode change so a keyboard user is not stranded on a
   // button that just moved out from under them.
   createEffect(fullscreen, (isFullscreen, previous) => {
     if (previous === undefined) return
-    if (isFullscreen || isDesktop()) rootRef?.focus()
-    else fullscreenRef?.focus()
+    if (isFullscreen) rootRef?.focus({ preventScroll: true })
+    else if (fullscreenRef?.isConnected)
+      fullscreenRef.focus({ preventScroll: true })
+    else rootRef?.focus({ preventScroll: true })
   })
 
   onSettled(() => {
-    if (fullscreen()) rootRef?.focus({ preventScroll: true })
+    let mountFocusFrame = 0
+    const ensureInitialFocus = () => {
+      if (disposed || !rootRef?.isConnected) return
+      const active = document.activeElement
+      if (
+        active instanceof Node &&
+        active !== document.body &&
+        active !== document.documentElement &&
+        rootRef.contains(active)
+      )
+        return
+      if (
+        fullscreen() ||
+        !active ||
+        active === document.body ||
+        active === document.documentElement
+      ) {
+        rootRef.focus({ preventScroll: true })
+      }
+    }
+    ensureInitialFocus()
+    queueMicrotask(ensureInitialFocus)
+    if (typeof requestAnimationFrame === "function") {
+      mountFocusFrame = requestAnimationFrame(() => {
+        mountFocusFrame = 0
+        ensureInitialFocus()
+      })
+    }
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.defaultPrevented || event.isComposing || event.key !== "Escape")
         return
-      // A dialog or share sheet on top owns Escape first.
+      // A dialog, modal lightbox, or share sheet on top owns Escape first.
       if (
         shareOpen() ||
         assistantOpen() ||
         confirmingDelete() ||
         details() !== null ||
         leaveOpen() ||
-        renaming() ||
+        !!document.querySelector(
+          '[data-modal-root]:not([aria-hidden="true"]):not([inert]), [role="dialog"]:not([aria-hidden="true"]):not([inert]), [role="alertdialog"]:not([aria-hidden="true"]):not([inert])'
+        ) ||
         (event.target instanceof Element &&
           event.target.closest(
-            '[role="dialog"], [role="menu"], [role="listbox"]'
+            '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-modal-root]'
           ))
+      )
+        return
+      if (actionsOpen()) {
+        event.preventDefault()
+        event.stopPropagation()
+        closeActions(true)
+        return
+      }
+      if (renaming()) {
+        event.preventDefault()
+        event.stopPropagation()
+        returnFocusAfterRename = true
+        setRenaming(false)
+        return
+      }
+      if (
+        rootRef?.querySelector(
+          ".doc-search-panel, .document-workspace.is-outline-narrow.is-outline-open"
+        )
       )
         return
       if (displayKind() === "markdown" && props.focusDocument) {
@@ -764,17 +1390,43 @@ export default function FilePreview(props: {
       }
       if (!fullscreen()) return
       event.preventDefault()
-      setFullscreen(false)
+      event.stopPropagation()
+      setFullscreenPreservingScroll(false)
     }
     window.addEventListener("keydown", onKeyDown)
-    return () => window.removeEventListener("keydown", onKeyDown)
+    return () => {
+      if (mountFocusFrame) cancelAnimationFrame(mountFocusFrame)
+      window.removeEventListener("keydown", onKeyDown)
+    }
   })
+
+  const hasExplicitFileExtension = (base: string): boolean =>
+    base.lastIndexOf(".") > 0 && /\.[A-Za-z][A-Za-z0-9_-]{0,11}$/.test(base)
 
   createEffect(renaming, (isRenaming, previous) => {
     if (previous === undefined) return
-    if (!isRenaming) return
-    renameInputRef?.focus()
-    renameInputRef?.select()
+    if (isRenaming) {
+      renameInputRef?.focus()
+      if (renameInputRef) {
+        const value = renameInputRef.value
+        const slash = value.lastIndexOf("/")
+        const start = slash >= 0 ? slash + 1 : 0
+        const base = value.slice(start)
+        const dotInBase = hasExplicitFileExtension(base)
+          ? base.lastIndexOf(".")
+          : -1
+        const end = dotInBase > 0 ? start + dotInBase : value.length
+        if (typeof renameInputRef.setSelectionRange === "function") {
+          renameInputRef.setSelectionRange(start, end)
+        } else {
+          renameInputRef.select()
+        }
+      }
+      return
+    }
+    if (!returnFocusAfterRename) return
+    returnFocusAfterRename = false
+    focusTitleButton()
   })
 
   // The stored body is missing or unreadable (a 404 from object storage is
@@ -1246,12 +1898,37 @@ export default function FilePreview(props: {
     const file = artifact()
     const trimmed = nextPath.trim()
     setRenaming(false)
-    if (!file || !trimmed || trimmed === file.path) return
+    if (!file || !trimmed) return
+    const currentPath = file.path
+    const currentSlash = currentPath.lastIndexOf("/")
+    const currentDir =
+      currentSlash >= 0 ? currentPath.slice(0, currentSlash + 1) : ""
+    const currentBase =
+      currentSlash >= 0 ? currentPath.slice(currentSlash + 1) : currentPath
+    const currentDot = hasExplicitFileExtension(currentBase)
+      ? currentBase.lastIndexOf(".")
+      : -1
+    const currentExt = currentDot > 0 ? currentBase.slice(currentDot) : ""
+
+    const hasExplicitDir = trimmed.includes("/")
+    let resolvedPath = hasExplicitDir ? trimmed : `${currentDir}${trimmed}`
+    const resolvedSlash = resolvedPath.lastIndexOf("/")
+    const resolvedBase =
+      resolvedSlash >= 0 ? resolvedPath.slice(resolvedSlash + 1) : resolvedPath
+    if (!resolvedBase) return
+    const userProvidedExt = hasExplicitFileExtension(resolvedBase)
+    if (!userProvidedExt && currentExt) {
+      resolvedPath = `${resolvedPath}${currentExt}`
+    }
+    if (resolvedPath === currentPath) return
+    const nextTitle = userProvidedExt
+      ? resolvedBase
+      : trimmed.split("/").pop() || resolvedBase
     renameArtifact.mutate({
       agentId: file.agentId,
       artifactId: file.id,
-      path: trimmed,
-      title: trimmed.split("/").pop() || trimmed,
+      path: resolvedPath,
+      title: nextTitle,
       baseRevision: detail()?.revision,
     })
     track("files", { action: "rename", entry: "v2_preview" })
@@ -1261,7 +1938,8 @@ export default function FilePreview(props: {
     if (!value) return
     const copied = await copyTextToClipboard(value)
     toast[copied ? "success" : "error"](
-      copied ? `${label} copied` : `Could not copy the ${label.toLowerCase()}`
+      copied ? `${label} copied` : `Could not copy the ${label.toLowerCase()}`,
+      { id: "file-preview-copy" }
     )
   }
 
@@ -1368,7 +2046,12 @@ export default function FilePreview(props: {
           title={props.backLabel ?? t(msg("Back to files"))}
           onClick={() => runAfterSurfaceLeave(props.onBack)}
         >
-          <ArrowLeft size={20} aria-hidden="true" />
+          <Show
+            when={props.dismissStyle === "close"}
+            fallback={<ArrowLeft size={20} aria-hidden="true" />}
+          >
+            <X size={20} aria-hidden="true" />
+          </Show>
           <Show when={props.backText}>
             <span>{props.backText}</span>
           </Show>
@@ -1386,6 +2069,9 @@ export default function FilePreview(props: {
             when={renaming()}
             fallback={
               <button
+                ref={(element) => {
+                  titleButtonRef = element
+                }}
                 type="button"
                 class="preview-title"
                 disabled={!editable()}
@@ -1418,10 +2104,13 @@ export default function FilePreview(props: {
               onKeyDown={(event) => {
                 if (event.key === "Enter") {
                   event.preventDefault()
+                  returnFocusAfterRename = true
                   commitRename(event.currentTarget.value)
                 }
                 if (event.key === "Escape") {
                   event.preventDefault()
+                  event.stopPropagation()
+                  returnFocusAfterRename = true
                   setRenaming(false)
                 }
               }}
@@ -1445,6 +2134,11 @@ export default function FilePreview(props: {
               {(label) => (
                 <span
                   class="preview-status is-edit-status"
+                  data-dirty={
+                    dirty() || savePending() || !!saveError()
+                      ? "true"
+                      : undefined
+                  }
                   role="status"
                   aria-live="polite"
                   title={label()}
@@ -1522,9 +2216,7 @@ export default function FilePreview(props: {
                     : t(msg("Show file preview"))
                   : t(msg("Show file source"))
               }
-              onClick={() =>
-                setViewMode(viewMode() === "source" ? "preview" : "source")
-              }
+              onClick={toggleViewModePreservingScroll}
             >
               <BrandIcon name="code-mode" />
             </button>
@@ -1544,7 +2236,10 @@ export default function FilePreview(props: {
               disabled={
                 savePending() || saveConflict() || !canEditContent() || !dirty()
               }
-              onClick={() => void save()}
+              onClick={() => {
+                void save()
+                restoreDialogFocus()
+              }}
             >
               Save
             </button>
@@ -1625,21 +2320,23 @@ export default function FilePreview(props: {
               </Show>
             </Show>
           </div>
-          <Show when={!isDesktop()}>
+          <Show when={canFullscreen()}>
             <button
               type="button"
-              class={[
-                "preview-action",
-                {
-                  "preview-document-secondary": displayKind() === "markdown",
-                },
-              ]}
+              class="preview-action preview-fullscreen-toggle"
               ref={(element) => {
                 fullscreenRef = element
               }}
               aria-pressed={fullscreen() ? "true" : "false"}
               aria-label={
-                fullscreen() ? "Exit full screen" : "View full screen"
+                fullscreen()
+                  ? t(msg("Exit full screen"))
+                  : t(msg("View full screen"))
+              }
+              title={
+                fullscreen()
+                  ? t(msg("Exit full screen"))
+                  : t(msg("View full screen"))
               }
               onClick={toggleFullscreen}
             >
@@ -1672,6 +2369,7 @@ export default function FilePreview(props: {
               actionsPointerWasOpen = undefined
               if (actionsOpen() && event.key === "Escape") {
                 event.preventDefault()
+                event.stopPropagation()
                 closeActions(true)
               }
             }}
@@ -1734,31 +2432,51 @@ export default function FilePreview(props: {
           }}
         >
           <div class="preview-drawer-group" role="none">
-            <Show when={displayKind() === "markdown"}>
-              <Show when={canShowSource()}>
+            <Show
+              when={
+                displayKind() === "markdown" &&
+                canEditContent() &&
+                isEditing() &&
+                viewMode() === "preview"
+              }
+            >
+              <DrawerAction
+                icon={<WandSparkles size={16} aria-hidden="true" />}
+                label={t(msg("Edit with Ditto"))}
+                disabled={!assistantBridge()}
+                onSelect={openAssistant}
+              />
+            </Show>
+            <Show when={displayKind() === "markdown" && canShowSource()}>
+              <DrawerAction
+                icon="code-mode"
+                label={
+                  viewMode() === "source"
+                    ? t(msg("Show visual editor"))
+                    : t(msg("Show file source"))
+                }
+                onSelect={toggleViewModePreservingScroll}
+              />
+            </Show>
+            <Show when={canFullscreen()}>
+              <DrawerAction
+                icon={fullscreen() ? "collapse" : "expand"}
+                label={
+                  fullscreen()
+                    ? t(msg("Exit full screen"))
+                    : t(msg("View full screen"))
+                }
+                onSelect={toggleFullscreen}
+              />
+            </Show>
+            <Show when={props.onOpenInLibrary}>
+              {(openInLibrary) => (
                 <DrawerAction
-                  icon="code-mode"
-                  label={
-                    viewMode() === "source"
-                      ? t(msg("Show visual editor"))
-                      : t(msg("Show file source"))
-                  }
-                  onSelect={() =>
-                    setViewMode(viewMode() === "source" ? "preview" : "source")
-                  }
+                  icon={<FolderOpen size={16} aria-hidden="true" />}
+                  label={t(msg("Open in Library"))}
+                  onSelect={() => openInLibrary()()}
                 />
-              </Show>
-              <Show when={!isDesktop()}>
-                <DrawerAction
-                  icon={fullscreen() ? "collapse" : "expand"}
-                  label={
-                    fullscreen()
-                      ? t(msg("Exit full screen"))
-                      : t(msg("View full screen"))
-                  }
-                  onSelect={toggleFullscreen}
-                />
-              </Show>
+              )}
             </Show>
             <DrawerAction
               icon="share"
@@ -2150,21 +2868,32 @@ export default function FilePreview(props: {
             anchor={shareAnchor}
             triggerRef={() => shareTrigger}
             onUpdateAnchor={() => setShareAnchor(resolveShareAnchor())}
-            onClose={() => setShareOpen(false)}
+            onClose={() => {
+              setShareOpen(false)
+              const anchor = shareAnchor()
+              if (anchor?.isConnected) anchor.focus({ preventScroll: true })
+              else restoreDialogFocus()
+            }}
           />
         )}
       </Show>
 
       <ArtifactDetailsDialog
         data={details()}
-        onClose={() => setDetails(null)}
+        onClose={() => {
+          setDetails(null)
+          restoreDialogFocus()
+        }}
       />
 
       <Show when={confirmingDelete()}>
         <Dialog
           open={confirmingDelete()}
           onOpenChange={(open) => {
-            if (!deleteArtifact.isPending) setConfirmingDelete(open)
+            if (!deleteArtifact.isPending) {
+              setConfirmingDelete(open)
+              if (!open) restoreDialogFocus()
+            }
           }}
         >
           <DialogContent>
@@ -2178,7 +2907,10 @@ export default function FilePreview(props: {
               <Button
                 variant="outline"
                 disabled={deleteArtifact.isPending}
-                onClick={() => setConfirmingDelete(false)}
+                onClick={() => {
+                  setConfirmingDelete(false)
+                  restoreDialogFocus()
+                }}
               >
                 Cancel
               </Button>
@@ -2669,6 +3401,74 @@ function FileShare(props: {
     }
   }
 
+  let contentRef: HTMLElement | undefined
+  onSettled(() => {
+    let focusFrame = 0
+    const focusPopover = () => {
+      const container = contentRef?.isConnected
+        ? contentRef
+        : document.querySelector<HTMLElement>(".share-popover")
+      if (!container) return
+      if (
+        document.activeElement instanceof Node &&
+        container.contains(document.activeElement)
+      )
+        return
+      const target =
+        container.querySelector<HTMLElement>(
+          "button:not(:disabled), input:not(:disabled), [tabindex]:not([tabindex='-1'])"
+        ) ?? container
+      target.focus({ preventScroll: true })
+    }
+    queueMicrotask(focusPopover)
+    if (typeof requestAnimationFrame === "function") {
+      focusFrame = requestAnimationFrame(() => {
+        focusFrame = 0
+        focusPopover()
+      })
+    }
+    // Capture Escape and Tab while Share is open so one Escape never dismisses
+    // Share plus the enclosing fullscreen/viewer, and Tab cycles cleanly inside
+    // the popover instead of escaping to document.body and closing the pane.
+    const onKeyDownCapture = (event: KeyboardEvent) => {
+      if (event.isComposing) return
+      if (event.key === "Escape") {
+        event.preventDefault()
+        event.stopPropagation()
+        props.onClose()
+        return
+      }
+      if (event.key !== "Tab") return
+      const container = contentRef?.isConnected
+        ? contentRef
+        : document.querySelector<HTMLElement>(".share-popover")
+      if (!container) return
+      const focusables = Array.from(
+        container.querySelectorAll<HTMLElement>(
+          "button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex='-1'])"
+        )
+      )
+      if (!focusables.length) return
+      const currentIndex = focusables.indexOf(
+        document.activeElement as HTMLElement
+      )
+      if (event.shiftKey) {
+        if (currentIndex <= 0) {
+          event.preventDefault()
+          focusables[focusables.length - 1]!.focus({ preventScroll: true })
+        }
+      } else if (currentIndex === -1 || currentIndex >= focusables.length - 1) {
+        event.preventDefault()
+        focusables[0]!.focus({ preventScroll: true })
+      }
+    }
+    window.addEventListener("keydown", onKeyDownCapture, true)
+    return () => {
+      if (focusFrame) cancelAnimationFrame(focusFrame)
+      window.removeEventListener("keydown", onKeyDownCapture, true)
+    }
+  })
+
   return (
     <Popover
       modal={false}
@@ -2683,8 +3483,18 @@ function FileShare(props: {
     >
       <PopoverPortal mount={popoverMount()}>
         <PopoverContent
+          ref={(element: HTMLElement) => {
+            contentRef = element
+          }}
           class="share-popover floating-menu portal-scope"
           aria-label={popoverLabel()}
+          onEscapeKeyDown={(event) => {
+            // Consume Escape so the enclosing chat artifact drawer does not
+            // also dismiss on the same keystroke after the popover unmounts.
+            event.preventDefault()
+            event.stopPropagation()
+            props.onClose()
+          }}
           onPointerDownOutside={(event) => {
             const target = event.target as Node | null
             if (target && props.triggerRef?.()?.contains(target)) {

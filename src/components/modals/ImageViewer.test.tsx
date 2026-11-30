@@ -866,6 +866,51 @@ describe("image and media viewing", () => {
       "translate(0px, 0px)"
     )
   })
+
+  it("transfers focus to Zoom in when Zoom out returns to fit and becomes disabled", () => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(832)
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(696)
+    setup()
+    fireEvent.click(screen.getByText("Open image"))
+    flush()
+    const image = screen.getByAltText("photo.png") as HTMLImageElement
+    Object.defineProperties(image, {
+      naturalWidth: { value: 1600 },
+      naturalHeight: { value: 1200 },
+    })
+    fireEvent.load(image)
+    flush()
+    const zoomIn = screen.getByRole("button", { name: "Zoom in" })
+    const zoomOut = screen.getByRole("button", { name: "Zoom out" })
+    fireEvent.click(zoomIn)
+    flush()
+    zoomOut.focus()
+    expect(document.activeElement).toBe(zoomOut)
+    fireEvent.click(zoomOut)
+    flush()
+    expect(zoomOut).toBeDisabled()
+    expect(document.activeElement).toBe(zoomIn)
+  })
+
+  it("ignores double-click events bubbling from Zoom in so rapid taps never reset zoom", () => {
+    setup()
+    fireEvent.click(screen.getByText("Open image"))
+    flush()
+    const image = screen.getByAltText("photo.png") as HTMLImageElement
+    Object.defineProperties(image, {
+      naturalWidth: { value: 1600 },
+      naturalHeight: { value: 1200 },
+    })
+    fireEvent.load(image)
+    flush()
+    const zoomIn = screen.getByRole("button", { name: "Zoom in" })
+    const zoomOut = screen.getByRole("button", { name: "Zoom out" })
+    fireEvent.click(zoomIn)
+    fireEvent.click(zoomIn)
+    fireEvent.dblClick(zoomIn)
+    flush()
+    expect(zoomOut).toBeEnabled()
+  })
 })
 
 it("refuses authenticated recovery for an incomplete artifact namespace", () => {

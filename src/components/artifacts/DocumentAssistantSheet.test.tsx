@@ -427,3 +427,10 @@ it("hydrates only a Ditto-owned image in an assistant preview", async () => {
   )
   client.clear()
 })
+
+it("focuses the instruction textarea on open when no sheet entrance animation runs", async () => {
+  const client = mountAssistant("")
+  const textarea = screen.getByRole("textbox")
+  await waitFor(() => expect(document.activeElement).toBe(textarea))
+  client.clear()
+})
