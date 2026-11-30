@@ -1,6 +1,7 @@
-import { Loader2, SwitchCamera } from "lucide-solid"
+import { Camera, CameraOff, Loader2, SwitchCamera } from "lucide-solid"
 import { createEffect, createSignal, For, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
+import { useLiveMode } from "@/contexts/LiveModeContext"
 import { type LiveModeCameraDevice } from "@/hooks/useLiveModeCamera"
 import { msg, T, useT } from "@/i18n"
 
@@ -113,5 +114,49 @@ export default function VideoPreview(props: VideoPreviewProps) {
         </div>
       </section>
     </Show>
+  )
+}
+
+export function LiveCameraPreview() {
+  const live = useLiveMode()
+
+  return (
+    <VideoPreview
+      cameraOn={live.cameraOn()}
+      cameraBusy={live.cameraBusy()}
+      cameraAvailable={live.cameraAvailable()}
+      cameras={live.cameras()}
+      selectedCameraId={live.selectedCameraId()}
+      getVideoElement={live.getVideoElement}
+      selectCamera={live.selectCamera}
+      flipCamera={live.flipCamera}
+    />
+  )
+}
+
+export function LiveCameraToggle(props: { class: string }) {
+  const live = useLiveMode()
+  const t = useT()
+
+  return (
+    <button
+      type="button"
+      class={props.class}
+      onClick={live.toggleCamera}
+      disabled={!live.cameraOn() && !live.cameraAvailable()}
+      data-active={live.cameraOn() ? "" : undefined}
+      aria-pressed={live.cameraOn() ? "true" : "false"}
+      aria-busy={live.cameraBusy() ? "true" : "false"}
+      aria-label={
+        live.cameraOn() ? t(msg("Turn off camera")) : t(msg("Turn on camera"))
+      }
+    >
+      <Show
+        when={live.cameraOn()}
+        fallback={<CameraOff class="h-5 w-5" aria-hidden="true" />}
+      >
+        <Camera class="h-5 w-5" aria-hidden="true" />
+      </Show>
+    </button>
   )
 }

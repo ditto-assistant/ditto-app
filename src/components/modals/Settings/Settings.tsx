@@ -34,6 +34,7 @@ import MergeSettingsGroups from "@/components/merge/MergeSettingsGroups"
 import KeyboardShortcutsTabContent from "@/components/modals/Settings/KeyboardShortcutsTabContent"
 import NotificationsTabContent from "@/components/modals/Settings/NotificationsTabContent"
 import SecretsTabContent from "@/components/modals/Settings/SecretsTabContent"
+import SecurityKeysTabContent from "@/components/modals/Settings/SecurityKeysTabContent"
 import SkillsTabContent from "@/components/modals/Settings/SkillsTabContent"
 import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
 import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabContent"
@@ -314,6 +315,8 @@ function useSettingsContent(
             onOpenSharing={() => onTabChange("groups")}
           />
         )
+      case "security-keys":
+        return <SecurityKeysTabContent />
       case "secrets":
         return <SecretsTabContent />
       case "consoles":
@@ -674,6 +677,9 @@ export function SettingsSurfaceContent(props: {
                     </Match>
                     <Match when={activeTab() === "security"}>
                       {content.tabContent("security")}
+                    </Match>
+                    <Match when={activeTab() === "security-keys"}>
+                      {content.tabContent("security-keys")}
                     </Match>
                     <Match when={activeTab() === "secrets"}>
                       {content.tabContent("secrets")}

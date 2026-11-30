@@ -277,8 +277,10 @@ for (const [name, viewport] of [
     .getByRole("button", { name: /^Connect / })
     .count()
   console.log(`audit ${name} inbox step: tiles=${tiles}`)
-  if (tiles !== 1)
-    failures.push(`${name}: the inbox step offered ${tiles} apps, not Gmail`)
+  if (tiles !== 2)
+    failures.push(
+      `${name}: the email/calendar step offered ${tiles} apps, not Gmail and Google Calendar`
+    )
   await page.screenshot({ path: `${OUT}/${name}-inbox-step.png` })
   await walk(page, `${name} chat`, "onboarding", desktop)
 

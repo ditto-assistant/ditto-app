@@ -12,7 +12,6 @@ export const CONVERSATIONAL_ONBOARDING_STEPS = [
   "terms",
   "inbox",
   "messaging",
-  "ai-apps",
   "encryption",
   "agents",
 ] as const
@@ -37,6 +36,19 @@ export const CONVERSATIONAL_ONBOARDING_MARKER = "chat-consent"
  * otherwise).
  */
 export const SETUP_APPS_STEP = "apps"
+
+/**
+ * Optional name-capture step recorded by SetupNameStep when an account enters
+ * conversational onboarding without a persisted first name. Gates no chrome.
+ */
+export const SETUP_NAME_STEP = "name"
+
+/**
+ * Optional email-capture step recorded by SetupEmailStep when a wallet-only
+ * account enters conversational onboarding without an email address. Gates no
+ * chrome.
+ */
+export const SETUP_EMAIL_STEP = "email"
 
 /**
  * Whether an account belongs in conversational onboarding.

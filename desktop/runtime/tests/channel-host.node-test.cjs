@@ -145,12 +145,167 @@ test("discord: full desktop actions, attachment staging cleanup, pagination, and
   )
 })
 
-test("Google Messages is not a desktop service (AGPL bridge excluded)", async t => {
+test("discord: attachment contentType, long filename extension preservation, error cleanup, and CDN fetch/refresh", async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-channel-host-att-"))
+  const bin = path.join(root, "bin")
+  const stateDir = path.join(root, "state")
+  fs.mkdirSync(bin)
+  const peer = path.join(__dirname, "fixtures/channel-sidecar.cjs")
+  fs.writeFileSync(
+    path.join(bin, "ditto-discord-sidecar"),
+    `#!/bin/sh\nexport DITTO_CHANNEL_FIXTURE_SERVICE=discord\nexec ${quote(process.execPath)} ${quote(peer)} "$@"\n`,
+    { mode: 0o700 }
+  )
+  const host = new ChannelRuntime({ home: stateDir, binaryDir: bin })
+  const originalFetch = globalThis.fetch
+  t.after(async () => {
+    globalThis.fetch = originalFetch
+    await host.close()
+    fs.rmSync(root, { recursive: true, force: true })
+  })
+
+  await host.call("status", "discord")
+
+  // Attachment-only send preserves contentType and truncates long filenames while keeping extension.
+  const longPdf = `${"a".repeat(140)}.pdf`
+  const sent = await host.call(
+    "send",
+    "discord",
+    "fixture-chat",
+    "",
+    randomUUID(),
+    "discord-fixture",
+    undefined,
+    {
+      attachments: [
+        { name: longPdf, contentType: "application/pdf", bytes: new Uint8Array(Buffer.from("%PDF-1.4")) },
+      ],
+    }
+  )
+  assert.equal(sent.attachments.length, 1)
+  assert.equal(sent.attachments[0].contentType, "application/pdf")
+  assert.ok(sent.attachments[0].filename.endsWith(".pdf"), "extension must be preserved on truncation")
+  assert.ok(sent.attachments[0].filename.length <= 120)
+
+  // Staged temp directory is removed even when the sidecar rejects the upload.
+  await assert.rejects(
+    host.call("send", "discord", "fixture-chat", "fixture upload error", randomUUID(), "discord-fixture", undefined, {
+      attachments: [{ name: "too-big.zip", contentType: "application/zip", bytes: new Uint8Array(Buffer.from("PK")) }],
+    }),
+    /too large/i
+  )
+  assert.equal(fs.readdirSync(stateDir).filter(e => e.startsWith(".upload-")).length, 0)
+
+  // fetch-attachment rejects non-Discord CDN URLs (SSRF check).
+  await assert.rejects(
+    host.call("fetch-attachment", "discord", "https://evil.example/secret.pdf", "discord-fixture"),
+    /Only Discord attachment URLs/i
+  )
+
+  // fetch-attachment auto-refreshes an expired Discord CDN URL on 403 and cancels error response bodies.
+  const fetchedUrls = []
+  let cancelledBodies = 0
+  globalThis.fetch = async (url) => {
+    fetchedUrls.push(String(url))
+    if (!String(url).includes("refreshed=1")) {
+      return {
+        status: 403,
+        ok: false,
+        headers: new Headers(),
+        body: {
+          async cancel() {
+            cancelledBodies += 1
+          },
+        },
+      }
+    }
+    return new Response(new Uint8Array(Buffer.from("PDF-BYTES")), {
+      status: 200,
+      headers: { "content-type": "application/pdf" },
+    })
+  }
+  const fetched = await host.call(
+    "fetch-attachment",
+    "discord",
+    "https://cdn.discordapp.com/attachments/fixture/report.pdf?ex=old",
+    "discord-fixture",
+    "fixture-chat",
+    sent.id
+  )
+  assert.equal(fetched.refreshed, true)
+  assert.equal(cancelledBodies, 1, "403 error response body must be cancelled before retry")
+  assert.equal(fetched.contentType, "application/pdf")
+  assert.equal(fetched.filename, "report.pdf")
+  assert.equal(Buffer.from(fetched.bytes).toString("utf8"), "PDF-BYTES")
+  assert.equal(fetchedUrls.length, 2)
+  assert.ok(fetchedUrls[1].includes("refreshed=1"))
+
+  // Non-OK (500) responses also cancel their body before throwing.
+  globalThis.fetch = async () => ({
+    status: 500,
+    ok: false,
+    headers: new Headers(),
+    body: {
+      async cancel() {
+        cancelledBodies += 1
+      },
+    },
+  })
+  await assert.rejects(
+    host.call(
+      "fetch-attachment",
+      "discord",
+      "https://cdn.discordapp.com/attachments/fixture/err.pdf",
+      "discord-fixture"
+    ),
+    /HTTP 500/
+  )
+  assert.equal(cancelledBodies, 2, "500 error response body must be cancelled before throwing")
+
+  // If refreshAttachments rejects after a 403, preserve the original expired-attachment error.
+  const origRefresh = host.channels.refreshAttachments.bind(host.channels)
+  host.channels.refreshAttachments = async () => {
+    throw new Error("Discord account changed")
+  }
+  globalThis.fetch = async () => new Response("expired", { status: 403 })
+  try {
+    await assert.rejects(
+      host.call(
+        "fetch-attachment",
+        "discord",
+        "https://cdn.discordapp.com/attachments/fixture/gone.pdf",
+        "discord-fixture"
+      ),
+      /Attachment expired or unavailable \(HTTP 403\)/
+    )
+  } finally {
+    host.channels.refreshAttachments = origRefresh
+  }
+
+  // Malformed percent-escapes in a Discord CDN filename must not crash fetch-attachment.
+  globalThis.fetch = async () =>
+    new Response(new Uint8Array(Buffer.from("OK")), {
+      status: 200,
+      headers: { "content-type": "text/plain" },
+    })
+  const badPercent = await host.call(
+    "fetch-attachment",
+    "discord",
+    "https://cdn.discordapp.com/attachments/fixture/100%ZZ_notes.txt",
+    "discord-fixture"
+  )
+  assert.equal(Buffer.from(badPercent.bytes).toString("utf8"), "OK")
+  assert.ok(badPercent.filename.endsWith(".txt"))
+})
+
+test("Google Messages requires explicit on-demand sidecar configuration (no bundled AGPL binary)", async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-channel-host-"))
-  const host = new ChannelRuntime({ home: root, binaryDir: root, Channels: class { clients = {}; close() {} }, Sync: class { close() {} } })
+  const host = new ChannelRuntime({ home: root, binaryDir: root })
   t.after(async () => { await host.close(); fs.rmSync(root, { recursive: true, force: true }) })
-  for (const method of ["status", "login", "send"])
-    await assert.rejects(host.call(method, "googlemessages"), /Choose a local chat service/)
+  const status = await host.call("status", "googlemessages")
+  assert.equal(status.connected, false)
+  assert.equal(status.configured, false)
+  await assert.rejects(host.call("login", "googlemessages"), /not configured/)
 })
 
 for (const service of process.platform === "darwin" ? ["imessage"] : []) {

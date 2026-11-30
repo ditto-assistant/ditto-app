@@ -49,9 +49,24 @@ export const capabilitiesBridge = {
   omnisynthSetAccess: (uid: string, enabled: boolean) =>
     call("omnisynth.set-access", uid, enabled),
   omnisynthLaunch: (uid: string) => call("omnisynth.launch", uid),
-  omnisynthSetChatAccess: (uid: string, enabled: boolean) => call("omnisynth.set-chat-access", uid, enabled),
-  omnisynthRelayLink: (uid: string, token: string, apiBase: string) => call("omnisynth.link", uid, token, apiBase),
+  omnisynthSetChatAccess: (uid: string, enabled: boolean) =>
+    call("omnisynth.set-chat-access", uid, enabled),
+  omnisynthRelayLink: (uid: string, token: string, apiBase: string) =>
+    call("omnisynth.link", uid, token, apiBase),
   omnisynthRelayUnlink: (uid: string) => call("omnisynth.unlink", uid),
+  obsidianStatus: (uid: string) => call("obsidian.status", uid),
+  obsidianSetEnabled: (
+    uid: string,
+    enabled: boolean,
+    mode?: "auto" | "cli" | "filesystem"
+  ) => call("obsidian.set-enabled", uid, enabled, mode),
+  obsidianInstallCli: (uid: string) => call("obsidian.install-cli", uid),
+  obsidianChooseVault: (uid: string) => call("obsidian.choose-vault", uid),
+  obsidianRemoveVault: (uid: string, vaultId: string) =>
+    call("obsidian.remove-vault", uid, vaultId),
+  obsidianRelayLink: (uid: string, token: string, apiBase: string) =>
+    call("obsidian.link", uid, token, apiBase),
+  obsidianRelayUnlink: (uid: string) => call("obsidian.unlink", uid),
   localChatEnv: (uid: string) => call("localChat.env", uid),
   localChatHistory: (uid: string, sessionId?: string) =>
     call("localChat.history", uid, sessionId),
@@ -81,10 +96,8 @@ export const capabilitiesBridge = {
       branch?: string
     }
   ) => call("t3.start", uid, request),
-  t3SendThread: (
-    uid: string,
-    request: { threadId: string; message: string }
-  ) => call("t3.send", uid, request),
+  t3SendThread: (uid: string, request: { threadId: string; message: string }) =>
+    call("t3.send", uid, request),
   t3ShowThread: (
     uid: string,
     request: { threadId: string; messages?: number }

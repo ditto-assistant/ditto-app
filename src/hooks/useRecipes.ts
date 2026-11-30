@@ -10,12 +10,11 @@ import {
   decideWorkflowAuthoring,
   deleteRecipe,
   getRecipeByKey,
+  listPendingRecipeActions,
+  listRecipes,
   type PendingRecipeAction,
-  PendingRecipeActionsResponseSchema,
-  PERSONAL_MAIN_RECIPE_KG_ID,
   preauthorizeRecipeStep,
   type Recipe,
-  RecipeListResponseSchema,
   type RecipeProposedAction,
   type RecipeRun,
   RecipeRunSchema,
@@ -29,8 +28,14 @@ import {
   type WorkflowAuthoringDecisionRequest,
 } from "@/api/recipes"
 import { AutomationToolsResponseSchema } from "@/api/automations"
+import {
+  formatPasskeyError,
+  isPasskeyGuidanceError,
+  resolveApprovalWithPasskeyRetry,
+} from "@/api/passkeys"
 import { track } from "@/lib/analytics"
 import { notifyError, workflowInvalidReason } from "@/lib/errors"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { DittoHTTPError } from "@/types/errors"
 import { msg, useT } from "@/i18n"
@@ -54,19 +59,29 @@ function unwrap<T>(r: { ok?: T; err?: Error }): T {
 }
 
 /**
- * List the authenticated user's recipes. `enabled` holds the request back
- * for a caller that only needs the list some of the time (the composer's
- * picker, while it is open); the cache entry is the same either way.
+ * List the authenticated user's recipes for the active space. Main uses the
+ * endpoint without `?kg=`; a non-main space scopes to its resolved `kg_id`
+ * (read-gated server-side). An unresolved non-main alias stays disabled behind
+ * a pending key so it never falls back to personal main. `enabled` holds the
+ * request back for a caller that only needs the list some of the time (the
+ * composer's picker, while it is open); the cache entry is the same either way.
  */
 export function useRecipesList(opts: { enabled?: () => boolean } = {}) {
-  return useDittoQuery({
-    queryKey: ["recipes"],
-    url: (userId) => `/api/v2/users/${userId}/recipes`,
-    schema: RecipeListResponseSchema,
-    enabled: opts.enabled,
-    staleTime: 15_000,
-    refetchInterval: 30_000,
-    refetchOnWindowFocus: false,
+  const activeGraph = useActiveGraphState()
+  const { user } = useAuth()
+  return useQuery(() => {
+    const graph = activeGraph()
+    const userId = user()?.uid
+    const kgID = graph.kgID
+    const scopeKey = graph.ready ? kgID : `pending:${graph.alias}`
+    return {
+      queryKey: ["recipes", scopeKey, userId],
+      queryFn: async () => unwrap(await listRecipes(userId as string, kgID)),
+      enabled: graph.ready && !!userId && (opts.enabled?.() ?? true),
+      staleTime: 15_000,
+      refetchInterval: 30_000,
+      refetchOnWindowFocus: false,
+    }
   })
 }
 
@@ -130,35 +145,34 @@ export function useRecipe(recipeId: () => string | undefined) {
 }
 
 /**
- * Every workflow run parked waiting on this user — the approvals inbox.
+ * Every workflow run parked waiting on this user in the active space — the
+ * approvals inbox.
  *
- * Without this a parked action was reachable only by drilling Settings →
- * Workflows → the workflow → run history → the specific run, which is why
- * hundreds accumulated unresolved: a scheduled workflow would suspend and
- * nothing anywhere said so.
- *
- * Scoped to Personal Main, NOT the active graph. Scheduled/settings recipe runs
- * are deliberately Personal-Main-only (PERSONAL_MAIN_RECIPE_KG_ID, which every
- * recipe run-now passes), so scoping this to the active workspace would show an
- * empty inbox on a company graph while the list still displayed parked
- * workflows — a badge that disagrees with the list it belongs to. Matches
- * useRecipesList, which is likewise unscoped.
+ * Scoped to the active space (matching useRecipesList and useAutomationsList),
+ * so switching spaces shows only that space's parked approvals and stays
+ * disabled behind a pending key until a non-main space alias resolves.
  */
 export function usePendingRecipeActions() {
-  const q = useDittoQuery({
-    queryKey: ["recipe-pending-actions"],
-    url: (userId) =>
-      `/api/v2/users/${userId}/recipe-actions?kg=${encodeURIComponent(
-        PERSONAL_MAIN_RECIPE_KG_ID
-      )}`,
-    schema: PendingRecipeActionsResponseSchema,
-    staleTime: 15_000,
-    // Polled rather than pushed: an action can be parked by a scheduled run the
-    // user is not watching, so the badge has to appear on its own.
-    refetchInterval: 30_000,
-    refetchOnWindowFocus: true,
-    // No `fallback`: it would mask isError, making a failed fetch indistinguish-
-    // able from "nothing to approve" — the worst possible lie for this surface.
+  const activeGraph = useActiveGraphState()
+  const { user } = useAuth()
+  const q = useQuery(() => {
+    const graph = activeGraph()
+    const userId = user()?.uid
+    const kgID = graph.kgID
+    const scopeKey = graph.ready ? kgID : `pending:${graph.alias}`
+    return {
+      queryKey: ["recipe-pending-actions", scopeKey, userId],
+      queryFn: async () =>
+        unwrap(await listPendingRecipeActions(userId as string, kgID)),
+      enabled: graph.ready && !!userId,
+      staleTime: 15_000,
+      // Polled rather than pushed: an action can be parked by a scheduled run the
+      // user is not watching, so the badge has to appear on its own.
+      refetchInterval: 30_000,
+      refetchOnWindowFocus: true,
+      // No `fallback`: it would mask isError, making a failed fetch indistinguish-
+      // able from "nothing to approve" — the worst possible lie for this surface.
+    }
   })
   // Guarded HERE, not at the call site: a bare `() => queryData(q).actions` accessor
   // suspends wherever a consumer reads it, and this feeds an always-mounted
@@ -346,9 +360,22 @@ export interface RecipeSaveOptions {
 export function useCreateRecipe(opts: RecipeSaveOptions = {}) {
   const t = useT()
   const { user } = useAuth()
+  const activeGraph = useActiveGraphState()
   const queryClient = useQueryClient()
   return useMutation<Recipe, Error, RecipeWriteSpec>(() => ({
-    mutationFn: async (spec) => unwrap(await createRecipe(user()!.uid, spec)),
+    mutationFn: async (spec) => {
+      const graph = activeGraph()
+      if (!spec.source?.sessionId && !graph.ready) {
+        throw new Error(t(msg("This space is still loading. Try again.")))
+      }
+      return unwrap(
+        await createRecipe(
+          user()!.uid,
+          spec,
+          graph.kgID ? { kgId: graph.kgID } : undefined
+        )
+      )
+    },
     onSuccess: (r, spec) => {
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
       if (spec.idempotencyKey) {
@@ -530,18 +557,38 @@ export function useResolveRecipeAction() {
   const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const downgradedAlwaysActions = new WeakSet<RecipeProposedAction>()
   return useMutation<
     RecipeProposedAction,
     Error,
     { actionId: string; apply: boolean; runId?: string; always?: boolean }
   >(() => ({
-    mutationFn: async ({ actionId, apply, always }) =>
-      unwrap(
-        await (apply
-          ? applyRecipeAction(user()!.uid, actionId, { always })
-          : rejectRecipeAction(user()!.uid, actionId))
-      ),
+    mutationFn: async ({ actionId, apply, always }) => {
+      if (!apply) {
+        return unwrap(await rejectRecipeAction(user()!.uid, actionId))
+      }
+      let downgradedAlways = false
+      const resolved = unwrap(
+        await resolveApprovalWithPasskeyRetry(
+          actionId,
+          (passkeyProof) =>
+            passkeyProof
+              ? applyRecipeAction(user()!.uid, actionId, {
+                  always: false,
+                  passkeyProof,
+                })
+              : applyRecipeAction(user()!.uid, actionId, { always }),
+          () => {
+            if (always) downgradedAlways = true
+          }
+        )
+      )
+      if (downgradedAlways) downgradedAlwaysActions.add(resolved)
+      return resolved
+    },
     onSuccess: (action, vars) => {
+      const downgradedFromAlways = downgradedAlwaysActions.has(action)
+      const wasAlways = Boolean(vars.always && !downgradedFromAlways)
       track("recipes", {
         action: vars.apply ? "apply_action" : "reject_action",
       })
@@ -552,7 +599,7 @@ export function useResolveRecipeAction() {
         toast.warning(
           t(msg("{{tool}} didn't go through"), { tool: action.toolName }),
           {
-            description: vars.always
+            description: wasAlways
               ? t(
                   msg(
                     "The app reported an error, so nothing was changed. The workflow continued without it, and this step won't ask again."
@@ -570,12 +617,22 @@ export function useResolveRecipeAction() {
       toast.success(
         !vars.apply
           ? t(msg("Action rejected"))
-          : vars.always
-            ? t(msg("Approved. This step won't ask again"))
-            : t(msg("Action applied"))
+          : downgradedFromAlways
+            ? t(
+                msg(
+                  "Approved once with passkey — purchases always require verification."
+                )
+              )
+            : wasAlways
+              ? t(msg("Approved. This step won't ask again"))
+              : t(msg("Action applied"))
       )
     },
     onError: (e, vars) => {
+      if (vars.apply && isPasskeyGuidanceError(e)) {
+        toast.error(formatPasskeyError(e, t).message)
+        return
+      }
       notifyError(e, t, {
         operation: vars.apply
           ? t(msg("Couldn't apply this action"))

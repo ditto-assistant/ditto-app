@@ -6,8 +6,9 @@ import {
 
 // Chat details on desktop is a pane at the right edge, not a drawer under the
 // bar: it neither moves the edge nor reserves space above the conversation.
+// Fullscreen chat artifact previews also detach from the attached drawer card.
 const ATTACHED_CONTEXT =
-  ".header-context-drawer:not([data-presentation='side'])"
+  ".header-context-drawer:not([data-presentation='side']):not([data-fullscreen='true'])"
 const PANEL_SELECTOR = `.header-memory-drawer, .header-notifications-drawer, ${ATTACHED_CONTEXT}, .quick-search.is-header .quick-search-results`
 
 /** The moving edge and the content reveal share one interruptible transition.
@@ -220,7 +221,12 @@ export default function StudioHeaderCard() {
     const observer = new MutationObserver(() => sync())
     observer.observe(header, {
       attributes: true,
-      attributeFilter: ["data-active", "data-presentation", "class"],
+      attributeFilter: [
+        "data-active",
+        "data-presentation",
+        "data-fullscreen",
+        "class",
+      ],
       subtree: true,
       childList: true,
     })

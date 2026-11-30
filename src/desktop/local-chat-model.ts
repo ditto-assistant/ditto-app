@@ -1,4 +1,8 @@
-export type LocalService = "discord" | "telegram" | "imessage"
+export type LocalService =
+  | "discord"
+  | "telegram"
+  | "imessage"
+  | "googlemessages"
 // Messages on this Mac (iMessage) exists only on macOS; the main process also
 // refuses it elsewhere.
 export const localServices: LocalService[] =
@@ -6,6 +10,7 @@ export const localServices: LocalService[] =
     ? [
         "discord",
         "telegram",
+        "googlemessages",
         ...(/Mac/i.test(navigator.userAgent) ? (["imessage"] as const) : []),
       ]
     : []
@@ -14,6 +19,7 @@ export const localServiceName = (service: LocalService) =>
     discord: "Discord",
     telegram: "Telegram",
     imessage: "iMessage",
+    googlemessages: "Google Messages",
   })[service]
 
 export interface LocalParticipant {
@@ -42,15 +48,41 @@ export interface LocalEmbedField {
 }
 
 export interface LocalEmbed {
+  type?: string
   title?: string
   description?: string
   url?: string
   authorName?: string
   footerText?: string
   imageUrl?: string
+  imageProxyUrl?: string
   thumbnailUrl?: string
+  thumbnailProxyUrl?: string
+  videoUrl?: string
+  videoProxyUrl?: string
   color?: number
   fields?: LocalEmbedField[]
+}
+
+export interface LocalSticker {
+  id: string
+  name?: string
+  formatType?: number
+  url?: string
+}
+
+export interface LocalAttachment {
+  id?: string
+  filename?: string
+  contentType?: string
+  size?: number
+  url?: string
+  proxyUrl?: string
+  width?: number
+  height?: number
+  description?: string
+  durationSecs?: number
+  flags?: number
 }
 
 export interface LocalGuildEmoji {
@@ -64,6 +96,7 @@ export interface LocalGuildEmoji {
 
 export interface LocalConversation {
   id: string
+  accountId?: string
   title: string
   kind: string
   topic?: string
@@ -105,6 +138,7 @@ export interface DiscordCategoryGroup {
 
 export interface DiscordServerGroup {
   guildId: string
+  accountId?: string
   guildName: string
   guildAvatarUrl: string
   guildPosition: number
@@ -128,23 +162,91 @@ export function discordConversationURLs(conversation: LocalConversation) {
   const path = `channels/${guild}/${conversation.id}`
   return { app: `discord://-/${path}`, web: `https://discord.com/${path}` }
 }
+export interface LocalAccountUser {
+  id?: string
+  displayName?: string
+  handle?: string
+  avatarUrl?: string
+}
+export interface LocalAccountStatus {
+  accountId: string
+  connected: boolean
+  user?: LocalAccountUser
+  detail?: string
+}
 export interface LocalStatus {
   connected: boolean
   configured?: boolean
   restoring?: boolean
+  downloading?: boolean
   loginPending?: boolean
+  addAccountPending?: boolean
+  multiAccountSupported?: boolean
+  multiAccountEnabled?: boolean
+  pairingEmoji?: string
+  pairingMethod?: "google" | "qr"
   qrDataUrl?: string
   qrExpiresAt?: string
   detail?: string
-  user?: {
-    id?: string
-    displayName?: string
-    handle?: string
-    avatarUrl?: string
+  user?: LocalAccountUser
+  accounts?: LocalAccountStatus[]
+}
+export function connectedLocalAccounts(
+  status?: LocalStatus
+): LocalAccountStatus[] {
+  if (!status || !status.connected) return []
+  if (Array.isArray(status.accounts)) {
+    return status.accounts.filter(
+      (acct) =>
+        acct && acct.connected && Boolean(acct.accountId || acct.user?.id)
+    )
   }
+  if (status.user?.id) {
+    return [
+      {
+        accountId: status.user.id,
+        connected: true,
+        user: status.user,
+        detail: status.detail,
+      },
+    ]
+  }
+  return []
+}
+export function localAccountLabel(
+  account?: LocalAccountStatus | LocalAccountUser | null
+): string {
+  if (!account) return ""
+  const user: LocalAccountUser | undefined =
+    "accountId" in account ? account.user : account
+  const fallbackId = "accountId" in account ? account.accountId : user?.id || ""
+  const displayName = user?.displayName?.trim() || ""
+  const handle = user?.handle?.trim() || ""
+  if (
+    displayName &&
+    handle &&
+    displayName.toLowerCase() !== handle.toLowerCase()
+  ) {
+    return `${displayName} (@${handle})`
+  }
+  if (displayName) return displayName
+  if (handle) return `@${handle}`
+  return fallbackId
+}
+export function localAccountShortLabel(
+  account?: LocalAccountStatus | LocalAccountUser | null
+): string {
+  if (!account) return ""
+  const user: LocalAccountUser | undefined =
+    "accountId" in account ? account.user : account
+  const fallbackId = "accountId" in account ? account.accountId : user?.id || ""
+  const handle = user?.handle?.trim() || ""
+  if (handle) return `@${handle}`
+  return user?.displayName?.trim() || fallbackId
 }
 export interface LocalMessage {
   id: string
+  accountId?: string
   channelId?: string
   guildId?: string
   content?: string
@@ -158,14 +260,8 @@ export interface LocalMessage {
   pinned?: boolean
   nonce?: string
   author?: LocalParticipant
-  attachments?: {
-    id?: string
-    filename?: string
-    contentType?: string
-    size?: number
-    url?: string
-    proxyUrl?: string
-  }[]
+  attachments?: LocalAttachment[]
+  stickers?: LocalSticker[]
   reactions?: LocalReaction[]
   embeds?: LocalEmbed[]
   mentions?: LocalParticipant[]
@@ -175,21 +271,34 @@ export interface LocalSelection {
   conversation?: LocalConversation
 }
 // Local identifiers never enter cloud session APIs or collide with provider ids.
-export const localSessionID = (service: LocalService, id: string) =>
-  `desktop-local:${service}:${encodeURIComponent(id)}`
+export const localSessionID = (
+  service: LocalService,
+  id: string,
+  accountId?: string
+) =>
+  accountId
+    ? `desktop-local:${service}:acct:${encodeURIComponent(accountId)}:${encodeURIComponent(id)}`
+    : `desktop-local:${service}:${encodeURIComponent(id)}`
 export const isLocalSessionID = (id: string) => id.startsWith("desktop-local:")
 export const localMessagePrefix = (
   service: LocalService,
-  conversationID: string
-) => `${localSessionID(service, conversationID)}:message:`
+  conversationID: string,
+  accountId?: string
+) => `${localSessionID(service, conversationID, accountId)}:message:`
 
 export function extractLocalMessageId(
   service: LocalService,
   conversationID: string,
-  value: string
+  value: string,
+  accountId?: string
 ): string {
-  const prefix = localMessagePrefix(service, conversationID)
-  return value.startsWith(prefix) ? value.slice(prefix.length) : value
+  const prefix = localMessagePrefix(service, conversationID, accountId)
+  if (value.startsWith(prefix)) return value.slice(prefix.length)
+  if (accountId) {
+    const legacy = localMessagePrefix(service, conversationID)
+    if (value.startsWith(legacy)) return value.slice(legacy.length)
+  }
+  return value
 }
 
 export const localError = (error: unknown) =>
@@ -274,6 +383,7 @@ export function organizeDiscordDirectory(
     string,
     {
       guildId: string
+      accountId?: string
       guildName: string
       guildAvatarUrl: string
       guildPosition: number
@@ -288,17 +398,19 @@ export function organizeDiscordDirectory(
       if (matchesQuery(row)) dms.push(row)
       continue
     }
-    let guild = byGuild.get(guildId)
+    const guildKey = row.accountId ? `${row.accountId}::${guildId}` : guildId
+    let guild = byGuild.get(guildKey)
     if (!guild) {
       guild = {
         guildId,
+        ...(row.accountId ? { accountId: row.accountId } : {}),
         guildName: row.guildName || "Discord server",
         guildAvatarUrl: safeRemoteURL(row.guildAvatarUrl),
         guildPosition: row.guildPosition ?? 0,
         channels: [],
         threads: [],
       }
-      byGuild.set(guildId, guild)
+      byGuild.set(guildKey, guild)
     } else {
       if (!guild.guildAvatarUrl && row.guildAvatarUrl)
         guild.guildAvatarUrl = safeRemoteURL(row.guildAvatarUrl)
@@ -417,6 +529,7 @@ export function organizeDiscordDirectory(
 
     servers.push({
       guildId: guild.guildId,
+      ...(guild.accountId ? { accountId: guild.accountId } : {}),
       guildName: guild.guildName,
       guildAvatarUrl: guild.guildAvatarUrl,
       guildPosition: guild.guildPosition,
@@ -606,14 +719,58 @@ function formatEmbedsText(
   return baseText.trim() ? `${baseText}\n\n${combined}` : combined
 }
 
+const LOCAL_IMAGE_EXT = /\.(?:png|jpe?g|gif|webp|avif|bmp|ico)$/i
+const LOCAL_VIDEO_EXT = /\.(?:mp4|mov|webm|m4v|ogv|mkv)$/i
+const LOCAL_AUDIO_EXT = /\.(?:mp3|wav|ogg|oga|opus|m4a|flac|aac)$/i
+
+export function inferLocalAttachmentType(
+  contentType?: string,
+  filename?: string
+): "image" | "video" | "audio" | "file" {
+  const major = (contentType ?? "")
+    .split(";")[0]
+    .trim()
+    .toLowerCase()
+    .split("/")[0]
+  if (major === "image" || major === "video" || major === "audio") return major
+  const name = (filename ?? "").trim()
+  if (LOCAL_IMAGE_EXT.test(name)) return "image"
+  if (LOCAL_VIDEO_EXT.test(name)) return "video"
+  if (LOCAL_AUDIO_EXT.test(name)) return "audio"
+  return "file"
+}
+
+function isPlayableEmbedVideoURL(url: string, embedType?: string): boolean {
+  if (!url) return false
+  try {
+    const parsed = new URL(url)
+    if (parsed.protocol !== "https:") return false
+    const pathLower = parsed.pathname.toLowerCase()
+    if (/\.(?:mp4|webm|mov|m4v|ogv)$/.test(pathLower)) return true
+    if (
+      embedType === "gifv" &&
+      (parsed.hostname === "media.discordapp.net" ||
+        parsed.hostname === "cdn.discordapp.com" ||
+        parsed.hostname.endsWith(".tenor.com") ||
+        parsed.hostname.endsWith(".giphy.com"))
+    ) {
+      return true
+    }
+    return false
+  } catch {
+    return false
+  }
+}
+
 export function localConnectorMessage(
   service: LocalService,
   conversationID: string,
-  message: LocalMessage
+  message: LocalMessage,
+  accountId?: string
 ) {
-  const prefix = localMessagePrefix(service, conversationID)
+  const prefix = localMessagePrefix(service, conversationID, accountId)
   const rawText = message.content ?? ""
-  const displayText =
+  let displayText =
     service === "discord"
       ? formatEmbedsText(
           formatDiscordMentionsForDisplay(rawText, message.mentions),
@@ -625,22 +782,96 @@ export function localConnectorMessage(
     type: "image" | "video" | "audio" | "file"
     name: string
     url: string
-  }[] = (message.attachments ?? []).map((attachment) => ({
-    type: (attachment.contentType?.split("/")[0] === "image"
-      ? "image"
-      : attachment.contentType?.split("/")[0] === "video"
-        ? "video"
-        : attachment.contentType?.split("/")[0] === "audio"
-          ? "audio"
-          : "file") as "image" | "video" | "audio" | "file",
-    name: attachment.filename || "Attachment",
-    url: safeRemoteURL(attachment.url),
-  }))
+    sourceId?: string
+    contentType?: string
+    size?: number
+    proxyUrl?: string
+    width?: number
+    height?: number
+    durationSecs?: number
+  }[] = (message.attachments ?? []).map((attachment) => {
+    const primaryUrl = safeRemoteURL(attachment.url)
+    const fallbackProxy = safeRemoteURL(attachment.proxyUrl)
+    return {
+      type: inferLocalAttachmentType(
+        attachment.contentType,
+        attachment.filename
+      ),
+      name: attachment.filename || "Attachment",
+      url: primaryUrl || fallbackProxy,
+      ...(attachment.id ? { sourceId: attachment.id } : {}),
+      ...(attachment.contentType
+        ? { contentType: attachment.contentType }
+        : {}),
+      ...(typeof attachment.size === "number" && attachment.size >= 0
+        ? { size: attachment.size }
+        : {}),
+      ...(fallbackProxy ? { proxyUrl: fallbackProxy } : {}),
+      ...(typeof attachment.width === "number" && attachment.width > 0
+        ? { width: attachment.width }
+        : {}),
+      ...(typeof attachment.height === "number" && attachment.height > 0
+        ? { height: attachment.height }
+        : {}),
+      ...(typeof attachment.durationSecs === "number" &&
+      attachment.durationSecs >= 0
+        ? { durationSecs: attachment.durationSecs }
+        : {}),
+    }
+  })
+
+  if (service === "discord" && message.stickers?.length) {
+    const existingUrls = new Set(attachments.map((a) => a.url).filter(Boolean))
+    const lottieNames: string[] = []
+    for (const sticker of message.stickers) {
+      const stickerUrl = safeRemoteURL(sticker.url)
+      if (
+        stickerUrl &&
+        sticker.formatType !== 3 &&
+        !existingUrls.has(stickerUrl)
+      ) {
+        existingUrls.add(stickerUrl)
+        attachments.push({
+          type: "image",
+          name: sticker.name || "Sticker",
+          url: stickerUrl,
+          ...(sticker.id ? { sourceId: sticker.id } : {}),
+        })
+      } else if ((sticker.formatType === 3 || !stickerUrl) && sticker.name) {
+        lottieNames.push(`[Sticker: ${sticker.name}]`)
+      }
+    }
+    if (lottieNames.length > 0) {
+      const fallback = lottieNames.join(" ")
+      displayText = displayText.trim()
+        ? `${displayText.trimEnd()}\n\n${fallback}`
+        : fallback
+    }
+  }
 
   if (service === "discord" && message.embeds?.length) {
-    const existingUrls = new Set(attachments.map((a) => a.url))
+    const existingUrls = new Set(attachments.map((a) => a.url).filter(Boolean))
     for (const embed of message.embeds) {
-      const image = safeRemoteURL(embed.imageUrl || embed.thumbnailUrl)
+      const videoCandidate =
+        safeRemoteURL(embed.videoProxyUrl) || safeRemoteURL(embed.videoUrl)
+      if (
+        videoCandidate &&
+        isPlayableEmbedVideoURL(videoCandidate, embed.type) &&
+        !existingUrls.has(videoCandidate)
+      ) {
+        existingUrls.add(videoCandidate)
+        attachments.push({
+          type: "video",
+          name: embed.title || "Embedded video",
+          url: videoCandidate,
+        })
+        continue
+      }
+      const image =
+        safeRemoteURL(embed.imageUrl) ||
+        safeRemoteURL(embed.imageProxyUrl) ||
+        safeRemoteURL(embed.thumbnailUrl) ||
+        safeRemoteURL(embed.thumbnailProxyUrl)
       if (image && !existingUrls.has(image)) {
         existingUrls.add(image)
         attachments.push({
@@ -678,9 +909,9 @@ export function localConnectorMessage(
   }
 }
 
-const MAX_DISCORD_ATTACHMENTS = 10
-const MAX_DISCORD_ATTACHMENT_BYTES = 25 * 1024 * 1024
-const MAX_DISCORD_TOTAL_BYTES = 100 * 1024 * 1024
+export const MAX_DISCORD_ATTACHMENTS = 10
+export const MAX_DISCORD_ATTACHMENT_BYTES = 25 * 1024 * 1024
+export const MAX_DISCORD_TOTAL_BYTES = 100 * 1024 * 1024
 
 /** Captures the destination before awaiting IPC; a later chat switch cannot retarget a send. */
 export async function sendLocalMessage(
@@ -695,7 +926,11 @@ export async function sendLocalMessage(
       options?: {
         guildId?: string
         replyToId?: string
-        attachments?: { name: string; bytes: Uint8Array }[]
+        attachments?: {
+          name: string
+          bytes: Uint8Array
+          contentType?: string
+        }[]
       }
     ) => Promise<unknown>
   },
@@ -739,6 +974,16 @@ export async function sendLocalMessage(
     )
   }
 
+  if (
+    options?.localAccountId &&
+    conversation!.accountId &&
+    options.localAccountId !== conversation!.accountId
+  ) {
+    throw new Error(
+      "Selected Discord account does not match this conversation. Switch conversations and try again."
+    )
+  }
+
   const content = formatDiscordMentionsForSend(text, options?.mentions).trim()
   if (!content && files.length === 0)
     throw new Error("Enter a message or attach a file.")
@@ -749,7 +994,9 @@ export async function sendLocalMessage(
       `Discord messages support at most ${MAX_DISCORD_ATTACHMENTS} attachments.`
     )
 
-  let attachments: { name: string; bytes: Uint8Array }[] | undefined
+  let attachments:
+    | { name: string; bytes: Uint8Array; contentType?: string }[]
+    | undefined
   if (files.length > 0) {
     let total = 0
     attachments = []
@@ -763,18 +1010,24 @@ export async function sendLocalMessage(
       attachments.push({
         name: file.name || "attachment",
         bytes: new Uint8Array(buffer),
+        ...(file.type ? { contentType: file.type } : {}),
       })
     }
   }
 
   const replyToId = options?.replyToMessageId
-    ? extractLocalMessageId(service, conversation!.id, options.replyToMessageId)
+    ? extractLocalMessageId(
+        service,
+        conversation!.id,
+        options.replyToMessageId,
+        conversation!.accountId
+      )
     : undefined
 
   const extraOptions: {
     guildId?: string
     replyToId?: string
-    attachments?: { name: string; bytes: Uint8Array }[]
+    attachments?: { name: string; bytes: Uint8Array; contentType?: string }[]
   } = {
     ...(conversation!.guildId ? { guildId: conversation!.guildId } : {}),
     ...(replyToId ? { replyToId } : {}),
@@ -787,7 +1040,7 @@ export async function sendLocalMessage(
     content,
     conversation!.handle,
     options?.retryActionId || crypto.randomUUID(),
-    options?.localAccountId,
+    conversation!.accountId || options?.localAccountId,
     Object.keys(extraOptions).length > 0 ? extraOptions : undefined
   )
 }

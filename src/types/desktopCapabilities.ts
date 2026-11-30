@@ -65,7 +65,7 @@ export interface DesktopOmniSynthStatus {
 
 export interface DesktopLocalEngine {
   id: string
-  kind: "cli" | "env-key" | "ollama" | "free-trial"
+  kind: "cli" | "env-key" | "ollama" | "free-trial" | "gamma"
   provider: string
   envVar?: string
   model?: string
@@ -120,8 +120,46 @@ export interface DesktopLocalChatHistory {
   messages: DesktopLocalChatMessage[]
 }
 
+export interface DesktopObsidianVault {
+  id: string
+  name: string
+  path: string
+  open: boolean
+  source: "obsidian" | "custom"
+}
+
+export interface DesktopObsidianStatus {
+  appInstalled: boolean
+  cliInstalled: boolean
+  cliPath: string
+  bundledCliPath: string
+  canInstallCli: boolean
+  headlessCliInstalled: boolean
+  headlessCliPath: string
+  enabled: boolean
+  mode: "auto" | "cli" | "filesystem"
+  vaults: DesktopObsidianVault[]
+  cloudConnected: boolean
+}
+
 export type DesktopCapabilityEvent =
-  | { scope: "omnisynth"; type: "access" | "relay"; connected?: boolean; leaseID?: string; enabled?: boolean }
+  | {
+      scope: "omnisynth"
+      type: "access" | "relay"
+      connected?: boolean
+      leaseID?: string
+      enabled?: boolean
+    }
+  | {
+      scope: "obsidian"
+      type: "access" | "relay" | "cli" | "vaults"
+      connected?: boolean
+      leaseID?: string
+      enabled?: boolean
+      installed?: boolean
+      cliPath?: string
+      message?: string
+    }
   | { scope: "memory"; type: "progress" | "done"; message?: string }
   | {
       scope: "local-chat"
@@ -132,6 +170,8 @@ export type DesktopCapabilityEvent =
       text?: string
       message?: DesktopLocalChatMessage | string
       recalledCount?: number
+      /** "insufficient_balance": the gamma engine's hotkey got HTTP 402. */
+      code?: string
     }
   | {
       scope: "pi"
@@ -255,7 +295,28 @@ export interface DesktopCapabilitiesBridge {
   omnisynthSetAccess(uid: string, enabled: boolean): Call<boolean>
   omnisynthLaunch(uid: string): Call<unknown>
   omnisynthSetChatAccess?(uid: string, enabled: boolean): Call<boolean>
-  omnisynthRelayLink?(uid: string, token: string, apiBase: string): Call<{ leaseID: string; connected: boolean }>
+  omnisynthRelayLink?(
+    uid: string,
+    token: string,
+    apiBase: string
+  ): Call<{ leaseID: string; connected: boolean }>
   omnisynthRelayUnlink?(uid: string): Call<unknown>
+  obsidianStatus?(uid: string): Call<DesktopObsidianStatus>
+  obsidianSetEnabled?(
+    uid: string,
+    enabled: boolean,
+    mode?: "auto" | "cli" | "filesystem"
+  ): Call<boolean>
+  obsidianInstallCli?(
+    uid: string
+  ): Call<{ installed: boolean; cliPath: string; message: string }>
+  obsidianChooseVault?(uid: string): Call<boolean | null>
+  obsidianRemoveVault?(uid: string, vaultId: string): Call<boolean>
+  obsidianRelayLink?(
+    uid: string,
+    token: string,
+    apiBase: string
+  ): Call<{ leaseID: string; connected: boolean }>
+  obsidianRelayUnlink?(uid: string): Call<unknown>
   onEvent(callback: (event: DesktopCapabilityEvent) => void): () => void
 }

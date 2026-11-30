@@ -19,6 +19,11 @@ import type { Session } from "@/api/sessions"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { FLAG_APPS, FLAG_NOTIFICATIONS } from "@/api/features"
+import {
+  setComputerLiveAvailable,
+  setDesktopComputerEnabled,
+} from "@/desktop/liveLauncherState"
+import { toast } from "@/lib/toast"
 import StudioSidebar from "./StudioSidebar"
 import { setSidebarDrill, sidebarDrill } from "./agentPane"
 vi.mock("./BotSidebar", () => ({
@@ -221,6 +226,17 @@ vi.mock("@/hooks/activeGraphParam", () => ({
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => undefined,
+  useActiveGraphState: () => () => ({
+    alias: "main",
+    kgID: "",
+    status: "main" as const,
+    label: "Personal Space",
+    canWrite: true,
+    canAdminister: true,
+    owned: true,
+    mode: "personal" as const,
+    ready: true,
+  }),
 }))
 vi.mock("@/hooks/useChatAgentDirectory", () => ({
   useChatAgentDirectory: () => ({
@@ -602,6 +618,9 @@ describe("Studio sidebar: the agents pane", () => {
       await within(pane).findByRole("navigation", { name: "File folders" })
     ).toBeVisible()
     expect(within(pane).queryByRole("button", { name: "New chat" })).toBeNull()
+    expect(
+      within(pane).queryByRole("group", { name: "Workspace mode" })
+    ).toBeNull()
     await fireEvent.click(
       within(pane).getByRole("button", { name: "Back to agents" })
     )
@@ -617,6 +636,49 @@ describe("Studio sidebar: the agents pane", () => {
     // The Code panel loads on demand (DITTO-2802).
     expect(
       await within(code).findByRole("navigation", { name: "Code tasks" })
+    ).toBeVisible()
+    // Top-level Chat | Code mode toggle switches directly between modes without
+    // a redundant "Back to agents" bar on Code, using native button activation.
+    const modeGroup = within(code).getByRole("group", {
+      name: "Workspace mode",
+    })
+    const codeBtn = within(modeGroup).getByRole("button", { name: "Code" })
+    const chatBtn = within(modeGroup).getByRole("button", { name: "Chat" })
+    expect(codeBtn).toHaveAttribute("aria-pressed", "true")
+    expect(chatBtn).toHaveAttribute("aria-pressed", "false")
+    expect(
+      within(code).queryByRole("button", { name: "Back to agents" })
+    ).toBeNull()
+    mocks.openPrimary.mockClear()
+    await fireEvent.keyDown(modeGroup, { key: "ArrowLeft" })
+    flush()
+    expect(mocks.openPrimary).not.toHaveBeenCalled()
+    await fireEvent.click(chatBtn)
+    flush()
+    expect(mocks.openPrimary).toHaveBeenLastCalledWith("chats")
+    cleanup()
+
+    // Mobile home exposes the same Chat | Code toggle, invokes onNavigate, and renders Code tasks inline.
+    const mobileNavigate = vi.fn()
+    mocks.surface = "chat"
+    render(() => <StudioSidebar mobile onNavigate={mobileNavigate} />)
+    const mobileModes = screen.getByRole("group", { name: "Workspace mode" })
+    expect(
+      within(mobileModes).getByRole("button", { name: "Chat" })
+    ).toHaveAttribute("aria-pressed", "true")
+    await fireEvent.click(
+      within(mobileModes).getByRole("button", { name: "Code" })
+    )
+    flush()
+    expect(mocks.openPrimary).toHaveBeenLastCalledWith("code")
+    expect(mobileNavigate).toHaveBeenCalledOnce()
+    cleanup()
+
+    mocks.surface = "agent-tasks"
+    codeView.value = "code"
+    render(() => <StudioSidebar mobile />)
+    expect(
+      await screen.findByRole("navigation", { name: "Code tasks" })
     ).toBeVisible()
     cleanup()
 
@@ -846,13 +908,17 @@ describe("Studio sidebar: the agents pane", () => {
       screen.getByRole("tablist", { name: "Settings sections" })
     ).toBeVisible()
   })
-  it("gives the phone drawer the same agents, launcher and footer", async () => {
+  it("gives the phone home the same agents and launcher, with search docked and no New chat", async () => {
     mocks.surface = "settings"
     render(() => <StudioSidebar mobile />)
     expect(
       screen.queryByRole("navigation", { name: "Primary navigation" })
     ).toBeNull()
-    expect(screen.getByRole("button", { name: "New chat" })).toBeVisible()
+    // Option A home: one list, no separate New chat command.
+    expect(screen.queryByRole("button", { name: "New chat" })).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Search agents and chats" })
+    ).toBeVisible()
     expect(
       screen.getByRole("button", { name: "Apps, code and tools" })
     ).toBeVisible()
@@ -860,7 +926,9 @@ describe("Studio sidebar: the agents pane", () => {
     await openMenu(screen.getByRole("button", { name: "Apps, code and tools" }))
     await choose(await screen.findByRole("menuitem", { name: "Connect apps" }))
     expect(mocks.openSettings).toHaveBeenCalledWith("apps")
-    expect(screen.getByRole("button", { name: "Exit settings" })).toBeVisible()
+    // No footer gear on home: Settings is in the account menu, and Settings
+    // itself leaves from its header.
+    expect(screen.queryByRole("button", { name: "Exit settings" })).toBeNull()
     expect(
       screen.queryByRole("tablist", { name: "Settings sections" })
     ).toBeNull()
@@ -946,12 +1014,104 @@ describe("mobile pane omits deprecated Home row", () => {
     expect(screen.queryByRole("button", { name: "Home" })).toBeNull()
   })
 
-  it("opens Main Ditto from the mobile brand header and closes the pane", () => {
-    mocks.surface = "files"
-    const onNavigate = vi.fn()
-    render(() => <StudioSidebar mobile onNavigate={onNavigate} />)
-    fireEvent.click(screen.getByRole("button", { name: "Ditto home" }))
-    expect(mocks.openMainAgent).toHaveBeenCalledTimes(1)
-    expect(onNavigate).toHaveBeenCalledTimes(1)
+  it("heads the phone home with the space and an Agents title, and opens search from the bottom dock", async () => {
+    mocks.surface = "chat"
+    render(() => <StudioSidebar mobile />)
+    expect(
+      screen.getByRole("heading", { name: "Agents", level: 1 })
+    ).toBeVisible()
+    expect(screen.getByRole("button", { name: "Personal Space" })).toBeVisible()
+    const dock = screen.getByRole("button", { name: "Search agents and chats" })
+    expect(dock).toHaveAttribute("aria-expanded", "false")
+    fireEvent.click(dock)
+    flush()
+    const sheet = await screen.findByRole("dialog", {
+      name: "Search agents and chats",
+    })
+    for (const chip of ["All", "Unread", "Agents", "Apps"])
+      expect(within(sheet).getByRole("button", { name: chip })).toBeVisible()
+    expect(within(sheet).getByRole("button", { name: "All" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    fireEvent.click(within(sheet).getByRole("button", { name: "Cancel" }))
+    flush()
+    expect(
+      screen.queryByRole("dialog", { name: "Search agents and chats" })
+    ).toBeNull()
+  })
+
+  it("shows the space switcher in the desktop Settings sidebar and collapsed rail", () => {
+    mocks.surface = "settings"
+    const { unmount } = render(() => <StudioSidebar />)
+    const pane = document.getElementById("desktop-context-pane")!
+    expect(
+      within(pane).getByRole("heading", { name: "Settings" })
+    ).toBeVisible()
+    expect(
+      within(pane).getByRole("button", { name: "Personal Space" })
+    ).toBeVisible()
+    unmount()
+
+    render(() => <StudioSidebar collapsed rail />)
+    const rail = screen.getByRole("navigation", { name: "Collapsed sidebar" })
+    expect(
+      within(rail).getByRole("button", { name: "Personal Space" })
+    ).toBeVisible()
+  })
+
+  it("surfaces Computer Use bridge refusal and rejection from the account menu", async () => {
+    const prevDesktop = window.dittoDesktop
+    const toastError = vi.spyOn(toast, "error").mockImplementation(() => "")
+    const openSetup = vi.fn(async () => ({
+      ok: false as const,
+      code: "unavailable" as const,
+    }))
+    const revoke = vi.fn(async () => {
+      throw new Error("bridge closed")
+    })
+    window.dittoDesktop = {
+      platform: "electron",
+      computerLive: {
+        openSetup,
+        revoke,
+      } as never,
+      clearAuthSession: async () => ({ ok: true }),
+      openExternal: async () => ({ ok: true }),
+      persistWindowStateForSmoke: async () => ({ ok: true }),
+      onCommand: () => () => {},
+    }
+    try {
+      setComputerLiveAvailable(true)
+      setDesktopComputerEnabled(false)
+      flush()
+
+      render(() => <StudioSidebar />)
+      await openMenu(
+        screen.getByRole("button", { name: "Account menu for Rowan Ellis" })
+      )
+      await choose(
+        await screen.findByRole("menuitem", { name: "Computer Use" })
+      )
+      await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1))
+      expect(openSetup).toHaveBeenCalledTimes(1)
+
+      setDesktopComputerEnabled(true)
+      flush()
+      await openMenu(
+        screen.getByRole("button", { name: "Account menu for Rowan Ellis" })
+      )
+      await choose(
+        await screen.findByRole("menuitem", { name: "Disable Computer Use" })
+      )
+      await waitFor(() => expect(toastError).toHaveBeenCalledTimes(2))
+      expect(revoke).toHaveBeenCalledTimes(1)
+    } finally {
+      setComputerLiveAvailable(false)
+      setDesktopComputerEnabled(false)
+      flush()
+      toastError.mockRestore()
+      window.dittoDesktop = prevDesktop
+    }
   })
 })

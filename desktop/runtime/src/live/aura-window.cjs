@@ -2,12 +2,26 @@ const electron = require("electron");
 const { BrowserWindow, ipcMain, session, systemPreferences } = electron;
 const os = require("node:os");
 const path = require("node:path");
-const { AURA_SIZE, clampAuraPosition } = require("./aura-controller.cjs");
+const {
+  AURA_WINDOW_HEIGHT,
+  AURA_WINDOW_WIDTH,
+  clampAuraPosition,
+} = require("./aura-controller.cjs");
 
 const AURA_PARTITION = "ditto-live-aura";
 const POSITION_SETTING = "liveAuraPosition";
 // The client waits up to a second for the server to acknowledge stop_session.
 const STOP_GRACE_MS = 1500;
+const OVERLAY_ACTIONS = new Set([
+  "toggle-mute",
+  "stop",
+  "restart",
+  "toggle-computer-use",
+  "toggle-camera",
+  "focus-app",
+  "approve",
+  "decline",
+]);
 
 // `screen` may only be read once the app is ready.
 const workAreas = () => {
@@ -24,7 +38,7 @@ async function ensureMicrophoneAccess() {
   return systemPreferences.askForMediaAccess("microphone");
 }
 
-// The aura's own session only ever grants microphone capture to the aura page.
+// The floating Pixel window's own session only ever grants microphone capture to its page.
 function restrictPermissions(auraSession, isAura) {
   const allowed = (webContents, permission, details) =>
     permission === "media" &&
@@ -39,9 +53,10 @@ function restrictPermissions(auraSession, isAura) {
   );
 }
 
-function createAuraWindow({ getSetting, setSetting, onGone = () => {} }) {
+function createAuraWindow({ getSetting, setSetting, onGone = () => {}, onOverlayAction = () => {} }) {
   let window = null;
   let drag = null;
+  let pendingSnapshot = null;
   const auraSession = session.fromPartition(AURA_PARTITION);
   const isAura = (webContents) =>
     Boolean(window && !window.isDestroyed() && webContents === window.webContents);
@@ -51,7 +66,7 @@ function createAuraWindow({ getSetting, setSetting, onGone = () => {} }) {
   const savePosition = () => {
     if (!window || window.isDestroyed()) return;
     const [x, y] = window.getPosition();
-    const next = clampAuraPosition({ x, y }, workAreas());
+    const next = clampAuraPosition({ x, y }, workAreas(), AURA_WINDOW_WIDTH, AURA_WINDOW_HEIGHT);
     if (next.x !== x || next.y !== y) window.setPosition(next.x, next.y);
     setSetting(POSITION_SETTING, next);
   };
@@ -70,20 +85,36 @@ function createAuraWindow({ getSetting, setSetting, onGone = () => {} }) {
       savePosition();
     }
   };
+  const onInteractive = (event, interactive) => {
+    if (!trusted(event)) return;
+    window.setIgnoreMouseEvents(interactive !== true, { forward: true });
+  };
+  const onAction = (event, action, approvalId) => {
+    if (!trusted(event) || !OVERLAY_ACTIONS.has(action)) return;
+    const id = typeof approvalId === "string" && approvalId ? approvalId.slice(0, 200) : undefined;
+    onOverlayAction(action, id);
+  };
   ipcMain.on("ditto-live:aura-drag", onDrag);
+  ipcMain.on("ditto-live:interactive", onInteractive);
+  ipcMain.on("ditto-live:overlay-action", onAction);
 
-  const open = async () => {
+  const open = async ({ skipMicCheck = false } = {}) => {
     if (window && !window.isDestroyed()) return window;
-    if (!(await ensureMicrophoneAccess()))
+    if (!skipMicCheck && !(await ensureMicrophoneAccess()))
       throw new Error(
         "Live needs microphone access. Allow Ditto in System Settings > Privacy & Security > Microphone.",
       );
-    const { x, y } = clampAuraPosition(getSetting(POSITION_SETTING, null), workAreas());
+    const { x, y } = clampAuraPosition(
+      getSetting(POSITION_SETTING, null),
+      workAreas(),
+      AURA_WINDOW_WIDTH,
+      AURA_WINDOW_HEIGHT,
+    );
     window = new BrowserWindow({
       x,
       y,
-      width: AURA_SIZE,
-      height: AURA_SIZE,
+      width: AURA_WINDOW_WIDTH,
+      height: AURA_WINDOW_HEIGHT,
       ...(os.platform() === "darwin" ? { type: "panel" } : {}),
       frame: false,
       transparent: true,
@@ -114,7 +145,7 @@ function createAuraWindow({ getSetting, setSetting, onGone = () => {} }) {
       visibleOnFullScreen: true,
       skipTransformProcessType: true,
     });
-    // Keeps the aura out of screen frames sent to the model.
+    // Keeps the floating Pixel out of screen frames sent to the model.
     current.setContentProtection(true);
     current.setIgnoreMouseEvents(true, { forward: true });
     current.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -128,7 +159,13 @@ function createAuraWindow({ getSetting, setSetting, onGone = () => {} }) {
     );
     let loads = 0;
     current.webContents.on("did-finish-load", () => {
-      if (++loads > 1) gone("aura-reloaded");
+      if (++loads > 1) {
+        gone("aura-reloaded");
+        return;
+      }
+      if (pendingSnapshot && !current.isDestroyed()) {
+        current.webContents.send?.("ditto-live:mirror-state", pendingSnapshot);
+      }
     });
     current.on("closed", () => {
       gone("aura-closed");
@@ -139,18 +176,36 @@ function createAuraWindow({ getSetting, setSetting, onGone = () => {} }) {
       if (!current.isDestroyed()) current.showInactive();
     });
     await current.loadFile(path.join(__dirname, "aura.html"));
+    if (pendingSnapshot && !current.isDestroyed()) {
+      current.webContents.send?.("ditto-live:mirror-state", pendingSnapshot);
+    }
     return current;
+  };
+
+  const sendMirrorState = (snapshot) => {
+    pendingSnapshot = snapshot;
+    if (!window || window.isDestroyed()) return false;
+    window.webContents.send?.("ditto-live:mirror-state", snapshot);
+    return true;
   };
 
   // Main's stop reaches the client as a `stop` command; it then sends
   // stop_session and reports back through `ditto-live:stop`. A socket that just
   // drops is parked by the server for resume and never summarized into memory,
   // so hide at once but keep the page alive until it has said goodbye.
-  const close = () => {
+  // In unified mirror mode the main window owns the socket, so `immediate: true`
+  // destroys the overlay window cleanly right away.
+  const close = ({ immediate = false } = {}) => {
     const current = window;
     window = null;
     drag = null;
+    pendingSnapshot = null;
     if (!current || current.isDestroyed()) return;
+    if (immediate) {
+      current.hide();
+      current.destroy();
+      return;
+    }
     const contents = current.webContents;
     let timer;
     const finish = (event) => {
@@ -167,12 +222,15 @@ function createAuraWindow({ getSetting, setSetting, onGone = () => {} }) {
   return {
     open,
     close,
+    sendMirrorState,
     get window() {
       return window && !window.isDestroyed() ? window : null;
     },
     dispose() {
       close();
       ipcMain.removeListener("ditto-live:aura-drag", onDrag);
+      ipcMain.removeListener("ditto-live:interactive", onInteractive);
+      ipcMain.removeListener("ditto-live:overlay-action", onAction);
     },
   };
 }

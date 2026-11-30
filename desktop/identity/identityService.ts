@@ -108,12 +108,19 @@ export interface IdentityDeps {
       status: "running" | "completed" | "failed"
       detail?: string
     }): void
-  }): Promise<{ status?: "queued" | "running" | "completed" | "failed"; detail?: string }> | {
-    status?: "queued" | "running" | "completed" | "failed"
-    detail?: string
-  }
+  }):
+    | Promise<{
+        status?: "queued" | "running" | "completed" | "failed"
+        detail?: string
+      }>
+    | {
+        status?: "queued" | "running" | "completed" | "failed"
+        detail?: string
+      }
   /** Fixture-only: lets fake tailnet peers listen on plain loopback HTTP. */
   allowLoopbackPeers?: boolean
+  /** Optional hook invoked only when the active desktop account actually changes. */
+  onAccountSwitch?: () => Promise<void> | void
   now?: () => number
 }
 
@@ -125,7 +132,12 @@ export interface TailnetRemoteTaskRecord {
   engine: string
   status: "queued" | "running" | "completed" | "cancelled" | "failed"
   detail?: string
-  attachments: { uploadId: string; bytes: number; sha256: string; mimeType: string }[]
+  attachments: {
+    uploadId: string
+    bytes: number
+    sha256: string
+    mimeType: string
+  }[]
   createdAt: string
   updatedAt: string
 }
@@ -298,6 +310,7 @@ export class DesktopIdentity {
     // Everything running belongs to the previous account; stop it before any
     // state of the next account is read.
     await this.stopAccountServices()
+    await this.notifyAccountSwitch()
     this.pending = null
     this.active = uid
     if (uid && this.deps.vault.hasKey(uid)) {
@@ -365,6 +378,7 @@ export class DesktopIdentity {
     if (uid === this.active) {
       const tailnet = this.deps.vault.readSettings(uid).tailnet
       await this.stopAccountServices()
+      await this.notifyAccountSwitch()
       if (tailnet?.enrolled)
         await this.deps.tailscale.serveOff(tailnet.servePort).catch(() => {})
       this.active = null
@@ -383,6 +397,10 @@ export class DesktopIdentity {
       await this.deps.tailscale.serveOff(tailnet.servePort).catch(() => {})
     this.deps.vault.clear(uid)
     return this.publish()
+  }
+
+  private async notifyAccountSwitch(): Promise<void> {
+    await this.deps.onAccountSwitch?.()
   }
 
   private async stopAccountServices(): Promise<void> {
@@ -811,8 +829,7 @@ export class DesktopIdentity {
     params: TailnetDispatchParams,
     context?: TailnetCallContext
   ): Omit<TailnetRemoteTaskRecord, "peerId"> {
-    if (!context?.peerId)
-      throw new IdentityError("Unauthorized tailnet peer.")
+    if (!context?.peerId) throw new IdentityError("Unauthorized tailnet peer.")
     if (!this.deps.onRemoteTask) {
       throw new IdentityError(
         "Remote task dispatch is not enabled on this computer."
@@ -824,7 +841,9 @@ export class DesktopIdentity {
     }
     const rate = this.remoteTaskDispatchRate.get(context.peerId)
     if (rate && rate.count >= 30 && rate.resetAt > nowMs) {
-      throw new IdentityError("Too many remote tasks dispatched. Try again shortly.")
+      throw new IdentityError(
+        "Too many remote tasks dispatched. Try again shortly."
+      )
     }
     if (!rate || rate.resetAt <= nowMs) {
       this.remoteTaskDispatchRate.set(context.peerId, {
@@ -839,7 +858,9 @@ export class DesktopIdentity {
     for (const uploadId of params.uploadIds ?? []) {
       const record = context.resolveUpload(uploadId)
       if (!record)
-        throw new IdentityError(`Attachment ${uploadId} was not found for this peer.`)
+        throw new IdentityError(
+          `Attachment ${uploadId} was not found for this peer.`
+        )
       resolvedUploads.push(record)
     }
     const nowIso = new Date(this.now()).toISOString()
@@ -870,7 +891,9 @@ export class DesktopIdentity {
     this.remoteTasks.set(taskId, task)
     this.remoteTaskControllers.set(taskId, controller)
     if (resolvedUploads.length > 0) {
-      const uniqueIds = Array.from(new Set(resolvedUploads.map((u) => u.uploadId)))
+      const uniqueIds = Array.from(
+        new Set(resolvedUploads.map((u) => u.uploadId))
+      )
       for (const id of uniqueIds) {
         context.leaseUpload(id)
       }
@@ -919,7 +942,10 @@ export class DesktopIdentity {
         typeof (outcome as PromiseLike<unknown>).then === "function"
       ) {
         this.remoteTaskPendingPromises.add(taskId)
-        if (!this.isTerminalTaskStatus(task.status) && task.status === "queued") {
+        if (
+          !this.isTerminalTaskStatus(task.status) &&
+          task.status === "queued"
+        ) {
           task.status = "running"
           task.updatedAt = new Date(this.now()).toISOString()
         }

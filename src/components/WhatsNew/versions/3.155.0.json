@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep Live Mode available on mobile",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Continue a Live Mode session with the screen off",
+          "description": "Live Mode now uses mobile audio-session support to keep working when your screen turns off, with recovery handling for common interruptions."
+        }
+      ]
+    }
+  ]
+}

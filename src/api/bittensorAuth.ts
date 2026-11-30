@@ -9,7 +9,20 @@ import { fetchDittoAPI, fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 const BASE = "/api/v5/auth/bittensor"
 
 export type BittensorCryptoType = "sr25519" | "ed25519"
-export type BittensorPurpose = "sign-in" | "link"
+/**
+ * "link" adds a sign-in coldkey to the signed-in account; "link-deposit-key"
+ * adds a payment key whose gamma spends credit it (Pay with TAO);
+ * "vault-setup" and "vault-unlock" bind and unlock encrypted vaults/memories.
+ */
+export type BittensorPurpose =
+  | "sign-in"
+  | "link"
+  | "link-deposit-key"
+  | "vault-setup"
+  | "vault-unlock"
+
+/** Every purpose but sign-in is bound to the signed-in account. */
+const forAccount = (purpose: BittensorPurpose) => purpose !== "sign-in"
 
 const CryptoTypeSchema = z.enum(["sr25519", "ed25519"])
 
@@ -21,14 +34,26 @@ export const BittensorStatusSchema = z.object({
    * device. Absent from backends before it.
    */
   instantStart: z.boolean().optional(),
+  /**
+   * Mobile Sign in with TAO (global `sign_in_with_bittensor_mobile`, gated on
+   * `sign_in_with_bittensor`): native iOS and Android builds may offer TAO
+   * sign-in via PKCE wallet/browser approval. Absent from older backends.
+   */
+  mobileEnabled: z.boolean().optional(),
 })
-export type BittensorStatus = { enabled: boolean; instantStart: boolean }
+export type BittensorStatus = {
+  enabled: boolean
+  instantStart: boolean
+  mobileEnabled: boolean
+}
 
 export const BittensorChallengeSchema = z.object({
   challengeId: z.string().min(1),
   /** One line. Sign its exact UTF-8 bytes. */
   message: z.string().min(1),
   expiresAt: z.string(),
+  /** Vault unlock mode selected by the backend for vault-setup/vault-unlock. */
+  mode: z.enum(["ed25519_hkdf", "wallet_challenge"]).optional(),
 })
 export type BittensorChallenge = z.infer<typeof BittensorChallengeSchema>
 
@@ -80,9 +105,11 @@ export const BittensorIdentitiesSchema = z.object({
  */
 export async function fetchBittensorStatus(): Promise<BittensorStatus> {
   const result = await fetchDittoAPI(`${BASE}/status`, BittensorStatusSchema)
+  const enabled = result.ok?.enabled === true
   return {
-    enabled: result.ok?.enabled === true,
+    enabled,
     instantStart: result.ok?.instantStart === true,
+    mobileEnabled: enabled && result.ok?.mobileEnabled === true,
   }
 }
 
@@ -98,10 +125,11 @@ export function createBittensorChallenge(request: {
   /** base64url(sha256(verifier)); sign-in from the desktop app only. */
   codeChallenge?: string
 }): Promise<BittensorChallenge> {
-  // Linking is bound to the signed-in account, so it must carry its token:
-  // the function-form URL refuses to send without one.
-  const url =
-    request.purpose === "link" ? () => `${BASE}/challenge` : `${BASE}/challenge`
+  // Linking and vault challenges are bound to the signed-in account, so they
+  // must carry its token: the function-form URL refuses to send without one.
+  const url = forAccount(request.purpose)
+    ? () => `${BASE}/challenge`
+    : `${BASE}/challenge`
   return fetchDittoAPIOrThrow(url, BittensorChallengeSchema, {
     method: "POST",
     body: request,
@@ -125,8 +153,9 @@ export function verifyBittensorChallenge(
   },
   options: { purpose: BittensorPurpose } = { purpose: "sign-in" }
 ): Promise<BittensorVerifyResult> {
-  const url =
-    options.purpose === "link" ? () => `${BASE}/verify` : `${BASE}/verify`
+  const url = forAccount(options.purpose)
+    ? () => `${BASE}/verify`
+    : `${BASE}/verify`
   return fetchDittoAPIOrThrow(url, BittensorVerifySchema, {
     method: "POST",
     body: request,

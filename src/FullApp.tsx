@@ -26,6 +26,7 @@ import AppSkeleton from "@/components/skeletons/AppSkeleton"
 import PageLoader from "@/components/ui/loading/PageLoader"
 import LiveMode from "@/components/LiveMode"
 import { LiveModeDock } from "@/components/live/LiveModeDock"
+import { WakeWordController } from "@/components/live/WakeWordController"
 import FeedbackCommentModalHost from "@/components/chat-message/FeedbackCommentModalHost"
 import { BookmarkProvider } from "@/contexts/BookmarkContext"
 import { ComposeProvider } from "@/contexts/ComposeContext"
@@ -65,6 +66,7 @@ import ShellRoute from "@/components/ShellRoute"
 import LiveActionBridge from "@/components/LiveActionBridge"
 import { installDevMainContentGuard } from "@/lib/devMainContentGuard"
 import { TimezoneSync } from "@/hooks/useTimezoneSync"
+import { ProfileNameSync } from "@/hooks/useProfileNameSync"
 import { BrowserEnvironmentSync } from "@/hooks/useBrowserEnvironmentSync"
 import TermsSendHoldSync from "@/components/onboarding/TermsSendHoldSync"
 import { ReferralClaimSync } from "@/hooks/useReferralClaim"
@@ -82,11 +84,21 @@ const DesktopLocalShell = lazy(() => import("@/desktop/DesktopLocalShell"))
 const DesktopMusicController = lazy(
   () => import("@/desktop/DesktopMusicController")
 )
+const DesktopObsidianController = lazy(
+  () => import("@/desktop/DesktopObsidianController")
+)
 const DesktopEgressController = lazy(
   () => import("@/desktop/DesktopEgressController")
 )
+const DesktopChannelRelayController = lazy(
+  () => import("@/desktop/DesktopChannelRelayController")
+)
+const DesktopSecurityKeyController = lazy(
+  () => import("@/desktop/DesktopSecurityKeyController")
+)
 
 const Login = lazy(() => import("@/components/Login"))
+const AuthAction = lazy(() => import("@/screens/AuthAction"))
 const DeviceAuth = lazy(() => import("@/screens/DeviceAuth"))
 const CLIAuth = lazy(() => import("@/screens/CLIAuth"))
 const OAuthConsent = lazy(() => import("@/screens/OAuthConsent"))
@@ -299,6 +311,17 @@ const FullAppRouter = createRouter({
             <Layout class="login-layout">
               <Loading fallback={<PageLoader />}>
                 <Login />
+              </Loading>
+            </Layout>
+          ),
+        },
+
+        {
+          path: "/auth/action",
+          component: () => (
+            <Layout class="login-layout">
+              <Loading fallback={<PageLoader />}>
+                <AuthAction />
               </Loading>
             </Layout>
           ),
@@ -754,6 +777,7 @@ const FullApp = () => {
                             <BookmarkProvider>
                               <SimulatorSnapshotController />
                               <DesktopCommandController />
+                              <WakeWordController />
                               <Show
                                 when={
                                   window.dittoDesktop?.capabilities
@@ -762,6 +786,16 @@ const FullApp = () => {
                               >
                                 <Loading fallback={null}>
                                   <DesktopMusicController />
+                                </Loading>
+                              </Show>
+                              <Show
+                                when={
+                                  window.dittoDesktop?.capabilities
+                                    ?.obsidianRelayLink
+                                }
+                              >
+                                <Loading fallback={null}>
+                                  <DesktopObsidianController />
                                 </Loading>
                               </Show>
                               <Show when={window.dittoDesktop?.computerLive}>
@@ -776,11 +810,31 @@ const FullApp = () => {
                                   <DesktopEgressController />
                                 </Loading>
                               </Show>
+                              <Show
+                                when={
+                                  window.dittoDesktop?.channels
+                                    ?.channelRelayLink
+                                }
+                              >
+                                <Loading fallback={null}>
+                                  <DesktopChannelRelayController />
+                                </Loading>
+                              </Show>
+                              <Show
+                                when={
+                                  window.dittoDesktop?.securityKeyBridge?.link
+                                }
+                              >
+                                <Loading fallback={null}>
+                                  <DesktopSecurityKeyController />
+                                </Loading>
+                              </Show>
                               <NativeNotificationsController />
                               <ShareTargetController />
                               <AwayDigestController />
                               <WebPushNotificationsController />
                               <TimezoneSync />
+                              <ProfileNameSync />
                               <BrowserEnvironmentSync />
                               <TermsSendHoldSync />
                               <ReferralClaimSync />

@@ -10,6 +10,13 @@
  * mobile networks or main-thread JSON parsing.
  */
 import { z } from "zod"
+import { AccessibleKnowledgeGraphsResponseSchema } from "@/api/accessibleKnowledgeGraphs"
+import {
+  ChatSidebarCountsSchema,
+  chatSidebarCountsUrl,
+  ChatSidebarListSchema,
+  chatSidebarListUrl,
+} from "@/api/chatSidebar"
 import { getUser } from "@/api/getUser"
 import { OpenRouterModelsResponseSchema } from "@/api/openRouterModels"
 import { getPromptModels } from "@/api/services"
@@ -19,14 +26,28 @@ import {
   personalityKeys,
 } from "@/components/modals/PersonalityAssessments/hooks/usePersonalityAssessments"
 import { fetchConversationHistoryPage } from "@/api/conversationFeed"
+import { AGENT_DIRECTORY_FIRST_PAGE } from "@/hooks/useChatAgentDirectory"
 import { memoryCountBaseQueryKey } from "@/hooks/useMemoryCount"
 import { USER_PROFILE_STALE_TIME_MS } from "@/hooks/useUser"
+import {
+  agentsHomeCountsEpoch,
+  agentsHomeDirectoryEpoch,
+  agentsHomeSnapshotClearGeneration,
+  readAgentsHomeSnapshot,
+  snapshotToAgentDirectoryData,
+  writeAgentsHomeCountsSnapshot,
+  writeAgentsHomeDirectorySnapshot,
+} from "@/lib/agentsHomeSnapshot"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { getActiveAuth } from "@/lib/firebase"
 import {
   readMainFeedSnapshot,
   writeMainFeedSnapshot,
 } from "@/lib/mainFeedSnapshot"
+import {
+  prefetchAccountMentionSources,
+  prefetchMentionSources,
+} from "@/lib/prefetchMentionSources"
 import { queryClient } from "@/lib/queryClient"
 
 const FIVE_MINUTES_MS = 5 * 60 * 1000
@@ -59,6 +80,15 @@ export function prefetchQueries(_uidAtAuthEvent: string) {
   const prefetchCritical = (uid: string) => {
     criticalPrefetched = true
     const mainFeedKey = ["conversations", uid, "", "main"] as const
+    const agentDirectoryKey = [
+      "sessions",
+      "",
+      uid,
+      "agent-directory",
+      "",
+    ] as const
+    const sidebarCountsKey = ["sessions", "", uid, "counts", ""] as const
+
     // Seed Personal Main's head page synchronously from the compact localStorage
     // snapshot before IndexedDB restore finishes, so the feed paints on frame 0.
     if (queryClient.getQueryData(mainFeedKey) === undefined) {
@@ -69,6 +99,107 @@ export function prefetchQueries(_uidAtAuthEvent: string) {
         })
       }
     }
+
+    // Seed the Agents home screen (Main Ditto identity, agents list, chat apps)
+    // synchronously from localStorage so phone home and desktop sidebar paint
+    // immediately before IndexedDB hydration or network responses land.
+    const homeSnapshot = readAgentsHomeSnapshot(uid, "")
+    if (homeSnapshot) {
+      if (queryClient.getQueryData(agentDirectoryKey) === undefined) {
+        const seededDirectory = snapshotToAgentDirectoryData(homeSnapshot)
+        if (seededDirectory) {
+          queryClient.setQueryData(agentDirectoryKey, seededDirectory, {
+            updatedAt: homeSnapshot.agentsSavedAt ?? homeSnapshot.savedAt,
+          })
+        }
+      }
+      if (
+        homeSnapshot.counts &&
+        queryClient.getQueryData(sidebarCountsKey) === undefined
+      ) {
+        queryClient.setQueryData(sidebarCountsKey, homeSnapshot.counts, {
+          updatedAt: homeSnapshot.countsSavedAt ?? homeSnapshot.savedAt,
+        })
+      }
+    }
+
+    // Agents directory first page — refreshed in the background immediately on
+    // auth ready (staleTime: 0 so a freshly seeded local snapshot always
+    // revalidates against the server).
+    void queryClient.prefetchInfiniteQuery({
+      queryKey: agentDirectoryKey,
+      queryFn: async ({ pageParam }) => {
+        const cursor = typeof pageParam === "string" ? pageParam : ""
+        const clearGen = agentsHomeSnapshotClearGeneration(uid)
+        const dirEpoch = agentsHomeDirectoryEpoch(uid, "")
+        const page = await fetchDittoAPIOrThrow(
+          () =>
+            chatSidebarListUrl(uid, {
+              kgID: "",
+              view: "agents",
+              agentLimit: AGENT_DIRECTORY_FIRST_PAGE,
+              agentCursor: cursor || undefined,
+            }),
+          ChatSidebarListSchema,
+          { expectedUserID: uid }
+        )
+        if (getActiveAuth().currentUser?.uid !== uid) {
+          throw new Error("Active account changed during directory prefetch")
+        }
+        if (
+          !cursor &&
+          Array.isArray(page?.agents) &&
+          agentsHomeSnapshotClearGeneration(uid) === clearGen &&
+          agentsHomeDirectoryEpoch(uid, "") === dirEpoch
+        ) {
+          writeAgentsHomeDirectorySnapshot(uid, "", page)
+        }
+        return page
+      },
+      initialPageParam: "",
+      staleTime: 0,
+    })
+
+    // Sidebar provider counts (Chat apps + unread badges) — refreshed in the
+    // background alongside the agent directory.
+    void queryClient.prefetchQuery({
+      queryKey: sidebarCountsKey,
+      queryFn: async ({ signal }) => {
+        const clearGen = agentsHomeSnapshotClearGeneration(uid)
+        const countsEpoch = agentsHomeCountsEpoch(uid, "")
+        const counts = await fetchDittoAPIOrThrow(
+          () => chatSidebarCountsUrl(uid, ""),
+          ChatSidebarCountsSchema,
+          { expectedUserID: uid, signal }
+        )
+        if (getActiveAuth().currentUser?.uid !== uid) {
+          throw new Error("Active account changed during counts prefetch")
+        }
+        if (
+          !signal?.aborted &&
+          agentsHomeSnapshotClearGeneration(uid) === clearGen &&
+          agentsHomeCountsEpoch(uid, "") === countsEpoch &&
+          counts &&
+          Array.isArray(counts.providers)
+        ) {
+          writeAgentsHomeCountsSnapshot(uid, "", counts)
+        }
+        return counts
+      },
+      staleTime: 0,
+    })
+
+    // Accessible knowledge graphs — warms the space switcher dropdown early.
+    void queryClient.prefetchQuery({
+      queryKey: ["accessibleKnowledgeGraphs", uid],
+      queryFn: () =>
+        fetchDittoAPIOrThrow(
+          "/api/v5/knowledge-graphs",
+          AccessibleKnowledgeGraphsResponseSchema,
+          { expectedUserID: uid }
+        ),
+      staleTime: 0,
+    })
 
     // Main chat feed — highest priority for instant boot. Use staleTime: 0 so a
     // freshly seeded localStorage snapshot still revalidates against the server.
@@ -141,6 +272,29 @@ export function prefetchQueries(_uidAtAuthEvent: string) {
     if (!uid) return
     if (!criticalPrefetched || uid !== immediateUid) {
       prefetchCritical(uid)
+    }
+
+    // Composer @ mention tools/sources — proactively warm connected apps, MCP
+    // servers, GitHub status/repos, and (on Personal Main) workflows/files
+    // during idle time so the @ picker opens immediately without blocking
+    // initial render or boot. For non-main `?graph=` routes, SendMessage warms
+    // the resolved space's workflows/files/policy once activeGraph() settles.
+    const requestedGraph =
+      typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search).get("graph")
+        : null
+    const isMainGraph = !requestedGraph || requestedGraph === "main"
+    if (isMainGraph) {
+      prefetchMentionSources({
+        uid,
+        kgID: "",
+        threadId: null,
+        canWrite: true,
+        includeWorkflows: true,
+        includeFiles: true,
+      })
+    } else {
+      prefetchAccountMentionSources(uid)
     }
 
     // useMemoryCount - PersonalityAssessment

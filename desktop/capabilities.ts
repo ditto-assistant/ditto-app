@@ -39,6 +39,12 @@ const RENDERER_METHODS = new Set([
   "omnisynth.set-chat-access",
   "omnisynth.link",
   "omnisynth.unlink",
+  "obsidian.status",
+  "obsidian.set-enabled",
+  "obsidian.install-cli",
+  "obsidian.remove-vault",
+  "obsidian.link",
+  "obsidian.unlink",
   "localChat.env",
   "localChat.history",
   "localChat.send",
@@ -57,10 +63,37 @@ interface CapabilityRuntime {
 }
 
 interface Registration {
+  /** The no-sign-in gamma engine's signer (gammaWallet.ts). */
+  gamma?: {
+    chatTarget(): Promise<{ baseUrl: string; model: string }>
+    signedFetch(
+      url: string,
+      init?: {
+        method?: string
+        body?: string | Uint8Array | null
+        headers?: Record<string, string>
+        signal?: AbortSignal
+      }
+    ): Promise<Response>
+  }
   trustedSender(event: IpcMainInvokeEvent): boolean
   isAppContents(contents: WebContents): boolean
   logError(message: string, error?: unknown): void
   busy?: () => boolean
+  getChannelRuntime?: () => unknown
+  approveChannelAction?: (
+    details: {
+      action: string
+      service: string
+      accountId: string
+      accountLabel?: string
+      channelId: string
+      guildId?: string
+      replyToId?: string
+      content: string
+    },
+    signal?: AbortSignal
+  ) => Promise<"accept" | "decline">
 }
 
 function runtimePath(file: string): string {
@@ -112,7 +145,10 @@ export function registerDesktopCapabilities(options: Registration): void {
               "../../desktop/runtime/native/bin/ditto-harness.node"
             ),
         emit,
+        gammaTransport: options.gamma ?? null,
         externalBusy: options.busy,
+        getChannelRuntime: options.getChannelRuntime,
+        approveChannelAction: options.approveChannelAction,
         createBrowser: (partition: string, onState: (s: unknown) => void) => {
           const window = appWindow(options.isAppContents)
           return window ? new DesktopBrowser(window, onState, partition) : null
@@ -167,6 +203,15 @@ export function registerDesktopCapabilities(options: Registration): void {
               ok: true,
               value: folder
                 ? await local.call("pi.set-workspace", uid, folder)
+                : null,
+            }
+          }
+          case "obsidian.choose-vault": {
+            const folder = await choose("Choose an Obsidian vault folder")
+            return {
+              ok: true,
+              value: folder
+                ? await local.call("obsidian.add-vault", uid, folder)
                 : null,
             }
           }

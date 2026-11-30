@@ -13,6 +13,8 @@ const [requestedArtifactWorkspaceMode, setRequestedArtifactWorkspaceMode] =
 
 const [rightSidebarOpen, setRightSidebarOpen] = createSignal(false)
 const [rightSidebarFullscreen, setRightSidebarFullscreen] = createSignal(false)
+const [rightSidebarDirectPreview, setRightSidebarDirectPreview] =
+  createSignal(false)
 const [requestedEditWithDitto, setRequestedEditWithDitto] = createSignal(false)
 
 export type RightPaneTab = "files" | "contact" | "agent-tasks"
@@ -23,6 +25,7 @@ export const selectedArtifactViewerAgentId = () => requestedArtifact().agentId
 export const selectedArtifactWorkspaceMode = requestedArtifactWorkspaceMode
 export { rightSidebarOpen, setRightSidebarOpen }
 export { rightSidebarFullscreen, setRightSidebarFullscreen }
+export { rightSidebarDirectPreview, setRightSidebarDirectPreview }
 export { requestedEditWithDitto, setRequestedEditWithDitto }
 export { rightPaneTab, setRightPaneTab }
 
@@ -63,11 +66,37 @@ export function useArtifactViewer() {
   const inConversation = () =>
     ["chat", "new-chat", "temporary"].includes(mainSurface())
 
+  const detectOpenedOutsideDetailsPane = (): boolean => {
+    if (typeof document === "undefined") return false
+    const detailsPane = document.getElementById("v2-context-right-pane")
+    if (!detailsPane) return false
+    const eventTarget =
+      typeof window !== "undefined" ? window.event?.target : null
+    if (eventTarget instanceof Node) {
+      return !detailsPane.contains(eventTarget)
+    }
+    const activeElement = document.activeElement
+    return (
+      activeElement instanceof Node &&
+      activeElement !== document.body &&
+      activeElement !== document.documentElement &&
+      !detailsPane.contains(activeElement)
+    )
+  }
+
   const viewArtifact = (
     artifactId?: string | null,
-    agentId?: string | null
+    agentId?: string | null,
+    preservedOutsideDetails?: boolean
   ) => {
-    if (deferSurfaceLeave(() => viewArtifact(artifactId, agentId))) return
+    const openedOutsideDetailsPane =
+      preservedOutsideDetails ?? detectOpenedOutsideDetailsPane()
+    if (
+      deferSurfaceLeave(() =>
+        viewArtifact(artifactId, agentId, openedOutsideDetailsPane)
+      )
+    )
+      return
     const target = resolvePreviewTarget(artifactId, agentId)
     const opensFullSurface = target.kind === "browser" || !inConversation()
     if (opensFullSurface && typeof document !== "undefined") {
@@ -86,6 +115,7 @@ export function useArtifactViewer() {
     if (target.kind === "browser") {
       setRightSidebarOpen(false)
       setRightSidebarFullscreen(false)
+      setRightSidebarDirectPreview(false)
       setRightPaneTab("files")
       requestArtifactWorkspaceMode("artifacts")
       surfaces.openFiles({ workspaceId: null })
@@ -93,7 +123,18 @@ export function useArtifactViewer() {
     }
 
     const openPreview = () => {
-      setRightSidebarOpen(inConversation())
+      const opensInChat = inConversation()
+      // Preserve "opened directly from chat" when opening from a closed pane,
+      // from a pointer/focus target outside the open details pane, or while
+      // switching to another chat artifact; keep Chat Details back navigation
+      // when the user opened the file from inside Chat Details.
+      setRightSidebarDirectPreview(
+        opensInChat &&
+          (!rightSidebarOpen() ||
+            rightSidebarDirectPreview() ||
+            openedOutsideDetailsPane)
+      )
+      setRightSidebarOpen(opensInChat)
       setRightSidebarFullscreen(false)
       setRightPaneTab("files")
       requestFilePreview(target.artifactId, target.agentId)

@@ -65,15 +65,15 @@ export default function SecretsList(props: SecretsListProps) {
       fallback={
         <SettingsEmpty
           icon={<Lock class="h-5 w-5" />}
-          title={<T>No secrets yet</T>}
+          title={<T>No API keys or tokens</T>}
           description={
             <T>
-              Add an API key or token and Ditto can use it in chat, code, and
-              scheduled runs without ever showing it back to you.
+              Add one when a tool needs a key, like an API key or a Discord bot
+              token.
             </T>
           }
           action={
-            <Button onClick={props.onAdd}>
+            <Button variant="outline" class="min-h-11" onClick={props.onAdd}>
               <T>Add a secret</T>
             </Button>
           }
@@ -148,7 +148,10 @@ export default function SecretsList(props: SecretsListProps) {
                         <Show when={secret.allowedHosts.length > 0}>
                           <span>
                             {" · "}
-                            {secret.allowedHosts.join(", ")}
+                            {secret.allowedHosts.length === 1 &&
+                            secret.allowedHosts[0] === "*"
+                              ? t(msg("Any site"))
+                              : secret.allowedHosts.join(", ")}
                           </span>
                         </Show>
                         <Show

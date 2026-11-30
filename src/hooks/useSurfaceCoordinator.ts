@@ -46,6 +46,7 @@ import {
 } from "@/hooks/usePendingAgentThread"
 import type { ParsedView } from "@/lib/viewRoutes"
 import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
+import { navigationCommand, withoutAnnouncing } from "@/lib/surfaceNavigation"
 import { studioPreviewEnabled } from "@/lib/studioPreview"
 import { settingsHeld } from "@/lib/settingsHold"
 
@@ -126,7 +127,12 @@ export interface SurfaceCoordinator {
   /** Ditto Code mode: the agent-tasks surface's Code view (`/code`). */
   openCode: () => void
   openBrowser: () => void
-  applyView: (view: ParsedView) => void
+  /**
+   * Mirror a parsed view onto the surfaces. Quiet by default (URL syncing);
+   * a caller acting on a command (Live Mode) passes `announce` so the phone
+   * home steps aside, after any leave-guard deferral has run.
+   */
+  applyView: (view: ParsedView, options?: { announce?: boolean }) => void
 }
 
 /**
@@ -440,6 +446,12 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
         clearLocalSelection()
         action(...args)
       })
+  // A command someone (or something acting for them) issued. URL syncing
+  // (applyView) mirrors the address bar instead, including on first load, so
+  // it stays on plain `guarded` and never announces.
+  const navigation = <Args extends unknown[]>(
+    action: (...args: Args) => void
+  ) => guarded(navigationCommand(action))
 
   return {
     surface: mainSurface,
@@ -453,30 +465,39 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     temporaryChatFocusRequest,
     setTemporaryChatDraft,
     setFriendsSearchQuery,
-    openPrimary: guarded(openPrimary),
-    openNewChat: guarded(openNewChat),
-    openMainChat: guarded(openMainChat),
+    openPrimary: navigation(openPrimary),
+    openNewChat: navigation(openNewChat),
+    openMainChat: navigation(openMainChat),
     mainDraftWritesMain,
     mainDraftMainThread,
-    openChatDirectory: guarded(openChatDirectory),
-    openMainAgent: guarded(openMainAgent),
-    openMainLaunch: guarded(openMainLaunch),
-    openThread: guarded(openThread),
-    openFiles: guarded(openFiles),
-    openStudio: guarded(openStudio),
-    openFriends: guarded(openFriends),
-    openFriendSearch: guarded(openFriendSearch),
+    openChatDirectory: navigation(openChatDirectory),
+    openMainAgent: navigation(openMainAgent),
+    // Initial cold-launch hydration from ViewUrlSync mirrors default boot state
+    // rather than an explicit user navigation command, so it must not announce
+    // and dismiss the mobile Agents home screen (DITTO-3169).
+    openMainLaunch: guarded(() => withoutAnnouncing(openMainLaunch)),
+    openThread: navigation(openThread),
+    openFiles: navigation(openFiles),
+    openStudio: navigation(openStudio),
+    openFriends: navigation(openFriends),
+    openFriendSearch: navigation(openFriendSearch),
     closeFriendSearch,
-    openFriend: guarded(openFriend),
-    clearFriendSelection: guarded(clearFriendSelection),
-    openTemporaryChats: guarded(openTemporaryChats),
-    openSettings: guarded(openSettings),
-    returnFromSettings: guarded(returnFromSettings),
-    openArchive: guarded(openArchive),
-    openMemories: guarded(openMemories),
-    openAgentTasks: guarded(openAgentTasks),
-    openCode: guarded(openCode),
+    openFriend: navigation(openFriend),
+    clearFriendSelection: navigation(clearFriendSelection),
+    openTemporaryChats: navigation(openTemporaryChats),
+    openSettings: navigation(openSettings),
+    returnFromSettings: navigation(returnFromSettings),
+    openArchive: navigation(openArchive),
+    openMemories: navigation(openMemories),
+    openAgentTasks: navigation(openAgentTasks),
+    openCode: navigation(openCode),
     openBrowser,
-    applyView: guarded(applyView),
+    applyView: guarded(
+      (view: ParsedView, options?: { announce?: boolean }): void => {
+        const apply = () => withoutAnnouncing(() => applyView(view))
+        if (options?.announce) navigationCommand(apply)()
+        else apply()
+      }
+    ),
   }
 }

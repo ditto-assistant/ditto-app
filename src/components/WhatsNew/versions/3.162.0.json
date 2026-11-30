@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Choose how members use a Space",
+      "features": [
+        {
+          "type": "new",
+          "title": "Give members a student role",
+          "description": "Spaces now support a Student role for members who should have a more limited experience."
+        },
+        {
+          "type": "new",
+          "title": "Limit a Space to chat",
+          "description": "Use this option to keep members focused on conversations in a Space. You can also manage thread privacy from the Space access settings."
+        }
+      ]
+    }
+  ]
+}

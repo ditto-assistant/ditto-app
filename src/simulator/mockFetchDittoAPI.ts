@@ -137,8 +137,12 @@ import {
 import { withSimulatorComposioAliases } from "./routes/connectionsAppsState"
 import { handleSimulatorRoutes } from "./routes"
 import {
+  createSimulatorWalletChallenge,
   simulatorVaultConfigured,
+  simulatorVaultHasPassphrase,
   simulatorVaultPassphraseMatches,
+  simulatorVaultWallet,
+  simulatorVerifyWalletProof,
 } from "./routes/connectionsSecrets"
 import simulatorWorkflowTemplates from "./fixtures/workflowTemplates.json"
 import { simulatorFlagOverrides, WORKFLOW_FLAGS } from "./simulatorFlags"
@@ -739,6 +743,7 @@ const simulatorFeatureFlagSeedKeys = [
   "companies",
   "dedicated_graphs",
   "graph_sharing",
+  "space_shared_mcp",
   "company_group_chat",
   "automation_recipes",
   "code_mode",
@@ -2175,6 +2180,7 @@ const simulatorConnectorCatalog = [
     id: "googlemessages",
     name: "Google Messages",
     authKind: "qr",
+    authMethods: ["qr", "cookies"],
     logoKey: "googlemessages",
     description:
       "Sync SMS and RCS conversations through your paired Android phone.",
@@ -2183,8 +2189,8 @@ const simulatorConnectorCatalog = [
     officialApi: false,
     risk: "medium",
     setupSummary:
-      "Link Ditto as a Google Messages web device by scanning a QR code from Device pairing on Android. Availability depends on your account and region.",
-    setupUrl: "https://github.com/mautrix/gmessages",
+      "Link Ditto as a Google Messages web device: sign in with Google from Ditto Desktop and confirm the pairing emoji, or scan a QR code from Device pairing on Android. Availability depends on your account and region.",
+    setupUrl: "https://github.com/ditto-assistant/google-messages-bridge",
   },
 ]
 
@@ -2487,6 +2493,7 @@ const advanceSimulatorBackfill = (kgId: string) => {
 
 const simulatorEncryptionBody = (kgId: string) => {
   const st = simulatorEncryptionState(kgId)
+  const wallet = simulatorVaultWallet()
   const enrolBlockedReason = st.enrolled
     ? "already_enrolled"
     : simulatorVaultConfigured()
@@ -2509,6 +2516,13 @@ const simulatorEncryptionBody = (kgId: string) => {
     enableBlockedReason: simulatorVaultConfigured()
       ? ""
       : "vault_not_configured",
+    ...(wallet
+      ? {
+          walletUnlockMode: wallet.mode,
+          walletAddress: wallet.address,
+          walletCryptoType: wallet.cryptoType,
+        }
+      : {}),
     privateSearchIndexAvailable: true,
     canEnrol: enrolBlockedReason === "",
     enrolBlockedReason,
@@ -2992,6 +3006,70 @@ const handleSimulatorRequest = (
     }
   }
 
+  // --- Live composer draft emotion classification (REST fallback) ---
+  const agentDraftEmoteMatch = path.match(
+    /\/api\/v5\/agents\/[^/?]+\/draft\/emote(?:\?|$)/
+  )
+  if (agentDraftEmoteMatch && method === "POST") {
+    const body = (options.body ?? {}) as { prompt?: string }
+    const prompt = typeof body.prompt === "string" ? body.prompt.trim() : ""
+    if (prompt.length < 6) {
+      return { handled: true, status: 200, body: { decided: false } }
+    }
+    const lower = prompt.toLowerCase()
+    const mood =
+      /angry|furious|mad|pissed|annoyed|hate|frustrated|unacceptable/.test(
+        lower
+      )
+        ? "stern"
+        : /sad|cry|crying|heartbroken|depressed|lonely|sorry|miss you|devastated/.test(
+              lower
+            )
+          ? "sad"
+          : /let's go|lets go|crush it|motivat|unstoppable|we got this|ship it|pump|grind/.test(
+                lower
+              )
+            ? "determined"
+            : /celebrat|\bwon\b|milestone|birthday|congrats|promoted/.test(
+                  lower
+                ) && !/tired|sleepy|exhausted|late night|yawn/.test(lower)
+              ? "celebrate"
+              : /urgent|outage|emergency|broken prod|deadline/.test(lower)
+                ? "alarm"
+                : /oh no|shocked|what\?!|unbelievable|no way/.test(lower)
+                  ? "shocked"
+                  : /tired|sleepy|exhausted|late night|yawn/.test(lower)
+                    ? "sleepy"
+                    : /love|thank|grateful|lifesaver|appreciate/.test(lower)
+                      ? "love"
+                      : /nervous|worried|anxious|scared|stress/.test(lower)
+                        ? "nervous"
+                        : /happy|awesome|excited|amazing|yay/.test(lower)
+                          ? "excited"
+                          : "curious"
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        mood,
+        phase: "draft",
+        motion:
+          mood === "excited" ||
+          mood === "celebrate" ||
+          mood === "love" ||
+          mood === "shocked"
+            ? "hop"
+            : mood === "alarm"
+              ? "shake"
+              : mood === "sleepy"
+                ? "lie"
+                : "",
+        confidence: 0.91,
+        decided: true,
+      },
+    }
+  }
+
   // --- Agent composer drafts (usePromptStorage) ---
   // Per-agent draft storage: GET returns an empty draft (nothing in progress in
   // the simulator); PATCH/DELETE ack with no content. Keyed by agent id so a
@@ -3017,6 +3095,107 @@ const handleSimulatorRequest = (
   // Empty by default: the simulator has no parked calls, so no inbox row should
   // render as answerable. `canDecide` mirrors the real default scope, which is
   // decidable by construction.
+  if (method === "GET" && path === "/api/v5/passkeys") {
+    return {
+      handled: true,
+      status: 200,
+      body: { passkeys: [] },
+    }
+  }
+  if (method === "POST" && path === "/api/v5/passkeys/register/options") {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        challengeId: "sim-passkey-reg-challenge",
+        publicKey: {
+          challenge: "c2ltLXBhc3NrZXktY2hhbGxlbmdlLTAxMjM0NTY3ODk",
+          rp: { id: "localhost", name: "Ditto" },
+          user: {
+            id: "c2ltLXVzZXI",
+            name: "simulator@heyditto.ai",
+            displayName: "Simulator",
+          },
+          pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+          timeout: 60000,
+          attestation: "none",
+        },
+      },
+    }
+  }
+  if (method === "POST" && path === "/api/v5/passkeys/register/verify") {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        passkey: {
+          id: "sim-passkey-1",
+          name: "Simulator passkey",
+          createdAt: new Date().toISOString(),
+          transports: ["internal"],
+          backupEligible: true,
+          backupState: true,
+        },
+      },
+    }
+  }
+  if (method === "POST" && path === "/api/v5/passkeys/authenticate/options") {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        challengeId: "sim-passkey-auth-challenge",
+        publicKey: {
+          challenge: "c2ltLXBhc3NrZXktYXV0aC1jaGFsbGVuZ2UtMDEyMzQ1",
+          rpId: "localhost",
+          timeout: 60000,
+          userVerification: "required",
+        },
+      },
+    }
+  }
+  if (method === "POST" && path === "/api/v5/passkeys/authenticate/verify") {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        verified: true,
+        approvalProof: "ditto_pkp_simulator_00000000000000000000000000000000",
+        expiresAt: new Date(Date.now() + 120_000).toISOString(),
+      },
+    }
+  }
+  if (method === "PATCH" && path.startsWith("/api/v5/passkeys/")) {
+    const id = decodeURIComponent(path.slice("/api/v5/passkeys/".length))
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        passkey: {
+          id,
+          name: "Renamed passkey",
+          createdAt: new Date().toISOString(),
+          transports: ["internal"],
+          backupEligible: true,
+          backupState: true,
+        },
+      },
+    }
+  }
+  if (method === "DELETE" && path.startsWith("/api/v5/passkeys/")) {
+    return {
+      handled: true,
+      status: 200,
+      body: { deleted: true },
+    }
+  }
+  if (method === "GET" && path === "/api/v5/desktop/security-keys/status") {
+    return {
+      handled: true,
+      status: 200,
+      body: { connected: false, supported: false },
+    }
+  }
   if (method === "GET" && path.startsWith("/api/v5/tool-approvals")) {
     return {
       handled: true,
@@ -3674,14 +3853,25 @@ const handleSimulatorRequest = (
 
   // Workflows — enough scheduled rows to exercise the nested Settings scroller
   // and real TanStack reset behavior without a backend.
-  if (
-    method === "GET" &&
-    /^\/api\/v2\/users\/[^/]+\/automations(?:\?|$)/.test(path)
-  ) {
-    return {
-      handled: true,
-      status: 200,
-      body: { automations: simulatorAutomationList() },
+  if (method === "GET") {
+    const automationsMatch = path.match(
+      /^\/api\/v2\/users\/([^/]+)\/automations(?:\?(.*))?$/
+    )
+    if (automationsMatch) {
+      const userId = decodeURIComponent(automationsMatch[1])
+      const rawKg = automationsMatch[2]
+        ? (new URLSearchParams(automationsMatch[2]).get("kg") ?? "").trim()
+        : ""
+      const kg = rawKg === "main" || rawKg === `main_${userId}` ? "" : rawKg
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          automations: simulatorAutomationList().filter(
+            (automation) => (automation.kgId ?? "") === kg
+          ),
+        },
+      }
     }
   }
   // The starter-workflow catalog, exported from the backend
@@ -3739,7 +3929,7 @@ const handleSimulatorRequest = (
         defaultModel: "",
         limits: {
           minCronIntervalSeconds: 600,
-          maxAutomationsPerUser: 100,
+          maxAutomationsPerUser: 10000,
           maxTimeoutSeconds: 1800,
           maxToolCalls: 200,
           maxTurns: 30,
@@ -3771,6 +3961,7 @@ const handleSimulatorRequest = (
     const action = encryptionMatch[2]
     const body = (options.body ?? {}) as {
       passphrase?: string
+      walletProof?: { challengeId?: string; signature?: string }
       tier?: string
       acknowledgedAnnLoss?: boolean
     }
@@ -3788,12 +3979,28 @@ const handleSimulatorRequest = (
           "vault_not_configured",
           "Set up your secrets vault first."
         )
-      if (!simulatorVaultPassphraseMatches(body.passphrase ?? ""))
+      if (body.walletProof) {
+        const walletCheck = simulatorVerifyWalletProof(body.walletProof)
+        if (!walletCheck.ok) {
+          return simulatorEncryptionProblem(
+            walletCheck.status,
+            walletCheck.code,
+            walletCheck.detail
+          )
+        }
+      } else if (!simulatorVaultHasPassphrase()) {
+        return simulatorEncryptionProblem(
+          409,
+          "passphrase_not_configured",
+          "This vault uses your Bittensor wallet instead of a passphrase."
+        )
+      } else if (!simulatorVaultPassphraseMatches(body.passphrase ?? "")) {
         return simulatorEncryptionProblem(
           403,
           "bad_passphrase",
           "That isn't your vault passphrase."
         )
+      }
       if (body.tier !== undefined)
         return simulatorEncryptionProblem(
           400,
@@ -3841,7 +4048,22 @@ const handleSimulatorRequest = (
           "Set up your secrets vault before encrypting memories."
         )
       }
-      if (!simulatorVaultPassphraseMatches(body.passphrase ?? "")) {
+      if (body.walletProof) {
+        const walletCheck = simulatorVerifyWalletProof(body.walletProof)
+        if (!walletCheck.ok) {
+          return simulatorEncryptionProblem(
+            walletCheck.status,
+            walletCheck.code,
+            walletCheck.detail
+          )
+        }
+      } else if (!simulatorVaultHasPassphrase()) {
+        return simulatorEncryptionProblem(
+          409,
+          "passphrase_not_configured",
+          "This vault uses your Bittensor wallet instead of a passphrase."
+        )
+      } else if (!simulatorVaultPassphraseMatches(body.passphrase ?? "")) {
         return simulatorEncryptionProblem(
           403,
           "bad_passphrase",
@@ -3983,10 +4205,41 @@ const handleSimulatorRequest = (
   // and has no wallet extension, so wallet sign-in reads as off and the
   // Settings card (behind its flag) lists no coldkeys.
   if (method === "GET" && path === "/api/v5/auth/bittensor/status") {
-    return { handled: true, status: 200, body: { enabled: false } }
+    return {
+      handled: true,
+      status: 200,
+      body: { enabled: false, instantStart: false, mobileEnabled: false },
+    }
   }
   if (method === "GET" && path === "/api/v5/auth/bittensor/identities") {
-    return { handled: true, status: 200, body: { identities: [] } }
+    const custom =
+      typeof window !== "undefined"
+        ? (
+            window as unknown as {
+              __dittoSimBittensorIdentities?: unknown[]
+            }
+          ).__dittoSimBittensorIdentities
+        : undefined
+    return {
+      handled: true,
+      status: 200,
+      body: { identities: Array.isArray(custom) ? custom : [] },
+    }
+  }
+  if (method === "POST" && path === "/api/v5/auth/bittensor/challenge") {
+    const body = (options.body ?? {}) as {
+      address?: string
+      cryptoType?: "sr25519" | "ed25519"
+      purpose?: string
+    }
+    const address = typeof body.address === "string" ? body.address : ""
+    const cryptoType = body.cryptoType === "ed25519" ? "ed25519" : "sr25519"
+    const purpose = typeof body.purpose === "string" ? body.purpose : "sign-in"
+    return {
+      handled: true,
+      status: 200,
+      body: createSimulatorWalletChallenge({ address, cryptoType, purpose }),
+    }
   }
   // Settings → Referrals, the Billing tab's invite note, the post-sign-in claim
   // and the public code lookup.
@@ -4134,6 +4387,24 @@ const handleSimulatorRequest = (
             kind: "code",
             prompt: "Enter the login code Telegram just sent you",
             state: "simulator-challenge-state",
+          },
+        },
+      }
+    }
+    if (
+      provider === "googlemessages" &&
+      !creds._state &&
+      (creds.method === "google" || Boolean(creds.cookies))
+    ) {
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          challenge: {
+            field: "poll",
+            kind: "emoji",
+            prompt: "🐱",
+            state: "simulator-google-messages-pairing-state",
           },
         },
       }
@@ -5386,6 +5657,17 @@ const handleSimulatorRequest = (
         eligible: true,
         status: "pending",
         nextSyncAt: simulatorTimestamp,
+        // A scheduled check that found nothing, with its reason (DITTO-3245).
+        learning: {
+          state: "scheduled",
+          nextCheckAt: simulatorTimestamp,
+          lastRun: {
+            at: simulatorTimestamp,
+            outcome: "abstained",
+            reason: "no_evidence",
+          },
+          sources: 0,
+        },
         effective: [],
         effectivePrompt: "",
         settings: {
@@ -5415,6 +5697,17 @@ const handleSimulatorRequest = (
         ? view.settings.extensions.filter((e) => e.enabled)
         : []
       view.effectivePrompt = view.effective.map((e) => e.text).join("\n")
+      const learning = view.settings.enabled && view.settings.syncEnabled
+      view.learning = {
+        ...view.learning,
+        state: learning ? "scheduled" : "paused",
+        pausedBy: learning
+          ? undefined
+          : view.settings.enabled
+            ? "learning_off"
+            : "instructions_off",
+        nextCheckAt: learning ? simulatorTimestamp : null,
+      }
       instructionViews.set(agentId, view)
     }
     return { handled: true, status: 200, body: view }
@@ -7490,7 +7783,12 @@ const handleSimulatorRequest = (
         return {
           handled: true,
           status: 403,
-          body: { error: "handle required" },
+          body: {
+            status: 403,
+            message: "username required for public sharing",
+            code: "handle_required",
+            action: "update_settings",
+          },
         }
       }
 

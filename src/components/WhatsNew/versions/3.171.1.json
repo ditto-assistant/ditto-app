@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer workflow and code task updates",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Understand when a task needs attention",
+          "description": "Workflow and Ditto Code task cards now explain common failure and access states in clearer terms. If a run fails temporarily while reserving wallet funds, you can run it again."
+        }
+      ]
+    }
+  ]
+}

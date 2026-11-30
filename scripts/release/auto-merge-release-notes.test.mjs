@@ -25,6 +25,7 @@ import {
   RELEASE_BOT,
   REQUIRED_CHECKS,
   REVIEW_BOT,
+  tagRef,
   untrustedJSON,
 } from "./auto-merge-release-notes.mjs"
 
@@ -90,6 +91,7 @@ function fixture() {
         body: `<!-- ditto-review-verdict:v1:APPROVE:${head} -->`,
       },
     ],
+    previewProvider: "github",
     checks: [...REQUIRED_CHECKS].map(([name, id], i) => ({
       id: i + 1,
       name,
@@ -347,6 +349,17 @@ test("the latest rerun and latest trusted verdict win", () => {
   assert.equal(assess(s).action, "wait")
 })
 
+test("the trusted preview owner determines which exact-head checks qualify", () => {
+  const s = fixture()
+  assert.equal(assess(s).action, "merge")
+  const deploy = s.checks.find((c) => c.name === "Deploy Preview")
+  deploy.app.id = 219785
+  assert.equal(assess(s).action, "wait")
+  deploy.app.id = 15368
+  s.previewProvider = "paused"
+  assert.equal(assess(s).action, "wait")
+})
+
 test("a skipped preview build requires a successfully published current-head preview", () => {
   const s = fixture()
   s.checks.find((c) => c.name.endsWith("build_and_preview")).conclusion =
@@ -378,13 +391,16 @@ test("writes are an exact-head merge only after fresh guards pass", async () => 
     attempts: 1,
     send: (endpoint, options) => {
       sent.push({ endpoint, options })
+      if (endpoint.endsWith("/git/ref/heads/main"))
+        return { object: { sha: base } }
       return endpoint.endsWith("/merge") ? { merged: true, sha: base } : s.pr
     },
   })
   assert.equal(result.action, "merged")
-  assert.equal(sent.length, 2)
-  assert.deepEqual(sent[1].options.body, { sha: head, merge_method: "squash" })
-  assert.equal(sent[1].options.token, "test-only-token")
+  assert.equal(sent.length, 3)
+  assert.match(sent[1].endpoint, /\/git\/ref\/heads\/main$/)
+  assert.deepEqual(sent[2].options.body, { sha: head, merge_method: "squash" })
+  assert.equal(sent[2].options.token, "test-only-token")
 })
 
 test("a push between the initial gate and final API read aborts the merge", async () => {
@@ -445,6 +461,8 @@ test("a review is requested once, and the wait resumes through real gates", asyn
     },
     send: (endpoint, options) => {
       sent.push({ endpoint, options })
+      if (endpoint.endsWith("/git/ref/heads/main"))
+        return { object: { sha: base } }
       return endpoint.endsWith("/merge") ? { merged: true, sha: base } : s.pr
     },
   })
@@ -462,10 +480,13 @@ test("a review is requested once, and the wait resumes through real gates", asyn
 test("GitHub rejection is never reported as a merge", async () => {
   await assert.rejects(
     act(123, head, {
-      load: fixture,
+      load: () => fixture(),
       attempts: 1,
-      send: (endpoint) =>
-        endpoint.endsWith("/merge") ? { merged: false } : fixture().pr,
+      send: (endpoint) => {
+        if (endpoint.endsWith("/git/ref/heads/main"))
+          return { object: { sha: base } }
+        return endpoint.endsWith("/merge") ? { merged: false } : fixture().pr
+      },
     }),
     /refused/
   )
@@ -513,6 +534,15 @@ test("complete REST inventories and all GraphQL thread pages are inspected", () 
         content: Buffer.from(s.headPackage).toString("base64"),
       }
     if (endpoint.includes("/contents/")) {
+      if (endpoint.includes(".github/preview-deployer.json")) {
+        assert.ok(endpoint.endsWith(main))
+        return {
+          encoding: "base64",
+          content: Buffer.from(JSON.stringify({ provider: "github" })).toString(
+            "base64"
+          ),
+        }
+      }
       if (endpoint.includes("package.json") && endpoint.endsWith(head))
         return { encoding: "none", sha: head }
       const value = endpoint.includes("solid-translate.config.json")
@@ -546,6 +576,13 @@ test("complete REST inventories and all GraphQL thread pages are inspected", () 
 test("missing release/note tags are ignored; other API failures stay fatal", () => {
   for (const missingCall of [1, 2, 0]) {
     const s = fixture()
+    if (missingCall === 2) {
+      s.files.push({
+        filename: "src/components/WhatsNew/versions/2.5.1.json",
+        status: "added",
+      })
+      s.pr.changed_files++
+    }
     let tagCalls = 0
     const request = (endpoint) => {
       if (endpoint.endsWith("/pulls/123")) return s.pr
@@ -574,7 +611,8 @@ test("missing release/note tags are ignored; other API failures stay fatal", () 
           error.stderr = `gh: Reference does not exist (HTTP ${missingCall ? 404 : 500})`
           throw error
         }
-        return { ref: "refs/tags/v2.5.2" }
+        const version = endpoint.split("/tags/v")[1]
+        return { ref: `refs/tags/v${version}` }
       }
       throw new Error(`Unexpected request: ${endpoint}`)
     }
@@ -628,14 +666,20 @@ test("missing and malformed contributor data rejects one PR without swallowing A
         load: () => (number === 123 ? invalid : fixture()),
         send: (endpoint) => {
           written.push(endpoint)
+          if (endpoint.endsWith("/git/ref/heads/main"))
+            return { object: { sha: base } }
           return endpoint.endsWith("/merge")
             ? { merged: true, sha: base }
             : fixture().pr
         },
       })
     }
-    assert.equal(written.length, 2)
-    assert.ok(written.every((endpoint) => endpoint.includes("/124")))
+    assert.equal(written.length, 3)
+    assert.ok(written.every((endpoint) => !endpoint.includes("/123")))
+    assert.equal(
+      written.filter((endpoint) => endpoint.endsWith("/124/merge")).length,
+      1
+    )
   }
   assert.throws(
     () =>
@@ -696,15 +740,81 @@ test("a concurrent push aborts branch update and a main advance aborts merge", a
       attempts: 1,
       send: (endpoint) => {
         sent.push(endpoint)
+        if (endpoint.endsWith("/git/ref/heads/main"))
+          return { object: { sha: main } }
         const live = structuredClone(s.pr)
         if (updating) live.head.sha = main
-        else live.base.sha = main
         return live
       },
     })
     assert.equal(result.action, "ignore")
-    assert.equal(sent.length, 1)
+    assert.equal(sent.length, updating ? 1 : 2)
+    assert.equal(
+      sent.filter((endpoint) => endpoint.endsWith("/merge")).length,
+      0
+    )
   }
+})
+
+test("a clean PR behind main merges on the first attempt despite stale pr.base.sha", async () => {
+  const s = fixture()
+  s.behind = 5
+  s.baseSha = main
+  s.pr.base.sha = base // GitHub keeps pr.base.sha on the PR's original base commit
+  s.mergeState = "CLEAN"
+  s.pr.mergeable = true
+
+  let polls = 0
+  const sent = []
+  const result = await act(123, head, {
+    writeToken: "test-token",
+    attempts: 3,
+    pause: async () => {
+      throw new Error(
+        "should not sleep when live main matches snapshot.baseSha"
+      )
+    },
+    load: () => {
+      polls++
+      return s
+    },
+    send: (endpoint, options) => {
+      sent.push({ endpoint, options })
+      if (endpoint.endsWith("/git/ref/heads/main"))
+        return { object: { sha: main } }
+      return endpoint.endsWith("/merge") ? { merged: true, sha: main } : s.pr
+    },
+  })
+  assert.equal(result.action, "merged")
+  assert.equal(polls, 1)
+  assert.equal(sent.filter((req) => req.endpoint.endsWith("/merge")).length, 1)
+
+  // If refs/heads/main genuinely advances during the check, act loops once to
+  // revalidate against the new main and then merges cleanly.
+  const nextMain = "d".repeat(40)
+  let revalidatePolls = 0
+  let pauses = 0
+  const revalidated = await act(123, head, {
+    writeToken: "test-token",
+    attempts: 3,
+    pause: async () => {
+      pauses++
+    },
+    load: () => {
+      revalidatePolls++
+      return { ...s, baseSha: revalidatePolls === 1 ? main : nextMain }
+    },
+    send: (endpoint) => {
+      if (endpoint.endsWith("/git/ref/heads/main"))
+        return { object: { sha: nextMain } }
+      return endpoint.endsWith("/merge")
+        ? { merged: true, sha: nextMain }
+        : s.pr
+    },
+  })
+  assert.equal(revalidated.action, "merged")
+  assert.equal(revalidatePolls, 2)
+  assert.equal(pauses, 1)
 })
 
 test("missing or invalid base comparison never permits a write", () => {
@@ -743,6 +853,8 @@ test("behind merge conflicts never request an update or block later PRs", async 
       attempts: 1,
       send: (endpoint) => {
         writes.push(endpoint)
+        if (endpoint.endsWith("/git/ref/heads/main"))
+          return { object: { sha: base } }
         return endpoint.endsWith("/merge") ? { merged: true, sha: base } : s.pr
       },
     })
@@ -921,12 +1033,15 @@ test("the actual workflow gate lets the newest conflicted PR recover before olde
     writeFileSync(join(cwd, "pulls.json"), JSON.stringify([pulls]))
     writeFileSync(join(cwd, "gh"), '#!/bin/sh\ncat "$RUNNER_TEMP/pulls.json"\n')
     chmodSync(join(cwd, "gh"), 0o755)
-    const run = (number, branch, recovery = "true") => {
+    const run = (number, branch, recovery = "true", extraPlan = {}) => {
       const output = join(cwd, "output")
       writeFileSync(output, "")
       writeFileSync(
         join(cwd, "release-notes-input/plan.json"),
-        JSON.stringify({ recovery: { number, branch } })
+        JSON.stringify({
+          ...(number ? { recovery: { number, branch } } : {}),
+          ...extraPlan,
+        })
       )
       execFileSync("bash", ["-c", shell], {
         cwd,
@@ -940,7 +1055,7 @@ test("the actual workflow gate lets the newest conflicted PR recover before olde
           RECOVERY_PR: String(number),
           NOTES: "true",
           STALE: "true",
-          VERSION: "2.6.0",
+          VERSION: extraPlan.version ?? "2.6.0",
           OBSOLETE: "false",
         },
       })
@@ -949,6 +1064,23 @@ test("the actual workflow gate lets the newest conflicted PR recover before olde
     assert.match(run(124, "release-notes/v2.6.0"), /run=true/)
     assert.match(run(123, "release-notes/v2.5.2"), /run=false/)
     assert.match(run(0, "", "false"), /run=false/)
+    // Current open PR 124 (v2.6.0) still defers when plan reaches only v2.6.0.
+    assert.match(
+      run(0, "", "false", {
+        version: "2.6.0",
+        releases: [{ version: "2.6.0" }],
+      }),
+      /run=false/
+    )
+    // Outgrown open PRs (v2.5.2, v2.6.0) must never deadlock a newer planned
+    // release (v2.7.0) even when supersession fell back to recovery=false.
+    assert.match(
+      run(0, "", "false", {
+        version: "2.7.0",
+        releases: [{ version: "2.6.0" }, { version: "2.7.0" }],
+      }),
+      /run=true/
+    )
   } finally {
     rmSync(cwd, { recursive: true, force: true })
   }
@@ -1076,16 +1208,29 @@ test("stopped/cancelled Ditto Review retries once and then stops cleanly", () =>
   const reviewCheck = s.checks.find((c) => c.name === "Ditto Review")
   reviewCheck.status = "completed"
   reviewCheck.conclusion = "cancelled"
+  reviewCheck.completed_at = "2026-11-24T15:55:06Z"
   s.comments = [
     {
       user: { id: RELEASE_BOT },
+      created_at: "2026-11-24T15:54:56Z",
       body: `@ditto review\n\n<!-- release-notes-auto-review:${head} -->`,
     },
   ]
   assert.equal(assess(s).action, "review")
 
-  // Second request already sent -> terminal wait after completion without verdict
-  s.comments.push(structuredClone(s.comments[0]))
+  // Immediately after posting the retry comment, the old completed check run
+  // (completed_at < latest comment created_at) must not end polling as terminal.
+  s.comments.push({
+    user: { id: RELEASE_BOT },
+    created_at: "2026-11-24T15:56:00Z",
+    body: `@ditto review\n\n<!-- release-notes-auto-review:${head} -->`,
+  })
+  const pendingRetry = assess(s)
+  assert.equal(pendingRetry.action, "wait")
+  assert.notEqual(pendingRetry.terminal, true)
+
+  // Once the retry check run itself completes without approval -> terminal wait
+  reviewCheck.completed_at = "2026-11-24T15:56:30Z"
   const d = assess(s)
   assert.equal(d.action, "wait")
   assert.equal(d.terminal, true)
@@ -1185,13 +1330,15 @@ test("schedule event enumerates eligible open release-notes PRs", () => {
   )
 })
 
-test("release-notes workflow defaults to Gemini 4 Neon and keeps periodic safety nets", () => {
+test("release-notes workflow defaults to an OpenAI-compatible Router model and keeps periodic safety nets", () => {
   const releaseWorkflow = readFileSync(
     new URL("../../.github/workflows/release-notes.yml", import.meta.url),
     "utf8"
   )
-  assert.match(releaseWorkflow, /default: "ditto\/gm\/gemini-4-neon"/)
-  assert.match(releaseWorkflow, /'ditto\/gm\/gemini-4-neon'/)
+  // OpenCode uses @ai-sdk/openai-compatible against router.heyditto.ai/v1;
+  // gm/gemini-4-neon requires /v1beta/models/...:generateContent and fails on /v1.
+  assert.match(releaseWorkflow, /default: "ditto\/gm\/gpt-6-luna"/)
+  assert.match(releaseWorkflow, /'ditto\/gm\/gpt-6-luna'/)
   assert.match(releaseWorkflow, /^\s*schedule:/m)
   const autoMergeWorkflow = readFileSync(
     new URL(
@@ -1201,6 +1348,7 @@ test("release-notes workflow defaults to Gemini 4 Neon and keeps periodic safety
     "utf8"
   )
   assert.match(autoMergeWorkflow, /^\s*schedule:/m)
+  assert.match(autoMergeWorkflow, /did not finish/)
 })
 
 test("transient BLOCKED merge state after all gates pass stays non-terminal so act polls to merge", async () => {
@@ -1220,8 +1368,11 @@ test("transient BLOCKED merge state after all gates pass stays non-terminal so a
       next.mergeState = count++ === 0 ? "BLOCKED" : "CLEAN"
       return next
     },
-    send: (endpoint) =>
-      endpoint.endsWith("/merge") ? { merged: true, sha: base } : s.pr,
+    send: (endpoint) => {
+      if (endpoint.endsWith("/git/ref/heads/main"))
+        return { object: { sha: base } }
+      return endpoint.endsWith("/merge") ? { merged: true, sha: base } : s.pr
+    },
   })
   assert.equal(result.action, "merged")
 })
@@ -1275,7 +1426,7 @@ test("fetchReviewThreads paginates comments beyond the first page", () => {
   assert.equal(isReviewBotOnlyThread(threads[0]), true)
 })
 
-test("auto-merge rejects changed corrupted translations when merge-base catalogs are present", () => {
+test("auto-merge blocks merging changed corrupted translations and triggers regeneration instead of deadlocking", () => {
   const s = fixture()
   s.translationConfig = { sourceLocale: "en", targetLocales: ["zh-CN"] }
   s.translations = {
@@ -1295,5 +1446,43 @@ test("auto-merge rejects changed corrupted translations when merge-base catalogs
   s.baseTranslations = { "src/locales/zh-CN.json": {} }
   s.files.push({ filename: "src/locales/zh-CN.json", status: "modified" })
   s.pr.changed_files++
-  assert.equal(assess(s).action, "ignore")
+  // Never merges corrupted translations; regenerates cleanly from main instead.
+  assert.equal(assess(s).action, "regenerate")
+
+  // Structural/security violations still fail closed with ignore.
+  const forged = structuredClone(s)
+  forged.translations["src/locales/.solid-translate.lock"].keys.Hello.hash =
+    "forged"
+  assert.equal(assess(forged).action, "ignore")
+})
+
+test("tagRef caches verified release tags per client without caching 404 misses", () => {
+  let calls = 0
+  let missingTagExists = false
+  const request = (endpoint) => {
+    calls++
+    if (endpoint.endsWith("/tags/v2.5.2")) return { ref: "refs/tags/v2.5.2" }
+    if (endpoint.endsWith("/tags/v2.5.3") && missingTagExists)
+      return { ref: "refs/tags/v2.5.3" }
+    const err = new Error("Not Found")
+    err.status = 404
+    throw err
+  }
+  assert.equal(tagRef("2.5.2", request), "refs/tags/v2.5.2")
+  assert.equal(tagRef("2.5.2", request), "refs/tags/v2.5.2")
+  assert.equal(calls, 1)
+
+  // Missing tags are never negatively cached so a later tag push is picked up.
+  assert.equal(tagRef("2.5.3", request), null)
+  missingTagExists = true
+  assert.equal(tagRef("2.5.3", request), "refs/tags/v2.5.3")
+  assert.equal(tagRef("2.5.3", request), "refs/tags/v2.5.3")
+  assert.equal(calls, 3)
+
+  // A different request client has its own isolated cache.
+  assert.equal(
+    tagRef("2.5.2", (endpoint) => request(endpoint)),
+    "refs/tags/v2.5.2"
+  )
+  assert.equal(calls, 4)
 })

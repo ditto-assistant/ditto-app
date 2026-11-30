@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { LEGACY_INSTRUCTION_KEEPER_ID } from "@/api/instructionExtensions"
 import {
   AgentConnectionSchema,
   type ChatAgent,
@@ -252,6 +253,7 @@ export function chatSidebarListUrl(
   userId: string,
   options: {
     kgID: string
+    status?: "active" | "archived"
     q?: string
     provider?: string
     /**
@@ -273,7 +275,7 @@ export function chatSidebarListUrl(
     agentCursor?: string
   }
 ) {
-  const params = new URLSearchParams({ status: "active" })
+  const params = new URLSearchParams({ status: options.status ?? "active" })
   if (options.kgID) params.set("kg", options.kgID)
   if (options.q) params.set("q", options.q)
   if (options.provider) params.set("provider", options.provider)
@@ -354,11 +356,19 @@ export function dedupeSessions(sessions: readonly Session[]): Session[] {
   return out
 }
 
+/**
+ * Agents in order, each id once. Every sidebar, directory and search agent
+ * list goes through here, so this is also where the legacy Instruction keeper
+ * is left out (DITTO-3245): learning is Main Ditto's now, and an older
+ * backend may still return the row. Its history is kept; only that exact id
+ * is skipped.
+ */
 export function dedupeAgents(agents: readonly ChatAgent[]): ChatAgent[] {
   const out: ChatAgent[] = []
   const seen = new Set<string>()
   for (const agent of agents) {
-    if (seen.has(agent.id)) continue
+    if (seen.has(agent.id) || agent.id === LEGACY_INSTRUCTION_KEEPER_ID)
+      continue
     seen.add(agent.id)
     out.push(agent)
   }

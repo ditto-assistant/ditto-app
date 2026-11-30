@@ -6,7 +6,12 @@ import {
 } from "@tanstack/solid-query"
 import { PersistQueryClientOptions } from "@tanstack/solid-query-persist-client"
 import { getAPIBaseURL } from "@/firebaseConfig"
+import { clearAllAgentsHomeSnapshots } from "@/lib/agentsHomeSnapshot"
 import { clearAllMainFeedSnapshots } from "@/lib/mainFeedSnapshot"
+import {
+  deserializePersistedCache,
+  serializePersistedCache,
+} from "@/lib/persistedCacheSerializer"
 
 // Cache configuration
 const FIVE_MINUTES_MS = 1000 * 60 * 5
@@ -18,7 +23,9 @@ const TWENTY_FOUR_HOURS_MS = 1000 * 60 * 60 * 24
 // without a bump → stuck skeleton screen surviving hard refresh). The self-healing
 // boundary below is the backstop; this is the deterministic per-deploy fix.
 // v6 discards legacy snapshots that could include plaintext mutation variables.
-const CACHE_BUSTER = "v6"
+// v7 switches to the Date-preserving serializer (DITTO-3228); older snapshots
+// restored Dates as strings and are dropped once.
+const CACHE_BUSTER = "v7"
 
 // IndexedDB configuration
 const DB_NAME = "ditto-query-cache"
@@ -183,6 +190,14 @@ export const queryClient = new QueryClient({
       gcTime: TWENTY_FOUR_HOURS_MS,
       refetchOnWindowFocus: false,
       retry: 1,
+      // TanStack's default index-based `replaceEqualDeep` aliases identical
+      // empty arrays/objects (`[]`, `{}`) across different entities whenever an
+      // array shifts (prepends, inserts, removals). `@tanstack/solid-query`
+      // already reconciles query data inside a Solid 2 `createProjection`
+      // (keyed by `id`), whose `fam.map` maps raw references 1-to-1 to store
+      // targets — so cross-entity aliasing causes an update on one item to
+      // leak into unrelated siblings. Per-query functions still override this.
+      structuralSharing: false,
     },
   },
 })
@@ -198,6 +213,9 @@ export const queryClient = new QueryClient({
 export const persister = createAsyncStoragePersister({
   storage: indexedDBStorage,
   key: QUERY_CACHE_KEY,
+  // Keep Dates as Dates across a reload (persistedCacheSerializer.ts).
+  serialize: serializePersistedCache,
+  deserialize: deserializePersistedCache,
 })
 
 /**
@@ -264,6 +282,7 @@ export function clearQueryCaches() {
   queryClient.clear()
   persister.removeClient()
   clearAllMainFeedSnapshots()
+  clearAllAgentsHomeSnapshots()
 }
 
 // Session guard so a genuine (non-cache) crash can't reload-loop the app.

@@ -1,3 +1,4 @@
+import { CornerDownLeft, X } from "lucide-solid"
 import { createEffect, onCleanup } from "solid-js"
 import { msg, useT } from "@/i18n"
 import type { PromptSuggestion } from "@/hooks/usePromptSuggestions"
@@ -15,6 +16,11 @@ function setStyle(target: HTMLElement, property: string, value: string) {
 // whose value becomes "", and that insertion is what re-runs the shell's
 // :has() rules; a zero-width space keeps the same node alive.
 const KEEP = "\u200b"
+
+/** The suggestion's Insert/Dismiss row; focus inside it still counts as the
+ * composer's (SendMessage keeps the suggestion and restores focus). */
+export const PROMPT_SUGGESTION_ACTIONS_SELECTOR =
+  "[data-prompt-suggestion-actions]"
 
 const COPIED_PROPERTIES = [
   "font",
@@ -45,6 +51,10 @@ export function PromptSuggestionGhost(props: {
   scrollTop: number
   onAccept: () => void
   onDismiss: () => void
+  /** Focus entered or left the Insert/Dismiss buttons. */
+  onActionsFocusChange?: () => void
+  /** Return focus to the draft, under the composer's own focus policy. */
+  onRestoreFocus?: () => void
   textarea: HTMLTextAreaElement | undefined
   onHeight: (height: number) => void
 }) {
@@ -92,6 +102,12 @@ export function PromptSuggestionGhost(props: {
       textarea.clientWidth +
       parseFloat(style.borderLeftWidth || "0") +
       parseFloat(style.borderRightWidth || "0")
+    // The overlay paints over the textarea's own box, wherever the composer
+    // layout puts it: a fixed inset assumed an action bar under the field and
+    // clipped every line past the first once the row became a flex row.
+    setStyle(overlay, "top", `${textarea.offsetTop}px`)
+    setStyle(overlay, "left", `${textarea.offsetLeft}px`)
+    setStyle(overlay, "height", `${textarea.offsetHeight}px`)
     for (const target of targets) {
       setStyle(target, "border-style", "solid")
       setStyle(target, "border-color", "transparent")
@@ -173,14 +189,25 @@ export function PromptSuggestionGhost(props: {
         if (props.suggestion) schedule()
       })
       observer.observe(textarea)
+      // The field can move without resizing (a row added above it inside the
+      // same container); the container's size changes then.
+      const container = textarea.offsetParent ?? textarea.parentElement
+      if (container) observer.observe(container)
       return () => observer.disconnect()
     }
   )
 
+  // Whether a button in the actions row has focus. Hiding that row when the
+  // suggestion clears for another reason would drop focus on the page.
+  let actionsFocused = false
   createEffect(
     () => ({ suggestion: props.suggestion, textarea: props.textarea }),
     ({ suggestion, textarea }) => {
       if (!suggestion || !textarea) {
+        if (actionsFocused) {
+          actionsFocused = false
+          props.onRestoreFocus?.()
+        }
         clearTail()
         props.onHeight(0)
         return
@@ -201,6 +228,12 @@ export function PromptSuggestionGhost(props: {
       >
         {/* One expression keeps one text node, updated in place. */}
         {(current()?.prefix ?? "") + (current()?.text ?? "") || KEEP}
+        {/* Static twins of the overlay's keycaps, so the measured height
+            wraps exactly where the painted ghost does. */}
+        <span class="prompt-suggestion-keys">
+          <kbd class="prompt-suggestion-key">Tab</kbd>
+          <kbd class="prompt-suggestion-key">Esc</kbd>
+        </span>
       </div>
       <div
         ref={(node) => {
@@ -245,12 +278,59 @@ export function PromptSuggestionGhost(props: {
           >
             {current()?.text || KEEP}
           </span>
+          {/* Pointer affordances for the Tab/Escape shortcuts. The overlay is
+              aria-hidden; assistive technology gets the native buttons below. */}
+          <span class="prompt-suggestion-keys">
+            <kbd
+              class="prompt-suggestion-key"
+              data-ready={complete() ? "true" : "false"}
+              data-testid="prompt-suggestion-key"
+              title={complete() ? `${t(msg("Insert suggestion"))} (Tab)` : ""}
+              onPointerDown={(event) => event.preventDefault()}
+              onClick={() => {
+                if (complete()) props.onAccept()
+              }}
+            >
+              Tab
+            </kbd>
+            <kbd
+              class="prompt-suggestion-key"
+              data-ready="true"
+              data-testid="prompt-suggestion-dismiss-key"
+              title={`${t(msg("Dismiss"))} (Esc)`}
+              onPointerDown={(event) => event.preventDefault()}
+              onClick={props.onDismiss}
+            >
+              Esc
+            </kbd>
+          </span>
         </div>
       </div>
+      {/* Visible on touch. With a fine pointer the inline keycaps and Tab/Escape
+          act instead, and these stay in the accessibility tree, visually
+          hidden until focused (CSS). */}
       <div
         class="prompt-suggestion-actions"
+        data-prompt-suggestion-actions=""
         data-testid="prompt-suggestion-actions"
         data-prompt-suggestion-idle={current() ? undefined : ""}
+        // Escape is shown as the dismiss shortcut; honour it here too, where
+        // the textarea's own key handler does not see it.
+        onKeyDown={(event) => {
+          if (event.key !== "Escape" || event.isComposing) return
+          event.preventDefault()
+          props.onDismiss()
+        }}
+        onFocusIn={() => {
+          actionsFocused = true
+          props.onActionsFocusChange?.()
+        }}
+        onFocusOut={(event) => {
+          const next = event.relatedTarget
+          if (!(next instanceof Node) || !event.currentTarget.contains(next))
+            actionsFocused = false
+          props.onActionsFocusChange?.()
+        }}
       >
         <button
           type="button"
@@ -270,27 +350,29 @@ export function PromptSuggestionGhost(props: {
           // "Suggesting…" names it, so the attribute is not rewritten per delta.
           aria-label={
             complete()
-              ? `${t(msg("Insert suggested prompt"))}: ${current()?.text ?? ""}`
+              ? `${t(msg("Insert suggestion"))}: ${current()?.text ?? ""}`
               : undefined
           }
         >
-          <span>
-            {complete() ? t(msg("Insert suggestion")) : t(msg("Suggesting…"))}
+          <span class="prompt-suggestion-accept-face">
+            <CornerDownLeft aria-hidden="true" class="prompt-suggestion-icon" />
+            <span>
+              {complete() ? t(msg("Insert suggestion")) : t(msg("Suggesting…"))}
+            </span>
           </span>
-          <kbd
-            aria-hidden="true"
-            data-prompt-suggestion-idle={complete() ? undefined : ""}
-          >
-            Tab
-          </kbd>
         </button>
         <button
           type="button"
           class="prompt-suggestion-dismiss"
+          data-testid="prompt-suggestion-dismiss"
+          aria-label={t(msg("Dismiss"))}
+          title={t(msg("Dismiss"))}
           onPointerDown={(event) => event.preventDefault()}
           onClick={props.onDismiss}
         >
-          {t(msg("Dismiss"))}
+          <span class="prompt-suggestion-dismiss-face">
+            <X aria-hidden="true" class="prompt-suggestion-icon" />
+          </span>
         </button>
       </div>
       {/* Mounted for the ghost's lifetime, so a polite live region rather than

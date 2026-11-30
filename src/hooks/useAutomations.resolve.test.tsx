@@ -6,6 +6,9 @@ import { DittoBackendError } from "@/types/errors"
 
 const mocks = vi.hoisted(() => ({
   applyAutomationAction: vi.fn(),
+  fetchDittoAPI: vi.fn(),
+  authenticateBrowserPasskey: vi.fn(),
+  isNativePlatform: vi.fn(() => false),
   notifyError: vi.fn(),
   toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() },
 }))
@@ -14,8 +17,23 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "automation-user" }) }),
 }))
 vi.mock("@/lib/toast", () => ({ toast: mocks.toast }))
-vi.mock("@/lib/errors", () => ({ notifyError: mocks.notifyError }))
+vi.mock("@/lib/errors", () => ({
+  notifyError: mocks.notifyError,
+  toUserFacingError: (e: unknown) => ({
+    message: e instanceof Error ? e.message : "Something went wrong.",
+  }),
+}))
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
+vi.mock("@/lib/platform", () => ({
+  isNativePlatform: mocks.isNativePlatform,
+}))
+vi.mock("@/lib/fetchDittoAPI", () => ({
+  fetchDittoAPI: mocks.fetchDittoAPI,
+}))
+vi.mock("@/lib/webauthn", () => ({
+  authenticateBrowserPasskey: mocks.authenticateBrowserPasskey,
+  createBrowserPasskey: vi.fn(),
+}))
 vi.mock("@/api/automations", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/automations")>()),
   applyAutomationAction: mocks.applyAutomationAction,
@@ -102,5 +120,73 @@ describe("resolving an automation approval", () => {
       expect.anything()
     )
     expect(mocks.toast.success).not.toHaveBeenCalled()
+  })
+
+  it("runs production passkey retry helper bound to actionId and retries with passkeyProof on 428 passkey_required", async () => {
+    mocks.isNativePlatform.mockReturnValue(false)
+    const err428 = new DittoBackendError({
+      status: 428,
+      message: "Approve this purchase with a passkey to continue.",
+      code: "passkey_required",
+    })
+    mocks.applyAutomationAction
+      .mockResolvedValueOnce({ err: err428 })
+      .mockResolvedValueOnce({
+        ok: { ...failedAction, status: "applied", result: { ok: true } },
+      })
+    mocks.fetchDittoAPI
+      .mockResolvedValueOnce({
+        ok: { challengeId: "chal-2", publicKey: { challenge: "xyz" } },
+      })
+      .mockResolvedValueOnce({
+        ok: { verified: true, approvalProof: "proof-auto-1" },
+      })
+    mocks.authenticateBrowserPasskey.mockResolvedValue({
+      credentialId: "cred-2",
+      clientDataJSON: "cdj",
+      authenticatorData: "ad",
+      signature: "sig",
+    })
+    const { result } = setup()
+
+    await result.mutate({ actionId: "action-1", apply: true })
+
+    expect(mocks.fetchDittoAPI).toHaveBeenNthCalledWith(
+      1,
+      "/api/v5/passkeys/authenticate/options",
+      expect.anything(),
+      expect.objectContaining({
+        method: "POST",
+        body: { purpose: "approve_purchase", targetId: "action-1" },
+      })
+    )
+    expect(mocks.applyAutomationAction).toHaveBeenNthCalledWith(
+      2,
+      "automation-user",
+      "action-1",
+      { passkeyProof: "proof-auto-1" }
+    )
+    expect(mocks.toast.success).toHaveBeenCalledWith("Action applied")
+  })
+
+  it("shows localized native guidance toast without calling notifyError on Capacitor native mobile", async () => {
+    mocks.isNativePlatform.mockReturnValue(true)
+    const err428 = new DittoBackendError({
+      status: 428,
+      message: "Approve this purchase with a passkey to continue.",
+      code: "passkey_required",
+    })
+    mocks.applyAutomationAction.mockResolvedValueOnce({ err: err428 })
+    const { result } = setup()
+
+    await expect(
+      result.mutate({ actionId: "action-1", apply: true })
+    ).rejects.toThrow()
+
+    expect(mocks.toast.error).toHaveBeenCalledWith(
+      "Passkeys can't be used here. Approve or manage passkeys on heyditto.ai or in Ditto Desktop."
+    )
+    expect(mocks.notifyError).not.toHaveBeenCalled()
+    mocks.isNativePlatform.mockReturnValue(false)
   })
 })

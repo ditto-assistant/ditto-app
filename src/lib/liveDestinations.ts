@@ -120,6 +120,19 @@ const TAB_DESTINATIONS: Record<
     description: "Export or back up your Ditto data.",
     aliases: ["export", "backup", "download my data", "passport"],
   },
+  "security-keys": {
+    label: "Security keys and passkeys",
+    description:
+      "Hardware security key passthrough for the cloud browser and passkeys for purchase approvals.",
+    aliases: [
+      "security keys",
+      "hardware security keys",
+      "yubikey",
+      "passkeys",
+      "passkey",
+      "fido2",
+    ],
+  },
   danger: {
     label: "Privacy and account controls",
     description: "Privacy, data consent, sign out and account deletion.",
@@ -478,6 +491,7 @@ const ROUTE_PREFIXES = [
   "/kg/claim",
   "/apps/consent",
   "/talk",
+  "/auth",
 ]
 
 /** Whether the shell's catch-all route owns this router path. */

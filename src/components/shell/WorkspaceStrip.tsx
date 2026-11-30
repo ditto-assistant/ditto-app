@@ -1,5 +1,6 @@
-import { createMemo, For, Loading, Show } from "solid-js"
+import { createMemo, createSignal, For, Loading, Show } from "solid-js"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
+import { FLAG_DEDICATED_GRAPHS, FLAG_SPACE_TEMPLATES } from "@/api/features"
 import {
   companyGraphDepth,
   companyGraphParentPath,
@@ -7,19 +8,27 @@ import {
   groupGraphSwitcherGraphs,
 } from "@/components/graphSwitcherGraphs"
 import { BrandIcon } from "@/components/shell/Brand"
+import { CreateSpaceDialog } from "@/components/shell/CreateSpaceDialog"
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { activeGraphAlias } from "@/hooks/activeGraphParam"
+import { useFeature } from "@/hooks/useFeatures"
+import { requestSettings } from "@/hooks/useHomeScreen"
 import {
   useWorkspaceDirectory,
   workspaceLabel,
 } from "@/hooks/useWorkspaceDirectory"
-import { activeGraphAlias } from "@/hooks/activeGraphParam"
+import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
+import { copyTextToClipboard } from "@/lib/clipboard"
+import { buildSpaceLink } from "@/lib/spaceLink"
+import { toast } from "@/lib/toast"
 
 // Main Memory and personal spaces share one section in both memory menus.
 const PERSONAL_GROUP_LABEL = "Personal"
@@ -52,6 +61,8 @@ interface WorkspaceStripProps {
   iconOnly?: boolean
   /** Where the menu opens (the folded rail opens it to the right). */
   placement?: "bottom-start" | "right-start"
+  /** Called after navigating away (e.g. creating a Space or opening templates). */
+  onNavigate?: () => void
 }
 
 /**
@@ -62,6 +73,7 @@ interface WorkspaceStripProps {
 export function SidebarSpaceSwitcher(props: {
   iconOnly?: boolean
   placement?: "bottom-start" | "right-start"
+  onNavigate?: () => void
 }) {
   return (
     <Loading
@@ -73,13 +85,18 @@ export function SidebarSpaceSwitcher(props: {
         compact
         iconOnly={props.iconOnly}
         placement={props.placement}
+        onNavigate={props.onNavigate}
       />
     </Loading>
   )
 }
 
 export default function WorkspaceStrip(props: WorkspaceStripProps) {
+  const t = useT()
   const directory = useWorkspaceDirectory()
+  const canCreateSpace = useFeature(FLAG_DEDICATED_GRAPHS)
+  const canSeeTemplates = useFeature(FLAG_SPACE_TEMPLATES)
+  const [createOpen, setCreateOpen] = createSignal(false)
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let triggerRef: HTMLButtonElement | undefined
 
@@ -106,11 +123,14 @@ export default function WorkspaceStrip(props: WorkspaceStripProps) {
   const activeLabel = createMemo(() => {
     const active = directory.activeWorkspace()
     if (active) return workspaceLabel(active)
+    const alias = activeGraphAlias()
+    // Personal Space is always the caller's own main graph; paint its label
+    // immediately on cold boot instead of flashing "Loading memory…".
+    if (!alias || alias === "main") return t(msg("Personal Space"))
     if (directory.isPending()) return "Loading memory…"
     // Keep the current route identifiable if its directory request fails;
     // this label does not create a selectable graph or imply access.
-    const alias = activeGraphAlias()
-    return !alias || alias === "main" ? "Personal Space" : alias
+    return alias
   })
 
   const activeIsReadOnly = createMemo(() => {
@@ -127,6 +147,38 @@ export default function WorkspaceStrip(props: WorkspaceStripProps) {
     directory.selectWorkspace(graph)
   }
 
+  // FB-114: the Space you are in, as a link to send its members. Personal
+  // Space is each viewer's own and a subscribed graph (@handle) is not a
+  // membership, so neither offers one.
+  const activeSpaceLink = createMemo(() => {
+    const active = directory.activeWorkspace()
+    if (!active || active.isMain || active.alias.startsWith("@")) return null
+    return buildSpaceLink(active.alias)
+  })
+
+  const copySpaceLink = async (): Promise<void> => {
+    const link = activeSpaceLink()
+    if (!link) return
+    track("graph_switcher", { action: "copy_link" })
+    if (await copyTextToClipboard(link)) {
+      toast.success(
+        t(msg("Link copied. Only members of this Space can open it."))
+      )
+    } else {
+      toast.error(t(msg("Failed to copy link")))
+    }
+  }
+
+  const openCreateDialog = (): void => {
+    setCreateOpen(true)
+  }
+
+  const openTemplates = (): void => {
+    track("graph_switcher", { action: "from_template" })
+    requestSettings("groups")
+    props.onNavigate?.()
+  }
+
   // Keep the trigger and menu mounted while requests settle. Slow or failed
   // requests get feedback inside the menu rather than a missing control or an
   // empty opening. Graph choices still come only from the access response.
@@ -139,7 +191,9 @@ export default function WorkspaceStrip(props: WorkspaceStripProps) {
       // Deliberately unnamed: a named <section> is a landmark, and the
       // trigger below already carries the full name.
     >
-      <DropdownMenu placement={props.placement ?? "bottom-start"}>
+      {/* Non-modal so the New Space dialog owns #root isolation cleanly when
+          opened from this menu (matching ThreadRowMenu and StudioAccount). */}
+      <DropdownMenu modal={false} placement={props.placement ?? "bottom-start"}>
         <DropdownMenuTrigger
           ref={triggerRef}
           class="workspace-trigger"
@@ -162,87 +216,135 @@ export default function WorkspaceStrip(props: WorkspaceStripProps) {
         <DropdownMenuContent
           align="start"
           class="workspace-menu floating-menu portal-scope"
+          onCloseAutoFocus={(event: Event) => {
+            // Suppress the menu's close-focus return while handing focus to the
+            // New Space dialog so the trigger does not steal focus back.
+            if (createOpen()) event.preventDefault()
+          }}
         >
-          <Show when={directory.workspaces().length === 0}>
-            <div class="workspace-menu-status">
-              <p role="status">
-                {directory.isPending()
-                  ? "Loading memories…"
-                  : directory.error()
-                    ? "Couldn’t load memories."
-                    : "No memories available."}
-              </p>
-              <Show when={!directory.isPending() && directory.error()}>
-                <button
-                  type="button"
-                  role="menuitem"
-                  class="workspace-menu-retry"
-                  disabled={directory.isFetching()}
-                  onClick={() => {
-                    // The pending state removes Retry. Keep focus on the
-                    // stable trigger instead of letting it fall to the page.
-                    triggerRef?.focus({ preventScroll: true })
-                    void directory.refetch()
-                  }}
+          <div class="workspace-menu-list">
+            <Show when={directory.workspaces().length === 0}>
+              <div class="workspace-menu-status">
+                <p role="status">
+                  {directory.isPending()
+                    ? "Loading memories…"
+                    : directory.error()
+                      ? "Couldn’t load memories."
+                      : "No memories available."}
+                </p>
+                <Show when={!directory.isPending() && directory.error()}>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    class="workspace-menu-retry"
+                    disabled={directory.isFetching()}
+                    onClick={() => {
+                      // The pending state removes Retry. Keep focus on the
+                      // stable trigger instead of letting it fall to the page.
+                      triggerRef?.focus({ preventScroll: true })
+                      void directory.refetch()
+                    }}
+                  >
+                    {directory.isFetching() ? "Retrying…" : "Retry"}
+                  </button>
+                </Show>
+              </div>
+            </Show>
+            {/* The spaces are one set of mutually exclusive choices: radio
+                items, checked on the space you are in. */}
+            <DropdownMenuRadioGroup
+              value={directory.activeWorkspace()?.alias ?? ""}
+            >
+              <For each={groups()} keyed={(item) => item.key}>
+                {(group) => (
+                  <div class="workspace-menu-group">
+                    <Show when={group().label}>
+                      <div class="workspace-menu-label">{group().label}</div>
+                    </Show>
+                    <For each={group().items} keyed={(item) => item.alias}>
+                      {(graph) => (
+                        <DropdownMenuRadioItem
+                          value={graph().alias}
+                          indicator="none"
+                          closeOnSelect
+                          class="workspace-menu-item"
+                          // Nested company graphs indent, matching the prod
+                          // switcher's hierarchy.
+                          style={{
+                            "padding-left": `${10 + Math.min(companyGraphDepth(graph()), 6) * 14}px`,
+                          }}
+                          onSelect={() => choose(graph())}
+                        >
+                          <BrandIcon name={workspaceIcon(graph())} />
+                          <span class="workspace-menu-text">
+                            <span class="workspace-menu-name">
+                              {workspaceLabel(graph())}
+                            </span>
+                            <Show when={workspaceDetail(graph())}>
+                              <small>{workspaceDetail(graph())}</small>
+                            </Show>
+                          </span>
+                          <Show when={!graph().isMain && !graph().canWrite}>
+                            <span class="workspace-menu-badge">Read-only</span>
+                          </Show>
+                          <Show when={isCurrent(graph())}>
+                            <BrandIcon
+                              name="check"
+                              class="workspace-menu-check"
+                              label="Current memory"
+                            />
+                          </Show>
+                        </DropdownMenuRadioItem>
+                      )}
+                    </For>
+                  </div>
+                )}
+              </For>
+            </DropdownMenuRadioGroup>
+          </div>
+          <Show when={activeSpaceLink()}>
+            <div class="workspace-menu-actions">
+              <DropdownMenuItem
+                class="workspace-menu-action"
+                data-testid="copy-space-link"
+                onSelect={() => void copySpaceLink()}
+              >
+                <BrandIcon name="link" />
+                <T>Copy link to this Space</T>
+              </DropdownMenuItem>
+            </div>
+          </Show>
+          <Show when={canCreateSpace()}>
+            <div class="workspace-menu-actions">
+              <DropdownMenuItem
+                class="workspace-menu-action"
+                onSelect={openCreateDialog}
+              >
+                <BrandIcon name="plus" />
+                <T>New Space</T>
+              </DropdownMenuItem>
+              <Show when={canSeeTemplates()}>
+                <DropdownMenuItem
+                  class="workspace-menu-action"
+                  onSelect={openTemplates}
                 >
-                  {directory.isFetching() ? "Retrying…" : "Retry"}
-                </button>
+                  <BrandIcon name="copy" />
+                  <T>From a template</T>
+                </DropdownMenuItem>
               </Show>
             </div>
           </Show>
-          {/* The spaces are one set of mutually exclusive choices: radio
-              items, checked on the space you are in. */}
-          <DropdownMenuRadioGroup
-            value={directory.activeWorkspace()?.alias ?? ""}
-          >
-            <For each={groups()} keyed={(item) => item.key}>
-              {(group) => (
-                <div class="workspace-menu-group">
-                  <Show when={group().label}>
-                    <div class="workspace-menu-label">{group().label}</div>
-                  </Show>
-                  <For each={group().items} keyed={(item) => item.alias}>
-                    {(graph) => (
-                      <DropdownMenuRadioItem
-                        value={graph().alias}
-                        indicator="none"
-                        closeOnSelect
-                        class="workspace-menu-item"
-                        // Nested company graphs indent, matching the prod
-                        // switcher's hierarchy.
-                        style={{
-                          "padding-left": `${10 + Math.min(companyGraphDepth(graph()), 6) * 14}px`,
-                        }}
-                        onSelect={() => choose(graph())}
-                      >
-                        <BrandIcon name={workspaceIcon(graph())} />
-                        <span class="workspace-menu-text">
-                          <span class="workspace-menu-name">
-                            {workspaceLabel(graph())}
-                          </span>
-                          <Show when={workspaceDetail(graph())}>
-                            <small>{workspaceDetail(graph())}</small>
-                          </Show>
-                        </span>
-                        <Show when={!graph().isMain && !graph().canWrite}>
-                          <span class="workspace-menu-badge">Read-only</span>
-                        </Show>
-                        <Show when={isCurrent(graph())}>
-                          <BrandIcon
-                            name="check"
-                            class="workspace-menu-check"
-                            label="Current memory"
-                          />
-                        </Show>
-                      </DropdownMenuRadioItem>
-                    )}
-                  </For>
-                </div>
-              )}
-            </For>
-          </DropdownMenuRadioGroup>
         </DropdownMenuContent>
       </DropdownMenu>
+      <Show when={createOpen()}>
+        <CreateSpaceDialog
+          open={createOpen()}
+          onOpenChange={setCreateOpen}
+          onCreated={() => props.onNavigate?.()}
+          returnFocusTo={() => triggerRef}
+          workspaces={directory.workspaces}
+        />
+      </Show>
     </section>
   )
 }

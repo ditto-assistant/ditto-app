@@ -292,6 +292,9 @@ export type WorkflowPlan = z.infer<typeof WorkflowPlanSchema>
 export const RecipeSchema = z.object({
   id: z.string(),
   userId: z.string(),
+  // Optional rather than defaulted to "" so callers can distinguish an explicit
+  // Personal Main assignment ("") from an omitted field on older responses.
+  kgId: z.string().optional(),
   name: z.string(),
   description: z.string().default(""),
   enabled: z.boolean(),
@@ -371,6 +374,9 @@ export const RecipeListResponseSchema = z.object({
 
 /** The step did its work, but its answer couldn't be put in its output shape. */
 export const FAILURE_OUTPUT_FORMAT = "output_format"
+
+/** Credits were temporarily held by another running task; waiting and retrying fixes it. */
+export const FAILURE_WALLET_RESERVED = "wallet_funds_reserved"
 
 /**
  * A connected app (Gmail, …) refused a call because its saved connection lacks
@@ -623,9 +629,11 @@ const userBase = (userId: string) =>
 const base = (userId: string) => `${userBase(userId)}/recipes`
 
 export function listRecipes(
-  userId: string
+  userId: string,
+  kg?: string
 ): Promise<Result<z.infer<typeof RecipeListResponseSchema>>> {
-  return fetchDittoAPI(base(userId), RecipeListResponseSchema)
+  const suffix = kg && kg !== "main" ? `?kg=${encodeURIComponent(kg)}` : ""
+  return fetchDittoAPI(`${base(userId)}${suffix}`, RecipeListResponseSchema)
 }
 
 export function getRecipe(userId: string, id: string): Promise<Result<Recipe>> {
@@ -740,9 +748,15 @@ export function createRecipe(
     // Ask for a notification that this draft is kept, with a link to it. The
     // backend sends one only for a draft made from a chat.
     notifyDraft?: boolean
+    // Scope a non-chat workflow create to the active space (omitted for main).
+    kgId?: string
   } = {}
 ): Promise<Result<Recipe>> {
-  return fetchDittoAPI(base(userId), RecipeSchema, {
+  const suffix =
+    opts.kgId && opts.kgId !== "main"
+      ? `?kg=${encodeURIComponent(opts.kgId)}`
+      : ""
+  return fetchDittoAPI(`${base(userId)}${suffix}`, RecipeSchema, {
     method: "POST",
     body: opts.notifyDraft ? { ...spec, notifyDraft: true } : spec,
   })
@@ -893,14 +907,17 @@ export function answerRecipeRun(
 export function applyRecipeAction(
   userId: string,
   actionId: string,
-  opts: { always?: boolean } = {}
+  opts: { always?: boolean; passkeyProof?: string } = {}
 ): Promise<Result<RecipeProposedAction>> {
   return fetchDittoAPI(
     `${userBase(userId)}/recipe-actions/${encodeURIComponent(actionId)}/apply`,
     RecipeProposedActionSchema,
     {
       method: "POST",
-      body: { always: opts.always ?? false },
+      body: {
+        always: opts.always ?? false,
+        ...(opts.passkeyProof ? { passkeyProof: opts.passkeyProof } : {}),
+      },
     }
   )
 }

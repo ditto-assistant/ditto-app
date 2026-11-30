@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose where a secret works",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See and edit secrets allowed on any site",
+          "description": "A secret with unrestricted destinations now appears as Any site in your list. Ditto keeps that choice when you edit the secret, until you change the allowed destinations."
+        }
+      ]
+    }
+  ]
+}

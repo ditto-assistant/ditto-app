@@ -1,22 +1,27 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal, flush, Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { LiveModeFaceState } from "@/components/LiveModeFace"
+import type { LiveModeState } from "@/contexts/LiveModeContext"
 import { setConversationalOnboarding } from "@/components/onboarding/conversationalOnboardingState"
+import { PixelLiveControls } from "@/components/chat/PixelLiveControls"
+import { setDesktopOverlayOpen } from "@/desktop/liveLauncherState"
+import { applyChatEmoteEvent, resetChatEmotes } from "@/lib/chatEmote"
 import { liveDockLift } from "@/lib/liveDockObstacles"
+import { pixelLiveHostRef } from "@/lib/pixelLiveHost"
 import { registerSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
 import {
   formatCallElapsed,
   LiveModeButton,
   LiveModeDock,
   LiveModeHeaderButton,
+  LiveOrbView,
+  useLiveDockView,
 } from "./LiveModeDock"
 
 const [signedIn, setSignedIn] = createSignal(true)
 const [active, setActive] = createSignal(false)
 const [mode, setMode] = createSignal<"live" | "meeting">("live")
-const [view, setView] = createSignal<"orb" | "expanded">("orb")
-const [state, setState] = createSignal<LiveModeFaceState>("listening")
+const [state, setState] = createSignal<LiveModeState>("listening")
 const [muted, setMuted] = createSignal(false)
 const [actionCaption, setActionCaption] = createSignal<string | null>(null)
 const [recoveryNeedsInput, setRecoveryNeedsInput] = createSignal(false)
@@ -50,7 +55,6 @@ const mocks = vi.hoisted(() => ({
   stopLiveMode: vi.fn(),
   restartLiveMode: vi.fn(async () => {}),
   toggleMute: vi.fn(),
-  setLiveView: vi.fn(),
   gate: vi.fn(),
   setActiveThreadId: vi.fn(),
   setMainSurface: vi.fn(),
@@ -102,15 +106,9 @@ const liveModeMock = () => ({
   isActive: active,
   mode,
   state,
-  liveView: view,
   callThreadId,
   callGraph,
   callStartedAt,
-  setLiveView: (next: "orb" | "expanded") => {
-    mocks.setLiveView(next)
-    setView(next)
-    flush()
-  },
   actionCaption,
   setActionCaption,
   isMuted: muted,
@@ -122,6 +120,14 @@ const liveModeMock = () => ({
   pendingApproval: () => null,
   recoveryNeedsInput,
   recoveryNeedsUnmute: () => false,
+  transcriptMayBeIncomplete: () => false,
+  callControlNotice: () => false,
+  cameraOn: () => false,
+  cameraAvailable: () => true,
+  cameraBusy: () => false,
+  cameras: () => [],
+  selectedCameraId: () => "",
+  getVideoElement: () => null,
   startLiveMode: mocks.startLiveMode,
   stopLiveMode: mocks.stopLiveMode,
   restartLiveMode: mocks.restartLiveMode,
@@ -138,8 +144,6 @@ beforeEach(() => {
   setActive(false)
   flush()
   setMode("live")
-  flush()
-  setView("orb")
   flush()
   setState("listening")
   flush()
@@ -169,11 +173,154 @@ beforeEach(() => {
     { id: "t-codex", title: "Codex", type: "chat" },
     { id: "t-cursor", title: "Cursor", type: "chat" },
   ])
+  setDesktopOverlayOpen(false)
+  resetChatEmotes()
   flush()
   Object.values(mocks).forEach((mock) => mock.mockClear())
 })
 
 afterEach(() => cleanup())
+
+/** Stands in for PixelCompanion: registers its element as a live host. */
+function PixelHost() {
+  const ref = pixelLiveHostRef()
+  return <div ref={ref} data-testid="pixel-host" />
+}
+
+/** The composer's half: Pixel, and its controls while the view is "pixel". */
+function ComposerPixel() {
+  const view = useLiveDockView()
+  return (
+    <>
+      <PixelHost />
+      <Show when={view() === "pixel"}>
+        <PixelLiveControls tint="#ff00aa" />
+      </Show>
+    </>
+  )
+}
+
+describe("live controls on Pixel", () => {
+  let intersect: ((visible: boolean) => void) | undefined
+
+  beforeEach(() => {
+    intersect = undefined
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(cb: (entries: { isIntersecting: boolean }[]) => void) {
+          intersect = (visible) => cb([{ isIntersecting: visible }])
+        }
+        observe() {}
+        disconnect() {}
+      }
+    )
+  })
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  it("moves a minimized call's controls onto Pixel instead of floating the orb over it", () => {
+    const [showPixel, setShowPixel] = createSignal(true)
+    render(() => (
+      <>
+        <LiveModeDock />
+        <Show when={showPixel()}>
+          <ComposerPixel />
+        </Show>
+      </>
+    ))
+    setActive(true)
+    flush()
+    intersect?.(true)
+    flush()
+
+    expect(screen.getByTestId("live-dock")).toHaveAttribute(
+      "data-view",
+      "pixel"
+    )
+    expect(screen.queryByTestId("live-orb")).not.toBeInTheDocument()
+    const controls = screen.getByTestId("pixel-live-controls")
+    expect(controls).toHaveAttribute("data-state", "listening")
+    expect(screen.getByTestId("pixel-live-status")).toHaveTextContent(
+      "Listening..."
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "Mute microphone" }))
+    flush()
+    expect(mocks.toggleMute).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByRole("button", { name: "End live mode" }))
+    flush()
+    expect(mocks.stopLiveMode).toHaveBeenCalledOnce()
+
+    // Pixel scrolled off or hidden (display: none): the orb takes over so
+    // the call never loses its controls.
+    intersect?.(false)
+    flush()
+    expect(screen.getByTestId("live-dock")).toHaveAttribute("data-view", "orb")
+    expect(screen.getByTestId("live-orb")).toBeInTheDocument()
+    expect(screen.queryByTestId("pixel-live-controls")).not.toBeInTheDocument()
+
+    intersect?.(true)
+    flush()
+    expect(screen.queryByTestId("live-orb")).not.toBeInTheDocument()
+
+    // A surface with no composer unmounts Pixel: back to the orb.
+    setShowPixel(false)
+    flush()
+    expect(screen.getByTestId("live-orb")).toBeInTheDocument()
+  })
+
+  it("keeps the orb for a Pixel that is mounted but hidden, even with no IntersectionObserver", () => {
+    vi.stubGlobal("IntersectionObserver", undefined)
+    // A composer kept mounted with display: none has no layout boxes.
+    const rects = vi
+      .spyOn(HTMLElement.prototype, "getClientRects")
+      .mockReturnValue([] as unknown as DOMRectList)
+    try {
+      render(() => (
+        <>
+          <LiveModeDock />
+          <ComposerPixel />
+        </>
+      ))
+      setActive(true)
+      flush()
+      expect(screen.getByTestId("live-dock")).toHaveAttribute(
+        "data-view",
+        "orb"
+      )
+      expect(screen.getByTestId("live-orb")).toBeInTheDocument()
+      expect(
+        screen.queryByTestId("pixel-live-controls")
+      ).not.toBeInTheDocument()
+    } finally {
+      rects.mockRestore()
+    }
+  })
+
+  it("keeps a passive status line and inline controls during the call", () => {
+    render(() => (
+      <>
+        <LiveModeDock />
+        <ComposerPixel />
+      </>
+    ))
+    setActive(true)
+    flush()
+    intersect?.(true)
+    flush()
+
+    const status = screen.getByTestId("pixel-live-status")
+    expect(status).toHaveTextContent("Listening...")
+    expect(status.closest("button")).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Mute microphone" })
+    ).toBeEnabled()
+    expect(screen.getByRole("button", { name: "Turn on camera" })).toBeEnabled()
+    expect(screen.getByRole("button", { name: "End live mode" })).toBeEnabled()
+    expect(screen.queryByTestId("live-orb")).not.toBeInTheDocument()
+  })
+})
 
 describe("LiveModeDock", () => {
   it("floats nothing while idle: the entry point lives in the composer or header", () => {
@@ -183,7 +330,7 @@ describe("LiveModeDock", () => {
     expect(screen.queryByRole("button")).not.toBeInTheDocument()
   })
 
-  it("starts live mode from the composer button, then opens the running session", () => {
+  it("starts live mode from the composer button, then offers to return to the call chat", () => {
     render(() => <LiveModeButton placement="composer" />)
 
     const button = screen.getByRole("button", { name: "Start live mode" })
@@ -195,11 +342,10 @@ describe("LiveModeDock", () => {
 
     setActive(true)
     flush()
-    const running = screen.getByRole("button", { name: "Show live mode" })
+    const running = screen.getByRole("button", { name: "Back to chat" })
     expect(running).toHaveAttribute("aria-pressed", "true")
     fireEvent.click(running)
     flush()
-    expect(mocks.setLiveView).toHaveBeenCalledWith("expanded")
     expect(mocks.startLiveMode).toHaveBeenCalledOnce()
   })
 
@@ -231,7 +377,7 @@ describe("LiveModeDock", () => {
     expect(header()).not.toBeInTheDocument()
   })
 
-  it("cannot start mid-upload but still opens a running session", () => {
+  it("cannot start mid-upload but still offers to return to an active call", () => {
     render(() => (
       <LiveModeButton
         placement="composer"
@@ -247,11 +393,10 @@ describe("LiveModeDock", () => {
 
     setActive(true)
     flush()
-    const running = screen.getByRole("button", { name: "Show live mode" })
+    const running = screen.getByRole("button", { name: "Back to chat" })
     expect(running).not.toHaveAttribute("aria-disabled")
     fireEvent.click(running)
     flush()
-    expect(mocks.setLiveView).toHaveBeenCalledWith("expanded")
   })
 
   it("shows the header button only where no composer carries one", () => {
@@ -382,7 +527,7 @@ describe("LiveModeDock", () => {
     expect(main).not.toContain("Cursor")
   })
 
-  it("expand returns to the called agent's thread before opening the call", () => {
+  it("returns to the called agent's thread", () => {
     startCallHere()
     render(() => <LiveModeDock />)
     setActiveThreadId("t-cursor")
@@ -391,12 +536,13 @@ describe("LiveModeDock", () => {
     flush()
     mocks.setActiveThreadId.mockClear()
 
-    fireEvent.click(screen.getByRole("button", { name: "Expand live mode" }))
+    fireEvent.click(
+      screen.getByRole("button", { name: "Back to chat with Codex" })
+    )
     flush()
     expect(mocks.setMainSurface).toHaveBeenCalledWith("chat")
     expect(mocks.setActiveThreadId).toHaveBeenCalledWith("t-codex")
     expect(activeThreadId()).toBe("t-codex")
-    expect(mocks.setLiveView).toHaveBeenCalledWith("expanded")
   })
 
   it("keeps the called agent's name while its thread only resolves to the generic title", () => {
@@ -412,7 +558,7 @@ describe("LiveModeDock", () => {
     expect(screen.getByTestId("live-orb-agent")).toHaveTextContent("with Codex")
   })
 
-  it("expand switches back to the call's graph and requests its thread there", () => {
+  it("switches back to the call's graph and requests its thread there", () => {
     startCallHere()
     render(() => <LiveModeDock />)
     // The user moves to a company graph mid-call.
@@ -422,7 +568,9 @@ describe("LiveModeDock", () => {
     flush()
     mocks.setActiveThreadId.mockClear()
 
-    fireEvent.click(screen.getByRole("button", { name: "Expand live mode" }))
+    fireEvent.click(
+      screen.getByRole("button", { name: "Back to chat with Codex" })
+    )
     flush()
     expect(mocks.setActiveGraphAlias).toHaveBeenCalledWith("main")
     expect(mocks.requestThread).toHaveBeenCalledWith({
@@ -431,7 +579,6 @@ describe("LiveModeDock", () => {
     })
     // The id is not applied to the company graph's thread list.
     expect(mocks.setActiveThreadId).not.toHaveBeenCalled()
-    expect(mocks.setLiveView).toHaveBeenCalledWith("expanded")
   })
 
   it('updates the label when the called thread is really titled "Chat"', () => {
@@ -461,12 +608,13 @@ describe("LiveModeDock", () => {
       setKgID("app_7_u1")
       flush()
 
-      fireEvent.click(screen.getByRole("button", { name: "Expand live mode" }))
+      fireEvent.click(
+        screen.getByRole("button", { name: "Back to chat with Codex" })
+      )
       flush()
       // Nothing moves while the editor is asked.
       expect(mocks.setActiveGraphAlias).not.toHaveBeenCalled()
       expect(mocks.requestThread).not.toHaveBeenCalled()
-      expect(mocks.setLiveView).not.toHaveBeenCalled()
 
       approve(true)
       await Promise.resolve()
@@ -477,7 +625,6 @@ describe("LiveModeDock", () => {
         graphId: "",
         sessionId: "t-codex",
       })
-      expect(mocks.setLiveView).toHaveBeenCalledWith("expanded")
     } finally {
       unregister()
     }
@@ -501,7 +648,9 @@ describe("LiveModeDock", () => {
       flush()
       mocks.setActiveThreadId.mockClear()
 
-      fireEvent.click(screen.getByRole("button", { name: "Expand live mode" }))
+      fireEvent.click(
+        screen.getByRole("button", { name: "Back to chat with Codex" })
+      )
       flush()
       // The call ends while the editor is asked.
       setActive(false)
@@ -516,7 +665,6 @@ describe("LiveModeDock", () => {
       expect(mocks.setActiveGraphAlias).not.toHaveBeenCalled()
       expect(mocks.requestThread).not.toHaveBeenCalled()
       expect(mocks.setActiveThreadId).not.toHaveBeenCalled()
-      expect(mocks.setLiveView).not.toHaveBeenCalled()
       expect(activeThreadId()).toBe("t-cursor")
     } finally {
       unregister()
@@ -539,10 +687,9 @@ describe("LiveModeDock", () => {
     setActiveThreadId("t-cursor")
     flush()
 
-    fireEvent.click(screen.getByRole("button", { name: "Show live mode" }))
+    fireEvent.click(screen.getByRole("button", { name: "Back to chat" }))
     flush()
     expect(activeThreadId()).toBe("t-codex")
-    expect(mocks.setLiveView).toHaveBeenCalledWith("expanded")
     expect(mocks.startLiveMode).not.toHaveBeenCalled()
   })
 
@@ -579,7 +726,7 @@ describe("LiveModeDock", () => {
     expect(screen.getByTestId("live-dock")).toHaveAttribute("data-view", "none")
   })
 
-  it("swaps the launcher for the orb with mute, expand and end", () => {
+  it("swaps the launcher for the orb with mute and end", () => {
     render(() => <LiveModeDock />)
     setActive(true)
     flush()
@@ -601,24 +748,12 @@ describe("LiveModeDock", () => {
     flush()
     expect(mocks.stopLiveMode).toHaveBeenCalledOnce()
 
-    fireEvent.click(screen.getByRole("button", { name: "Expand live mode" }))
-    flush()
-    expect(mocks.setLiveView).toHaveBeenCalledWith("expanded")
-    expect(screen.queryByTestId("live-orb")).not.toBeInTheDocument()
-    expect(screen.getByTestId("live-dock")).toHaveAttribute("data-view", "none")
-  })
-
-  it("comes back as the orb when the expanded view is minimized", () => {
-    setActive(true)
-    flush()
-    setView("expanded")
-    flush()
-    render(() => <LiveModeDock />)
-    expect(screen.queryByTestId("live-orb")).not.toBeInTheDocument()
-
-    setView("orb")
-    flush()
-    expect(screen.getByTestId("live-orb")).toBeInTheDocument()
+    expect(
+      screen
+        .getByTestId("live-orb")
+        .querySelector(".live-orb")
+        ?.closest("button")
+    ).toBeNull()
   })
 
   it("stays out of the way of meeting mode", () => {
@@ -644,10 +779,7 @@ describe("LiveModeDock", () => {
     expect(
       screen.queryByRole("button", { name: "Start live mode" })
     ).not.toBeInTheDocument()
-    const button = screen.getByRole("button", { name: "Show live mode" })
-    expect(button).toHaveAttribute("aria-pressed", "true")
-    fireEvent.click(button)
-    flush()
+    expect(screen.queryByRole("button", { name: "Back to chat" })).toBeNull()
     expect(mocks.startLiveMode).not.toHaveBeenCalled()
   })
 
@@ -656,7 +788,7 @@ describe("LiveModeDock", () => {
     flush()
     render(() => <LiveModeDock />)
     const orb = () =>
-      screen.getByRole("button", { name: "Expand live mode" }) as HTMLElement
+      screen.getByTestId("live-orb").querySelector<HTMLElement>(".live-orb")!
 
     expect(orb().style.getPropertyValue("--live-level")).toBe("0.4")
     setState("speaking")
@@ -867,5 +999,98 @@ describe("formatCallElapsed", () => {
     expect(formatCallElapsed(59_999)).toBe("0:59")
     expect(formatCallElapsed(65_000)).toBe("1:05")
     expect(formatCallElapsed(3_725_000)).toBe("1:02:05")
+  })
+})
+
+describe("unified floating Pixel avatar in LiveModeDock", () => {
+  it("renders a floating holographic Ditto Pixel avatar with emotions instead of a plain sphere", () => {
+    vi.useFakeTimers()
+    try {
+      setCallStartedAt(Date.now() - 1000)
+      setActive(true)
+      flush()
+      render(() => <LiveModeDock />)
+
+      const dock = screen.getByTestId("live-orb")
+      expect(dock).toHaveAttribute("data-pixel-mood", "curious")
+      expect(dock.querySelector("svg.pixel-companion-svg")).not.toBeNull()
+
+      setState("speaking")
+      flush()
+      expect(dock).toHaveAttribute("data-pixel-mood", "chatty")
+
+      applyChatEmoteEvent("main", "", { mood: "celebrate", phase: "response" })
+      flush()
+      expect(dock).toHaveAttribute("data-pixel-mood", "celebrate")
+
+      // Call emote expires after 7.5s and returns to the live-state mood.
+      vi.advanceTimersByTime(7_600)
+      flush()
+      expect(dock).toHaveAttribute("data-pixel-mood", "chatty")
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("does not apply a pre-call emote's lie motion when showing a state-derived mood", () => {
+    const animate = vi.fn((_frames?: unknown) => ({ cancel: vi.fn() }))
+    const prevAnimate = Element.prototype.animate
+    Element.prototype.animate =
+      animate as unknown as typeof Element.prototype.animate
+    try {
+      // Pre-call emote recorded before the call started.
+      applyChatEmoteEvent("main", "", {
+        mood: "sleepy",
+        phase: "response",
+        motion: "lie",
+      })
+      setCallStartedAt(Date.now() + 5_000)
+      setActive(true)
+      flush()
+      render(() => <LiveModeDock />)
+
+      const dock = screen.getByTestId("live-orb")
+      expect(dock).toHaveAttribute("data-pixel-mood", "curious")
+      // No rotation keyframes from the pre-call "lie" emote should have run.
+      const ranLie = animate.mock.calls.some(([frames]) =>
+        JSON.stringify(frames).includes("-96deg")
+      )
+      expect(ranLie).toBe(false)
+    } finally {
+      Element.prototype.animate = prevAnimate
+    }
+  })
+
+  it("defers the non-chat floating dock while Ditto Desktop's always-on-top Pixel window is open", () => {
+    setActive(true)
+    flush()
+    render(() => <LiveModeDock />)
+    expect(screen.getByTestId("live-dock")).toHaveAttribute("data-view", "orb")
+
+    setDesktopOverlayOpen(true)
+    flush()
+    expect(screen.getByTestId("live-dock")).toHaveAttribute("data-view", "none")
+  })
+
+  it("propagates the resolved Pixel tint to the ancestor of the Seeing screen badge", () => {
+    render(() => (
+      <LiveOrbView
+        state="listening"
+        computerUseActive={true}
+        tint="#F5C451"
+        level={0}
+        muted={false}
+        status="Listening..."
+        caption={null}
+        agent={null}
+        onToggleMute={() => {}}
+        onEnd={() => {}}
+        onRestart={() => {}}
+      />
+    ))
+    const orb = screen.getByTestId("live-orb")
+    const badge = screen.getByTestId("live-orb-screen-badge")
+    expect(orb.contains(badge)).toBe(true)
+    expect(orb.style.getPropertyValue("--live-pixel-tint")).toBe("#F5C451")
   })
 })

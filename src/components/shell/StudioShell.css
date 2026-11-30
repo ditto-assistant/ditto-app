@@ -1454,7 +1454,9 @@ html .product-shell.studio-shell .settings-header-trigger {
 }
 @media (max-width: 1023px) {
   .studio-shell.product-shell {
-    --app-mobile-sidebar-reveal-width: min(280px, calc(100vw - 48px));
+    /* Phones have no left drawer: the agents list is the home screen and
+       fills the viewport (it slides in like a navigation pop). */
+    --app-mobile-sidebar-reveal-width: 100vw;
     --app-mobile-sidebar-stage-scale: 1;
   }
   .studio-shell.product-shell .shell-stage,
@@ -1467,8 +1469,7 @@ html .product-shell.studio-shell .settings-header-trigger {
     z-index: 100;
     position: absolute;
     inset: 0;
-    background: rgb(16 24 18 / 35%);
-    transition: background-color 240ms ease;
+    background: transparent;
   }
   .studio-shell .studio-mobile-overlay.is-closing {
     background: transparent;
@@ -1483,9 +1484,8 @@ html .product-shell.studio-shell .settings-header-trigger {
     padding: 0;
     overflow: hidden;
     border: 0;
-    border-right: 1px solid var(--app-line);
     border-radius: 0;
-    background: var(--app-studio-sidebar, var(--app-raised));
+    background: var(--app-canvas, var(--app-studio-sidebar, var(--app-raised)));
     transform: translateX(var(--app-mobile-sidebar-drag-offset, 0px));
     transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
     animation: none;
@@ -1648,28 +1648,15 @@ html .product-shell.studio-shell .settings-header-trigger {
     .studio-shell .studio-mobile-overlay {
       background: transparent;
     }
-    .studio-shell .studio-mobile-overlay .mobile-sidebar.is-app-menu {
+    .studio-shell
+      .studio-mobile-overlay:not(.is-instant)
+      .mobile-sidebar.is-app-menu {
       transform: translateX(-100%);
     }
   }
 }
-/* Below 360px six 44px header controls leave the chat title no room. The
-   Temporary chat toggle is also in the Launcher and sidebar; keep it while
-   pressed, because it is then the way back to Chats. */
-@media (max-width: 359px) {
-  .studio-shell
-    .shell-header
-    > .header-temporary-toggle:not([data-active="true"]) {
-    display: none;
-  }
-}
 @media (max-width: 700px) {
   .studio-shell .shell-header .header-search-trigger {
-    display: none;
-  }
-  /* The chat's own search leads Chat details (the info button) on phones;
-     a second icon here squeezed the chat title to its first letter. */
-  .studio-shell .shell-header .studio-chat-search-toggle {
     display: none;
   }
   .studio-shell
@@ -1984,6 +1971,55 @@ html[data-interface-input="keyboard"]
   padding: 0;
   overflow: hidden;
 }
+/* Artifact previews opened on narrow screens fill the viewport below the bar
+   instead of hanging in the top half with dead chat peeking underneath. */
+.studio-shell
+  .shell-header
+  #v2-context-right-pane.header-context-drawer[data-presentation="drawer"][data-file-preview="true"] {
+  height: calc(100dvh - 100% - env(safe-area-inset-bottom, 0px));
+  max-height: calc(100dvh - 100%);
+  padding: 0;
+  border-radius: 0;
+}
+/* Fullscreen chat artifact preview escapes the header stacking context and
+   covers the full viewport cleanly on both desktop and mobile. */
+.studio-shell.product-shell
+  .shell-header:has(#v2-context-right-pane[data-fullscreen="true"]) {
+  z-index: 120;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  overflow: visible;
+}
+.studio-shell.product-shell
+  .shell-header
+  #v2-context-right-pane.header-context-drawer[data-fullscreen="true"] {
+  position: fixed;
+  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 120;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--app-surface) !important;
+  box-shadow: none;
+  transform: none;
+  transition: none;
+  clip-path: none;
+  isolation: auto;
+  overflow: hidden;
+}
+.studio-shell.product-shell
+  .shell-header
+  #v2-context-right-pane.header-context-drawer[data-fullscreen="true"]::before {
+  display: none;
+}
 .studio-shell .header-context-drawer:focus {
   outline: none;
 }
@@ -2029,15 +2065,6 @@ html[data-interface-input="keyboard"]
       [data-v2-composer-layout="model"]
     ) {
     border-top-color: transparent;
-  }
-}
-
-@media (max-width: 1023px) {
-  html .studio-shell.product-shell .mobile-command-region {
-    background: var(--app-header-surface);
-    border: 1px solid var(--app-bar-border);
-    border-bottom: 0;
-    box-shadow: none;
   }
 }
 
@@ -2225,11 +2252,7 @@ html[data-interface-input="keyboard"]
    Keep drawer owners mounted so changing header layout never resets content. */
 .studio-shell
   .shell-header[data-compact-agent-header="true"]
-  > :is(
-    .header-search-trigger,
-    .header-temporary-toggle,
-    .studio-chat-search-toggle
-  ),
+  > .header-search-trigger,
 .studio-shell
   .shell-header[data-compact-agent-header="true"]
   > .card-indicator-anchor
@@ -2292,15 +2315,10 @@ html[data-interface-input="keyboard"]
   }
 }
 .shell-header[data-onboarding-revealing~="navigation"] .header-search-trigger,
-.shell-header[data-onboarding-revealing~="tools"]
-  :is(.header-temporary-toggle, .header-live-mode),
+.shell-header[data-onboarding-revealing~="tools"] .header-live-mode,
 .shell-header[data-onboarding-revealing~="notifications"] .island-anchor,
 .shell-header[data-onboarding-revealing~="chat-tools"]
-  :is(
-    .studio-chat-search-toggle,
-    .header-title-pill,
-    .mobile-agent-menu-trigger
-  ) {
+  :is(.header-title-pill, .mobile-agent-menu-trigger) {
   animation: onboarding-reveal 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 @keyframes onboarding-reveal {
@@ -2323,10 +2341,8 @@ html[data-interface-input="keyboard"]
   .shell-header[data-onboarding-revealing]
     :is(
       .header-search-trigger,
-      .header-temporary-toggle,
       .header-live-mode,
       .island-anchor,
-      .studio-chat-search-toggle,
       .header-title-pill,
       .mobile-agent-menu-trigger
     ) {
@@ -2369,60 +2385,56 @@ html[data-interface-input="keyboard"]
   outline-offset: 2px;
 }
 
+/* Glass material, shared by the desktop bar and the phone chat header. */
+.studio-shell.product-shell {
+  --app-bar-glass-fill: color-mix(
+    in oklab,
+    var(--app-surface) 74%,
+    transparent
+  );
+  --app-bar-glass-fill-hover: color-mix(
+    in oklab,
+    var(--app-raised) 82%,
+    transparent
+  );
+  --app-bar-glass-edge: color-mix(in oklab, var(--app-ink) 13%, transparent);
+  --app-bar-glass-sheen: linear-gradient(
+    180deg,
+    color-mix(in oklab, white 7%, transparent),
+    transparent 60%
+  );
+  --app-bar-glass-shadow:
+    inset 0 1px 0 color-mix(in oklab, white 9%, transparent),
+    0 8px 22px -12px rgb(0 0 0 / 55%), 0 1px 2px rgb(0 0 0 / 20%);
+  --app-bar-pane-fill: color-mix(in oklab, var(--app-surface) 90%, transparent);
+  --app-bar-pane-shadow:
+    inset 0 1px 0 color-mix(in oklab, white 7%, transparent),
+    0 28px 64px -28px rgb(0 0 0 / 65%), 0 2px 10px rgb(0 0 0 / 18%);
+}
+html:not(.dark) .studio-shell.product-shell {
+  --app-bar-glass-fill: color-mix(in oklab, white 72%, transparent);
+  --app-bar-glass-fill-hover: color-mix(in oklab, white 94%, transparent);
+  --app-bar-glass-edge: color-mix(in oklab, var(--app-ink) 11%, transparent);
+  --app-bar-glass-sheen: linear-gradient(
+    180deg,
+    color-mix(in oklab, white 75%, transparent),
+    transparent 65%
+  );
+  --app-bar-glass-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 85%), 0 8px 22px -12px rgb(24 28 44 / 28%),
+    0 1px 2px rgb(24 28 44 / 10%);
+  --app-bar-pane-fill: color-mix(in oklab, var(--app-surface) 94%, transparent);
+  --app-bar-pane-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 80%), 0 28px 64px -28px rgb(24 28 44 / 32%),
+    0 2px 10px rgb(24 28 44 / 8%);
+}
+
 @media (min-width: 1024px) {
   .studio-shell.product-shell {
     --app-desktop-header-height: 44px;
     --app-bar-pill-height: 34px;
     /* Room the centred title leaves for the leading and trailing controls. */
     --app-bar-side-reserve: 176px;
-    --app-bar-glass-fill: color-mix(
-      in oklab,
-      var(--app-surface) 74%,
-      transparent
-    );
-    --app-bar-glass-fill-hover: color-mix(
-      in oklab,
-      var(--app-raised) 82%,
-      transparent
-    );
-    --app-bar-glass-edge: color-mix(in oklab, var(--app-ink) 13%, transparent);
-    --app-bar-glass-sheen: linear-gradient(
-      180deg,
-      color-mix(in oklab, white 7%, transparent),
-      transparent 60%
-    );
-    --app-bar-glass-shadow:
-      inset 0 1px 0 color-mix(in oklab, white 9%, transparent),
-      0 8px 22px -12px rgb(0 0 0 / 55%), 0 1px 2px rgb(0 0 0 / 20%);
-    --app-bar-pane-fill: color-mix(
-      in oklab,
-      var(--app-surface) 90%,
-      transparent
-    );
-    --app-bar-pane-shadow:
-      inset 0 1px 0 color-mix(in oklab, white 7%, transparent),
-      0 28px 64px -28px rgb(0 0 0 / 65%), 0 2px 10px rgb(0 0 0 / 18%);
-  }
-  html:not(.dark) .studio-shell.product-shell {
-    --app-bar-glass-fill: color-mix(in oklab, white 72%, transparent);
-    --app-bar-glass-fill-hover: color-mix(in oklab, white 94%, transparent);
-    --app-bar-glass-edge: color-mix(in oklab, var(--app-ink) 11%, transparent);
-    --app-bar-glass-sheen: linear-gradient(
-      180deg,
-      color-mix(in oklab, white 75%, transparent),
-      transparent 65%
-    );
-    --app-bar-glass-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 85%),
-      0 8px 22px -12px rgb(24 28 44 / 28%), 0 1px 2px rgb(24 28 44 / 10%);
-    --app-bar-pane-fill: color-mix(
-      in oklab,
-      var(--app-surface) 94%,
-      transparent
-    );
-    --app-bar-pane-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 80%),
-      0 28px 64px -28px rgb(24 28 44 / 32%), 0 2px 10px rgb(24 28 44 / 8%);
   }
 
   /* Idle, or with details open at the side, the bar has no slab of its own.
@@ -2662,6 +2674,33 @@ html[data-interface-input="keyboard"]
   }
   .studio-shell.product-shell
     .shell-header[data-device="desktop"]
+    #v2-context-right-pane.header-context-drawer[data-presentation="side"][data-file-preview="true"] {
+    width: min(640px, calc(100% - 24px));
+  }
+  .studio-shell.product-shell
+    .shell-header[data-device="desktop"]
+    #v2-context-right-pane.header-context-drawer[data-presentation="side"][data-fullscreen="true"] {
+    position: fixed;
+    inset: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 120;
+    width: 100%;
+    max-width: none;
+    height: 100dvh;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+    background: var(--app-surface);
+    box-shadow: none;
+    transform: none;
+    transition: none;
+    isolation: auto;
+  }
+  .studio-shell.product-shell
+    .shell-header[data-device="desktop"]
     #v2-context-right-pane.header-context-drawer[data-presentation="side"][data-active="true"] {
     transform: none;
     transition-delay: 0s;
@@ -2670,7 +2709,9 @@ html[data-interface-input="keyboard"]
      not make the pane a containing block for anything fixed inside it. */
   .studio-shell.product-shell
     .shell-header[data-device="desktop"]
-    #v2-context-right-pane.header-context-drawer[data-presentation="side"]::before {
+    #v2-context-right-pane.header-context-drawer[data-presentation="side"]:not(
+      [data-fullscreen="true"]
+    )::before {
     content: "";
     position: absolute;
     inset: 0;
@@ -2714,6 +2755,173 @@ html[data-interface-input="keyboard"]
   }
 }
 
+/* Phone agent chats wear the desktop bar's material (DITTO-3136): no slab
+   while idle, the chat's name centred as a glass capsule that opens details,
+   Back as a lone glass circle, and the trailing actions sharing one glass
+   capsule. Buttons keep their 44px hit areas; the glass is drawn inside. */
+@media (max-width: 1023px) {
+  .studio-shell.product-shell {
+    --app-phone-bar-pill-height: 36px;
+    /* Room the centred title leaves for Back and the two trailing actions. */
+    --app-phone-bar-side-reserve: 112px;
+  }
+  .studio-shell.product-shell
+    .shell-header[data-compact-agent-header="true"][data-header-drawer-layout="idle"]:not(
+      [data-studio-card-visible="true"],
+      .is-search-open
+    ) {
+    border-color: transparent;
+    background: var(--app-canvas);
+  }
+
+  .studio-shell
+    .shell-header[data-compact-agent-header="true"]
+    .studio-breadcrumbs {
+    position: absolute;
+    top: calc(50% + env(safe-area-inset-top, 0px) / 2);
+    left: 50%;
+    z-index: 1;
+    flex: none;
+    max-width: calc(100% - 2 * var(--app-phone-bar-side-reserve));
+    transform: translate(-50%, -50%);
+  }
+  .studio-shell
+    .shell-header[data-compact-agent-header="true"]
+    .studio-breadcrumbs
+    > h1 {
+    max-width: 100%;
+  }
+  .studio-shell
+    .shell-header[data-compact-agent-header="true"]
+    .header-title-pill {
+    position: relative;
+    gap: 8px;
+    height: var(--app-phone-bar-pill-height);
+    min-height: var(--app-phone-bar-pill-height);
+    padding: 0 14px 0 5px;
+    border: 1px solid var(--app-bar-glass-edge);
+    border-radius: 999px;
+    background: var(--app-bar-glass-sheen), var(--app-bar-glass-fill);
+    box-shadow: var(--app-bar-glass-shadow);
+    color: var(--app-ink);
+    font-size: 15px;
+    font-weight: 600;
+    transition:
+      background-color 160ms ease,
+      border-color 160ms ease;
+  }
+  /* The capsule is drawn 36px tall; its touch target stays 44px. */
+  .studio-shell
+    .shell-header[data-compact-agent-header="true"]
+    .header-title-pill::after {
+    content: "";
+    position: absolute;
+    inset: -5px 0;
+  }
+  .studio-shell
+    .shell-header[data-compact-agent-header="true"]
+    .header-title-pill:is(:active, [aria-expanded="true"]) {
+    border-color: color-mix(in oklab, var(--app-ink) 26%, transparent);
+    background: var(--app-bar-glass-sheen), var(--app-bar-glass-fill-hover);
+  }
+
+  .studio-shell
+    .shell-header[data-compact-agent-header="true"]
+    :is(
+      .studio-header-leading > .studio-icon-button,
+      .header-live-mode,
+      .mobile-agent-menu-trigger
+    ) {
+    position: relative;
+    isolation: isolate;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--app-ink);
+  }
+  .studio-shell
+    .shell-header[data-compact-agent-header="true"]
+    :is(
+      .studio-header-leading > .studio-icon-button,
+      .header-live-mode,
+      .mobile-agent-menu-trigger
+    )::before {
+    content: "";
+    position: absolute;
+    inset: 4px;
+    z-index: -1;
+    border: 1px solid var(--app-bar-glass-edge);
+    border-radius: 999px;
+    background: var(--app-bar-glass-sheen), var(--app-bar-glass-fill);
+    box-shadow: var(--app-bar-glass-shadow);
+    pointer-events: none;
+  }
+  .studio-shell
+    .shell-header[data-compact-agent-header="true"]
+    :is(
+      .studio-header-leading > .studio-icon-button,
+      .header-live-mode,
+      .mobile-agent-menu-trigger
+    ):is(:active, [aria-expanded="true"], [data-expanded])::before {
+    background: var(--app-bar-glass-sheen), var(--app-bar-glass-fill-hover);
+  }
+  /* Live mode and the actions menu share one capsule, as the desktop actions
+     do. Live mode draws it across both buttons (its 44px target, the bar's
+     two 3px gaps and the menu's 44px, less the 4px glass inset), and each
+     button presses as a round highlight inside it. */
+  .studio-shell
+    .shell-header[data-compact-agent-header="true"]:has(
+      .mobile-agent-menu-trigger
+    )
+    .header-live-mode::before {
+    right: -46px;
+  }
+  .studio-shell
+    .shell-header[data-compact-agent-header="true"]:has(.header-live-mode)
+    .mobile-agent-menu-trigger::before {
+    display: none;
+  }
+  .studio-shell
+    .shell-header[data-compact-agent-header="true"]:has(.header-live-mode):has(
+      .mobile-agent-menu-trigger
+    )
+    :is(.header-live-mode, .mobile-agent-menu-trigger)::after {
+    content: "";
+    position: absolute;
+    inset: 8px;
+    z-index: -1;
+    border-radius: 999px;
+    pointer-events: none;
+  }
+  .studio-shell
+    .shell-header[data-compact-agent-header="true"]:has(.header-live-mode):has(
+      .mobile-agent-menu-trigger
+    )
+    :is(.header-live-mode, .mobile-agent-menu-trigger):is(
+      :active,
+      [aria-expanded="true"],
+      [data-expanded]
+    )::after {
+    background: color-mix(in oklab, var(--app-ink) 13%, transparent);
+  }
+  .studio-shell
+    .shell-header[data-compact-agent-header="true"]:has(.header-live-mode):has(
+      .mobile-agent-menu-trigger
+    )
+    .header-live-mode:is(
+      :active,
+      [aria-expanded="true"],
+      [data-expanded]
+    )::before {
+    background: var(--app-bar-glass-sheen), var(--app-bar-glass-fill);
+  }
+  .studio-shell
+    .shell-header[data-compact-agent-header="true"]
+    .mobile-agent-menu-unread {
+    top: 12px;
+    right: 12px;
+  }
+}
+
 /* The space switcher's own row, in the phone menu and the folded rail. */
 /* The placeholder holds each trigger's height while access loads. */
 .studio-shell .studio-space-switcher-placeholder {
@@ -2728,17 +2936,54 @@ html[data-interface-input="keyboard"]
   height: 40px;
 }
 .studio-shell.product-shell
-  :is(.studio-panel-head, .studio-mobile-space, .studio-rail__space)
+  :is(
+    .studio-panel-head,
+    .studio-settings-space,
+    .studio-mobile-space,
+    .studio-rail__space
+  )
   .workspace-trigger-icon
   :is(.brand-icon, svg) {
   width: 18px !important;
   height: 18px !important;
 }
 .studio-shell
-  :is(.studio-panel-head, .studio-mobile-space, .studio-rail__space)
+  :is(
+    .studio-panel-head,
+    .studio-settings-space,
+    .studio-mobile-space,
+    .studio-rail__space
+  )
   .workspace-trigger-icon {
   width: 22px;
   height: 22px;
+}
+.studio-shell .studio-settings-space {
+  flex: none;
+  margin-top: 6px;
+}
+.studio-shell .studio-settings-space .workspace-context {
+  width: 100%;
+}
+.studio-shell .studio-settings-space .workspace-trigger {
+  width: 100%;
+  min-height: 34px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  gap: 8px;
+  color: var(--app-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.studio-shell
+  .studio-settings-space
+  .workspace-trigger:is(:hover, :focus-visible, [data-expanded]) {
+  background: var(--app-studio-hover, var(--app-raised)) !important;
+}
+.studio-shell .studio-settings-space .workspace-trigger-caret {
+  width: 14px;
+  height: 14px;
+  margin-left: auto;
 }
 .studio-shell .studio-panel-head .workspace-trigger-caret {
   width: 14px;

@@ -73,3 +73,55 @@ export function findBrowserSessionInToolResult(
   }
   return null
 }
+
+/**
+ * True when a live browser session is still on a cold-start `about:blank` page
+ * with no real title. Legitimate desktop takeovers with an empty URL (`""`)
+ * are not treated as blank.
+ */
+export function isAboutBlankBrowserSession(
+  session: Pick<BrowserSession, "page"> | null | undefined
+): boolean {
+  const url = session?.page?.url?.trim().toLowerCase() ?? ""
+  if (url !== "about:blank") return false
+  const title = session?.page?.title?.trim().toLowerCase() ?? ""
+  return !title || title === "about:blank"
+}
+
+function hasUnrenderedBrowserResult(value: unknown, depth = 0): boolean {
+  if (depth > MAX_SEARCH_DEPTH || value === null || value === undefined) {
+    return false
+  }
+  if (typeof value === "string") {
+    if (!value.includes("rendered")) return false
+    const decoded = parseJSON(value)
+    return decoded === undefined
+      ? false
+      : hasUnrenderedBrowserResult(decoded, depth + 1)
+  }
+  if (typeof value !== "object") return false
+  if (
+    !Array.isArray(value) &&
+    (value as Record<string, unknown>).rendered === false
+  ) {
+    return true
+  }
+  for (const child of Object.values(value)) {
+    if (hasUnrenderedBrowserResult(child, depth + 1)) return true
+  }
+  return false
+}
+
+/**
+ * True when a tool result carries a cold-start `about:blank` session AND
+ * explicitly reported `rendered: false`, meaning no real page was shown yet
+ * and a standalone "Remote computer ready" card would be premature noise.
+ */
+export function isSuppressedBlankBrowserResult(
+  value: unknown,
+  session: Pick<BrowserSession, "page"> | null | undefined
+): boolean {
+  return (
+    isAboutBlankBrowserSession(session) && hasUnrenderedBrowserResult(value)
+  )
+}

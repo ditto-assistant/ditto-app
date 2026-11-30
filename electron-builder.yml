@@ -29,6 +29,9 @@ extraResources:
       - ditto-computer-launcher
       - ditto-computer-use
       - "Ditto Computer Use.app/**"
+      # Hardware security key passthrough helper (macOS IOKit CTAP2 / Windows webauthn.dll).
+      - ditto-security-key
+      - ditto-security-key.exe
   - from: desktop/runtime/native-src
     to: channel-sidecars/licenses
     filter:

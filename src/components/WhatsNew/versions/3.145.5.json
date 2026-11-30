@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Recover more smoothly after an app update",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep chat available if an older tab misses an update",
+          "description": "If an open tab can no longer load a part of chat after Ditto updates, the app now guides you to the latest version. Optional chat cards can recover without taking the conversation and composer with them."
+        }
+      ]
+    }
+  ]
+}

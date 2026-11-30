@@ -236,7 +236,7 @@ export function automationToolSection(tool: AutomationTool): {
 // backend (automations.SystemLimits); these defaults only apply pre-fetch.
 export const AutomationLimitsSchema = z.object({
   minCronIntervalSeconds: z.number().default(600),
-  maxAutomationsPerUser: z.number().default(100),
+  maxAutomationsPerUser: z.number().default(10000),
   maxTimeoutSeconds: z.number().default(1800),
   maxToolCalls: z.number().default(200),
   maxTurns: z.number().default(30),
@@ -428,12 +428,18 @@ export function getAutomationRun(
 
 export function applyAutomationAction(
   userId: string,
-  actionId: string
+  actionId: string,
+  opts?: { passkeyProof?: string }
 ): Promise<Result<ProposedAction>> {
   return fetchDittoAPI(
     `${userBase(userId)}/automation-actions/${encodeURIComponent(actionId)}/apply`,
     ProposedActionSchema,
-    { method: "POST" }
+    {
+      method: "POST",
+      ...(opts?.passkeyProof
+        ? { body: { passkeyProof: opts.passkeyProof } }
+        : {}),
+    }
   )
 }
 

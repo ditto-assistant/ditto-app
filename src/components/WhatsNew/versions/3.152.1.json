@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer progress during chat",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep progress and text visible across tool calls",
+          "description": "Ditto now keeps the response progress indicator active while tools run and retains text written between tool calls, making longer responses easier to follow."
+        }
+      ]
+    }
+  ]
+}

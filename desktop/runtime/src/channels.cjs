@@ -7,6 +7,11 @@ const { promisify } = require("node:util");
 const readline = require("node:readline");
 const QRCode = require("qrcode");
 const { imessageText } = require("./imessage-text.cjs");
+const { GoogleMessagesChannel } = require("./google-messages-channel.cjs");
+const {
+  ChatAccountMultiplexer,
+  validateAccountId,
+} = require("./account-mux.cjs");
 
 const execFileAsync = promisify(execFile);
 
@@ -61,6 +66,9 @@ class Sidecar {
           : {}),
         ...(typeof message.result?.loginPending === "boolean"
           ? { loginPending: message.result.loginPending }
+          : {}),
+        ...(Array.isArray(message.result?.accounts)
+          ? { accountCount: message.result.accounts.length }
           : {}),
         ...(Array.isArray(message.result) ? { count: message.result.length } : {}),
       });
@@ -133,7 +141,8 @@ async function sqliteRows(database, sql) {
 }
 
 class LocalChannels {
-  constructor(binaryDir, stateDir, onEvent = () => {}) {
+  constructor(binaryDir, stateDir, onEvent = () => {}, options = {}) {
+    this.mux = new ChatAccountMultiplexer();
     const hooks = (service) => ({
       onEvent: (message) => {
         if (
@@ -142,9 +151,35 @@ class LocalChannels {
             "connection.ready",
             "connection.status",
             "directory.changed",
+            "message.created",
           ].includes(message.event)
-        )
-          this.invalidateConversations(service);
+        ) {
+          let evtAccountId = "";
+          try {
+            const rawAcct =
+              typeof message.accountId === "string"
+                ? message.accountId
+                : typeof message.data?.accountId === "string"
+                  ? message.data.accountId
+                  : "";
+            evtAccountId = validateAccountId(rawAcct);
+          } catch {
+            evtAccountId = "";
+          }
+          // Auth transition events invalidate in-flight conversation lists for
+          // the affected account (or service if unscoped) so a prior account's
+          // response cannot leak. Directory/ready/message events only clear the
+          // short-lived cache so active accounts never abort mid-load and new
+          // DMs/guilds are never hidden behind a 15-second stale cache.
+          if (
+            message.event === "login.completed" ||
+            message.event === "connection.status"
+          ) {
+            this.invalidateConversations(service, evtAccountId);
+          } else {
+            this.clearConversationCache(service, evtAccountId);
+          }
+        }
         // Message contents only travel to the inbox; diagnostics contain no content or credentials.
         if (
           /^(connection\.|login\.|message\.|typing\.|channel\.|pins\.|directory\.)/.test(
@@ -180,9 +215,24 @@ class LocalChannels {
         hooks("telegram"),
       ),
     };
+    const gmHooks = hooks("googlemessages");
+    this.googleMessages =
+      options?.googleMessages ||
+      (options?.googleMessagesDeps
+        ? new GoogleMessagesChannel({
+            stateDir,
+            ...options.googleMessagesDeps,
+            onEvent: gmHooks.onEvent,
+          })
+        : null);
     this.imessageDatabase = path.join(os.homedir(), "Library", "Messages", "chat.db");
     this.cache = new Map();
+    this.cacheVersions = new Map();
+    this.serviceCacheVersions = new Map();
     this.conversationVersions = new Map();
+    this.serviceAuthVersions = new Map();
+    this.discordRestoreSettled = false;
+    this.discordRestoreChild = null;
     this.telegramRestore = null;
     this.telegramRestoreSettled = false;
     this.telegramRestoreChild = null;
@@ -196,6 +246,11 @@ class LocalChannels {
     return this.clients[service];
   }
 
+  async accounts(service) {
+    const status = await this.status(service);
+    return this.mux.listConnected(service, status);
+  }
+
   async status(service) {
     if (this.statusRequests.has(service)) return this.statusRequests.get(service);
     const request = this.readStatus(service).then(async (result) => {
@@ -206,6 +261,7 @@ class LocalChannels {
             ...result,
             qrUrl: code.qrUrl,
             qrExpiresAt: new Date(code.expiresAt).toISOString(),
+            ...(code.addAccount ? { addAccountPending: true } : {}),
           };
         }
       } else this.loginCodes.delete(service);
@@ -222,6 +278,16 @@ class LocalChannels {
   }
 
   async readStatus(service) {
+    if (service === "googlemessages") {
+      if (!this.googleMessages) {
+        return {
+          connected: false,
+          configured: false,
+          detail: "Local Google Messages bridge is not configured in this build.",
+        };
+      }
+      return this.googleMessages.status();
+    }
     if (service === "imessage") {
       try {
         await sqliteRows(this.imessageDatabase, "SELECT COUNT(*) AS count FROM chat LIMIT 1");
@@ -236,9 +302,23 @@ class LocalChannels {
     const client = this.sidecar(service);
     if (service === "discord") {
       const current = await client.request("status");
-      return current.connected || current.loginPending
-        ? current
-        : client.request("connection.restore", undefined, 30000).catch(() => current);
+      if (this.discordRestoreChild !== client.child) {
+        this.discordRestoreChild = client.child;
+        this.discordRestoreSettled = false;
+      }
+      if (current.connected || current.loginPending || this.discordRestoreSettled) {
+        return current;
+      }
+      const child = client.child;
+      try {
+        return await client.request("connection.restore", undefined, 30000);
+      } catch {
+        return current;
+      } finally {
+        if (this.discordRestoreChild === child) {
+          this.discordRestoreSettled = true;
+        }
+      }
     }
     const current = await client.request("status");
     // A replacement component starts disconnected even when its saved session remains valid.
@@ -266,9 +346,28 @@ class LocalChannels {
     return { ...current, restoring: true, detail: "Checking saved Telegram sign-in…" };
   }
 
-  async startLogin(service) {
+  async startLogin(service, options = {}) {
+    if (service === "googlemessages") {
+      if (!this.googleMessages) {
+        throw new Error("Local Google Messages bridge is not configured in this build.");
+      }
+      const addAccount = Boolean(options && typeof options === "object" && options.addAccount);
+      if (addAccount) {
+        throw new Error("Multi-account login is not yet available for googlemessages.");
+      }
+      this.invalidateConversations(service);
+      const method =
+        options && typeof options === "object" && options.method === "qr" ? "qr" : "google";
+      return this.googleMessages.startLogin({ method });
+    }
     const client = this.sidecar(service);
-    this.invalidateConversations(service);
+    const addAccount = Boolean(options && typeof options === "object" && options.addAccount);
+    if (addAccount && !this.mux.supportsMultiAccount(service)) {
+      throw new Error(`Multi-account login is not yet available for ${service}.`);
+    }
+    if (!addAccount) {
+      this.invalidateConversations(service);
+    }
     const current = await client.request("status");
     if (current.configured === false)
       throw new Error(
@@ -278,11 +377,13 @@ class LocalChannels {
       const status = await client.request("status");
       if (status.loginPending) await client.request("login.cancel");
     }
-    const result = await client.request("login.start", undefined, 30000);
-    if (!result.connected && result.qrUrl) {
+    const params = service === "discord" && addAccount ? { addAccount: true } : undefined;
+    const result = await client.request("login.start", params, 30000);
+    if (result.qrUrl && (addAccount || !result.connected)) {
       this.loginCodes.set(service, {
         qrUrl: result.qrUrl,
         expiresAt: Date.now() + (result.expiresInSeconds || 180) * 1000,
+        addAccount,
       });
       result.qrDataUrl = await QRCode.toDataURL(result.qrUrl, { width: 220, margin: 1 });
     }
@@ -290,6 +391,11 @@ class LocalChannels {
   }
 
   async cancelLogin(service) {
+    if (service === "googlemessages") {
+      if (!this.googleMessages) return { connected: false, loginPending: false };
+      this.loginCodes.delete(service);
+      return this.googleMessages.cancelLogin();
+    }
     if (service === "discord") {
       this.loginCodes.delete(service);
       return this.sidecar(service).request("login.cancel");
@@ -297,23 +403,78 @@ class LocalChannels {
     throw new Error("Use Disconnect to end this sign-in attempt.");
   }
 
-  async logout(service) {
-    this.invalidateConversations(service);
-    this.loginCodes.delete(service);
-    return this.sidecar(service).request("logout");
+  async logout(service, accountId = "") {
+    if (service === "googlemessages") {
+      this.invalidateConversations(service);
+      this.loginCodes.delete(service);
+      return this.googleMessages ? this.googleMessages.logout() : { connected: false };
+    }
+    const safeAccountId = validateAccountId(accountId);
+    this.invalidateConversations(service, safeAccountId);
+    if (!safeAccountId) this.loginCodes.delete(service);
+    const params = safeAccountId ? { accountId: safeAccountId } : undefined;
+    return this.sidecar(service).request("logout", params);
   }
 
-  invalidateConversations(service) {
-    this.cache.delete(service);
+  clearConversationCache(service, accountId = "") {
+    const safeAccountId = validateAccountId(accountId);
+    if (safeAccountId) {
+      const scoped = this.mux.cacheKey(service, safeAccountId);
+      this.cache.delete(scoped);
+      this.cache.delete(service);
+      this.cacheVersions.set(scoped, (this.cacheVersions.get(scoped) || 0) + 1);
+      this.cacheVersions.set(service, (this.cacheVersions.get(service) || 0) + 1);
+      return;
+    }
+    const prefix = `${service}:`;
+    for (const key of [...this.cache.keys()]) {
+      if (key === service || key.startsWith(prefix)) this.cache.delete(key);
+    }
+    for (const key of [...this.cacheVersions.keys()]) {
+      if (key.startsWith(prefix)) {
+        this.cacheVersions.set(key, (this.cacheVersions.get(key) || 0) + 1);
+      }
+    }
+    this.cacheVersions.set(service, (this.cacheVersions.get(service) || 0) + 1);
+    this.serviceCacheVersions.set(service, (this.serviceCacheVersions.get(service) || 0) + 1);
+  }
+
+  invalidateConversations(service, accountId = "") {
+    const safeAccountId = validateAccountId(accountId);
+    this.clearConversationCache(service, safeAccountId);
+    if (safeAccountId) {
+      const scoped = this.mux.cacheKey(service, safeAccountId);
+      // Invalidate the disconnected account and any unscoped service flight,
+      // without aborting sibling connected accounts' scoped flights.
+      this.conversationVersions.set(scoped, (this.conversationVersions.get(scoped) || 0) + 1);
+      this.conversationVersions.set(service, (this.conversationVersions.get(service) || 0) + 1);
+      return;
+    }
+    // Service-wide disconnect/replacement invalidates every per-account flight.
+    const prefix = `${service}:`;
+    for (const key of [...this.conversationVersions.keys()]) {
+      if (key.startsWith(prefix)) {
+        this.conversationVersions.set(key, (this.conversationVersions.get(key) || 0) + 1);
+      }
+    }
     this.conversationVersions.set(service, (this.conversationVersions.get(service) || 0) + 1);
+    this.serviceAuthVersions.set(service, (this.serviceAuthVersions.get(service) || 0) + 1);
   }
 
-  async conversations(service) {
-    const cached = this.cache.get(service);
+  async conversations(service, accountId = "") {
+    const safeAccountId = validateAccountId(accountId);
+    const key = safeAccountId ? this.mux.cacheKey(service, safeAccountId) : service;
+    const cached = this.cache.get(key);
     if (cached && Date.now() - cached.at < 15000) return cached.value;
-    const version = this.conversationVersions.get(service);
+    const serviceAuthVersion = this.serviceAuthVersions.get(service) || 0;
+    const scopedVersion = this.conversationVersions.get(key) || 0;
+    const scopedCacheVersion = this.cacheVersions.get(key) || 0;
+    const serviceCacheVersion = this.serviceCacheVersions.get(service) || 0;
     let value;
-    if (service === "imessage") {
+    if (service === "googlemessages") {
+      if (!this.googleMessages) value = [];
+      else value = await this.googleMessages.conversations(safeAccountId);
+    } else if (service === "imessage") {
       const rows = await sqliteRows(
         this.imessageDatabase,
         `SELECT c.ROWID AS id, c.display_name, c.chat_identifier, c.style, h.id AS handle,
@@ -331,16 +492,36 @@ class LocalChannels {
         latestMessageAt: row.latest_message_at,
         handle: row.handle || row.chat_identifier || null,
       }));
-    } else value = await this.sidecar(service).request("conversations.list", undefined, 60000);
-    // A response from before Disconnect/sign-in must not refill the next account's cache.
-    if (version !== this.conversationVersions.get(service))
+    } else {
+      const params = safeAccountId ? { accountId: safeAccountId } : undefined;
+      value = await this.sidecar(service).request("conversations.list", params, 60000);
+    }
+    // A response from before Disconnect/replacement must not leak into the next account.
+    if (
+      serviceAuthVersion !== (this.serviceAuthVersions.get(service) || 0) ||
+      scopedVersion !== (this.conversationVersions.get(key) || 0)
+    )
       throw new Error("Chat connection changed. Refresh the conversation list.");
-    this.cache.set(service, { at: Date.now(), value });
+    // Only populate the short-lived cache if no directory/message event invalidated
+    // this key while the request was in flight; still return the fetched rows.
+    if (
+      scopedCacheVersion === (this.cacheVersions.get(key) || 0) &&
+      serviceCacheVersion === (this.serviceCacheVersions.get(service) || 0)
+    ) {
+      this.cache.set(key, { at: Date.now(), value });
+    }
     return value;
   }
 
-  async messages(service, conversationId, limit = 80, beforeId = "") {
+  async messages(service, conversationId, limit = 80, beforeId = "", accountId = "") {
     const safeLimit = Math.max(1, Math.min(200, Math.trunc(limit)));
+    const safeAccountId = validateAccountId(accountId);
+    if (service === "googlemessages") {
+      if (!this.googleMessages) {
+        throw new Error("Local Google Messages bridge is not configured in this build.");
+      }
+      return this.googleMessages.messages(conversationId, safeLimit, beforeId, safeAccountId);
+    }
     if (service === "imessage") {
       if (!/^\d+$/.test(conversationId)) throw new Error("Invalid iMessage conversation.");
       const rows = await sqliteRows(
@@ -366,7 +547,12 @@ class LocalChannels {
     }
     return this.sidecar(service).request(
       "messages.list",
-      { channelId: conversationId, limit: safeLimit, ...(beforeId ? { beforeId } : {}) },
+      {
+        channelId: conversationId,
+        limit: safeLimit,
+        ...(beforeId ? { beforeId } : {}),
+        ...(safeAccountId ? { accountId: safeAccountId } : {}),
+      },
       90000,
     );
   }
@@ -383,10 +569,23 @@ class LocalChannels {
       service === "discord" && Array.isArray(options?.attachmentPaths)
         ? options.attachmentPaths
         : [];
-    const hasAttachments = attachmentPaths.length > 0;
+    const attachments =
+      service === "discord" && Array.isArray(options?.attachments)
+        ? options.attachments
+        : [];
+    const safeAccountId = validateAccountId(options?.accountId);
+    const hasAttachments = attachmentPaths.length > 0 || attachments.length > 0;
     const text = typeof content === "string" ? content : "";
     if ((!text.trim() && !hasAttachments) || text.length > 8000)
       throw new Error("Enter a message under 8,000 characters.");
+    if (service === "googlemessages") {
+      if (!this.googleMessages) {
+        throw new Error("Local Google Messages bridge is not configured in this build.");
+      }
+      if (typeof actionId !== "string" || !/^[a-f0-9-]{36}$/i.test(actionId))
+        throw new Error("A local send needs a stable intent identity.");
+      return this.googleMessages.send(conversationId, text, actionId);
+    }
     if (service === "imessage") {
       if (!/^\d+$/.test(conversationId)) throw new Error("Invalid iMessage conversation.");
       // Recheck the database rather than trusting a renderer's cached recipient.
@@ -424,11 +623,17 @@ class LocalChannels {
       channelId: conversationId,
       content: text,
       idempotencyKey: actionId,
+      ...(safeAccountId ? { accountId: safeAccountId } : {}),
       ...(service === "discord" && options?.guildId ? { guildId: options.guildId } : {}),
       ...(service === "discord" && options?.replyToId ? { replyToId: options.replyToId } : {}),
-      ...(hasAttachments ? { attachmentPaths } : {}),
+      ...(attachmentPaths.length > 0 ? { attachmentPaths } : {}),
+      ...(attachments.length > 0 ? { attachments } : {}),
     };
-    return this.sidecar(service).request("message.send", params, 90000);
+    return this.sidecar(service).request(
+      "message.send",
+      params,
+      hasAttachments ? 180000 : 90000,
+    );
   }
 
   discordSidecar(service) {
@@ -436,9 +641,10 @@ class LocalChannels {
     return this.sidecar(service);
   }
 
-  async editMessage(service, conversationId, messageId, content, guildId = "") {
+  async editMessage(service, conversationId, messageId, content, guildId = "", accountId = "") {
     if (typeof content !== "string" || !content.trim() || content.length > 4000)
       throw new Error("Enter a message under 4,000 characters.");
+    const safeAccountId = validateAccountId(accountId);
     return this.discordSidecar(service).request(
       "message.edit",
       {
@@ -446,24 +652,36 @@ class LocalChannels {
         messageId,
         content,
         ...(guildId ? { guildId } : {}),
+        ...(safeAccountId ? { accountId: safeAccountId } : {}),
       },
       30000,
     );
   }
 
-  async deleteMessage(service, conversationId, messageId, guildId = "") {
+  async deleteMessage(service, conversationId, messageId, guildId = "", accountId = "") {
+    const safeAccountId = validateAccountId(accountId);
     return this.discordSidecar(service).request(
       "message.delete",
       {
         channelId: conversationId,
         messageId,
         ...(guildId ? { guildId } : {}),
+        ...(safeAccountId ? { accountId: safeAccountId } : {}),
       },
       30000,
     );
   }
 
-  async reactMessage(service, conversationId, messageId, emoji, remove = false, guildId = "") {
+  async reactMessage(
+    service,
+    conversationId,
+    messageId,
+    emoji,
+    remove = false,
+    guildId = "",
+    accountId = "",
+  ) {
+    const safeAccountId = validateAccountId(accountId);
     return this.discordSidecar(service).request(
       remove ? "message.unreact" : "message.react",
       {
@@ -471,70 +689,122 @@ class LocalChannels {
         messageId,
         emoji,
         ...(guildId ? { guildId } : {}),
+        ...(safeAccountId ? { accountId: safeAccountId } : {}),
       },
       30000,
     );
   }
 
-  async listPins(service, conversationId) {
-    return this.discordSidecar(service).request("pins.list", { channelId: conversationId }, 30000);
+  async listPins(service, conversationId, accountId = "") {
+    const safeAccountId = validateAccountId(accountId);
+    return this.discordSidecar(service).request(
+      "pins.list",
+      {
+        channelId: conversationId,
+        ...(safeAccountId ? { accountId: safeAccountId } : {}),
+      },
+      30000,
+    );
   }
 
-  async pinMessage(service, conversationId, messageId, pinned = true, guildId = "") {
+  async pinMessage(
+    service,
+    conversationId,
+    messageId,
+    pinned = true,
+    guildId = "",
+    accountId = "",
+  ) {
+    const safeAccountId = validateAccountId(accountId);
     return this.discordSidecar(service).request(
       pinned ? "message.pin" : "message.unpin",
       {
         channelId: conversationId,
         messageId,
         ...(guildId ? { guildId } : {}),
+        ...(safeAccountId ? { accountId: safeAccountId } : {}),
       },
       30000,
     );
   }
 
-  async sendTyping(service, conversationId, guildId = "") {
+  async sendTyping(service, conversationId, guildId = "", accountId = "") {
+    const safeAccountId = validateAccountId(accountId);
     return this.discordSidecar(service).request(
       "typing.start",
       {
         channelId: conversationId,
         ...(guildId ? { guildId } : {}),
+        ...(safeAccountId ? { accountId: safeAccountId } : {}),
       },
       15000,
     );
   }
 
-  async ackChannel(service, conversationId, messageId) {
+  async ackChannel(service, conversationId, messageId, accountId = "") {
+    const safeAccountId = validateAccountId(accountId);
     return this.discordSidecar(service).request(
       "channel.ack",
-      { channelId: conversationId, messageId },
+      {
+        channelId: conversationId,
+        messageId,
+        ...(safeAccountId ? { accountId: safeAccountId } : {}),
+      },
       15000,
     );
   }
 
-  async listMembers(service, conversationId, guildId = "", query = "", limit = 50) {
+  async listMembers(
+    service,
+    conversationId,
+    guildId = "",
+    query = "",
+    limit = 50,
+    accountId = "",
+  ) {
+    const safeAccountId = validateAccountId(accountId);
     return this.discordSidecar(service).request(
       "members.list",
       {
         ...(conversationId ? { channelId: conversationId } : {}),
         ...(guildId ? { guildId } : {}),
         ...(query ? { query } : {}),
+        ...(safeAccountId ? { accountId: safeAccountId } : {}),
         limit,
       },
       30000,
     );
   }
 
-  async listFriends(service) {
-    return this.discordSidecar(service).request("friends.list", undefined, 30000);
+  async listFriends(service, accountId = "") {
+    const safeAccountId = validateAccountId(accountId);
+    return this.discordSidecar(service).request(
+      "friends.list",
+      safeAccountId ? { accountId: safeAccountId } : undefined,
+      30000,
+    );
   }
 
-  async openDm(service, userId) {
-    const conv = await this.discordSidecar(service).request("dm.open", { userId }, 30000);
-    this.invalidateConversations(service);
+  async openDm(service, userId, accountId = "") {
+    const safeAccountId = validateAccountId(accountId);
+    const conv = await this.discordSidecar(service).request(
+      "dm.open",
+      { userId, ...(safeAccountId ? { accountId: safeAccountId } : {}) },
+      30000,
+    );
+    this.invalidateConversations(service, safeAccountId);
     return conv;
   }
 
-  async createThread(service, conversationId, name, messageId = "", guildId = "") {
+  async createThread(
+    service,
+    conversationId,
+    name,
+    messageId = "",
+    guildId = "",
+    accountId = "",
+  ) {
+    const safeAccountId = validateAccountId(accountId);
     const conv = await this.discordSidecar(service).request(
       "thread.create",
       {
@@ -542,23 +812,59 @@ class LocalChannels {
         name,
         ...(messageId ? { messageId } : {}),
         ...(guildId ? { guildId } : {}),
+        ...(safeAccountId ? { accountId: safeAccountId } : {}),
       },
       30000,
     );
-    this.invalidateConversations(service);
+    this.invalidateConversations(service, safeAccountId);
     return conv;
   }
 
-  async listEmojis(service, guildId = "") {
+  async listEmojis(service, guildId = "", accountId = "") {
+    const safeAccountId = validateAccountId(accountId);
+    const params = {};
+    if (guildId) params.guildId = guildId;
+    if (safeAccountId) params.accountId = safeAccountId;
     return this.discordSidecar(service).request(
       "emojis.list",
-      guildId ? { guildId } : undefined,
+      Object.keys(params).length > 0 ? params : undefined,
       15000,
     );
   }
 
+  async refreshAttachments(service, urls, accountId = "", channelId = "", messageId = "") {
+    const safeAccountId = validateAccountId(accountId);
+    return this.discordSidecar(service).request(
+      "attachments.refresh",
+      {
+        urls,
+        ...(safeAccountId ? { accountId: safeAccountId } : {}),
+        ...(channelId ? { channelId } : {}),
+        ...(messageId ? { messageId } : {}),
+      },
+      30000,
+    );
+  }
+
+  async receiptLookup(service, conversationId, actionId, accountId = "") {
+    return (
+      await this.sidecar(service).request("message.receipt", {
+        channelId: conversationId,
+        idempotencyKey: actionId,
+        ...(service === "discord" && accountId ? { accountId } : {}),
+      })
+    )?.receipt;
+  }
+
+  async stopGoogleMessagesSidecar() {
+    if (this.googleMessages) {
+      await this.googleMessages.stopSidecar();
+    }
+  }
+
   close() {
     for (const client of Object.values(this.clients)) client.close();
+    return this.googleMessages ? this.googleMessages.close() : Promise.resolve();
   }
 }
 

@@ -1,11 +1,13 @@
-import { For, Show } from "solid-js"
-import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import { For, onCleanup, Show } from "solid-js"
 import { msg, T, useT } from "@/i18n"
+import { createMobileLongPress } from "@/lib/mobileLongPress"
 import {
   APP_LABELS,
   setSidebarDrill,
+  useActiveAppProvider,
   type useAgentPaneDirectory,
 } from "./agentPane"
+import AppAvatar from "./AppAvatar"
 import { useSidebarContextMenus } from "./contextMenus/useSidebarContextMenus"
 
 /**
@@ -19,10 +21,18 @@ import { useSidebarContextMenus } from "./contextMenus/useSidebarContextMenus"
  */
 export default function ChatAppsSection(props: {
   apps: ReturnType<typeof useAgentPaneDirectory>["apps"]
+  mobile?: boolean
   onNavigate?: () => void
 }) {
   const t = useT()
   const contextMenus = useSidebarContextMenus()
+  const longPress = createMobileLongPress({ enabled: () => !!props.mobile })
+  onCleanup(longPress.dispose)
+  const activeProvider = useActiveAppProvider()
+  // The agent rows' rule: phone home is a full-screen inbox, not a pane
+  // beside an open chat, so nothing is marked selected there.
+  const isActive = (provider: string): boolean =>
+    !props.mobile && activeProvider() === provider
 
   const openApp = (provider: string, anchor: HTMLElement | null) => {
     // Open the app's chats at their header, not at the offset the pane was scrolled to.
@@ -41,49 +51,73 @@ export default function ChatAppsSection(props: {
         </h3>
         <ul class="bot-list" aria-label={t(msg("Chat apps"))}>
           <For each={props.apps()} keyed={(app) => app.provider}>
-            {(app) => (
-              <li class="bot-row">
-                <button
-                  type="button"
-                  class="bot-row__open"
-                  data-unread={(app().unread ?? 0) > 0 ? "" : undefined}
-                  onClick={(event) =>
-                    openApp(app().provider, event.currentTarget)
-                  }
-                  onContextMenu={(event) => {
-                    const anchor = event.currentTarget
-                    contextMenus.openAppContextMenu(event, app(), {
-                      onOpen: () => openApp(app().provider, anchor),
-                      onNavigate: props.onNavigate,
-                    })
-                  }}
-                >
-                  <span class="bot-row__logo" aria-hidden="true">
-                    <ConnectorLogo provider={app().provider} size={20} />
-                  </span>
-                  <span class="bot-row__copy">
-                    <span class="bot-row__name">
-                      {APP_LABELS[app().provider] ?? app().provider}
-                    </span>
-                  </span>
-                  <Show when={(app().unread ?? 0) > 0}>
-                    <span
-                      class="bot-row__count"
-                      role="img"
-                      aria-label={
-                        app().unread === 1
-                          ? t(msg("1 unread message"))
-                          : t(msg("{{count}} unread messages"), {
-                              count: app().unread ?? 0,
-                            })
+            {(app) => {
+              const press = longPress.rowHandlers((trigger) => {
+                const anchor =
+                  "preventDefault" in trigger
+                    ? trigger.currentTarget instanceof HTMLElement
+                      ? trigger.currentTarget
+                      : null
+                    : trigger.returnFocusTo
+                contextMenus.openAppContextMenu(trigger, app(), {
+                  onOpen: () => openApp(app().provider, anchor),
+                  onNavigate: props.onNavigate,
+                })
+              })
+              return (
+                <li class="bot-row">
+                  {/* The agent rows' line, so an app row takes the same
+                      hover, focus and selected treatment (BotSidebar.css). */}
+                  <div class="bot-row__line">
+                    <button
+                      type="button"
+                      class="bot-row__open"
+                      aria-current={
+                        isActive(app().provider) ? "page" : undefined
                       }
+                      data-unread={(app().unread ?? 0) > 0 ? "" : undefined}
+                      aria-keyshortcuts={props.mobile ? "Shift+F10" : undefined}
+                      onPointerDown={press.onPointerDown}
+                      onPointerMove={press.onPointerMove}
+                      onPointerUp={press.onPointerUp}
+                      onPointerCancel={press.onPointerCancel}
+                      onContextMenu={press.onContextMenu}
+                      onKeyDown={press.onKeyDown}
+                      onClick={(event) => {
+                        if (longPress.consumeSuppressedClick(event)) return
+                        openApp(app().provider, event.currentTarget)
+                      }}
                     >
-                      {app().unread! > 99 ? "99+" : app().unread}
-                    </span>
-                  </Show>
-                </button>
-              </li>
-            )}
+                      <AppAvatar
+                        provider={app().provider}
+                        size={36}
+                        active={isActive(app().provider)}
+                      />
+                      <span class="bot-row__copy">
+                        <span class="bot-row__name">
+                          {APP_LABELS[app().provider] ?? app().provider}
+                        </span>
+                      </span>
+                      <Show when={(app().unread ?? 0) > 0}>
+                        <span
+                          class="bot-row__count"
+                          role="img"
+                          aria-label={
+                            app().unread === 1
+                              ? t(msg("1 unread message"))
+                              : t(msg("{{count}} unread messages"), {
+                                  count: app().unread ?? 0,
+                                })
+                          }
+                        >
+                          {app().unread! > 99 ? "99+" : app().unread}
+                        </span>
+                      </Show>
+                    </button>
+                  </div>
+                </li>
+              )
+            }}
           </For>
         </ul>
       </section>

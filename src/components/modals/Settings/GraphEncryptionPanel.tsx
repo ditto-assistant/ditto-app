@@ -1,4 +1,4 @@
-import { ChevronDown, Loader2, Lock, ShieldCheck } from "lucide-solid"
+import { ChevronDown, Loader2, Lock, ShieldCheck, Wallet } from "lucide-solid"
 import {
   type Accessor,
   createEffect,
@@ -10,10 +10,20 @@ import {
   Show,
 } from "solid-js"
 import type { GraphEncryption } from "@/api/memoryEncryption"
-import { enrolBlockedMessage } from "@/api/memoryEncryptionErrors"
+import {
+  enrolBlockedMessage,
+  memoryEncryptionErrorMessage,
+} from "@/api/memoryEncryptionErrors"
+import type { WalletUnlockProof } from "@/api/secrets"
 import VaultSetupCard from "@/components/modals/Settings/secrets/VaultSetupCard"
+import WalletUnlockPrompt from "@/components/modals/Settings/secrets/WalletUnlockPrompt"
+import WalletVaultSetupCard, {
+  type WalletVaultCreatedInfo,
+} from "@/components/modals/Settings/secrets/WalletVaultSetupCard"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { useBittensorSignInIdentities } from "@/hooks/useBittensorSignIn"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
   useEnableGraphEncryption,
@@ -21,7 +31,12 @@ import {
   useInvalidateGraphEncryption,
   useUnsealGraph,
 } from "@/hooks/useMemoryEncryption"
+import {
+  useVerifyWalletVaultUnlock,
+  WalletUnlockIncompleteError,
+} from "@/hooks/useSecrets"
 import { msg, T, useAppLocale, useT } from "@/i18n"
+import { shortAddress } from "@/lib/bittensorWallet"
 
 /** One storage policy. Never call a partial or unfinished conversion encrypted. */
 export function memoryEncryptionStatus(
@@ -43,14 +58,25 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
   const t = useT()
   const { locale } = useAppLocale()
   const query = useGraphEncryption(props.kg)
+  const walletIdentities = useBittensorSignInIdentities()
   const enable = useEnableGraphEncryption()
   const invalidate = useInvalidateGraphEncryption()
   const unseal = useUnsealGraph()
+  const verifyWallet = useVerifyWalletVaultUnlock()
   const { showConfirmationDialog } = useConfirmationDialog()
   const headingID = createUniqueId()
   const passphraseID = createUniqueId()
   const consentID = createUniqueId()
   const [passphrase, setPassphrase] = createSignal("")
+  const [preferPassphrase, setPreferPassphrase] = createSignal(false)
+  const [lockedSetupMode, setLockedSetupMode] = createSignal<
+    "wallet" | "passphrase" | null
+  >(null)
+  const [walletCreated, setWalletCreated] =
+    createSignal<WalletVaultCreatedInfo | null>(null)
+  const [verifyOpen, setVerifyOpen] = createSignal(false)
+  const [verifySuccess, setVerifySuccess] = createSignal(false)
+  const [verifyError, setVerifyError] = createSignal<string | null>(null)
   const [draft, setDraft] = createSignal<{
     kgID: string
     needsVault: boolean
@@ -61,18 +87,38 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
     disposed = true
     setPassphrase("")
     setDraft(null)
+    setLockedSetupMode(null)
   })
   createEffect(
     props.kg,
     () => {
       setPassphrase("")
+      setVerifyOpen(false)
+      setVerifySuccess(false)
+      setVerifyError(null)
+      setPreferPassphrase(false)
       // Keep the one-time recovery kit visible even if the graph changes.
       // Its acknowledgement must NEVER authorize the newly selected graph.
-      if (!holdRecovery()) setDraft(null)
+      if (!holdRecovery()) {
+        setDraft(null)
+        setLockedSetupMode(null)
+      }
     },
     { defer: true }
   )
   const state = createMemo(() => (query.isSuccess ? query.data : undefined))
+  const boundWallet = createMemo<WalletVaultCreatedInfo | null>(() => {
+    const s = state()
+    if (s?.walletUnlockMode && s.walletAddress && s.walletCryptoType) {
+      return {
+        address: s.walletAddress,
+        cryptoType: s.walletCryptoType,
+        mode: s.walletUnlockMode,
+      }
+    }
+    return walletCreated()
+  })
+  const hasWalletIdentity = () => walletIdentities.identities().length > 0
   const status = () => {
     const s = state()
     return s ? memoryEncryptionStatus(s) : "off"
@@ -109,6 +155,43 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
       .finally(() => {
         if (!disposed) setPassphrase("")
       })
+  }
+  const submitWallet = async (walletProof: WalletUnlockProof, kgID: string) => {
+    if (disposed || kgID !== props.kg() || enable.isPending) return
+    const s = state()
+    if (!s || s.kgId !== kgID || !canStart(s)) return
+    try {
+      await enable.mutate({ kgID, walletProof })
+      if (!disposed) {
+        setDraft(null)
+        setHoldRecovery(false)
+      }
+    } catch {
+      // useEnableGraphEncryption already reports the refusal toast; do not
+      // propagate backend enable failures back into WalletUnlockPrompt as
+      // wallet-signing errors, and keep the draft open for retry.
+    }
+  }
+  const verifyWalletUnlock = async (walletProof: WalletUnlockProof) => {
+    if (disposed || verifyWallet.isPending) return
+    const targetKg = props.kg()
+    setVerifyError(null)
+    try {
+      await verifyWallet.mutate(walletProof)
+      if (!disposed && props.kg() === targetKg) {
+        setVerifySuccess(true)
+        setVerifyOpen(false)
+      }
+    } catch (caught) {
+      if (!disposed && props.kg() === targetKg) {
+        setVerifySuccess(false)
+        setVerifyError(
+          caught instanceof WalletUnlockIncompleteError
+            ? caught.message
+            : memoryEncryptionErrorMessage(caught, t)
+        )
+      }
+    }
   }
   const begin = () => {
     const s = state()
@@ -152,8 +235,91 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
         </Show>
       </div>
       <p class="text-sm text-muted-foreground">
-        <T>Keep your saved memories protected with a passphrase.</T>
+        <Show
+          when={boundWallet() || hasWalletIdentity()}
+          fallback={
+            <T>Keep your saved memories protected with a passphrase.</T>
+          }
+        >
+          <T>
+            Keep your saved memories protected with your TAO wallet or a
+            passphrase.
+          </T>
+        </Show>
       </p>
+      <Show when={status() === "done" ? boundWallet() : null}>
+        {(wallet) => (
+          <div
+            class="space-y-2 rounded-lg border border-border bg-muted/30 p-3"
+            data-testid="memory-encryption-wallet-status"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span class="flex items-center gap-1.5 font-medium text-foreground">
+                <Wallet class="size-3.5 text-primary" aria-hidden="true" />
+                <T>Protected by TAO wallet</T>
+                <span class="font-mono text-muted-foreground">
+                  {shortAddress(wallet().address)}
+                </span>
+              </span>
+              <Badge variant="secondary">
+                {wallet().mode === "ed25519_hkdf"
+                  ? t(msg("Ed25519 key derivation"))
+                  : t(msg("SR25519 wallet challenge"))}
+              </Badge>
+            </div>
+            <Show when={verifySuccess()}>
+              <p
+                class="flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-500"
+                data-testid="memory-encryption-wallet-verified"
+              >
+                <ShieldCheck class="size-3.5" aria-hidden="true" />
+                <T>Wallet unlock verified — encrypted memory key opened.</T>
+              </p>
+            </Show>
+            <Show
+              when={verifyOpen()}
+              fallback={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  data-testid="memory-encryption-verify-wallet-open"
+                  onClick={() => {
+                    setVerifySuccess(false)
+                    setVerifyError(null)
+                    setVerifyOpen(true)
+                  }}
+                >
+                  <T>Verify wallet unlock</T>
+                </Button>
+              }
+            >
+              <div class="space-y-2 pt-1">
+                <WalletUnlockPrompt
+                  address={wallet().address}
+                  cryptoType={wallet().cryptoType}
+                  mode={wallet().mode}
+                  actionLabel={t(msg("Sign to verify unlock"))}
+                  pending={verifyWallet.isPending}
+                  error={verifyError()}
+                  onError={setVerifyError}
+                  onProof={verifyWalletUnlock}
+                  testIdPrefix="memory-encryption-verify-wallet"
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={verifyWallet.isPending}
+                  onClick={() => setVerifyOpen(false)}
+                >
+                  <T>Close</T>
+                </Button>
+              </div>
+            </Show>
+          </div>
+        )}
+      </Show>
       <Show when={query.isError}>
         <div role="alert" class="space-y-2">
           <p class="text-sm text-destructive">
@@ -324,60 +490,187 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
             <Show
               when={d().needsVault}
               fallback={
-                <form
-                  class="space-y-3"
-                  onSubmit={(e) => {
-                    e.preventDefault()
-                    submit(passphrase(), d().kgID)
-                  }}
+                <Show
+                  when={
+                    boundWallet() && !preferPassphrase() ? boundWallet() : null
+                  }
+                  fallback={
+                    <form
+                      class="space-y-3"
+                      onSubmit={(e) => {
+                        e.preventDefault()
+                        submit(passphrase(), d().kgID)
+                      }}
+                    >
+                      <label
+                        class="block text-sm font-medium"
+                        for={passphraseID}
+                      >
+                        <T>Your passphrase</T>
+                      </label>
+                      <Input
+                        id={passphraseID}
+                        class="min-h-11 w-full"
+                        type="password"
+                        autocomplete="current-password"
+                        placeholder={t(msg("Enter your passphrase"))}
+                        aria-describedby={consentID}
+                        value={passphrase()}
+                        onInput={(e) => setPassphrase(e.currentTarget.value)}
+                        disabled={enable.isPending}
+                      />
+                      <div class="flex flex-wrap items-center gap-2">
+                        <Button
+                          type="submit"
+                          class="min-h-11 w-full sm:w-auto"
+                          disabled={!passphrase() || enable.isPending}
+                          aria-busy={enable.isPending ? "true" : "false"}
+                        >
+                          <T>Encrypt my memories</T>
+                        </Button>
+                        <Show when={boundWallet()}>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setPreferPassphrase(false)}
+                          >
+                            <T>Sign with TAO wallet instead</T>
+                          </Button>
+                        </Show>
+                      </div>
+                    </form>
+                  }
                 >
-                  <label class="block text-sm font-medium" for={passphraseID}>
-                    <T>Your passphrase</T>
-                  </label>
-                  <Input
-                    id={passphraseID}
-                    class="min-h-11 w-full"
-                    type="password"
-                    autocomplete="current-password"
-                    placeholder={t(msg("Enter your passphrase"))}
-                    aria-describedby={consentID}
-                    value={passphrase()}
-                    onInput={(e) => setPassphrase(e.currentTarget.value)}
-                    disabled={enable.isPending}
-                  />
-                  <Button
-                    type="submit"
-                    class="min-h-11 w-full sm:w-auto"
-                    disabled={!passphrase() || enable.isPending}
-                    aria-busy={enable.isPending ? "true" : "false"}
-                  >
-                    <T>Encrypt my memories</T>
-                  </Button>
-                </form>
+                  {(wallet) => (
+                    <WalletUnlockPrompt
+                      address={wallet().address}
+                      cryptoType={wallet().cryptoType}
+                      mode={wallet().mode}
+                      actionLabel={t(msg("Sign with TAO wallet to encrypt"))}
+                      pending={enable.isPending}
+                      onProof={(proof) => submitWallet(proof, d().kgID)}
+                      onUsePassphrase={() => setPreferPassphrase(true)}
+                      testIdPrefix="memory-encryption-wallet"
+                    />
+                  )}
+                </Show>
               }
             >
-              <VaultSetupCard
-                purpose="memories"
-                onSetupStarted={() => setHoldRecovery(true)}
-                onSetupFailed={() => {
-                  setHoldRecovery(false)
-                  if (props.kg() !== d().kgID) setDraft(null)
-                }}
-                onRecoveryCodeShown={() => setHoldRecovery(true)}
-                onCreated={() => invalidate(props.kg())}
-                onCreatedWithPassphrase={(pass) => {
-                  setHoldRecovery(false)
-                  const kgID = d().kgID
-                  // A graph switch invalidates this consent, not the newly saved vault.
-                  if (props.kg() !== kgID) {
-                    setDraft(null)
-                    return
+              <Show
+                when={
+                  lockedSetupMode() !== null || !walletIdentities.isPending()
+                }
+                fallback={
+                  <div class="h-24 w-full animate-pulse rounded-lg bg-muted/40" />
+                }
+              >
+                <Show
+                  when={
+                    lockedSetupMode() === "wallet" ||
+                    (lockedSetupMode() === null &&
+                      hasWalletIdentity() &&
+                      !preferPassphrase())
                   }
-                  // On failure let the user retry their now-existing vault, without setup.
-                  setDraft({ kgID, needsVault: false })
-                  submit(pass, kgID)
-                }}
-              />
+                  fallback={
+                    <div class="space-y-2">
+                      <Show
+                        when={walletIdentities.isError() && !holdRecovery()}
+                      >
+                        <div
+                          role="alert"
+                          data-testid="memory-encryption-wallet-load-error"
+                          class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground"
+                        >
+                          <span>
+                            <T>Couldn't check your linked TAO wallets.</T>
+                          </span>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => walletIdentities.refetch()}
+                          >
+                            <T>Try again</T>
+                          </Button>
+                        </div>
+                      </Show>
+                      <VaultSetupCard
+                        purpose="memories"
+                        onSetupStarted={() => {
+                          setLockedSetupMode("passphrase")
+                          setHoldRecovery(true)
+                        }}
+                        onSetupFailed={() => {
+                          setLockedSetupMode(null)
+                          setHoldRecovery(false)
+                          if (props.kg() !== d().kgID) setDraft(null)
+                        }}
+                        onRecoveryCodeShown={() => {
+                          setLockedSetupMode("passphrase")
+                          setHoldRecovery(true)
+                        }}
+                        onCreated={() => invalidate(props.kg())}
+                        onCreatedWithPassphrase={(pass) => {
+                          setLockedSetupMode(null)
+                          setHoldRecovery(false)
+                          const kgID = d().kgID
+                          // A graph switch invalidates this consent, not the newly saved vault.
+                          if (props.kg() !== kgID) {
+                            setDraft(null)
+                            return
+                          }
+                          // On failure let the user retry their now-existing vault, without setup.
+                          setDraft({ kgID, needsVault: false })
+                          submit(pass, kgID)
+                        }}
+                      />
+                      <Show when={hasWalletIdentity() && !holdRecovery()}>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          data-testid="memory-encryption-switch-wallet"
+                          onClick={() => setPreferPassphrase(false)}
+                        >
+                          <T>Use your TAO wallet instead</T>
+                        </Button>
+                      </Show>
+                    </div>
+                  }
+                >
+                  <WalletVaultSetupCard
+                    purpose="memories"
+                    identities={walletIdentities.identities()}
+                    onSetupStarted={() => {
+                      setLockedSetupMode("wallet")
+                      setHoldRecovery(true)
+                    }}
+                    onSetupFailed={() => {
+                      setLockedSetupMode(null)
+                      setHoldRecovery(false)
+                      if (props.kg() !== d().kgID) setDraft(null)
+                    }}
+                    onRecoveryCodeShown={() => {
+                      setLockedSetupMode("wallet")
+                      setHoldRecovery(true)
+                    }}
+                    onUsePassphrase={() => setPreferPassphrase(true)}
+                    onCreated={() => invalidate(props.kg())}
+                    onCreatedWithWallet={(info) => {
+                      setLockedSetupMode(null)
+                      setHoldRecovery(false)
+                      setWalletCreated(info)
+                      const kgID = d().kgID
+                      if (props.kg() !== kgID) {
+                        setDraft(null)
+                        return
+                      }
+                      setDraft({ kgID, needsVault: false })
+                    }}
+                  />
+                </Show>
+              </Show>
             </Show>
             <Show when={!holdRecovery()}>
               <Button

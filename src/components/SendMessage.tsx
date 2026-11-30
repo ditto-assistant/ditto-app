@@ -15,10 +15,11 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { App } from "@capacitor/app"
 import {
-  activeGraphTargetMatches,
+  activeGraphCanChat,
+  chatableActiveGraphTarget,
+  chatableActiveGraphTargetMatches,
   useActiveGraphKgID,
   useActiveGraphState,
-  writableActiveGraphTarget,
 } from "@/hooks/useActiveGraph"
 import {
   missingSpaceReason,
@@ -69,7 +70,6 @@ import {
   draftStateFor,
   removeAttachment,
   sendControlFor,
-  turnIsBusy,
   turnStateFor,
 } from "@/lib/chat/composerMachines"
 import { createComposerField } from "@/lib/chat/composerField"
@@ -90,6 +90,7 @@ import {
   FLAG_CHAT_PLACEMENT,
   FLAG_CODE_TASK_FOLLOWUPS,
   FLAG_DOCX_ARTIFACTS,
+  FLAG_FOLD_THREADS,
   FLAG_GEN_UI,
 } from "@/api/features"
 import {
@@ -101,6 +102,7 @@ import {
   CHAT_PROGRESS_CAPABILITY,
   type ChatSocketClient,
   type ChatSocketEvent,
+  CHAT_DRAFT_EMOTE_CAPABILITY,
   chatSocketCapabilities,
   chatSocketRoutesAvailable,
   isCommandInProgress,
@@ -193,9 +195,11 @@ import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { useAuth } from "@/hooks/useAuth"
 import { useAudioInputAvailability } from "@/hooks/useAudioInputAvailability"
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
+import { useDraftEmote } from "@/hooks/useDraftEmote"
 import { useFusionModels } from "@/hooks/useFusionModels"
 import { useFeature } from "@/hooks/useFeatures"
 import { PixelCompanion } from "@/components/chat/PixelCompanion"
+import { PixelLiveControls } from "@/components/chat/PixelLiveControls"
 import { storedPaperLook } from "@/components/shell/PaperAvatar"
 import {
   PIXEL_PALETTES,
@@ -207,6 +211,7 @@ import {
   applyChatProgressEvent,
   beginChatProgressTurn,
   clearChatProgress,
+  pauseChatProgressForContent,
 } from "@/lib/chatProgress"
 import {
   agentHasKnownMessages,
@@ -248,6 +253,7 @@ import {
   type ConversationStart,
 } from "@/lib/conversationStart"
 import { isAutoModel } from "@/lib/autoModel"
+import { openProviderKeys } from "@/lib/providerKeys"
 import { createHomePlacementPrefetch } from "@/lib/homePlacementPrefetch"
 import { mainAgentDisplayName } from "@/lib/mainAgentIdentity"
 import {
@@ -280,12 +286,14 @@ import {
   chatHistoryToQueueState,
   chatQueueKey,
   type ChatQueueState,
+  eventGraphID,
   isTerminalQueueMessage,
   MAIN_SESSION_ID,
   planQueueMessage,
   promptStatusComposerIntent,
   promptStatusThreadWaiting,
   STOPPED_REPLY_MESSAGE,
+  streamSessionIDForEvent,
 } from "@/lib/chatSocketBridge"
 import {
   clearTurnStopRequested,
@@ -340,7 +348,10 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useComposerDraft } from "@/hooks/useComposerDraft"
 import { usePromptAutocomplete } from "@/hooks/usePromptAutocompletePreference"
 import { usePromptSuggestions } from "@/hooks/usePromptSuggestions"
-import { PromptSuggestionGhost } from "@/components/composer/PromptSuggestionGhost"
+import {
+  PROMPT_SUGGESTION_ACTIONS_SELECTOR,
+  PromptSuggestionGhost,
+} from "@/components/composer/PromptSuggestionGhost"
 import {
   CODE_NEW_TASK_DRAFT_AGENT,
   codeTaskDraft,
@@ -385,6 +396,14 @@ import {
 import { summarizeAttachmentUploads } from "@/lib/attachmentUploadSummary"
 import { ComposerAttachMenu } from "@/components/composer/ComposerAttachMenu"
 import {
+  captureComposerMorph,
+  composerAgentActionColors,
+  estimateCompactInlineSlotWidth,
+  measureComposerTextWidth,
+  playComposerMorph,
+  resolveComposerExpanded,
+} from "@/components/composer/composerShape"
+import {
   type AttachmentRouting,
   type AttachmentRoutingCapabilities,
   documentContentTypeFor,
@@ -394,6 +413,10 @@ import {
 } from "@/lib/attachmentRouting"
 import { getModelIcon } from "@/lib/vendor-utils"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
+import {
+  type MentionPrefetchScope,
+  scheduleMentionSourcesPrefetch,
+} from "@/lib/prefetchMentionSources"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import { createQueryProjection } from "@/lib/createQueryProjection"
 import {
@@ -453,6 +476,20 @@ import {
 } from "@/types/errors"
 import type { Model, Vendor } from "@/types/llm"
 import type { ReasoningEffort } from "@/api/userPreferences"
+
+/**
+ * True when a send targets the Main thread: the bare "main" alias or the
+ * Space-scoped `main:<kgID>` id the sidebar's materialized Main row carries.
+ * The chat-only (student) gate must catch both spellings.
+ */
+export function isMainThreadTarget(
+  threadId: string | null | undefined,
+  kgID: string | null | undefined
+): boolean {
+  if (!threadId) return false
+  if (threadId === MAIN_SESSION_ID) return true
+  return !!kgID && threadId === `main:${kgID}`
+}
 
 declare global {
   interface Window {
@@ -698,6 +735,46 @@ function buildUploadFailureToast(failures: UploadFailure[]): string {
 
 /** Max time to wait for the server to ack an enqueue before treating it failed. */
 const ENQUEUE_ACK_TIMEOUT_MS = 10_000
+// Room above the composer card the phone model picker needs for its title
+// and search: about 128px of sheet plus the 72px it keeps clear of the top bar.
+const MIN_MOBILE_PICKER_ROOM_PX = 200
+
+// Drops the click a touch tap sends after its pointerup, when the pointerup
+// already acted and moved something new under the finger. Only a click at
+// that tap's point counts, so a tap that sends no click cannot cost the next,
+// unrelated one.
+function swallowTapClick(
+  tap: { clientX: number; clientY: number },
+  windowMs = 400
+): void {
+  const stop = (event: MouseEvent) => {
+    if (
+      Math.abs(event.clientX - tap.clientX) > 10 ||
+      Math.abs(event.clientY - tap.clientY) > 10
+    )
+      return
+    event.preventDefault()
+    event.stopPropagation()
+    remove()
+  }
+  const remove = () =>
+    document.removeEventListener("click", stop, { capture: true })
+  document.addEventListener("click", stop, { capture: true })
+  setTimeout(remove, windowMs)
+}
+
+// The resolved env(safe-area-inset-top), which CSS custom properties cannot
+// resolve for script.
+function readSafeAreaTopPx(): number {
+  const probe = document.createElement("div")
+  probe.setAttribute("data-safe-area-probe", "")
+  probe.style.cssText =
+    "position:fixed;visibility:hidden;pointer-events:none;padding-top:env(safe-area-inset-top, 0px)"
+  document.body.append(probe)
+  const inset = Number.parseFloat(getComputedStyle(probe).paddingTop) || 0
+  probe.remove()
+  return inset
+}
 
 const MEMORY_RECALL_STORAGE_KEY = "ditto-memory-recall"
 const MEMORY_RECALL_ON_MESSAGE = msg("Automatic memory recall is on")
@@ -831,6 +908,7 @@ export default function SendMessage(props: SendMessageProps) {
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
   const genUIEnabled = useFeature(FLAG_GEN_UI)
   const chatPlacementEnabled = useFeature(FLAG_CHAT_PLACEMENT)
+  const foldThreadsEnabled = useFeature(FLAG_FOLD_THREADS)
   useTaskCards()
   const queryClient = useQueryClient()
   const activeGraph = useActiveGraphState()
@@ -854,7 +932,7 @@ export default function SendMessage(props: SendMessageProps) {
           return t(msg("Workspace is unavailable"))
       }
     }
-    if (!graph.canWrite) return t(msg("Read-only workspace"))
+    if (!activeGraphCanChat(graph)) return t(msg("Read-only workspace"))
     return null
   }
   // images/documents/audios are provided by ComposeContext (not local signals)
@@ -1035,13 +1113,25 @@ export default function SendMessage(props: SendMessageProps) {
     })
   }
   const closeModelSwitch = () => {
-    const target = modelSwitchReturnFocusTo()
+    // The chip that opens the phone picker is disabled once the composer
+    // collapses, so focus would fall to the body. Hand it back to the draft
+    // instead. Any other opener (the switch-model hotkey) keeps its target.
+    const opener = modelSwitchReturnFocusTo()
+    const target =
+      isMobileModelPickerOpen() &&
+      opener === modelContextTriggerRef &&
+      textAreaRef?.isConnected
+        ? textAreaRef
+        : opener
     updateModelDrawerLayout(() => {
-      if (target === modelContextTriggerRef) setIsContextFocused(true)
+      if (target === modelContextTriggerRef || target === textAreaRef)
+        setIsContextFocused(true)
       if (isMobileModelPickerOpen()) target?.focus({ preventScroll: true })
       setIsModelSwitchOpen(false)
     })
     requestAnimationFrame(() => {
+      // Reopened before this frame: the new opener owns focus now.
+      if (isModelSwitchOpen()) return
       if (target?.isConnected) target.focus({ preventScroll: true })
       setModelSwitchReturnFocusTo(null)
     })
@@ -1072,6 +1162,13 @@ export default function SendMessage(props: SendMessageProps) {
   const toggleModelDrawer = (): void => {
     if (isMobileModelPickerOpen()) {
       closeModelSwitch()
+      return
+    }
+    // On a phone or tablet the model is one tap away: the chip opens the
+    // picker itself, which carries Auto and the in-use model's reasoning
+    // effort. The reasoning drawer stays a desktop shortcut.
+    if (!isDesktopViewport()) {
+      openComposerModelSwitch()
       return
     }
     updateModelDrawerLayout(() => {
@@ -1979,7 +2076,7 @@ export default function SendMessage(props: SendMessageProps) {
   const canUseThreadQueue = () => {
     const uid = authUser()?.uid
     const graph = activeGraph()
-    return !!uid && graph.ready && graph.canWrite
+    return !!uid && graph.ready && activeGraphCanChat(graph)
   }
   const user = useUser()
   const [paymentError, setPaymentError] = createSignal(false)
@@ -1994,29 +2091,52 @@ export default function SendMessage(props: SendMessageProps) {
   const isNativeApp = isNativePlatform()
   const isCompactViewport = useMediaQuery("(max-width: 767px)")
   const isDesktopViewport = useMediaQuery(DESKTOP_MEDIA_QUERY)
+  const hasFinePointer = useMediaQuery("(pointer: fine)")
   const isMobileModelPickerOpen = () =>
     isModelSwitchOpen() && !isDesktopViewport()
   const [isMobileModelPickerMounted, setIsMobileModelPickerMounted] =
     createSignal(false)
-  const [composerDrawerViewportHeight, setComposerDrawerViewportHeight] =
-    createSignal<number | undefined>()
+  // Room between the top of the visible viewport and the composer card, read
+  // while the picker is open. The picker grows up from the card, so a
+  // multi-line draft or an attachment row must shorten it, not push it under
+  // the top bar.
+  const [composerPickerSpace, setComposerPickerSpace] = createSignal<
+    number | undefined
+  >()
+  // Too little room for the picker's title and search, after the top
+  // safe-area inset the CSS also keeps clear.
+  const [isComposerPickerCramped, setIsComposerPickerCramped] =
+    createSignal(false)
   let mobileModelPickerRef: HTMLDivElement | undefined
   createEffect(
     () => isMobileModelPickerOpen(),
     () => {
       if (!isMobileModelPickerOpen()) return
-      // Every expanded bottom drawer uses the visible viewport. Read afresh on
-      // open so a keyboard transition or previous picker cannot leave stale room.
-      const updateViewport = () =>
-        updateModelDrawerLayout(() =>
-          setComposerDrawerViewportHeight(
-            window.visualViewport?.height ?? window.innerHeight
-          )
-        )
+      // Measured against the visible viewport, so an open keyboard counts.
+      // Read afresh on open so a keyboard transition or previous picker
+      // cannot leave stale room.
+      const updateViewport = () => {
+        const body = composerBodyRef
+        if (!body) return
+        const space =
+          body.getBoundingClientRect().top -
+          (window.visualViewport?.offsetTop ?? 0)
+        const cramped = space - readSafeAreaTopPx() < MIN_MOBILE_PICKER_ROOM_PX
+        updateModelDrawerLayout(() => {
+          setComposerPickerSpace(Math.max(0, Math.round(space)))
+          setIsComposerPickerCramped(cramped)
+        })
+      }
       updateViewport()
+      const resizeObserver =
+        typeof ResizeObserver === "undefined"
+          ? undefined
+          : new ResizeObserver(updateViewport)
+      if (composerBodyRef) resizeObserver?.observe(composerBodyRef)
       window.visualViewport?.addEventListener("resize", updateViewport)
       window.addEventListener("resize", updateViewport)
       return () => {
+        resizeObserver?.disconnect()
         window.visualViewport?.removeEventListener("resize", updateViewport)
         window.removeEventListener("resize", updateViewport)
       }
@@ -2122,6 +2242,7 @@ export default function SendMessage(props: SendMessageProps) {
       activeKgID(),
       activeThreadId(),
       chatPlacementEnabled(),
+      foldThreadsEnabled(),
       aiDataConsentAccepted(),
       temporaryComposerActive(),
       codeComposerActive(),
@@ -2135,6 +2256,7 @@ export default function SendMessage(props: SendMessageProps) {
         pending.continueMain ||
         activeThreadId() ||
         !chatPlacementEnabled() ||
+        foldThreadsEnabled() ||
         !aiDataConsentAccepted() ||
         temporaryComposerActive() ||
         codeComposerActive()
@@ -2324,7 +2446,7 @@ export default function SendMessage(props: SendMessageProps) {
   const handleAddApiKey = () => {
     setUsageLimitDialogOpen(false)
     track("usage_limit_action", { action: "add_api_key" })
-    openUsageTab()
+    openProviderKeys()
   }
   const handleReconnectProviderKey = () => {
     setProviderKeyRecoveryDialogOpen(false)
@@ -2351,6 +2473,31 @@ export default function SendMessage(props: SendMessageProps) {
   let initialFocusObserver: MutationObserver | null = null
   let pendingMentionFocusFrame: number | null = null
   const [isTextareaFocused, setIsTextareaFocused] = createSignal(false)
+  // Whether focus is in the field or on the suggestion's own Insert/Dismiss
+  // buttons. A screen reader moving to those buttons blurs the field; treating
+  // that as leaving the composer cleared the suggestion under the button.
+  // Read once focus has settled: blur/focusin order and relatedTarget vary.
+  const [promptFocusWithin, setPromptFocusWithin] = createSignal(false)
+  const syncPromptFocus = () =>
+    queueMicrotask(() => {
+      const active = document.activeElement
+      const within =
+        !!active &&
+        (active === textAreaRef ||
+          !!active.closest?.(PROMPT_SUGGESTION_ACTIONS_SELECTOR))
+      if (untrack(promptFocusWithin) !== within) setPromptFocusWithin(within)
+    })
+  // A focused node removed by a surface or account transition may not fire
+  // blur; re-read focus whenever those change.
+  createEffect(
+    () =>
+      [
+        temporaryComposerActive(),
+        codeChromeActive(),
+        accountTransitionMasked(),
+      ] as const,
+    () => syncPromptFocus()
+  )
 
   const scheduleMentionTextareaFocus = (
     options: { force?: boolean; caretPosition?: number } = {}
@@ -2381,9 +2528,10 @@ export default function SendMessage(props: SendMessageProps) {
     })
   }
 
-  // Unified @ mention popover state. Every source query stays lazy until the
-  // user starts a mention, so the always-mounted composer never pays for app,
-  // MCP, or GitHub discovery during ordinary typing.
+  // Unified @ mention popover state. Reactive source observers stay lazy until
+  // the user starts a mention (no Suspense subscriptions or background polling
+  // during ordinary typing), while idle prefetching proactively warms the same
+  // query cache entries in a non-blocking background pass.
   const [mentionActive, setMentionActive] = createSignal(false)
   const [skillPickerActive, setSkillPickerActive] = createSignal(false)
   const contextPickerActive = () => mentionActive() && !skillPickerActive()
@@ -2538,6 +2686,53 @@ export default function SendMessage(props: SendMessageProps) {
       setSkillPickerActive(false)
     }
   )
+  // Proactively warm @ mention tools/sources in browser idle time when the
+  // active account/space/thread settles, so switching threads or spaces primes
+  // connected apps, MCP servers, repos, workflows, files, and the thread's
+  // tool policy without enabling reactive observers or blocking UI rendering.
+  const currentMentionPrefetchScope = (): MentionPrefetchScope | null => {
+    const uid = authUser()?.uid
+    const graph = activeGraph()
+    if (!uid || !graph.ready || accountTransitionMasked()) return null
+    const pendingAgent = pendingAgentThread()
+    return {
+      uid,
+      kgID: graph.kgID,
+      threadId: pendingAgent ? null : activeThreadId(),
+      canWrite: graph.canWrite,
+      includeWorkflows: !codeChromeActive() && !temporaryComposerActive(),
+      includeFiles: !pendingAgent,
+    }
+  }
+  let cancelPendingMentionPrefetch: (() => void) | undefined
+  const cancelMentionPrefetch = () => {
+    cancelPendingMentionPrefetch?.()
+    cancelPendingMentionPrefetch = undefined
+  }
+  const scheduleComposerMentionPrefetch = (scope: MentionPrefetchScope) => {
+    cancelMentionPrefetch()
+    const cancel = scheduleMentionSourcesPrefetch(scope, queryClient)
+    cancelPendingMentionPrefetch = cancel
+    return () => {
+      if (cancelPendingMentionPrefetch === cancel) {
+        cancelPendingMentionPrefetch = undefined
+      }
+      cancel()
+    }
+  }
+  onCleanup(cancelMentionPrefetch)
+  const mentionPrefetchKey = createMemo(() => {
+    const scope = currentMentionPrefetchScope()
+    if (!scope) return null
+    return JSON.stringify([accountScopedStateVersion(), scope])
+  })
+  createEffect(mentionPrefetchKey, (serialized) => {
+    cancelMentionPrefetch()
+    if (!serialized) return
+    const [, scope] = JSON.parse(serialized) as [number, MentionPrefetchScope]
+    return scheduleComposerMentionPrefetch(scope)
+  })
+
   // The mention catalog is ONE narrow request, not the agent's whole corpus
   // paged to exhaustion. Bookmarks/memories are excluded server-side.
   const mentionFiles = useAgentMentionArtifacts(
@@ -2552,7 +2747,9 @@ export default function SendMessage(props: SendMessageProps) {
   )
   // No paging effect: the mention catalog is a single bounded request now,
   // so there is nothing to drain.
-  const savedWorkflows = useRecipesList({ enabled: contextPickerActive })
+  const workflowPickerActive = () =>
+    mentionActive() && !codeChromeActive() && !temporaryComposerActive()
+  const savedWorkflows = useRecipesList({ enabled: workflowPickerActive })
   const githubRepos = useGitHubRepos({ enabled: contextPickerActive })
   const githubStatus = useGitHubStatus({ enabled: contextPickerActive })
   const googleStatus = useGoogleStatus({ enabled: contextPickerActive })
@@ -2612,6 +2809,11 @@ export default function SendMessage(props: SendMessageProps) {
   const agentToolCatalog = useAgentTools(
     () => mentionActive() && (activeAllowedTools()?.length ?? 0) > 0
   )
+  const agentToolCatalogError = () =>
+    !threadPolicyPending() &&
+    (activeAllowedTools()?.length ?? 0) > 0 &&
+    activeGraph().canWrite &&
+    agentToolCatalog.isError
   const mentionPolicy = createMemo(() =>
     threadPolicyPending()
       ? ({ kind: "pending" } as const)
@@ -2827,6 +3029,7 @@ export default function SendMessage(props: SendMessageProps) {
     // sending starts it in this chat. Not in Code mode or a temporary chat:
     // a prompt there goes to a code task, or is sent as plain text with no
     // mentions, and neither runs a workflow.
+    void savedWorkflows.dataUpdatedAt
     const workflows: MentionOption[] =
       savedWorkflows.status !== "success" ||
       codeChromeActive() ||
@@ -2862,46 +3065,53 @@ export default function SendMessage(props: SendMessageProps) {
   })
 
   const mentionFiltered = createMemo(() => {
-    if (skillPickerActive()) {
-      if (
-        skillCatalog.status !== "success" ||
-        threadPolicyPending() ||
-        skillPolicyError()
-      )
-        return []
-      const allowed = activeAllowedTools()
-      if (allowed?.length && !allowed.includes("get_skill")) return []
-      const view = untrackedQueryData(skillCatalog)
-      // Personal Main uses an empty request alias; the server returns its
-      // concrete graph ID. Query keys already bind results to the account,
-      // requested graph and owning target. Compare concrete IDs only.
-      const requestedKg = activeKgID() ?? ""
-      if (!view || (requestedKg && view.scope.kgId !== requestedKg)) return []
-      const q = mentionQuery().toLowerCase()
-      return view.skills
-        .filter(
-          (skill) =>
-            skill.enabled &&
-            (!q ||
-              skill.name.toLowerCase().includes(q) ||
-              skill.description.toLowerCase().includes(q))
-        )
-        .map(
-          (skill): MentionOption => ({
-            key: `skill:${skill.name}`,
-            kind: "artifact",
-            label: `/${skill.name}`,
-            detail: skill.description,
-            token: `/${skill.name} `,
-          })
-        )
-    }
     const q = mentionQuery().trim().toLowerCase()
     const matches = (item: MentionOption) =>
       !q ||
       item.label.toLowerCase().includes(q) ||
       item.detail.toLowerCase().includes(q) ||
       item.token.slice(1).toLowerCase().includes(q)
+    if (skillPickerActive()) {
+      if (threadPolicyPending() || skillPolicyError()) return []
+      const allowed = activeAllowedTools()
+      const skillsAllowed = !allowed?.length || allowed.includes("get_skill")
+      const view =
+        skillsAllowed && skillCatalog.status === "success"
+          ? untrackedQueryData(skillCatalog)
+          : undefined
+      // Personal Main uses an empty request alias; the server returns its
+      // concrete graph ID. Query keys already bind results to the account,
+      // requested graph and owning target. Compare concrete IDs only.
+      const requestedKg = activeKgID() ?? ""
+      const skills: MentionOption[] =
+        !view || (requestedKg && view.scope.kgId !== requestedKg)
+          ? []
+          : view.skills
+              .filter(
+                (skill) =>
+                  skill.enabled &&
+                  (!q ||
+                    skill.name.toLowerCase().includes(q) ||
+                    skill.description.toLowerCase().includes(q))
+              )
+              .map(
+                (skill): MentionOption => ({
+                  key: `skill:${skill.name}`,
+                  kind: "skill",
+                  label: `/${skill.name}`,
+                  detail: skill.description,
+                  token: `/${skill.name} `,
+                })
+              )
+      const workflows = mentionItems().filter(
+        (item) =>
+          item.kind === "workflow" &&
+          (!q ||
+            item.label.toLowerCase().includes(q) ||
+            item.detail.toLowerCase().includes(q))
+      )
+      return [...skills, ...workflows]
+    }
     const maxPerGroup = q ? 6 : 4
     const kinds: MentionOption["kind"][] = [
       // Connected apps come first, including when files or workflows also match.
@@ -2977,6 +3187,13 @@ export default function SendMessage(props: SendMessageProps) {
     })
   })
 
+  createEffect(
+    () => mentionFiltered().length,
+    (count) => {
+      setMentionIndex((index) => (count === 0 ? 0 : Math.min(index, count - 1)))
+    }
+  )
+
   const contextMentionsForMessage = (
     value: string,
     selectedMentions = composerMentions(),
@@ -3042,7 +3259,7 @@ export default function SendMessage(props: SendMessageProps) {
     const replacementLength = mentionOpenedFromMenu()
       ? 0
       : skillPickerActive()
-        ? (msg.slice(start).match(/^\/[a-z0-9-]*/)?.[0].length ?? 1)
+        ? (msg.slice(start).match(/^\/[^\s/]*/)?.[0].length ?? 1)
         : mentionQuery().length + 1 // +1 for @
     const after = msg.slice(start + replacementLength)
     const insertedToken = item.contextMention
@@ -3066,6 +3283,7 @@ export default function SendMessage(props: SendMessageProps) {
     // Apply the controlled value before placing the caret during a touch gesture.
     flush()
     setMentionActive(false)
+    setSkillPickerActive(false)
     setMentionQuery("")
     setMentionOpenedFromMenu(false)
     if (isPhoneComposer()) {
@@ -3095,6 +3313,7 @@ export default function SendMessage(props: SendMessageProps) {
 
   const closeMobileMentionMenu = () => {
     setMentionActive(false)
+    setSkillPickerActive(false)
     setMentionQuery("")
     setMentionIndex(0)
     setMentionOpenedFromMenu(false)
@@ -3671,37 +3890,49 @@ export default function SendMessage(props: SendMessageProps) {
   const composerSendControl = createMemo(() =>
     sendControlFor(composerDraftState(), composerTurnState())
   )
-  const showStopInSendSlot = () => composerSendControl().action === "stop"
-  const showSeparateStop = () =>
-    turnIsBusy(composerTurnState()) && composerDraftState() !== "empty"
+  // Stop occupies the single primary action slot only when busy with an empty
+  // draft (or while an in-flight send is still uploading its attachments and
+  // the textarea is disabled).
+  const showStopInSendSlot = () =>
+    composerSendControl().action === "stop" ||
+    (isUploading() && composerTurnState() !== "idle")
   // What the device capture and the stylesheet read: a projection of the
   // two machines, with the values they had before the machines existed.
-  const composerVisualMode = () => composerModeFor(composerSendControl())
+  const composerVisualMode = () =>
+    showStopInSendSlot() ? "stop" : composerModeFor(composerSendControl())
   let compactAttachAction: (() => void) | undefined
   const compactMobileComposer = () =>
     !isDesktopViewport() && !codeChromeActive()
-  // A minimized call's dock already mutes, reopens and ends it, so on the
-  // compact composer the dictation mic (unusable mid-call) and the Live
-  // button would be a second set of voice controls beside it (DITTO-3042).
-  // Send takes the slot: texting during a call stays possible.
+  // When the call has its own controls, Send takes the place of the
+  // composer’s Live and dictation buttons so texting stays available.
   const liveDockView = useLiveDockView()
   const liveDockOwnsVoice = () =>
-    compactMobileComposer() && liveDockView() === "orb"
-  // A draft (including attachments or edits) always owns Send. While busy,
-  // keep the existing Stop/queue machine in charge rather than offering Live.
-  const showCompactLiveAction = () =>
-    compactMobileComposer() &&
+    !codeChromeActive() && liveDockView() !== "none"
+  const showDictationButton = () =>
+    !codeChromeActive() && hasAudioInput() && !liveDockOwnsVoice()
+  // Multipurpose primary action button: when the draft is empty and idle, it
+  // renders LiveModeButton when the call controls are absent. When busy and
+  // empty it renders Stop. Text, attachments, edits, and blocked states
+  // switch the button to Send.
+  const showComposerLiveAction = () =>
+    !codeChromeActive() &&
     !liveDockOwnsVoice() &&
+    !(liveMode.isActive() && liveMode.mode() === "meeting") &&
     hasAudioInput() &&
     composerDraftState() === "empty" &&
     composerTurnState() === "idle" &&
-    !editingMessage()
+    !editingMessage() &&
+    !isAuthLoading() &&
+    !showSalesPitch() &&
+    !composerWriteBlockedReason() &&
+    !codeThreadReplyBlockedReason() &&
+    !codeTaskStartPending()
   // Keep ownership in the composer when its Live button becomes Send. The
   // header otherwise mistakes the unmounted button for a missing composer
   // and adds another Live control while the user is typing.
   registerComposerLiveEntry(
     () =>
-      compactMobileComposer() &&
+      !codeChromeActive() &&
       hasAudioInput() &&
       !showUsageLimitCard() &&
       ["chat", "new-chat", "temporary"].includes(mainSurface())
@@ -3745,6 +3976,7 @@ export default function SendMessage(props: SendMessageProps) {
       const mainPalette = PIXEL_PALETTES[mainLook.color]
       return {
         agentKey: "main",
+        color: mainLook.color,
         shape: mainLook.shape,
         tint: mainPalette.accent,
         rimColor: mainLook.color === "tide" ? "#B9F6F8" : mainPalette.rim,
@@ -3765,12 +3997,16 @@ export default function SendMessage(props: SendMessageProps) {
     const palette = PIXEL_PALETTES[look.color]
     return {
       agentKey: pixelStageKeyFor(bot),
+      color: look.color,
       shape: look.shape,
       tint: palette.accent,
       rimColor: palette.rim,
       coreColor: palette.core,
     }
   })
+  const composerActionPalette = createMemo(() =>
+    composerAgentActionColors(activePixelStage().color)
+  )
   const cachedFeedHasMessages = (
     sessionId: string,
     kgID = resolvedActiveKgID()
@@ -3913,9 +4149,53 @@ export default function SendMessage(props: SendMessageProps) {
     () => chatSocket.client(),
     (client) => {
       if (!client) return
+      let disposed = false
+      const pendingSyncStatusChecks = new Set<string>()
+      const syncCheckGeneration = new Map<string, number>()
+      const bumpSyncCheckGeneration = (sessionID: string, graphID: string) => {
+        if (!sessionID) return
+        const key = `${graphID}\0${sessionID}`
+        syncCheckGeneration.set(key, (syncCheckGeneration.get(key) ?? 0) + 1)
+      }
       const dispose = client.onEvent((event) => {
         // Socket callbacks run outside any reactive scope; these signal reads
         // are point-in-time snapshots, not subscriptions.
+        const clearGlobalWaitingIfIdle = () => {
+          if (
+            isWaitingForResponse() &&
+            !isLocalStreamActive() &&
+            !isArtifactAssistantStreamActive() &&
+            !isAnyThreadWaitingInAnyGraph()
+          ) {
+            setIsWaitingForResponse(false)
+          }
+        }
+        const isLocalStreamFor = (sessionID: string, graphID: string) =>
+          isLocalStreamActive() &&
+          localStreamAgentID() === sessionID &&
+          localStreamGraphID() === graphID
+        const queueHasOtherRunningRow = (
+          sessionID: string,
+          graphID: string,
+          excludeEvent?: ChatSocketEvent
+        ) => {
+          const isActiveThread =
+            sessionID === activeAgentId() && graphID === activeKgID()
+          const queueState = isActiveThread
+            ? activeQueueState()
+            : queryClient.getQueryData<ChatQueueState>(
+                chatQueueKey(graphID, sessionID)
+              )
+          // For a background thread whose queue has never been cached, absence
+          // from the cache means unknown rather than idle — preserve waiting
+          // state until its queue is known.
+          if (!queueState && !isActiveThread) return true
+          return (queueState?.items ?? []).some(
+            (row) =>
+              row.status === "running" &&
+              (!excludeEvent || !queueRowsMatch(row, excludeEvent))
+          )
+        }
 
         // Per-thread ("agent") waiting: reflect ANY author's stream on the frame's
         // own session so background threads light up their "Streaming" pill even
@@ -3923,6 +4203,12 @@ export default function SendMessage(props: SendMessageProps) {
         // composer lock below (which filters to same-session self-authored).
         const threadWaiting = promptStatusThreadWaiting(event)
         if (threadWaiting) {
+          if (threadWaiting.waiting) {
+            bumpSyncCheckGeneration(
+              threadWaiting.sessionId,
+              threadWaiting.graphID ?? ""
+            )
+          }
           setThreadWaiting(
             threadWaiting.sessionId,
             threadWaiting.waiting,
@@ -3930,10 +4216,30 @@ export default function SendMessage(props: SendMessageProps) {
             threadWaiting.graphID
           )
           flush()
+          if (!threadWaiting.waiting) {
+            // Clearing the last waiting thread on stream.done / stream.error or
+            // an off-thread prompt.status(false) (from any author) would
+            // otherwise leave the legacy global isWaitingForResponse flag
+            // latched while !isAnyThreadWaitingInAnyGraph(), sticking every
+            // idle composer in Stop/busy state. clearGlobalWaitingIfIdle()
+            // already guards against active local/artifact streams and any
+            // remaining waiting thread.
+            clearGlobalWaitingIfIdle()
+          }
         }
 
         const eventSessionID = event.threadID || event.agentID
         const eventTurnID = event.turnID || event.messageID
+        if (
+          event.type === "stream.start" ||
+          (event.type === "message" &&
+            (event.status === "running" || event.status === "queued"))
+        ) {
+          bumpSyncCheckGeneration(
+            streamSessionIDForEvent(event) || eventSessionID || "",
+            eventGraphID(event)
+          )
+        }
         if (
           usesBackendQueueScheduler() &&
           event.type === "stream.start" &&
@@ -3993,6 +4299,116 @@ export default function SendMessage(props: SendMessageProps) {
           return
         }
 
+        // Durable queue completion/failure/cancellation is the fallback when
+        // stream.done and prompt.status(false) were dropped or missed. Settle
+        // waiting state whenever no live stream or other running row remains on
+        // that thread so the composer cannot stay stuck on Stop after Ditto
+        // finishes.
+        if (rowEnded && !codeThreadComposerActive()) {
+          const rowSessionID = streamSessionIDForEvent(event) || eventSessionID
+          const rowGraphID = eventGraphID(event)
+          if (
+            rowSessionID &&
+            !isSessionStreaming(rowSessionID, rowGraphID) &&
+            !isLocalStreamFor(rowSessionID, rowGraphID) &&
+            !queueHasOtherRunningRow(rowSessionID, rowGraphID, event)
+          ) {
+            setThreadWaiting(
+              rowSessionID,
+              false,
+              event.chatAgentID || undefined,
+              rowGraphID
+            )
+            flush()
+            if (eventTurnID && activeCommandTurnID() === eventTurnID)
+              setActiveCommandTurnID("")
+            clearGlobalWaitingIfIdle()
+          }
+          return
+        }
+
+        // Reconnect after a turn finished while disconnected: resume.miss means
+        // the server no longer holds that stream, so clear stale waiting flags
+        // when no stream or running queue row holds the thread.
+        if (event.type === "resume.miss") {
+          const missSessionID = streamSessionIDForEvent(event) || eventSessionID
+          const missGraphID = eventGraphID(event)
+          if (
+            missSessionID &&
+            !isSessionStreaming(missSessionID, missGraphID) &&
+            !isLocalStreamFor(missSessionID, missGraphID) &&
+            !queueHasOtherRunningRow(missSessionID, missGraphID)
+          ) {
+            setThreadWaiting(missSessionID, false, undefined, missGraphID)
+            flush()
+            if (eventTurnID && activeCommandTurnID() === eventTurnID)
+              setActiveCommandTurnID("")
+            clearGlobalWaitingIfIdle()
+          }
+          return
+        }
+        // sync.required arrives before any still-active stream replay on
+        // reconnect. Never clear waiting eagerly (that would briefly expose an
+        // idle composer while a server turn is still running); instead verify
+        // with an authoritative getStreamStatus check and clear only if the
+        // server confirms no stream is running and no new activity arrived.
+        if (event.type === "sync.required") {
+          const eventSession = streamSessionIDForEvent(event)
+          if (!eventSession && !activeGraph().ready) return
+          const syncSessionID = eventSession || activeAgentId()
+          const syncGraphID = eventSession ? eventGraphID(event) : activeKgID()
+          const uid = authUser()?.uid ?? ""
+          const needsCheck =
+            !!uid &&
+            !!syncSessionID &&
+            (isThreadWaiting(syncSessionID, syncGraphID) ||
+              isWaitingForResponse())
+          if (
+            needsCheck &&
+            !isSessionStreaming(syncSessionID, syncGraphID) &&
+            !isLocalStreamFor(syncSessionID, syncGraphID) &&
+            !isArtifactAssistantStreamActive() &&
+            !queueHasOtherRunningRow(syncSessionID, syncGraphID)
+          ) {
+            const scopeKey = `${syncGraphID}\0${syncSessionID}`
+            const inflightKey = `${uid}\0${scopeKey}`
+            if (!pendingSyncStatusChecks.has(inflightKey)) {
+              pendingSyncStatusChecks.add(inflightKey)
+              const checkGen = syncCheckGeneration.get(scopeKey) ?? 0
+              const checkSubmitSeq = submittingTokenSeq
+              void (async () => {
+                try {
+                  const status = await getStreamStatus(uid, {
+                    sessionId: syncSessionID,
+                    kgID: syncGraphID,
+                  })
+                  if (
+                    disposed ||
+                    authUser()?.uid !== uid ||
+                    status.isStreaming ||
+                    (syncCheckGeneration.get(scopeKey) ?? 0) !== checkGen ||
+                    submittingTokenSeq !== checkSubmitSeq ||
+                    isSessionStreaming(syncSessionID, syncGraphID) ||
+                    isLocalStreamFor(syncSessionID, syncGraphID) ||
+                    isArtifactAssistantStreamActive() ||
+                    queueHasOtherRunningRow(syncSessionID, syncGraphID)
+                  ) {
+                    return
+                  }
+                  setThreadWaiting(syncSessionID, false, undefined, syncGraphID)
+                  flush()
+                  clearGlobalWaitingIfIdle()
+                } catch {
+                  // Keep waiting state intact on transient status check errors.
+                } finally {
+                  pendingSyncStatusChecks.delete(inflightKey)
+                }
+              })()
+            }
+          }
+          return
+        }
+
         // Until the open Ditto resolves, no frame can be matched to it; a
         // frame latched now could never be unlatched by its own graph's end.
         if (!activeGraph().ready) return
@@ -4019,7 +4435,11 @@ export default function SendMessage(props: SendMessageProps) {
           setIsWaitingForResponse(false)
         }
       })
-      return dispose
+      return () => {
+        disposed = true
+        pendingSyncStatusChecks.clear()
+        dispose()
+      }
     }
   )
 
@@ -4057,15 +4477,20 @@ export default function SendMessage(props: SendMessageProps) {
   // - Handles completion for streams detected via polling
   createEffect(
     () => {
-      if (streamStatusQuery.isPending) return false
+      if (streamStatusQuery.isPending) return null
       void streamStatusQuery.dataUpdatedAt
-      return latestQueryData(streamStatusQuery)
+      const data = latestQueryData(streamStatusQuery)
+      if (!data) return null
+      return {
+        isStreaming: Boolean(data.isStreaming),
+        isPlaceholderData: streamStatusQuery.isPlaceholderData,
+      }
     },
     (status, previous) => {
       if (previous === undefined) return
       if (!status) return
       // Skip placeholder data - only react to real backend responses
-      if (streamStatusQuery.isPlaceholderData) return
+      if (status.isPlaceholderData) return
       if (isArtifactAssistantStreamActive()) return
       // Detect active stream (started on this or another device)
       if (status.isStreaming && !isWaitingForResponse()) {
@@ -4776,15 +5201,181 @@ export default function SendMessage(props: SendMessageProps) {
     updateComposerWidth()
     return () => observer.disconnect()
   })
+  // Adaptive SMS-pill <-> expanded two-row card shape.
+  // Stays a single ultra-compact pill while empty or holding a short single-line
+  // draft, then morphs smoothly (via FLIP) to a full-width textarea over the
+  // bottom button bar once the draft approaches the inline buttons or media is
+  // attached.
+  const [composerExpanded, setComposerExpanded] = createSignal(false)
+  // The draft as it reads with the visible autocomplete/follow-up ghost, plus
+  // room for its inline accept hint. The pill sizes for what is painted, so a
+  // suggestion that would not fit inline opens the card instead of wrapping
+  // inside the pill. Set from the suggestion hook further down.
+  const [promptGhostDraft, setPromptGhostDraft] = createSignal("")
+  // Touch has no Tab or Escape: a visible suggestion needs the card's action
+  // row, so it opens the card even from the compact pill.
+  const [promptSuggestionNeedsCard, setPromptSuggestionNeedsCard] =
+    createSignal(false)
+  // Once a suggestion opens the card it stays open until the draft is sent or
+  // cleared. Each keystroke clears the suggestion and the next one may bring it
+  // back, so following the ghost alone would flip pill/card while typing.
+  const [promptSuggestionCardLatch, setPromptSuggestionCardLatch] =
+    createSignal(false)
+  let measuredCompactSlotWidth: number | null = null
+  let measuredCompactFormHeight: number | null = null
+  const hasComposerAttachments = () =>
+    !accountTransitionMasked() &&
+    (images().length > 0 || documents().length > 0 || audios().length > 0)
+  const visibleArtifactMentions = createMemo(() =>
+    accountTransitionMasked()
+      ? []
+      : activeComposerContextMentions(
+          composerText(),
+          composerMentions()
+        ).filter(({ mention }) => mention.type === "artifact")
+  )
+  const composerForceExpanded = createMemo(() => {
+    if (isVoiceRecording() || showUsageLimitCard()) return false
+    return (
+      hasComposerAttachments() ||
+      visibleArtifactMentions().length > 0 ||
+      (!accountTransitionMasked() && !!editingMessage()) ||
+      (!accountTransitionMasked() && !!uploadProgress()) ||
+      !!stopRequestHere() ||
+      (!accountTransitionMasked() && failedSubmissionsHere().length > 0) ||
+      !!composerWriteBlockedReason() ||
+      !!codeThreadReplyBlockedReason() ||
+      codeComposerActive() ||
+      (!isDesktopViewport() &&
+        (isContextMenuOpen() || isMobileModelPickerOpen()))
+    )
+  })
+  // Kept apart from composerForceExpanded so the latch can tell whether the
+  // suggestion, rather than the draft or another force, opened the card.
+  const promptSuggestionForcesCard = createMemo(
+    () =>
+      !isVoiceRecording() &&
+      !showUsageLimitCard() &&
+      (promptSuggestionNeedsCard() || promptSuggestionCardLatch())
+  )
+  const sampleCompactSlotWidth = (
+    textarea: HTMLTextAreaElement | undefined
+  ) => {
+    if (!textarea || untrack(composerExpanded)) return
+    const rect = textarea.getBoundingClientRect()
+    if (rect.width <= 0) return
+    const style = getComputedStyle(textarea)
+    const padInline =
+      (Number.parseFloat(style.paddingLeft) || 0) +
+      (Number.parseFloat(style.paddingRight) || 0)
+    const inner = rect.width - padInline
+    if (inner > 40) measuredCompactSlotWidth = inner
+  }
+  createEffect(
+    () => [composerWidth(), showDictationButton()] as const,
+    () => {
+      measuredCompactSlotWidth = null
+      sampleCompactSlotWidth(untrack(composerFieldElement))
+    }
+  )
+  createEffect(
+    () =>
+      [
+        composerText(),
+        composerWidth(),
+        composerFieldElement(),
+        showDictationButton(),
+        composerForceExpanded(),
+        isVoiceRecording(),
+        promptGhostDraft(),
+        promptSuggestionForcesCard(),
+      ] as const,
+    ([
+      draft,
+      width,
+      textarea,
+      hasMic,
+      forced,
+      recording,
+      ghost,
+      suggestionForced,
+    ]) => {
+      const text = ghost || draft
+      if (recording) {
+        if (untrack(composerExpanded)) setComposerExpanded(false)
+        return
+      }
+      if (!untrack(composerExpanded)) {
+        sampleCompactSlotWidth(textarea)
+      }
+      const compactSlotWidth =
+        measuredCompactSlotWidth ??
+        estimateCompactInlineSlotWidth(width ?? 358, hasMic)
+      const measuredTextWidth = measureComposerTextWidth(text, textarea)
+      const prev = untrack(composerExpanded)
+      const next = resolveComposerExpanded({
+        text,
+        measuredTextWidth,
+        compactSlotWidth,
+        wasExpanded: prev,
+        forceExpanded: forced || suggestionForced,
+      })
+      // Latch only when the suggestion is what opened the card: the draft and
+      // every other force alone would have left the pill compact.
+      if (
+        !prev &&
+        next &&
+        (ghost || suggestionForced) &&
+        !untrack(promptSuggestionCardLatch) &&
+        !resolveComposerExpanded({
+          text: draft,
+          measuredTextWidth: measureComposerTextWidth(draft, textarea),
+          compactSlotWidth,
+          wasExpanded: prev,
+          forceExpanded: forced,
+        })
+      )
+        setPromptSuggestionCardLatch(true)
+      if (next === prev) return
+      const snap = captureComposerMorph(composerBodyRef)
+      setComposerExpanded(next)
+      queueMicrotask(() => {
+        playComposerMorph(snap)
+        if (!next) sampleCompactSlotWidth(textAreaRef)
+        if (
+          textAreaRef &&
+          !untrack(showUsageLimitCard) &&
+          !untrack(isDesktopViewport)
+        ) {
+          publishComposerGrowth(textAreaRef)
+        }
+      })
+    }
+  )
   // A growing draft rises over the bottom of the feed instead of shrinking it
   // (DITTO-2180): the phone stylesheet lifts the command region by this much
   // and adds it to the feed's bottom reserve, so .messages-scroll-view keeps
-  // its clientHeight and the latest row still ends above the composer. The
-  // observer only fires when the field changes height (a new line), never
-  // per keystroke.
+  // its clientHeight and the latest row still ends above the composer.
   const publishComposerGrowth = (textarea: HTMLTextAreaElement) => {
     const feed = textarea.closest<HTMLElement>(".chat-feed-container")
     if (!feed) return
+    const form = composerBodyRef
+    if (form && form.offsetHeight > 0) {
+      if (
+        !untrack(composerExpanded) &&
+        !untrack(isVoiceRecording) &&
+        !untrack(composerText)
+      ) {
+        measuredCompactFormHeight = form.offsetHeight
+      }
+      const restForm =
+        measuredCompactFormHeight ??
+        (Number.parseFloat(getComputedStyle(textarea).minHeight) || 44) + 8
+      const growth = `${Math.max(0, Math.round(form.offsetHeight - restForm))}px`
+      if (feed.style.getPropertyValue("--composer-growth") !== growth)
+        feed.style.setProperty("--composer-growth", growth)
+      return
+    }
     const rest = Number.parseFloat(getComputedStyle(textarea).minHeight) || 0
     const growth = `${Math.max(0, Math.round(textarea.offsetHeight - rest))}px`
     if (feed.style.getPropertyValue("--composer-growth") !== growth)
@@ -4806,6 +5397,7 @@ export default function SendMessage(props: SendMessageProps) {
               if (!isDesktopViewport()) publishComposerGrowth(textarea)
             })
       observer?.observe(textarea)
+      if (composerBodyRef) observer?.observe(composerBodyRef)
       return () => {
         observer?.disconnect()
         feed.style.removeProperty("--composer-growth")
@@ -4819,7 +5411,13 @@ export default function SendMessage(props: SendMessageProps) {
   // region, so a desktop skips the forced layout.
   createEffect(
     () =>
-      [composerFieldElement(), composerText(), showUsageLimitCard()] as const,
+      [
+        composerFieldElement(),
+        composerText(),
+        showUsageLimitCard(),
+        composerExpanded(),
+        hasComposerAttachments(),
+      ] as const,
     ([textarea, , blocked]) => {
       if (textarea && !blocked && !isDesktopViewport())
         publishComposerGrowth(textarea)
@@ -5077,11 +5675,11 @@ export default function SendMessage(props: SendMessageProps) {
     // MAIN graph instead of the company/dedicated graph they're viewing. Block
     // until the kgID is authoritative. (See useActiveGraph.ts tri-state note.)
     const graph = activeGraph()
-    const target = writableActiveGraphTarget(graph)
+    const target = chatableActiveGraphTarget(graph)
     if (!target) {
       if (graph.status === "loading") {
         toast.info(t(msg("Loading your workspace — try again in a moment.")))
-      } else if (graph.ready && !graph.canWrite) {
+      } else if (graph.ready && !activeGraphCanChat(graph)) {
         toast.error(
           t(msg("This workspace is read-only. Switch workspaces to send."))
         )
@@ -5100,6 +5698,26 @@ export default function SendMessage(props: SendMessageProps) {
           graph.status === "loading"
             ? "The active graph is still loading."
             : "The active graph is unavailable.",
+      }
+    }
+    const effectiveTargetThreadID = pinnedTargetThreadID ?? activeThreadId()
+    const draftForMainCheck = pendingAgentThread()
+    if (
+      !graph.canWrite &&
+      ((draftForMainCheck?.main ??
+        isMainThreadTarget(effectiveTargetThreadID, graph.kgID)) ||
+        draftForMainCheck?.continueMain)
+    ) {
+      toast.error(
+        t(
+          msg(
+            "This workspace is chat-only: switch to your private thread to send."
+          )
+        )
+      )
+      return {
+        status: "blocked",
+        reason: "Chat-only workspace cannot write the Space Main thread.",
       }
     }
     if (messageEdit?.kgID !== undefined && messageEdit.kgID !== graph.kgID) {
@@ -5295,6 +5913,7 @@ export default function SendMessage(props: SendMessageProps) {
         !pendingAgent.continueMain &&
         !targetThreadId &&
         chatPlacementEnabled() &&
+        !foldThreadsEnabled() &&
         messageText.trim().length > 0
       ) {
         const placement = await homePlacementPrefetch.take({
@@ -5304,7 +5923,7 @@ export default function SendMessage(props: SendMessageProps) {
         })
         if (
           !sameSubmissionAccount() ||
-          !activeGraphTargetMatches(target, activeGraph()) ||
+          !chatableActiveGraphTargetMatches(target, activeGraph()) ||
           pendingAgentThread() !== pendingAgent
         ) {
           // Nothing was sent. The draft is still in the composer unless the
@@ -5389,12 +6008,25 @@ export default function SendMessage(props: SendMessageProps) {
               continuesMain ||
               homePlacement === "main")))
       ) {
+        if (!graph.canWrite) {
+          toast.error(
+            t(
+              msg(
+                "This workspace is chat-only: switch to your private thread to send."
+              )
+            )
+          )
+          return {
+            status: "blocked",
+            reason: "Chat-only workspace cannot write the Space Main thread.",
+          }
+        }
         const resolvingThread = activeThreadId()
         const resolvingDraft = pendingAgentThread()
         const ensured = await ensureSpaceMain(userID, target.kgID)
         if (
           !sameSubmissionAccount() ||
-          !activeGraphTargetMatches(target, activeGraph()) ||
+          !chatableActiveGraphTargetMatches(target, activeGraph()) ||
           activeThreadId() !== resolvingThread ||
           pendingAgentThread() !== resolvingDraft
         ) {
@@ -5552,7 +6184,7 @@ export default function SendMessage(props: SendMessageProps) {
         }
         if (
           !sameSubmissionAccount() ||
-          !activeGraphTargetMatches(target, activeGraph()) ||
+          !chatableActiveGraphTargetMatches(target, activeGraph()) ||
           pendingAgentThread() !== pendingAgent
         ) {
           return {
@@ -5672,7 +6304,7 @@ export default function SendMessage(props: SendMessageProps) {
       try {
         if (
           !sameSubmissionScope() ||
-          !activeGraphTargetMatches(target, activeGraph())
+          !chatableActiveGraphTargetMatches(target, activeGraph())
         )
           throw new WorkspaceChangedDuringSubmitError()
         const { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs } =
@@ -5694,7 +6326,7 @@ export default function SendMessage(props: SendMessageProps) {
         // abort before deleting an edited pair / clearing the draft / sending.
         if (
           !sameSubmissionScope() ||
-          !activeGraphTargetMatches(target, activeGraph())
+          !chatableActiveGraphTargetMatches(target, activeGraph())
         ) {
           throw new WorkspaceChangedDuringSubmitError()
         }
@@ -5999,7 +6631,7 @@ export default function SendMessage(props: SendMessageProps) {
         }
         if (
           !sameSubmissionScope() ||
-          !activeGraphTargetMatches(target, activeGraph())
+          !chatableActiveGraphTargetMatches(target, activeGraph())
         ) {
           throw new WorkspaceChangedDuringSubmitError()
         }
@@ -6123,6 +6755,10 @@ export default function SendMessage(props: SendMessageProps) {
             handOffSubmittingTurn(submittingToken, result.command.turnID)
           }
           if (result.command.disposition === "starting") {
+            beginChatProgressTurn(targetAgentID, target.kgID, [
+              result.command.turnID,
+              interactiveClientMessageID,
+            ])
             setActiveCommandTurnID(result.command.turnID)
             setThreadWaiting(targetAgentID, true, undefined, target.kgID)
             setIsWaitingForResponse(true)
@@ -6202,10 +6838,13 @@ export default function SendMessage(props: SendMessageProps) {
             },
             textCallback: (chunk) => {
               if (!sameSubmissionAccount()) return
-              clearChatProgress(targetThreadId, target.kgID, {
-                suppressUntilStart: true,
-                turnKey: interactiveClientMessageID,
-              })
+              if (chunk.trim().length > 0) {
+                pauseChatProgressForContent(
+                  targetThreadId,
+                  target.kgID,
+                  interactiveClientMessageID
+                )
+              }
               updateOptimisticResponse(chunk)
             },
             pendingTextCallback: (chunk) => {
@@ -7481,9 +8120,9 @@ export default function SendMessage(props: SendMessageProps) {
       return
     }
 
-    // A skill command starts the message. Arguments remain plain user text.
+    // A slash command starts the message (skills or saved workflows). Arguments remain plain user text.
     const cursor = e.currentTarget.selectionStart ?? val.length
-    const command = val.slice(0, cursor).match(/^\s*\/([a-z0-9-]*)$/)
+    const command = val.slice(0, cursor).match(/^\s*\/([^\s/]*)$/)
     if (command && !codeChromeActive()) {
       setSkillPickerActive(true)
       setMentionActive(true)
@@ -7921,7 +8560,7 @@ export default function SendMessage(props: SendMessageProps) {
         (isVisibleAgentStreaming() ||
           isThreadWaiting(activeAgentId()) ||
           activeQueuedRows().length > 0)),
-    focused: isTextareaFocused,
+    focused: promptFocusWithin,
     text: composerText,
     selection: promptSelection,
     composing: promptComposing,
@@ -7929,6 +8568,79 @@ export default function SendMessage(props: SendMessageProps) {
     skipMemories: () => !memoryRecallEnabled(),
     memorySourceProviders,
   })
+  const pixelEmoteSessionId = () =>
+    activeThreadId() ?? newThreadDraftAgentID() ?? MAIN_SESSION_ID
+  const pixelEmoteStreaming = () => {
+    if (pendingAgentThread()) return false
+    const kg = resolvedActiveKgID()
+    if (kg === undefined) return false
+    return isSessionStreaming(activeThreadId() ?? MAIN_SESSION_ID, kg)
+  }
+  useDraftEmote({
+    userId: () => authUser()?.uid,
+    graphId: resolvedActiveKgID,
+    sessionId: pixelEmoteSessionId,
+    agentId: () =>
+      pendingAgentThread()?.agentId ?? activeThreadId() ?? MAIN_SESSION_ID,
+    text: composerText,
+    enabled: () =>
+      aiDataConsentAccepted() &&
+      !accountTransitionMasked() &&
+      !codeChromeActive() &&
+      !temporaryComposerActive() &&
+      resolvedActiveKgID() !== undefined,
+    isStreaming: pixelEmoteStreaming,
+    composing: promptComposing,
+    socketClient: chatSocket.client,
+    socketStatus: chatSocket.status,
+    socketSupportsDraftEmote: () =>
+      chatSocket.supports(CHAT_DRAFT_EMOTE_CAPABILITY),
+  })
+  createEffect(
+    () => {
+      const suggestion = accountTransitionMasked()
+        ? null
+        : promptSuggestions.suggestion()
+      if (!suggestion) return { ghost: "", card: false }
+      if (!hasFinePointer()) return { ghost: "", card: true }
+      // Em spaces and the key names stand in for the inline keycaps' width.
+      return {
+        ghost: `${suggestion.prefix}${suggestion.text}\u2003\u2003Tab\u2003Esc`,
+        card: false,
+      }
+    },
+    ({ ghost, card }) => {
+      if (untrack(promptGhostDraft) !== ghost) setPromptGhostDraft(ghost)
+      if (untrack(promptSuggestionNeedsCard) !== card)
+        setPromptSuggestionNeedsCard(card)
+    }
+  )
+  // The latch belongs to one draft: drop it when the draft is sent or cleared,
+  // the account is masked, or the composer moves to another thread or agent.
+  let latchedThreadKey: string | undefined
+  createEffect(
+    () =>
+      [
+        composerText() === "",
+        accountTransitionMasked(),
+        // Thread, agent and composer surface: a temporary or code composer
+        // never shows suggestions, so a latch must not follow the draft there.
+        [
+          activeThreadId() ?? "",
+          pendingAgentThread()?.agentId ?? "",
+          temporaryComposerActive(),
+          codeChromeActive(),
+          codeThreadComposerActive(),
+        ].join("\0"),
+      ] as const,
+    ([empty, masked, threadKey]) => {
+      const moved =
+        latchedThreadKey !== undefined && latchedThreadKey !== threadKey
+      latchedThreadKey = threadKey
+      if ((empty || masked || moved) && untrack(promptSuggestionCardLatch))
+        setPromptSuggestionCardLatch(false)
+    }
+  )
   const acceptPromptSuggestion = () => {
     const accepted = promptSuggestions.accept()
     if (accepted === null) return false
@@ -8586,14 +9298,33 @@ export default function SendMessage(props: SendMessageProps) {
           ref={composerBodyRef}
           class="composer-form-body px-3 py-2 relative w-full"
           data-compact-mobile={compactMobileComposer() ? "true" : undefined}
+          data-composer-expanded={composerExpanded() ? "true" : "false"}
+          data-composer-shape={composerExpanded() ? "expanded" : "compact"}
           data-composer-mode={composerVisualMode()}
           data-v2-composer-layout={composerLayout()}
           data-v2-composer-flow={composerFlowLayout()}
+          // A tall draft on a short screen leaves too little room above the
+          // card for the picker's title and search, so it covers the card.
+          data-picker-cramped={
+            isMobileModelPickerOpen() && isComposerPickerCramped()
+              ? "true"
+              : undefined
+          }
           data-voice-recording={isVoiceRecording() ? "true" : undefined}
           style={{
-            "--app-picker-viewport-height": composerDrawerViewportHeight()
-              ? `${composerDrawerViewportHeight()}px`
-              : undefined,
+            "--app-picker-space":
+              composerPickerSpace() !== undefined
+                ? `${composerPickerSpace()}px`
+                : undefined,
+            "--composer-agent-bg": codeChromeActive()
+              ? "var(--app-ink)"
+              : composerActionPalette().bg,
+            "--composer-agent-bg-hover": codeChromeActive()
+              ? "color-mix(in oklch, var(--app-ink) 88%, var(--app-surface))"
+              : composerActionPalette().hoverBg,
+            "--composer-agent-ink": codeChromeActive()
+              ? "var(--app-surface)"
+              : composerActionPalette().ink,
           }}
         >
           <Show
@@ -8605,7 +9336,7 @@ export default function SendMessage(props: SendMessageProps) {
           >
             <PixelCompanion
               graphId={resolvedActiveKgID()!}
-              sessionId={activeThreadId() ?? MAIN_SESSION_ID}
+              sessionId={pixelEmoteSessionId()}
               agentKey={activePixelStage().agentKey}
               shape={activePixelStage().shape}
               tint={activePixelStage().tint}
@@ -8613,12 +9344,18 @@ export default function SendMessage(props: SendMessageProps) {
               coreColor={activePixelStage().coreColor}
               composerFocused={isTextareaFocused()}
               draftText={composerText()}
-              isStreaming={isSessionStreaming(
-                activeThreadId() ?? MAIN_SESSION_ID,
-                resolvedActiveKgID()!
-              )}
+              isStreaming={pixelEmoteStreaming()}
               hasMessages={pixelCompanionHasMessages()}
+              liveState={liveDockView() === "pixel" ? liveMode.state() : null}
+              liveActing={
+                liveDockView() === "pixel" && !!liveMode.desktopActing?.()
+              }
             />
+            {/* A minimized call's controls grow out of Pixel's side rather
+              than floating as an orb over it (useLiveDockView). */}
+            <Show when={liveDockView() === "pixel"}>
+              <PixelLiveControls tint={activePixelStage().tint} />
+            </Show>
           </Show>
           <Show when={stopRequestHere()}>
             <p
@@ -8914,53 +9651,193 @@ export default function SendMessage(props: SendMessageProps) {
                   </Show>
                 </div>
               </Show>
-              <div class="flex flex-wrap gap-2" aria-label="Attached files">
-                <For
-                  each={
-                    accountTransitionMasked()
-                      ? []
-                      : activeComposerContextMentions(
-                          composerText(),
-                          composerMentions()
-                        ).filter(({ mention }) => mention.type === "artifact")
-                  }
+              {/* In-card attachment previews (shown inside the expanded composer card) */}
+              <Show when={hasComposerAttachments()}>
+                <div
+                  class="composer-attachments-tray"
+                  data-testid="composer-attachments"
                 >
-                  {(item) => (
-                    <ArtifactMentionPreview
-                      id={item.mention.id}
-                      label={item.displayToken.slice(1)}
-                      showFile
-                    />
-                  )}
-                </For>
-              </div>
-              <div class="composer-message-box-row relative w-full mb-2">
+                  {/* Image previews */}
+                  <For each={images()}>
+                    {(img, idx) => {
+                      const imageUrl = () => imageUrls()[idx()]
+                      return (
+                        <div
+                          class="composer-attachment-thumb composer-attachment-thumb--image"
+                          onClick={() => handleImagePreviewClick(imageUrl())}
+                        >
+                          <img
+                            src={imageUrl()}
+                            alt={t(msg("Preview"))}
+                            class="composer-attachment-img"
+                          />
+                          <AttachmentUploadStatus
+                            state={attachmentUploadState(img)}
+                            deferred={attachmentUploadsDeferred()}
+                            name={getUploadLabel(
+                              img,
+                              t(msg("Image {{n}}"), { n: idx() + 1 })
+                            )}
+                            onRetry={() => composerAttachmentUploads.retry(img)}
+                          />
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            type="button"
+                            aria-label={t(msg("Remove image"))}
+                            class="composer-attachment-remove"
+                            onClick={createImageClearHandler(img)}
+                          >
+                            <X class="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
+                      )
+                    }}
+                  </For>
+
+                  {/* Document previews */}
+                  <For each={documents()}>
+                    {(doc) => (
+                      <div class="composer-attachment-thumb composer-attachment-thumb--file">
+                        <FileText class="w-5 h-5 text-muted-foreground" />
+                        <AttachmentUploadStatus
+                          state={attachmentUploadState(doc)}
+                          deferred={attachmentUploadsDeferred()}
+                          name={doc.name}
+                          onRetry={() => composerAttachmentUploads.retry(doc)}
+                        />
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          type="button"
+                          aria-label={t(msg("Remove document"))}
+                          class="composer-attachment-remove"
+                          onClick={(e) => {
+                            e.preventDefault()
+                            e.stopPropagation()
+                            setDocuments((prev) => removeAttachment(prev, doc))
+                            // Reset input to allow re-attaching the same file
+                            resetFileInput("pdf-upload")
+                          }}
+                        >
+                          <X class="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    )}
+                  </For>
+
+                  {/* Audio previews */}
+                  <For each={audios()}>
+                    {(audio) => (
+                      <div class="composer-attachment-thumb composer-attachment-thumb--file">
+                        <AudioLines class="w-5 h-5 text-muted-foreground" />
+                        <AttachmentUploadStatus
+                          state={attachmentUploadState(audio)}
+                          deferred={attachmentUploadsDeferred()}
+                          name={audio.name}
+                          onRetry={() => composerAttachmentUploads.retry(audio)}
+                        />
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          type="button"
+                          aria-label={t(msg("Remove audio"))}
+                          class="composer-attachment-remove"
+                          onClick={(e) => {
+                            e.preventDefault()
+                            e.stopPropagation()
+                            setAudios((prev) => removeAttachment(prev, audio))
+                            // Reset input to allow re-attaching the same file
+                            resetFileInput("audio-upload")
+                          }}
+                        >
+                          <X class="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    )}
+                  </For>
+
+                  <AttachmentUploadSummaryLine
+                    summary={attachmentUploadSummary()}
+                    onRetryFailed={() =>
+                      composerAttachmentUploads.retryAllFailed()
+                    }
+                  />
+                </div>
+              </Show>
+              <Show when={visibleArtifactMentions().length > 0}>
+                <div
+                  class="composer-artifact-mentions flex flex-wrap gap-2"
+                  aria-label="Attached files"
+                >
+                  <For each={visibleArtifactMentions()}>
+                    {(item) => (
+                      <ArtifactMentionPreview
+                        id={item.mention.id}
+                        label={item.displayToken.slice(1)}
+                        showFile
+                      />
+                    )}
+                  </For>
+                </div>
+              </Show>
+              <div
+                class="composer-message-box-row relative w-full mb-2"
+                data-has-prompt-suggestion={
+                  !accountTransitionMasked() && promptSuggestions.suggestion()
+                    ? "true"
+                    : undefined
+                }
+              >
                 <Loading fallback={null}>
                   <RepoMentionPopover
                     items={mentionFiltered()}
                     skillMode={skillPickerActive()}
                     filesError={
                       skillPickerActive()
-                        ? skillCatalog.isError || skillPolicyError()
-                        : mentionFiles.isError
+                        ? skillCatalog.isError ||
+                          savedWorkflows.isError ||
+                          skillPolicyError()
+                        : mentionFiles.isError || agentToolCatalogError()
                     }
                     isLoading={
                       skillPickerActive()
                         ? !skillPolicyError() &&
-                          (skillCatalog.isPending || threadPolicyPending())
-                        : githubRepos.isPending ||
-                          mcpServers.isPending ||
-                          composioApps.isPending ||
-                          mentionFiles.isFetching
+                          (skillCatalog.isPending ||
+                            savedWorkflows.isPending ||
+                            threadPolicyPending())
+                        : Boolean(
+                            githubRepos.isPending ||
+                            mcpServers.isPending ||
+                            composioApps.isPending ||
+                            (composioApps.isPlaceholderData &&
+                              composioApps.isFetching) ||
+                            (mcpServers.isPlaceholderData &&
+                              mcpServers.isFetching) ||
+                            (ownedApps.isPlaceholderData &&
+                              ownedApps.isFetching) ||
+                            (mentionActive() &&
+                              (threadPolicyPending() ||
+                                (mentionPolicy().kind === "pending" &&
+                                  !agentToolCatalogError() &&
+                                  activeGraph().canWrite))) ||
+                            mentionFiles.isFetching
+                          )
                     }
                     onRetryFiles={() => {
                       if (skillPickerActive()) {
                         void skillCatalog.refetch()
+                        void savedWorkflows.refetch()
                         if (pendingAgentThread()) {
                           void pendingSkillAgent.refetch()
                         }
                         if (policyThreadId()) void threadToolPolicy.refetch()
-                      } else void mentionFiles.refetch()
+                      } else {
+                        void mentionFiles.refetch()
+                        if (agentToolCatalogError()) {
+                          void agentToolCatalog.refetch()
+                        }
+                      }
                     }}
                     visible={!accountTransitionMasked() && mentionActive()}
                     selectedIndex={mentionIndex()}
@@ -9057,10 +9934,16 @@ export default function SendMessage(props: SendMessageProps) {
                   }
                   onFocus={(event) => {
                     setIsTextareaFocused(true)
+                    syncPromptFocus()
                     updatePromptSelection(event.currentTarget)
+                    if (!mentionActive()) {
+                      const scope = currentMentionPrefetchScope()
+                      if (scope) scheduleComposerMentionPrefetch(scope)
+                    }
                   }}
                   onBlur={(event) => {
                     setIsTextareaFocused(false)
+                    syncPromptFocus()
                     if (!hasComposerFocusLease()) return
                     if (!shouldAutoFocusTextarea()) {
                       clearComposerFocusLease()
@@ -9128,7 +10011,22 @@ export default function SendMessage(props: SendMessageProps) {
                   scrollTop={composerScrollTop()}
                   onHeight={setPromptGhostHeight}
                   onAccept={acceptPromptSuggestion}
-                  onDismiss={promptSuggestions.dismiss}
+                  onDismiss={() => {
+                    // Read focus first: hiding the row can drop it on <body>.
+                    const fromActions = !!document.activeElement?.closest?.(
+                      PROMPT_SUGGESTION_ACTIONS_SELECTOR
+                    )
+                    promptSuggestions.dismiss()
+                    // The dismissed control disappears; give focus back to
+                    // the draft rather than dropping it on the page.
+                    if (fromActions && canFocusTextareaNode(textAreaRef))
+                      textAreaRef.focus({ preventScroll: true })
+                  }}
+                  onRestoreFocus={() => {
+                    if (canFocusTextareaNode(textAreaRef))
+                      textAreaRef.focus({ preventScroll: true })
+                  }}
+                  onActionsFocusChange={syncPromptFocus}
                 />
               </div>
 
@@ -9304,6 +10202,11 @@ export default function SendMessage(props: SendMessageProps) {
                               !isDesktopViewport() &&
                               completeComposerContextTap(event)
                             ) {
+                              // The tap's click follows this pointerup. When
+                              // the picker opens over the card (a cramped
+                              // screen) that click would land inside it.
+                              if (!isMobileModelPickerOpen())
+                                swallowTapClick(event)
                               toggleModelDrawer()
                             }
                           }}
@@ -9576,9 +10479,7 @@ export default function SendMessage(props: SendMessageProps) {
                                 ? fileInputDisabledReason()
                                 : imageInputDisabledReason()
                             }
-                            trigger={
-                              compactMobileComposer() ? "plain-plus" : "plus"
-                            }
+                            trigger="plain-plus"
                             triggerLabel={t(msg("Add"))}
                             triggerAriaLabel={t(msg("Add context or action"))}
                             triggerClass="inline-flex h-10 w-10 items-center justify-center rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
@@ -9615,6 +10516,27 @@ export default function SendMessage(props: SendMessageProps) {
                               >
                                 <AtSign class="brand-icon" />
                                 <T>Add connected source</T>
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                data-testid="composer-attach-model-item"
+                                aria-label={currentModelAriaLabel()}
+                                onSelect={() => {
+                                  compactAttachAction = toggleModelDrawer
+                                }}
+                                disabled={isUploading()}
+                                class="composer-menu-item"
+                              >
+                                <BrandIcon name="models" />
+                                <span>
+                                  <Show
+                                    when={fusionActive()}
+                                    fallback={currentModelDisplayName()}
+                                  >
+                                    <T>
+                                      Fusion · <Var>{fusion.count()}</Var>
+                                    </T>
+                                  </Show>
+                                </span>
                               </DropdownMenuItem>
                             </Show>
                             <Show when={hasAudioInput()}>
@@ -9933,194 +10855,161 @@ export default function SendMessage(props: SendMessageProps) {
                         </Show>
                       </Show>
 
-                      <Show
-                        when={
-                          compactMobileComposer() &&
-                          hasAudioInput() &&
-                          !liveDockOwnsVoice()
-                        }
-                      >
-                        <Tooltip>
-                          <TooltipTrigger
-                            type="button"
-                            class="composer-dictation-button"
-                            aria-label={t(msg("Dictate message"))}
-                            disabled={isUploading() || liveMode.isActive()}
-                            onClick={startDictation}
-                            onPointerDown={vibrateLight}
-                          >
-                            <Mic class="brand-icon" aria-hidden="true" />
-                          </TooltipTrigger>
-                          <TooltipContent>
-                            {liveMode.isActive()
-                              ? t(msg("End the live call to dictate a message"))
-                              : t(msg("Dictate message"))}
-                          </TooltipContent>
-                        </Tooltip>
-                      </Show>
-
-                      {/* Keep Stop reachable beside a follow-up or file draft.
-                          An empty streaming composer retains its single Stop. */}
                       <div
-                        class="composer-send-slot"
-                        data-composer-mode={composerVisualMode()}
-                        data-composer-draft={composerDraftState()}
-                        data-composer-turn={composerTurnState()}
-                        data-has-separate-stop={
-                          showSeparateStop() ? "true" : undefined
-                        }
+                        class="composer-trailing-group"
+                        data-testid="composer-trailing-group"
                       >
-                        <div class="composer-submit-actions flex items-center gap-2">
-                          <Show when={showSeparateStop()}>
-                            <Tooltip>
-                              <TooltipTrigger
-                                type="button"
-                                class="composer-stop-button inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-destructive p-0 text-destructive-foreground transition-colors"
-                                aria-label={stopButtonLabel()}
-                                disabled={stoppingHere()}
-                                onClick={handleStopGeneration}
-                                onPointerDown={vibrateLight}
-                              >
-                                <Square class="h-5 w-5" />
-                              </TooltipTrigger>
-                              <TooltipContent>
-                                <T>Stop generation</T>
-                              </TooltipContent>
-                            </Tooltip>
-                          </Show>
-                          {/* Live mode sits just left of Send (temporary
-                              chat moved to the header). It steps aside for a
-                              separate Stop so the row never holds three. */}
-                          <Show
-                            when={
-                              !codeChromeActive() &&
-                              !showSeparateStop() &&
-                              hasAudioInput() &&
-                              (!compactMobileComposer() ||
-                                showCompactLiveAction())
-                            }
-                          >
-                            {/* Live may start mid-reply: voice prompts queue
-                                until the composer is free. Not mid-upload: a
-                                voice prompt sets the draft and attachments
-                                aside, which would race the upload. */}
-                            <LiveModeButton
-                              placement="composer"
-                              disabledReason={
-                                isUploading()
-                                  ? t(msg("Uploading files..."))
-                                  : undefined
-                              }
-                            />
-                          </Show>
-                          <Show when={!showCompactLiveAction()}>
-                            <Tooltip>
-                              <TooltipTrigger
-                                type="button"
-                                onClick={() => {
-                                  if (showStopInSendSlot()) {
-                                    handleStopGeneration()
-                                    return
-                                  }
-                                  handleSubmit()
-                                }}
-                                disabled={
-                                  (showStopInSendSlot() && stoppingHere()) ||
-                                  (!showStopInSendSlot() &&
-                                    (showSalesPitch() ||
-                                      isUploading() ||
-                                      isAuthLoading() ||
-                                      codeTaskStartPending() ||
-                                      !!composerWriteBlockedReason() ||
-                                      !!codeThreadReplyBlockedReason()))
+                        <Show when={showDictationButton()}>
+                          <Tooltip>
+                            <TooltipTrigger
+                              type="button"
+                              class="composer-dictation-button"
+                              aria-label={t(msg("Dictate message"))}
+                              disabled={isUploading() || liveMode.isActive()}
+                              onClick={startDictation}
+                              onPointerDown={vibrateLight}
+                            >
+                              <Mic class="brand-icon" aria-hidden="true" />
+                            </TooltipTrigger>
+                            <TooltipContent>
+                              {liveMode.isActive()
+                                ? t(
+                                    msg(
+                                      "End the live call to dictate a message"
+                                    )
+                                  )
+                                : t(msg("Dictate message"))}
+                            </TooltipContent>
+                          </Tooltip>
+                        </Show>
+
+                        {/* Single primary action button: Live Mode when idle
+                            and empty, Stop only when busy and empty, and Send
+                            whenever the composer has text or an attachment
+                            (submitting while busy steers normally). */}
+                        <div
+                          class="composer-send-slot"
+                          data-composer-mode={composerVisualMode()}
+                          data-composer-draft={composerDraftState()}
+                          data-composer-turn={composerTurnState()}
+                        >
+                          <div class="composer-submit-actions flex items-center gap-2">
+                            <Show when={showComposerLiveAction()}>
+                              <LiveModeButton
+                                placement="composer"
+                                class="composer-primary-action-button"
+                                disabledReason={
+                                  isUploading()
+                                    ? t(msg("Uploading files..."))
+                                    : undefined
                                 }
-                                aria-label={
-                                  showStopInSendSlot()
-                                    ? stopButtonLabel()
-                                    : isAuthLoading()
-                                      ? "Signing in..."
-                                      : codeTaskStartPending()
-                                        ? "Starting task..."
-                                        : isUploading()
-                                          ? "Uploading files..."
-                                          : composerWriteBlockedReason()
-                                            ? `${composerWriteBlockedReason()}. Switch workspaces to send.`
-                                            : editingMessage()
-                                              ? "Save message edit"
-                                              : "Send message"
-                                }
-                                class={cn(
-                                  "composer-submit-button inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full p-0 transition-colors disabled:opacity-50 disabled:cursor-not-allowed",
-                                  showStopInSendSlot()
-                                    ? "bg-destructive text-destructive-foreground"
-                                    : "bg-card ring-1 ring-border"
-                                )}
-                                onPointerDown={(event) => {
-                                  if (showStopInSendSlot()) {
-                                    vibrateLight()
-                                    return
+                              />
+                            </Show>
+                            <Show when={!showComposerLiveAction()}>
+                              <Tooltip>
+                                <TooltipTrigger
+                                  type="button"
+                                  onClick={() => {
+                                    if (showStopInSendSlot()) {
+                                      handleStopGeneration()
+                                      return
+                                    }
+                                    handleSubmit()
+                                  }}
+                                  disabled={
+                                    (showStopInSendSlot() && stoppingHere()) ||
+                                    (!showStopInSendSlot() &&
+                                      (showSalesPitch() ||
+                                        isUploading() ||
+                                        isAuthLoading() ||
+                                        codeTaskStartPending() ||
+                                        !!composerWriteBlockedReason() ||
+                                        !!codeThreadReplyBlockedReason()))
                                   }
-                                  handleSendPointerDown(event)
-                                }}
-                              >
-                                <Show
-                                  when={showStopInSendSlot()}
-                                  fallback={
-                                    <Show
-                                      when={codeTaskStartPending()}
-                                      fallback={
-                                        compactMobileComposer() ? (
+                                  aria-label={
+                                    showStopInSendSlot()
+                                      ? stopButtonLabel()
+                                      : isAuthLoading()
+                                        ? "Signing in..."
+                                        : codeTaskStartPending()
+                                          ? "Starting task..."
+                                          : isUploading()
+                                            ? "Uploading files..."
+                                            : composerWriteBlockedReason()
+                                              ? `${composerWriteBlockedReason()}. Switch workspaces to send.`
+                                              : editingMessage()
+                                                ? "Save message edit"
+                                                : t(msg("Send message"))
+                                  }
+                                  class={cn(
+                                    "composer-submit-button composer-primary-action-button inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full p-0 transition-colors disabled:opacity-50 disabled:cursor-not-allowed",
+                                    showStopInSendSlot()
+                                      ? "bg-destructive text-destructive-foreground"
+                                      : "bg-card ring-1 ring-border"
+                                  )}
+                                  onPointerDown={(event) => {
+                                    if (showStopInSendSlot()) {
+                                      vibrateLight()
+                                      return
+                                    }
+                                    handleSendPointerDown(event)
+                                  }}
+                                >
+                                  <Show
+                                    when={showStopInSendSlot()}
+                                    fallback={
+                                      <Show
+                                        when={codeTaskStartPending()}
+                                        fallback={
                                           <svg
-                                            class="brand-icon"
+                                            class="brand-icon composer-send-arrow"
                                             viewBox="0 0 24 24"
                                             fill="none"
                                             stroke="currentColor"
-                                            stroke-width="1.7"
+                                            stroke-width="2.2"
                                             stroke-linecap="round"
                                             stroke-linejoin="round"
                                             aria-hidden="true"
                                           >
                                             <path d="M12 19V5M6 11l6-6 6 6" />
                                           </svg>
-                                        ) : (
-                                          <BrandIcon name="send" />
-                                        )
-                                      }
-                                    >
-                                      <Loader2
-                                        class="h-5 w-5 animate-spin"
-                                        aria-hidden="true"
-                                      />
-                                    </Show>
-                                  }
-                                >
-                                  <Square class="h-5 w-5" />
-                                </Show>
-                              </TooltipTrigger>
-                              <TooltipContent>
-                                <Switch fallback={<T>Send message</T>}>
-                                  <Match when={showStopInSendSlot()}>
-                                    <T>Stop generation</T>
-                                  </Match>
-                                  <Match when={showSalesPitch()}>
-                                    <T>Buy credits or add an API key</T>
-                                  </Match>
-                                  <Match when={isAuthLoading()}>
-                                    <T>Signing in...</T>
-                                  </Match>
-                                  <Match when={codeTaskStartPending()}>
-                                    <T>Starting task...</T>
-                                  </Match>
-                                  <Match when={isUploading()}>
-                                    <T>Uploading files...</T>
-                                  </Match>
-                                  <Match when={editingMessage()}>
-                                    <T>Save message edit</T>
-                                  </Match>
-                                </Switch>
-                              </TooltipContent>
-                            </Tooltip>
-                          </Show>
+                                        }
+                                      >
+                                        <Loader2
+                                          class="h-5 w-5 animate-spin"
+                                          aria-hidden="true"
+                                        />
+                                      </Show>
+                                    }
+                                  >
+                                    <Square class="h-5 w-5" />
+                                  </Show>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                  <Switch fallback={<T>Send message</T>}>
+                                    <Match when={showStopInSendSlot()}>
+                                      <T>Stop generation</T>
+                                    </Match>
+                                    <Match when={showSalesPitch()}>
+                                      <T>Buy credits or add an API key</T>
+                                    </Match>
+                                    <Match when={isAuthLoading()}>
+                                      <T>Signing in...</T>
+                                    </Match>
+                                    <Match when={codeTaskStartPending()}>
+                                      <T>Starting task...</T>
+                                    </Match>
+                                    <Match when={isUploading()}>
+                                      <T>Uploading files...</T>
+                                    </Match>
+                                    <Match when={editingMessage()}>
+                                      <T>Save message edit</T>
+                                    </Match>
+                                  </Switch>
+                                </TooltipContent>
+                              </Tooltip>
+                            </Show>
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -10163,123 +11052,6 @@ export default function SendMessage(props: SendMessageProps) {
                 />
               </Loading>
             </>
-          </Show>
-
-          {/* Media previews */}
-          <Show
-            when={
-              !accountTransitionMasked() &&
-              (images().length > 0 ||
-                documents().length > 0 ||
-                audios().length > 0)
-            }
-          >
-            <div class="absolute bottom-full left-3 mb-3 flex gap-2 flex-wrap max-w-[calc(100vw-2rem)]">
-              {/* Image previews */}
-              <For each={images()}>
-                {(img, idx) => {
-                  const imageUrl = () => imageUrls()[idx()]
-                  return (
-                    <div
-                      class="bg-background/85 backdrop-blur-md rounded-md flex items-center shadow-md border border-border overflow-hidden cursor-pointer relative"
-                      onClick={() => handleImagePreviewClick(imageUrl())}
-                    >
-                      <img
-                        src={imageUrl()}
-                        alt={t(msg("Preview"))}
-                        class="w-24 h-24 object-cover"
-                      />
-                      <AttachmentUploadStatus
-                        state={attachmentUploadState(img)}
-                        deferred={attachmentUploadsDeferred()}
-                        name={getUploadLabel(
-                          img,
-                          t(msg("Image {{n}}"), { n: idx() + 1 })
-                        )}
-                        onRetry={() => composerAttachmentUploads.retry(img)}
-                      />
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        type="button"
-                        aria-label={t(msg("Remove image"))}
-                        class="absolute right-0 top-0 h-7 w-7 rounded-full bg-background/50 hover:bg-background/80 text-foreground/80"
-                        onClick={createImageClearHandler(img)}
-                      >
-                        <X class="h-4 w-4" />
-                      </Button>
-                    </div>
-                  )
-                }}
-              </For>
-
-              {/* Document previews */}
-              <For each={documents()}>
-                {(doc) => (
-                  <div class="bg-background/85 backdrop-blur-md rounded-md flex items-center justify-center shadow-md border border-border overflow-hidden relative w-12 h-12">
-                    <FileText class="w-6 h-6 text-muted-foreground" />
-                    <AttachmentUploadStatus
-                      state={attachmentUploadState(doc)}
-                      deferred={attachmentUploadsDeferred()}
-                      name={doc.name}
-                      onRetry={() => composerAttachmentUploads.retry(doc)}
-                    />
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      type="button"
-                      aria-label={t(msg("Remove document"))}
-                      class="absolute right-0 top-0 h-6 w-6 rounded-full bg-background/50 hover:bg-background/80 text-foreground/80"
-                      onClick={(e) => {
-                        e.preventDefault()
-                        e.stopPropagation()
-                        setDocuments((prev) => removeAttachment(prev, doc))
-                        // Reset input to allow re-attaching the same file
-                        resetFileInput("pdf-upload")
-                      }}
-                    >
-                      <X class="h-3 w-3" />
-                    </Button>
-                  </div>
-                )}
-              </For>
-
-              {/* Audio previews */}
-              <For each={audios()}>
-                {(audio) => (
-                  <div class="bg-background/85 backdrop-blur-md rounded-md flex items-center justify-center shadow-md border border-border overflow-hidden relative w-12 h-12">
-                    <AudioLines class="w-6 h-6 text-muted-foreground" />
-                    <AttachmentUploadStatus
-                      state={attachmentUploadState(audio)}
-                      deferred={attachmentUploadsDeferred()}
-                      name={audio.name}
-                      onRetry={() => composerAttachmentUploads.retry(audio)}
-                    />
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      type="button"
-                      aria-label={t(msg("Remove audio"))}
-                      class="absolute right-0 top-0 h-6 w-6 rounded-full bg-background/50 hover:bg-background/80 text-foreground/80"
-                      onClick={(e) => {
-                        e.preventDefault()
-                        e.stopPropagation()
-                        setAudios((prev) => removeAttachment(prev, audio))
-                        // Reset input to allow re-attaching the same file
-                        resetFileInput("audio-upload")
-                      }}
-                    >
-                      <X class="h-3 w-3" />
-                    </Button>
-                  </div>
-                )}
-              </For>
-
-              <AttachmentUploadSummaryLine
-                summary={attachmentUploadSummary()}
-                onRetryFailed={() => composerAttachmentUploads.retryAllFailed()}
-              />
-            </div>
           </Show>
         </ComposerFrame>
       </div>

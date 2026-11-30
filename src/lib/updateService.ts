@@ -6,6 +6,7 @@ import {
 } from "@/lib/draftFlushRegistry"
 import { APP_VERSION as appVersion } from "@/lib/appVersion"
 import { activateWorker } from "@/lib/pwaActivation"
+import { isNativePlatform } from "@/lib/platform"
 import { installImageRetry } from "@/lib/retryBrokenImages"
 
 // Configure update check intervals and retry parameters
@@ -508,6 +509,10 @@ export const initUpdateService = () => {
     } else {
       logger.error("Invalid app version", appVersion)
     }
+
+    // Capacitor loads the web bundle from the installed package. Keep version
+    // tracking and What's New, but leave updates to the app store.
+    if (isNativePlatform()) return
 
     const runningWorker = navigator.serviceWorker?.controller
     // Normally already installed by bootstrapUpdateService; idempotent.

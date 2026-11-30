@@ -61,6 +61,8 @@ import {
   useRenameGraphSlug,
   useRevokeGraphShare,
   useShareGraph,
+  useSpacePrivacySettings,
+  useUpdateSpacePrivacySettings,
 } from "@/hooks/useAppStore"
 import { useCompanies } from "@/hooks/useCompanies"
 import GraphSwitcher from "@/components/GraphSwitcher"
@@ -73,6 +75,7 @@ import {
   isProvisionedAppGraph,
 } from "@/components/modals/Settings/knowledgeGraphsAccess"
 import { GraphEncryptionPanel } from "@/components/modals/Settings/GraphEncryptionPanel"
+import { SpaceMCPServersPanel } from "@/components/modals/Settings/SpaceMCPServersPanel"
 import { SpaceTemplatesSection } from "@/components/spaceTemplates/SpaceTemplatesSection"
 import SpaceMergeDialog from "@/components/merge/SpaceMergeDialog"
 import type { ManagedSpace } from "@/components/spaceTemplates/SpaceTemplatePublishCard"
@@ -388,8 +391,90 @@ function FriendShareManager(props: {
 
 const GUEST_ROLE_OPTIONS = [
   { value: "viewer", label: msg("Viewer") },
+  { value: "student", label: msg("Student") },
   { value: "editor", label: msg("Editor") },
 ]
+
+const SpaceThreadPrivacyCard: Component<{ appId: Accessor<string> }> = (
+  props
+) => {
+  const t = useT()
+  const settingsQuery = useSpacePrivacySettings(props.appId)
+  const update = useUpdateSpacePrivacySettings(props.appId)
+  const settings = () => queryData(settingsQuery)
+
+  // The checkbox is uncontrolled between renders: a failed save leaves the
+  // cached value unchanged, so Solid never rewrites `checked` and the browser
+  // would keep showing the rejected click. Put the box back on failure.
+  const togglePrivateThreads = (input: HTMLInputElement) => {
+    const checked = input.checked
+    void update.mutate({ privateMemberThreads: checked }).catch(() => {
+      input.checked = !checked
+    })
+  }
+  const toggleAdminView = (input: HTMLInputElement) => {
+    const checked = input.checked
+    void update.mutate({ adminCanViewPrivateThreads: checked }).catch(() => {
+      input.checked = !checked
+    })
+  }
+  const togglesDisabled = () =>
+    settingsQuery.isPending || settingsQuery.isError || update.isPending
+
+  return (
+    <SettingsGroup
+      title={<T>Thread privacy</T>}
+      description={
+        <T>
+          Control whether member conversations stay private per person. Student
+          conversations are always private to that student and never shared with
+          other students.
+        </T>
+      }
+    >
+      <SettingsRow
+        title={<T>Private member threads</T>}
+        description={
+          <T>
+            Keep every member's new conversations with Space agents private to
+            that member.
+          </T>
+        }
+        action={
+          <input
+            type="checkbox"
+            class="h-4 w-4 cursor-pointer accent-primary"
+            aria-label={t(msg("Private member threads"))}
+            data-testid="space-private-member-threads-toggle"
+            checked={settings()?.privateMemberThreads ?? false}
+            disabled={togglesDisabled()}
+            onChange={(e) => togglePrivateThreads(e.currentTarget)}
+          />
+        }
+      />
+      <SettingsRow
+        title={<T>Allow admins to view private threads</T>}
+        description={
+          <T>
+            Off by default. When enabled, Space owners and admins can view
+            private member threads read-only. Other students never see them.
+          </T>
+        }
+        action={
+          <input
+            type="checkbox"
+            class="h-4 w-4 cursor-pointer accent-primary"
+            aria-label={t(msg("Allow admins to view private threads"))}
+            data-testid="space-admin-view-private-threads-toggle"
+            checked={settings()?.adminCanViewPrivateThreads ?? false}
+            disabled={togglesDisabled()}
+            onChange={(e) => toggleAdminView(e.currentTarget)}
+          />
+        }
+      />
+    </SettingsGroup>
+  )
+}
 
 const PeopleAccessManager: Component<{ appId: Accessor<string> }> = (props) => {
   const t = useT()
@@ -741,19 +826,17 @@ export function GraphSharingPanel(props: { kg: Accessor<string> }) {
     }
   )
   createEffect(
-    () => [
-      settingsQuery.error,
-      settingsQuery.isSuccess,
-      deepData(queryData(settingsQuery)),
-    ],
-    () => {
-      if (
-        hasErrorStatus(settingsQuery.error, 401) ||
-        hasErrorStatus(settingsQuery.error, 403)
-      )
+    () =>
+      [
+        settingsQuery.error,
+        settingsQuery.isSuccess,
+        deepData(queryData(settingsQuery)),
+      ] as const,
+    ([error, isSuccess, data]) => {
+      if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403))
         setRetainedPublic(false)
-      else if (settingsQuery.isSuccess && settingsQuery.data)
-        setRetainedPublic(settingsQuery.data.publicSubscriptionsEnabled)
+      else if (isSuccess && data)
+        setRetainedPublic(data.publicSubscriptionsEnabled)
     }
   )
   const shares = () => retainedShares
@@ -1620,12 +1703,19 @@ export default function KnowledgeGraphsTabContent(props: {
       <Show
         when={!isForeignSelected()}
         fallback={
-          <p class="rounded-lg border border-border bg-muted/40 p-4 text-sm text-muted-foreground">
-            <T>
-              You don't manage this Space. Switch to your personal Space or a
-              Space you manage to change its settings.
-            </T>
-          </p>
+          <div class="space-y-4">
+            <p class="rounded-lg border border-border bg-muted/40 p-4 text-sm text-muted-foreground">
+              <T>
+                You don't manage this Space. Switch to your personal Space or a
+                Space you manage to change its settings.
+              </T>
+            </p>
+            <Show when={!isEncryptionView() && activeAccessGraph()?.appID}>
+              <SpaceMCPServersPanel
+                appId={() => activeAccessGraph()?.appID ?? ""}
+              />
+            </Show>
+          </div>
         }
       >
         {/* Hold controls only while authoritative access/membership is loading. */}
@@ -1709,6 +1799,10 @@ export default function KnowledgeGraphsTabContent(props: {
             {/* Visibility + subscribers for the SELECTED graph (main or a graph you
               own) — same controls as your personal Space, per graph. */}
             <GraphSharingPanel kg={selectedAppId} />
+            <Show when={selectedAppId()}>
+              <SpaceMCPServersPanel appId={selectedAppId} />
+              <SpaceThreadPrivacyCard appId={selectedAppId} />
+            </Show>
             <SubscribersList kg={selectedAppId} />
             <Show when={archivableGraph()}>
               {(graph) => <ArchiveSpaceCard graph={graph()} />}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your conversation available",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Recover from MCP connection card errors",
+          "description": "An MCP sign-in card that cannot load its server details no longer takes over the whole conversation. You can keep chatting if a connection card runs into a problem."
+        }
+      ]
+    }
+  ]
+}

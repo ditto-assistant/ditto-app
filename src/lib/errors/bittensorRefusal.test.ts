@@ -126,3 +126,44 @@ describe("Desktop instant start error copy", () => {
     )
   })
 })
+
+describe("Pay with TAO error copy", () => {
+  const chainError = (code: string) =>
+    Object.assign(new Error(`${code}: internal`), { code })
+
+  it("never offers a retry for an endpoint the app refused", () => {
+    for (const code of [
+      "chain_gamma_rpc_untrusted",
+      "chain_gamma_wrong_chain",
+    ]) {
+      const shown = toUserFacingError(chainError(code))
+      expect(shown.retryable, code).toBe(false)
+      expect(shown.action, code).not.toBe("retry")
+      expect(shown.reportable, code).toBe(true)
+    }
+  })
+
+  it("keeps a retry for a node that is only unreachable", () => {
+    const shown = toUserFacingError(chainError("chain_gamma_unavailable"))
+    expect(shown.retryable).toBe(true)
+  })
+
+  it("never invites a second payment when one may still land", () => {
+    for (const code of [
+      "chain_gamma_tx_pending",
+      "chain_gamma_deposit_unreadable",
+    ]) {
+      const shown = toUserFacingError(chainError(code))
+      expect(shown.retryable, code).toBe(false)
+      expect(shown.action, code).not.toBe("retry")
+      expect(shown.message, code).not.toMatch(/Nothing was (charged|sent)/)
+    }
+  })
+
+  it("tells a missing key apart from nothing pending", () => {
+    const missing = toUserFacingError(chainError("chain_gamma_key_missing"))
+    const nothing = toUserFacingError(chainError("chain_gamma_nothing_pending"))
+    expect(missing.message).toMatch(/browser/)
+    expect(nothing.message).not.toMatch(/browser/)
+  })
+})

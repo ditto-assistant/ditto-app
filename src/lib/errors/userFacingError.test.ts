@@ -41,6 +41,20 @@ describe("toUserFacingError", () => {
       "fix_input",
       false,
     ],
+    [
+      "bad_recovery_code",
+      403,
+      "That recovery code doesn't open this vault",
+      "fix_input",
+      false,
+    ],
+    [
+      "recovery_kit_changed",
+      409,
+      "Another window or device issued a newer recovery kit",
+      "retry",
+      false,
+    ],
     ["vault_locked", 429, "Too many wrong passphrases", "wait", false],
     [
       "discord_token_rejected",
@@ -226,6 +240,24 @@ describe("toUserFacingError", () => {
     expect(ue.reportable).toBe(false)
   })
 
+  it("points a reached spending limit at Usage settings, not add credits", () => {
+    const ue = toUserFacingError({
+      type: "error",
+      code: "resource_spend_limit_reached",
+      status: 402,
+      action: "update_settings",
+      retryable: true,
+      ref: "ref-cap",
+      message: RAW,
+    })
+    expect(ue.title).toBe("Monthly spending limit reached")
+    expect(ue.message).toContain("raise it in Usage settings")
+    expect(ue.message).not.toMatch(/out of credits|add credits/i)
+    expect(ue.action).toBe("update_settings")
+    expect(ue.reportable).toBe(false)
+    expect(ue.referenceId).toBe("ref-cap")
+  })
+
   it("tells a held wallet to wait and an empty one to add credits", () => {
     const reserved = toUserFacingError({
       type: "error",
@@ -268,6 +300,15 @@ describe("toUserFacingError", () => {
     expect(exhausted.action).toBe("add_credits")
     expect(exhausted.title).toBe("You're out of credits")
     expect(exhausted.message).not.toContain("billing_ledger")
+
+    // Resource funds exhaustion over WebSocket (no HTTP status) classifies the same way.
+    const resourceExhausted = toUserFacingError({
+      code: "resource_funds_exhausted",
+      ref: "ref-budget",
+    })
+    expect(resourceExhausted.action).toBe("add_credits")
+    expect(resourceExhausted.title).toBe("You're out of credits")
+    expect(resourceExhausted.reportable).toBe(false)
   })
 
   it("offers retry when the provider URL lookup is temporarily unavailable", () => {

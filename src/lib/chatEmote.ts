@@ -47,6 +47,7 @@ export const CHAT_EMOTE_MOODS = [
 export type ChatEmoteMood = (typeof CHAT_EMOTE_MOODS)[number]
 
 export type ChatEmotePhase =
+  | "draft"
   | "prompt"
   | "memory"
   | "working"
@@ -78,6 +79,7 @@ const VALID_MOTION_SET: ReadonlySet<string> = new Set([
   "lie",
 ])
 const VALID_PHASE_SET: ReadonlySet<string> = new Set([
+  "draft",
   "prompt",
   "memory",
   "working",
@@ -151,20 +153,101 @@ const [memoryPulseByScope, setMemoryPulseByScope] = createSignal<
 >({})
 
 let nextSeq = 0
+let nextDraftSeq = 0
+const activeDraftSeqByScope = new Map<string, number>()
+const appliedDraftSeqByScope = new Map<string, number>()
+
+export interface ApplyChatEmoteOptions {
+  /** Monotonic client draft sequence echoed on `phase: "draft"` frames. */
+  draftSeq?: number
+}
 
 /**
- * Record a realtime `chat.emote` frame received from WebSocket or SSE for a
- * thread. Keyed by `(graphId, sessionId)` so background threads retain their
- * latest emote without disturbing the active chat.
+ * Allocate a fresh sequence token for an in-flight draft emote classification
+ * on `(graphId, sessionId)`. Supersedes any earlier in-flight draft request
+ * for the same scope so late responses cannot overwrite newer typing.
+ */
+export function beginDraftEmoteRequest(
+  graphId?: string | null,
+  sessionId?: string | null
+): number {
+  const key = emoteScopeKey(graphId, sessionId)
+  const seq = ++nextDraftSeq
+  activeDraftSeqByScope.set(key, seq)
+  return seq
+}
+
+/**
+ * Whether a `phase: "draft"` reply carrying `draftSeq` has already been applied
+ * for `(graphId, sessionId)`. Used by `useDraftEmote` to detect when a
+ * WebSocket dropped before answering an in-flight draft classification.
+ */
+export function hasDraftEmoteApplied(
+  graphId: string | null | undefined,
+  sessionId: string | null | undefined,
+  draftSeq: number
+): boolean {
+  if (draftSeq <= 0) return false
+  return (
+    appliedDraftSeqByScope.get(emoteScopeKey(graphId, sessionId)) === draftSeq
+  )
+}
+
+/**
+ * Invalidate any pending or displayed `phase: "draft"` emote for a scope
+ * (e.g. composer emptied, message sent, streaming started, or thread switch).
+ * Never clears a real turn emote (`prompt`, `working`, `response`, `error`).
+ */
+export function invalidateDraftEmote(
+  graphId?: string | null,
+  sessionId?: string | null
+): void {
+  const key = emoteScopeKey(graphId, sessionId)
+  activeDraftSeqByScope.delete(key)
+  appliedDraftSeqByScope.delete(key)
+  setEmotesByScope((prev) => {
+    const existing = prev[key]
+    if (!existing || existing.phase !== "draft") return prev
+    const next = { ...prev }
+    delete next[key]
+    return next
+  })
+}
+
+/**
+ * Record a realtime `chat.emote` frame received from WebSocket, SSE, or the
+ * draft-emote REST fallback for a thread. Keyed by `(graphId, sessionId)` so
+ * background threads retain their latest emote without disturbing the active chat.
  */
 export function applyChatEmoteEvent(
   sessionId: string | null | undefined,
   graphId: string | null | undefined,
-  raw: unknown
+  raw: unknown,
+  options?: ApplyChatEmoteOptions
 ): ChatEmoteState | null {
   const parsed = parseChatEmote(raw)
   if (!parsed) return null
   const key = emoteScopeKey(graphId, sessionId)
+  if (parsed.phase === "draft") {
+    const expected = activeDraftSeqByScope.get(key)
+    if (!expected) return null
+    const echoedDraftSeq =
+      raw !== null && typeof raw === "object" && !Array.isArray(raw)
+        ? (raw as Record<string, unknown>).draftSeq
+        : undefined
+    const draftSeq =
+      options?.draftSeq ??
+      (typeof echoedDraftSeq === "number" ? echoedDraftSeq : undefined)
+    if (draftSeq !== undefined && draftSeq > 0 && draftSeq !== expected) {
+      return null
+    }
+    appliedDraftSeqByScope.set(key, expected)
+  } else {
+    // A real turn emote supersedes any pre-send draft classification in flight.
+    // Preserve appliedDraftSeqByScope so WS disconnect recovery can still tell
+    // whether an earlier draft frame was already answered.
+    activeDraftSeqByScope.delete(key)
+  }
   const entry: ChatEmoteState = {
     ...parsed,
     seq: ++nextSeq,
@@ -211,5 +294,8 @@ export function memoryOrbPulseCount(
 export function resetChatEmotes(): void {
   setEmotesByScope({})
   setMemoryPulseByScope({})
+  activeDraftSeqByScope.clear()
+  appliedDraftSeqByScope.clear()
   nextSeq = 0
+  nextDraftSeq = 0
 }

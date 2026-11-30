@@ -98,7 +98,9 @@ describe("cached draft refresh across account lifecycles", () => {
     await waitFor(() =>
       expect(second.draft().hydration()?.prompt).toBe("saved server draft")
     )
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    await Promise.resolve()
+    await Promise.resolve()
+    flush()
     expect(api.fetch).toHaveBeenCalledTimes(1)
   })
 
@@ -127,7 +129,9 @@ describe("cached draft refresh across account lifecycles", () => {
     await waitFor(() =>
       expect(second.draft().hydration()?.prompt).toBe("fetched once")
     )
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    await Promise.resolve()
+    await Promise.resolve()
+    flush()
     expect(api.fetch).toHaveBeenCalledTimes(1)
   })
 

@@ -50,6 +50,7 @@ interface MediaViewerProps {
   filename?: string
   /** The artifact behind the media, when known (see MediaMetadata). */
   artifact?: MediaMetadata["artifact"]
+  onDownload?: MediaMetadata["onDownload"]
   contentType?: string
   sizeBytes?: number
   gallery: readonly ImageViewerItem[]
@@ -115,6 +116,7 @@ export default function ImageViewer() {
       type={mediaType()}
       filename={filename()}
       artifact={mediaMetadata().artifact}
+      onDownload={mediaMetadata().onDownload}
       contentType={mediaMetadata().contentType}
       sizeBytes={mediaMetadata().sizeBytes}
       gallery={mediaGallery()}
@@ -256,6 +258,8 @@ function MediaViewer(props: MediaViewerProps) {
   let audioRef!: HTMLAudioElement
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let containerRef!: HTMLDivElement
+  let zoomOutRef: HTMLButtonElement | undefined
+  let zoomInRef: HTMLButtonElement | undefined
 
   const boundedPosition = (
     next: { x: number; y: number },
@@ -363,10 +367,14 @@ function MediaViewer(props: MediaViewerProps) {
       return
     }
     // URL-only media (chat images, screenshots): read the URL the viewer
-    // itself renders from and save it.
+    // itself renders from and save it, or delegate to a custom handler.
     setSavingMedia(true)
     try {
-      await saveRemoteFile(props.url, props.filename || "file")
+      if (props.onDownload) {
+        await props.onDownload()
+      } else {
+        await saveRemoteFile(props.url, props.filename || "file")
+      }
     } catch (error) {
       console.error("Failed to save media:", error)
       toast.error(t(msg("Failed to download file")))
@@ -452,10 +460,29 @@ function MediaViewer(props: MediaViewerProps) {
   const zoomTo = (requested: number) => {
     if (!imageReady()) return
     const next = Math.min(4, Math.max(fitScale(), requested))
+    // Keep keyboard focus inside the modal if the active zoom button hits its
+    // bound and becomes disabled (otherwise browsers drop focus to BODY and
+    // Escape can miss the lightbox).
+    if (next <= fitScale() && document.activeElement === zoomOutRef) {
+      zoomInRef?.focus({ preventScroll: true })
+    } else if (next >= 4 && document.activeElement === zoomInRef) {
+      zoomOutRef?.focus({ preventScroll: true })
+    }
     setScale(next)
     setFitMode(next <= fitScale())
     setPosition((current) => boundedPosition(current, next))
   }
+  createEffect(
+    () => [imageReady(), scale() <= fitScale(), scale() >= 4] as const,
+    ([ready, atMin, atMax]) => {
+      if (!ready) return
+      if (atMin && document.activeElement === zoomOutRef) {
+        zoomInRef?.focus({ preventScroll: true })
+      } else if (atMax && document.activeElement === zoomInRef) {
+        zoomOutRef?.focus({ preventScroll: true })
+      }
+    }
+  )
   const handleActualSize = () => {
     if (!imageReady()) return
     setScale(1)
@@ -632,8 +659,14 @@ function MediaViewer(props: MediaViewerProps) {
     setIsDragging(false)
   }
 
-  // Double-click to reset zoom
-  const handleDoubleClick = () => {
+  // Double-click to reset zoom (ignore rapid clicks/taps on toolbar or nav buttons)
+  const handleDoubleClick = (e: MouseEvent) => {
+    if (
+      e.target instanceof Element &&
+      e.target.closest("button, .media-viewer-controls, .image-viewer-nav")
+    ) {
+      return
+    }
     if (!fitMode()) {
       handleReset()
     } else {
@@ -658,6 +691,20 @@ function MediaViewer(props: MediaViewerProps) {
     setInfoOpen(false)
     infoButton?.focus()
   }
+  // Intercept Escape in the capture phase while the Information panel is open
+  // so it closes only the panel even when focus is in the modal header outside
+  // .image-viewer-shell (and never leaks to an underlying fullscreen preview).
+  createEffect(infoOpen, (open) => {
+    if (!open) return
+    const onEscapeCapture = (event: KeyboardEvent) => {
+      if (event.isComposing || event.key !== "Escape") return
+      event.preventDefault()
+      event.stopPropagation()
+      closeInfo()
+    }
+    window.addEventListener("keydown", onEscapeCapture, true)
+    return () => window.removeEventListener("keydown", onEscapeCapture, true)
+  })
   const handleImageKeyDown: JSX.EventHandler<HTMLElement, KeyboardEvent> = (
     event
   ) => {
@@ -844,7 +891,7 @@ function MediaViewer(props: MediaViewerProps) {
   }
 
   const canZoom = () => props.type === "image"
-  const showZoomControls = () => canZoom() && controlsVisible()
+  const showZoomControls = () => canZoom() && controlsVisible() && !infoOpen()
 
   return (
     <Modal
@@ -992,6 +1039,9 @@ function MediaViewer(props: MediaViewerProps) {
               aria-label={t(msg("Image zoom"))}
             >
               <button
+                ref={(element) => {
+                  zoomOutRef = element
+                }}
                 type="button"
                 class="media-control-button zoom-out"
                 disabled={
@@ -1013,6 +1063,9 @@ function MediaViewer(props: MediaViewerProps) {
                 {imageReady() ? `${Math.round(scale() * 100)}%` : "—"}
               </output>
               <button
+                ref={(element) => {
+                  zoomInRef = element
+                }}
                 type="button"
                 class="media-control-button zoom-in"
                 disabled={!imageReady() || !imageSize().width || scale() >= 4}

@@ -11,6 +11,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ChatAgent } from "@/api/chatAgents"
 import { AppTranslationProvider } from "@/i18n"
 import { PIXEL_COLORS, PIXEL_SHAPES } from "@/components/shell/PixelAvatar"
+import {
+  clearAgentsHomeSnapshot,
+  clearAllAgentsHomeSnapshots,
+  readAgentsHomeSnapshot,
+  writeAgentsHomeDirectorySnapshot,
+} from "@/lib/agentsHomeSnapshot"
 import { CustomizeAgentModal } from "./CustomizeAgentModal"
 import {
   closeCustomizeAgentModal,
@@ -19,9 +25,16 @@ import {
 
 const mocks = vi.hoisted(() => ({
   activeKg: "",
+  activeUid: "alice" as string | null,
   updateChatAgent: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
+}))
+
+vi.mock("@/lib/firebase", () => ({
+  getActiveAuth: () => ({
+    currentUser: mocks.activeUid ? { uid: mocks.activeUid } : null,
+  }),
 }))
 
 vi.mock("@/api/chatAgents", async (importOriginal) => ({
@@ -75,7 +88,10 @@ const customAgent: ChatAgent = {
 describe("CustomizeAgentModal", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    localStorage.clear()
+    clearAllAgentsHomeSnapshots()
     mocks.activeKg = ""
+    mocks.activeUid = "alice"
     closeCustomizeAgentModal()
   })
 
@@ -228,5 +244,151 @@ describe("CustomizeAgentModal", () => {
     expect(
       (screen.getByTestId("customize-agent-save") as HTMLButtonElement).disabled
     ).toBe(true)
+  })
+
+  it("customizes a fresh Space fallback Main using its own Space kgId", async () => {
+    const spaceKg = "app_work_user1"
+    const fallbackSpaceMain: ChatAgent = {
+      ...mainAgent,
+      id: "main",
+      name: "",
+      mainThreadId: "",
+      kgId: spaceKg,
+    }
+    mocks.updateChatAgent.mockResolvedValue({
+      ok: {
+        ...fallbackSpaceMain,
+        id: `main:${spaceKg}`,
+        mainThreadId: `main:${spaceKg}`,
+        name: "Work Ditto",
+        metadata: { avatar: { color: "amber", shape: "drop" } },
+      },
+      err: null,
+    })
+
+    mountModal()
+    openCustomizeAgentModal(fallbackSpaceMain, { focusField: "avatar" })
+    flush()
+
+    const nameInput = screen.getByTestId(
+      "customize-agent-name-input"
+    ) as HTMLInputElement
+    expect(nameInput.value).toBe("")
+    fireEvent.input(nameInput, { target: { value: "Work Ditto" } })
+    fireEvent.click(screen.getByTestId("pixel-color-amber"))
+    fireEvent.click(screen.getByTestId("pixel-shape-drop"))
+    flush()
+
+    fireEvent.click(screen.getByTestId("customize-agent-save"))
+    flush()
+
+    await waitFor(() => expect(mocks.updateChatAgent).toHaveBeenCalledOnce())
+    expect(mocks.updateChatAgent).toHaveBeenCalledWith(
+      "main",
+      {
+        name: "Work Ditto",
+        avatar: { color: "amber", shape: "drop" },
+      },
+      spaceKg
+    )
+  })
+
+  it("persists an in-flight rename only to the originating account snapshot if the active account changes mid-request", async () => {
+    writeAgentsHomeDirectorySnapshot("alice", "", {
+      agents: [{ ...mainAgent, name: "Alice Main" }],
+      agentsTotal: 1,
+      agentNextCursor: "",
+    })
+    writeAgentsHomeDirectorySnapshot("bob", "", {
+      agents: [{ ...mainAgent, name: "Bob Main" }],
+      agentsTotal: 1,
+      agentNextCursor: "",
+    })
+
+    let resolveSave!: (value: { ok: ChatAgent; err: null }) => void
+    mocks.updateChatAgent.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveSave = resolve
+        })
+    )
+
+    mocks.activeUid = "alice"
+    mountModal()
+    openCustomizeAgentModal(mainAgent, { focusField: "name" })
+    flush()
+
+    const nameInput = screen.getByTestId(
+      "customize-agent-name-input"
+    ) as HTMLInputElement
+    fireEvent.input(nameInput, { target: { value: "Jarvis" } })
+    flush()
+    fireEvent.click(screen.getByTestId("customize-agent-save"))
+    flush()
+
+    await waitFor(() => expect(resolveSave).toBeTypeOf("function"))
+
+    // Account switches to Bob before Alice's mutation finishes.
+    mocks.activeUid = "bob"
+    resolveSave({
+      ok: { ...mainAgent, name: "Jarvis" },
+      err: null,
+    })
+
+    await waitFor(() =>
+      expect(screen.queryByTestId("customize-agent-modal")).toBeNull()
+    )
+
+    expect(readAgentsHomeSnapshot("alice", "")?.agents?.[0]?.name).toBe(
+      "Jarvis"
+    )
+    expect(readAgentsHomeSnapshot("bob", "")?.agents?.[0]?.name).toBe(
+      "Bob Main"
+    )
+  })
+
+  it("does not recreate a cleared home snapshot if sign-out clears it while a rename is in flight", async () => {
+    writeAgentsHomeDirectorySnapshot("alice", "", {
+      agents: [{ ...mainAgent, name: "Alice Main" }],
+      agentsTotal: 1,
+      agentNextCursor: "",
+    })
+
+    let resolveSave!: (value: { ok: ChatAgent; err: null }) => void
+    mocks.updateChatAgent.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveSave = resolve
+        })
+    )
+
+    mocks.activeUid = "alice"
+    mountModal()
+    openCustomizeAgentModal(mainAgent, { focusField: "name" })
+    flush()
+
+    const nameInput = screen.getByTestId(
+      "customize-agent-name-input"
+    ) as HTMLInputElement
+    fireEvent.input(nameInput, { target: { value: "Jarvis" } })
+    flush()
+    fireEvent.click(screen.getByTestId("customize-agent-save"))
+    flush()
+
+    await waitFor(() => expect(resolveSave).toBeTypeOf("function"))
+
+    // Sign-out clears Alice's snapshot while the rename is still in flight.
+    mocks.activeUid = null
+    clearAgentsHomeSnapshot("alice")
+    resolveSave({
+      ok: { ...mainAgent, name: "Jarvis" },
+      err: null,
+    })
+
+    await waitFor(() =>
+      expect(screen.queryByTestId("customize-agent-modal")).toBeNull()
+    )
+
+    expect(readAgentsHomeSnapshot("alice", "")).toBeNull()
   })
 })

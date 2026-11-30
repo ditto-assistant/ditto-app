@@ -25,6 +25,10 @@ const [activeGraph] = createSignal({
   ready: true,
 })
 
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "user-1" }) }),
+}))
+
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphState: () => activeGraph,
   activeGraphTargetMatches: () => true,

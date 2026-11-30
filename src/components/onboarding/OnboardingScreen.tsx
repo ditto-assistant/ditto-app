@@ -10,22 +10,11 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import { isCrossToolIntent } from "@/api/crossTool"
+import { type CrossToolIntent, isCrossToolIntent } from "@/api/crossTool"
 import { OnboardingTemplateSchema } from "@/api/onboarding"
-import type {
-  OnboardingProfilePatch,
-  OnboardingRole,
-} from "@/api/onboardingProfile"
+import type { OnboardingProfilePatch } from "@/api/onboardingProfile"
 import DittoLogo from "@/components/brand/DittoLogo"
 import DittoStepDots from "@/components/brand/DittoStepDots"
-import AgentStep from "@/components/onboarding/steps/AgentStep"
-import AppsStep from "@/components/onboarding/steps/AppsStep"
-import DoneStep, {
-  type DoneSummaryItem,
-} from "@/components/onboarding/steps/DoneStep"
-import HandleStep from "@/components/onboarding/steps/HandleStep"
-import NotificationsStep from "@/components/onboarding/steps/NotificationsStep"
-import RoleStep from "@/components/onboarding/steps/RoleStep"
 import TermsStep from "@/components/onboarding/steps/TermsStep"
 import BriefStep from "@/components/onboarding/crosstool/BriefStep"
 import ConnectStep from "@/components/onboarding/crosstool/ConnectStep"
@@ -41,18 +30,12 @@ import {
 import {
   buildOnboardingSteps,
   type OnboardingStepID,
-  ROLE_OPTIONS,
   safeReturnPath,
   stepProgress,
-  wantsCodingAgentStep,
 } from "@/components/onboarding/onboardingModel"
-import {
-  FLAG_CHAT_ONBOARDING,
-  FLAG_CONVERSATIONAL_ONBOARDING,
-} from "@/api/features"
+import PageLoader from "@/components/ui/loading/PageLoader"
 import { useAuth } from "@/hooks/useAuth"
 import { reportCrossToolEvent, useCrossTool } from "@/hooks/useCrossTool"
-import { useFeature, useFeaturesAnswer } from "@/hooks/useFeatures"
 import { useOnboardingJourney } from "@/hooks/useOnboarding"
 import {
   useOnboardingProfile,
@@ -62,16 +45,11 @@ import {
   hasAcceptedCurrentTOS,
   useTermsOfService,
 } from "@/hooks/useTermsOfService"
-import { useUser } from "@/hooks/useUser"
 import { msg, T, useT } from "@/i18n"
 import {
   effectiveOnboardingProfile,
   onboardingLocalRevision,
 } from "@/lib/onboardingLocalState"
-import {
-  inConversationalOnboarding,
-  setupStale,
-} from "@/lib/conversationalOnboarding"
 import { rememberLanding } from "@/lib/landingNote"
 import { parseOnboardingAcquisition } from "@/lib/onboardingIntent"
 import {
@@ -81,8 +59,6 @@ import {
   rememberCrossToolIntent,
 } from "@/lib/crossToolIntent"
 import { clearOnboardingReturn } from "@/lib/onboardingReturn"
-import { isNativePlatform } from "@/lib/platform"
-import { isWebPushSupported } from "@/lib/webPush"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { cn } from "@/lib/utils"
@@ -107,21 +83,17 @@ function referrerHost(): string {
 }
 
 /**
- * `/onboarding` — the one place a new account is set up.
+ * `/onboarding` — handles only the focused flows that still live on this route:
  *
- * It replaces four separate surfaces that used to compete for a first-time
- * visitor: the Terms of Service modal, the "claim your handle" modal, the setup
- * card injected into the chat feed, and the stand-alone template setup page.
- * Everything is now a step in one full-screen flow, and a visitor who arrived
- * from a template landing page walks the same flow with the template's setup
- * in place of the generic "connect your apps" step.
+ * - Terms re-acceptance for a deep link or established account (`?return=<path>`)
+ * - Template agent setup (`?template=google-docs-notion`, `?journey=<id>`, `?view=saved`)
+ * - Paid-ad cross-tool setup (`?intent=one-memory|switch-ai|tell-once`, or an
+ *   unfinished paid-ad setup resumed from OnboardingGate)
  *
- * Entry points: the HomeScreen gate (new or not-yet-consented accounts),
- * landing-page links (`?template=…&utm_…`), saved journeys (`?journey=…`),
- * "Finish setting up" (`?resume=1`), and a Terms re-acceptance for an
- * established account (`?return=<path>`, terms only). With conversational
- * onboarding on, a new account that arrives for none of these in particular is
- * handed to Ditto's chat (see belongsInChat).
+ * The old generic multi-step onboarding wizard has been removed. Any other
+ * visit (such as `/onboarding` or `/onboarding?landing=home` from website CTAs)
+ * notes its landing context for unfinished accounts and redirects straight to
+ * Ditto's chat (`/`).
  */
 export default function OnboardingScreen() {
   const t = useT()
@@ -130,7 +102,6 @@ export default function OnboardingScreen() {
     journey?: string
     view?: string
     return?: string
-    resume?: string
   }>()
   const navigate = useNavigate()
   const { user, signOut } = useAuth()
@@ -138,7 +109,6 @@ export default function OnboardingScreen() {
   const tos = useTermsOfService()
   const profileQuery = useOnboardingProfile()
   const patch = usePatchOnboardingProfile()
-  const userQuery = useUser()
 
   const mode = () => (params.return !== undefined ? "terms-only" : "full")
   const journeyId = () => params.journey?.trim() ?? ""
@@ -190,72 +160,44 @@ export default function OnboardingScreen() {
   // that predates ever_accepted keeps the old rule.
   const termsUpdateOnly = () =>
     tos.status?.ever_accepted ?? mode() === "terms-only"
-  const handle = () =>
-    userQuery.isPending
-      ? ""
-      : (untrackedQueryData(userQuery)?.handle?.trim() ?? "")
 
-  // Chat-first onboarding drops the role question: it never changed what
-  // Ditto did next, and connecting apps does.
-  const flagsAnswer = useFeaturesAnswer()
-  const chatOnboarding = useFeature(FLAG_CHAT_ONBOARDING)
-  const conversational = useFeature(FLAG_CONVERSATIONAL_ONBOARDING)
-  // The step list depends on chat_onboarding, so the flow waits for a current
-  // answer (not one restored from last session's cache, nor a failed
-  // request's empty map while it is re-read) and then decides once whether
-  // to ask for a role: a flag that changes mid-flow must neither pull a step
-  // out from under someone nor shift the step counter, and the recap lists
-  // exactly the questions this visit asked. Unlike the gate, it goes ahead
-  // once every re-read has failed (`unreadable`, read as every flag off):
-  // this screen also carries the Terms, and at worst it asks for a role.
-  // The decision belongs to one account: a different signed-in account
-  // starts over and waits for its own answer.
-  const [flagsSettled, setFlagsSettled] = createSignal(false)
-  const [askRole, setAskRole] = createSignal(true)
   const [current, setCurrent] = createSignal<OnboardingStepID | null>(null)
-  let flagsLatchedFor: string | null = null
-  createEffect(
-    () => ({
-      uid: uid(),
-      answered: flagsAnswer() !== "waiting",
-      chat: chatOnboarding(),
-    }),
-    (next) => {
-      if (flagsLatchedFor !== null && flagsLatchedFor !== next.uid) {
-        // The new account starts at its own first step, once its flags land.
-        flagsLatchedFor = null
-        setFlagsSettled(false)
-        setAskRole(true)
-        setCurrent(null)
-      }
-      if (!next.answered || flagsLatchedFor !== null) return
-      flagsLatchedFor = next.uid
-      setAskRole(!next.chat)
-      setFlagsSettled(true)
-    }
-  )
-  const codingAgent = () =>
-    wantsCodingAgentStep(effective().role, {
-      ...effective().acquisition,
-      ...urlAcquisition,
-    })
+  const [finishing, setFinishing] = createSignal(false)
 
-  // A paid-ad visitor's promise (DITTO-2748): this visit's landing link, else
-  // what the server recorded, else this browser's note from before the Terms.
-  const crossTool = createMemo(() =>
-    mode() === "full" && !templateMode()
-      ? crossToolIntentFrom({
-          url: urlAcquisition.intent,
-          lastTouch: profileQuery.profile().lastTouch.intent,
-          firstTouch: profileQuery.profile().acquisition.intent,
-          local: readCrossToolIntent(uid()) ?? undefined,
-        })
-      : null
-  )
+  // A paid-ad visitor's promise (DITTO-2748): this visit's landing link always
+  // activates it (even if a prior setup finished), while a server/browser note
+  // only resumes an unfinished cross-tool setup so an established account
+  // clicking a plain website CTA lands in Ditto's chat instead. Once a resumed
+  // cross-tool setup is on screen, keep it latched while finishing so the
+  // optimistic local completion write does not swap the step for PageLoader.
+  const hasUrlCrossTool = () => isCrossToolIntent(urlAcquisition.intent)
+  const [latchedCrossTool, setLatchedCrossTool] = createSignal<{
+    uid: string
+    intent: CrossToolIntent
+  } | null>(null)
+  const crossTool = createMemo<CrossToolIntent | null>(() => {
+    if (mode() !== "full" || templateMode() || savedView()) return null
+    if (hasUrlCrossTool()) return urlAcquisition.intent as CrossToolIntent
+    const latched = latchedCrossTool()
+    if (
+      latched &&
+      latched.uid === uid() &&
+      (finishing() || current() !== null)
+    ) {
+      return latched.intent
+    }
+    if (!profileQuery.settled() || effective().finished) return null
+    return crossToolIntentFrom({
+      lastTouch: profileQuery.profile().lastTouch.intent,
+      firstTouch: profileQuery.profile().acquisition.intent,
+      local: readCrossToolIntent(uid()) ?? undefined,
+    })
+  })
   createEffect(
-    () => ({ uid: uid(), intent: crossTool() }),
-    ({ uid, intent }) => {
-      if (!uid || !intent) return
+    () => ({ uid: uid(), intent: crossTool(), isFinishing: finishing() }),
+    ({ uid, intent, isFinishing }) => {
+      if (!uid || !intent || isFinishing) return
+      setLatchedCrossTool({ uid, intent })
       rememberCrossToolIntent(
         uid,
         intent,
@@ -291,14 +233,16 @@ export default function OnboardingScreen() {
   const crossToolState = () => crossToolQuery.state()
   const [sample, setSample] = createSignal(false)
 
+  const staysOnPage = () =>
+    mode() === "terms-only" ||
+    savedView() ||
+    templateMode() ||
+    crossTool() !== null
+
   const steps = createMemo(() =>
     buildOnboardingSteps({
       mode: mode(),
       template: templateMode(),
-      codingAgent: codingAgent(),
-      // Device notifications: the native apps or an installed web app.
-      native: isNativePlatform() || isWebPushSupported(),
-      askRole: askRole(),
       crossTool: crossTool(),
     })
   )
@@ -308,10 +252,6 @@ export default function OnboardingScreen() {
     switch (id) {
       case "terms":
         return tosAccepted()
-      case "role":
-        return !!effective().role || resolution("role") !== undefined
-      case "handle":
-        return !!handle() || resolution("handle") !== undefined
       case "template":
         return templateReady() || resolution("template") !== undefined
       case "done":
@@ -325,18 +265,12 @@ export default function OnboardingScreen() {
           crossToolState(),
           resolution(id) === "skipped"
         )
-      default:
-        return resolution(id) !== undefined
     }
   }
   const isDone = (id: OnboardingStepID): boolean => {
     switch (id) {
       case "terms":
         return tosAccepted()
-      case "role":
-        return !!effective().role
-      case "handle":
-        return !!handle()
       case "template":
         return templateReady()
       case "ct-tools":
@@ -344,8 +278,8 @@ export default function OnboardingScreen() {
       case "ct-connect":
       case "ct-verify":
         return crossToolStepResolved(id, crossToolState(), false)
-      default:
-        return resolution(id) === "completed"
+      case "done":
+        return resolution("done") === "completed"
     }
   }
 
@@ -353,11 +287,6 @@ export default function OnboardingScreen() {
     profileQuery.settled() &&
     !tos.statusLoading &&
     !tos.tosLoading &&
-    !userQuery.isPending &&
-    flagsSettled() &&
-    // Until a step is on screen, a flags re-read is waited out: it must not
-    // look like "not in chat setup" for a moment and start the steps.
-    (current() !== null || flagsAnswer() !== "waiting") &&
     // A cross-tool setup resumes at its first unanswered step, which only
     // the server knows (a brief, a live connection, a readback).
     (!crossTool() ||
@@ -365,76 +294,46 @@ export default function OnboardingScreen() {
       crossToolQuery.query.isSuccess ||
       crossToolQuery.query.isError)
 
-  const [finishing, setFinishing] = createSignal(false)
-  const [connectedApps, setConnectedApps] = createSignal(0)
+  const leave = (path = "/") => {
+    clearOnboardingReturn()
+    navigate(path, { replace: true })
+  }
 
-  const resuming = () => params.resume === "1"
-
-  // A plain visit (a sign-up button on heyditto.ai) by an account that belongs
-  // in conversational onboarding is set up in Ditto's chat, like any other
-  // sign-up, not in these steps (DITTO-3132). Anything this page alone does
-  // stays here: a template, a saved journey, a paid ad's setup, a coding-agent
-  // visit, resuming, and a Terms re-acceptance. Same membership rule as
-  // OnboardingGate, so the gate never sends the account back. Needs a real
-  // flags answer; unreadable flags keep the steps, which carry the Terms.
-  const belongsInChat = () =>
-    mode() === "full" &&
-    !templateMode() &&
-    !savedView() &&
-    !resuming() &&
-    !crossTool() &&
-    !codingAgent() &&
-    flagsAnswer() === "current" &&
-    conversational() &&
-    inConversationalOnboarding({
-      everAcceptedTerms: tos.status?.ever_accepted,
-      profile: effective(),
-      finished: effective().finished,
-      stale: setupStale({
-        startedAt: effective().startedAt,
-        termsAcceptedAt: tos.status?.accepted_at,
-        now: Date.now(),
-      }),
-    })
-  let sentToChat: string | null = null
+  // Plain visits (website sign-up links, bookmarks, returning accounts) no
+  // longer have a multi-step page here. Wait only until the profile settles so
+  // an unfinished cross-tool setup is not bounced, note the landing context for
+  // unfinished accounts so chat setup records it after consent, and go home.
+  let redirectedFor: string | null = null
   createEffect(
-    () => (current() === null && ready() && belongsInChat() ? uid() : null),
+    () =>
+      current() === null && profileQuery.settled() && !staysOnPage()
+        ? uid()
+        : null,
     (owner) => {
-      if (!owner || sentToChat === owner) return
-      sentToChat = owner
-      // Sent once the account has consented, by the chat's controller.
-      rememberLanding(owner, urlAcquisition)
+      if (owner === null || redirectedFor === owner) return
+      redirectedFor = owner
+      if (owner && !effective().finished) {
+        rememberLanding(owner, urlAcquisition)
+      }
       leave("/")
     }
   )
 
-  // Start on the first step the account has not answered — or, when resuming
-  // from "Finish setting up", the first one it has not actually done. After
-  // that the person drives: answering a step never yanks them elsewhere.
+  // Start on the first step the account has not answered. After that the person
+  // drives: answering a step never yanks them elsewhere.
   createEffect(
     () => {
-      if (current() !== null || !ready() || belongsInChat()) return null
-      const pending = (id: OnboardingStepID) =>
-        resuming() ? !isDone(id) : !isResolved(id)
-      const first = steps().find(
-        (step) => step.id !== "done" && pending(step.id)
+      if (current() !== null || !ready() || !staysOnPage() || savedView())
+        return null
+      const list = steps()
+      if (list.length === 0) return null
+      const first = list.find(
+        (step) => step.id !== "done" && !isResolved(step.id)
       )
-      return first?.id ?? steps()[steps().length - 1]?.id ?? "done"
+      return first?.id ?? list[list.length - 1]?.id ?? null
     },
     (first) => {
       if (first) setCurrent(first)
-    }
-  )
-
-  // Resuming re-opens a dismissed or finished setup on the server too, so the
-  // gate and the reminder emails treat it as in progress again.
-  let resumed = false
-  createEffect(
-    () => resuming() && ready() && tosAccepted(),
-    (resume) => {
-      if (resumed || !resume) return
-      resumed = true
-      patch.mutate({ completed: false, dismissed: false })
     }
   )
 
@@ -446,7 +345,7 @@ export default function OnboardingScreen() {
   // cross-tool plan is checked against it.
   let touchWrite: Promise<unknown> = Promise.resolve()
   createEffect(
-    () => ready() && tosAccepted() && !(current() === null && belongsInChat()),
+    () => ready() && tosAccepted() && staysOnPage() && !savedView(),
     (accepted) => {
       if (acquisitionSent || !accepted) return
       const landing = landingContext()
@@ -489,7 +388,6 @@ export default function OnboardingScreen() {
   const progress = () => stepProgress(steps(), current())
   const eyebrow = () => {
     if (current() === "done" || mode() === "terms-only") return undefined
-    // A step an earlier answer added is not numbered, so the total holds.
     if (progress().extra) return t(msg("Extra step"))
     return t(msg("Step {{step}} of {{total}}"), {
       step: progress().index + 1,
@@ -533,10 +431,6 @@ export default function OnboardingScreen() {
     goNext()
   }
 
-  const leave = (path = "/") => {
-    clearOnboardingReturn()
-    navigate(path, { replace: true })
-  }
   /**
    * Write the final answer before leaving: the app the person lands in reads
    * the same record, and a write still in flight when it loads is how a
@@ -594,101 +488,34 @@ export default function OnboardingScreen() {
     goNext()
   }
 
-  // What the About you step shows, owned here because the step unmounts on
-  // Back/forward and its own signals go with it: an answer changed but not
-  // sent was gone on return (DITTO-1767).
-  const [roleDraft, setRoleDraft] = createSignal<{
-    uid: string
-    role: OnboardingRole
-    detail: string
-  } | null>(null)
-  const draftFor = () => {
-    const draft = roleDraft()
-    return draft && draft.uid === uid() ? draft : null
-  }
-
-  const submitRole = (role: OnboardingRole, detail: string) => {
-    patch.mutate({ role, roleDetail: detail, steps: { role: "completed" } })
-    goNext()
-  }
-
   const opener = useTemplateAgentOpener({
     agentId: () => journeyData()?.agentId ?? "",
     firstPrompt: () => templateData()?.firstPrompt ?? "",
     scope: journeyId,
   })
-  const openTemplateAgent = async () => {
+  const openTemplateAgent = async (agentId?: string) => {
     setFinishing(true)
     await Promise.race([
       patch
-        .mutate({ completed: true, steps: { done: "completed" } })
+        .mutate({
+          completed: true,
+          steps: { done: "completed" },
+        })
         .catch(() => undefined),
       new Promise((resolve) => setTimeout(resolve, 4_000)),
     ])
     clearOnboardingReturn()
-    await opener.open()
+    await opener.open(agentId || journeyData()?.agentId || "")
     setFinishing(false)
   }
+  const finishTemplateLater = () => {
+    const answer: OnboardingProfilePatch = effective().finished
+      ? { steps: { template: "skipped" } }
+      : { dismissed: true, steps: { template: "skipped" } }
+    void saveThenLeave(answer, "/")
+  }
 
-  const roleLabel = () =>
-    ROLE_OPTIONS.find((role) => role.id === effective().role)?.label ?? ""
   const credits = () => effective().credits
-
-  const summary = createMemo<DoneSummaryItem[]>(() => {
-    const items: DoneSummaryItem[] = [
-      ...(!askRole()
-        ? []
-        : [
-            {
-              id: "role",
-              done: !!roleLabel(),
-              label: roleLabel()
-                ? t(msg("Role: {{role}}"), { role: roleLabel() })
-                : t(msg("Role not set")),
-            },
-          ]),
-      {
-        id: "handle",
-        done: !!handle(),
-        label: handle()
-          ? t(msg("@{{handle}} is yours"), { handle: handle() })
-          : t(msg("Handle not claimed yet")),
-      },
-    ]
-    if (templateMode()) {
-      items.push({
-        id: "template",
-        done: templateReady(),
-        label: templateReady()
-          ? t(msg("{{name}} is set up"), {
-              name: templateData()?.agentName ?? "Docs to Notion",
-            })
-          : t(msg("Template agent still needs its apps")),
-      })
-    } else {
-      items.push({
-        id: "apps",
-        done: connectedApps() > 0 || resolution("apps") === "completed",
-        label:
-          connectedApps() > 0
-            ? t(msg("{{count}} apps connected"), { count: connectedApps() })
-            : resolution("apps") === "completed"
-              ? t(msg("Apps connected"))
-              : t(msg("No apps connected yet")),
-      })
-    }
-    if (codingAgent()) {
-      items.push({
-        id: "agent",
-        done: resolution("agent") === "completed",
-        label:
-          resolution("agent") === "completed"
-            ? t(msg("Coding agent connected"))
-            : t(msg("Coding agent not connected yet")),
-      })
-    }
-    return items
-  })
 
   const StepState = (stateProps: { id: OnboardingStepID }) => {
     const state = () =>
@@ -730,346 +557,275 @@ export default function OnboardingScreen() {
     tosAccepted() && id !== current() && isResolved(id) && id !== "done"
 
   return (
-    <div
-      class="onboarding-root portal-scope fixed inset-0 z-10 flex flex-col bg-background text-foreground"
-      data-onboarding-step={current() ?? "loading"}
-      data-onboarding-mode={mode()}
-    >
-      <header class="flex h-16 shrink-0 items-center gap-4 border-b border-border px-4 sm:px-6">
-        <DittoLogo size="sm" />
-        <Show when={mode() === "full" && current() && current() !== "done"}>
-          {/* The brand dots set their own display, so hide the wrapper. */}
-          <span class="lg:hidden">
-            <DittoStepDots count={progress().total} active={progress().index} />
-          </span>
-        </Show>
-        <div class="ml-auto flex items-center gap-2">
+    <Show when={staysOnPage()} fallback={<PageLoader />}>
+      <div
+        class="onboarding-root portal-scope fixed inset-0 z-10 flex flex-col bg-background text-foreground"
+        data-onboarding-step={current() ?? "loading"}
+        data-onboarding-mode={mode()}
+      >
+        <header class="flex h-16 shrink-0 items-center gap-4 border-b border-border px-4 sm:px-6">
+          <DittoLogo size="sm" />
           <Show
-            when={tosAccepted() && mode() === "full" && current() !== "done"}
-            fallback={
-              <Show when={!tosAccepted()}>
-                <button
-                  type="button"
-                  class="min-h-10 rounded-md px-3 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  onClick={() => {
-                    void signOut().then(() => navigate("/login"))
-                  }}
-                >
-                  <T>Sign out</T>
-                </button>
-              </Show>
+            when={
+              mode() === "full" &&
+              current() &&
+              current() !== "done" &&
+              progress().total > 0
             }
           >
-            <button
-              type="button"
-              class="min-h-10 rounded-md px-3 text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              onClick={skipSetup}
-              disabled={finishing()}
-              data-testid="onboarding-skip-setup"
-            >
-              <T>Skip setup</T>
-            </button>
+            {/* The brand dots set their own display, so hide the wrapper. */}
+            <span class="lg:hidden">
+              <DittoStepDots
+                count={progress().total}
+                active={progress().index}
+              />
+            </span>
           </Show>
-        </div>
-      </header>
-
-      <div class="flex min-h-0 flex-1">
-        <Show when={mode() === "full" && !savedView()}>
-          <aside
-            class="hidden w-80 shrink-0 flex-col border-r border-border px-6 py-8 lg:flex"
-            aria-label={t(msg("Setup progress"))}
-          >
-            <Show when={templateMode()}>
-              <div class="mb-8 rounded-2xl border border-border p-4">
-                <p class="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                  <Sparkles class="h-3.5 w-3.5" aria-hidden="true" />
-                  <T>You're setting up</T>
-                </p>
-                <p class="mt-2 font-semibold">
-                  {templateData()?.name ?? "Google Docs to Notion"}
-                </p>
-                <p class="mt-1 text-sm leading-6 text-muted-foreground">
-                  {templateData()?.description ??
-                    t(
-                      msg(
-                        "An agent that turns selected Google Docs into organized Notion pages."
-                      )
-                    )}
-                </p>
-              </div>
-            </Show>
-            <p class="mb-4 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              <T>Set up Ditto</T>
-            </p>
-            <ol class="space-y-1">
-              <For each={steps()}>
-                {(step) => (
-                  <li>
-                    <button
-                      type="button"
-                      class={cn(
-                        // Disabled here only means "not clickable yet"; it
-                        // must not dim the step the person is on.
-                        "flex min-h-11 w-full items-center gap-3 rounded-lg px-2 text-left text-sm disabled:cursor-default disabled:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                        current() === step.id
-                          ? "font-semibold text-foreground"
-                          : isResolved(step.id)
-                            ? "text-foreground/80"
-                            : "text-muted-foreground",
-                        canRevisit(step.id) && "hover:bg-muted/40"
-                      )}
-                      // Only steps not reached yet are inert. The current
-                      // step stays enabled so no disabled-button styling can
-                      // grey out the one the person is on.
-                      disabled={current() !== step.id && !canRevisit(step.id)}
-                      aria-current={current() === step.id ? "step" : undefined}
-                      onClick={() => setCurrent(step.id)}
-                    >
-                      <StepState id={step.id} />
-                      {t(msg(step.label))}
-                    </button>
-                  </li>
-                )}
-              </For>
-            </ol>
-            <Show when={credits()?.eligible}>
-              <div class="mt-auto rounded-2xl border border-border p-4">
-                <p class="flex items-center gap-2 text-sm font-semibold">
-                  <Coins class="h-4 w-4" aria-hidden="true" />
-                  <T>Free credits</T>
-                </p>
-                <p class="mt-1 text-sm text-muted-foreground">
-                  {t(msg("{{have}} of {{cap}} — connect apps to earn more."), {
-                    have: formatDollarBalance(
-                      (credits()?.signupGrant ?? 0) + (credits()?.earned ?? 0)
-                    ),
-                    cap: formatDollarBalance(credits()?.cap ?? 0),
-                  })}
-                </p>
-              </div>
-            </Show>
-          </aside>
-        </Show>
-
-        <main
-          ref={(element) => (mainRef = element)}
-          class="min-h-0 flex-1 overflow-y-auto"
-          data-onboarding-scroll
-        >
-          <div class="mx-auto flex min-h-full w-full max-w-3xl flex-col px-4 pb-6 pt-8 sm:px-10 sm:pb-12 sm:pt-14">
+          <div class="ml-auto flex items-center gap-2">
             <Show
-              when={
-                index() > 0 &&
-                mode() === "full" &&
-                current() !== "done" &&
-                !savedView()
+              when={tosAccepted() && mode() === "full" && current() !== "done"}
+              fallback={
+                <Show when={!tosAccepted()}>
+                  <button
+                    type="button"
+                    class="min-h-10 rounded-md px-3 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    onClick={() => {
+                      void signOut().then(() => navigate("/login"))
+                    }}
+                  >
+                    <T>Sign out</T>
+                  </button>
+                </Show>
               }
             >
               <button
                 type="button"
-                class="mb-6 inline-flex min-h-10 items-center gap-1.5 self-start rounded-md text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                onClick={goBack}
+                class="min-h-10 rounded-md px-3 text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={skipSetup}
+                disabled={finishing()}
+                data-testid="onboarding-skip-setup"
               >
-                <ArrowLeft class="h-4 w-4" aria-hidden="true" />
-                <T>Back</T>
+                <T>Skip setup</T>
               </button>
             </Show>
-            <Loading fallback={<StepSkeleton />}>
-              <Show
-                when={!savedView()}
-                fallback={<TemplateOnboarding embedded />}
-              >
-                <Show when={current()} fallback={<StepSkeleton />}>
-                  {(step) => (
-                    <Switch>
-                      <Match when={sample() && crossTool()}>
-                        <CrossToolSample
-                          eyebrow={eyebrow()}
-                          onConnect={() => {
-                            setSample(false)
-                            setCurrent("ct-connect")
-                          }}
-                          onLater={finishCrossToolLater}
-                        />
-                      </Match>
-                      <Match when={step() === "ct-tools" && crossTool()}>
-                        {(intent) => (
-                          <ToolsStep
-                            eyebrow={eyebrow()}
-                            intent={intent()}
-                            state={crossToolState()}
-                            beforeSave={() => touchWrite}
-                            onDone={() => answer("ct-tools", "completed")}
-                          />
-                        )}
-                      </Match>
-                      <Match when={step() === "ct-brief" && crossTool()}>
-                        {(intent) => (
-                          <BriefStep
-                            eyebrow={eyebrow()}
-                            uid={uid()}
-                            intent={intent()}
-                            state={crossToolState()}
-                            onDone={() => answer("ct-brief", "completed")}
-                          />
-                        )}
-                      </Match>
-                      <Match when={step() === "ct-connect" && crossTool()}>
-                        {(intent) => (
-                          <ConnectStep
-                            eyebrow={eyebrow()}
-                            intent={intent()}
-                            state={crossToolState()}
-                            onDone={() => answer("ct-connect", "completed")}
-                            onChangeTools={() => setCurrent("ct-tools")}
-                            onSample={showSample}
-                            onSkip={finishCrossToolLater}
-                          />
-                        )}
-                      </Match>
-                      <Match when={step() === "ct-verify" && crossTool()}>
-                        {(intent) => (
-                          <VerifyStep
-                            eyebrow={eyebrow()}
-                            intent={intent()}
-                            state={crossToolState()}
-                            onDone={() => answer("ct-verify", "completed")}
-                            onSample={showSample}
-                            onSkip={finishCrossToolLater}
-                          />
-                        )}
-                      </Match>
-                      <Match when={step() === "done" && crossTool()}>
-                        <CrossToolDone
-                          eyebrow={eyebrow()}
-                          state={crossToolState()}
-                          sample={crossToolState()?.sampleViewed ?? false}
-                          finishing={finishing()}
-                          onFinish={finish}
-                        />
-                      </Match>
-                      <Match when={step() === "terms"}>
-                        <TermsStep
-                          eyebrow={eyebrow()}
-                          updateOnly={termsUpdateOnly()}
-                          accepted={tosAccepted()}
-                          onAccepted={onTermsAccepted}
-                        />
-                      </Match>
-                      <Match when={step() === "role"}>
-                        <RoleStep
-                          eyebrow={eyebrow()}
-                          role={draftFor()?.role ?? effective().role}
-                          roleDetail={
-                            draftFor()?.detail ?? effective().roleDetail
-                          }
-                          onChange={(role, detail) =>
-                            setRoleDraft({ uid: uid(), role, detail })
-                          }
-                          saving={false}
-                          onSubmit={submitRole}
-                          onSkip={() => {
-                            // Skipping drops the unsent choice with it.
-                            setRoleDraft(null)
-                            answer("role", "skipped")
-                          }}
-                        />
-                      </Match>
-                      <Match when={step() === "handle"}>
-                        <HandleStep
-                          eyebrow={eyebrow()}
-                          currentHandle={handle()}
-                          onClaimed={() => answer("handle", "completed")}
-                          onSkip={() => answer("handle", "skipped")}
-                        />
-                      </Match>
-                      <Match when={step() === "apps"}>
-                        <AppsStep
-                          eyebrow={eyebrow()}
-                          role={effective().role}
-                          credits={credits()}
-                          onContinue={(count) => {
-                            setConnectedApps(count)
-                            answer("apps", count > 0 ? "completed" : "skipped")
-                          }}
-                          onSkip={() => answer("apps", "skipped")}
-                        />
-                      </Match>
-                      <Match when={step() === "template"}>
-                        <div>
-                          <Show when={eyebrow()}>
-                            <p class="mb-3 text-sm font-medium text-muted-foreground">
-                              {eyebrow()}
-                            </p>
-                          </Show>
-                          <TemplateOnboarding
-                            embedded
-                            onActivated={() => answer("template", "completed")}
-                            onFinishLater={() => answer("template", "skipped")}
-                          />
-                          <Show when={templateReady()}>
-                            <div class="mt-8 flex justify-end">
-                              <button
-                                type="button"
-                                class="min-h-11 rounded-md px-4 text-sm font-medium underline-offset-4 underline hover:decoration-2"
-                                onClick={() => answer("template", "completed")}
-                              >
-                                <T>Continue</T>
-                              </button>
-                            </div>
-                          </Show>
-                        </div>
-                      </Match>
-                      <Match when={step() === "agent"}>
-                        <AgentStep
-                          eyebrow={eyebrow()}
-                          onDone={(connected) =>
-                            answer("agent", connected ? "completed" : "skipped")
-                          }
-                          onSkip={() => answer("agent", "skipped")}
-                        />
-                      </Match>
-                      <Match when={step() === "notifications"}>
-                        <NotificationsStep
-                          eyebrow={eyebrow()}
-                          onDone={(granted) =>
-                            answer(
-                              "notifications",
-                              granted ? "completed" : "skipped"
-                            )
-                          }
-                          onSkip={() => answer("notifications", "skipped")}
-                        />
-                      </Match>
-                      <Match when={step() === "done"}>
-                        <DoneStep
-                          eyebrow={eyebrow()}
-                          items={summary()}
-                          credits={credits()}
-                          finishing={finishing()}
-                          onFinish={finish}
-                          template={
-                            templateMode() && templateReady()
-                              ? {
-                                  agentName:
-                                    templateData()?.agentName ??
-                                    "Docs to Notion",
-                                  opening: opener.opening(),
-                                  open: () => void openTemplateAgent(),
-                                }
-                              : undefined
-                          }
-                        />
-                      </Match>
-                    </Switch>
-                  )}
-                </Show>
-              </Show>
-            </Loading>
           </div>
-        </main>
+        </header>
+
+        <div class="flex min-h-0 flex-1">
+          <Show when={mode() === "full" && !savedView() && steps().length > 0}>
+            <aside
+              class="hidden w-80 shrink-0 flex-col border-r border-border px-6 py-8 lg:flex"
+              aria-label={t(msg("Setup progress"))}
+            >
+              <Show when={templateMode()}>
+                <div class="mb-8 rounded-2xl border border-border p-4">
+                  <p class="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    <Sparkles class="h-3.5 w-3.5" aria-hidden="true" />
+                    <T>You're setting up</T>
+                  </p>
+                  <p class="mt-2 font-semibold">
+                    {templateData()?.name ?? "Google Docs to Notion"}
+                  </p>
+                  <p class="mt-1 text-sm leading-6 text-muted-foreground">
+                    {templateData()?.description ??
+                      t(
+                        msg(
+                          "An agent that turns selected Google Docs into organized Notion pages."
+                        )
+                      )}
+                  </p>
+                </div>
+              </Show>
+              <p class="mb-4 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                <T>Set up Ditto</T>
+              </p>
+              <ol class="space-y-1">
+                <For each={steps()}>
+                  {(step) => (
+                    <li>
+                      <button
+                        type="button"
+                        class={cn(
+                          // Disabled here only means "not clickable yet"; it
+                          // must not dim the step the person is on.
+                          "flex min-h-11 w-full items-center gap-3 rounded-lg px-2 text-left text-sm disabled:cursor-default disabled:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          current() === step.id
+                            ? "font-semibold text-foreground"
+                            : isResolved(step.id)
+                              ? "text-foreground/80"
+                              : "text-muted-foreground",
+                          canRevisit(step.id) && "hover:bg-muted/40"
+                        )}
+                        // Only steps not reached yet are inert. The current
+                        // step stays enabled so no disabled-button styling can
+                        // grey out the one the person is on.
+                        disabled={current() !== step.id && !canRevisit(step.id)}
+                        aria-current={
+                          current() === step.id ? "step" : undefined
+                        }
+                        onClick={() => setCurrent(step.id)}
+                      >
+                        <StepState id={step.id} />
+                        {t(msg(step.label))}
+                      </button>
+                    </li>
+                  )}
+                </For>
+              </ol>
+              <Show when={credits()?.eligible}>
+                <div class="mt-auto rounded-2xl border border-border p-4">
+                  <p class="flex items-center gap-2 text-sm font-semibold">
+                    <Coins class="h-4 w-4" aria-hidden="true" />
+                    <T>Free credits</T>
+                  </p>
+                  <p class="mt-1 text-sm text-muted-foreground">
+                    {t(
+                      msg("{{have}} of {{cap}} — connect apps to earn more."),
+                      {
+                        have: formatDollarBalance(
+                          (credits()?.signupGrant ?? 0) +
+                            (credits()?.earned ?? 0)
+                        ),
+                        cap: formatDollarBalance(credits()?.cap ?? 0),
+                      }
+                    )}
+                  </p>
+                </div>
+              </Show>
+            </aside>
+          </Show>
+
+          <main
+            ref={(element) => (mainRef = element)}
+            class="min-h-0 flex-1 overflow-y-auto"
+            data-onboarding-scroll
+          >
+            <div class="mx-auto flex min-h-full w-full max-w-3xl flex-col px-4 pb-6 pt-8 sm:px-10 sm:pb-12 sm:pt-14">
+              <Show
+                when={
+                  index() > 0 &&
+                  mode() === "full" &&
+                  current() !== "done" &&
+                  !savedView()
+                }
+              >
+                <button
+                  type="button"
+                  class="mb-6 inline-flex min-h-10 items-center gap-1.5 self-start rounded-md text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  onClick={goBack}
+                >
+                  <ArrowLeft class="h-4 w-4" aria-hidden="true" />
+                  <T>Back</T>
+                </button>
+              </Show>
+              <Loading fallback={<StepSkeleton />}>
+                <Show
+                  when={!savedView()}
+                  fallback={<TemplateOnboarding embedded />}
+                >
+                  <Show when={current()} fallback={<StepSkeleton />}>
+                    {(step) => (
+                      <Switch>
+                        <Match when={sample() && crossTool()}>
+                          <CrossToolSample
+                            eyebrow={eyebrow()}
+                            onConnect={() => {
+                              setSample(false)
+                              setCurrent("ct-connect")
+                            }}
+                            onLater={finishCrossToolLater}
+                          />
+                        </Match>
+                        <Match when={step() === "ct-tools" && crossTool()}>
+                          {(intent) => (
+                            <ToolsStep
+                              eyebrow={eyebrow()}
+                              intent={intent()}
+                              state={crossToolState()}
+                              beforeSave={() => touchWrite}
+                              onDone={() => answer("ct-tools", "completed")}
+                            />
+                          )}
+                        </Match>
+                        <Match when={step() === "ct-brief" && crossTool()}>
+                          {(intent) => (
+                            <BriefStep
+                              eyebrow={eyebrow()}
+                              uid={uid()}
+                              intent={intent()}
+                              state={crossToolState()}
+                              onDone={() => answer("ct-brief", "completed")}
+                            />
+                          )}
+                        </Match>
+                        <Match when={step() === "ct-connect" && crossTool()}>
+                          {(intent) => (
+                            <ConnectStep
+                              eyebrow={eyebrow()}
+                              intent={intent()}
+                              state={crossToolState()}
+                              onDone={() => answer("ct-connect", "completed")}
+                              onChangeTools={() => setCurrent("ct-tools")}
+                              onSample={showSample}
+                              onSkip={finishCrossToolLater}
+                            />
+                          )}
+                        </Match>
+                        <Match when={step() === "ct-verify" && crossTool()}>
+                          {(intent) => (
+                            <VerifyStep
+                              eyebrow={eyebrow()}
+                              intent={intent()}
+                              state={crossToolState()}
+                              onDone={() => answer("ct-verify", "completed")}
+                              onSample={showSample}
+                              onSkip={finishCrossToolLater}
+                            />
+                          )}
+                        </Match>
+                        <Match when={step() === "done" && crossTool()}>
+                          <CrossToolDone
+                            eyebrow={eyebrow()}
+                            state={crossToolState()}
+                            sample={crossToolState()?.sampleViewed ?? false}
+                            finishing={finishing()}
+                            onFinish={finish}
+                          />
+                        </Match>
+                        <Match when={step() === "terms"}>
+                          <TermsStep
+                            eyebrow={eyebrow()}
+                            updateOnly={termsUpdateOnly()}
+                            accepted={tosAccepted()}
+                            onAccepted={onTermsAccepted}
+                          />
+                        </Match>
+                        <Match when={step() === "template"}>
+                          <div>
+                            <Show when={eyebrow()}>
+                              <p class="mb-3 text-sm font-medium text-muted-foreground">
+                                {eyebrow()}
+                              </p>
+                            </Show>
+                            <TemplateOnboarding
+                              embedded
+                              onActivated={(agentId) =>
+                                void openTemplateAgent(agentId)
+                              }
+                              onFinishLater={finishTemplateLater}
+                            />
+                          </div>
+                        </Match>
+                      </Switch>
+                    )}
+                  </Show>
+                </Show>
+              </Loading>
+            </div>
+          </main>
+        </div>
       </div>
-    </div>
+    </Show>
   )
 }
 

@@ -35,6 +35,15 @@ export type DittoDesktopDittoSignInResult =
   | { ok: true; customToken: string }
   | { ok: false; code: "cancelled" | "timeout" | "failed" }
 
+export type DittoDesktopGoogleMessagesSignInResult =
+  | { ok: true; cookies: Record<string, string> }
+  | { ok: false; code: "closed" | "timeout" | "superseded" | "failed" }
+
+export interface DittoDesktopGoogleMessagesAPI {
+  signIn(): Promise<DittoDesktopGoogleMessagesSignInResult>
+  cancelSignIn(): Promise<{ ok: boolean }>
+}
+
 export interface DittoDesktopAuthAPI {
   /** Single-button sign-in through auth.heyditto.ai in the default browser. */
   dittoSignIn?(options: {
@@ -95,16 +104,124 @@ export interface DittoDesktopLocalWalletAPI {
   signChallenge(message: string): Promise<DittoDesktopLocalWalletResult<string>>
 }
 
+export type DittoDesktopGammaWalletCode =
+  | "unavailable"
+  | "missing"
+  | "refused"
+  | "unsupported"
+  | "cancelled"
+  | "offline"
+  | "failed"
+
+export type DittoDesktopGammaResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; code: DittoDesktopGammaWalletCode }
+
+export interface DittoDesktopGammaKeyStatus {
+  available: boolean
+  hasKey: boolean
+  address: string | null
+  cryptoType: "ed25519" | "sr25519" | null
+  /** "desktop": a key this app made; "btcli": a sealed copy of a btcli hotkey. */
+  source: "desktop" | "btcli" | null
+  btcli: { wallet: string; hotkey: string } | null
+}
+
+export interface DittoDesktopGammaServices {
+  netuid: number
+  /** The publisher (service) hotkey every request is bound to. */
+  publisher: string
+  inferenceBase: string
+  balanceUrl: string
+  defaultModel: string | null
+}
+
+export interface DittoDesktopGammaBalance {
+  hotkey: string
+  credited_usd: string
+  used_usd: string
+  remaining_usd: string
+}
+
+/**
+ * The no-sign-in gamma path (DITTO-2803, Gamma Integration Standard V1.3
+ * §4a). A payment hotkey kept in the main process, separate from the
+ * instant-start key; the renderer never sees a secret.
+ */
+export interface DittoDesktopGammaWalletAPI {
+  status(): Promise<DittoDesktopGammaResult<DittoDesktopGammaKeyStatus>>
+  /** The payment hotkey's SS58; creates a dedicated key on first use. */
+  address(): Promise<DittoDesktopGammaResult<string>>
+  services(): Promise<DittoDesktopGammaResult<DittoDesktopGammaServices>>
+  /** The public balance for the payment hotkey. */
+  balance(): Promise<DittoDesktopGammaResult<DittoDesktopGammaBalance>>
+  /** Native chooser + confirmation in main; seals a copy of the hotkey. */
+  importBtcliHotkey(): Promise<
+    DittoDesktopGammaResult<DittoDesktopGammaKeyStatus>
+  >
+  /** One btauth/1-signed request to an allowlisted Ditto Router route. */
+  request(request: {
+    method: string
+    url: string
+    body?: string
+    sessionId?: string
+  }): Promise<
+    DittoDesktopGammaResult<{
+      status: number
+      contentType: string
+      body: string
+    }>
+  >
+}
+
 /** Sign in with Bittensor (DITTO-2803). Shells before it do not publish this. */
 export interface DittoDesktopBittensorAPI {
   /** Whether a `btcli` executable is on PATH or in a usual install location. */
   btcliAvailable(): Promise<boolean>
   /** Shells before DITTO-3077 do not publish this. */
   localWallet?: DittoDesktopLocalWalletAPI
+  /** Shells before the V1.3 gamma path do not publish this. */
+  gammaWallet?: DittoDesktopGammaWalletAPI
+}
+
+/** desktop/update.ts DesktopUpdateSnapshot, as the renderer receives it. */
+export interface DittoDesktopUpdateSnapshot {
+  kind:
+    | "idle"
+    | "checking"
+    | "current"
+    | "available"
+    | "downloading"
+    | "ready"
+    | "error"
+    | "uncertain"
+  version: string | null
+  currentVersion: string
+  percent: number | null
+  manual: boolean
+  failed: "check" | "download" | null
+  checkedAt: number | null
+  seq: number
+}
+
+/**
+ * Software updates for the sidebar button. Shells before the button do not
+ * publish it; builds without the updater answer `state()` with null.
+ */
+export interface DittoDesktopUpdatesAPI {
+  /** The current state; also subscribes this page to `onState`. */
+  state(): Promise<unknown>
+  check(): Promise<unknown>
+  /** Download the offered release, or retry one that failed. */
+  download(): Promise<unknown>
+  /** Quit, install the staged release and reopen. */
+  install(): Promise<unknown>
+  onState(callback: (state: unknown) => void): () => void
 }
 
 export interface DittoDesktopAPI {
   platform: "electron"
+  updates?: DittoDesktopUpdatesAPI
   bittensor?: DittoDesktopBittensorAPI
   capabilities?: DesktopCapabilitiesBridge
   channels?: DesktopChannelBridge & DesktopSyncBridge
@@ -114,6 +231,8 @@ export interface DittoDesktopAPI {
   computerLive?: DittoDesktopComputerLiveAPI
   edgeNode?: DittoDesktopEdgeNodeAPI
   egressTunnel?: DittoDesktopEgressTunnelAPI
+  googleMessages?: DittoDesktopGoogleMessagesAPI
+  securityKeyBridge?: DittoDesktopSecurityKeyBridgeAPI
   auth?: DittoDesktopAuthAPI
   clearAuthSession(): Promise<DittoDesktopAuthSessionClearResult>
   openExternal(url: string): Promise<DittoDesktopOpenExternalResult>
@@ -324,18 +443,93 @@ export interface DesktopComputerLiveStatus {
   live: { active: boolean }
 }
 
+export type DesktopOverlayAction =
+  | "toggle-mute"
+  | "stop"
+  | "restart"
+  | "toggle-computer-use"
+  | "toggle-camera"
+  | "focus-app"
+  | "approve"
+  | "decline"
+
+export interface DesktopLiveMirrorSnapshot {
+  state: string
+  mood: string
+  motion?: string
+  emoteSeq?: number
+  level: number
+  muted: boolean
+  status: string
+  caption: string | null
+  agent: string | null
+  shape: string
+  tint: string
+  rimColor: string
+  coreColor: string
+  startedAt: number | null
+  cameraOn: boolean
+  cameraVisible: boolean
+  cameraAvailable: boolean
+  computerUseAvailable: boolean
+  computerUseEnabled: boolean
+  computerUseActive: boolean
+  pendingApproval: {
+    id: string
+    title: string
+    summary: string | null
+    delegated?: boolean
+  } | null
+}
+
+export interface DesktopCapturedScreenFrame {
+  data: string
+  mimeType: string
+  width: number
+  height: number
+  display: {
+    x: number
+    y: number
+    width: number
+    height: number
+    scaleFactor: number
+  }
+}
+
+export interface DesktopFrontmostApp {
+  app: string
+  bundleId?: string
+  title?: string
+  isDitto: boolean
+}
+
+export interface DesktopToolOutcome {
+  ok: boolean
+  result?: unknown
+  error?: string
+}
+
 export type DesktopComputerLiveEvent =
   | { type: "computer-enabled"; enabled: boolean }
   | { type: "live-active"; active: boolean }
   | { type: "live-state"; state: string }
   | { type: "live-token-request"; id: string }
+  | { type: "live-toggle-request" }
+  | { type: "live-stop-request"; reason: string }
+  | {
+      type: "overlay-action"
+      action: DesktopOverlayAction
+      approvalId?: string
+    }
+  | { type: "overlay-gone"; reason: string }
 
-/** Computer Use and Live (desktop/preloadComputerLive.ts). */
+/** Computer Use and Unified Live (desktop/preloadComputerLive.ts). */
 export interface DittoDesktopComputerLiveAPI {
   status(): Promise<DesktopComputerLiveResult<DesktopComputerLiveStatus>>
   setAvailable(
     available: boolean
   ): Promise<DesktopComputerLiveResult<DesktopComputerLiveStatus>>
+  setSignedIn?(signedIn: boolean): Promise<DesktopComputerLiveResult<boolean>>
   openSetup(): Promise<DesktopComputerLiveResult<boolean>>
   revoke(): Promise<DesktopComputerLiveResult<DesktopComputerLiveStatus>>
   liveToggle(): Promise<DesktopComputerLiveResult<boolean>>
@@ -345,6 +539,25 @@ export interface DittoDesktopComputerLiveAPI {
     id: string,
     reply: { token?: string; error?: string }
   ): Promise<DesktopComputerLiveResult<boolean>>
+  overlayOpen?(): Promise<DesktopComputerLiveResult<boolean>>
+  overlayClose?(): Promise<DesktopComputerLiveResult<boolean>>
+  overlayUpdate?(
+    snapshot: DesktopLiveMirrorSnapshot
+  ): Promise<DesktopComputerLiveResult<boolean>>
+  focusMainWindow?(): Promise<DesktopComputerLiveResult<boolean>>
+  computerSessionStart?(): Promise<DesktopComputerLiveResult<boolean>>
+  computerSessionStop?(
+    reason?: string
+  ): Promise<DesktopComputerLiveResult<boolean>>
+  captureScreen?(options?: {
+    maxWidth?: number
+    quality?: number
+  }): Promise<DesktopComputerLiveResult<DesktopCapturedScreenFrame>>
+  frontmost?(): Promise<DesktopComputerLiveResult<DesktopFrontmostApp>>
+  runComputerTool?(
+    name: string,
+    args: unknown
+  ): Promise<DesktopComputerLiveResult<DesktopToolOutcome>>
   liveClientContext(message: unknown): void
   onEvent(callback: (event: DesktopComputerLiveEvent) => void): () => void
 }
@@ -411,6 +624,61 @@ export interface DittoDesktopEgressTunnelAPI {
   ): Promise<DesktopEgressTunnelResult<DesktopEgressTunnelStatus>>
   unlink(): Promise<DesktopEgressTunnelResult<DesktopEgressTunnelStatus>>
   onStatus(callback: (status: DesktopEgressTunnelStatus) => void): () => void
+}
+
+export type DesktopSecurityKeyResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; code: string; value?: T }
+
+export interface DesktopSecurityKeyPendingRequest {
+  requestId: string
+  operation: "get" | "create"
+  origin: string
+  rpId: string
+  rpName?: string
+  userName?: string
+  crossOrigin: boolean
+  userVerification?: string
+  requestedAt: number
+  phase: "awaiting_approval" | "touch_required" | "pin_required" | "working"
+  pinError?: string
+}
+
+/**
+ * Hardware security key (FIDO2/WebAuthn) passthrough for Ditto's cloud
+ * computer browser (desktop/preloadSecurityKeyBridge.ts).
+ */
+export interface DesktopSecurityKeyBridgeStatus {
+  enabled: boolean
+  supported: boolean
+  platform: string
+  state: "unsupported" | "off" | "disconnected" | "connecting" | "connected"
+  connected: boolean
+  helperAvailable: boolean
+  pendingRequest: DesktopSecurityKeyPendingRequest | null
+}
+
+export interface DittoDesktopSecurityKeyBridgeAPI {
+  status(): Promise<DesktopSecurityKeyResult<DesktopSecurityKeyBridgeStatus>>
+  setEnabled(
+    enabled: boolean
+  ): Promise<DesktopSecurityKeyResult<DesktopSecurityKeyBridgeStatus>>
+  link(
+    uid: string,
+    token: string,
+    apiBase: string
+  ): Promise<DesktopSecurityKeyResult<DesktopSecurityKeyBridgeStatus>>
+  unlink(): Promise<DesktopSecurityKeyResult<DesktopSecurityKeyBridgeStatus>>
+  approveRequest(
+    requestId: string,
+    options?: { pin?: string }
+  ): Promise<DesktopSecurityKeyResult<DesktopSecurityKeyBridgeStatus>>
+  denyRequest(
+    requestId: string
+  ): Promise<DesktopSecurityKeyResult<DesktopSecurityKeyBridgeStatus>>
+  onStatus(
+    callback: (status: DesktopSecurityKeyBridgeStatus) => void
+  ): () => void
 }
 
 declare global {

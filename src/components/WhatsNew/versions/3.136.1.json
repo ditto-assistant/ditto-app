@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep agent status up to date",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Clear unread badges when you open an agent",
+          "description": "Opening an agent now clears its unread indicator in the sidebar, so the badge reflects conversations you still need to catch up on."
+        }
+      ]
+    }
+  ]
+}

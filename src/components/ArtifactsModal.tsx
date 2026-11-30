@@ -61,6 +61,7 @@ import {
   onCleanup,
   onSettled,
   Show,
+  snapshot,
   Switch,
   untrack,
 } from "solid-js"
@@ -139,6 +140,7 @@ import {
   type ArtifactDetailsData,
   ArtifactDetailsDialog,
 } from "@/components/artifacts/ArtifactDetailsDialog"
+import ArtifactAudioPlayer from "@/components/artifacts/ArtifactAudioPlayer"
 import {
   artifactImageLinksFromMarkdown,
   type ArtifactImageURLLoader,
@@ -1209,13 +1211,17 @@ export async function runArtifactAssistantSubmission<TContext, TAttachments>({
   captureContext: () => TContext | null
   upload: (context: TContext) => Promise<TAttachments>
   contextStillActive: (context: TContext) => boolean
-  submit: (context: TContext, attachments: TAttachments) => Promise<void>
-}): Promise<"submitted" | "unavailable" | "stale"> {
+  submit: (
+    context: TContext,
+    attachments: TAttachments
+  ) => Promise<boolean | void>
+}): Promise<"submitted" | "unavailable" | "stale" | "failed"> {
   const context = captureContext()
   if (!context) return "unavailable"
   const attachments = await upload(context)
   if (!contextStillActive(context)) return "stale"
-  await submit(context, attachments)
+  const result = await submit(context, attachments)
+  if (result === false) return "failed"
   return "submitted"
 }
 
@@ -1240,7 +1246,7 @@ const ArtifactChatBox: Component<{
     instruction: string,
     attachments: PromptV2Content[],
     context: ArtifactAssistantSubmissionContext
-  ) => Promise<void>
+  ) => Promise<boolean | void>
 }> = (props) => {
   const t = useT()
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
@@ -2006,7 +2012,7 @@ export const ArtifactFloatingAssistant: Component<{
     instruction: string,
     attachments: PromptV2Content[],
     context: ArtifactAssistantSubmissionContext
-  ) => Promise<void>
+  ) => Promise<boolean | void>
 }> = (props) => {
   const t = useT()
   let receiptId: ToastId | undefined
@@ -2882,6 +2888,7 @@ const HippiusBucketArtifactViewer: Component<{
   onRetry: () => void
   onEnsureArtifact: () => Promise<AgentArtifact | null>
   onSaved: (artifact: AgentArtifact, content: string) => void
+  canDownloadAudio?: boolean
 }> = (props) => {
   const t = useT()
   const updateContent = useUpdateAgentArtifactContent()
@@ -2901,6 +2908,18 @@ const HippiusBucketArtifactViewer: Component<{
   const [loadedSignature, setLoadedSignature] = createSignal("")
   const [showBodyLoading, setShowBodyLoading] = createSignal(false)
   const [viewMode, setViewMode] = createSignal<ViewMode>("preview")
+  const audioKgID = useActiveGraphKgID()
+  const [serverAudioCanDownload, setServerAudioCanDownload] = createSignal<
+    boolean | null
+  >(null)
+  createEffect(
+    () => [props.artifact?.id, props.artifact?.agentId, audioKgID()],
+    () => {
+      setServerAudioCanDownload(null)
+    }
+  )
+  const effectiveCanDownloadAudio = () =>
+    serverAudioCanDownload() ?? props.canDownloadAudio === true
   const savedContent = () => props.read?.content ?? props.content
   const currentRevision = () =>
     props.read?.revision ??
@@ -3327,7 +3346,9 @@ const HippiusBucketArtifactViewer: Component<{
                     // Loose bucket objects carry a synthetic `hippius:` id the
                     // content route cannot serve; adopted rows are real artifacts.
                     !artifact().id.startsWith("hippius:") &&
-                    canDownloadArtifactFile(artifact(), draftContent())
+                    canDownloadArtifactFile(artifact(), draftContent()) &&
+                    (!isAudioArtifact(artifact()) ||
+                      effectiveCanDownloadAudio())
                   }
                 >
                   <ArtifactHeaderAction
@@ -3372,7 +3393,14 @@ const HippiusBucketArtifactViewer: Component<{
                     />
                   </div>
                 </Show>
-                <Show when={props.showOpenAction && openURL()}>
+                <Show
+                  when={
+                    props.showOpenAction &&
+                    openURL() &&
+                    (!isAudioArtifact(artifact()) ||
+                      effectiveCanDownloadAudio())
+                  }
+                >
                   <Button
                     size="sm"
                     variant="ghost"
@@ -3477,6 +3505,14 @@ const HippiusBucketArtifactViewer: Component<{
                       canEdit={
                         canEdit() && activeViewMode(artifact()) === "edit"
                       }
+                      canDownloadAudio={effectiveCanDownloadAudio()}
+                      onAudioCanDownloadChange={(canDownload) =>
+                        setServerAudioCanDownload(
+                          artifact().id.startsWith("hippius:")
+                            ? null
+                            : canDownload
+                        )
+                      }
                       twoPane
                       readerMode={false}
                     />
@@ -3497,6 +3533,7 @@ const HippiusBucketWorkspace: Component<{
   onSearchQueryChange: (value: string) => void
   hideSearchInput?: boolean
   browserPaneWidth?: string
+  canDownloadAudio?: boolean
 }> = (props) => {
   const t = useT()
   const [bucketPrefix, setBucketPrefix] = createSignal("")
@@ -3800,20 +3837,23 @@ const HippiusBucketWorkspace: Component<{
       return
     }
     if (!item.key) return
-    const sameObject = item.key === selectedObjectKey()
+    const detachedItem = snapshot(item)
+    const sameObject = detachedItem.key === selectedObjectKey()
     let nativeArtifact: AgentArtifact | null =
-      objectArtifactOptions()[item.key]?.artifact ??
-      item.artifact ??
+      objectArtifactOptions()[detachedItem.key]?.artifact ??
+      detachedItem.artifact ??
       (sameObject ? selectedAdoptedArtifact() : null)
 
     setConfirmDeleteObjectKey("")
-    setSelectedObjectItem(item)
+    setSelectedObjectItem(detachedItem)
     if (!sameObject) {
-      const cached = objectArtifactOptions()[item.key] ?? {}
-      setSelectedObjectKey(item.key)
-      nativeArtifact = cached.artifact ?? item.artifact ?? nativeArtifact
+      const cached = objectArtifactOptions()[detachedItem.key] ?? {}
+      setSelectedObjectKey(detachedItem.key)
+      nativeArtifact =
+        cached.artifact ?? detachedItem.artifact ?? nativeArtifact
       if (nativeArtifact) {
-        mergeObjectArtifactOptions(item.key, {
+        nativeArtifact = snapshot(nativeArtifact)
+        mergeObjectArtifactOptions(detachedItem.key, {
           artifact: nativeArtifact,
           content: nativeArtifact.content || cached.content,
           totalLines: nativeArtifact.totalLines || cached.totalLines,
@@ -3833,7 +3873,7 @@ const HippiusBucketWorkspace: Component<{
     }
 
     if (!nativeArtifact) {
-      void loadSelectedObject(item)
+      void loadSelectedObject(detachedItem)
     }
   }
 
@@ -4190,6 +4230,7 @@ const HippiusBucketWorkspace: Component<{
           onRetry={() => void loadSelectedObject()}
           onEnsureArtifact={ensureSelectedAdoptedArtifact}
           onSaved={handleObjectSaved}
+          canDownloadAudio={props.canDownloadAudio === true}
         />
       </div>
     </section>
@@ -4222,6 +4263,11 @@ export const ArtifactsWorkspace: Component<{
   const activeKgID = useActiveGraphKgID()
   const { user: authUser, accountScopedStateVersion } = useAuth()
   const activeGraph = useActiveGraphState()
+  const [serverAudioCanDownload, setServerAudioCanDownload] = createSignal<
+    boolean | null
+  >(null)
+  const effectiveCanDownloadAudio = () =>
+    serverAudioCanDownload() ?? activeGraph().canAdminister === true
   const captureArtifactWriteTarget = (): ActiveGraphTarget | null => {
     const target = writableActiveGraphTarget(activeGraph())
     if (!target) {
@@ -4324,6 +4370,16 @@ export const ArtifactsWorkspace: Component<{
     })
   }
   const selectedArtifactId = () => workspaceState().selectedArtifactId
+  createEffect(
+    () => [
+      selectedArtifactId(),
+      workspaceState().selectedArtifactAgentId,
+      activeKgID(),
+    ],
+    () => {
+      setServerAudioCanDownload(null)
+    }
+  )
   const selectedArtifactStoredAgentId = () =>
     workspaceState().selectedArtifactAgentId
   const setSelectedArtifactId = (
@@ -5202,6 +5258,7 @@ export const ArtifactsWorkspace: Component<{
     fileDropController = new AbortController()
     let uploaded = 0
     let skipped = 0
+    let firstError = ""
     try {
       const dropped = await collectDroppedArtifactFiles(transfer)
       if (dropped.length === 0) return
@@ -5212,12 +5269,29 @@ export const ArtifactsWorkspace: Component<{
 
       for (const item of dropped) {
         if (fileDropController.signal.aborted) break
+        const wordFormatError = validateDocxFilename(item.file)
+        if (wordFormatError) {
+          if (!firstError) firstError = wordFormatError
+          skipped += 1
+          continue
+        }
+        const isWordDoc =
+          item.path.toLowerCase().endsWith(".docx") || isDocxFile(item.file)
+        if (isWordDoc && !docxEnabled()) {
+          if (!firstError) {
+            firstError = t(
+              msg("Word (.docx) documents are not enabled on this account.")
+            )
+          }
+          skipped += 1
+          continue
+        }
         if (item.file.size > 25 * 1024 * 1024 || pathExists(item.path)) {
           skipped += 1
           continue
         }
         try {
-          const contentBase64 = item.path.toLowerCase().endsWith(".docx")
+          const contentBase64 = isWordDoc
             ? await encodeValidatedDocxFileInWorker(
                 item.file,
                 fileDropController.signal
@@ -5228,8 +5302,12 @@ export const ArtifactsWorkspace: Component<{
             path: item.path,
             title: titleFromPath(item.path),
             artifactType: "attachment",
-            fileType: artifactFileType(item.file, item.path),
-            contentType: item.file.type || "application/octet-stream",
+            fileType: isWordDoc
+              ? "docx"
+              : artifactFileType(item.file, item.path),
+            contentType: isWordDoc
+              ? DOCX_CONTENT_TYPE
+              : item.file.type || "application/octet-stream",
             originalFilename: item.file.name,
             contentBase64,
             metadata: {
@@ -5245,6 +5323,7 @@ export const ArtifactsWorkspace: Component<{
             break
           }
           console.error("Failed to upload dropped file:", item.path, error)
+          if (!firstError) firstError = getErrorMessage(error)
           skipped += 1
         }
       }
@@ -5253,8 +5332,14 @@ export const ArtifactsWorkspace: Component<{
         toast.success(
           `${uploaded} file${uploaded === 1 ? "" : "s"} uploaded${skipped ? `; ${skipped} skipped` : ""}`
         )
+        if (skipped > 0 && firstError) {
+          toast.error(firstError)
+        }
       } else if (skipped > 0) {
-        toast.error("No files uploaded. Check size limits and duplicate paths.")
+        toast.error(
+          firstError ||
+            "No files uploaded. Check size limits and duplicate paths."
+        )
       }
     } catch (error) {
       if (!(error instanceof DOMException && error.name === "AbortError")) {
@@ -6429,11 +6514,11 @@ ${instruction}`
         const current = selectedArtifact()
         const next =
           current && !versions.some((v) => v.id === current.id)
-            ? [...versions, current]
+            ? [...versions, snapshot(current)]
             : versions
         return next.some((v) => v.id === artifact.id)
           ? next
-          : [...next, artifact]
+          : [...next, snapshot(artifact)]
       })
       setFilter("image_generation")
       setSelectedArtifactId(artifact.id, artifact.agentId)
@@ -6520,13 +6605,13 @@ ${instruction}`
     instruction: string,
     attachments: PromptV2Content[],
     context: ArtifactAssistantSubmissionContext
-  ) => {
+  ): Promise<boolean> => {
     const { artifact, attachment, target } = context
     const imageURL =
       getArtifactOpenURL(artifact, attachment) ||
       getArtifactPreviewURL(artifact, attachment)
-    if (!imageURL || artifactAssistantBusy()) return
-    if (!artifactAssistantSubmissionContextStillActive(context)) return
+    if (!imageURL || artifactAssistantBusy()) return false
+    if (!artifactAssistantSubmissionContextStillActive(context)) return false
 
     setArtifactAssistantComposerOpen(true)
     setPendingArtifactAssistantEdit(null)
@@ -6573,16 +6658,18 @@ ${instruction}`
         onToolCallCompleted: completeStreamingToolCall,
         onArtifactPresented: handleArtifactAssistantArtifactPresented,
       })
-      if (!artifactAssistantSubmissionContextStillActive(context)) return
+      if (!artifactAssistantSubmissionContextStillActive(context)) return false
       const reply = (responseText || responseChunks.join("")).trim()
       appendArtifactAssistantMessage(
         "assistant",
         reply || t(msg("I sent that image edit request."))
       )
       track("artifacts", { action: "assistant_image_edit" })
+      return true
     } catch (error) {
       console.error("Failed to apply image artifact assistant edit:", error)
       toast.error(getErrorMessage(error))
+      return false
     } finally {
       setArtifactAssistantStreamActive(false)
       setArtifactAssistantBusy(false)
@@ -6595,16 +6682,16 @@ ${instruction}`
     instruction: string,
     _attachments: PromptV2Content[],
     context: ArtifactAssistantSubmissionContext
-  ) => {
+  ): Promise<boolean> => {
     const { artifact, target, user } = context
     const session = getDocxSession(artifact.id)
     if (!session || artifactAssistantBusy()) {
       toast.error(
         t(msg("The Word document is still opening. Try again in a moment."))
       )
-      return
+      return false
     }
-    if (!artifactAssistantSubmissionContextStillActive(context)) return
+    if (!artifactAssistantSubmissionContextStillActive(context)) return false
     const selectedText = artifactAssistantSelectedText().trim()
     const promptWithSelection = selectedText
       ? `${instruction}\n\nUse this selected document text as the edit context:\n${selectedText}`
@@ -6625,7 +6712,7 @@ ${instruction}`
         baseRevision: session.revision,
         kgID: target.kgID,
       })
-      if (!artifactAssistantSubmissionContextStillActive(context)) return
+      if (!artifactAssistantSubmissionContextStillActive(context)) return false
       setArtifactAssistantDocxJobId(proposal.jobId)
       setArtifactAssistantDocxJobKgID(target.kgID)
       setArtifactAssistantSelectedText("")
@@ -6642,6 +6729,7 @@ ${instruction}`
       }
       await artifactAssistantDocxJobQuery.refetch()
       track("artifacts", { action: "assistant_docx_edit_dispatched" })
+      return true
     } catch (error) {
       console.error("Failed to start Word artifact edit:", error)
       toast.error(getErrorMessage(error))
@@ -6650,6 +6738,7 @@ ${instruction}`
         t(msg("I couldn't start that Word edit. Please try sending it again.")),
         false
       )
+      return false
     } finally {
       setArtifactAssistantBusy(false)
     }
@@ -6659,30 +6748,28 @@ ${instruction}`
     instruction: string,
     attachments: PromptV2Content[],
     context: ArtifactAssistantSubmissionContext
-  ) => {
+  ): Promise<boolean | void> => {
     const { artifact, attachment, target } = context
-    if (artifactAssistantBusy()) return
-    if (!artifactAssistantSubmissionContextStillActive(context)) return
+    if (artifactAssistantBusy()) return false
+    if (!artifactAssistantSubmissionContextStillActive(context)) return false
     if (isImageArtifact(artifact, attachment)) {
-      await submitImageArtifactAssistantInstruction(
+      return await submitImageArtifactAssistantInstruction(
         instruction,
         attachments,
         context
       )
-      return
     }
     if (isDocxArtifact(artifact)) {
-      await submitDocxArtifactAssistantInstruction(
+      return await submitDocxArtifactAssistantInstruction(
         instruction,
         attachments,
         context
       )
-      return
     }
     const read = selectedRead()
-    if (!read) return
+    if (!read) return false
     if (!canReadArtifactContent(artifact, draftContent()) || !artifact.editable)
-      return
+      return false
     setArtifactAssistantComposerOpen(true)
     setPendingArtifactAssistantEdit(null)
     const conversation = artifactAssistantMessages()
@@ -6738,7 +6825,7 @@ ${instruction}`
         onToolResult: (result) => toolOutputs.push(result.output),
         onArtifactPresented: handleArtifactAssistantArtifactPresented,
       })
-      if (!artifactAssistantSubmissionContextStillActive(context)) return
+      if (!artifactAssistantSubmissionContextStillActive(context)) return false
       if (isGeneratedPdfArtifact(artifact)) {
         const rewrite = parseGeneratedPdfSourceRewrite([
           ...toolOutputs,
@@ -7377,10 +7464,11 @@ ${instruction}`
   }
 
   const openRenameFile = (artifact: AgentArtifact) => {
+    const detached = snapshot(artifact)
     setRenameState({
       kind: "file",
-      artifact,
-      currentName: stripMdWrapper(artifact.title || artifact.path),
+      artifact: detached,
+      currentName: stripMdWrapper(detached.title || detached.path),
     })
   }
 
@@ -7967,7 +8055,10 @@ ${instruction}`
                       }
                       onFolderDetails={openFolderDetails}
                       onRequestDeleteFile={
-                        isGraphWritable() ? setDeleteDialogArtifact : undefined
+                        isGraphWritable()
+                          ? (artifact) =>
+                              setDeleteDialogArtifact(snapshot(artifact))
+                          : undefined
                       }
                       onRenameFile={
                         isGraphWritable() ? openRenameFile : undefined
@@ -8521,10 +8612,11 @@ ${instruction}`
                           </Button>
                         </Show>
                         <Show
-                          when={canDownloadArtifactFile(
-                            artifact,
-                            draftContent()
-                          )}
+                          when={
+                            canDownloadArtifactFile(artifact, draftContent()) &&
+                            (!isAudioArtifact(artifact) ||
+                              effectiveCanDownloadAudio())
+                          }
                         >
                           <Button
                             size="sm"
@@ -8540,7 +8632,13 @@ ${instruction}`
                             </span>
                           </Button>
                         </Show>
-                        <Show when={getArtifactOpenURL(artifact)}>
+                        <Show
+                          when={
+                            (!isAudioArtifact(artifact) ||
+                              effectiveCanDownloadAudio()) &&
+                            getArtifactOpenURL(artifact)
+                          }
+                        >
                           <Button
                             size="sm"
                             variant="ghost"
@@ -8858,7 +8956,7 @@ ${instruction}`
                                 variant="destructive"
                                 disabled={deleteArtifact.isPending}
                                 onSelect={() =>
-                                  setDeleteDialogArtifact(artifact)
+                                  setDeleteDialogArtifact(snapshot(artifact))
                                 }
                               >
                                 <Trash2 class="h-4 w-4" />
@@ -9489,7 +9587,7 @@ ${instruction}`
                                 variant="destructive"
                                 disabled={deleteArtifact.isPending}
                                 onSelect={() =>
-                                  setDeleteDialogArtifact(artifact)
+                                  setDeleteDialogArtifact(snapshot(artifact))
                                 }
                               >
                                 <Trash2 class="h-4 w-4" />
@@ -9596,6 +9694,8 @@ ${instruction}`
                       editorRestoreToken={editorRestoreToken()}
                       imageHydrationToken={artifactImageHydrationToken()}
                       editorFocusToken={editorFocusToken()}
+                      canDownloadAudio={effectiveCanDownloadAudio()}
+                      onAudioCanDownloadChange={setServerAudioCanDownload}
                       resolveArtifactImageURL={resolveArtifactImageURL}
                       loadArtifactImageURL={loadArtifactImageURL}
                       imageVersions={selectedImageVersions()}
@@ -9829,19 +9929,32 @@ ${instruction}`
   )
 
   createEffect(
-    () => [selectedArtifactId(), selectedArtifact()] as const,
-    ([selectedID, artifact], previous) => {
+    () =>
+      [
+        selectedArtifactId(),
+        selectedArtifact(),
+        activeGraph().ready,
+        activeGraph().kgID,
+      ] as const,
+    ([selectedID, artifact, graphReady, graphKgID], previous) => {
       const selectionChanged = previous?.[0] !== selectedID
+      const previousJobID = previous
+        ? selectedDocxTaskID(previous[0], previous[1])
+        : ""
       const jobID = selectedDocxTaskID(selectedID, artifact)
+      const currentJobID = untrack(artifactAssistantDocxJobId)
+      const nextJobID =
+        selectionChanged || jobID !== previousJobID ? jobID : currentJobID
 
       // A job is the durable conversation for exactly one Word document.
-      // Clear the previous document's task immediately while the next
-      // artifact hydrates, then bind only the task carried by that artifact.
-      // Otherwise a fast A -> B switch leaves A's job in this signal and B's
-      // first edit is proposed as another turn in A's history.
-      setArtifactAssistantDocxJobId(jobID)
+      // Clear the previous document's task immediately on selection change,
+      // rebind whenever the artifact's own task ID changes, and preserve an
+      // in-flight proposal job ID across graph updates or unchanged refetches.
+      if (nextJobID !== currentJobID) {
+        setArtifactAssistantDocxJobId(nextJobID)
+      }
       setArtifactAssistantDocxJobKgID(
-        jobID && artifact ? activeGraph().kgID : undefined
+        nextJobID && artifact && graphReady ? graphKgID : undefined
       )
 
       if (selectionChanged) {
@@ -9887,7 +10000,11 @@ ${instruction}`
     () => [selectedArtifactId(), selectedArtifact()] as const,
     ([selectedId, artifact]) => {
       setImageEditVersions((versions) =>
-        nextImageEditVersionsForSelection(versions, selectedId, artifact)
+        nextImageEditVersionsForSelection(
+          versions,
+          selectedId,
+          artifact && isImageArtifact(artifact) ? snapshot(artifact) : artifact
+        )
       )
     }
   )
@@ -9908,24 +10025,6 @@ ${instruction}`
         void fetchLinkedArtifactImage(link)
       }
     }
-  )
-
-  createEffect(
-    () => selectedArtifact()?.id ?? "",
-    (currentId, previousId) => {
-      if (!currentId || currentId === previousId) return
-      setPendingArtifactAssistantEdit(null)
-      setArtifactAssistantMessages([])
-      setArtifactAssistantSelectedText("")
-      const artifact = selectedArtifact()
-      setArtifactAssistantDocxJobId(
-        artifact && isDocxArtifact(artifact) ? artifact.jobID : undefined
-      )
-      setArtifactAssistantDocxJobKgID(
-        artifact && isDocxArtifact(artifact) ? activeGraph().kgID : undefined
-      )
-    },
-    { defer: true }
   )
 
   createEffect(
@@ -10369,6 +10468,7 @@ ${instruction}`
             onSearchQueryChange={setSearchQuery}
             hideSearchInput={props.hideSearchInput}
             browserPaneWidth={props.browserPaneWidth}
+            canDownloadAudio={activeGraph().canAdminister === true}
           />
         </div>
       </Match>
@@ -12045,6 +12145,8 @@ export const ArtifactBody: Component<{
   setContent: (value: string) => void
   onSave: () => void | Promise<void>
   canEdit: boolean
+  canDownloadAudio?: boolean
+  onAudioCanDownloadChange?: (canDownload: boolean | null) => void
   editorRestoreToken: number
   imageHydrationToken: number
   editorFocusToken: number
@@ -12066,6 +12168,7 @@ export const ArtifactBody: Component<{
   const { handleImageClick } = useImageViewerHandler()
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
   const activeKgID = useActiveGraphKgID()
+  const canDownloadAudio = () => props.canDownloadAudio === true
   const fileDownload = useArtifactFileDownload({ entry: "artifact_body" })
   const downloadFile = () => fileDownload.download(props.artifact)
   const downloading = () => fileDownload.downloading(props.artifact.id)
@@ -12503,12 +12606,24 @@ export const ArtifactBody: Component<{
           </div>
         </div>
       </Match>
-      <Match when={displayKind() === "audio" && audioURL()}>
-        <ArtifactAudioPreview
-          url={audioURL()}
-          openURL={audioOpenURL()}
-          onDownload={() => void downloadFile()}
+      <Match
+        when={
+          displayKind() === "audio" && !props.readLoading && !props.readError
+        }
+      >
+        <ArtifactAudioPlayer
+          agentId={props.artifact.agentId}
+          artifactId={props.artifact.id}
+          kg={activeKgID()}
+          kgReady={activeKgID() !== undefined}
           filename={audioFilename()}
+          contentType={
+            props.attachment?.contentType || props.artifact.contentType
+          }
+          canDownload={canDownloadAudio()}
+          onCanDownloadChange={props.onAudioCanDownloadChange}
+          downloading={downloading()}
+          onDownload={() => void downloadFile()}
         />
       </Match>
       <Match when={displayKind() === "audio" && props.readLoading}>
@@ -12877,7 +12992,7 @@ function ProjectCardList(props: {
                           <T>View files</T>
                         </DropdownMenuItem>
                         <DropdownMenuItem
-                          onSelect={() => setDetailsProject(project)}
+                          onSelect={() => setDetailsProject(snapshot(project))}
                         >
                           <Info class="h-4 w-4" />
                           <T>Details</T>
@@ -12923,7 +13038,7 @@ function ProjectCardList(props: {
                       <T>View project files</T>
                     </DropdownMenuItem>
                     <DropdownMenuItem
-                      onSelect={() => setDetailsProject(project)}
+                      onSelect={() => setDetailsProject(snapshot(project))}
                     >
                       <Info class="h-4 w-4" />
                       <T>Details</T>

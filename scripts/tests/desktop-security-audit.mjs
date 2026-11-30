@@ -13,6 +13,8 @@ const files = {
   smoke: "scripts/tests/desktop-smoke.mjs",
   builtMain: "dist-electron/main/main.js",
   builtPreload: "dist-electron/preload/preload.cjs",
+  gammaWallet: "desktop/gammaWallet.ts",
+  gammaWalletPreload: "desktop/preloadGammaWallet.ts",
   preload: "desktop/preload.ts",
   security: "desktop/security.ts",
   securityTest: "desktop/security.test.ts",
@@ -486,44 +488,31 @@ requireIncludes(
   "shows copy affordances for selected page text",
   "desktop menu tests should cover selected text context menus"
 )
-requireIncludes(
+requireMatches(
   "security",
-  'url.protocol !== "https:"',
-  "non-HTTPS URLs rejected"
+  /const EXTERNAL_WEB_PROTOCOLS = new Set\(\["https:", "http:"\]\)/,
+  "only web links (plus the narrow discord: and mailto: rules) may reach shell.openExternal"
 )
 requireIncludes(
   "security",
-  "hostname.endsWith(`.${domain}`)",
-  "allowlisted domains must not allow lookalike suffixes"
+  "!EXTERNAL_WEB_PROTOCOLS.has(url.protocol)",
+  "non-web schemes (file:, javascript:, custom app protocols) must stay blocked"
 )
-
-for (const domain of [
-  "antigravity.google",
-  "anthropic.com",
-  "brave.com",
-  "cerebras.ai",
-  "chutes.ai",
-  "claude.com",
-  "clawhub.ai",
-  "cursor.com",
-  "desearch.ai",
-  "exa.ai",
-  "firecrawl.dev",
-  "jina.ai",
-  "nvidia.com",
-  "openai.com",
-  "openclaw.ai",
-  "opencode.ai",
-  "openrouter.ai",
-  "parallel.ai",
-  "perplexity.ai",
-]) {
-  requireIncludes(
-    "security",
-    `"${domain}"`,
-    `known Settings docs/key-management links on ${domain} should open in the system browser`
-  )
-}
+requireMatches(
+  "security",
+  /!url\.username &&\s+!url\.password &&\s+!isThisMachineHost\(url\.hostname\)/,
+  "credential-bearing links must not open externally"
+)
+requireIncludes(
+  "security",
+  "!isThisMachineHost(url.hostname)",
+  "chat links must not make the browser reach services on this machine"
+)
+requireIncludes(
+  "securityTest",
+  '"https://cadmind.ai/"',
+  "desktop policy tests should cover an arbitrary chat link host"
+)
 
 for (const docsURL of [
   "https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp",
@@ -618,6 +607,41 @@ requireIncludes(
   'process.env.DITTO_DESKTOP_ENABLE_SMOKE_HOOKS === "true"',
   "smoke-only window-state persistence hook must be disabled in production launches"
 )
+
+// The no-sign-in gamma path (DITTO-2803): btauth/1 keys stay in main, the
+// renderer reaches only named operations, and signing is allowlisted.
+requireIncludes(
+  "gammaWallet",
+  "options.trustedSender(event)",
+  "gamma payment hotkey IPC answers only the desktop app's own page"
+)
+requireIncludes(
+  "gammaWallet",
+  "isAllowedGammaRequest(services, method, url)",
+  "btauth/1 signatures are issued only for allowlisted Ditto Router routes"
+)
+requireIncludes(
+  "gammaWallet",
+  'redirect: "error"',
+  "signed requests never follow a redirect to another target"
+)
+requireNotMatches(
+  "gammaWallet",
+  /\/api\/v5\/auth\//,
+  "the gamma path never calls Ditto account auth"
+)
+requireNotMatches(
+  "gammaWalletPreload",
+  /from "\.\/gammaWallet"|safeStorage|from "node:/,
+  "the gamma preload must not import main-process code or secrets"
+)
+for (const key of ["builtPreload"]) {
+  requireNotMatches(
+    key,
+    /safeStorage|decryptString|sr25519Sign/,
+    "no key material or signing code ships in the renderer preload"
+  )
+}
 
 for (const key of ["preload", "builtPreload"]) {
   requireNotMatches(

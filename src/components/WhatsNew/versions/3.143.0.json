@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "See more of Ditto’s work in chat",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Review response timings",
+          "description": "Usage details can show how long each stage from prompt to response took, making it easier to see which stages used the most time."
+        },
+        {
+          "type": "improved",
+          "title": "Switch Ditto’s Pixel avatar without waiting",
+          "description": "Changing the displayed avatar now happens immediately in the app, without waiting for a server update."
+        }
+      ]
+    }
+  ]
+}

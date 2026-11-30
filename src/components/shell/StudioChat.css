@@ -1,125 +1,673 @@
 /* Presentation only: ChatFeed continues to own stable rows, scroll anchors,
    streaming, tools, attachments and the original composer. */
 
-/* Mobile chat controls: the full-width writing field keeps its room while
-   Add, model, dictation and one Live/Send action share the lower row. */
+/* Adaptive SMS-pill <-> expanded-card chat composer (desktop & mobile).
+   Compact mode keeps [+ | field | mic + live/send] on one 50px pill row.
+   As text grows past the inline slot or attachments appear, the field expands
+   to full width and the buttons glide cleanly underneath via FLIP. */
+@keyframes composer-action-icon-in {
+  from {
+    opacity: 0.45;
+    transform: scale(0.76);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+html:is(.dark, :not(.dark)) .product-shell.product-shell .composer-form-body {
+  --composer-control-hit: 44px;
+  --composer-circle-inset: 4px;
+  --composer-secondary-bg: color-mix(
+    in oklch,
+    var(--app-ink) 11%,
+    var(--app-surface)
+  );
+  --composer-secondary-bg-hover: color-mix(
+    in oklch,
+    var(--app-ink) 18%,
+    var(--app-surface)
+  );
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body:not([data-v2-composer-layout="blocked"]) {
+  display: grid !important;
+  grid-template-columns: var(--composer-control-hit) minmax(0, 1fr) auto !important;
+  align-items: center;
+  column-gap: 2px;
+  row-gap: 0;
+  min-height: 50px;
+  border: 1px solid var(--app-bar-border, var(--app-line)) !important;
+  border-radius: 26px !important;
+  padding: 3px 4px !important;
+  background: var(--app-header-surface, var(--app-surface)) !important;
+  box-shadow: none !important;
+  transition:
+    border-radius 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body[data-voice-recording="true"]
+  .composer-message-box-row {
+  display: none !important;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body[data-voice-recording="true"]
+  [data-testid="inline-voice-recorder"] {
+  grid-column: 1 / -1;
+  grid-row: 1;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body[data-voice-recording="true"]
+  :is(.composer-plus-slot, .composer-trailing-group) {
+  display: none !important;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body:not([data-v2-composer-layout="blocked"])::before {
+  display: none;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body:not([data-v2-composer-layout="blocked"]):focus-within {
+  border-color: color-mix(
+    in oklch,
+    var(--app-ink) 28%,
+    var(--app-line)
+  ) !important;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body[data-composer-expanded="true"]:not(
+    [data-v2-composer-layout="blocked"]
+  ) {
+  column-gap: 4px;
+  row-gap: 4px;
+  border-radius: 22px !important;
+  padding: 8px 6px 6px !important;
+}
+
+@media (min-width: 1024px) {
+  html:is(.dark, :not(.dark))
+    .product-shell.product-shell
+    .composer-form-body:is(
+      [data-v2-composer-layout="context"],
+      [data-v2-composer-layout="model"]
+    ):not([data-v2-composer-layout="blocked"]) {
+    border-top-color: transparent !important;
+    border-radius: 0 0 26px 26px !important;
+  }
+
+  html:is(.dark, :not(.dark))
+    .product-shell.product-shell
+    .composer-form-body[data-composer-expanded="true"]:is(
+      [data-v2-composer-layout="context"],
+      [data-v2-composer-layout="model"]
+    ):not([data-v2-composer-layout="blocked"]) {
+    border-top-color: transparent !important;
+    border-radius: 0 0 22px 22px !important;
+  }
+}
+
+/* Full-width banners, edit notice, upload progress, and in-card attachments */
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  > :is(
+    .composer-status,
+    .message-edit-status,
+    [data-testid="send-upload-progress"],
+    .composer-attachments-tray,
+    .composer-artifact-mentions,
+    details[data-failed-submission],
+    p[role="status"]
+  ) {
+  grid-column: 1 / -1;
+  order: 0;
+  min-width: 0;
+}
+
+/* In-card attachment previews */
+.product-shell .composer-attachments-tray {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 6px 4px;
+}
+
+.product-shell .composer-attachment-thumb {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 1px solid color-mix(in oklch, var(--app-line) 80%, transparent);
+  border-radius: 14px;
+  background: var(--app-raised);
+  flex: none;
+}
+
+.product-shell .composer-attachment-thumb--image {
+  width: 72px;
+  height: 72px;
+  cursor: pointer;
+}
+
+.product-shell .composer-attachment-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.product-shell .composer-attachment-thumb--file {
+  width: 56px;
+  height: 56px;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body.composer-form-body
+  .composer-attachments-tray
+  button.composer-attachment-remove {
+  position: absolute !important;
+  top: 4px;
+  right: 4px;
+  z-index: 3;
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  width: 24px !important;
+  height: 24px !important;
+  min-width: 24px !important;
+  min-height: 24px !important;
+  border: 0 !important;
+  border-radius: 9999px !important;
+  padding: 0 !important;
+  background: rgb(255 255 255 / 0.94) !important;
+  background-image: none !important;
+  color: #111827 !important;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.36) !important;
+  cursor: pointer;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body.composer-form-body
+  .composer-attachments-tray
+  button.composer-attachment-remove:hover {
+  background: #ffffff !important;
+  color: #030712 !important;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body.composer-form-body
+  .composer-attachments-tray
+  button.composer-attachment-remove
+  > svg {
+  width: 14px !important;
+  height: 14px !important;
+  stroke-width: 2.25;
+}
+
+/* Message textarea row: inline in compact pill, full-width in expanded card */
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  .composer-message-box-row {
+  grid-column: 2;
+  grid-row: 1;
+  order: 2;
+  min-width: 0;
+  min-height: var(--composer-control-hit);
+  margin: 0 !important;
+  display: flex;
+  align-items: center;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body[data-composer-expanded="true"]
+  .composer-message-box-row {
+  grid-column: 1 / -1;
+  grid-row: auto;
+  order: 0;
+  min-height: 36px;
+  align-items: stretch;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  .composer-message-box-row
+  textarea {
+  width: 100%;
+  min-height: var(--composer-control-hit) !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  padding: 11px 6px !important;
+  background: transparent !important;
+  color: var(--app-ink) !important;
+  caret-color: var(--composer-agent-bg, var(--app-ink)) !important;
+  box-shadow: none !important;
+  font-size: 16px !important;
+  line-height: 22px !important;
+}
+
+/* Keep empty compact pill single-line on narrow viewports (e.g. 320px) so a
+   long agent placeholder never wraps to two lines and inflates scrollHeight. */
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body[data-composer-expanded="false"]
+  .composer-message-box-row
+  textarea:placeholder-shown {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body[data-composer-expanded="false"]
+  .composer-message-box-row
+  textarea::placeholder {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body[data-composer-expanded="true"]
+  .composer-message-box-row
+  textarea {
+  min-height: 36px !important;
+  padding: 4px 10px 6px !important;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  .composer-message-box-row
+  .composer-mention-overlay {
+  padding: 11px 6px;
+  font-size: 16px;
+  line-height: 22px;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body[data-composer-expanded="true"]
+  .composer-message-box-row
+  .composer-mention-overlay {
+  padding: 4px 10px 6px;
+}
+
+/* Action slots: inline in compact pill, bottom bar in expanded card */
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  .composer-plus-slot {
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  grid-column: 1;
+  grid-row: 1;
+  order: 1;
+  width: var(--composer-control-hit);
+  height: var(--composer-control-hit);
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  .composer-trailing-group {
+  display: flex !important;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0;
+  grid-column: 3;
+  grid-row: 1;
+  order: 3;
+  justify-self: end;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body[data-composer-expanded="true"]
+  .composer-plus-slot,
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body[data-composer-expanded="true"]
+  .composer-trailing-group {
+  grid-row: auto;
+  align-self: center;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  .composer-send-slot {
+  display: flex !important;
+  align-items: center;
+  grid-column: auto;
+  grid-row: auto;
+  margin-left: 0;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  .composer-submit-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* Mobile context deck (model chip): tucked away in ultra-compact pill mode
+   (model is reachable from + menu), revealed cleanly in the bottom row once
+   the composer expands or the model drawer opens. */
 @media (max-width: 1023px) {
   html:is(.dark, :not(.dark))
     .product-shell.product-shell
     .mobile-command-region
-    .composer-form-body[data-compact-mobile="true"] {
-    border-radius: 24px;
-    column-gap: 4px;
-    padding: 4px 6px 6px !important;
+    .composer-form-body[data-composer-expanded="false"]:not(
+      [data-v2-composer-layout="model"]
+    ):not([data-v2-composer-layout="picker"])
+    .composer-context-deck {
+    display: none !important;
   }
 
   html:is(.dark, :not(.dark))
     .product-shell.product-shell
     .mobile-command-region
-    .composer-form-body[data-compact-mobile="true"]
-    .composer-message-box-row
-    textarea {
-    border: 0 !important;
-    border-radius: 0 !important;
-    padding: 10px !important;
-    background: transparent !important;
-    box-shadow: none !important;
-  }
-
-  .product-shell
-    .composer-form-body[data-compact-mobile="true"]
-    .composer-message-box-row
-    .composer-mention-overlay {
-    padding: 10px;
-  }
-
-  html:is(.dark, :not(.dark))
-    .product-shell.product-shell
-    .mobile-command-region
-    .composer-form-body[data-compact-mobile="true"]
-    .composer-dictation-button {
-    display: inline-flex !important;
-    position: relative;
-    z-index: 2;
-    order: 3;
-    flex: 0 0 44px;
-    align-items: center;
-    justify-content: center;
-    width: 44px;
-    height: 44px;
-    min-width: 44px;
-    min-height: 44px;
-    border: 0;
-    border-radius: 50%;
-    background: transparent;
-    color: var(--app-ink);
-    cursor: pointer;
-  }
-
-  .product-shell .composer-dictation-button > svg {
-    width: 22px;
-    height: 22px;
-  }
-
-  .product-shell .composer-dictation-button:focus-visible {
-    outline: 0;
-    box-shadow: var(--app-focus-ring);
-  }
-
-  .product-shell .composer-dictation-button:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-
-  .product-shell
-    .composer-form-body[data-compact-mobile="true"]
-    .composer-send-slot {
-    order: 4;
-  }
-
-  html:is(.dark, :not(.dark))
-    .product-shell.product-shell
-    .mobile-command-region
-    .composer-form-body[data-compact-mobile="true"]
-    .composer-plus-slot
-    button {
-    border: 0 !important;
-    background: transparent !important;
-  }
-
-  html:is(.dark, :not(.dark))
-    .product-shell.product-shell
-    .mobile-command-region
-    .composer-form-body[data-compact-mobile="true"]
-    .composer-plus-slot
-    button
-    > svg {
-    width: 24px !important;
-    height: 24px !important;
-  }
-
-  html:is(.dark, :not(.dark))
-    .product-shell.product-shell
-    .mobile-command-region
-    .composer-form-body[data-compact-mobile="true"]
-    .composer-send-slot:not([data-composer-mode="stop"])
-    button:not(.composer-stop-button) {
-    border: 0 !important;
-    background: var(--app-ink) !important;
-    color: var(--app-surface) !important;
-  }
-
-  html:is(.dark, :not(.dark))
-    .product-shell.product-shell
-    .mobile-command-region
-    .composer-form-body[data-compact-mobile="true"]
-    .composer-send-slot
-    button
-    > svg {
-    width: 22px !important;
-    height: 22px !important;
+    .composer-form-body[data-composer-expanded="true"]
+    .composer-context-deck {
+    display: grid !important;
+    position: static;
+    grid-column: 2;
+    grid-row: auto;
+    order: 2;
+    min-width: 0;
+    height: var(--composer-control-hit);
+    min-height: var(--composer-control-hit);
   }
 }
+
+/* Secondary circular controls: simple + and dedicated gray Mic button.
+   44px hit target with a 4px transparent inset paints a crisp 36px circle
+   that is optically concentric with the 26px pill radius. Specificity (0,8,2)
+   cleanly outranks app.css mobile :is(..., .composer-send-slot:not(...) button:not(...))
+   which carries (0,7,2). */
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell.product-shell
+  .composer-form-body.composer-form-body.composer-form-body
+  :is(.composer-plus-slot button, .composer-dictation-button) {
+  display: inline-flex !important;
+  position: relative;
+  z-index: 2;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  flex: 0 0 var(--composer-control-hit);
+  width: var(--composer-control-hit) !important;
+  height: var(--composer-control-hit) !important;
+  min-width: var(--composer-control-hit);
+  min-height: var(--composer-control-hit) !important;
+  padding: 0 !important;
+  border: var(--composer-circle-inset) solid transparent !important;
+  border-radius: 50% !important;
+  background: var(--composer-secondary-bg) !important;
+  background-clip: padding-box !important;
+  background-image: none !important;
+  color: color-mix(in oklch, var(--app-ink) 80%, transparent) !important;
+  box-shadow: none !important;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease-out,
+    color 140ms ease-out,
+    transform 120ms ease-out !important;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell.product-shell
+  .composer-form-body.composer-form-body.composer-form-body
+  :is(.composer-plus-slot button, .composer-dictation-button):hover:not(
+    :disabled
+  ) {
+  background: var(--composer-secondary-bg-hover) !important;
+  background-clip: padding-box !important;
+  color: var(--app-ink) !important;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell.product-shell
+  .composer-form-body.composer-form-body.composer-form-body
+  :is(.composer-plus-slot button, .composer-dictation-button):active:not(
+    :disabled
+  ) {
+  transform: scale(0.94);
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell.product-shell
+  .composer-form-body.composer-form-body.composer-form-body
+  :is(.composer-plus-slot button, .composer-dictation-button):focus-visible {
+  outline: 0;
+  box-shadow: var(--app-focus-ring) !important;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  :is(.composer-plus-slot button, .composer-dictation-button):disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  :is(.composer-plus-slot button, .composer-dictation-button)
+  > :is(.brand-icon, svg) {
+  width: 18px !important;
+  height: 18px !important;
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  .composer-plus-slot
+  button[data-expanded]
+  > :is(.brand-icon, svg) {
+  transform: rotate(45deg);
+}
+
+/* Primary multipurpose circular action button (agent-colored Live <-> Send) */
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  .composer-send-slot
+  button {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: var(--composer-control-hit) !important;
+  height: var(--composer-control-hit) !important;
+  min-width: var(--composer-control-hit);
+  min-height: var(--composer-control-hit) !important;
+  padding: 0 !important;
+  border: var(--composer-circle-inset) solid transparent !important;
+  border-radius: 50% !important;
+  background-clip: padding-box !important;
+  box-shadow: none !important;
+  transition:
+    background-color 160ms ease-out,
+    color 160ms ease-out,
+    transform 120ms ease-out !important;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  .composer-send-slot:not([data-composer-mode="stop"])
+  button.composer-primary-action-button:not(.composer-stop-button) {
+  background: var(--composer-agent-bg, var(--app-ink)) !important;
+  background-clip: padding-box !important;
+  color: var(
+    --composer-agent-ink,
+    var(--app-surface, var(--app-bg))
+  ) !important;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  .composer-send-slot:not([data-composer-mode="stop"])
+  button.composer-primary-action-button:not(.composer-stop-button):hover:not(
+    :disabled
+  ) {
+  background: var(
+    --composer-agent-bg-hover,
+    var(--composer-agent-bg, var(--app-ink))
+  ) !important;
+  background-clip: padding-box !important;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  .composer-send-slot:not([data-composer-mode="stop"])
+  button.composer-primary-action-button:not(.composer-stop-button):active:not(
+    :disabled
+  ) {
+  transform: scale(0.94);
+}
+
+/* When no audio input is available and draft is empty, mute the Send circle */
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  .composer-send-slot[data-composer-mode="idle"]
+  button.composer-submit-button.composer-primary-action-button:not(
+    .composer-stop-button
+  ) {
+  background: var(--composer-secondary-bg) !important;
+  background-clip: padding-box !important;
+  color: var(--app-muted) !important;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  .composer-send-slot[data-composer-mode="stop"]
+  button,
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  .composer-send-slot
+  button.composer-stop-button {
+  background: var(--app-danger) !important;
+  background-clip: padding-box !important;
+  color: var(--app-danger-ink, #ffffff) !important;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  .composer-send-slot
+  button
+  > :is(.brand-icon, svg) {
+  width: 18px !important;
+  height: 18px !important;
+  animation: composer-action-icon-in 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  .composer-send-slot
+  button.composer-stop-button
+  > svg,
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  .composer-send-slot[data-composer-mode="stop"]
+  button.composer-submit-button
+  > svg {
+  width: 15px !important;
+  height: 15px !important;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  .composer-send-slot
+  button:focus-visible {
+  outline: 0;
+  box-shadow: var(--app-focus-ring) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:is(.dark, :not(.dark))
+    .product-shell.product-shell
+    .composer-form-body:not([data-v2-composer-layout="blocked"]) {
+    transition: none !important;
+  }
+
+  html:is(.dark, :not(.dark))
+    .product-shell.product-shell
+    .composer-form-body
+    .composer-send-slot
+    button
+    > :is(.brand-icon, svg) {
+    animation: none !important;
+  }
+
+  html:is(.dark, :not(.dark))
+    .product-shell.product-shell.product-shell
+    .composer-form-body.composer-form-body.composer-form-body
+    :is(
+      .composer-plus-slot button,
+      .composer-dictation-button,
+      .composer-send-slot button
+    ) {
+    transition: none !important;
+  }
+
+  html:is(.dark, :not(.dark))
+    .product-shell.product-shell.product-shell
+    .composer-form-body.composer-form-body.composer-form-body
+    :is(
+      .composer-plus-slot button,
+      .composer-dictation-button,
+      .composer-send-slot button
+    ):active {
+    transform: none !important;
+  }
+}
+
 html .product-shell.studio-shell {
   --app-chat-gutter: 24px;
 }
@@ -178,8 +726,8 @@ html .product-shell.studio-shell .primary-compose-shell .composer-form-body {
     --app-chat-gutter: 16px;
   }
   html .product-shell.studio-shell .mobile-command-region {
-    /* The dock's 1px border is part of the shared inset. */
-    padding-inline: calc(var(--app-chat-gutter) - 1px);
+    /* The region paints nothing, so the pill sits on the chat gutter. */
+    padding-inline: var(--app-chat-gutter);
   }
 }
 /* The transcript canvas continues behind the composer. Only the rounded

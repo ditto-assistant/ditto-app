@@ -1,4 +1,5 @@
 import type {
+  LocalAccountStatus,
   LocalConversation,
   LocalGuildEmoji,
   LocalMessage,
@@ -8,6 +9,7 @@ import type {
 } from "@/desktop/local-chat-model"
 export interface ChannelEventData {
   id?: string
+  accountId?: string
   channelId?: string
   messageId?: string
   guildId?: string
@@ -28,6 +30,7 @@ export interface ChannelEventData {
   attachments?: LocalMessage["attachments"]
   reactions?: LocalMessage["reactions"]
   embeds?: LocalMessage["embeds"]
+  stickers?: LocalMessage["stickers"]
   mentions?: LocalParticipant[]
   pinned?: boolean
   replyToId?: string
@@ -40,11 +43,28 @@ export interface ChannelEventData {
 export interface ChannelEvent {
   service: LocalService
   event: string
+  accountId?: string
   data?: ChannelEventData
 }
 export interface LocalSendAttachmentPayload {
   name: string
   bytes: Uint8Array
+  contentType?: string
+}
+export interface LocalRefreshedAttachmentUrl {
+  original: string
+  refreshed: string
+}
+export interface LocalRefreshAttachmentsResult {
+  accountId?: string
+  refreshedUrls: LocalRefreshedAttachmentUrl[]
+}
+export interface LocalFetchedAttachmentResult {
+  bytes: Uint8Array
+  contentType: string
+  filename: string
+  url: string
+  refreshed: boolean
 }
 export interface LocalSendOptions {
   guildId?: string
@@ -53,12 +73,20 @@ export interface LocalSendOptions {
 }
 export interface DesktopChannelBridge {
   channelStatus: (service: LocalService) => Promise<LocalStatus>
-  channelConversations: (service: LocalService) => Promise<LocalConversation[]>
+  channelAccounts?: (service: LocalService) => Promise<LocalAccountStatus[]>
+  channelSetMultiAccount?: (
+    enabled: boolean
+  ) => Promise<{ multiAccountEnabled: boolean }>
+  channelConversations: (
+    service: LocalService,
+    accountId?: string
+  ) => Promise<LocalConversation[]>
   channelMessages: (
     service: LocalService,
     id: string,
     limit: number,
-    beforeId?: string
+    beforeId?: string,
+    accountId?: string
   ) => Promise<LocalMessage[]>
   channelSend: (
     service: LocalService,
@@ -93,7 +121,11 @@ export interface DesktopChannelBridge {
     accountId: string,
     guildId?: string
   ) => Promise<{ ok: boolean }>
-  channelPins?: (service: LocalService, id: string) => Promise<LocalMessage[]>
+  channelPins?: (
+    service: LocalService,
+    id: string,
+    accountId?: string
+  ) => Promise<LocalMessage[]>
   channelPin?: (
     service: LocalService,
     id: string,
@@ -119,9 +151,13 @@ export interface DesktopChannelBridge {
     id: string,
     guildId?: string,
     query?: string,
-    limit?: number
+    limit?: number,
+    accountId?: string
   ) => Promise<LocalParticipant[]>
-  channelFriends?: (service: LocalService) => Promise<LocalParticipant[]>
+  channelFriends?: (
+    service: LocalService,
+    accountId?: string
+  ) => Promise<LocalParticipant[]>
   channelOpenDm?: (
     service: LocalService,
     userId: string,
@@ -137,26 +173,56 @@ export interface DesktopChannelBridge {
   ) => Promise<LocalConversation>
   channelEmojis?: (
     service: LocalService,
-    guildId?: string
+    guildId?: string,
+    accountId?: string
   ) => Promise<LocalGuildEmoji[]>
+  channelRefreshAttachments?: (
+    service: LocalService,
+    urls: string[],
+    accountId?: string,
+    channelId?: string,
+    messageId?: string
+  ) => Promise<LocalRefreshAttachmentsResult>
+  channelFetchAttachment?: (
+    service: LocalService,
+    url: string,
+    accountId?: string,
+    channelId?: string,
+    messageId?: string
+  ) => Promise<LocalFetchedAttachmentResult>
   channelLogin: (
     service: LocalService,
-    method?: string
+    options?: { addAccount?: boolean; method?: "google" | "qr" }
   ) => Promise<LocalStatus & { expiresInSeconds?: number }>
   channelCancelLogin: (service: LocalService) => Promise<unknown>
-  channelLogout: (service: LocalService) => Promise<unknown>
+  channelLogout: (service: LocalService, accountId?: string) => Promise<unknown>
   messagesSettings: () => Promise<unknown>
   createPacket: (
     service: LocalService,
-    id: string
+    id: string,
+    accountId?: string
   ) => Promise<{ path: string; messageCount: number }>
+  channelRelayLink?: (
+    uid: string,
+    token: string,
+    apiBase: string
+  ) => Promise<{ connected: boolean; leaseID: string }>
+  channelRelayUnlink?: () => Promise<{ connected: boolean; leaseID: string }>
+  channelRelayStatus?: () => Promise<{ connected: boolean; leaseID: string }>
   onChannelEvent: (listener: (event: ChannelEvent) => void) => () => void
 }
 
-interface SyncStatus {
+export interface SyncStatus {
   key: string
   provider: string
   accountId: string
+  displayName?: string
+  handle?: string
+  syncMode?: "account" | "chat"
+  accountEnabled?: boolean
+  hasConsented?: boolean
+  excludedChatIds?: string[]
+  catalogCount?: number
   chats: { id: string; enabled: boolean; complete: boolean }[]
   error: string
   lastSynced: string
@@ -168,17 +234,24 @@ interface ReceiptValue {
   windowsWritten?: number
 }
 interface Work {
-  kind: "register" | "ingest" | "pause"
+  kind: "register" | "catalog" | "ingest" | "pause"
   key: string
   provider: string
   sourceId?: string
+  catalogDigest?: string
   registration?: {
     accountId: string
     deviceId: string
     displayName: string
     consentVersion: string
   }
-  batch?: { previousCursor: string; cursor: string; messages: unknown[] }
+  batch?:
+    | { previousCursor: string; cursor: string; messages: unknown[] }
+    | {
+        accountDisplayName?: string
+        accountHandle?: string
+        conversations: unknown[]
+      }
 }
 export interface DesktopSyncBridge {
   chatSyncStatus(uid: string): Promise<SyncStatus[]>
@@ -186,8 +259,27 @@ export interface DesktopSyncBridge {
     uid: string,
     provider: string,
     id: string,
+    enabled: boolean,
+    accountId?: string
+  ): Promise<SyncStatus[]>
+  chatSyncAccount?(
+    uid: string,
+    provider: string,
+    accountId: string,
     enabled: boolean
   ): Promise<SyncStatus[]>
+  chatSyncTouch?(
+    uid: string,
+    provider: string,
+    id: string,
+    accountId?: string,
+    options?: { refreshCatalog?: boolean; force?: boolean }
+  ): Promise<void>
+  chatSyncCatalogAck?(
+    uid: string,
+    key: string,
+    catalogDigest: string
+  ): Promise<void>
   chatSyncPrepare(uid: string): Promise<Work | null>
   chatSyncRegistered(
     uid: string,
@@ -196,5 +288,9 @@ export interface DesktopSyncBridge {
   ): Promise<void>
   chatSyncAck(uid: string, key: string, receipt: ReceiptValue): Promise<void>
   chatSyncPaused(uid: string, key: string): Promise<void>
-  chatSyncFailed(uid: string, key: string): Promise<void>
+  chatSyncFailed(
+    uid: string,
+    key: string,
+    detail?: { reason?: string; code?: string; status?: number }
+  ): Promise<void>
 }

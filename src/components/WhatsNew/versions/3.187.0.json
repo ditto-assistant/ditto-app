@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Use Ditto Router from a local hotkey",
+      "features": [
+        {
+          "type": "new",
+          "title": "Chat from Ditto Desktop without signing in",
+          "description": "If you have a funded Bittensor hotkey, Ditto Desktop can use it to connect to Ditto Router without a Ditto account or API key. Check the hotkey balance in the app, with funding guidance when the balance is low."
+        }
+      ]
+    }
+  ]
+}

@@ -53,7 +53,7 @@ export function purgeDefectiveTranslations(
   return issues
 }
 
-function readHeadCatalog(locale: string, cwd = process.cwd()) {
+export function readHeadCatalog(locale: string, cwd = process.cwd()) {
   const file = `src/locales/${locale}.json`
   try {
     execFileSync("git", ["cat-file", "-e", `HEAD:${file}`], {
@@ -68,6 +68,8 @@ function readHeadCatalog(locale: string, cwd = process.cwd()) {
       cwd,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
+      // Locale catalogs already exceed Node/Bun's 1 MiB default maxBuffer.
+      maxBuffer: 32 * 1024 * 1024,
     })
   ) as Record<string, unknown>
 }
@@ -88,7 +90,7 @@ if (import.meta.main) {
         timeout: 25 * 60_000,
         // check --json includes every source key and can exceed Node's 1 MiB
         // default even before the first release-note backfill is translated.
-        maxBuffer: 16 * 1024 * 1024,
+        maxBuffer: 32 * 1024 * 1024,
       }
     )
     if (result.error) throw result.error

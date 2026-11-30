@@ -10,6 +10,8 @@ import {
   type MCPServer,
   MCPServerListResponseSchema,
   MCPServerToolsResponseSchema,
+  refreshMCPServerTools,
+  type RefreshMCPServerToolsResponse,
   startMCPServerOAuth,
   updateMCPServer,
   UpdateMCPServerRequest,
@@ -175,6 +177,79 @@ export function useDeleteMCPServer(copy: MutationCopy = {}) {
     },
     onError: (error: Error) => {
       toast.error(error.message || t(msg("Failed to delete MCP server")))
+    },
+  }))
+}
+
+export function formatMCPToolsRefreshSummary(
+  data: Pick<
+    RefreshMCPServerToolsResponse,
+    "added" | "updated" | "removed" | "total"
+  >,
+  t: ReturnType<typeof useT>
+): string {
+  const parts: string[] = []
+  if (data.added.length > 0) {
+    parts.push(t(msg("+{{count}} added"), { count: data.added.length }))
+  }
+  if (data.updated.length > 0) {
+    parts.push(t(msg("{{count}} updated"), { count: data.updated.length }))
+  }
+  if (data.removed.length > 0) {
+    parts.push(t(msg("-{{count}} removed"), { count: data.removed.length }))
+  }
+  if (parts.length === 0) {
+    return t(msg("Tools up to date ({{count}} total)"), {
+      count: data.total,
+    })
+  }
+  return t(msg("Tools refreshed: {{changes}} ({{count}} total)"), {
+    changes: parts.join(", "),
+    count: data.total,
+  })
+}
+
+export function useRefreshMCPServerTools() {
+  const t = useT()
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+
+  return useMutation(() => ({
+    mutationFn: async ({
+      id,
+    }: {
+      id: string
+      name?: string
+    }): Promise<RefreshMCPServerToolsResponse> => {
+      if (!user()?.uid) throw new Error("User not authenticated")
+      const result = await refreshMCPServerTools(id)
+      if (result.err || !result.ok) {
+        throw result.err ?? new Error("Failed to refresh MCP server tools")
+      }
+      return result.ok
+    },
+    onSuccess: (data, variables) => {
+      const uid = user()?.uid
+      if (uid) {
+        queryClient.setQueryData(["mcpServerTools", variables.id, uid], {
+          tools: data.tools,
+        })
+      }
+      const invalidation = queryClient.invalidateQueries({
+        queryKey: ["mcpServers"],
+      })
+      toast.success(formatMCPToolsRefreshSummary(data, t))
+      return invalidation
+    },
+    onError: (error: Error, variables) => {
+      queryClient.invalidateQueries({ queryKey: ["mcpServers"] })
+      notifyError(error, t, {
+        operation: t(msg("Couldn't refresh tools for {{name}}"), {
+          name: variables.name || t(msg("MCP server")),
+        }),
+        where: "Settings › Custom tools (MCP)",
+        id: `mcp-tools-refresh:${variables.id}`,
+      })
     },
   }))
 }

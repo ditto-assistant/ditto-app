@@ -151,3 +151,43 @@ it("updates the observed cache key when the Ditto changes", async () => {
   view.unmount()
   client.clear()
 })
+
+it("requests status=archived in an isolated cache key for archived app lanes", async () => {
+  const urls: URL[] = []
+  api.fetch.mockImplementation(async (builder: (uid: string) => string) => {
+    const url = new URL(builder("user"), "https://fixture.invalid")
+    urls.push(url)
+    return {
+      items: [{ id: "external:googlemessages-archived-1", status: "archived" }],
+      nextCursor: "",
+      pinned: { items: [], nextCursor: "" },
+    }
+  })
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  let lane!: ReturnType<typeof useAppScopedThreads>
+  function ArchivedLane() {
+    lane = useAppScopedThreads({
+      provider: () => "googlemessages",
+      status: () => "archived",
+      search: () => "",
+    })
+    return null
+  }
+  const view = render(() => (
+    <QueryClientProvider client={client}>
+      <ArchivedLane />
+    </QueryClientProvider>
+  ))
+  await waitFor(() =>
+    expect(lane.sessions().map((row) => row.id)).toEqual([
+      "external:googlemessages-archived-1",
+    ])
+  )
+  expect(urls).toHaveLength(1)
+  expect(urls[0].searchParams.get("provider")).toBe("googlemessages")
+  expect(urls[0].searchParams.get("status")).toBe("archived")
+  view.unmount()
+  client.clear()
+})

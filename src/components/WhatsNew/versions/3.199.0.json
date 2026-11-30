@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Share a link to your Space",
+      "features": [
+        {
+          "type": "new",
+          "title": "Invite Space members with a link",
+          "description": "Copy a link to a shared Space from the Space switcher and send it to a teammate. After signing in, members can open that Space directly; the link does not grant access to anyone who is not already a member."
+        }
+      ]
+    }
+  ]
+}

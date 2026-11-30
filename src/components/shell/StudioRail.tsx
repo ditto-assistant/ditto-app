@@ -9,7 +9,6 @@ import {
 import type { JSX } from "@solidjs/web"
 import type { ChatAgent } from "@/api/chatAgents"
 import { FLAG_FOLD_THREADS } from "@/api/features"
-import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import {
   Tooltip,
   TooltipContent,
@@ -33,16 +32,19 @@ import {
   pixelStageKeyFor,
   stagedPixelAgentId,
 } from "@/lib/pixelStage"
-import { shouldShowChatHistory } from "@/lib/shell"
+import { destinationForSurface, shouldShowChatHistory } from "@/lib/shell"
 import AgentAvatar from "./AgentAvatar"
+import AppAvatar from "./AppAvatar"
 import { BrandIcon } from "./Brand"
 import { useSidebarContextMenus } from "./contextMenus/useSidebarContextMenus"
 import Launcher from "./Launcher"
 import { useShellNavigation } from "./ShellNavigationContext"
 import {
   APP_LABELS,
-  PERSONAL_MAIN_AGENT,
+  isMainAgentActiveThread,
+  mainThreadIdOf,
   setSidebarDrill,
+  useActiveAppProvider,
   useAgentPaneDirectory,
   workingAgentIds,
 } from "./agentPane"
@@ -79,6 +81,7 @@ export default function StudioRail(props: {
   const surfaces = useSurfaceCoordinator()
   const navigation = useShellNavigation()
   const settingsActive = () => mainSurface() === "settings"
+  const codeActive = () => destinationForSurface(mainSurface()) === "code"
   // The rail's scroller, handed to the agents so their read-ahead observer
   // has its root even when they are built before the rail is attached.
   const [scroller, setScroller] = createSignal<HTMLElement>()
@@ -87,15 +90,15 @@ export default function StudioRail(props: {
   return (
     <nav class="studio-rail" aria-label={t(msg("Collapsed sidebar"))}>
       <div class="studio-rail__tools">
-        {/* The space heads its agents here too. */}
-        <Show when={props.space && !settingsActive()}>
+        {/* The active space stays switchable on the rail across chat and Settings. */}
+        <Show when={props.space}>
           <div class="studio-rail__space">{props.space}</div>
         </Show>
         <RailItem
           class="studio-rail__search"
           label={searchLabel()}
           ariaLabel={t(msg("Search"))}
-          onClick={navigation.openQuickSearch}
+          onClick={() => navigation.openQuickSearch()}
         >
           <BrandIcon name="search" />
         </RailItem>
@@ -109,6 +112,14 @@ export default function StudioRail(props: {
           </RailItem>
         </Show>
         <Launcher placement="right-start" onDrill={navigation.openSidebar} />
+        <RailItem
+          class="studio-rail__code"
+          label={t(msg("Code"))}
+          current={codeActive()}
+          onClick={() => surfaces.openPrimary("code")}
+        >
+          <BrandIcon name="code-mode" />
+        </RailItem>
       </div>
       <div ref={setScroller} class="studio-rail__scroll">
         <Show
@@ -140,19 +151,21 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
   const contextMenus = useSidebarContextMenus()
   const { streamingThreadIds, threadAgentId } = useThreadStreaming()
   const pane = useAgentPaneDirectory()
+  // The pane's rule, so the rail marks the same app as selected.
+  const activeApp = useActiveAppProvider()
   const { directory, agents, primary } = pane
   const working = createMemo(() => {
     const main = primary()
+    const list = agents()
     return workingAgentIds(
       streamingThreadIds(),
       threads.sessions(),
-      main === PERSONAL_MAIN_AGENT ? [main, ...agents()] : agents(),
+      main && !list.includes(main) ? [main, ...list] : list,
       threadAgentId
     )
   })
 
-  const mainThreadOf = (agent: ChatAgent): string =>
-    agent.kind === "main" ? "main" : agent.mainThreadId || agent.id
+  const mainThreadOf = (agent: ChatAgent): string => mainThreadIdOf(agent)
   // The same rule as the pane's rows, so the rail marks the same agent.
   const isActive = (agent: ChatAgent): boolean => {
     if (
@@ -164,7 +177,7 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
     if (mainSurface() !== "chat") return false
     const active = threads.activeThreadId()
     return agent.kind === "main"
-      ? active === null || active === "main" || active === agent.mainThreadId
+      ? isMainAgentActiveThread(agent, active)
       : active === mainThreadOf(agent)
   }
   const openBot = (agent: ChatAgent): void => {
@@ -379,6 +392,7 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
             <RailItem
               class="studio-rail__app"
               label={APP_LABELS[app().provider] ?? app().provider}
+              current={activeApp() === app().provider}
               badge={unreadBadge(app().unread ?? 0)}
               onClick={() => openApp(app().provider)}
               onContextMenu={(event) =>
@@ -387,7 +401,11 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
                 })
               }
             >
-              <ConnectorLogo provider={app().provider} size={20} decorative />
+              <AppAvatar
+                provider={app().provider}
+                size={32}
+                active={activeApp() === app().provider}
+              />
             </RailItem>
           )}
         </For>

@@ -16,13 +16,14 @@ export const REVIEW_BOT = 288481362
 // (verified live on ditto-app#4415: { __typename: "Bot", login: "ditto-code" }).
 export const REVIEW_BOT_GRAPHQL_LOGIN = "ditto-code"
 export const MAX_REVIEW_REQUESTS_PER_HEAD = 2
+const PREVIEW_BUILD_CHECK = "Firebase Preview / build_and_preview"
 export const REQUIRED_CHECKS = new Map([
   ["validate", 15368],
-  ["Depot Preview Deployment / route", 219785],
-  ["Depot Preview Deployment / changes", 219785],
-  ["Depot Preview Deployment / build_and_preview", 219785],
-  ["Deploy Preview", 219785],
   ["Ditto Review", 3889634],
+  ["Firebase Preview / route", 15368],
+  ["Firebase Preview / changes", 15368],
+  [PREVIEW_BUILD_CHECK, 15368],
+  ["Deploy Preview", 15368],
 ])
 const SEMVER = /^\d+\.\d+\.\d+$/
 const SHA = /^[a-f0-9]{40}$/
@@ -100,7 +101,10 @@ export function eligible(pr) {
 }
 
 /** Author and branch are only the first gate: validate the actual immutable diff. */
-export function scopeProblem(snapshot, { allowEmpty = false } = {}) {
+export function scopeProblem(
+  snapshot,
+  { allowEmpty = false, checkTranslationQuality = true } = {}
+) {
   const { pr, files, basePackage, headPackage, mainPackage, notes } = snapshot
   const version = branchVersion(pr.head.ref)
   if (!eligible(pr))
@@ -176,7 +180,7 @@ export function scopeProblem(snapshot, { allowEmpty = false } = {}) {
       translationFiles,
       snapshot.translations,
       snapshot.translationConfig,
-      snapshot.baseTranslations ?? null
+      checkTranslationQuality ? (snapshot.baseTranslations ?? null) : null
     )
     if (problem) return problem
   }
@@ -188,13 +192,15 @@ export function scopeProblem(snapshot, { allowEmpty = false } = {}) {
 }
 
 export function recoveryScopeProblem(snapshot) {
-  const problem = scopeProblem(snapshot, { allowEmpty: true })
+  // Structural and security scope only: LLM translation quality defects (e.g.
+  // foreign-script bleed or placeholder mismatches) still block merging in
+  // scopeProblem(), but must allow bounded regeneration and cache reuse (where
+  // reuseReleaseTranslations filters out individual defective keys).
+  const options = { allowEmpty: true, checkTranslationQuality: false }
+  const problem = scopeProblem(snapshot, options)
   // An old package version forbids merging, not regenerating on current main.
   return problem === "release has been superseded by a newer package version"
-    ? scopeProblem(
-        { ...snapshot, mainPackage: snapshot.basePackage },
-        { allowEmpty: true }
-      )
+    ? scopeProblem({ ...snapshot, mainPackage: snapshot.basePackage }, options)
     : problem
 }
 export const recoveryTitle = (number, head) =>
@@ -335,17 +341,29 @@ export function assess(snapshot) {
     }
     if (reviewRequests.length === 0)
       return { action: "review", reason: "request current-head Ditto Review" }
+    // When a retry comment was just posted, the previous attempt's completed
+    // check run can still be the newest entry until Ditto Review starts. Do not
+    // treat an earlier completed run as the retry having finished.
+    const latestRequestAt = Date.parse(reviewRequests.at(-1)?.created_at ?? "")
+    const reviewCompletedAt = Date.parse(reviewCheck?.completed_at ?? "")
+    const reviewCompletedForLatestRequest =
+      reviewCheck?.status === "completed" &&
+      !(
+        Number.isFinite(latestRequestAt) &&
+        Number.isFinite(reviewCompletedAt) &&
+        reviewCompletedAt < latestRequestAt
+      )
     // If Ditto Review stopped/cancelled/failed without posting any verdict on
     // this head (e.g. "review stopped because the PR changed"), retry once.
     if (
-      reviewCheck?.status === "completed" &&
+      reviewCompletedForLatestRequest &&
       reviewRequests.length < MAX_REVIEW_REQUESTS_PER_HEAD
     )
       return {
         action: "review",
         reason: "retry stopped/incomplete Ditto Review on current head",
       }
-    if (reviewCheck?.status === "completed")
+    if (reviewCompletedForLatestRequest)
       return {
         action: "wait",
         terminal: true,
@@ -382,11 +400,19 @@ export function assess(snapshot) {
     }
   }
 
+  const provider = snapshot.previewProvider
+  if (provider === "paused")
+    return { action: "wait", reason: "frontend previews are paused" }
+  if (provider !== "github")
+    return {
+      action: "wait",
+      terminal: true,
+      reason: "invalid frontend preview owner",
+    }
   for (const [name, app] of REQUIRED_CHECKS) {
     const check = latest.get(`${app}:${name}`)
     const skippedBuild =
-      name === "Depot Preview Deployment / build_and_preview" &&
-      check?.conclusion === "skipped"
+      name === PREVIEW_BUILD_CHECK && check?.conclusion === "skipped"
     if (!check || check.status !== "completed")
       return { action: "wait", reason: `waiting for successful ${name}` }
     if (check.conclusion !== "success" && !skippedBuild)
@@ -505,9 +531,22 @@ export function api(endpoint, options = {}) {
   }
 }
 
-function tagRef(version, request) {
+// Verified release tags are immutable in normal operation; cache positive
+// lookups per client so polling a multi-release catch-up PR does not repeat
+// 30+ tag requests every poll and exhaust GITHUB_TOKEN's hourly rate limit.
+const tagCaches = new WeakMap()
+export function tagRef(version, request = api) {
+  if (!version) return null
+  let cache = tagCaches.get(request)
+  if (!cache) {
+    cache = new Map()
+    tagCaches.set(request, cache)
+  }
+  if (cache.has(version)) return cache.get(version)
   try {
-    return request(`repos/${REPOSITORY}/git/ref/tags/v${version}`).ref
+    const ref = request(`repos/${REPOSITORY}/git/ref/tags/v${version}`).ref
+    if (ref === `refs/tags/v${version}`) cache.set(version, ref)
+    return ref
   } catch (error) {
     if (error.status === 404 || /\(HTTP 404\)/.test(String(error.stderr)))
       return null
@@ -715,6 +754,9 @@ export function loadSnapshot(number, request = api, { gates = true } = {}) {
     }
   }
   if (recoveryScopeProblem(snapshot) || !gates) return snapshot
+  snapshot.previewProvider = JSON.parse(
+    content(main, ".github/preview-deployer.json", request)
+  ).provider
   snapshot.reviews = list(
     `repos/${REPOSITORY}/pulls/${number}/reviews?per_page=100`
   )
@@ -797,7 +839,7 @@ export async function act(
     load = loadSnapshot,
     send = api,
     pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-    attempts = 40,
+    attempts = 20,
   } = {}
 ) {
   for (let attempt = 0; attempt < attempts; attempt++) {
@@ -873,13 +915,20 @@ export async function act(
       })
     }
     if (decision.action === "merge") {
-      // Refresh the head immediately before the server-side SHA guard.
+      // Refresh the head and live main ref immediately before the server-side
+      // SHA guard. GitHub's `pr.base.sha` stays on the PR's base snapshot when
+      // `behind > 0` instead of tracking `refs/heads/main`.
       const live = send(`repos/${REPOSITORY}/pulls/${number}`)
       if (!eligible(live) || live.head.sha !== expectedHead)
         return { action: "ignore", reason: "PR or main changed before merge" }
-      if (live.base.sha !== snapshot.baseSha) {
+      const liveMain = send(`repos/${REPOSITORY}/git/ref/heads/main`)?.object
+        ?.sha
+      if (!SHA.test(liveMain ?? "") || liveMain !== snapshot.baseSha) {
         // Main advanced during our check. On a single-attempt run abort cleanly;
         // otherwise loop to re-validate against the new main before merging.
+        console.log(
+          `#${number} ${expectedHead.slice(0, 7)}: main advanced during check; revalidating`
+        )
         if (attempt + 1 < attempts) {
           await pause(5000)
           continue
@@ -896,7 +945,7 @@ export async function act(
       console.log(`Merged #${number} at ${result.sha}`)
       return { action: "merged", sha: result.sha }
     }
-    if (attempt + 1 < attempts) await pause(15000)
+    if (attempt + 1 < attempts) await pause(30000)
   }
   return {
     action: "wait",

@@ -1,0 +1,124 @@
+{
+  "sections": [
+    {
+      "title": "A home for agents on your phone",
+      "features": [
+        {
+          "type": "new",
+          "title": "Start from your agent list",
+          "description": "On phones, the agent list is now the home screen, with recent messages, unread counts, and compact timestamps. Search from the bottom of the screen and filter results by All, Unread, Agents, or Apps."
+        },
+        {
+          "type": "improved",
+          "title": "Move between chats and other screens smoothly",
+          "description": "Opening a chat or another destination brings it in front of the phone home screen, while the back control returns you to your agent list."
+        }
+      ]
+    },
+    {
+      "title": "More ways to work with Spaces and agents",
+      "features": [
+        {
+          "type": "new",
+          "title": "Move an agent to another Space",
+          "description": "Choose Move to another Space from an agent’s menu to relocate a custom agent."
+        },
+        {
+          "type": "improved",
+          "title": "Keep workflows organized by Space",
+          "description": "Workflows now follow their Space, and the sidebar offers a Space switcher in workflow settings so you can find and manage the right set."
+        },
+        {
+          "type": "improved",
+          "title": "See Space tools together",
+          "description": "The agent tool picker now groups Space tools, and the switcher reflects changes agents make to Spaces."
+        },
+        {
+          "type": "improved",
+          "title": "Understand when a suggested team is missing",
+          "description": "When Ditto can no longer find a suggested team, it explains why while preserving the status of agents already added."
+        }
+      ]
+    },
+    {
+      "title": "More expressive chat and composer tools",
+      "features": [
+        {
+          "type": "new",
+          "title": "See Pixel react as you write",
+          "description": "Pixel can now respond with an expression while you type a draft, adding a reaction before you send."
+        },
+        {
+          "type": "improved",
+          "title": "Know when you can interrupt a running agent",
+          "description": "The composer now makes the interrupt action clearer while an agent is running, so you can tell how to stop its work."
+        },
+        {
+          "type": "improved",
+          "title": "Use a composer that adapts to your task",
+          "description": "The chat composer now adjusts between a compact input and a larger card, with a microphone and actions styled for the selected agent available in context."
+        },
+        {
+          "type": "new",
+          "title": "Connect an MCP server from chat",
+          "description": "When Ditto offers to connect an MCP server you shared in chat, use the sign-in card to authorize your own server connection and see when Ditto connects it."
+        }
+      ]
+    },
+    {
+      "title": "More control over account and security setup",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Sign in without a password on supported mobile PWAs",
+          "description": "Installed mobile browser apps can use email sign-in links, and Firebase account action links now open on a branded Ditto page."
+        },
+        {
+          "type": "improved",
+          "title": "Save your name with your account",
+          "description": "Email account creation now captures your first and last name, and setup can fill in missing profile name details."
+        },
+        {
+          "type": "new",
+          "title": "Replace a Secrets recovery kit",
+          "description": "You can create a replacement recovery kit from Secrets settings after confirming your passphrase. After recovering a forgotten passphrase, Ditto can also offer to issue a new kit."
+        }
+      ]
+    },
+    {
+      "title": "Clearer billing, approvals, and account activity",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See progress during your first Gmail scan",
+          "description": "Initial Gmail scanning now shows staged progress and a time expectation, making setup easier to follow."
+        },
+        {
+          "type": "improved",
+          "title": "Understand credit and connection problems",
+          "description": "When a response cannot continue because of insufficient credits, Ditto explains how to continue and distinguishes provider credit issues. You can retry temporary failures when appropriate."
+        },
+        {
+          "type": "improved",
+          "title": "See account merge status updates",
+          "description": "Account merge requests now show progress as data moves, update related account views, and let you retry supported temporary failures."
+        },
+        {
+          "type": "improved",
+          "title": "Get clearer auto top-up settings",
+          "description": "Auto top-up now presents its defaults and active status more clearly, and your balance refreshes after settings change."
+        },
+        {
+          "type": "improved",
+          "title": "Share files from a compact panel",
+          "description": "File sharing now uses a compact popover and gives clearer feedback when a claim or sharing step needs attention."
+        },
+        {
+          "type": "improved",
+          "title": "Use unlimited workflows on every plan",
+          "description": "Saved and active workflows are now unlimited on every plan."
+        }
+      ]
+    }
+  ]
+}

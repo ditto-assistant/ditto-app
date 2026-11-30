@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A more familiar chat layout",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See final replies in SMS-style bubbles",
+          "description": "Completed assistant replies now use the familiar SMS-style bubble, making the end of an exchange easier to scan."
+        }
+      ]
+    }
+  ]
+}

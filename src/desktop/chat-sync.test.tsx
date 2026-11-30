@@ -1,0 +1,544 @@
+import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { User } from "firebase/auth"
+import { DittoBackendError } from "@/types/errors"
+
+const { fetchDittoAPIOrThrowMock, mockUser } = vi.hoisted(() => ({
+  fetchDittoAPIOrThrowMock: vi.fn(),
+  mockUser: {
+    current: { uid: "owner-1" } as User | null,
+  },
+}))
+
+vi.mock("@/lib/fetchDittoAPI", () => ({
+  fetchDittoAPIOrThrow: (...args: unknown[]) =>
+    fetchDittoAPIOrThrowMock(...args),
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => mockUser.current }),
+}))
+
+import {
+  DesktopChatSync,
+  DiscordAccountCloudSyncControl,
+  DiscordChatSyncHeaderButton,
+  LocalChatCloudSync,
+} from "./chat-sync"
+
+function installMockSyncBridge(overrides: Record<string, unknown> = {}) {
+  const bridge = {
+    chatSyncStatus: vi.fn().mockResolvedValue([]),
+    chatSyncPrepare: vi.fn().mockResolvedValue(null),
+    chatSyncSelect: vi.fn().mockResolvedValue([]),
+    chatSyncAccount: vi.fn().mockResolvedValue([]),
+    chatSyncTouch: vi.fn().mockResolvedValue(undefined),
+    chatSyncCatalogAck: vi.fn().mockResolvedValue(undefined),
+    chatSyncRegistered: vi.fn().mockResolvedValue(undefined),
+    chatSyncAck: vi.fn().mockResolvedValue(undefined),
+    chatSyncPaused: vi.fn().mockResolvedValue(undefined),
+    chatSyncFailed: vi.fn().mockResolvedValue(undefined),
+    onChannelEvent: vi.fn().mockReturnValue(() => {}),
+    ...overrides,
+  }
+  ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+    platform: "electron",
+    channels: bridge,
+  }
+  return bridge
+}
+
+describe("DesktopChatSync, account controls, and LocalChatCloudSync", () => {
+  beforeEach(() => {
+    mockUser.current = { uid: "owner-1" } as User
+    vi.clearAllMocks()
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+    delete (window as { dittoDesktop?: unknown }).dittoDesktop
+  })
+
+  it("uploads catalog work and calls chatSyncCatalogAck", async () => {
+    fetchDittoAPIOrThrowMock.mockResolvedValueOnce({
+      sourceId: "11111111-1111-4111-8111-111111111111",
+      syncedThreads: 2,
+    })
+
+    const bridge = installMockSyncBridge({
+      chatSyncPrepare: vi
+        .fn()
+        .mockResolvedValueOnce({
+          kind: "catalog",
+          key: "k-cat",
+          provider: "discord",
+          sourceId: "11111111-1111-4111-8111-111111111111",
+          catalogDigest: "digest-1",
+          batch: {
+            accountDisplayName: "Peyton",
+            accountHandle: "peyton",
+            conversations: [
+              {
+                threadId: "ch-1",
+                threadName: "general",
+                threadKind: "channel",
+              },
+            ],
+          },
+        })
+        .mockResolvedValue(null),
+    })
+
+    render(() => <DesktopChatSync user={() => mockUser.current} />)
+
+    await waitFor(() => {
+      expect(bridge.chatSyncCatalogAck).toHaveBeenCalledWith(
+        "owner-1",
+        "k-cat",
+        "digest-1"
+      )
+    })
+    expect(fetchDittoAPIOrThrowMock).toHaveBeenCalledWith(
+      "/api/v5/users/owner-1/desktop-chats/discord/sources/11111111-1111-4111-8111-111111111111/catalog",
+      expect.anything(),
+      expect.objectContaining({ method: "POST" })
+    )
+  })
+
+  it("toggles whole-account Discord cloud sync and per-chat exclusion cleanly", async () => {
+    const bridge = installMockSyncBridge({
+      chatSyncStatus: vi.fn().mockResolvedValue([
+        {
+          key: "k-1",
+          provider: "discord",
+          accountId: "acct-1",
+          syncMode: "account",
+          accountEnabled: true,
+          excludedChatIds: [],
+          catalogCount: 42,
+          chats: [],
+          error: "",
+          lastSynced: "2026-11-30T10:00:00Z",
+          queued: false,
+        },
+      ]),
+      chatSyncAccount: vi.fn().mockResolvedValue([
+        {
+          key: "k-1",
+          provider: "discord",
+          accountId: "acct-1",
+          syncMode: "account",
+          accountEnabled: false,
+          excludedChatIds: [],
+          catalogCount: 42,
+          chats: [],
+          error: "",
+          lastSynced: "2026-11-30T10:00:00Z",
+          queued: false,
+        },
+      ]),
+      chatSyncSelect: vi.fn().mockResolvedValue([
+        {
+          key: "k-1",
+          provider: "discord",
+          accountId: "acct-1",
+          syncMode: "account",
+          accountEnabled: true,
+          excludedChatIds: ["chan-1"],
+          catalogCount: 42,
+          chats: [],
+          error: "",
+          lastSynced: "2026-11-30T10:00:00Z",
+          queued: false,
+        },
+      ]),
+    })
+
+    const { getByText } = render(() => (
+      <>
+        <DesktopChatSync user={() => mockUser.current} />
+        <DiscordAccountCloudSyncControl accountId="acct-1" accountLabel="@me" />
+        <DiscordChatSyncHeaderButton
+          conversationId="chan-1"
+          accountId="acct-1"
+        />
+      </>
+    ))
+
+    await waitFor(() => {
+      expect(getByText(/42 chats indexed/)).toBeTruthy()
+      expect(getByText("Cloud sync: On")).toBeTruthy()
+      expect(getByText("Cloud sync")).toBeTruthy()
+    })
+
+    // Exclude one chat from header button.
+    await fireEvent.click(getByText("Cloud sync"))
+    await waitFor(() => {
+      expect(bridge.chatSyncSelect).toHaveBeenCalledWith(
+        "owner-1",
+        "discord",
+        "chan-1",
+        false,
+        "acct-1"
+      )
+      expect(getByText("Sync off")).toBeTruthy()
+    })
+
+    // Pause whole account from account control.
+    await fireEvent.click(getByText("Cloud sync: On"))
+    await waitFor(() => {
+      expect(bridge.chatSyncAccount).toHaveBeenCalledWith(
+        "owner-1",
+        "discord",
+        "acct-1",
+        false
+      )
+      expect(getByText("Cloud sync: Paused")).toBeTruthy()
+    })
+  })
+
+  it("hides top banner for healthy Discord chats and only surfaces actionable errors", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const prepare = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Local SQLite busy"))
+      .mockResolvedValue(null)
+    installMockSyncBridge({
+      chatSyncPrepare: prepare,
+      chatSyncStatus: vi.fn().mockResolvedValue([
+        {
+          key: "k-1",
+          provider: "discord",
+          accountId: "acct-1",
+          syncMode: "account",
+          accountEnabled: true,
+          excludedChatIds: [],
+          chats: [],
+          error: "",
+          lastSynced: "",
+          queued: false,
+        },
+      ]),
+    })
+
+    const { getByText, queryByText } = render(() => (
+      <>
+        <DesktopChatSync user={() => mockUser.current} />
+        <LocalChatCloudSync
+          selection={{
+            service: "discord",
+            conversation: {
+              id: "chan-1",
+              accountId: "acct-1",
+              title: "general",
+              kind: "channel",
+            },
+          }}
+          accountId="acct-1"
+        />
+      </>
+    ))
+
+    await waitFor(() => {
+      expect(getByText("Local SQLite busy")).toBeTruthy()
+      expect(getByText("Retry")).toBeTruthy()
+    })
+    expect(queryByText("Pause cloud sync")).toBeNull()
+
+    await fireEvent.click(getByText("Retry"))
+
+    await waitFor(() => {
+      expect(prepare).toHaveBeenCalledTimes(2)
+      expect(queryByText("Local SQLite busy")).toBeNull()
+      expect(queryByText("Retry")).toBeNull()
+    })
+    warnSpy.mockRestore()
+  })
+
+  it("passes actionable backend error detail (status, code, reason) to chatSyncFailed on 503", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {})
+    fetchDittoAPIOrThrowMock.mockRejectedValueOnce(
+      new DittoBackendError({
+        status: 503,
+        code: "desktop_chat_unavailable",
+        message: "Desktop chat sync is not available.",
+      })
+    )
+
+    const bridge = installMockSyncBridge({
+      chatSyncPrepare: vi
+        .fn()
+        .mockResolvedValueOnce({
+          kind: "register",
+          key: "k-503",
+          provider: "discord",
+          registration: {
+            accountId: "acct-1",
+            deviceId: "dev-1",
+            displayName: "Me",
+            consentVersion: "2026-10-desktop-chat-v1",
+          },
+        })
+        .mockResolvedValue(null),
+    })
+
+    render(() => <DesktopChatSync user={() => mockUser.current} />)
+
+    await waitFor(() => {
+      expect(bridge.chatSyncFailed).toHaveBeenCalledWith("owner-1", "k-503", {
+        status: 503,
+        code: "desktop_chat_unavailable",
+        reason:
+          "Desktop cloud sync is not enabled on this Ditto server yet. Your local chats are safe.",
+      })
+    })
+    warnSpy.mockRestore()
+  })
+
+  it("keeps the polling loop alive when chatSyncStatus rejects transiently", async () => {
+    vi.useFakeTimers()
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {})
+    let statusCalls = 0
+    const bridge = installMockSyncBridge({
+      chatSyncStatus: vi.fn().mockImplementation(async () => {
+        statusCalls += 1
+        if (statusCalls <= 2) throw new Error("IPC busy")
+        return []
+      }),
+      chatSyncPrepare: vi.fn().mockResolvedValue(null),
+    })
+
+    render(() => <DesktopChatSync user={() => mockUser.current} />)
+    await vi.advanceTimersByTimeAsync(10)
+    expect(bridge.chatSyncPrepare).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(bridge.chatSyncPrepare).toHaveBeenCalledTimes(2)
+    warnSpy.mockRestore()
+  })
+
+  it("keeps Google Messages per-chat opt-in and shows update hint when bridge is older", async () => {
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+      platform: "electron",
+      channels: {},
+    }
+
+    const { getByText, getByRole } = render(() => (
+      <LocalChatCloudSync
+        selection={{
+          service: "googlemessages",
+          conversation: {
+            id: "chan-1",
+            title: "SMS thread",
+            kind: "direct",
+          },
+        }}
+      />
+    ))
+
+    await fireEvent.click(getByText("Sync this chat to Ditto Cloud"))
+    await fireEvent.click(getByText("Enable cloud sync for this chat"))
+
+    await waitFor(() => {
+      expect(getByRole("alert").textContent).toMatch(/Update Ditto Desktop/i)
+    })
+  })
+
+  it("shows explicit account-scope disclosure when cloud sync is not yet enabled and ignores unopened guild message events", async () => {
+    let channelListener: ((event: unknown) => void) | undefined
+    const bridge = installMockSyncBridge({
+      chatSyncStatus: vi.fn().mockResolvedValue([
+        {
+          key: "k-off",
+          provider: "discord",
+          accountId: "acct-new",
+          syncMode: "account",
+          accountEnabled: false,
+          excludedChatIds: [],
+          catalogCount: 0,
+          chats: [],
+          error: "",
+          lastSynced: "",
+          queued: false,
+        },
+      ]),
+      onChannelEvent: vi.fn().mockImplementation((cb) => {
+        channelListener = cb
+        return () => {}
+      }),
+    })
+
+    const { getByText } = render(() => (
+      <>
+        <DesktopChatSync user={() => mockUser.current} />
+        <DiscordAccountCloudSyncControl
+          accountId="acct-new"
+          accountLabel="@new"
+        />
+      </>
+    ))
+
+    await waitFor(() => {
+      expect(getByText("Enable cloud sync")).toBeTruthy()
+      expect(getByText(/including other people's messages/i)).toBeTruthy()
+    })
+
+    // Live message in an unopened guild channel must NOT trigger chatSyncTouch.
+    channelListener?.({
+      service: "discord",
+      accountId: "acct-new",
+      event: "message.created",
+      data: { channelId: "busy-guild-chan", guildId: "guild-1" },
+    })
+    await new Promise((resolve) => setTimeout(resolve, 420))
+    expect(bridge.chatSyncTouch).not.toHaveBeenCalled()
+  })
+
+  it("shows legacy per-chat Discord sources as syncing with a Stop action instead of Paused", async () => {
+    const bridge = installMockSyncBridge({
+      chatSyncStatus: vi.fn().mockResolvedValue([
+        {
+          key: "k-legacy",
+          provider: "discord",
+          accountId: "acct-legacy",
+          syncMode: "chat",
+          accountEnabled: false,
+          hasConsented: false,
+          excludedChatIds: [],
+          catalogCount: 0,
+          chats: [{ id: "chan-legacy", enabled: true, complete: false }],
+          error: "",
+          lastSynced: "2026-11-30T10:00:00Z",
+          queued: false,
+        },
+      ]),
+      chatSyncAccount: vi.fn().mockResolvedValue([
+        {
+          key: "k-legacy",
+          provider: "discord",
+          accountId: "acct-legacy",
+          syncMode: "account",
+          accountEnabled: false,
+          hasConsented: false,
+          excludedChatIds: [],
+          catalogCount: 0,
+          chats: [{ id: "chan-legacy", enabled: false, complete: false }],
+          error: "",
+          lastSynced: "2026-11-30T10:00:00Z",
+          queued: false,
+        },
+      ]),
+      chatSyncSelect: vi.fn().mockResolvedValue([
+        {
+          key: "k-legacy",
+          provider: "discord",
+          accountId: "acct-legacy",
+          syncMode: "chat",
+          accountEnabled: false,
+          hasConsented: false,
+          excludedChatIds: [],
+          catalogCount: 0,
+          chats: [{ id: "chan-legacy", enabled: false, complete: false }],
+          error: "",
+          lastSynced: "2026-11-30T10:00:00Z",
+          queued: false,
+        },
+      ]),
+    })
+
+    const { getByText, queryByText } = render(() => (
+      <>
+        <DesktopChatSync user={() => mockUser.current} />
+        <DiscordAccountCloudSyncControl
+          accountId="acct-legacy"
+          accountLabel="@legacy"
+        />
+        <DiscordChatSyncHeaderButton
+          conversationId="chan-legacy"
+          accountId="acct-legacy"
+        />
+      </>
+    ))
+
+    await waitFor(() => {
+      expect(getByText(/Syncing 1 chat \(per-chat\)/)).toBeTruthy()
+      expect(getByText("Stop syncing")).toBeTruthy()
+      expect(getByText("Cloud sync")).toBeTruthy()
+    })
+    expect(queryByText("Cloud sync: Paused")).toBeNull()
+    expect(queryByText("Sync paused")).toBeNull()
+
+    // Header button stops syncing the legacy chat without widening to whole-account sync.
+    await fireEvent.click(getByText("Cloud sync"))
+    await waitFor(() => {
+      expect(bridge.chatSyncSelect).toHaveBeenCalledWith(
+        "owner-1",
+        "discord",
+        "chan-legacy",
+        false,
+        "acct-legacy"
+      )
+    })
+  })
+
+  it("stops a legacy per-chat Discord source from the account control without widening scope", async () => {
+    const bridge = installMockSyncBridge({
+      chatSyncStatus: vi.fn().mockResolvedValue([
+        {
+          key: "k-legacy-stop",
+          provider: "discord",
+          accountId: "acct-legacy-stop",
+          syncMode: "chat",
+          accountEnabled: false,
+          hasConsented: false,
+          excludedChatIds: [],
+          catalogCount: 0,
+          chats: [{ id: "chan-1", enabled: true, complete: false }],
+          error: "",
+          lastSynced: "2026-11-30T10:00:00Z",
+          queued: false,
+        },
+      ]),
+      chatSyncAccount: vi.fn().mockResolvedValue([
+        {
+          key: "k-legacy-stop",
+          provider: "discord",
+          accountId: "acct-legacy-stop",
+          syncMode: "account",
+          accountEnabled: false,
+          hasConsented: false,
+          excludedChatIds: [],
+          catalogCount: 0,
+          chats: [],
+          error: "",
+          lastSynced: "2026-11-30T10:00:00Z",
+          queued: false,
+        },
+      ]),
+    })
+
+    const { getByText } = render(() => (
+      <>
+        <DesktopChatSync user={() => mockUser.current} />
+        <DiscordAccountCloudSyncControl
+          accountId="acct-legacy-stop"
+          accountLabel="@legacy"
+        />
+      </>
+    ))
+
+    await waitFor(() => {
+      expect(getByText("Stop syncing")).toBeTruthy()
+    })
+    await fireEvent.click(getByText("Stop syncing"))
+    await waitFor(() => {
+      expect(bridge.chatSyncAccount).toHaveBeenCalledWith(
+        "owner-1",
+        "discord",
+        "acct-legacy-stop",
+        false
+      )
+    })
+  })
+})

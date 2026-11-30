@@ -111,6 +111,7 @@ export default function DocumentEditorToolbar(
   const [linkError, setLinkError] = createSignal(false)
   const [editingLink, setEditingLink] = createSignal(false)
   const [narrow, setNarrow] = createSignal(false)
+  const [touchMobile, setTouchMobile] = createSignal(false)
   const [linkAnchor, setLinkAnchor] = createSignal<HTMLElement>()
   const [toolbar, setToolbar] = createSignal<HTMLDivElement>()
   const toolbarId = `${fieldId}-toolbar`
@@ -127,11 +128,13 @@ export default function DocumentEditorToolbar(
     const mobileLayout = window.matchMedia(
       "(max-width: 767px), (max-width: 1023px) and (pointer: coarse)"
     )
-    const updateLayout = () =>
+    const updateLayout = () => {
+      setTouchMobile(mobileLayout.matches)
       setNarrow(
         mobileLayout.matches ||
           (toolbar()?.clientWidth ?? window.innerWidth) < 900
       )
+    }
     updateLayout()
     mobileLayout.addEventListener("change", updateLayout)
     const element = toolbar()
@@ -888,7 +891,7 @@ export default function DocumentEditorToolbar(
         </div>
         <FormattingControls />
       </div>
-      <Show when={!narrow() && toolbar()} keyed>
+      <Show when={!touchMobile() && toolbar()} keyed>
         {(target) => (
           <DocumentToolbarScrollbar target={target} controlsId={toolbarId} />
         )}

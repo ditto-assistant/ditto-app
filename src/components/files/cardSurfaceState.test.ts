@@ -171,6 +171,7 @@ describe("cardSurfaceState", () => {
       title: "Saved to chat",
       detail: "Reply ready",
     })
+    flush()
     expect(notificationPeek()).toMatchObject({
       title: "Saved to chat · Reply ready",
       body: "",
@@ -196,6 +197,7 @@ describe("cardSurfaceState", () => {
     flush()
     addCardReceipt({ id: "saved", title: "Saved", detail: "First" })
     addCardReceipt({ id: "saved", title: "Saved", detail: "Second" })
+    flush()
     expect(notificationPeekQueue()).toHaveLength(1)
     expect(notificationPeek()?.title).toBe("Saved · Second")
     setCardReceiptScope("alice:graph:chat-a")
@@ -214,6 +216,7 @@ describe("cardSurfaceState", () => {
       detail: "Project brief",
       href: "/?view=files",
     })
+    flush()
     expect(notificationPeek()).toMatchObject({
       title: "Saved",
       body: "Project brief",
@@ -230,6 +233,7 @@ describe("cardSurfaceState", () => {
   it("starts expiry when the receipt reaches the shared drawer", () => {
     toast.info("Earlier result", { duration: 5000 })
     addCardReceipt({ id: "queued", title: "Saved", detail: "Reply" })
+    flush()
     expect(notificationPeek()?.title).toBe("Earlier result")
     vi.advanceTimersByTime(4999)
     flush()

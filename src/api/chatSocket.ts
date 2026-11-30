@@ -40,6 +40,7 @@ import {
   desktopMusicLease,
   withDesktopMusicMetadata,
 } from "@/desktop/desktopMusicTools"
+import { withDesktopObsidianMetadata } from "@/desktop/desktopObsidianTools"
 
 export const CHAT_SOCKET_SUBPROTOCOL = "ditto-agent-chat"
 
@@ -110,6 +111,8 @@ export const CHAT_SERVER_EVENT_TYPES = [
   "stream.error",
   "prompt.status",
   "compaction.status",
+  "background.task.status",
+  "account_merge.updated",
   "connector.messages.updated",
   "connector.threads.updated",
   "connector.connection.updated",
@@ -166,6 +169,7 @@ export const ChatSocketEventSchema = z.object({
       "approval_outcome",
       "workflow_authoring",
       "system_notification",
+      "background_task",
     ])
     .optional()
     .catch(undefined),
@@ -223,6 +227,14 @@ export const CHAT_COMMAND_CAPABILITY = "chat_commands_v2"
 export const CHAT_FAILED_TURN_RETRY_CAPABILITY = "failed_turn_retry_v1"
 export const CONNECTOR_MESSAGE_EVENTS_CAPABILITY = "connector_message_events_v1"
 export const CHAT_PROGRESS_CAPABILITY = "chat_progress_v1"
+export const CHAT_DRAFT_EMOTE_CAPABILITY = "draft_emote_v1"
+
+export interface DraftEmoteInput {
+  graphID: string
+  threadID: string
+  content: string
+  draftSeq: number
+}
 
 export const CHAT_COMMAND_NAMES = [
   "turn.submit",
@@ -547,7 +559,11 @@ function musicCommand(
     value && typeof value === "object" && !Array.isArray(value)
       ? (value as Record<string, unknown>)
       : undefined
-  const current = withDesktopMusicMetadata(metadata, getAPIBaseURL(), userID)
+  const current = withDesktopObsidianMetadata(
+    withDesktopMusicMetadata(metadata, getAPIBaseURL(), userID),
+    getAPIBaseURL(),
+    userID
+  )
   return {
     ...command,
     payload: {
@@ -628,6 +644,12 @@ export interface ChatSocketClient {
     messageID: string,
     status: ChatMessageTerminalStatus
   ): boolean
+  /**
+   * Ask the backend decision model to classify the caller's unsent composer
+   * draft over the open WebSocket. Ephemeral: never queued if the socket is
+   * closed; returns false when the caller should fall back or skip.
+   */
+  sendDraftEmote(input: DraftEmoteInput): boolean
 }
 
 const PERSIST_DEBOUNCE_MS = 250
@@ -1540,6 +1562,7 @@ export function createChatSocketClient(
       activeStreams.clear()
       backgrounded = false
       flushPersist()
+      setCapabilities([])
       setStatus("idle")
     },
     status: () => status,
@@ -1634,8 +1657,12 @@ export function createChatSocketClient(
         topic,
         clientMessageID: input.clientMessageID,
         content: input.content,
-        metadata: withDesktopMusicMetadata(
-          input.metadata,
+        metadata: withDesktopObsidianMetadata(
+          withDesktopMusicMetadata(
+            input.metadata,
+            getAPIBaseURL(),
+            options.userID
+          ),
           getAPIBaseURL(),
           options.userID
         ),
@@ -1648,6 +1675,31 @@ export function createChatSocketClient(
         messageID,
         status: statusValue,
       })
+    },
+    sendDraftEmote(input) {
+      if (
+        !started ||
+        !socket ||
+        !socketOpen ||
+        socket.readyState !== WS_OPEN ||
+        !negotiatedCapabilities.includes(CHAT_DRAFT_EMOTE_CAPABILITY)
+      ) {
+        return false
+      }
+      try {
+        socket.send(
+          JSON.stringify({
+            type: "draft.emote",
+            graphID: input.graphID,
+            threadID: input.threadID,
+            content: input.content,
+            draftSeq: input.draftSeq,
+          })
+        )
+        return true
+      } catch {
+        return false
+      }
     },
   }
 }
@@ -1669,6 +1721,59 @@ export function emitSimulatorChatFrame(partial: Record<string, unknown>) {
   if (!import.meta.env.VITE_SIMULATOR || !simulatorEmitFrame) return false
   simulatorEmitFrame(partial)
   return true
+}
+
+const SIMULATOR_CAPABILITIES = [CHAT_DRAFT_EMOTE_CAPABILITY] as const
+
+function classifySimulatorDraftEmote(content: string): {
+  mood: string
+  motion: string
+} {
+  const lower = content.toLowerCase()
+  if (
+    /angry|furious|mad|pissed|annoyed|hate|frustrated|unacceptable/.test(lower)
+  ) {
+    return { mood: "stern", motion: "" }
+  }
+  if (
+    /sad|cry|crying|heartbroken|depressed|lonely|sorry|miss you|devastated/.test(
+      lower
+    )
+  ) {
+    return { mood: "sad", motion: "" }
+  }
+  if (
+    /let's go|lets go|crush it|motivat|unstoppable|we got this|ship it|pump|grind/.test(
+      lower
+    )
+  ) {
+    return { mood: "determined", motion: "" }
+  }
+  if (
+    /celebrat|\bwon\b|milestone|birthday|congrats|promoted/.test(lower) &&
+    !/tired|sleepy|exhausted|late night|yawn/.test(lower)
+  ) {
+    return { mood: "celebrate", motion: "hop" }
+  }
+  if (/urgent|outage|emergency|broken prod|deadline/.test(lower)) {
+    return { mood: "alarm", motion: "shake" }
+  }
+  if (/oh no|shocked|what\?!|unbelievable|no way/.test(lower)) {
+    return { mood: "shocked", motion: "hop" }
+  }
+  if (/tired|sleepy|exhausted|late night|yawn/.test(lower)) {
+    return { mood: "sleepy", motion: "lie" }
+  }
+  if (/love|thank|grateful|lifesaver|appreciate/.test(lower)) {
+    return { mood: "love", motion: "hop" }
+  }
+  if (/nervous|worried|anxious|scared|stress/.test(lower)) {
+    return { mood: "nervous", motion: "" }
+  }
+  if (/happy|awesome|excited|amazing|yay/.test(lower)) {
+    return { mood: "excited", motion: "hop" }
+  }
+  return { mood: "curious", motion: "" }
 }
 
 function createSimulatorChatSocketClient(
@@ -1715,7 +1820,11 @@ function createSimulatorChatSocketClient(
     connect() {
       if (status === "open") return
       setStatus("open")
-      emit({ type: "ready", topic: userTopic(options.userID) })
+      emit({
+        type: "ready",
+        topic: userTopic(options.userID),
+        capabilities: [...SIMULATOR_CAPABILITIES],
+      })
     },
     close() {
       setStatus("idle")
@@ -1728,11 +1837,12 @@ function createSimulatorChatSocketClient(
     },
     onCapabilities(listener) {
       capabilityListeners.add(listener)
-      listener([])
+      listener(SIMULATOR_CAPABILITIES)
       return () => capabilityListeners.delete(listener)
     },
-    capabilities: () => [],
-    supports: () => false,
+    capabilities: () => SIMULATOR_CAPABILITIES,
+    supports: (capability) =>
+      (SIMULATOR_CAPABILITIES as readonly string[]).includes(capability),
     onEvent(listener) {
       eventListeners.add(listener)
       return () => eventListeners.delete(listener)
@@ -1766,6 +1876,26 @@ function createSimulatorChatSocketClient(
       return true
     },
     sendStatus: () => true,
+    sendDraftEmote(input) {
+      if (status !== "open") return false
+      const trimmed = input.content.trim()
+      if (trimmed.length < 6) return true
+      const { mood, motion } = classifySimulatorDraftEmote(trimmed)
+      emit({
+        type: "chat.emote",
+        threadID: input.threadID,
+        agentID: input.threadID,
+        graphID: input.graphID,
+        seq: input.draftSeq,
+        data: {
+          mood,
+          phase: "draft",
+          motion,
+          confidence: 0.91,
+        },
+      })
+      return true
+    },
   }
 }
 
@@ -1793,7 +1923,10 @@ export function enqueueChatMessageREST(
       method: "POST",
       body: {
         ...input,
-        metadata: withDesktopMusicMetadata(input.metadata, getAPIBaseURL()),
+        metadata: withDesktopObsidianMetadata(
+          withDesktopMusicMetadata(input.metadata, getAPIBaseURL()),
+          getAPIBaseURL()
+        ),
       },
     }
   )

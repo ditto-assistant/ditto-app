@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Sign in from installed browser apps",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Open email sign-in links in Chromium PWAs",
+          "description": "Email sign-in links now work in installed PWAs that use Chromium, so you can finish signing in without switching to a separate browser."
+        }
+      ]
+    }
+  ]
+}

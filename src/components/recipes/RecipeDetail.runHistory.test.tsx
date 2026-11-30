@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 import { fireEvent, render, screen, within } from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 
 import { flush } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -16,6 +17,9 @@ const mocks = vi.hoisted(() => ({
   runsState: "success" as "success" | "pending" | "error",
 }))
 
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "user-1" }) }),
+}))
 vi.mock("@/i18n", () => ({
   msg: (text: string) => text,
   useT: () => (text: string) => text,
@@ -96,15 +100,20 @@ const run = (id: string, status: string, startedAt: string) => ({
 })
 
 const show = (onSelectRun = vi.fn()) => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
   render(() => (
-    <ConfirmationDialogProvider>
-      <RecipeDetail
-        recipe={recipe}
-        onBack={() => {}}
-        onSelectRun={onSelectRun}
-        onDeleted={() => {}}
-      />
-    </ConfirmationDialogProvider>
+    <QueryClientProvider client={client}>
+      <ConfirmationDialogProvider>
+        <RecipeDetail
+          recipe={recipe}
+          onBack={() => {}}
+          onSelectRun={onSelectRun}
+          onDeleted={() => {}}
+        />
+      </ConfirmationDialogProvider>
+    </QueryClientProvider>
   ))
   return onSelectRun
 }

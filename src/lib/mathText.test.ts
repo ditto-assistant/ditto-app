@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { texToText } from "./mathText"
+import { MATH_SPAN, texToText } from "./mathText"
 
 describe("texToText", () => {
   it("reads fractions, integrals and simple powers", () => {
@@ -23,5 +23,23 @@ describe("texToText", () => {
 
   it("keeps an unknown command as its name instead of dropping it", () => {
     expect(texToText("\\weird x")).toBe("weird x")
+  })
+})
+
+describe("MATH_SPAN", () => {
+  const inlineMatches = (text: string) =>
+    [...text.matchAll(MATH_SPAN)].map((m) => m[1] ?? m[2] ?? m[3] ?? m[4])
+
+  it("matches single-char, multi-char, and escaped-dollar inline spans without lookbehind", () => {
+    expect(inlineMatches("Value $x$ and $a + b$ and $\\$5$")).toEqual([
+      "x",
+      "a + b",
+      "\\$5",
+    ])
+  })
+
+  it("leaves currency prices and spaced dollars untouched", () => {
+    expect(inlineMatches("Costs $5 and $10, or $5-$10")).toEqual([])
+    expect(inlineMatches("Spaced $ x$ and $x $ stay plain")).toEqual([])
   })
 })

@@ -1,16 +1,19 @@
 import { createMemo, createSignal } from "solid-js"
 import type { ChatAgent } from "@/api/chatAgents"
+import { LEGACY_INSTRUCTION_KEEPER_ID } from "@/api/instructionExtensions"
 import type { Session } from "@/api/sessions"
 import {
   isMainThread,
   MAIN_AGENT_ID,
   sessionAgentId,
 } from "@/components/threads/agentFolders"
+import { registerGraphScopedStateReset } from "@/hooks/activeGraphParam"
 import {
-  activeGraphAlias,
-  registerGraphScopedStateReset,
-} from "@/hooks/activeGraphParam"
+  type ActiveGraphState,
+  useActiveGraphState,
+} from "@/hooks/useActiveGraph"
 import { useChatAgentDirectory } from "@/hooks/useChatAgentDirectory"
+import { mainSurface } from "@/hooks/useHomeScreen"
 import { useThreads } from "@/hooks/useThreads"
 import { normalizeChatSidebarProvider } from "@/lib/chatSidebarProviders"
 import {
@@ -54,18 +57,48 @@ export const APP_LABELS: Record<string, string> = {
   groupme: "GroupMe",
 }
 
+/**
+ * The messaging app a thread belongs to ("" when it is not an app chat), by
+ * the same normalized provider the pane's app rows are keyed by.
+ */
+export function appProviderOfThread(
+  sessions: readonly Session[],
+  threadId: string | null | undefined
+): string {
+  if (!threadId) return ""
+  const session = sessions.find((row) => row.id === threadId)
+  const provider = normalizeChatSidebarProvider(session?.metadata?.provider)
+  return MESSAGING_APPS.has(provider) ? provider : ""
+}
+
+/**
+ * The app whose chat is open, so an app row is marked selected by the same
+ * rule as an agent row: only while a chat is the main surface.
+ */
+export function useActiveAppProvider(): () => string {
+  const threads = useThreads()
+  return createMemo(() =>
+    mainSurface() === "chat"
+      ? appProviderOfThread(threads.sessions(), threads.activeThreadId())
+      : ""
+  )
+}
+
 /** How long a thread stays in the pane after its last activity. */
 export const RECENT_THREAD_WINDOW_MS = 24 * 60 * 60 * 1000
 
 /**
  * A row MCP auto-save made for itself (DITTO-2192): a client's container, the
- * "Other apps" inbox, or a topical agent from routing before 2026-10-16. The
- * server projects the markers from the row's main thread. None of them is an
- * agent the person made, so none is listed as one; nothing is deleted.
+ * "Other apps" inbox, or a legacy per-source `kind === "mcp"` container from
+ * routing before 2026-10-16. The server projects the markers from the row's
+ * main thread. None of them is an agent the person made, so none is listed as
+ * one; nothing is deleted.
  */
 export function isMCPContainer(agent: ChatAgent): boolean {
   return (
-    agent.metadata.mcpAutoCreated === true || agent.metadata.mcpInbox === true
+    agent.kind === "mcp" ||
+    agent.metadata.mcpAutoCreated === true ||
+    agent.metadata.mcpInbox === true
   )
 }
 
@@ -76,20 +109,19 @@ export function isOtherAppsContainer(agent: ChatAgent): boolean {
 
 /**
  * A coding client paired over MCP (Claude Code, Codex…): an MCP-made
- * container carrying the harness it was detected as, the "Other apps"
- * container, or an agent registered with a brand logo. A harness alone is not
- * enough: before DITTO-2192 a person's own agent titled "Claude" could be
- * stamped with one, and it stays in their agent list.
+ * container carrying the harness it was detected as or a named MCP OAuth
+ * connection, the "Other apps" container, or an agent registered with a brand
+ * logo. A harness alone is not enough: before DITTO-2192 a person's own agent
+ * titled "Claude" could be stamped with one, and it stays in their agent list.
  */
 export function isCodingClient(agent: ChatAgent): boolean {
   const harness = agent.metadata.mcpHarness
   const logoKey = agent.metadata.logoKey
-  const madeByMCP = isMCPContainer(agent) || agent.kind === "mcp"
+  const madeByMCP = isMCPContainer(agent)
   return (
     (madeByMCP &&
-      !!harness &&
-      typeof harness === "object" &&
-      "id" in harness) ||
+      ((!!harness && typeof harness === "object" && "id" in harness) ||
+        agent.metadata.mcpConnection === true)) ||
     isOtherAppsContainer(agent) ||
     (typeof logoKey === "string" && logoKey.trim() !== "")
   )
@@ -118,9 +150,7 @@ registerGraphScopedStateReset(() =>
 )
 
 /**
- * Personal Main before the directory lists it. Only Personal Main: a Space's
- * Main can be read-only or absent, and its identity is the directory's to
- * name (`main:<kgID>`).
+ * Personal Main before the directory lists it.
  */
 export const PERSONAL_MAIN_AGENT: ChatAgent = {
   id: MAIN_AGENT_ID,
@@ -136,22 +166,92 @@ export const PERSONAL_MAIN_AGENT: ChatAgent = {
   connections: [],
 }
 
-const isPersonalMain = (alias: string): boolean => !alias || alias === "main"
+/**
+ * True when an agent row is the active Space's Main agent, including persisted
+ * `main:<kgID>` rows from older backends that still reported `kind: "chat"`.
+ */
+export function isSpaceMainAgent(agent: ChatAgent, kgID: string): boolean {
+  if ((agent.kgId || "") !== kgID) return false
+  return agent.kind === "main" || (!!kgID && agent.id === `main:${kgID}`)
+}
+
+/** Canonical main thread ID for an agent row, scoped to its Space when set. */
+export function mainThreadIdOf(agent: ChatAgent): string {
+  if (agent.kind === "main") {
+    return (
+      agent.mainThreadId || (agent.kgId ? `main:${agent.kgId}` : MAIN_AGENT_ID)
+    )
+  }
+  return agent.mainThreadId || agent.id
+}
+
+/** True when `activeThreadId` belongs to this Main agent in its own Space. */
+export function isMainAgentActiveThread(
+  agent: ChatAgent,
+  activeThreadId: string | null
+): boolean {
+  if (activeThreadId === null) return true
+  if (agent.mainThreadId && activeThreadId === agent.mainThreadId) return true
+  return agent.kgId
+    ? activeThreadId === `main:${agent.kgId}`
+    : activeThreadId === MAIN_AGENT_ID
+}
+
+/**
+ * Fallback Main agent shown at the top of the sidebar before the directory
+ * lists a persisted Main row. Covers Personal Space and any resolved writable
+ * owned personal Space or company Space — matching backend `ResolveMainSessionID`
+ * materialization rules. Unresolved, unavailable, read-only, and uninitialized
+ * ordinary shared Spaces keep no fallback until the directory returns a Main row.
+ */
+export function fallbackMainAgent(
+  state: ActiveGraphState
+): ChatAgent | undefined {
+  if (state.status === "main") return PERSONAL_MAIN_AGENT
+  if (state.status !== "resolved" || !state.kgID || !state.canWrite)
+    return undefined
+  const supportsVirtualMain =
+    state.owned === true ||
+    state.mode === "personal" ||
+    state.mode === "company"
+  if (!supportsVirtualMain) return undefined
+  return {
+    id: MAIN_AGENT_ID,
+    kind: "main",
+    name: "",
+    mainThreadId: "",
+    kgId: state.kgID,
+    status: "active",
+    pinned: false,
+    threadCount: 0,
+    lastActivityAt: null,
+    metadata: {},
+    connections: [],
+  }
+}
+
+/**
+ * An unarchived row of a kind the pane lists. The legacy Instruction keeper
+ * is not an agent to talk to: learning is Main Ditto's, in Instructions &
+ * style (DITTO-3245). Its row and history are kept, just not offered.
+ */
+export function isPaneAgent(agent: ChatAgent): boolean {
+  return (
+    AGENT_KINDS.has(agent.kind) &&
+    agent.status !== "archived" &&
+    agent.id !== LEGACY_INSTRUCTION_KEEPER_ID
+  )
+}
 
 /** The agent directory split into agents, coding clients and apps. */
 export function useAgentPaneDirectory() {
+  const activeGraph = useActiveGraphState()
   const threads = useThreads()
   const directory = useChatAgentDirectory(
     () => true,
     () => ""
   )
-  const active = createMemo(() =>
-    directory
-      .agents()
-      .filter(
-        (agent) => AGENT_KINDS.has(agent.kind) && agent.status !== "archived"
-      )
-  )
+  const active = createMemo(() => directory.agents().filter(isPaneAgent))
   // Router endpoints (DITTO-2489) are dev work, listed under Code with Ditto
   // Code, never with the person's agents. The Ditto Code endpoint itself is
   // the launcher's Ditto Code cell, so it is not repeated among them.
@@ -170,30 +270,49 @@ export function useAgentPaneDirectory() {
         isRouterEndpointAgent(agent) && !isDittoCodeAgent(agent, codeAgents())
     )
   )
-  const agents = createMemo(() =>
-    listed().filter((agent) => !isCodingClient(agent) && !isMCPContainer(agent))
-  )
-  // Ditto leads the pane from the first load (DITTO-2145). A new account has
-  // no Main row until its first message, and on a large account Main can sit
-  // on a directory page not read yet; either way Personal Main still exists,
-  // and opening it opens Main's draft, which writes Main on first send.
+  const agents = createMemo(() => {
+    const kgID = activeGraph().kgID
+    return listed()
+      .filter((agent) => !isCodingClient(agent) && !isMCPContainer(agent))
+      .map((agent) =>
+        agent.kind !== "main" && isSpaceMainAgent(agent, kgID)
+          ? { ...agent, kind: "main" }
+          : agent
+      )
+  })
+  // Ditto leads the pane from the first load (DITTO-2145). A new account or
+  // newly created Space has no Main row until its first message or customize
+  // write, and on a large account Main can sit on a directory page not read
+  // yet; either way Main still exists, opening it opens Main's draft, and
+  // customizing it materializes Main in that Space.
   const primary = createMemo(
     () =>
       agents().find((agent) => agent.kind === "main") ??
-      (isPersonalMain(activeGraphAlias()) ? PERSONAL_MAIN_AGENT : undefined)
+      fallbackMainAgent(activeGraph())
   )
   const others = createMemo(() =>
     agents().filter((agent) => agent.kind !== "main")
   )
   const clients = createMemo(() => listed().filter(isCodingClient))
-  const apps = createMemo(() =>
-    (threads.sidebarCounts?.()?.providers ?? [])
+  const apps = createMemo(() => {
+    const rows = (threads.sidebarCounts?.()?.providers ?? [])
       .map((row) => ({
         ...row,
         provider: normalizeChatSidebarProvider(row.provider),
       }))
       .filter((row) => MESSAGING_APPS.has(row.provider) && row.total > 0)
-  )
+    // On Ditto Desktop, Discord combines local user accounts and the cloud
+    // Ditto Bot under one unified Discord entry instead of a separate
+    // "Discord on this Mac" tile.
+    if (
+      typeof window !== "undefined" &&
+      window.dittoDesktop?.channels &&
+      !rows.some((row) => row.provider === "discord")
+    ) {
+      return [...rows, { provider: "discord", total: 0, pinned: 0, unread: 0 }]
+    }
+    return rows
+  })
   const unreadApps = createMemo(() =>
     apps().reduce((total, app) => total + (app.unread ?? 0), 0)
   )
@@ -287,15 +406,40 @@ export function workingAgentIds(
   const byThread = new Map<string, string>()
   for (const agent of agents)
     if (agent.mainThreadId) byThread.set(agent.mainThreadId, agent.id)
-  if (main) byThread.set("main", main.id)
+  if (main) {
+    if (main.kgId) byThread.set(`main:${main.kgId}`, main.id)
+    else byThread.set("main", main.id)
+  }
   const sessionById = new Map(sessions.map((session) => [session.id, session]))
   for (const id of threadIds) {
     const session = sessionById.get(id)
+    const explicitAgent = agentOf(id)
+    const threadMainAgent = byThread.get(id)
     let owner =
-      agentOf(id) ??
-      byThread.get(id) ??
+      explicitAgent ??
+      threadMainAgent ??
       (session ? sessionAgentId(session) : id)
-    if (main && owner === "main") owner = main.id
+    if (main) {
+      if (main.kgId) {
+        if (id === `main:${main.kgId}` || owner === `main:${main.kgId}`) {
+          owner = main.id
+        } else if (owner === "main") {
+          const matchesLegacyMainThread =
+            !explicitAgent &&
+            threadMainAgent === main.id &&
+            main.mainThreadId === "main"
+          const matchesSpaceSession =
+            Boolean(session) && (session?.kgID || "") === main.kgId
+          if (matchesLegacyMainThread || matchesSpaceSession) {
+            owner = main.id
+          } else {
+            continue
+          }
+        }
+      } else if (owner === "main") {
+        owner = main.id
+      }
+    }
     if (agentIds.has(owner)) working.add(owner)
   }
   return working

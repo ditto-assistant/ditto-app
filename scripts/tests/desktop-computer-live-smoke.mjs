@@ -105,10 +105,29 @@ try {
       toggle: await bridge.liveToggle(),
       setup: await bridge.openSetup(),
       revoke: await bridge.revoke(),
+      // Before the flag: nothing that captures, reads or drives the screen
+      // may reach a host, and stop/close/update are no-ops.
+      sessionStart: await bridge.computerSessionStart(),
+      capture: await bridge.captureScreen({ maxWidth: 64 }),
+      frontmost: await bridge.frontmost(),
+      tool: await bridge.runComputerTool("computer_click", { x: 1, y: 1 }),
+      sessionStop: await bridge.computerSessionStop("smoke"),
+      overlayClose: await bridge.overlayClose(),
+      overlayUpdate: await bridge.overlayUpdate({ state: "idle" }),
+      signedOut: await bridge.setSignedIn(false),
       unknown: await window.require?.("electron"),
     }
   })
+  // overlayOpen and focusMainWindow are deliberately not called: they are the
+  // signed-in floating Pixel overlay (no Computer Use flag, consent, helper,
+  // screen or input access; computer-live-host.cjs capability 1) and would
+  // open a window or steal focus. They are gated only by trustedSender.
   assert.deepEqual(result.keys, [
+    "captureScreen",
+    "computerSessionStart",
+    "computerSessionStop",
+    "focusMainWindow",
+    "frontmost",
     "liveClientContext",
     "liveStatus",
     "liveStop",
@@ -116,8 +135,13 @@ try {
     "liveTokenReply",
     "onEvent",
     "openSetup",
+    "overlayClose",
+    "overlayOpen",
+    "overlayUpdate",
     "revoke",
+    "runComputerTool",
     "setAvailable",
+    "setSignedIn",
     "status",
   ])
   assert.equal(result.frozen, true)
@@ -127,6 +151,15 @@ try {
   assert.deepEqual(result.toggle, { ok: false, code: "unavailable" })
   assert.deepEqual(result.setup, { ok: false, code: "unavailable" })
   assert.deepEqual(result.revoke, { ok: false, code: "unavailable" })
+  for (const name of ["sessionStart", "capture", "frontmost", "tool"])
+    assert.deepEqual(
+      result[name],
+      { ok: false, code: "unavailable" },
+      `${name} denied before the flag`
+    )
+  for (const name of ["sessionStop", "overlayClose", "overlayUpdate"])
+    assert.deepEqual(result[name], { ok: true, value: false }, name)
+  assert.deepEqual(result.signedOut, { ok: true, value: false })
   assert.equal(result.unknown, undefined, "no Node require in the renderer")
   // Flag on: the host loads from the asar, but consent is still absent. This
   // never prepares the helper, so no TCC prompt and no window can appear.
@@ -135,11 +168,26 @@ try {
     const events = []
     const stop = bridge.onEvent((event) => events.push(event))
     const on = await bridge.setAvailable(true)
+    // Flag on, no consent: the host refuses before any computer session or
+    // helper exists.
+    const denied = {
+      sessionStart: await bridge.computerSessionStart(),
+      capture: await bridge.captureScreen({ maxWidth: 64 }),
+      frontmost: await bridge.frontmost(),
+      tool: await bridge.runComputerTool("computer_click", { x: 1, y: 1 }),
+    }
     const revoked = await bridge.revoke()
     const off = await bridge.setAvailable(false)
     const after = await bridge.liveToggle()
+    // Host exists now, but the flag is off again.
+    const afterOff = {
+      sessionStart: await bridge.computerSessionStart(),
+      capture: await bridge.captureScreen({ maxWidth: 64 }),
+      frontmost: await bridge.frontmost(),
+      tool: await bridge.runComputerTool("computer_click", { x: 1, y: 1 }),
+    }
     stop()
-    return { on, revoked, off, after, events }
+    return { on, denied, revoked, off, after, afterOff, events }
   })
   assert.equal(available.on.ok, true, JSON.stringify(available.on))
   assert.equal(available.on.value.available, true)
@@ -152,6 +200,18 @@ try {
   assert.equal(available.revoked.value.computer.enabled, false)
   assert.equal(available.off.value.available, false)
   assert.deepEqual(available.after, { ok: false, code: "unavailable" })
+  for (const [name, value] of Object.entries(available.denied))
+    assert.deepEqual(
+      value,
+      { ok: false, code: "computer-disabled" },
+      `${name} denied without consent`
+    )
+  for (const [name, value] of Object.entries(available.afterOff))
+    assert.deepEqual(
+      value,
+      { ok: false, code: "unavailable" },
+      `${name} denied after the flag turns off`
+    )
   assert.ok(
     available.events.every(
       (event) => event.type === "computer-enabled" && event.enabled === false

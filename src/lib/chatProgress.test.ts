@@ -5,7 +5,10 @@ import {
   applyChatProgressEvent,
   beginChatProgressTurn,
   clearChatProgress,
+  initialAppConnectedProgress,
+  isChatProgressSuppressed,
   parseChatProgress,
+  pauseChatProgressForContent,
   resetChatProgress,
   STALE_PROGRESS_LOCK_MS,
 } from "./chatProgress"
@@ -374,5 +377,239 @@ describe("chatProgress store", () => {
     )
     flush()
     expect(activeChatProgress("thread-mix", "kg-1")).toBeUndefined()
+  })
+
+  it("pauses progress on visible pre-tool content, rejects stale/unsequenced frames, and resumes on newer tool seq", () => {
+    beginChatProgressTurn("thread-multi", "kg-1", ["stream-1", "turn-1"])
+    applyChatProgressEvent(
+      "thread-multi",
+      "kg-1",
+      { summary: "Thinking it through", icons: [], phase: "thinking", seq: 1 },
+      ["stream-1", "turn-1"]
+    )
+    flush()
+    expect(activeChatProgress("thread-multi", "kg-1")?.summary).toBe(
+      "Thinking it through"
+    )
+
+    // Pre-tool visible narration pauses live progress without terminating the turn.
+    pauseChatProgressForContent("thread-multi", "kg-1", ["stream-1", "turn-1"])
+    flush()
+    expect(activeChatProgress("thread-multi", "kg-1")).toBeUndefined()
+
+    // Delayed seq <= 1, unsequenced, and newer non-tool phases stay suppressed while paused.
+    applyChatProgressEvent(
+      "thread-multi",
+      "kg-1",
+      { summary: "Stale seq 1", icons: [], phase: "thinking", seq: 1 },
+      ["stream-1", "turn-1"]
+    )
+    applyChatProgressEvent(
+      "thread-multi",
+      "kg-1",
+      { summary: "Unsequenced stale", icons: [], phase: "thinking" },
+      ["stream-1", "turn-1"]
+    )
+    applyChatProgressEvent(
+      "thread-multi",
+      "kg-1",
+      {
+        summary: "Putting it together",
+        icons: [],
+        phase: "writing",
+        seq: 2,
+      },
+      ["stream-1", "turn-1"]
+    )
+    flush()
+    expect(activeChatProgress("thread-multi", "kg-1")).toBeUndefined()
+
+    // Newer tool progress (seq 3 > 1) resumes cleanly with resumedAfterContent=true,
+    // and a post-tool writing update can then follow until final text streams.
+    applyChatProgressEvent(
+      "thread-multi",
+      "kg-1",
+      {
+        summary: "Opening the webpage",
+        icons: ["computer"],
+        phase: "tools",
+        seq: 3,
+      },
+      ["stream-1", "turn-1"]
+    )
+    flush()
+    const resumed = activeChatProgress("thread-multi", "kg-1")
+    expect(resumed?.summary).toBe("Opening the webpage")
+    expect(resumed?.icons).toEqual(["computer"])
+    expect(resumed?.resumedAfterContent).toBe(true)
+
+    applyChatProgressEvent(
+      "thread-multi",
+      "kg-1",
+      {
+        summary: "Putting it together",
+        icons: ["computer"],
+        phase: "writing",
+        seq: 4,
+      },
+      ["stream-1", "turn-1"]
+    )
+    flush()
+    expect(activeChatProgress("thread-multi", "kg-1")?.summary).toBe(
+      "Putting it together"
+    )
+    expect(
+      activeChatProgress("thread-multi", "kg-1")?.resumedAfterContent
+    ).toBe(true)
+
+    // Final answer text pauses again (blocking further writing frames); terminal clear permanently suppresses all seqs.
+    pauseChatProgressForContent("thread-multi", "kg-1", ["stream-1", "turn-1"])
+    applyChatProgressEvent(
+      "thread-multi",
+      "kg-1",
+      {
+        summary: "Late writing frame",
+        icons: ["computer"],
+        phase: "writing",
+        seq: 5,
+      },
+      ["stream-1", "turn-1"]
+    )
+    flush()
+    expect(activeChatProgress("thread-multi", "kg-1")).toBeUndefined()
+
+    clearChatProgress("thread-multi", "kg-1", {
+      suppressUntilStart: true,
+      turnKey: ["stream-1", "turn-1"],
+    })
+    applyChatProgressEvent(
+      "thread-multi",
+      "kg-1",
+      {
+        summary: "Post-done frame",
+        icons: ["computer"],
+        phase: "tools",
+        seq: 6,
+      },
+      ["stream-1", "turn-1"]
+    )
+    flush()
+    expect(activeChatProgress("thread-multi", "kg-1")).toBeUndefined()
+  })
+
+  it("parses optional detail, step, and total fields with safe clamping", () => {
+    expect(
+      parseChatProgress({
+        summary: "Scanning your last 60 days of mail",
+        icons: ["gmail"],
+        phase: "tools",
+        seq: 2,
+        detail: "  First inbox scan usually takes 15–30 seconds  \nignored",
+        step: 2,
+        total: 4,
+      })
+    ).toEqual({
+      summary: "Scanning your last 60 days of mail",
+      icons: ["gmail"],
+      phase: "tools",
+      seq: 2,
+      detail: "First inbox scan usually takes 15–30 seconds ignored",
+      step: 2,
+      total: 4,
+    })
+
+    // Step > total clamps cleanly; half-specified step/total is omitted.
+    expect(
+      parseChatProgress({
+        summary: "Almost done",
+        icons: ["gmail"],
+        step: 9,
+        total: 4,
+      })
+    ).toMatchObject({ step: 4, total: 4 })
+
+    const partial = parseChatProgress({
+      summary: "No total",
+      icons: [],
+      step: 2,
+    })
+    expect(partial?.step).toBeUndefined()
+    expect(partial?.total).toBeUndefined()
+  })
+
+  it("returns indeterminate fallback progress only for Gmail app-connected turns", () => {
+    const t = ((m: { message?: string } | string) =>
+      typeof m === "string" ? m : (m.message ?? "")) as never
+    const fallback = initialAppConnectedProgress(
+      "Connected Gmail · alice@example.com",
+      t
+    )
+    expect(fallback).toMatchObject({
+      summary: "Connecting to your Gmail inbox",
+      icons: ["gmail"],
+      detail: "First inbox scan usually takes 15–30 seconds",
+    })
+    expect(fallback?.step).toBeUndefined()
+    expect(fallback?.total).toBeUndefined()
+    expect(
+      initialAppConnectedProgress("Connected Google Calendar · alice@x.com", t)
+    ).toBeUndefined()
+    expect(initialAppConnectedProgress(null, t)).toBeUndefined()
+  })
+
+  it("tracks suppression separately from pre-first-frame absence", () => {
+    expect(isChatProgressSuppressed("main", "")).toBe(false)
+    beginChatProgressTurn("main", "", ["s1", "t1"])
+    expect(isChatProgressSuppressed("main", "")).toBe(false)
+
+    applyChatProgressEvent(
+      "main",
+      "",
+      { summary: "Scanning inbox", icons: ["gmail"], phase: "tools", seq: 1 },
+      ["s1", "t1"]
+    )
+    pauseChatProgressForContent("main", "", ["s1", "t1"])
+    flush()
+    expect(activeChatProgress("main", "")).toBeUndefined()
+    expect(isChatProgressSuppressed("main", "")).toBe(true)
+
+    // Starting a new turn lifts suppression.
+    beginChatProgressTurn("main", "", ["s2", "t2"])
+    flush()
+    expect(isChatProgressSuppressed("main", "")).toBe(false)
+
+    // Terminal completion with suppressUntilStart suppresses fallback too.
+    clearChatProgress("main", "", {
+      suppressUntilStart: true,
+      turnKey: ["s2", "t2"],
+    })
+    flush()
+    expect(isChatProgressSuppressed("main", "")).toBe(true)
+
+    // A plain clear (without suppressUntilStart) after progress or pause also
+    // keeps fallback suppressed until a new turn starts.
+    beginChatProgressTurn("main", "", ["s3", "t3"])
+    applyChatProgressEvent(
+      "main",
+      "",
+      { summary: "Scanning inbox", icons: ["gmail"], phase: "tools", seq: 1 },
+      ["s3", "t3"]
+    )
+    pauseChatProgressForContent("main", "", ["s3", "t3"])
+    // Overlapping alias merge for the same paused turn must not lift suppression.
+    beginChatProgressTurn("main", "", ["s3", "t3", "c3"])
+    flush()
+    expect(isChatProgressSuppressed("main", "")).toBe(true)
+
+    // Non-suppressing clear after content pause must also keep suppression active.
+    clearChatProgress("main", "", { suppressUntilStart: false })
+    flush()
+    expect(isChatProgressSuppressed("main", "")).toBe(true)
+
+    // Plain clear (without suppressUntilStart) on a fresh turn also suppresses fallback.
+    beginChatProgressTurn("main", "", ["s4", "t4"])
+    clearChatProgress("main", "")
+    flush()
+    expect(isChatProgressSuppressed("main", "")).toBe(true)
   })
 })

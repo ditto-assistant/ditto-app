@@ -163,3 +163,72 @@ for (const service of ["discord", "telegram"]) {
     });
   }
 }
+
+test("directory.changed and message.created clear cache without aborting an in-flight Discord conversations.list", async () => {
+  const channels = new LocalChannels("/unused", "/unused");
+  let resolveList;
+  channels.clients.discord.request = async (method, params) => {
+    if (method === "conversations.list") {
+      return new Promise((resolve) => {
+        resolveList = () => resolve([{ id: `dm-for-${params?.accountId || "default"}` }]);
+      });
+    }
+    return {};
+  };
+
+  const pending = channels.conversations("discord", "acct-b");
+  // Simulate Discord streaming READY / GUILD_CREATE directory.changed and message.created mid-load.
+  channels.clearConversationCache("discord", "acct-b");
+  resolveList();
+  const rows = await pending;
+  assert.deepEqual(rows, [{ id: "dm-for-acct-b" }]);
+  // Because cache was cleared mid-flight, stale rows must not stay pinned in the 15s cache.
+  assert.equal(channels.cache.has("discord:acct-b"), false);
+});
+
+test("per-account Discord invalidation does not abort a sibling account's in-flight conversations.list", async () => {
+  const channels = new LocalChannels("/unused", "/unused");
+  const resolvers = new Map();
+  channels.clients.discord.request = async (method, params) => {
+    if (method === "conversations.list") {
+      return new Promise((resolve) => {
+        resolvers.set(params.accountId, () => resolve([{ id: `dm-${params.accountId}` }]));
+      });
+    }
+    return { connected: true };
+  };
+
+  const flightA = channels.conversations("discord", "acct-a");
+  const flightB = channels.conversations("discord", "acct-b").then(
+    (value) => ({ value }),
+    (error) => ({ error }),
+  );
+  // Disconnect acct-b while both accounts are loading.
+  await channels.logout("discord", "acct-b");
+  resolvers.get("acct-a")();
+  resolvers.get("acct-b")();
+
+  assert.deepEqual(await flightA, [{ id: "dm-acct-a" }]);
+  const resultB = await flightB;
+  assert.match(resultB.error?.message || "", /connection changed/i);
+});
+
+test("Discord only attempts connection.restore once per sidecar process after a failed restore", async () => {
+  const channels = new LocalChannels("/unused", "/unused");
+  const calls = [];
+  channels.clients.discord.request = async (method) => {
+    calls.push(method);
+    return {
+      connected: false,
+      detail: "Your Discord session expired or was signed out. Scan a QR code to reconnect.",
+    };
+  };
+
+  const first = await channels.status("discord");
+  assert.equal(first.connected, false);
+  const second = await channels.status("discord");
+  assert.equal(second.connected, false);
+  const third = await channels.status("discord");
+  assert.equal(third.connected, false);
+  assert.deepEqual(calls, ["status", "connection.restore", "status", "status"]);
+});

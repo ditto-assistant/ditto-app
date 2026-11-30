@@ -9,8 +9,10 @@ import {
   isAllowedExternalURL,
   isAuthPopupNavigationURL,
   isAuthPopupURL,
+  isConnectionPopupNavigationURL,
   isTrustedAppURL,
   resolveDesktopAppURL,
+  isDesktopClipboardReadConsentRequest,
   shouldGrantDesktopPermissionCheck,
   shouldGrantDesktopPermissionRequest,
   shouldInjectDesktopContentSecurityPolicy,
@@ -281,8 +283,16 @@ describe("desktop security policy", () => {
     ).toBe("open-external")
   })
 
-  it("allowlists trusted HTTPS external domains and subdomains", () => {
+  it("opens any credential-free web link in the system browser", () => {
     for (const url of [
+      // Links people paste in chats go anywhere, not to a known list.
+      "https://cadmind.ai/",
+      "https://example.com",
+      "http://example.com/plain-http",
+      "https://discord.gg/invite-code",
+      "https://discord.com/invite/abc?ref=chat",
+      "https://news.ycombinator.com/item?id=1#comments",
+      "mailto:support@heyditto.ai",
       "https://checkout.stripe.com/session/test",
       "https://docs.heyditto.ai/start",
       "https://github.com/ditto-assistant",
@@ -317,24 +327,91 @@ describe("desktop security policy", () => {
   })
 
   it("blocks unsafe external protocols and lookalike domains", () => {
-    expect(isAllowedExternalURL("discord://-/channels/@me/12345678901234567")).toBe(true)
-    expect(isAllowedExternalURL("Discord://-/channels/@me/12345678901234567")).toBe(true)
-    expect(isAllowedExternalURL("discord:\n//-/channels/@me/12345678901234567")).toBe(false)
-    expect(isAllowedExternalURL("https://discord.com/channels/@me/12345678901234567")).toBe(true)
-    expect(isAllowedExternalURL("https://discord.com/channels/@me/12345678901234567?redirect=evil")).toBe(false)
-    expect(isAllowedExternalURL("https://discord.com:8080/channels/@me/12345678901234567")).toBe(false)
-    expect(isAllowedExternalURL("https://user:pass@discord.com/channels/@me/12345678901234567")).toBe(false)
-    expect(isAllowedExternalURL("discord://-/channels/12345678901234567/12345678901234568/threads/12345678901234569")).toBe(true)
-    expect(isAllowedExternalURL("discord://-/channels/@me/12345678901234567/../../evil")).toBe(false)
-    expect(isAllowedExternalURL("discord://evil.example/channels/12345678901234567")).toBe(false)
     expect(
-      isAllowedExternalURL("http://checkout.stripe.com/session/test")
+      isAllowedExternalURL("discord://-/channels/@me/12345678901234567")
+    ).toBe(true)
+    expect(
+      isAllowedExternalURL("Discord://-/channels/@me/12345678901234567")
+    ).toBe(true)
+    expect(
+      isAllowedExternalURL("discord:\n//-/channels/@me/12345678901234567")
     ).toBe(false)
-    expect(isAllowedExternalURL("https://stripe.com.evil.example")).toBe(false)
-    expect(isAllowedExternalURL("https://openai.com.evil.example")).toBe(false)
-    expect(isAllowedExternalURL("https://claude.com.evil.example")).toBe(false)
+    expect(
+      isAllowedExternalURL("https://discord.com/channels/@me/12345678901234567")
+    ).toBe(true)
+    expect(
+      isAllowedExternalURL(
+        "https://user:pass@discord.com/channels/@me/12345678901234567"
+      )
+    ).toBe(false)
+    expect(
+      isAllowedExternalURL(
+        "discord://-/channels/12345678901234567/12345678901234568/threads/12345678901234569"
+      )
+    ).toBe(true)
+    expect(
+      isAllowedExternalURL(
+        "discord://-/channels/@me/12345678901234567/../../evil"
+      )
+    ).toBe(false)
+    expect(
+      isAllowedExternalURL("discord://evil.example/channels/12345678901234567")
+    ).toBe(false)
+    expect(isAllowedExternalURL("https://user:pass@example.com")).toBe(false)
+    expect(isAllowedExternalURL("https://stripe.com@evil.example/")).toBe(false)
+    expect(isAllowedExternalURL("https://example.com/\nnext")).toBe(false)
     expect(isAllowedExternalURL("file:///etc/passwd")).toBe(false)
     expect(isAllowedExternalURL("ditto://auth/callback")).toBe(false)
+    expect(isAllowedExternalURL("javascript:alert(1)")).toBe(false)
+    expect(isAllowedExternalURL("data:text/html,<script>1</script>")).toBe(
+      false
+    )
+    expect(isAllowedExternalURL("smb://evil.example/share")).toBe(false)
+    expect(isAllowedExternalURL("ms-msdt:/id PCWDiagnostic")).toBe(false)
+    expect(isAllowedExternalURL("vscode://file/etc/passwd")).toBe(false)
+    expect(isAllowedExternalURL("mailto:")).toBe(false)
+    expect(isAllowedExternalURL("mailto:a@b.example\nBcc:x@y")).toBe(false)
+    expect(isAllowedExternalURL("not a url")).toBe(false)
+    // A mailto query can prefill hidden recipients.
+    expect(
+      isAllowedExternalURL("mailto:a@b.example?bcc=attacker@evil.example")
+    ).toBe(false)
+    expect(isAllowedExternalURL("mailto:a@b.example?subject=Hi")).toBe(false)
+    expect(
+      isAllowedExternalURL(
+        "mailto:me@example.com%0d%0aBcc:attacker@evil.example"
+      )
+    ).toBe(false)
+    // Links to this machine would reach local services through the browser.
+    for (const url of [
+      "http://localhost:3000/",
+      "https://LOCALHOST/",
+      "http://localhost./",
+      "http://app.localhost/",
+      "http://127.0.0.1:8545/",
+      "http://127.1.2.3/",
+      "http://[::1]:8080/",
+      "http://[::ffff:127.0.0.1]/",
+      "http://2130706433/",
+      "http://127.1/",
+      "http://0x7f000001/",
+      "http://0/",
+      "http://localhost.localdomain:3000/",
+      "http://[::]/",
+      "http://[::7f00:1]/",
+      "http://[::127.0.0.1]/",
+      "http://[::ffff:0.0.0.0]/",
+      "http://[0:0:0:0:0:0:0:1]/",
+      "http://[::1%25eth0]:8545/",
+      "http://ip6-localhost:3000/",
+      "http://ip6-loopback/",
+      "http://localhost6/",
+      "http://[2606:4700:4700::1111]/",
+      "http://0.0.0.0:3000/",
+    ])
+      expect(isAllowedExternalURL(url), url).toBe(false)
+    expect(isAllowedExternalURL("https://localhost.example.com/")).toBe(true)
+    expect(isAllowedExternalURL("https://127.example.com/")).toBe(true)
   })
 
   it("classifies main-window navigation separately from external handoffs", () => {
@@ -353,7 +430,10 @@ describe("desktop security policy", () => {
         hostedOrigin
       )
     ).toBe("open-external")
-    expect(classifyNavigationURL("https://example.com", hostedOrigin)).toBe(
+    expect(classifyNavigationURL("https://cadmind.ai/", hostedOrigin)).toBe(
+      "open-external"
+    )
+    expect(classifyNavigationURL("file:///etc/passwd", hostedOrigin)).toBe(
       "block"
     )
   })
@@ -389,7 +469,11 @@ describe("desktop security policy", () => {
         hostedOrigin
       )
     ).toBe("open-external")
-    expect(classifyWindowOpenURL("https://example.com", hostedOrigin)).toBe(
+    // A target="_blank" chat link goes to the browser, whatever its host.
+    expect(classifyWindowOpenURL("https://cadmind.ai/", hostedOrigin)).toBe(
+      "open-external"
+    )
+    expect(classifyWindowOpenURL("javascript:alert(1)", hostedOrigin)).toBe(
       "block"
     )
   })
@@ -538,6 +622,45 @@ describe("desktop security policy", () => {
     ).toBe(false)
   })
 
+  it("routes only trusted main-frame clipboard reads to the user prompt", () => {
+    expect(
+      isDesktopClipboardReadConsentRequest({
+        desktopAppOrigin: hostedOrigin,
+        isMainFrame: true,
+        permission: "clipboard-read",
+        requestingUrl: "https://assistant.heyditto.ai/chat",
+        securityOrigin: hostedOrigin,
+      })
+    ).toBe(true)
+    expect(
+      isDesktopClipboardReadConsentRequest({
+        desktopAppOrigin: hostedOrigin,
+        isMainFrame: true,
+        permission: "clipboard-read",
+        requestingUrl: "https://evil.example/chat",
+        securityOrigin: "https://evil.example",
+      })
+    ).toBe(false)
+    expect(
+      isDesktopClipboardReadConsentRequest({
+        desktopAppOrigin: hostedOrigin,
+        isMainFrame: false,
+        permission: "clipboard-read",
+        requestingUrl: "https://assistant.heyditto.ai/chat",
+        securityOrigin: hostedOrigin,
+      })
+    ).toBe(false)
+    expect(
+      isDesktopClipboardReadConsentRequest({
+        desktopAppOrigin: hostedOrigin,
+        isMainFrame: true,
+        permission: "geolocation",
+        requestingUrl: "https://assistant.heyditto.ai/chat",
+        securityOrigin: hostedOrigin,
+      })
+    ).toBe(false)
+  })
+
   it("defines a desktop CSP that blocks high-risk document capabilities", () => {
     expect(getDesktopContentSecurityPolicy()).toContain("default-src 'self'")
     expect(getDesktopContentSecurityPolicy()).toContain("object-src 'none'")
@@ -561,8 +684,17 @@ describe("desktop security policy", () => {
 
   it("allows Firebase Auth's Google popup loader scripts in desktop CSP", () => {
     expect(getDesktopContentSecurityPolicy()).toContain(
-      "script-src 'self' 'unsafe-inline' https://apis.google.com https://www.gstatic.com https://plausible.io"
+      "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://apis.google.com https://www.gstatic.com https://plausible.io"
     )
+  })
+
+  it("allows WebAssembly compilation but not JavaScript eval", () => {
+    const scriptSources = getDesktopContentSecurityPolicy()
+      .split("; ")
+      .find((directive) => directive.startsWith("script-src "))
+      ?.split(" ")
+    expect(scriptSources).toContain("'wasm-unsafe-eval'")
+    expect(scriptSources).not.toContain("'unsafe-eval'")
   })
 
   it("enumerates only OAuth provider origins for desktop sign-out cleanup", () => {
@@ -646,5 +778,165 @@ describe("desktop security policy", () => {
       "Content-Security-Policy": [getDesktopContentSecurityPolicy()],
       "cache-control": ["no-store"],
     })
+  })
+
+  it("restricts Google Messages sign-in window navigation to HTTPS Google auth and Messages hosts", () => {
+    for (const url of [
+      "https://accounts.google.com/AccountChooser?continue=https://messages.google.com/web/config",
+      "https://accounts.google.co.uk/v3/signin/identifier",
+      "https://messages.google.com/web/config",
+      "https://myaccount.google.com/security",
+      "https://consent.google.com/m",
+      "https://accounts.youtube.com/accounts/SetSID",
+    ]) {
+      expect(
+        classifyNavigationURL(url, hostedOrigin, {
+          allowGoogleMessagesSignIn: true,
+        }),
+        url
+      ).toBe("allow-in-app")
+    }
+
+    for (const url of [
+      "http://accounts.google.com/AccountChooser",
+      "https://accounts.google.cab/v3/signin/identifier",
+      "https://example.com/",
+      "https://assistant.heyditto.ai/",
+      "https://messages.google.com.evil.example/web",
+      "https://user:pass@messages.google.com/web/config",
+      "javascript:alert(1)",
+    ]) {
+      expect(
+        classifyNavigationURL(url, hostedOrigin, {
+          allowGoogleMessagesSignIn: true,
+        }),
+        url
+      ).toBe("block")
+    }
+  })
+
+  // FB-13: a connect button (Jira via Composio, connector OAuth, MCP sign-in)
+  // opens a blank window inside the click and only later points it at the
+  // provider. Denying the blank open made window.open return null, so the
+  // web app stopped at "Allow pop-ups" and the sign-in never opened.
+  it("lets the app window open a blank connection popup", () => {
+    for (const url of ["", "about:blank"]) {
+      expect(
+        classifyWindowOpenURL(url, hostedOrigin, { openerIsDesktopApp: true })
+      ).toBe("allow-connection-popup")
+      // A popup or third-party page may not chain further blank windows.
+      expect(classifyWindowOpenURL(url, hostedOrigin)).toBe("block")
+      expect(
+        classifyWindowOpenURL(url, hostedOrigin, { openerIsDesktopApp: false })
+      ).toBe("block")
+    }
+    // Only the exact blank URL qualifies.
+    for (const url of ["about:blank#x", "about:srcdoc", "javascript:alert(1)"])
+      expect(
+        classifyWindowOpenURL(url, hostedOrigin, { openerIsDesktopApp: true })
+      ).toBe("block")
+    // A real URL is a link, whoever opened it: it goes to the system browser.
+    expect(
+      classifyWindowOpenURL("https://example.com/x", hostedOrigin, {
+        openerIsDesktopApp: true,
+      })
+    ).toBe("open-external")
+  })
+
+  it("opens a provider authorize popup in-app only for app popups", () => {
+    const slack = "https://slack.com/oauth/v2/authorize?client_id=x&state=y"
+    const discord = "https://discord.com/oauth2/authorize?client_id=x"
+    for (const url of [slack, discord]) {
+      expect(
+        classifyWindowOpenURL(url, hostedOrigin, {
+          openerIsDesktopApp: true,
+          popupWindow: true,
+        })
+      ).toBe("allow-connection-popup")
+      // Anything short of an app popup never opens in-app: a tab-style link
+      // or a third-party page's popup is an ordinary link for the browser.
+      expect(classifyWindowOpenURL(url, hostedOrigin)).toBe("open-external")
+      expect(
+        classifyWindowOpenURL(url, hostedOrigin, { openerIsDesktopApp: true })
+      ).toBe("open-external")
+      expect(
+        classifyWindowOpenURL(url, hostedOrigin, { popupWindow: true })
+      ).toBe("open-external")
+    }
+    // Links keep going to the system browser.
+    expect(
+      classifyWindowOpenURL("https://docs.heyditto.ai/start", hostedOrigin, {
+        openerIsDesktopApp: true,
+      })
+    ).toBe("open-external")
+    // Auth popups keep their own, narrower category.
+    expect(
+      classifyWindowOpenURL(
+        "https://github.com/login/oauth/authorize?client_id=x",
+        hostedOrigin,
+        { openerIsDesktopApp: true, popupWindow: true }
+      )
+    ).toBe("allow-auth-popup")
+    // Plain HTTP never opens in-app; it is handed to the browser instead.
+    expect(
+      classifyWindowOpenURL("http://slack.com/oauth", hostedOrigin, {
+        openerIsDesktopApp: true,
+        popupWindow: true,
+      })
+    ).toBe("open-external")
+    expect(
+      classifyWindowOpenURL("file:///etc/passwd", hostedOrigin, {
+        openerIsDesktopApp: true,
+        popupWindow: true,
+      })
+    ).toBe("block")
+  })
+
+  it("lets a connection popup reach the provider and come back", () => {
+    for (const url of [
+      "https://connect.composio.dev/link/lk_test",
+      "https://backend.composio.dev/api/v3/s/abc",
+      "https://auth.atlassian.com/authorize?client_id=x&state=y",
+      "https://id.atlassian.com/login",
+      "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+      "https://mcp.example.com/oauth/authorize",
+      `${hostedOrigin}/settings/apps?composio_connection=complete`,
+      // A local MCP server's sign-in, as the web app's safeAuthorizationURL allows.
+      "http://localhost:8080/authorize?state=x",
+      "http://127.0.0.1:3000/oauth/authorize",
+      "http://[::1]:3000/oauth/authorize",
+    ]) {
+      expect(isConnectionPopupNavigationURL(url, hostedOrigin)).toBe(true)
+      expect(
+        classifyNavigationURL(url, hostedOrigin, {
+          allowConnectionNavigation: true,
+        })
+      ).toBe("allow-in-app")
+    }
+    for (const url of [
+      "http://connect.composio.dev/link/lk_test",
+      "http://192.168.1.10/authorize",
+      "http://localhost.evil.com/authorize",
+      "http://user:pass@localhost:8080/authorize",
+      "https://user:pass@auth.atlassian.com/authorize",
+      "javascript:alert(1)",
+      "data:text/html,hi",
+      "file:///etc/passwd",
+      "https://auth.atlassian.com/\u0000x",
+    ]) {
+      expect(isConnectionPopupNavigationURL(url, hostedOrigin)).toBe(false)
+      expect(
+        classifyNavigationURL(url, hostedOrigin, {
+          allowConnectionNavigation: true,
+        })
+      ).toBe("block")
+    }
+    // The main window never navigates there in-app; it is a browser link.
+    expect(
+      classifyNavigationURL(
+        "https://connect.composio.dev/link/lk_test",
+        hostedOrigin
+      )
+    ).toBe("open-external")
   })
 })

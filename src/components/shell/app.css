@@ -1143,10 +1143,25 @@ body.platform-native.native-keyboard-animating
 }
 
 .workspace-menu {
+  display: flex;
+  flex-direction: column;
   max-height: min(60vh, 420px);
   min-width: min(280px, calc(100vw - 32px));
-  overflow-y: auto;
+  overflow: hidden;
   padding: 6px;
+}
+
+.workspace-menu-list {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
+}
+
+.workspace-menu-actions {
+  flex: 0 0 auto;
+  margin-top: 4px;
+  border-top: 1px solid var(--app-line);
+  padding-top: 4px;
 }
 
 .workspace-menu-group + .workspace-menu-group {
@@ -1218,6 +1233,26 @@ body.platform-native.native-keyboard-animating
   height: 16px;
   flex: 0 0 auto;
   color: var(--app-ink);
+}
+
+.workspace-menu-action {
+  display: flex;
+  min-height: 40px;
+  align-items: center;
+  gap: 9px;
+  border-radius: 8px;
+  padding: 6px 10px;
+  color: var(--app-ink);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.workspace-menu-action > .brand-icon {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  color: var(--app-muted);
 }
 
 /* The drawer stays inert until the later header-card rules establish its
@@ -7590,6 +7625,7 @@ button.search-result {
 }
 
 .preview-rename {
+  width: 100%;
   min-width: 0;
   flex: 1;
   border: 1px solid var(--app-line);
@@ -7869,8 +7905,7 @@ button.search-result {
   overflow-wrap: anywhere;
 }
 
-.binary-file a,
-.share-link {
+.binary-file a {
   min-height: 44px;
   border: 1px solid var(--app-line);
   border-radius: 14px;
@@ -7894,42 +7929,55 @@ button.search-result {
   background: rgb(0 0 0 / 0.52);
 }
 
-.share-sheet {
-  position: absolute;
-  inset: auto 0 0;
+.share-popover {
+  z-index: 180;
   display: grid;
-  gap: 12px;
-  max-height: min(80vh, 620px);
+  gap: 10px;
+  width: min(320px, calc(100vw - 24px));
+  max-height: min(var(--kb-popper-content-available-height, 75dvh), 480px);
+  overflow-x: hidden;
   overflow-y: auto;
-  border: 1px solid var(--app-line);
-  border-radius: 24px 24px 0 0;
-  padding: 16px 16px calc(20px + env(safe-area-inset-bottom));
-  background: var(--app-surface);
-  box-shadow: 0 -18px 48px rgb(0 0 0 / 0.38);
-  animation: sheet-in var(--app-motion-surface) var(--app-ease-out-expo) both;
+  overscroll-behavior: contain;
+  border-radius: 18px;
+  padding: 12px 14px 14px;
+  color: var(--app-ink);
 }
 
-@keyframes sheet-in {
-  from {
-    transform: translate3d(0, 100%, 0);
-  }
+[data-popper-positioner]:has(> .share-popover) {
+  z-index: 180 !important;
 }
 
-.share-sheet > header {
+.share-popover > header {
   display: flex;
   min-height: 44px;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
 }
 
-.share-sheet > header button {
+.share-popover > header strong {
+  font-size: 14px;
+  font-weight: 680;
+}
+
+.share-popover > header button {
   min-height: 44px;
   border: 0;
+  border-radius: 8px;
+  padding: 0 10px;
   background: transparent;
+  color: var(--app-muted);
+  font-size: 13px;
+  font-weight: 600;
   cursor: pointer;
 }
 
-.share-sheet > p {
+.share-popover > header button:is(:hover, :focus-visible) {
+  background: var(--app-raised);
+  color: var(--app-ink);
+}
+
+.share-popover-label {
   margin: 0;
   color: var(--app-muted);
   font-size: var(--app-font-meta);
@@ -7938,25 +7986,63 @@ button.search-result {
   text-transform: uppercase;
 }
 
+.share-popover-note {
+  margin: 0;
+  color: var(--app-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.share-popover-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border: 1px solid color-mix(in srgb, var(--destructive) 36%, var(--app-line));
+  border-radius: 12px;
+  padding: 8px 10px;
+  background: color-mix(in srgb, var(--destructive) 8%, var(--app-surface));
+  color: var(--destructive);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.share-popover-error button {
+  flex: none;
+  min-height: 28px;
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  padding: 0 10px;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
 .share-options {
   overflow: hidden;
   border: 1px solid var(--app-line);
-  border-radius: 17px;
+  border-radius: 14px;
 }
 
 .share-options > button {
   display: grid;
   width: 100%;
-  min-height: 64px;
-  grid-template-columns: minmax(0, 1fr) 24px;
+  min-height: 50px;
+  grid-template-columns: minmax(0, 1fr) 20px;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   border: 0;
   border-bottom: 1px solid var(--app-line);
-  padding: 8px 14px;
+  padding: 8px 12px;
   background: transparent;
   text-align: left;
   cursor: pointer;
+}
+
+.share-options > button:is(:hover, :focus-visible):not(:disabled) {
+  background: var(--app-raised);
 }
 
 .share-options > button:last-child {
@@ -7967,14 +8053,73 @@ button.search-result {
   background: var(--app-raised);
 }
 
+/* Saving a single share access level must not wash all four options out to
+   disabled grey; keep options legible while showing progress on the chosen row. */
+.portal-scope .share-options > button:disabled {
+  cursor: progress;
+  opacity: 0.78;
+}
+
+.portal-scope .share-options > button.is-pending:disabled,
+.portal-scope .share-options > button.is-active:disabled {
+  opacity: 1;
+}
+
+.share-link-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.share-link-copy {
+  display: inline-flex;
+  min-height: 36px;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid var(--app-line);
+  border-radius: 10px;
+  padding: 0 12px;
+  background: var(--app-raised);
+  color: var(--app-ink);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.share-link-copy:is(:hover, :focus-visible) {
+  border-color: var(--app-strong-line, var(--app-line));
+}
+
+.share-link {
+  display: inline-flex;
+  min-height: 36px;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 1px solid var(--app-line);
+  border-radius: 10px;
+  padding: 0 12px;
+  color: var(--app-ink);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.share-link:is(:hover, :focus-visible) {
+  background: var(--app-raised);
+}
+
 .share-person {
   display: grid;
-  min-height: 64px;
-  grid-template-columns: minmax(0, 1fr) 24px;
+  min-height: 50px;
+  grid-template-columns: minmax(0, 1fr) 20px;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   border-bottom: 1px solid var(--app-line);
-  padding: 8px 14px;
+  padding: 8px 12px;
   cursor: pointer;
 }
 
@@ -12976,6 +13121,17 @@ html:not(.dark) .portal-scope .message-dialog button {
   grid-row: 1;
 }
 
+.product-shell
+  .composer-form-body:not([data-v2-composer-layout="blocked"])
+  .composer-trailing-group {
+  display: flex !important;
+  position: relative;
+  z-index: 2;
+  grid-column: 3;
+  grid-row: 1;
+  align-items: center;
+}
+
 .product-shell .composer-plus-slot {
   grid-column: 1;
 }
@@ -13926,14 +14082,13 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
     row-gap: 0;
     margin: calc(-1 * var(--composer-growth, 0px)) 0 0;
     overflow: visible;
+    /* A layout wrapper only: the composer pill floats on the transcript
+       canvas with no drawer or slab painted behind it. */
     border: 0;
-    border-radius: 20px 20px 0 0;
+    border-radius: 0;
     padding: 8px 21px calc(12px + env(safe-area-inset-bottom));
-    border-top: 1px solid color-mix(in srgb, var(--app-ink) 9%, transparent);
-    background: color-mix(in srgb, var(--app-surface) 74%, transparent);
-    box-shadow: 0 -1px 0 rgb(18 20 24 / 0.06);
-    -webkit-backdrop-filter: blur(22px) saturate(1.08);
-    backdrop-filter: blur(22px) saturate(1.08);
+    background: transparent;
+    box-shadow: none;
   }
 
   /* The native iOS command region owns the home-indicator inset. Keep that
@@ -14035,11 +14190,19 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
      edge the old in-flow drawer had. */
   .product-shell .mobile-command-region .composer-form-body {
     --app-mobile-model-drawer-height: min(240px, calc(52dvh - 52px));
-    --app-mobile-picker-height: min(
-      588px,
-      calc(
-        var(--app-picker-viewport-height, 100dvh) - 202px -
-          env(safe-area-inset-top, 0px)
+    /* The picker reaches up from the card to just under the top bar.
+       --app-picker-space is the measured room above the card (SendMessage);
+       the fallback assumes a one-line composer. It never grows past that
+       room, so the close button and search stay on screen when a keyboard or
+       a tall draft leaves little of it. */
+    --app-mobile-picker-height: max(
+      0px,
+      min(
+        720px,
+        calc(
+          var(--app-picker-space, calc(100dvh - 107px)) - 72px -
+            env(safe-area-inset-top, 0px)
+        )
       )
     );
   }
@@ -14156,6 +14319,28 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
     outline: none;
   }
 
+  /* Too little room above the card (SendMessage sets data-picker-cramped):
+     the picker runs from under the top bar down over the card, so its title,
+     close button and search stay on screen. */
+  .product-shell
+    .mobile-command-region
+    .composer-form-body[data-picker-cramped="true"]
+    .composer-model-picker-panel {
+    top: calc(
+      72px + env(safe-area-inset-top, 0px) - var(--app-picker-space, 0px)
+    );
+    bottom: 0;
+    height: auto;
+  }
+  /* The send control shares the deck's layer; covering the card means the
+     picker must sit above it. */
+  .product-shell
+    .mobile-command-region
+    .composer-form-body[data-picker-cramped="true"]
+    .composer-context-deck {
+    z-index: 3;
+  }
+
   .product-shell .mobile-command-region .model-picker {
     display: block;
     height: 100%;
@@ -14167,19 +14352,97 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
     scrollbar-width: thin;
   }
 
+  /* Title, close and search stay pinned while the list scrolls under them. */
   .product-shell .mobile-command-region .model-picker-header {
     position: sticky;
     top: 0;
     z-index: 2;
+    display: grid;
+    gap: 4px;
     min-height: 44px;
-    padding: 0 4px;
+    padding: 0 4px 8px;
     border: 0;
+    border-bottom: 1px solid var(--app-line);
     background: var(--app-surface);
   }
 
+  .product-shell .mobile-command-region .model-picker-search input {
+    height: 40px;
+    border-color: var(--app-line);
+    background: var(--app-raised, var(--muted));
+    font-size: 16px; /* below 16px iOS zooms the page on focus */
+  }
+
+  /* A quiet disclosure row, not a heading: most people never open it. */
+  .product-shell .mobile-command-region .model-picker-payment-toggle {
+    color: var(--app-muted, var(--muted-foreground));
+    font-size: 13px;
+    font-weight: 500;
+  }
+
   .product-shell .mobile-command-region .model-picker-controls {
-    padding: 4px 4px 10px;
+    padding: 10px 4px 6px;
     background: transparent;
+  }
+
+  /* Provider chips scroll sideways; the fade says there are more. */
+  .product-shell .mobile-command-region .model-picker-providers {
+    -webkit-mask-image: linear-gradient(
+      to right,
+      #000 calc(100% - 28px),
+      transparent
+    );
+    mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+    padding-right: 28px;
+    scrollbar-width: none;
+  }
+
+  /* Compact rows: name, one line of capabilities, one line of price. */
+  .product-shell .mobile-command-region .model-picker .model-family-select {
+    min-height: 60px;
+    gap: 10px;
+    padding: 8px;
+  }
+
+  .product-shell
+    .mobile-command-region
+    .model-picker
+    .model-family-provider-icon {
+    flex-basis: 32px;
+    width: 32px;
+    height: 32px;
+    padding: 7px;
+    border-radius: 10px;
+  }
+
+  .product-shell .mobile-command-region .model-picker .model-family-metadata {
+    display: block;
+    overflow: hidden;
+    margin-top: 1px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .product-shell
+    .mobile-command-region
+    .model-picker
+    .model-family-metadata
+    > .model-family-cost {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .product-shell
+    .mobile-command-region
+    .model-picker
+    .model-family-metadata
+    > .model-family-cost::before {
+    content: none;
+  }
+
+  .product-shell .mobile-command-region .model-picker .model-family-options {
+    padding: 0 8px 10px 50px;
   }
 
   .product-shell .mobile-command-region .model-picker-results {
@@ -14313,21 +14576,6 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
     gap: 8px;
     padding: 0;
     background: transparent;
-  }
-
-  html:not(.dark) .product-shell .mobile-command-region {
-    border-top-color: rgb(255 255 255 / 0.82);
-    background: rgb(250 250 252 / 0.72);
-  }
-
-  /* Dark got an opaque slab where light got glass. Match the treatment: one
-     translucent parent with a hairline, so the feed reads through it. */
-  html.dark .product-shell .mobile-command-region {
-    border-top-color: var(--app-panel-line);
-    background: color-mix(in srgb, var(--app-surface) 78%, transparent);
-    box-shadow: 0 -1px 0 rgb(255 255 255 / 0.035);
-    -webkit-backdrop-filter: blur(22px) saturate(1.06);
-    backdrop-filter: blur(22px) saturate(1.06);
   }
 }
 
@@ -17310,13 +17558,6 @@ html.dark
   }
 }
 /* End desktop composer card. */
-
-/* Header Temporary chat toggle: a filled pill while Temporary Chats is open,
-   so "you are here; press to leave" reads at a glance. */
-.product-shell .header-temporary-toggle[data-active="true"] {
-  background: var(--app-ink) !important;
-  color: var(--app-surface, var(--app-bg)) !important;
-}
 
 /* ---------------------------------------------------------------------------
    Temporary Chats (the surface that replaced V2 Search)
@@ -20501,7 +20742,29 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
     border: 0;
   }
 }
+.header-context-drawer:not([data-fullscreen="true"])
+  .file-preview
+  .preview-bar {
+  min-height: 56px;
+  gap: 4px;
+  padding: 6px 8px;
+}
+@container file-preview (max-width: 680px) {
+  .file-preview .preview-identity {
+    min-width: 72px;
+  }
+  .file-preview.is-document .preview-title {
+    font-size: 16px;
+  }
+  .preview-document-icon,
+  .preview-title-pencil {
+    display: none;
+  }
+}
 @container file-preview (max-width: 580px) {
+  .preview-identity:has(.preview-rename) ~ .preview-actions {
+    display: none;
+  }
   .preview-edit-mode {
     width: 44px;
     min-height: 44px;
@@ -20515,7 +20778,51 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
     display: none;
   }
 }
+@container file-preview (max-width: 480px) {
+  .file-preview .preview-identity {
+    min-width: 44px;
+  }
+  .preview-status.is-edit-status {
+    display: none;
+  }
+  .file-preview .preview-save,
+  .file-preview.is-document .preview-save {
+    min-width: 48px;
+    padding-inline: 10px;
+    font-size: 12px;
+  }
+  .preview-actions:has(.preview-save) .document-assistant-trigger {
+    display: none;
+  }
+  .file-preview .preview-actions,
+  .file-preview.is-document .preview-actions {
+    gap: 0;
+  }
+  .preview-back:not(.has-label),
+  .preview-action,
+  .preview-edit-mode,
+  .document-outline-entry {
+    width: 38px;
+    min-width: 38px;
+    height: 44px;
+    min-height: 44px;
+  }
+}
 @media (max-width: 767px) {
+  .file-preview.is-fullscreen .preview-bar,
+  .file-preview.is-document.is-fullscreen .preview-bar {
+    min-height: 56px;
+    gap: 2px;
+    padding: 6px max(4px, env(safe-area-inset-right)) 6px
+      max(4px, env(safe-area-inset-left));
+  }
+  .header-context-drawer .file-preview:not(.is-fullscreen) .preview-bar,
+  .header-context-drawer
+    .file-preview.is-document:not(.is-fullscreen)
+    .preview-bar {
+    gap: 2px;
+    padding: 6px 4px;
+  }
   .file-preview.is-document .preview-document-secondary {
     display: none;
   }

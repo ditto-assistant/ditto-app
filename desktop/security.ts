@@ -37,36 +37,48 @@ const AUTH_POPUP_NAVIGATION_HOSTS = new Set([
 
 const AUTH_CALLBACK_PATH_PREFIXES = ["/__/auth/"] as const
 
-const EXTERNAL_LINK_DOMAINS = [
-  // Ditto app, support, billing, auth, and source-control destinations.
-  "heyditto.ai",
-  "stripe.com",
-  "google.com",
-  "github.com",
-  "apple.com",
-  "twitter.com",
-  "x.com",
-  // Settings docs and integration provider key-management destinations.
-  "antigravity.google",
-  "anthropic.com",
-  "brave.com",
-  "cerebras.ai",
-  "chutes.ai",
-  "claude.com",
-  "clawhub.ai",
-  "cursor.com",
-  "desearch.ai",
-  "exa.ai",
-  "firecrawl.dev",
-  "jina.ai",
-  "nvidia.com",
-  "openai.com",
-  "openclaw.ai",
-  "opencode.ai",
-  "openrouter.ai",
-  "parallel.ai",
-  "perplexity.ai",
-] as const
+/**
+ * Web protocols a link may use to leave the app for the system browser. Chat
+ * messages carry links to arbitrary sites, so the host is not checked: any
+ * credential-free web page opens in the browser, like Slack or Discord desktop.
+ * Everything else (file:, javascript:, custom schemes that would launch a
+ * local program) stays blocked; discord: links have their own narrow rule.
+ */
+const EXTERNAL_WEB_PROTOCOLS = new Set(["https:", "http:"])
+
+/**
+ * A bare mailto: address opens the person's mail app. No query and no percent
+ * escapes: a chat link must not prefill hidden cc/bcc recipients or headers.
+ */
+const MAILTO_PATTERN = /^mailto:[^\s@/?#%]+@[^\s@/?#%]+$/i
+
+/**
+ * Hosts on this machine. A chat link to one would have the browser send a
+ * request to a local service (a dev server, a wallet RPC), so it never leaves
+ * the app. `hostname` is WHATWG-normalized, so short, hex and decimal IPv4
+ * forms arrive dotted. Raw IPv6 literals are refused as a class: loopback has
+ * too many spellings (mapped, compatible, zone ids) and chat links to real
+ * sites use names.
+ */
+const THIS_MACHINE_NAMES = new Set([
+  "localhost",
+  "localhost.localdomain",
+  "localhost6",
+  "localhost6.localdomain6",
+  "ip6-localhost",
+  "ip6-loopback",
+])
+
+function isThisMachineHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/\.$/, "")
+  return (
+    THIS_MACHINE_NAMES.has(host) ||
+    host.endsWith(".localhost") ||
+    host.startsWith("[") ||
+    host === "0.0.0.0" ||
+    /^127(?:\.\d{1,3}){3}$/.test(host)
+  )
+}
 
 export type NavigationPolicyDecision =
   | "allow-in-app"
@@ -75,11 +87,28 @@ export type NavigationPolicyDecision =
 
 export type WindowOpenPolicyDecision =
   | "allow-auth-popup"
+  | "allow-connection-popup"
   | "block"
   | "open-external"
 
 interface NavigationPolicyOptions {
   allowAuthNavigation?: boolean
+  allowConnectionNavigation?: boolean
+  allowGoogleMessagesSignIn?: boolean
+}
+
+interface WindowOpenPolicyOptions {
+  /**
+   * The window calling `window.open` is Ditto's own app window (not a popup,
+   * not a third-party page) and is currently on the desktop app's origin.
+   */
+  openerIsDesktopApp?: boolean
+  /**
+   * The page asked for a popup window (`window.open` with window features,
+   * Electron disposition `new-window`) rather than a new tab. Plain links
+   * (`_blank`, `noopener`) are tabs and keep opening in the system browser.
+   */
+  popupWindow?: boolean
 }
 
 interface DesktopAppURLOptions {
@@ -129,7 +158,9 @@ const DESKTOP_CONTENT_SECURITY_POLICY = [
   "base-uri 'self'",
   "object-src 'none'",
   "frame-ancestors 'none'",
-  "script-src 'self' 'unsafe-inline' https://apis.google.com https://www.gstatic.com https://plausible.io",
+  // 'wasm-unsafe-eval' lets onnxruntime-web compile its WebAssembly (Live mode
+  // VAD, the "Hey Ditto" wake word). It permits WebAssembly only, not eval().
+  "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://apis.google.com https://www.gstatic.com https://plausible.io",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data: https://fonts.gstatic.com",
@@ -146,6 +177,18 @@ const CLIPBOARD_WRITE_PERMISSIONS = new Set([
   "clipboard-sanitized-write",
   "clipboard-write",
 ])
+
+/**
+ * Clipboard reads are never granted silently. A trusted main-frame Ditto
+ * request is routed to the user consent prompt (see clipboardReadConsent.ts);
+ * everything else is denied.
+ */
+export function isDesktopClipboardReadConsentRequest(
+  options: DesktopPermissionCheckPolicyOptions
+): boolean {
+  if (options.permission !== "clipboard-read") return false
+  return isTrustedDesktopPermissionSource(options)
+}
 
 export function resolveDesktopAppURL({
   buildOverride,
@@ -177,10 +220,6 @@ function parseURL(value: string): URL | null {
   } catch {
     return null
   }
-}
-
-function hostMatchesDomain(hostname: string, domain: string): boolean {
-  return hostname === domain || hostname.endsWith(`.${domain}`)
 }
 
 function resolveReleaseChannelAppURL(value: string | undefined): URL | null {
@@ -384,21 +423,112 @@ export function isAllowedExternalURL(value: string): boolean {
   const url = parseURL(value)
   if (!url) return false
   if (url.protocol === "discord:")
-    return /^discord:\/\/-\/channels\/(?:@me|\d{5,25})\/\d{5,25}(?:\/threads\/\d{5,25})?$/.test(url.href)
-  if (url.protocol !== "https:") return false
-  if (url.hostname === "discord.com")
-    return /^\/channels\/(?:@me|\d{5,25})\/\d{5,25}(?:\/threads\/\d{5,25})?$/.test(url.pathname) && !url.search && !url.hash && !url.username && !url.password && !url.port
-
-  return EXTERNAL_LINK_DOMAINS.some((domain) =>
-    hostMatchesDomain(url.hostname, domain)
+    return /^discord:\/\/-\/channels\/(?:@me|\d{5,25})\/\d{5,25}(?:\/threads\/\d{5,25})?$/.test(
+      url.href
+    )
+  if (url.protocol === "mailto:") return MAILTO_PATTERN.test(value)
+  if (!EXTERNAL_WEB_PROTOCOLS.has(url.protocol)) return false
+  // user:pass@host links are a phishing shape ("https://bank.com@evil.example").
+  return (
+    Boolean(url.hostname) &&
+    !url.username &&
+    !url.password &&
+    !isThisMachineHost(url.hostname)
   )
+}
+
+const GOOGLE_MESSAGES_SIGN_IN_HOSTS = new Set([
+  "accounts.google.com",
+  "accounts.google.co.uk",
+  "accounts.google.ca",
+  "accounts.google.de",
+  "accounts.google.fr",
+  "accounts.google.es",
+  "accounts.google.it",
+  "accounts.google.nl",
+  "accounts.google.com.au",
+  "accounts.google.co.jp",
+  "accounts.google.co.in",
+  "accounts.google.com.br",
+  "accounts.google.com.mx",
+  "accounts.google.co.kr",
+  "accounts.google.pl",
+  "accounts.google.se",
+  "accounts.google.ch",
+  "accounts.google.at",
+  "accounts.google.be",
+  "accounts.google.ie",
+  "accounts.google.co.nz",
+  "accounts.google.com.sg",
+  "accounts.google.com.hk",
+  "accounts.google.com.tw",
+  "messages.google.com",
+  "myaccount.google.com",
+  "gds.google.com",
+  "consent.google.com",
+  "accounts.youtube.com",
+  "ogs.google.com",
+])
+
+export function isGoogleMessagesSignInNavigationURL(value: string): boolean {
+  const url = parseURL(value)
+  if (!url || url.protocol !== "https:") return false
+  if (url.username || url.password) return false
+  return GOOGLE_MESSAGES_SIGN_IN_HOSTS.has(url.hostname)
+}
+
+/**
+ * A blank `window.open`: the connect flows (Composio apps such as Jira,
+ * connector OAuth, MCP sign-in) open an empty window inside the person's click,
+ * because popup blockers allow nothing later, and point it at the provider once
+ * the backend has minted a link. Electron reports that open as `about:blank`.
+ */
+const LOOPBACK_AUTH_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"])
+
+export function isBlankPopupURL(value: string): boolean {
+  return value === "" || value === "about:blank"
+}
+
+/**
+ * Where a connection popup may go. The provider's sign-in page is whatever
+ * the backend minted (Composio, Atlassian, Microsoft, an MCP server), so no
+ * host list can name it: any credential-free HTTPS page is allowed, and the
+ * flow ends back on Ditto's own callback. The popup gets no preload, so a
+ * provider page has no desktop bridge.
+ */
+export function isConnectionPopupNavigationURL(
+  value: string,
+  desktopAppOrigin: string
+): boolean {
+  if (isTrustedAppURL(value, desktopAppOrigin)) return true
+  if (/[\u0000-\u001f\u007f]/.test(value)) return false
+  const url = parseURL(value)
+  if (!url || url.username || url.password) return false
+  if (url.protocol === "https:") return true
+  // A local MCP server signs in over plain HTTP on this machine; the web app's
+  // safeAuthorizationURL allows exactly these hosts too.
+  return url.protocol === "http:" && LOOPBACK_AUTH_HOSTS.has(url.hostname)
 }
 
 export function classifyNavigationURL(
   value: string,
   desktopAppOrigin: string,
-  { allowAuthNavigation = false }: NavigationPolicyOptions = {}
+  {
+    allowAuthNavigation = false,
+    allowConnectionNavigation = false,
+    allowGoogleMessagesSignIn = false,
+  }: NavigationPolicyOptions = {}
 ): NavigationPolicyDecision {
+  if (allowGoogleMessagesSignIn) {
+    return isGoogleMessagesSignInNavigationURL(value) ? "allow-in-app" : "block"
+  }
+
+  if (allowConnectionNavigation) {
+    return isConnectionPopupNavigationURL(value, desktopAppOrigin)
+      ? "allow-in-app"
+      : "block"
+  }
+
   if (isTrustedAppURL(value, desktopAppOrigin)) {
     return "allow-in-app"
   }
@@ -419,10 +549,30 @@ export function classifyNavigationURL(
 
 export function classifyWindowOpenURL(
   value: string,
-  desktopAppOrigin: string
+  desktopAppOrigin: string,
+  {
+    openerIsDesktopApp = false,
+    popupWindow = false,
+  }: WindowOpenPolicyOptions = {}
 ): WindowOpenPolicyDecision {
+  // FB-13: denying this left every connect button on "Allow pop-ups" — the
+  // web app's window.open returned null before a link was even requested.
+  if (isBlankPopupURL(value)) {
+    return openerIsDesktopApp ? "allow-connection-popup" : "block"
+  }
+
   if (isAuthPopupURL(value, desktopAppOrigin)) {
     return "allow-auth-popup"
+  }
+
+  // The Slack and Discord connects open the provider's authorize page
+  // directly as a sized popup and wait for it, as a browser would let them.
+  if (
+    openerIsDesktopApp &&
+    popupWindow &&
+    isConnectionPopupNavigationURL(value, desktopAppOrigin)
+  ) {
+    return "allow-connection-popup"
   }
 
   if (isAllowedExternalURL(value)) {

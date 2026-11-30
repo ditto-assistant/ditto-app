@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More ways to connect Discord",
+      "features": [
+        {
+          "type": "new",
+          "title": "Connect multiple Discord accounts on desktop",
+          "description": "Add Discord accounts by scanning a QR code, then choose which account to use for a conversation. Each account’s chats and activity stay associated with that account."
+        }
+      ]
+    }
+  ]
+}

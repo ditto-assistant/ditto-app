@@ -3,25 +3,62 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { DesktopChatSync } = require("../src/chat-sync.cjs");
+const { DesktopChatSync, ACTIVE_CHAT_WINDOW_MS } = require("../src/chat-sync.cjs");
+
 const sourceId = "11111111-1111-4111-8111-111111111111";
-function fixture(t) {
+const secondSourceId = "22222222-2222-4222-8222-222222222222";
+
+function fixture(t, opts = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-chat-sync-"));
-  let account = "discord-account";
-  let rows = [
+  let nowMs = opts.nowMs ?? Date.parse("2026-11-30T12:00:00Z");
+  let accounts = opts.accounts ?? [
+    { accountId: "discord-account", displayName: "QA", handle: "qa_handle", connected: true },
+  ];
+  let gmConnected = true;
+  let conversations = opts.conversations ?? [
+    {
+      id: "room",
+      title: "QA",
+      kind: "direct",
+      latestMessageAt: new Date(nowMs - 60_000).toISOString(),
+    },
+  ];
+  let rows = opts.rows ?? [
     {
       id: "1",
-      timestamp: "2026-10-01T12:00:00Z",
+      timestamp: new Date(nowMs - 60_000).toISOString(),
       content: "Synthetic QA only",
       author: { id: "bot", displayName: "QA Bot" },
     },
   ];
   const channels = {
-    status: async () => ({ connected: true, user: { id: account, displayName: "QA" } }),
-    conversations: async () => [{ id: "room", title: "QA", kind: "direct" }],
+    status: async (provider) => {
+      if (provider === "googlemessages") {
+        return {
+          connected: gmConnected,
+          user: { id: "gm-account", displayName: "Phone" },
+        };
+      }
+      return {
+        connected: accounts.some((a) => a.connected !== false),
+        user: accounts[0]
+          ? {
+              id: accounts[0].accountId,
+              displayName: accounts[0].displayName,
+              handle: accounts[0].handle,
+            }
+          : undefined,
+        accounts: accounts.map((a) => ({
+          accountId: a.accountId,
+          connected: a.connected !== false,
+          user: { id: a.accountId, displayName: a.displayName, handle: a.handle },
+        })),
+      };
+    },
+    conversations: async (_provider, _accountId) => conversations,
     messages: async () => rows,
   };
-  let queue = new DesktopChatSync(directory, channels);
+  let queue = new DesktopChatSync(directory, channels, { now: () => nowMs });
   t.after(() => {
     queue.close();
     fs.rmSync(directory, { recursive: true, force: true });
@@ -33,272 +70,369 @@ function fixture(t) {
     },
     restart() {
       queue.close();
-      queue = new DesktopChatSync(directory, channels);
+      queue = new DesktopChatSync(directory, channels, { now: () => nowMs });
     },
-    setAccount(value) {
-      account = value;
+    advance(ms) {
+      nowMs += ms;
     },
-    setRows(value) {
-      rows = value;
+    setAccounts(next) {
+      accounts = next;
+    },
+    setAccount(id) {
+      accounts = [{ accountId: id, displayName: "QA", handle: "qa", connected: true }];
+    },
+    setConversations(next) {
+      conversations = next;
+    },
+    setRows(next) {
+      rows = next;
     },
   };
 }
-test("opt-in source queues an exact page across restart, only receipt advances it", async (t) => {
+
+test("Discord account defaults off until explicit opt-in, then syncs register (account consent) -> catalog -> active recent messages", async (t) => {
   const f = fixture(t);
+  const nowIso = "2026-11-30T11:59:00Z";
+  const oldIso = "2026-09-01T00:00:00Z";
+  const fetchedChannels = [];
+  f.setConversations([
+    { id: "recent-dm", title: "Alex", kind: "direct", latestMessageAt: nowIso },
+    { id: "ancient-ch", title: "archive", kind: "channel", guildId: "g1", guildName: "HQ", latestMessageAt: oldIso },
+  ]);
+  f.channels.messages = async (_p, channelId) => {
+    fetchedChannels.push(channelId);
+    return [
+      {
+        id: "m-1",
+        timestamp: nowIso,
+        content: `hello ${channelId}`,
+        author: { id: "u1", displayName: "Alex", handle: "alex" },
+      },
+    ];
+  };
+
+  // 0. Newly connected Discord account uploads nothing before explicit user opt-in.
   assert.equal(await f.queue.prepare("owner"), null);
-  await f.queue.select("owner", "discord", "room", true);
-  const registration = await f.queue.prepare("owner");
-  assert.equal(registration.kind, "register");
-  assert.equal("credentials" in registration.registration, false);
-  f.queue.registered("owner", registration.key, { sourceId, cursor: "" });
+  assert.equal(f.queue.status("owner")[0].accountEnabled, false);
+  assert.deepEqual(fetchedChannels, []);
+
+  // 1. Explicit account-level opt-in registers with the distinct account-scope consent version.
+  await f.queue.setAccountSync("owner", "discord", "discord-account", true);
+  const reg = await f.queue.prepare("owner");
+  assert.equal(reg.kind, "register");
+  assert.equal(reg.registration.accountId, "discord-account");
+  assert.equal(reg.registration.consentVersion, "2026-11-desktop-chat-account-v1");
+  assert.equal("credentials" in reg.registration, false);
+  f.queue.registered("owner", reg.key, { sourceId, cursor: "" });
+
+  // 2. Syncs full conversation catalog FIRST (both recent and ancient chats indexed).
+  const catalog = await f.queue.prepare("owner");
+  assert.equal(catalog.kind, "catalog");
+  assert.equal(catalog.batch.conversations.length, 2);
+  assert.equal(catalog.batch.accountHandle, "qa_handle");
+  assert.equal(catalog.batch.accountDisplayName, "QA");
+  f.queue.catalogAcked("owner", catalog.key, catalog.catalogDigest);
+
+  // 3. Fetches messages ONLY for active/recent chat, NOT ancient-ch.
   const first = await f.queue.prepare("owner");
+  assert.equal(first.kind, "ingest");
+  assert.equal(first.batch.messages[0].threadId, "recent-dm");
+  assert.deepEqual(fetchedChannels, ["recent-dm"]);
+  f.queue.acknowledge("owner", first.key, { sourceId, cursor: first.batch.cursor });
+
+  // Non-forced live touch within the 15s priority cooldown does not re-fetch recent-dm.
+  f.queue.touchChat("owner", "discord", "recent-dm", "discord-account");
+  assert.equal(await f.queue.prepare("owner"), null);
+  assert.deepEqual(fetchedChannels, ["recent-dm"]);
+
+  // 4. Clicking ancient-ch on Desktop calls touchChat(..., { force: true }) -> hydrates immediately on demand.
+  f.queue.touchChat("owner", "discord", "ancient-ch", "discord-account", { force: true });
+  const onDemand = await f.queue.prepare("owner");
+  assert.equal(onDemand.kind, "ingest");
+  assert.equal(onDemand.batch.messages[0].threadId, "ancient-ch");
+  assert.deepEqual(fetchedChannels, ["recent-dm", "ancient-ch"]);
+  f.queue.acknowledge("owner", onDemand.key, { sourceId, cursor: onDemand.batch.cursor });
+  assert.equal(await f.queue.prepare("owner"), null);
+});
+
+test("Discord supports per-account pause/resume and per-chat exclusion", async (t) => {
+  const f = fixture(t);
+  const nowIso = "2026-11-30T11:59:00Z";
+  f.setConversations([
+    { id: "chat-keep", title: "Keep", kind: "direct", latestMessageAt: nowIso },
+    { id: "chat-mute", title: "Mute", kind: "channel", latestMessageAt: nowIso },
+  ]);
+
+  await f.queue.setAccountSync("owner", "discord", "discord-account", true);
+  const reg = await f.queue.prepare("owner");
+  f.queue.registered("owner", reg.key, { sourceId, cursor: "" });
+  const cat = await f.queue.prepare("owner");
+  assert.equal(cat.kind, "catalog");
+  f.queue.catalogAcked("owner", cat.key, cat.catalogDigest);
+
+  // Exclude chat-mute via select(..., false).
+  await f.queue.select("owner", "discord", "chat-mute", false, "discord-account");
+  assert.equal(f.queue.isChatExcluded("owner", "discord", "discord-account", "chat-mute"), true);
+  assert.equal(f.queue.isChatExcluded("owner", "discord", "discord-account", "chat-keep"), false);
+
+  // Catalog refreshes without the excluded chat.
+  const catAfterExclude = await f.queue.prepare("owner");
+  assert.equal(catAfterExclude.kind, "catalog");
+  assert.deepEqual(
+    catAfterExclude.batch.conversations.map((i) => i.threadId),
+    ["chat-keep"],
+  );
+  f.queue.catalogAcked("owner", catAfterExclude.key, catAfterExclude.catalogDigest);
+
+  // Touching an excluded chat is ignored.
+  f.queue.touchChat("owner", "discord", "chat-mute", "discord-account");
+  const msgWork = await f.queue.prepare("owner");
+  assert.equal(msgWork.kind, "ingest");
+  assert.equal(msgWork.batch.messages[0].threadId, "chat-keep");
+  f.queue.acknowledge("owner", msgWork.key, { sourceId, cursor: msgWork.batch.cursor });
+  assert.equal(await f.queue.prepare("owner"), null);
+
+  // Pause the entire Discord account.
+  await f.queue.setAccountSync("owner", "discord", "discord-account", false);
+  assert.equal(f.queue.isChatExcluded("owner", "discord", "discord-account", "chat-keep"), true);
+  const pauseWork = await f.queue.prepare("owner");
+  assert.equal(pauseWork.kind, "pause");
+  f.queue.paused("owner", pauseWork.key);
+  f.restart();
+  assert.equal(await f.queue.prepare("owner"), null);
+  assert.equal(f.queue.status("owner")[0].accountEnabled, false);
+
+  // Resume the Discord account.
+  await f.queue.setAccountSync("owner", "discord", "discord-account", true);
+  const resumeReg = await f.queue.prepare("owner");
+  assert.equal(resumeReg.kind, "register");
+  f.queue.registered("owner", resumeReg.key, { sourceId, cursor: msgWork.batch.cursor });
+  assert.equal(f.queue.status("owner")[0].accountEnabled, true);
+});
+
+test("diverged server cursor auto-reconciles on register without throwing conflict loop", async (t) => {
+  const f = fixture(t);
+  await f.queue.setAccountSync("owner", "discord", "discord-account", true);
+  const reg = await f.queue.prepare("owner");
+  f.queue.registered("owner", reg.key, { sourceId, cursor: "" });
+  const cat = await f.queue.prepare("owner");
+  f.queue.catalogAcked("owner", cat.key, cat.catalogDigest);
+  const page = await f.queue.prepare("owner");
+  assert.equal(page.kind, "ingest");
+
+  // Simulate 409 checkpoint conflict where server cursor moved to an unrelated value.
+  f.queue.failed("owner", page.key, {
+    status: 409,
+    code: "desktop_chat_checkpoint_conflict",
+    reason: "Cloud sync checkpoint changed. Reconciling on the next sync.",
+  });
+  const reconcile = await f.queue.prepare("owner");
+  assert.equal(reconcile.kind, "register");
+  // Previously this threw "Cloud sync checkpoint differs from this Mac. Pause sync and reconnect."
+  // Now it adopts the server's authoritative cursor and rebases the pending batch so no messages are lost.
+  f.queue.registered("owner", reconcile.key, { sourceId, cursor: "newer-server-cursor" });
+  assert.equal(f.queue.status("owner")[0].error, "");
+  assert.equal(f.queue.status("owner")[0].queued, true);
+
+  // Next ingest replays the preserved pending batch rebased onto the adopted server cursor.
+  const nextPage = await f.queue.prepare("owner");
+  assert.equal(nextPage.kind, "ingest");
+  assert.equal(nextPage.batch.previousCursor, "newer-server-cursor");
+  assert.notEqual(nextPage.batch.cursor, page.batch.cursor);
+  assert.deepEqual(nextPage.batch.messages, page.batch.messages);
+});
+
+test("multiple Discord accounts maintain independent sync toggles and catalogs", async (t) => {
+  const f = fixture(t, {
+    accounts: [
+      { accountId: "acct-personal", displayName: "Personal", handle: "me", connected: true },
+      { accountId: "acct-work", displayName: "Work", handle: "work", connected: true },
+    ],
+  });
+
+  // Enable only acct-personal while leaving acct-work off.
+  await f.queue.setAccountSync("owner", "discord", "acct-personal", true);
+  const reg = await f.queue.prepare("owner");
+  assert.equal(reg.kind, "register");
+  assert.equal(reg.registration.accountId, "acct-personal");
+  f.queue.registered("owner", reg.key, { sourceId, cursor: "" });
+
+  // Enable acct-work -> gets its own independent registration.
+  await f.queue.setAccountSync("owner", "discord", "acct-work", true);
+  const nextWork = await f.queue.prepare("owner");
+  assert.ok(nextWork);
+  const statuses = f.queue.status("owner");
+  assert.equal(statuses.length, 2);
+  assert.ok(statuses.every((s) => s.accountEnabled === true));
+  // Ensure second source can register independently too.
+  if (nextWork.kind === "register") {
+    f.queue.registered("owner", nextWork.key, { sourceId: secondSourceId, cursor: "" });
+  }
+});
+
+test("Google Messages retains explicit per-chat opt-in and checkpoint persistence across restart", async (t) => {
+  const f = fixture(t, { accounts: [] });
+  assert.equal(await f.queue.prepare("owner"), null);
+  await f.queue.select("owner", "googlemessages", "room", true);
+  const reg = await f.queue.prepare("owner");
+  assert.equal(reg.kind, "register");
+  assert.equal(reg.provider, "googlemessages");
+  f.queue.registered("owner", reg.key, { sourceId, cursor: "" });
+  const first = await f.queue.prepare("owner");
+  assert.equal(first.kind, "ingest");
   assert.equal(first.batch.messages[0].text, "Synthetic QA only");
   f.queue.failed("owner", first.key);
   f.restart();
   assert.deepEqual((await f.queue.prepare("owner")).batch, first.batch);
-  assert.throws(() => f.queue.acknowledge("owner", first.key, { sourceId, cursor: "wrong" }));
   f.queue.acknowledge("owner", first.key, { sourceId, cursor: first.batch.cursor });
   assert.equal(await f.queue.prepare("owner"), null);
-  assert.equal(f.queue.status("owner")[0].queued, false);
-  assert.ok(f.queue.status("owner")[0].lastSynced);
 });
-test("account switch, owner switch, pause and edited versions respect local consent", async (t) => {
+
+test("404 on /catalog degrades gracefully for older backends without stalling ingest", async (t) => {
   const f = fixture(t);
-  await f.queue.select("owner", "discord", "room", true);
-  let work = await f.queue.prepare("owner");
-  f.queue.registered("owner", work.key, { sourceId, cursor: "" });
-  work = await f.queue.prepare("owner");
-  assert.equal(await f.queue.prepare("other-owner"), null);
-  f.setAccount("another-account");
-  assert.equal(await f.queue.prepare("owner"), null);
-  f.setAccount("discord-account");
-  await f.queue.select("owner", "discord", "room", false);
-  assert.equal((await f.queue.prepare("owner")).kind, "pause");
-  assert.equal(f.queue.status("owner")[0].queued, false);
-  await f.queue.select("owner", "discord", "room", true);
-  work = await f.queue.prepare("owner");
-  f.queue.registered("owner", work.key, { sourceId, cursor: "" });
-  work = await f.queue.prepare("owner");
-  f.queue.acknowledge("owner", work.key, { sourceId, cursor: work.batch.cursor });
+  await f.queue.setAccountSync("owner", "discord", "discord-account", true);
+  const reg = await f.queue.prepare("owner");
+  f.queue.registered("owner", reg.key, { sourceId, cursor: "" });
+  const cat = await f.queue.prepare("owner");
+  assert.equal(cat.kind, "catalog");
+  f.queue.failed("owner", cat.key, { status: 404, reason: "Not found" });
+  assert.equal(f.queue.status("owner")[0].error, "");
+  const page = await f.queue.prepare("owner");
+  assert.equal(page.kind, "ingest");
+});
+
+test("pages carry senderHandle, avatarUrl, reactions, attachments, and sanitize invalid data safely", async (t) => {
+  const f = fixture(t);
+  await f.queue.setAccountSync("owner", "discord", "discord-account", true);
+  const reg = await f.queue.prepare("owner");
+  f.queue.registered("owner", reg.key, { sourceId, cursor: "" });
+  const cat = await f.queue.prepare("owner");
+  f.queue.catalogAcked("owner", cat.key, cat.catalogDigest);
+
   f.setRows([
     {
-      id: "1",
-      timestamp: "2026-10-01T12:00:00Z",
-      editedAt: "2026-10-01T12:01:00Z",
-      content: "Edited fixture",
-      author: { id: "bot", displayName: "QA Bot" },
+      id: "10",
+      timestamp: "2026-11-30T11:59:00Z",
+      editedAt: "not-a-date",
+      content: "Rich message",
+      author: {
+        id: "u1",
+        displayName: "Avery",
+        handle: "quillmint",
+        avatarUrl: "https://cdn.discordapp.com/avatars/u1/a.png",
+      },
+      reactions: [{ emoji: "🔥", count: 2, byMe: true }],
+      attachments: [
+        {
+          id: "att-1",
+          filename: "shot.webp",
+          proxyUrl: "https://media.discordapp.net/attachments/1/shot.webp",
+        },
+      ],
     },
   ]);
-  const edit = await f.queue.prepare("owner");
-  assert.equal(edit.batch.previousCursor, work.batch.cursor);
-  assert.equal(edit.batch.messages[0].text, "Edited fixture");
-});
-test("Discord backfill follows the oldest message only after cloud acknowledgement", async (t) => {
-  const f = fixture(t);
-  const calls = [];
-  f.channels.messages = async (_p, _id, _limit, before) => {
-    calls.push(before);
-    return before
-      ? []
-      : Array.from({ length: 100 }, (_, i) => ({
-          id: String(i + 1),
-          timestamp: new Date(Date.UTC(2026, 9, 1, 0, 0, i)).toISOString(),
-          content: "QA",
-          author: { id: "qa", displayName: "QA" },
-        }));
-  };
-  await f.queue.select("owner", "discord", "room", true);
-  let work = await f.queue.prepare("owner");
-  f.queue.registered("owner", work.key, { sourceId, cursor: "" });
-  work = await f.queue.prepare("owner");
-  f.restart();
-  assert.deepEqual((await f.queue.prepare("owner")).batch, work.batch);
-  assert.deepEqual(calls, [""]);
-  f.queue.acknowledge("owner", work.key, { sourceId, cursor: work.batch.cursor });
-  assert.equal(await f.queue.prepare("owner"), null);
-  assert.deepEqual(calls, ["", "1"]);
-});
 
-test("pause after a lost cloud receipt reconciles the committed checkpoint without re-upload", async (t) => {
-  const f = fixture(t);
-  await f.queue.select("owner", "discord", "room", true);
-  const registration = await f.queue.prepare("owner");
-  f.queue.registered("owner", registration.key, { sourceId, cursor: "" });
   const page = await f.queue.prepare("owner");
-  await f.queue.select("owner", "discord", "room", false);
-  f.restart();
-  await f.queue.select("owner", "discord", "room", true);
-  const retry = await f.queue.prepare("owner");
-  assert.equal(retry.kind, "register");
-  // Server accepted the original page before the connection disappeared.
-  f.queue.registered("owner", retry.key, { sourceId, cursor: page.batch.cursor });
-  assert.equal(await f.queue.prepare("owner"), null);
-  assert.equal(f.queue.status("owner")[0].queued, false);
-});
-
-test("a local transport failure retains its queued page across restart and restoration", async (t) => {
-  const f = fixture(t);
-  await f.queue.select("owner", "discord", "room", true);
-  const registration = await f.queue.prepare("owner");
-  f.queue.registered("owner", registration.key, { sourceId, cursor: "" });
-  const queued = await f.queue.prepare("owner");
-  const healthyStatus = f.channels.status;
-  f.channels.status = async () => {
-    throw new Error("provider unavailable");
-  };
-  assert.equal(await f.queue.prepare("owner"), null);
-  assert.equal(f.queue.status("owner")[0].queued, true);
-  assert.ok(f.queue.status("owner")[0].error);
-  f.restart();
-  f.channels.status = healthyStatus;
-  assert.deepEqual((await f.queue.prepare("owner")).batch, queued.batch);
-});
-
-for (const provider of ["discord"]) {
-  for (const change of ["pause", "disconnect"]) {
-    test(`${provider} history cannot queue after ${change} during the final account check`, async (t) => {
-      const f = fixture(t);
-      await f.queue.select("owner", provider, "room", true);
-      const registration = await f.queue.prepare("owner");
-      f.queue.registered("owner", registration.key, { sourceId, cursor: "" });
-      const checking = Promise.withResolvers();
-      const resume = Promise.withResolvers();
-      const healthyStatus = f.channels.status;
-      let connected = true;
-      let checks = 0;
-      f.channels.status = async () => {
-        if (++checks === 2) {
-          checking.resolve();
-          await resume.promise;
-        }
-        return { ...(await healthyStatus()), connected };
-      };
-      const preparing = f.queue.prepare("owner");
-      await checking.promise;
-      if (change === "pause") await f.queue.select("owner", provider, "room", false);
-      else connected = false; // A disconnected provider may retain its cached identity.
-      resume.resolve();
-      assert.equal(await preparing, null, "stale history must not become upload work");
-      assert.equal(f.queue.status("owner")[0].queued, false);
-      f.restart();
-      if (change === "pause") {
-        assert.equal(f.queue.status("owner")[0].chats[0].enabled, false);
-        assert.equal((await f.queue.prepare("owner")).kind, "pause");
-        await f.queue.select("owner", provider, "room", true);
-        const retry = await f.queue.prepare("owner");
-        assert.equal(retry.kind, "register");
-        f.queue.registered("owner", retry.key, { sourceId, cursor: "" });
-      } else {
-        assert.equal(await f.queue.prepare("owner"), null);
-        connected = true;
-      }
-      const recovered = await f.queue.prepare("owner");
-      assert.equal(recovered.kind, "ingest");
-      assert.equal(recovered.provider, provider);
-      assert.equal(recovered.batch.messages[0].text, "Synthetic QA only");
-    });
-  }
-}
-
-for (const provider of ["discord"]) {
-  for (const resumed of [false, true]) {
-    test(`${provider} late ${resumed ? "resume" : "initial"} registration receipt preserves a newer pause across restart`, async (t) => {
-      const f = fixture(t);
-      await f.queue.select("owner", provider, "room", true);
-      let registration = await f.queue.prepare("owner");
-      if (resumed) {
-        f.queue.registered("owner", registration.key, { sourceId, cursor: "" });
-        const page = await f.queue.prepare("owner");
-        assert.equal(page.kind, "ingest");
-        await f.queue.select("owner", provider, "room", false);
-        const pause = await f.queue.prepare("owner");
-        assert.equal(pause.kind, "pause");
-        f.queue.paused("owner", pause.key);
-        await f.queue.select("owner", provider, "room", true);
-        registration = await f.queue.prepare("owner");
-      }
-      assert.equal(registration.kind, "register");
-      const response = Promise.withResolvers();
-      const applying = response.promise.then((receipt) =>
-        f.queue.registered("owner", registration.key, receipt),
-      );
-      // The cloud registration is already in flight when local consent changes.
-      await f.queue.select("owner", provider, "room", false);
-      response.resolve({ sourceId, cursor: "" });
-      await applying;
-      assert.equal(f.queue.status("owner")[0].chats[0].enabled, false);
-      assert.equal(f.queue.status("owner")[0].queued, false);
-      f.restart();
-      const pause = await f.queue.prepare("owner");
-      assert.equal(pause?.kind, "pause", "the server must still receive the newer pause");
-      assert.equal(pause.sourceId, sourceId);
-      f.queue.paused("owner", pause.key);
-      f.restart();
-      assert.equal(await f.queue.prepare("owner"), null);
-    });
-  }
-
-  test(`${provider} late pause receipt preserves a newer resume before any upload`, async (t) => {
-    const f = fixture(t);
-    await f.queue.select("owner", provider, "room", true);
-    const registration = await f.queue.prepare("owner");
-    f.queue.registered("owner", registration.key, { sourceId, cursor: "" });
-    const original = await f.queue.prepare("owner");
-    await f.queue.select("owner", provider, "room", false);
-    const pause = await f.queue.prepare("owner");
-    assert.equal(pause.kind, "pause");
-    const response = Promise.withResolvers();
-    const applying = response.promise.then(() => f.queue.paused("owner", pause.key));
-    await f.queue.select("owner", provider, "room", true);
-    response.resolve();
-    await applying;
-    f.restart();
-    const resume = await f.queue.prepare("owner");
-    assert.equal(resume?.kind, "register", "resume cloud consent before returning any page");
-    assert.equal(f.queue.status("owner")[0].chats[0].enabled, true);
-    // The pause cancelled the old page; registration reconciles its checkpoint.
-    f.queue.registered("owner", resume.key, { sourceId, cursor: "" });
-    const page = await f.queue.prepare("owner");
-    assert.equal(page.kind, "ingest");
-    assert.notEqual(page.batch.cursor, original.batch.cursor);
-    assert.deepEqual(page.batch.messages, original.batch.messages);
-    f.queue.acknowledge("owner", page.key, { sourceId, cursor: page.batch.cursor });
-    f.restart();
-    assert.equal(await f.queue.prepare("owner"), null);
-    assert.equal(f.queue.status("owner")[0].queued, false);
-  });
-}
-test("a message that can never sync names the reason instead of a service outage", async (t) => {
-  const f = fixture(t);
-  await f.queue.select("owner", "discord", "room", true);
-  const registration = await f.queue.prepare("owner");
-  f.queue.registered("owner", registration.key, { sourceId, cursor: "" });
-  f.setRows([
+  assert.equal(page.kind, "ingest");
+  const msg = page.batch.messages[0];
+  assert.equal(msg.senderHandle, "quillmint");
+  assert.equal(msg.senderAvatarUrl, "https://cdn.discordapp.com/avatars/u1/a.png");
+  assert.equal("editedAt" in msg, false);
+  assert.deepEqual(msg.reactions, [{ emoji: "🔥", count: 2, byMe: true }]);
+  assert.deepEqual(msg.attachments, [
     {
-      id: "2",
-      timestamp: "2026-10-01T12:00:00Z",
-      content: "Has an insecure attachment",
-      attachments: [{ filename: "a.png", contentType: "image/png", url: "http://example.test/a.png" }],
+      type: "image",
+      name: "shot.webp",
+      url: "https://media.discordapp.net/attachments/1/shot.webp",
+      sourceId: "att-1",
     },
   ]);
-  assert.equal(await f.queue.prepare("owner"), null);
-  assert.match(f.queue.status("owner")[0].error, /cannot yet sync securely/);
-});
-
-test("pages carry each author's Discord username, never a token or an oversized handle", async (t) => {
-  const f = fixture(t);
-  f.setRows([
-    { id: "1", timestamp: "2026-10-01T12:00:00Z", content: "Synthetic one", author: { id: "u1", displayName: "Avery Q.", handle: "quillmint" } },
-    { id: "2", timestamp: "2026-10-01T12:01:00Z", content: "Synthetic two", author: { id: "u2", displayName: "No Handle" } },
-    { id: "3", timestamp: "2026-10-01T12:02:00Z", content: "Synthetic three", author: { id: "u3", displayName: "Long", handle: "h".repeat(65) } },
-  ]);
-  await f.queue.select("owner", "discord", "room", true);
-  const registration = await f.queue.prepare("owner");
-  f.queue.registered("owner", registration.key, { sourceId, cursor: "" });
-  const page = await f.queue.prepare("owner");
-  const byId = Object.fromEntries(page.batch.messages.map((m) => [m.messageId, m]));
-  assert.equal(byId["1"].senderHandle, "quillmint");
-  assert.equal("senderHandle" in byId["2"], false);
-  assert.equal("senderHandle" in byId["3"], false);
   assert.doesNotMatch(JSON.stringify(page), /token|credential|password/i);
+  assert.ok(ACTIVE_CHAT_WINDOW_MS > 0);
+});
+
+test("legacy Discord source without syncMode stays per-chat and does not upload unselected chats", async (t) => {
+  const now = Date.parse("2026-11-30T12:00:00Z");
+  const f = fixture(t, {
+    nowMs: now,
+    conversations: [
+      { id: "dm-opted-in", title: "Opted In", kind: "dm", latestMessageAt: new Date(now).toISOString() },
+      { id: "dm-unselected", title: "Private Unselected", kind: "dm", latestMessageAt: new Date(now).toISOString() },
+    ],
+  });
+  const byChat = {
+    "dm-opted-in": [
+      { id: "m1", content: "allowed message", timestamp: new Date(now).toISOString(), author: { id: "u1", displayName: "A" } },
+    ],
+    "dm-unselected": [
+      { id: "m2", content: "must not upload", timestamp: new Date(now).toISOString(), author: { id: "u2", displayName: "B" } },
+    ],
+  };
+  f.channels.messages = async (_service, chatId) => byChat[chatId] || [];
+
+  // Seed a legacy pre-account-mode row directly in SQLite (no syncMode field).
+  await f.queue.prepare("owner");
+  const key = f.queue.status("owner")[0].key;
+  f.queue.db
+    .prepare("INSERT OR REPLACE INTO sources(key, value) VALUES(?, ?)")
+    .run(
+      key,
+      JSON.stringify({
+        key,
+        uid: "owner",
+        provider: "discord",
+        accountId: "discord-account",
+        displayName: "QA",
+        sourceId,
+        cursor: "",
+        chats: [{ id: "dm-opted-in", title: "Opted In", kind: "dm", enabled: true, before: "", complete: false }],
+      }),
+    );
+
+  const work = await f.queue.prepare("owner");
+  assert.equal(work.kind, "ingest");
+  assert.deepEqual(
+    work.batch.messages.map((m) => m.threadId),
+    ["dm-opted-in"],
+  );
+  f.queue.acknowledge("owner", work.key, { sourceId, cursor: work.batch.cursor });
+  const next = await f.queue.prepare("owner");
+  assert.equal(next, null);
+});
+
+test("failing priority chat is cleared from priority queue so other chats are not starved", async (t) => {
+  const now = Date.parse("2026-11-30T12:00:00Z");
+  const f = fixture(t, {
+    nowMs: now,
+    conversations: [
+      { id: "broken-chat", title: "Broken", kind: "channel", latestMessageAt: new Date(now).toISOString() },
+      { id: "healthy-chat", title: "Healthy", kind: "dm", latestMessageAt: new Date(now).toISOString() },
+    ],
+  });
+  f.channels.messages = async (_service, chatId) => {
+    if (chatId === "broken-chat") {
+      throw new Error("forbidden");
+    }
+    return [
+      { id: "h1", content: "still syncs", timestamp: new Date(now).toISOString(), author: { id: "u1", displayName: "Friend" } },
+    ];
+  };
+
+  await f.queue.setAccountSync("owner", "discord", "discord-account", true);
+  const reg = await f.queue.prepare("owner");
+  f.queue.registered("owner", reg.key, { sourceId, cursor: "" });
+  const cat = await f.queue.prepare("owner");
+  f.queue.catalogAcked("owner", cat.key, cat.catalogDigest);
+
+  await f.queue.touchChat("owner", "discord", "healthy-chat", "discord-account");
+  await f.queue.touchChat("owner", "discord", "broken-chat", "discord-account");
+
+  // First prepare attempts broken-chat, fails, and drops it from priority queue.
+  const first = await f.queue.prepare("owner");
+  assert.equal(first, null);
+
+  // Next prepare advances to healthy-chat instead of starving on broken-chat.
+  const second = await f.queue.prepare("owner");
+  assert.equal(second.kind, "ingest");
+  assert.equal(second.batch.messages[0].threadId, "healthy-chat");
 });

@@ -4,10 +4,15 @@ import {
   isLocalSessionID,
   localConnection,
   localSelection,
+  resolveConversationAccountId,
 } from "@/desktop/local-chat-state"
 import {
   extractLocalMessageId,
+  localError,
   localSessionID,
+  MAX_DISCORD_ATTACHMENT_BYTES,
+  MAX_DISCORD_ATTACHMENTS,
+  MAX_DISCORD_TOTAL_BYTES,
 } from "@/desktop/local-chat-model"
 import { messageRenderKey } from "@/lib/messageRenderKeys"
 import { useLocalConnectorMessages } from "@/desktop/local-chat-transport"
@@ -54,6 +59,7 @@ import {
   type ConnectorParticipant,
   type ConnectorReaction,
   fetchConnectorAttachment,
+  hydrateDesktopThread,
   setConnectorTyping,
 } from "@/api/connectors"
 import type { Session } from "@/api/sessions"
@@ -146,7 +152,9 @@ import {
   connectorTimeLabel,
   connectorVisibleReactions,
   filterConnectorParticipants,
+  formatAttachmentSize,
 } from "@/lib/connectorChat"
+import { downloadBlob } from "@/lib/artifactDownloads"
 import {
   connectorReactionCanAdd,
   connectorReactionIdentity,
@@ -199,6 +207,7 @@ const PLATFORM_LABEL: Record<ConnectorPlatform, string> = {
   discord: "Discord",
   whatsapp: "WhatsApp",
   groupme: "GroupMe",
+  googlemessages: "Google Messages",
   unknown: "Chat",
 }
 
@@ -458,8 +467,63 @@ type AttachmentLoadState = "idle" | "loading" | "ready" | "error"
  * retryable "unavailable" chip as a failed fetch. Successfully fetched bytes
  * remain downloadable even when the browser cannot decode their format.
  */
+type LocalDiscordAttachmentContext = {
+  accountId: string
+  channelId: string
+  messageId: string
+}
+
+function isDiscordCDNURL(url: string): boolean {
+  try {
+    const parsed = new URL(url)
+    return (
+      parsed.protocol === "https:" &&
+      (parsed.hostname === "cdn.discordapp.com" ||
+        parsed.hostname === "media.discordapp.net")
+    )
+  } catch {
+    return false
+  }
+}
+
+async function fetchLocalDiscordAttachmentBlob(
+  url: string,
+  ctx: LocalDiscordAttachmentContext,
+  fallbackName?: string,
+  fallbackContentType?: string
+): Promise<{ blob: Blob; filename: string; contentType: string }> {
+  const fetcher = localBridge()?.channelFetchAttachment
+  if (!fetcher) {
+    throw new Error("Local attachment download is unavailable")
+  }
+  const result = await fetcher(
+    "discord",
+    url,
+    ctx.accountId,
+    ctx.channelId,
+    ctx.messageId
+  )
+  const rawBytes = result.bytes
+  const bytes =
+    rawBytes instanceof Uint8Array
+      ? rawBytes
+      : new Uint8Array(rawBytes as ArrayBufferLike)
+  const blobPart: BlobPart =
+    bytes.buffer instanceof ArrayBuffer
+      ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+      : new Uint8Array(bytes)
+  const contentType =
+    result.contentType || fallbackContentType || "application/octet-stream"
+  return {
+    blob: new Blob([blobPart], { type: contentType }),
+    filename: fallbackName || result.filename || "attachment",
+    contentType,
+  }
+}
+
 export const ConnectorAttachmentView: Component<{
   attachment: ConnectorAttachment
+  localDiscord?: LocalDiscordAttachmentContext
   onImageClick?: (url: string) => void
   onImageReady?: (url: string) => void
   imageLabel?: string
@@ -471,17 +535,59 @@ export const ConnectorAttachmentView: Component<{
   const [localURL, setLocalURL] = createSignal("")
   const [error, setError] = createSignal("")
 
+  const canFetchViaLocalDiscord = (url = localURL() || props.attachment.url) =>
+    !!props.localDiscord?.accountId &&
+    !url.startsWith("blob:") &&
+    isDiscordCDNURL(url) &&
+    !!localBridge()?.channelFetchAttachment
+
   /** Opens media in the app's viewer instead of navigating away. */
   const openMedia = (url: string): void => {
     if (!url) return
-    setMediaUrl(url)
+    const ctx = props.localDiscord
+    const useLocalDownload = canFetchViaLocalDiscord(url) && !!ctx
+    const hasMetadata =
+      useLocalDownload ||
+      !!props.attachment.contentType ||
+      typeof props.attachment.size === "number"
+    if (hasMetadata) {
+      setMediaUrl(url, {
+        ...(props.attachment.name ? { filename: props.attachment.name } : {}),
+        ...(props.attachment.contentType
+          ? { contentType: props.attachment.contentType }
+          : {}),
+        ...(typeof props.attachment.size === "number"
+          ? { sizeBytes: props.attachment.size }
+          : {}),
+        ...(useLocalDownload
+          ? {
+              onDownload: async () => {
+                const fetched = await fetchLocalDiscordAttachmentBlob(
+                  url,
+                  ctx,
+                  props.attachment.name,
+                  props.attachment.contentType
+                )
+                downloadBlob(fetched.blob, fetched.filename)
+              },
+            }
+          : {}),
+      })
+    } else {
+      setMediaUrl(url)
+    }
     track("media", { action: "view", context: "connector_attachment" })
     modal.createOpenHandler(ModalId.imageViewer)()
   }
   const [root, setRoot] = createSignal<HTMLDivElement | undefined>()
   let objectURL = ""
   let localBlob: Blob | undefined
+  let localFilePromise:
+    | Promise<{ blob: Blob; filename: string; contentType: string } | undefined>
+    | undefined
   let controller: AbortController | undefined
+  let refreshedOnce = false
+  let refreshToken = 0
 
   const isAuthenticated = () => props.attachment.url.startsWith("/api/")
   // Memoized primitive key: Solid 2 re-runs createEffect whenever its compute
@@ -541,6 +647,52 @@ export const ConnectorAttachmentView: Component<{
   const failed = (url: string): void => {
     const current = localURL()
     if (!current || url !== new URL(current, window.location.href).href) return
+    const ctx = props.localDiscord
+    const refresher = localBridge()?.channelRefreshAttachments
+    if (
+      ctx?.accountId &&
+      !refreshedOnce &&
+      isDiscordCDNURL(current) &&
+      refresher
+    ) {
+      refreshedOnce = true
+      const token = ++refreshToken
+      setState("loading")
+      setError("")
+      void refresher(
+        "discord",
+        [current],
+        ctx.accountId,
+        ctx.channelId,
+        ctx.messageId
+      ).then(
+        (result) => {
+          if (token !== refreshToken || !root()?.isConnected) return
+          const refreshed =
+            result?.refreshedUrls?.find(
+              (entry) => entry.original === current && entry.refreshed
+            )?.refreshed || result?.refreshedUrls?.[0]?.refreshed
+          if (
+            refreshed &&
+            refreshed !== current &&
+            isDiscordCDNURL(refreshed)
+          ) {
+            setLocalURL(refreshed)
+            setState("ready")
+            props.onImageReady?.(refreshed)
+            return
+          }
+          setError(t(msg("Attachment unavailable")))
+          setState("error")
+        },
+        () => {
+          if (token !== refreshToken) return
+          setError(t(msg("Attachment unavailable")))
+          setState("error")
+        }
+      )
+      return
+    }
     setError(t(msg("Attachment unavailable")))
     setState("error")
   }
@@ -552,15 +704,84 @@ export const ConnectorAttachmentView: Component<{
       objectURL = ""
     }
     localBlob = undefined
+    localFilePromise = undefined
+    refreshedOnce = false
+    refreshToken += 1
     setLocalURL("")
     setState("idle")
     void load(true)
   }
 
-  const isPDF = () => /\.pdf$/i.test(props.attachment.name.trim())
+  const isPDF = () =>
+    /\.pdf$/i.test(props.attachment.name.trim()) ||
+    props.attachment.contentType?.split(";")[0].trim().toLowerCase() ===
+      "application/pdf"
+
+  const loadLocalDiscordFile = async (): Promise<
+    { blob: Blob; filename: string; contentType: string } | undefined
+  > => {
+    const ctx = props.localDiscord
+    if (!ctx?.accountId) return undefined
+    if (localBlob) {
+      return {
+        blob: localBlob,
+        filename: props.attachment.name || "attachment",
+        contentType:
+          localBlob.type ||
+          props.attachment.contentType ||
+          "application/octet-stream",
+      }
+    }
+    if (localFilePromise) return localFilePromise
+    const token = refreshToken
+    setState("loading")
+    setError("")
+    const run = async (): Promise<
+      { blob: Blob; filename: string; contentType: string } | undefined
+    > => {
+      try {
+        const fetched = await fetchLocalDiscordAttachmentBlob(
+          localURL() || props.attachment.url,
+          ctx,
+          props.attachment.name,
+          props.attachment.contentType
+        )
+        if (token !== refreshToken) return undefined
+        localBlob = fetched.blob
+        setState("ready")
+        return fetched
+      } catch (err) {
+        if (token !== refreshToken) return undefined
+        const message = localError(err)
+        setError(message)
+        setState("error")
+        toast.error(message)
+        return undefined
+      }
+    }
+    const pending = run().finally(() => {
+      if (localFilePromise === pending) localFilePromise = undefined
+    })
+    localFilePromise = pending
+    return pending
+  }
 
   const openFile = async () => {
     if (!isPDF()) return download()
+    if (canFetchViaLocalDiscord(props.attachment.url)) {
+      const fetched = await loadLocalDiscordFile()
+      if (!fetched || !root()?.isConnected) return
+      const viewerURL = URL.createObjectURL(fetched.blob)
+      setMediaUrl(viewerURL, {
+        ownedObjectURL: true,
+        contentType: "application/pdf",
+        filename: fetched.filename,
+        sizeBytes: props.attachment.size ?? fetched.blob.size,
+      })
+      track("media", { action: "view", context: "connector_attachment" })
+      modal.createOpenHandler(ModalId.imageViewer)()
+      return
+    }
     const href = await load()
     if (!href || !root()?.isConnected || href !== localURL()) return
     const viewerURL = localBlob ? URL.createObjectURL(localBlob) : href
@@ -568,12 +789,19 @@ export const ConnectorAttachmentView: Component<{
       ownedObjectURL: !!localBlob,
       contentType: "application/pdf",
       filename: props.attachment.name,
+      sizeBytes: props.attachment.size,
     })
     track("media", { action: "view", context: "connector_attachment" })
     modal.createOpenHandler(ModalId.imageViewer)()
   }
 
   const download = async () => {
+    if (canFetchViaLocalDiscord(props.attachment.url)) {
+      const fetched = await loadLocalDiscordFile()
+      if (!fetched) return
+      downloadBlob(fetched.blob, fetched.filename)
+      return
+    }
     const href = await load()
     if (!href) return
     const anchor = document.createElement("a")
@@ -589,6 +817,9 @@ export const ConnectorAttachmentView: Component<{
     if (objectURL) URL.revokeObjectURL(objectURL)
     objectURL = ""
     localBlob = undefined
+    localFilePromise = undefined
+    refreshedOnce = false
+    refreshToken += 1
     setLocalURL("")
     setState("idle")
     setError("")
@@ -631,11 +862,13 @@ export const ConnectorAttachmentView: Component<{
   })
 
   onCleanup(() => {
+    refreshToken += 1
     controller?.abort()
     if (objectURL) URL.revokeObjectURL(objectURL)
   })
 
   const label = () => connectorAttachmentLabel(props.attachment)
+  const fileSizeLabel = () => formatAttachmentSize(props.attachment.size)
   return (
     <div
       ref={setRoot}
@@ -730,11 +963,22 @@ export const ConnectorAttachmentView: Component<{
             >
               <AttachmentIcon type={props.attachment.type} />
             </Show>
-            <span>{state() === "error" ? t(msg("Try again")) : label()}</span>
+            <span>
+              {state() === "error"
+                ? t(msg("Try again"))
+                : fileSizeLabel()
+                  ? `${label()} · ${fileSizeLabel()}`
+                  : label()}
+            </span>
           </button>
         </Match>
         <Match when={state() === "error"}>
-          <Show when={localURL().startsWith("blob:")}>
+          <Show
+            when={
+              localURL().startsWith("blob:") ||
+              canFetchViaLocalDiscord(props.attachment.url)
+            }
+          >
             <button
               type="button"
               class="connector-attachment-chip"
@@ -776,6 +1020,7 @@ export const ConnectorAttachmentView: Component<{
 const ConnectorImageCollage: Component<{
   images: ConnectorAttachment[]
   messageId: string
+  localDiscord?: LocalDiscordAttachmentContext
 }> = (props) => {
   const t = useT()
   const modal = useModal()
@@ -823,15 +1068,76 @@ const ConnectorImageCollage: Component<{
   }
 
   const openGallery = (index: number) => {
+    const ctx = props.localDiscord
     viewer.setMediaGallery(
       galleryId,
-      props.images.map((image, position) => ({
-        url: urls()[position] || "",
-        filename: image.name || t(msg("Image attachment")),
-        ...(image.url.startsWith("/api/") && {
-          retry: () => fetchGalleryImage(props.images[position], position),
-        }),
-      })),
+      props.images.map((image, position) => {
+        const resolvedUrl = urls()[position] || ""
+        const downloadUrl = resolvedUrl || image.url
+        const useLocalDownload =
+          !!ctx?.accountId &&
+          !downloadUrl.startsWith("blob:") &&
+          isDiscordCDNURL(downloadUrl) &&
+          !!localBridge()?.channelFetchAttachment
+        return {
+          url: resolvedUrl,
+          filename: image.name || t(msg("Image attachment")),
+          contentType: image.contentType || undefined,
+          sizeBytes: image.size,
+          ...(useLocalDownload
+            ? {
+                onDownload: async () => {
+                  const fetched = await fetchLocalDiscordAttachmentBlob(
+                    urls()[position] || image.url,
+                    ctx,
+                    image.name,
+                    image.contentType
+                  )
+                  downloadBlob(fetched.blob, fetched.filename)
+                },
+              }
+            : {}),
+          ...(image.url.startsWith("/api/")
+            ? {
+                retry: () =>
+                  fetchGalleryImage(props.images[position], position),
+              }
+            : ctx?.accountId &&
+                isDiscordCDNURL(downloadUrl) &&
+                localBridge()?.channelRefreshAttachments
+              ? {
+                  retry: () => {
+                    const refresh = localBridge()?.channelRefreshAttachments
+                    if (!refresh || !ctx || disposed) return
+                    const currentUrl = urls()[position] || image.url
+                    void refresh(
+                      "discord",
+                      [currentUrl],
+                      ctx.accountId,
+                      ctx.channelId,
+                      ctx.messageId
+                    )
+                      .then((result) => {
+                        if (disposed) return
+                        const refreshed =
+                          result?.refreshedUrls?.find(
+                            (entry) =>
+                              entry.original === currentUrl && entry.refreshed
+                          )?.refreshed || result?.refreshedUrls?.[0]?.refreshed
+                        if (
+                          refreshed &&
+                          refreshed !== currentUrl &&
+                          isDiscordCDNURL(refreshed)
+                        ) {
+                          imageReady(position, refreshed)
+                        }
+                      })
+                      .catch(() => {})
+                  },
+                }
+              : {}),
+        }
+      }),
       index
     )
     track("media", { action: "view", context: "connector_attachment" })
@@ -857,6 +1163,7 @@ const ConnectorImageCollage: Component<{
       <div class="image-collage-featured">
         <ConnectorAttachmentView
           attachment={props.images[0]}
+          localDiscord={props.localDiscord}
           onImageReady={(url) => imageReady(0, url)}
           onImageClick={() => openGallery(0)}
           imageLabel={t(msg("Open {{name}}, image {{index}} of {{count}}"), {
@@ -875,6 +1182,7 @@ const ConnectorImageCollage: Component<{
             <div class="image-collage-tile">
               <ConnectorAttachmentView
                 attachment={props.images[position()]}
+                localDiscord={props.localDiscord}
                 onImageReady={(url) => imageReady(position(), url)}
                 onImageClick={() => openGallery(position())}
                 imageLabel={t(
@@ -1840,6 +2148,7 @@ const PlatformMessageRow: Component<{
   actions: MessageRowActions
   onJumpToParent: (messageID: string) => void
   scopeKey: string
+  localDiscord?: LocalDiscordAttachmentContext
 }> = (props) => {
   const t = useT()
   const item = () => props.item
@@ -2335,7 +2644,12 @@ const PlatformMessageRow: Component<{
                   attachment().type
                 )
               }
-              fallback={<ConnectorAttachmentView attachment={attachment()} />}
+              fallback={
+                <ConnectorAttachmentView
+                  attachment={attachment()}
+                  localDiscord={props.localDiscord}
+                />
+              }
             >
               <GroupMeRichContent
                 attachment={attachment()}
@@ -2351,11 +2665,15 @@ const PlatformMessageRow: Component<{
             : current.attachments
         }
         return current.attachments.length === 1 ? (
-          <ConnectorAttachmentView attachment={images()[0]} />
+          <ConnectorAttachmentView
+            attachment={images()[0]}
+            localDiscord={props.localDiscord}
+          />
         ) : (
           <ConnectorImageCollage
             images={images()}
             messageId={`${item().message.id}-${current.start}`}
+            localDiscord={props.localDiscord}
           />
         )
       }}
@@ -2867,10 +3185,37 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
   // `/api/v5/agents/{id}/draft` behind `useComposerDraft` — keyed by this
   // connector session id, with the connection's own workspace resolved
   // server-side (`kgID: null`). Nothing here is a second draft system.
+  const localGoogleMessagesDraftOwner = (): string | null => {
+    if (
+      !local() ||
+      props.session.metadata?.provider?.toLowerCase() !== "googlemessages"
+    )
+      return null
+    const sel = localSelection()
+    const selectedConversation =
+      sel?.service === "googlemessages" &&
+      sel.conversation &&
+      localSessionID(
+        sel.service,
+        sel.conversation.id,
+        sel.conversation.accountId
+      ) === props.session.id
+        ? sel.conversation
+        : undefined
+    const acct =
+      resolveConversationAccountId("googlemessages", selectedConversation) ||
+      "default"
+    return `local:googlemessages:${acct}`
+  }
+  const activeDraftUid = (): string | undefined =>
+    user()?.uid ?? localGoogleMessagesDraftOwner() ?? undefined
   const composerDraft = useComposerDraft({
     agentID: () => props.session.id,
     // A local provider chat has no cloud thread to own its unsent draft.
     localOnly: local(),
+    // Local Google Messages works without a Ditto sign-in; keep its unsent
+    // draft strictly local and scoped to the paired local Google Messages id.
+    anonymousOwnerID: localGoogleMessagesDraftOwner,
     // A connector session belongs to its connection's graph, not to whatever
     // graph the app has active, so let the server derive it from the thread.
     kgID: () => null,
@@ -2922,8 +3267,30 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       actionId: string
       principal: ReturnType<typeof user>
       sent: SentThreadDraft
+      /** The reply target, so a failed send can bring its chip back. */
+      replyTo: ConnectorMessage | null
+      /** The provider call failed; the send is no longer in flight. */
+      failed?: boolean
     }
   >()
+  /**
+   * The composer was emptied by a send that has not been confirmed yet and the
+   * user has not typed since. Its stored record still holds the in-flight
+   * text, and neither persistence nor hydration may touch it.
+   */
+  const composerClearedForSend = (): boolean => {
+    const intent = sendIntent()
+    return (
+      !!intent &&
+      draft() === "" &&
+      sentDrafts.get(props.session.id)?.actionId === intent.actionId
+    )
+  }
+  /**
+   * Enter was pressed while a send was in flight: the composer revision at
+   * that moment. Sent once that send settles, only if nothing has changed.
+   */
+  let queuedSend: number | null = null
   /** A restored reply target whose message has not been fetched yet. */
   let pendingReplyToMessageId = ""
 
@@ -2936,36 +3303,42 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
    * this: without it a private "ask Ditto" question could come back in the box
    * that posts to the real conversation.
    */
-  const draftMeta = (): DraftMeta => ({
-    composerMode: "thread",
-    ...(sendIntent() ? { connectorSend: sendIntent() } : {}),
-    ...(retryIntent() ? { connectorRetry: retryIntent() } : {}),
-    ...(files().length > 0 || pendingReattach().length > 0
-      ? {
-          attachments: [
-            ...files().map((file) => ({
-              name: file.name,
-              size: file.size,
-              type: file.type,
-              ...(completedFileDigests.get(file)
-                ? { sha256: completedFileDigests.get(file) }
-                : {}),
-            })),
-            ...pendingReattach(),
-          ],
-        }
-      : {}),
-    ...(replyTo()
-      ? {
-          replyTo: {
-            messageId: replyTo()!.messageId,
-            preview: replyTo()!.text.slice(0, 160),
-            author: replyTo()!.senderName,
-          },
-        }
-      : {}),
-    ...(mentions().length > 0 ? { mentions: [...mentions()] } : {}),
-  })
+  const draftMeta = (
+    text = draft(),
+    currentMentions = mentions()
+  ): DraftMeta => {
+    const liveMentions = activeConnectorMentions(text, currentMentions)
+    return {
+      composerMode: "thread",
+      ...(sendIntent() ? { connectorSend: sendIntent() } : {}),
+      ...(retryIntent() ? { connectorRetry: retryIntent() } : {}),
+      ...(files().length > 0 || pendingReattach().length > 0
+        ? {
+            attachments: [
+              ...files().map((file) => ({
+                name: file.name,
+                size: file.size,
+                type: file.type,
+                ...(completedFileDigests.get(file)
+                  ? { sha256: completedFileDigests.get(file) }
+                  : {}),
+              })),
+              ...pendingReattach(),
+            ],
+          }
+        : {}),
+      ...(replyTo()
+        ? {
+            replyTo: {
+              messageId: replyTo()!.messageId,
+              preview: replyTo()!.text.slice(0, 160),
+              author: replyTo()!.senderName,
+            },
+          }
+        : {}),
+      ...(liveMentions.length > 0 ? { mentions: liveMentions } : {}),
+    }
+  }
 
   /**
    * Mirrors the composer into the draft store.
@@ -2974,9 +3347,9 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
    * composer DISCARDS, which also cancels any keystroke still waiting on the
    * debounce so it cannot re-create the row just after a send cleared it.
    */
-  const persistDraft = (text: string): void => {
+  const persistDraft = (text: string, currentMentions = mentions()): void => {
     if (props.privateMode) return
-    const meta = draftMeta()
+    const meta = draftMeta(text, currentMentions)
     // An empty composer is only truly empty if there is nothing to come back
     // to. A chosen reply target is content the user selected, and losing that
     // banner is a visible loss on its own — so discard only when the text AND
@@ -2996,6 +3369,9 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     (_, previous) => {
       if (previous === undefined) return
       if (props.privateMode) return
+      // A send just emptied the tray, reply and mentions; the stored record
+      // keeps them until the provider confirms or rejects that send.
+      if (untrack(composerClearedForSend)) return
       const text = draft()
       const meta = draftMeta()
       // Persist a reply target even with an empty textarea: picking a
@@ -3021,6 +3397,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
    * saved for the thread being opened.
    */
   const resetComposerForSession = (resetEditor = true): void => {
+    queuedSend = null
     cancelTyping()
     setDraftSignal("")
     lastAppliedDraft = null
@@ -3036,6 +3413,9 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       lastAppliedEditDraft = null
     }
     setMentions([])
+    setMentionsRequested(false)
+    setMentionCaret(0)
+    setMentionHighlight(0)
     setSendIntent(undefined)
     setRetryIntent(undefined)
     setFailedSendActionId(undefined)
@@ -3055,6 +3435,59 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
   // A restored reply target is a provider message id; the reply chip needs the
   // message itself, which may still be loading. Resolve it once it arrives.
 
+  /**
+   * Submit emptied the composer when it dispatched a send, so a failed or
+   * rejected send brings its message back. Untouched since, it returns exactly
+   * as it was and keeps its action id for a retry. Text typed meanwhile is the
+   * user's too: the failed message goes back above it, never silently lost.
+   */
+  const mergedFailedSends = new Map<
+    string,
+    { prefix: string; reply: ConnectorMessage | null }
+  >()
+  const bringBackFailedSend = (
+    captured: NonNullable<ReturnType<typeof sentDrafts.get>>
+  ): void => {
+    queuedSend = null
+    const sent = captured.sent
+    const current = draft()
+    const owned = composerClearedForSend()
+    // Retyped identically meanwhile: the text is already there, but the
+    // failed message's files, reply and mentions still have to come back.
+    const retyped = !owned && current.trim() === sent.text.trim()
+    const merged = !owned && !retyped && current.trim() !== ""
+    if (!retyped)
+      setDraftSignal(merged ? `${sent.text}\n\n${current}` : sent.text)
+    // Write only what is missing: Solid 2 effects have no equality, so even
+    // an equal list re-runs the metadata mirror and saves the record again.
+    const missingFiles = sent.files.filter((file) => !files().includes(file))
+    if (missingFiles.length) setFiles((staged) => [...missingFiles, ...staged])
+    const restoreReply = !replyTo() && !!captured.replyTo
+    if (restoreReply) setReplyTo(captured.replyTo)
+    // Merged with newer text, the failure may still turn out to be a lost
+    // response: remember what was put back so a late receipt can take it out
+    // again instead of inviting a duplicate send.
+    if (merged)
+      mergedFailedSends.set(captured.actionId, {
+        prefix: `${sent.text}\n\n`,
+        reply: restoreReply ? captured.replyTo : null,
+      })
+    const missingMentions = sent.mentions.filter(
+      (mention) =>
+        !mentions().some(
+          (item) =>
+            item.userId === mention.userId && item.label === mention.label
+        )
+    )
+    if (missingMentions.length)
+      setMentions((live) => [...missingMentions, ...live])
+    flush()
+    if (!owned) persistDraft(draft())
+    queueMicrotask(() => {
+      if (!disposed && fieldRef) autoGrow(fieldRef)
+    })
+  }
+
   const restoreThreadDraftAfterSendError = (
     text: string,
     forSessionID: string,
@@ -3062,16 +3495,20 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     _failedFiles: File[],
     error?: unknown
   ) => {
-    // Thread drafts stay in the composer until delivery succeeds. Bind retries
-    // to every part of the failed message, never just its caption.
+    // A failed send's message comes back to the composer (submit emptied it
+    // on dispatch). Bind retries to every part of the failed message, never
+    // just its caption.
     const captured = sentDrafts.get(forSessionID)
+    // A message queued behind this send must not go out on its own now.
+    if (forSessionID === props.session.id) queuedSend = null
+    if (captured?.actionId === actionId) captured.failed = true
     // Removing an inactive account advances the version for the same active
     // Firebase principal. Its permission error still belongs here, while its
     // old draft does not. A replacement login must never inherit this error.
     if (
       captured &&
       (captured.actionId !== actionId ||
-        captured.scope.uid !== user()?.uid ||
+        captured.scope.uid !== activeDraftUid() ||
         captured.principal !== user())
     )
       return
@@ -3081,6 +3518,9 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       captured.scope.accountVersion === accountScopedStateVersion() &&
       isConnectorSendRejected(error, actionId, forSessionID)
     ) {
+      // The provider refused this message; the user fixes it in the box.
+      if (forSessionID === props.session.id && captured.actionId === actionId)
+        bringBackFailedSend(captured)
       if (composerDraft.retireRejected(captured.scope, actionId)) {
         sentDrafts.delete(forSessionID)
         if (forSessionID === props.session.id) {
@@ -3109,6 +3549,8 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         ref: failure.referenceId,
       })
     }
+    if (currentOwner && captured?.actionId === actionId)
+      bringBackFailedSend(captured)
     if (currentOwner && draft().trim() === text.trim() && sendIntent()) {
       setSendIntent({ ...sendIntent()!, actionId })
       flush()
@@ -3143,10 +3585,13 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       setFailedSendActionId(undefined)
     composerDraft.discardSent(captured.scope, captured.actionId)
     sentDrafts.delete(sent.sessionID)
-    if (sent.sessionID !== props.session.id) return
+    if (sent.sessionID !== props.session.id) {
+      mergedFailedSends.delete(sent.actionId)
+      return
+    }
     if (
       captured &&
-      (captured.scope.uid !== user()?.uid ||
+      (captured.scope.uid !== activeDraftUid() ||
         captured.scope.accountVersion !== accountScopedStateVersion())
     )
       return
@@ -3194,6 +3639,32 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
             )
         )
       )
+    }
+    // A failure had put this message back above newer text; it was delivered
+    // after all, so take back exactly what was restored.
+    const merged = mergedFailedSends.get(sent.actionId)
+    mergedFailedSends.delete(sent.actionId)
+    if (merged && !ownsIntent) {
+      if (draft().startsWith(merged.prefix))
+        setDraftSignal(draft().slice(merged.prefix.length))
+      // Identity, not id: a chip the user dismissed and picked again is theirs.
+      if (merged.reply && replyTo() === merged.reply) {
+        setReplyTo(null)
+        pendingReplyToMessageId = ""
+      }
+      // One removal per sent mention: a fresh mention of the same person in
+      // the newer text is the user's and stays.
+      setMentions((current) => {
+        const next = [...current]
+        for (const item of sent.mentions) {
+          const index = next.findIndex(
+            (mention) =>
+              mention.userId === item.userId && mention.label === item.label
+          )
+          if (index !== -1) next.splice(index, 1)
+        }
+        return next
+      })
     }
     flush()
     persistDraft(draft())
@@ -3296,12 +3767,15 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     }
   )
   createEffect(
-    () => thread.messages().map((message) => ({ ...message })),
-    (messages) => {
-      if (!pendingReplyToMessageId) return
+    () => {
+      const messages = thread.messages()
+      if (!pendingReplyToMessageId) return undefined
       const found = messages.find(
         (message) => message.messageId === pendingReplyToMessageId
       )
+      return found ? snapshot(found) : undefined
+    },
+    (found) => {
       if (!found) return
       pendingReplyToMessageId = ""
       untrack(() => {
@@ -3346,17 +3820,17 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         ])
         const messageId = resolvedEdit.meta?.editingMessageId
         // Track canonical hydration even when the local editor draft arrives first.
-        const snapshot = resolvedEdit.meta?.editingMessage
+        const savedEditing = resolvedEdit.meta?.editingMessage
         const restored =
           canonical ??
-          (snapshot &&
-          snapshot.messageId === messageId &&
-          snapshot.isFromSelf === true &&
-          typeof snapshot.id === "string" &&
-          typeof snapshot.sentAt === "string" &&
-          Number.isFinite(Date.parse(snapshot.sentAt))
+          (savedEditing &&
+          savedEditing.messageId === messageId &&
+          savedEditing.isFromSelf === true &&
+          typeof savedEditing.id === "string" &&
+          typeof savedEditing.sentAt === "string" &&
+          Number.isFinite(Date.parse(savedEditing.sentAt))
             ? {
-                ...snapshot,
+                ...savedEditing,
                 text: resolvedEdit.prompt,
                 clientActionId: "",
                 senderAvatarUrl: "",
@@ -3378,7 +3852,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
                 editFlight = null
               }
             } else if ((switching || !editing()) && restored) {
-              setEditing(restored)
+              setEditing(snapshot(restored))
               setEditText(resolvedEdit.prompt)
               setEditIntent(resolvedEdit.meta?.connectorSend)
             }
@@ -3400,6 +3874,32 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       lastAppliedDraft = identity
       untrack(() => {
         if (!switching && draft() !== "" && draft() !== resolved.prompt) return
+        // The record of a send still in flight from THIS surface is not a
+        // draft to restore: the composer was emptied on purpose. A remount
+        // has no in-memory capture, so a reload still recovers it.
+        if (
+          !switching &&
+          composerClearedForSend() &&
+          (resolved.meta?.connectorSend?.actionId ??
+            resolved.meta?.connectorRetry?.actionId) === sendIntent()?.actionId
+        )
+          return
+        // Back on a thread whose send is still in flight from this surface:
+        // keep the box empty (it was emptied on dispatch) but take the send's
+        // intent back, so its receipt or failure is handled as before.
+        const inFlight = sentDrafts.get(props.session.id)
+        if (
+          switching &&
+          inFlight &&
+          !inFlight.failed &&
+          resolved.meta?.connectorSend?.actionId === inFlight.actionId
+        ) {
+          setSendIntent(resolved.meta.connectorSend)
+          setRetryIntent(
+            resolved.meta.connectorRetry ?? resolved.meta.connectorSend
+          )
+          return
+        }
         const meta = resolved.meta
         setSendIntent(meta?.connectorSend)
         setRetryIntent(meta?.connectorRetry ?? meta?.connectorSend)
@@ -3418,12 +3918,23 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
           !hasRestorableMeta(meta)
         )
           return
+        const draftWasEmpty = draft() === ""
         setDraftSignal(resolved.prompt)
+        const restoredMentions = meta?.mentions?.length
+          ? activeConnectorMentions(resolved.prompt, meta.mentions)
+          : []
+        // Only hydrate mentions on initial load, thread switch, or when an
+        // empty composer receives a persisted draft. Re-applying mentions from
+        // our own save echo creates a synchronous ping-pong loop between the
+        // metadata-save effect and this hydration effect when mentions change.
         if (
-          meta?.mentions?.length &&
-          JSON.stringify(mentions()) !== JSON.stringify(meta.mentions)
+          restoredMentions.length > 0 &&
+          (firstHydration ||
+            switching ||
+            (draftWasEmpty && mentions().length === 0)) &&
+          JSON.stringify(mentions()) !== JSON.stringify(restoredMentions)
         )
-          setMentions([...meta.mentions])
+          setMentions(restoredMentions)
         // Only NEW attachment refs earn the re-attach banner. Every ordinary
         // save mirrors the attachment the user just staged, and its echo arrives
         // here with the same name/size/type — re-listing it claimed the file the
@@ -3546,6 +4057,102 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     }
   )
 
+  const isDesktopSyncedDiscord = createMemo(
+    () =>
+      !local() &&
+      props.session.metadata?.provider?.toLowerCase() === "discord" &&
+      props.session.metadata?.source === "desktop-local"
+  )
+  const [desktopDiscordHydrate, setDesktopDiscordHydrate] = createSignal<
+    "idle" | "loading" | "done" | "offline" | "error"
+  >("idle")
+  const [desktopDiscordHasMore, setDesktopDiscordHasMore] = createSignal(true)
+  const [desktopDiscordHydrateError, setDesktopDiscordHydrateError] =
+    createSignal("")
+  let attemptedDesktopDiscordThread = ""
+  const desktopDiscordInFlight = new Set<string>()
+  const requestDesktopDiscordHistory = async (beforeId = "") => {
+    const sessionID = props.session.id
+    const attemptKey = `${user()?.uid ?? ""}:${sessionID}`
+    if (
+      !isDesktopSyncedDiscord() ||
+      desktopDiscordHydrate() === "loading" ||
+      desktopDiscordInFlight.has(attemptKey)
+    )
+      return
+    desktopDiscordInFlight.add(attemptKey)
+    setDesktopDiscordHydrate("loading")
+    setDesktopDiscordHydrateError("")
+    try {
+      const result = await hydrateDesktopThread(sessionID, {
+        beforeId: beforeId || undefined,
+        limit: 50,
+      })
+      if (props.session.id !== sessionID) {
+        if (!beforeId && attemptedDesktopDiscordThread === attemptKey) {
+          attemptedDesktopDiscordThread = ""
+        }
+        return
+      }
+      if (result.err) {
+        const failure = toUserFacingError(result.err, t)
+        setDesktopDiscordHydrateError(failure.message)
+        setDesktopDiscordHydrate("error")
+        if (beforeId) {
+          toast.error(failure.message)
+        }
+        return
+      }
+      if (!result.ok.desktopOnline) {
+        setDesktopDiscordHydrate("offline")
+        if (beforeId) {
+          toast.info(
+            t(msg("Open Ditto Desktop to load older Discord messages."))
+          )
+        }
+        return
+      }
+      setDesktopDiscordHasMore(Boolean(result.ok.hasMore))
+      setDesktopDiscordHydrate("done")
+      await thread.refresh()
+    } finally {
+      desktopDiscordInFlight.delete(attemptKey)
+    }
+  }
+  let desktopDiscordHistoryThread = ""
+  createEffect(
+    () => `${user()?.uid ?? ""}:${props.session.id}`,
+    (key) => {
+      if (key !== desktopDiscordHistoryThread) {
+        desktopDiscordHistoryThread = key
+        setDesktopDiscordHydrate("idle")
+        setDesktopDiscordHasMore(true)
+        setDesktopDiscordHydrateError("")
+      }
+    }
+  )
+  const canRequestDesktopDiscordOlder = () =>
+    isDesktopSyncedDiscord() &&
+    thread.messages().length > 0 &&
+    Boolean(thread.messages()[0]?.messageId?.trim()) &&
+    !thread.hasMore() &&
+    desktopDiscordHasMore()
+  createEffect(
+    () => ({
+      key: `${user()?.uid ?? ""}:${props.session.id}`,
+      eligible:
+        isDesktopSyncedDiscord() &&
+        !thread.isPending() &&
+        !thread.isError() &&
+        thread.messages().length === 0,
+    }),
+    ({ key, eligible }) => {
+      if (!eligible || attemptedDesktopDiscordThread === key) return
+      attemptedDesktopDiscordThread = key
+      void requestDesktopDiscordHistory("")
+    }
+  )
+
   // `.data` read untracked: a tracked read here registered this surface's
   // <Suspense> boundary, and the next connections refetch swapped the whole
   // surface out for its skeleton and back — blurring the composer and zeroing
@@ -3553,12 +4160,43 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
   const connection = createMemo(() => {
     if (local()) return localConnection(props.session)
     void user()?.uid // the connections key
-    return connections.isPending
+    const resolved = connections.isPending
       ? null
       : connectionForProvider(
           untrackedQueryData(connections) ?? [],
           props.session.metadata?.provider
         )
+    if (!resolved || !isDesktopSyncedDiscord()) return resolved
+    const rawAcctId =
+      props.session.metadata?.desktopAccountId ??
+      props.session.metadata?.accountId
+    const rawAcctLabel = props.session.metadata?.desktopAccountLabel
+    const acctId = typeof rawAcctId === "string" ? rawAcctId.trim() : ""
+    const acctLabel =
+      typeof rawAcctLabel === "string" ? rawAcctLabel.trim() : ""
+    const onlineAccounts = resolved.desktopAccounts ?? []
+    const accountOnline = acctId
+      ? onlineAccounts.includes(acctId)
+      : Boolean(resolved.desktopOnline)
+    return {
+      ...resolved,
+      capabilities: {
+        canSend: accountOnline,
+        canSendTyping: accountOnline,
+        sendMode: accountOnline ? ("user" as const) : ("read_only" as const),
+        sendHint: accountOnline
+          ? acctLabel
+            ? t(msg("Sends as {{account}} via Ditto Desktop"), {
+                account: acctLabel,
+              })
+            : t(msg("Sends via Ditto Desktop"))
+          : acctLabel
+            ? t(msg("Open Ditto Desktop to reply as {{account}}"), {
+                account: acctLabel,
+              })
+            : t(msg("Open Ditto Desktop to reply to this Discord chat")),
+      },
+    }
   })
   const composer = createMemo(() =>
     connectorComposerState({
@@ -4058,7 +4696,10 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     typingPingedAt = now
     if (local()) {
       const selected = localSelection()
-      const accountId = localChannels().discord?.status?.user?.id || ""
+      const accountId = resolveConversationAccountId(
+        "discord",
+        selected?.conversation
+      )
       if (
         selected?.service === "discord" &&
         selected.conversation &&
@@ -4286,10 +4927,12 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       thread.isFetchingOlder() ||
       props.isLoadingOlderPrivateMessages ||
       whatsAppBackfill() === "loading" ||
+      desktopDiscordHydrate() === "loading" ||
       olderLoadFailed ||
       (!thread.hasMore() &&
         !props.hasOlderPrivateMessages &&
-        !canRequestWhatsAppOlder())
+        !canRequestWhatsAppOlder() &&
+        !canRequestDesktopDiscordOlder())
     )
       return
     // A DOM anchor also covers private rows without a provider message ID.
@@ -4314,7 +4957,14 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
           ? requestWhatsAppHistory().then(() =>
               thread.hasMore() ? thread.fetchOlder() : undefined
             )
-          : undefined,
+          : canRequestDesktopDiscordOlder()
+            ? (() => {
+                const oldestId = thread.messages()[0]?.messageId?.trim() || ""
+                return oldestId
+                  ? requestDesktopDiscordHistory(oldestId)
+                  : undefined
+              })()
+            : undefined,
       props.hasOlderPrivateMessages
         ? props.onLoadOlderPrivateMessages?.()
         : undefined,
@@ -4379,9 +5029,11 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
 
   // -------------------------------------------------------------- composer
 
+  const localSupportsAttachments = () => !local() || platform() === "discord"
+
   /** Stages files for the next message sent to the connector thread. */
   const attachFiles = (incoming: readonly File[]): void => {
-    if (local()) {
+    if (!localSupportsAttachments()) {
       toast.error("Local chats currently send text only")
       return
     }
@@ -4407,10 +5059,21 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         ? file
         : new File([file], name, { type: file.type })
     })
-    const selection = addConnectorFiles(files(), named, {
-      maxFiles: CONNECTOR_SEND_MAX_FILES,
-      maxBytes: CONNECTOR_SEND_MAX_BYTES,
-    })
+    const isLocalDiscord = local() && platform() === "discord"
+    const selection = addConnectorFiles(
+      files(),
+      named,
+      isLocalDiscord
+        ? {
+            maxFiles: MAX_DISCORD_ATTACHMENTS,
+            maxBytes: MAX_DISCORD_TOTAL_BYTES,
+            maxFileBytes: MAX_DISCORD_ATTACHMENT_BYTES,
+          }
+        : {
+            maxFiles: CONNECTOR_SEND_MAX_FILES,
+            maxBytes: CONNECTOR_SEND_MAX_BYTES,
+          }
+    )
     setFiles(selection.files)
     const capturedKey = composerDraft.scopeKey()
     const principal = user()
@@ -4475,7 +5138,8 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
 
   /** Why attaching is unavailable right now, or "" when it is fine. */
   const attachDisabledReason = (): string => {
-    if (local()) return "Local chats currently send text only"
+    if (!localSupportsAttachments())
+      return "Local chats currently send text only"
     if (editing()) return t(msg("Editing your message"))
     if (!composer().enabled) return composer().hint
     return thread.isSending() ? t(msg("Sending…")) : ""
@@ -4489,13 +5153,14 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
   createEffect(
     () => {
       const target = editing()
+      const found = target
+        ? thread
+            .messages()
+            .find((message) => message.messageId === target.messageId)
+        : undefined
       return {
         target,
-        canonical: target
-          ? thread
-              .messages()
-              .find((message) => message.messageId === target.messageId)
-          : undefined,
+        canonical: found ? snapshot(found) : undefined,
         provider: platform(),
         threadKind:
           props.session.metadata?.connectorThreadKind ??
@@ -4506,7 +5171,15 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       if (!target) return
       // A newly loaded provider row supersedes the retained snapshot, including
       // its ownership and send time; never replace the user's edit text.
-      if (canonical && canonical !== target) setEditing(canonical)
+      if (
+        canonical &&
+        (canonical.messageId !== target.messageId ||
+          canonical.id !== target.id ||
+          canonical.isFromSelf !== target.isFromSelf ||
+          canonical.sentAt !== target.sentAt ||
+          canonical.text !== target.text)
+      )
+        setEditing(canonical)
       const current = canonical ?? target
       const now = Date.now()
       setEditClock(now)
@@ -4536,10 +5209,10 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         props.session.metadata?.threadKind
     ).canEdit
   }
-  const canSubmit = (): boolean => {
+  const canSubmit = (ignoreSending = false): boolean => {
     if (
       !composer().enabled ||
-      thread.isSending() ||
+      (!ignoreSending && thread.isSending()) ||
       preparingSend() ||
       savingEdit()
     )
@@ -4609,13 +5282,13 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     if (editing()) cancelEdit()
     bumpComposerRevision()
     setEditing(null)
-    setReplyTo(message)
+    setReplyTo(snapshot(message))
     fieldRef?.focus()
   }
 
   const beginEdit = (message: ConnectorMessage): void => {
     bumpComposerRevision(false)
-    setEditing(message)
+    setEditing(snapshot(message))
     setEditText(message.text)
     setEditIntent(undefined)
     editFlight = null
@@ -4697,7 +5370,10 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       ) {
         return (message: ConnectorMessage) => {
           const selected = localSelection()
-          const accountId = localChannels().discord?.status?.user?.id || ""
+          const accountId = resolveConversationAccountId(
+            "discord",
+            selected?.conversation
+          )
           if (!selected?.conversation || !accountId) {
             toast.error(t(msg("Couldn't pin this message")))
             return
@@ -4705,7 +5381,8 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
           const rawId = extractLocalMessageId(
             "discord",
             selected.conversation.id,
-            message.messageId
+            message.messageId,
+            selected.conversation.accountId
           )
           void localBridge()
             .channelPin?.(
@@ -4783,8 +5460,17 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         setLocalDiscordMembers([])
       }
       let cancelled = false
+      const memberAccountId =
+        resolveConversationAccountId("discord", conv) || undefined
       void localBridge()
-        .channelMembers?.("discord", conv.id, conv.guildId, query, 25)
+        .channelMembers?.(
+          "discord",
+          conv.id,
+          conv.guildId,
+          query,
+          25,
+          memberAccountId
+        )
         .then((rows) => {
           if (cancelled || !Array.isArray(rows)) return
           setLocalDiscordMembers(
@@ -4850,19 +5536,48 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     return filterConnectorParticipants(people, active.query)
   })
 
+  const requestMentions = (): void => {
+    if (
+      !composer().enabled ||
+      editing() ||
+      mentionsRequested() ||
+      (platform() === "groupme" && !groupMeToolsAvailable())
+    )
+      return
+    setMentionsRequested(true)
+  }
+
+  const mentionLoading = createMemo(
+    () =>
+      !local() &&
+      activeMention() !== null &&
+      mentionsRequested() &&
+      participants.isFetching
+  )
+
   const completeMention = (participant: ConnectorParticipant): void => {
     const active = activeMention()
     if (!active) return
     bumpComposerRevision()
-    const inserted = applyConnectorMention(draft(), active, participant)
-    setDraft(inserted.draft)
-    setMentions((current) => [...current, inserted.mention])
+    const revision = composerRevision()
+    const currentDraft = draft()
+    const inserted = applyConnectorMention(currentDraft, active, participant)
+    const nextMentions = [
+      ...activeConnectorMentions(currentDraft, mentions()),
+      inserted.mention,
+    ]
+    // Update mentions, caret, and draft together before persisting once so the
+    // picker closes synchronously (blocking double-click/Enter re-entry) and
+    // draft storage never sees a half-updated save carrying stale mentions.
+    setMentions(nextMentions)
+    setMentionCaret(inserted.caret)
     setMentionHighlight(0)
+    setDraftSignal(inserted.draft)
+    persistDraft(inserted.draft, nextMentions)
     requestAnimationFrame(() => {
-      if (!fieldRef) return
+      if (!fieldRef || composerRevision() !== revision) return
       fieldRef.focus()
       fieldRef.setSelectionRange(inserted.caret, inserted.caret)
-      setMentionCaret(inserted.caret)
       autoGrow(fieldRef)
     })
   }
@@ -4901,8 +5616,37 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     }
   }
 
+  // Enter while the previous send is still in flight: the composer is
+  // already empty and inviting the next message, so hold this one and send
+  // it, in order, once that send settles. A failure cancels it (the failed
+  // message comes back into this same box), as does leaving the thread.
+  createEffect(
+    () => thread.isSending(),
+    (sending) => {
+      if (sending || queuedSend === null) return
+      // A macrotask: the send's own success/failure handling runs first.
+      setTimeout(() => {
+        if (disposed || queuedSend === null || thread.isSending()) return
+        const queuedAt = queuedSend
+        queuedSend = null
+        // Only what was in the box at that Enter: any edit since (more text,
+        // a file, a reply, editing a message) bumped the revision, and the
+        // composer then waits for an explicit send.
+        if (editing() || composerRevision() !== queuedAt) return
+        if (failedSendActionId()) return
+        void submit()
+      }, 0)
+    }
+  )
+
   const submit = async (): Promise<void> => {
-    if (props.privateMode || !canSubmit()) return
+    if (props.privateMode) return
+    if (!editing() && thread.isSending() && canSubmit(true)) {
+      queuedSend = composerRevision()
+      return
+    }
+    if (!canSubmit()) return
+    queuedSend = null
     const text = (editing() ? editText() : draft()).trim()
     const target = editing()
     if (target) {
@@ -5007,7 +5751,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         !composer().enabled ||
         revision !== composerRevision() ||
         parent?.messageId !== replyTo()?.messageId ||
-        scope.uid !== user()?.uid ||
+        scope.uid !== activeDraftUid() ||
         scope.accountVersion !== accountScopedStateVersion() ||
         scope.agentID !== props.session.id
       )
@@ -5039,6 +5783,10 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       )
       return
     }
+    // A newer send supersedes the previous capture; its late receipt can no
+    // longer reach the cleanup, so retire its merge record here.
+    const superseded = sentDrafts.get(scope.agentID)
+    if (superseded) mergedFailedSends.delete(superseded.actionId)
     sentDrafts.set(scope.agentID, {
       scope,
       actionId,
@@ -5051,6 +5799,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         replyToMessageId: parent?.messageId ?? "",
         mentions: [...sentMentions],
       },
+      replyTo: parent ? snapshot(parent) : null,
     })
     thread.send(text, {
       files: attached,
@@ -5058,6 +5807,21 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       replyToMessageId: parent?.messageId ?? "",
       mentions: sentMentions,
     })
+    // The optimistic bubble now shows the message, so the box empties at
+    // once, like every chat app. Waiting for the provider's receipt left the
+    // old text in place, and anything typed meanwhile invalidated the send
+    // and was appended to it. Only the VISIBLE composer is cleared here
+    // (`setDraftSignal`, no persist): the stored record keeps the in-flight
+    // text and its action id, so a reload before the receipt still recovers
+    // it, and a failure puts it back (`restoreThreadDraftAfterSendError`).
+    // `sendIntent` stays set: the empty composer still belongs to this send
+    // until the user types.
+    setDraftSignal("")
+    setFiles([])
+    setReplyTo(null)
+    pendingReplyToMessageId = ""
+    setMentions([])
+    setMentionCaret(0)
     // The message has landed, so the typing status must go with it — otherwise
     // the recipient sees "typing…" hanging under a message already sent.
     cancelTyping()
@@ -5280,6 +6044,56 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
           </div>
         </Show>
 
+        <Show
+          when={
+            isDesktopSyncedDiscord() &&
+            !thread.isPending() &&
+            thread.messages().length === 0
+          }
+        >
+          <div
+            class="connector-history-status"
+            role="status"
+            aria-live="polite"
+          >
+            <Show
+              when={desktopDiscordHydrate() === "loading"}
+              fallback={
+                <p>
+                  {desktopDiscordHydrate() === "offline"
+                    ? t(
+                        msg(
+                          "Ditto Desktop is offline. Open Ditto Desktop to load this Discord chat’s history."
+                        )
+                      )
+                    : desktopDiscordHydrate() === "error"
+                      ? desktopDiscordHydrateError() ||
+                        t(
+                          msg(
+                            "Couldn’t load this Discord chat from Ditto Desktop."
+                          )
+                        )
+                      : t(msg("No messages in this Discord chat yet."))}
+                </p>
+              }
+            >
+              <p>
+                {t(msg("Loading recent Discord messages from Ditto Desktop…"))}
+              </p>
+            </Show>
+            <Show when={desktopDiscordHydrate() !== "loading"}>
+              <button
+                type="button"
+                onClick={() => void requestDesktopDiscordHistory("")}
+              >
+                {desktopDiscordHydrate() === "done"
+                  ? t(msg("Refresh from Ditto Desktop"))
+                  : t(msg("Try again"))}
+              </button>
+            </Show>
+          </div>
+        </Show>
+
         <Show when={platform() === "groupme" && !thread.isPending()}>
           <div class="connector-history-status" role="status">
             <Show when={thread.messages().length === 0}>
@@ -5330,6 +6144,25 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
                         actions={messageActions}
                         onJumpToParent={jumpToMessage}
                         scopeKey={`${user()?.uid ?? ""}\u0000${accountScopedStateVersion()}\u0000${props.session.id}`}
+                        localDiscord={
+                          local() &&
+                          platform() === "discord" &&
+                          localSelection()?.conversation
+                            ? {
+                                accountId: resolveConversationAccountId(
+                                  "discord",
+                                  localSelection()!.conversation
+                                ),
+                                channelId: localSelection()!.conversation!.id,
+                                messageId: extractLocalMessageId(
+                                  "discord",
+                                  localSelection()!.conversation!.id,
+                                  item().message.messageId,
+                                  localSelection()!.conversation!.accountId
+                                ),
+                              }
+                            : undefined
+                        }
                       />
                     </>
                   )}
@@ -5387,8 +6220,10 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
             if (!composer().enabled) return
             if (!event.dataTransfer?.types.includes("Files")) return
             // Without this the browser navigates away to the dropped file.
+            // Cancel dragover even on text-only local chats so onDrop can
+            // surface the rejection toast instead of navigating.
             event.preventDefault()
-            setDragging(true)
+            if (localSupportsAttachments()) setDragging(true)
           }}
           onDragLeave={(event) => {
             // Only the drag actually leaving the composer counts; moving between
@@ -5648,12 +6483,20 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
                 {(file, index) => (
                   <li class="connector-attach-chip">
                     <ComposerFilePreview file={file} />
-                    <span class="connector-attach-name" title={file.name}>
+                    <span
+                      class="connector-attach-name"
+                      title={
+                        formatAttachmentSize(file.size)
+                          ? `${file.name} (${formatAttachmentSize(file.size)})`
+                          : file.name
+                      }
+                    >
                       {file.name}
                     </span>
                     <button
                       type="button"
                       class="connector-attach-remove"
+                      disabled={thread.isSending()}
                       onClick={() => removeFile(index())}
                       aria-label={t(msg("Remove {{name}}"), {
                         name: file.name,
@@ -5665,6 +6508,16 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
                 )}
               </For>
             </ul>
+          </Show>
+          <Show when={mentionMatches().length === 0 && mentionLoading()}>
+            <div
+              class="connector-mention-picker connector-mention-loading"
+              role="status"
+              aria-live="polite"
+              data-testid="mention-picker-loading"
+            >
+              {t(msg("Loading…"))}
+            </div>
           </Show>
           <Show when={mentionMatches().length > 0}>
             <ul
@@ -5784,6 +6637,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
                     groupMeFeedback() ? groupMeFeedbackID : undefined
                   }
                   value={editing() ? editText() : draft()}
+                  onFocus={() => requestMentions()}
                   onInput={(event) => {
                     // The ONLY signal of user intent for the text. Bumped here
                     // rather than in setDraft, because the surface itself calls
@@ -5808,16 +6662,9 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
                       event.currentTarget.selectionStart ?? next.length
                     )
                     setMentionHighlight(0)
-                    // The roster is only worth fetching once the user reaches for
-                    // a mention; before that this thread costs nothing extra.
-                    if (
-                      !editing() &&
-                      !mentionsRequested() &&
-                      next.includes("@") &&
-                      (platform() !== "groupme" || groupMeToolsAvailable())
-                    ) {
-                      setMentionsRequested(true)
-                    }
+                    // Warm on focus (above) or on "@" if input lands without
+                    // a focus event (e.g. thread switch while focused).
+                    if (next.includes("@")) requestMentions()
                     autoGrow(event.currentTarget)
                   }}
                   onClick={(event) =>
@@ -5829,7 +6676,14 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
                     setMentionCaret(event.currentTarget.selectionStart ?? 0)
                   }
                   onPaste={(event) => {
-                    const pasted = [...(event.clipboardData?.files ?? [])]
+                    const directFiles = [...(event.clipboardData?.files ?? [])]
+                    const pasted =
+                      directFiles.length > 0
+                        ? directFiles
+                        : [...(event.clipboardData?.items ?? [])]
+                            .filter((item) => item.kind === "file")
+                            .map((item) => item.getAsFile())
+                            .filter((file): file is File => file !== null)
                     if (pasted.length === 0) return
                     // A screenshot paste carries both an image file and (on some
                     // platforms) a junk text/html fallback. Take the files and stop

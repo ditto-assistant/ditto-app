@@ -13,6 +13,18 @@ import Launcher from "./Launcher"
 const mocks = vi.hoisted(() => ({
   clients: [] as ChatAgent[],
   routers: [] as ChatAgent[],
+  apps: [] as {
+    provider: string
+    total: number
+    pinned?: number
+    unread?: number
+  }[],
+  localServices: [] as (
+    | "discord"
+    | "telegram"
+    | "imessage"
+    | "googlemessages"
+  )[],
   openPrimary: vi.fn(),
 }))
 
@@ -20,12 +32,18 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "launcher-user" }) }),
 }))
+vi.mock("@/desktop/local-chat-state", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/desktop/local-chat-state")>()),
+  get localServices() {
+    return mocks.localServices
+  },
+}))
 vi.mock("./agentPane", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./agentPane")>()),
   useAgentPaneDirectory: () => ({
     clients: () => mocks.clients,
     routers: () => mocks.routers,
-    apps: () => [],
+    apps: () => mocks.apps,
     unreadApps: () => 0,
   }),
 }))
@@ -47,6 +65,9 @@ afterEach(() => {
   cleanup()
   mocks.clients = []
   mocks.routers = []
+  mocks.apps = []
+  mocks.localServices = []
+  delete (window as { dittoDesktop?: unknown }).dittoDesktop
 })
 
 // Kobalte menus open on pointer down.
@@ -95,5 +116,27 @@ describe("Launcher Code group", () => {
         .getAllByRole("menuitem")
         .map((item) => item.textContent?.trim())
     ).toEqual(["Ditto Code"])
+  })
+
+  it("does not duplicate Discord under On this Mac when desktop channels are available", async () => {
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = { channels: {} }
+    mocks.apps = [{ provider: "discord", total: 0, pinned: 0, unread: 0 }]
+    mocks.localServices = ["discord", "telegram", "imessage"]
+
+    render(() => <Launcher />)
+    const menu = await openLauncher()
+    const appsGroup = within(menu).getByText("Apps").closest("[role=group]")
+    expect(appsGroup).not.toBeNull()
+    expect(within(appsGroup as HTMLElement).getByText("Discord")).toBeTruthy()
+
+    const localGroup = within(menu)
+      .getByText("On this Mac")
+      .closest("[role=group]")
+    expect(localGroup).not.toBeNull()
+    const localItems = within(localGroup as HTMLElement)
+      .getAllByRole("menuitem")
+      .map((item) => item.textContent?.trim())
+    expect(localItems).toEqual(["Telegram on this Mac", "iMessage on this Mac"])
+    expect(within(menu).queryByText(/Discord on this Mac/i)).toBeNull()
   })
 })

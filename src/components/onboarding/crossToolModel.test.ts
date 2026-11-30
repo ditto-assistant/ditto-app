@@ -45,15 +45,13 @@ describe("cross-tool setup model", () => {
     expect(toolsToChoose("tell-once")).toBe(1)
   })
 
-  it("replaces the general steps after the Terms", () => {
+  it("builds the cross-tool steps after the Terms", () => {
     const ids = (
       crossTool: Parameters<typeof buildOnboardingSteps>[0]["crossTool"]
     ) =>
       buildOnboardingSteps({
         mode: "full",
         template: false,
-        codingAgent: true,
-        native: true,
         crossTool,
       }).map((s) => s.id)
     expect(ids("tell-once")).toEqual([
@@ -64,25 +62,20 @@ describe("cross-tool setup model", () => {
       "ct-verify",
       "done",
     ])
-    // No intent: the general flow is unchanged.
-    expect(ids(null)).toContain("handle")
-    expect(ids(null)).not.toContain("ct-brief")
+    // No intent: no retired generic wizard steps exist.
+    expect(ids(null)).toEqual([])
     // A template visit keeps its own flow.
     expect(
       buildOnboardingSteps({
         mode: "full",
         template: true,
-        codingAgent: false,
-        native: false,
         crossTool: "tell-once",
       }).map((s) => s.id)
-    ).toContain("template")
+    ).toEqual(["terms", "template"])
     expect(
       buildOnboardingSteps({
         mode: "terms-only",
         template: false,
-        codingAgent: false,
-        native: false,
         crossTool: "tell-once",
       }).map((s) => s.id)
     ).toEqual(["terms"])

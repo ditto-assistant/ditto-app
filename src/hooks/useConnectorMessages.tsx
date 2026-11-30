@@ -196,8 +196,8 @@ export interface ConnectorSendErrorAction {
  * otherwise post the message to the NEW thread while the optimistic bubble
  * stayed on the old one.
  */
-interface ConnectorSendVariables {
-  principal: User
+export interface ConnectorSendSuccess {
+  principal: User | null
   text: string
   actionId: string
   sessionID: string
@@ -208,6 +208,10 @@ interface ConnectorSendVariables {
   replyToMessageId: string
   /** @mentions the composer resolved to real accounts. */
   mentions: ConnectorMention[]
+}
+
+interface ConnectorSendVariables extends ConnectorSendSuccess {
+  principal: User
 }
 
 interface ConnectorMessageOpVariables {
@@ -336,6 +340,14 @@ function connectorMessagesQueryOptions(
           chatSocketCapabilities().includes(CONNECTOR_MESSAGE_EVENTS_CAPABILITY)
         ),
     staleTime: 5_000,
+    // TanStack Query's default index-based `replaceEqualDeep` compares shifted
+    // newest-first messages by array position and aliases empty `reactions: []`
+    // (and `attachments: []`) onto one shared array reference across unrelated
+    // messages. Solid Query's `createProjection` tracks raw objects 1-to-1 in
+    // its family map, so a reaction on one message then updates every sibling
+    // sharing that reference — and any newly sent message aliased onto it.
+    // `createProjection` already reconciles rows by `id`, so disable it here.
+    structuralSharing: false,
   }
 }
 
@@ -406,7 +418,7 @@ export function useConnectorMessages(
       error: unknown,
       composed: ConnectorSendArgs
     ) => ConnectorSendErrorAction | false | undefined
-    onSendSuccess?: (sent: ConnectorSendVariables) => void
+    onSendSuccess?: (sent: ConnectorSendSuccess) => void
   }
 ): UseConnectorMessagesResult {
   const { user } = useAuth()

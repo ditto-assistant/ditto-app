@@ -499,6 +499,15 @@ describe("misc helpers", () => {
     expect(connectorPlatformForProvider("Slack")).toBe("slack")
     expect(connectorPlatformForProvider("discord")).toBe("discord")
     expect(connectorPlatformForProvider("whatsapp")).toBe("whatsapp")
+    expect(connectorPlatformForProvider("googlemessages")).toBe(
+      "googlemessages"
+    )
+    expect(connectorPlatformForProvider("google-messages")).toBe(
+      "googlemessages"
+    )
+    expect(connectorPlatformForProvider("Google_Messages")).toBe(
+      "googlemessages"
+    )
     expect(connectorPlatformForProvider(undefined)).toBe("unknown")
   })
 

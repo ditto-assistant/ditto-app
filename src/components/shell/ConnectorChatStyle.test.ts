@@ -57,3 +57,15 @@ it("pads channel gutters with logical sides so right-to-left mirrors them", () =
     /\.connector-message:is\(\.is-continuation, \.is-unattributed\):not\(\.is-own\)\s*\{[^}]*padding-inline:\s*36px 0;/
   )
 })
+
+it("caps every connector bubble at its column so long code lines scroll instead of overflowing", () => {
+  const transcript = readFileSync(
+    resolve("src/components/chat-message/ConnectorTranscript.css"),
+    "utf8"
+  )
+  // The base rule applies to the 1:1 ("bubble") layout too, where an own
+  // bubble is right-aligned and would otherwise grow to its longest code line.
+  expect(transcript).toMatch(
+    /(?:^|\n)\.connector-bubble\s*\{[^}]*min-width:\s*0;[^}]*max-width:\s*100%;/
+  )
+})

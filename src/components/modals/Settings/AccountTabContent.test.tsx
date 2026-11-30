@@ -776,4 +776,44 @@ describe("AccountTabContent", () => {
     ).toHaveAttribute("hidden")
     expect(screen.getByRole("button", { name: /Upload/ })).toBeInTheDocument()
   })
+
+  it("allows saving a first-name-only profile", async () => {
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <AccountProfileEditor embedded />
+      </QueryClientProvider>
+    ))
+    await fireEvent.input(screen.getByLabelText("First name"), {
+      target: { value: "Peyton" },
+    })
+    await fireEvent.input(screen.getByLabelText("Last name"), {
+      target: { value: "" },
+    })
+    await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+    await waitFor(() =>
+      expect(mocks.updateUserName).toHaveBeenCalledWith({
+        firstName: "Peyton",
+        lastName: "",
+      })
+    )
+  })
+
+  it("persists an auth displayName when the backend profile name is still empty", async () => {
+    mocks.authUser.displayName = "Peyton Spencer"
+    mocks.userQuery.data = makeUser({ firstName: "", lastName: "" })
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <AccountProfileEditor embedded />
+      </QueryClientProvider>
+    ))
+    expect(screen.getByLabelText("First name")).toHaveValue("Peyton")
+    expect(screen.getByLabelText("Last name")).toHaveValue("Spencer")
+    await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+    await waitFor(() =>
+      expect(mocks.updateUserName).toHaveBeenCalledWith({
+        firstName: "Peyton",
+        lastName: "Spencer",
+      })
+    )
+  })
 })

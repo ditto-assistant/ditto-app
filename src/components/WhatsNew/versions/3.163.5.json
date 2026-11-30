@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep typing while choosing attachments",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep the keyboard open when opening the plus menu",
+          "description": "On mobile, tapping the composer’s plus menu no longer dismisses the keyboard, so you can choose an attachment and continue typing without reopening it."
+        }
+      ]
+    }
+  ]
+}

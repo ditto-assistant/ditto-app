@@ -22,6 +22,7 @@ import { createStore, reconcile } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { toast } from "@/lib/toast"
 import {
+  Archive,
   FileText,
   Image as ImageIcon,
   MessageCircle,
@@ -43,7 +44,7 @@ import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import { ConnectionListSchema } from "@/api/connectors"
 import { dedupeAgents } from "@/api/chatSidebar"
 import type { AgentArtifact } from "@/api/agentArtifacts"
-import { isMCPSession, SessionSchema } from "@/api/sessions"
+import { isMCPSession, type Session, SessionSchema } from "@/api/sessions"
 import { AppMark, BrandIcon } from "@/components/shell/Brand"
 import { useAgentArtifactsInfinite } from "@/hooks/useAgentArtifacts"
 import { useMediaViewer } from "@/hooks/useImageViewer"
@@ -1736,7 +1737,19 @@ function ScopedChatsPanel(props: {
 }) {
   const { registerThreadMetadata } = useThreads()
   const [localSearch, setLocalSearch] = createSignal("")
+  const [archivedOpen, setArchivedOpen] = createSignal(false)
+  createEffect(
+    () => props.contact.id,
+    () => {
+      setArchivedOpen(false)
+    }
+  )
   const search = () => props.search?.() ?? localSearch()
+  const showArchivedDisclosure = () =>
+    !props.compact &&
+    props.contact.kind === "app" &&
+    !!props.contact.provider &&
+    props.contact.provider !== "imessage"
   const lane = useAppScopedThreads({
     provider: () =>
       props.contact.kind === "app" ? (props.contact.provider ?? "") : "",
@@ -1746,6 +1759,19 @@ function ScopedChatsPanel(props: {
     search,
     enabled: () => props.contact.provider !== "imessage",
   })
+  const toScopedConversation = (session: Session): ChatContactConversation => ({
+    session,
+    id: session.id === "main" ? null : session.id,
+    title:
+      session.threadKind === "main" && props.contact.agentId
+        ? "Main chat"
+        : session.title || "Untitled chat",
+    status: session.status,
+    updatedAt: session.lastActivityAt || session.updatedAt,
+    threadId: session.metadata?.threadId,
+    detail: isMCPSession(session) ? "MCP session" : undefined,
+  })
+
   const searching = () => search().trim().length > 0
 
   const conversations = createMemo((): ChatContactConversation[] => {
@@ -1761,18 +1787,7 @@ function ScopedChatsPanel(props: {
       (props.compact || lane.isPending() || lane.isError())
     )
       return props.contact.conversations
-    return rows.map((session) => ({
-      session,
-      id: session.id === "main" ? null : session.id,
-      title:
-        session.threadKind === "main" && props.contact.agentId
-          ? "Main chat"
-          : session.title || "Untitled chat",
-      status: session.status,
-      updatedAt: session.lastActivityAt || session.updatedAt,
-      threadId: session.metadata?.threadId,
-      detail: isMCPSession(session) ? "MCP session" : undefined,
-    }))
+    return rows.map(toScopedConversation)
   })
 
   const chatConversations = createMemo(() =>
@@ -1913,6 +1928,144 @@ function ScopedChatsPanel(props: {
         fetchNext={() => void lane.fetchNextPage()}
         label={`${props.contact.name} chats`}
         maxAutoPages={props.compact ? 0 : undefined}
+      />
+
+      <Show when={showArchivedDisclosure()}>
+        <details
+          class="contact-resource-disclosure chat-contact-archived"
+          open={archivedOpen()}
+          onToggle={(event) => setArchivedOpen(event.currentTarget.open)}
+        >
+          <summary>
+            <span class="chat-contact-archived__label">
+              <Archive size={14} aria-hidden="true" />
+              <span>Archived</span>
+            </span>
+          </summary>
+          <Show when={archivedOpen()}>
+            <ArchivedScopedChats
+              contact={props.contact}
+              search={search}
+              activeThreadId={props.activeThreadId}
+              isStreaming={props.isStreaming}
+              toScopedConversation={toScopedConversation}
+              onOpen={props.onOpen}
+            />
+          </Show>
+        </details>
+      </Show>
+    </div>
+  )
+}
+
+function ArchivedScopedChats(props: {
+  contact: ChatContact
+  search: () => string
+  activeThreadId: string | null
+  isStreaming: (conversation: { id: string | null }) => boolean
+  toScopedConversation: (session: Session) => ChatContactConversation
+  onOpen: (id: string | null) => void
+}) {
+  const { registerThreadMetadata } = useThreads()
+  const archivedLane = useAppScopedThreads({
+    provider: () =>
+      props.contact.kind === "app" ? (props.contact.provider ?? "") : "",
+    status: () => "archived",
+    search: props.search,
+  })
+  const archivedConversations = createMemo((): ChatContactConversation[] =>
+    archivedLane.sessions().map(props.toScopedConversation)
+  )
+  const archivedChatConversations = createMemo(() =>
+    archivedConversations().filter(
+      (conversation) =>
+        !conversation.session || !isMCPSession(conversation.session)
+    )
+  )
+  const archivedMcpConversations = createMemo(() =>
+    archivedConversations().filter(
+      (conversation) =>
+        !!conversation.session && isMCPSession(conversation.session)
+    )
+  )
+  const searching = () => props.search().trim().length > 0
+
+  return (
+    <div class="chat-contact-archived__body">
+      <Show
+        when={archivedLane.isFetching() && archivedConversations().length === 0}
+      >
+        <div class="chat-contacts__state" role="status">
+          Loading archived {props.contact.name} chats…
+        </div>
+      </Show>
+      <Show when={archivedLane.isError()}>
+        <div class="chat-contacts__state" role="status">
+          Archived chats could not be loaded.{" "}
+          <button
+            type="button"
+            class="min-h-11 underline"
+            onClick={() => void archivedLane.refetch()}
+          >
+            Retry
+          </button>
+        </div>
+      </Show>
+      <Show
+        when={
+          archivedConversations().length === 0 &&
+          !archivedLane.isFetching() &&
+          !archivedLane.isError() &&
+          !archivedLane.isPending()
+        }
+      >
+        <div class="chat-contacts__state">
+          {searching()
+            ? `No archived chats in ${props.contact.name} match "${props.search().trim()}".`
+            : `No archived chats in ${props.contact.name}.`}
+        </div>
+      </Show>
+      <Show when={archivedChatConversations().length > 0}>
+        <ConversationList
+          conversations={archivedChatConversations()}
+          activeThreadId={props.activeThreadId}
+          isStreaming={props.isStreaming}
+          onOpen={(id) => {
+            const session = archivedLane
+              .sessions()
+              .find((session) => session.id === (id ?? "main"))
+            if (session) registerThreadMetadata(session)
+            props.onOpen(id)
+          }}
+        />
+      </Show>
+      <Show when={archivedMcpConversations().length > 0}>
+        <section
+          class="chat-contact-section"
+          aria-label="Archived MCP sessions"
+        >
+          <p class="chat-contact-panel__eyebrow">MCP sessions</p>
+          <ConversationList
+            conversations={archivedMcpConversations()}
+            activeThreadId={props.activeThreadId}
+            isStreaming={props.isStreaming}
+            onOpen={(id) => {
+              const session = archivedLane
+                .sessions()
+                .find((session) => session.id === (id ?? "main"))
+              if (session) registerThreadMetadata(session)
+              props.onOpen(id)
+            }}
+          />
+        </section>
+      </Show>
+      <InfiniteListSentinel
+        class="chat-contacts__sentinel"
+        hasMore={archivedLane.hasNextPage}
+        isFetching={archivedLane.isFetching}
+        isError={archivedLane.isError}
+        fetchNext={() => void archivedLane.fetchNextPage()}
+        label={`Archived ${props.contact.name} chats`}
       />
     </div>
   )

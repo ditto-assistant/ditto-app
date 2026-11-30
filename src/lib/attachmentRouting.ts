@@ -147,13 +147,15 @@ export function routeAttachmentFiles(
       isCsvFile(file) ||
       isDocxFile(file)
     ) {
-      if (!capabilities.supportsFileInput) {
-        routing.unsupportedDocumentCount += 1
-        continue
-      }
-      // Gate the flag here so drag-drop can't bypass what the picker enforces.
+      // Gate the DOCX feature flag before model file-input support so accounts
+      // without docx_artifacts see the feature-disabled reason rather than a
+      // misleading model-capability message.
       if (isDocxFile(file) && !capabilities.docxEnabled) {
         routing.docxDisabledCount += 1
+        continue
+      }
+      if (!capabilities.supportsFileInput) {
+        routing.unsupportedDocumentCount += 1
         continue
       }
       routing.documents.push(file)

@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button"
 import { useAgentWorkflowDetail } from "@/hooks/useAgentWorkflows"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, Plural, T, useT, Var } from "@/i18n"
+import { queryClient } from "@/lib/queryClient"
 import { useCardOutcome } from "./cardOutcome"
 
 type CardState = "pending" | "applying" | "applied" | "cancelled" | "error"
@@ -134,6 +135,8 @@ export const WorkflowApprovalCard: Component<{
       return
     }
     setOverride("applied")
+    void queryClient.invalidateQueries({ queryKey: ["agent-workflows"] })
+    void queryClient.invalidateQueries({ queryKey: ["agent-jobs"] })
     reportOutcome("approved", props.proposal.goal)
   }
 
@@ -153,6 +156,8 @@ export const WorkflowApprovalCard: Component<{
       return
     }
     setOverride("cancelled")
+    void queryClient.invalidateQueries({ queryKey: ["agent-workflows"] })
+    void queryClient.invalidateQueries({ queryKey: ["agent-jobs"] })
     reportOutcome("rejected", props.proposal.goal)
   }
 

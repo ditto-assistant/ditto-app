@@ -170,6 +170,28 @@ const EXPECTED_CONNECTOR_CONFLICTS: ReadonlySet<string> = new Set([
 ])
 
 /**
+ * Backend codes that mean the user's own Ditto credit balance or spending
+ * budget is exhausted (distinct from `provider_insufficient_credits`, which is
+ * an upstream/BYOK provider balance issue).
+ */
+export const OUT_OF_CREDITS_ERROR_CODES: ReadonlySet<string> = new Set([
+  "wallet_funds_exhausted",
+  "payment_required",
+  "resource_funds_exhausted",
+])
+
+export function isOutOfCreditsErrorCode(code: string | undefined): boolean {
+  return !!code && OUT_OF_CREDITS_ERROR_CODES.has(code)
+}
+
+/**
+ * The org or member monthly spending limit was reached (backend DQ007).
+ */
+export function isSpendLimitErrorCode(code: string | undefined): boolean {
+  return code === "resource_spend_limit_reached"
+}
+
+/**
  * A connected-chat refusal the backend sends on purpose while a connection is
  * syncing, reconnecting or still settling a send. It clears on its own, so a
  * surface shows its own copy instead of a generic failure (DITTO-1228).
@@ -406,11 +428,26 @@ function classify(
       reportable: false,
     }
   }
+  // An org's monthly spending limit (or this member's share of it) is used
+  // up. Credits may remain, so "add credits" would be wrong; an owner or admin
+  // raises the limit. Before the 402 fallback below.
+  if (isSpendLimitErrorCode(code)) {
+    return {
+      title: t(msg("Monthly spending limit reached")),
+      message: t(
+        msg(
+          "You've used your monthly spending limit for this organization. An owner or admin can raise it in Usage settings, or it resets next month."
+        )
+      ),
+      action: "update_settings",
+      retryable: true,
+      reportable: false,
+    }
+  }
   if (
     status === 402 ||
-    code === "wallet_funds_exhausted" ||
+    isOutOfCreditsErrorCode(code) ||
     isUsageAccessError(error) ||
-    code === "payment_required" ||
     code === "provider_insufficient_credits"
   ) {
     return {
@@ -1019,6 +1056,30 @@ function vaultRefusal(
         ),
         action: "fix_input",
         retryable: false,
+        reportable: false,
+      }
+    case "bad_recovery_code":
+      return {
+        title: t(msg("Check your recovery code")),
+        message: t(
+          msg(
+            "That recovery code doesn't open this vault. Check it and try again."
+          )
+        ),
+        action: "fix_input",
+        retryable: false,
+        reportable: false,
+      }
+    case "recovery_kit_changed":
+      return {
+        title: t(msg("Recovery kit already replaced")),
+        message: t(
+          msg(
+            "Another window or device issued a newer recovery kit. Use that code, or try again to create a new one."
+          )
+        ),
+        action: "retry",
+        retryable: true,
         reportable: false,
       }
     case "vault_locked":

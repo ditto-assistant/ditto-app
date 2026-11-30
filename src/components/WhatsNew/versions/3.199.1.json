@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Reconnect Discord more easily",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Recover from a revoked Discord session",
+          "description": "When Discord revokes a connected session, Ditto Desktop now handles the sign-in error cleanly and keeps QR-code reconnection available, so you can pair the account again."
+        }
+      ]
+    }
+  ]
+}

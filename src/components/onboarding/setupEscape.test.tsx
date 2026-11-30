@@ -54,6 +54,15 @@ vi.mock("@/lib/errors", async (importOriginal) => ({
   notifyError: errors.notifyError,
 }))
 const writes = vi.hoisted(() => ({ bodies: [] as unknown[] }))
+vi.mock("@/api/onboardingNotifications", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/onboardingNotifications")>()),
+  postOnboardingNotification: vi.fn(async (kind: string) => ({
+    kind,
+    messageId: "m1",
+    threadId: "main",
+    created: true,
+  })),
+}))
 vi.mock("@/api/onboardingProfile", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/onboardingProfile")>()),
   // The dismissal's write fails.

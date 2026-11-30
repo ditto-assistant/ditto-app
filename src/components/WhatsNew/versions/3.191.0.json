@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Send messages with Google Messages",
+      "features": [
+        {
+          "type": "new",
+          "title": "Review Google Messages actions in chat",
+          "description": "The chat now shows Google Messages actions and their approval prompts in a familiar format, including a clear “Message yourself” label when you choose your own number as the recipient."
+        }
+      ]
+    }
+  ]
+}

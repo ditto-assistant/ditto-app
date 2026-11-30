@@ -1,6 +1,11 @@
 import { createEffect, createSignal, For, Show } from "solid-js"
 import { FLAG_DISCORD } from "@/api/features"
-import type { SecretMetadata, SecretProvider } from "@/api/secrets"
+import type {
+  KeyringWallet,
+  SecretMetadata,
+  SecretProvider,
+  WalletUnlockProof,
+} from "@/api/secrets"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { KeyRound } from "@/components/shell/AppIcons"
 import { Button } from "@/components/ui/button"
@@ -40,6 +45,7 @@ import {
   tierDescription,
   tierLabel,
 } from "./secretsFormat"
+import WalletUnlockPrompt from "./WalletUnlockPrompt"
 
 interface SecretFormDialogProps {
   open: boolean
@@ -52,6 +58,8 @@ interface SecretFormDialogProps {
   /** A trusted UI action can select a provider; it never supplies a value. */
   initialProvider?: "discord"
   rotateValue?: boolean
+  wallet?: KeyringWallet | null
+  hasPassphrase?: boolean
   onClose: () => void
 }
 
@@ -70,15 +78,32 @@ const MODE_STRICTNESS: Record<string, number> = {
   ask: 2,
 }
 
+/** The vault's "any destination" allowlist entry (backend egress, #2843). */
+export const ANY_HOST = "*"
+
+/**
+ * The allowlist to send for what was typed in "Allowed destinations". The vault
+ * requires a non-empty list for an opaque secret; an empty field means "any
+ * destination", which is spelled ["*"].
+ */
+export const destinationList = (typed: string): string[] => {
+  const hosts = parseList(typed).filter((h) => h !== ANY_HOST)
+  return hosts.length > 0 ? hosts : [ANY_HOST]
+}
+
+/** Whether an allowlist lets the secret go anywhere: [] (legacy) or ["*"]. */
+const isUnrestricted = (hosts: readonly string[]): boolean =>
+  hosts.length === 0 || (hosts.length === 1 && hosts[0] === ANY_HOST)
+
 const widensAllowlist = (
   before: readonly string[],
   next: readonly string[]
 ): boolean => {
-  // An empty stored allowlist already means unrestricted. Adding entries to it
-  // narrows access, even though those entries are technically "new" strings.
-  if (before.length === 0) return false
-  // Moving from a restricted list to empty removes the restriction entirely.
-  return next.length === 0 || next.some((value) => !before.includes(value))
+  // An unrestricted stored allowlist ([] or ["*"]) cannot be widened. Adding
+  // entries to it narrows access, even though those entries are "new" strings.
+  if (isUnrestricted(before)) return false
+  // Moving from a restricted list to unrestricted removes the restriction.
+  return isUnrestricted(next) || next.some((value) => !before.includes(value))
 }
 
 export const widensSecretAccess = (
@@ -116,6 +141,8 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
   const rotating = () =>
     Boolean(props.secret?.provider) || props.rotateValue === true
   const isEdit = () => props.secret !== undefined && !rotating()
+  const walletOnly = () =>
+    Boolean(props.wallet) && props.hasPassphrase === false
 
   const [name, setName] = createSignal("")
   const [scope, setScope] = createSignal("")
@@ -156,7 +183,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
       setDescription(s?.description ?? "")
       setTier(s?.tier ?? "standard")
       setAccessMode(s?.accessMode ?? "ask")
-      setHosts((s?.allowedHosts ?? []).join(", "))
+      setHosts((s?.allowedHosts ?? []).filter((h) => h !== ANY_HOST).join(", "))
       setSurfaces(s?.allowedSurfaces ?? [])
       setValue("")
       setPassphrase("")
@@ -204,7 +231,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
     if (!before) return false
     return widensSecretAccess(before, {
       accessMode: accessMode(),
-      allowedHosts: parseList(hosts()),
+      allowedHosts: destinationList(hosts()),
       allowedSurfaces: surfaces(),
     })
   }
@@ -293,8 +320,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
     if (problem()?.failure === failure) setCopied(ok ? "copied" : "failed")
   }
 
-  const submit = (e: Event) => {
-    e.preventDefault()
+  const validateBeforeAuth = () => {
     if (
       !props.secret &&
       props.initialProvider === "discord" &&
@@ -304,13 +330,12 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
       showProblem(
         t(msg("Wait for Discord setup to finish loading, then try again."))
       )
-      return
+      return false
     }
     setProblem(null)
-    const save = saveHandlers()
     if (!name().trim()) {
       showProblem(t(msg("Give the secret a name")))
-      return
+      return false
     }
     if (!isEdit() && !validName()) {
       showProblem(
@@ -320,8 +345,38 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
           )
         )
       )
-      return
+      return false
     }
+    if (!isEdit()) {
+      if (!value()) {
+        showProblem(
+          isDiscord()
+            ? t(msg("Paste your bot token"))
+            : t(msg("Paste the secret value"))
+        )
+        return false
+      }
+      if (isDiscord() && !looksLikeDiscordBotToken(value())) {
+        // Never echo the paste: it may be a real credential of another kind.
+        showProblem(
+          t(
+            msg(
+              "That doesn't look like a Discord bot token. Copy it from the Discord Developer Portal: your application, then Bot, then Reset Token."
+            )
+          )
+        )
+        return false
+      }
+    }
+    return true
+  }
+
+  const submitWithAuth = (auth: {
+    passphrase?: string
+    walletProof?: WalletUnlockProof
+  }) => {
+    if (!validateBeforeAuth()) return
+    const save = saveHandlers()
     if (isEdit()) {
       void patchSecret
         .mutate({
@@ -329,35 +384,21 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
           scope: scope().trim(),
           description: description().trim(),
           accessMode: accessMode(),
-          allowedHosts: parseList(hosts()),
+          allowedHosts: destinationList(hosts()),
           allowedSurfaces: surfaces(),
-          passphrase: widensAccess() ? passphrase() : undefined,
+          passphrase: widensAccess() ? auth.passphrase : undefined,
+          walletProof: widensAccess() ? auth.walletProof : undefined,
         })
         .then(save.saved)
         .catch(save.failed)
       return
     }
-    if (!value()) {
+    if (!auth.passphrase && !auth.walletProof) {
       showProblem(
-        isDiscord()
-          ? t(msg("Paste your bot token"))
-          : t(msg("Paste the secret value"))
+        walletOnly()
+          ? t(msg("Sign with your TAO wallet to save"))
+          : t(msg("Enter your vault passphrase"))
       )
-      return
-    }
-    if (isDiscord() && !looksLikeDiscordBotToken(value())) {
-      // Never echo the paste: it may be a real credential of another kind.
-      showProblem(
-        t(
-          msg(
-            "That doesn't look like a Discord bot token. Copy it from the Discord Developer Portal: your application, then Bot, then Reset Token."
-          )
-        )
-      )
-      return
-    }
-    if (!passphrase()) {
-      showProblem(t(msg("Enter your vault passphrase")))
       return
     }
     if (isDiscord()) {
@@ -365,7 +406,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
       // the identity fields are sent.
       void putSecret
         .mutate({
-          passphrase: passphrase(),
+          ...auth,
           name: name().trim(),
           scope: scope().trim(),
           value: normalizeDiscordBotToken(value()),
@@ -378,18 +419,27 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
     }
     void putSecret
       .mutate({
-        passphrase: passphrase(),
+        ...auth,
         name: name().trim(),
         scope: scope().trim(),
         value: value(),
         description: description().trim(),
         tier: tier(),
         accessMode: accessMode(),
-        allowedHosts: parseList(hosts()),
+        allowedHosts: destinationList(hosts()),
         allowedSurfaces: surfaces(),
       })
       .then(save.saved)
       .catch(save.failed)
+  }
+
+  const submit = (e: Event) => {
+    e.preventDefault()
+    if (walletOnly() && (!isEdit() || widensAccess())) {
+      showProblem(t(msg("Sign with your TAO wallet to save")))
+      return
+    }
+    submitWithAuth({ passphrase: passphrase() || undefined })
   }
 
   return (
@@ -428,10 +478,20 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
               <Show
                 when={isEdit()}
                 fallback={
-                  <T>
-                    Ditto encrypts the value with your passphrase and never
-                    shows it back to you or to a model.
-                  </T>
+                  <Show
+                    when={walletOnly()}
+                    fallback={
+                      <T>
+                        Ditto encrypts the value with your passphrase and never
+                        shows it back to you or to a model.
+                      </T>
+                    }
+                  >
+                    <T>
+                      Ditto encrypts the value in your TAO-wallet-protected
+                      vault and never shows it back to you or to a model.
+                    </T>
+                  </Show>
                 }
               >
                 <T>
@@ -752,27 +812,61 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
           </Show>
 
           <Show when={!isEdit() || widensAccess()}>
-            <div class="space-y-1.5">
-              <label for="secret-passphrase" class="text-sm font-medium">
-                <T>Vault passphrase</T>
-              </label>
-              <Input
-                id="secret-passphrase"
-                type="password"
-                autocomplete="current-password"
-                value={passphrase()}
-                onInput={(e) => setPassphrase(e.currentTarget.value)}
-                disabled={pending()}
-              />
-              <Show when={isEdit()}>
-                <p class="text-xs text-muted-foreground">
-                  <T>
-                    This change gives the secret more reach, so it needs your
-                    passphrase. Narrowing access never does.
-                  </T>
-                </p>
-              </Show>
-            </div>
+            <Show
+              when={walletOnly() ? props.wallet : null}
+              fallback={
+                <div class="space-y-1.5">
+                  <label for="secret-passphrase" class="text-sm font-medium">
+                    <T>Vault passphrase</T>
+                  </label>
+                  <Input
+                    id="secret-passphrase"
+                    type="password"
+                    autocomplete="current-password"
+                    value={passphrase()}
+                    onInput={(e) => setPassphrase(e.currentTarget.value)}
+                    disabled={pending()}
+                  />
+                  <Show when={isEdit()}>
+                    <p class="text-xs text-muted-foreground">
+                      <T>
+                        This change gives the secret more reach, so it needs
+                        your passphrase. Narrowing access never does.
+                      </T>
+                    </p>
+                  </Show>
+                </div>
+              }
+            >
+              {(wallet) => (
+                <div class="space-y-2">
+                  <Show when={isEdit()}>
+                    <p class="text-xs text-muted-foreground">
+                      <T>
+                        This change gives the secret more reach, so it needs
+                        your TAO wallet signature. Narrowing access never does.
+                      </T>
+                    </p>
+                  </Show>
+                  <WalletUnlockPrompt
+                    address={wallet().address}
+                    cryptoType={wallet().cryptoType}
+                    mode={wallet().mode}
+                    actionLabel={
+                      isEdit()
+                        ? t(msg("Sign with TAO wallet to save changes"))
+                        : isDiscord()
+                          ? t(msg("Sign with TAO wallet to check and save"))
+                          : t(msg("Sign with TAO wallet to save secret"))
+                    }
+                    pending={pending()}
+                    beforeSign={validateBeforeAuth}
+                    onProof={(walletProof) => submitWithAuth({ walletProof })}
+                    testIdPrefix="secret-form-wallet"
+                  />
+                </div>
+              )}
+            </Show>
           </Show>
 
           <Show when={problem()}>
@@ -840,27 +934,29 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
             >
               <T>Cancel</T>
             </Button>
-            <Button type="submit" disabled={pending()}>
-              <Show
-                when={pending()}
-                fallback={
-                  <Show
-                    when={isEdit()}
-                    fallback={
-                      <Show when={isDiscord()} fallback={<T>Save secret</T>}>
-                        <T>Check and save</T>
-                      </Show>
-                    }
-                  >
-                    <T>Save changes</T>
+            <Show when={!(walletOnly() && (!isEdit() || widensAccess()))}>
+              <Button type="submit" disabled={pending()}>
+                <Show
+                  when={pending()}
+                  fallback={
+                    <Show
+                      when={isEdit()}
+                      fallback={
+                        <Show when={isDiscord()} fallback={<T>Save secret</T>}>
+                          <T>Check and save</T>
+                        </Show>
+                      }
+                    >
+                      <T>Save changes</T>
+                    </Show>
+                  }
+                >
+                  <Show when={isDiscord()} fallback={<T>Saving…</T>}>
+                    <T>Checking with Discord…</T>
                   </Show>
-                }
-              >
-                <Show when={isDiscord()} fallback={<T>Saving…</T>}>
-                  <T>Checking with Discord…</T>
                 </Show>
-              </Show>
-            </Button>
+              </Button>
+            </Show>
           </DialogFooter>
         </form>
       </DialogContent>

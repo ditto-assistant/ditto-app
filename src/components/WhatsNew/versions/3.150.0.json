@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Pin chats with immediate feedback",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See pin changes right away",
+          "description": "Pinning or unpinning a chat now updates the sidebar immediately. If saving fails, Ditto restores the previous state and shows an inline error."
+        }
+      ]
+    }
+  ]
+}

@@ -696,7 +696,16 @@ it("drops failed input with its query removal without crossing another thread's 
   await tick()
   client.removeQueries({ queryKey: draftKey(), exact: true })
   navigate(scope.agentID)
-  await waitFor(() => expect(field().value).toBe("Physical A"))
+  await waitFor(() =>
+    expect(
+      client.getQueryCache().find({ queryKey: draftKey(), exact: true })
+    ).toBeTruthy()
+  )
+  await tick()
+  // "Physical A" is still in flight from this surface, so its stored record
+  // does not refill the box (that would invite a duplicate send), and the
+  // volatile text did not survive the storage fault.
+  expect(field().value).toBe("")
   expect(
     client.getQueryCache().find({ queryKey: draftKey(), exact: true })
   ).not.toBe(old)
@@ -900,9 +909,15 @@ it.each([
     if (change === "version") h.accountVersion = 2
     rejection(op)
     await tick()
+    // Submit emptied the composer, so "Newer input" was typed into an empty
+    // box; the refused message goes back above it rather than being lost.
     expect(readLocalDraft(scope)?.prompt).toBe(
-      change === "newer-input" ? "Newer input" : "Original input"
+      change === "newer-input"
+        ? "Original input\n\nNewer input"
+        : "Original input"
     )
+    if (change === "newer-input")
+      expect(field().value).toBe("Original input\n\nNewer input")
     expect(readLocalDraft(scope)?.meta?.connectorRetry?.actionId).toBe(
       change === "newer-input" || change === "inactive-thread"
         ? undefined
@@ -1238,4 +1253,58 @@ it("settles a captured inactive thread ACK without replacing the active draft", 
   await tick()
   expect(draft.hydration()?.prompt).toBe("A input")
   expect(draft.hydration()?.meta?.connectorRetry).toBeUndefined()
+})
+
+it("completes consecutive @mentions and clears emptied drafts without a hydration loop", async () => {
+  const view = mount()
+  await tick()
+  const box = view.container.querySelector("textarea") as HTMLTextAreaElement
+
+  const type = (value: string) => {
+    box.value = value
+    box.selectionStart = value.length
+    box.selectionEnd = value.length
+    fireEvent.input(box, { target: { value } })
+    flush()
+  }
+
+  // First mention + immediate second mousedown before rAF: picker closes synchronously.
+  type("@pa")
+  const firstPicker = view.getByTestId("mention-picker")
+  const firstOption = firstPicker.querySelector("button")!
+  fireEvent.mouseDown(firstOption)
+  flush()
+  expect(box.value).toBe("Pat ")
+  expect(view.queryByTestId("mention-picker")).toBeNull()
+
+  // Second mention in the same draft used to trigger an infinite Solid flush
+  // loop between the metadata-save effect and the draft-hydration effect.
+  type("Pat @pa")
+  const secondPicker = view.getByTestId("mention-picker")
+  fireEvent.mouseDown(secondPicker.querySelector("button")!)
+  flush()
+  await tick()
+  expect(box.value).toBe("Pat Pat ")
+  expect(readLocalDraft(scope)?.meta?.mentions).toEqual([
+    { userId: "55555555", label: "Pat" },
+    { userId: "55555555", label: "Pat" },
+  ])
+
+  // Clearing the composer drops orphaned mentions so the draft discards cleanly,
+  // and typing a fresh mention afterwards completes without looping.
+  type("")
+  await tick()
+  expect(readLocalDraft(scope)?.prompt).toBe("")
+  expect(readLocalDraft(scope)?.meta?.mentions).toBeUndefined()
+
+  type("@pa")
+  fireEvent.mouseDown(
+    view.getByTestId("mention-picker").querySelector("button")!
+  )
+  flush()
+  await tick()
+  expect(box.value).toBe("Pat ")
+  expect(readLocalDraft(scope)?.meta?.mentions).toEqual([
+    { userId: "55555555", label: "Pat" },
+  ])
 })

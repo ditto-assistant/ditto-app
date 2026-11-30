@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import {
   QueryClient,
   QueryClientProvider,
@@ -116,9 +122,11 @@ describe("a toggle that mounts query-backed content during an unrelated hold", (
   let queryClient: QueryClient
   let releaseSlow: (value: string) => void = () => {}
   let hangSlow = false
-  afterEach(() => {
+  afterEach(async () => {
     hangSlow = false
     releaseSlow("slow-v2")
+    cleanup()
+    await Promise.resolve()
     queryClient.clear()
   })
 

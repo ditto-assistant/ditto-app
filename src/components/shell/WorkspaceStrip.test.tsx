@@ -3,16 +3,22 @@ import { fireEvent, render, screen, within } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
-import WorkspaceStrip from "./WorkspaceStrip"
+import { setTestFlags } from "@/test/featureFlags"
 
 const mocks = vi.hoisted(() => ({
+  activeAlias: "main",
   activeWorkspace: vi.fn(),
+  createSpaceMutate: vi.fn(),
+  createSpacePending: false,
   error: vi.fn(),
   isFetching: vi.fn(),
   isPending: vi.fn(),
   refetch: vi.fn(),
+  requestSettings: vi.fn(),
   selectWorkspace: vi.fn(),
+  setActiveGraphAlias: vi.fn(),
   sharedWorkspaces: vi.fn(),
+  track: vi.fn(),
   workspaces: vi.fn(),
 }))
 
@@ -25,6 +31,49 @@ vi.mock("@/hooks/useWorkspaceDirectory", async () => {
     useWorkspaceDirectory: () => mocks,
   }
 })
+
+vi.mock(
+  "@/hooks/useFeatures",
+  async () => (await import("@/test/featureFlags")).featuresMock
+)
+
+vi.mock("@/hooks/useAppStore", () => ({
+  useCreateSpace: () => ({
+    get isPending() {
+      return mocks.createSpacePending
+    },
+    mutate: mocks.createSpaceMutate,
+  }),
+}))
+
+vi.mock("@/hooks/useHomeScreen", () => ({
+  requestSettings: mocks.requestSettings,
+}))
+
+vi.mock("@/hooks/activeGraphParam", () => ({
+  activeGraphAlias: () => mocks.activeAlias,
+  graphAliasMatches: (candidate: string, requested: string) =>
+    candidate === requested,
+  setActiveGraphAlias: mocks.setActiveGraphAlias,
+}))
+
+vi.mock("@/lib/analytics", () => ({
+  track: mocks.track,
+}))
+
+const copy = vi.hoisted(() => ({
+  text: vi.fn(),
+  success: vi.fn(),
+  error: vi.fn(),
+}))
+vi.mock("@/lib/clipboard", () => ({
+  copyTextToClipboard: copy.text,
+}))
+vi.mock("@/lib/toast", () => ({
+  toast: { success: copy.success, error: copy.error },
+}))
+
+import WorkspaceStrip from "./WorkspaceStrip"
 
 function graph(
   overrides: Partial<AccessibleKnowledgeGraph> = {}
@@ -54,6 +103,18 @@ const openMenu = () => {
   fireEvent.pointerUp(trigger, { button: 0, pointerType: "mouse" })
   flush()
   fireEvent.click(trigger)
+  flush()
+  vi.runAllTimers()
+  flush()
+}
+
+// Kobalte menu items fire onSelect on pointerUp + click.
+const selectMenuItem = (item: HTMLElement) => {
+  fireEvent.pointerDown(item, { button: 0, pointerType: "mouse" })
+  flush()
+  fireEvent.pointerUp(item, { button: 0, pointerType: "mouse" })
+  flush()
+  fireEvent.click(item)
   flush()
   vi.runAllTimers()
   flush()
@@ -95,6 +156,12 @@ describe("WorkspaceStrip", () => {
 
   beforeEach(() => {
     vi.useFakeTimers()
+    setTestFlags({})
+    mocks.createSpacePending = false
+    mocks.createSpaceMutate.mockReset()
+    mocks.requestSettings.mockReset()
+    mocks.setActiveGraphAlias.mockReset()
+    mocks.track.mockReset()
     const [active, setActive] = createSignal(personal)
     mocks.activeWorkspace.mockImplementation(active)
     mocks.error.mockReturnValue(null)
@@ -110,6 +177,7 @@ describe("WorkspaceStrip", () => {
     vi.runOnlyPendingTimers()
     flush()
     vi.useRealTimers()
+    setTestFlags({})
     document.body.innerHTML = ""
   })
 
@@ -224,19 +292,28 @@ describe("WorkspaceStrip", () => {
     ).toBeVisible()
   })
 
-  it("opens the dropdown with loading feedback while the directory loads", () => {
+  it("paints Personal Space immediately while the directory loads, and shows loading feedback for non-main spaces and inside the menu", () => {
+    mocks.activeAlias = "main"
     mocks.isPending.mockReturnValue(true)
     mocks.activeWorkspace.mockReturnValue(undefined)
     mocks.workspaces.mockReturnValue([])
-    render(() => <WorkspaceStrip />)
+    const { unmount } = render(() => <WorkspaceStrip />)
 
     expect(
-      screen.getByRole("button", { name: /^Memory: Loading memory/ })
+      screen.getByRole("button", { name: /^Memory: Personal Space/ })
     ).toBeVisible()
     openMenu()
     expect(
       within(screen.getByRole("menu")).getByRole("status")
     ).toHaveTextContent("Loading memories")
+    unmount()
+
+    mocks.activeAlias = "acme-ops"
+    render(() => <WorkspaceStrip />)
+    expect(
+      screen.getByRole("button", { name: /^Memory: Loading memory/ })
+    ).toBeVisible()
+    mocks.activeAlias = "main"
   })
 
   it("keeps the open menu and trigger mounted as pending memories arrive", () => {
@@ -363,5 +440,233 @@ describe("WorkspaceStrip", () => {
     ).toBeTruthy()
     expect(container.querySelector(".workspace-trigger-label")).toBeNull()
     expect(container.querySelector(".workspace-trigger-caret")).toBeNull()
+  })
+
+  it("hides New Space when dedicated_graphs is disabled", () => {
+    render(() => <WorkspaceStrip compact />)
+    openMenu()
+
+    const menu = within(screen.getByRole("menu"))
+    expect(menu.queryByRole("menuitem", { name: "New Space" })).toBeNull()
+    expect(menu.queryByRole("menuitem", { name: "From a template" })).toBeNull()
+  })
+
+  it("creates a Space from the menu, switches into it, and notifies onNavigate", async () => {
+    setTestFlags({ dedicated_graphs: true })
+    mocks.createSpaceMutate.mockResolvedValue({
+      appID: "space-eng",
+      name: "Engineering",
+    })
+    const onNavigate = vi.fn()
+    render(() => <WorkspaceStrip compact onNavigate={onNavigate} />)
+    openMenu()
+
+    const menu = within(screen.getByRole("menu"))
+    expect(menu.queryByRole("menuitem", { name: "From a template" })).toBeNull()
+    const newSpaceItem = menu.getByRole("menuitem", { name: "New Space" })
+    expect(newSpaceItem).toBeVisible()
+    expect(newSpaceItem).not.toHaveClass("workspace-menu-item")
+
+    selectMenuItem(newSpaceItem)
+
+    const dialog = screen.getByRole("dialog", { name: "New Space" })
+    const input = within(dialog).getByLabelText("New Space name")
+    const submit = within(dialog).getByRole("button", { name: "Create Space" })
+    expect(submit).toBeDisabled()
+
+    fireEvent.input(input, { target: { value: "  Engineering  " } })
+    flush()
+    expect(submit).not.toBeDisabled()
+
+    fireEvent.click(submit)
+    await Promise.resolve()
+    flush()
+    vi.runAllTimers()
+    flush()
+
+    expect(mocks.createSpaceMutate).toHaveBeenCalledWith("Engineering")
+    expect(mocks.setActiveGraphAlias).toHaveBeenCalledWith("space-eng")
+    expect(mocks.track).toHaveBeenCalledWith("graph_switcher", {
+      action: "create_graph",
+    })
+    expect(onNavigate).toHaveBeenCalledOnce()
+    expect(screen.queryByRole("dialog", { name: "New Space" })).toBeNull()
+  })
+
+  it("keeps the New Space dialog open when creation fails", async () => {
+    setTestFlags({ dedicated_graphs: true })
+    mocks.createSpaceMutate.mockRejectedValue(new Error("limit reached"))
+    render(() => <WorkspaceStrip compact />)
+    openMenu()
+
+    const newSpaceItem = within(screen.getByRole("menu")).getByRole(
+      "menuitem",
+      { name: "New Space" }
+    )
+    selectMenuItem(newSpaceItem)
+
+    const dialog = screen.getByRole("dialog", { name: "New Space" })
+    const input = within(dialog).getByLabelText("New Space name")
+    fireEvent.input(input, { target: { value: "Research" } })
+    flush()
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Create Space" })
+    )
+    await Promise.resolve()
+    flush()
+
+    expect(mocks.createSpaceMutate).toHaveBeenCalledWith("Research")
+    expect(mocks.setActiveGraphAlias).not.toHaveBeenCalled()
+    expect(screen.getByRole("dialog", { name: "New Space" })).toBeVisible()
+    expect(input).toHaveValue("Research")
+  })
+
+  it("offers From a template when space_templates is enabled", () => {
+    setTestFlags({ dedicated_graphs: true, space_templates: true })
+    const onNavigate = vi.fn()
+    render(() => <WorkspaceStrip compact onNavigate={onNavigate} />)
+    openMenu()
+
+    const item = within(screen.getByRole("menu")).getByRole("menuitem", {
+      name: "From a template",
+    })
+    selectMenuItem(item)
+
+    expect(mocks.requestSettings).toHaveBeenCalledWith("groups")
+    expect(mocks.track).toHaveBeenCalledWith("graph_switcher", {
+      action: "from_template",
+    })
+    expect(onNavigate).toHaveBeenCalledOnce()
+  })
+
+  it("prefers the refreshed access list alias over raw appID when switching into a created Space", async () => {
+    setTestFlags({ dedicated_graphs: true })
+    const createdGraph = graph({
+      alias: "maya/launch-qa",
+      kgID: "app_space-qa_user",
+      appID: "space-qa",
+      isMain: false,
+      name: "Launch QA",
+      graphSlug: "launch-qa",
+      mode: "personal",
+    })
+    mocks.createSpaceMutate.mockImplementation(async () => {
+      mocks.workspaces.mockReturnValue([personal, createdGraph])
+      return { appID: "space-qa", slug: "launch-qa", name: "Launch QA" }
+    })
+    render(() => <WorkspaceStrip compact />)
+    openMenu()
+
+    selectMenuItem(
+      within(screen.getByRole("menu")).getByRole("menuitem", {
+        name: "New Space",
+      })
+    )
+
+    const dialog = screen.getByRole("dialog", { name: "New Space" })
+    fireEvent.input(within(dialog).getByLabelText("New Space name"), {
+      target: { value: "Launch QA" },
+    })
+    flush()
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Create Space" })
+    )
+    await Promise.resolve()
+    flush()
+
+    expect(mocks.setActiveGraphAlias).toHaveBeenCalledWith("maya/launch-qa")
+  })
+
+  it("defers switching to the created Space until a surface leave guard allows it", async () => {
+    const { registerSurfaceLeaveGuard } =
+      await import("@/lib/surfaceLeaveGuard")
+    setTestFlags({ dedicated_graphs: true })
+    mocks.createSpaceMutate.mockResolvedValue({
+      appID: "space-guarded",
+      name: "Guarded",
+    })
+    const onNavigate = vi.fn()
+    render(() => <WorkspaceStrip compact onNavigate={onNavigate} />)
+    openMenu()
+
+    const newSpaceItem = within(screen.getByRole("menu")).getByRole(
+      "menuitem",
+      { name: "New Space" }
+    )
+    selectMenuItem(newSpaceItem)
+
+    const dialog = screen.getByRole("dialog", { name: "New Space" })
+    fireEvent.input(within(dialog).getByLabelText("New Space name"), {
+      target: { value: "Guarded" },
+    })
+    flush()
+
+    let resolve!: (value: boolean) => void
+    const pending = new Promise<boolean>((done) => {
+      resolve = done
+    })
+    const unregister = registerSurfaceLeaveGuard({
+      shouldBlock: () => true,
+      beforeLeave: () => pending,
+    })
+    try {
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Create Space" })
+      )
+      await Promise.resolve()
+      flush()
+      expect(mocks.createSpaceMutate).toHaveBeenCalledWith("Guarded")
+      expect(mocks.setActiveGraphAlias).not.toHaveBeenCalled()
+      expect(onNavigate).not.toHaveBeenCalled()
+
+      resolve(true)
+      await pending
+      await Promise.resolve()
+      flush()
+      expect(mocks.setActiveGraphAlias).toHaveBeenCalledWith("space-guarded")
+      expect(onNavigate).toHaveBeenCalledOnce()
+    } finally {
+      unregister()
+    }
+  })
+
+  // FB-114: point a member at the Space you are in.
+  describe("Copy link to this Space", () => {
+    beforeEach(() => {
+      copy.text.mockReset().mockResolvedValue(true)
+      copy.success.mockReset()
+      copy.error.mockReset()
+    })
+
+    it("copies the active Space's ?graph= link", async () => {
+      mocks.activeWorkspace.mockImplementation(() => nested)
+      render(() => <WorkspaceStrip />)
+      openMenu()
+      selectMenuItem(
+        within(screen.getByRole("menu")).getByRole("menuitem", {
+          name: "Copy link to this Space",
+        })
+      )
+      await Promise.resolve()
+      flush()
+      expect(copy.text).toHaveBeenCalledWith(
+        `${window.location.origin}/?graph=acme%2Fditto%2Fsubnet`
+      )
+      expect(copy.success).toHaveBeenCalledWith(
+        "Link copied. Only members of this Space can open it."
+      )
+    })
+
+    it("is not offered for Personal Space or a subscribed graph", () => {
+      render(() => <WorkspaceStrip />)
+      openMenu()
+      expect(screen.queryByTestId("copy-space-link")).not.toBeInTheDocument()
+      document.body.innerHTML = ""
+
+      mocks.activeWorkspace.mockImplementation(() => readOnly)
+      render(() => <WorkspaceStrip />)
+      openMenu()
+      expect(screen.queryByTestId("copy-space-link")).not.toBeInTheDocument()
+    })
   })
 })

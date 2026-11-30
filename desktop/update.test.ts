@@ -254,4 +254,288 @@ describe("desktop updater wiring", () => {
     await api.check()
     expect(download).toHaveBeenCalledOnce()
   })
+
+  it("streams state to a subscribed renderer instead of opening dialogs", async () => {
+    const native = autoUpdater as unknown as EventEmitter
+    const quitAndInstall = vi.fn()
+    let instance!: EventEmitter
+    let complete!: () => void
+    class FakeUpdater extends EventEmitter {
+      updateConfigPath = ""
+      constructor() {
+        super()
+        instance = this
+      }
+      setFeedURL = vi.fn()
+      checkForUpdates = vi.fn(async () => ({
+        isUpdateAvailable: true,
+        updateInfo: info,
+      }))
+      downloadUpdate = vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            complete = resolve
+          })
+      )
+      quitAndInstall = quitAndInstall
+    }
+    const api = installDesktopUpdater({
+      nativeRequire: () => ({ MacUpdater: FakeUpdater }),
+      releaseChannel: "",
+      appOrigin: "https://assistant.heyditto.ai",
+      signedBuild: true,
+      logError: vi.fn(),
+    })!
+    const page = Object.assign(new EventEmitter(), {
+      isDestroyed: () => false,
+      send: vi.fn(),
+    })
+    const sender = page as unknown as Electron.WebContents
+    const sent = () => page.send.mock.calls.map(([, value]) => value)
+
+    expect(await api.handle("state", sender)).toMatchObject({ kind: "idle" })
+    // The 30s background check: the button appears, no dialog.
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(fake.dialog.showMessageBox).not.toHaveBeenCalled()
+    expect(sent().at(-1)).toMatchObject({
+      kind: "available",
+      version: "3.30.0",
+      currentVersion: "3.29.9",
+      manual: false,
+    })
+    // Restart does nothing before the update is staged.
+    await api.handle("install", sender)
+    expect(quitAndInstall).not.toHaveBeenCalled()
+
+    const downloading = api.handle("download", sender)
+    await vi.waitFor(() => expect(complete).toBeTypeOf("function"))
+    instance.emit("download-progress", { percent: 41.7 })
+    expect(sent().at(-1)).toMatchObject({ kind: "downloading", percent: 41 })
+    complete()
+    native.emit("update-downloaded")
+    expect(await downloading).toMatchObject({
+      kind: "ready",
+      version: "3.30.0",
+    })
+    expect(fake.dialog.showMessageBox).not.toHaveBeenCalled()
+    expect(fake.notify).not.toHaveBeenCalled()
+
+    // The menu's Check for Updates answers through the button too.
+    await api.check()
+    expect(fake.dialog.showMessageBox).not.toHaveBeenCalled()
+    expect(sent().at(-1)).toMatchObject({ kind: "ready", manual: true })
+
+    await api.handle("install", sender)
+    expect(quitAndInstall).toHaveBeenCalledOnce()
+    expect(await api.handle("nonsense", sender)).toBeNull()
+  })
+
+  it("falls back to dialogs once the subscribed page reloads", async () => {
+    class FakeUpdater extends EventEmitter {
+      updateConfigPath = ""
+      setFeedURL = vi.fn()
+      checkForUpdates = vi.fn(async () => ({
+        isUpdateAvailable: true,
+        updateInfo: info,
+      }))
+    }
+    const api = installDesktopUpdater({
+      nativeRequire: () => ({ MacUpdater: FakeUpdater }),
+      releaseChannel: "",
+      appOrigin: "https://assistant.heyditto.ai",
+      signedBuild: true,
+      logError: vi.fn(),
+    })!
+    const page = Object.assign(new EventEmitter(), {
+      isDestroyed: () => false,
+      send: vi.fn(),
+    })
+    await api.handle("state", page as unknown as Electron.WebContents)
+    // The reloaded page may be an older bundle that draws no button.
+    // Electron 43 emits did-navigate only for a main-frame document change.
+    page.emit("did-start-loading")
+    page.emit("did-navigate")
+    fake.dialog.showMessageBox.mockResolvedValue({ response: 0 })
+    await api.check()
+    expect(fake.dialog.showMessageBox).toHaveBeenCalledOnce()
+  })
+
+  it("keeps the subscriber through iframe loads and in-app route changes", async () => {
+    class FakeUpdater extends EventEmitter {
+      updateConfigPath = ""
+      setFeedURL = vi.fn()
+      checkForUpdates = vi.fn(async () => ({
+        isUpdateAvailable: true,
+        updateInfo: info,
+      }))
+    }
+    const api = installDesktopUpdater({
+      nativeRequire: () => ({ MacUpdater: FakeUpdater }),
+      releaseChannel: "",
+      appOrigin: "https://assistant.heyditto.ai",
+      signedBuild: true,
+      logError: vi.fn(),
+    })!
+    const page = Object.assign(new EventEmitter(), {
+      isDestroyed: () => false,
+      send: vi.fn(),
+    })
+    await api.handle("state", page as unknown as Electron.WebContents)
+    // What Electron 43.8.6 emits for an iframe load and a pushState
+    // (measured on a real WebContents): did-start-loading both times, and
+    // no did-navigate. Treating these as a reload sent people back to the
+    // native dialogs on 3.187.2.
+    page.emit("did-start-loading")
+    page.emit("did-start-navigation", { isMainFrame: false })
+    page.emit("did-start-loading")
+    page.emit("did-start-navigation", {
+      isMainFrame: true,
+      isSameDocument: true,
+    })
+    page.emit("did-navigate-in-page")
+    await api.check()
+    expect(fake.dialog.showMessageBox).not.toHaveBeenCalled()
+    expect(page.send).toHaveBeenLastCalledWith(
+      "desktop:update-state",
+      expect.objectContaining({ kind: "available", manual: true })
+    )
+  })
+
+  it("labels a dialog-started download failure as a download failure for a late subscriber", async () => {
+    const native = autoUpdater as unknown as EventEmitter
+    class FakeUpdater extends EventEmitter {
+      updateConfigPath = ""
+      setFeedURL = vi.fn()
+      checkForUpdates = vi.fn(async () => ({
+        isUpdateAvailable: true,
+        updateInfo: info,
+      }))
+      downloadUpdate = vi.fn(async () => {
+        native.emit("error", Error("invalid signature"))
+      })
+    }
+    const api = installDesktopUpdater({
+      nativeRequire: () => ({ MacUpdater: FakeUpdater }),
+      releaseChannel: "",
+      appOrigin: "https://assistant.heyditto.ai",
+      signedBuild: true,
+      logError: vi.fn(),
+    })!
+    const page = Object.assign(new EventEmitter(), {
+      isDestroyed: () => false,
+      send: vi.fn(),
+    })
+    let accept!: (value: { response: number }) => void
+    fake.dialog.showMessageBox
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            accept = resolve
+          })
+      )
+      .mockResolvedValue({ response: 0 })
+    // No page yet: the "available" dialog opens.
+    const checking = api.check()
+    await vi.waitFor(() => expect(accept).toBeTypeOf("function"))
+    // A page subscribes while the dialog is up, then the person accepts.
+    await api.handle("state", page as unknown as Electron.WebContents)
+    accept({ response: 1 })
+    await checking
+    expect(page.send.mock.calls.at(-1)?.[1]).toMatchObject({
+      kind: "error",
+      failed: "download",
+    })
+  })
+
+  it("does not restart the check under an open dialog when a page subscribes", async () => {
+    const native = autoUpdater as unknown as EventEmitter
+    const checkForUpdates = vi.fn(async () => ({
+      isUpdateAvailable: true,
+      updateInfo: info,
+    }))
+    class FakeUpdater extends EventEmitter {
+      updateConfigPath = ""
+      setFeedURL = vi.fn()
+      checkForUpdates = checkForUpdates
+      downloadUpdate = vi.fn(async () => {
+        native.emit("update-downloaded")
+      })
+    }
+    const api = installDesktopUpdater({
+      nativeRequire: () => ({ MacUpdater: FakeUpdater }),
+      releaseChannel: "",
+      appOrigin: "https://assistant.heyditto.ai",
+      signedBuild: true,
+      logError: vi.fn(),
+    })!
+    const page = Object.assign(new EventEmitter(), {
+      isDestroyed: () => false,
+      send: vi.fn(),
+    })
+    let accept!: (value: { response: number }) => void
+    fake.dialog.showMessageBox
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            accept = resolve
+          })
+      )
+      .mockResolvedValue({ response: 0 })
+    const first = api.check()
+    await vi.waitFor(() => expect(accept).toBeTypeOf("function"))
+    await api.handle("state", page as unknown as Electron.WebContents)
+    // The menu again, while the availability dialog is still up.
+    await api.check()
+    expect(checkForUpdates).toHaveBeenCalledOnce()
+    accept({ response: 1 })
+    await first
+    const messages = fake.dialog.showMessageBox.mock.calls.map(
+      ([options]) => options.message
+    )
+    expect(messages.at(-1)).toBe("Update ready")
+    expect(page.send.mock.calls.at(-1)?.[1]).toMatchObject({ kind: "ready" })
+  })
+
+  it("rejects a restart that fails to start so the page can say so", async () => {
+    const native = autoUpdater as unknown as EventEmitter
+    const logError = vi.fn()
+    class FakeUpdater extends EventEmitter {
+      updateConfigPath = ""
+      setFeedURL = vi.fn()
+      checkForUpdates = vi.fn(async () => ({
+        isUpdateAvailable: true,
+        updateInfo: info,
+      }))
+      downloadUpdate = vi.fn(async () => {
+        native.emit("update-downloaded")
+      })
+      quitAndInstall = vi.fn(() => {
+        throw new Error("squirrel refused")
+      })
+    }
+    const api = installDesktopUpdater({
+      nativeRequire: () => ({ MacUpdater: FakeUpdater }),
+      releaseChannel: "",
+      appOrigin: "https://assistant.heyditto.ai",
+      signedBuild: true,
+      logError,
+    })!
+    const page = Object.assign(new EventEmitter(), {
+      isDestroyed: () => false,
+      send: vi.fn(),
+    })
+    const sender = page as unknown as Electron.WebContents
+    await api.handle("state", sender)
+    await api.handle("check", sender)
+    expect(await api.handle("download", sender)).toMatchObject({
+      kind: "ready",
+    })
+    await expect(api.handle("install", sender)).rejects.toThrow(
+      "Restart failed"
+    )
+    expect(logError).toHaveBeenCalledWith(
+      "Desktop update restart failed",
+      expect.any(Error)
+    )
+  })
 })

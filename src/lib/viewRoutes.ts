@@ -67,6 +67,12 @@ export interface ParsedView {
   memoriesTab: MemoriesTab | null
 }
 
+/** The app root and the bare Main chat path open on the mobile agents home. */
+export function isMobileHomePath(pathname: string): boolean {
+  const path = pathname.replace(/\/+$/, "") || "/"
+  return path === "/" || path === "/chat" || path === "/chats"
+}
+
 /** Only an ordinary app entry selects the default personal Main chat.
  * Graph, onboarding, notification, legacy modal and unknown query parameters
  * are intentional destinations. Presentation-only simulator flags are safe.
@@ -265,7 +271,8 @@ export function parsePathToView(pathname: string, search = ""): ParsedView {
       }
     }
     case "settings": {
-      const tab = normalizeSettingsSurfaceTab(sub)
+      const requestedTab = sub || new URLSearchParams(search).get("id")
+      const tab = normalizeSettingsSurfaceTab(requestedTab)
       if (tab === "friends")
         return {
           surface: "friends",

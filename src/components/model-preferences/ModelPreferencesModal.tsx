@@ -4,6 +4,7 @@ import {
   Globe,
   LayoutGrid,
   List,
+  ListFilter,
   RefreshCw,
   ShieldCheck,
   SlidersHorizontal,
@@ -15,8 +16,10 @@ import {
   createMemo,
   createSignal,
   createUniqueId,
+  deep,
   For,
   Show,
+  snapshot,
   untrack,
 } from "solid-js"
 import { Dynamic } from "@solidjs/web"
@@ -420,17 +423,27 @@ const ManualModelPreferences: Component<{
   const collectionLoadError = () =>
     collection() !== "all" && curation.isError && !queryData(curation)
   createEffect(
-    () => ({ loaded: filteredPromptModels(), current: comparison() }),
-    ({ loaded, current }) => {
-      const refreshed = current.map(
-        (selected) =>
-          loaded.find(
-            (model) =>
-              model.name === selected.name &&
-              model.catalogProvider === selected.catalogProvider
-          ) || selected
+    () => {
+      const current = comparison()
+      if (current.length === 0) return { current, refreshed: current }
+      const loaded = filteredPromptModels()
+      const refreshed = current.map((selected) => {
+        const match = loaded.find(
+          (model) =>
+            model.name === selected.name &&
+            model.catalogProvider === selected.catalogProvider
+        )
+        return match ? snapshot(deep(match)) : selected
+      })
+      return { current, refreshed }
+    },
+    ({ current, refreshed }) => {
+      if (
+        refreshed.some(
+          (model, index) =>
+            JSON.stringify(model) !== JSON.stringify(current[index])
+        )
       )
-      if (refreshed.some((model, index) => model !== current[index]))
         setComparison(refreshed)
     }
   )
@@ -443,7 +456,7 @@ const ManualModelPreferences: Component<{
               item.catalogProvider !== model.catalogProvider
           )
         : items.length < 3
-          ? [...items, model]
+          ? [...items, snapshot(model)]
           : items
     )
   // Favorites and picks can live beyond the first page. Bound background scans
@@ -673,7 +686,10 @@ const ManualModelPreferences: Component<{
             onClick={() => setSetupOpen(!setupOpen())}
           >
             <SlidersHorizontal class="size-4" aria-hidden="true" />
-            <span class="hidden sm:inline">
+            {/* Payment, keys and Fusion live behind this button, so it says
+                so at every width rather than sharing an unlabeled icon with
+                Filters. */}
+            <span>
               <T>Options</T>
             </span>
           </Button>
@@ -705,7 +721,7 @@ const ManualModelPreferences: Component<{
               />
               <span>
                 <T>
-                  TEE-only mode is on — only confidential TEE models are shown,
+                  TEE-only mode is on. Only confidential TEE models are shown,
                   and Auto routes strictly to TEE inference.
                 </T>
               </span>
@@ -842,7 +858,7 @@ const ManualModelPreferences: Component<{
               if (!isDesktop()) setSetupOpen(false)
             }}
           >
-            <SlidersHorizontal class="size-4" aria-hidden="true" />
+            <ListFilter class="size-4" aria-hidden="true" />
             <span class="model-browser-filter-label">
               <T>Filters</T>
             </span>

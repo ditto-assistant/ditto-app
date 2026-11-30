@@ -9,7 +9,10 @@ import {
   normalizeInboxRow,
   putNotificationPreferences,
 } from "@/api/notifications"
-import { listDecidableToolApprovals } from "@/api/toolApprovals"
+import {
+  listDecidableToolApprovals,
+  type ToolApproval,
+} from "@/api/toolApprovals"
 import { FLAG_NOTIFICATIONS } from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
 import { useAuth } from "@/hooks/useAuth"
@@ -186,7 +189,8 @@ export function isDecidableApproval(
 function toStoreEntry(
   row: ReturnType<typeof normalizeInboxRow>,
   userId: string,
-  decidable: ReadonlySet<string> | null
+  decidable: ReadonlySet<string> | null,
+  decidableById?: ReadonlyMap<string, ToolApproval> | null
 ): Notification {
   return {
     id: `srv:${row.notificationId}`,
@@ -227,6 +231,11 @@ function toStoreEntry(
     approvalTool:
       row.resourceType === "tool_approval"
         ? ((row.metadata?.toolName as string | undefined) ?? "")
+        : undefined,
+    approvalRequiresPasskey:
+      isDecidableApproval(row, decidable) &&
+      decidableById?.get(row.resourceId)?.requiresPasskey
+        ? true
         : undefined,
     threadKey:
       row.agentId || row.kgId
@@ -424,8 +433,13 @@ export function useNotificationInbox() {
       const open = decidableData
         ? new Set(decidableData.map((approval) => approval.id))
         : null
+      const openById = decidableData
+        ? new Map(decidableData.map((approval) => [approval.id, approval]))
+        : null
       replaceServerNotifications(
-        rows.map((row) => toStoreEntry(normalizeInboxRow(row), uid, open))
+        rows.map((row) =>
+          toStoreEntry(normalizeInboxRow(row), uid, open, openById)
+        )
       )
     }
   )

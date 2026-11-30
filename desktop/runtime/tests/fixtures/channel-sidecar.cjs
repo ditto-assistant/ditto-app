@@ -74,20 +74,31 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
       result = { receipt: receipts.get(request.params.idempotencyKey) || null };
       break;
     case "message.send": {
-      const { idempotencyKey, content, replyToId, attachmentPaths } = request.params;
+      const { idempotencyKey, content, replyToId, attachmentPaths, attachments: attachmentMeta } = request.params;
+      if (content && content.includes("fixture upload error")) {
+        write({ id: request.id, error: { code: "payload_too_large", message: "Discord rejected the upload because the file is too large." } });
+        return;
+      }
       result = receipts.get(idempotencyKey);
       if (!result) {
-        const attachments = (attachmentPaths || []).map((filePath, index) => ({
-          id: `att-${index}`,
-          filename: path.basename(filePath),
-          size: fs.existsSync(filePath) ? fs.statSync(filePath).size : 0,
-          contentType: "application/octet-stream",
-          url: `https://cdn.discordapp.com/attachments/fixture/${encodeURIComponent(path.basename(filePath))}`,
-        }));
+        const items = Array.isArray(attachmentMeta) && attachmentMeta.length
+          ? attachmentMeta
+          : (attachmentPaths || []).map((filePath) => ({ path: filePath, filename: path.basename(filePath), contentType: "" }));
+        const attachments = items.map((item, index) => {
+          const name = item.filename || path.basename(item.path);
+          return {
+            id: `att-${index}`,
+            filename: name,
+            size: fs.existsSync(item.path) ? fs.statSync(item.path).size : 0,
+            contentType: item.contentType || "application/octet-stream",
+            url: `https://cdn.discordapp.com/attachments/fixture/${encodeURIComponent(name)}`,
+          };
+        });
         result = {
           id: `receipt-${idempotencyKey}`,
           channelId: request.params.channelId,
           content,
+          nonce: idempotencyKey,
           timestamp: new Date().toISOString(),
           author: { id: `${service}-fixture`, displayName: "You", isSelf: true },
           attachments,
@@ -102,6 +113,17 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
           return;
         }
       }
+      break;
+    }
+    case "attachments.refresh": {
+      const urls = Array.isArray(request.params?.urls) ? request.params.urls : [];
+      result = {
+        accountId: request.params?.accountId || `${service}-fixture`,
+        refreshedUrls: urls.map((u) => ({
+          original: u,
+          refreshed: u.includes("?") ? `${u}&refreshed=1` : `${u}?refreshed=1`,
+        })),
+      };
       break;
     }
     case "message.edit": {

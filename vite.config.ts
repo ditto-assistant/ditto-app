@@ -15,8 +15,45 @@ import {
   releaseNotesChunkFileName,
   releaseNotesPrecache,
 } from "./scripts/build/release-notes-cache"
+import {
+  type BundleChunk,
+  chunksContaining,
+  isPayWithTaoEntry,
+  lazyOnlyChunks,
+  POLKADOT_MODULE,
+} from "./scripts/build/lazy-only-chunks"
 
 const isSimulator = process.env.VITE_SIMULATOR === "true"
+
+/**
+ * Pay with TAO's chain client (@polkadot/api + util-crypto, ~1.7 MB, split
+ * into several hashed chunks) loads only from its Settings card. This
+ * plugin records every chunk only that lazy graph reaches, so the service
+ * worker leaves them out of its precache; a chunk name glob cannot find the
+ * shared ones. It also fails the build if a precached chunk still carries
+ * Polkadot code, so a new import path cannot quietly undo the exclusion.
+ */
+const payWithTaoChunks = new Set<string>()
+const payWithTaoLazyChunks = (): Plugin => ({
+  name: "ditto:pay-with-tao-lazy-chunks",
+  apply: "build",
+  generateBundle(_options, bundle) {
+    payWithTaoChunks.clear()
+    const items = bundle as unknown as Record<
+      string,
+      BundleChunk | { type: "asset"; fileName: string }
+    >
+    for (const name of lazyOnlyChunks(items, isPayWithTaoEntry)) {
+      payWithTaoChunks.add(name)
+    }
+    const leaked = chunksContaining(items, POLKADOT_MODULE, payWithTaoChunks)
+    if (leaked.length > 0) {
+      this.error(
+        `${leaked.join(", ")} would be precached but hold @polkadot modules; keep @polkadot behind import()`
+      )
+    }
+  },
+})
 // A simulator build normally drops the service worker. The PWA update harness
 // (scripts/tests/simulator-pwa-update.ts) keeps the real Workbox worker so the
 // update prompt can be exercised across two builds with no backend.
@@ -185,6 +222,7 @@ export default defineConfig(({ mode }) => ({
     },
   },
   plugins: [
+    payWithTaoLazyChunks(),
     tailwindcss(),
     // Dev-server-only devtools (both plugins are `apply: "serve"`): solid-pulse
     // mounts the agent bridge at /__pulse; solid-grab injects data-solid-source
@@ -209,6 +247,7 @@ export default defineConfig(({ mode }) => ({
       ? []
       : [
           VitePWA({
+            disable: mode === "capacitor",
             // "prompt", NOT autoUpdate. In autoUpdate mode vite-plugin-pwa's
             // register client reloads the page itself the moment a new worker
             // activates (`activated` with `event.isUpdate`), and never calls
@@ -248,7 +287,10 @@ export default defineConfig(({ mode }) => ({
                     ? injectedVersion
                     : packageVersion
                   return {
-                    manifest: releaseNotesPrecache(entries, currentVersion),
+                    manifest: releaseNotesPrecache(
+                      entries,
+                      currentVersion
+                    ).filter((entry) => !payWithTaoChunks.has(entry.url)),
                     warnings: [],
                   }
                 },
@@ -259,6 +301,8 @@ export default defineConfig(({ mode }) => ({
               // again on every deploy that touches a string. They're picked up
               // by the runtimeCaching rule below on first actual use instead.
               globIgnores: [
+                // Android needs to fetch this document directly from its package.
+                "api/ditto-native-start.html",
                 `assets/{${[
                   i18nConfig.sourceLocale,
                   ...i18nConfig.targetLocales,
@@ -273,6 +317,9 @@ export default defineConfig(({ mode }) => ({
                 // download it for every user on install. Runtime-cached below.
                 "assets/katex-*.{js,css}",
                 "assets/math-*.css",
+                // Pay with TAO's chunks are dropped in manifestTransforms
+                // (payWithTaoLazyChunks): their shared chunks have no fixed
+                // names for a glob to match.
               ],
               cleanupOutdatedCaches: true,
               // Web push for the installed app: `push` shows FCM messages as
@@ -312,6 +359,9 @@ export default defineConfig(({ mode }) => ({
                 /^\/oauth\//,
                 // Returnable app-consent links must reach Hosting redirects too.
                 /^\/apps\/consent(?:\/|$)/,
+                // Branded Firebase Auth action handler: never serve a stale
+                // cached PWA shell that could drop one-time `oobCode` params.
+                /^\/auth\/action(?:\/|$)/,
                 // Firebase Hosting's reserved auth handler and helpers. The
                 // app shell must never answer them, or a sign-in that returns
                 // through this origin lands on "This link doesn't go anywhere".
@@ -406,7 +456,18 @@ export default defineConfig(({ mode }) => ({
               ],
             },
           }),
-          darkManifestPlugin(),
+          ...(mode === "capacitor"
+            ? [
+                {
+                  name: "ditto:omit-native-manifest",
+                  transformIndexHtml: (html: string) =>
+                    html.replace(
+                      '<link rel="manifest" href="/manifest.webmanifest" />',
+                      ""
+                    ),
+                },
+              ]
+            : [darkManifestPlugin()]),
         ]),
   ],
   assetsInclude: ["**/*.png", "**/*.jpg", "**/*.svg"],
@@ -547,8 +608,11 @@ export default defineConfig(({ mode }) => ({
     // dev hooks (component/computation instrumentation) work in the built
     // simulator, exactly as they do under `vite dev`. Performance probes set
     // SIMULATOR_SOLID_BUILD=production to time Solid's production build.
+    // Setting `conditions` replaces Vite's client defaults, so keep "module"
+    // and "browser" from them: packages that publish only browser/node
+    // entries (@polkadot/x-*, used by Pay with TAO) fail to resolve without.
     ...(isSimulator && process.env.SIMULATOR_SOLID_BUILD !== "production"
-      ? { conditions: ["development"] }
+      ? { conditions: ["module", "browser", "development"] }
       : {}),
   },
   publicDir: "public",

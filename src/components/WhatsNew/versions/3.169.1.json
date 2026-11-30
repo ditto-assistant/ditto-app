@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More reliable Discord chat sync",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep local chats in sync through interruptions",
+          "description": "Discord chat sync now handles threads and announcements more reliably and recovers better from interrupted or unsuccessful updates, helping preserve conversations already on your device."
+        }
+      ]
+    }
+  ]
+}

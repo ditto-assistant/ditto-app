@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A unified desktop account switcher",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Find Discord and Ditto Bot accounts together",
+          "description": "Discord accounts and Ditto Bot now appear together in the desktop account switcher, making it easier to choose the account for a conversation. Ditto Bot’s status now reflects its current connection state."
+        }
+      ]
+    }
+  ]
+}

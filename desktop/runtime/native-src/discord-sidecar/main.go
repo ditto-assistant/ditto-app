@@ -22,13 +22,17 @@ import (
 	"time"
 
 	"github.com/bwmarrin/discordgo"
-	"github.com/zalando/go-keyring"
 )
 
 const (
-	protocolVersion = 1
+	protocolVersion = 2
 	keyringService  = "ai.heyditto.discord"
 	keyringAccount  = "default"
+)
+
+var (
+	errAccountRequired = errors.New("multiple Discord accounts are connected; specify accountId explicitly")
+	errAccountNotFound = errors.New("requested Discord account is not connected")
 )
 
 type request struct {
@@ -49,8 +53,9 @@ type response struct {
 }
 
 type event struct {
-	Event string `json:"event"`
-	Data  any    `json:"data,omitempty"`
+	Event     string `json:"event"`
+	AccountID string `json:"accountId,omitempty"`
+	Data      any    `json:"data,omitempty"`
 }
 
 type output struct {
@@ -59,9 +64,38 @@ type output struct {
 }
 
 func (o *output) write(value any) {
+	if o == nil || o.encoder == nil {
+		return
+	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	_ = o.encoder.Encode(value)
+}
+
+type discordAccount struct {
+	id             string
+	session        *discordgo.Session
+	self           *discordgo.User
+	token          string // never marshaled or logged
+	authGeneration uint64
+	readStates     map[string]readStateEntry
+	guildOrder     map[string]int
+	relationships  map[string]*discordgo.Relationship
+	readyUsers     map[string]*discordgo.User
+	legacy         bool
+}
+
+func (a *discordAccount) accountID() string {
+	if a == nil {
+		return ""
+	}
+	if a.id != "" {
+		return a.id
+	}
+	if a.self != nil {
+		return a.self.ID
+	}
+	return ""
 }
 
 type sidecar struct {
@@ -69,9 +103,14 @@ type sidecar struct {
 	out       *output
 	mu        sync.RWMutex
 	connectMu sync.Mutex
-	// credMu orders keyring reads and writes with logout, so a restore or a
+	// credMu orders vault/keyring reads and writes with logout, so a restore or a
 	// finishing login can never resurrect a credential logout just removed.
-	credMu         sync.Mutex
+	credMu sync.Mutex
+	vault  *sessionVault
+	// accounts holds all simultaneously connected Discord sessions keyed by user ID.
+	accounts map[string]*discordAccount
+	// Legacy single-account fields kept for backward-compatible direct struct
+	// setup in unit tests when accounts is empty.
 	session        *discordgo.Session
 	self           *discordgo.User
 	loginStop      context.CancelFunc
@@ -79,16 +118,30 @@ type sidecar struct {
 	authGeneration uint64
 	sendMu         sync.Mutex
 	receipts       map[string]sendReceipt
+	nonceMu        sync.RWMutex
+	nonceToKey     map[string]string
+	nonceOrder     []string
 	receiptPath    string
 	readStates     map[string]readStateEntry
 	guildOrder     map[string]int
 	relationships  map[string]*discordgo.Relationship
 	readyUsers     map[string]*discordgo.User
+	// Test seams (nil in production).
+	remoteAuthFactory func() (*remoteAuthClient, error)
+	sessionOpener     func(token string) (*discordgo.Session, *discordgo.User, error)
 }
 
 type sendReceipt struct {
+	AccountID string `json:"accountId,omitempty"`
 	ChannelID string `json:"channelId"`
 	MessageID string `json:"messageId"`
+}
+
+type accountStatus struct {
+	AccountID string          `json:"accountId"`
+	Connected bool            `json:"connected"`
+	User      wireParticipant `json:"user"`
+	Detail    string          `json:"detail,omitempty"`
 }
 
 type statusResult struct {
@@ -96,6 +149,7 @@ type statusResult struct {
 	Connected       bool             `json:"connected"`
 	LoginPending    bool             `json:"loginPending"`
 	User            *wireParticipant `json:"user,omitempty"`
+	Accounts        []accountStatus  `json:"accounts"`
 	Detail          string           `json:"detail"`
 }
 
@@ -110,6 +164,7 @@ type wireParticipant struct {
 
 type wireConversation struct {
 	ID                string            `json:"id"`
+	AccountID         string            `json:"accountId,omitempty"`
 	Title             string            `json:"title"`
 	Kind              string            `json:"kind"`
 	Topic             string            `json:"topic,omitempty"`
@@ -137,16 +192,35 @@ type wireConversation struct {
 }
 
 type wireAttachment struct {
-	ID          string `json:"id"`
+	ID           string  `json:"id"`
+	Filename     string  `json:"filename,omitempty"`
+	ContentType  string  `json:"contentType,omitempty"`
+	Size         int     `json:"size,omitempty"`
+	URL          string  `json:"url,omitempty"`
+	ProxyURL     string  `json:"proxyUrl,omitempty"`
+	Width        int     `json:"width,omitempty"`
+	Height       int     `json:"height,omitempty"`
+	Description  string  `json:"description,omitempty"`
+	DurationSecs float64 `json:"durationSecs,omitempty"`
+	Flags        uint32  `json:"flags,omitempty"`
+}
+
+type wireSticker struct {
+	ID         string `json:"id"`
+	Name       string `json:"name,omitempty"`
+	FormatType int    `json:"formatType,omitempty"`
+	URL        string `json:"url,omitempty"`
+}
+
+type sendAttachmentInput struct {
+	Path        string `json:"path"`
 	Filename    string `json:"filename,omitempty"`
 	ContentType string `json:"contentType,omitempty"`
-	Size        int    `json:"size,omitempty"`
-	URL         string `json:"url,omitempty"`
-	ProxyURL    string `json:"proxyUrl,omitempty"`
 }
 
 type wireMessage struct {
 	ID             string            `json:"id"`
+	AccountID      string            `json:"accountId,omitempty"`
 	ChannelID      string            `json:"channelId"`
 	GuildID        string            `json:"guildId,omitempty"`
 	Content        string            `json:"content"`
@@ -154,6 +228,7 @@ type wireMessage struct {
 	EditedAt       string            `json:"editedAt,omitempty"`
 	Author         wireParticipant   `json:"author"`
 	Attachments    []wireAttachment  `json:"attachments"`
+	Stickers       []wireSticker     `json:"stickers,omitempty"`
 	Reactions      []wireReaction    `json:"reactions,omitempty"`
 	Embeds         []wireEmbed       `json:"embeds,omitempty"`
 	Mentions       []wireParticipant `json:"mentions,omitempty"`
@@ -167,12 +242,18 @@ type wireMessage struct {
 }
 
 func main() {
-	stateDir := flag.String("state-dir", "", "local directory for non-secret delivery receipts")
+	stateDir := flag.String("state-dir", "", "local directory for encrypted sessions and delivery receipts")
 	flag.Parse()
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	out := &output{encoder: json.NewEncoder(os.Stdout)}
-	app := &sidecar{ctx: ctx, out: out, receipts: make(map[string]sendReceipt)}
+	app := &sidecar{
+		ctx:      ctx,
+		out:      out,
+		accounts: make(map[string]*discordAccount),
+		receipts: make(map[string]sendReceipt),
+		vault:    newSessionVault(*stateDir, nil),
+	}
 	if *stateDir != "" {
 		app.receiptPath = filepath.Join(*stateDir, "discord-send-receipts.json")
 		app.loadReceipts()
@@ -195,7 +276,20 @@ func main() {
 		}()
 	}
 	requests.Wait()
-	app.closeSession()
+	app.closeAllSessions()
+}
+
+func (s *sidecar) emit(e event) {
+	if s.out != nil {
+		s.out.write(e)
+	}
+}
+
+func (s *sidecar) sessionVault() *sessionVault {
+	if s.vault == nil {
+		s.vault = newSessionVault("", nil)
+	}
+	return s.vault
 }
 
 func (s *sidecar) handle(req request) {
@@ -207,14 +301,30 @@ func (s *sidecar) handle(req request) {
 	s.out.write(response{ID: req.ID, Result: result})
 }
 
+func decodeOptionalParams(params json.RawMessage, target any) error {
+	trimmed := strings.TrimSpace(string(params))
+	if trimmed == "" || trimmed == "null" {
+		return nil
+	}
+	return json.Unmarshal(params, target)
+}
+
 func (s *sidecar) dispatch(method string, params json.RawMessage) (any, error) {
 	switch method {
 	case "status":
 		return s.status(), nil
+	case "accounts.list":
+		return s.listAccounts(), nil
 	case "connection.restore":
-		return s.restore(), nil
+		return s.restoreWithEvent(false), nil
 	case "login.start":
-		return s.startLogin()
+		var input struct {
+			AddAccount bool `json:"addAccount,omitempty"`
+		}
+		if err := decodeOptionalParams(params, &input); err != nil {
+			return nil, fmt.Errorf("invalid login.start parameters: %w", err)
+		}
+		return s.startLogin(input.AddAccount)
 	case "login.cancel":
 		s.mu.Lock()
 		s.authGeneration++
@@ -225,17 +335,25 @@ func (s *sidecar) dispatch(method string, params json.RawMessage) (any, error) {
 		s.mu.Unlock()
 		return map[string]bool{"cancelled": true}, nil
 	case "logout":
-		s.credMu.Lock()
-		defer s.credMu.Unlock()
-		s.closeSession()
-		if err := keyring.Delete(keyringService, keyringAccount); err != nil && !errors.Is(err, keyring.ErrNotFound) {
-			return nil, fmt.Errorf("remove Discord credential: %w", err)
+		var input struct {
+			AccountID string `json:"accountId,omitempty"`
+			All       bool   `json:"all,omitempty"`
 		}
-		return map[string]bool{"loggedOut": true}, nil
+		if err := decodeOptionalParams(params, &input); err != nil {
+			return nil, fmt.Errorf("invalid logout parameters: %w", err)
+		}
+		return s.logout(strings.TrimSpace(input.AccountID), input.All)
 	case "conversations.list":
-		return s.listConversations()
+		var input struct {
+			AccountID string `json:"accountId,omitempty"`
+		}
+		if err := decodeOptionalParams(params, &input); err != nil {
+			return nil, fmt.Errorf("invalid conversations.list parameters: %w", err)
+		}
+		return s.listConversationsForAccount(strings.TrimSpace(input.AccountID))
 	case "messages.list":
 		var input struct {
+			AccountID string `json:"accountId,omitempty"`
 			ChannelID string `json:"channelId"`
 			Limit     int    `json:"limit"`
 			BeforeID  string `json:"beforeId,omitempty"`
@@ -243,34 +361,56 @@ func (s *sidecar) dispatch(method string, params json.RawMessage) (any, error) {
 		if err := json.Unmarshal(params, &input); err != nil || input.ChannelID == "" {
 			return nil, errors.New("channelId is required")
 		}
-		return s.listMessages(input.ChannelID, input.Limit, input.BeforeID)
+		return s.listMessagesForAccount(strings.TrimSpace(input.AccountID), input.ChannelID, input.Limit, input.BeforeID)
 	case "message.receipt":
 		var input struct {
+			AccountID string `json:"accountId,omitempty"`
 			ChannelID string `json:"channelId"`
 			Key       string `json:"idempotencyKey"`
 		}
 		if err := json.Unmarshal(params, &input); err != nil {
 			return nil, err
 		}
-		return s.readSendReceipt(input.ChannelID, input.Key)
+		return s.readSendReceiptForAccount(strings.TrimSpace(input.AccountID), input.ChannelID, input.Key)
 	case "message.send":
 		var input struct {
-			ChannelID       string   `json:"channelId"`
-			GuildID         string   `json:"guildId,omitempty"`
-			Content         string   `json:"content"`
-			ReplyToID       string   `json:"replyToId,omitempty"`
-			AttachmentPaths []string `json:"attachmentPaths,omitempty"`
-			IdempotencyKey  string   `json:"idempotencyKey"`
+			AccountID       string                `json:"accountId,omitempty"`
+			ChannelID       string                `json:"channelId"`
+			GuildID         string                `json:"guildId,omitempty"`
+			Content         string                `json:"content"`
+			ReplyToID       string                `json:"replyToId,omitempty"`
+			AttachmentPaths []string              `json:"attachmentPaths,omitempty"`
+			Attachments     []sendAttachmentInput `json:"attachments,omitempty"`
+			IdempotencyKey  string                `json:"idempotencyKey"`
 		}
 		if err := json.Unmarshal(params, &input); err != nil || input.ChannelID == "" || input.IdempotencyKey == "" {
 			return nil, errors.New("channelId and idempotencyKey are required")
 		}
-		if strings.TrimSpace(input.Content) == "" && len(input.AttachmentPaths) == 0 {
+		uploads := input.Attachments
+		if len(uploads) == 0 && len(input.AttachmentPaths) > 0 {
+			uploads = make([]sendAttachmentInput, len(input.AttachmentPaths))
+			for idx, p := range input.AttachmentPaths {
+				uploads[idx] = sendAttachmentInput{Path: p}
+			}
+		}
+		if strings.TrimSpace(input.Content) == "" && len(uploads) == 0 {
 			return nil, errors.New("message content or an attachment is required")
 		}
-		return s.sendMessage(input.ChannelID, input.GuildID, input.Content, input.ReplyToID, input.IdempotencyKey, input.AttachmentPaths)
+		return s.sendMessageWithAttachmentsForAccount(strings.TrimSpace(input.AccountID), input.ChannelID, input.GuildID, input.Content, input.ReplyToID, input.IdempotencyKey, uploads)
+	case "attachments.refresh":
+		var input struct {
+			AccountID string   `json:"accountId,omitempty"`
+			URLs      []string `json:"urls"`
+			ChannelID string   `json:"channelId,omitempty"`
+			MessageID string   `json:"messageId,omitempty"`
+		}
+		if err := json.Unmarshal(params, &input); err != nil || len(input.URLs) == 0 {
+			return nil, errors.New("urls is required")
+		}
+		return s.refreshAttachmentURLs(strings.TrimSpace(input.AccountID), input.URLs, strings.TrimSpace(input.ChannelID), strings.TrimSpace(input.MessageID))
 	case "message.edit":
 		var input struct {
+			AccountID string `json:"accountId,omitempty"`
 			ChannelID string `json:"channelId"`
 			GuildID   string `json:"guildId,omitempty"`
 			MessageID string `json:"messageId"`
@@ -279,9 +419,10 @@ func (s *sidecar) dispatch(method string, params json.RawMessage) (any, error) {
 		if err := json.Unmarshal(params, &input); err != nil || input.ChannelID == "" || input.MessageID == "" || strings.TrimSpace(input.Content) == "" {
 			return nil, errors.New("channelId, messageId, and content are required")
 		}
-		return s.editMessage(input.ChannelID, input.GuildID, input.MessageID, input.Content)
+		return s.editMessage(strings.TrimSpace(input.AccountID), input.ChannelID, input.GuildID, input.MessageID, input.Content)
 	case "message.delete":
 		var input struct {
+			AccountID string `json:"accountId,omitempty"`
 			ChannelID string `json:"channelId"`
 			GuildID   string `json:"guildId,omitempty"`
 			MessageID string `json:"messageId"`
@@ -289,9 +430,10 @@ func (s *sidecar) dispatch(method string, params json.RawMessage) (any, error) {
 		if err := json.Unmarshal(params, &input); err != nil || input.ChannelID == "" || input.MessageID == "" {
 			return nil, errors.New("channelId and messageId are required")
 		}
-		return s.deleteMessage(input.ChannelID, input.GuildID, input.MessageID)
+		return s.deleteMessage(strings.TrimSpace(input.AccountID), input.ChannelID, input.GuildID, input.MessageID)
 	case "message.react":
 		var input struct {
+			AccountID string `json:"accountId,omitempty"`
 			ChannelID string `json:"channelId"`
 			GuildID   string `json:"guildId,omitempty"`
 			MessageID string `json:"messageId"`
@@ -300,9 +442,10 @@ func (s *sidecar) dispatch(method string, params json.RawMessage) (any, error) {
 		if err := json.Unmarshal(params, &input); err != nil || input.ChannelID == "" || input.MessageID == "" || strings.TrimSpace(input.Emoji) == "" {
 			return nil, errors.New("channelId, messageId, and emoji are required")
 		}
-		return s.reactMessage(input.ChannelID, input.GuildID, input.MessageID, input.Emoji, false)
+		return s.reactMessage(strings.TrimSpace(input.AccountID), input.ChannelID, input.GuildID, input.MessageID, input.Emoji, false)
 	case "message.unreact":
 		var input struct {
+			AccountID string `json:"accountId,omitempty"`
 			ChannelID string `json:"channelId"`
 			GuildID   string `json:"guildId,omitempty"`
 			MessageID string `json:"messageId"`
@@ -311,17 +454,19 @@ func (s *sidecar) dispatch(method string, params json.RawMessage) (any, error) {
 		if err := json.Unmarshal(params, &input); err != nil || input.ChannelID == "" || input.MessageID == "" || strings.TrimSpace(input.Emoji) == "" {
 			return nil, errors.New("channelId, messageId, and emoji are required")
 		}
-		return s.reactMessage(input.ChannelID, input.GuildID, input.MessageID, input.Emoji, true)
+		return s.reactMessage(strings.TrimSpace(input.AccountID), input.ChannelID, input.GuildID, input.MessageID, input.Emoji, true)
 	case "pins.list":
 		var input struct {
+			AccountID string `json:"accountId,omitempty"`
 			ChannelID string `json:"channelId"`
 		}
 		if err := json.Unmarshal(params, &input); err != nil || input.ChannelID == "" {
 			return nil, errors.New("channelId is required")
 		}
-		return s.listPins(input.ChannelID)
+		return s.listPins(strings.TrimSpace(input.AccountID), input.ChannelID)
 	case "message.pin":
 		var input struct {
+			AccountID string `json:"accountId,omitempty"`
 			ChannelID string `json:"channelId"`
 			GuildID   string `json:"guildId,omitempty"`
 			MessageID string `json:"messageId"`
@@ -329,9 +474,10 @@ func (s *sidecar) dispatch(method string, params json.RawMessage) (any, error) {
 		if err := json.Unmarshal(params, &input); err != nil || input.ChannelID == "" || input.MessageID == "" {
 			return nil, errors.New("channelId and messageId are required")
 		}
-		return s.setPinMessage(input.ChannelID, input.GuildID, input.MessageID, true)
+		return s.setPinMessage(strings.TrimSpace(input.AccountID), input.ChannelID, input.GuildID, input.MessageID, true)
 	case "message.unpin":
 		var input struct {
+			AccountID string `json:"accountId,omitempty"`
 			ChannelID string `json:"channelId"`
 			GuildID   string `json:"guildId,omitempty"`
 			MessageID string `json:"messageId"`
@@ -339,27 +485,30 @@ func (s *sidecar) dispatch(method string, params json.RawMessage) (any, error) {
 		if err := json.Unmarshal(params, &input); err != nil || input.ChannelID == "" || input.MessageID == "" {
 			return nil, errors.New("channelId and messageId are required")
 		}
-		return s.setPinMessage(input.ChannelID, input.GuildID, input.MessageID, false)
+		return s.setPinMessage(strings.TrimSpace(input.AccountID), input.ChannelID, input.GuildID, input.MessageID, false)
 	case "typing.start":
 		var input struct {
+			AccountID string `json:"accountId,omitempty"`
 			ChannelID string `json:"channelId"`
 			GuildID   string `json:"guildId,omitempty"`
 		}
 		if err := json.Unmarshal(params, &input); err != nil || input.ChannelID == "" {
 			return nil, errors.New("channelId is required")
 		}
-		return s.sendTyping(input.ChannelID, input.GuildID)
+		return s.sendTyping(strings.TrimSpace(input.AccountID), input.ChannelID, input.GuildID)
 	case "channel.ack":
 		var input struct {
+			AccountID string `json:"accountId,omitempty"`
 			ChannelID string `json:"channelId"`
 			MessageID string `json:"messageId"`
 		}
 		if err := json.Unmarshal(params, &input); err != nil || input.ChannelID == "" || input.MessageID == "" {
 			return nil, errors.New("channelId and messageId are required")
 		}
-		return s.ackChannel(input.ChannelID, input.MessageID)
+		return s.ackChannel(strings.TrimSpace(input.AccountID), input.ChannelID, input.MessageID)
 	case "members.list":
 		var input struct {
+			AccountID string `json:"accountId,omitempty"`
 			ChannelID string `json:"channelId"`
 			GuildID   string `json:"guildId,omitempty"`
 			Query     string `json:"query,omitempty"`
@@ -368,19 +517,27 @@ func (s *sidecar) dispatch(method string, params json.RawMessage) (any, error) {
 		if err := json.Unmarshal(params, &input); err != nil || (input.ChannelID == "" && input.GuildID == "") {
 			return nil, errors.New("channelId or guildId is required")
 		}
-		return s.listMembers(input.ChannelID, input.GuildID, input.Query, input.Limit)
+		return s.listMembers(strings.TrimSpace(input.AccountID), input.ChannelID, input.GuildID, input.Query, input.Limit)
 	case "friends.list":
-		return s.listFriends()
+		var input struct {
+			AccountID string `json:"accountId,omitempty"`
+		}
+		if err := decodeOptionalParams(params, &input); err != nil {
+			return nil, fmt.Errorf("invalid friends.list parameters: %w", err)
+		}
+		return s.listFriends(strings.TrimSpace(input.AccountID))
 	case "dm.open":
 		var input struct {
-			UserID string `json:"userId"`
+			AccountID string `json:"accountId,omitempty"`
+			UserID    string `json:"userId"`
 		}
 		if err := json.Unmarshal(params, &input); err != nil || input.UserID == "" {
 			return nil, errors.New("userId is required")
 		}
-		return s.openDM(input.UserID)
+		return s.openDM(strings.TrimSpace(input.AccountID), input.UserID)
 	case "thread.create":
 		var input struct {
+			AccountID           string `json:"accountId,omitempty"`
 			ChannelID           string `json:"channelId"`
 			GuildID             string `json:"guildId,omitempty"`
 			MessageID           string `json:"messageId,omitempty"`
@@ -390,20 +547,63 @@ func (s *sidecar) dispatch(method string, params json.RawMessage) (any, error) {
 		if err := json.Unmarshal(params, &input); err != nil || input.ChannelID == "" || strings.TrimSpace(input.Name) == "" {
 			return nil, errors.New("channelId and name are required")
 		}
-		return s.createThread(input.ChannelID, input.GuildID, input.MessageID, input.Name, input.AutoArchiveDuration)
+		return s.createThread(strings.TrimSpace(input.AccountID), input.ChannelID, input.GuildID, input.MessageID, input.Name, input.AutoArchiveDuration)
 	case "emojis.list":
 		var input struct {
-			GuildID string `json:"guildId,omitempty"`
+			AccountID string `json:"accountId,omitempty"`
+			GuildID   string `json:"guildId,omitempty"`
 		}
-		if trimmed := strings.TrimSpace(string(params)); trimmed != "" && trimmed != "null" {
-			if err := json.Unmarshal(params, &input); err != nil {
-				return nil, fmt.Errorf("invalid emojis.list parameters: %w", err)
-			}
+		if err := decodeOptionalParams(params, &input); err != nil {
+			return nil, fmt.Errorf("invalid emojis.list parameters: %w", err)
 		}
-		return s.listGuildEmojis(input.GuildID)
+		return s.listGuildEmojis(strings.TrimSpace(input.AccountID), input.GuildID)
 	default:
 		return nil, fmt.Errorf("unsupported method %q", method)
 	}
+}
+
+func (s *sidecar) listAccounts() []accountStatus {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.accountsLocked()
+}
+
+func (s *sidecar) accountsLocked() []accountStatus {
+	if len(s.accounts) > 0 {
+		ids := make([]string, 0, len(s.accounts))
+		for id := range s.accounts {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
+		out := make([]accountStatus, 0, len(ids))
+		for _, id := range ids {
+			acct := s.accounts[id]
+			if acct == nil || acct.session == nil {
+				continue
+			}
+			user := participantFromUser(acct.self, true)
+			if user.ID == "" {
+				user.ID = id
+			}
+			out = append(out, accountStatus{
+				AccountID: id,
+				Connected: true,
+				User:      user,
+				Detail:    "Connected directly to Discord on this device.",
+			})
+		}
+		return out
+	}
+	if s.session != nil {
+		user := participantFromUser(s.self, true)
+		return []accountStatus{{
+			AccountID: user.ID,
+			Connected: true,
+			User:      user,
+			Detail:    "Connected directly to Discord on this device.",
+		}}
+	}
+	return []accountStatus{}
 }
 
 func (s *sidecar) status() statusResult {
@@ -414,14 +614,25 @@ func (s *sidecar) status() statusResult {
 
 // statusLocked returns a snapshot while the caller holds s.mu for reading or
 // writing. Keeping this separate lets login.start answer idempotently without
-// dropping the lock between checking the session and returning its identity.
+// dropping the lock between checking sessions and returning their identities.
 func (s *sidecar) statusLocked() statusResult {
-	result := statusResult{ProtocolVersion: protocolVersion, Connected: s.session != nil, LoginPending: s.loginStop != nil}
-	if s.self != nil {
-		participant := participantFromUser(s.self, true)
-		result.User = &participant
+	accounts := s.accountsLocked()
+	result := statusResult{
+		ProtocolVersion: protocolVersion,
+		Connected:       len(accounts) > 0,
+		LoginPending:    s.loginStop != nil,
+		Accounts:        accounts,
 	}
-	if result.Connected {
+	if len(accounts) == 1 {
+		u := accounts[0].User
+		result.User = &u
+	} else if len(accounts) == 0 && s.self != nil {
+		u := participantFromUser(s.self, true)
+		result.User = &u
+	}
+	if len(accounts) > 1 {
+		result.Detail = fmt.Sprintf("Connected to %d Discord accounts on this device.", len(accounts))
+	} else if result.Connected {
 		result.Detail = "Connected directly to Discord on this device."
 	} else if result.LoginPending {
 		result.Detail = "Waiting for Discord login approval."
@@ -433,35 +644,248 @@ func (s *sidecar) statusLocked() statusResult {
 	return result
 }
 
-func (s *sidecar) restore() statusResult {
-	if s.status().Connected {
-		return s.status()
+func (s *sidecar) isAccountGenerationCurrentLocked(acct *discordAccount, expectedGen uint64) bool {
+	if acct == nil {
+		return false
 	}
-	// Read the generation and the credential together: a logout either
-	// precedes both (no credential) or follows both (stale generation).
+	if acct.legacy {
+		return s.authGeneration == expectedGen
+	}
+	current, ok := s.accounts[acct.id]
+	return ok && current == acct && acct.authGeneration == expectedGen
+}
+
+func (s *sidecar) accountGeneration(acct *discordAccount) uint64 {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if acct == nil || acct.legacy {
+		return s.authGeneration
+	}
+	return acct.authGeneration
+}
+
+func (s *sidecar) resolveAccount(accountID string) (*discordAccount, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if len(s.accounts) > 0 {
+		if accountID != "" {
+			acct, ok := s.accounts[accountID]
+			if !ok || acct == nil || acct.session == nil {
+				return nil, fmt.Errorf("%w: %s", errAccountNotFound, accountID)
+			}
+			return acct, nil
+		}
+		if len(s.accounts) == 1 {
+			for _, acct := range s.accounts {
+				if acct != nil && acct.session != nil {
+					return acct, nil
+				}
+			}
+		}
+		return nil, errAccountRequired
+	}
+	if s.session != nil {
+		legacyID := ""
+		if s.self != nil {
+			legacyID = s.self.ID
+		}
+		if accountID != "" && legacyID != "" && accountID != legacyID {
+			return nil, fmt.Errorf("%w: %s", errAccountNotFound, accountID)
+		}
+		return &discordAccount{
+			id:      legacyID,
+			session: s.session,
+			self:    s.self,
+			legacy:  true,
+		}, nil
+	}
+	return nil, errors.New("Discord is not connected")
+}
+
+const discordSessionExpiredMessage = "Your Discord session expired or was signed out. Scan a QR code to reconnect."
+
+func isUnauthorizedError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var apiError *discordgo.RESTError
+	if errors.As(err, &apiError) && apiError.Response != nil && apiError.Response.StatusCode == http.StatusUnauthorized {
+		return true
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "HTTP 401") || strings.Contains(msg, "401: Unauthorized")
+}
+
+func (s *sidecar) pruneRevokedCredential(accountID, token string, expectedGen uint64) {
+	if token == "" {
+		return
+	}
+	s.credMu.Lock()
+	defer s.credMu.Unlock()
+	s.mu.RLock()
+	stillCurrent := s.authGeneration == expectedGen
+	s.mu.RUnlock()
+	if !stillCurrent {
+		return
+	}
+	_ = s.sessionVault().Delete(accountID, token)
+}
+
+func (s *sidecar) handleUnauthorizedAccount(acct *discordAccount, err error) {
+	if acct == nil || acct.id == "" || !isUnauthorizedError(err) {
+		return
+	}
+	acctID := acct.id
+	revokedToken := acct.token
+	if revokedToken == "" && acct.session != nil {
+		revokedToken = acct.session.Token
+	}
+	closedToken, existed := s.closeMatchingAccountSession(acct)
+	if !existed {
+		return
+	}
+	if closedToken != "" {
+		revokedToken = closedToken
+	}
+	s.credMu.Lock()
+	saved, legacyTok, loadErr := s.sessionVault().LoadAll()
+	if loadErr == nil {
+		if revokedToken == "" && acct.legacy && legacyTok != "" {
+			// Legacy sessions constructed without a token field still own the
+			// default slot; prune only if no newer session has connected.
+			s.mu.RLock()
+			stillDisconnected := len(s.accounts) == 0 && s.session == nil
+			s.mu.RUnlock()
+			if stillDisconnected {
+				revokedToken = legacyTok
+			}
+		}
+		if revokedToken != "" {
+			if saved[acctID] == revokedToken {
+				_ = s.sessionVault().Delete(acctID, revokedToken)
+			} else if legacyTok == revokedToken {
+				// Either a legacy-only session or a concurrent re-login already
+				// persisted a newer token under acctID; only remove the matching
+				// revoked legacy slot so a newer credential is preserved.
+				_ = s.sessionVault().Delete("", revokedToken)
+			}
+		}
+	}
+	s.credMu.Unlock()
+	s.mu.Lock()
+	if len(s.accounts) == 0 && s.session == nil && s.loginStop == nil {
+		s.connectionErr = discordSessionExpiredMessage
+	}
+	status := s.statusLocked()
+	s.mu.Unlock()
+	s.emit(event{Event: "connection.status", AccountID: acctID, Data: status})
+}
+
+func (s *sidecar) restore() statusResult {
+	return s.restoreWithEvent(true)
+}
+
+func (s *sidecar) restoreWithEvent(emitEvent bool) statusResult {
 	s.credMu.Lock()
 	s.mu.RLock()
 	generation := s.authGeneration
 	s.mu.RUnlock()
-	token, err := keyring.Get(keyringService, keyringAccount)
+	saved, legacyToken, err := s.sessionVault().LoadAll()
 	s.credMu.Unlock()
 	if err != nil {
-		if !errors.Is(err, keyring.ErrNotFound) {
+		if !s.status().Connected {
 			s.setConnectionError("Could not read the saved Discord credential.")
-			s.out.write(event{Event: "connection.error", Data: map[string]string{"message": s.status().Detail}})
+			if emitEvent {
+				s.emit(event{Event: "connection.error", Data: map[string]string{"message": s.status().Detail}})
+			}
 		}
 		return s.status()
 	}
-	if err := s.connect(token, generation); err != nil && !errors.Is(err, context.Canceled) {
-		s.setConnectionError(err.Error())
-		s.out.write(event{Event: "connection.error", Data: map[string]string{"message": err.Error()}})
+
+	// Connect each saved account independently so one stale credential never
+	// prevents other accounts from restoring.
+	ids := make([]string, 0, len(saved))
+	for id := range saved {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+
+	seenTokens := make(map[string]bool, len(saved))
+	var firstErr error
+	revokedCount := 0
+	for _, id := range ids {
+		tok := saved[id]
+		if tok == "" {
+			continue
+		}
+		seenTokens[tok] = true
+		if s.isAccountConnected(id) {
+			continue
+		}
+		if _, _, connErr := s.connectAccount(tok, generation, true); connErr != nil && !errors.Is(connErr, context.Canceled) {
+			if isUnauthorizedError(connErr) {
+				s.pruneRevokedCredential(id, tok, generation)
+				revokedCount++
+			} else if firstErr == nil {
+				firstErr = connErr
+			}
+		}
+	}
+
+	if legacyToken != "" && !seenTokens[legacyToken] {
+		acct, _, connErr := s.connectAccount(legacyToken, generation, true)
+		if connErr != nil && !errors.Is(connErr, context.Canceled) {
+			if isUnauthorizedError(connErr) {
+				s.pruneRevokedCredential("", legacyToken, generation)
+				revokedCount++
+			} else if firstErr == nil {
+				firstErr = connErr
+			}
+		} else if connErr == nil && acct != nil && acct.id != "" {
+			// Best-effort migration of the legacy default entry into the
+			// encrypted vault while recording legacy ownership so logout still
+			// cleans up the legacy slot even after re-authentication with a new
+			// token.
+			s.credMu.Lock()
+			if saved[acct.id] == "" {
+				_ = s.sessionVault().SaveMigratedLegacy(acct.id, legacyToken)
+			} else {
+				_ = s.sessionVault().RecordLegacyOwner(acct.id, legacyToken)
+			}
+			s.credMu.Unlock()
+		}
+	}
+
+	if !s.status().Connected {
+		if revokedCount > 0 {
+			message := discordSessionExpiredMessage
+			if firstErr != nil {
+				message = fmt.Sprintf("%s Another account could not be restored: %v", message, firstErr)
+			}
+			s.setConnectionError(message)
+			if emitEvent {
+				s.emit(event{Event: "connection.error", Data: map[string]string{"message": message}})
+			}
+		} else if firstErr != nil {
+			s.setConnectionError(firstErr.Error())
+			if emitEvent {
+				s.emit(event{Event: "connection.error", Data: map[string]string{"message": firstErr.Error()}})
+			}
+		}
 	}
 	return s.status()
 }
 
-func (s *sidecar) startLogin() (any, error) {
+func (s *sidecar) isAccountConnected(accountID string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	acct, ok := s.accounts[accountID]
+	return ok && acct != nil && acct.session != nil
+}
+
+func (s *sidecar) startLogin(addAccount bool) (any, error) {
 	s.mu.Lock()
-	if s.session != nil {
+	if !addAccount && (len(s.accounts) > 0 || s.session != nil) {
 		status := s.statusLocked()
 		s.mu.Unlock()
 		return map[string]any{"connected": true, "status": status}, nil
@@ -470,14 +894,22 @@ func (s *sidecar) startLogin() (any, error) {
 		s.mu.Unlock()
 		return nil, errors.New("a Discord login is already pending")
 	}
-	ctx, cancel := context.WithTimeout(s.ctx, 3*time.Minute)
+	baseCtx := s.ctx
+	if baseCtx == nil {
+		baseCtx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(baseCtx, 3*time.Minute)
 	s.authGeneration++
 	generation := s.authGeneration
 	s.loginStop = cancel
 	s.connectionErr = ""
+	factory := s.remoteAuthFactory
 	s.mu.Unlock()
 
-	client, err := newRemoteAuthClient()
+	if factory == nil {
+		factory = newRemoteAuthClient
+	}
+	client, err := factory()
 	if err != nil {
 		cancel()
 		s.clearPendingLogin(generation)
@@ -498,15 +930,20 @@ func (s *sidecar) startLogin() (any, error) {
 			return nil, errors.New("Discord did not return a login QR code")
 		}
 		go s.finishLogin(generation, cancel, result)
-		return map[string]any{"connected": false, "qrUrl": qrURL, "expiresInSeconds": 180}, nil
+		return map[string]any{
+			"connected":        false,
+			"qrUrl":            qrURL,
+			"expiresInSeconds": 180,
+			"addAccount":       addAccount,
+		}, nil
 	case <-time.After(15 * time.Second):
 		cancel()
 		s.clearPendingLogin(generation)
 		return nil, errors.New("timed out waiting for Discord login QR code")
-	case <-s.ctx.Done():
+	case <-baseCtx.Done():
 		cancel()
 		s.clearPendingLogin(generation)
-		return nil, s.ctx.Err()
+		return nil, baseCtx.Err()
 	}
 }
 
@@ -524,28 +961,102 @@ func (s *sidecar) finishLogin(generation uint64, cancel context.CancelFunc, resu
 		s.failLogin(generation, message)
 		return
 	}
+
+	acct, acctGen, err := s.connectAccount(result.user.Token, generation, false)
+	if err != nil {
+		if !errors.Is(err, context.Canceled) {
+			s.failLogin(generation, err.Error())
+		}
+		return
+	}
+	accountID := acct.id
+
 	s.credMu.Lock()
 	s.mu.RLock()
-	current := s.authGeneration == generation
+	current := s.authGeneration == generation && s.isAccountGenerationCurrentLocked(acct, acctGen)
 	s.mu.RUnlock()
 	var saveErr error
 	if current {
-		saveErr = keyring.Set(keyringService, keyringAccount, result.user.Token)
+		saveErr = s.sessionVault().Save(accountID, result.user.Token)
 	}
 	s.credMu.Unlock()
 	if !current {
+		s.closeAccountSession(accountID)
 		return
 	}
-	if err := saveErr; err != nil {
-		message := "Could not save the Discord credential in the system credential store."
-		s.failLogin(generation, message)
+	if saveErr != nil {
+		s.closeAccountSession(accountID)
+		s.failLogin(generation, "Could not save the Discord credential in the encrypted local store.")
 		return
 	}
-	if err := s.connect(result.user.Token, generation); err != nil {
-		s.failLogin(generation, err.Error())
-		return
+	s.emit(event{Event: "login.completed", AccountID: accountID, Data: s.status()})
+}
+
+func (s *sidecar) logout(accountID string, all bool) (map[string]any, error) {
+	s.credMu.Lock()
+	defer s.credMu.Unlock()
+
+	if all {
+		if err := s.sessionVault().DeleteAll(); err != nil {
+			return nil, fmt.Errorf("remove Discord credentials: %w", err)
+		}
+		s.closeAllSessions()
+		return map[string]any{"loggedOut": true, "all": true, "accounts": s.listAccounts()}, nil
 	}
-	s.out.write(event{Event: "login.completed", Data: s.status()})
+
+	s.mu.RLock()
+	count := len(s.accounts)
+	var soleID string
+	if count == 1 {
+		for id := range s.accounts {
+			soleID = id
+		}
+	}
+	s.mu.RUnlock()
+
+	explicitRequested := accountID != ""
+	if accountID == "" {
+		if count > 1 {
+			return nil, errAccountRequired
+		}
+		accountID = soleID
+	}
+
+	if accountID == "" {
+		// Reject implicit logout if multiple saved accounts exist in the vault.
+		if savedMap, _, loadErr := s.sessionVault().LoadAll(); loadErr == nil && len(savedMap) > 1 {
+			return nil, errAccountRequired
+		}
+		// No tracked multi-account entry (either disconnected or legacy single session).
+		if err := s.sessionVault().DeleteAll(); err != nil {
+			return nil, fmt.Errorf("remove Discord credential: %w", err)
+		}
+		s.closeAllSessions()
+		return map[string]any{"loggedOut": true, "accounts": s.listAccounts()}, nil
+	}
+
+	matchingToken, existedActive := s.accountTokenAndStatus(accountID)
+	existedSaved := false
+	if matchingToken == "" {
+		if savedMap, _, loadErr := s.sessionVault().LoadAll(); loadErr == nil {
+			if tok, ok := savedMap[accountID]; ok && tok != "" {
+				matchingToken = tok
+				existedSaved = true
+			}
+		}
+	}
+	if explicitRequested && !existedActive && !existedSaved {
+		return nil, errAccountNotFound
+	}
+	if err := s.sessionVault().Delete(accountID, matchingToken); err != nil {
+		return nil, fmt.Errorf("remove Discord credential: %w", err)
+	}
+	s.closeAccountSession(accountID)
+	return map[string]any{
+		"loggedOut": true,
+		"accountId": accountID,
+		"accounts":  s.listAccounts(),
+	}, nil
 }
 
 func (s *sidecar) failLogin(generation uint64, message string) {
@@ -556,7 +1067,7 @@ func (s *sidecar) failLogin(generation uint64, message string) {
 	}
 	// Keep the failure event ordered before a newer attempt can replace this state.
 	s.connectionErr = message
-	s.out.write(event{Event: "login.failed", Data: map[string]string{"message": message}})
+	s.emit(event{Event: "login.failed", Data: map[string]string{"message": message}})
 }
 
 func (s *sidecar) setConnectionError(message string) {
@@ -573,92 +1084,203 @@ func (s *sidecar) clearPendingLogin(generation uint64) {
 	s.mu.Unlock()
 }
 
-func (s *sidecar) connect(token string, generation uint64) error {
-	s.connectMu.Lock()
-	defer s.connectMu.Unlock()
-	if s.status().Connected {
-		return nil
+func (s *sidecar) prepareDiscordSession(token string) (*discordgo.Session, *discordgo.User, bool, error) {
+	if s.sessionOpener != nil {
+		session, self, err := s.sessionOpener(token)
+		return session, self, false, err
 	}
 	session, err := discordgo.New(token)
 	if err != nil {
-		return fmt.Errorf("create Discord session: %w", err)
+		return nil, nil, false, fmt.Errorf("create Discord session: %w", err)
 	}
 	session.Client = guardWrites(session.Client)
-	if err := session.LoadMainPage(s.ctx); err != nil {
-		return fmt.Errorf("load Discord client metadata: %w", err)
+	baseCtx := s.ctx
+	if baseCtx == nil {
+		baseCtx = context.Background()
 	}
+	if err := session.LoadMainPage(baseCtx); err != nil {
+		return nil, nil, false, fmt.Errorf("load Discord client metadata: %w", err)
+	}
+	self, err := session.User("@me")
+	if err != nil {
+		return nil, nil, false, fmt.Errorf("load Discord identity: %w", err)
+	}
+	return session, self, true, nil
+}
+
+func (s *sidecar) connectAccount(token string, expectedLoginGen uint64, isRestore bool) (*discordAccount, uint64, error) {
+	s.connectMu.Lock()
+	defer s.connectMu.Unlock()
+
+	s.mu.RLock()
+	if s.authGeneration != expectedLoginGen {
+		s.mu.RUnlock()
+		return nil, 0, context.Canceled
+	}
+	s.mu.RUnlock()
+
+	session, self, needsOpen, err := s.prepareDiscordSession(token)
+	if err != nil {
+		return nil, 0, err
+	}
+	if self == nil || strings.TrimSpace(self.ID) == "" {
+		_ = session.Close()
+		return nil, 0, errors.New("Discord returned an empty user identity")
+	}
+	acctID := self.ID
+
 	s.mu.Lock()
-	if s.authGeneration != generation {
+	if s.authGeneration != expectedLoginGen {
 		s.mu.Unlock()
-		return context.Canceled
+		_ = session.Close()
+		return nil, 0, context.Canceled
 	}
-	gen := generation
+	if s.accounts == nil {
+		s.accounts = make(map[string]*discordAccount)
+	}
+	if isRestore {
+		if existing, ok := s.accounts[acctID]; ok && existing.session != nil {
+			existingGen := existing.authGeneration
+			s.mu.Unlock()
+			_ = session.Close()
+			return existing, existingGen, nil
+		}
+	}
+	previous := s.accounts[acctID]
+	nextGen := uint64(1)
+	if previous != nil {
+		nextGen = previous.authGeneration + 1
+	}
+	acct := &discordAccount{
+		id:             acctID,
+		session:        session,
+		self:           self,
+		token:          token,
+		authGeneration: nextGen,
+		readStates:     make(map[string]readStateEntry),
+		guildOrder:     make(map[string]int),
+		relationships:  make(map[string]*discordgo.Relationship),
+		readyUsers:     make(map[string]*discordgo.User),
+	}
+	// Register gateway handlers BEFORE session.Open() so READY is never missed.
+	s.attachAccountHandlers(acct, nextGen)
+	s.accounts[acctID] = acct
+	s.syncLegacyFieldsLocked()
+	s.connectionErr = ""
 	s.mu.Unlock()
+
+	if needsOpen {
+		if openErr := session.Open(); openErr != nil {
+			s.mu.Lock()
+			if s.accounts[acctID] == acct {
+				acct.authGeneration++
+				if previous != nil {
+					s.accounts[acctID] = previous
+				} else {
+					delete(s.accounts, acctID)
+				}
+				s.syncLegacyFieldsLocked()
+			}
+			s.mu.Unlock()
+			_ = session.Close()
+			return nil, 0, fmt.Errorf("open Discord gateway: %w", openErr)
+		}
+	}
+
+	if previous != nil && previous.session != nil {
+		_ = previous.session.Close()
+	}
+	s.emit(event{Event: "connection.ready", AccountID: acctID, Data: s.status()})
+	return acct, nextGen, nil
+}
+
+func (s *sidecar) attachAccountHandlers(acct *discordAccount, gen uint64) {
+	session := acct.session
+	acctID := acct.id
 	isCurrentGen := func() bool {
 		s.mu.RLock()
 		defer s.mu.RUnlock()
-		return s.authGeneration == gen
+		return s.isAccountGenerationCurrentLocked(acct, gen)
 	}
 	session.AddHandler(func(_ *discordgo.Session, ready *discordgo.Ready) {
 		if !isCurrentGen() {
 			return
 		}
-		s.recordReadyState(ready, gen)
+		s.recordReadyStateForAccount(acct, ready, gen)
 	})
 	session.AddHandler(func(_ *discordgo.Session, message *discordgo.MessageCreate) {
 		if !isCurrentGen() {
 			return
 		}
-		s.out.write(event{Event: "message.created", Data: s.message(message.Message)})
+		s.emit(event{Event: "message.created", AccountID: acctID, Data: s.messageForAccount(acct, message.Message)})
 	})
 	session.AddHandler(func(_ *discordgo.Session, message *discordgo.MessageUpdate) {
 		if !isCurrentGen() {
 			return
 		}
-		s.out.write(event{Event: "message.updated", Data: s.message(message.Message)})
+		s.emit(event{Event: "message.updated", AccountID: acctID, Data: s.messageForAccount(acct, message.Message)})
 	})
 	session.AddHandler(func(_ *discordgo.Session, message *discordgo.MessageDelete) {
 		if !isCurrentGen() {
 			return
 		}
-		s.out.write(event{Event: "message.deleted", Data: map[string]string{"id": message.ID, "channelId": message.ChannelID, "guildId": message.GuildID}})
+		s.emit(event{Event: "message.deleted", AccountID: acctID, Data: map[string]string{
+			"accountId": acctID,
+			"id":        message.ID,
+			"channelId": message.ChannelID,
+			"guildId":   message.GuildID,
+		}})
 	})
 	session.AddHandler(func(_ *discordgo.Session, reaction *discordgo.MessageReactionAdd) {
 		if !isCurrentGen() || reaction == nil || reaction.MessageReaction == nil {
 			return
 		}
-		emitReactionEvent(s, "message.reaction.added", reaction.ChannelID, reaction.MessageID, reaction.GuildID, reaction.UserID, reaction.Emoji)
+		emitReactionEvent(s, acct, "message.reaction.added", reaction.ChannelID, reaction.MessageID, reaction.GuildID, reaction.UserID, reaction.Emoji)
 	})
 	session.AddHandler(func(_ *discordgo.Session, reaction *discordgo.MessageReactionRemove) {
 		if !isCurrentGen() || reaction == nil || reaction.MessageReaction == nil {
 			return
 		}
-		emitReactionEvent(s, "message.reaction.removed", reaction.ChannelID, reaction.MessageID, reaction.GuildID, reaction.UserID, reaction.Emoji)
+		emitReactionEvent(s, acct, "message.reaction.removed", reaction.ChannelID, reaction.MessageID, reaction.GuildID, reaction.UserID, reaction.Emoji)
 	})
 	session.AddHandler(func(_ *discordgo.Session, reaction *discordgo.MessageReactionRemoveAll) {
 		if !isCurrentGen() || reaction == nil || reaction.MessageReaction == nil {
 			return
 		}
-		s.out.write(event{Event: "message.reactions.cleared", Data: map[string]string{"channelId": reaction.ChannelID, "messageId": reaction.MessageID, "guildId": reaction.GuildID}})
+		s.emit(event{Event: "message.reactions.cleared", AccountID: acctID, Data: map[string]string{
+			"accountId": acctID,
+			"channelId": reaction.ChannelID,
+			"messageId": reaction.MessageID,
+			"guildId":   reaction.GuildID,
+		}})
 	})
 	session.AddHandler(func(_ *discordgo.Session, reaction *discordgo.MessageReactionRemoveEmoji) {
 		if !isCurrentGen() || reaction == nil || reaction.MessageReaction == nil {
 			return
 		}
 		wire := wireReactionFromEmoji(&reaction.Emoji, 0, false)
-		s.out.write(event{Event: "message.reactions.cleared", Data: map[string]string{"channelId": reaction.ChannelID, "messageId": reaction.MessageID, "guildId": reaction.GuildID, "emoji": wire.Emoji, "customEmojiId": wire.CustomEmojiID}})
+		s.emit(event{Event: "message.reactions.cleared", AccountID: acctID, Data: map[string]string{
+			"accountId":     acctID,
+			"channelId":     reaction.ChannelID,
+			"messageId":     reaction.MessageID,
+			"guildId":       reaction.GuildID,
+			"emoji":         wire.Emoji,
+			"customEmojiId": wire.CustomEmojiID,
+		}})
 	})
 	session.AddHandler(func(sess *discordgo.Session, typing *discordgo.TypingStart) {
-		if !isCurrentGen() || typing == nil || s.isSelfID(typing.UserID) {
+		if !isCurrentGen() || typing == nil || s.isSelfIDForAccount(acct, typing.UserID) {
 			return
 		}
-		s.out.write(event{
-			Event: "typing.started",
+		s.emit(event{
+			Event:     "typing.started",
+			AccountID: acctID,
 			Data: map[string]any{
+				"accountId":   acctID,
 				"channelId":   typing.ChannelID,
 				"guildId":     typing.GuildID,
 				"userId":      typing.UserID,
-				"displayName": s.resolveTypingDisplayName(sess, typing),
+				"displayName": s.resolveTypingDisplayName(acct, sess, typing),
 				"timestamp":   typing.Timestamp,
 			},
 		})
@@ -667,21 +1289,32 @@ func (s *sidecar) connect(token string, generation uint64) error {
 		if !isCurrentGen() || ack == nil || ack.ChannelID == "" {
 			return
 		}
-		if s.recordAck(ack.ChannelID, ack.MessageID, gen) {
-			s.out.write(event{Event: "channel.ack", Data: map[string]string{"channelId": ack.ChannelID, "messageId": ack.MessageID}})
+		if s.recordAckForAccount(acct, ack.ChannelID, ack.MessageID, gen) {
+			s.emit(event{Event: "channel.ack", AccountID: acctID, Data: map[string]string{
+				"accountId": acctID,
+				"channelId": ack.ChannelID,
+				"messageId": ack.MessageID,
+			}})
 		}
 	})
 	session.AddHandler(func(_ *discordgo.Session, pins *discordgo.ChannelPinsUpdate) {
 		if !isCurrentGen() || pins == nil {
 			return
 		}
-		s.out.write(event{Event: "pins.updated", Data: map[string]string{"channelId": pins.ChannelID, "guildId": pins.GuildID}})
+		s.emit(event{Event: "pins.updated", AccountID: acctID, Data: map[string]string{
+			"accountId": acctID,
+			"channelId": pins.ChannelID,
+			"guildId":   pins.GuildID,
+		}})
 	})
 	notifyDirectory := func(reason string) {
 		if !isCurrentGen() {
 			return
 		}
-		s.out.write(event{Event: "directory.changed", Data: map[string]string{"reason": reason}})
+		s.emit(event{Event: "directory.changed", AccountID: acctID, Data: map[string]string{
+			"accountId": acctID,
+			"reason":    reason,
+		}})
 	}
 	session.AddHandler(func(_ *discordgo.Session, _ *discordgo.ChannelCreate) { notifyDirectory("channel.create") })
 	session.AddHandler(func(_ *discordgo.Session, _ *discordgo.ChannelUpdate) { notifyDirectory("channel.update") })
@@ -698,11 +1331,11 @@ func (s *sidecar) connect(token string, generation uint64) error {
 		}
 		if rel != nil && rel.Relationship != nil && rel.ID != "" {
 			s.mu.Lock()
-			if s.authGeneration == gen {
-				if s.relationships == nil {
-					s.relationships = make(map[string]*discordgo.Relationship)
+			if s.isAccountGenerationCurrentLocked(acct, gen) {
+				if acct.relationships == nil {
+					acct.relationships = make(map[string]*discordgo.Relationship)
 				}
-				s.relationships[rel.ID] = rel.Relationship
+				acct.relationships[rel.ID] = rel.Relationship
 			}
 			s.mu.Unlock()
 		}
@@ -713,43 +1346,137 @@ func (s *sidecar) connect(token string, generation uint64) error {
 		}
 		if rel != nil && rel.Relationship != nil && rel.ID != "" {
 			s.mu.Lock()
-			if s.authGeneration == gen {
-				delete(s.relationships, rel.ID)
+			if s.isAccountGenerationCurrentLocked(acct, gen) {
+				delete(acct.relationships, rel.ID)
 			}
 			s.mu.Unlock()
 		}
 	})
-	if err := session.Open(); err != nil {
-		return fmt.Errorf("open Discord gateway: %w", err)
-	}
-	self, err := session.User("@me")
-	if err != nil {
-		_ = session.Close()
-		return fmt.Errorf("load Discord identity: %w", err)
-	}
-
-	s.mu.Lock()
-	if s.authGeneration != generation {
-		s.mu.Unlock()
-		_ = session.Close()
-		return context.Canceled
-	}
-	previous := s.session
-	s.session = session
-	s.self = self
-	s.connectionErr = ""
-	s.mu.Unlock()
-	if previous != nil {
-		_ = previous.Close()
-	}
-	s.out.write(event{Event: "connection.ready", Data: s.status()})
-	return nil
 }
 
-func (s *sidecar) closeSession() {
+func (s *sidecar) syncLegacyFieldsLocked() {
+	if len(s.accounts) == 1 {
+		for _, acct := range s.accounts {
+			s.session = acct.session
+			s.self = acct.self
+			return
+		}
+	}
+	s.session = nil
+	s.self = nil
+	s.readStates = nil
+	s.guildOrder = nil
+	s.relationships = nil
+	s.readyUsers = nil
+}
+
+func (s *sidecar) accountTokenAndStatus(accountID string) (string, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if acct, ok := s.accounts[accountID]; ok && acct != nil {
+		return acct.token, true
+	}
+	if len(s.accounts) == 0 && s.session != nil && (accountID == "" || (s.self != nil && s.self.ID == accountID)) {
+		return "", true
+	}
+	return "", false
+}
+
+func (s *sidecar) closeAccountSession(accountID string) string {
+	token, _ := s.closeAccountSessionWithStatus(accountID)
+	return token
+}
+
+func (s *sidecar) closeMatchingAccountSession(acct *discordAccount) (string, bool) {
+	if acct == nil {
+		return "", false
+	}
+	s.mu.Lock()
+	var session *discordgo.Session
+	var token string
+	var existed bool
+	if acct.legacy {
+		if len(s.accounts) == 0 && s.session != nil && s.session == acct.session {
+			existed = true
+			s.authGeneration++
+			session = s.session
+			s.session = nil
+			s.self = nil
+			s.readStates = nil
+			s.guildOrder = nil
+			s.relationships = nil
+			s.readyUsers = nil
+		}
+	} else if current, ok := s.accounts[acct.id]; ok && current == acct {
+		existed = true
+		acct.authGeneration++
+		session = acct.session
+		token = acct.token
+		delete(s.accounts, acct.id)
+		s.syncLegacyFieldsLocked()
+	}
+	s.mu.Unlock()
+	if session != nil {
+		_ = session.Close()
+	}
+	return token, existed
+}
+
+func (s *sidecar) closeAccountSessionWithStatus(accountID string) (string, bool) {
+	s.mu.Lock()
+	var session *discordgo.Session
+	var token string
+	var existed bool
+	if acct, ok := s.accounts[accountID]; ok && acct != nil {
+		existed = true
+		acct.authGeneration++
+		session = acct.session
+		token = acct.token
+		delete(s.accounts, accountID)
+		s.syncLegacyFieldsLocked()
+	} else if len(s.accounts) == 0 && s.session != nil && (accountID == "" || (s.self != nil && s.self.ID == accountID)) {
+		existed = true
+		s.authGeneration++
+		session = s.session
+		s.session = nil
+		s.self = nil
+		s.readStates = nil
+		s.guildOrder = nil
+		s.relationships = nil
+		s.readyUsers = nil
+	}
+	s.mu.Unlock()
+	if session != nil {
+		_ = session.Close()
+	}
+	return token, existed
+}
+
+func (s *sidecar) closeAllSessions() {
 	s.mu.Lock()
 	s.authGeneration++
-	session := s.session
+	sessions := make([]*discordgo.Session, 0, len(s.accounts)+1)
+	for id, acct := range s.accounts {
+		if acct != nil {
+			acct.authGeneration++
+			if acct.session != nil {
+				sessions = append(sessions, acct.session)
+			}
+		}
+		delete(s.accounts, id)
+	}
+	if s.session != nil {
+		alreadyClosing := false
+		for _, sess := range sessions {
+			if sess == s.session {
+				alreadyClosing = true
+				break
+			}
+		}
+		if !alreadyClosing {
+			sessions = append(sessions, s.session)
+		}
+	}
 	s.session = nil
 	s.self = nil
 	s.readStates = nil
@@ -761,27 +1488,27 @@ func (s *sidecar) closeSession() {
 		s.loginStop = nil
 	}
 	s.mu.Unlock()
-	if session != nil {
-		_ = session.Close()
+	for _, sess := range sessions {
+		_ = sess.Close()
 	}
-}
-
-func (s *sidecar) currentSession() (*discordgo.Session, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	if s.session == nil {
-		return nil, errors.New("Discord is not connected")
-	}
-	return s.session, nil
 }
 
 func (s *sidecar) listConversations() ([]wireConversation, error) {
-	session, err := s.currentSession()
+	return s.listConversationsForAccount("")
+}
+
+func (s *sidecar) listConversationsForAccount(accountID string) ([]wireConversation, error) {
+	acct, err := s.resolveAccount(accountID)
 	if err != nil {
 		return nil, err
 	}
+	session := acct.session
+	applyState := func(conv *wireConversation) {
+		s.applyReadStateForAccount(acct, conv)
+	}
 	privateChannels, err := session.UserChannels()
 	if err != nil {
+		s.handleUnauthorizedAccount(acct, err)
 		return nil, fmt.Errorf("list Discord direct messages: %w", err)
 	}
 	seenPrivate := make(map[string]bool, len(privateChannels))
@@ -792,7 +1519,7 @@ func (s *sidecar) listConversations() ([]wireConversation, error) {
 		}
 		seenPrivate[channel.ID] = true
 		conv := conversationFromChannel(channel, "", "", "")
-		s.applyReadState(&conv)
+		applyState(&conv)
 		conversations = append(conversations, conv)
 	}
 	if session.StateEnabled && session.State != nil {
@@ -803,7 +1530,7 @@ func (s *sidecar) listConversations() ([]wireConversation, error) {
 			}
 			seenPrivate[channel.ID] = true
 			conv := conversationFromChannel(channel, "", "", "")
-			s.applyReadState(&conv)
+			applyState(&conv)
 			conversations = append(conversations, conv)
 		}
 		session.State.RUnlock()
@@ -814,6 +1541,7 @@ func (s *sidecar) listConversations() ([]wireConversation, error) {
 	for page := 0; page < 5; page++ {
 		batch, guildErr := session.UserGuilds(200, "", afterID, true)
 		if guildErr != nil {
+			s.handleUnauthorizedAccount(acct, guildErr)
 			return nil, fmt.Errorf("list Discord servers: %w", guildErr)
 		}
 		guilds = append(guilds, batch...)
@@ -828,8 +1556,8 @@ func (s *sidecar) listConversations() ([]wireConversation, error) {
 	var group sync.WaitGroup
 	var conversationsMu sync.Mutex
 	for _, guild := range guilds {
-		guildPos := s.guildPositionFor(guild.ID)
-		if cached, ok := cachedGuildConversations(session, guild, guildPos, s.applyReadState); ok {
+		guildPos := s.guildPositionForAccount(acct, guild.ID)
+		if cached, ok := cachedGuildConversations(session, guild, guildPos, applyState); ok {
 			conversationsMu.Lock()
 			conversations = append(conversations, cached...)
 			conversationsMu.Unlock()
@@ -852,7 +1580,7 @@ func (s *sidecar) listConversations() ([]wireConversation, error) {
 				guildIconURL(guild),
 				guildPos,
 				guild.ApproximateMemberCount,
-				s.applyReadState,
+				applyState,
 			)
 			conversationsMu.Lock()
 			conversations = append(conversations, local...)
@@ -936,7 +1664,11 @@ func cachedGuildConversations(session *discordgo.Session, guild *discordgo.UserG
 }
 
 func (s *sidecar) listMessages(channelID string, limit int, beforeID string) ([]wireMessage, error) {
-	session, err := s.currentSession()
+	return s.listMessagesForAccount("", channelID, limit, beforeID)
+}
+
+func (s *sidecar) listMessagesForAccount(accountID, channelID string, limit int, beforeID string) ([]wireMessage, error) {
+	acct, err := s.resolveAccount(accountID)
 	if err != nil {
 		return nil, err
 	}
@@ -945,47 +1677,126 @@ func (s *sidecar) listMessages(channelID string, limit int, beforeID string) ([]
 	} else if limit > 100 {
 		limit = 100
 	}
-	messages, err := session.ChannelMessages(channelID, limit, beforeID, "", "")
+	messages, err := acct.session.ChannelMessages(channelID, limit, beforeID, "", "")
 	if err != nil {
+		s.handleUnauthorizedAccount(acct, err)
 		return nil, fmt.Errorf("list Discord messages: %w", err)
 	}
 	result := make([]wireMessage, 0, len(messages))
 	for index := len(messages) - 1; index >= 0; index-- {
-		result = append(result, s.message(messages[index]))
+		result = append(result, s.messageForAccount(acct, messages[index]))
 	}
 	return result, nil
 }
 
 func (s *sidecar) sendMessage(channelID, guildID, content, replyToID, nonce string, paths []string) (wireMessage, error) {
+	return s.sendMessageForAccount("", channelID, guildID, content, replyToID, nonce, paths)
+}
+
+func (s *sidecar) sendMessageForAccount(accountID, channelID, guildID, content, replyToID, nonce string, paths []string) (wireMessage, error) {
+	uploads := make([]sendAttachmentInput, len(paths))
+	for idx, p := range paths {
+		uploads[idx] = sendAttachmentInput{Path: p}
+	}
+	return s.sendMessageWithAttachmentsForAccount(accountID, channelID, guildID, content, replyToID, nonce, uploads)
+}
+
+func (s *sidecar) recordTransportNonce(actionID string) string {
+	transport := discordTransportNonce(actionID)
+	if transport == "" || transport == actionID {
+		return transport
+	}
+	s.nonceMu.Lock()
+	defer s.nonceMu.Unlock()
+	if s.nonceToKey == nil {
+		s.nonceToKey = make(map[string]string)
+	}
+	if _, exists := s.nonceToKey[transport]; !exists {
+		for len(s.nonceToKey) >= 1024 && len(s.nonceOrder) > 0 {
+			oldest := s.nonceOrder[0]
+			s.nonceOrder[0] = ""
+			s.nonceOrder = s.nonceOrder[1:]
+			delete(s.nonceToKey, oldest)
+		}
+		if cap(s.nonceOrder) > 2048 {
+			s.nonceOrder = append([]string(nil), s.nonceOrder...)
+		}
+		s.nonceOrder = append(s.nonceOrder, transport)
+	}
+	s.nonceToKey[transport] = actionID
+	return transport
+}
+
+func (s *sidecar) resolveTransportNonce(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	s.nonceMu.RLock()
+	defer s.nonceMu.RUnlock()
+	if original, ok := s.nonceToKey[raw]; ok && original != "" {
+		return original
+	}
+	return raw
+}
+
+func (s *sidecar) sendMessageWithAttachmentsForAccount(accountID, channelID, guildID, content, replyToID, nonce string, inputs []sendAttachmentInput) (wireMessage, error) {
 	s.sendMu.Lock()
 	defer s.sendMu.Unlock()
-	session, err := s.currentSession()
+	acct, err := s.resolveAccount(accountID)
 	if err != nil {
 		return wireMessage{}, err
 	}
-	if receipt, ok := s.receipts[nonce]; ok {
-		message, fetchErr := session.ChannelMessage(receipt.ChannelID, receipt.MessageID)
+	resolvedID := acct.accountID()
+	if receipt, ok := s.lookupReceiptLocked(resolvedID, nonce); ok {
+		message, fetchErr := acct.session.ChannelMessage(receipt.ChannelID, receipt.MessageID)
 		if fetchErr == nil {
-			return s.message(message), nil
+			if receipt.AccountID == "" && resolvedID != "" {
+				if message != nil && message.Author != nil && message.Author.ID == resolvedID {
+					receipt.AccountID = resolvedID
+					s.receipts[receiptStorageKey(resolvedID, nonce)] = receipt
+					delete(s.receipts, nonce)
+					_ = s.saveReceipts()
+					wire := s.messageForAccount(acct, message)
+					if wire.Nonce == "" {
+						wire.Nonce = nonce
+					}
+					return wire, nil
+				}
+				// Legacy receipt belongs to a different account; proceed to send for resolvedID.
+			} else {
+				wire := s.messageForAccount(acct, message)
+				if wire.Nonce == "" {
+					wire.Nonce = nonce
+				}
+				return wire, nil
+			}
+		} else {
+			s.handleUnauthorizedAccount(acct, fetchErr)
+			return wireMessage{}, fmt.Errorf("verify previous Discord send receipt: %w", fetchErr)
 		}
-		return wireMessage{}, fmt.Errorf("verify previous Discord send receipt: %w", fetchErr)
 	}
 	// The send intent is the only way a request may write to Discord; see
 	// write_guard.go. Read paths never carry it.
 	intent := withSendIntent(s.ctx)
-	options := []discordgo.RequestOption{sendReferer(session, channelID, guildID), discordgo.WithContext(intent)}
-	attachments, err := uploadAttachments(intent, session, channelID, paths, options)
+	options := []discordgo.RequestOption{sendReferer(acct.session, channelID, guildID), discordgo.WithContext(intent)}
+	attachments, err := uploadAttachmentsWithMeta(intent, acct.session, channelID, inputs, options)
 	if err != nil {
+		s.handleUnauthorizedAccount(acct, err)
 		return wireMessage{}, err
 	}
-	payload := &discordgo.MessageSend{Content: content, Nonce: discordTransportNonce(nonce), Attachments: attachments}
+	transportNonce := s.recordTransportNonce(nonce)
+	payload := &discordgo.MessageSend{Content: content, Nonce: transportNonce, Attachments: attachments}
 	if replyToID != "" {
 		keepIfMissing := false
 		payload.Reference = &discordgo.MessageReference{MessageID: replyToID, ChannelID: channelID, GuildID: guildID, FailIfNotExists: &keepIfMissing}
 	}
-	message, err := session.ChannelMessageSendComplex(channelID, payload, options...)
+	message, err := acct.session.ChannelMessageSendComplex(channelID, payload, options...)
 	if err != nil {
+		s.handleUnauthorizedAccount(acct, err)
 		return wireMessage{}, fmt.Errorf("send Discord message: %w", err)
+	}
+	if s.receipts == nil {
+		s.receipts = make(map[string]sendReceipt)
 	}
 	if len(s.receipts) >= 1024 {
 		for key := range s.receipts {
@@ -993,11 +1804,16 @@ func (s *sidecar) sendMessage(channelID, guildID, content, replyToID, nonce stri
 			break
 		}
 	}
-	s.receipts[nonce] = sendReceipt{ChannelID: message.ChannelID, MessageID: message.ID}
+	storageKey := receiptStorageKey(resolvedID, nonce)
+	s.receipts[storageKey] = sendReceipt{AccountID: resolvedID, ChannelID: message.ChannelID, MessageID: message.ID}
 	if err := s.saveReceipts(); err != nil {
-		s.out.write(event{Event: "receipt.persistence_failed", Data: map[string]string{"message": "The delivery receipt could not be saved across restarts."}})
+		s.emit(event{Event: "receipt.persistence_failed", AccountID: resolvedID, Data: map[string]string{"message": "The delivery receipt could not be saved across restarts."}})
 	}
-	return s.message(message), nil
+	wire := s.messageForAccount(acct, message)
+	if wire.Nonce == "" {
+		wire.Nonce = nonce
+	}
+	return wire, nil
 }
 
 // sendReferer makes the request look like it came from the conversation's own
@@ -1049,21 +1865,93 @@ type pendingUpload struct {
 	data        []byte
 }
 
+var wellKnownAttachmentMIME = map[string]string{
+	".png":  "image/png",
+	".jpg":  "image/jpeg",
+	".jpeg": "image/jpeg",
+	".gif":  "image/gif",
+	".webp": "image/webp",
+	".avif": "image/avif",
+	".bmp":  "image/bmp",
+	".mp4":  "video/mp4",
+	".mov":  "video/quicktime",
+	".webm": "video/webm",
+	".m4v":  "video/x-m4v",
+	".mkv":  "video/x-matroska",
+	".mp3":  "audio/mpeg",
+	".wav":  "audio/wav",
+	".ogg":  "audio/ogg",
+	".oga":  "audio/ogg",
+	".opus": "audio/opus",
+	".m4a":  "audio/mp4",
+	".flac": "audio/flac",
+	".aac":  "audio/aac",
+	".pdf":  "application/pdf",
+	".zip":  "application/zip",
+	".gz":   "application/gzip",
+	".tar":  "application/x-tar",
+	".7z":   "application/x-7z-compressed",
+	".json": "application/json",
+	".csv":  "text/csv",
+	".md":   "text/markdown",
+	".txt":  "text/plain",
+	".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+	".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+	".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+}
+
+func sanitizeMIME(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	mediaType, _, err := mime.ParseMediaType(trimmed)
+	if err != nil || !strings.Contains(mediaType, "/") {
+		return ""
+	}
+	return mediaType
+}
+
+func attachmentContentType(filename, explicit string) string {
+	if clean := sanitizeMIME(explicit); clean != "" {
+		return clean
+	}
+	ext := strings.ToLower(filepath.Ext(filename))
+	if ext == "" {
+		return ""
+	}
+	if byExt := sanitizeMIME(mime.TypeByExtension(ext)); byExt != "" {
+		return byExt
+	}
+	return wellKnownAttachmentMIME[ext]
+}
+
 // uploadAttachments uses the web client's three-step flow: ask Discord for
 // upload slots, PUT each file to its slot, then reference the uploaded
 // objects from the message body instead of sending multipart file parts.
 func uploadAttachments(ctx context.Context, session *discordgo.Session, channelID string, paths []string, options []discordgo.RequestOption) ([]*discordgo.MessageAttachment, error) {
-	if len(paths) == 0 {
+	inputs := make([]sendAttachmentInput, len(paths))
+	for idx, p := range paths {
+		inputs[idx] = sendAttachmentInput{Path: p}
+	}
+	return uploadAttachmentsWithMeta(ctx, session, channelID, inputs, options)
+}
+
+func uploadAttachmentsWithMeta(ctx context.Context, session *discordgo.Session, channelID string, inputs []sendAttachmentInput, options []discordgo.RequestOption) ([]*discordgo.MessageAttachment, error) {
+	if len(inputs) == 0 {
 		return nil, nil
 	}
-	if len(paths) > maxAttachmentCount {
+	if len(inputs) > maxAttachmentCount {
 		return nil, fmt.Errorf("Discord messages support at most %d attachments", maxAttachmentCount)
 	}
-	uploads := make([]pendingUpload, 0, len(paths))
+	uploads := make([]pendingUpload, 0, len(inputs))
 	total := 0
-	for _, path := range paths {
-		name := filepath.Base(path)
-		data, err := os.ReadFile(path)
+	for _, input := range inputs {
+		name := filepath.Base(input.Path)
+		if explicitName := filepath.Base(strings.TrimSpace(input.Filename)); explicitName != "" && explicitName != "." && explicitName != string(filepath.Separator) {
+			name = explicitName
+		}
+		data, err := os.ReadFile(input.Path)
 		if err != nil {
 			return nil, fmt.Errorf("open attachment %q: %w", name, err)
 		}
@@ -1074,7 +1962,11 @@ func uploadAttachments(ctx context.Context, session *discordgo.Session, channelI
 		if total > maxUploadBytes {
 			return nil, errors.New("attachments exceed the 100 MB local safety limit")
 		}
-		uploads = append(uploads, pendingUpload{name: name, contentType: mime.TypeByExtension(filepath.Ext(name)), data: data})
+		uploads = append(uploads, pendingUpload{
+			name:        name,
+			contentType: attachmentContentType(name, input.ContentType),
+			data:        data,
+		})
 	}
 
 	request := &discordgo.ReqPrepareAttachments{Files: make([]*discordgo.FilePrepare, len(uploads))}
@@ -1090,9 +1982,22 @@ func uploadAttachments(ctx context.Context, session *discordgo.Session, channelI
 		return nil, errors.New("Discord returned an incomplete attachment upload plan")
 	}
 
+	slotsByID := make(map[int64]*discordgo.FilePrepareResult, len(slots.Attachments))
+	for _, slot := range slots.Attachments {
+		if slot != nil {
+			slotsByID[slot.ID] = slot
+		}
+	}
+
 	attachments := make([]*discordgo.MessageAttachment, len(uploads))
 	for index, upload := range uploads {
-		slot := slots.Attachments[index]
+		slot := slotsByID[int64(index)]
+		if slot == nil {
+			slot = slots.Attachments[index]
+		}
+		if slot == nil || !strings.HasPrefix(strings.ToLower(slot.UploadURL), "https://") || slot.UploadFilename == "" {
+			return nil, errors.New("Discord returned an incomplete attachment upload plan")
+		}
 		if err := putAttachment(ctx, session.Client, slot.UploadURL, upload.data); err != nil {
 			return nil, fmt.Errorf("upload Discord attachment %q: %w", upload.name, err)
 		}
@@ -1162,12 +2067,30 @@ func (s *sidecar) saveReceipts() error {
 }
 
 func (s *sidecar) message(message *discordgo.Message) wireMessage {
+	return s.messageForAccount(nil, message)
+}
+
+func (s *sidecar) messageForAccount(acct *discordAccount, message *discordgo.Message) wireMessage {
+	wire := s.buildWireMessage(acct, message)
+	if wire.Nonce != "" {
+		wire.Nonce = s.resolveTransportNonce(wire.Nonce)
+	}
+	return wire
+}
+
+func (s *sidecar) buildWireMessage(acct *discordAccount, message *discordgo.Message) wireMessage {
 	if message == nil {
 		return wireMessage{}
 	}
 	s.mu.RLock()
 	selfID := ""
-	if s.self != nil {
+	if acct != nil && !acct.legacy {
+		if acct.self != nil {
+			selfID = acct.self.ID
+		} else {
+			selfID = acct.id
+		}
+	} else if s.self != nil {
 		selfID = s.self.ID
 	}
 	s.mu.RUnlock()
@@ -1176,7 +2099,45 @@ func (s *sidecar) message(message *discordgo.Message) wireMessage {
 	}
 	attachments := make([]wireAttachment, 0, len(message.Attachments))
 	for _, attachment := range message.Attachments {
-		attachments = append(attachments, wireAttachment{ID: attachment.ID, Filename: attachment.Filename, ContentType: attachment.ContentType, Size: attachment.Size, URL: attachment.URL, ProxyURL: attachment.ProxyURL})
+		if attachment == nil {
+			continue
+		}
+		ct := attachment.ContentType
+		if ct == "" {
+			ct = attachmentContentType(attachment.Filename, "")
+		}
+		attachments = append(attachments, wireAttachment{
+			ID:           attachment.ID,
+			Filename:     attachment.Filename,
+			ContentType:  ct,
+			Size:         attachment.Size,
+			URL:          attachment.URL,
+			ProxyURL:     attachment.ProxyURL,
+			Width:        attachment.Width,
+			Height:       attachment.Height,
+			Description:  attachment.Description,
+			DurationSecs: attachment.DurationSeconds,
+			Flags:        uint32(attachment.Flags),
+		})
+	}
+	var stickers []wireSticker
+	if len(message.StickerItems) > 0 {
+		stickers = make([]wireSticker, 0, len(message.StickerItems))
+		for _, sticker := range message.StickerItems {
+			if sticker == nil || sticker.ID == "" {
+				continue
+			}
+			stickerURL := ""
+			if sticker.FormatType != discordgo.StickerFormatTypeLottie {
+				stickerURL = sticker.URL()
+			}
+			stickers = append(stickers, wireSticker{
+				ID:         sticker.ID,
+				Name:       sticker.Name,
+				FormatType: int(sticker.FormatType),
+				URL:        stickerURL,
+			})
+		}
 	}
 	reactions := make([]wireReaction, 0, len(message.Reactions))
 	for _, reaction := range message.Reactions {
@@ -1194,12 +2155,14 @@ func (s *sidecar) message(message *discordgo.Message) wireMessage {
 	}
 	result := wireMessage{
 		ID:          message.ID,
+		AccountID:   selfID,
 		ChannelID:   message.ChannelID,
 		GuildID:     message.GuildID,
 		Content:     message.Content,
 		Timestamp:   safeTimestamp(message.Timestamp),
 		Author:      participantFromUser(message.Author, isSelfUser(message.Author)),
 		Attachments: attachments,
+		Stickers:    stickers,
 		Reactions:   reactions,
 		Embeds:      embedsFromMessage(message.Embeds),
 		Mentions:    mentions,
@@ -1223,10 +2186,6 @@ func (s *sidecar) message(message *discordgo.Message) wireMessage {
 		result.ThreadName = message.Thread.Name
 	}
 	return result
-}
-
-func (s *sidecar) isSelf(user *discordgo.User) bool {
-	return user != nil && s.isSelfID(user.ID)
 }
 
 func participantFromUser(user *discordgo.User, self bool) wireParticipant {
@@ -1311,6 +2270,12 @@ func guildIconURL(guild *discordgo.UserGuild) string {
 }
 
 func errorCode(err error) string {
+	if errors.Is(err, errAccountRequired) {
+		return "account_required"
+	}
+	if errors.Is(err, errAccountNotFound) {
+		return "account_not_found"
+	}
 	var apiError *discordgo.RESTError
 	if errors.As(err, &apiError) && apiError.Response != nil {
 		switch apiError.Response.StatusCode {
@@ -1322,6 +2287,8 @@ func errorCode(err error) string {
 			return "authentication_failed"
 		case http.StatusBadRequest:
 			return "invalid_request"
+		case http.StatusRequestEntityTooLarge:
+			return "payload_too_large"
 		}
 	}
 	message := err.Error()

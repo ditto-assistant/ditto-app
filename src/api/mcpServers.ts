@@ -8,9 +8,13 @@ import { Result } from "@/types/common"
 
 // --- Schemas ---
 
-export const MCPServerTransportSchema = z.enum(["sse"])
+// The backend stores either transport (user_mcp_servers_transport_check);
+// connect_mcp_server and newer servers record "streamable_http". Accepting
+// only "sse" failed the whole server list for anyone with one such server.
+export const MCPServerTransportSchema = z.enum(["sse", "streamable_http"])
 
 export const MCPServerAuthTypeSchema = z.enum(["headers", "oauth"])
+const MCPServerReadAuthTypeSchema = z.enum(["", "headers", "oauth"])
 
 export const MCPServerConfigSchema = z.object({
   url: z.string().optional(),
@@ -18,6 +22,10 @@ export const MCPServerConfigSchema = z.object({
   // "headers" (default) sends the static headers above; "oauth" runs the MCP
   // OAuth authorization flow — the backend manages the tokens.
   auth_type: MCPServerAuthTypeSchema.optional(),
+})
+
+const MCPServerReadConfigSchema = MCPServerConfigSchema.extend({
+  auth_type: MCPServerReadAuthTypeSchema.optional(),
 })
 
 export const MCPServerOAuthStatusSchema = z.enum([
@@ -32,11 +40,13 @@ export const MCPServerSchema = z.object({
   name: z.string(),
   description: z.string().optional(),
   transport: MCPServerTransportSchema,
-  config: MCPServerConfigSchema,
+  config: MCPServerReadConfigSchema,
   enabled: z.boolean(),
   created_at: z.coerce.date(),
   updated_at: z.coerce.date(),
   last_used_at: z.coerce.date().optional().nullable(),
+  tool_count: z.number().int().nonnegative().optional(),
+  tools_refreshed_at: z.coerce.date().optional().nullable(),
   metadata: z.record(z.string(), z.any()).optional(),
   // Present only for servers with config.auth_type === "oauth"
   oauth_status: MCPServerOAuthStatusSchema.optional(),
@@ -63,6 +73,17 @@ export const MCPToolSchema = z.object({
 })
 
 export const MCPServerToolsResponseSchema = z.object({
+  tools: z.array(MCPToolSchema),
+})
+
+export const RefreshMCPServerToolsResponseSchema = z.object({
+  server_id: z.string(),
+  server_name: z.string(),
+  added: z.array(z.string()),
+  updated: z.array(z.string()),
+  removed: z.array(z.string()),
+  total: z.number().int().nonnegative(),
+  refreshedAt: z.coerce.date(),
   tools: z.array(MCPToolSchema),
 })
 
@@ -96,6 +117,9 @@ export type StartMCPServerOAuthResponse = z.infer<
 >
 type MCPServerListResponse = z.infer<typeof MCPServerListResponseSchema>
 type MCPServerToolsResponse = z.infer<typeof MCPServerToolsResponseSchema>
+export type RefreshMCPServerToolsResponse = z.infer<
+  typeof RefreshMCPServerToolsResponseSchema
+>
 export type CreateMCPServerRequest = z.infer<
   typeof CreateMCPServerRequestSchema
 >
@@ -148,6 +172,16 @@ export function listMCPServerTools(
   return fetchDittoAPI(
     `/api/v2/mcp/servers/${id}/tools`,
     MCPServerToolsResponseSchema
+  )
+}
+
+export function refreshMCPServerTools(
+  id: string
+): Promise<Result<RefreshMCPServerToolsResponse>> {
+  return fetchDittoAPI(
+    `/api/v2/mcp/servers/${encodeURIComponent(id)}/refresh`,
+    RefreshMCPServerToolsResponseSchema,
+    { method: "POST" }
   )
 }
 

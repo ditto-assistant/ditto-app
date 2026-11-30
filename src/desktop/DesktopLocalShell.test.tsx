@@ -435,4 +435,368 @@ describe("DesktopLocalShell", () => {
       )
     })
   })
+
+  it("uses a funded gamma hotkey with no sign-in and shows how to fund it after a 402", async () => {
+    const ADDRESS = "5FA9nQDVg267DEd8m1ZypXLBnvN7SFxYwV7ndqSYGiN9TTpu"
+    const PUBLISHER = "5FHneW46xGXgs5mUiveU4sbTyGBzmstUspZC92UhjJM694ty"
+    const handlerRef: {
+      current: ((event: Record<string, unknown>) => void) | null
+    } = { current: null }
+    const balance = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        value: {
+          hotkey: ADDRESS,
+          credited_usd: "1.00",
+          used_usd: "0.50",
+          remaining_usd: "0.50",
+        },
+      })
+      .mockResolvedValue({
+        ok: true,
+        value: {
+          hotkey: ADDRESS,
+          credited_usd: "1.00",
+          used_usd: "1.00",
+          remaining_usd: "0.00",
+        },
+      })
+    const localChatSend = vi.fn(
+      async (_uid: string, request: { sessionId: string }) => {
+        // The runtime emits after the IPC call has started, never inside it.
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        handlerRef.current?.({
+          scope: "local-chat",
+          type: "error",
+          runId: "run-g",
+          sessionId: request.sessionId,
+          code: "insufficient_balance",
+          message:
+            "This hotkey has no Ditto Router balance (HTTP 402). Spend gamma at Ditto's service hotkey, then try again.",
+        })
+        return { ok: false, code: "local-operation-failed" }
+      }
+    )
+    const dittoSignIn = vi.fn()
+    const signChallenge = vi.fn()
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+      platform: "electron",
+      auth: { dittoSignIn, cancelDittoSignIn: vi.fn() },
+      bittensor: {
+        btcliAvailable: vi.fn().mockResolvedValue(true),
+        localWallet: {
+          status: vi.fn(),
+          address: vi.fn(),
+          signChallenge,
+        },
+        gammaWallet: {
+          status: vi.fn().mockResolvedValue({
+            ok: true,
+            value: {
+              available: true,
+              hasKey: true,
+              address: ADDRESS,
+              cryptoType: "ed25519",
+              source: "desktop",
+              btcli: null,
+            },
+          }),
+          address: vi.fn().mockResolvedValue({ ok: true, value: ADDRESS }),
+          services: vi.fn().mockResolvedValue({
+            ok: true,
+            value: {
+              netuid: 118,
+              publisher: PUBLISHER,
+              inferenceBase: "https://router.heyditto.ai",
+              balanceUrl: "https://api.heyditto.ai/b",
+              defaultModel: null,
+            },
+          }),
+          balance,
+          importBtcliHotkey: vi.fn(),
+          request: vi.fn(),
+        },
+      },
+      capabilities: {
+        localChatEnv: vi.fn().mockResolvedValue({
+          ok: true,
+          value: {
+            clis: {
+              claude: false,
+              codex: false,
+              t3: false,
+              btcli: true,
+              cursor: false,
+            },
+            envKeys: [],
+            ollamaModels: [],
+            engines: [
+              {
+                id: "free-trial",
+                kind: "free-trial",
+                provider: "ditto-router",
+                label: "$1 Free Trial (Ditto Router)",
+                badge: "$1 Free Trial",
+                detail: "Bittensor-first ladder",
+              },
+            ],
+            recommendedEngineId: "free-trial",
+            btcliDetected: true,
+            t3Detected: false,
+            harnessAvailable: false,
+          },
+        }),
+        localChatHistory: vi.fn().mockResolvedValue({
+          ok: true,
+          value: { sessions: [], activeSession: null, messages: [] },
+        }),
+        localChatSend,
+        memoryStatus: vi.fn().mockResolvedValue({
+          ok: true,
+          value: { stats: {}, roots: [], scanning: false, memoryEngine: true },
+        }),
+        onEvent: (cb: (event: Record<string, unknown>) => void) => {
+          handlerRef.current = cb
+          return () => {
+            handlerRef.current = null
+          }
+        },
+      },
+    }
+
+    const { getByTestId, getByPlaceholderText, getByLabelText } = render(() => (
+      <AppTranslationProvider>
+        <DesktopLocalShell />
+      </AppTranslationProvider>
+    ))
+
+    // A funded hotkey replaces the $1 trial as the default engine.
+    await waitFor(() => {
+      expect(getByTestId("local-engine-badge").textContent).toContain(
+        "Using Ditto Router (gamma) · Switch"
+      )
+    })
+    expect(getByTestId("desktop-gamma-balance").textContent).toContain("$0.50")
+
+    const textarea = getByPlaceholderText("Ask Ditto anything locally…")
+    await fireEvent.input(textarea, { target: { value: "Hello" } })
+    await fireEvent.click(getByLabelText("Send message"))
+
+    await waitFor(() => {
+      expect(localChatSend).toHaveBeenCalledTimes(1)
+    })
+    expect(localChatSend.mock.calls[0][1]).toMatchObject({ engineId: "gamma" })
+    expect("trialSession" in localChatSend.mock.calls[0][1]).toBe(false)
+
+    await waitFor(() => {
+      expect(getByTestId("desktop-gamma-funding-card")).toBeTruthy()
+    })
+    const card = getByTestId("desktop-gamma-funding-card")
+    expect(card.textContent).toContain(ADDRESS)
+    expect(card.textContent).toContain(
+      `btcli gamma mint --netuid 118 --hotkey ${ADDRESS} --amount-tao TAO_AMOUNT`
+    )
+    expect(card.textContent).toContain(
+      `btcli gamma spend --netuid 118 --service-hotkey ${PUBLISHER} --amount-gamma GAMMA_AMOUNT -H ${ADDRESS}`
+    )
+    expect(
+      card.querySelector('[data-testid="desktop-gamma-copy-address"]')
+    ).toBeTruthy()
+    // No account, sign-in or instant-start key was touched.
+    expect(dittoSignIn).not.toHaveBeenCalled()
+    expect(signChallenge).not.toHaveBeenCalled()
+    flush()
+  })
+})
+
+const GAMMA_ADDRESS = "5FA9nQDVg267DEd8m1ZypXLBnvN7SFxYwV7ndqSYGiN9TTpu"
+const GAMMA_PUBLISHER = "5FHneW46xGXgs5mUiveU4sbTyGBzmstUspZC92UhjJM694ty"
+
+/** A desktop bridge with only the $1 trial engine and a gamma wallet. */
+function installGammaDesktop(gamma: {
+  hasKey: boolean
+  address: ReturnType<typeof vi.fn>
+  balance: ReturnType<typeof vi.fn>
+  localChatSend: ReturnType<typeof vi.fn>
+}) {
+  ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+    platform: "electron",
+    auth: { dittoSignIn: vi.fn(), cancelDittoSignIn: vi.fn() },
+    bittensor: {
+      btcliAvailable: vi.fn().mockResolvedValue(false),
+      gammaWallet: {
+        status: vi.fn().mockResolvedValue({
+          ok: true,
+          value: {
+            available: true,
+            hasKey: gamma.hasKey,
+            address: gamma.hasKey ? GAMMA_ADDRESS : null,
+            cryptoType: gamma.hasKey ? "ed25519" : null,
+            source: gamma.hasKey ? "desktop" : null,
+            btcli: null,
+          },
+        }),
+        address: gamma.address,
+        services: vi.fn().mockResolvedValue({
+          ok: true,
+          value: {
+            netuid: 118,
+            publisher: GAMMA_PUBLISHER,
+            inferenceBase: "https://router.heyditto.ai",
+            balanceUrl: "https://api.heyditto.ai/b",
+            defaultModel: "ditto-auto",
+          },
+        }),
+        balance: gamma.balance,
+        importBtcliHotkey: vi.fn(),
+        request: vi.fn(),
+      },
+    },
+    capabilities: {
+      localChatEnv: vi.fn().mockResolvedValue({
+        ok: true,
+        value: {
+          clis: {
+            claude: false,
+            codex: false,
+            t3: false,
+            btcli: false,
+            cursor: false,
+          },
+          envKeys: [],
+          ollamaModels: [],
+          engines: [
+            {
+              id: "free-trial",
+              kind: "free-trial",
+              provider: "ditto-router",
+              label: "$1 Free Trial (Ditto Router)",
+              badge: "$1 Free Trial",
+              detail: "Bittensor-first ladder",
+            },
+          ],
+          recommendedEngineId: "free-trial",
+          btcliDetected: false,
+          t3Detected: false,
+          harnessAvailable: false,
+        },
+      }),
+      localChatHistory: vi.fn().mockResolvedValue({
+        ok: true,
+        value: { sessions: [], activeSession: null, messages: [] },
+      }),
+      localChatSend: gamma.localChatSend,
+      memoryStatus: vi.fn().mockResolvedValue({
+        ok: true,
+        value: { stats: {}, roots: [], scanning: false, memoryEngine: true },
+      }),
+      onEvent: () => () => {},
+    },
+  }
+}
+
+describe("DesktopLocalShell gamma review fixes", () => {
+  afterEach(() => {
+    delete (window as { dittoDesktop?: unknown }).dittoDesktop
+    document.getElementById("toast-root")?.remove()
+    vi.restoreAllMocks()
+  })
+
+  it("does not send a gamma turn when the payment hotkey cannot be created", async () => {
+    const address = vi.fn().mockResolvedValue({ ok: false, code: "failed" })
+    const localChatSend = vi.fn()
+    installGammaDesktop({
+      hasKey: false,
+      address,
+      balance: vi.fn(),
+      localChatSend,
+    })
+    const { getByTestId, getByPlaceholderText, getByLabelText } = render(() => (
+      <AppTranslationProvider>
+        <DesktopLocalShell />
+      </AppTranslationProvider>
+    ))
+    await waitFor(() => {
+      expect(getByTestId("local-engine-badge").textContent).toContain(
+        "Using $1 Free Trial · Switch"
+      )
+    })
+    const badge = getByTestId("local-engine-badge")
+    fireEvent.pointerDown(badge, { button: 0, pointerType: "mouse" })
+    flush()
+    fireEvent.pointerUp(badge, { button: 0, pointerType: "mouse" })
+    flush()
+    fireEvent.click(badge)
+    flush()
+    await waitFor(() => {
+      expect(screen.getByTestId("local-engine-option-gamma")).toBeTruthy()
+    })
+    const option = screen.getByTestId("local-engine-option-gamma")
+    fireEvent.pointerDown(option, { button: 0, pointerType: "mouse" })
+    flush()
+    fireEvent.pointerUp(option, { button: 0, pointerType: "mouse" })
+    flush()
+    fireEvent.click(option)
+    flush()
+    await waitFor(() => {
+      expect(getByTestId("local-engine-badge").textContent).toContain(
+        "Using Ditto Router (gamma) · Switch"
+      )
+    })
+
+    const textarea = getByPlaceholderText(
+      "Ask Ditto anything locally…"
+    ) as HTMLTextAreaElement
+    await fireEvent.input(textarea, { target: { value: "Hello" } })
+    await fireEvent.click(getByLabelText("Send message"))
+
+    await waitFor(() => {
+      expect(address.mock.calls.length).toBeGreaterThanOrEqual(2)
+    })
+    await waitFor(() => {
+      expect(textarea.value).toBe("Hello")
+    })
+    expect(localChatSend).not.toHaveBeenCalled()
+  })
+
+  it("stops showing an old balance as current when a refresh fails", async () => {
+    const balance = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        value: {
+          hotkey: GAMMA_ADDRESS,
+          credited_usd: "1.00",
+          used_usd: "0.50",
+          remaining_usd: "0.50",
+        },
+      })
+      .mockResolvedValue({ ok: false, code: "offline" })
+    installGammaDesktop({
+      hasKey: true,
+      address: vi.fn(),
+      balance,
+      localChatSend: vi.fn(),
+    })
+    const { getByTestId } = render(() => (
+      <AppTranslationProvider>
+        <DesktopLocalShell />
+      </AppTranslationProvider>
+    ))
+    await waitFor(() => {
+      expect(getByTestId("desktop-gamma-balance").textContent).toContain(
+        "$0.50"
+      )
+    })
+    await fireEvent.click(getByTestId("desktop-gamma-refresh"))
+    await waitFor(() => {
+      expect(getByTestId("desktop-gamma-balance").textContent).toContain(
+        "Balance unavailable"
+      )
+    })
+    expect(getByTestId("desktop-gamma-balance").textContent).not.toContain(
+      "$0.50"
+    )
+  })
 })

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More context in Live Mode feedback",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Live Mode feedback includes device and app details",
+          "description": "When you share feedback from Live Mode, it now includes your device, app version, and platform so the team has more context to investigate an issue."
+        }
+      ]
+    }
+  ]
+}

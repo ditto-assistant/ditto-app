@@ -111,6 +111,8 @@ const mocks = vi.hoisted(() => ({
   // driven without an AuthProvider or a live query client; the SCOPE the panel
   // asks for is recorded, because that is the contract under test.
   scopedSessions: [] as Session[],
+  scopedArchivedSessions: [] as Session[],
+  scopedArchivedProvider: "",
   scopedHasNextPage: false,
   scopedIsPending: false,
   fetchNextScopedPage: vi.fn(),
@@ -286,8 +288,22 @@ vi.mock("@/hooks/useAppScopedThreads", () => ({
     provider: () => string
     router?: () => string
     agentId?: () => string
+    status?: () => "active" | "archived"
     search: () => string
   }) => {
+    if (options.status?.() === "archived") {
+      mocks.scopedArchivedProvider = options.provider()
+      return {
+        sessions: () => mocks.scopedArchivedSessions,
+        isPending: () => false,
+        isFetching: () => false,
+        isError: () => false,
+        hasNextPage: () => false,
+        fetchNextPage: vi.fn(),
+        isSearchPending: () => false,
+        refetch: vi.fn(),
+      }
+    }
     mocks.scopedProvider = options.provider()
     mocks.scopedRouter = options.router?.() ?? ""
     mocks.scopedAgentId = options.agentId?.() ?? ""
@@ -407,6 +423,8 @@ describe("ChatContactsSidebar", () => {
     mocks.moveInManualOrder.mockReset()
     mocks.folderPrefs = {}
     mocks.scopedSessions = []
+    mocks.scopedArchivedSessions = []
+    mocks.scopedArchivedProvider = ""
     mocks.scopedAgentCalls = []
     mocks.scopedHasNextPage = false
     mocks.scopedIsPending = false
@@ -2455,6 +2473,63 @@ describe("ChatContactsSidebar", () => {
     // The directory already knows about this chat, so a late — or failed —
     // scoped lane must not replace it with an empty screen.
     expect(screen.getByRole("button", { name: /^Mom/ })).toBeInTheDocument()
+  })
+
+  it("loads archived chats on demand and separates archived MCP sessions", async () => {
+    mocks.scopedArchivedSessions = [
+      {
+        id: "telegram-old-sms",
+        type: "external",
+        title: "Old Dentist Reminder",
+        status: "archived",
+        pinned: false,
+        metadata: { provider: "telegram" },
+        createdAt: "2025-09-01T12:00:00.000Z",
+        updatedAt: "2025-09-01T12:00:00.000Z",
+      },
+      {
+        id: "telegram-archived-mcp",
+        type: "chat",
+        title: "MCP Sync Feed",
+        status: "archived",
+        pinned: false,
+        threadKind: "mcp_session",
+        metadata: { provider: "telegram" },
+        createdAt: "2025-07-01T12:00:00.000Z",
+        updatedAt: "2025-07-01T12:00:00.000Z",
+      },
+    ]
+
+    render(() => <ChatContactsSidebar />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Telegram details" })
+    )
+    flush()
+
+    // Archived chats stay unloaded until the user opens the disclosure.
+    expect(mocks.scopedArchivedProvider).toBe("")
+    expect(screen.queryByText("Old Dentist Reminder")).toBeNull()
+
+    const details = document.querySelector(
+      "details.chat-contact-archived"
+    ) as HTMLDetailsElement
+    expect(details).not.toBeNull()
+    details.open = true
+    fireEvent(details, new Event("toggle"))
+    flush()
+
+    expect(mocks.scopedArchivedProvider).toBe("telegram")
+    expect(
+      screen.getByRole("button", { name: /^Old Dentist Reminder/ })
+    ).toBeInTheDocument()
+    const mcpSection = screen.getByRole("region", {
+      name: "Archived MCP sessions",
+    })
+    expect(
+      within(mcpSection).getByRole("button", {
+        name: /MCP Sync Feed.*MCP session/,
+      })
+    ).toBeInTheDocument()
   })
 
   // Ops' main thread plus the newest `loaded` of its incidents; `threadCount`

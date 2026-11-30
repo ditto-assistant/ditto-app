@@ -33,6 +33,19 @@ vi.mock("@/lib/clipboard", async (importOriginal) => ({
   copyTextToClipboard: clipboard.copy,
 }))
 
+const settingsNav = vi.hoisted(() => ({
+  requestSettings: vi.fn(),
+  openProviderKeys: vi.fn(),
+}))
+vi.mock("@/hooks/useHomeScreen", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useHomeScreen")>()),
+  requestSettings: settingsNav.requestSettings,
+}))
+vi.mock("@/lib/providerKeys", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/providerKeys")>()),
+  openProviderKeys: settingsNav.openProviderKeys,
+}))
+
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
@@ -170,6 +183,148 @@ describe("FailedChatPrompt", () => {
     expect(
       screen.getByRole("button", { name: "Manage API keys" })
     ).toBeEnabled()
+  })
+
+  it("sends a reached spending limit to Usage settings instead of feedback", async () => {
+    render(() => (
+      <FailedChatPrompt
+        message={{ ...failedMessage(), code: "resource_spend_limit_reached" }}
+        retryAvailable
+        onRetry={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    ))
+
+    expect(
+      screen.getByText("Monthly spending limit reached")
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/out of credits/i)).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: /Send feedback/ })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Retry failed message" })
+    ).toBeEnabled()
+    await fireEvent.click(
+      screen.getByRole("button", { name: /Review spending limits/ })
+    )
+    expect(settingsNav.requestSettings).toHaveBeenCalledWith("usage")
+  })
+
+  it("keeps a spend-limit failure retryable when the row omits retryable", () => {
+    const { retryable: _omitted, ...rest } = failedMessage()
+    render(() => (
+      <FailedChatPrompt
+        message={{ ...rest, code: "resource_spend_limit_reached" }}
+        retryAvailable
+        onRetry={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    ))
+
+    expect(
+      screen.getByRole("button", { name: "Retry failed message" })
+    ).toBeEnabled()
+    expect(screen.queryByText("Retry unavailable")).not.toBeInTheDocument()
+  })
+
+  it("respects retryable=false on provider_insufficient_credits failures", () => {
+    render(() => (
+      <FailedChatPrompt
+        message={{
+          ...failedMessage(),
+          code: "provider_insufficient_credits",
+          retryable: false,
+        }}
+        retryAvailable
+        onRetry={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    ))
+
+    expect(
+      screen.queryByRole("button", { name: "Retry failed message" })
+    ).not.toBeInTheDocument()
+    expect(screen.getByText("Retry unavailable")).toBeInTheDocument()
+  })
+
+  it.each([
+    "wallet_funds_exhausted",
+    "payment_required",
+    "resource_funds_exhausted",
+  ] as const)(
+    "makes %s failures directly actionable and retryable even on legacy retryable=false rows",
+    async (code) => {
+      const onRetry = vi.fn(async () => undefined)
+      render(() => (
+        <FailedChatPrompt
+          message={{ ...failedMessage(), code, retryable: false }}
+          retryAvailable
+          onRetry={onRetry}
+          onDismiss={vi.fn()}
+        />
+      ))
+
+      expect(screen.getByText("You're out of credits")).toBeInTheDocument()
+      expect(
+        screen.queryByText("Message needs attention")
+      ).not.toBeInTheDocument()
+      expect(screen.queryByText("Retry unavailable")).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole("button", { name: "Send feedback" })
+      ).not.toBeInTheDocument()
+
+      await fireEvent.click(screen.getByRole("button", { name: "Add credits" }))
+      expect(settingsNav.requestSettings).toHaveBeenCalledWith("usage")
+
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Connect API key" })
+      )
+      expect(settingsNav.openProviderKeys).toHaveBeenCalledTimes(1)
+
+      const retryButton = screen.getByRole("button", {
+        name: "Retry failed message",
+      })
+      expect(retryButton).toBeEnabled()
+      await fireEvent.click(retryButton)
+      flush()
+      await waitFor(() => expect(onRetry).toHaveBeenCalledTimes(1))
+    }
+  )
+
+  it("keeps out-of-credits classification authoritative even when raw error text mentions 401/unauthorized", () => {
+    render(() => (
+      <FailedChatPrompt
+        message={{
+          ...failedMessage(),
+          code: "wallet_funds_exhausted",
+          error: "HTTP 401 unauthorized upstream text",
+          retryable: false,
+        }}
+        retryAvailable
+        onRetry={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    ))
+
+    expect(screen.getByText("You're out of credits")).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        "Add credits, upgrade your plan, or connect your own API key to keep going. Your message is saved and ready to retry."
+      )
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText("Provider connection needs attention")
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Manage API keys" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Add credits" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Connect API key" })
+    ).toBeInTheDocument()
   })
 
   it("shows the saved prompt, detailed failure, attachment, and retry action", async () => {
