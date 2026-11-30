@@ -9,6 +9,7 @@ import {
   isAllowedExternalURL,
   isAuthPopupNavigationURL,
   isAuthPopupURL,
+  isConnectionPopupNavigationURL,
   isTrustedAppURL,
   resolveDesktopAppURL,
   isDesktopClipboardReadConsentRequest,
@@ -751,5 +752,123 @@ describe("desktop security policy", () => {
         url
       ).toBe("block")
     }
+  })
+
+  // FB-13: a connect button (Jira via Composio, connector OAuth, MCP sign-in)
+  // opens a blank window inside the click and only later points it at the
+  // provider. Denying the blank open made window.open return null, so the
+  // web app stopped at "Allow pop-ups" and the sign-in never opened.
+  it("lets the app window open a blank connection popup", () => {
+    for (const url of ["", "about:blank"]) {
+      expect(
+        classifyWindowOpenURL(url, hostedOrigin, { openerIsDesktopApp: true })
+      ).toBe("allow-connection-popup")
+      // A popup or third-party page may not chain further blank windows.
+      expect(classifyWindowOpenURL(url, hostedOrigin)).toBe("block")
+      expect(
+        classifyWindowOpenURL(url, hostedOrigin, { openerIsDesktopApp: false })
+      ).toBe("block")
+    }
+    // Only the exact blank URL qualifies.
+    for (const url of ["about:blank#x", "about:srcdoc", "javascript:alert(1)"])
+      expect(
+        classifyWindowOpenURL(url, hostedOrigin, { openerIsDesktopApp: true })
+      ).toBe("block")
+    // A real URL is still classified as before, whoever opened it.
+    expect(
+      classifyWindowOpenURL("https://example.com/x", hostedOrigin, {
+        openerIsDesktopApp: true,
+      })
+    ).toBe("block")
+  })
+
+  it("opens a provider authorize popup in-app only for app popups", () => {
+    const slack = "https://slack.com/oauth/v2/authorize?client_id=x&state=y"
+    const discord = "https://discord.com/oauth2/authorize?client_id=x"
+    for (const url of [slack, discord]) {
+      expect(
+        classifyWindowOpenURL(url, hostedOrigin, {
+          openerIsDesktopApp: true,
+          popupWindow: true,
+        })
+      ).toBe("allow-connection-popup")
+      // Before FB-13 these were denied outright.
+      expect(classifyWindowOpenURL(url, hostedOrigin)).toBe("block")
+      // A tab-style link is not a popup; a third-party page is not the app.
+      expect(
+        classifyWindowOpenURL(url, hostedOrigin, { openerIsDesktopApp: true })
+      ).toBe("block")
+      expect(
+        classifyWindowOpenURL(url, hostedOrigin, { popupWindow: true })
+      ).toBe("block")
+    }
+    // Links keep going to the system browser.
+    expect(
+      classifyWindowOpenURL("https://docs.heyditto.ai/start", hostedOrigin, {
+        openerIsDesktopApp: true,
+      })
+    ).toBe("open-external")
+    // Auth popups keep their own, narrower category.
+    expect(
+      classifyWindowOpenURL(
+        "https://github.com/login/oauth/authorize?client_id=x",
+        hostedOrigin,
+        { openerIsDesktopApp: true, popupWindow: true }
+      )
+    ).toBe("allow-auth-popup")
+    expect(
+      classifyWindowOpenURL("http://slack.com/oauth", hostedOrigin, {
+        openerIsDesktopApp: true,
+        popupWindow: true,
+      })
+    ).toBe("block")
+  })
+
+  it("lets a connection popup reach the provider and come back", () => {
+    for (const url of [
+      "https://connect.composio.dev/link/lk_test",
+      "https://backend.composio.dev/api/v3/s/abc",
+      "https://auth.atlassian.com/authorize?client_id=x&state=y",
+      "https://id.atlassian.com/login",
+      "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+      "https://mcp.example.com/oauth/authorize",
+      `${hostedOrigin}/settings/apps?composio_connection=complete`,
+      // A local MCP server's sign-in, as the web app's safeAuthorizationURL allows.
+      "http://localhost:8080/authorize?state=x",
+      "http://127.0.0.1:3000/oauth/authorize",
+      "http://[::1]:3000/oauth/authorize",
+    ]) {
+      expect(isConnectionPopupNavigationURL(url, hostedOrigin)).toBe(true)
+      expect(
+        classifyNavigationURL(url, hostedOrigin, {
+          allowConnectionNavigation: true,
+        })
+      ).toBe("allow-in-app")
+    }
+    for (const url of [
+      "http://connect.composio.dev/link/lk_test",
+      "http://192.168.1.10/authorize",
+      "http://localhost.evil.com/authorize",
+      "http://user:pass@localhost:8080/authorize",
+      "https://user:pass@auth.atlassian.com/authorize",
+      "javascript:alert(1)",
+      "data:text/html,hi",
+      "file:///etc/passwd",
+      "https://auth.atlassian.com/\u0000x",
+    ]) {
+      expect(isConnectionPopupNavigationURL(url, hostedOrigin)).toBe(false)
+      expect(
+        classifyNavigationURL(url, hostedOrigin, {
+          allowConnectionNavigation: true,
+        })
+      ).toBe("block")
+    }
+    // The main window and other popups keep the old, narrow policy.
+    expect(
+      classifyNavigationURL(
+        "https://connect.composio.dev/link/lk_test",
+        hostedOrigin
+      )
+    ).toBe("block")
   })
 })

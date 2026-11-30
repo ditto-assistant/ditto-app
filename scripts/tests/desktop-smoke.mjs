@@ -127,6 +127,15 @@ const OAUTH_PROVIDER_SMOKE_FIXTURES = [
   },
 ]
 
+// FB-13: the connect flows open a blank window inside the click and point it
+// at the provider once the backend has minted a link.
+const CONNECTION_POPUP_SMOKE_FIXTURE = {
+  host: "connect.composio.dev",
+  path: "/link/lk_ditto_smoke",
+  title: "Composio Connect Fixture",
+  url: "https://connect.composio.dev/link/lk_ditto_smoke",
+}
+
 const FIREBASE_AUTH_CALLBACK_SMOKE_FIXTURE = {
   host: "heyditto.ai",
   path: "/__/auth/handler",
@@ -515,6 +524,23 @@ async function routeAuthPopupFixtures(browser) {
       }
     )
 
+    await context.route(
+      `https://${CONNECTION_POPUP_SMOKE_FIXTURE.host}/**`,
+      (route) => {
+        route.fulfill({
+          body: `<!doctype html>
+<html>
+  <head><title>${CONNECTION_POPUP_SMOKE_FIXTURE.title}</title></head>
+  <body data-connection-popup-fixture="true">
+    <main id="connection-popup-fixture">Composio connect fixture</main>
+  </body>
+</html>`,
+          contentType: "text/html; charset=utf-8",
+          status: 200,
+        })
+      }
+    )
+
     for (const fixture of OAUTH_PROVIDER_SMOKE_FIXTURES) {
       await context.route(`https://${fixture.host}/**`, (route) => {
         const url = new URL(route.request().url())
@@ -567,6 +593,91 @@ async function assertAuthCallbackPopupFixture(browser, page) {
   assert.equal(authPopupState.hasIpcRenderer, false)
 
   await authPopup.close()
+  await waitForPageCount(browser, pageCountBeforePopup)
+}
+
+async function assertConnectionPopupFixture(browser, page) {
+  const pageCountBeforePopup = getPageCount(browser)
+
+  // As openComposioConnectPopup does: a blank window opened in the click,
+  // which must exist for the connect flow to continue at all.
+  const opened = await page.evaluate(() => {
+    const popup = window.open(
+      "",
+      "ditto-composio-connect-smoke",
+      "popup,width=560,height=760"
+    )
+    window.__dittoSmokeConnectionPopup = popup
+    return popup !== null
+  })
+  assert.equal(opened, true, "blank connection popup was denied")
+  await waitForPageCount(browser, pageCountBeforePopup + 1)
+
+  await page.evaluate((url) => {
+    window.__dittoSmokeConnectionPopup.location.href = url
+  }, CONNECTION_POPUP_SMOKE_FIXTURE.url)
+  const popup = await waitForAuthPopupPage(
+    browser,
+    CONNECTION_POPUP_SMOKE_FIXTURE.host
+  )
+  await popup.waitForFunction(
+    () => document.body.dataset.connectionPopupFixture === "true"
+  )
+  const popupState = await popup.evaluate(() => ({
+    hasDesktopBridge: typeof globalThis.dittoDesktop !== "undefined",
+    hasIpcRenderer: typeof globalThis.ipcRenderer !== "undefined",
+    hasProcess: typeof globalThis.process !== "undefined",
+    hasRequire: typeof globalThis.require !== "undefined",
+    // A provider page must not chain its own blank windows.
+    nestedBlankOpened: window.open("", "_blank") !== null,
+    title: document.title,
+    url: location.href,
+  }))
+  assert.equal(popupState.title, CONNECTION_POPUP_SMOKE_FIXTURE.title)
+  assert.equal(
+    new URL(popupState.url).pathname,
+    CONNECTION_POPUP_SMOKE_FIXTURE.path
+  )
+  assert.equal(popupState.hasDesktopBridge, false)
+  assert.equal(popupState.hasProcess, false)
+  assert.equal(popupState.hasRequire, false)
+  assert.equal(popupState.hasIpcRenderer, false)
+  assert.equal(popupState.nestedBlankOpened, false)
+  await wait(300)
+  assert.equal(getPageCount(browser), pageCountBeforePopup + 1)
+
+  // The hosted flow ends on Ditto's own callback inside the same window.
+  const callbackURL = new URL(page.url())
+  callbackURL.search = "?composio_connection=complete"
+  await popup.evaluate((url) => {
+    location.href = url
+  }, callbackURL.toString())
+  await popup.waitForURL((url) => url.searchParams.has("composio_connection"))
+  await popup.evaluate(() => window.close())
+  await waitForPageCount(browser, pageCountBeforePopup)
+}
+
+async function assertSizedProviderPopupFixture(browser, page) {
+  const pageCountBeforePopup = getPageCount(browser)
+  // As useSlack and useDiscord do: the authorize URL itself, as a sized popup.
+  const opened = await page.evaluate(
+    (url) =>
+      window.open(url, "slack-oauth", "width=500,height=600,popup=1") !== null,
+    CONNECTION_POPUP_SMOKE_FIXTURE.url
+  )
+  assert.equal(opened, true, "sized provider popup was denied")
+  const popup = await waitForAuthPopupPage(
+    browser,
+    CONNECTION_POPUP_SMOKE_FIXTURE.host
+  )
+  await popup.waitForFunction(
+    () => document.body.dataset.connectionPopupFixture === "true"
+  )
+  assert.equal(
+    await popup.evaluate(() => typeof globalThis.dittoDesktop),
+    "undefined"
+  )
+  await popup.close()
   await waitForPageCount(browser, pageCountBeforePopup)
 }
 
@@ -1122,6 +1233,8 @@ try {
       await assertAuthPopupFixture(browser, page, fixture)
     }
     await assertAuthCallbackPopupFixture(browser, page)
+    await assertConnectionPopupFixture(browser, page)
+    await assertSizedProviderPopupFixture(browser, page)
 
     const urlBeforeNavigation = page.url()
     await page.evaluate(() => {
