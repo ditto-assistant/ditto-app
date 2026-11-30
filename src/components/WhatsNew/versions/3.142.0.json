@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep a computer session in view",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open the computer view as soon as a session starts",
+          "description": "When a computer session begins, its floating view now opens right away, so you can follow the session without refreshing or reopening it."
+        }
+      ]
+    }
+  ]
+}

@@ -58137,6 +58137,318 @@
     "Your wallet returned an unreadable signature. Try again.": {
       "hash": "a5446fbe573f4f16",
       "source": "Your wallet returned an unreadable signature. Try again."
+    },
+    "A cleaner chat header": {
+      "hash": "2f145fb433d7c8a2",
+      "source": "A cleaner chat header"
+    },
+    "A less crowded chat header": {
+      "hash": "98dec4396369214d",
+      "source": "A less crowded chat header"
+    },
+    "A more familiar chat layout": {
+      "hash": "14dba13b32359e9e",
+      "source": "A more familiar chat layout"
+    },
+    "A New Thread now keeps its own draft instead of borrowing the Main chat’s draft. Sending its first message also keeps the new chat selected while it opens.": {
+      "hash": "29b41bab519fea39",
+      "source": "A New Thread now keeps its own draft instead of borrowing the Main chat’s draft. Sending its first message also keeps the new chat selected while it opens."
+    },
+    "A simpler chat composer": {
+      "hash": "abb586bfd6859088",
+      "source": "A simpler chat composer"
+    },
+    "Browse Discord servers and direct messages": {
+      "hash": "3379da3d5be7d868",
+      "source": "Browse Discord servers and direct messages"
+    },
+    "Changing the displayed avatar now happens immediately in the app, without waiting for a server update.": {
+      "hash": "d6d5e39ebd1dd803",
+      "source": "Changing the displayed avatar now happens immediately in the app, without waiting for a server update."
+    },
+    "Chat spacing and scrolling now work together more consistently around the latest turn, helping new replies stay visible without crowding the composer.": {
+      "hash": "5d74d0090c31ce42",
+      "source": "Chat spacing and scrolling now work together more consistently around the latest turn, helping new replies stay visible without crowding the composer."
+    },
+    "Chat with Discord from your desktop": {
+      "hash": "eff870aeb820a3fa",
+      "source": "Chat with Discord from your desktop"
+    },
+    "Choose confidential models only": {
+      "hash": "31e01c3f1e5a7db7",
+      "source": "Choose confidential models only"
+    },
+    "Clearer controls and message reports": {
+      "hash": "0f33320416bd87df",
+      "source": "Clearer controls and message reports"
+    },
+    "Completed assistant replies now use the familiar SMS-style bubble, making the end of an exchange easier to scan.": {
+      "hash": "5bf6b8c53b148945",
+      "source": "Completed assistant replies now use the familiar SMS-style bubble, making the end of an exchange easier to scan."
+    },
+    "Continue supported sign-ups in chat": {
+      "hash": "8e6ffb3950137869",
+      "source": "Continue supported sign-ups in chat"
+    },
+    "Ditto now opens Main chat directly instead of showing the separate Home dashboard. Your prompt stays ready while the conversation loads, and a recent chat snapshot can appear immediately while fresh data loads.": {
+      "hash": "29898c609d2fb6f4",
+      "source": "Ditto now opens Main chat directly instead of showing the separate Home dashboard. Your prompt stays ready while the conversation loads, and a recent chat snapshot can appear immediately while fresh data loads."
+    },
+    "Find Home in the navigation": {
+      "hash": "c1a20cae20e0c4d3",
+      "source": "Find Home in the navigation"
+    },
+    "Follow computer sessions more easily": {
+      "hash": "73fdad06be4aba7a",
+      "source": "Follow computer sessions more easily"
+    },
+    "For sign-ups enabled for conversational setup, visiting the onboarding page now opens setup in Ditto’s chat. Other sign-up journeys continue as before.": {
+      "hash": "ec5bec6afa9aa884",
+      "source": "For sign-ups enabled for conversational setup, visiting the onboarding page now opens setup in Ditto’s chat. Other sign-up journeys continue as before."
+    },
+    "Get a clearer schedule reminder": {
+      "hash": "c127821b0f478f5c",
+      "source": "Get a clearer schedule reminder"
+    },
+    "Get straight to your chat": {
+      "hash": "bf4eb5b99020271c",
+      "source": "Get straight to your chat"
+    },
+    "If an open tab can no longer load a part of chat after Ditto updates, the app now guides you to the latest version. Optional chat cards can recover without taking the conversation and composer with them.": {
+      "hash": "67f63d361b057230",
+      "source": "If an open tab can no longer load a part of chat after Ditto updates, the app now guides you to the latest version. Optional chat cards can recover without taking the conversation and composer with them."
+    },
+    "If you try to resume a one-time workflow after it has run, Ditto now explains what happened and suggests setting a new time or running it now.": {
+      "hash": "fd2b24bb76a99662",
+      "source": "If you try to resume a one-time workflow after it has run, Ditto now explains what happened and suggests setting a new time or running it now."
+    },
+    "iOS subscription purchases now use an explicit mapping to Ditto’s Plus and Pro plans, with clearer handling for older subscriptions.": {
+      "hash": "a7b6fc427cf989b9",
+      "source": "iOS subscription purchases now use an explicit mapping to Ditto’s Plus and Pro plans, with clearer handling for older subscriptions."
+    },
+    "Keep a computer session in view": {
+      "hash": "895823ed1bb0cbb7",
+      "source": "Keep a computer session in view"
+    },
+    "Keep chat available if an older tab misses an update": {
+      "hash": "31b2767edafa403d",
+      "source": "Keep chat available if an older tab misses an update"
+    },
+    "Keep drafts and file details clear": {
+      "hash": "c4a7ae86b0c6f00c",
+      "source": "Keep drafts and file details clear"
+    },
+    "Keep New Thread drafts separate": {
+      "hash": "1c56385de68a2a46",
+      "source": "Keep New Thread drafts separate"
+    },
+    "Keep the composer focused on your message": {
+      "hash": "7fd016de202f16fc",
+      "source": "Keep the composer focused on your message"
+    },
+    "Keep the newest messages comfortably in view": {
+      "hash": "e133259a16872a86",
+      "source": "Keep the newest messages comfortably in view"
+    },
+    "Know when a computer handoff is saving": {
+      "hash": "492f02d89154cbf9",
+      "source": "Know when a computer handoff is saving"
+    },
+    "Know when a one-time workflow has already run": {
+      "hash": "1ca507a59f042d75",
+      "source": "Know when a one-time workflow has already run"
+    },
+    "Know when an away summary is from": {
+      "hash": "9457d0b9cc3f7de9",
+      "source": "Know when an away summary is from"
+    },
+    "Load videos and keep playback going": {
+      "hash": "a09551319781daca",
+      "source": "Load videos and keep playback going"
+    },
+    "Make each agent your own": {
+      "hash": "6f1bb9731c881262",
+      "source": "Make each agent your own"
+    },
+    "Match App Store plans to Plus and Pro": {
+      "hash": "4cc5331694d1012d",
+      "source": "Match App Store plans to Plus and Pro"
+    },
+    "Open chat details from the title": {
+      "hash": "875657fc9a8e8c9a",
+      "source": "Open chat details from the title"
+    },
+    "Open Ditto directly into Main chat": {
+      "hash": "c45d008dfcb52625",
+      "source": "Open Ditto directly into Main chat"
+    },
+    "Open the computer view as soon as a session starts": {
+      "hash": "0ecbeaedb0d6668e",
+      "source": "Open the computer view as soon as a session starts"
+    },
+    "Open the live view when a session starts": {
+      "hash": "cdcd4925d9b91d16",
+      "source": "Open the live view when a session starts"
+    },
+    "Pin chats with immediate feedback": {
+      "hash": "a79bf7e628df176f",
+      "source": "Pin chats with immediate feedback"
+    },
+    "Pinning or unpinning a chat now updates the sidebar immediately. If saving fails, Ditto restores the previous state and shows an inline error.": {
+      "hash": "717aeab74b03789b",
+      "source": "Pinning or unpinning a chat now updates the sidebar immediately. If saving fails, Ditto restores the previous state and shows an inline error."
+    },
+    "Play Telegram videos in chat": {
+      "hash": "2ee15acb5b1e4a4a",
+      "source": "Play Telegram videos in chat"
+    },
+    "Recover more smoothly after an app update": {
+      "hash": "5eed8c548f56a10c",
+      "source": "Recover more smoothly after an app update"
+    },
+    "Refresh the right draft when switching accounts": {
+      "hash": "31202001aab5a8c5",
+      "source": "Refresh the right draft when switching accounts"
+    },
+    "Rename agents and customize Pixel avatars": {
+      "hash": "da0bdab9fb8ef22c",
+      "source": "Rename agents and customize Pixel avatars"
+    },
+    "Review response timings": {
+      "hash": "11e76606d90cee81",
+      "source": "Review response timings"
+    },
+    "Route cloud browser traffic through Ditto Desktop": {
+      "hash": "f87ef1fd48176e46",
+      "source": "Route cloud browser traffic through Ditto Desktop"
+    },
+    "See final replies in SMS-style bubbles": {
+      "hash": "5d5b2c1234950774",
+      "source": "See final replies in SMS-style bubbles"
+    },
+    "See more of Ditto’s work in chat": {
+      "hash": "966f920a104fbece",
+      "source": "See more of Ditto’s work in chat"
+    },
+    "See one set of voice controls during mobile calls": {
+      "hash": "c18d83ebfda0e416",
+      "source": "See one set of voice controls during mobile calls"
+    },
+    "See pin changes right away": {
+      "hash": "b4e32ee40e536415",
+      "source": "See pin changes right away"
+    },
+    "See saving feedback during Hand back": {
+      "hash": "ce355b615093b72b",
+      "source": "See saving feedback during Hand back"
+    },
+    "See the date on your away summary": {
+      "hash": "02b1efcbd3093608",
+      "source": "See the date on your away summary"
+    },
+    "See when a message failed": {
+      "hash": "a2794a08c3c19b75",
+      "source": "See when a message failed"
+    },
+    "See your iOS subscription clearly": {
+      "hash": "8ce13987eb8c92fc",
+      "source": "See your iOS subscription clearly"
+    },
+    "Set up Ditto in a conversation": {
+      "hash": "676de83d7c7566e1",
+      "source": "Set up Ditto in a conversation"
+    },
+    "Start a separate chat with confidence": {
+      "hash": "7e880e47842148c6",
+      "source": "Start a separate chat with confidence"
+    },
+    "Stay with the latest chat reply": {
+      "hash": "d7ea973ad083333b",
+      "source": "Stay with the latest chat reply"
+    },
+    "Switch Ditto’s Pixel avatar without waiting": {
+      "hash": "70aaf2183d814909",
+      "source": "Switch Ditto’s Pixel avatar without waiting"
+    },
+    "Telegram videos now load directly in their conversation and continue playing when the transcript updates.": {
+      "hash": "bc4044477d24bc3b",
+      "source": "Telegram videos now load directly in their conversation and continue playing when the transcript updates."
+    },
+    "The composer no longer shows an extra Bittensor provider label. Replies still show their Bittensor provenance when relevant.": {
+      "hash": "1aea24bc32a52964",
+      "source": "The composer no longer shows an extra Bittensor provider label. Replies still show their Bittensor provenance when relevant."
+    },
+    "The composer now refreshes its saved draft for the account you switch to, so a draft from another account is not left in the composer.": {
+      "hash": "4901b1d5def38919",
+      "source": "The composer now refreshes its saved draft for the account you switch to, so a draft from another account is not left in the composer."
+    },
+    "The desktop app now provides a fuller local Discord directory for servers and direct messages, with chat actions that match the rest of the conversation experience.": {
+      "hash": "bc919007fddb6af6",
+      "source": "The desktop app now provides a fuller local Discord directory for servers and direct messages, with chat actions that match the rest of the conversation experience."
+    },
+    "The desktop header now groups its controls into compact glass-style buttons, and selecting the chat title opens its details in a pane over the conversation. The pane can also show the person’s cloud computer.": {
+      "hash": "d9651e160132d3fb",
+      "source": "The desktop header now groups its controls into compact glass-style buttons, and selecting the chat title opens its details in a pane over the conversation. The pane can also show the person’s cloud computer."
+    },
+    "The extra Home button has left the chat header. You can still open Home from the sidebar or the mobile agent menu.": {
+      "hash": "67af7610b9687ffb",
+      "source": "The extra Home button has left the chat header. You can still open Home from the sidebar or the mobile agent menu."
+    },
+    "The floating computer view now opens as soon as session progress arrives, so you can follow along without having to open it yourself.": {
+      "hash": "32647049b98e9a37",
+      "source": "The floating computer view now opens as soon as session progress arrives, so you can follow along without having to open it yourself."
+    },
+    "The report option on a failed message now includes when the failure happened, giving you useful context before you send feedback.": {
+      "hash": "23ed4b44eebe1752",
+      "source": "The report option on a failed message now includes when the failure happened, giving you useful context before you send feedback."
+    },
+    "The summary shown when you return now includes its date, so you can tell when it was prepared.": {
+      "hash": "489794ebf1787753",
+      "source": "The summary shown when you return now includes its date, so you can tell when it was prepared."
+    },
+    "Turn on TEE-only mode": {
+      "hash": "62ef88469850acb8",
+      "source": "Turn on TEE-only mode"
+    },
+    "Understand why a linked file won’t open": {
+      "hash": "6555108b264af82e",
+      "source": "Understand why a linked file won’t open"
+    },
+    "Usage details can show how long each stage from prompt to response took, making it easier to see which stages used the most time.": {
+      "hash": "64457aae947a1f70",
+      "source": "Usage details can show how long each stage from prompt to response took, making it easier to see which stages used the most time."
+    },
+    "Use your computer’s network for cloud browsing": {
+      "hash": "e9ef1cf37a3d414f",
+      "source": "Use your computer’s network for cloud browsing"
+    },
+    "Voice controls now appear in one place during a mobile call, making it easier to manage the conversation without duplicate controls.": {
+      "hash": "0480e32ce65302da",
+      "source": "Voice controls now appear in one place during a mobile call, making it easier to manage the conversation without duplicate controls."
+    },
+    "When a computer session begins, its floating view now opens right away, so you can follow the session without refreshing or reopening it.": {
+      "hash": "7f69655343ab6d6a",
+      "source": "When a computer session begins, its floating view now opens right away, so you can follow the session without refreshing or reopening it."
+    },
+    "When a file link is broken or the file is no longer available, the Files pane now explains the reason when it can, instead of showing only a generic error.": {
+      "hash": "db0ec93c14b250ba",
+      "source": "When a file link is broken or the file is no longer available, the Files pane now explains the reason when it can, instead of showing only a generic error."
+    },
+    "When Ditto Desktop offers this option, you can route a cloud browser through your computer’s network, locale, and time zone. Web traffic remains encrypted, and Ditto blocks local network addresses and non-web ports.": {
+      "hash": "3ddd6033db876350",
+      "source": "When Ditto Desktop offers this option, you can route a cloud browser through your computer’s network, locale, and time zone. Web traffic remains encrypted, and Ditto blocks local network addresses and non-web ports."
+    },
+    "When offered, this mode limits model choices to those that run in a Trusted Execution Environment, including the Auto option. That restriction reduces the models available to you.": {
+      "hash": "d46c6953d4c47f3c",
+      "source": "When offered, this mode limits model choices to those that run in a Trusted Execution Environment, including the Auto option. That restriction reduces the models available to you."
+    },
+    "When you hand a computer session back, Ditto now shows saving feedback and pauses tab checks during the handoff.": {
+      "hash": "b7796b18736043d4",
+      "source": "When you hand a computer session back, Ditto now shows saving feedback and pauses tab checks during the handoff."
+    },
+    "You can now rename any agent, including Main Ditto, and choose a Pixel avatar to make agents easier to recognize.": {
+      "hash": "66390eac82e5edfa",
+      "source": "You can now rename any agent, including Main Ditto, and choose a Pixel avatar to make agents easier to recognize."
     }
   }
 }

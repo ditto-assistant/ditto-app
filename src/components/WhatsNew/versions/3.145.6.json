@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Set up Ditto in a conversation",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Continue supported sign-ups in chat",
+          "description": "For sign-ups enabled for conversational setup, visiting the onboarding page now opens setup in Ditto’s chat. Other sign-up journeys continue as before."
+        }
+      ]
+    }
+  ]
+}

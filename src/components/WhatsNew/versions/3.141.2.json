@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A simpler chat composer",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep the composer focused on your message",
+          "description": "The composer no longer shows an extra Bittensor provider label. Replies still show their Bittensor provenance when relevant."
+        }
+      ]
+    }
+  ]
+}

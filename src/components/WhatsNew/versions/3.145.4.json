@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Start a separate chat with confidence",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep New Thread drafts separate",
+          "description": "A New Thread now keeps its own draft instead of borrowing the Main chat’s draft. Sending its first message also keeps the new chat selected while it opens."
+        }
+      ]
+    }
+  ]
+}

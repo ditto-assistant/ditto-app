@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A cleaner chat header",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open chat details from the title",
+          "description": "The desktop header now groups its controls into compact glass-style buttons, and selecting the chat title opens its details in a pane over the conversation. The pane can also show the person’s cloud computer."
+        }
+      ]
+    }
+  ]
+}
