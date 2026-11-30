@@ -531,9 +531,22 @@ export function api(endpoint, options = {}) {
   }
 }
 
-function tagRef(version, request) {
+// Verified release tags are immutable in normal operation; cache positive
+// lookups per client so polling a multi-release catch-up PR does not repeat
+// 30+ tag requests every poll and exhaust GITHUB_TOKEN's hourly rate limit.
+const tagCaches = new WeakMap()
+export function tagRef(version, request = api) {
+  if (!version) return null
+  let cache = tagCaches.get(request)
+  if (!cache) {
+    cache = new Map()
+    tagCaches.set(request, cache)
+  }
+  if (cache.has(version)) return cache.get(version)
   try {
-    return request(`repos/${REPOSITORY}/git/ref/tags/v${version}`).ref
+    const ref = request(`repos/${REPOSITORY}/git/ref/tags/v${version}`).ref
+    if (ref === `refs/tags/v${version}`) cache.set(version, ref)
+    return ref
   } catch (error) {
     if (error.status === 404 || /\(HTTP 404\)/.test(String(error.stderr)))
       return null
@@ -826,7 +839,7 @@ export async function act(
     load = loadSnapshot,
     send = api,
     pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-    attempts = 40,
+    attempts = 20,
   } = {}
 ) {
   for (let attempt = 0; attempt < attempts; attempt++) {
@@ -932,7 +945,7 @@ export async function act(
       console.log(`Merged #${number} at ${result.sha}`)
       return { action: "merged", sha: result.sha }
     }
-    if (attempt + 1 < attempts) await pause(15000)
+    if (attempt + 1 < attempts) await pause(30000)
   }
   return {
     action: "wait",

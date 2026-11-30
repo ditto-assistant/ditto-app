@@ -25,6 +25,7 @@ import {
   RELEASE_BOT,
   REQUIRED_CHECKS,
   REVIEW_BOT,
+  tagRef,
   untrustedJSON,
 } from "./auto-merge-release-notes.mjs"
 
@@ -575,6 +576,13 @@ test("complete REST inventories and all GraphQL thread pages are inspected", () 
 test("missing release/note tags are ignored; other API failures stay fatal", () => {
   for (const missingCall of [1, 2, 0]) {
     const s = fixture()
+    if (missingCall === 2) {
+      s.files.push({
+        filename: "src/components/WhatsNew/versions/2.5.1.json",
+        status: "added",
+      })
+      s.pr.changed_files++
+    }
     let tagCalls = 0
     const request = (endpoint) => {
       if (endpoint.endsWith("/pulls/123")) return s.pr
@@ -603,7 +611,8 @@ test("missing release/note tags are ignored; other API failures stay fatal", () 
           error.stderr = `gh: Reference does not exist (HTTP ${missingCall ? 404 : 500})`
           throw error
         }
-        return { ref: "refs/tags/v2.5.2" }
+        const version = endpoint.split("/tags/v")[1]
+        return { ref: `refs/tags/v${version}` }
       }
       throw new Error(`Unexpected request: ${endpoint}`)
     }
@@ -1445,4 +1454,35 @@ test("auto-merge blocks merging changed corrupted translations and triggers rege
   forged.translations["src/locales/.solid-translate.lock"].keys.Hello.hash =
     "forged"
   assert.equal(assess(forged).action, "ignore")
+})
+
+test("tagRef caches verified release tags per client without caching 404 misses", () => {
+  let calls = 0
+  let missingTagExists = false
+  const request = (endpoint) => {
+    calls++
+    if (endpoint.endsWith("/tags/v2.5.2")) return { ref: "refs/tags/v2.5.2" }
+    if (endpoint.endsWith("/tags/v2.5.3") && missingTagExists)
+      return { ref: "refs/tags/v2.5.3" }
+    const err = new Error("Not Found")
+    err.status = 404
+    throw err
+  }
+  assert.equal(tagRef("2.5.2", request), "refs/tags/v2.5.2")
+  assert.equal(tagRef("2.5.2", request), "refs/tags/v2.5.2")
+  assert.equal(calls, 1)
+
+  // Missing tags are never negatively cached so a later tag push is picked up.
+  assert.equal(tagRef("2.5.3", request), null)
+  missingTagExists = true
+  assert.equal(tagRef("2.5.3", request), "refs/tags/v2.5.3")
+  assert.equal(tagRef("2.5.3", request), "refs/tags/v2.5.3")
+  assert.equal(calls, 3)
+
+  // A different request client has its own isolated cache.
+  assert.equal(
+    tagRef("2.5.2", (endpoint) => request(endpoint)),
+    "refs/tags/v2.5.2"
+  )
+  assert.equal(calls, 4)
 })
