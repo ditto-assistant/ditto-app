@@ -270,7 +270,9 @@ export default function ThreadRowMenu(props: {
               </DropdownMenuItem>
             }
           >
-            <DropdownMenuItem onClick={() => void unarchive(false)}>
+            <DropdownMenuItem
+              onClick={() => void unarchive(Boolean(props.session.pinned))}
+            >
               <T>Unarchive</T>
             </DropdownMenuItem>
           </Show>

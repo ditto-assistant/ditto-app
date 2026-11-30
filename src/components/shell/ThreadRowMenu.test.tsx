@@ -430,8 +430,38 @@ describe("ThreadRowMenu", () => {
     expect(mocks.updateThread).not.toHaveBeenCalled()
   })
 
-  it("offers Unarchive for an already-archived chat and restores it to active", async () => {
-    render(() => <ThreadRowMenu session={{ ...session, status: "archived" }} />)
+  it("offers Unarchive for an already-archived chat and preserves its pin state", async () => {
+    render(() => (
+      <ThreadRowMenu
+        session={{ ...session, status: "archived", pinned: true }}
+      />
+    ))
+    fireEvent.pointerDown(
+      screen.getByRole("button", { name: /^Chat actions for / }),
+      {
+        button: 0,
+        pointerType: "mouse",
+      }
+    )
+    flush()
+    const item = await screen.findByRole("menuitem", { name: "Unarchive" })
+    fireEvent.click(item)
+    flush()
+
+    await waitFor(() =>
+      expect(mocks.updateThread).toHaveBeenCalledWith("thread-1", {
+        status: "active",
+        pinned: true,
+      })
+    )
+  })
+
+  it("keeps an unpinned archived chat unpinned when unarchived", async () => {
+    render(() => (
+      <ThreadRowMenu
+        session={{ ...session, status: "archived", pinned: false }}
+      />
+    ))
     fireEvent.pointerDown(
       screen.getByRole("button", { name: /^Chat actions for / }),
       {

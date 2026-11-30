@@ -190,9 +190,25 @@ export function simulatorSessionsForGraph(kgID: string) {
   })
 }
 
-function scopedSessions(_userId: string, kgID: string) {
+type SidebarStatus = "active" | "archived" | "deleted"
+
+function requestStatusParam(raw: string | null): SidebarStatus {
+  const value = (raw ?? "").trim().toLowerCase()
+  if (value === "" || value === "active") return "active"
+  if (value === "archived" || value === "deleted") return value
+  throw new ProviderRequestError({
+    error: "bad_status",
+    message: "unsupported status",
+  })
+}
+
+function scopedSessions(
+  _userId: string,
+  kgID: string,
+  status: SidebarStatus = "active"
+) {
   return simulatorSessionsForGraph(kgID).filter(
-    (session) => session.status === "active"
+    (session) => session.status === status
   )
 }
 
@@ -201,6 +217,7 @@ function sidebarList(userId: string, kgID: string, params: URLSearchParams) {
   const pinnedLimit = limitParam(params, "pinnedLimit", 10, 50)
   const q = (params.get("q") ?? "").trim().toLowerCase()
   const provider = requestProviderParam(params.get("provider") ?? "")
+  const status = requestStatusParam(params.get("status"))
   const agentId = (params.get("agentId") ?? "").trim()
   const directory = params.get("view") === "agents"
   if (params.has("view") && !directory) {
@@ -224,7 +241,7 @@ function sidebarList(userId: string, kgID: string, params: URLSearchParams) {
       message: "agent directory requires agentCursor",
     })
   }
-  const scoped = scopedSessions(userId, kgID)
+  const scoped = scopedSessions(userId, kgID, status)
   const registry = agentRegistry(userId, kgID)
   const filtered = directory
     ? []
@@ -236,13 +253,13 @@ function sidebarList(userId: string, kgID: string, params: URLSearchParams) {
   const recentPage = pageByCursor(
     recent,
     params.get("cursor") ?? "",
-    cursorScope(userId, kgID, "recent", q, provider, agentId),
+    cursorScope(userId, kgID, "recent", q, provider, agentId, status),
     limit
   )
   const pinnedPage = pageByCursor(
     pinned,
     params.get("pinnedCursor") ?? "",
-    cursorScope(userId, kgID, "pinned", q, provider, agentId),
+    cursorScope(userId, kgID, "pinned", q, provider, agentId, status),
     pinnedLimit
   )
   // Mirrors chatSidebarAgentsForItems: the agents of the rows in THIS response,
@@ -884,10 +901,13 @@ function cursorScope(
   lane: string,
   q = "",
   provider = "",
-  agentId = ""
+  agentId = "",
+  status: SidebarStatus = "active"
 ) {
-  const base = [userId, kgID, lane, q, provider].join(":")
-  return agentId ? `${base}:agent=${agentId}` : base
+  let scope = [userId, kgID, lane, q, provider].join(":")
+  if (agentId) scope = `${scope}:agent=${agentId}`
+  if (status !== "active") scope = `${scope}:status=${status}`
+  return scope
 }
 
 function isSessionAfterCursor(
