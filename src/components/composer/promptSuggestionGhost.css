@@ -1,6 +1,7 @@
 .prompt-suggestion-ghost {
+  /* top/left/width/height follow the textarea (PromptSuggestionGhost.update). */
   position: absolute;
-  inset: 0 0 44px;
+  inset: 0 auto auto 0;
   z-index: 20;
   overflow: hidden;
   overscroll-behavior: contain;
@@ -15,6 +16,17 @@
 
 .prompt-suggestion-text {
   display: inline;
+  /* A cue besides colour that this text is not yet the draft. Decorations do
+     not change line metrics, so the overlay stays aligned with the field. */
+  text-decoration-line: underline;
+  text-decoration-style: dotted;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(
+    in oklch,
+    var(--muted-foreground) 55%,
+    transparent
+  );
+  text-underline-offset: 0.28em;
   padding: 0;
   border: 0;
   border-radius: 3px;
@@ -47,14 +59,97 @@
 }
 
 /* V2 deliberately owns resting min-height with !important. Ghost content is
-   measured with the textarea's exact font/padding and temporarily extends it. */
+   measured with the textarea's exact font/padding and temporarily extends it.
+   The second selector out-ranks the adaptive pill/card rules in
+   StudioChat.css (also !important), which otherwise pinned the field to one
+   or two lines and clipped the suggestion. */
 .product-shell
+  .composer-message-box-row
+  textarea[data-has-prompt-suggestion="true"],
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body[data-composer-expanded="true"]
   .composer-message-box-row
   textarea[data-has-prompt-suggestion="true"] {
   min-height: var(
     --prompt-suggestion-height,
     var(--app-composer-control)
   ) !important;
+}
+
+/* The composer row is a flex row; the touch actions take a line of their own
+   under the text instead of squeezing the field from the side. */
+.composer-message-box-row[data-has-prompt-suggestion="true"] {
+  flex-wrap: wrap;
+}
+
+/* Inline Tab/Esc hints right after the ghost text. display: inline with a
+   line-height of 1 so they never grow the line box: the overlay's lines must
+   stay aligned with the textarea's, which has no keycaps. */
+.prompt-suggestion-keys {
+  white-space: nowrap;
+}
+
+.prompt-suggestion-key {
+  position: relative;
+  display: inline;
+  margin-inline-start: 0.4em;
+  padding: 1px 5px;
+  border: 1px solid
+    color-mix(in oklch, var(--muted-foreground) 40%, transparent);
+  border-radius: var(--radius-sm, 5px);
+  background: color-mix(in oklch, var(--foreground) 6%, transparent);
+  color: var(--muted-foreground);
+  font-family: inherit;
+  font-size: 0.6875em;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  vertical-align: 0.15em;
+  white-space: nowrap;
+  pointer-events: auto;
+  cursor: pointer;
+  transition:
+    opacity var(--app-motion-fast, 120ms) ease-out,
+    color var(--app-motion-fast, 120ms) ease-out,
+    border-color var(--app-motion-fast, 120ms) ease-out;
+}
+
+/* A 24px click target around the ~15px keycap, without touching layout. */
+.prompt-suggestion-key::after {
+  position: absolute;
+  inset: -5px -3px;
+  content: "";
+}
+
+/* Present while streaming so the wrap point never jumps when it completes;
+   a pulsing border says the suggestion is still arriving, while the label
+   stays at a steady, readable dim. */
+.prompt-suggestion-key[data-ready="false"] {
+  opacity: 0.6;
+  pointer-events: none;
+  animation: prompt-suggestion-pending 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes prompt-suggestion-pending {
+  to {
+    border-color: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .prompt-suggestion-key[data-ready="false"] {
+    animation: none;
+  }
+}
+
+.prompt-suggestion-keys .prompt-suggestion-key:first-child {
+  margin-inline-start: 0.6em;
+}
+
+.prompt-suggestion-key[data-ready="true"]:hover {
+  border-color: color-mix(in oklch, var(--foreground) 55%, transparent);
+  color: var(--foreground);
 }
 
 /* The ghost reserves scroll room with padding-bottom and reads it back to find
@@ -77,41 +172,91 @@ textarea[data-has-prompt-suggestion] {
 
 .prompt-suggestion-actions {
   display: flex;
+  flex: 1 0 100%;
+  order: 10;
   align-items: center;
-  gap: 4px;
-  padding-inline: 8px;
+  justify-content: flex-start;
+  gap: 2px;
+  padding: 0 2px;
   color: var(--muted-foreground);
-  font-size: 0.75rem;
 }
 
+/* 44px buttons (the shared minimum target) around 34px visuals. */
 .prompt-suggestion-accept,
 .prompt-suggestion-dismiss {
   display: inline-flex;
-  min-height: 44px;
+  min-width: var(--app-target-min, 44px);
+  height: var(--app-target-min, 44px);
   align-items: center;
-  gap: 8px;
-  padding-inline: 8px;
-  border-radius: 6px;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  /* Rounded so the app's own focus ring follows the pill. */
+  border-radius: var(--app-radius-pill, 999px);
+  background: transparent;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
 
-.prompt-suggestion-accept:not([aria-disabled="true"]):hover,
-.prompt-suggestion-dismiss:hover {
+.prompt-suggestion-accept-face,
+.prompt-suggestion-dismiss-face {
+  display: inline-flex;
+  height: 34px;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--app-radius-pill, 999px);
+  transition:
+    background-color var(--app-motion-fast, 120ms) ease-out,
+    color var(--app-motion-fast, 120ms) ease-out,
+    opacity var(--app-motion-fast, 120ms) ease-out;
+}
+
+.prompt-suggestion-accept-face {
+  gap: 6px;
+  padding: 0 14px 0 var(--app-space-3, 12px);
+  /* The composer's own secondary controls (the + button): fill, no border. */
+  background: var(
+    --composer-secondary-bg,
+    color-mix(in oklch, var(--foreground) 8%, transparent)
+  );
   color: var(--foreground);
-  background: var(--muted);
+  font-size: var(--font-size-small, 0.8125rem);
+  font-weight: 500;
+  line-height: 1;
 }
 
-.prompt-suggestion-accept:focus-visible,
-.prompt-suggestion-dismiss:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
+.prompt-suggestion-dismiss-face {
+  width: 34px;
+  color: var(--muted-foreground);
+}
+
+.prompt-suggestion-icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+
+.prompt-suggestion-accept:not([aria-disabled="true"]):is(:hover, :active)
+  .prompt-suggestion-accept-face,
+.prompt-suggestion-dismiss:is(:hover, :active) .prompt-suggestion-dismiss-face {
+  background: var(
+    --composer-secondary-bg-hover,
+    color-mix(in oklch, var(--foreground) 14%, transparent)
+  );
+  color: var(--foreground);
 }
 
 .prompt-suggestion-accept[aria-disabled="true"] {
   cursor: default;
 }
-.prompt-suggestion-accept kbd {
-  font: inherit;
+
+.prompt-suggestion-accept[aria-disabled="true"] .prompt-suggestion-accept-face {
+  opacity: 0.6;
+}
+
+/* No return arrow until there is something to insert. */
+.prompt-suggestion-accept[aria-disabled="true"] .prompt-suggestion-icon {
+  display: none;
 }
 
 @media (min-width: 768px) {
@@ -120,8 +265,42 @@ textarea[data-has-prompt-suggestion] {
   }
 }
 
-@media (pointer: coarse) {
-  .prompt-suggestion-accept kbd {
+/* A mouse/trackpad reader gets the inline keycaps, Tab and Escape; touch
+   readers get the action row instead of keys they do not have. With a fine
+   pointer the row stays in the accessibility tree, visually hidden until one
+   of its buttons takes focus. */
+@media (pointer: fine) {
+  .prompt-suggestion-actions {
+    position: absolute;
+  }
+
+  .prompt-suggestion-actions:not(:focus-within) {
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* Focused (keyboard or screen reader): float in the empty middle of the
+     toolbar row under the field instead of adding a row, so the composer and
+     feed do not shift and no draft text is covered. */
+  .prompt-suggestion-actions:focus-within {
+    top: calc(100% + 4px);
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 21;
+    width: auto;
+    white-space: nowrap;
+    padding: 0 2px;
+    border-radius: var(--app-radius-pill, 999px);
+    background: var(--card);
+    box-shadow: 0 2px 10px color-mix(in oklch, black 25%, transparent);
+  }
+}
+
+@media not all and (pointer: fine) {
+  .prompt-suggestion-key {
     display: none;
   }
 }
