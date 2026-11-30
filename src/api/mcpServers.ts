@@ -8,7 +8,10 @@ import { Result } from "@/types/common"
 
 // --- Schemas ---
 
-export const MCPServerTransportSchema = z.enum(["sse"])
+// The backend stores either transport (user_mcp_servers_transport_check);
+// connect_mcp_server and newer servers record "streamable_http". Accepting
+// only "sse" failed the whole server list for anyone with one such server.
+export const MCPServerTransportSchema = z.enum(["sse", "streamable_http"])
 
 export const MCPServerAuthTypeSchema = z.enum(["headers", "oauth"])
 
