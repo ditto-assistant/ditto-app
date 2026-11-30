@@ -249,28 +249,35 @@ describe("desktopLiveRuntime", () => {
     expect(executed).toEqual(["computer_click"])
     expect(sent.filter((m) => m.type === "client_tool_result")).toEqual([])
 
-    // Once t1 actually stops, t1 reports timeout and only then does t2 start.
+    // Once t1 actually stops, its known success is preserved (preventing a
+    // duplicate retry of an already-completed side effect), and only then does
+    // t2 start.
     first.resolve({ ok: true, value: { ok: true, result: { clicked: true } } })
     await vi.advanceTimersByTimeAsync(0)
     expect(sent.filter((m) => m.type === "client_tool_result")).toEqual([
       {
         type: "client_tool_result",
         id: "t1",
-        ok: false,
-        error: "computer_click timed out after 5000 ms",
+        ok: true,
+        result: { clicked: true },
       },
     ])
     expect(executed).toEqual(["computer_click", "computer_type_text"])
 
-    second.resolve({ ok: true, value: { ok: true, result: { typed: true } } })
+    // A tool that exceeds the deadline and settles with a failure reports timeout.
+    await vi.advanceTimersByTimeAsync(6_000)
+    second.resolve({
+      ok: true,
+      value: { ok: false, error: "host error" },
+    })
     await vi.advanceTimersByTimeAsync(0)
     expect(
       sent.find((m) => m.type === "client_tool_result" && m.id === "t2")
     ).toEqual({
       type: "client_tool_result",
       id: "t2",
-      ok: true,
-      result: { typed: true },
+      ok: false,
+      error: "computer_type_text timed out after 5000 ms",
     })
 
     ext.stop()

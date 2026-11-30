@@ -306,7 +306,7 @@ export function createDesktopLiveSessionExtension(
                   : "Tool failed",
           })
         )
-      if (timedOut) {
+      if (timedOut && !outcome.ok) {
         return {
           ok: false,
           error: `${call.name} timed out after ${toolTimeoutMs} ms`,
