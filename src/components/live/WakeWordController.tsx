@@ -1,6 +1,7 @@
 import { createEffect, createSignal, onCleanup } from "solid-js"
 import { useLiveMode } from "@/contexts/LiveModeContext"
 import { isSimulator } from "@/simulator/useSimulatorGate"
+import { canCompileWebAssembly } from "@/lib/wakeWord/support"
 import {
   setWakeWordScore,
   setWakeWordStatus,
@@ -84,14 +85,18 @@ export function WakeWordController() {
       if (mine !== run.generation) return
       const name = error instanceof DOMException ? error.name : ""
       console.warn("[WakeWord] could not start", error)
+      const wasmBlocked = !(await canCompileWebAssembly())
+      if (mine !== run.generation) return
       setWakeWordStatus({
         kind: "error",
         reason:
           name === "NotAllowedError" || name === "SecurityError"
             ? "permission"
-            : typeof AudioWorkletNode === "undefined"
-              ? "unsupported"
-              : "failed",
+            : wasmBlocked && window.dittoDesktop
+              ? "update-desktop"
+              : wasmBlocked || typeof AudioWorkletNode === "undefined"
+                ? "unsupported"
+                : "failed",
       })
     }
   }

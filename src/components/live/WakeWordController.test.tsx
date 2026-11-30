@@ -12,8 +12,10 @@ vi.mock("@/contexts/LiveModeContext", () => ({
 
 type Options = { onWake: (p: number) => void; sensitivity: string }
 const engines: { options: Options; stop: ReturnType<typeof vi.fn> }[] = []
+const startFailure: { error: Error | null } = { error: null }
 vi.mock("@/lib/wakeWord/runtime", () => ({
   startWakeWordEngine: vi.fn(async (options: Options) => {
+    if (startFailure.error) throw startFailure.error
     const engine = { options, stop: vi.fn(async () => {}) }
     engines.push(engine)
     return engine
@@ -44,7 +46,40 @@ describe("WakeWordController", () => {
     setWakeWordPreference({ enabled: false, sensitivity: "default" })
     flush()
   })
-  afterEach(() => vi.useRealTimers())
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+    startFailure.error = null
+    delete (window as { dittoDesktop?: unknown }).dittoDesktop
+  })
+
+  it("asks for a Desktop update when the app blocks WebAssembly", async () => {
+    // Ditto Desktop builds before v3.197 omit 'wasm-unsafe-eval' from their CSP.
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {}
+    startFailure.error = new WebAssembly.CompileError("Refused to compile")
+    vi.spyOn(WebAssembly, "compile").mockRejectedValue(
+      new WebAssembly.CompileError("Refused to compile")
+    )
+    setWakeWordPreference({ enabled: true, sensitivity: "default" })
+    const view = render(() => <WakeWordController />)
+    await settle()
+    expect(wakeWordStatus()).toEqual({
+      kind: "error",
+      reason: "update-desktop",
+    })
+    view.unmount()
+  })
+
+  it("reports a plain failure when WebAssembly works", async () => {
+    startFailure.error = new Error("model download failed")
+    vi.stubGlobal("AudioWorkletNode", class {})
+    setWakeWordPreference({ enabled: true, sensitivity: "default" })
+    const view = render(() => <WakeWordController />)
+    await settle()
+    expect(wakeWordStatus()).toEqual({ kind: "error", reason: "failed" })
+    view.unmount()
+  })
 
   it("stays off (no microphone) until the user enables it", async () => {
     const view = render(() => <WakeWordController />)
