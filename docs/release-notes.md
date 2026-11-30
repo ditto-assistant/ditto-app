@@ -18,7 +18,7 @@ Existing notes, including previously merged rollups, stay unchanged.
 
 There is one generated-content workflow after a successful deployment of
 `main`; feature and integration branches continue through their normal PR flow.
-The former push-triggered `translate.yml` is retired. The no-shell agent runs `gm/gemini-4-neon` through Ditto Router (`ditto-app-release-notes`)
+The former push-triggered `translate.yml` is retired. The no-shell agent runs `gm/gpt-6-luna` through Ditto Router (`ditto-app-release-notes`)
 and drafts the backlog with read-only GitHub access and a restricted `faircopy` tool. That
 tool runs the pinned [Faircopy CLI](https://faircopy.dev/) from an isolated,
 locked install, outside the agent-writable checkout. It offers no arbitrary

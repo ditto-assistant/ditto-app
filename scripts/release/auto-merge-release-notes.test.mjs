@@ -1239,13 +1239,15 @@ test("schedule event enumerates eligible open release-notes PRs", () => {
   )
 })
 
-test("release-notes workflow defaults to Gemini 4 Neon and keeps periodic safety nets", () => {
+test("release-notes workflow defaults to an OpenAI-compatible Router model and keeps periodic safety nets", () => {
   const releaseWorkflow = readFileSync(
     new URL("../../.github/workflows/release-notes.yml", import.meta.url),
     "utf8"
   )
-  assert.match(releaseWorkflow, /default: "ditto\/gm\/gemini-4-neon"/)
-  assert.match(releaseWorkflow, /'ditto\/gm\/gemini-4-neon'/)
+  // OpenCode uses @ai-sdk/openai-compatible against router.heyditto.ai/v1;
+  // gm/gemini-4-neon requires /v1beta/models/...:generateContent and fails on /v1.
+  assert.match(releaseWorkflow, /default: "ditto\/gm\/gpt-6-luna"/)
+  assert.match(releaseWorkflow, /'ditto\/gm\/gpt-6-luna'/)
   assert.match(releaseWorkflow, /^\s*schedule:/m)
   const autoMergeWorkflow = readFileSync(
     new URL(
