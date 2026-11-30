@@ -607,9 +607,14 @@ final class FIDOHIDDevice {
         switch exchange(cid: cid, cmd: CTAPHID_CMD_CBOR, payload: payload, timeoutSec: timeoutSec, onTouchNeeded: onTouchNeeded) {
         case .timedOut:
             cancel()
-            // Drain any late response packets belonging to the canceled transaction
-            // so they cannot be mistaken for the next command's reply.
-            while readPacket(timeoutSec: 0.15) != nil {}
+            // Drain a bounded number of late response packets belonging to the
+            // canceled transaction so they cannot be mistaken for the next
+            // command's reply without allowing a noisy device to block forever.
+            let drainDeadline = Date().addingTimeInterval(0.4)
+            var drained = 0
+            while drained < 16 && Date() < drainDeadline && readPacket(timeoutSec: 0.1) != nil {
+                drained += 1
+            }
             return .cbor(status: 0x3A, body: Data())
         case .transportError:
             return .transportLost

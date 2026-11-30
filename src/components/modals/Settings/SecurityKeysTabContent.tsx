@@ -213,7 +213,7 @@ export default function SecurityKeysTabContent() {
   }
 
   const handleDeletePasskey = async (passkeyId: string) => {
-    if (mutatingId()) return
+    if (mutatingId() || nativeMobile) return
     setMutatingId(passkeyId)
     setPasskeyError("")
     try {
@@ -572,7 +572,16 @@ export default function SecurityKeysTabContent() {
                         <button
                           type="button"
                           onClick={() => void handleDeletePasskey(pk.id)}
-                          disabled={mutatingId() !== null}
+                          disabled={mutatingId() !== null || nativeMobile}
+                          title={
+                            nativeMobile
+                              ? t(
+                                  msg(
+                                    "Remove passkeys on heyditto.ai or in Ditto Desktop."
+                                  )
+                                )
+                              : undefined
+                          }
                           aria-label={t(msg("Remove {{name}}"), {
                             name: pk.name,
                           })}

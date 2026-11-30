@@ -97,7 +97,7 @@ function createSecurityKeyHost({
 
   function isDeterministicLinkError(error) {
     const msg = String(error?.message || "")
-    return /missing credentials|not allowed|invalid .*url|token.*does not match|401|403/i.test(
+    return /missing credentials|sign in again|not allowed|invalid .*url|token.*does not match|\b401\b|\b403\b/i.test(
       msg
     )
   }

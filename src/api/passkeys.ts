@@ -263,7 +263,10 @@ export async function removePasskeyWithStepUp(
   if (
     !first.err ||
     (getErrorCode(first.err) !== "passkey_step_up_required" &&
-      getErrorStatus(first.err) !== 428)
+      !(
+        getErrorStatus(first.err) === 428 &&
+        getErrorCode(first.err) !== "passkey_reauth_required"
+      ))
   ) {
     return first
   }
@@ -281,8 +284,7 @@ export function formatPasskeyError(
   t: (descriptor: ReturnType<typeof msg>) => string
 ): { message: string; isUnexpected: boolean } {
   const code = getErrorCode(error)
-  const status = getErrorStatus(error)
-  if (code === "passkey_origin_rejected" || status === 403) {
+  if (code === "passkey_origin_rejected") {
     return {
       message: t(
         msg(
