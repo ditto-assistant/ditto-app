@@ -128,12 +128,6 @@ describe("parseClientAction", () => {
       ok: true,
       action: { text: "hi", agentId: null, awaitReply: true },
     })
-    expect(
-      parseClientAction({
-        id: "a5",
-        action: { kind: "set_live_view", view: "expanded" },
-      })
-    ).toMatchObject({ ok: true, action: { view: "expanded" } })
   })
 
   it("answers an over-long id as unsupported instead of dropping it", () => {
@@ -163,7 +157,8 @@ describe("parseClientAction", () => {
       { kind: "new_chat", agentId: 7 },
       { kind: "prompt_agent", text: "" },
       { kind: "prompt_agent", text: "x".repeat(9000) },
-      { kind: "set_live_view", view: "fullscreen" },
+      { kind: "set_live_view", view: "expanded" },
+      { kind: "set_live_view", view: "orb" },
       { kind: "delete_everything" },
     ]) {
       expect(
@@ -589,21 +584,6 @@ describe("executeLiveAction", () => {
       )
     ).toMatchObject({ ok: false, error: "busy" })
     expect(driver.submit).not.toHaveBeenCalled()
-  })
-
-  it("sets the live view when the provider offers it, else unsupported", async () => {
-    const setLiveView = vi.fn()
-    expect(
-      await run({ kind: "set_live_view", view: "orb" }, null, {
-        setLiveView: () => setLiveView,
-      })
-    ).toEqual({ ok: true, summary: "Minimized Live Mode to the orb." })
-    expect(setLiveView).toHaveBeenCalledWith("orb")
-    expect(
-      await run({ kind: "set_live_view", view: "expanded" }, null, {
-        setLiveView: () => undefined,
-      })
-    ).toMatchObject({ ok: false, error: "unsupported" })
   })
 
   it("is unsupported before the in-router bridge registers", async () => {

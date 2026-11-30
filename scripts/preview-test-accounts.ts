@@ -1,4 +1,5 @@
 import { createHmac } from "node:crypto"
+import { readFileSync } from "node:fs"
 import {
   ENCRYPTED_AGENT_SCENARIO,
   ENCRYPTED_PREVIEW_FEATURES,
@@ -906,6 +907,25 @@ export function derivePassword(secret: string, scope: string): string {
   return "Pv-" + digest.slice(0, 20)
 }
 
+/**
+ * The password a preview smoke test signs in with. CI never hands PR-head
+ * code the secret that derives every preview's password: a trusted step
+ * (scripts/ci/write-preview-qa-password.ts, run from the default branch)
+ * writes only this preview's password to QA_PASSWORD_FILE. QA_PASSWORD covers
+ * a manual run; PREVIEW_TEST_ACCOUNT_SECRET remains a local fallback.
+ */
+export function previewQAPassword(
+  scope: string,
+  env: Record<string, string | undefined> = process.env
+): string {
+  if (env.QA_PASSWORD?.trim()) return env.QA_PASSWORD.trim()
+  if (env.QA_PASSWORD_FILE)
+    return readFileSync(env.QA_PASSWORD_FILE, "utf8").trim()
+  if (env.PREVIEW_TEST_ACCOUNT_SECRET)
+    return derivePassword(env.PREVIEW_TEST_ACCOUNT_SECRET, scope)
+  return ""
+}
+
 function titleCase(handle: string): string {
   return handle
     .split("-")
@@ -1017,6 +1037,19 @@ export function confirmedPreviewFixture(
 }
 
 export const COMMENT_MARKER = "<!-- preview-test-accounts -->"
+
+/**
+ * ditto-app is a public repository, so the per-preview password is never
+ * written to a PR, a job summary or an artifact. Staff read it in Backroom
+ * (Preview logins) or through the Backroom MCP tool `get_preview_login`,
+ * which derive it from the same secret.
+ */
+export const BACKROOM_PREVIEW_LOGINS_URL =
+  "https://backroom.heyditto.ai/preview-logins"
+
+export function backroomPreviewLoginsLink(scope: string): string {
+  return BACKROOM_PREVIEW_LOGINS_URL + "?scope=" + encodeURIComponent(scope)
+}
 const STATE_PREFIX = "<!-- preview-test-accounts-state "
 
 export interface CommentState {
@@ -1253,7 +1286,6 @@ export interface CommentInput {
   previewURL: string
   backendBranch: string
   backendSHA?: string
-  password: string
   outcomes: ProvisionOutcome[]
   /**
    * Exact sign-in link when it is not simply `<previewURL>/login`: backend-only
@@ -1292,12 +1324,13 @@ function databaseModeNote(mode: string | undefined): string | null {
     return "Database: full production clone from a legacy coordinator fallback — not a trimmed preview. Reinstall the trusted coordinator and recreate this preview before QA."
   if (mode === "full")
     return "Database: full production clone (real user data). It predates the DITTO-2772 trim; only a redeploy under the tester-only coordinator replaces it with tester data."
+  if (mode === "synthetic")
+    return "Database: synthetic tester data with no imported production records."
   if (mode !== "trimmed")
     return "Database: unknown coordinator provenance (" + mode + ")."
   return (
     "Database: trimmed to allowlisted testers — only @omniaura.ai and the " +
-    "Backroom-listed accounts keep their data. Use migration rehearsal " +
-    "for full production-data testing; named previews cannot request a full clone."
+    "Backroom-listed accounts keep their data."
   )
 }
 
@@ -1420,7 +1453,13 @@ export function renderComment(input: CommentInput): string {
     "",
     "Sign in at " +
       (input.loginURL ?? (input.previewURL || "the frontend") + "/login") +
-      " with any email below and this password:",
+      " with any email below. Every account shares one password.",
+    "",
+    "**Password:** staff only, from Backroom → [Preview logins](" +
+      backroomPreviewLoginsLink(input.scope) +
+      ") or the Backroom MCP tool `get_preview_login` with `" +
+      input.scope +
+      "`. It is never posted on GitHub.",
     "",
     ...(input.loginURL && /[?&]apiBase=/.test(input.loginURL)
       ? [
@@ -1431,10 +1470,6 @@ export function renderComment(input: CommentInput): string {
           "",
         ]
       : []),
-    "```",
-    input.password,
-    "```",
-    "",
     "| Handle | Email | Plan | Balance | Memories | Consent / onboarding |" +
       (backroom ? " Backroom |" : "") +
       (org ? " Org |" : "") +

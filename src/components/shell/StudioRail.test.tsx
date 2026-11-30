@@ -8,6 +8,7 @@ import {
 import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { type ChatAgent, ChatAgentSchema } from "@/api/chatAgents"
+import { claimPixelStage, resetPixelStage } from "@/lib/pixelStage"
 import { ShellNavigationContext } from "./ShellNavigationContext"
 import StudioRail from "./StudioRail"
 import { setSidebarDrill, sidebarDrill } from "./agentPane"
@@ -170,6 +171,7 @@ afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
   vi.clearAllMocks()
+  resetPixelStage()
   setSidebarDrill(null)
 })
 
@@ -185,6 +187,7 @@ describe("StudioRail", () => {
       "Search",
       "New chat",
       "Apps, code and tools",
+      "Code",
       "Ditto, 120 unread messages",
       "Telegram, 98 unread messages",
       "GroupMe",
@@ -228,6 +231,8 @@ describe("StudioRail", () => {
       within(rail).getByRole("button", { name: "New agent" })
     )
     expect(mocks.openNewAgent).toHaveBeenCalledOnce()
+    await fireEvent.click(within(rail).getByRole("button", { name: "Code" }))
+    expect(mocks.openPrimary).toHaveBeenCalledWith("code")
   })
 
   it("unfolds the pane onto a chat app's chats, which need its width", async () => {
@@ -313,6 +318,44 @@ describe("StudioRail", () => {
     // the grown one.
     setAgents([main, ...page(100, 130)])
     expect(faces()).toBe(24)
+  })
+
+  it("renders the animated MemoryOrb in the departed selected agent slot without disturbing badges", () => {
+    claimPixelStage("romanee")
+    renderRail()
+    const rail = screen.getByRole("navigation", { name: "Collapsed sidebar" })
+    const romanee = within(rail).getByRole("button", { name: "Romanee" })
+    const ditto = within(rail).getByRole("button", { name: /^Ditto/ })
+    expect(romanee).toHaveAttribute("aria-current", "page")
+    expect(
+      romanee.querySelector('[data-testid="sidebar-memory-orb"]')
+    ).not.toBeNull()
+    expect(ditto.querySelector('[data-testid="sidebar-memory-orb"]')).toBeNull()
+    expect(ditto.querySelector(".studio-rail__badge")).toHaveTextContent("99+")
+
+    // Switch stage & active thread to Main Ditto.
+    cleanup()
+    mocks.activeThreadId = "main"
+    claimPixelStage("main")
+    renderRail()
+    const refreshedRail = screen.getByRole("navigation", {
+      name: "Collapsed sidebar",
+    })
+    const activeDitto = within(refreshedRail).getByRole("button", {
+      name: /^Ditto/,
+    })
+    expect(activeDitto).toHaveAttribute("aria-current", "page")
+    expect(
+      activeDitto.querySelector('[data-testid="sidebar-memory-orb"]')
+    ).not.toBeNull()
+    expect(activeDitto.querySelector(".studio-rail__badge")).toHaveTextContent(
+      "99+"
+    )
+    expect(
+      within(refreshedRail)
+        .getByRole("button", { name: "Romanee" })
+        .querySelector('[data-testid="sidebar-memory-orb"]')
+    ).toBeNull()
   })
 
   it("shows Settings' sections in place of the agents while Settings is open", () => {

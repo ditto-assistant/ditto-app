@@ -52,13 +52,26 @@ export function validateUpdateInfo(
 }
 
 export class UpdateController {
-  state: UpdateState = { kind: "idle" }
+  private current: UpdateState = { kind: "idle" }
+  /** The release last offered; kept through download and staging. */
+  version?: string
   private updater?: Updater
   constructor(
     private discover: () => Promise<UpdateRelease | null>,
     private createUpdater: (release: UpdateRelease) => Updater,
-    private onError: (error: unknown) => void = () => {}
+    private onError: (error: unknown) => void = () => {},
+    private onChange: (state: UpdateState) => void = () => {}
   ) {}
+
+  get state(): UpdateState {
+    return this.current
+  }
+
+  set state(next: UpdateState) {
+    this.current = next
+    if (next.kind === "available") this.version = next.version
+    this.onChange(next)
+  }
 
   async check(): Promise<UpdateState> {
     if (

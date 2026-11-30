@@ -136,3 +136,33 @@ export function deleteAgentDraft(
     keepalive: true,
   })
 }
+
+export const AgentDraftEmoteSchema = z.object({
+  mood: z.string().optional().default(""),
+  phase: z.string().optional().default("draft"),
+  motion: z.string().optional().default(""),
+  confidence: z.number().optional(),
+  decided: z.boolean().optional().default(false),
+})
+export type AgentDraftEmote = z.infer<typeof AgentDraftEmoteSchema>
+
+export const agentDraftEmotePath = (agentID: string) =>
+  `/api/v5/agents/${encodeURIComponent(agentID || "main")}/draft/emote`
+
+/**
+ * REST fallback for live draft sentiment classification when the agent-chat
+ * WebSocket is not open. Never persists or modifies the stored draft.
+ */
+export function classifyAgentDraftEmote(
+  agentID: string,
+  prompt: string,
+  expectedUserID: string,
+  signal?: AbortSignal
+) {
+  return fetchDittoAPI(agentDraftEmotePath(agentID), AgentDraftEmoteSchema, {
+    method: "POST",
+    body: { prompt },
+    expectedUserID,
+    signal,
+  })
+}

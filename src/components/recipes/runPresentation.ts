@@ -1,6 +1,7 @@
 import {
   FAILURE_APP_RECONNECT,
   FAILURE_OUTPUT_FORMAT,
+  FAILURE_WALLET_RESERVED,
   type Recipe,
   type RecipeProposedAction,
   type RecipeRun,
@@ -828,7 +829,8 @@ export function runFailure(
  * fixing, the answer just didn't come out in shape this time.
  */
 export const runAgainFixes = (failure: Pick<RunFailure, "code">): boolean =>
-  failure.code === FAILURE_OUTPUT_FORMAT
+  failure.code === FAILURE_OUTPUT_FORMAT ||
+  failure.code === FAILURE_WALLET_RESERVED
 
 // The backend stores a reconnect failure as
 // "app_reconnect_required[<connection>:<app>:<need>]: <message> (reference <ref>)",

@@ -10,16 +10,21 @@ import { DittoHTTPError } from "@/types/errors"
  * asking again for an unchanged state answers with the first delivery.
  *
  * - `onboarding.inbox_declined` (inbox-first setup, DITTO-2777): after a
- *   "No, I'm good" to Gmail, a scripted Ditto message with the chat apps to
- *   connect instead (a `messaging_apps` card). Written straight into Main;
- *   no live event announces it, so the caller refetches that chat.
- * - `onboarding.agents_suggested` (DITTO-2785): the last setup step, a turn
- *   in which Ditto proposes a team of agents as the roster card.
+ *   "No, I'm good" to Gmail/Calendar, a scripted Ditto message with the chat
+ *   apps to connect instead (a `messaging_apps` card). Written straight into
+ *   Main; no live event announces it, so the caller refetches that chat.
+ * - `onboarding.encryption_offer` (DITTO-2779): optional memory encryption
+ *   card (`encryption_setup`) written straight into Main after the inbox /
+ *   messaging step, with passphrase + recovery kit setup or Skip for now.
+ * - `onboarding.agents_suggested` (DITTO-2785): a turn in which Ditto proposes
+ *   a team of agents as the roster card.
  */
 export const INBOX_DECLINED = "onboarding.inbox_declined"
+export const ENCRYPTION_OFFER = "onboarding.encryption_offer"
 export const AGENTS_SUGGESTED = "onboarding.agents_suggested"
 export type OnboardingNotificationKind =
   | typeof INBOX_DECLINED
+  | typeof ENCRYPTION_OFFER
   | typeof AGENTS_SUGGESTED
 
 const DeliverySchema = z.object({

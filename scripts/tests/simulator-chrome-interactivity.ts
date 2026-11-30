@@ -34,6 +34,12 @@
  *              (or SIMULATOR_URL for one target). Targets alternate per
  *              context, flipping order every run.
  *   CI_SCENARIOS=personal-cold,company-20k-cold,company-50k-cold,personal-warm
+ *              plus the switches: switch-to-personal, switch-to-company-20k,
+ *              switch-to-company-50k (settle in the other space, switch to a
+ *              space this context never opened) and return-to-company-20k,
+ *              return-to-company-50k (start in the company space, switch to
+ *              the personal space and settle, then switch back: the target's
+ *              data is already cached, as when a user goes back and forth).
  *   CI_PROFILES=native,4x,6x   native: CPU 1x, no network throttle, 0 ms
  *              simulator latency. 4x/6x: CDP 400 ms / 50,000 B/s on assets
  *              plus 1,500 ms Scenario Sim latency and 50,000 B/s virtual body
@@ -47,10 +53,31 @@
  *   CI_LOAD_CONTROL=sidebar  in that control's contexts, keep observing until
  *              every query is idle for 1 s and record load long tasks/TBT.
  *   CI_OUT=path.jsonl  one JSON record per context, appended as it finishes.
- *   CI_GATE=budget|held  budget (default): exit 1 when a control misses the
- *              click budget or input-delay budget. held: exit 1 only when a
- *              click was held or a control never responded; the regression
- *              check for chrome entangled with unrelated query holds.
+ *   CI_GATE=budget|held|switch  budget (default): exit 1 when a control
+ *              misses the click budget or input-delay budget. held: exit 1
+ *              only when a click was held or a control never responded; the
+ *              regression check for chrome entangled with unrelated query
+ *              holds. switch: exit 1 when a click was held, a control never
+ *              responded, or the header did not name the target space within
+ *              CI_SWITCH_BUDGET_MS (default 500) of the switch; the regression
+ *              check for a switch held by a refetch (DITTO-3065).
+ *   CI_SWITCH_DELAY_MS=<ms>  wait this long after the starting space settles
+ *              before the measured switch (default 0). Past 10 s the access
+ *              list is older than ACCESS_REMOUNT_FRESH_MS, so the switch
+ *              refetches it, as it does after a while in a space.
+ *   CI_SIM_LATENCY=<ms>  Scenario Sim latency for every profile, replacing
+ *              the profile's own (0 native, 1,500 throttled). With native CPU
+ *              it makes a refetch-held switch deterministic.
+ *   CI_SWITCH_MODE=api|user  api (default): the switch is written through
+ *              the simulator (setActiveGraphAlias), as DITTO-2802 measured it.
+ *              user (DITTO-3065): a trusted click opens the header memory
+ *              drawer and another clicks the target space, timed from that
+ *              click; the agent control then only clicks rows the switch put
+ *              on screen, never a row of the space being left.
+ *              Every switch context also reports the switch itself: when the
+ *              header names the target, when the sidebar shows its rows, when
+ *              every query is idle, the long tasks in between and the mocked
+ *              requests that started in that window.
  *   BENCHMARK_SHA_<label>=<sha>  recorded with each target's records.
  *
  * Exit: 1 a measured control is over budget or never responded, 2 a context
@@ -73,6 +100,8 @@ type Scenario =
   | "switch-to-personal"
   | "switch-to-company-20k"
   | "switch-to-company-50k"
+  | "return-to-company-20k"
+  | "return-to-company-50k"
 export type ControlId =
   | "sidebar"
   | "notifications"
@@ -100,6 +129,8 @@ const ALL_SCENARIOS: Scenario[] = [
   "switch-to-personal",
   "switch-to-company-20k",
   "switch-to-company-50k",
+  "return-to-company-20k",
+  "return-to-company-50k",
 ]
 const ALL_PROFILES: Profile[] = ["native", "4x", "6x"]
 export const ALL_CONTROLS: ControlId[] = [
@@ -121,8 +152,21 @@ const INPUT_DELAY_BUDGET = Number(process.env.CI_INPUT_DELAY_MS ?? "50")
 const LOAD_CONTROL = (process.env.CI_LOAD_CONTROL ?? "sidebar") as ControlId
 const OUT = process.env.CI_OUT
 const GATE = process.env.CI_GATE ?? "budget"
-if (!["budget", "held"].includes(GATE))
-  throw new Error("CI_GATE must be budget or held")
+if (!["budget", "held", "switch"].includes(GATE))
+  throw new Error("CI_GATE must be budget, held or switch")
+const SWITCH_BUDGET = Number(process.env.CI_SWITCH_BUDGET_MS ?? "500")
+const SIM_LATENCY =
+  process.env.CI_SIM_LATENCY === undefined
+    ? undefined
+    : Number(process.env.CI_SIM_LATENCY)
+if (SIM_LATENCY !== undefined && !(SIM_LATENCY >= 0))
+  throw new Error("CI_SIM_LATENCY must be a number of ms >= 0")
+const SWITCH_DELAY = Number(process.env.CI_SWITCH_DELAY_MS ?? "0")
+if (!(SWITCH_DELAY >= 0))
+  throw new Error("CI_SWITCH_DELAY_MS must be a number of ms >= 0")
+const SWITCH_MODE = process.env.CI_SWITCH_MODE ?? "api"
+if (!["api", "user"].includes(SWITCH_MODE))
+  throw new Error("CI_SWITCH_MODE must be api or user")
 // Per-control give-up; unset means the profile default (measureContext).
 const CAP_OVERRIDE =
   process.env.CI_CAP_MS === undefined
@@ -133,6 +177,7 @@ for (const [name, value] of Object.entries({
   CADENCE,
   BUDGET,
   INPUT_DELAY_BUDGET,
+  SWITCH_BUDGET,
   ...(CAP_OVERRIDE === undefined ? {} : { CI_CAP_MS: CAP_OVERRIDE }),
 }))
   if (!Number.isFinite(value) || value < 1)
@@ -167,7 +212,7 @@ function scenarioQuery(scenario: Scenario, profile: Profile): string {
     : "large-space-20k"
   const settings = PROFILE_SETTINGS[profile]
   const query = new URLSearchParams({
-    simLatency: String(settings.latency),
+    simLatency: String(SIM_LATENCY ?? settings.latency),
     scenario: fixture,
     simWire: "1",
     simBytesPerSecond: settings.slow ? "50000" : "0",
@@ -175,7 +220,11 @@ function scenarioQuery(scenario: Scenario, profile: Profile): string {
   // No ?graph= is the personal (main) space; the company spaces are the
   // large Ditto fixture at 20k or 50k memory pairs. A switch scenario starts
   // in the other space and switches after that load settled.
-  if (scenario.startsWith("company") || scenario === "switch-to-personal")
+  if (
+    scenario.startsWith("company") ||
+    scenario.startsWith("return-to-company") ||
+    scenario === "switch-to-personal"
+  )
     query.set("graph", LARGE_SPACE_SPECS[fixture].alias)
   if (process.env.CI_SIM_SLOW) query.set("simSlow", process.env.CI_SIM_SLOW)
   return query.toString()
@@ -184,11 +233,19 @@ function scenarioQuery(scenario: Scenario, profile: Profile): string {
 /** The alias a switch scenario moves to, or null for a load scenario. */
 function switchTarget(scenario: Scenario): string | null {
   if (scenario === "switch-to-personal") return "main"
-  if (scenario.startsWith("switch-to-company"))
+  if (
+    scenario.startsWith("switch-to-company") ||
+    scenario.startsWith("return-to-company")
+  )
     return LARGE_SPACE_SPECS[
       scenario.includes("50k") ? "large-space-50k" : "large-space-20k"
     ].alias
   return null
+}
+
+/** Spaces a switch scenario visits, settled, before the measured switch. */
+function switchSetup(scenario: Scenario): string[] {
+  return scenario.startsWith("return-to-company") ? ["main"] : []
 }
 
 interface PageEventTiming {
@@ -208,6 +265,18 @@ interface PageTransition {
   from: string
   to: string
 }
+/** What the switch shows, recorded after paint whenever it changes. */
+export interface PageScene {
+  at: number
+  /** The header memory trigger's space name. */
+  label: string
+  /** The first sidebar agent rows and how many there are. */
+  rows: string[]
+  rowCount: number
+  /** A sidebar or header skeleton/busy state is showing. */
+  busy: boolean
+  composer: boolean
+}
 interface PageLoaf {
   start: number
   duration: number
@@ -226,6 +295,13 @@ interface PageState {
   handlerWrites: { at: number; value: string | null }[]
   /** When the control's data-backed content was first visible after a click. */
   contentAt: number | null
+  scenes: PageScene[]
+  /** off: record clicks; ignore: setup clicks; switch: the next click is the
+   * measured space switch (its time lands in switchClickAt). */
+  clickMode: "off" | "ignore" | "switch"
+  switchClickAt: number | null
+  /** Agent rows on screen when the switch was made (user switch mode). */
+  excludeRows: string[]
 }
 interface Snapshot {
   now: number
@@ -247,6 +323,9 @@ declare global {
         ms: number
       ) => Promise<{ changed: boolean; now: number }>
       diagnose: () => { fetching: string[]; fallbacks: string[] }
+      /** User switch mode: forget the pinned agent and skip every agent row
+       * on screen now, which belongs to the space being left. */
+      excludeCurrentRows: () => void
     }
   }
 }
@@ -256,7 +335,7 @@ declare global {
  * is self-contained. The control id arrives through window.name-free storage:
  * sessionStorage, which survives the warm reload in the same tab.
  */
-function installChromeProbe(control: string) {
+export function installChromeProbe(control: string) {
   try {
     sessionStorage.setItem("ci-control", control)
   } catch {
@@ -273,8 +352,17 @@ function installChromeProbe(control: string) {
     transitions: [],
     handlerWrites: [],
     contentAt: null,
+    scenes: [],
+    clickMode: "off",
+    switchClickAt: null,
+    excludeRows: [],
   }
   let pinnedAgent: string | null = null
+  const agentRows = (): HTMLElement[] => [
+    ...document.querySelectorAll<HTMLElement>(
+      ".studio-panel-home .bot-row__open"
+    ),
+  ]
   const find = (): HTMLElement | null => {
     switch (control) {
       case "sidebar":
@@ -283,9 +371,10 @@ function installChromeProbe(control: string) {
         return document.querySelector(
           ".island-anchor button.card-indicator-toggle"
         )
+      // The space switcher heads the sidebar's agents (not the top bar).
       case "switcher":
         return document.querySelector(
-          ".shell-header button[aria-label^='Memory:'][aria-expanded]"
+          ".studio-panel-head button[aria-label^='Memory:'][aria-expanded]"
         )
       case "search":
         return document.querySelector(".studio-panel-search")
@@ -296,11 +385,9 @@ function installChromeProbe(control: string) {
           "textarea#home-chat-input, textarea[data-testid='chat-composer-textarea']"
         )
       case "agent": {
-        const rows = [
-          ...document.querySelectorAll<HTMLElement>(
-            ".studio-panel-home .bot-row__open"
-          ),
-        ]
+        const rows = agentRows().filter(
+          (row) => !data.excludeRows.includes(row.textContent?.trim() ?? "")
+        )
         if (pinnedAgent) {
           const pinned = rows.find(
             (row) => row.textContent?.trim() === pinnedAgent
@@ -346,9 +433,7 @@ function installChromeProbe(control: string) {
       case "switcher":
         return [
           element.getAttribute("aria-expanded"),
-          document.querySelector("[aria-label='Choose memory']")
-            ? "open"
-            : "closed",
+          document.querySelector(".workspace-menu") ? "open" : "closed",
         ].join("|")
       case "search": {
         const panel = document.querySelector(".quick-search.is-header")
@@ -430,8 +515,48 @@ function installChromeProbe(control: string) {
     return false
   }
   let lastState: string | null = null
+  let lastScene = ""
+  const sampleScene = (now: number) => {
+    const trigger = document.querySelector(
+      ".studio-panel-head button[aria-label^='Memory:']"
+    )
+    const label =
+      trigger
+        ?.getAttribute("aria-label")
+        ?.replace(/^Memory: /, "")
+        .replace(/\. Activate to switch memories\.$/, "") ?? ""
+    const rows = agentRows().filter(
+      (row) => row.getBoundingClientRect().height > 0
+    )
+    const scene: PageScene = {
+      at: now,
+      label,
+      rows: rows.slice(0, 3).map((row) => row.textContent?.trim() ?? ""),
+      rowCount: rows.length,
+      busy: !!document.querySelector(
+        ".studio-sidebar[aria-busy='true'], .header-workspace-skeleton, .studio-sidebar-status[role='status']"
+      ),
+      composer: !!visibleBox(
+        document.querySelector(
+          "textarea#home-chat-input, textarea[data-testid='chat-composer-textarea']"
+        )
+      ),
+    }
+    const key = JSON.stringify([
+      scene.label,
+      scene.rows,
+      scene.rowCount,
+      scene.busy,
+      scene.composer,
+    ])
+    if (key !== lastScene && data.scenes.length < 600) {
+      lastScene = key
+      data.scenes.push(scene)
+    }
+  }
   const sample = () => {
     const now = performance.now()
+    sampleScene(now)
     const snap = snapshot()
     if (
       data.contentAt === null &&
@@ -529,6 +654,21 @@ function installChromeProbe(control: string) {
     "click",
     (event) => {
       if (!event.isTrusted) return
+      if (data.clickMode === "ignore") return
+      if (data.clickMode === "switch") {
+        // Only a click that lands on a space menu item is the switch. A
+        // click anywhere else (the menu still moving under stale
+        // coordinates) leaves the mode armed, and switchSpace reports the
+        // context as unmeasured instead of timing a switch that never
+        // happened.
+        const item = (event.target as Element | null)?.closest?.(
+          ".workspace-menu .workspace-menu-item"
+        )
+        if (!item) return
+        data.switchClickAt = event.timeStamp
+        data.clickMode = "off"
+        return
+      }
       const element = find()
       const target = event.target as Element | null
       data.clicks.push({
@@ -584,7 +724,7 @@ function installChromeProbe(control: string) {
         .map((query) => JSON.stringify(query.queryKey).slice(0, 120))
         .slice(0, 40)
       // Boundary fallbacks the shell renders while a region is suspended.
-      const fallbacks = [
+      const fallbacks: string[] = [
         ".studio-sidebar[aria-busy='true']",
         ".island-anchor.is-resolving",
         ".header-workspace-skeleton",
@@ -594,6 +734,10 @@ function installChromeProbe(control: string) {
         ".surface-skeleton, [data-surface-skeleton]",
       ].filter((selector) => document.querySelector(selector))
       return { fetching, fallbacks }
+    },
+    excludeCurrentRows: () => {
+      pinnedAgent = null
+      data.excludeRows = agentRows().map((row) => row.textContent?.trim() ?? "")
     },
   }
 }
@@ -701,30 +845,82 @@ interface ContextRecord {
   }
   loafTop: { fn: string; source: string; invoker: string; ms: number }[]
   transitions: PageTransition[]
+  /** Switch scenarios: the switch itself, timed from switchAt. */
+  switch?: SwitchReport
+}
+
+export interface SwitchRequest {
+  path: string
+  /** Start, from the switch. */
+  atMs: number
+  ms: number | null
+  bytes: number | null
+  aborted: boolean
+}
+export interface SwitchReport {
+  mode: "api" | "user"
+  target: string
+  /** The header names a space other than the one left. */
+  labelMs: number | null
+  /** The sidebar shows agent rows that were not on screen before the switch,
+   * with no skeleton or busy state. */
+  rowsMs: number | null
+  /** Every query idle for 1 s. */
+  settledMs: number | null
+  /** Long tasks from the switch to settled. */
+  tasks: { count: number; maxMs: number; tbtMs: number }
+  /** Mocked requests started from the switch to settled. */
+  requests: SwitchRequest[]
+  /** Queries seen fetching while waiting for idle (sampled every ~100 ms
+   * from the end of the click attempts), longest first. */
+  fetching: { key: string; fromMs: number; toMs: number }[]
+  sceneBefore: PageScene | null
+  scenes: PageScene[]
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
-async function waitForSettledQueries(page: Page, capMs: number) {
+/** A query seen fetching while waiting for idle, on the page clock. */
+export interface FetchingSpan {
+  key: string
+  first: number
+  last: number
+}
+
+async function waitForSettledQueries(
+  page: Page,
+  capMs: number,
+  spans?: Map<string, FetchingSpan>
+) {
   const deadline = Date.now() + capMs
   let idleSince: number | null = null
   while (Date.now() < deadline) {
-    const fetching = await page
+    const state = await page
       .evaluate(() => {
         const simulator = (
           window as unknown as {
             __dittoSimulator?: {
-              queryStates: () => { fetchStatus: string }[]
+              queryStates: () => { queryKey: unknown[]; fetchStatus: string }[]
             }
           }
         ).__dittoSimulator
-        if (!simulator) return -1
-        return simulator
-          .queryStates()
-          .filter((query) => query.fetchStatus === "fetching").length
+        if (!simulator) return null
+        return {
+          now: performance.now(),
+          keys: simulator
+            .queryStates()
+            .filter((query) => query.fetchStatus === "fetching")
+            .map((query) => JSON.stringify(query.queryKey).slice(0, 160)),
+        }
       })
-      .catch(() => -1)
-    if (fetching === 0) {
+      .catch(() => null)
+    if (state && spans)
+      for (const key of state.keys) {
+        const span = spans.get(key)
+        if (span) span.last = state.now
+        else spans.set(key, { key, first: state.now, last: state.now })
+      }
+    if (state && state.keys.length === 0) {
       idleSince ??= Date.now()
       if (Date.now() - idleSince >= 1000)
         return page.evaluate(() => performance.now())
@@ -732,6 +928,86 @@ async function waitForSettledQueries(page: Page, capMs: number) {
     await sleep(100)
   }
   return null
+}
+
+/**
+ * Switch to `alias` and return the page time the switch was made. api writes
+ * it through the simulator. ignore/switch click the header memory trigger and
+ * then the target space like a user (trusted CDP clicks); with switch the
+ * returned time is the item click's own event timestamp and the agent rows of
+ * the space being left stop counting as targets. Setup clicks never count as
+ * attempts.
+ */
+async function switchSpace(
+  page: Page,
+  alias: string,
+  how: "api" | "ignore" | "switch",
+  cap: number
+): Promise<number> {
+  if (how === "api")
+    return page.evaluate((target) => {
+      const at = performance.now()
+      ;(
+        window as unknown as {
+          __dittoSimulator: { selectDittosGraph: (alias: string) => void }
+        }
+      ).__dittoSimulator.selectDittosGraph(target)
+      return at
+    }, alias)
+  // The fixture names its company space after the alias's last segment
+  // ("ditto" for omniaura/ditto); the personal space is "Personal Space".
+  const label = alias === "main" ? "Personal Space" : alias.split("/").pop()!
+  await page.evaluate(() => {
+    window.__ci!.data.clickMode = "ignore"
+  })
+  // The space switcher heads the sidebar's agents (not the top bar).
+  const trigger = page.locator(
+    ".studio-panel-head button[aria-label^='Memory:']"
+  )
+  await trigger.first().waitFor({ state: "visible", timeout: cap })
+  const box = await trigger.first().boundingBox()
+  if (!box) throw new Error("space trigger has no box")
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  const item = page
+    // The rows are radio items; select by the row's class, not its role.
+    .locator(".workspace-menu .workspace-menu-item .workspace-menu-name")
+    .filter({
+      hasText: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`),
+    })
+    .first()
+  await item.waitFor({ state: "visible", timeout: cap })
+  // The menu animates in; click once its geometry is still.
+  let itemBox = await item.boundingBox()
+  for (let i = 0; i < 40; i++) {
+    await sleep(50)
+    const next = await item.boundingBox()
+    if (
+      next &&
+      itemBox &&
+      Math.abs(next.x - itemBox.x) < 0.5 &&
+      Math.abs(next.y - itemBox.y) < 0.5
+    )
+      break
+    itemBox = next
+  }
+  if (!itemBox) throw new Error(`memory item ${label} has no box`)
+  await page.evaluate((mode) => {
+    if (mode === "switch") window.__ci!.excludeCurrentRows()
+    window.__ci!.data.clickMode = mode
+  }, how)
+  await page.mouse.click(
+    itemBox.x + itemBox.width / 2,
+    itemBox.y + itemBox.height / 2
+  )
+  if (how === "ignore") {
+    await page.evaluate(() => {
+      window.__ci!.data.clickMode = "off"
+    })
+    return page.evaluate(() => performance.now())
+  }
+  const at = await page.evaluate(() => window.__ci!.data.switchClickAt)
+  if (at === null) throw new Error("the switch click was not dispatched")
+  return at
 }
 
 async function measureContext(
@@ -817,28 +1093,33 @@ async function measureContext(
 
     const switchTo = switchTarget(scenario)
     if (switchTo !== null) {
+      const settle = async (what: string) => {
+        await page
+          .locator(
+            "textarea#home-chat-input, textarea[data-testid='chat-composer-textarea']"
+          )
+          .first()
+          .waitFor({ state: "visible", timeout: cap })
+        if ((await waitForSettledQueries(page, cap)) === null)
+          throw new Error(`${what} never settled`)
+      }
       // Settle in the starting space first; the measured window starts at the
       // switch, where a click on the chrome must still respond at once.
-      await page
-        .locator(
-          "textarea#home-chat-input, textarea[data-testid='chat-composer-textarea']"
-        )
-        .first()
-        .waitFor({ state: "visible", timeout: cap })
-      if ((await waitForSettledQueries(page, cap)) === null)
-        throw new Error("starting space never settled")
+      await settle("starting space")
+      for (const alias of switchSetup(scenario)) {
+        await switchSpace(page, alias, "ignore", cap)
+        await settle(`setup space ${alias}`)
+      }
+      if (SWITCH_DELAY > 0) await sleep(SWITCH_DELAY)
       await page.waitForFunction(() => window.__ci!.snapshot().hittable, null, {
         timeout: cap,
       })
-      record.switchAt = await page.evaluate((alias) => {
-        const at = performance.now()
-        ;(
-          window as unknown as {
-            __dittoSimulator: { selectDittosGraph: (alias: string) => void }
-          }
-        ).__dittoSimulator.selectDittosGraph(alias)
-        return at
-      }, switchTo)
+      record.switchAt = await switchSpace(
+        page,
+        switchTo,
+        SWITCH_MODE === "user" ? "switch" : "api",
+        cap
+      )
     }
 
     const startedAt = Date.now()
@@ -905,6 +1186,14 @@ async function measureContext(
         })
     }
 
+    // A switch is watched for idle from the end of the click attempts, in
+    // parallel with the bounded content wait below, so that wait never
+    // counts toward the switch.
+    const spans = new Map<string, FetchingSpan>()
+    const switchSettled =
+      record.switchAt !== undefined && switchTo !== null
+        ? waitForSettledQueries(page, cap, spans)
+        : null
     const data = await page.evaluate(() => window.__ci!.data)
     record.fcp = data.fcp
     record.presentAt = data.presentAt
@@ -1003,6 +1292,88 @@ async function measureContext(
         early.reduce((sum, [, d]) => sum + Math.max(0, d - 50), 0)
       ),
     }
+    if (record.switchAt !== undefined && switchTo !== null) {
+      const switchAt = record.switchAt
+      const settledAt = await switchSettled
+      const page2 = await page.evaluate(
+        ({ from, to }) => ({
+          data: window.__ci!.data,
+          requests: (
+            (
+              window as unknown as {
+                __dittoSimRequests?: {
+                  path: string
+                  start: number
+                  end?: number
+                  bodyBytes?: number
+                  aborted?: boolean
+                }[]
+              }
+            ).__dittoSimRequests ?? []
+          )
+            .filter((request) => request.start >= from && request.start < to)
+            .map((request) => ({
+              path: request.path.split("?")[0].slice(0, 160),
+              atMs: Math.round(request.start - from),
+              ms:
+                request.end === undefined
+                  ? null
+                  : Math.round(request.end - request.start),
+              bytes: request.bodyBytes ?? null,
+              aborted: !!request.aborted,
+            })),
+        }),
+        { from: switchAt, to: settledAt ?? Infinity }
+      )
+      const scenes = page2.data.scenes
+      const before =
+        [...scenes].reverse().find((scene) => scene.at < switchAt) ?? null
+      const after = scenes.filter((scene) => scene.at >= switchAt)
+      const label = after.find(
+        (scene) =>
+          !!scene.label &&
+          scene.label !== before?.label &&
+          !scene.label.startsWith("Loading")
+      )
+      const beforeRows = new Set(before?.rows ?? [])
+      const rows = after.find(
+        (scene) =>
+          scene.rowCount > 0 &&
+          !scene.busy &&
+          scene.rows.every((row) => !beforeRows.has(row))
+      )
+      const windowTasks = page2.data.tasks.filter(
+        ([start, duration]) =>
+          start + duration > switchAt &&
+          (settledAt === null || start < settledAt)
+      )
+      record.switch = {
+        mode: SWITCH_MODE as "api" | "user",
+        target: switchTo,
+        labelMs: label ? Math.round(label.at - switchAt) : null,
+        rowsMs: rows ? Math.round(rows.at - switchAt) : null,
+        settledMs: settledAt === null ? null : Math.round(settledAt - switchAt),
+        tasks: {
+          count: windowTasks.length,
+          maxMs: Math.round(Math.max(0, ...windowTasks.map(([, d]) => d))),
+          tbtMs: Math.round(
+            windowTasks.reduce((sum, [, d]) => sum + Math.max(0, d - 50), 0)
+          ),
+        },
+        requests: page2.requests,
+        fetching: [...spans.values()]
+          .map((span) => ({
+            key: span.key,
+            fromMs: Math.round(span.first - switchAt),
+            toMs: Math.round(span.last - switchAt),
+          }))
+          .sort((a, b) => b.toMs - b.fromMs - (a.toMs - a.fromMs))
+          .slice(0, 25),
+        sceneBefore: before,
+        scenes: after.slice(0, 60),
+      }
+      data.loafs = page2.data.loafs
+    }
     if (control === LOAD_CONTROL) {
       const settledAt = await waitForSettledQueries(page, cap)
       const loadData = await page.evaluate(() => window.__ci!.data)
@@ -1086,7 +1457,15 @@ async function main() {
                   exitCode,
                   record.error?.includes("never responded") ? 1 : 2
                 )
-              else if (GATE === "held" ? record.counts.held > 0 : overBudget)
+              else if (
+                GATE === "held"
+                  ? record.counts.held > 0
+                  : GATE === "switch"
+                    ? record.counts.held > 0 ||
+                      (record.switch !== undefined &&
+                        (record.switch.labelMs ?? Infinity) > SWITCH_BUDGET)
+                    : overBudget
+              )
                 exitCode = Math.max(exitCode, 1)
               console.log(
                 [
@@ -1107,6 +1486,9 @@ async function main() {
                   `lt=${record.longTasksToResponse.count}/${record.longTasksToResponse.maxMs}`,
                   record.load
                     ? `load=${fmt(record.load.settledAt)} tbt=${record.load.tbtMs} lt=${record.load.longTaskCount}`
+                    : "",
+                  record.switch
+                    ? `switch[${record.switch.mode}] label=${fmt(record.switch.labelMs)} rows=${fmt(record.switch.rowsMs)} settled=${fmt(record.switch.settledMs)} tbt=${record.switch.tasks.tbtMs} lt=${record.switch.tasks.count}/${record.switch.tasks.maxMs} req=${record.switch.requests.length}`
                     : "",
                   record.error ? `ERR ${record.error.slice(0, 120)}` : "",
                 ]

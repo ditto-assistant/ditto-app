@@ -48,6 +48,21 @@ if (translations.length) {
       ),
     ].map((file) => [file, JSON.parse(readFileSync(file, "utf8"))])
   )
+  const baseContents = Object.fromEntries(
+    config.targetLocales.map((locale: string) => {
+      const file = `src/locales/${locale}.json`
+      let existsInHead = true
+      try {
+        execFileSync("git", ["cat-file", "-e", `HEAD:${file}`], {
+          stdio: "ignore",
+        })
+      } catch {
+        existsInHead = false
+      }
+      if (!existsInHead) return [file, {}]
+      return [file, JSON.parse(git("show", `HEAD:${file}`))]
+    })
+  )
   const problem = translationProblem(
     translations.map((change) => ({
       filename: change.path,
@@ -59,7 +74,8 @@ if (translations.length) {
             : "invalid",
     })),
     contents,
-    config
+    config,
+    baseContents
   )
   if (problem) throw new Error(problem)
 }

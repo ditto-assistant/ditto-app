@@ -746,13 +746,22 @@ export default function DesktopCapabilities() {
               aria-label={t(msg("Let chat agents write and play Strudel"))}
               checked={omnisynth()?.chatAccess ?? false}
               onChange={async (enabled: boolean) => {
-                await run((id) => api?.omnisynthSetChatAccess?.(id, enabled), t(msg("Couldn't change chat access to OmniSynth.")))
+                await run(
+                  (id) => api?.omnisynthSetChatAccess?.(id, enabled),
+                  t(msg("Couldn't change chat access to OmniSynth."))
+                )
                 void refreshOmniSynth()
               }}
             />
-            <span class="text-sm"><T>Let chat agents write and play Strudel</T></span>
+            <span class="text-sm">
+              <T>Let chat agents write and play Strudel</T>
+            </span>
             <Show when={omnisynth()?.chatAccess}>
-              <span class="text-sm text-muted-foreground">{omnisynth()?.cloudConnected ? t(msg("Connected to chat.")) : t(msg("Chat connection unavailable."))}</span>
+              <span class="text-sm text-muted-foreground">
+                {omnisynth()?.cloudConnected
+                  ? t(msg("Connected to chat."))
+                  : t(msg("Chat connection unavailable."))}
+              </span>
             </Show>
           </div>
         </Show>

@@ -45,6 +45,28 @@ describe("closeStreamingMarkdown", () => {
     expect(closeStreamingMarkdown(ready)).toBe(ready)
   })
 
+  it("holds back the table row that is still being written", () => {
+    const table = "| Area | Owner |\n| :-- | --- |\n| Billing | Maya |"
+    expect(closeStreamingMarkdown(`${table}\n| Sup`)).toBe(table)
+    expect(closeStreamingMarkdown(`${table}\n| Support | Ra |`)).toBe(table)
+    // A row is done once a newline follows it.
+    expect(closeStreamingMarkdown(`${table}\n| Support | Ravi |\n`)).toBe(
+      `${table}\n| Support | Ravi |\n`
+    )
+  })
+
+  it("shows a table whose delimiter cells use fewer than three dashes", () => {
+    for (const ready of [
+      "| Area | Owner |\n| :-- | --: |\n| Billing | Maya",
+      "| Area | Owner |\n|-|:-:|\n| Billing | Maya",
+    ]) {
+      expect(closeStreamingMarkdown(ready)).toBe(ready)
+    }
+    expect(closeStreamingMarkdown("Plan\n\n| Area | Owner |\n| :-- | -")).toBe(
+      "Plan\n\n"
+    )
+  })
+
   it("drops a list marker whose item has not arrived", () => {
     expect(closeStreamingMarkdown("1. Freeze scope\n2.")).toBe(
       "1. Freeze scope"

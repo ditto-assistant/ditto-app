@@ -4,6 +4,7 @@ import {
   setSecretFormRequest,
 } from "@/lib/secretFormRequest"
 import { registerSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
+import { surfaceNavigationRequests } from "@/lib/surfaceNavigation"
 import { beforeEach, describe, expect, it } from "vitest"
 import {
   pendingAgentThread,
@@ -13,6 +14,7 @@ import {
   activeSubjectData,
   agentTasksReturnSurface,
   autoOpenBrowser,
+  browserMinimized,
   browserOpen,
   closeBrowser,
   filesReturnSurface,
@@ -23,7 +25,9 @@ import {
   rearmBrowserAutoOpen,
   requestAgentTasks,
   requestArchive,
+  requestAutomations,
   requestBrowser,
+  requestedBrowserSession,
   requestedFilesNavigation,
   requestedFilesWorkspaceId,
   requestFiles,
@@ -37,6 +41,7 @@ import {
   returnFromFiles,
   returnFromSettings,
   setActiveSubject,
+  setBrowserMinimized,
   setMainSurface,
   setMemoriesTab,
   setSettingsSurfaceTab,
@@ -553,6 +558,165 @@ describe("useHomeScreen browser auto-open", () => {
     flush()
     expect(browserOpen()).toBe(true)
   })
+
+  it("opens expanded when the composer only keeps focus after a send", () => {
+    const textarea = document.createElement("textarea")
+    document.body.appendChild(textarea)
+    try {
+      // After sending, the composer is empty but still focused: that is the
+      // user waiting for the computer, not typing over it.
+      textarea.focus()
+      autoOpenBrowser()
+      flush()
+      expect(browserOpen()).toBe(true)
+      expect(browserMinimized()).toBe(false)
+    } finally {
+      textarea.remove()
+    }
+  })
+
+  it("opens minimized when autoOpenBrowser fires while the user is typing in the composer or the mobile keyboard is open", () => {
+    const textarea = document.createElement("textarea")
+    textarea.value = "drafting a reply"
+    document.body.appendChild(textarea)
+    try {
+      textarea.focus()
+      autoOpenBrowser()
+      flush()
+      expect(browserOpen()).toBe(true)
+      expect(browserMinimized()).toBe(true)
+
+      // Subsequent progress events while still typing keep it minimized.
+      autoOpenBrowser()
+      flush()
+      expect(browserMinimized()).toBe(true)
+
+      // Once the user finishes typing, an idle follow-up auto-open expands it.
+      textarea.blur()
+      autoOpenBrowser()
+      flush()
+      expect(browserMinimized()).toBe(false)
+
+      // If the user starts typing again while it is auto-expanded, a follow-up auto-open yields by re-minimizing.
+      textarea.focus()
+      autoOpenBrowser()
+      flush()
+      expect(browserMinimized()).toBe(true)
+
+      // Explicit user restore while typing is respected by later auto-opens.
+      setBrowserMinimized(false)
+      flush()
+      autoOpenBrowser()
+      flush()
+      expect(browserMinimized()).toBe(false)
+
+      // Manual minimize is respected on subsequent idle auto-opens.
+      textarea.blur()
+      setBrowserMinimized(true)
+      flush()
+      autoOpenBrowser()
+      flush()
+      expect(browserMinimized()).toBe(true)
+
+      // Explicit Take control (requestBrowser) always opens expanded immediately and stays expanded.
+      textarea.focus()
+      requestBrowser()
+      flush()
+      expect(browserOpen()).toBe(true)
+      expect(browserMinimized()).toBe(false)
+      autoOpenBrowser()
+      flush()
+      expect(browserMinimized()).toBe(false)
+    } finally {
+      textarea.blur()
+      textarea.remove()
+    }
+
+    // Soft-keyboard class alone (even without textarea focus) also opens minimized.
+    closeBrowser()
+    flush()
+    rearmBrowserAutoOpen()
+    flush()
+    document.body.classList.add("ios-keyboard-open")
+    try {
+      autoOpenBrowser()
+      flush()
+      expect(browserOpen()).toBe(true)
+      expect(browserMinimized()).toBe(true)
+    } finally {
+      document.body.classList.remove("ios-keyboard-open")
+    }
+
+    // Idle auto-open (no focus, no soft keyboard) opens expanded as usual.
+    closeBrowser()
+    flush()
+    rearmBrowserAutoOpen()
+    flush()
+    autoOpenBrowser()
+    flush()
+    expect(browserOpen()).toBe(true)
+    expect(browserMinimized()).toBe(false)
+
+    // Focus inside the browser overlay with the soft keyboard open must NOT re-minimize.
+    const overlay = document.createElement("section")
+    overlay.setAttribute("data-main-surface", "browser")
+    const overlayInput = document.createElement("input")
+    overlay.appendChild(overlayInput)
+    document.body.appendChild(overlay)
+    document.body.classList.add("kb-open")
+    try {
+      overlayInput.focus()
+      autoOpenBrowser()
+      flush()
+      expect(browserMinimized()).toBe(false)
+    } finally {
+      overlayInput.blur()
+      overlay.remove()
+      document.body.classList.remove("kb-open")
+    }
+
+    // Native date/time picker inputs do not open a text-entry keyboard and must not minimize auto-open.
+    closeBrowser()
+    flush()
+    rearmBrowserAutoOpen()
+    flush()
+    const dateInput = document.createElement("input")
+    dateInput.type = "date"
+    document.body.appendChild(dateInput)
+    try {
+      dateInput.focus()
+      autoOpenBrowser()
+      flush()
+      expect(browserOpen()).toBe(true)
+      expect(browserMinimized()).toBe(false)
+    } finally {
+      dateInput.blur()
+      dateInput.remove()
+    }
+
+    // Focused descendant inheriting editability from a contenteditable ancestor opens minimized.
+    closeBrowser()
+    flush()
+    rearmBrowserAutoOpen()
+    flush()
+    const editorHost = document.createElement("div")
+    editorHost.setAttribute("contenteditable", "true")
+    const editorChild = document.createElement("span")
+    editorChild.tabIndex = 0
+    editorChild.textContent = "a draft in progress"
+    editorHost.appendChild(editorChild)
+    document.body.appendChild(editorHost)
+    try {
+      editorChild.focus()
+      autoOpenBrowser()
+      flush()
+      expect(browserOpen()).toBe(true)
+      expect(browserMinimized()).toBe(true)
+    } finally {
+      editorChild.blur()
+      editorHost.remove()
+    }
+  })
 })
 
 describe("Settings is the one configuration surface (DITTO-2472)", () => {
@@ -694,3 +858,106 @@ it.each([false, true])(
     }
   }
 )
+
+describe("useHomeScreen requested browser session lifecycle", () => {
+  it("clears requestedBrowserSession on closeBrowser and bare requestBrowser", () => {
+    const desktopSession = {
+      id: "ditto-c-session1",
+      viewUrl: "/api/v5/browser/sessions/ditto-c-session1/view/?ticket=t1",
+      mode: "desktop" as const,
+      page: { title: "Desktop", url: "https://example.com" },
+    }
+    requestBrowser(desktopSession)
+    flush()
+    expect(browserOpen()).toBe(true)
+    expect(requestedBrowserSession()?.id).toBe("ditto-c-session1")
+
+    closeBrowser()
+    flush()
+    expect(browserOpen()).toBe(false)
+    expect(requestedBrowserSession()).toBeUndefined()
+
+    // Suppressed auto-open must not store a stale desktop session either.
+    autoOpenBrowser(desktopSession)
+    flush()
+    expect(browserOpen()).toBe(false)
+    expect(requestedBrowserSession()).toBeUndefined()
+
+    // Bare autoOpenBrowser() clears any previously requested desktop session.
+    rearmBrowserAutoOpen()
+    flush()
+    autoOpenBrowser(desktopSession)
+    flush()
+    expect(requestedBrowserSession()?.id).toBe("ditto-c-session1")
+
+    // Repeated tool results with a fresh object (even with omitted mode) for the same session ID preserve signal identity.
+    const repeatDesktopSession = {
+      id: desktopSession.id,
+      viewUrl: "/api/v5/browser/sessions/ditto-c-session1/view/?ticket=t2",
+      page: desktopSession.page,
+    }
+    autoOpenBrowser(repeatDesktopSession)
+    flush()
+    expect(requestedBrowserSession()).toBe(desktopSession)
+
+    autoOpenBrowser()
+    flush()
+    expect(browserOpen()).toBe(true)
+    expect(requestedBrowserSession()).toBeUndefined()
+
+    // Explicit bare requestBrowser opens without attaching to the old computer session.
+    autoOpenBrowser(desktopSession)
+    flush()
+    expect(requestedBrowserSession()?.id).toBe("ditto-c-session1")
+
+    requestBrowser()
+    flush()
+    expect(browserOpen()).toBe(true)
+    expect(requestedBrowserSession()).toBeUndefined()
+
+    closeBrowser()
+    flush()
+  })
+})
+
+it.each([true, false])(
+  "announces a guard-deferred navigation only once it is approved (approved: %s, DITTO-3169)",
+  async (allowed) => {
+    requestFiles()
+    flush()
+    let resolve!: (value: boolean) => void
+    const pending = new Promise<boolean>((done) => {
+      resolve = done
+    })
+    const unregister = registerSurfaceLeaveGuard({
+      shouldBlock: () => true,
+      beforeLeave: () => pending,
+    })
+    try {
+      const before = surfaceNavigationRequests()
+      requestMemories()
+      flush()
+      // Waiting on the editor: nothing has navigated yet.
+      expect(surfaceNavigationRequests()).toBe(before)
+      resolve(allowed)
+      await pending
+      await Promise.resolve()
+      flush()
+      expect(mainSurface()).toBe(allowed ? "memories" : "files")
+      expect(surfaceNavigationRequests()).toBe(before + (allowed ? 1 : 0))
+    } finally {
+      unregister()
+    }
+  }
+)
+
+it.each([
+  ["Workflows", () => requestAutomations()],
+  ["Settings → Friends", () => requestSettings("friends" as never)],
+  ["Settings → Archive", () => requestSettings("archived" as never)],
+])("announces a composite command once: %s", (_label, open) => {
+  const before = surfaceNavigationRequests()
+  open()
+  flush()
+  expect(surfaceNavigationRequests()).toBe(before + 1)
+})

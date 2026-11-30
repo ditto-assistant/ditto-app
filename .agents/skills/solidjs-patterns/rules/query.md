@@ -8,7 +8,19 @@ Target `@tanstack/solid-query@6.0.0-rc.5` (and matching devtools). Continue usin
 
 `query.data` suspends when no data is ready; put normal consumers under `Loading` and errors under `Errored`. On invalidation/refetch, keep cached content visible; use `isFetching` for a subtle indicator, not an early return that hides the content. Solid already retains previous values; do not mechanically port `keepPreviousData`. Function placeholders no longer receive previous-data arguments.
 
-For object and array results, `query.data` is a reconciled store proxy whose identity stays stable across refetches **and query-key changes**. Identity checks (`data === lastData`) never observe a change: compare the query key/owner id or `snapshot(query.data)` content, and `snapshot()` anything you retain as "the previous data".
+For object and array results, `query.data` is a reconciled store proxy whose identity stays stable across refetches **and query-key changes**. Identity checks (`data === lastData`) never observe a change: compare the query key/owner id or `snapshot(query.data)` content, and `snapshot()` anything you retain as "the previous data", selection, draft, or pagination cursor/anchor.
+
+**Trap — storing a live `query.data` proxy in a signal (cycle / freeze / OOM):** never pass a live `query.data` (or nested item/object from `queryData()` / `untrackedQueryData()` / `createProjection`) straight into `createSignal` or a setter without detaching it first via `snapshot()` (or `deep()` directly on the proxy in an effect compute). If that signal feeds back into the same query's reactive options (`queryKey`, `enabled`, `queryFn` arguments), `defaultedOptions` subscribes to `dataStore` leaves and creates a `dataStore <-> defaultedOptions` feedback cycle that stalls on the first transition and spins infinitely in `settlePendingSource` ↔ `settleFamily` until Chrome freezes / OOMs. Even without a self-cycle, storing a live proxy in a retained, selection, or edit signal couples readers to background refetches, in-place reconciliation, and pending states. Always test pagination and retained-data hooks against a real `QueryClientProvider` + `useQuery` rather than mocks returning plain objects.
+
+```tsx
+// ❌ Stores live projection proxy; feeding `anchors()` back into `useQuery` options loops/OOMs
+setAnchors((prev) => [...prev, queryData(query)!.nextAnchor]);
+setSelected(item); // item from query.data / createProjection mutates in place on refetch
+
+// ✅ Detach with snapshot() (or deep() directly on the proxy in an effect compute)
+setAnchors((prev) => [...prev, snapshot(queryData(query)!.nextAnchor)]);
+setSelected(snapshot(item));
+```
 
 **Trap:** a disabled query with no cache can suspend indefinitely. `query.data ?? fallback` does not guard it: the read suspends before `??`. Status reads (`isPending`, `isSuccess`, `status`, `error`) do not suspend. In 6.0.0-rc.5, `isFetching` (and therefore `isLoading`, which is `isPending && isFetching`) reads the data node's pending state and **can** suspend a disabled, empty query; guard with `isPending`/`isSuccess` first and reserve `isFetching` for enabled queries or reads under `Loading`. Guard optional/disabled queries by status before reading data, or provide meaningful initial/placeholder data.
 

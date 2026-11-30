@@ -22,11 +22,13 @@ import {
   useContext,
 } from "solid-js"
 import QRCode from "qrcode"
-import type {
-  Challenge,
-  Connection,
-  Connector,
-  ConnectorCredentials,
+import {
+  type Challenge,
+  type Connection,
+  type Connector,
+  type ConnectorAuthKind,
+  connectorAuthMethods,
+  type ConnectorCredentials,
 } from "@/api/connectors"
 import GroupMeAccountDialog from "@/components/apps/GroupMeAccountDialog"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
@@ -161,9 +163,16 @@ export function connectorQRIntro(connector: QRConnector): string {
 
 export function devicePairingNeedsRestart(error?: Error): boolean {
   if (!error) return false
-  return /(?:session|qr code) expired|different backend instance/i.test(
+  return /(?:session|qr code|pairing) expired|different backend instance/i.test(
     error.message
   )
+}
+
+const DITTO_DESKTOP_DOWNLOAD_URL = "https://heyditto.ai/downloads"
+
+function desktopGoogleMessagesBridge() {
+  if (typeof window === "undefined") return undefined
+  return window.dittoDesktop?.googleMessages
 }
 
 export const ChatAppDialog: Component<{
@@ -433,7 +442,7 @@ const ReconnectSlack: Component<{
  * button instead.
  */
 const reauthorizesInPlace = (appId: string): boolean =>
-  appId === "telegram" || appId === "whatsapp"
+  appId === "telegram" || appId === "whatsapp" || appId === "googlemessages"
 
 /** The history half: connect once, then updates continue automatically. */
 const ConnectPanel: Component<{
@@ -511,12 +520,14 @@ const ConnectPanel: Component<{
                   onClick={() => setReconnecting(true)}
                 >
                   <RefreshCw class="h-3.5 w-3.5" aria-hidden="true" />
-                  <Show
-                    when={props.app.id === "whatsapp"}
-                    fallback={<T>Reconnect Telegram</T>}
-                  >
-                    <T>Reconnect WhatsApp</T>
-                  </Show>
+                  <Switch fallback={<T>Reconnect Telegram</T>}>
+                    <Match when={props.app.id === "whatsapp"}>
+                      <T>Reconnect WhatsApp</T>
+                    </Match>
+                    <Match when={props.app.id === "googlemessages"}>
+                      <T>Reconnect Google Messages</T>
+                    </Match>
+                  </Switch>
                 </Button>
               </Show>
               <Button
@@ -692,6 +703,11 @@ export const ConnectForm: Component<{
   const [phone, setPhone] = createSignal("") // E.164 from PhoneInput
   const [cookies, setCookies] = createSignal("")
   const [qrDataUrl, setQrDataUrl] = createSignal("")
+  const [selectedMethod, setSelectedMethod] =
+    createSignal<ConnectorAuthKind | null>(null)
+  const [googleSignInStatus, setGoogleSignInStatus] = createSignal<
+    "idle" | "signing-in" | "timeout" | "failed" | "connect-failed"
+  >("idle")
 
   // Active interactive challenge (code / 2FA password) plus its answer.
   const [challenge, setChallenge] = createSignal<Challenge | null>(null)
@@ -703,6 +719,48 @@ export const ConnectForm: Component<{
   let pollAbort: AbortController | undefined
   let pollGeneration = 0
   let qrGeneration = 0
+  let signInGeneration = 0
+
+  const hasDesktopGoogleSignIn = (): boolean =>
+    props.connector.id === "googlemessages" &&
+    typeof desktopGoogleMessagesBridge()?.signIn === "function"
+
+  const availableMethods = createMemo<ConnectorAuthKind[]>(() => {
+    const methods = connectorAuthMethods(props.connector)
+    if (hasDesktopGoogleSignIn()) {
+      // On Ditto Desktop, Google Account sign-in leads and legacy QR stays a
+      // secondary fallback.
+      return ["cookies", ...methods.filter((kind) => kind !== "cookies")]
+    }
+    return methods
+  })
+
+  const activeMethod = (): ConnectorAuthKind => {
+    const picked = selectedMethod()
+    if (picked && availableMethods().includes(picked)) return picked
+    return availableMethods()[0] ?? props.connector.authKind
+  }
+
+  const alternateMethods = createMemo<ConnectorAuthKind[]>(() =>
+    availableMethods().filter((kind) => kind !== activeMethod())
+  )
+
+  const usesDesktopGoogleSignIn = (): boolean =>
+    hasDesktopGoogleSignIn() && activeMethod() === "cookies"
+
+  const isWebGoogleAccountInfo = (): boolean =>
+    props.connector.id === "googlemessages" &&
+    !hasDesktopGoogleSignIn() &&
+    activeMethod() === "cookies" &&
+    props.connector.authKind !== "cookies"
+
+  const cancelDesktopGoogleSignIn = () => {
+    signInGeneration += 1
+    if (googleSignInStatus() === "signing-in") {
+      void desktopGoogleMessagesBridge()?.cancelSignIn()
+    }
+    setGoogleSignInStatus("idle")
+  }
 
   const deviceChallenge = (): Challenge | null => {
     const current = challenge()
@@ -822,6 +880,7 @@ export const ConnectForm: Component<{
 
   onCleanup(() => {
     stopDevicePolling()
+    cancelDesktopGoogleSignIn()
     qrGeneration += 1
   })
 
@@ -830,7 +889,7 @@ export const ConnectForm: Component<{
     if (challenge?.kind === "select" && challenge.multiSelect)
       return selectedAnswers().length > 0
     if (challenge) return answer().trim() !== ""
-    switch (props.connector.authKind) {
+    switch (activeMethod()) {
       case "phone":
         return isLikelyE164(phone())
       case "oauth":
@@ -842,6 +901,8 @@ export const ConnectForm: Component<{
         // The first round asks the backend to open a linked-device session.
         return true
       case "cookies":
+        if (usesDesktopGoogleSignIn()) return true
+        if (isWebGoogleAccountInfo()) return false
         return cookiesAreValid()
       default:
         return false
@@ -858,7 +919,7 @@ export const ConnectForm: Component<{
             : answer().trim(),
         _state: ch.state,
       }
-    switch (props.connector.authKind) {
+    switch (activeMethod()) {
       case "phone":
         return { phone: phone() }
       case "oauth":
@@ -876,8 +937,60 @@ export const ConnectForm: Component<{
     }
   }
 
+  const startDesktopGoogleSignIn = async () => {
+    const bridge = desktopGoogleMessagesBridge()
+    if (!bridge) return
+    stopDevicePolling()
+    const generation = ++signInGeneration
+    setChallenge(null)
+    setDeviceFailed(false)
+    setDeviceNeedsRestart(false)
+    setGoogleSignInStatus("signing-in")
+    setSubmitting(true)
+    try {
+      let outcome: Awaited<ReturnType<typeof bridge.signIn>>
+      try {
+        outcome = await bridge.signIn()
+      } catch {
+        if (generation === signInGeneration) setGoogleSignInStatus("failed")
+        return
+      }
+      if (generation !== signInGeneration) return
+      if (!outcome.ok) {
+        setGoogleSignInStatus(
+          outcome.code === "timeout" || outcome.code === "failed"
+            ? outcome.code
+            : "idle"
+        )
+        return
+      }
+      setGoogleSignInStatus("idle")
+      try {
+        const step = await props.onConnect(props.connector.id, {
+          method: "google",
+          cookies: JSON.stringify(outcome.cookies),
+        })
+        if (generation !== signInGeneration) return
+        if (step.kind === "error") {
+          setGoogleSignInStatus("connect-failed")
+          return
+        }
+        acceptStep(step)
+      } catch {
+        if (generation === signInGeneration)
+          setGoogleSignInStatus("connect-failed")
+      }
+    } finally {
+      if (generation === signInGeneration) setSubmitting(false)
+    }
+  }
+
   const submit = async (e: Event) => {
     e.preventDefault()
+    if (!manualChallenge() && usesDesktopGoogleSignIn()) {
+      await startDesktopGoogleSignIn()
+      return
+    }
     const creds = buildCreds()
     if (!creds || !canSubmit()) return
     stopDevicePolling()
@@ -898,18 +1011,39 @@ export const ConnectForm: Component<{
     }
   }
 
+  const switchMethod = (kind: ConnectorAuthKind) => {
+    stopDevicePolling()
+    cancelDesktopGoogleSignIn()
+    setChallenge(null)
+    setDeviceFailed(false)
+    setDeviceNeedsRestart(false)
+    setSelectedMethod(kind)
+  }
+
   const restartDevicePairing = async () => {
     stopDevicePolling()
     setDeviceFailed(false)
     setDeviceNeedsRestart(false)
-    setChallenge(null)
+    if (usesDesktopGoogleSignIn()) {
+      setChallenge(null)
+      await startDesktopGoogleSignIn()
+      return
+    }
+    if (activeMethod() !== "qr") return
     setSubmitting(true)
     try {
-      acceptStep(
-        await props.onConnect(props.connector.id, {
-          start: "1",
-        })
-      )
+      const step = await props.onConnect(props.connector.id, {
+        start: "1",
+      })
+      if (step.kind === "error") {
+        setDeviceFailed(true)
+        setDeviceNeedsRestart(true)
+        return
+      }
+      acceptStep(step)
+    } catch {
+      setDeviceFailed(true)
+      setDeviceNeedsRestart(true)
     } finally {
       setSubmitting(false)
     }
@@ -1067,7 +1201,7 @@ export const ConnectForm: Component<{
           )}
         </Match>
 
-        <Match when={!challenge() && props.connector.authKind === "phone"}>
+        <Match when={!challenge() && activeMethod() === "phone"}>
           <Field label="Phone number">
             <PhoneInput onChange={setPhone} disabled={submitting()} />
           </Field>
@@ -1079,7 +1213,7 @@ export const ConnectForm: Component<{
           </p>
         </Match>
 
-        <Match when={!challenge() && props.connector.authKind === "oauth"}>
+        <Match when={!challenge() && activeMethod() === "oauth"}>
           <p class="text-xs text-muted-foreground">
             <Show
               when={props.connector.id === "slack"}
@@ -1096,19 +1230,82 @@ export const ConnectForm: Component<{
           </p>
         </Match>
 
-        <Match when={!challenge() && props.connector.authKind === "account"}>
+        <Match when={!challenge() && activeMethod() === "account"}>
           <p class="text-xs text-muted-foreground">
             {props.connector.setupSummary}
           </p>
         </Match>
 
-        <Match when={!challenge() && props.connector.authKind === "qr"}>
+        <Match when={!challenge() && activeMethod() === "qr"}>
           <p class="text-xs text-muted-foreground">
             {connectorQRIntro(props.connector)}
           </p>
         </Match>
 
-        <Match when={!challenge() && props.connector.authKind === "cookies"}>
+        <Match when={!challenge() && usesDesktopGoogleSignIn()}>
+          <div class="space-y-2">
+            <p class="text-xs text-muted-foreground">
+              <T>
+                Sign in with the same Google Account you use in Google Messages
+                on your Android phone, then tap the matching pairing emoji on
+                your phone. Your SMS and RCS conversations sync automatically.
+              </T>
+            </p>
+            <Show when={googleSignInStatus() === "signing-in"}>
+              <p
+                class="flex items-center gap-1.5 text-xs text-muted-foreground"
+                role="status"
+                aria-live="polite"
+              >
+                <Loader2 class="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                <T>
+                  Sign in to Google in the window that just opened, using the
+                  same account as your phone.
+                </T>
+              </p>
+            </Show>
+            <Show when={googleSignInStatus() === "timeout"}>
+              <p class="text-xs text-destructive" role="alert">
+                <T>Google sign-in timed out. Try again.</T>
+              </p>
+            </Show>
+            <Show when={googleSignInStatus() === "failed"}>
+              <p class="text-xs text-destructive" role="alert">
+                <T>Couldn't open the Google sign-in window. Try again.</T>
+              </p>
+            </Show>
+            <Show when={googleSignInStatus() === "connect-failed"}>
+              <p class="text-xs text-destructive" role="alert">
+                <T>Couldn't start Google Messages pairing. Try again.</T>
+              </p>
+            </Show>
+          </div>
+        </Match>
+
+        <Match when={!challenge() && isWebGoogleAccountInfo()}>
+          <div class="space-y-2 text-xs text-muted-foreground">
+            <p>
+              <T>
+                Google Account pairing signs in to Google in Ditto Desktop and
+                confirms a pairing emoji on your Android phone. The web app
+                can't capture that Google Messages session directly.
+              </T>
+            </p>
+            <p>
+              <a
+                href={DITTO_DESKTOP_DOWNLOAD_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex items-center gap-1 font-medium text-foreground underline underline-offset-2"
+              >
+                <T>Get Ditto Desktop</T>
+                <ExternalLink class="h-3 w-3" aria-hidden="true" />
+              </a>
+            </p>
+          </div>
+        </Match>
+
+        <Match when={!challenge() && activeMethod() === "cookies"}>
           <Field label="Google Messages web cookie JSON">
             <Textarea
               value={cookies()}
@@ -1152,62 +1349,114 @@ export const ConnectForm: Component<{
         </p>
       </Show>
 
-      <div class="flex items-center justify-end gap-2">
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          onClick={() => {
-            stopDevicePolling()
-            props.onCancel()
-          }}
-          disabled={submitting() && !deviceChallenge()}
-        >
-          <X class="h-3.5 w-3.5" aria-hidden="true" />
-          <T>Cancel</T>
-        </Button>
-        <Show
-          when={!deviceChallenge()}
-          fallback={
-            <Show when={deviceFailed()}>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <Show when={!challenge() && alternateMethods().length > 0}>
+          <div class="flex flex-wrap items-center gap-3">
+            <For each={alternateMethods()}>
+              {(kind) => (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="link"
+                  class="h-auto p-0 text-xs"
+                  onClick={() => switchMethod(kind)}
+                  disabled={submitting()}
+                >
+                  <Show
+                    when={kind === "qr"}
+                    fallback={
+                      <Show
+                        when={hasDesktopGoogleSignIn()}
+                        fallback={<T>Use Google Account sign-in instead</T>}
+                      >
+                        <T>Sign in with Google instead</T>
+                      </Show>
+                    }
+                  >
+                    <T>Use a QR code instead</T>
+                  </Show>
+                </Button>
+              )}
+            </For>
+          </div>
+        </Show>
+        <div class="ml-auto flex items-center gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              stopDevicePolling()
+              cancelDesktopGoogleSignIn()
+              props.onCancel()
+            }}
+            disabled={
+              submitting() &&
+              !deviceChallenge() &&
+              googleSignInStatus() !== "signing-in"
+            }
+          >
+            <X class="h-3.5 w-3.5" aria-hidden="true" />
+            <T>Cancel</T>
+          </Button>
+          <Show
+            when={!deviceChallenge()}
+            fallback={
+              <Show when={deviceFailed()}>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => {
+                    const current = deviceChallenge()
+                    if (deviceNeedsRestart()) {
+                      void restartDevicePairing()
+                    } else if (current) {
+                      setDeviceFailed(false)
+                      scheduleDevicePoll(current)
+                    }
+                  }}
+                >
+                  <RefreshCw class="h-3.5 w-3.5" aria-hidden="true" />
+                  <T>Try again</T>
+                </Button>
+              </Show>
+            }
+          >
+            <Show when={!isWebGoogleAccountInfo()}>
               <Button
-                type="button"
+                type="submit"
                 size="sm"
-                onClick={() => {
-                  const current = deviceChallenge()
-                  if (deviceNeedsRestart()) {
-                    void restartDevicePairing()
-                  } else if (current) {
-                    setDeviceFailed(false)
-                    scheduleDevicePoll(current)
-                  }
-                }}
+                disabled={!canSubmit() || submitting()}
               >
-                <RefreshCw class="h-3.5 w-3.5" aria-hidden="true" />
-                <T>Try again</T>
+                <Show
+                  when={submitting()}
+                  fallback={
+                    <>
+                      <Plus class="h-3.5 w-3.5" aria-hidden="true" />
+                      <Show
+                        when={!manualChallenge() && usesDesktopGoogleSignIn()}
+                        fallback={<T>Connect</T>}
+                      >
+                        <T>Sign in with Google</T>
+                      </Show>
+                    </>
+                  }
+                >
+                  <Loader2
+                    class="h-3.5 w-3.5 animate-spin"
+                    aria-hidden="true"
+                  />
+                  <Show
+                    when={googleSignInStatus() === "signing-in"}
+                    fallback={<T>Connecting...</T>}
+                  >
+                    <T>Signing in...</T>
+                  </Show>
+                </Show>
               </Button>
             </Show>
-          }
-        >
-          <Button
-            type="submit"
-            size="sm"
-            disabled={!canSubmit() || submitting()}
-          >
-            <Show
-              when={submitting()}
-              fallback={
-                <>
-                  <Plus class="h-3.5 w-3.5" aria-hidden="true" />
-                  <T>Connect</T>
-                </>
-              }
-            >
-              <Loader2 class="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-              <T>Connecting...</T>
-            </Show>
-          </Button>
-        </Show>
+          </Show>
+        </div>
       </div>
     </form>
   )

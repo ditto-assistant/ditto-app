@@ -1,5 +1,13 @@
 import { CircleAlert, Loader2, SearchX } from "lucide-solid"
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  deep,
+  For,
+  Show,
+  snapshot,
+} from "solid-js"
 import { createStore, reconcile } from "solid-js"
 import { toast } from "@/lib/toast"
 import { MAX_FUSION_MODELS } from "@/api/fusion"
@@ -121,17 +129,20 @@ export const ModelList = (props: ModelListProps) => {
   const [selectedModelDetailsSnapshot, setSelectedModelDetailsSnapshot] =
     createSignal<LLMModel | ImageModel | null>(null)
   createEffect(
-    () => ({
-      selectedId: selectedModelDetailsId(),
-      models: modelById(),
-      loading: props.isCatalogLoading,
-    }),
-    ({ selectedId, models, loading }) => {
+    () => {
+      const selectedId = selectedModelDetailsId()
+      const current = selectedId ? modelById().get(selectedId) : undefined
+      return {
+        selectedId,
+        current: current ? snapshot(deep(current)) : undefined,
+        loading: props.isCatalogLoading,
+      }
+    },
+    ({ selectedId, current, loading }) => {
       if (!selectedId) {
         setSelectedModelDetailsSnapshot(null)
         return
       }
-      const current = models.get(selectedId)
       if (current) setSelectedModelDetailsSnapshot(current)
       else if (!loading) setSelectedModelDetailsSnapshot(null)
     }

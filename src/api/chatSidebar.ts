@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { LEGACY_INSTRUCTION_KEEPER_ID } from "@/api/instructionExtensions"
 import {
   AgentConnectionSchema,
   type ChatAgent,
@@ -218,6 +219,23 @@ export const ChatSidebarMarkReadSchema = z.object({
   unreadMessages: z.number().int().optional(),
 })
 
+export type ChatSidebarReadAllScope = "all" | "apps" | "provider" | "agent"
+
+export type ChatSidebarReadAllRequest = {
+  scope: ChatSidebarReadAllScope
+  provider?: string
+  agentId?: string
+}
+
+export const ChatSidebarReadAllSchema = z.object({
+  scope: z.enum(["all", "apps", "provider", "agent"]),
+  provider: z.string().optional().default(""),
+  agentId: z.string().optional().default(""),
+  markedChats: z.number().int().default(0),
+  markedMessages: z.number().int().default(0),
+  readAt: z.string().optional().default(""),
+})
+
 export type ChatSidebarList = z.infer<typeof ChatSidebarListSchema>
 export type ChatSidebarSelectedItem = z.infer<
   typeof ChatSidebarSelectedItemSchema
@@ -225,6 +243,7 @@ export type ChatSidebarSelectedItem = z.infer<
 export type ChatSidebarCounts = z.infer<typeof ChatSidebarCountsSchema>
 export type ChatSidebarUnread = z.infer<typeof ChatSidebarUnreadSchema>
 export type ChatSidebarMarkRead = z.infer<typeof ChatSidebarMarkReadSchema>
+export type ChatSidebarReadAll = z.infer<typeof ChatSidebarReadAllSchema>
 
 export function chatSidebarBaseUrl(userId: string) {
   return `/api/v3/users/${encodeURIComponent(userId)}/chat-sidebar`
@@ -300,6 +319,13 @@ export function chatSidebarReadUrl(
   }`
 }
 
+export function chatSidebarReadAllUrl(userId: string, kgID: string) {
+  const params = new URLSearchParams()
+  if (kgID) params.set("kg", kgID)
+  const qs = params.toString()
+  return `${chatSidebarBaseUrl(userId)}/read-all${qs ? `?${qs}` : ""}`
+}
+
 export function chatSidebarCountsUrl(userId: string, kgID: string) {
   const params = new URLSearchParams({ status: "active" })
   if (kgID) params.set("kg", kgID)
@@ -329,11 +355,19 @@ export function dedupeSessions(sessions: readonly Session[]): Session[] {
   return out
 }
 
+/**
+ * Agents in order, each id once. Every sidebar, directory and search agent
+ * list goes through here, so this is also where the legacy Instruction keeper
+ * is left out (DITTO-3245): learning is Main Ditto's now, and an older
+ * backend may still return the row. Its history is kept; only that exact id
+ * is skipped.
+ */
 export function dedupeAgents(agents: readonly ChatAgent[]): ChatAgent[] {
   const out: ChatAgent[] = []
   const seen = new Set<string>()
   for (const agent of agents) {
-    if (seen.has(agent.id)) continue
+    if (seen.has(agent.id) || agent.id === LEGACY_INSTRUCTION_KEEPER_ID)
+      continue
     seen.add(agent.id)
     out.push(agent)
   }

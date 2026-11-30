@@ -1,0 +1,1267 @@
+import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import type { LocalConversation } from "./local-chat-model"
+import { setTestFlags } from "@/test/featureFlags"
+
+const {
+  mockConversations,
+  openDm,
+  channelStatus,
+  channelConversations,
+  channelLogin,
+  channelLogout,
+  channelFriends,
+  channelSetMultiAccount,
+} = vi.hoisted(() => {
+  const conversations: LocalConversation[] = [
+    {
+      id: "1000000001",
+      title: "Maya Chen",
+      kind: "direct",
+      lastMessageId: "900",
+      hasUnread: true,
+      mentionCount: 1,
+    },
+    {
+      id: "2000000001",
+      title: "general",
+      kind: "channel",
+      guildId: "3000000001",
+      guildName: "Ditto HQ",
+      guildPosition: 1,
+      categoryId: "4000000001",
+      categoryName: "Engineering",
+      categoryPosition: 1,
+      position: 0,
+    },
+    {
+      id: "2000000002",
+      title: "desktop-discord-launch",
+      kind: "thread",
+      guildId: "3000000001",
+      guildName: "Ditto HQ",
+      parentId: "2000000001",
+      parentName: "general",
+      lastMessageId: "950",
+    },
+  ]
+  const openDmMock = vi.fn().mockResolvedValue({
+    id: "1000000099",
+    title: "Sam Rivera",
+    kind: "direct",
+    participants: [
+      { id: "55555555", displayName: "Sam Rivera", handle: "samr" },
+    ],
+  })
+  return {
+    mockConversations: conversations,
+    openDm: openDmMock,
+    channelStatus: vi.fn().mockResolvedValue({
+      connected: true,
+      configured: true,
+      user: { id: "99999999", displayName: "Me", handle: "me" },
+    }),
+    channelConversations: vi.fn().mockResolvedValue(conversations),
+    channelLogin: vi.fn().mockResolvedValue({
+      connected: true,
+      loginPending: true,
+      qrDataUrl: "data:image/png;base64,FAKEQR",
+      expiresInSeconds: 120,
+    }),
+    channelLogout: vi.fn().mockResolvedValue({ connected: true }),
+    channelFriends: vi
+      .fn()
+      .mockResolvedValue([
+        { id: "55555555", displayName: "Sam Rivera", handle: "samr" },
+      ]),
+    channelSetMultiAccount: vi
+      .fn()
+      .mockImplementation(async (enabled: boolean) => ({
+        multiAccountEnabled: Boolean(enabled),
+      })),
+  }
+})
+
+vi.hoisted(() => {
+  ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+    platform: "electron",
+    channels: {
+      channelStatus,
+      channelConversations,
+      channelMessages: vi.fn().mockResolvedValue([]),
+      channelLogin,
+      channelCancelLogin: vi.fn(),
+      channelLogout,
+      channelSend: vi.fn(),
+      channelFriends,
+      channelOpenDm: openDm,
+      channelAck: vi.fn().mockResolvedValue({ ok: true }),
+      channelSetMultiAccount,
+      onChannelEvent: () => () => {},
+    },
+  }
+})
+
+vi.mock(
+  "@/hooks/useFeatures",
+  async () => (await import("@/test/featureFlags")).featuresMock
+)
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => null }),
+}))
+
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => ({
+    openChat: vi.fn(),
+    openChatDirectory: vi.fn(),
+    openLocalChat: vi.fn(),
+    openPrimary: vi.fn(),
+    openSettings: vi.fn(),
+  }),
+}))
+
+const [mockCloudConnections, setMockCloudConnections] = createSignal<
+  { provider: string; status: string }[]
+>([])
+const [mockCloudConnectionsSuccess, setMockCloudConnectionsSuccess] =
+  createSignal(false)
+const [mockCloudConnectionsError, setMockCloudConnectionsError] =
+  createSignal(false)
+const [mockSidebarProviders, setMockSidebarProviders] = createSignal<
+  { provider: string; total: number; unread?: number }[]
+>([])
+
+vi.mock("@/hooks/useConnectorMessages", () => ({
+  useConnectorConnections: () => ({
+    get data() {
+      return mockCloudConnections()
+    },
+    get isSuccess() {
+      return mockCloudConnectionsSuccess()
+    },
+    get isError() {
+      return mockCloudConnectionsError()
+    },
+  }),
+}))
+
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({
+    sidebarCounts: () => ({ providers: mockSidebarProviders() }),
+  }),
+}))
+
+import {
+  channels,
+  clearLocalSelection,
+  DISCORD_BOT_ACCOUNT_FILTER,
+  discordAccountFilter,
+  localSelection,
+  markLocalConversationRead,
+  refreshChannel,
+  setDiscordAccountFilter,
+  setLocalSelection,
+  touchLocalConversationActivity,
+  upsertLocalConversation,
+} from "./local-chat-state"
+import { LocalChatRows, LocalChatSurface } from "./local-chats"
+import type { Session } from "@/api/sessions"
+
+describe("Local Discord organized directory UI", () => {
+  afterEach(() => {
+    cleanup()
+    localStorage.clear()
+    setTestFlags({})
+    clearLocalSelection()
+    setDiscordAccountFilter("all")
+    setMockCloudConnections([])
+    setMockCloudConnectionsSuccess(false)
+    setMockCloudConnectionsError(false)
+    setMockSidebarProviders([])
+    vi.clearAllMocks()
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      user: { id: "99999999", displayName: "Me", handle: "me" },
+    })
+    channelConversations.mockResolvedValue(mockConversations)
+    channelFriends.mockResolvedValue([
+      { id: "55555555", displayName: "Sam Rivera", handle: "samr" },
+    ])
+    openDm.mockResolvedValue({
+      id: "1000000099",
+      title: "Sam Rivera",
+      kind: "direct",
+      participants: [
+        { id: "55555555", displayName: "Sam Rivera", handle: "samr" },
+      ],
+    })
+  })
+
+  it("renders DMs and collapsible Servers -> Categories -> Channels -> Threads and supports New DM", async () => {
+    await refreshChannel("discord")
+    const { getByLabelText, getByText, queryByText } = render(() => (
+      <LocalChatRows provider="discord" />
+    ))
+
+    await waitFor(() => {
+      expect(getByText("Maya Chen")).toBeTruthy()
+      expect(getByText("Ditto HQ")).toBeTruthy()
+    })
+
+    // First server expands by default and displays category, channel, and nested thread.
+    expect(getByText("Engineering")).toBeTruthy()
+    expect(getByText("general")).toBeTruthy()
+    expect(getByText("desktop-discord-launch")).toBeTruthy()
+
+    // Clicking a server channel selects it in localSelection.
+    await fireEvent.click(getByText("general"))
+    expect(localSelection()?.conversation?.id).toBe("2000000001")
+
+    // Search filters down to matching DM and hides non-matching server.
+    const filter = getByLabelText(
+      "Search Discord servers, channels, and DMs"
+    ) as HTMLInputElement
+    await fireEvent.input(filter, { target: { value: "Maya" } })
+    expect(getByText("Maya Chen")).toBeTruthy()
+    expect(queryByText("Ditto HQ")).toBeNull()
+
+    // Clear filter and open a new DM from the friend picker.
+    await fireEvent.input(filter, { target: { value: "" } })
+    await fireEvent.click(getByLabelText("Start a Discord direct message"))
+    await waitFor(() => {
+      expect(getByText("Sam Rivera")).toBeTruthy()
+    })
+    await fireEvent.click(getByText("Sam Rivera"))
+    await waitFor(() => {
+      expect(openDm).toHaveBeenCalledWith("discord", "55555555", "99999999")
+      expect(localSelection()?.conversation?.id).toBe("1000000099")
+    })
+  })
+
+  it("hides multi-account Add Discord account flow when desktop_multi_account_chat flag is OFF", async () => {
+    setTestFlags({ desktop_multi_account_chat: false })
+    await refreshChannel("discord")
+    setLocalSelection({ service: "discord" })
+
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const { queryByText, getByText } = render(() => (
+      <LocalChatSurface surface={DummySurface} />
+    ))
+
+    await waitFor(() => {
+      expect(getByText("Disconnect this Mac")).toBeTruthy()
+    })
+    expect(queryByText(/Add.*Discord account/i)).toBeNull()
+  })
+
+  it("supports two connected Discord accounts, QR add-account (no token input), account switching, and per-account disconnect when flag is ON", async () => {
+    setTestFlags({ desktop_multi_account_chat: true })
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      multiAccountSupported: true,
+      multiAccountEnabled: true,
+      accounts: [
+        {
+          accountId: "acct-alpha",
+          connected: true,
+          user: { id: "acct-alpha", displayName: "Alpha", handle: "alpha_dev" },
+        },
+        {
+          accountId: "acct-beta",
+          connected: true,
+          user: { id: "acct-beta", displayName: "Beta", handle: "beta_ops" },
+        },
+      ],
+    })
+    channelConversations.mockImplementation(
+      async (_service: string, acctId?: string) => {
+        if (acctId === "acct-alpha") {
+          return [
+            {
+              id: "dm-alpha",
+              accountId: "acct-alpha",
+              title: "Alpha Friend",
+              kind: "direct",
+            },
+          ]
+        }
+        if (acctId === "acct-beta") {
+          return [
+            {
+              id: "dm-beta",
+              accountId: "acct-beta",
+              title: "Beta Friend",
+              kind: "direct",
+            },
+          ]
+        }
+        return []
+      }
+    )
+
+    await refreshChannel("discord")
+
+    const { getByRole, getByText, queryByText, getByLabelText } = render(() => (
+      <LocalChatRows provider="discord" />
+    ))
+
+    await waitFor(() => {
+      expect(getByText("2 accounts connected")).toBeTruthy()
+      expect(getByText("Alpha Friend")).toBeTruthy()
+      expect(getByText("Beta Friend")).toBeTruthy()
+    })
+
+    // Filter sidebar to only @beta_ops.
+    await fireEvent.click(getByRole("button", { name: "@beta_ops" }))
+    expect(getByText("Beta Friend")).toBeTruthy()
+    expect(queryByText("Alpha Friend")).toBeNull()
+
+    // Reset filter to All and verify + New DM requires explicit account choice.
+    await fireEvent.click(getByText("All (2)"))
+    await fireEvent.click(getByLabelText("Start a Discord direct message"))
+    expect(
+      getByText("Select which Discord account to message from.")
+    ).toBeTruthy()
+    const accountSelect = getByLabelText(
+      "Choose Discord account for new DM"
+    ) as HTMLSelectElement
+    await fireEvent.change(accountSelect, { target: { value: "acct-beta" } })
+    await waitFor(() => {
+      expect(channelFriends).toHaveBeenCalledWith("discord", "acct-beta")
+    })
+
+    // Render account management view: QR add-account flow (no token paste), per-account disconnect.
+    setLocalSelection({ service: "discord" })
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+
+    await waitFor(() => {
+      expect(surface.getByTestId("add-discord-account-btn")).toBeTruthy()
+      expect(
+        surface.getByLabelText("Disconnect Alpha (@alpha_dev)")
+      ).toBeTruthy()
+      expect(surface.getByLabelText("Disconnect Beta (@beta_ops)")).toBeTruthy()
+    })
+    // No token paste input anywhere in the setup view.
+    expect(surface.container.querySelector('input[type="password"]')).toBeNull()
+    expect(surface.queryByPlaceholderText(/token/i)).toBeNull()
+
+    // Clicking "+ Add Discord account (QR code)" initiates QR login with { addAccount: true }.
+    await fireEvent.click(surface.getByTestId("add-discord-account-btn"))
+    await waitFor(() => {
+      expect(channelLogin).toHaveBeenCalledWith("discord", { addAccount: true })
+      expect(
+        surface.getByAltText("Scan with Discord on your phone")
+      ).toBeTruthy()
+    })
+
+    // Cancel pending add-account QR before disconnecting a specific account.
+    await fireEvent.click(surface.getByText("Cancel sign-in"))
+    const disconnectAlpha = surface.getByLabelText(
+      "Disconnect Alpha (@alpha_dev)"
+    ) as HTMLButtonElement
+    await waitFor(() => {
+      expect(disconnectAlpha.disabled).toBe(false)
+    })
+    await fireEvent.click(disconnectAlpha)
+    await waitFor(() => {
+      expect(channelLogout).toHaveBeenCalledWith("discord", "acct-alpha")
+    })
+  })
+
+  it("retains failed account rows while refreshing healthy accounts during multi-account directory refresh", async () => {
+    setTestFlags({ desktop_multi_account_chat: true })
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      multiAccountSupported: true,
+      multiAccountEnabled: true,
+      accounts: [
+        {
+          accountId: "acct-alpha",
+          connected: true,
+          user: { id: "acct-alpha", displayName: "Alpha", handle: "alpha_dev" },
+        },
+        {
+          accountId: "acct-beta",
+          connected: true,
+          user: { id: "acct-beta", displayName: "Beta", handle: "beta_ops" },
+        },
+      ],
+    })
+    channelConversations.mockImplementation(
+      async (_service: string, acctId?: string) => {
+        if (acctId === "acct-alpha") {
+          return [
+            {
+              id: "dm-alpha",
+              accountId: "acct-alpha",
+              title: "Alpha Cached",
+              kind: "direct",
+            },
+          ]
+        }
+        return [
+          {
+            id: "dm-beta",
+            accountId: "acct-beta",
+            title: "Beta Initial",
+            kind: "direct",
+          },
+        ]
+      }
+    )
+
+    await refreshChannel("discord")
+    expect(channels().discord?.rows.map((r) => r.title)).toEqual([
+      "Alpha Cached",
+      "Beta Initial",
+    ])
+
+    // On next refresh, acct-alpha fails while acct-beta is still pending,
+    // and live channel events update acct-alpha's rows before refresh commits.
+    let resolveBeta!: (rows: LocalConversation[]) => void
+    const betaPending = new Promise<LocalConversation[]>((resolve) => {
+      resolveBeta = resolve
+    })
+    channelConversations.mockImplementation(
+      async (_service: string, acctId?: string) => {
+        if (acctId === "acct-alpha") {
+          throw new Error("Discord temporary network error")
+        }
+        return betaPending
+      }
+    )
+
+    const refreshPromise = refreshChannel("discord")
+    await waitFor(() => {
+      expect(channelConversations).toHaveBeenCalledWith("discord", "acct-beta")
+    })
+    markLocalConversationRead("discord", "dm-alpha", "msg-read-1", "acct-alpha")
+    upsertLocalConversation("discord", {
+      id: "dm-alpha-live",
+      accountId: "acct-alpha",
+      title: "Alpha Live Event",
+      kind: "direct",
+    })
+    resolveBeta([
+      {
+        id: "dm-beta",
+        accountId: "acct-beta",
+        title: "Beta Refreshed",
+        kind: "direct",
+      },
+    ])
+    await refreshPromise
+
+    expect(channels().discord?.rows.map((r) => r.title)).toEqual([
+      "Alpha Live Event",
+      "Alpha Cached",
+      "Beta Refreshed",
+    ])
+    expect(
+      channels().discord?.rows.find((r) => r.id === "dm-alpha")?.hasUnread
+    ).toBe(false)
+    expect(channels().discord?.error).toContain(
+      "Discord temporary network error"
+    )
+  })
+
+  it("detects add-account completion by identity when an existing account disconnects while a new one connects", async () => {
+    setTestFlags({ desktop_multi_account_chat: true })
+    channelStatus.mockResolvedValueOnce({
+      connected: true,
+      configured: true,
+      multiAccountSupported: true,
+      multiAccountEnabled: true,
+      accounts: [
+        {
+          accountId: "acct-alpha",
+          connected: true,
+          user: { id: "acct-alpha", displayName: "Alpha", handle: "alpha_dev" },
+        },
+      ],
+    })
+    channelConversations.mockResolvedValue([])
+    await refreshChannel("discord")
+
+    // During add-account polling, acct-alpha disconnects at the same time
+    // acct-gamma connects so total connected account count remains 1.
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      multiAccountSupported: true,
+      multiAccountEnabled: true,
+      loginPending: false,
+      accounts: [
+        {
+          accountId: "acct-gamma",
+          connected: true,
+          user: { id: "acct-gamma", displayName: "Gamma", handle: "gamma_new" },
+        },
+      ],
+    })
+
+    setLocalSelection({ service: "discord" })
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+
+    await waitFor(() => {
+      expect(surface.getByTestId("add-discord-account-btn")).toBeTruthy()
+    })
+    await fireEvent.click(surface.getByTestId("add-discord-account-btn"))
+
+    await waitFor(() => {
+      expect(
+        surface.getByLabelText("Disconnect Gamma (@gamma_new)")
+      ).toBeTruthy()
+      expect(
+        surface.queryByAltText("Scan with Discord on your phone")
+      ).toBeNull()
+    })
+    expect(
+      surface.queryByText(/Sign-in ended before an account was added/i)
+    ).toBeNull()
+  })
+
+  it("shows prominent sidebar + Add another Discord account button that opens accounts and immediately starts QR login", async () => {
+    setTestFlags({ desktop_multi_account_chat: true })
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      multiAccountSupported: true,
+      multiAccountEnabled: true,
+      accounts: [
+        {
+          accountId: "acct-alpha",
+          connected: true,
+          user: { id: "acct-alpha", displayName: "Alpha", handle: "alpha_dev" },
+        },
+      ],
+    })
+    channelConversations.mockResolvedValue([])
+    await refreshChannel("discord")
+
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const view = render(() => (
+      <>
+        <LocalChatRows provider="discord" />
+        <LocalChatSurface surface={DummySurface} />
+      </>
+    ))
+
+    const sidebarAddBtn = view.getByTestId("sidebar-add-discord-account")
+    expect(sidebarAddBtn.textContent).toContain("Add another Discord account")
+    // Once add-account QR login starts, sidecar status reports loginPending with the QR image.
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      loginPending: true,
+      addAccountPending: true,
+      qrDataUrl: "data:image/png;base64,FAKEQR",
+      multiAccountSupported: true,
+      multiAccountEnabled: true,
+      accounts: [
+        {
+          accountId: "acct-alpha",
+          connected: true,
+          user: { id: "acct-alpha", displayName: "Alpha", handle: "alpha_dev" },
+        },
+      ],
+    })
+    await fireEvent.click(sidebarAddBtn)
+
+    await waitFor(() => {
+      expect(channelLogin).toHaveBeenCalledWith("discord", { addAccount: true })
+      expect(view.getByAltText("Scan with Discord on your phone")).toBeTruthy()
+    })
+  })
+
+  it("shows explicit desktop update callout instead of hiding the button silently when desktop runtime predates multi-account", async () => {
+    setTestFlags({ desktop_multi_account_chat: true })
+    const channelsBridge = (
+      window as { dittoDesktop?: { channels?: Record<string, unknown> } }
+    ).dittoDesktop!.channels!
+    const originalSetMulti = channelsBridge.channelSetMultiAccount
+    channelsBridge.channelSetMultiAccount = undefined
+    try {
+      await refreshChannel("discord")
+      setLocalSelection({ service: "discord" })
+
+      const DummySurface = (() => null) as unknown as Parameters<
+        typeof LocalChatSurface
+      >[0]["surface"]
+      const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+
+      await waitFor(() => {
+        expect(
+          surface.getByTestId("discord-multi-account-update-notice")
+        ).toBeTruthy()
+      })
+      expect(
+        surface.getByText(
+          /Update Ditto Desktop to connect multiple Discord accounts/i
+        )
+      ).toBeTruthy()
+      expect(surface.queryByTestId("add-discord-account-btn")).toBeNull()
+      expect(
+        surface.queryByText(/Scan a QR code to add another account/i)
+      ).toBeNull()
+    } finally {
+      channelsBridge.channelSetMultiAccount = originalSetMulti
+    }
+  })
+
+  it("ignores stale channelSetMultiAccount resolutions after the feature flag turns off", async () => {
+    let resolveFirst!: (val: { multiAccountEnabled: boolean }) => void
+    channelSetMultiAccount.mockImplementationOnce(
+      () =>
+        new Promise<{ multiAccountEnabled: boolean }>((resolve) => {
+          resolveFirst = resolve
+        })
+    )
+    setTestFlags({ desktop_multi_account_chat: true })
+    await refreshChannel("discord")
+    setLocalSelection({ service: "discord" })
+
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+
+    await waitFor(() => {
+      expect(channelSetMultiAccount).toHaveBeenCalledWith(true)
+    })
+
+    // Turn flag OFF before the first IPC check resolves.
+    setTestFlags({ desktop_multi_account_chat: false })
+    resolveFirst({ multiAccountEnabled: true })
+
+    await waitFor(() => {
+      expect(surface.getByText("Disconnect this Mac")).toBeTruthy()
+    })
+    expect(surface.queryByTestId("add-discord-account-btn")).toBeNull()
+  })
+
+  it("header + Add account button switches out of an active Discord conversation and starts QR login", async () => {
+    setTestFlags({ desktop_multi_account_chat: true })
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      loginPending: true,
+      addAccountPending: true,
+      qrDataUrl: "data:image/png;base64,FAKEQR",
+      multiAccountSupported: true,
+      multiAccountEnabled: true,
+      accounts: [
+        {
+          accountId: "acct-alpha",
+          connected: true,
+          user: { id: "acct-alpha", displayName: "Alpha", handle: "alpha_dev" },
+        },
+      ],
+    })
+    await refreshChannel("discord")
+    setLocalSelection({
+      service: "discord",
+      conversation: {
+        id: "1000000001",
+        accountId: "acct-alpha",
+        title: "Maya Chen",
+        kind: "direct",
+      },
+    })
+
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+
+    const headerAddBtn = surface.getByText("+ Add account")
+    await fireEvent.click(headerAddBtn)
+
+    await waitFor(() => {
+      expect(localSelection()?.conversation).toBeUndefined()
+      expect(channelLogin).toHaveBeenCalledWith("discord", { addAccount: true })
+      expect(
+        surface.getByAltText("Scan with Discord on your phone")
+      ).toBeTruthy()
+    })
+  })
+
+  it("cancels a pending add-account request if the user navigates into a conversation before runtime check finishes", async () => {
+    let resolveMulti!: (val: { multiAccountEnabled: boolean }) => void
+    channelSetMultiAccount.mockImplementationOnce(
+      () =>
+        new Promise<{ multiAccountEnabled: boolean }>((resolve) => {
+          resolveMulti = resolve
+        })
+    )
+    setTestFlags({ desktop_multi_account_chat: true })
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      accounts: [
+        {
+          accountId: "acct-alpha",
+          connected: true,
+          user: { id: "acct-alpha", displayName: "Alpha", handle: "alpha_dev" },
+        },
+      ],
+    })
+    await refreshChannel("discord")
+
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const view = render(() => (
+      <>
+        <LocalChatRows provider="discord" />
+        <LocalChatSurface surface={DummySurface} />
+      </>
+    ))
+
+    await fireEvent.click(view.getByTestId("sidebar-add-discord-account"))
+    // User navigates to a conversation before channelSetMultiAccount resolves.
+    setLocalSelection({
+      service: "discord",
+      conversation: {
+        id: "1000000001",
+        accountId: "acct-alpha",
+        title: "Maya Chen",
+        kind: "direct",
+      },
+    })
+    resolveMulti({ multiAccountEnabled: true })
+    // Returning to Accounts later must NOT trigger an unsolicited QR login.
+    setLocalSelection({ service: "discord" })
+    await waitFor(() => {
+      expect(view.getByTestId("add-discord-account-btn")).toBeTruthy()
+    })
+    expect(channelLogin).not.toHaveBeenCalled()
+  })
+
+  it("retains a sidebar add-account click during an in-flight disconnect and starts QR login once disconnect finishes", async () => {
+    let resolveLogout!: (val: { connected: boolean }) => void
+    channelLogout.mockImplementationOnce(
+      () =>
+        new Promise<{ connected: boolean }>((resolve) => {
+          resolveLogout = resolve
+        })
+    )
+    setTestFlags({ desktop_multi_account_chat: true })
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      accounts: [
+        {
+          accountId: "acct-alpha",
+          connected: true,
+          user: { id: "acct-alpha", displayName: "Alpha", handle: "alpha_dev" },
+        },
+        {
+          accountId: "acct-beta",
+          connected: true,
+          user: { id: "acct-beta", displayName: "Beta", handle: "beta_ops" },
+        },
+      ],
+    })
+    await refreshChannel("discord")
+    setLocalSelection({ service: "discord" })
+
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const view = render(() => (
+      <>
+        <LocalChatRows provider="discord" />
+        <LocalChatSurface surface={DummySurface} />
+      </>
+    ))
+
+    await waitFor(() => {
+      expect(view.getByLabelText("Disconnect Alpha (@alpha_dev)")).toBeTruthy()
+      expect(view.getByTestId("add-discord-account-btn")).toBeTruthy()
+    })
+
+    // Start disconnecting Alpha (sets busy=true).
+    await fireEvent.click(view.getByLabelText("Disconnect Alpha (@alpha_dev)"))
+    // Click sidebar "+ Add Discord account" while disconnect is still in flight.
+    await fireEvent.click(view.getByTestId("sidebar-add-discord-account"))
+    expect(channelLogin).not.toHaveBeenCalled()
+
+    // Disconnect finishes with Beta still connected and loginPending for QR.
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      loginPending: true,
+      addAccountPending: true,
+      qrDataUrl: "data:image/png;base64,FAKEQR",
+      accounts: [
+        {
+          accountId: "acct-beta",
+          connected: true,
+          user: { id: "acct-beta", displayName: "Beta", handle: "beta_ops" },
+        },
+      ],
+    })
+    resolveLogout({ connected: true })
+
+    await waitFor(() => {
+      expect(channelLogin).toHaveBeenCalledWith("discord", { addAccount: true })
+    })
+  })
+
+  it("does not display '1 account connected' when connected Discord status has zero recorded accounts", async () => {
+    setTestFlags({ desktop_multi_account_chat: true })
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      accounts: [],
+    })
+    channelConversations.mockResolvedValue([])
+    await refreshChannel("discord")
+
+    const { getByText, queryByText } = render(() => (
+      <LocalChatRows provider="discord" />
+    ))
+    expect(getByText("Connected on this Mac")).toBeTruthy()
+    expect(queryByText(/1 account/i)).toBeNull()
+  })
+
+  it("folds cloud Ditto Bot into the Discord account switcher alongside a local user account", async () => {
+    await refreshChannel("discord")
+    const botSessions: Session[] = [
+      {
+        id: "bot-thread-1",
+        type: "external",
+        title: "#spec",
+        status: "active",
+        pinned: false,
+        createdAt: "2026-11-20T00:00:00Z",
+        updatedAt: "2026-11-20T00:00:00Z",
+        metadata: { provider: "discord", chat: "#spec" },
+      },
+      {
+        id: "bot-thread-2",
+        type: "external",
+        title: "#mining",
+        status: "active",
+        pinned: false,
+        createdAt: "2026-11-19T00:00:00Z",
+        updatedAt: "2026-11-19T00:00:00Z",
+        metadata: { provider: "discord", chat: "#mining" },
+      },
+    ]
+    const onOpenBotSession = vi.fn()
+    const view = render(() => (
+      <LocalChatRows
+        provider="discord"
+        botSessions={botSessions}
+        hasCloudBot
+        onOpenBotSession={onOpenBotSession}
+      />
+    ))
+
+    await waitFor(() => {
+      // Account switcher shows All (2), @me, and Ditto Bot even with 1 local user account.
+      expect(view.getByText("All (2)")).toBeTruthy()
+      expect(view.getByRole("button", { name: "@me" })).toBeTruthy()
+      expect(view.getByTestId("discord-account-chip-bot")).toBeTruthy()
+      // Both full local directory and Ditto Bot channels appear in All view.
+      expect(view.getByText("Maya Chen")).toBeTruthy()
+      expect(view.getByText("Ditto HQ")).toBeTruthy()
+      expect(view.getByText("#spec")).toBeTruthy()
+      expect(view.getByText("#mining")).toBeTruthy()
+    })
+
+    // Selecting @me filters strictly to the local user account (even when rows lack accountId) and hides Ditto Bot.
+    await fireEvent.click(view.getByRole("button", { name: "@me" }))
+    expect(view.getByText("Maya Chen")).toBeTruthy()
+    expect(view.queryByTestId("discord-bot-section")).toBeNull()
+
+    // Selecting Ditto Bot filters strictly to cloud bot chats and hides local DMs/servers.
+    await fireEvent.click(view.getByTestId("discord-account-chip-bot"))
+    expect(discordAccountFilter()).toBe(DISCORD_BOT_ACCOUNT_FILTER)
+    expect(view.getByText("#spec")).toBeTruthy()
+    expect(view.queryByText("Maya Chen")).toBeNull()
+    expect(view.queryByText("Ditto HQ")).toBeNull()
+
+    // Refreshing local channels must preserve the Ditto Bot filter.
+    await refreshChannel("discord")
+    expect(discordAccountFilter()).toBe(DISCORD_BOT_ACCOUNT_FILTER)
+
+    // Clicking a Ditto Bot chat clears any local selection and delegates to onOpenBotSession.
+    setLocalSelection({
+      service: "discord",
+      conversation: mockConversations[0],
+    })
+    await fireEvent.click(view.getByText("#spec"))
+    expect(localSelection()).toBeNull()
+    expect(onOpenBotSession).toHaveBeenCalledWith(botSessions[0])
+
+    // Unified search in All view filters both local and Ditto Bot chats.
+    await fireEvent.click(view.getByText("All (2)"))
+    const search = view.getByLabelText(
+      "Search Discord servers, channels, and DMs"
+    ) as HTMLInputElement
+    await fireEvent.input(search, { target: { value: "mining" } })
+    expect(view.getByText("#mining")).toBeTruthy()
+    expect(view.queryByText("Maya Chen")).toBeNull()
+    expect(view.queryByText("#spec")).toBeNull()
+  })
+
+  it("shows Ditto Bot chats alongside a Connect your Discord account prompt when no local account is connected", async () => {
+    channelStatus.mockResolvedValue({
+      connected: false,
+      configured: true,
+      accounts: [],
+    })
+    channelConversations.mockResolvedValue([])
+    await refreshChannel("discord")
+
+    const botSessions: Session[] = [
+      {
+        id: "bot-thread-1",
+        type: "external",
+        title: "#feature-requests",
+        status: "active",
+        pinned: false,
+        createdAt: "2026-11-20T00:00:00Z",
+        updatedAt: "2026-11-20T00:00:00Z",
+        metadata: { provider: "discord", chat: "#feature-requests" },
+      },
+    ]
+    const view = render(() => (
+      <LocalChatRows
+        provider="discord"
+        botSessions={botSessions}
+        hasCloudBot
+        onOpenBotSession={vi.fn()}
+      />
+    ))
+
+    await waitFor(() => {
+      expect(view.getByText("Connect your Discord account")).toBeTruthy()
+      expect(view.getByText("#feature-requests")).toBeTruthy()
+      expect(view.getByLabelText("Search Discord chats")).toBeTruthy()
+    })
+    expect(
+      view.queryByLabelText("Search Discord servers, channels, and DMs")
+    ).toBeNull()
+    expect(view.queryByText("Direct Messages")).toBeNull()
+  })
+
+  it("lists Ditto Bot alongside local Discord accounts on the unified Discord accounts screen without mounting BotSidebar and tracks live count updates", async () => {
+    setTestFlags({ desktop_multi_account_chat: true })
+    setMockCloudConnections([{ provider: "discord", status: "active" }])
+    setMockCloudConnectionsSuccess(true)
+    setMockSidebarProviders([{ provider: "discord", total: 7, unread: 1 }])
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      multiAccountSupported: true,
+      multiAccountEnabled: true,
+      accounts: [
+        {
+          accountId: "acct-alpha",
+          connected: true,
+          user: { id: "acct-alpha", displayName: "Alpha", handle: "alpha_dev" },
+        },
+      ],
+    })
+    await refreshChannel("discord")
+    setLocalSelection({ service: "discord" })
+
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+
+    await waitFor(() => {
+      expect(surface.getByRole("heading", { name: "Discord" })).toBeTruthy()
+      expect(surface.getByText("Connected Discord accounts (2)")).toBeTruthy()
+      expect(surface.getByTestId("discord-bot-account-card")).toBeTruthy()
+      expect(
+        surface.getByText(/Cloud bot · limited channel access · 7 chats/i)
+      ).toBeTruthy()
+    })
+    expect(surface.queryByText("Discord on this Mac")).toBeNull()
+
+    // Live sidebarCounts update reflects immediately even without BotSidebar mounted.
+    setMockSidebarProviders([{ provider: "discord", total: 9, unread: 2 }])
+    await waitFor(() => {
+      expect(
+        surface.getByText(/Cloud bot · limited channel access · 9 chats/i)
+      ).toBeTruthy()
+    })
+  })
+
+  it("shows Ditto Bot card and connected count even when the cloud bot is linked with zero chats", async () => {
+    setTestFlags({ desktop_multi_account_chat: true })
+    setMockCloudConnections([{ provider: "discord", status: "active" }])
+    setMockCloudConnectionsSuccess(true)
+    setMockSidebarProviders([])
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      multiAccountSupported: true,
+      multiAccountEnabled: true,
+      accounts: [
+        {
+          accountId: "acct-alpha",
+          connected: true,
+          user: { id: "acct-alpha", displayName: "Alpha", handle: "alpha_dev" },
+        },
+      ],
+    })
+    await refreshChannel("discord")
+    setLocalSelection({ service: "discord" })
+
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+
+    await waitFor(() => {
+      expect(surface.getByText("Connected Discord accounts (2)")).toBeTruthy()
+      expect(surface.getByTestId("discord-bot-account-card")).toBeTruthy()
+      expect(
+        surface.getByText("Cloud bot · limited channel access")
+      ).toBeTruthy()
+    })
+  })
+
+  it("does not report pending, errored, or failed-query Discord bot connections as connected", async () => {
+    setTestFlags({ desktop_multi_account_chat: true })
+    setMockCloudConnections([{ provider: "discord", status: "pending" }])
+    setMockCloudConnectionsSuccess(true)
+    setMockSidebarProviders([{ provider: "discord", total: 4 }])
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      multiAccountSupported: true,
+      multiAccountEnabled: true,
+      accounts: [
+        {
+          accountId: "acct-alpha",
+          connected: true,
+          user: { id: "acct-alpha", displayName: "Alpha", handle: "alpha_dev" },
+        },
+      ],
+    })
+    await refreshChannel("discord")
+    setLocalSelection({ service: "discord" })
+
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+
+    await waitFor(() => {
+      expect(surface.getByText("Connected Discord accounts (1)")).toBeTruthy()
+    })
+    expect(surface.queryByTestId("discord-bot-account-card")).toBeNull()
+
+    // Errored connection must also not count as connected.
+    setMockCloudConnections([{ provider: "discord", status: "error" }])
+    await waitFor(() => {
+      expect(surface.getByText("Connected Discord accounts (1)")).toBeTruthy()
+      expect(surface.queryByTestId("discord-bot-account-card")).toBeNull()
+    })
+
+    // Query error with cached sidebarCounts must not infer a live connection.
+    setMockCloudConnections([])
+    setMockCloudConnectionsSuccess(false)
+    setMockCloudConnectionsError(true)
+    await waitFor(() => {
+      expect(surface.getByText("Connected Discord accounts (1)")).toBeTruthy()
+      expect(surface.queryByTestId("discord-bot-account-card")).toBeNull()
+    })
+  })
+
+  it("queues a trailing refreshChannel when triggered while another refresh is already in flight", async () => {
+    setTestFlags({ desktop_multi_account_chat: true })
+    let resolveFirst!: (rows: LocalConversation[]) => void
+    let callCount = 0
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      multiAccountSupported: true,
+      multiAccountEnabled: true,
+      accounts: [
+        {
+          accountId: "acct-alpha",
+          connected: true,
+          user: { id: "acct-alpha", displayName: "Alpha", handle: "alpha_dev" },
+        },
+        {
+          accountId: "acct-beta",
+          connected: true,
+          user: { id: "acct-beta", displayName: "Beta", handle: "beta_ops" },
+        },
+      ],
+    })
+    channelConversations.mockImplementation(
+      async (_service: string, acctId?: string) => {
+        if (acctId === "acct-beta") {
+          callCount += 1
+          if (callCount === 1) {
+            return new Promise<LocalConversation[]>((resolve) => {
+              resolveFirst = resolve
+            })
+          }
+          return [
+            {
+              id: "dm-beta-loaded",
+              accountId: "acct-beta",
+              title: "Beta Loaded",
+              kind: "direct",
+            },
+          ]
+        }
+        return [
+          {
+            id: "dm-alpha",
+            accountId: "acct-alpha",
+            title: "Alpha DM",
+            kind: "direct",
+          },
+        ]
+      }
+    )
+
+    const first = refreshChannel("discord")
+    await waitFor(() => {
+      expect(callCount).toBe(1)
+    })
+    // Trigger a second refresh while the first is still in flight (e.g. directory.changed).
+    void refreshChannel("discord")
+    // First flight resolves empty for beta; trailing refresh must run automatically and load Beta Loaded.
+    resolveFirst([])
+    await first
+
+    await waitFor(() => {
+      expect(
+        channels().discord?.rows.some((r) => r.id === "dm-beta-loaded")
+      ).toBe(true)
+    })
+  })
+
+  it("updates sidebar activity immediately via touchLocalConversationActivity including provisional new DMs", async () => {
+    await refreshChannel("discord")
+    const { getByText } = render(() => <LocalChatRows provider="discord" />)
+
+    await waitFor(() => {
+      expect(getByText("Maya Chen")).toBeTruthy()
+    })
+
+    // Provisional new DM appears immediately without waiting for refreshChannel.
+    const found = touchLocalConversationActivity("discord", "dm-new-1", {
+      messageId: "999999999999999999",
+      timestamp: "2026-11-29T22:55:00Z",
+      isSelf: false,
+      isViewing: false,
+      provisionalDM: { title: "Omar Zanji", handle: "omarzanji" },
+    })
+    expect(found).toBe(false)
+    await waitFor(() => {
+      expect(getByText("Omar Zanji")).toBeTruthy()
+    })
+
+    // Subsequent activity on existing DM updates its snowflake and moves it to the top.
+    const updated = touchLocalConversationActivity("discord", "1000000001", {
+      messageId: "9999999999999999999",
+      timestamp: "2026-11-29T22:56:00Z",
+      isSelf: true,
+      isViewing: true,
+    })
+    expect(updated).toBe(true)
+    await waitFor(() => {
+      const maya = channels().discord?.rows.find((r) => r.id === "1000000001")
+      expect(maya?.lastMessageId).toBe("9999999999999999999")
+      expect(maya?.hasUnread).toBe(false)
+    })
+  })
+
+  it("preserves optimistic read state for non-active conversations when an in-flight directory fetch resolves", async () => {
+    await refreshChannel("discord")
+    let resolveStale: ((rows: LocalConversation[]) => void) | undefined
+    channelConversations.mockImplementationOnce(
+      () =>
+        new Promise<LocalConversation[]>((resolve) => {
+          resolveStale = resolve
+        })
+    )
+
+    const inFlight = refreshChannel("discord")
+    await waitFor(() => {
+      expect(resolveStale).toBeDefined()
+    })
+    // User reads Maya Chen then switches away to another conversation while the fetch is in flight.
+    markLocalConversationRead("discord", "1000000001", "900")
+    setLocalSelection({
+      service: "discord",
+      conversation: mockConversations[1],
+    })
+
+    resolveStale!(mockConversations)
+    await inFlight
+
+    await waitFor(() => {
+      const maya = channels().discord?.rows.find((r) => r.id === "1000000001")
+      expect(maya?.hasUnread).toBe(false)
+      expect(maya?.mentionCount).toBe(0)
+    })
+  })
+
+  it("counts a disconnected cloud Discord bot with existing threads consistently in the Accounts button", async () => {
+    setTestFlags({ desktop_multi_account_chat: true })
+    setMockCloudConnections([{ provider: "discord", status: "disconnected" }])
+    setMockSidebarProviders([{ provider: "discord", total: 2 }])
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      multiAccountSupported: true,
+      multiAccountEnabled: true,
+      accounts: [
+        {
+          accountId: "acct-alpha",
+          connected: true,
+          user: { id: "acct-alpha", displayName: "Alpha", handle: "alpha_dev" },
+        },
+      ],
+    })
+    await refreshChannel("discord")
+    setLocalSelection({
+      service: "discord",
+      conversation: {
+        id: "1000000001",
+        accountId: "acct-alpha",
+        title: "Maya Chen",
+        kind: "direct",
+      },
+    })
+
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+
+    await waitFor(() => {
+      expect(surface.getByRole("button", { name: "Accounts (2)" })).toBeTruthy()
+    })
+  })
+})

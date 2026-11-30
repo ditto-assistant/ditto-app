@@ -13,6 +13,10 @@ import {
   clearGroupMeApprovalReview,
   groupMeApprovalReviewResponse,
 } from "./groupMeApprovalReviewRequests"
+import {
+  clearConnectedSendReview,
+  connectedSendReviewResponse,
+} from "./connectedSendReviewRequests"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
 
 export type ReviewQuestionMode = "fields" | "validation" | "pending" | "failure"
@@ -29,6 +33,7 @@ export function clearFeedbackReviewRequests(): void {
   clearWhatsAppApprovalReview()
   clearGroupMeApprovalReview()
   clearTelegramApprovalReview()
+  clearConnectedSendReview()
   current = undefined
   for (const finish of pending) finish()
   pending.clear()
@@ -112,6 +117,8 @@ export async function feedbackReviewResponse(
   if (telegram) return telegram
   const groupMe = await groupMeApprovalReviewResponse(path, method)
   if (groupMe) return groupMe
+  const send = await connectedSendReviewResponse(path, method, body)
+  if (send) return send
   const match = path.match(
     /\/recipe-runs\/(review-question-[^/?]+)(\/answer)?(?:\?|$)/
   )

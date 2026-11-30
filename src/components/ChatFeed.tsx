@@ -1,4 +1,4 @@
-import { homeChatPreviewEnabled } from "@/lib/homeChatPreview"
+import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
 import { useChatQueueSnapshot } from "@/lib/chatQueueSnapshot"
 import { localSelection } from "@/desktop/local-chat-state"
 import { LocalChatSurface } from "@/desktop/lazy-local-chats"
@@ -52,7 +52,7 @@ const CodeSurface = lazy(() =>
 )
 import { createHotkey } from "@/lib/hotkeys"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
-import { queryData } from "@/lib/queryData"
+import { latestQueryData, queryData } from "@/lib/queryData"
 import "./ChatFeed.css"
 import {
   ArrowLeft,
@@ -82,11 +82,6 @@ import {
   FLAG_WORKFLOW_FROM_CHAT,
   FLAG_WORKFLOW_INLINE_SUGGESTIONS,
 } from "@/api/features"
-import {
-  CompactionLiveIndicator,
-  CompactionMarker,
-  CompactionSummaryDialog,
-} from "@/components/chat/ThreadCompactionGhost"
 import { ConversationStartMarker } from "@/components/chat/ConversationStartMarker"
 import { ChatDayDivider } from "@/components/chat/ChatDayDivider"
 import { ChatTimePositionBar } from "@/components/chat/ChatTimePositionBar"
@@ -105,11 +100,6 @@ import { movedFromOrigin } from "@/lib/conversationMove"
 import { createReleaseScheduler } from "@/lib/conversationRetention"
 import { resolveMainAgentIdentity } from "@/lib/mainAgentIdentity"
 import { useHeldConversationMove } from "@/hooks/useHeldConversationMove"
-import {
-  type LiveCompaction,
-  useThreadCompactions,
-} from "@/hooks/useThreadCompaction"
-import type { ThreadCompactionEntry } from "@/api/threadCompaction"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import {
   agentTasksView,
@@ -169,8 +159,14 @@ import {
   agentWelcomeMarker,
 } from "@/lib/agentWelcomeEvent"
 import { AWAY_DIGEST_ORIGIN } from "@/lib/awayDigest"
+import { AwayDigestLabel } from "@/components/continuity/AwayDigestLabel"
 import { chatPlatformActivity } from "@/lib/chatPlatformActivity"
 import { workflowAuthoringMarker } from "@/lib/workflowAuthoringEvent"
+import {
+  activeBackgroundTask,
+  BACKGROUND_TASK_ORIGIN,
+} from "@/lib/backgroundTaskStatus"
+import BackgroundTaskIndicator from "./chat/BackgroundTaskIndicator"
 import { systemNotificationMarker } from "@/lib/systemNotificationEvent"
 import { ChatPlatformActivityRow } from "@/components/chat-message/ChatPlatformActivityRow"
 import {
@@ -249,7 +245,10 @@ import {
 } from "./skeletons/SurfaceSkeletons"
 import { useFilesDirectory } from "@/components/files/FilesDirectory"
 import { Glyph } from "@/components/shell/Brand"
-import HomeSurface, { ThreadEmptyState } from "@/components/shell/HomeSurface"
+import HomeSurface, { EmptyThread } from "@/components/shell/HomeSurface"
+const PersistedSetupTranscript = lazy(
+  () => import("@/components/onboarding/PersistedSetupTranscript")
+)
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { ConnectorChatSkeleton } from "@/components/shell/ConnectorChatSkeleton"
 import ConnectorDestinationToggle from "@/components/shell/ConnectorDestinationToggle"
@@ -314,7 +313,6 @@ const HISTORY_RELEASE_DELAY_MS = 1500
 
 interface ChatFeedProps {
   sendMessage: JSX.Element
-  composerSupportsCompactionDrawer: boolean
 }
 
 const ConnectorDittoContextBar: Component<{
@@ -518,12 +516,6 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   })
 
   const showComposer = () =>
-    !(
-      homeChatPreviewEnabled &&
-      showHome() &&
-      !activeThreadId() &&
-      !pendingAgentThread()
-    ) &&
     !localSelection() &&
     shouldShowComposer(
       mainSurface(),
@@ -539,12 +531,6 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     cardSurfaceView() !== "cards"
   const keepComposerMounted = () =>
     showComposer() || (mainSurface() === "new-chat" && !isDesktop())
-  const hasMobileCompactionDrawer = () =>
-    !isDesktop() &&
-    mainSurface() === "chat" &&
-    showComposer() &&
-    props.composerSupportsCompactionDrawer &&
-    !pendingAgentThread()
   const attentionCardCache = new Map<
     string,
     { fingerprint: string; card: AttentionCard }
@@ -574,9 +560,6 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   const queryClient = useQueryClient()
   const chatSocket = useChatSocket()
   const activeAgentID = createMemo(() => activeThreadId() ?? MAIN_SESSION_ID)
-  // Desktop keeps compaction history in the timeline. On mobile the composer
-  // owns both its history entry and live progress in the attached bottom drawer.
-  const threadCompaction = useThreadCompactions(activeAgentID)
   // Queue rows are the durable source for failed prompts. Fetch them for every
   // visible thread (not only while a response is streaming), then share the
   // exact cache key the composer/socket reducers already maintain. The rows
@@ -1026,9 +1009,10 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     )
   }
 
-  // A send from this device: reserve the viewport for the new turn, bring the
-  // reader to the latest message (one write, and none when already there),
-  // and hold the prompt at the top while the reply grows below it (Lifted).
+  // A send from this device: apply a compact send buffer on the new turn,
+  // bring the reader to the latest message (one write, and none when already
+  // there), and hold the prompt at the top if a long reply outgrows the
+  // viewport (Lifted).
   const settleLocalSend = (turnID: string) => {
     setReserveLatestTurn(true)
     feedScroll?.toLatest({ reason: "send" })
@@ -1218,11 +1202,11 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       mainSurface() === "chat" &&
       activeKgID() !== undefined
   )
-  const foldedThreads = createMemo<FoldedThreadMarker[]>(() =>
-    foldThreadsEnabled() && foldedAgentID()
-      ? foldedThreadMarkers(queryData(agentAllThreads)?.items ?? [])
-      : []
-  )
+  const foldedThreads = createMemo<FoldedThreadMarker[]>(() => {
+    if (!foldThreadsEnabled() || !foldedAgentID()) return []
+    void agentAllThreads.dataUpdatedAt
+    return foldedThreadMarkers(latestQueryData(agentAllThreads)?.items ?? [])
+  })
   const [openedFromPill, setOpenedFromPill] = createSignal<{
     threadId: string
     mainThreadId: string
@@ -2083,7 +2067,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                             activeThreadId()
                           }
                         >
-                          <ThreadEmptyState />
+                          <EmptyThread />
                         </Match>
 
                         <Match
@@ -2094,7 +2078,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                             chatDisplayMessages().length === 0
                           }
                         >
-                          <ThreadEmptyState />
+                          <EmptyThread />
                         </Match>
 
                         <Match
@@ -2132,16 +2116,6 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                               sessionId={activeAgentID()}
                               isStreaming={!!streamingAssistant()}
                               isSummarizing={liveMode.isSummarizing()}
-                              compactions={
-                                hasMobileCompactionDrawer()
-                                  ? []
-                                  : threadCompaction.entries()
-                              }
-                              liveCompaction={
-                                hasMobileCompactionDrawer()
-                                  ? null
-                                  : threadCompaction.live()
-                              }
                               hasEarlierMessages={
                                 conversationHistory.hasNextPage() ||
                                 conversationHistory.hasUnrevealedPages()
@@ -2219,6 +2193,14 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                 <span class="connector-private-context-label">
                   {t(msg("Private · thread included as context"))}
                 </span>
+              </Show>
+              <Show
+                when={
+                  !connectorDittoSession() &&
+                  activeBackgroundTask(activeAgentID(), activeKgID())
+                }
+              >
+                {(task) => <BackgroundTaskIndicator label={task().label} />}
               </Show>
               <Loading
                 fallback={
@@ -2396,8 +2378,6 @@ interface MessagesListProps {
   sessionId?: string
   isStreaming: boolean
   isSummarizing: boolean
-  compactions?: ThreadCompactionEntry[]
-  liveCompaction?: LiveCompaction | null
   /** Older messages exist beyond the loaded window (see buildChatTimeline). */
   hasEarlierMessages: boolean
   /** The conversation being moved to a new chat, by its first pair, if any. */
@@ -2426,11 +2406,6 @@ interface MessagesListProps {
 }
 
 const MessagesList: Component<MessagesListProps> = (props) => {
-  // Which compaction summary is open (key from compactionEntryKey), if any.
-  const [openCompactionKey, setOpenCompactionKey] = createSignal<string | null>(
-    null
-  )
-
   // props.messages is oldest-first (ServerMessages/ChatFeed reverse the
   // newest-first cache for top-to-bottom rendering), so the last entry is the
   // latest pair — the only one Edit is allowed on.
@@ -2474,16 +2449,31 @@ const MessagesList: Component<MessagesListProps> = (props) => {
           />
         )}
       </Show>
+      {/* Keep the opening conversational onboarding bubbles visible at the top
+          of personal Main after the first real message lands, so they never
+          disappear when EmptyThread switches to MessagesList. */}
+      <Show
+        when={
+          !props.hasEarlierMessages &&
+          !props.kgID &&
+          !props.foldedThreadOrigin &&
+          props.sessionId === MAIN_SESSION_ID
+        }
+      >
+        <OptionalLazyBoundary name="PersistedSetupTranscript">
+          <Loading fallback={null}>
+            <PersistedSetupTranscript />
+          </Loading>
+        </OptionalLazyBoundary>
+      </Show>
       <ServerMessages
         messages={props.messages}
         foldedThreads={props.foldedThreads}
         onOpenFoldedThread={props.onOpenFoldedThread}
-        compactions={props.compactions ?? []}
         hasEarlierMessages={props.hasEarlierMessages}
         movingConversationPairId={props.movingConversationPairId}
         queuedConversationPairId={props.queuedConversationPairId}
         onMoveConversation={props.onMoveConversation}
-        onOpenCompaction={setOpenCompactionKey}
         streamingAssistant={props.streamingAssistant}
         userAvatarSrc={props.userAvatarSrc}
         ownerName={props.ownerName}
@@ -2505,20 +2495,6 @@ const MessagesList: Component<MessagesListProps> = (props) => {
       <Show when={props.isSummarizing}>
         <SummarizingIndicator />
       </Show>
-      <CompactionLiveIndicator
-        live={props.liveCompaction ?? null}
-        latest={props.compactions?.[0] ?? null}
-        onOpen={setOpenCompactionKey}
-      />
-      <CompactionSummaryDialog
-        open={openCompactionKey() !== null}
-        onOpenChange={(open) => {
-          if (!open) setOpenCompactionKey(null)
-        }}
-        entries={props.compactions ?? []}
-        activeKey={openCompactionKey()}
-        onActiveKeyChange={setOpenCompactionKey}
-      />
     </div>
   )
 }
@@ -2569,13 +2545,10 @@ interface ServerMessagesProps {
   foldedThreads?: readonly FoldedThreadMarker[]
   onOpenFoldedThread?: (threadId: string) => void
   failedPrompts: ChatSocketEvent[]
-  /** Compaction history (newest first); rendered as markers in the timeline. */
-  compactions?: ThreadCompactionEntry[]
   hasEarlierMessages: boolean
   movingConversationPairId: string | null
   queuedConversationPairId: string | null
   onMoveConversation: (pairId: string) => void
-  onOpenCompaction?: (key: string) => void
   streamingAssistant: StreamingAssistant | null
   userAvatarSrc: string
   ownerName?: string
@@ -2712,6 +2685,11 @@ const MessageRow: Component<MessageRowProps> = (props) => {
       getMemoryText(props.message).prompt,
       props.message.messageOrigin
     )
+  )
+  // Server-originated report-back after a background task finishes (DITTO-3155):
+  // hide the internal marker so Ditto simply follows up naturally in the thread.
+  const backgroundTaskReport = createMemo(
+    () => props.message.messageOrigin === BACKGROUND_TASK_ORIGIN
   )
   // A Discord exchange the agent's bot already answered: neither half is
   // something the viewer said, so the whole pair folds into one row. Only the
@@ -2931,7 +2909,9 @@ const MessageRow: Component<MessageRowProps> = (props) => {
       <Show when={awayDigest()}>
         <p class="app-connected-marker" data-away-digest-marker>
           <BotIcon size={14} aria-hidden="true" />
-          <span>{t(msg("While you were away"))}</span>
+          <span>
+            <AwayDigestLabel at={props.message.timestamp} />
+          </span>
         </p>
       </Show>
       <Show when={workflowAuthoring()}>
@@ -2959,6 +2939,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           !awayDigest() &&
           !workflowAuthoring() &&
           systemNotification() === null &&
+          !backgroundTaskReport() &&
           props.message.input &&
           props.message.input.length > 0
         }
@@ -2978,6 +2959,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           authorUID={props.message.authorUID}
           actorUID={props.actorUID}
           kgID={props.kgID}
+          sessionId={props.sessionId}
           canModerate={props.canModerate}
           genUIEnabled={props.genUIEnabled}
           isLatestMessagePair={isLatestEditablePair()}
@@ -2997,6 +2979,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           pendingModerationText={live()?.pendingModerationText}
           timestamp={props.message.timestamp}
           isUser={false}
+          appConnectedLabel={appConnected() ?? undefined}
           isOptimistic={isPending()}
           isStreaming={isLiveStreaming()}
           imagePartial={live()?.generatedImagePartial}
@@ -3012,6 +2995,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           authorUID={isPending() ? undefined : props.message.authorUID}
           actorUID={props.actorUID}
           kgID={props.kgID}
+          sessionId={props.sessionId}
           canModerate={props.canModerate}
           genUIEnabled={props.genUIEnabled}
           saveAsWorkflow={isPending() ? undefined : detailsSaveAsWorkflow()}
@@ -3169,16 +3153,11 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
   // Solid's <For> keys by item identity, so using those objects here would
   // remount every row and could clamp scrollTop while the timeline is replaced.
   const timeline = createMemo(() =>
-    buildChatTimeline(
-      props.messages,
-      props.failedPrompts,
-      props.compactions ?? [],
-      {
-        hasEarlierMessages: props.hasEarlierMessages,
-        dayDividers: true,
-        foldedThreads: props.foldedThreads,
-      }
-    )
+    buildChatTimeline(props.messages, props.failedPrompts, {
+      hasEarlierMessages: props.hasEarlierMessages,
+      dayDividers: true,
+      foldedThreads: props.foldedThreads,
+    })
   )
   const timelineKeys = createMemo(() => timeline().map((entry) => entry.key))
   const inferencePresentation = createMemo(() =>
@@ -3191,9 +3170,9 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
   const timelineByKey = createMemo(
     () => new Map(timeline().map((entry) => [entry.key, entry]))
   )
-  // DITTO-2489: runs of agent traffic and compaction markers collapse into
-  // one row. The latest turn and a live one never join a run: the scroll
-  // controller needs them on screen (agentActivityGroups).
+  // DITTO-2489: runs of agent traffic collapse into one row. The latest turn
+  // and a live one never join a run: the scroll controller needs them on screen
+  // (agentActivityGroups).
   const activityGroups = createMemo(() =>
     agentActivityGroups(timeline(), {
       isNote: (message) =>
@@ -3266,10 +3245,6 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
           const current = entry()
           return current?.kind === "failed" ? current.message : undefined
         }
-        const compaction = () => {
-          const current = entry()
-          return current?.kind === "compaction" ? current.entry : undefined
-        }
         const conversationStart = () => {
           const current = entry()
           return current?.kind === "conversation-start" ? current : undefined
@@ -3312,14 +3287,6 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
                     props.movingConversationPairId !== start().pairId
                   }
                   queued={props.queuedConversationPairId === start().pairId}
-                />
-              )}
-            </Show>
-            <Show when={compaction()}>
-              {(item) => (
-                <CompactionMarker
-                  entry={item()}
-                  onOpen={(key) => props.onOpenCompaction?.(key)}
                 />
               )}
             </Show>

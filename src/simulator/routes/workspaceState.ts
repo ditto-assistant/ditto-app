@@ -172,6 +172,11 @@ export interface SimGraphShare {
   subjectName: string
 }
 
+export interface SimSpacePrivacySettings {
+  adminCanViewPrivateThreads: boolean
+  privateMemberThreads: boolean
+}
+
 export interface SimOutgoingTransfer {
   transferId: number
   appID: string
@@ -621,6 +626,7 @@ export const workspace = {
   apps: seedApps(),
   graphKeys: seedGraphKeys(),
   graphShares: {} as Record<string, SimGraphShare[]>,
+  spacePrivacySettings: {} as Record<string, SimSpacePrivacySettings>,
   outgoingTransfers: {} as Record<string, SimOutgoingTransfer>,
   incomingTransfers: seedIncomingTransfers(),
   publishRequests: {} as Record<string, SimPublishRequest>,
@@ -648,6 +654,7 @@ export function resetWorkspaceSimulatorState(): void {
   workspace.apps = seedApps()
   workspace.graphKeys = seedGraphKeys()
   workspace.graphShares = {}
+  workspace.spacePrivacySettings = {}
   workspace.outgoingTransfers = {}
   workspace.incomingTransfers = seedIncomingTransfers()
   workspace.publishRequests = {}
@@ -671,6 +678,27 @@ export const isManager = (company: SimCompany) =>
 
 export const findApp = (appID: string) =>
   workspace.apps.find((a) => a.appID === appID)
+
+export const isLiveSimulatorSpaceKG = (kgID: string): boolean =>
+  !!kgID &&
+  workspace.apps.some(
+    (app) =>
+      app.kind === "graph" &&
+      !app.archived &&
+      app.kgID === kgID &&
+      !workspace.deletedKnowledgeGraphs.has(app.appID)
+  )
+
+export const isLiveSimulatorPersonalSpaceKG = (kgID: string): boolean =>
+  !!kgID &&
+  workspace.apps.some(
+    (app) =>
+      app.kind === "graph" &&
+      !app.archived &&
+      !app.companyId &&
+      app.kgID === kgID &&
+      !workspace.deletedKnowledgeGraphs.has(app.appID)
+  )
 
 export const companyGraphs = (companyId: string) =>
   workspace.apps
@@ -845,6 +873,7 @@ export function removeApp(appID: string) {
   workspace.apps = workspace.apps.filter((a) => a.appID !== appID)
   workspace.graphKeys = workspace.graphKeys.filter((k) => k.appID !== appID)
   delete workspace.graphShares[appID]
+  delete workspace.spacePrivacySettings[appID]
   delete workspace.outgoingTransfers[appID]
   delete workspace.publishRequests[appID]
 }

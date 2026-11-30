@@ -4,14 +4,19 @@ name: Release Notes Auto-merge
 # or a pull_request_review workflow with write credentials from the PR tree.
 # Keep reconciliation on default-branch events: a pull_request_target check
 # on the generated head deadlocks Entire Gates (it waits for us while we wait
-# for its aggregate CI result). Publisher/title completions and final review/
-# preview comments cover creation, pushes and completion without that cycle.
+# for its aggregate CI result). Publisher, title, and preview workflow completions and final review
+# comments cover creation, pushes and completion without that cycle.
 on:
   issue_comment:
     types: [created, edited]
   workflow_run:
-    workflows: ["Release Notes", "PR Title"]
+    workflows: ["Release Notes", "PR Title", "Firebase Preview Deployment"]
     types: [completed]
+  # Periodic reconciler: picks up PRs if any review/check webhook was missed,
+  # delayed past the bounded wait, or resolved externally. No-ops in ~3s when
+  # no release-notes PR is open without minting the App token.
+  schedule:
+    - cron: "*/15 * * * *"
   workflow_dispatch:
     inputs:
       pr:
@@ -33,10 +38,10 @@ jobs:
     name: Release notes auto-merge
     if: >-
       github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'schedule' ||
       (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
        github.event.issue.user.id == 316714704 &&
-       ((github.event.comment.user.id == 288481362 && contains(github.event.comment.body, 'Ditto reviewed')) ||
-        (github.event.comment.user.id == 109253809 && contains(github.event.comment.body, '<!-- preview-test-accounts -->')))) ||
+       github.event.comment.user.id == 288481362 && contains(github.event.comment.body, 'Ditto reviewed')) ||
       (github.event_name == 'workflow_run' &&
        ((github.event.workflow_run.conclusion == 'success' &&
          (github.event.workflow_run.path == '.github/workflows/release-notes.yml' || startsWith(github.event.workflow_run.head_branch, 'release-notes/'))) ||
@@ -64,7 +69,7 @@ jobs:
           bun-version: 1.3.14
 
       - name: Test merge guards
-        run: bun test ./scripts/release/auto-merge-release-notes.test.mjs ./scripts/release/generated-translations.test.mjs
+        run: bun test ./scripts/release/auto-merge-release-notes.test.mjs ./scripts/release/generated-translations.test.mjs ./scripts/release/translation-quality.test.mjs
 
       - name: Classify generated PRs before any writes
         id: gate

@@ -1,3 +1,4 @@
+import { announceSurfaceNavigation } from "@/lib/surfaceNavigation"
 import { createSignal } from "solid-js"
 
 /**
@@ -59,6 +60,8 @@ export function requestFilePreview(
 ): void {
   nextRequestId += 1
   setPreviewRequest({ artifactId, agentId, requestId: nextRequestId })
+  // Opening a file is navigation: the phone home steps aside (DITTO-3169).
+  announceSurfaceNavigation()
 }
 
 export function clearFilePreviewRequest(): void {

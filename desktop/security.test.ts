@@ -317,16 +317,46 @@ describe("desktop security policy", () => {
   })
 
   it("blocks unsafe external protocols and lookalike domains", () => {
-    expect(isAllowedExternalURL("discord://-/channels/@me/12345678901234567")).toBe(true)
-    expect(isAllowedExternalURL("Discord://-/channels/@me/12345678901234567")).toBe(true)
-    expect(isAllowedExternalURL("discord:\n//-/channels/@me/12345678901234567")).toBe(false)
-    expect(isAllowedExternalURL("https://discord.com/channels/@me/12345678901234567")).toBe(true)
-    expect(isAllowedExternalURL("https://discord.com/channels/@me/12345678901234567?redirect=evil")).toBe(false)
-    expect(isAllowedExternalURL("https://discord.com:8080/channels/@me/12345678901234567")).toBe(false)
-    expect(isAllowedExternalURL("https://user:pass@discord.com/channels/@me/12345678901234567")).toBe(false)
-    expect(isAllowedExternalURL("discord://-/channels/12345678901234567/12345678901234568/threads/12345678901234569")).toBe(true)
-    expect(isAllowedExternalURL("discord://-/channels/@me/12345678901234567/../../evil")).toBe(false)
-    expect(isAllowedExternalURL("discord://evil.example/channels/12345678901234567")).toBe(false)
+    expect(
+      isAllowedExternalURL("discord://-/channels/@me/12345678901234567")
+    ).toBe(true)
+    expect(
+      isAllowedExternalURL("Discord://-/channels/@me/12345678901234567")
+    ).toBe(true)
+    expect(
+      isAllowedExternalURL("discord:\n//-/channels/@me/12345678901234567")
+    ).toBe(false)
+    expect(
+      isAllowedExternalURL("https://discord.com/channels/@me/12345678901234567")
+    ).toBe(true)
+    expect(
+      isAllowedExternalURL(
+        "https://discord.com/channels/@me/12345678901234567?redirect=evil"
+      )
+    ).toBe(false)
+    expect(
+      isAllowedExternalURL(
+        "https://discord.com:8080/channels/@me/12345678901234567"
+      )
+    ).toBe(false)
+    expect(
+      isAllowedExternalURL(
+        "https://user:pass@discord.com/channels/@me/12345678901234567"
+      )
+    ).toBe(false)
+    expect(
+      isAllowedExternalURL(
+        "discord://-/channels/12345678901234567/12345678901234568/threads/12345678901234569"
+      )
+    ).toBe(true)
+    expect(
+      isAllowedExternalURL(
+        "discord://-/channels/@me/12345678901234567/../../evil"
+      )
+    ).toBe(false)
+    expect(
+      isAllowedExternalURL("discord://evil.example/channels/12345678901234567")
+    ).toBe(false)
     expect(
       isAllowedExternalURL("http://checkout.stripe.com/session/test")
     ).toBe(false)
@@ -646,5 +676,40 @@ describe("desktop security policy", () => {
       "Content-Security-Policy": [getDesktopContentSecurityPolicy()],
       "cache-control": ["no-store"],
     })
+  })
+
+  it("restricts Google Messages sign-in window navigation to HTTPS Google auth and Messages hosts", () => {
+    for (const url of [
+      "https://accounts.google.com/AccountChooser?continue=https://messages.google.com/web/config",
+      "https://accounts.google.co.uk/v3/signin/identifier",
+      "https://messages.google.com/web/config",
+      "https://myaccount.google.com/security",
+      "https://consent.google.com/m",
+      "https://accounts.youtube.com/accounts/SetSID",
+    ]) {
+      expect(
+        classifyNavigationURL(url, hostedOrigin, {
+          allowGoogleMessagesSignIn: true,
+        }),
+        url
+      ).toBe("allow-in-app")
+    }
+
+    for (const url of [
+      "http://accounts.google.com/AccountChooser",
+      "https://accounts.google.cab/v3/signin/identifier",
+      "https://example.com/",
+      "https://assistant.heyditto.ai/",
+      "https://messages.google.com.evil.example/web",
+      "https://user:pass@messages.google.com/web/config",
+      "javascript:alert(1)",
+    ]) {
+      expect(
+        classifyNavigationURL(url, hostedOrigin, {
+          allowGoogleMessagesSignIn: true,
+        }),
+        url
+      ).toBe("block")
+    }
   })
 })

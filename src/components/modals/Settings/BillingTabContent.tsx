@@ -1,5 +1,5 @@
 import { openURLForCurrentPlatform } from "@/lib/desktop"
-import { queryData } from "@/lib/queryData"
+import { deepData, queryData } from "@/lib/queryData"
 import "./UsageSettings.css"
 import { useQuery } from "@tanstack/solid-query"
 import {
@@ -18,6 +18,7 @@ import {
   For,
   onSettled,
   Show,
+  snapshot,
   untrack,
 } from "solid-js"
 import { toast } from "@/lib/toast"
@@ -27,6 +28,7 @@ import {
   getSubscriptionTiers,
   type SubscriptionTier,
 } from "@/api/subscriptions"
+import { MIN_TOKEN_TOPUP_USD } from "@/api/buyTokens"
 import type { User } from "@/api/getUser"
 import { getResourceSubscription } from "@/api/resourceSubscriptions"
 import { Button } from "@/components/ui/button"
@@ -67,6 +69,7 @@ import { showDemoHandoff } from "@/simulator/demoHandoff"
 import CreditTopUpCard from "./CreditTopUpCard"
 import ResourcePlanCard from "./ResourcePlanCard"
 import NewsletterOfferCard from "./NewsletterOfferCard"
+import PayWithTaoSection from "./PayWithTaoCard"
 import ResourceUsageCard from "./ResourceUsageCard"
 import AutoTopUpCard from "./AutoTopUpCard"
 import AutoTopUpOffer from "./AutoTopUpOffer"
@@ -104,10 +107,15 @@ const WebBillingTabContent: Component<{
   const userQuery = useUser()
   let retainedUserID = authUser()?.uid
   const [retainedUser, setRetainedUser] = createSignal<User | undefined>(
-    userQuery.isPending || userQuery.isError ? undefined : queryData(userQuery)
+    userQuery.isPending || userQuery.isError
+      ? undefined
+      : snapshot(queryData(userQuery))
   )
   createEffect(
-    () => ({ nextUserID: authUser()?.uid, currentUser: queryData(userQuery) }),
+    () => ({
+      nextUserID: authUser()?.uid,
+      currentUser: snapshot(deepData(queryData(userQuery))),
+    }),
     ({ nextUserID, currentUser }) => {
       if (retainedUserID !== nextUserID) {
         retainedUserID = nextUserID
@@ -415,9 +423,15 @@ const WebBillingTabContent: Component<{
           {/* The alternative to a plan only reads right before someone has one. */}
           <Show
             when={hasStripeResourceSubscription()}
-            fallback={<T>Or buy credits without a subscription</T>}
+            fallback={
+              <T>
+                Or buy one-time credits (from $<Var>{MIN_TOKEN_TOPUP_USD}</Var>)
+              </T>
+            }
           >
-            <T>Buy more credits</T>
+            <T>
+              Buy more credits (from $<Var>{MIN_TOKEN_TOPUP_USD}</Var>)
+            </T>
           </Show>
         </summary>
         <CreditTopUpCard showBalance={props.showBalance} />
@@ -427,6 +441,8 @@ const WebBillingTabContent: Component<{
       <div id="personal-auto-top-up" tabindex={-1}>
         <AutoTopUpCard openRequest={autoTopUpOpenRequest()} />
       </div>
+      {/* Pay with TAO (DITTO-2803): web, PWA and desktop, behind its flag. */}
+      <PayWithTaoSection />
       <details class="border-t">
         <summary class="billing-disclosure">
           <T>Usage details and spending controls</T>

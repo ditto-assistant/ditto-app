@@ -16,4 +16,5 @@ export const DEFAULT_MANUAL_REASONING: ModelPreferences["reasoningEffort"] =
 export const DEFAULT_PREFERENCES: ModelPreferences = {
   mainModel: "ditto/auto",
   reasoningEffort: "",
+  teeOnly: false,
 } as const

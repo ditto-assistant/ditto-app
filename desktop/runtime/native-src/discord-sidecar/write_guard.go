@@ -6,9 +6,11 @@ import (
 	"net/http"
 )
 
-// Discord writes leave this process only from message.send, the method a
-// person's explicit send in Desktop calls. Every other request (directory,
-// history, members, receipt checks) goes through a client that refuses any
+// Discord writes leave this process only from explicit user-triggered actions
+// in Desktop (message.send, message.edit, message.delete, message.react,
+// message.unreact, message.pin, message.unpin, typing.start, channel.ack,
+// dm.open, thread.create). Every read request (directory, history, members,
+// friends, pins, emojis, receipt checks) goes through a client that refuses any
 // method but GET and HEAD, so no read or search can ever post as the user
 // (DITTO-2701: an agent once posted its search terms into a server channel).
 type sendIntentKey struct{}
@@ -16,13 +18,19 @@ type sendIntentKey struct{}
 // errWriteOutsideSend is returned instead of sending the request.
 var errWriteOutsideSend = errors.New("refused a Discord write outside an explicit send")
 
-// withSendIntent marks a context as belonging to one explicit send. Only
-// sendMessage calls it.
+// withSendIntent marks a context as belonging to one explicit user action.
+// Read paths must never call this.
 func withSendIntent(ctx context.Context) context.Context {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	return context.WithValue(ctx, sendIntentKey{}, true)
+}
+
+// withExplicitWriteIntent marks a context as belonging to an explicit user
+// mutation (edit, delete, reaction, pin, typing, read-ack, DM open, thread).
+func withExplicitWriteIntent(ctx context.Context) context.Context {
+	return withSendIntent(ctx)
 }
 
 type readOnlyUnlessSending struct{ next http.RoundTripper }

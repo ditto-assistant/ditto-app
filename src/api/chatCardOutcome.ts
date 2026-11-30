@@ -29,6 +29,11 @@ export type ChatCardOutcome = {
    */
   provider?: string
   binding?: string
+  /**
+   * The suggested team an agent_roster card shows (FB-1). The backend reads
+   * which of its agents exist from the roster itself and names them.
+   */
+  rosterId?: string
 }
 
 const AcceptedSchema = z.object({ status: z.string() }).passthrough()

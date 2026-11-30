@@ -14,9 +14,12 @@ import { tmpdir } from "node:os"
 import { createHash } from "node:crypto"
 import {
   act,
+  api,
   assess,
   candidates,
   eligible,
+  fetchReviewThreads,
+  isReviewBotOnlyThread,
   loadSnapshot,
   recoveryTitle,
   RELEASE_BOT,
@@ -87,6 +90,7 @@ function fixture() {
         body: `<!-- ditto-review-verdict:v1:APPROVE:${head} -->`,
       },
     ],
+    previewProvider: "github",
     checks: [...REQUIRED_CHECKS].map(([name, id], i) => ({
       id: i + 1,
       name,
@@ -344,6 +348,17 @@ test("the latest rerun and latest trusted verdict win", () => {
   assert.equal(assess(s).action, "wait")
 })
 
+test("the trusted preview owner determines which exact-head checks qualify", () => {
+  const s = fixture()
+  assert.equal(assess(s).action, "merge")
+  const deploy = s.checks.find((c) => c.name === "Deploy Preview")
+  deploy.app.id = 219785
+  assert.equal(assess(s).action, "wait")
+  deploy.app.id = 15368
+  s.previewProvider = "paused"
+  assert.equal(assess(s).action, "wait")
+})
+
 test("a skipped preview build requires a successfully published current-head preview", () => {
   const s = fixture()
   s.checks.find((c) => c.name.endsWith("build_and_preview")).conclusion =
@@ -459,7 +474,7 @@ test("a review is requested once, and the wait resumes through real gates", asyn
 test("GitHub rejection is never reported as a merge", async () => {
   await assert.rejects(
     act(123, head, {
-      load: fixture,
+      load: () => fixture(),
       attempts: 1,
       send: (endpoint) =>
         endpoint.endsWith("/merge") ? { merged: false } : fixture().pr,
@@ -510,6 +525,15 @@ test("complete REST inventories and all GraphQL thread pages are inspected", () 
         content: Buffer.from(s.headPackage).toString("base64"),
       }
     if (endpoint.includes("/contents/")) {
+      if (endpoint.includes(".github/preview-deployer.json")) {
+        assert.ok(endpoint.endsWith(main))
+        return {
+          encoding: "base64",
+          content: Buffer.from(JSON.stringify({ provider: "github" })).toString(
+            "base64"
+          ),
+        }
+      }
       if (endpoint.includes("package.json") && endpoint.endsWith(head))
         return { encoding: "none", sha: head }
       const value = endpoint.includes("solid-translate.config.json")
@@ -687,6 +711,7 @@ test("a concurrent push aborts branch update and a main advance aborts merge", a
     const s = fixture(),
       sent = []
     s.behind = updating ? 1 : 0
+    if (updating) s.mergeState = "BEHIND"
     const result = await act(123, head, {
       load: () => s,
       attempts: 1,
@@ -750,6 +775,7 @@ test("a 422 update refusal is per-PR; permission and server outages stay fatal",
   for (const status of [422, 403, 500]) {
     const s = fixture()
     s.behind = 1
+    s.mergeState = "BEHIND"
     const run = () =>
       act(123, head, {
         load: () => s,
@@ -1018,4 +1044,277 @@ test("release workflow completion uses its stable path despite a dynamic run nam
     ),
     []
   )
+})
+
+test("behind CLEAN branches merge without interrupting review; BEHIND branches still update", () => {
+  const s = fixture()
+  s.behind = 3
+  s.mergeState = "CLEAN"
+  assert.equal(assess(s).action, "merge")
+
+  s.mergeState = "BEHIND"
+  assert.equal(assess(s).action, "update")
+})
+
+test("unresolved ditto-code bot threads trigger bounded regeneration while human threads stay blocked", async () => {
+  const botOnly = fixture()
+  botOnly.unresolved = 1
+  botOnly.unresolvedBot = 1
+  botOnly.unresolvedHuman = 0
+  assert.equal(assess(botOnly).action, "regenerate")
+
+  // CHANGES_REQUESTED with bot-only threads also regenerates
+  botOnly.reviews[0].state = "CHANGES_REQUESTED"
+  assert.equal(assess(botOnly).action, "regenerate")
+
+  // Human threads never regenerate and exit act() immediately instead of spinning
+  const human = fixture()
+  human.unresolved = 1
+  human.unresolvedBot = 0
+  human.unresolvedHuman = 1
+  const d = assess(human)
+  assert.equal(d.action, "wait")
+  assert.equal(d.terminal, true)
+
+  let polls = 0
+  const acted = await act(123, head, {
+    load: () => {
+      polls++
+      return human
+    },
+    attempts: 10,
+    pause: async () => {
+      throw new Error("should not sleep on terminal wait")
+    },
+  })
+  assert.equal(acted.action, "wait")
+  assert.equal(polls, 1)
+})
+
+test("stopped/cancelled Ditto Review retries once and then stops cleanly", () => {
+  const s = fixture()
+  s.reviews = []
+  const reviewCheck = s.checks.find((c) => c.name === "Ditto Review")
+  reviewCheck.status = "completed"
+  reviewCheck.conclusion = "cancelled"
+  s.comments = [
+    {
+      user: { id: RELEASE_BOT },
+      body: `@ditto review\n\n<!-- release-notes-auto-review:${head} -->`,
+    },
+  ]
+  assert.equal(assess(s).action, "review")
+
+  // Second request already sent -> terminal wait after completion without verdict
+  s.comments.push(structuredClone(s.comments[0]))
+  const d = assess(s)
+  assert.equal(d.action, "wait")
+  assert.equal(d.terminal, true)
+})
+
+test("isReviewBotOnlyThread fails closed on human replies, missing metadata, or truncated pages", () => {
+  assert.equal(
+    isReviewBotOnlyThread({
+      comments: {
+        totalCount: 1,
+        nodes: [{ author: { __typename: "Bot", login: "ditto-code" } }],
+      },
+    }),
+    true
+  )
+  assert.equal(
+    isReviewBotOnlyThread({
+      comments: {
+        totalCount: 2,
+        nodes: [
+          { author: { __typename: "Bot", login: "ditto-code" } },
+          { author: { __typename: "User", login: "Peyton-Spencer" } },
+        ],
+      },
+    }),
+    false
+  )
+  assert.equal(
+    isReviewBotOnlyThread({
+      comments: {
+        totalCount: 2,
+        nodes: [{ author: { __typename: "Bot", login: "ditto-code" } }],
+      },
+    }),
+    false
+  )
+  assert.equal(isReviewBotOnlyThread({ isResolved: false }), false)
+})
+
+test("api retries transient 5xx reads and fails fast on 404 or non-idempotent writes", () => {
+  let calls = 0
+  const result = api("repos/ditto-assistant/ditto-app/pulls/1", {
+    maxRetries: 2,
+    sleep: () => {},
+    exec: () => {
+      calls++
+      if (calls < 3) {
+        const err = new Error("server error")
+        err.stderr = "gh: Server Error (HTTP 500)"
+        throw err
+      }
+      return '{"ok":true}'
+    },
+  })
+  assert.deepEqual(result, { ok: true })
+  assert.equal(calls, 3)
+
+  // 404 is never retried
+  let notFoundCalls = 0
+  assert.throws(() =>
+    api("repos/ditto-assistant/ditto-app/git/ref/tags/v0.0.0", {
+      maxRetries: 3,
+      sleep: () => {},
+      exec: () => {
+        notFoundCalls++
+        const err = new Error("not found")
+        err.stderr = "gh: Not Found (HTTP 404)"
+        throw err
+      },
+    })
+  )
+  assert.equal(notFoundCalls, 1)
+
+  // Mutating POST is never retried
+  let postCalls = 0
+  assert.throws(() =>
+    api("repos/ditto-assistant/ditto-app/issues/1/comments", {
+      method: "POST",
+      body: { body: "hi" },
+      maxRetries: 3,
+      sleep: () => {},
+      exec: () => {
+        postCalls++
+        const err = new Error("server error")
+        err.stderr = "gh: Server Error (HTTP 500)"
+        throw err
+      },
+    })
+  )
+  assert.equal(postCalls, 1)
+})
+
+test("schedule event enumerates eligible open release-notes PRs", () => {
+  assert.deepEqual(
+    candidates("schedule", {}, () => [[fixture().pr]]),
+    [123]
+  )
+})
+
+test("release-notes workflow defaults to Gemini 4 Neon and keeps periodic safety nets", () => {
+  const releaseWorkflow = readFileSync(
+    new URL("../../.github/workflows/release-notes.yml", import.meta.url),
+    "utf8"
+  )
+  assert.match(releaseWorkflow, /default: "ditto\/gm\/gemini-4-neon"/)
+  assert.match(releaseWorkflow, /'ditto\/gm\/gemini-4-neon'/)
+  assert.match(releaseWorkflow, /^\s*schedule:/m)
+  const autoMergeWorkflow = readFileSync(
+    new URL(
+      "../../.github/workflows/release-notes-auto-merge.yml",
+      import.meta.url
+    ),
+    "utf8"
+  )
+  assert.match(autoMergeWorkflow, /^\s*schedule:/m)
+})
+
+test("transient BLOCKED merge state after all gates pass stays non-terminal so act polls to merge", async () => {
+  const s = fixture()
+  s.mergeState = "BLOCKED"
+  const d = assess(s)
+  assert.equal(d.action, "wait")
+  assert.notEqual(d.terminal, true)
+
+  let count = 0
+  const result = await act(123, head, {
+    writeToken: "test-token",
+    attempts: 2,
+    pause: async () => {},
+    load: () => {
+      const next = structuredClone(s)
+      next.mergeState = count++ === 0 ? "BLOCKED" : "CLEAN"
+      return next
+    },
+    send: (endpoint) =>
+      endpoint.endsWith("/merge") ? { merged: true, sha: base } : s.pr,
+  })
+  assert.equal(result.action, "merged")
+})
+
+test("fetchReviewThreads paginates comments beyond the first page", () => {
+  let queries = 0
+  const request = (_endpoint, options) => {
+    queries++
+    if (options.body.query.includes("PullRequestReviewThread")) {
+      return {
+        data: {
+          node: {
+            comments: {
+              totalCount: 2,
+              pageInfo: { hasNextPage: false, endCursor: null },
+              nodes: [{ author: { __typename: "Bot", login: "ditto-code" } }],
+            },
+          },
+        },
+      }
+    }
+    return {
+      data: {
+        repository: {
+          pullRequest: {
+            mergeStateStatus: "BLOCKED",
+            reviewThreads: {
+              pageInfo: { hasNextPage: false, endCursor: null },
+              nodes: [
+                {
+                  id: "T_long",
+                  isResolved: false,
+                  comments: {
+                    totalCount: 2,
+                    pageInfo: { hasNextPage: true, endCursor: "c1" },
+                    nodes: [
+                      { author: { __typename: "Bot", login: "ditto-code" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        },
+      },
+    }
+  }
+  const { threads } = fetchReviewThreads(123, request)
+  assert.equal(queries, 2)
+  assert.equal(threads[0].comments.nodes.length, 2)
+  assert.equal(isReviewBotOnlyThread(threads[0]), true)
+})
+
+test("auto-merge rejects changed corrupted translations when merge-base catalogs are present", () => {
+  const s = fixture()
+  s.translationConfig = { sourceLocale: "en", targetLocales: ["zh-CN"] }
+  s.translations = {
+    "src/locales/en.json": { Hello: "Hello" },
+    "src/locales/zh-CN.json": { Hello: "你好учиты" },
+    "src/locales/.solid-translate.lock": {
+      version: 1,
+      sourceLocale: "en",
+      keys: {
+        Hello: {
+          source: "Hello",
+          hash: createHash("sha256").update("Hello").digest("hex").slice(0, 16),
+        },
+      },
+    },
+  }
+  s.baseTranslations = { "src/locales/zh-CN.json": {} }
+  s.files.push({ filename: "src/locales/zh-CN.json", status: "modified" })
+  s.pr.changed_files++
+  assert.equal(assess(s).action, "ignore")
 })

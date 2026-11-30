@@ -27,6 +27,7 @@ import {
   For,
   Match,
   Show,
+  snapshot,
   Switch,
 } from "solid-js"
 import { createStore } from "solid-js"
@@ -1235,7 +1236,9 @@ export default function PersonalityAssessmentOverlay() {
                                             action: "view_details",
                                             context: assessment.name,
                                           })
-                                          setSelectedAssessment(assessment)
+                                          setSelectedAssessment(
+                                            snapshot(assessment)
+                                          )
                                         }}
                                       >
                                         <T>View Full Details</T>

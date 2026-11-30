@@ -30,7 +30,7 @@ export function telegramApprovalReviewReads(): number {
 }
 
 const LONG_NAME =
-  "Northside Community Garden Volunteers — Saturday Morning Watering Rota (Spring)"
+  "Northside Community Garden Volunteers: Saturday Morning Watering Rota (Spring)"
 
 const DRAFT =
   "Reminder: pick up the dry cleaning before 6, and bring the blue folder to Thursday's meeting."
@@ -90,8 +90,15 @@ function sentText(raw: unknown): string | undefined {
       return undefined
     }
   }
-  if (!body || typeof body !== "object" || !("text" in body)) return undefined
-  return typeof body.text === "string" ? body.text : undefined
+  if (!body || typeof body !== "object") return undefined
+  // The card sends `edits.text`; older clients sent `text`. The server
+  // accepts both.
+  const edits =
+    "edits" in body && body.edits && typeof body.edits === "object"
+      ? (body.edits as Record<string, unknown>)
+      : undefined
+  const text = edits?.text ?? ("text" in body ? body.text : undefined)
+  return typeof text === "string" ? text : undefined
 }
 
 export async function telegramApprovalReviewResponse(

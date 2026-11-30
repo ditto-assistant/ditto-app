@@ -5,6 +5,7 @@ import { getToken } from "@/api/auth"
 import type { ConversationSurfaceContext } from "@/api/sessions"
 import { routes, getAPIBaseURL } from "@/firebaseConfig"
 import { desktopMusicLease } from "@/desktop/desktopMusicTools"
+import { desktopObsidianLease } from "@/desktop/desktopObsidianTools"
 import type { ConversationStart } from "@/lib/conversationStart"
 import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
 import { fetchEventSource } from "@/lib/fetch-event-source"
@@ -124,11 +125,36 @@ export interface TokenUsage {
   /** The user stopped this turn; its saved output is the partial answer. */
   stopped?: boolean
   execution?: ExecutionProvenance
+  timings?: TurnTimings
   estimatedInputBreakdown?: {
     systemPromptTokens: number
     toolSchemaTokens: number
     historyTokens: number
   }
+}
+
+export interface TurnStageTiming {
+  name: string
+  ms: number
+  calls?: number
+}
+
+export interface TurnTimings {
+  wallMs: number
+  queueWaitMs?: number
+  preModelMs?: number
+  firstTokenMs?: number
+  firstVisibleTextMs?: number
+  firstProgressMs?: number
+  firstRoundTtftMs?: number
+  ttftTotalMs?: number
+  modelMs?: number
+  reasoningMs?: number
+  decodeMs?: number
+  toolMs?: number
+  postStreamMs?: number
+  tokensPerSec?: number
+  stages?: TurnStageTiming[]
 }
 
 /**
@@ -479,6 +505,10 @@ export async function prompt(opts: {
    * Auto turn (older backends: only when Auto chose the strongest model).
    */
   onModelRouting?: (routing: unknown) => void
+  /** Realtime Pixel emote classified by Jev (`chat.emote`). */
+  onChatEmote?: (emote: unknown) => void
+  /** Realtime single-line rolling agent progress update (`chat.progress`). */
+  onChatProgress?: (progress: unknown) => void
   onPairID?: (pairID: string) => void
   onImagePartial?: (toolCallId: string, index: number, b64: string) => void
   onImageCompleted?: (toolCallId: string, url: string, title: string) => void
@@ -491,7 +521,6 @@ export async function prompt(opts: {
   onReasoningComplete?: () => void
   onOpen?: () => void
   onUsage?: (usage: TokenUsage) => void
-  onCompaction?: (snapshot: unknown) => void
   onSeedMemories?: (seedMemories: {
     memories: Array<{
       pairID: string
@@ -547,6 +576,9 @@ export async function prompt(opts: {
   // When true the backend skips automatic long-term memory retrieval for this
   // message. Explicit memory tools remain available to the model.
   skipMemories?: boolean
+  // When true the backend skips legacy streaming tool-call/code-mode argument
+  // deltas on the wire in favor of concise `chat.progress` summary frames.
+  omitLegacyToolStream?: boolean
   // Connected chat apps whose user-owned memory graphs may supplement the
   // active workspace. "*" means every active app; omitted/empty means none.
   memorySourceProviders?: string[]
@@ -613,6 +645,11 @@ export async function prompt(opts: {
     }
     const localMusicLease = desktopMusicLease(getAPIBaseURL(), tok.ok.userID)
     if (localMusicLease) body.desktopToolsLease = localMusicLease
+    const localObsidianLease = desktopObsidianLease(
+      getAPIBaseURL(),
+      tok.ok.userID
+    )
+    if (localObsidianLease) body.desktopObsidianLease = localObsidianLease
     if (opts.clientMessageID) {
       body.clientMessageID = opts.clientMessageID
     }
@@ -624,6 +661,9 @@ export async function prompt(opts: {
     }
     if (opts.skipMemories) {
       body.skipMemories = true
+    }
+    if (opts.omitLegacyToolStream) {
+      body.omitLegacyToolStream = true
     }
     if (opts.memorySourceProviders?.length) {
       body.memorySourceProviders = opts.memorySourceProviders
@@ -751,6 +791,18 @@ export async function prompt(opts: {
             case "model.routing": {
               // Backend sends: EventContent{Data: ModelRouting} -> {"data": {...}}
               opts.onModelRouting?.(eventData?.data)
+              break
+            }
+
+            case "chat.emote": {
+              // Backend sends: EventContent{Data: ChatEmote} -> {"data": {...}}
+              opts.onChatEmote?.(eventData?.data)
+              break
+            }
+
+            case "chat.progress": {
+              // Backend sends: EventContent{Data: ChatProgress} -> {"data": {...}}
+              opts.onChatProgress?.(eventData?.data)
               break
             }
 
@@ -898,7 +950,6 @@ export async function prompt(opts: {
             }
 
             case "chat.compaction":
-              opts.onCompaction?.(eventData?.data)
               break
 
             case "chat.done":

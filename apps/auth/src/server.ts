@@ -4,7 +4,12 @@ import type { ConsentRequest } from "@/api/appGrants"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { FeaturesResponse } from "@/api/features"
 import type { ConsentContext, ConsentProfile } from "@/api/oauth"
-import type { AuthPageData, AuthPublicError, AuthSession } from "./contracts"
+import type {
+  AuthLoginContext,
+  AuthPageData,
+  AuthPublicError,
+  AuthSession,
+} from "./contracts"
 
 const PREVIEW_API = /^(pr|be|br)-([1-9][0-9]*)-api\.heyditto\.ai$/
 const STAGING_API = /^staging-api(?:-([1-9][0-9]*))?\.heyditto\.ai$/
@@ -214,7 +219,7 @@ function applySetCookies(
 }
 
 const API_ROUTES = [
-  /^\/api\/v5\/auth\/session(?:\/switch)?$/,
+  /^\/api\/v5\/auth\/session(?:\/(?:switch|handoff))?$/,
   /^\/api\/v2\/oauth\/consent-context$/,
   /^\/api\/v5\/consent-profile\/[^/]+$/,
   /^\/api\/v5\/chat-agents$/,
@@ -228,6 +233,8 @@ const API_ROUTES = [
   /^\/api\/v2\/terms-of-service(?:\/accept)?$/,
   /^\/api\/v2\/users\/[^/]+\/tos-status$/,
   /^\/api\/v5\/user-acknowledgements$/,
+  // Public company invite link metadata lookup for contextual sign-in copy.
+  /^\/api\/v5\/company-invite-links\/[^/]+$/,
 ]
 
 export interface AuthAPIResult<T> {
@@ -335,6 +342,18 @@ export async function readAuthSession(
   }
 }
 
+export function parseDesktopSignInParams(
+  params: URLSearchParams
+): { port: number; state: string; pairingCode: string } | null {
+  const port = Number(params.get("port"))
+  const state = params.get("state") ?? ""
+  const pairingCode = params.get("code") ?? ""
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) return null
+  if (!/^[A-Za-z0-9_-]{32,128}$/.test(state)) return null
+  if (!/^\d{6}$/.test(pairingCode)) return null
+  return { port, state, pairingCode }
+}
+
 /** Only local auth/consent routes can be a continuation; never an arbitrary URL. */
 export function safeReturnTo(value: unknown): string {
   if (
@@ -349,13 +368,157 @@ export function safeReturnTo(value: unknown): string {
       return "/"
     if (
       url.pathname === "/oauth/consent" ||
-      /^\/apps\/consent\/[A-Za-z0-9_-]+$/.test(url.pathname)
+      /^\/apps\/consent\/[A-Za-z0-9_-]+$/.test(url.pathname) ||
+      (url.pathname === "/desktop-sign-in" &&
+        parseDesktopSignInParams(url.searchParams) !== null)
     )
       return url.pathname + url.search
     return "/"
   } catch {
     return "/"
   }
+}
+
+/**
+ * Validates a relative path on `context.config.appURL` for returning the user
+ * to the Ditto app after signing in on `auth.heyditto.ai`.
+ * Never accepts external origins, protocol-relative paths, or auth loops.
+ */
+export function safeAppReturn(value: unknown): string | null {
+  if (
+    typeof value !== "string" ||
+    !value ||
+    value.length > 4096 ||
+    !value.startsWith("/") ||
+    value.startsWith("//") ||
+    /[\r\n\t\\]/.test(value)
+  ) {
+    return null
+  }
+  try {
+    const url = new URL(value, "https://app.invalid")
+    if (url.origin !== "https://app.invalid" || url.pathname.startsWith("//")) {
+      return null
+    }
+    if (url.pathname === "/login" || url.pathname === "/signup") {
+      return "/"
+    }
+    return `${url.pathname}${url.search}${url.hash}`
+  } catch {
+    return null
+  }
+}
+
+export function appReturnURL(
+  config: AuthServerConfig,
+  appReturn: string
+): string {
+  return new URL(appReturn, config.appURL).href
+}
+
+// Pure URL parsers (kept out of `@/lib/deviceFunnel` / `@/lib/onboardingIntent`
+// so the SSR server bundle never pulls in `@/lib/firebase`).
+const DEVICE_INTENTS = new Set([
+  "claude",
+  "codex",
+  "cli",
+  "mcp_link",
+  "mcp_inbox_recovery",
+])
+
+function deviceFunnelIntent(destination: string): string | undefined {
+  if (!destination) return undefined
+  let path = destination
+  try {
+    path = decodeURIComponent(destination)
+  } catch {
+    /* keep raw */
+  }
+  if (!path.startsWith("/device")) return undefined
+  const queryStart = path.indexOf("?")
+  const params = new URLSearchParams(
+    queryStart >= 0 ? path.slice(queryStart + 1) : ""
+  )
+  const raw = params.get("intent")?.trim().toLowerCase() ?? ""
+  return DEVICE_INTENTS.has(raw) ? raw : undefined
+}
+
+function deviceFunnelLabel(destination: string): string {
+  switch (deviceFunnelIntent(destination)) {
+    case undefined:
+    case "mcp_link":
+    case "mcp_inbox_recovery":
+      return ""
+    case "claude":
+      return "Claude Code"
+    case "codex":
+      return "Codex"
+    default:
+      return "the Ditto CLI"
+  }
+}
+
+function isGoogleDocsNotionDestination(destination: string): boolean {
+  try {
+    const url = new URL(destination, "https://app.heyditto.ai")
+    return (
+      url.origin === "https://app.heyditto.ai" &&
+      url.pathname === "/onboarding" &&
+      url.searchParams.get("template") === "google-docs-notion"
+    )
+  } catch {
+    return false
+  }
+}
+
+async function resolveLoginContext(
+  context: AuthRequestContext,
+  pathname: string,
+  appReturn: string | null
+): Promise<AuthLoginContext | undefined> {
+  if (appReturn) {
+    const inviteMatch = /^\/companies\/join\/([^/?#]+)/.exec(appReturn)
+    if (inviteMatch?.[1]) {
+      let token = inviteMatch[1]
+      try {
+        token = decodeURIComponent(token)
+      } catch {
+        // Keep raw token if malformed percent-encoding.
+      }
+      if (token && !token.includes("/")) {
+        const info = await authAPI<{
+          companyName?: string
+          companySlug?: string
+        }>(
+          context,
+          `/api/v5/company-invite-links/${encodeURIComponent(token)}`
+        ).catch(() => ({ status: 503, data: null }))
+        const companyName =
+          info.data?.companyName?.trim() ||
+          (info.data?.companySlug?.trim()
+            ? `@${info.data.companySlug.trim()}`
+            : "")
+        if (companyName) {
+          return { kind: "company_invite", companyName }
+        }
+      }
+    }
+    if (deviceFunnelIntent(appReturn) === "mcp_link") {
+      return { kind: "mcp_link" }
+    }
+    const cliLabel = deviceFunnelLabel(appReturn)
+    if (cliLabel) {
+      return { kind: "cli_connect", label: cliLabel }
+    }
+    if (isGoogleDocsNotionDestination(appReturn)) {
+      return { kind: "template_docs_notion" }
+    }
+    return pathname === "/signup" ? { kind: "signup" } : { kind: "app_signin" }
+  }
+  if (pathname === "/signup") {
+    return { kind: "signup" }
+  }
+  return undefined
 }
 
 export function publicError(
@@ -371,7 +534,8 @@ export function publicError(
 export async function loadAuthPage(
   context: AuthRequestContext,
   returnTo?: string,
-  session?: AuthSession | null
+  session?: AuthSession | null,
+  appReturnOverride?: string | null
 ): Promise<AuthPageData> {
   const url = new URL(context.request.url)
   const target =
@@ -382,9 +546,16 @@ export async function loadAuthPage(
             : url.pathname + url.search
         )
       : safeReturnTo(returnTo)
+  const appReturn =
+    target === "/"
+      ? appReturnOverride !== undefined
+        ? safeAppReturn(appReturnOverride)
+        : safeAppReturn(url.searchParams.get("appReturn"))
+      : null
   const page: AuthPageData = {
     path: url.pathname,
     returnTo: target,
+    ...(appReturn ? { appReturn } : {}),
     csrfToken: context.csrfToken,
     session: session === undefined ? await readAuthSession(context) : session,
     error: null,
@@ -460,6 +631,15 @@ export async function loadAuthPage(
       `/api/v5/consent-requests/${encodeURIComponent(id)}`
     )
     page.appConsent = response.data?.consentRequest ?? null
+  } else if (consent.pathname === "/desktop-sign-in") {
+    page.desktopSignIn =
+      parseDesktopSignInParams(consent.searchParams) ?? undefined
+  } else {
+    page.loginContext = await resolveLoginContext(
+      context,
+      url.pathname,
+      appReturn
+    )
   }
   return page
 }
@@ -543,15 +723,22 @@ export function authResponse(
   response.headers.set("X-Content-Type-Options", "nosniff")
   response.headers.set("X-Frame-Options", "DENY")
   // Browsers apply form-action to the complete redirect chain. OAuth's
-  // registered callback is deliberately cross-origin, including after retry.
+  // registered callback is deliberately cross-origin, including after retry;
+  // /auth/switch with appReturn redirects back to the paired Ditto app origin.
+  const pathname = new URL(context.request.url).pathname
   const oauthPage =
-    /^\/(?:oauth\/consent|auth\/oauth\/(?:approve|deny|accept-terms))$/.test(
-      new URL(context.request.url).pathname
+    /^\/(?:oauth\/consent|desktop-sign-in|auth\/(?:oauth\/(?:approve|deny|accept-terms)|desktop-sign-in\/confirm))$/.test(
+      pathname
     )
+  const appOrigin = new URL(context.config.appURL).origin
+  const formAction = oauthPage
+    ? ""
+    : pathname === "/auth/switch"
+      ? `; form-action 'self' ${appOrigin}`
+      : "; form-action 'self'"
   response.headers.set(
     "Content-Security-Policy",
-    "frame-ancestors 'none'; base-uri 'none'" +
-      (oauthPage ? "" : "; form-action 'self'")
+    `frame-ancestors 'none'; base-uri 'none'${formAction}`
   )
   for (const cookie of context.setCookies)
     response.headers.append("Set-Cookie", cookie)

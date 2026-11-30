@@ -45,6 +45,8 @@ const mocks = vi.hoisted(() => ({
     customAllowed: false,
   },
   participants: [] as Array<Record<string, unknown>>,
+  participantsPending: false,
+  participantsFetching: false,
   participantsEnabled: undefined as (() => boolean) | undefined,
   connection: {
     id: "conn-1",
@@ -284,13 +286,20 @@ vi.mock("@/hooks/useConnectorMessages", () => ({
   useConnectorParticipants: (_session: unknown, enabled: () => boolean) => {
     mocks.participantsEnabled = enabled
     return {
-      isSuccess: true,
-      isPending: false,
+      get isSuccess() {
+        return !mocks.participantsPending
+      },
+      get isPending() {
+        return mocks.participantsPending
+      },
+      get isFetching() {
+        return mocks.participantsFetching
+      },
       get dataUpdatedAt() {
-        return enabled() ? 1 : 0
+        return enabled() && !mocks.participantsPending ? 1 : 0
       },
       get data() {
-        return enabled() ? mocks.participants : []
+        return enabled() && !mocks.participantsPending ? mocks.participants : []
       },
     }
   },
@@ -399,6 +408,8 @@ beforeEach(() => {
   mocks.threadRefresh.mockClear()
   mocks.backfillWhatsAppThread.mockReset()
   mocks.backfillWhatsAppThread.mockResolvedValue({ ok: { imported: 0 } })
+  mocks.participantsPending = false
+  mocks.participantsFetching = false
   mocks.participants = [
     {
       id: "1",
@@ -1014,6 +1025,165 @@ describe("ConnectorChatSurface attachments", () => {
 
     view.unmount()
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:telegram-photo")
+    createObjectURL.mockRestore()
+    revokeObjectURL.mockRestore()
+  })
+
+  it("loads authenticated Telegram videos with IntersectionObserver and keeps them playing through transcript updates", async () => {
+    const observers: Array<{
+      cb: IntersectionObserverCallback
+      elements: Set<Element>
+      disconnected: boolean
+    }> = []
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        private state: (typeof observers)[number]
+        constructor(cb: IntersectionObserverCallback) {
+          this.state = { cb, elements: new Set(), disconnected: false }
+          observers.push(this.state)
+        }
+        observe(el: Element) {
+          this.state.elements.add(el)
+        }
+        unobserve(el: Element) {
+          this.state.elements.delete(el)
+        }
+        disconnect() {
+          this.state.disconnected = true
+          this.state.elements.clear()
+        }
+      }
+    )
+    onTestFinished(() => {
+      vi.unstubAllGlobals()
+    })
+
+    const createObjectURL = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:telegram-video")
+    const revokeObjectURL = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => {})
+    let resolveFetch!: (value: { ok: Blob }) => void
+    mocks.attachmentFetch.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveFetch = resolve
+        })
+    )
+
+    const videoURL =
+      "/api/v5/users/u/connector-threads/external:telegram-channel-1/messages/215060/attachments/0"
+    const [messages, setMessages] = createSignal<Record<string, unknown>[]>([
+      {
+        ...platformMessage,
+        id: "row-video-1",
+        messageId: "215060",
+        text: "",
+        attachments: [{ type: "video", name: "nerds-demo.mp4", url: videoURL }],
+      },
+    ])
+    mocks.messagesSource = messages
+    const currentSession = session()
+    const view = render(() => <ConnectorChatSurface session={currentSession} />)
+
+    // A transcript refresh before intersection must not tear down the observer
+    // and leave the video stuck on "Loading attachment…" with zero fetches.
+    setMessages([
+      {
+        ...platformMessage,
+        id: "row-video-1",
+        messageId: "215060",
+        text: "",
+        attachments: [{ type: "video", name: "nerds-demo.mp4", url: videoURL }],
+      },
+      {
+        ...platformMessage,
+        id: "row-text-2",
+        messageId: "215061",
+        text: "it's from the live app",
+        sentAt: "2026-10-01T12:01:00Z",
+        attachments: [],
+      },
+    ])
+    flush()
+
+    const active = observers.filter(
+      (o) => !o.disconnected && o.elements.size > 0
+    )
+    expect(active.length).toBeGreaterThan(0)
+    const target = [...active[active.length - 1].elements][0]
+    expect(target.classList.contains("is-video-loading")).toBe(true)
+
+    active[active.length - 1].cb(
+      [{ isIntersecting: true, target } as IntersectionObserverEntry],
+      {} as IntersectionObserver
+    )
+    flush()
+
+    await waitFor(() => expect(mocks.attachmentFetch).toHaveBeenCalledTimes(1))
+    const signal = mocks.attachmentFetch.mock.calls[0][1] as AbortSignal
+
+    // A reaction / new message arriving mid-download must not abort the video fetch.
+    setMessages([
+      {
+        ...platformMessage,
+        id: "row-video-1",
+        messageId: "215060",
+        text: "",
+        reactions: [{ emoji: "🔥", count: 1, reactedBySelf: false }],
+        attachments: [{ type: "video", name: "nerds-demo.mp4", url: videoURL }],
+      },
+      {
+        ...platformMessage,
+        id: "row-text-2",
+        messageId: "215061",
+        text: "it's from the live app",
+        sentAt: "2026-10-01T12:01:00Z",
+        attachments: [],
+      },
+    ])
+    flush()
+    expect(signal.aborted).toBe(false)
+    expect(mocks.attachmentFetch).toHaveBeenCalledTimes(1)
+
+    resolveFetch({ ok: new Blob(["mp4"], { type: "video/mp4" }) })
+    const video = await screen.findByLabelText("nerds-demo.mp4")
+    expect(video.tagName).toBe("VIDEO")
+    expect(video.getAttribute("src")).toBe("blob:telegram-video")
+    expect(video.hasAttribute("playsinline")).toBe(true)
+    expect(target.classList.contains("is-video-loading")).toBe(false)
+
+    // Another transcript update after playback is ready must not revoke the
+    // playing video's blob URL or reset it back to "Loading attachment…".
+    setMessages([
+      {
+        ...platformMessage,
+        id: "row-video-1",
+        messageId: "215060",
+        text: "",
+        reactions: [{ emoji: "🔥", count: 2, reactedBySelf: true }],
+        attachments: [{ type: "video", name: "nerds-demo.mp4", url: videoURL }],
+      },
+      {
+        ...platformMessage,
+        id: "row-text-2",
+        messageId: "215061",
+        text: "it's from the live app",
+        sentAt: "2026-10-01T12:01:00Z",
+        attachments: [],
+      },
+    ])
+    flush()
+    expect(revokeObjectURL).not.toHaveBeenCalled()
+    expect(mocks.attachmentFetch).toHaveBeenCalledTimes(1)
+    expect(screen.getByLabelText("nerds-demo.mp4").getAttribute("src")).toBe(
+      "blob:telegram-video"
+    )
+
+    view.unmount()
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:telegram-video")
     createObjectURL.mockRestore()
     revokeObjectURL.mockRestore()
   })
@@ -3431,6 +3601,116 @@ describe("ConnectorChatSurface @mentions", () => {
     render(() => <ConnectorChatSurface session={session()} />)
     typeWithCaret("mail me@example.com")
     expect(screen.queryByTestId("mention-picker")).toBeNull()
+  })
+
+  it("pre-warms participants on composer focus without fetching for read-only opens or GroupMe DMs", () => {
+    const [active, setActive] = createSignal(
+      session({
+        id: "external:telegram-group-1",
+        metadata: { provider: "telegram", connectorThreadKind: "group" },
+      })
+    )
+    render(() => <ConnectorChatSurface session={active()} />)
+    expect(mocks.participantsEnabled?.()).toBe(false)
+
+    fireEvent.focus(field())
+    flush()
+    expect(mocks.participantsEnabled?.()).toBe(true)
+
+    // Switching to another thread resets participantsEnabled until the user
+    // focuses or types "@" in the new conversation.
+    setActive(
+      session({
+        id: "external:telegram-group-2",
+        metadata: { provider: "telegram", connectorThreadKind: "group" },
+      })
+    )
+    flush()
+    expect(mocks.participantsEnabled?.()).toBe(false)
+
+    // GroupMe DMs never fetch a roster even on focus.
+    mocks.connection.provider = "groupme"
+    setActive(
+      session({
+        id: "external:groupme-dm-1",
+        metadata: { provider: "groupme", connectorThreadKind: "dm" },
+      })
+    )
+    flush()
+    fireEvent.focus(field())
+    flush()
+    expect(mocks.participantsEnabled?.()).toBe(false)
+
+    // Read-only / disabled composers never warm the roster either.
+    mocks.connection.provider = "telegram"
+    mocks.connection.capabilities = {
+      canSend: false,
+      canSendTyping: true,
+      sendHint: "",
+      sendMode: "user",
+    }
+    setActive(
+      session({
+        id: "external:telegram-readonly-1",
+        metadata: { provider: "telegram", connectorThreadKind: "group" },
+      })
+    )
+    flush()
+    expect(mocks.participantsEnabled?.()).toBe(false)
+  })
+
+  it("closes the mention picker synchronously and supports consecutive mentions", () => {
+    render(() => <ConnectorChatSurface session={session()} />)
+
+    typeWithCaret("hey @ma")
+    const picker = screen.getByTestId("mention-picker")
+    fireEvent.mouseDown(picker.querySelectorAll("button")[0])
+    flush()
+    expect(field().value).toBe("hey @maya ")
+    // Synchronously closed before any animation frame so double-clicks cannot re-enter.
+    expect(screen.queryByTestId("mention-picker")).toBeNull()
+
+    typeWithCaret("hey @maya and @bri")
+    const secondPicker = screen.getByTestId("mention-picker")
+    fireEvent.mouseDown(secondPicker.querySelectorAll("button")[0])
+    flush()
+    expect(field().value).toBe("hey @maya and Brian White ")
+    expect(screen.queryByTestId("mention-picker")).toBeNull()
+
+    submitViaEnter()
+    expect(mocks.threadSend).toHaveBeenCalledWith("hey @maya and Brian White", {
+      files: [],
+      retryActionId: expect.any(String),
+      replyToMessageId: "",
+      mentions: [
+        { userId: "1", label: "@maya" },
+        { userId: "2", label: "Brian White" },
+      ],
+    })
+  })
+
+  it("shows a loading row while participants are still fetching for an active @ query", () => {
+    mocks.participantsPending = true
+    mocks.participantsFetching = true
+    render(() => <ConnectorChatSurface session={session()} />)
+
+    typeWithCaret("@ma")
+    expect(screen.queryByTestId("mention-picker")).toBeNull()
+    expect(screen.getByTestId("mention-picker-loading").textContent).toContain(
+      "Loading"
+    )
+  })
+
+  it("shows the loading row during cached refetches when no cached match exists", () => {
+    mocks.participantsPending = false
+    mocks.participantsFetching = true
+    render(() => <ConnectorChatSurface session={session()} />)
+
+    typeWithCaret("@zzz")
+    expect(screen.queryByTestId("mention-picker")).toBeNull()
+    expect(screen.getByTestId("mention-picker-loading").textContent).toContain(
+      "Loading"
+    )
   })
 })
 

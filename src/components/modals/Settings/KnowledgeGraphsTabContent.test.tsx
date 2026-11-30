@@ -11,6 +11,7 @@ type MockQuery<T> = {
   isLoading: boolean
   isSuccess: boolean
   isError: boolean
+  isRefetchError: boolean
   data: T | undefined
 }
 
@@ -38,6 +39,7 @@ const {
     isLoading: true,
     isSuccess: false,
     isError: false,
+    isRefetchError: false,
     data: undefined,
   })
   const successQuery = <T,>(data: T): MockQuery<T> => ({
@@ -45,6 +47,7 @@ const {
     isLoading: false,
     isSuccess: true,
     isError: false,
+    isRefetchError: false,
     data,
   })
   const errorQuery = <T,>(data?: T): MockQuery<T> => ({
@@ -52,6 +55,8 @@ const {
     isLoading: false,
     isSuccess: false,
     isError: true,
+    // v6: an error with cached data is a refetch error; without, a cold error.
+    isRefetchError: data !== undefined,
     data,
   })
   return {
@@ -128,6 +133,8 @@ vi.mock("@/hooks/useAppStore", () => ({
   useRenameGraphSlug: mutationStub,
   useRevokeGraphShare: mutationStub,
   useShareGraph: mutationStub,
+  useSpacePrivacySettings: () => pendingQuery(),
+  useUpdateSpacePrivacySettings: mutationStub,
 }))
 
 vi.mock("@/hooks/useCompanies", () => ({

@@ -67,6 +67,8 @@ const ALLOWED_VALUES: Readonly<Record<string, string>> = {
     "integration catalog id",
   "src/components/apps/useOfficialMcpApps.ts::app.id":
     "branded connector registry id (backend pkg/mcp/connectors)",
+  "src/components/ChatFeedErrorBoundary.tsx::name":
+    "static lazy widget boundary name",
 }
 
 /**

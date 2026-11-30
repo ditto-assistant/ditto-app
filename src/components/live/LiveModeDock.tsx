@@ -1,11 +1,4 @@
-import {
-  AudioLines,
-  Maximize2,
-  Mic,
-  MicOff,
-  PhoneOff,
-  RotateCcw,
-} from "lucide-solid"
+import { AudioLines, Mic, MicOff, PhoneOff, RotateCcw } from "lucide-solid"
 import { createHotkey } from "@/lib/hotkeys"
 import {
   createEffect,
@@ -14,7 +7,7 @@ import {
   onCleanup,
   Show,
 } from "solid-js"
-import type { LiveModeFaceState } from "@/components/LiveModeFace"
+import { LiveCameraPreview, LiveCameraToggle } from "@/components/VideoPreview"
 import { useShellChrome } from "@/components/onboarding/conversationalOnboardingState"
 import {
   Tooltip,
@@ -22,16 +15,14 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { chatHeaderTitle } from "@/components/shell/chatHeaderTitle"
-import { useLiveMode, useOptionalLiveMode } from "@/contexts/LiveModeContext"
+import {
+  type LiveModeState,
+  useLiveMode,
+  useOptionalLiveMode,
+} from "@/contexts/LiveModeContext"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
 import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
-import { computerLiveBridge } from "@/desktop/desktopComputerLive"
-import {
-  desktopLiveActive,
-  desktopLiveRouted,
-  toggleDesktopLive,
-} from "@/desktop/liveLauncherState"
 import { useAuth } from "@/hooks/useAuth"
 import {
   mainSurface,
@@ -52,6 +43,7 @@ import {
   liveDockObstacles,
   registerComposerLiveEntry,
 } from "@/lib/liveDockObstacles"
+import { pixelLiveHostMounted } from "@/lib/pixelLiveHost"
 import { cn } from "@/lib/utils"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import "./liveDock.css"
@@ -60,7 +52,7 @@ import type { JSX } from "@solidjs/web"
 /** Distance from the viewport edge, before safe-area insets. */
 const DOCK_INSET = 16
 
-export type LiveOrbState = LiveModeFaceState
+export type LiveOrbState = LiveModeState
 
 export interface LiveOrbViewProps {
   state: LiveOrbState
@@ -76,12 +68,13 @@ export interface LiveOrbViewProps {
   /** Elapsed call time ("1:05"), or null before the call has a start. */
   elapsed?: string | null
   onToggleMute: () => void
-  onExpand: () => void
+  onReturnToCall?: () => void
+  cameraToggle?: JSX.Element
   onEnd: () => void
   onRestart: () => void
 }
 
-/** The minimized live session: an aura orb with its caption and controls. */
+/** The floating live session: an aura orb with its caption and controls. */
 export function LiveOrbView(props: LiveOrbViewProps): JSX.Element {
   const t = useT()
   const lost = () => props.state === "resume_unavailable"
@@ -103,9 +96,26 @@ export function LiveOrbView(props: LiveOrbViewProps): JSX.Element {
             {(agent) => (
               <>
                 <span class="sr-only"> </span>
-                <span class="live-dock-agent" data-testid="live-orb-agent">
-                  {t(msg("with {{agent}}"), { agent: agent() })}
-                </span>
+                <Show
+                  when={props.onReturnToCall}
+                  fallback={
+                    <span class="live-dock-agent" data-testid="live-orb-agent">
+                      {t(msg("with {{agent}}"), { agent: agent() })}
+                    </span>
+                  }
+                >
+                  <button
+                    type="button"
+                    class="live-dock-agent underline underline-offset-2"
+                    data-testid="live-orb-agent"
+                    aria-label={t(msg("Back to chat with {{agent}}"), {
+                      agent: agent(),
+                    })}
+                    onClick={() => props.onReturnToCall?.()}
+                  >
+                    {t(msg("with {{agent}}"), { agent: agent() })}
+                  </button>
+                </Show>
               </>
             )}
           </Show>
@@ -136,14 +146,12 @@ export function LiveOrbView(props: LiveOrbViewProps): JSX.Element {
         role="group"
         aria-label={t(msg("Live mode"))}
       >
-        <button
-          type="button"
+        <div
           class="live-orb"
+          aria-hidden="true"
           data-state={props.state}
           data-muted={props.muted ? "" : undefined}
           style={{ "--live-level": String(clampLevel(props.level)) }}
-          onClick={props.onExpand}
-          aria-label={t(msg("Expand live mode"))}
         >
           <span class="live-orb-halo" aria-hidden="true" />
           <span class="live-orb-core" aria-hidden="true">
@@ -152,8 +160,8 @@ export function LiveOrbView(props: LiveOrbViewProps): JSX.Element {
             <span class="live-orb-sheen" />
           </span>
           <span class="live-orb-ring" aria-hidden="true" />
-          <Maximize2 class="live-orb-expand-glyph" aria-hidden="true" />
-        </button>
+        </div>
+        {props.cameraToggle}
         <Show
           when={!lost()}
           fallback={
@@ -210,8 +218,7 @@ const COMPOSER_SURFACES: ReadonlySet<string> = new Set([
 /**
  * The live-mode entry point: a waveform button. It sits in the composer just
  * left of Send (the ChatGPT convention), or in the header on surfaces with no
- * composer. While a live session runs it reads as pressed and opens the
- * expanded view.
+ * composer. If shown during a web call, it returns to the call’s chat.
  */
 export function LiveModeButton(props: {
   placement: "composer" | "header"
@@ -232,18 +239,14 @@ export function LiveModeButton(props: {
   const binding = () => keyboardShortcut("toggle-live-mode")
   // Any session counts, meeting included: the launcher cannot start a second
   // one, so it must not offer to.
-  // On Ditto Desktop with `desktop_live_mode` the button drives the native
-  // aura (src/desktop/liveLauncherState.ts) and pressing it again ends Live.
-  const running = () =>
-    desktopLiveRouted() ? desktopLiveActive() : live.isActive()
+  // Live is the in-app session on every platform; Ditto Desktop's Computer
+  // Use Live has its own entry in the account menu.
+  const running = () => live.isActive()
   // aria-disabled rather than disabled, so the tooltip can still say why.
   const blocked = () => !running() && !!props.disabledReason
   const activate = () => {
-    if (desktopLiveRouted()) {
-      if (!blocked()) void toggleDesktopLive(computerLiveBridge())
-      return
-    }
     if (running()) {
+      if (live.mode() !== "live") return
       // Pressed from another agent's composer, it still means "the call".
       returnToCall()
       return
@@ -253,7 +256,12 @@ export function LiveModeButton(props: {
     void live.startLiveMode()
   }
   return (
-    <Show when={chrome.shows("tools") || running()}>
+    <Show
+      when={
+        (chrome.shows("tools") || running()) &&
+        (!live.isActive() || live.mode() === "live")
+      }
+    >
       <Tooltip placement={props.placement === "header" ? "bottom" : "top"}>
         <TooltipTrigger
           type="button"
@@ -265,11 +273,7 @@ export function LiveModeButton(props: {
           aria-disabled={blocked() ? "true" : undefined}
           onClick={activate}
           aria-label={
-            running()
-              ? desktopLiveRouted()
-                ? t(msg("Stop live mode"))
-                : t(msg("Show live mode"))
-              : t(msg("Start live mode"))
+            running() ? t(msg("Back to chat")) : t(msg("Start live mode"))
           }
           aria-keyshortcuts={shortcutAriaKeyShortcuts(binding())}
         >
@@ -376,9 +380,8 @@ export function formatCallElapsed(ms: number): string {
 }
 
 /**
- * Expand the call: return to the called agent's thread, then open the full
- * view. Opening other agents mid-call is allowed, so Expand is how the user
- * gets back to the one on the line (DITTO-1898).
+ * Return to the called agent’s chat after switching threads or graphs
+ * mid-call (DITTO-1898).
  */
 export function useReturnToLiveCall(): () => void {
   const live = useLiveMode()
@@ -386,10 +389,7 @@ export function useReturnToLiveCall(): () => void {
   const kgID = useActiveGraphKgID()
   return () => {
     const callThread = live.callThreadId?.()
-    if (!live.isActive() || callThread === undefined) {
-      live.setLiveView("expanded")
-      return
-    }
+    if (!live.isActive() || callThread === undefined) return
     const graph = live.callGraph?.()
     const startedAt = live.callStartedAt?.()
     // The same call is still on the line: not ended, and not replaced by a
@@ -413,7 +413,6 @@ export function useReturnToLiveCall(): () => void {
         setMainSurface("chat")
         if (activeThreadId() !== callThread) setActiveThreadId(callThread)
       }
-      live.setLiveView("expanded")
     })
   }
 }
@@ -470,14 +469,86 @@ declare global {
 }
 
 /**
- * The always-present live-mode affordance, anchored bottom-right: a waveform
- * button while idle, the floating orb while a live session is minimized, and
- * nothing while the session is expanded to full screen or in meeting mode.
- * It lifts itself above any registered composer so the send button stays
- * reachable at every width.
+ * Where a running live session’s controls are shown:
+ *
+ * - `"pixel"`: beside Pixel above the chat composer (PixelLiveControls). This
+ *   is the primary home: the call's controls are part of the animated
+ *   companion instead of a separate overlay floating on top of it.
+ * - `"orb"`: the floating orb dock, kept only as a fallback for surfaces with
+ *   no Pixel on screen (agents home, settings, code chrome), so a call is
+ *   never left without mute and end controls.
+ * - `"none"`: idle or meeting mode.
+ *
+ * Shared with the compact composer, which drops its own voice controls only
+ * while one of those call control sets is visible
+ * (DITTO-3042).
+ */
+export type LiveDockView = "none" | "orb" | "pixel"
+
+export function useLiveDockView(): () => LiveDockView {
+  const auth = useAuth()
+  const live = useLiveMode()
+  return createMemo<LiveDockView>(() => {
+    // The simulator preview measures the orb itself, so it always floats.
+    if (simulatorDevtoolsEnabled() && dockPreview()) return "orb"
+    if (!auth.user() || !live.isActive()) return "none"
+    if (live.mode() !== "live") return "none"
+    return pixelLiveHostMounted() ? "pixel" : "orb"
+  })
+}
+
+/** Call recovery and transcript warnings that are relevant on either surface. */
+export function useLiveSessionNotice(): () => string | null {
+  const t = useT()
+  const live = useLiveMode()
+  return createMemo(() => {
+    if (live.recoveryNeedsUnmute()) {
+      return t(msg("Connection recovered. Unmute to continue."))
+    }
+    if (live.recoveryNeedsInput()) {
+      return t(
+        msg("Connection recovered. Please tell me what you’d like to do next.")
+      )
+    }
+    if (live.transcriptMayBeIncomplete()) {
+      return t(
+        msg(
+          "Your call can continue, but some speech may be missing from the transcript."
+        )
+      )
+    }
+    if (live.callControlNotice()) {
+      return t(
+        msg("Call is still active. You can ask a new question or end the call.")
+      )
+    }
+    return null
+  })
+}
+
+function useLiveSessionCaption(): () => string | null {
+  const t = useT()
+  const live = useLiveMode()
+  const notice = useLiveSessionNotice()
+  return createMemo(() => {
+    const message = live.actionCaption() || notice()
+    if (message) return message
+    const tool = live.activeToolCall()
+    if (tool && !live.pendingApproval()) {
+      return t(msg("Using {{name}}…"), { name: tool.name })
+    }
+    const lines = live.transcripts()
+    const last = lines[lines.length - 1]
+    return last?.text.trim() || null
+  })
+}
+
+/**
+ * Owns the global live shortcut and floats the call controls where the
+ * composer’s Pixel controls are unavailable. The dock lifts above registered
+ * composers to keep Send reachable.
  */
 export function LiveModeDock(): JSX.Element {
-  const t = useT()
   const auth = useAuth()
   const live = useLiveMode()
   const chrome = useShellChrome()
@@ -505,38 +576,17 @@ export function LiveModeDock(): JSX.Element {
   }
   const status = useLiveOrbStatus(state)
 
+  const sessionCaption = useLiveSessionCaption()
   const caption = createMemo<string | null>(() => {
     const p = preview()
     if (p) return p.caption ?? null
-    const action = live.actionCaption()
-    if (action) return action
-    if (live.recoveryNeedsUnmute()) {
-      return t(msg("Connection recovered. Unmute to continue."))
-    }
-    // The last transcript line is a reply the provider never finished; the
-    // orb must not present it as the answer (DITTO-296).
-    if (live.recoveryNeedsInput()) {
-      return t(
-        msg("Connection recovered. Please tell me what you’d like to do next.")
-      )
-    }
-    const tool = live.activeToolCall()
-    if (tool && !live.pendingApproval()) {
-      return t(msg("Using {{name}}…"), { name: tool.name })
-    }
-    const lines = live.transcripts()
-    const last = lines[lines.length - 1]
-    return last?.text.trim() || null
+    return sessionCaption()
   })
 
-  // Idle, the entry point lives in the composer or header (LiveModeButton);
-  // the dock only floats the orb of a running, minimized session.
-  const view = createMemo<"none" | "orb">(() => {
-    if (preview()) return "orb"
-    if (!auth.user() || !live.isActive()) return "none"
-    if (live.mode() !== "live") return "none"
-    return live.liveView() === "orb" ? "orb" : "none"
-  })
+  // Idle, the entry point lives in the composer or header (LiveModeButton).
+  // A running session's controls live beside Pixel; the dock only
+  // floats the orb on surfaces with no Pixel on screen (useLiveDockView).
+  const view = useLiveDockView()
 
   const agent = useLiveAgentLabel()
   const elapsed = useLiveCallElapsed()
@@ -558,13 +608,8 @@ export function LiveModeDock(): JSX.Element {
         live.stopLiveMode()
         return
       }
-      // Not until setup reveals its tools (see LiveModeButton). A running
-      // Ditto Desktop session can still be ended, as the button ends it.
-      if (!chrome.shows("tools")) {
-        if (desktopLiveRouted() && desktopLiveActive())
-          void toggleDesktopLive(computerLiveBridge())
-        return
-      }
+      // Not until setup reveals its tools (see LiveModeButton).
+      if (!chrome.shows("tools")) return
       start()
     },
     { ignoreInputs: false }
@@ -630,12 +675,15 @@ export function LiveModeDock(): JSX.Element {
   return (
     <div
       ref={dockRef}
-      class={cn("live-dock", view() === "none" && "live-dock-hidden")}
+      class={cn("live-dock", view() !== "orb" && "live-dock-hidden")}
       data-testid="live-dock"
       data-view={view()}
       style={{ "--live-dock-lift": `${lift()}px` }}
     >
       <Show when={view() === "orb"}>
+        <Show when={!preview()}>
+          <LiveCameraPreview />
+        </Show>
         <LiveOrbView
           state={state()}
           level={level()}
@@ -647,9 +695,12 @@ export function LiveModeDock(): JSX.Element {
           onToggleMute={() => {
             if (!preview()) live.toggleMute()
           }}
-          onExpand={() => {
-            if (!preview()) returnToCall()
-          }}
+          onReturnToCall={preview() ? undefined : returnToCall}
+          cameraToggle={
+            <Show when={!preview()}>
+              <LiveCameraToggle class="live-dock-control" />
+            </Show>
+          }
           onEnd={() => {
             if (preview()) return setDockPreview(null)
             live.stopLiveMode()

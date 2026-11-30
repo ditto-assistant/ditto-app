@@ -9,15 +9,40 @@ import {
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-function Menu(props: { onCloseAutoFocus?: (event: Event) => void }) {
+function Menu(props: {
+  modal?: boolean
+  onOpenAutoFocus?: (event: Event) => void
+  onCloseAutoFocus?: (event: Event) => void
+}) {
   const [open, setOpen] = createSignal(false)
   return (
     <>
+      <textarea aria-label="Composer" />
       <button type="button">Chosen focus</button>
-      <DropdownMenu open={open()} onOpenChange={setOpen} modal={false}>
-        <DropdownMenu.Trigger>Open menu</DropdownMenu.Trigger>
+      <DropdownMenu
+        open={open()}
+        onOpenChange={setOpen}
+        modal={props.modal ?? false}
+      >
+        <DropdownMenu.Trigger
+          onPointerDown={(event: PointerEvent) => {
+            if (document.activeElement?.tagName === "TEXTAREA") {
+              event.preventDefault()
+            }
+          }}
+          onMouseDown={(event: MouseEvent) => {
+            if (document.activeElement?.tagName === "TEXTAREA") {
+              event.preventDefault()
+            }
+          }}
+        >
+          Open menu
+        </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
-          <DropdownMenu.Content onCloseAutoFocus={props.onCloseAutoFocus}>
+          <DropdownMenu.Content
+            onOpenAutoFocus={props.onOpenAutoFocus}
+            onCloseAutoFocus={props.onCloseAutoFocus}
+          >
             <DropdownMenu.Item>Menu action</DropdownMenu.Item>
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
@@ -85,4 +110,38 @@ describe("patched dropdown close autofocus", () => {
     expect(trigger).toHaveFocus()
     expect(restoreTrigger).toHaveBeenCalledOnce()
   })
+
+  it.each([false, true])(
+    "honors onOpenAutoFocus preventDefault (modal=%s) so an active textarea keeps focus",
+    async (modal) => {
+      const onOpenAutoFocus = vi.fn((event: Event) => {
+        event.preventDefault()
+      })
+      render(() => <Menu modal={modal} onOpenAutoFocus={onOpenAutoFocus} />)
+      const textarea = screen.getByRole("textbox", { name: "Composer" })
+      const trigger = screen.getByRole("button", { name: "Open menu" })
+      const onBlur = vi.fn()
+      textarea.addEventListener("blur", onBlur)
+      textarea.focus()
+      expect(textarea).toHaveFocus()
+
+      fireEvent.pointerDown(trigger, { button: 0, pointerType: "touch" })
+      fireEvent.pointerUp(trigger, { button: 0, pointerType: "touch" })
+      fireEvent.click(trigger)
+
+      await screen.findByRole("menuitem", { name: "Menu action" })
+      // Wait for Kobalte's deferred tryAutoFocus (setTimeout 0) and afterPaint
+      // (double rAF) focus-trap hooks to run.
+      await waitFor(() => expect(onOpenAutoFocus).toHaveBeenCalledOnce(), {
+        timeout: 500,
+      })
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      )
+
+      expect(onOpenAutoFocus).toHaveBeenCalledOnce()
+      expect(textarea).toHaveFocus()
+      expect(onBlur).not.toHaveBeenCalled()
+    }
+  )
 })

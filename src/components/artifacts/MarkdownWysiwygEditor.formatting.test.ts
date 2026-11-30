@@ -30,13 +30,7 @@ const host = (html: string) => {
   root.innerHTML = DOMPurify.sanitize(html, {
     USE_PROFILES: { html: true },
     ADD_TAGS: ["font"],
-    ADD_ATTR: [
-      "target",
-      "contenteditable",
-      "face",
-      "size",
-      "color",
-    ],
+    ADD_ATTR: ["target", "contenteditable", "face", "size", "color"],
   })
   return root
 }
