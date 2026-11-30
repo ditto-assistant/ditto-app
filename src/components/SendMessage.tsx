@@ -406,6 +406,10 @@ import {
 } from "@/lib/attachmentRouting"
 import { getModelIcon } from "@/lib/vendor-utils"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
+import {
+  type MentionPrefetchScope,
+  scheduleMentionSourcesPrefetch,
+} from "@/lib/prefetchMentionSources"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import { createQueryProjection } from "@/lib/createQueryProjection"
 import {
@@ -2491,9 +2495,10 @@ export default function SendMessage(props: SendMessageProps) {
     })
   }
 
-  // Unified @ mention popover state. Every source query stays lazy until the
-  // user starts a mention, so the always-mounted composer never pays for app,
-  // MCP, or GitHub discovery during ordinary typing.
+  // Unified @ mention popover state. Reactive source observers stay lazy until
+  // the user starts a mention (no Suspense subscriptions or background polling
+  // during ordinary typing), while idle prefetching proactively warms the same
+  // query cache entries in a non-blocking background pass.
   const [mentionActive, setMentionActive] = createSignal(false)
   const [skillPickerActive, setSkillPickerActive] = createSignal(false)
   const contextPickerActive = () => mentionActive() && !skillPickerActive()
@@ -2648,6 +2653,55 @@ export default function SendMessage(props: SendMessageProps) {
       setSkillPickerActive(false)
     }
   )
+  // Proactively warm @ mention tools/sources in browser idle time when the
+  // active account/space/thread settles, so switching threads or spaces primes
+  // connected apps, MCP servers, repos, workflows, files, and the thread's
+  // tool policy without enabling reactive observers or blocking UI rendering.
+  const currentMentionPrefetchScope = (): MentionPrefetchScope | null => {
+    const uid = authUser()?.uid
+    const graph = activeGraph()
+    if (!uid || !graph.ready || accountTransitionMasked()) return null
+    const pendingAgent = pendingAgentThread()
+    return {
+      uid,
+      kgID: graph.kgID,
+      threadId: pendingAgent ? null : activeThreadId(),
+      canWrite: graph.canWrite,
+      includeWorkflows: !codeChromeActive() && !temporaryComposerActive(),
+      includeFiles: !pendingAgent,
+    }
+  }
+  let cancelFocusMentionPrefetch: (() => void) | undefined
+  onCleanup(() => {
+    cancelFocusMentionPrefetch?.()
+    cancelFocusMentionPrefetch = undefined
+  })
+  const mentionPrefetchEntry = createMemo(
+    () => {
+      const scope = currentMentionPrefetchScope()
+      if (!scope) return null
+      return {
+        key: [
+          scope.uid,
+          accountScopedStateVersion(),
+          scope.kgID,
+          scope.threadId ?? "",
+          scope.canWrite ? "1" : "0",
+          scope.includeWorkflows ? "1" : "0",
+          scope.includeFiles ? "1" : "0",
+        ].join("\0"),
+        scope,
+      }
+    },
+    { equals: (prev, next) => prev?.key === next?.key }
+  )
+  createEffect(mentionPrefetchEntry, (entry) => {
+    cancelFocusMentionPrefetch?.()
+    cancelFocusMentionPrefetch = undefined
+    if (!entry) return
+    return scheduleMentionSourcesPrefetch(entry.scope, queryClient)
+  })
+
   // The mention catalog is ONE narrow request, not the agent's whole corpus
   // paged to exhaustion. Bookmarks/memories are excluded server-side.
   const mentionFiles = useAgentMentionArtifacts(
@@ -9577,10 +9631,21 @@ export default function SendMessage(props: SendMessageProps) {
                           (skillCatalog.isPending ||
                             savedWorkflows.isPending ||
                             threadPolicyPending())
-                        : githubRepos.isPending ||
-                          mcpServers.isPending ||
-                          composioApps.isPending ||
-                          mentionFiles.isFetching
+                        : Boolean(
+                            githubRepos.isPending ||
+                            mcpServers.isPending ||
+                            composioApps.isPending ||
+                            (composioApps.isPlaceholderData &&
+                              composioApps.isFetching) ||
+                            (mcpServers.isPlaceholderData &&
+                              mcpServers.isFetching) ||
+                            (ownedApps.isPlaceholderData &&
+                              ownedApps.isFetching) ||
+                            (mentionActive() &&
+                              (threadPolicyPending() ||
+                                mentionPolicy().kind === "pending")) ||
+                            mentionFiles.isFetching
+                          )
                     }
                     onRetryFiles={() => {
                       if (skillPickerActive()) {
@@ -9688,6 +9753,14 @@ export default function SendMessage(props: SendMessageProps) {
                   onFocus={(event) => {
                     setIsTextareaFocused(true)
                     updatePromptSelection(event.currentTarget)
+                    if (!mentionActive()) {
+                      const scope = currentMentionPrefetchScope()
+                      if (scope) {
+                        cancelFocusMentionPrefetch?.()
+                        cancelFocusMentionPrefetch =
+                          scheduleMentionSourcesPrefetch(scope, queryClient)
+                      }
+                    }
                   }}
                   onBlur={(event) => {
                     setIsTextareaFocused(false)

@@ -4642,6 +4642,78 @@ describe("SendMessage", () => {
       })
     })
 
+    it("proactively schedules non-blocking idle warming on scope changes and composer focus without enabling lazy observers", () => {
+      const scheduled = new Map<number, IdleRequestCallback>()
+      let nextHandle = 1
+      const originalIdle = window.requestIdleCallback
+      const originalCancelIdle = window.cancelIdleCallback
+      window.requestIdleCallback = vi.fn((cb: IdleRequestCallback) => {
+        const id = nextHandle++
+        scheduled.set(id, cb)
+        return id
+      }) as typeof window.requestIdleCallback
+      window.cancelIdleCallback = vi.fn((id: number) => {
+        scheduled.delete(id)
+      })
+      const prefetchQuery = vi.fn(async () => undefined)
+      const prefetchInfiniteQuery = vi.fn(async () => undefined)
+      realComposerQueryClient = {
+        ...mockQueryClient,
+        prefetchQuery,
+        prefetchInfiniteQuery,
+      } as unknown as QueryClient
+
+      try {
+        renderSendMessage()
+
+        // Reactive observers stay lazy until `@` starts (no Suspense/polling).
+        expect(mockUseMCPServersList.mock.calls[0]?.[0]?.()).toBe(false)
+        expect(
+          (mockUseComposioApps.mock.calls[0]?.[0]?.() as { enabled: boolean })
+            .enabled
+        ).toBe(false)
+        // Idle warming is scheduled, never run synchronously during render.
+        expect(window.requestIdleCallback).toHaveBeenCalledTimes(1)
+        expect(prefetchQuery).not.toHaveBeenCalled()
+        expect(prefetchInfiniteQuery).not.toHaveBeenCalled()
+
+        // Switching threads cancels the stale idle task and schedules the new thread scope.
+        mockActiveThreadId[1]("thread-42")
+        flush()
+        expect(window.cancelIdleCallback).toHaveBeenCalledWith(1)
+        expect(window.requestIdleCallback).toHaveBeenCalledTimes(2)
+
+        // Focusing the composer schedules an idle refresh while closed.
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        fireEvent.focus(textarea)
+        expect(window.requestIdleCallback).toHaveBeenCalledTimes(3)
+        expect(prefetchQuery).not.toHaveBeenCalled()
+      } finally {
+        window.requestIdleCallback = originalIdle
+        window.cancelIdleCallback = originalCancelIdle
+      }
+    })
+
+    it("surfaces loading state for placeholder-backed sources while fetching on cold @ open", () => {
+      mockUseComposioApps.mockReturnValue({
+        data: { pages: [{ apps: [] }] },
+        dataUpdatedAt: 0,
+        fetchStatus: "fetching",
+        isPlaceholderData: true,
+        isFetching: true,
+        isPending: false,
+        status: "success",
+        isSuccess: true,
+      } as unknown as MockComposioAppsResult)
+      renderSendMessage()
+      fireEvent.input(screen.getByTestId("chat-composer-textarea"), {
+        target: { value: "Check @" },
+      })
+      const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      expect(props?.visible).toBe(true)
+      expect(props?.isLoading).toBe(true)
+    })
+
     describe("native iOS composer taps", () => {
       const pointerDown = () =>
         Object.assign(

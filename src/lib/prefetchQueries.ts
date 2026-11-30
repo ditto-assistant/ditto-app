@@ -44,6 +44,7 @@ import {
   readMainFeedSnapshot,
   writeMainFeedSnapshot,
 } from "@/lib/mainFeedSnapshot"
+import { prefetchMentionSources } from "@/lib/prefetchMentionSources"
 import { queryClient } from "@/lib/queryClient"
 
 const FIVE_MINUTES_MS = 5 * 60 * 1000
@@ -269,6 +270,18 @@ export function prefetchQueries(_uidAtAuthEvent: string) {
     if (!criticalPrefetched || uid !== immediateUid) {
       prefetchCritical(uid)
     }
+
+    // Composer @ mention tools/sources — proactively warm connected apps, MCP
+    // servers, GitHub status/repos, workflows, and files during idle time so
+    // the @ picker opens immediately without blocking initial render or boot.
+    prefetchMentionSources({
+      uid,
+      kgID: "",
+      threadId: null,
+      canWrite: true,
+      includeWorkflows: true,
+      includeFiles: true,
+    })
 
     // useMemoryCount - PersonalityAssessment
     void queryClient.prefetchQuery({
