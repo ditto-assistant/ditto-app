@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   deleteServer: vi.fn(),
   startOAuth: vi.fn(),
   disconnectOAuth: vi.fn(),
+  refreshTools: vi.fn(),
   showConfirmationDialog: vi.fn(),
   refetch: vi.fn(),
   dataUpdatedAt: undefined as (() => number) | undefined,
@@ -107,6 +108,11 @@ vi.mock("@/hooks/useMCPServers", () => ({
   useDisconnectMCPServerOAuth: () => ({
     mutate: mocks.disconnectOAuth,
   }),
+  useRefreshMCPServerTools: () => ({
+    isPending: false,
+    mutate: mocks.refreshTools,
+    mutateAsync: mocks.refreshTools,
+  }),
 }))
 
 vi.mock("@/lib/analytics", () => ({
@@ -189,6 +195,86 @@ describe("MCPServersTabContent", () => {
     expect(
       screen.getByRole("button", { name: "Delete server" })
     ).toBeInTheDocument()
+  })
+
+  it("refreshes custom MCP server tools from both the row action and expanded panel with per-row loading state", async () => {
+    let resolveRefresh!: (value: unknown) => void
+    mocks.refreshTools.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveRefresh = resolve
+        })
+    )
+    mocks.servers = [
+      makeServer({
+        id: "srv-backroom",
+        name: "sn118_backroom",
+        tool_count: 2,
+      }),
+      makeServer({
+        id: "srv-disabled",
+        name: "Disabled server",
+        enabled: false,
+      }),
+    ]
+    renderTab()
+
+    // Enabled server shows tool count badge and row-level refresh button; disabled server hides refresh button.
+    expect(screen.getByText("2 tools")).toBeInTheDocument()
+    const enabledRow = document.getElementById("mcp-server-srv-backroom")!
+    const disabledRow = document.getElementById("mcp-server-srv-disabled")!
+    const rowRefreshBtn = within(enabledRow).getByRole("button", {
+      name: "Refresh tools",
+    })
+    expect(
+      within(disabledRow).queryByRole("button", {
+        name: "Refresh tools",
+      })
+    ).toBeNull()
+
+    // Clicking triggers refresh and disables the button while in flight.
+    fireEvent.click(rowRefreshBtn)
+    flush()
+    expect(mocks.refreshTools).toHaveBeenCalledWith({
+      id: "srv-backroom",
+      name: "sn118_backroom",
+    })
+    expect(rowRefreshBtn).toBeDisabled()
+    expect(rowRefreshBtn).toHaveAttribute("aria-label", "Refreshing tools…")
+    expect(rowRefreshBtn).toHaveAttribute("aria-busy", "true")
+
+    // Expanding shows the in-panel Refresh tools button in its loading state too.
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Expand details for sn118_backroom",
+      })
+    )
+    flush()
+    expect(screen.getByRole("button", { name: "Refreshing…" })).toBeDisabled()
+
+    // Resolving re-enables both buttons cleanly.
+    resolveRefresh({
+      server_id: "srv-backroom",
+      server_name: "sn118_backroom",
+      added: ["new_tool"],
+      updated: [],
+      removed: [],
+      total: 3,
+      refreshedAt: new Date("2026-11-29T19:00:00Z"),
+      tools: [],
+    })
+    await Promise.resolve()
+    await Promise.resolve()
+    flush()
+    expect(rowRefreshBtn).not.toBeDisabled()
+    expect(
+      within(enabledRow).getAllByRole("button", { name: "Refresh tools" })
+    ).toHaveLength(2)
+    for (const btn of within(enabledRow).getAllByRole("button", {
+      name: "Refresh tools",
+    })) {
+      expect(btn).not.toBeDisabled()
+    }
   })
 })
 
