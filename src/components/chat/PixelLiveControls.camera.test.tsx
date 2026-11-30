@@ -13,6 +13,9 @@ const mocks = vi.hoisted(() => ({
   cameraOnAccessor: undefined as (() => boolean) | undefined,
   toggleCamera: vi.fn(),
   stopLiveMode: vi.fn(),
+  desktopAvailable: false,
+  desktopComputerEnabled: false,
+  toggleDesktopComputer: vi.fn(),
 }))
 
 vi.mock("@/components/live/LiveModeDock", () => ({
@@ -40,6 +43,11 @@ vi.mock("@/contexts/LiveModeContext", () => ({
     toggleCamera: mocks.toggleCamera,
     getVideoElement: () => null,
     stopLiveMode: mocks.stopLiveMode,
+    desktopAvailable: () => mocks.desktopAvailable,
+    desktopComputerEnabled: () => mocks.desktopComputerEnabled,
+    desktopComputerActive: () => mocks.desktopComputerEnabled,
+    desktopActing: () => false,
+    toggleDesktopComputer: mocks.toggleDesktopComputer,
   }),
 }))
 
@@ -55,6 +63,9 @@ beforeEach(() => {
   mocks.cameraOnAccessor = undefined
   mocks.toggleCamera.mockReset()
   mocks.stopLiveMode.mockClear()
+  mocks.desktopAvailable = false
+  mocks.desktopComputerEnabled = false
+  mocks.toggleDesktopComputer.mockClear()
 })
 
 afterEach(cleanup)
@@ -137,5 +148,24 @@ describe("Live Mode camera controls", () => {
     ).toBeTruthy()
     expect(toggle).toHaveAttribute("aria-pressed", "true")
     expect(screen.getByText("What Ditto sees")).toBeVisible()
+  })
+
+  it("renders a Computer Use toggle and Seeing screen indicator on Ditto Desktop", () => {
+    mocks.desktopAvailable = true
+    mocks.desktopComputerEnabled = false
+    const { unmount } = render(() => <PixelLiveControls />)
+    const toggle = screen.getByTestId("pixel-live-computer-use")
+    expect(toggle).toHaveAttribute("aria-pressed", "false")
+    expect(toggle).toHaveAttribute("aria-label", "Turn on Computer Use")
+    expect(screen.queryByTestId("pixel-live-screen-badge")).toBeNull()
+    fireEvent.click(toggle)
+    expect(mocks.toggleDesktopComputer).toHaveBeenCalledOnce()
+    unmount()
+
+    mocks.desktopComputerEnabled = true
+    render(() => <PixelLiveControls />)
+    expect(screen.getByTestId("pixel-live-screen-badge")).toHaveTextContent(
+      "Seeing screen"
+    )
   })
 })

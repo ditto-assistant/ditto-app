@@ -443,18 +443,93 @@ export interface DesktopComputerLiveStatus {
   live: { active: boolean }
 }
 
+export type DesktopOverlayAction =
+  | "toggle-mute"
+  | "stop"
+  | "restart"
+  | "toggle-computer-use"
+  | "toggle-camera"
+  | "focus-app"
+  | "approve"
+  | "decline"
+
+export interface DesktopLiveMirrorSnapshot {
+  state: string
+  mood: string
+  motion?: string
+  emoteSeq?: number
+  level: number
+  muted: boolean
+  status: string
+  caption: string | null
+  agent: string | null
+  shape: string
+  tint: string
+  rimColor: string
+  coreColor: string
+  startedAt: number | null
+  cameraOn: boolean
+  cameraVisible: boolean
+  cameraAvailable: boolean
+  computerUseAvailable: boolean
+  computerUseEnabled: boolean
+  computerUseActive: boolean
+  pendingApproval: {
+    id: string
+    title: string
+    summary: string | null
+    delegated?: boolean
+  } | null
+}
+
+export interface DesktopCapturedScreenFrame {
+  data: string
+  mimeType: string
+  width: number
+  height: number
+  display: {
+    x: number
+    y: number
+    width: number
+    height: number
+    scaleFactor: number
+  }
+}
+
+export interface DesktopFrontmostApp {
+  app: string
+  bundleId?: string
+  title?: string
+  isDitto: boolean
+}
+
+export interface DesktopToolOutcome {
+  ok: boolean
+  result?: unknown
+  error?: string
+}
+
 export type DesktopComputerLiveEvent =
   | { type: "computer-enabled"; enabled: boolean }
   | { type: "live-active"; active: boolean }
   | { type: "live-state"; state: string }
   | { type: "live-token-request"; id: string }
+  | { type: "live-toggle-request" }
+  | { type: "live-stop-request"; reason: string }
+  | {
+      type: "overlay-action"
+      action: DesktopOverlayAction
+      approvalId?: string
+    }
+  | { type: "overlay-gone"; reason: string }
 
-/** Computer Use and Live (desktop/preloadComputerLive.ts). */
+/** Computer Use and Unified Live (desktop/preloadComputerLive.ts). */
 export interface DittoDesktopComputerLiveAPI {
   status(): Promise<DesktopComputerLiveResult<DesktopComputerLiveStatus>>
   setAvailable(
     available: boolean
   ): Promise<DesktopComputerLiveResult<DesktopComputerLiveStatus>>
+  setSignedIn?(signedIn: boolean): Promise<DesktopComputerLiveResult<boolean>>
   openSetup(): Promise<DesktopComputerLiveResult<boolean>>
   revoke(): Promise<DesktopComputerLiveResult<DesktopComputerLiveStatus>>
   liveToggle(): Promise<DesktopComputerLiveResult<boolean>>
@@ -464,6 +539,25 @@ export interface DittoDesktopComputerLiveAPI {
     id: string,
     reply: { token?: string; error?: string }
   ): Promise<DesktopComputerLiveResult<boolean>>
+  overlayOpen?(): Promise<DesktopComputerLiveResult<boolean>>
+  overlayClose?(): Promise<DesktopComputerLiveResult<boolean>>
+  overlayUpdate?(
+    snapshot: DesktopLiveMirrorSnapshot
+  ): Promise<DesktopComputerLiveResult<boolean>>
+  focusMainWindow?(): Promise<DesktopComputerLiveResult<boolean>>
+  computerSessionStart?(): Promise<DesktopComputerLiveResult<boolean>>
+  computerSessionStop?(
+    reason?: string
+  ): Promise<DesktopComputerLiveResult<boolean>>
+  captureScreen?(options?: {
+    maxWidth?: number
+    quality?: number
+  }): Promise<DesktopComputerLiveResult<DesktopCapturedScreenFrame>>
+  frontmost?(): Promise<DesktopComputerLiveResult<DesktopFrontmostApp>>
+  runComputerTool?(
+    name: string,
+    args: unknown
+  ): Promise<DesktopComputerLiveResult<DesktopToolOutcome>>
   liveClientContext(message: unknown): void
   onEvent(callback: (event: DesktopComputerLiveEvent) => void): () => void
 }

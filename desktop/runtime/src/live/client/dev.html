@@ -3,15 +3,15 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Ditto Live Aura (dev)</title>
+    <title>Ditto Floating Pixel Live (dev)</title>
     <link rel="stylesheet" href="./aura.css" />
     <style>
-      /* Dev only: a desktop-ish backdrop so the transparent aura is visible. */
+      /* Dev only: a desktop-ish backdrop so the transparent floating Pixel is visible. */
       html,
       body {
         overflow: auto;
         min-height: 100%;
-        background: linear-gradient(135deg, #20344f, #4d6b8c 55%, #c7d4e2);
+        background: linear-gradient(135deg, #101e33, #2c4767 55%, #9cb4cb);
         color: #f2f6fb;
         font:
           13px/1.4 system-ui,
@@ -25,22 +25,27 @@
       #stage {
         display: flex;
         flex-wrap: wrap;
-        gap: 12px;
+        gap: 16px;
       }
       .dev-frame {
         position: relative;
-        width: 180px;
-        height: 180px;
+        width: 264px;
+        height: 276px;
+        border: 1px dashed rgba(255, 255, 255, 0.2);
+        border-radius: 16px;
       }
       .dev-host {
         position: absolute;
-        inset: 34px;
-        border-radius: 50%;
+        inset: 0;
       }
       .cell {
         display: grid;
         justify-items: center;
-        gap: 4px;
+        gap: 6px;
+      }
+      .cell-label {
+        font-size: 12px;
+        opacity: 0.9;
       }
       #panel {
         display: flex;
@@ -54,6 +59,7 @@
         border: 1px solid #ffffff55;
         background: #0b1a2e99;
         color: inherit;
+        cursor: pointer;
       }
       #log:empty {
         display: none;
@@ -78,11 +84,11 @@
       <pre id="log"></pre>
     </main>
     <script type="module">
-      // ?gallery renders every state side by side for screenshots; otherwise
-      // the real client runs against the mock bridge, socket and audio.
+      // ?gallery renders floating Pixel across live states & sample emotions;
+      // otherwise mounts an interactive mock session.
       globalThis.dittoLiveDev = true;
       const { mountAura } = await import("./index.js");
-      const { createOrbView } = await import("./orb.js");
+      const { createPixelView } = await import("./pixel-view.js");
       const { createMockAudio, createMockLive, MockRealtimeSocket } = await import("./mock.js");
 
       const stage = document.getElementById("stage");
@@ -97,27 +103,157 @@
       };
 
       if (new URLSearchParams(location.search).has("gallery")) {
-        for (const state of [
-          "idle",
-          "connecting",
-          "listening",
-          "thinking",
-          "speaking",
-          "acting",
-          "error",
-        ]) {
+        const samples = [
+          {
+            label: "listening · curious (Tide)",
+            snapshot: {
+              state: "listening",
+              mood: "curious",
+              level: 0.4,
+              muted: false,
+              status: "Listening...",
+              agent: "Ditto",
+              caption: "Ready whenever you are.",
+              shape: "round",
+              tint: "#5CE1E6",
+              rimColor: "#B9F6F8",
+              coreColor: "#0B2236",
+              startedAt: Date.now() - 42_000,
+              computerUseAvailable: true,
+              computerUseEnabled: false,
+              computerUseActive: false,
+            },
+          },
+          {
+            label: "speaking · chatty (Signal · ears)",
+            snapshot: {
+              state: "speaking",
+              mood: "chatty",
+              level: 0.8,
+              muted: false,
+              status: "Speaking...",
+              agent: "Ops Agent",
+              caption: "Opening your pull request summary now.",
+              shape: "ears",
+              tint: "#5AE89A",
+              rimColor: "#86F7B8",
+              coreColor: "#0A2E1D",
+              startedAt: Date.now() - 125_000,
+              computerUseAvailable: true,
+              computerUseEnabled: true,
+              computerUseActive: true,
+            },
+          },
+          {
+            label: "acting · determined (Amber · squircle)",
+            snapshot: {
+              state: "acting",
+              mood: "determined",
+              level: 0.25,
+              muted: false,
+              status: "Working on your computer",
+              agent: "Ditto",
+              caption: "Clicking Submit in Chrome",
+              shape: "squircle",
+              tint: "#F5C451",
+              rimColor: "#FDE08D",
+              coreColor: "#352408",
+              startedAt: Date.now() - 88_000,
+              computerUseAvailable: true,
+              computerUseEnabled: true,
+              computerUseActive: true,
+            },
+          },
+          {
+            label: "focused · book & math (Violet · tall)",
+            snapshot: {
+              state: "tool_calling",
+              mood: "focused",
+              level: 0,
+              muted: false,
+              status: "Thinking...",
+              agent: "Research",
+              caption: "Reading benchmark notes…",
+              shape: "tall",
+              tint: "#B69DFF",
+              rimColor: "#DDD1FF",
+              coreColor: "#221740",
+              startedAt: Date.now() - 15_000,
+              computerUseAvailable: true,
+              computerUseEnabled: true,
+              computerUseActive: true,
+            },
+          },
+          {
+            label: "celebrate + approval card (Coral · drop)",
+            snapshot: {
+              state: "listening",
+              mood: "celebrate",
+              level: 0.5,
+              muted: false,
+              status: "Listening...",
+              agent: "Ditto",
+              caption: null,
+              shape: "drop",
+              tint: "#F2886E",
+              rimColor: "#FCB4A2",
+              coreColor: "#381813",
+              startedAt: Date.now() - 60_000,
+              computerUseAvailable: true,
+              computerUseEnabled: true,
+              computerUseActive: true,
+              pendingApproval: {
+                id: "appr-1",
+                title: "Confirm action",
+                summary: "Send weekly update to #engineering",
+              },
+            },
+          },
+          {
+            label: "cool · sunglasses (Sky · wide)",
+            snapshot: {
+              state: "speaking",
+              mood: "cool",
+              level: 0.65,
+              muted: false,
+              status: "Speaking...",
+              agent: "Ditto",
+              caption: "All checks green!",
+              shape: "wide",
+              tint: "#72C8FF",
+              rimColor: "#BAE4FF",
+              coreColor: "#0D243C",
+              startedAt: Date.now() - 190_000,
+              computerUseAvailable: false,
+            },
+          },
+        ];
+
+        for (const item of samples) {
           const cell = document.createElement("div");
           cell.className = "cell";
+          const frame = document.createElement("div");
+          frame.className = "dev-frame";
+          const host = document.createElement("div");
+          host.className = "dev-host";
+          frame.append(host);
+          const lbl = document.createElement("span");
+          lbl.className = "cell-label";
+          lbl.textContent = item.label;
+          cell.append(frame, lbl);
           stage.append(cell);
-          const view = createOrbView({
-            root: cell,
-            levels: { input: () => 0.35, output: () => 0.7 },
-            onMute() {},
-            onStop() {},
+
+          const view = createPixelView({
+            root: host,
+            levels: { input: () => item.snapshot.level, output: () => item.snapshot.level },
+            onMute: () => log("gallery action", item.label, "toggle-mute"),
+            onStop: () => log("gallery action", item.label, "stop"),
+            onToggleComputer: () => log("gallery action", item.label, "toggle-computer-use"),
+            onFocusApp: () => log("gallery action", item.label, "focus-app"),
+            onApproval: (ok) => log("gallery action", item.label, ok ? "approve" : "decline"),
             onInteractive() {},
           });
-          view.setState(state);
-          cell.append(state);
+          view.setSnapshot(item.snapshot);
         }
       } else {
         const live = createMockLive({ log, toolDelayMs: 1200 });
@@ -134,7 +270,6 @@
             super.send(raw);
           }
         }
-        // Same geometry as aura.html: a 180px window with the orb host inset 34px.
         const frame = document.createElement("div");
         frame.className = "dev-frame";
         const host = document.createElement("div");

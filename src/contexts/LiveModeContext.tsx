@@ -9,6 +9,7 @@ import {
   flush,
   onCleanup,
   onSettled,
+  untrack,
   useContext,
 } from "solid-js"
 import { toast } from "@/lib/toast"
@@ -41,6 +42,19 @@ import {
   createLiveClientActions,
   liveActionDriver,
 } from "@/lib/liveClientActions"
+import { applyChatEmoteEvent } from "@/lib/chatEmote"
+import {
+  computerLiveBridge,
+  computerLiveValue,
+} from "@/desktop/desktopComputerLive"
+import {
+  createDesktopLiveSessionExtension,
+  type DesktopLiveSessionExtension,
+} from "@/desktop/desktopLiveRuntime"
+import {
+  computerLiveAvailable,
+  desktopComputerEnabled,
+} from "@/desktop/liveLauncherState"
 import type { JSX } from "@solidjs/web"
 
 export type LiveModeState =
@@ -64,6 +78,14 @@ export type LiveClientMessage =
   | { type: "audio"; data: string }
   | { type: "image"; data: string; mimeType: string }
   | { type: "text"; text: string }
+  | { type: "context"; text: string }
+  | {
+      type: "client_tool_result"
+      id: string
+      ok: boolean
+      result?: unknown
+      error?: string
+    }
   | { type: "activity_start"; id?: string }
   | { type: "activity_end" }
   | { type: "recovery_input_ready"; id: string }
@@ -393,6 +415,16 @@ interface LiveModeContextValue {
    * settings…". Owned by whoever performs the action; cleared on session end. */
   actionCaption: Accessor<string | null>
   setActionCaption: (caption: string | null) => void
+  /** True on Ditto Desktop when the account has the `desktop_live_mode` flag. */
+  desktopAvailable: Accessor<boolean>
+  /** True when the user granted Computer Use consent in the native setup window. */
+  desktopComputerEnabled: Accessor<boolean>
+  /** True while the active live call is connected with desktop Computer Use. */
+  desktopComputerActive: Accessor<boolean>
+  /** True while a desktop Computer Use tool is actively running. */
+  desktopActing: Accessor<boolean>
+  /** Opens native Computer Use setup or revokes active consent on Ditto Desktop. */
+  toggleDesktopComputer: () => Promise<void>
 }
 
 const LiveModeContext = createContext<LiveModeContextValue | null>(null)
@@ -489,6 +521,26 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   const [approvalResolution, setApprovalResolution] =
     createSignal<ApprovalResolution | null>(null)
   const [isSummarizing, setIsSummarizing] = createSignal(false)
+  const [desktopComputerActive, setDesktopComputerActive] = createSignal(false)
+  const [desktopActing, setDesktopActing] = createSignal(false)
+  let desktopExt: DesktopLiveSessionExtension | null = null
+  let desktopSessionOwned = false
+
+  function stopDesktopExtension(
+    reason = "Live session ended",
+    stopMainSession = true
+  ): void {
+    if (desktopExt) {
+      desktopExt.stop(reason)
+      desktopExt = null
+    }
+    setDesktopActing(false)
+    setDesktopComputerActive(false)
+    if (stopMainSession && desktopSessionOwned) {
+      desktopSessionOwned = false
+      void computerLiveBridge()?.computerSessionStop?.(reason)
+    }
+  }
 
   const audio = useLiveModeAudio({
     onPlaybackStart: () => {
@@ -559,6 +611,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     }
     recoveryAutoMuted = false
     audio.toggleMute()
+    desktopExt?.setMuted(audio.isMuted())
   }
 
   const liveAudioSession = createLiveAudioSession({
@@ -1096,6 +1149,31 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         return
       }
 
+      const desktopBridge = computerLiveBridge()
+      const wantDesktopComputer =
+        config.mode === "live" &&
+        !!desktopBridge &&
+        computerLiveAvailable() &&
+        desktopComputerEnabled()
+      let attachDesktopComputer = false
+      if (wantDesktopComputer && desktopBridge.computerSessionStart) {
+        try {
+          const started = await desktopBridge.computerSessionStart()
+          if (generation !== connectionGeneration || !isActive()) {
+            if (computerLiveValue(started) === true) {
+              void desktopBridge.computerSessionStop?.("superseded")
+            }
+            return
+          }
+          attachDesktopComputer = computerLiveValue(started) === true
+          if (attachDesktopComputer) {
+            desktopSessionOwned = true
+          }
+        } catch {
+          attachDesktopComputer = false
+        }
+      }
+
       const wsParams = new URLSearchParams({
         token,
         session_id: config.threadId,
@@ -1110,6 +1188,9 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       if (config.mode === "meeting") {
         wsParams.set("mode", "meeting")
       }
+      if (attachDesktopComputer) {
+        wsParams.set("client", "ditto-desktop")
+      }
       if (config.captureMode === "client_vad") {
         wsParams.set("activity_detection", "client_vad")
       }
@@ -1121,12 +1202,36 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       try {
         socket = new WebSocket(wsUrl)
       } catch {
+        stopDesktopExtension("Socket failed to open", true)
         if (generation === connectionGeneration && isActive()) {
           scheduleLiveModeReconnect()
         }
         return
       }
       ws = socket
+      if (attachDesktopComputer && desktopBridge) {
+        stopDesktopExtension("Socket replaced", false)
+        desktopExt = createDesktopLiveSessionExtension({
+          bridge: desktopBridge,
+          send: (message) => {
+            if (ws === socket && socket.readyState === WebSocket.OPEN) {
+              socket.send(JSON.stringify(message))
+            }
+          },
+          isOpen: () =>
+            ws === socket &&
+            socket.readyState === WebSocket.OPEN &&
+            sessionEstablished,
+          bufferedAmount: () => (ws === socket ? socket.bufferedAmount : 0),
+          onActingChange: (acting) => {
+            if (ws === socket) setDesktopActing(acting)
+          },
+        })
+        desktopExt.setMuted(audio.isMuted())
+        setDesktopComputerActive(true)
+      } else {
+        stopDesktopExtension("computer-disabled", true)
+      }
 
       socket.onopen = () => {
         if (ws !== socket) return
@@ -1142,6 +1247,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
       socket.onclose = (event) => {
         if (ws !== socket || !isActive()) return
+        stopDesktopExtension("Socket closed", false)
         track("Live Mode Disconnected", {
           closeCode: event.code,
           resumeReady,
@@ -1214,6 +1320,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   }
 
   function markResumeUnavailable(message: string): void {
+    stopDesktopExtension("resume_unavailable", true)
     clearReconnectTimer()
     connectionGeneration += 1
     if (ws) {
@@ -1336,6 +1443,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         reconnectAttempts = 0
         contextSocket = socket
         clientActions.sessionStarted()
+        desktopExt?.start()
         if (isReconnect) {
           track(
             currentConnection?.mode === "meeting"
@@ -1418,6 +1526,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         break
 
       case "audio":
+        desktopExt?.noteActivity()
         if (
           providerRecoveryStatus === "reconnecting" ||
           (providerRecoveryStatus === "input_required" && !recoveryNewInputSent)
@@ -1446,6 +1555,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         break
 
       case "transcript": {
+        desktopExt?.noteActivity()
         const role = data.role as "user" | "assistant"
         const text = data.text as string
         if (mode() === "meeting" && role === "assistant") break
@@ -1485,6 +1595,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
       case "tool_call":
         if (mode() === "meeting") break
+        desktopExt?.noteActivity()
         resetToolResultGraceTimer()
         setActiveToolCall({
           id: (data.id as string) ?? "",
@@ -1636,10 +1747,46 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       }
 
       case "interrupt":
+        desktopExt?.cancelQueued("The user interrupted before this action ran.")
         resetToolResultGraceTimer()
         audio.flushPlayback()
         resetSilenceTimer()
         setState("listening")
+        break
+
+      case "client_tool_call":
+        if (mode() === "meeting") break
+        desktopExt?.noteActivity()
+        if (desktopExt) {
+          desktopExt.handleToolCall(data)
+        } else if (
+          typeof data.id === "string" &&
+          data.id &&
+          ws === socket &&
+          socket.readyState === WebSocket.OPEN
+        ) {
+          socket.send(
+            JSON.stringify({
+              type: "client_tool_result",
+              id: data.id,
+              ok: false,
+              error: "Desktop Computer Use is not active.",
+            })
+          )
+        }
+        break
+
+      case "client_tool_cancel":
+        desktopExt?.cancelTools(data.ids)
+        break
+
+      case "chat.emote":
+      case "emote":
+        applyChatEmoteEvent(
+          callThreadId() ?? "main",
+          callGraph()?.kgID ?? "",
+          data
+        )
         break
 
       case "error": {
@@ -1648,6 +1795,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       }
 
       case "client_action":
+        desktopExt?.noteActivity()
         // Results go only to the socket that asked; the server times out
         // actions whose socket dropped.
         clientActions.handle(data, (result) => {
@@ -2123,6 +2271,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   }
 
   function cleanupSession(options: { preserveSocket?: boolean } = {}) {
+    stopDesktopExtension("Live session ended", true)
     clientActions.sessionEnded()
     startupGeneration += 1
     activeStartup = null
@@ -2345,6 +2494,99 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     })
   }
 
+  async function switchDesktopComputerMode(enabled: boolean): Promise<void> {
+    if (
+      providerDisposed ||
+      !isActive() ||
+      mode() !== "live" ||
+      !currentConnection ||
+      state() === "resume_unavailable"
+    ) {
+      return
+    }
+    // Reconnect with a fresh WS session (no resume_token) on the same
+    // callThreadId/callGraph so Gemini adds or drops desktop tool declarations
+    // while keeping the call timer, transcripts, audio, and floating Pixel.
+    stopDesktopExtension(
+      enabled ? "computer-upgrade" : "computer-disabled",
+      true
+    )
+    clearReconnectTimer()
+    resetInterruptedPlayback()
+    connectionGeneration += 1
+    connectingGeneration = null
+    resumeToken = ""
+    resumeReady = false
+    sessionEstablished = false
+    reconnectAttempts = 0
+    if (ws) {
+      const previous = ws
+      ws = null
+      previous.onopen = null
+      previous.onmessage = null
+      previous.onerror = null
+      previous.onclose = null
+      if (
+        previous.readyState === WebSocket.OPEN ||
+        previous.readyState === WebSocket.CONNECTING
+      ) {
+        try {
+          previous.send(JSON.stringify({ type: "stop_session" }))
+        } catch {
+          // Socket may still be connecting; closing is sufficient.
+        }
+        previous.close()
+      }
+    }
+    setState("reconnecting")
+    toast.info(
+      enabled
+        ? t(msg("Computer Use enabled for this call"))
+        : t(msg("Computer Use turned off — continuing voice call"))
+    )
+    await connectLiveModeWebSocket(false)
+  }
+
+  createEffect(
+    () => ({
+      active: isActive(),
+      liveMode: mode() === "live",
+      available: computerLiveAvailable(),
+      enabled: desktopComputerEnabled(),
+      connectionState: state(),
+    }),
+    ({ active, liveMode, available, enabled, connectionState }, prev) => {
+      if (!active || !liveMode || !prev || !prev.active) return
+      const want = available && enabled
+      const currentActive = untrack(desktopComputerActive)
+      if (want === currentActive) return
+      if (
+        connectionState === "connecting" ||
+        connectionState === "reconnecting" ||
+        connectionState === "resume_unavailable"
+      )
+        return
+      queueMicrotask(() => {
+        void switchDesktopComputerMode(want)
+      })
+    }
+  )
+
+  async function toggleDesktopComputer(): Promise<void> {
+    const bridge = computerLiveBridge()
+    if (!bridge || !computerLiveAvailable()) return
+    try {
+      const result = desktopComputerEnabled()
+        ? await bridge.revoke()
+        : await bridge.openSetup()
+      if (!result.ok) {
+        toast.error(t(msg("Couldn't update Computer Use. Try again.")))
+      }
+    } catch {
+      toast.error(t(msg("Couldn't update Computer Use. Try again.")))
+    }
+  }
+
   const value: LiveModeContextValue = {
     isActive,
     mode,
@@ -2385,6 +2627,11 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     callStartedAt,
     actionCaption,
     setActionCaption,
+    desktopAvailable: computerLiveAvailable,
+    desktopComputerEnabled,
+    desktopComputerActive,
+    desktopActing,
+    toggleDesktopComputer,
   }
 
   return <LiveModeContext value={value}>{props.children}</LiveModeContext>

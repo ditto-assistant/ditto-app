@@ -23,6 +23,10 @@ const UNAVAILABLE_STATUS = {
   live: { active: false },
 }
 
+// Overlay + global-shortcut operations that do not require the `desktop_live_mode`
+// Computer Use flag and never start the Computer Use helper.
+const OVERLAY_ACTIVATING_OPERATIONS = new Set(["overlay-open", "focus-main"])
+
 interface ComputerLiveHost {
   handle(operation: unknown, ...args: unknown[]): Promise<unknown>
   stop(reason: string): Promise<unknown>
@@ -37,8 +41,8 @@ interface ComputerLiveOptions {
   logError: (message: string, error?: unknown) => void
 }
 
-// Computer Use and Live (DITTO-1606, DITTO-1001, DITTO-1420). All policy lives
-// in desktop/runtime/computer-live-host.cjs; this only binds it to Electron.
+// Computer Use and Unified Live (DITTO-1606, DITTO-1001, DITTO-1420). All
+// policy lives in desktop/runtime/computer-live-host.cjs; this binds Electron.
 export function registerComputerLive(options: ComputerLiveOptions): void {
   let host: ComputerLiveHost | undefined
   let closing: Promise<void> | undefined
@@ -85,6 +89,7 @@ export function registerComputerLive(options: ComputerLiveOptions): void {
         userDataDir: app.getPath("userData"),
         logsDir: app.getPath("logs"),
         getMainWindow: mainWindow,
+        focusApp: () => app.focus?.({ steal: true }),
         emit,
         notify,
         logError: options.logError,
@@ -98,11 +103,26 @@ export function registerComputerLive(options: ComputerLiveOptions): void {
     async (event, operation: unknown, ...args: unknown[]) => {
       if (closing || !options.trustedSender(event))
         return { ok: false, code: "unauthorized" }
-      // Nothing native starts until the renderer reports the flag is on.
-      if (!host && !(operation === "set-available" && args[0] === true))
-        return operation === "status"
-          ? { ok: true, value: UNAVAILABLE_STATUS }
-          : { ok: false, code: "unavailable" }
+      // Nothing native starts until either the renderer reports the flag on,
+      // signs in (for the global shortcut), or opens the floating Pixel overlay.
+      const activatesHost =
+        (operation === "set-available" && args[0] === true) ||
+        (operation === "set-signed-in" && args[0] === true) ||
+        (typeof operation === "string" &&
+          OVERLAY_ACTIVATING_OPERATIONS.has(operation))
+      if (!host && !activatesHost) {
+        if (operation === "status")
+          return { ok: true, value: UNAVAILABLE_STATUS }
+        if (
+          operation === "overlay-close" ||
+          operation === "overlay-update" ||
+          operation === "computer-session-stop" ||
+          (operation === "set-signed-in" && args[0] === false)
+        ) {
+          return { ok: true, value: false }
+        }
+        return { ok: false, code: "unavailable" }
+      }
       try {
         return await getHost().handle(operation, ...args)
       } catch (error) {

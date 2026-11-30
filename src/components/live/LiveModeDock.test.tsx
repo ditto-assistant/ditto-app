@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { LiveModeState } from "@/contexts/LiveModeContext"
 import { setConversationalOnboarding } from "@/components/onboarding/conversationalOnboardingState"
 import { PixelLiveControls } from "@/components/chat/PixelLiveControls"
+import { setDesktopOverlayOpen } from "@/desktop/liveLauncherState"
+import { applyChatEmoteEvent, resetChatEmotes } from "@/lib/chatEmote"
 import { liveDockLift } from "@/lib/liveDockObstacles"
 import { pixelLiveHostRef } from "@/lib/pixelLiveHost"
 import { registerSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
@@ -12,6 +14,7 @@ import {
   LiveModeButton,
   LiveModeDock,
   LiveModeHeaderButton,
+  LiveOrbView,
   useLiveDockView,
 } from "./LiveModeDock"
 
@@ -170,6 +173,8 @@ beforeEach(() => {
     { id: "t-codex", title: "Codex", type: "chat" },
     { id: "t-cursor", title: "Cursor", type: "chat" },
   ])
+  setDesktopOverlayOpen(false)
+  resetChatEmotes()
   flush()
   Object.values(mocks).forEach((mock) => mock.mockClear())
 })
@@ -994,5 +999,98 @@ describe("formatCallElapsed", () => {
     expect(formatCallElapsed(59_999)).toBe("0:59")
     expect(formatCallElapsed(65_000)).toBe("1:05")
     expect(formatCallElapsed(3_725_000)).toBe("1:02:05")
+  })
+})
+
+describe("unified floating Pixel avatar in LiveModeDock", () => {
+  it("renders a floating holographic Ditto Pixel avatar with emotions instead of a plain sphere", () => {
+    vi.useFakeTimers()
+    try {
+      setCallStartedAt(Date.now() - 1000)
+      setActive(true)
+      flush()
+      render(() => <LiveModeDock />)
+
+      const dock = screen.getByTestId("live-orb")
+      expect(dock).toHaveAttribute("data-pixel-mood", "curious")
+      expect(dock.querySelector("svg.pixel-companion-svg")).not.toBeNull()
+
+      setState("speaking")
+      flush()
+      expect(dock).toHaveAttribute("data-pixel-mood", "chatty")
+
+      applyChatEmoteEvent("main", "", { mood: "celebrate", phase: "response" })
+      flush()
+      expect(dock).toHaveAttribute("data-pixel-mood", "celebrate")
+
+      // Call emote expires after 7.5s and returns to the live-state mood.
+      vi.advanceTimersByTime(7_600)
+      flush()
+      expect(dock).toHaveAttribute("data-pixel-mood", "chatty")
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("does not apply a pre-call emote's lie motion when showing a state-derived mood", () => {
+    const animate = vi.fn((_frames?: unknown) => ({ cancel: vi.fn() }))
+    const prevAnimate = Element.prototype.animate
+    Element.prototype.animate =
+      animate as unknown as typeof Element.prototype.animate
+    try {
+      // Pre-call emote recorded before the call started.
+      applyChatEmoteEvent("main", "", {
+        mood: "sleepy",
+        phase: "response",
+        motion: "lie",
+      })
+      setCallStartedAt(Date.now() + 5_000)
+      setActive(true)
+      flush()
+      render(() => <LiveModeDock />)
+
+      const dock = screen.getByTestId("live-orb")
+      expect(dock).toHaveAttribute("data-pixel-mood", "curious")
+      // No rotation keyframes from the pre-call "lie" emote should have run.
+      const ranLie = animate.mock.calls.some(([frames]) =>
+        JSON.stringify(frames).includes("-96deg")
+      )
+      expect(ranLie).toBe(false)
+    } finally {
+      Element.prototype.animate = prevAnimate
+    }
+  })
+
+  it("defers the non-chat floating dock while Ditto Desktop's always-on-top Pixel window is open", () => {
+    setActive(true)
+    flush()
+    render(() => <LiveModeDock />)
+    expect(screen.getByTestId("live-dock")).toHaveAttribute("data-view", "orb")
+
+    setDesktopOverlayOpen(true)
+    flush()
+    expect(screen.getByTestId("live-dock")).toHaveAttribute("data-view", "none")
+  })
+
+  it("propagates the resolved Pixel tint to the ancestor of the Seeing screen badge", () => {
+    render(() => (
+      <LiveOrbView
+        state="listening"
+        computerUseActive={true}
+        tint="#F5C451"
+        level={0}
+        muted={false}
+        status="Listening..."
+        caption={null}
+        agent={null}
+        onToggleMute={() => {}}
+        onEnd={() => {}}
+        onRestart={() => {}}
+      />
+    ))
+    const orb = screen.getByTestId("live-orb")
+    const badge = screen.getByTestId("live-orb-screen-badge")
+    expect(orb.contains(badge)).toBe(true)
+    expect(orb.style.getPropertyValue("--live-pixel-tint")).toBe("#F5C451")
   })
 })

@@ -87,6 +87,34 @@ describe("PixelCompanion", () => {
     expect(pixel).toHaveAttribute("data-pixel-mood", "bashful")
   })
 
+  it("shows determined mood while desktop Computer Use is acting and reacts to in-call chat.emote", () => {
+    const [acting, setActing] = createSignal(false)
+    render(() => (
+      <PixelCompanion
+        graphId=""
+        sessionId="main"
+        composerFocused={false}
+        draftText=""
+        isStreaming={false}
+        hasMessages={false}
+        liveState="listening"
+        liveActing={acting()}
+      />
+    ))
+    const pixel = screen.getByTestId("pixel-companion")
+    expect(pixel).toHaveAttribute("data-pixel-mood", "curious")
+
+    setActing(true)
+    flush()
+    expect(pixel).toHaveAttribute("data-pixel-mood", "determined")
+
+    setActing(false)
+    flush()
+    applyChatEmoteEvent("main", "", { mood: "celebrate", phase: "response" })
+    flush()
+    expect(pixel).toHaveAttribute("data-pixel-mood", "celebrate")
+  })
+
   it("reacts live to server chat.emote frames streamed over WebSocket", () => {
     render(() => (
       <PixelCompanion
@@ -405,6 +433,50 @@ describe("PixelCompanion", () => {
     expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
       "data-pixel-mood",
       "happy"
+    )
+  })
+
+  it("ignores a recent pre-call emote when entering Live Mode until a fresh in-call emote arrives", () => {
+    vi.useFakeTimers()
+    const [liveState, setLiveState] = createSignal<
+      "listening" | "speaking" | undefined
+    >(undefined)
+
+    render(() => (
+      <PixelCompanion
+        graphId=""
+        sessionId="main"
+        composerFocused={false}
+        draftText=""
+        isStreaming={false}
+        hasMessages={true}
+        liveState={liveState()}
+      />
+    ))
+
+    applyChatEmoteEvent("main", "", { mood: "proud", phase: "response" })
+    flush()
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-mood",
+      "proud"
+    )
+
+    // Advance slightly so liveEnteredAt() is strictly greater than the pre-call emote.
+    vi.advanceTimersByTime(50)
+    setLiveState("listening")
+    flush()
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-mood",
+      "curious"
+    )
+
+    // A fresh in-call emote after live entry is displayed.
+    vi.advanceTimersByTime(50)
+    applyChatEmoteEvent("main", "", { mood: "celebrate", phase: "response" })
+    flush()
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-mood",
+      "celebrate"
     )
   })
 })

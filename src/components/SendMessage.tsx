@@ -9309,6 +9309,9 @@ export default function SendMessage(props: SendMessageProps) {
               isStreaming={pixelEmoteStreaming()}
               hasMessages={pixelCompanionHasMessages()}
               liveState={liveDockView() === "pixel" ? liveMode.state() : null}
+              liveActing={
+                liveDockView() === "pixel" && !!liveMode.desktopActing?.()
+              }
             />
             {/* A minimized call's controls grow out of Pixel's side rather
               than floating as an orb over it (useLiveDockView). */}

@@ -62,6 +62,11 @@ describe("Computer Use and Live preload", () => {
     const { computerLivePreload } = await import("./preloadComputerLive")
     expect(Object.isFrozen(computerLivePreload)).toBe(true)
     expect(Object.keys(computerLivePreload).sort()).toEqual([
+      "captureScreen",
+      "computerSessionStart",
+      "computerSessionStop",
+      "focusMainWindow",
+      "frontmost",
       "liveClientContext",
       "liveStatus",
       "liveStop",
@@ -69,18 +74,33 @@ describe("Computer Use and Live preload", () => {
       "liveTokenReply",
       "onEvent",
       "openSetup",
+      "overlayClose",
+      "overlayOpen",
+      "overlayUpdate",
       "revoke",
+      "runComputerTool",
       "setAvailable",
+      "setSignedIn",
       "status",
     ])
     await computerLivePreload.status()
     await computerLivePreload.setAvailable(true)
+    await computerLivePreload.setSignedIn(true)
     await computerLivePreload.openSetup()
     await computerLivePreload.revoke()
     await computerLivePreload.liveToggle()
     await computerLivePreload.liveStatus()
     await computerLivePreload.liveStop()
     await computerLivePreload.liveTokenReply("id", { token: "t" })
+    await computerLivePreload.overlayOpen()
+    await computerLivePreload.overlayClose()
+    await computerLivePreload.overlayUpdate({ state: "listening" })
+    await computerLivePreload.focusMainWindow()
+    await computerLivePreload.computerSessionStart()
+    await computerLivePreload.computerSessionStop("done")
+    await computerLivePreload.captureScreen({ maxWidth: 1280 })
+    await computerLivePreload.frontmost()
+    await computerLivePreload.runComputerTool("computer_get_state", {})
     const operations = electron.invoked.map(([channel, operation]) => {
       expect(channel).toBe("desktop:computer-live")
       return operation
@@ -130,9 +150,30 @@ describe("Computer Use and Live main registration", () => {
       ok: true,
       value: { available: false, computer: { enabled: false } },
     })
-    for (const operation of OPERATIONS.filter(
-      (operation) => operation !== "status"
-    ))
+    for (const operation of [
+      "overlay-close",
+      "overlay-update",
+      "computer-session-stop",
+      "set-signed-in",
+    ]) {
+      expect(await handler({}, operation, false)).toEqual({
+        ok: true,
+        value: false,
+      })
+    }
+    const gatedComputerOps = OPERATIONS.filter(
+      (operation) =>
+        ![
+          "status",
+          "set-signed-in",
+          "overlay-open",
+          "overlay-close",
+          "overlay-update",
+          "focus-main",
+          "computer-session-stop",
+        ].includes(operation)
+    )
+    for (const operation of gatedComputerOps)
       expect(await handler({}, operation, false)).toEqual({
         ok: false,
         code: "unavailable",
