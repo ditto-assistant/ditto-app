@@ -378,34 +378,79 @@ func hmacSHA256(key: Data, data: Data) -> Data {
     return Data(mac)
 }
 
+func randomBytes(_ count: Int) -> Data? {
+    var data = Data(count: count)
+    let rc = data.withUnsafeMutableBytes { buf -> Int32 in
+        guard let base = buf.baseAddress else { return errSecParam }
+        return SecRandomCopyBytes(kSecRandomDefault, count, base)
+    }
+    return rc == errSecSuccess ? data : nil
+}
+
+func derivePinProtocol2Keys(sharedSecret: Data) -> (hmacKey: Data, aesKey: Data) {
+    let salt = Data(count: 32)
+    let ikm = SymmetricKey(data: sharedSecret)
+    let hmacSym = HKDF<SHA256>.deriveKey(
+        inputKeyMaterial: ikm,
+        salt: salt,
+        info: Data("CTAP2 HMAC key".utf8),
+        outputByteCount: 32
+    )
+    let aesSym = HKDF<SHA256>.deriveKey(
+        inputKeyMaterial: ikm,
+        salt: salt,
+        info: Data("CTAP2 AES key".utf8),
+        outputByteCount: 32
+    )
+    let hmacKey = hmacSym.withUnsafeBytes { Data($0) }
+    let aesKey = aesSym.withUnsafeBytes { Data($0) }
+    return (hmacKey, aesKey)
+}
+
+func computePinUvAuthParam(token: Data, protocolVersion: Int64, message: Data) -> Data {
+    let full = hmacSHA256(key: token, data: message)
+    return protocolVersion == 2 ? full : Data(full.prefix(16))
+}
+
 // MARK: - IOKit FIDO HID Transport
 
 final class FIDOHIDDevice {
     let device: IOHIDDevice
     var cid: UInt32 = 0
-    private var reportBuf = [UInt8](repeating: 0, count: CTAPHID_PACKET_SIZE)
+    // Explicitly heap-owned report buffer whose address remains stable for the
+    // entire lifetime of the asynchronous IOKit input report callback.
+    private let reportBuf: UnsafeMutablePointer<UInt8>
     private var incoming: [Data] = []
     private let cond = NSCondition()
     private var runLoop: CFRunLoop?
+    private let runLoopDone = DispatchSemaphore(value: 0)
+    private var runLoopStarted = false
     private var closed = false
 
     init?(device: IOHIDDevice) {
         self.device = device
+        self.reportBuf = UnsafeMutablePointer<UInt8>.allocate(capacity: CTAPHID_PACKET_SIZE)
+        self.reportBuf.initialize(repeating: 0, count: CTAPHID_PACKET_SIZE)
         let ret = IOHIDDeviceOpen(device, IOOptionBits(kIOHIDOptionsTypeNone))
-        guard ret == kIOReturnSuccess else { return nil }
+        guard ret == kIOReturnSuccess else {
+            self.reportBuf.deallocate()
+            return nil
+        }
 
         let context = Unmanaged.passUnretained(self).toOpaque()
         IOHIDDeviceRegisterInputReportCallback(
             device,
-            &reportBuf,
-            reportBuf.count,
+            reportBuf,
+            CTAPHID_PACKET_SIZE,
             { ctx, _, _, _, _, report, reportLength in
                 guard let ctx = ctx else { return }
                 let me = Unmanaged<FIDOHIDDevice>.fromOpaque(ctx).takeUnretainedValue()
                 let pkt = Data(bytes: report, count: reportLength)
                 me.cond.lock()
-                me.incoming.append(pkt)
-                me.cond.signal()
+                if !me.closed {
+                    me.incoming.append(pkt)
+                    me.cond.signal()
+                }
                 me.cond.unlock()
             },
             context
@@ -415,14 +460,25 @@ final class FIDOHIDDevice {
         Thread.detachNewThread {
             guard let rl = CFRunLoopGetCurrent() else {
                 readySem.signal()
+                self.runLoopDone.signal()
                 return
             }
+            self.cond.lock()
             self.runLoop = rl
+            self.runLoopStarted = true
+            self.cond.unlock()
             IOHIDDeviceScheduleWithRunLoop(device, rl, CFRunLoopMode.defaultMode.rawValue)
             readySem.signal()
             CFRunLoopRun()
+            IOHIDDeviceUnscheduleFromRunLoop(device, rl, CFRunLoopMode.defaultMode.rawValue)
+            self.runLoopDone.signal()
         }
         readySem.wait()
+    }
+
+    deinit {
+        close()
+        reportBuf.deallocate()
     }
 
     func close() {
@@ -432,11 +488,15 @@ final class FIDOHIDDevice {
             return
         }
         closed = true
+        let rl = runLoop
+        let shouldJoin = runLoopStarted
         cond.broadcast()
         cond.unlock()
-        if let rl = runLoop {
-            IOHIDDeviceUnscheduleFromRunLoop(device, rl, CFRunLoopMode.defaultMode.rawValue)
+        if let rl = rl {
             CFRunLoopStop(rl)
+        }
+        if shouldJoin {
+            _ = runLoopDone.wait(timeout: .now() + .seconds(2))
         }
         IOHIDDeviceClose(device, IOOptionBits(kIOHIDOptionsTypeNone))
     }
@@ -554,12 +614,38 @@ func discoverFIDODevice() -> FIDOHIDDevice? {
     return nil
 }
 
-// MARK: - CTAP2 PIN Token Acquisition (PIN Protocol 1)
+// MARK: - CTAP2 PIN Token Acquisition (PIN/UV Auth Protocol 2 & 1)
 
-func acquirePinToken(device: FIDOHIDDevice, pin: String) -> (pinUvAuthToken: Data, protocolVersion: Int64)? {
+func supportedPinProtocols(device: FIDOHIDDevice) -> [Int64] {
+    guard let (status, body) = device.ctapCBOR(command: 0x04, body: nil, timeoutSec: 3.0, onTouchNeeded: {}),
+          status == 0x00,
+          let info = try? decodeCBOR(body),
+          case .array(let items)? = info.mapGet(int: 6) else {
+        return [2, 1]
+    }
+    var out: [Int64] = []
+    for item in items {
+        if let v = item.intValue, (v == 1 || v == 2), !out.contains(v) {
+            out.append(v)
+        }
+    }
+    if out.isEmpty {
+        return [2, 1]
+    }
+    // Prefer CTAP 2.1 Protocol 2 over Protocol 1 when both are advertised.
+    return out.sorted(by: >)
+}
+
+func acquirePinTokenWithProtocol(
+    device: FIDOHIDDevice,
+    pin: String,
+    protoVer: Int64,
+    permission: UInt8,
+    rpId: String
+) -> (pinUvAuthToken: Data, protocolVersion: Int64)? {
     // 1. getKeyAgreement (subCommand = 0x02)
     let kaReq: CBORValue = .map([
-        (.int(1), .int(1)), // pinUvAuthProtocol = 1
+        (.int(1), .int(protoVer)),
         (.int(2), .int(2)), // subCommand = getKeyAgreement
     ])
     guard let (kaStatus, kaBody) = device.ctapCBOR(command: 0x06, body: kaReq, timeoutSec: 5.0, onTouchNeeded: {}),
@@ -587,12 +673,27 @@ func acquirePinToken(device: FIDOHIDDevice, pin: String) -> (pinUvAuthToken: Dat
         return nil
     }
     let sharedBytes = sharedSecret.withUnsafeBytes { Data($0) }
-    let sharedKey = Data(SHA256.hash(data: sharedBytes))
-
     let pinHash16 = Data(SHA256.hash(data: Data(pin.utf8)).prefix(16))
-    let zeroIV = Data(count: 16)
-    guard let encPinHash = aes256CBCEncrypt(key: sharedKey, iv: zeroIV, plaintext: pinHash16) else {
-        return nil
+
+    let aesKey: Data
+    let encPinHash: Data
+    if protoVer == 2 {
+        let (_, derivedAES) = derivePinProtocol2Keys(sharedSecret: sharedBytes)
+        aesKey = derivedAES
+        guard let iv = randomBytes(16),
+              let ct = aes256CBCEncrypt(key: aesKey, iv: iv, plaintext: pinHash16) else {
+            return nil
+        }
+        var combined = Data()
+        combined.append(iv)
+        combined.append(ct)
+        encPinHash = combined
+    } else {
+        aesKey = Data(SHA256.hash(data: sharedBytes))
+        guard let ct = aes256CBCEncrypt(key: aesKey, iv: Data(count: 16), plaintext: pinHash16) else {
+            return nil
+        }
+        encPinHash = ct
     }
 
     let cosePlatformKey: CBORValue = .map([
@@ -602,8 +703,44 @@ func acquirePinToken(device: FIDOHIDDevice, pin: String) -> (pinUvAuthToken: Dat
         (.int(-2), .bytes(ephX)),
         (.int(-3), .bytes(ephY)),
     ])
+
+    func decryptToken(_ encToken: Data) -> Data? {
+        if protoVer == 2 {
+            guard encToken.count >= 32, encToken.count % 16 == 0 else { return nil }
+            let iv = Data(encToken.prefix(16))
+            let ct = Data(encToken.dropFirst(16))
+            return aes256CBCDecrypt(key: aesKey, iv: iv, ciphertext: ct)
+        }
+        return aes256CBCDecrypt(key: aesKey, iv: Data(count: 16), ciphertext: encToken)
+    }
+
+    // CTAP 2.1: prefer getPinUvAuthTokenUsingPinWithPermissions (0x09) on protocol 2,
+    // falling back to legacy getPinToken (0x05) when unsupported.
+    if protoVer == 2 {
+        let permReq: CBORValue = .map([
+            (.int(1), .int(protoVer)),
+            (.int(2), .int(9)), // subCommand = getPinUvAuthTokenUsingPinWithPermissions
+            (.int(3), cosePlatformKey),
+            (.int(6), .bytes(encPinHash)),
+            (.int(9), .int(Int64(permission))),
+            (.int(10), .text(rpId)),
+        ])
+        if let (tokStatus, tokBody) = device.ctapCBOR(command: 0x06, body: permReq, timeoutSec: 5.0, onTouchNeeded: {}) {
+            if tokStatus == 0x00,
+               let tokMap = try? decodeCBOR(tokBody),
+               let encToken = tokMap.mapGet(int: 2)?.bytesValue,
+               let pinToken = decryptToken(encToken) {
+                return (pinToken, protoVer)
+            }
+            // Invalid PIN / blocked PIN must not fall through to retry and burn attempts.
+            if tokStatus == 0x31 || tokStatus == 0x32 || tokStatus == 0x34 {
+                return nil
+            }
+        }
+    }
+
     let tokenReq: CBORValue = .map([
-        (.int(1), .int(1)),
+        (.int(1), .int(protoVer)),
         (.int(2), .int(5)), // subCommand = getPinToken
         (.int(3), cosePlatformKey),
         (.int(6), .bytes(encPinHash)),
@@ -612,10 +749,25 @@ func acquirePinToken(device: FIDOHIDDevice, pin: String) -> (pinUvAuthToken: Dat
           tokStatus == 0x00,
           let tokMap = try? decodeCBOR(tokBody),
           let encToken = tokMap.mapGet(int: 2)?.bytesValue,
-          let pinToken = aes256CBCDecrypt(key: sharedKey, iv: zeroIV, ciphertext: encToken) else {
+          let pinToken = decryptToken(encToken) else {
         return nil
     }
-    return (pinToken, 1)
+    return (pinToken, protoVer)
+}
+
+func acquirePinToken(device: FIDOHIDDevice, pin: String, permission: UInt8, rpId: String) -> (pinUvAuthToken: Data, protocolVersion: Int64)? {
+    for protoVer in supportedPinProtocols(device: device) {
+        if let res = acquirePinTokenWithProtocol(
+            device: device,
+            pin: pin,
+            protoVer: protoVer,
+            permission: permission,
+            rpId: rpId
+        ) {
+            return res
+        }
+    }
+    return nil
 }
 
 // MARK: - CTAP2 Operations
@@ -663,11 +815,11 @@ func runGetAssertion(device: FIDOHIDDevice, req: [String: Any]) -> [String: Any]
     var optionsPairs: [(CBORValue, CBORValue)] = [(.text("up"), .bool(true))]
     let uvRequested = (req["userVerification"] as? String)?.lowercased() == "required"
     if let pin = req["pin"] as? String, !pin.isEmpty {
-        guard let (pinToken, protoVer) = acquirePinToken(device: device, pin: pin) else {
+        guard let (pinToken, protoVer) = acquirePinToken(device: device, pin: pin, permission: 0x02, rpId: rpId) else {
             return ["ok": false, "errorName": "NotAllowedError", "errorCode": "pin_invalid", "error": "Could not verify security key PIN."]
         }
-        let pinAuth = hmacSHA256(key: pinToken, data: cdHash).prefix(16)
-        mapPairs.append((.int(6), .bytes(Data(pinAuth))))
+        let pinAuth = computePinUvAuthParam(token: pinToken, protocolVersion: protoVer, message: cdHash)
+        mapPairs.append((.int(6), .bytes(pinAuth)))
         mapPairs.append((.int(7), .int(protoVer)))
     } else if uvRequested {
         optionsPairs.append((.text("uv"), .bool(true)))
@@ -781,11 +933,11 @@ func runMakeCredential(device: FIDOHIDDevice, req: [String: Any]) -> [String: An
         ((req["userVerification"] as? String)?.lowercased() == "required") ||
         ((authSel?["userVerification"] as? String)?.lowercased() == "required")
     if let pin = req["pin"] as? String, !pin.isEmpty {
-        guard let (pinToken, protoVer) = acquirePinToken(device: device, pin: pin) else {
+        guard let (pinToken, protoVer) = acquirePinToken(device: device, pin: pin, permission: 0x01, rpId: rpId) else {
             return ["ok": false, "errorName": "NotAllowedError", "errorCode": "pin_invalid", "error": "Could not verify security key PIN."]
         }
-        let pinAuth = hmacSHA256(key: pinToken, data: cdHash).prefix(16)
-        mapPairs.append((.int(8), .bytes(Data(pinAuth))))
+        let pinAuth = computePinUvAuthParam(token: pinToken, protocolVersion: protoVer, message: cdHash)
+        mapPairs.append((.int(8), .bytes(pinAuth)))
         mapPairs.append((.int(9), .int(protoVer)))
     } else if uvRequired {
         makeOptions.append((.text("uv"), .bool(true)))
@@ -861,6 +1013,18 @@ func runSelfTest() -> Int32 {
     let pkts = packetizeCTAPHID(cid: 0x01020304, cmd: CTAPHID_CMD_CBOR, payload: bigPayload)
     guard pkts.count == 3, pkts.allSatisfy({ $0.count == CTAPHID_PACKET_SIZE }) else {
         fputs("self-test failed: CTAPHID packetizer\n", stderr)
+        return 1
+    }
+    let (p2Hmac, p2Aes) = derivePinProtocol2Keys(sharedSecret: Data(repeating: 0xAB, count: 32))
+    let p2Plain = Data(repeating: 0x11, count: 16)
+    let p2IV = Data(repeating: 0x22, count: 16)
+    guard p2Hmac.count == 32, p2Aes.count == 32,
+          let p2Ct = aes256CBCEncrypt(key: p2Aes, iv: p2IV, plaintext: p2Plain),
+          let p2Dec = aes256CBCDecrypt(key: p2Aes, iv: p2IV, ciphertext: p2Ct),
+          p2Dec == p2Plain,
+          computePinUvAuthParam(token: p2Hmac, protocolVersion: 2, message: p2Plain).count == 32,
+          computePinUvAuthParam(token: p2Hmac, protocolVersion: 1, message: p2Plain).count == 16 else {
+        fputs("self-test failed: CTAP2 PIN protocol 2 crypto\n", stderr)
         return 1
     }
     emitJSON(["ok": true, "selfTest": "passed"])

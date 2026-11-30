@@ -34,11 +34,21 @@ if (process.platform === "darwin") {
   console.log(`[security-key] built macOS helper at ${out}`)
 } else if (process.platform === "win32") {
   const out = join(outDir, "ditto-security-key.exe")
-  execFileSync("go", ["build", "-trimpath", "-o", out, "."], {
-    cwd: srcDir,
-    stdio: "inherit",
-  })
-  console.log(`[security-key] built Windows helper at ${out}`)
+  try {
+    execFileSync("go", ["build", "-trimpath", "-o", out, "."], {
+      cwd: srcDir,
+      stdio: "inherit",
+    })
+    console.log(`[security-key] built Windows helper at ${out}`)
+  } catch (err) {
+    if (err && typeof err === "object" && err.code === "ENOENT") {
+      console.warn(
+        "[security-key] Go toolchain not found in PATH; skipping optional Windows helper build"
+      )
+      process.exit(0)
+    }
+    throw err
+  }
 } else {
   console.log(
     `[security-key] platform ${process.platform} does not support hardware security key passthrough; skipping helper build`

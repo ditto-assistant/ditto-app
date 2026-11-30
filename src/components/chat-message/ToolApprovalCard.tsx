@@ -591,11 +591,12 @@ export const ToolApprovalCard: Component<{
         setDeciding(null)
         return
       }
+      passkeyProof = proofRes.ok
       response = await approveToolApproval(id, {
         always: false,
         edits: send.edits,
         expectedSender: send.expectedSender,
-        passkeyProof: proofRes.ok,
+        passkeyProof,
       })
     }
     // Whatever the outcome, the server row moved (or was already settled), so
@@ -609,7 +610,7 @@ export const ToolApprovalCard: Component<{
       return
     decisionInFlight = false
     if (!response.err) {
-      setAlwaysAllowed(decision === "always")
+      setAlwaysAllowed(decision === "always" && !passkeyProof)
       setConfirmed(response.ok)
       queryClient.setQueryData([...toolApprovalQueryKey(id), uid], response.ok)
       // The response already contains the authoritative outcome. Settling it

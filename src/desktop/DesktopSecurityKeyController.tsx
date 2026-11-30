@@ -24,15 +24,17 @@ export default function DesktopSecurityKeyController() {
     }
     let disposed = false
     let connecting = false
-    let reconnect = false
+    let lastAttemptAt = 0
+    const MIN_STATUS_RECONNECT_MS = 5_000
 
-    async function connect() {
-      if (disposed) return
-      if (connecting) {
-        reconnect = true
+    async function connect(opts?: { fromStatus?: boolean }) {
+      if (disposed || connecting) return
+      const now = Date.now()
+      if (opts?.fromStatus && now - lastAttemptAt < MIN_STATUS_RECONNECT_MS) {
         return
       }
       connecting = true
+      lastAttemptAt = now
       try {
         const base = getAPIBaseURL()
         const token = await user!.getIdToken()
@@ -45,24 +47,20 @@ export default function DesktopSecurityKeyController() {
         // Reconnect timer retries automatically while Ditto Desktop is open.
       } finally {
         connecting = false
-        if (reconnect && !disposed) {
-          reconnect = false
-          void connect()
-        }
       }
     }
 
     let bridgeConnected = false
     const off = api!.onStatus((status) => {
+      if (disposed) return
       setPendingRequest(status.pendingRequest ?? null)
       bridgeConnected = !status.supported || !status.enabled || status.connected
-      if (disposed) return
       if (
         status.supported &&
         status.enabled &&
         status.state === "disconnected"
       ) {
-        void connect()
+        void connect({ fromStatus: true })
       }
     })
     const onOnline = () => void connect()

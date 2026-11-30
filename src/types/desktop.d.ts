@@ -462,7 +462,7 @@ export interface DittoDesktopEgressTunnelAPI {
 
 export type DesktopSecurityKeyResult<T> =
   | { ok: true; value: T }
-  | { ok: false; code: string }
+  | { ok: false; code: string; value?: T }
 
 export interface DesktopSecurityKeyPendingRequest {
   requestId: string

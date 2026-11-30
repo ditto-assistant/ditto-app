@@ -31,15 +31,21 @@ const INVALID = Object.freeze({ ok: false, code: "invalid-operation" })
 function readSettings(file, defaultEnabled) {
   try {
     const info = fs.lstatSync(file)
-    if (!info.isFile() || info.size > 64 * 1024)
-      return { enabled: defaultEnabled }
+    if (!info.isFile() || info.size > 64 * 1024) {
+      // Fail closed if the persisted settings file is corrupt or oversized so
+      // an opted-out user is never silently re-enabled.
+      return { enabled: false }
+    }
     const parsed = JSON.parse(fs.readFileSync(file, "utf8"))
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return { enabled: defaultEnabled }
+      return { enabled: false }
     }
     return { enabled: Boolean(parsed.enabled) }
-  } catch {
-    return { enabled: defaultEnabled }
+  } catch (err) {
+    if (err && err.code === "ENOENT") {
+      return { enabled: defaultEnabled }
+    }
+    return { enabled: false }
   }
 }
 

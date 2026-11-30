@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"strings"
 	"syscall"
 	"unicode/utf16"
@@ -39,6 +40,12 @@ const (
 	webauthnUVDiscouraged           = 3
 	webauthnAttestationNone         = 1
 	webauthnAttestationDirect       = 3
+
+	webauthnTransportUSB      = 0x00000001
+	webauthnTransportNFC      = 0x00000002
+	webauthnTransportBLE      = 0x00000004
+	webauthnTransportInternal = 0x00000010
+	webauthnTransportHybrid   = 0x00000020
 )
 
 type webauthnClientData struct {
@@ -88,6 +95,8 @@ type webauthnCredentials struct {
 	Ptr   *webauthnCredential
 }
 
+// Mirrors WEBAUTHN_AUTHENTICATOR_GET_ASSERTION_OPTIONS (v1) from Microsoft's webauthn.h:
+// CredentialList (WEBAUTHN_CREDENTIALS) and Extensions are embedded by value in v1.
 type webauthnGetAssertionOptions struct {
 	Version                   uint32
 	TimeoutMilliseconds       uint32
@@ -99,6 +108,8 @@ type webauthnGetAssertionOptions struct {
 	Flags                     uint32
 }
 
+// Mirrors WEBAUTHN_AUTHENTICATOR_MAKE_CREDENTIAL_OPTIONS (v1) from Microsoft's webauthn.h:
+// CredentialList (WEBAUTHN_CREDENTIALS) and Extensions are embedded by value in v1.
 type webauthnMakeCredentialOptions struct {
 	Version                   uint32
 	TimeoutMilliseconds       uint32
@@ -123,6 +134,7 @@ type webauthnAssertion struct {
 	UserIDPtr            *byte
 }
 
+// Mirrors WEBAUTHN_CREDENTIAL_ATTESTATION up through v3 (dwUsedTransport) in webauthn.h.
 type webauthnCredentialAttestation struct {
 	Version              uint32
 	FormatType           *uint16
@@ -136,6 +148,11 @@ type webauthnCredentialAttestation struct {
 	AttestationObjectPtr *byte
 	CredentialIDLen      uint32
 	CredentialIDPtr      *byte
+	// Added in WEBAUTHN_CREDENTIAL_ATTESTATION_VERSION_2:
+	ExtensionsCount      uint32
+	ExtensionsPtr        uintptr
+	// Added in WEBAUTHN_CREDENTIAL_ATTESTATION_VERSION_3:
+	UsedTransport        uint32
 }
 
 type helperRequest struct {
@@ -267,8 +284,7 @@ func main() {
 	case "get":
 		procGet := dll.NewProc("WebAuthNAuthenticatorGetAssertion")
 		procFree := dll.NewProc("WebAuthNFreeAssertion")
-		creds, keepalive := buildCredentials(req.AllowCredentials, pubKeyType)
-		_ = keepalive
+		creds, credList, keepalive := buildCredentials(req.AllowCredentials, pubKeyType)
 		opts := webauthnGetAssertionOptions{
 			Version:                 webauthnGetOptionsVersion,
 			TimeoutMilliseconds:     req.TimeoutMs,
@@ -285,6 +301,12 @@ func main() {
 			uintptr(unsafe.Pointer(&opts)),
 			uintptr(unsafe.Pointer(&assertionPtr)),
 		)
+		runtime.KeepAlive(keepalive)
+		runtime.KeepAlive(credList)
+		runtime.KeepAlive(cdBytes)
+		runtime.KeepAlive(sha256Alg)
+		runtime.KeepAlive(pubKeyType)
+		runtime.KeepAlive(rpID)
 		if hr != 0 || assertionPtr == nil {
 			fail("NotAllowedError", fmt.Sprintf("win_hr_0x%x", uint32(hr)), winHResultMessage(uint32(hr)))
 			return
@@ -358,8 +380,7 @@ func main() {
 			Count: uint32(len(paramItems)),
 			Ptr:   &paramItems[0],
 		}
-		exclude, keepalive := buildCredentials(req.ExcludeCredentials, pubKeyType)
-		_ = keepalive
+		exclude, exclList, keepalive := buildCredentials(req.ExcludeCredentials, pubKeyType)
 		var reqRK int32
 		if strings.EqualFold(req.ResidentKey, "required") ||
 			(req.AuthenticatorSelection != nil &&
@@ -394,6 +415,13 @@ func main() {
 			uintptr(unsafe.Pointer(&opts)),
 			uintptr(unsafe.Pointer(&attPtr)),
 		)
+		runtime.KeepAlive(keepalive)
+		runtime.KeepAlive(exclList)
+		runtime.KeepAlive(paramItems)
+		runtime.KeepAlive(userIDBytes)
+		runtime.KeepAlive(cdBytes)
+		runtime.KeepAlive(sha256Alg)
+		runtime.KeepAlive(pubKeyType)
 		if hr != 0 || attPtr == nil {
 			fail("NotAllowedError", fmt.Sprintf("win_hr_0x%x", uint32(hr)), winHResultMessage(uint32(hr)))
 			return
@@ -409,7 +437,11 @@ func main() {
 			"authenticatorAttachment": "cross-platform",
 			"clientDataJSON":          req.ClientDataJSON,
 			"attestationObject":       b64urlEncode(attObj),
-			"transports":              []string{"usb"},
+		}
+		if attPtr.Version >= 3 {
+			if transports := mapWinTransports(attPtr.UsedTransport); len(transports) > 0 {
+				out["transports"] = transports
+			}
 		}
 		emit(map[string]any{"ok": true, "credential": out})
 
@@ -418,11 +450,31 @@ func main() {
 	}
 }
 
+func mapWinTransports(bits uint32) []string {
+	var out []string
+	if bits&webauthnTransportUSB != 0 {
+		out = append(out, "usb")
+	}
+	if bits&webauthnTransportNFC != 0 {
+		out = append(out, "nfc")
+	}
+	if bits&webauthnTransportBLE != 0 {
+		out = append(out, "ble")
+	}
+	if bits&webauthnTransportHybrid != 0 {
+		out = append(out, "hybrid")
+	}
+	if bits&webauthnTransportInternal != 0 {
+		out = append(out, "internal")
+	}
+	return out
+}
+
 func buildCredentials(items []struct {
 	ID string `json:"id"`
-}, pubKeyType *uint16) (webauthnCredentials, [][]byte) {
+}, pubKeyType *uint16) (webauthnCredentials, []webauthnCredential, [][]byte) {
 	if len(items) == 0 {
-		return webauthnCredentials{}, nil
+		return webauthnCredentials{}, nil, nil
 	}
 	list := make([]webauthnCredential, 0, len(items))
 	keep := make([][]byte, 0, len(items))
@@ -440,12 +492,12 @@ func buildCredentials(items []struct {
 		})
 	}
 	if len(list) == 0 {
-		return webauthnCredentials{}, nil
+		return webauthnCredentials{}, nil, nil
 	}
 	return webauthnCredentials{
 		Count: uint32(len(list)),
 		Ptr:   &list[0],
-	}, keep
+	}, list, keep
 }
 
 func winHResultMessage(hr uint32) string {

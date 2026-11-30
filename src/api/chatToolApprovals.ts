@@ -63,7 +63,7 @@ export const ToolApprovalSchema = z.object({
    */
   presentation: SendPresentationSchema.nullish().catch(undefined),
   /** True when the server requires a verified passkey proof to approve this purchase. */
-  requiresPasskey: z.boolean().optional(),
+  requiresPasskey: z.boolean().nullish().catch(undefined),
 })
 
 export type ToolApproval = z.infer<typeof ToolApprovalSchema>

@@ -323,20 +323,25 @@ export default function SecurityKeysTabContent() {
               data-testid="hardware-security-keys-web-status"
             >
               <Show
-                when={serverStatus()?.connected}
-                fallback={
-                  <T>
-                    Open Ditto Desktop on macOS or Windows to connect a hardware
-                    security key to your cloud computer browser.
-                  </T>
-                }
+                when={!serverStatusQuery.isPending}
+                fallback={<T>Checking Ditto Desktop connection status…</T>}
               >
-                {t(
-                  msg(
-                    "Connected via Ditto Desktop ({{platform}}). You'll be asked to approve each use on your computer."
-                  ),
-                  { platform: serverStatus()?.platform || "desktop" }
-                )}
+                <Show
+                  when={serverStatus()?.connected}
+                  fallback={
+                    <T>
+                      Open Ditto Desktop on macOS or Windows to connect a
+                      hardware security key to your cloud computer browser.
+                    </T>
+                  }
+                >
+                  {t(
+                    msg(
+                      "Connected via Ditto Desktop ({{platform}}). You'll be asked to approve each use on your computer."
+                    ),
+                    { platform: serverStatus()?.platform || "desktop" }
+                  )}
+                </Show>
               </Show>
             </p>
           </Show>

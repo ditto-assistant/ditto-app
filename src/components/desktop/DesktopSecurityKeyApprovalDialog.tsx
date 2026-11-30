@@ -22,23 +22,59 @@ export default function DesktopSecurityKeyApprovalDialog(
   const [pin, setPin] = createSignal("")
   const [submitting, setSubmitting] = createSignal(false)
   const [localError, setLocalError] = createSignal("")
+  let dialogEl: HTMLDivElement | undefined
+
+  const getFocusable = (): HTMLElement[] => {
+    if (!dialogEl) return []
+    return Array.from(
+      dialogEl.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      )
+    )
+  }
 
   createEffect(
     () => props.request?.requestId,
-    () => {
+    (requestId) => {
       setPin("")
       setSubmitting(false)
       setLocalError("")
+      if (!requestId) return
+      const previouslyFocused =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null
+      queueMicrotask(() => {
+        const focusables = getFocusable()
+        const input = dialogEl?.querySelector<HTMLInputElement>(
+          "#security-key-pin-input"
+        )
+        if (input && !input.disabled) {
+          input.focus()
+        } else if (focusables.length > 0) {
+          focusables[0].focus()
+        } else {
+          dialogEl?.focus()
+        }
+      })
+      return () => {
+        previouslyFocused?.focus?.()
+      }
     }
   )
 
   const handleApprove = async () => {
     const req = props.request
     if (!req || submitting()) return
+    const trimmedPin = pin().trim()
+    if (req.phase === "pin_required" && !trimmedPin) return
+    if (trimmedPin && new TextEncoder().encode(trimmedPin).length > 63) {
+      setLocalError(t(msg("Security key PIN must be 63 bytes or fewer.")))
+      return
+    }
     setSubmitting(true)
     setLocalError("")
     try {
-      const trimmedPin = pin().trim()
       await props.onApprove(
         req.requestId,
         trimmedPin ? { pin: trimmedPin } : undefined
@@ -64,6 +100,34 @@ export default function DesktopSecurityKeyApprovalDialog(
     }
   }
 
+  const handleKeyDown = (e: KeyboardEvent) => {
+    if (e.key === "Escape") {
+      e.preventDefault()
+      e.stopPropagation()
+      void handleDeny()
+      return
+    }
+    if (e.key !== "Tab") return
+    const focusables = getFocusable()
+    if (focusables.length === 0) {
+      e.preventDefault()
+      dialogEl?.focus()
+      return
+    }
+    const first = focusables[0]
+    const last = focusables[focusables.length - 1]
+    const active = document.activeElement
+    if (e.shiftKey) {
+      if (active === first || !dialogEl?.contains(active)) {
+        e.preventDefault()
+        last.focus()
+      }
+    } else if (active === last || !dialogEl?.contains(active)) {
+      e.preventDefault()
+      first.focus()
+    }
+  }
+
   return (
     <Show when={props.request}>
       {(req) => {
@@ -77,10 +141,15 @@ export default function DesktopSecurityKeyApprovalDialog(
           !submitting() &&
           !isWorking() &&
           (req().phase === "awaiting_approval" ||
-            req().phase === "pin_required")
+            (req().phase === "pin_required" && pin().trim().length > 0))
 
         return (
           <div
+            ref={(el) => {
+              dialogEl = el
+            }}
+            tabindex={-1}
+            onKeyDown={handleKeyDown}
             class="fixed inset-0 z-[120] flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
             role="dialog"
             aria-modal="true"
