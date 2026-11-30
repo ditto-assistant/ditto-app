@@ -6,7 +6,7 @@ const fs = require("node:fs/promises");
 const crypto = require("node:crypto");
 const { createKnowledgePacket } = require("../src/packets.cjs");
 
-for (const service of ["discord", "telegram", "imessage"])
+for (const service of ["discord", "telegram", "imessage", "googlemessages"])
   test(`a selected ${service} chat becomes a private, source-labelled coding packet`, async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), "ditto-packet-test-"));
     try {

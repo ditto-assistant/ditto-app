@@ -96,5 +96,78 @@ export function classifyChannelError(error: unknown): {
       message: "The attachment download timed out. Try again.",
     }
   }
+  if (/checksum_mismatch|integrity check/i.test(raw)) {
+    return {
+      code: "sidecar_checksum_mismatch",
+      message:
+        "The downloaded Google Messages bridge failed integrity verification and was discarded. Try again.",
+    }
+  }
+  if (/unpinned_release|not pinned with a verified SHA-256/i.test(raw)) {
+    return {
+      code: "sidecar_unpinned_release",
+      message:
+        "This Ditto Desktop build does not yet include verified checksums for the Google Messages bridge release.",
+    }
+  }
+  if (
+    /untrusted_url|Untrusted Google Messages bridge download URL/i.test(raw)
+  ) {
+    return {
+      code: "sidecar_untrusted_url",
+      message:
+        "Blocked an untrusted download location for the Google Messages bridge.",
+    }
+  }
+  if (/unsupported_platform|not available for this platform/i.test(raw)) {
+    return {
+      code: "sidecar_unsupported_platform",
+      message:
+        "The local Google Messages bridge is not available for this platform.",
+    }
+  }
+  if (/size_limit_exceeded|exceeded the maximum download size/i.test(raw)) {
+    return {
+      code: "sidecar_size_limit_exceeded",
+      message:
+        "The Google Messages bridge download exceeded the safety size limit.",
+    }
+  }
+  if (/keychain encryption is unavailable|safeStorage/i.test(raw)) {
+    return {
+      code: "local_vault_unavailable",
+      message:
+        "OS keychain encryption is unavailable, so Ditto cannot store your Google Messages session securely on this computer.",
+    }
+  }
+  if (/Google sign-in timed out/i.test(raw)) {
+    return {
+      code: "google_messages_sign_in_timeout",
+      message: "Google sign-in timed out. Try signing in again.",
+    }
+  }
+  if (/Google sign-in was cancelled/i.test(raw)) {
+    return {
+      code: "google_messages_sign_in_cancelled",
+      message: "Google sign-in was cancelled.",
+    }
+  }
+  if (/pairing was rejected or expired|pairing expired/i.test(raw)) {
+    return {
+      code: "google_messages_pairing_expired",
+      message: "Google Messages pairing expired or was rejected. Try again.",
+    }
+  }
+  if (
+    /Could not reach the local Google Messages bridge|did not start|health check timed out/i.test(
+      raw
+    )
+  ) {
+    return {
+      code: "google_messages_bridge_unavailable",
+      message:
+        "Could not start or reach the local Google Messages bridge. Try again.",
+    }
+  }
   return { code: "local-operation-failed" }
 }

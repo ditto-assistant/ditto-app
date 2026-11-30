@@ -984,9 +984,9 @@ export function LocalChatRows(props: {
   }
   const connectionLabel = () => {
     if (!state()?.status?.connected) {
-      return service() === "discord"
-        ? "Connect your Discord account"
-        : "Connect on this Mac"
+      if (service() === "discord") return "Connect your Discord account"
+      if (service() === "googlemessages") return "Connect Google Messages"
+      return "Connect on this Mac"
     }
     const totalCount = connectedAccounts().length + (hasCloudBot() ? 1 : 0)
     if (totalCount > 1) {
@@ -1004,7 +1004,9 @@ export function LocalChatRows(props: {
     }
     return single?.displayName
       ? `${single.displayName} · Connected`
-      : "Connected on this Mac"
+      : service() === "googlemessages"
+        ? "Connected locally"
+        : "Connected on this Mac"
   }
   return (
     <Show when={service()}>
@@ -1017,7 +1019,9 @@ export function LocalChatRows(props: {
             aria-label={
               service() === "discord"
                 ? "Manage Discord accounts"
-                : `Manage ${localServiceName(service()!)} on this Mac`
+                : service() === "googlemessages"
+                  ? "Manage Google Messages locally"
+                  : `Manage ${localServiceName(service()!)} on this Mac`
             }
           >
             <span>{connectionLabel()}</span>
@@ -1255,6 +1259,7 @@ function LocalChatSurfaceInner(props: {
   const [error, setError] = createSignal("")
   const [packetBusy, setPacketBusy] = createSignal(false)
   const [qr, setQR] = createSignal("")
+  const [pairingEmoji, setPairingEmoji] = createSignal("")
   const [activePanel, setActivePanel] = createSignal<
     null | "pins" | "members" | "threads"
   >(null)
@@ -1289,6 +1294,7 @@ function LocalChatSurfaceInner(props: {
     const status = channels()[provider]?.status
     const connected = connectedLocalAccounts(status)
     setQR(status?.qrDataUrl || "")
+    setPairingEmoji(status?.pairingEmoji || "")
     const completed = isAddAccount
       ? connected.some((acct) => !previousAccountIds.has(acct.accountId))
       : Boolean(status?.connected)
@@ -1296,6 +1302,7 @@ function LocalChatSurfaceInner(props: {
       setBusy(false)
       setAddingAccount(false)
       setQR("")
+      setPairingEmoji("")
       return
     }
     if (status?.loginPending || status?.restoring) {
@@ -1315,12 +1322,14 @@ function LocalChatSurfaceInner(props: {
         setBusy(false)
         setAddingAccount(false)
         setQR("")
+        setPairingEmoji("")
         setError("Sign-in expired. Connect again to retry.")
       }
     } else {
       setBusy(false)
       setAddingAccount(false)
       setQR("")
+      setPairingEmoji("")
       if (isAddAccount) {
         setError(status?.detail || "Sign-in ended before an account was added.")
       }
@@ -1333,6 +1342,7 @@ function LocalChatSurfaceInner(props: {
     setBusy(false)
     setAddingAccount(false)
     setQR("")
+    setPairingEmoji("")
     // Account events and explicit Refresh update the directory. Merely opening
     // another conversation must not refetch every Discord server/channel.
     const knownStatus = untrack(() => channels()[provider]?.status)
@@ -1377,7 +1387,7 @@ function LocalChatSurfaceInner(props: {
     ++loginGeneration
     clearTimeout(loginTimer)
   })
-  const connect = async (addAccount = false) => {
+  const connect = async (addAccount = false, method?: "google" | "qr") => {
     const provider = service(),
       generation = ++loginGeneration
     const previousAccountIds = new Set(
@@ -1385,13 +1395,22 @@ function LocalChatSurfaceInner(props: {
     )
     setBusy(true)
     setAddingAccount(addAccount)
+    setQR("")
+    setPairingEmoji("")
     setError("")
     try {
-      const result = addAccount
-        ? await bridge().channelLogin(provider, { addAccount: true })
+      const loginOptions =
+        provider === "googlemessages"
+          ? { method: method ?? "google" }
+          : addAccount
+            ? { addAccount: true }
+            : undefined
+      const result = loginOptions
+        ? await bridge().channelLogin(provider, loginOptions)
         : await bridge().channelLogin(provider)
       if (generation !== loginGeneration) return
       setQR(result.qrDataUrl || "")
+      setPairingEmoji(result.pairingEmoji || "")
       void pollLogin(
         provider,
         generation,
@@ -1442,6 +1461,7 @@ function LocalChatSurfaceInner(props: {
     ++loginGeneration
     clearTimeout(loginTimer)
     setQR("")
+    setPairingEmoji("")
     setError("")
     try {
       await bridge().channelCancelLogin(provider)
@@ -2168,8 +2188,8 @@ function LocalChatSurfaceInner(props: {
           <div class="ditto-local-setup">
             <ConnectorLogo provider={service()} size={42} />
             <h2>
-              {service() === "discord"
-                ? "Discord"
+              {service() === "discord" || service() === "googlemessages"
+                ? localServiceName(service())
                 : `${localServiceName(service())} on this Mac`}
             </h2>
             <p role="status">
@@ -2189,7 +2209,9 @@ function LocalChatSurfaceInner(props: {
                         ? "This build needs the local chat component configured before sign-in is available."
                         : service() === "discord"
                           ? "Connect your Discord account to browse all servers and DMs, read chats, react, edit, upload files, and send messages as yourself."
-                          : "Connect your account on this Mac to browse servers and DMs, read chats, react, edit, upload files, and send messages as yourself."}
+                          : service() === "googlemessages"
+                            ? "Connect Google Messages locally on this device. Your Google cookies and paired session stay strictly in your local keychain and never leave your computer."
+                            : "Connect your account on this Mac to browse servers and DMs, read chats, react, edit, upload files, and send messages as yourself."}
                   </p>
                   <Show
                     when={
@@ -2421,6 +2443,24 @@ function LocalChatSurfaceInner(props: {
                 </div>
               </Show>
             </Show>
+            <Show when={pairingEmoji() && service() === "googlemessages"}>
+              <div
+                class="ditto-local-qr-card ditto-local-emoji-card"
+                data-testid="local-gm-pairing-emoji"
+              >
+                <strong>Match this emoji on your Android phone</strong>
+                <div
+                  class="ditto-local-emoji-badge"
+                  aria-label={pairingEmoji()}
+                >
+                  {pairingEmoji()}
+                </div>
+                <p>
+                  Open Google Messages on your Android phone and tap the
+                  matching emoji to finish pairing with Ditto locally.
+                </p>
+              </div>
+            </Show>
             <Show when={qr()}>
               <div class="ditto-local-qr-card">
                 <Show when={addingAccount() && service() === "discord"}>
@@ -2438,7 +2478,9 @@ function LocalChatSurfaceInner(props: {
                     ? addingAccount()
                       ? "Open Discord on your phone (signed into the account you want to add) → You → Settings → Scan QR Code"
                       : "Open Discord on your phone → You → Settings → Scan QR Code"
-                    : "Telegram → Settings → Devices → Link Desktop Device"}
+                    : service() === "googlemessages"
+                      ? "Open Google Messages on your Android phone → Profile icon → Device pairing → QR code scanner"
+                      : "Telegram → Settings → Devices → Link Desktop Device"}
                 </p>
               </div>
             </Show>
@@ -2454,16 +2496,45 @@ function LocalChatSurfaceInner(props: {
                   type="button"
                   class="ditto-local-primary-action"
                   disabled={busy() || state()?.loading}
-                  onClick={() => void connect(false)}
+                  onClick={() =>
+                    void connect(
+                      false,
+                      service() === "googlemessages" ? "google" : undefined
+                    )
+                  }
                 >
                   {busy()
                     ? "Waiting for sign-in…"
                     : service() === "discord"
                       ? "Connect Discord account (QR code)"
-                      : "Connect on this Mac"}
+                      : service() === "googlemessages"
+                        ? "Sign in with Google"
+                        : "Connect on this Mac"}
                 </button>
               </Show>
-              <Show when={busy() && service() === "discord"}>
+              <Show
+                when={
+                  service() === "googlemessages" &&
+                  !state()?.status?.connected &&
+                  state()?.status?.configured !== false &&
+                  !busy()
+                }
+              >
+                <button
+                  type="button"
+                  data-testid="local-gm-qr-fallback-btn"
+                  disabled={busy() || state()?.loading}
+                  onClick={() => void connect(false, "qr")}
+                >
+                  Use a QR code instead
+                </button>
+              </Show>
+              <Show
+                when={
+                  busy() &&
+                  (service() === "discord" || service() === "googlemessages")
+                }
+              >
                 <button type="button" onClick={() => void cancelLogin()}>
                   Cancel sign-in
                 </button>

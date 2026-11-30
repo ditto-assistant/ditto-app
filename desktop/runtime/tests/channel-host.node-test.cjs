@@ -298,12 +298,14 @@ test("discord: attachment contentType, long filename extension preservation, err
   assert.ok(badPercent.filename.endsWith(".txt"))
 })
 
-test("Google Messages is not a desktop service (AGPL bridge excluded)", async t => {
+test("Google Messages requires explicit on-demand sidecar configuration (no bundled AGPL binary)", async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-channel-host-"))
-  const host = new ChannelRuntime({ home: root, binaryDir: root, Channels: class { clients = {}; close() {} }, Sync: class { close() {} } })
+  const host = new ChannelRuntime({ home: root, binaryDir: root })
   t.after(async () => { await host.close(); fs.rmSync(root, { recursive: true, force: true }) })
-  for (const method of ["status", "login", "send"])
-    await assert.rejects(host.call(method, "googlemessages"), /Choose a local chat service/)
+  const status = await host.call("status", "googlemessages")
+  assert.equal(status.connected, false)
+  assert.equal(status.configured, false)
+  await assert.rejects(host.call("login", "googlemessages"), /not configured/)
 })
 
 for (const service of process.platform === "darwin" ? ["imessage"] : []) {

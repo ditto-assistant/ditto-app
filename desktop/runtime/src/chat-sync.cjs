@@ -14,7 +14,7 @@ const MAX_ATTACHMENT_NAME_BYTES = 256;
 const MAX_ATTACHMENT_URL_BYTES = 2048;
 const SUPPORTED_THREAD_KINDS = new Set(["dm", "group", "group-dm", "channel", "supergroup"]);
 const digest = (value) => crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
-const allowed = (provider) => provider === "discord";
+const allowed = (provider) => provider === "discord" || provider === "googlemessages";
 function utf8Truncate(value, maxBytes) {
   const str = typeof value === "string" ? value : "";
   if (Buffer.byteLength(str, "utf8") <= maxBytes) return str;

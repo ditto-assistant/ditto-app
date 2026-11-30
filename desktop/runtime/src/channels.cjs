@@ -7,6 +7,7 @@ const { promisify } = require("node:util");
 const readline = require("node:readline");
 const QRCode = require("qrcode");
 const { imessageText } = require("./imessage-text.cjs");
+const { GoogleMessagesChannel } = require("./google-messages-channel.cjs");
 const {
   ChatAccountMultiplexer,
   validateAccountId,
@@ -140,7 +141,7 @@ async function sqliteRows(database, sql) {
 }
 
 class LocalChannels {
-  constructor(binaryDir, stateDir, onEvent = () => {}) {
+  constructor(binaryDir, stateDir, onEvent = () => {}, options = {}) {
     this.mux = new ChatAccountMultiplexer();
     const hooks = (service) => ({
       onEvent: (message) => {
@@ -214,6 +215,16 @@ class LocalChannels {
         hooks("telegram"),
       ),
     };
+    const gmHooks = hooks("googlemessages");
+    this.googleMessages =
+      options?.googleMessages ||
+      (options?.googleMessagesDeps
+        ? new GoogleMessagesChannel({
+            stateDir,
+            ...options.googleMessagesDeps,
+            onEvent: gmHooks.onEvent,
+          })
+        : null);
     this.imessageDatabase = path.join(os.homedir(), "Library", "Messages", "chat.db");
     this.cache = new Map();
     this.cacheVersions = new Map();
@@ -265,6 +276,16 @@ class LocalChannels {
   }
 
   async readStatus(service) {
+    if (service === "googlemessages") {
+      if (!this.googleMessages) {
+        return {
+          connected: false,
+          configured: false,
+          detail: "Local Google Messages bridge is not configured in this build.",
+        };
+      }
+      return this.googleMessages.status();
+    }
     if (service === "imessage") {
       try {
         await sqliteRows(this.imessageDatabase, "SELECT COUNT(*) AS count FROM chat LIMIT 1");
@@ -310,6 +331,19 @@ class LocalChannels {
   }
 
   async startLogin(service, options = {}) {
+    if (service === "googlemessages") {
+      if (!this.googleMessages) {
+        throw new Error("Local Google Messages bridge is not configured in this build.");
+      }
+      const addAccount = Boolean(options && typeof options === "object" && options.addAccount);
+      if (addAccount) {
+        throw new Error("Multi-account login is not yet available for googlemessages.");
+      }
+      this.invalidateConversations(service);
+      const method =
+        options && typeof options === "object" && options.method === "qr" ? "qr" : "google";
+      return this.googleMessages.startLogin({ method });
+    }
     const client = this.sidecar(service);
     const addAccount = Boolean(options && typeof options === "object" && options.addAccount);
     if (addAccount && !this.mux.supportsMultiAccount(service)) {
@@ -341,6 +375,11 @@ class LocalChannels {
   }
 
   async cancelLogin(service) {
+    if (service === "googlemessages") {
+      if (!this.googleMessages) return { connected: false, loginPending: false };
+      this.loginCodes.delete(service);
+      return this.googleMessages.cancelLogin();
+    }
     if (service === "discord") {
       this.loginCodes.delete(service);
       return this.sidecar(service).request("login.cancel");
@@ -349,6 +388,11 @@ class LocalChannels {
   }
 
   async logout(service, accountId = "") {
+    if (service === "googlemessages") {
+      this.invalidateConversations(service);
+      this.loginCodes.delete(service);
+      return this.googleMessages ? this.googleMessages.logout() : { connected: false };
+    }
     const safeAccountId = validateAccountId(accountId);
     this.invalidateConversations(service, safeAccountId);
     if (!safeAccountId) this.loginCodes.delete(service);
@@ -411,7 +455,10 @@ class LocalChannels {
     const scopedCacheVersion = this.cacheVersions.get(key) || 0;
     const serviceCacheVersion = this.serviceCacheVersions.get(service) || 0;
     let value;
-    if (service === "imessage") {
+    if (service === "googlemessages") {
+      if (!this.googleMessages) value = [];
+      else value = await this.googleMessages.conversations();
+    } else if (service === "imessage") {
       const rows = await sqliteRows(
         this.imessageDatabase,
         `SELECT c.ROWID AS id, c.display_name, c.chat_identifier, c.style, h.id AS handle,
@@ -453,6 +500,12 @@ class LocalChannels {
   async messages(service, conversationId, limit = 80, beforeId = "", accountId = "") {
     const safeLimit = Math.max(1, Math.min(200, Math.trunc(limit)));
     const safeAccountId = validateAccountId(accountId);
+    if (service === "googlemessages") {
+      if (!this.googleMessages) {
+        throw new Error("Local Google Messages bridge is not configured in this build.");
+      }
+      return this.googleMessages.messages(conversationId, safeLimit, beforeId);
+    }
     if (service === "imessage") {
       if (!/^\d+$/.test(conversationId)) throw new Error("Invalid iMessage conversation.");
       const rows = await sqliteRows(
@@ -509,6 +562,14 @@ class LocalChannels {
     const text = typeof content === "string" ? content : "";
     if ((!text.trim() && !hasAttachments) || text.length > 8000)
       throw new Error("Enter a message under 8,000 characters.");
+    if (service === "googlemessages") {
+      if (!this.googleMessages) {
+        throw new Error("Local Google Messages bridge is not configured in this build.");
+      }
+      if (typeof actionId !== "string" || !/^[a-f0-9-]{36}$/i.test(actionId))
+        throw new Error("A local send needs a stable intent identity.");
+      return this.googleMessages.send(conversationId, text, actionId);
+    }
     if (service === "imessage") {
       if (!/^\d+$/.test(conversationId)) throw new Error("Invalid iMessage conversation.");
       // Recheck the database rather than trusting a renderer's cached recipient.
@@ -769,8 +830,30 @@ class LocalChannels {
     );
   }
 
+  async receiptLookup(service, conversationId, actionId, accountId = "") {
+    if (service === "googlemessages") {
+      return this.googleMessages
+        ? this.googleMessages.receiptLookup(conversationId, actionId)
+        : null;
+    }
+    return (
+      await this.sidecar(service).request("message.receipt", {
+        channelId: conversationId,
+        idempotencyKey: actionId,
+        ...(service === "discord" && accountId ? { accountId } : {}),
+      })
+    )?.receipt;
+  }
+
+  async stopGoogleMessagesSidecar() {
+    if (this.googleMessages) {
+      await this.googleMessages.stopSidecar();
+    }
+  }
+
   close() {
     for (const client of Object.values(this.clients)) client.close();
+    return this.googleMessages ? this.googleMessages.close() : Promise.resolve();
   }
 }
 

@@ -111,6 +111,7 @@ export function registerDesktopIdentity(options: {
   smokeHooks: boolean
   desktopAppOrigin: string
   authProviderOrigins: readonly string[]
+  onAccountSwitch?: () => void
 }): void {
   void app.whenReady().then(() => installPasskeySupport(options))
   const runtimeDir = app.isPackaged
@@ -201,7 +202,11 @@ export function registerDesktopIdentity(options: {
       )
         return { ok: false, code: "unauthorized" }
       try {
-        return { ok: true, value: await getIdentity().dispatch(method, args) }
+        const value = await getIdentity().dispatch(method, args)
+        if (method === "setActiveAccount" || method === "signOut") {
+          options.onAccountSwitch?.()
+        }
+        return { ok: true, value }
       } catch (error) {
         // Only messages this layer wrote reach the renderer, and never a secret.
         const message = redactSecrets(

@@ -1,0 +1,423 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const http = require("node:http");
+const os = require("node:os");
+const path = require("node:path");
+const crypto = require("node:crypto");
+const { ChannelRuntime } = require("../channel-host.cjs");
+
+function createInMemoryVault(available = true) {
+  let record = null;
+  return {
+    available: () => available,
+    read: () => (record ? { ...record } : null),
+    save: (next) => {
+      if (!available) throw new Error("OS keychain encryption is unavailable.");
+      record = { ...next };
+    },
+    clear: () => {
+      record = null;
+    },
+  };
+}
+
+async function createLoopbackBridgeStub() {
+  const token = crypto.randomBytes(32).toString("hex");
+  const state = {
+    pairPolls: 0,
+    nextEmoji: "🚀",
+    nextQr: "https://messages.google.com/web/qr/test-code",
+    syncCalls: 0,
+    sendCalls: [],
+    failNextSendWith502: false,
+    threads: [
+      {
+        threadId: "conv-1",
+        threadName: "Alice",
+        threadKind: "dm",
+        lastMessageAt: "2026-11-29T10:01:00.000Z",
+      },
+    ],
+    messages: [
+      {
+        threadId: "conv-1",
+        threadName: "Alice",
+        threadKind: "dm",
+        messageId: "gm-m1",
+        timestamp: "2026-11-29T10:00:00.000Z",
+        text: "Hey from Android!",
+        senderId: "+15550001111",
+        senderName: "Alice",
+        isFromSelf: false,
+      },
+      {
+        threadId: "conv-1",
+        threadName: "Alice",
+        threadKind: "dm",
+        messageId: "gm-m2",
+        timestamp: "2026-11-29T10:01:00.000Z",
+        text: "Works over loopback",
+        senderId: "self",
+        senderName: "You",
+        isFromSelf: true,
+      },
+    ],
+  };
+
+  const server = http.createServer((req, res) => {
+    if (req.method === "GET" && req.url === "/health") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ status: "ok" }));
+      return;
+    }
+    if (req.headers.authorization !== `Bearer ${token}`) {
+      res.writeHead(401, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "unauthorized" }));
+      return;
+    }
+    let raw = "";
+    req.on("data", (chunk) => {
+      raw += chunk;
+    });
+    req.on("end", () => {
+      const body = raw ? JSON.parse(raw) : {};
+      const creds = body.credentials || {};
+
+      if (req.url === "/v1/connect") {
+        if (creds.poll === "1") {
+          state.pairPolls += 1;
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              credentials: { session: "opaque-sealed-bridge-session-secret" },
+              displayName: "Pixel 9 Pro",
+            }),
+          );
+          return;
+        }
+        if (creds.method === "qr") {
+          state.pairPolls = 0;
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              challenge: {
+                kind: "qr",
+                prompt: state.nextQr,
+                state: { flowID: "flow-qr-1" },
+              },
+            }),
+          );
+          return;
+        }
+        if (creds.method === "google") {
+          const parsedCookies = JSON.parse(creds.cookies || "{}");
+          assert.ok(parsedCookies.SID, "Google sign-in cookies forwarded locally");
+          state.pairPolls = 0;
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              challenge: {
+                kind: "emoji",
+                prompt: state.nextEmoji,
+                state: { flowID: "flow-gaia-1" },
+              },
+            }),
+          );
+          return;
+        }
+      }
+
+      if (req.url === "/v1/sync") {
+        state.syncCalls += 1;
+        assert.equal(creds.session, "opaque-sealed-bridge-session-secret");
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            threads: state.threads,
+            messages: state.messages,
+            nextCursor: `cursor-${state.messages.length}`,
+            hasMore: false,
+          }),
+        );
+        return;
+      }
+
+      if (req.url === "/v1/send") {
+        assert.equal(creds.session, "opaque-sealed-bridge-session-secret");
+        state.sendCalls.push(body);
+        if (state.failNextSendWith502) {
+          state.failNextSendWith502 = false;
+          res.writeHead(502, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "transient upstream disconnect" }));
+          return;
+        }
+        const sent = {
+          threadId: body.threadId,
+          threadName: "Alice",
+          threadKind: "dm",
+          messageId: `gm-sent-${state.sendCalls.length}`,
+          timestamp: new Date(
+            Date.parse("2026-11-29T10:02:00.000Z") + state.sendCalls.length * 1000,
+          ).toISOString(),
+          text: body.text,
+          senderId: "self",
+          senderName: "You",
+          isFromSelf: true,
+        };
+        state.messages.push(sent);
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ message: sent }));
+        return;
+      }
+
+      res.writeHead(404, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "not found" }));
+    });
+  });
+
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  let stoppedCount = 0;
+
+  const sidecar = {
+    isConfigured: () => true,
+    isRunning: () => true,
+    ensureRunning: async () => ({ port, token }),
+    request: async (endpointPath, body) => {
+      const response = await fetch(`http://127.0.0.1:${port}${endpointPath}`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+      });
+      const parsed = await response.json();
+      if (!response.ok) {
+        const err = new Error(parsed.error || `HTTP ${response.status}`);
+        err.httpStatus = response.status;
+        throw err;
+      }
+      return parsed;
+    },
+    stop: async () => {
+      stoppedCount += 1;
+    },
+    close: async () => {
+      stoppedCount += 1;
+    },
+    getStoppedCount: () => stoppedCount,
+  };
+
+  return {
+    state,
+    sidecar,
+    close: () => new Promise((resolve) => server.close(resolve)),
+  };
+}
+
+test("GoogleMessagesChannel pairs with Google emoji flow, seals session in vault, syncs, paginates, sends with SendClaims fencing, and cleans up on logout", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-gm-channel-test-"));
+  const stub = await createLoopbackBridgeStub();
+  const vault = createInMemoryVault(true);
+  const events = [];
+  let resolveLoginCompleted;
+  const loginCompleted = new Promise((resolve) => {
+    resolveLoginCompleted = resolve;
+  });
+
+  const runtime = new ChannelRuntime({
+    home,
+    binaryDir: home,
+    allowLocal: true,
+    emit: (event) => {
+      events.push(event);
+      if (event?.service === "googlemessages" && event?.event === "login.completed") {
+        resolveLoginCompleted(event);
+      }
+    },
+    googleMessagesDeps: {
+      sidecar: stub.sidecar,
+      vault,
+      pollIntervalMs: 10,
+      syncMinIntervalMs: 0,
+      signIn: async () => ({
+        ok: true,
+        cookies: { SID: "fake-sid", HSID: "fake-hsid" },
+      }),
+      cancelSignIn: () => {},
+    },
+  });
+
+  try {
+    // Initially disconnected.
+    const initial = await runtime.call("status", "googlemessages");
+    assert.equal(initial.connected, false);
+    assert.equal(initial.configured, true);
+
+    // Start Google Account + emoji pairing.
+    const started = await runtime.call("login", "googlemessages", { method: "google" });
+    assert.equal(started.connected, false);
+    assert.equal(started.loginPending, true);
+    assert.equal(started.pairingMethod, "google");
+    assert.equal(started.pairingEmoji, "🚀");
+
+    // Wait for background poll to emit login.completed.
+    await loginCompleted;
+    const afterPoll = await runtime.call("status", "googlemessages");
+    assert.equal(afterPoll.connected, true);
+    assert.equal(afterPoll.loginPending, false);
+    assert.equal(afterPoll.user.displayName, "Pixel 9 Pro");
+    // Session secret must NEVER leak across IPC status responses.
+    assert.ok(!JSON.stringify(afterPoll).includes("opaque-sealed-bridge-session-secret"));
+    assert.equal(vault.read().session, "opaque-sealed-bridge-session-secret");
+
+    const accountId = afterPoll.user.id;
+    assert.ok(accountId.startsWith("gm-"));
+
+    // Conversations & messages sync into local SQLite.
+    const conversations = await runtime.call("conversations", "googlemessages");
+    assert.equal(conversations.length, 1);
+    assert.equal(conversations[0].id, "conv-1");
+    assert.equal(conversations[0].title, "Alice");
+
+    const allMessages = await runtime.call("messages", "googlemessages", "conv-1", 50);
+    assert.equal(allMessages.length, 2);
+    assert.equal(allMessages[0].id, "gm-m1");
+    assert.equal(allMessages[1].id, "gm-m2");
+
+    // Pagination with beforeId returns only older messages.
+    const older = await runtime.call("messages", "googlemessages", "conv-1", 50, "gm-m2");
+    assert.equal(older.length, 1);
+    assert.equal(older[0].id, "gm-m1");
+
+    // Send with stable actionId (SendClaims fencing).
+    const action1 = crypto.randomUUID();
+    const sent = await runtime.call(
+      "send",
+      "googlemessages",
+      "conv-1",
+      "Hello locally",
+      action1,
+      accountId,
+    );
+    assert.equal(sent.content, "Hello locally");
+    assert.equal(sent.id, "gm-sent-1");
+    assert.equal(stub.state.sendCalls.length, 1);
+
+    // Retrying the same actionId returns the confirmed receipt without double-sending.
+    const retried = await runtime.call(
+      "send",
+      "googlemessages",
+      "conv-1",
+      "Hello locally",
+      action1,
+      accountId,
+    );
+    assert.equal(retried.id, "gm-sent-1");
+    assert.equal(stub.state.sendCalls.length, 1);
+
+    // Uncertain failure on HTTP 502 marks the claim uncertain and blocks blind duplicate sends on retry.
+    const action2 = crypto.randomUUID();
+    stub.state.failNextSendWith502 = true;
+    await assert.rejects(
+      runtime.call("send", "googlemessages", "conv-1", "Might deliver", action2, accountId),
+      /transient upstream disconnect/i,
+    );
+    assert.equal(stub.state.sendCalls.length, 2);
+    await assert.rejects(
+      runtime.call("send", "googlemessages", "conv-1", "Might deliver", action2, accountId),
+      /Delivery is uncertain/i,
+    );
+    // Still only 2 bridge /v1/send calls (no blind double-send on uncertain retry).
+    assert.equal(stub.state.sendCalls.length, 2);
+
+    // Sending with a mismatched accountId is refused.
+    await assert.rejects(
+      runtime.call(
+        "send",
+        "googlemessages",
+        "conv-1",
+        "Wrong account",
+        crypto.randomUUID(),
+        "gm-wrong-account",
+      ),
+      /account/i,
+    );
+
+    // Knowledge packet creation works for local googlemessages.
+    const packet = await runtime.call("packet", "googlemessages", "conv-1");
+    assert.ok(packet.messageCount >= 3);
+    assert.match(fs.readFileSync(packet.path, "utf8"), /Alice/);
+
+    // Opt-in cloud sync selection works for googlemessages.
+    const syncStatuses = await runtime.syncCall(
+      "select",
+      "uid-test-1",
+      "googlemessages",
+      "conv-1",
+      true,
+      accountId,
+    );
+    assert.equal(syncStatuses.length, 1);
+    assert.equal(syncStatuses[0].provider, "googlemessages");
+
+    // Account switch helper stops sidecar cleanly.
+    const beforeStop = stub.sidecar.getStoppedCount();
+    await runtime.stopGoogleMessagesSidecar();
+    assert.equal(stub.sidecar.getStoppedCount(), beforeStop + 1);
+
+    // Logout clears vault, wipes SQLite cache, and stops sidecar.
+    const loggedOut = await runtime.call("logout", "googlemessages");
+    assert.equal(loggedOut.connected, false);
+    assert.equal(vault.read(), null);
+    assert.equal((await runtime.call("conversations", "googlemessages")).length, 0);
+    assert.equal(stub.sidecar.getStoppedCount(), beforeStop + 2);
+  } finally {
+    await runtime.close();
+    await stub.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("GoogleMessagesChannel supports QR fallback and cancel-login cleanly", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-gm-qr-test-"));
+  const stub = await createLoopbackBridgeStub();
+  const vault = createInMemoryVault(true);
+  let signInCancelCalled = 0;
+
+  const runtime = new ChannelRuntime({
+    home,
+    binaryDir: home,
+    allowLocal: true,
+    emit: () => {},
+    googleMessagesDeps: {
+      sidecar: stub.sidecar,
+      vault,
+      pollIntervalMs: 60_000,
+      syncMinIntervalMs: 0,
+      signIn: async () => ({ ok: false, code: "closed" }),
+      cancelSignIn: () => {
+        signInCancelCalled += 1;
+      },
+    },
+  });
+
+  try {
+    const qrStart = await runtime.call("login", "googlemessages", { method: "qr" });
+    assert.equal(qrStart.connected, false);
+    assert.equal(qrStart.loginPending, true);
+    assert.equal(qrStart.pairingMethod, "qr");
+    assert.match(qrStart.qrDataUrl || "", /^data:image\/png;base64,/);
+
+    signInCancelCalled = 0;
+    const cancelled = await runtime.call("cancel-login", "googlemessages");
+    assert.equal(cancelled.loginPending, false);
+    assert.equal(signInCancelCalled, 1);
+  } finally {
+    await runtime.close();
+    await stub.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});

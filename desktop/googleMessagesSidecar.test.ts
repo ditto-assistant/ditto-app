@@ -1,0 +1,437 @@
+import { createHash } from "node:crypto"
+import { spawn } from "node:child_process"
+import {
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import {
+  GOOGLE_MESSAGES_BRIDGE_MANIFEST,
+  GoogleMessagesSidecarError,
+  GoogleMessagesSidecarManager,
+  type GoogleMessagesSidecarManifest,
+  resolveSidecarPlatformKey,
+  validateSidecarDownloadURL,
+} from "./googleMessagesSidecar"
+
+function sha256Hex(content: Buffer | string): string {
+  return createHash("sha256").update(content).digest("hex")
+}
+
+function makeTempDir(): string {
+  return mkdtempSync(join(tmpdir(), "ditto-gm-sidecar-test-"))
+}
+
+const tempDirs: string[] = []
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop()!
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+describe("GoogleMessagesSidecarManager manifest & URL validation", () => {
+  it("resolves supported platform/arch tuples and refuses unsupported ones", () => {
+    expect(resolveSidecarPlatformKey("darwin", "arm64")).toBe("darwin-arm64")
+    expect(resolveSidecarPlatformKey("darwin", "x64")).toBe("darwin-x64")
+    expect(resolveSidecarPlatformKey("linux", "x64")).toBe("linux-x64")
+    expect(resolveSidecarPlatformKey("win32", "x64")).toBe("win32-x64")
+    expect(resolveSidecarPlatformKey("linux", "arm64")).toBeNull()
+    expect(resolveSidecarPlatformKey("freebsd", "x64")).toBeNull()
+  })
+
+  it("allows only pinned HTTPS release hosts and rejects untrusted URLs", () => {
+    expect(
+      new URL(
+        validateSidecarDownloadURL(
+          "https://github.com/ditto-assistant/google-messages-bridge/releases/download/v0.1.0/google-messages-bridge-darwin-arm64",
+          "ditto-assistant/google-messages-bridge"
+        )
+      ).hostname
+    ).toBe("github.com")
+
+    expect(
+      new URL(
+        validateSidecarDownloadURL(
+          "https://objects.githubusercontent.com/github-production-release-asset-2e65be/asset",
+          "ditto-assistant/google-messages-bridge"
+        )
+      ).hostname
+    ).toBe("objects.githubusercontent.com")
+
+    expect(
+      new URL(
+        validateSidecarDownloadURL(
+          "https://release-assets.githubusercontent.com/some/asset",
+          "ditto-assistant/google-messages-bridge"
+        )
+      ).hostname
+    ).toBe("release-assets.githubusercontent.com")
+
+    expect(
+      new URL(
+        validateSidecarDownloadURL(
+          "https://downloads.heyditto.ai/google-messages-bridge/v0.1.0/bin",
+          "ditto-assistant/google-messages-bridge"
+        )
+      ).hostname
+    ).toBe("downloads.heyditto.ai")
+
+    const rejected = [
+      "http://github.com/ditto-assistant/google-messages-bridge/releases/download/v0.1.0/bin",
+      "https://evil.example/google-messages-bridge-darwin-arm64",
+      "https://github.com/other-org/google-messages-bridge/releases/download/v0.1.0/bin",
+      "https://user:pass@github.com/ditto-assistant/google-messages-bridge/releases/download/v0.1.0/bin",
+      "https://github.com:8443/ditto-assistant/google-messages-bridge/releases/download/v0.1.0/bin",
+      "https://github.com/ditto-assistant/google-messages-bridge/releases/download/v0.1.0/../../evil",
+    ]
+    for (const url of rejected) {
+      expect(() =>
+        validateSidecarDownloadURL(
+          url,
+          "ditto-assistant/google-messages-bridge"
+        )
+      ).toThrowError(GoogleMessagesSidecarError)
+    }
+  })
+
+  it("fails closed when the pinned release manifest has empty SHA-256 digests", async () => {
+    const dir = makeTempDir()
+    tempDirs.push(dir)
+    const manager = new GoogleMessagesSidecarManager({
+      userDataDir: dir,
+      manifest: GOOGLE_MESSAGES_BRIDGE_MANIFEST,
+      platform: "darwin",
+      arch: "arm64",
+      isPackaged: true,
+    })
+
+    expect(manager.isConfigured()).toBe(false)
+    await expect(manager.ensureInstalled()).rejects.toMatchObject({
+      code: "unpinned_release",
+    })
+  })
+})
+
+describe("GoogleMessagesSidecarManager verified download & caching", () => {
+  const payload = Buffer.from("#!/bin/sh\necho fake-bridge-binary\n")
+  const validManifest: GoogleMessagesSidecarManifest = {
+    version: "v0.1.0",
+    repo: "ditto-assistant/google-messages-bridge",
+    assets: {
+      "darwin-arm64": {
+        filename: "google-messages-bridge-darwin-arm64",
+        sha256: sha256Hex(payload),
+      },
+      "darwin-x64": {
+        filename: "google-messages-bridge-darwin-x64",
+        sha256: sha256Hex(payload),
+      },
+      "linux-x64": {
+        filename: "google-messages-bridge-linux-x64",
+        sha256: sha256Hex(payload),
+      },
+      "win32-x64": {
+        filename: "google-messages-bridge-win-x64.exe",
+        sha256: sha256Hex(payload),
+      },
+    },
+  }
+
+  it("follows allowlisted redirects, verifies SHA-256 before chmod, installs atomically, and reuses verified cache", async () => {
+    const dir = makeTempDir()
+    tempDirs.push(dir)
+    const chmodCalls: { path: string; mode: number }[] = []
+    const fetchedUrls: string[] = []
+
+    const fetchImpl = vi.fn(async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input.toString()
+      fetchedUrls.push(url)
+      if (url.startsWith("https://github.com/")) {
+        return new Response(null, {
+          status: 302,
+          headers: {
+            location:
+              "https://objects.githubusercontent.com/github-production-release-asset/12345",
+          },
+        })
+      }
+      return new Response(payload, {
+        status: 200,
+        headers: { "content-length": String(payload.length) },
+      })
+    }) as unknown as typeof fetch
+
+    const manager = new GoogleMessagesSidecarManager({
+      userDataDir: dir,
+      manifest: validManifest,
+      platform: "darwin",
+      arch: "arm64",
+      fetchImpl,
+      chmodImpl: async (target, mode) => {
+        chmodCalls.push({ path: target, mode })
+      },
+    })
+
+    expect(manager.isConfigured()).toBe(true)
+    const installed = await manager.ensureInstalled()
+    expect(installed).toBe(
+      join(
+        dir,
+        "sidecars",
+        "google-messages-bridge",
+        "v0.1.0",
+        "google-messages-bridge-darwin-arm64"
+      )
+    )
+    expect(readFileSync(installed)).toEqual(payload)
+    expect(chmodCalls).toHaveLength(1)
+    expect(chmodCalls[0].mode).toBe(0o700)
+    expect(fetchedUrls).toEqual([
+      "https://github.com/ditto-assistant/google-messages-bridge/releases/download/v0.1.0/google-messages-bridge-darwin-arm64",
+      "https://objects.githubusercontent.com/github-production-release-asset/12345",
+    ])
+
+    // Second call re-verifies the cached binary without hitting the network.
+    const cached = await manager.ensureInstalled()
+    expect(cached).toBe(installed)
+    expect(fetchImpl).toHaveBeenCalledTimes(2)
+  })
+
+  it("refuses a tampered download, never calls chmod, and leaves no binary behind", async () => {
+    const dir = makeTempDir()
+    tempDirs.push(dir)
+    const chmodImpl = vi.fn(async () => {})
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(Buffer.from("tampered-binary-contents"), { status: 200 })
+    ) as unknown as typeof fetch
+
+    const manager = new GoogleMessagesSidecarManager({
+      userDataDir: dir,
+      manifest: validManifest,
+      platform: "darwin",
+      arch: "arm64",
+      fetchImpl,
+      chmodImpl,
+    })
+
+    await expect(manager.ensureInstalled()).rejects.toMatchObject({
+      code: "checksum_mismatch",
+    })
+    expect(chmodImpl).not.toHaveBeenCalled()
+    expect(() => statSync(manager.installPath())).toThrow()
+  })
+
+  it("refuses an untrusted redirect target without fetching it or calling chmod", async () => {
+    const dir = makeTempDir()
+    tempDirs.push(dir)
+    const chmodImpl = vi.fn(async () => {})
+    const fetchImpl = vi.fn(async () => {
+      return new Response(null, {
+        status: 302,
+        headers: { location: "https://attacker.example/evil-binary" },
+      })
+    }) as unknown as typeof fetch
+
+    const manager = new GoogleMessagesSidecarManager({
+      userDataDir: dir,
+      manifest: validManifest,
+      platform: "linux",
+      arch: "x64",
+      fetchImpl,
+      chmodImpl,
+    })
+
+    await expect(manager.ensureInstalled()).rejects.toMatchObject({
+      code: "untrusted_url",
+    })
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+    expect(chmodImpl).not.toHaveBeenCalled()
+  })
+
+  it("enforces the maximum download size cap before writing unbounded bytes", async () => {
+    const dir = makeTempDir()
+    tempDirs.push(dir)
+    const chmodImpl = vi.fn(async () => {})
+    const fetchImpl = vi.fn(
+      async () => new Response(Buffer.alloc(2048, 0x41), { status: 200 })
+    ) as unknown as typeof fetch
+
+    const manager = new GoogleMessagesSidecarManager({
+      userDataDir: dir,
+      manifest: validManifest,
+      platform: "linux",
+      arch: "x64",
+      maxDownloadBytes: 512,
+      fetchImpl,
+      chmodImpl,
+    })
+
+    await expect(manager.ensureInstalled()).rejects.toMatchObject({
+      code: "size_limit_exceeded",
+    })
+    expect(chmodImpl).not.toHaveBeenCalled()
+  })
+
+  it("detects on-disk cache tampering and replaces the file with a verified re-download", async () => {
+    const dir = makeTempDir()
+    tempDirs.push(dir)
+    const fetchImpl = vi.fn(
+      async () => new Response(payload, { status: 200 })
+    ) as unknown as typeof fetch
+
+    const manager = new GoogleMessagesSidecarManager({
+      userDataDir: dir,
+      manifest: validManifest,
+      platform: "linux",
+      arch: "x64",
+      fetchImpl,
+      chmodImpl: async () => {},
+    })
+
+    const installed = await manager.ensureInstalled()
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+
+    // Corrupt cached binary on disk.
+    writeFileSync(installed, Buffer.from("corrupted-on-disk"))
+    const repaired = await manager.ensureInstalled()
+    expect(repaired).toBe(installed)
+    expect(readFileSync(installed)).toEqual(payload)
+    expect(fetchImpl).toHaveBeenCalledTimes(2)
+  })
+
+  it("refuses overrideBinaryPath in packaged builds without smoke hooks", async () => {
+    const dir = makeTempDir()
+    tempDirs.push(dir)
+    const fakeBin = join(dir, "fake-bin")
+    writeFileSync(fakeBin, "x")
+    const manager = new GoogleMessagesSidecarManager({
+      userDataDir: dir,
+      manifest: validManifest,
+      isPackaged: true,
+      smokeHooksEnabled: false,
+      overrideBinaryPath: fakeBin,
+    })
+
+    await expect(manager.ensureInstalled()).rejects.toMatchObject({
+      code: "untrusted_url",
+    })
+  })
+})
+
+describe("GoogleMessagesSidecarManager loopback process lifecycle", () => {
+  it("spawns on 127.0.0.1 with BRIDGE_TOKEN only in env, authenticates requests, and exits on stop", async () => {
+    const dir = makeTempDir()
+    tempDirs.push(dir)
+
+    // Tiny loopback HTTP server fixture simulating google-messages-bridge.
+    const scriptPath = join(dir, "mock-bridge.cjs")
+    const envReportPath = join(dir, "spawn-env.json")
+    writeFileSync(
+      scriptPath,
+      `
+const fs = require("node:fs");
+const http = require("node:http");
+
+const bindHost = process.env.BIND_HOST;
+const port = Number(process.env.PORT);
+const token = process.env.BRIDGE_TOKEN;
+fs.writeFileSync(${JSON.stringify(envReportPath)}, JSON.stringify({
+  argv: process.argv.slice(2),
+  bindHost,
+  port,
+  tokenLength: token ? token.length : 0,
+  exitOnStdinEof: process.env.BRIDGE_EXIT_ON_STDIN_EOF,
+  parentPid: process.env.BRIDGE_PARENT_PID,
+}));
+
+const server = http.createServer((req, res) => {
+  if (req.method === "GET" && req.url === "/health") {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ status: "ok" }));
+    return;
+  }
+  if (req.headers.authorization !== "Bearer " + token) {
+    res.writeHead(401, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ error: "unauthorized" }));
+    return;
+  }
+  let body = "";
+  req.on("data", (chunk) => { body += chunk; });
+  req.on("end", () => {
+    const parsed = JSON.parse(body || "{}");
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ ok: true, echo: parsed, path: req.url }));
+  });
+});
+
+server.listen(port, bindHost);
+process.stdin.resume();
+process.stdin.on("end", () => {
+  server.close(() => process.exit(0));
+});
+process.on("SIGTERM", () => {
+  server.close(() => process.exit(0));
+});
+`
+    )
+
+    let spawnedArgs: readonly string[] = ["UNSET"]
+    const manager = new GoogleMessagesSidecarManager({
+      userDataDir: dir,
+      isPackaged: false,
+      overrideBinaryPath: scriptPath,
+      spawnImpl: (binaryPath, args, env) => {
+        spawnedArgs = args
+        return spawn(process.execPath, [binaryPath, ...args], {
+          stdio: ["pipe", "pipe", "pipe"],
+          env,
+        })
+      },
+      healthTimeoutMs: 5_000,
+      stopGraceMs: 2_000,
+    })
+
+    try {
+      const response = await manager.request<{
+        ok: boolean
+        path: string
+        echo: { session: string }
+      }>("/v1/sync", { session: "opaque-session" })
+
+      expect(response).toEqual({
+        ok: true,
+        path: "/v1/sync",
+        echo: { session: "opaque-session" },
+      })
+      expect(manager.isRunning()).toBe(true)
+      expect(spawnedArgs).toEqual([])
+
+      const report = JSON.parse(readFileSync(envReportPath, "utf8")) as {
+        argv: string[]
+        bindHost: string
+        port: number
+        tokenLength: number
+        exitOnStdinEof: string
+        parentPid: string
+      }
+      expect(report.argv).toEqual([])
+      expect(report.bindHost).toBe("127.0.0.1")
+      expect(report.port).toBeGreaterThan(0)
+      expect(report.tokenLength).toBe(64)
+      expect(report.exitOnStdinEof).toBe("1")
+      expect(report.parentPid).toBe(String(process.pid))
+
+      await manager.stop()
+      expect(manager.isRunning()).toBe(false)
+    } finally {
+      await manager.close()
+    }
+  })
+})

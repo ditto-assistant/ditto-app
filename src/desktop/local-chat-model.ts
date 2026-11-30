@@ -1,4 +1,8 @@
-export type LocalService = "discord" | "telegram" | "imessage"
+export type LocalService =
+  | "discord"
+  | "telegram"
+  | "imessage"
+  | "googlemessages"
 // Messages on this Mac (iMessage) exists only on macOS; the main process also
 // refuses it elsewhere.
 export const localServices: LocalService[] =
@@ -6,6 +10,7 @@ export const localServices: LocalService[] =
     ? [
         "discord",
         "telegram",
+        "googlemessages",
         ...(/Mac/i.test(navigator.userAgent) ? (["imessage"] as const) : []),
       ]
     : []
@@ -14,6 +19,7 @@ export const localServiceName = (service: LocalService) =>
     discord: "Discord",
     telegram: "Telegram",
     imessage: "iMessage",
+    googlemessages: "Google Messages",
   })[service]
 
 export interface LocalParticipant {
@@ -172,10 +178,13 @@ export interface LocalStatus {
   connected: boolean
   configured?: boolean
   restoring?: boolean
+  downloading?: boolean
   loginPending?: boolean
   addAccountPending?: boolean
   multiAccountSupported?: boolean
   multiAccountEnabled?: boolean
+  pairingEmoji?: string
+  pairingMethod?: "google" | "qr"
   qrDataUrl?: string
   qrExpiresAt?: string
   detail?: string

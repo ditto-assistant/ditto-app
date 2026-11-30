@@ -6,6 +6,7 @@ import {
   Menu,
   nativeTheme,
   powerMonitor,
+  safeStorage,
   session,
   shell,
 } from "electron"
@@ -23,6 +24,8 @@ import {
   cancelGoogleMessagesSignIn,
   signInToGoogleMessages,
 } from "./googleMessagesSignIn"
+import { GoogleMessagesSidecarManager } from "./googleMessagesSidecar"
+import { GoogleMessagesVault } from "./googleMessagesVault"
 import { registerLocalWallet } from "./localWallet"
 import { registerGammaWallet } from "./gammaWallet"
 import { resolveDesktopApiBase } from "./identity/apiBase"
@@ -128,6 +131,7 @@ let channelRuntime:
       ): Promise<unknown>
       relayCall(method: string, ...args: unknown[]): Promise<unknown>
       stopRelayForSuspend(): void
+      stopGoogleMessagesSidecar?: () => Promise<void>
       close(): Promise<void>
     }
   | undefined
@@ -151,10 +155,53 @@ function getChannelRuntime() {
         )
       binaryDir = fixture
     }
+    const localChannelsHome = join(app.getPath("userData"), "local-channels")
+    const googleMessagesSidecar = new GoogleMessagesSidecarManager({
+      userDataDir: app.getPath("userData"),
+      isPackaged: app.isPackaged,
+      smokeHooksEnabled: areSmokeHooksEnabled(),
+      overrideBinaryPath: process.env.DITTO_GOOGLE_MESSAGES_BRIDGE_PATH,
+      logError: logDesktopError,
+    })
+    const googleMessagesVault = new GoogleMessagesVault(
+      localChannelsHome,
+      safeStorage
+    )
     channelRuntime = new ChannelRuntime({
-      home: join(app.getPath("userData"), "local-channels"),
+      home: localChannelsHome,
       binaryDir,
       allowLocal: !app.isPackaged,
+      googleMessagesDeps: {
+        sidecar: googleMessagesSidecar,
+        vault: googleMessagesVault,
+        signIn: async () => {
+          const focused = BrowserWindow.getFocusedWindow()
+          const parent =
+            focused &&
+            !focused.isDestroyed() &&
+            desktopAppWebContents.has(focused.webContents)
+              ? focused
+              : (BrowserWindow.getAllWindows().find(
+                  (candidate) =>
+                    !candidate.isDestroyed() &&
+                    desktopAppWebContents.has(candidate.webContents)
+                ) ?? null)
+          const result = await signInToGoogleMessages({
+            parent,
+            logError: logDesktopError,
+            registerWebContents: (contents) => {
+              googleMessagesSignInWebContents.add(contents)
+            },
+          })
+          if (result.ok && parent && !parent.isDestroyed()) {
+            if (parent.isMinimized()) parent.restore()
+            parent.show()
+            app.focus({ steal: true })
+          }
+          return result
+        },
+        cancelSignIn: () => cancelGoogleMessagesSignIn("closed"),
+      },
       emit: (event: unknown) => {
         for (const window of BrowserWindow.getAllWindows())
           if (desktopAppWebContents.has(window.webContents))
@@ -371,7 +418,9 @@ registerDesktopCapabilities({
         ? "Discord"
         : details.service === "telegram"
           ? "Telegram"
-          : details.service
+          : details.service === "googlemessages"
+            ? "Google Messages"
+            : details.service
     const result = await dialog.showMessageBox(window, {
       type: "question",
       title: `Approve ${serviceLabel} message`,
@@ -432,6 +481,9 @@ registerDesktopIdentity({
   smokeHooks: areSmokeHooksEnabled(),
   desktopAppOrigin: desktopAppURL.origin,
   authProviderOrigins: DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS,
+  onAccountSwitch: () => {
+    void channelRuntime?.stopGoogleMessagesSidecar?.()
+  },
 })
 
 let drained = false
@@ -949,6 +1001,9 @@ ipcMain.handle("desktop:clear-auth-session", async (event) => {
 
   try {
     await clearDesktopAuthProviderSessionData()
+    await channelRuntime?.stopGoogleMessagesSidecar?.().catch((error) => {
+      logDesktopError("Failed to stop local Google Messages sidecar", error)
+    })
     return { ok: true }
   } catch (error) {
     logDesktopError("Failed to clear desktop auth provider session data", error)

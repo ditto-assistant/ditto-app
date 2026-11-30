@@ -1264,4 +1264,100 @@ describe("Local Discord organized directory UI", () => {
       expect(surface.getByRole("button", { name: "Accounts (2)" })).toBeTruthy()
     })
   })
+
+  it("renders local Google Messages setup with Google sign-in emoji pairing and QR fallback", async () => {
+    channelStatus.mockResolvedValue({
+      connected: false,
+      configured: true,
+      detail: "Sign in with Google to connect Google Messages locally.",
+    })
+    channelConversations.mockResolvedValue([])
+    await refreshChannel("googlemessages")
+    setLocalSelection({ service: "googlemessages" })
+
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+
+    await waitFor(() => {
+      expect(
+        surface.getByRole("button", { name: "Sign in with Google" })
+      ).toBeTruthy()
+      expect(surface.getByTestId("local-gm-qr-fallback-btn")).toBeTruthy()
+    })
+
+    // Primary flow: Sign in with Google -> emoji pairing card.
+    channelLogin.mockResolvedValueOnce({
+      connected: false,
+      configured: true,
+      loginPending: true,
+      pairingMethod: "google",
+      pairingEmoji: "🚀",
+      expiresInSeconds: 180,
+    })
+    channelStatus.mockResolvedValue({
+      connected: false,
+      configured: true,
+      loginPending: true,
+      pairingMethod: "google",
+      pairingEmoji: "🚀",
+      detail: "Tap the matching emoji on your Android phone.",
+    })
+    await fireEvent.click(
+      surface.getByRole("button", { name: "Sign in with Google" })
+    )
+
+    await waitFor(() => {
+      expect(channelLogin).toHaveBeenCalledWith("googlemessages", {
+        method: "google",
+      })
+      expect(surface.getByTestId("local-gm-pairing-emoji")).toBeTruthy()
+      expect(surface.getByText("🚀")).toBeTruthy()
+      expect(
+        surface.getByRole("button", { name: "Cancel sign-in" })
+      ).toBeTruthy()
+    })
+
+    // Cancel and switch to QR fallback.
+    channelStatus.mockResolvedValue({
+      connected: false,
+      configured: true,
+      loginPending: false,
+      detail: "Sign in with Google to connect Google Messages locally.",
+    })
+    await fireEvent.click(
+      surface.getByRole("button", { name: "Cancel sign-in" })
+    )
+    await waitFor(() => {
+      expect(surface.getByTestId("local-gm-qr-fallback-btn")).toBeTruthy()
+    })
+
+    channelLogin.mockResolvedValueOnce({
+      connected: false,
+      configured: true,
+      loginPending: true,
+      pairingMethod: "qr",
+      qrDataUrl: "data:image/png;base64,GMFAKEQR",
+      expiresInSeconds: 180,
+    })
+    channelStatus.mockResolvedValue({
+      connected: false,
+      configured: true,
+      loginPending: true,
+      pairingMethod: "qr",
+      qrDataUrl: "data:image/png;base64,GMFAKEQR",
+      detail: "Scan the QR code in Google Messages.",
+    })
+    await fireEvent.click(surface.getByTestId("local-gm-qr-fallback-btn"))
+
+    await waitFor(() => {
+      expect(channelLogin).toHaveBeenCalledWith("googlemessages", {
+        method: "qr",
+      })
+      expect(
+        surface.getByAltText("Scan with Google Messages on your phone")
+      ).toBeTruthy()
+    })
+  })
 })

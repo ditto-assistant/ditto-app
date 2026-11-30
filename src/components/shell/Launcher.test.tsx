@@ -19,7 +19,12 @@ const mocks = vi.hoisted(() => ({
     pinned?: number
     unread?: number
   }[],
-  localServices: [] as ("discord" | "telegram" | "imessage")[],
+  localServices: [] as (
+    | "discord"
+    | "telegram"
+    | "imessage"
+    | "googlemessages"
+  )[],
   openPrimary: vi.fn(),
 }))
 

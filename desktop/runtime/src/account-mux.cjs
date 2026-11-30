@@ -27,6 +27,13 @@ const SERVICE_CAPABILITIES = Object.freeze({
     loginMethod: "system",
     supportsReplies: false,
   }),
+  googlemessages: Object.freeze({
+    service: "googlemessages",
+    label: "Google Messages",
+    multiAccountSupported: false,
+    loginMethod: "google",
+    supportsReplies: false,
+  }),
 })
 
 const ACCOUNT_ID_MAX = 256

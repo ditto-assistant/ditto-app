@@ -26,13 +26,15 @@ const SAFE_MIME_PATTERN = /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i
 const services = new Set([
   "discord",
   "telegram",
+  "googlemessages",
   ...(process.platform === "darwin" ? ["imessage"] : []),
 ])
 // Messages on this Mac has no per-account identity; the local database is the account.
 const IMESSAGE_ACCOUNT = "this-mac"
-// Only the Go helpers implement a read-only receipt lookup. iMessage cannot prove
-// an earlier attempt landed, so its uncertain sends stay fenced.
-const receiptServices = new Set(["discord", "telegram"])
+// Discord/Telegram Go helpers and local Google Messages cache implement read-only
+// receipt lookup. iMessage cannot prove an earlier attempt landed, so its uncertain
+// sends stay fenced.
+const receiptServices = new Set(["discord", "telegram", "googlemessages"])
 const conversation = (value) => {
   if (typeof value !== "string" || !value || value.length > 150)
     throw new Error("Choose a conversation.")
@@ -229,6 +231,8 @@ class ChannelRuntime {
     Relay = ChannelRelay,
     allowLocal = false,
     multiAccountEnabled = false,
+    googleMessages = undefined,
+    googleMessagesDeps = undefined,
   }) {
     fs.mkdirSync(home, { recursive: true, mode: 0o700 })
     this.home = fs.realpathSync(home)
@@ -263,7 +267,10 @@ class ChannelRuntime {
         this.relay?.refreshPresence()
       }
     }
-    this.channels = new Channels(binaryDir, this.home, forwardEmit)
+    this.channels = new Channels(binaryDir, this.home, forwardEmit, {
+      googleMessages,
+      googleMessagesDeps,
+    })
     this.sync = new Sync(this.home, this.channels)
     this.relay = new Relay({ channelRuntime: this, allowLocal })
     this.sends = new SendClaims(path.join(this.home, "send-claims.sqlite"))
@@ -425,6 +432,10 @@ class ChannelRuntime {
       case "login": {
         const options = args[0] && typeof args[0] === "object" ? args[0] : {}
         const addAccount = Boolean(options.addAccount)
+        const method =
+          options.method === "qr" || options.method === "google"
+            ? options.method
+            : undefined
         if (addAccount) {
           if (!this.multiAccountEnabled) {
             throw new Error(
@@ -437,10 +448,13 @@ class ChannelRuntime {
             )
           }
         }
-        return this.channels.startLogin(
-          service,
-          addAccount ? { addAccount: true } : undefined
-        )
+        const loginOpts =
+          service === "googlemessages"
+            ? { ...(method ? { method } : {}) }
+            : addAccount
+              ? { addAccount: true }
+              : undefined
+        return this.channels.startLogin(service, loginOpts)
       }
       case "cancel-login":
         return this.channels.cancelLogin(service)
@@ -552,15 +566,22 @@ class ChannelRuntime {
               ),
             async () =>
               receiptServices.has(service)
-                ? (
-                    await this.channels
-                      .sidecar(service)
-                      .request("message.receipt", {
-                        channelId: id,
-                        idempotencyKey: actionId,
-                        ...(service === "discord" ? { accountId } : {}),
-                      })
-                  )?.receipt
+                ? typeof this.channels.receiptLookup === "function"
+                  ? await this.channels.receiptLookup(
+                      service,
+                      id,
+                      actionId,
+                      accountId
+                    )
+                  : (
+                      await this.channels
+                        .sidecar(service)
+                        .request("message.receipt", {
+                          channelId: id,
+                          idempotencyKey: actionId,
+                          ...(service === "discord" ? { accountId } : {}),
+                        })
+                    )?.receipt
                 : null
           )
         } finally {
@@ -872,7 +893,10 @@ class ChannelRuntime {
       case "prepare":
         return this.sync.prepare(uid)
       case "select":
-        if (args[0] !== "discord" || typeof args[2] !== "boolean")
+        if (
+          !["discord", "googlemessages"].includes(args[0]) ||
+          typeof args[2] !== "boolean"
+        )
           throw new Error("Unsupported local sync selection.")
         return this.sync.select(
           uid,
@@ -925,6 +949,9 @@ class ChannelRuntime {
   stopRelayForSuspend() {
     this.relay?.stop()
   }
+  async stopGoogleMessagesSidecar() {
+    await this.channels.stopGoogleMessagesSidecar?.()
+  }
   close() {
     if (this.closed) return this.closed
     this.closing = true
@@ -937,13 +964,15 @@ class ChannelRuntime {
         ? Promise.resolve()
         : once(child, "exit").catch(() => {})
     )
-    this.channels.close()
-    this.closed = Promise.allSettled([...exits, ...this.operations]).then(
-      () => {
-        this.sync.close()
-        this.sends.close()
-      }
-    )
+    const channelsClosed = Promise.resolve(this.channels.close())
+    this.closed = Promise.allSettled([
+      ...exits,
+      ...this.operations,
+      channelsClosed,
+    ]).then(() => {
+      this.sync.close()
+      this.sends.close()
+    })
     const timer = setTimeout(() => {
       for (const child of children)
         if (child.exitCode === null && child.signalCode === null)
