@@ -742,16 +742,12 @@ func (s *sidecar) handleUnauthorizedAccount(acct *discordAccount, err error) {
 		return
 	}
 	acctID := acct.id
-	revokedToken := acct.token
-	if revokedToken == "" && acct.session != nil {
-		revokedToken = acct.session.Token
-	}
-	closedToken, existed := s.closeMatchingAccountSession(acct)
+	revokedToken, existed := s.closeMatchingAccountSession(acct)
 	if !existed {
 		return
 	}
-	if closedToken != "" {
-		revokedToken = closedToken
+	if revokedToken == "" && acct.session != nil {
+		revokedToken = acct.session.Token
 	}
 	s.credMu.Lock()
 	saved, legacyTok, loadErr := s.sessionVault().LoadAll()
