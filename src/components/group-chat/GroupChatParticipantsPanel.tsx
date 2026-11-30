@@ -44,6 +44,7 @@ export default function GroupChatParticipantsPanel(props: {
 
   const [humanInput, setHumanInput] = createSignal("")
   const [selectedAgentId, setSelectedAgentId] = createSignal("")
+  const [invitingHumans, setInvitingHumans] = createSignal(false)
 
   const agentParticipants = createMemo(() =>
     props.groupChat.participants.filter((p) => p.participantType === "agent")
@@ -65,46 +66,52 @@ export default function GroupChatParticipantsPanel(props: {
 
   const handleAddHuman = async (event: Event) => {
     event.preventDefault()
+    if (invitingHumans()) return
     const identifiers = humanInput()
       .split(/[\s,]+/)
       .map((s) => s.trim())
       .filter(Boolean)
     if (identifiers.length === 0) return
-    let addedCount = 0
-    const failed: string[] = []
-    const results = await Promise.all(
-      identifiers.map(async (identifier) => {
-        try {
-          await addParticipant.mutate({
-            participantType: "human",
-            human: identifier,
-          })
-          return { identifier, ok: true as const }
-        } catch (err) {
-          return { identifier, ok: false as const, err }
+    setInvitingHumans(true)
+    try {
+      let addedCount = 0
+      const failed: string[] = []
+      const results = await Promise.all(
+        identifiers.map(async (identifier) => {
+          try {
+            await addParticipant.mutate({
+              participantType: "human",
+              human: identifier,
+            })
+            return { identifier, ok: true as const }
+          } catch (err) {
+            return { identifier, ok: false as const, err }
+          }
+        })
+      )
+      for (const result of results) {
+        if (result.ok) {
+          addedCount++
+        } else {
+          failed.push(result.identifier)
+          toast.error(
+            result.err instanceof Error
+              ? `${result.identifier}: ${result.err.message}`
+              : `Could not add ${result.identifier}`
+          )
         }
-      })
-    )
-    for (const result of results) {
-      if (result.ok) {
-        addedCount++
-      } else {
-        failed.push(result.identifier)
-        toast.error(
-          result.err instanceof Error
-            ? `${result.identifier}: ${result.err.message}`
-            : `Could not add ${result.identifier}`
+      }
+      if (addedCount > 0) {
+        toast.success(
+          addedCount === 1
+            ? "Participant added"
+            : `${addedCount} participants added`
         )
       }
+      setHumanInput(failed.join(", "))
+    } finally {
+      setInvitingHumans(false)
     }
-    if (addedCount > 0) {
-      toast.success(
-        addedCount === 1
-          ? "Participant added"
-          : `${addedCount} participants added`
-      )
-    }
-    setHumanInput(failed.join(", "))
   }
 
   const handleAddAgent = async (event: Event) => {
@@ -293,7 +300,7 @@ export default function GroupChatParticipantsPanel(props: {
               type="submit"
               size="sm"
               variant="secondary"
-              disabled={!humanInput().trim() || addParticipant.isPending}
+              disabled={!humanInput().trim() || invitingHumans()}
             >
               <UserPlus size={14} />
               <span>Invite person</span>

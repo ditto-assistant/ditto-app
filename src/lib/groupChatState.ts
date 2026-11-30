@@ -1,7 +1,11 @@
 import type { QueryClient } from "@tanstack/solid-query"
 import { createSignal } from "solid-js"
 import type { ChatSocketEvent } from "@/api/chatSocket"
-import { type GroupChatMessage, GroupChatMessageSchema } from "@/api/groupChats"
+import {
+  type GroupChatMessage,
+  GroupChatMessageSchema,
+  type GroupChatsListResponse,
+} from "@/api/groupChats"
 
 export const GROUP_CHATS_QUERY_KEY = "groupChats"
 export const GROUP_CHAT_QUERY_KEY = "groupChat"
@@ -128,7 +132,13 @@ function appendMessageToCache(
       queryClient.setQueryData(queryKey, { ...existing, items: nextItems })
     } else {
       const nextItems = [...existing.items, msg].sort((a, b) => {
-        const diff = Date.parse(a.createdAt) - Date.parse(b.createdAt)
+        const aTime = Date.parse(a.createdAt)
+        const bTime = Date.parse(b.createdAt)
+        if (Number.isNaN(aTime)) {
+          return Number.isNaN(bTime) ? a.id.localeCompare(b.id) : -1
+        }
+        if (Number.isNaN(bTime)) return 1
+        const diff = aTime - bTime
         return diff !== 0 ? diff : a.id.localeCompare(b.id)
       })
       queryClient.setQueryData(queryKey, {
@@ -137,6 +147,36 @@ function appendMessageToCache(
       })
     }
   }
+}
+
+function updateGroupChatPreviewInCache(
+  queryClient: QueryClient,
+  msg: GroupChatMessage
+): boolean {
+  const matches = queryClient.getQueriesData<GroupChatsListResponse>({
+    queryKey: [GROUP_CHATS_QUERY_KEY],
+  })
+  let foundInAnyList = false
+  for (const [queryKey, existing] of matches) {
+    if (!existing || !Array.isArray(existing.items)) continue
+    const idx = existing.items.findIndex((item) => item.id === msg.threadId)
+    if (idx < 0) continue
+    foundInAnyList = true
+    const target = existing.items[idx]
+    const updated = {
+      ...target,
+      updatedAt: msg.createdAt || target.updatedAt,
+      lastMessage: msg,
+    }
+    const nextItems = existing.items.slice()
+    nextItems.splice(idx, 1)
+    nextItems.unshift(updated)
+    queryClient.setQueryData(queryKey, {
+      ...existing,
+      items: nextItems,
+    })
+  }
+  return foundInAnyList
 }
 
 /**
@@ -201,16 +241,25 @@ export function applyGroupChatRealtimeEvent(
           return next
         })
       }
+      if (!updateGroupChatPreviewInCache(queryClient, msg)) {
+        void queryClient.invalidateQueries({
+          queryKey: [GROUP_CHATS_QUERY_KEY],
+          refetchType: "active",
+        })
+      }
     } else if (threadId) {
       void queryClient.invalidateQueries({
         queryKey: [GROUP_CHAT_MESSAGES_QUERY_KEY, threadId],
+      })
+      void queryClient.invalidateQueries({
+        queryKey: [GROUP_CHATS_QUERY_KEY],
+        refetchType: "active",
       })
     } else {
       void queryClient.invalidateQueries({
         queryKey: [GROUP_CHAT_MESSAGES_QUERY_KEY],
       })
     }
-    void queryClient.invalidateQueries({ queryKey: [GROUP_CHATS_QUERY_KEY] })
     return true
   }
 

@@ -4540,34 +4540,48 @@ const handleSimulatorRequest = (
         humanIdent
       ) {
         const clean = humanIdent.replace(/^@/, "")
-        chat.participants.push({
-          id: `${threadId}:human:${clean}`,
-          participantType: "human",
-          participantId: body.uid?.trim() || `sim-user-${clean}`,
-          agentUserId: "",
-          agentKgId: "",
-          role: "member",
-          name: clean,
-          username: clean,
-          email: "",
-          addedByUid: SIMULATOR_USER_ID,
-          createdAt: now,
-        })
+        const participantId = body.uid?.trim() || `sim-user-${clean}`
+        if (
+          !chat.participants.some(
+            (p) =>
+              p.participantType === "human" && p.participantId === participantId
+          )
+        ) {
+          chat.participants.push({
+            id: `${threadId}:human:${clean}`,
+            participantType: "human",
+            participantId,
+            agentUserId: "",
+            agentKgId: "",
+            role: "member",
+            name: clean,
+            username: clean,
+            email: "",
+            addedByUid: SIMULATOR_USER_ID,
+            createdAt: now,
+          })
+        }
       } else if (body.agent?.trim()) {
         const agentId = body.agent.trim()
-        chat.participants.push({
-          id: `${threadId}:agent:${agentId}`,
-          participantType: "agent",
-          participantId: agentId,
-          agentUserId: SIMULATOR_USER_ID,
-          agentKgId: body.spaceKgId ?? chat.kgId,
-          role: body.role || "member",
-          name: agentId,
-          username: "",
-          email: "",
-          addedByUid: SIMULATOR_USER_ID,
-          createdAt: now,
-        })
+        if (
+          !chat.participants.some(
+            (p) => p.participantType === "agent" && p.participantId === agentId
+          )
+        ) {
+          chat.participants.push({
+            id: `${threadId}:agent:${agentId}`,
+            participantType: "agent",
+            participantId: agentId,
+            agentUserId: SIMULATOR_USER_ID,
+            agentKgId: body.spaceKgId ?? chat.kgId,
+            role: body.role || "member",
+            name: agentId,
+            username: "",
+            email: "",
+            addedByUid: SIMULATOR_USER_ID,
+            createdAt: now,
+          })
+        }
       } else {
         return {
           handled: true,

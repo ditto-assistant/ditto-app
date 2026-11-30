@@ -48,6 +48,11 @@ export default function CreateGroupChatDialog(props: {
     return raw.filter((a) => a.kind === "chat" && a.status === "active")
   })
 
+  const validSelectedIds = createMemo(() => {
+    const availIds = new Set(availableAgents().map((a) => a.id))
+    return selectedIds().filter((id) => availIds.has(id))
+  })
+
   const toggleAgent = (id: string) => {
     setSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
@@ -57,7 +62,9 @@ export default function CreateGroupChatDialog(props: {
   const handleSubmit = async (event: Event) => {
     event.preventDefault()
     if (createGroup.isPending) return
-    if (selectedIds().length < 2) {
+    const available = availableAgents()
+    const chosenIds = validSelectedIds()
+    if (chosenIds.length < 2) {
       toast.error("Select at least two Ditto agents.")
       return
     }
@@ -66,8 +73,8 @@ export default function CreateGroupChatDialog(props: {
       .map((s) => s.trim())
       .filter(Boolean)
       .map((ref) => ({ ref }))
-    const agents = selectedIds().map((id) => {
-      const found = availableAgents().find((a) => a.id === id)
+    const agents = chosenIds.map((id) => {
+      const found = available.find((a) => a.id === id)
       return { agent: id, spaceKgId: found?.kgId || undefined }
     })
     try {
@@ -142,8 +149,22 @@ export default function CreateGroupChatDialog(props: {
                     color: "var(--app-ink-muted)",
                   }}
                 >
-                  Create at least two Ditto agents first, or ask Main Ditto to
-                  set them up.
+                  {agentsQuery.isError ? (
+                    <>
+                      Could not load your agents.{" "}
+                      <button
+                        type="button"
+                        onClick={() => void agentsQuery.refetch()}
+                      >
+                        Retry
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      Create at least two Ditto agents first, or ask Main Ditto
+                      to set them up.
+                    </>
+                  )}
                 </p>
               }
             >
@@ -213,7 +234,7 @@ export default function CreateGroupChatDialog(props: {
             </Button>
             <Button
               type="submit"
-              disabled={selectedIds().length < 2 || createGroup.isPending}
+              disabled={validSelectedIds().length < 2 || createGroup.isPending}
             >
               Create group chat
             </Button>

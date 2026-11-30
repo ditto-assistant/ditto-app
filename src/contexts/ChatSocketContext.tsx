@@ -409,6 +409,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
   let currentUid = ""
   let currentThreadTopic = ""
   let connectorUserTopicHydrated = false
+  let groupChatsHydratedOnOpen = false
   let disposeStatus: (() => void) | null = null
   let disposeEvents: (() => void) | null = null
   let disposeCapabilities: (() => void) | null = null
@@ -599,6 +600,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     clearGroupChatStreams()
     currentThreadTopic = ""
     connectorUserTopicHydrated = false
+    groupChatsHydratedOnOpen = false
     const closing = currentClient
     currentClient = null
     setClient(null)
@@ -626,6 +628,23 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         setStatus(nextStatus)
         if (nextStatus !== "open") {
           connectorUserTopicHydrated = false
+          groupChatsHydratedOnOpen = false
+        } else if (!groupChatsHydratedOnOpen) {
+          groupChatsHydratedOnOpen = true
+          // Catch up any group-chat activity that landed while disconnected,
+          // independently of the user-topic subscription acknowledgement.
+          void queryClient.invalidateQueries({
+            queryKey: [GROUP_CHATS_QUERY_KEY],
+            refetchType: "active",
+          })
+          void queryClient.invalidateQueries({
+            queryKey: [GROUP_CHAT_QUERY_KEY],
+            refetchType: "active",
+          })
+          void queryClient.invalidateQueries({
+            queryKey: [GROUP_CHAT_MESSAGES_QUERY_KEY],
+            refetchType: "active",
+          })
         }
         // Mirror open/closed health to the module-level signal so background
         // pollers can back off while the socket delivers realtime updates.
@@ -696,21 +715,9 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         if (ownUserSubscriptionReady && connectorUserTopicHydrated) return
         if (ownUserSubscriptionReady) {
           connectorUserTopicHydrated = true
-          // Catch up any merge request or group-chat activity that landed while disconnected.
+          // Catch up any merge request activity that landed while disconnected.
           void queryClient.invalidateQueries({
             queryKey: [ACCOUNT_MERGE_REQUESTS_KEY],
-            refetchType: "active",
-          })
-          void queryClient.invalidateQueries({
-            queryKey: [GROUP_CHATS_QUERY_KEY],
-            refetchType: "active",
-          })
-          void queryClient.invalidateQueries({
-            queryKey: [GROUP_CHAT_QUERY_KEY],
-            refetchType: "active",
-          })
-          void queryClient.invalidateQueries({
-            queryKey: [GROUP_CHAT_MESSAGES_QUERY_KEY],
             refetchType: "active",
           })
         }
