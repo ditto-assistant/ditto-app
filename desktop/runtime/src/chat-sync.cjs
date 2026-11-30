@@ -175,8 +175,22 @@ function hydrateSourceShape(source) {
       // sources explicitly set syncMode="account".
       source.syncMode = "chat";
     }
+    if (
+      source.syncMode === "account" &&
+      source.accountEnabled === true &&
+      source.consentVersion !== ACCOUNT_CONSENT_VERSION
+    ) {
+      // Downgrade any persisted account-mode row that lacks an explicit
+      // account-scope consent receipt so it cannot upload without fresh consent.
+      if (source.chats.some((c) => c.enabled)) {
+        source.syncMode = "chat";
+        source.accountEnabled = false;
+      } else {
+        source.accountEnabled = false;
+      }
+    }
     if (typeof source.accountEnabled !== "boolean") {
-      source.accountEnabled = source.syncMode === "account";
+      source.accountEnabled = false;
     }
     if (!Array.isArray(source.excludedChatIds)) source.excludedChatIds = [];
     if (!Array.isArray(source.priorityChatIds)) source.priorityChatIds = [];
@@ -247,7 +261,10 @@ class DesktopChatSync {
       syncMode: source.syncMode || (source.provider === "discord" ? "account" : "chat"),
       ...(source.provider === "discord"
         ? {
-            accountEnabled: source.accountEnabled !== false,
+            accountEnabled: source.accountEnabled === true,
+            hasConsented: Boolean(
+              source.sourceId || source.consentVersion === ACCOUNT_CONSENT_VERSION,
+            ),
             excludedChatIds: [...(source.excludedChatIds || [])],
             catalogCount: Number(source.catalogCount) || 0,
           }
@@ -378,6 +395,7 @@ class DesktopChatSync {
       if (source.pending) source.pending.cancelled = true;
       source.catalogQueue = [];
     } else {
+      source.consentVersion = ACCOUNT_CONSENT_VERSION;
       source.catalogDirty = true;
     }
     source.needsRegistration = true;
@@ -666,7 +684,8 @@ class DesktopChatSync {
         const state = current.chats.find((c) => c.id === chatId);
         if (state && state.lastFetchedAt && nowMs - state.lastFetchedAt < PRIORITY_CHAT_COOLDOWN_MS) {
           // Rate-limit repeated priority fetches for the same chat so busy
-          // channels cannot spam Discord REST reads.
+          // channels cannot spam Discord REST reads. Keep it queued until fetched.
+          remainingPriority.push(chatId);
           continue;
         }
         targetConv = byId.get(chatId);
@@ -881,11 +900,10 @@ class DesktopChatSync {
         .prepare("SELECT 1 FROM delivered WHERE source=? AND conversation=? AND id=?")
         .get(source.key, conversation.id, message.messageId),
     );
-    const keepPaging =
-      rows.length === GOOGLE_MESSAGES_SYNC_PAGE_SIZE && (!currentChat.complete || !hasKnown);
+    const keepPaging = rows.length === pageSize && (!currentChat.complete || !hasKnown);
     const progress = {
       before: keepPaging ? oldest : "",
-      complete: currentChat.complete || rows.length < GOOGLE_MESSAGES_SYNC_PAGE_SIZE,
+      complete: currentChat.complete || rows.length < pageSize,
     };
     current.lastAttempt = this.now();
     current.next = (source.next || 0) + 1;

@@ -220,6 +220,7 @@ export interface SyncStatus {
   handle?: string
   syncMode?: "account" | "chat"
   accountEnabled?: boolean
+  hasConsented?: boolean
   excludedChatIds?: string[]
   catalogCount?: number
   chats: { id: string; enabled: boolean; complete: boolean }[]

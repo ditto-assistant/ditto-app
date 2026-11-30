@@ -138,6 +138,7 @@ function describeSyncFailure(failure: unknown): SyncFailureDetail {
 
 const [statuses, setStatuses] = createSignal<SyncStatus[]>([])
 const [statusesLoaded, setStatusesLoaded] = createSignal(false)
+const [statusRefreshError, setStatusRefreshError] = createSignal("")
 const [loopError, setLoopError] = createSignal("")
 const openedDiscordChats = new Set<string>()
 let kick: (() => void) | undefined
@@ -190,6 +191,7 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
   createEffect(user, (principal) => {
     setStatuses([])
     setStatusesLoaded(false)
+    setStatusRefreshError("")
     setLoopError("")
     openedDiscordChats.clear()
     activeSyncUid = principal?.uid || ""
@@ -215,11 +217,16 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
         if (current()) {
           setStatuses(next)
           setStatusesLoaded(true)
+          setStatusRefreshError("")
         }
       } catch (failure) {
+        const message = localError(failure)
         console.warn("[desktop-chat-sync] status refresh failed", {
-          error: localError(failure),
+          error: message,
         })
+        if (current()) {
+          setStatusRefreshError(message || DEFAULT_SYNC_WAIT_MESSAGE)
+        }
       }
     }
     const run = async () => {
@@ -453,7 +460,11 @@ export function DiscordAccountCloudSyncControl(props: {
     return s.syncMode === "account" && s.accountEnabled === true
   }
   const hasPriorRegistration = () =>
-    Boolean(source()?.lastSynced || (source()?.catalogCount ?? 0) > 0)
+    Boolean(
+      source()?.hasConsented ||
+      source()?.lastSynced ||
+      (source()?.catalogCount ?? 0) > 0
+    )
   const excludedIds = () => source()?.excludedChatIds ?? []
   const retryableSyncError = () => source()?.error || loopError()
 
@@ -518,7 +529,9 @@ export function DiscordAccountCloudSyncControl(props: {
 
   const statusCopy = () => {
     if (!user()) return "Sign in with Ditto to sync"
-    if (statusUnknown()) return "Checking cloud sync status…"
+    if (statusUnknown()) {
+      return statusRefreshError() || "Checking cloud sync status…"
+    }
     if (!accountEnabled()) {
       return "Syncs this account's conversation list, active chats, and messages you open (including other people's messages) to Ditto Cloud. Exclude chats anytime; pausing stops future uploads without deleting history."
     }
@@ -559,7 +572,12 @@ export function DiscordAccountCloudSyncControl(props: {
           </Show>
         </div>
         <div class="ditto-local-account-sync-actions">
-          <Show when={retryableSyncError() && accountEnabled()}>
+          <Show
+            when={
+              (retryableSyncError() && accountEnabled()) ||
+              (statusUnknown() && statusRefreshError())
+            }
+          >
             <button
               type="button"
               class="ditto-discord-mini-btn"

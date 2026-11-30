@@ -953,7 +953,10 @@ class ChannelRuntime {
           conversation(args[1]),
           optionalId(args[2], 256),
           args[3] && typeof args[3] === "object"
-            ? { refreshCatalog: Boolean(args[3].refreshCatalog) }
+            ? {
+                refreshCatalog: Boolean(args[3].refreshCatalog),
+                force: Boolean(args[3].force),
+              }
             : {}
         )
       case "catalog-ack":
