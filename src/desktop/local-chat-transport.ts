@@ -68,7 +68,7 @@ function matchesOptimisticMessage(
   }
   const cTime = Date.parse(canonical.sentAt) || 0
   const oTime = Date.parse(optimistic.sentAt) || 0
-  if (cTime && oTime && (cTime < oTime - 15_000 || cTime > oTime + 240_000)) {
+  if (cTime && oTime && (cTime < oTime - 60_000 || cTime > oTime + 240_000)) {
     return false
   }
   const canonicalText = canonical.text.trim()
@@ -103,7 +103,9 @@ function matchesOptimisticMessage(
   return true
 }
 
-function dedupeAndSortMessages(rows: ConnectorMessage[]): ConnectorMessage[] {
+export function dedupeAndSortMessages(
+  rows: ConnectorMessage[]
+): ConnectorMessage[] {
   const canonicalRows = rows.filter((row) => !isOptimisticRow(row))
   const canonicalByActionId = new Map<string, ConnectorMessage>()
   for (const row of canonicalRows) {
@@ -724,10 +726,6 @@ export function useLocalConnectorMessages(
                     isSelf: true,
                     isViewing: true,
                   }
-                )
-              } else {
-                setMessages((current) =>
-                  current.filter((m) => m.id !== optimisticId)
                 )
               }
             }

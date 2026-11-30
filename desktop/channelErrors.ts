@@ -90,5 +90,11 @@ export function classifyChannelError(error: unknown): {
       message: "A different message needs a new send intent.",
     }
   }
+  if (/Attachment download (?:timed out|stalled)\./i.test(raw)) {
+    return {
+      code: "attachment_download_timeout",
+      message: "The attachment download timed out. Try again.",
+    }
+  }
   return { code: "local-operation-failed" }
 }

@@ -28,8 +28,12 @@ import {
   setChannels,
   setLocalSelection,
 } from "./local-chat-state"
+import type { ConnectorMessage } from "@/api/connectors"
 import { localSessionID } from "./local-chat-model"
-import { useLocalConnectorMessages } from "./local-chat-transport"
+import {
+  dedupeAndSortMessages,
+  useLocalConnectorMessages,
+} from "./local-chat-transport"
 
 async function flushMicrotasks(turns = 6): Promise<void> {
   for (let i = 0; i < turns; i++) {
@@ -425,23 +429,113 @@ describe("useLocalConnectorMessages multi-account attachment delivery", () => {
     }
   })
 
-  it("consumes each canonical REST row at most once when two identical optimistic sends are in flight", async () => {
+  it("consumes each canonical REST row at most once when two identical optimistic rows exist", () => {
+    const now = new Date().toISOString()
+    const makeOptimistic = (actionId: string): ConnectorMessage => ({
+      id: `optimistic:${actionId}`,
+      messageId: "",
+      clientActionId: actionId,
+      senderId: "acct-a",
+      senderName: "You",
+      senderAvatarUrl: "",
+      text: "ping",
+      sentAt: now,
+      editedAt: "",
+      replyToMessageId: "",
+      reactions: [],
+      isFromSelf: true,
+      attachments: [],
+    })
+    const canonical: ConnectorMessage = {
+      id: "local:discord:acct-a:chan-dup-opt:message:rest-ping-1",
+      messageId: "local:discord:acct-a:chan-dup-opt:message:rest-ping-1",
+      clientActionId: "",
+      senderId: "acct-a",
+      senderName: "Alpha",
+      senderAvatarUrl: "",
+      text: "ping",
+      sentAt: now,
+      editedAt: "",
+      replyToMessageId: "",
+      reactions: [],
+      isFromSelf: true,
+      attachments: [],
+    }
+
+    const deduped = dedupeAndSortMessages([
+      canonical,
+      makeOptimistic("act-dup-1"),
+      makeOptimistic("act-dup-2"),
+    ])
+
+    // First optimistic row reconciled with rest-ping-1; second optimistic row stays visible.
+    expect(deduped).toHaveLength(2)
+    expect(
+      deduped.some((m) => m.messageId.includes(":message:rest-ping-1"))
+    ).toBe(true)
+    expect(deduped.some((m) => m.id === "optimistic:act-dup-2")).toBe(true)
+  })
+
+  it("keeps the optimistic row when a non-LocalMessage receipt is followed by a failed refresh", async () => {
     setLocalSelection({
       service: "discord",
       conversation: {
-        id: "chan-dup-opt",
+        id: "chan-non-msg-receipt",
         accountId: "acct-a",
         title: "general",
         kind: "channel",
       },
     })
     flush()
-    const sessionId = localSessionID("discord", "chan-dup-opt", "acct-a")
-    const resolvers: Array<(value: unknown) => void> = []
+    const sessionId = localSessionID(
+      "discord",
+      "chan-non-msg-receipt",
+      "acct-a"
+    )
+    mocks.channelMessages
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(new Error("temporary offline"))
+    mocks.channelSend.mockResolvedValue({ ok: true })
+
+    let dispose!: () => void
+    let thread!: ReturnType<typeof useLocalConnectorMessages>
+    createRoot((d) => {
+      dispose = d
+      thread = useLocalConnectorMessages(() => sessionId)
+    })
+
+    try {
+      await flushMicrotasks()
+      thread.send("still here", { retryActionId: "act-keep-opt" })
+      flush()
+      await flushMicrotasks(10)
+      flush()
+
+      expect(thread.messages()).toHaveLength(1)
+      expect(thread.messages()[0].id).toBe("optimistic:act-keep-opt")
+      expect(thread.messages()[0].text).toBe("still here")
+    } finally {
+      dispose()
+    }
+  })
+
+  it("reconciles a nonce-less canonical REST row timestamped 30 seconds earlier due to clock skew", async () => {
+    setLocalSelection({
+      service: "discord",
+      conversation: {
+        id: "chan-clock-skew",
+        accountId: "acct-a",
+        title: "general",
+        kind: "channel",
+      },
+    })
+    flush()
+    const sessionId = localSessionID("discord", "chan-clock-skew", "acct-a")
+    let resolveSend!: (value: unknown) => void
     mocks.channelSend.mockImplementation(
       () =>
         new Promise((resolve) => {
-          resolvers.push(resolve)
+          resolveSend = resolve
         })
     )
 
@@ -454,37 +548,29 @@ describe("useLocalConnectorMessages multi-account attachment delivery", () => {
 
     try {
       await flushMicrotasks()
-      thread.send("ping", { retryActionId: "act-dup-1" })
-      thread.send("ping", { retryActionId: "act-dup-2" })
+      thread.send("skewed clock", { retryActionId: "act-skew" })
       flush()
       await flushMicrotasks(6)
-      expect(thread.messages()).toHaveLength(2)
+      expect(thread.messages()).toHaveLength(1)
 
-      // Only one canonical REST message has landed so far (without clientActionId).
+      const skewedEarlier = new Date(Date.now() - 30_000).toISOString()
       mocks.channelMessages.mockResolvedValue([
         {
-          id: "rest-ping-1",
+          id: "rest-skew-1",
           accountId: "acct-a",
-          channelId: "chan-dup-opt",
-          content: "ping",
-          timestamp: new Date().toISOString(),
+          channelId: "chan-clock-skew",
+          content: "skewed clock",
+          timestamp: skewedEarlier,
           author: { id: "acct-a", displayName: "Alpha", isSelf: true },
         },
       ])
       await thread.refresh()
       flush()
-      // First optimistic row reconciled with rest-ping-1; second optimistic row stays visible.
-      expect(thread.messages()).toHaveLength(2)
-      expect(
-        thread
-          .messages()
-          .some((m) => m.messageId.includes(":message:rest-ping-1"))
-      ).toBe(true)
-      expect(
-        thread.messages().some((m) => m.id.startsWith("optimistic:"))
-      ).toBe(true)
 
-      resolvers.forEach((r, idx) => r({ id: `rest-ping-${idx + 1}` }))
+      expect(thread.messages()).toHaveLength(1)
+      expect(thread.messages()[0].messageId).toContain(":message:rest-skew-1")
+
+      resolveSend({ id: "rest-skew-1" })
       await flushMicrotasks(6)
     } finally {
       dispose()
