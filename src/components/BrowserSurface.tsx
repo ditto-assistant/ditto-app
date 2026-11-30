@@ -32,6 +32,7 @@ import {
   transferBrowserClipboard,
 } from "@/api/browserSessions"
 import { Button } from "@/components/ui/button"
+import { isDesktopApp } from "@/lib/platform"
 import { getNotificationScopeRevision } from "@/components/notifications/notificationList"
 import {
   browserMinimized,
@@ -377,13 +378,27 @@ export default function BrowserSurface() {
     let text: string
     try {
       text = await navigator.clipboard.readText()
-    } catch {
-      clipboardNotice("Clipboard access needed", scopeRev, {
-        status: "error",
-        description: isDesktop()
-          ? "Choose Allow when Ditto asks to read your clipboard, then press Paste again."
-          : "Allow clipboard access for this site in your browser settings, then press Paste again.",
-      })
+    } catch (error) {
+      // Chromium also rejects with NotAllowedError when this window lost
+      // focus. That is not a refusal, so don't send the user to settings.
+      const focusLost =
+        error instanceof DOMException &&
+        /document is not focused/i.test(error.message)
+      // The read runs in the local shell (Ditto Desktop's Electron window or
+      // a browser tab), whatever kind of remote session is open, so pick the
+      // permission guidance from the local shell.
+      clipboardNotice(
+        focusLost ? "Couldn’t read your clipboard" : "Clipboard access needed",
+        scopeRev,
+        {
+          status: "error",
+          description: focusLost
+            ? "Click in the Ditto window, then press Paste again."
+            : isDesktopApp()
+              ? "Choose Allow when Ditto asks to read your clipboard, then press Paste again."
+              : "Allow clipboard access for this site in your browser settings, then press Paste again.",
+        }
+      )
       return
     }
     try {

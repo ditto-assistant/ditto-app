@@ -687,7 +687,8 @@ const clipboardReadConsent = createClipboardReadConsent(
       message: CLIPBOARD_READ_PROMPT_COPY.message,
       detail: CLIPBOARD_READ_PROMPT_COPY.detail,
       buttons: [...CLIPBOARD_READ_PROMPT_COPY.buttons],
-      defaultId: 1,
+      // Enter must not grant access by accident: Allow is a deliberate click.
+      defaultId: 0,
       cancelId: 0,
       noLink: true,
     })
