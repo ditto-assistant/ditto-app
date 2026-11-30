@@ -16,6 +16,7 @@ import {
   Component,
   createEffect,
   createSignal,
+  flush,
   For,
   Match,
   onSettled,
@@ -1055,6 +1056,7 @@ const MCPServersTabContent: Component = () => {
       next.add(server.id)
       return next
     })
+    flush()
     try {
       track("mcp_servers", { action: "refresh_tools" })
       await refreshToolsMutation.mutate({

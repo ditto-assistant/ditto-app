@@ -111,12 +111,14 @@ describe("useRefreshMCPServerTools", () => {
       ],
     }
     mocks.refreshMCPServerTools.mockResolvedValue({ ok: response })
+    const invalidationPromise = Promise.resolve()
+    mocks.queryClient.invalidateQueries.mockReturnValueOnce(invalidationPromise)
     const mutation = useRefreshMCPServerTools() as unknown as {
       mutationFn: (vars: { id: string; name?: string }) => Promise<unknown>
       onSuccess: (
         data: typeof response,
         vars: { id: string; name?: string }
-      ) => void
+      ) => unknown
     }
 
     const res = await mutation.mutationFn({
@@ -124,7 +126,11 @@ describe("useRefreshMCPServerTools", () => {
       name: "sn118_backroom",
     })
     expect(res).toEqual(response)
-    mutation.onSuccess(response, { id: "srv-1", name: "sn118_backroom" })
+    const onSuccessResult = mutation.onSuccess(response, {
+      id: "srv-1",
+      name: "sn118_backroom",
+    })
+    expect(onSuccessResult).toBe(invalidationPromise)
 
     expect(mocks.queryClient.setQueryData).toHaveBeenCalledWith(
       ["mcpServerTools", "srv-1", "user-1"],

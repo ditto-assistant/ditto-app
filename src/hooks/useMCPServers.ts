@@ -235,8 +235,11 @@ export function useRefreshMCPServerTools() {
           tools: data.tools,
         })
       }
-      queryClient.invalidateQueries({ queryKey: ["mcpServers"] })
+      const invalidation = queryClient.invalidateQueries({
+        queryKey: ["mcpServers"],
+      })
       toast.success(formatMCPToolsRefreshSummary(data, t))
+      return invalidation
     },
     onError: (error: Error, variables) => {
       queryClient.invalidateQueries({ queryKey: ["mcpServers"] })
