@@ -20,6 +20,7 @@ import {
   updateAutomation,
 } from "@/api/automations"
 import { formatCron } from "@/components/automations/cronFormat"
+import { resolveApprovalWithPasskeyRetry } from "@/api/passkeys"
 import { track } from "@/lib/analytics"
 import { notifyError } from "@/lib/errors"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
@@ -360,12 +361,18 @@ export function useResolveAutomationAction() {
     Error,
     { actionId: string; apply: boolean; runId?: string }
   >(() => ({
-    mutationFn: async ({ actionId, apply }) =>
-      unwrap(
-        await (apply
-          ? applyAutomationAction(user()!.uid, actionId)
-          : rejectAutomationAction(user()!.uid, actionId))
-      ),
+    mutationFn: async ({ actionId, apply }) => {
+      if (!apply) {
+        return unwrap(await rejectAutomationAction(user()!.uid, actionId))
+      }
+      return unwrap(
+        await resolveApprovalWithPasskeyRetry(actionId, (passkeyProof) =>
+          passkeyProof
+            ? applyAutomationAction(user()!.uid, actionId, { passkeyProof })
+            : applyAutomationAction(user()!.uid, actionId)
+        )
+      )
+    },
     onSuccess: (action, vars) => {
       track("automations", {
         action: vars.apply ? "apply_action" : "reject_action",

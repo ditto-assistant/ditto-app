@@ -28,6 +28,7 @@ import {
   type WorkflowAuthoringDecisionRequest,
 } from "@/api/recipes"
 import { AutomationToolsResponseSchema } from "@/api/automations"
+import { resolveApprovalWithPasskeyRetry } from "@/api/passkeys"
 import { track } from "@/lib/analytics"
 import { notifyError, workflowInvalidReason } from "@/lib/errors"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
@@ -552,18 +553,37 @@ export function useResolveRecipeAction() {
   const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const downgradedAlwaysIds = new Set<string>()
   return useMutation<
     RecipeProposedAction,
     Error,
     { actionId: string; apply: boolean; runId?: string; always?: boolean }
   >(() => ({
-    mutationFn: async ({ actionId, apply, always }) =>
-      unwrap(
-        await (apply
-          ? applyRecipeAction(user()!.uid, actionId, { always })
-          : rejectRecipeAction(user()!.uid, actionId))
-      ),
+    mutationFn: async ({ actionId, apply, always }) => {
+      downgradedAlwaysIds.delete(actionId)
+      if (!apply) {
+        return unwrap(await rejectRecipeAction(user()!.uid, actionId))
+      }
+      return unwrap(
+        await resolveApprovalWithPasskeyRetry(
+          actionId,
+          (passkeyProof) =>
+            passkeyProof
+              ? applyRecipeAction(user()!.uid, actionId, {
+                  always: false,
+                  passkeyProof,
+                })
+              : applyRecipeAction(user()!.uid, actionId, { always }),
+          () => {
+            if (always) downgradedAlwaysIds.add(actionId)
+          }
+        )
+      )
+    },
     onSuccess: (action, vars) => {
+      const wasAlways = Boolean(
+        vars.always && !downgradedAlwaysIds.delete(vars.actionId)
+      )
       track("recipes", {
         action: vars.apply ? "apply_action" : "reject_action",
       })
@@ -574,7 +594,7 @@ export function useResolveRecipeAction() {
         toast.warning(
           t(msg("{{tool}} didn't go through"), { tool: action.toolName }),
           {
-            description: vars.always
+            description: wasAlways
               ? t(
                   msg(
                     "The app reported an error, so nothing was changed. The workflow continued without it, and this step won't ask again."
@@ -592,7 +612,7 @@ export function useResolveRecipeAction() {
       toast.success(
         !vars.apply
           ? t(msg("Action rejected"))
-          : vars.always
+          : wasAlways
             ? t(msg("Approved. This step won't ask again"))
             : t(msg("Action applied"))
       )

@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { toUserFacingError } from "@/lib/errors"
+import { isNativePlatform } from "@/lib/platform"
 import { getErrorCode, getErrorStatus } from "@/types/errors"
 import {
   authenticateBrowserPasskey,
@@ -365,6 +366,54 @@ export async function requestPasskeyApprovalProof(
     return { err: verified.err ?? new Error("Passkey verification failed.") }
   }
   return { ok: verified.ok.approvalProof }
+}
+
+export const NATIVE_PASSKEY_APPROVAL_GUIDANCE =
+  "Approve this purchase on heyditto.ai or in Ditto Desktop."
+
+export function isPasskeyApprovalRetryableError(error: unknown): boolean {
+  const code = getErrorCode(error)
+  return (
+    code === "passkey_required" ||
+    code === "passkey_always_not_allowed" ||
+    getErrorStatus(error) === 428
+  )
+}
+
+/**
+ * Runs an approval API call and, if the backend replies with 428
+ * `passkey_required` (or `passkey_always_not_allowed`), performs the WebAuthn
+ * ceremony bound to `targetId` and retries once with the single-use proof.
+ * On Capacitor native mobile, returns actionable web/Desktop guidance instead.
+ */
+export async function resolveApprovalWithPasskeyRetry<T>(
+  targetId: string,
+  invoke: (passkeyProof?: string) => Promise<Result<T>>,
+  onPasskeyRetry?: () => void
+): Promise<Result<T>> {
+  const first = await invoke()
+  if (!first.err || !isPasskeyApprovalRetryableError(first.err)) {
+    return first
+  }
+  if (isNativePlatform()) {
+    return { err: new Error(NATIVE_PASSKEY_APPROVAL_GUIDANCE) }
+  }
+  const proof = await requestPasskeyApprovalProof(targetId)
+  if (proof.err || !proof.ok) {
+    const err = proof.err ?? first.err
+    if (getErrorCode(err) === "passkey_origin_rejected") {
+      return { err: new Error(NATIVE_PASSKEY_APPROVAL_GUIDANCE) }
+    }
+    if (
+      err instanceof Error &&
+      (err.name === "AbortError" || err.name === "NotAllowedError")
+    ) {
+      return { err: new Error("Passkey verification was cancelled.") }
+    }
+    return { err }
+  }
+  onPasskeyRetry?.()
+  return invoke(proof.ok)
 }
 
 function defaultPasskeyLabel(): string {

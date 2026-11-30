@@ -6,6 +6,7 @@ import { DittoBackendError } from "@/types/errors"
 
 const mocks = vi.hoisted(() => ({
   applyAutomationAction: vi.fn(),
+  requestPasskeyApprovalProof: vi.fn(),
   notifyError: vi.fn(),
   toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() },
 }))
@@ -20,6 +21,29 @@ vi.mock("@/api/automations", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/automations")>()),
   applyAutomationAction: mocks.applyAutomationAction,
 }))
+vi.mock("@/api/passkeys", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/passkeys")>()
+  return {
+    ...actual,
+    requestPasskeyApprovalProof: mocks.requestPasskeyApprovalProof,
+    resolveApprovalWithPasskeyRetry: async <T,>(
+      targetId: string,
+      invoke: (
+        passkeyProof?: string
+      ) => Promise<import("@/types/common").Result<T>>,
+      onPasskeyRetry?: () => void
+    ) => {
+      const first = await invoke()
+      if (!first.err || !actual.isPasskeyApprovalRetryableError(first.err)) {
+        return first
+      }
+      const proof = await mocks.requestPasskeyApprovalProof(targetId)
+      if (proof.err || !proof.ok) return { err: proof.err ?? first.err }
+      onPasskeyRetry?.()
+      return invoke(proof.ok)
+    },
+  }
+})
 
 import { useResolveAutomationAction } from "./useAutomations"
 
@@ -102,5 +126,31 @@ describe("resolving an automation approval", () => {
       expect.anything()
     )
     expect(mocks.toast.success).not.toHaveBeenCalled()
+  })
+
+  it("runs passkey ceremony bound to actionId and retries with passkeyProof on 428 passkey_required", async () => {
+    const err428 = new DittoBackendError({
+      status: 428,
+      message: "Approve this purchase with a passkey to continue.",
+      code: "passkey_required",
+    })
+    mocks.applyAutomationAction
+      .mockResolvedValueOnce({ err: err428 })
+      .mockResolvedValueOnce({
+        ok: { ...failedAction, status: "applied", result: { ok: true } },
+      })
+    mocks.requestPasskeyApprovalProof.mockResolvedValue({ ok: "proof-auto-1" })
+    const { result } = setup()
+
+    await result.mutate({ actionId: "action-1", apply: true })
+
+    expect(mocks.requestPasskeyApprovalProof).toHaveBeenCalledWith("action-1")
+    expect(mocks.applyAutomationAction).toHaveBeenNthCalledWith(
+      2,
+      "automation-user",
+      "action-1",
+      { passkeyProof: "proof-auto-1" }
+    )
+    expect(mocks.toast.success).toHaveBeenCalledWith("Action applied")
   })
 })

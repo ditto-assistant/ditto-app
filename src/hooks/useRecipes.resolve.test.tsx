@@ -6,6 +6,7 @@ import { DittoBackendError } from "@/types/errors"
 
 const mocks = vi.hoisted(() => ({
   applyRecipeAction: vi.fn(),
+  requestPasskeyApprovalProof: vi.fn(),
   notifyError: vi.fn(),
   toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() },
 }))
@@ -20,6 +21,29 @@ vi.mock("@/api/recipes", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/recipes")>()),
   applyRecipeAction: mocks.applyRecipeAction,
 }))
+vi.mock("@/api/passkeys", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/passkeys")>()
+  return {
+    ...actual,
+    requestPasskeyApprovalProof: mocks.requestPasskeyApprovalProof,
+    resolveApprovalWithPasskeyRetry: async <T,>(
+      targetId: string,
+      invoke: (
+        passkeyProof?: string
+      ) => Promise<import("@/types/common").Result<T>>,
+      onPasskeyRetry?: () => void
+    ) => {
+      const first = await invoke()
+      if (!first.err || !actual.isPasskeyApprovalRetryableError(first.err)) {
+        return first
+      }
+      const proof = await mocks.requestPasskeyApprovalProof(targetId)
+      if (proof.err || !proof.ok) return { err: proof.err ?? first.err }
+      onPasskeyRetry?.()
+      return invoke(proof.ok)
+    },
+  }
+})
 
 import { useResolveRecipeAction } from "./useRecipes"
 
@@ -126,5 +150,32 @@ describe("resolving a workflow approval", () => {
     expect(mocks.toast.success).toHaveBeenCalledWith("Action applied")
     flush()
     expect(mocks.toast.warning).not.toHaveBeenCalled()
+  })
+
+  it("runs passkey ceremony bound to actionId and retries as plain approve on passkey_required / passkey_always_not_allowed", async () => {
+    const err400 = new DittoBackendError({
+      status: 400,
+      message: "Purchases cannot be permanently pre-approved.",
+      code: "passkey_always_not_allowed",
+    })
+    mocks.applyRecipeAction
+      .mockResolvedValueOnce({ err: err400 })
+      .mockResolvedValueOnce({
+        ok: { ...action, status: "applied", result: { ok: true } },
+      })
+    mocks.requestPasskeyApprovalProof.mockResolvedValue({ ok: "proof-rcp-1" })
+    const { result } = setup()
+
+    await result.mutate({ actionId: "action-1", apply: true, always: true })
+
+    flush()
+    expect(mocks.requestPasskeyApprovalProof).toHaveBeenCalledWith("action-1")
+    expect(mocks.applyRecipeAction).toHaveBeenNthCalledWith(
+      2,
+      "workflow-user",
+      "action-1",
+      { always: false, passkeyProof: "proof-rcp-1" }
+    )
+    expect(mocks.toast.success).toHaveBeenCalledWith("Action applied")
   })
 })
