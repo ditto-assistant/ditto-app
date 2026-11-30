@@ -64,7 +64,7 @@ func TestWriteGuardAttachmentRefreshIntentOnlyAllowsRefreshEndpoint(t *testing.T
 		t.Fatalf("refresh intent refused refresh-urls: %v", err)
 	}
 
-	// Refresh intent must NEVER allow message or attachment write endpoints.
+	// Refresh intent must NEVER allow message/attachment write endpoints or non-discord.com hosts/schemes.
 	for _, target := range []struct {
 		method string
 		url    string
@@ -72,6 +72,10 @@ func TestWriteGuardAttachmentRefreshIntentOnlyAllowsRefreshEndpoint(t *testing.T
 		{http.MethodPost, "https://discord.com/api/v9/channels/c/messages"},
 		{http.MethodPost, "https://discord.com/api/v9/channels/c/attachments"},
 		{http.MethodDelete, "https://discord.com/api/v9/attachments/refresh-urls"},
+		{http.MethodPost, "https://evil.example/api/v9/attachments/refresh-urls"},
+		{http.MethodPost, "https://sub.discord.com/api/v9/attachments/refresh-urls"},
+		{http.MethodPost, "http://discord.com/api/v9/attachments/refresh-urls"},
+		{http.MethodPost, "https://discord.com:8443/api/v9/attachments/refresh-urls"},
 	} {
 		req, _ := http.NewRequestWithContext(withAttachmentRefreshIntent(t.Context()), target.method, target.url, strings.NewReader(`{}`))
 		if _, err := client.Do(req); !errors.Is(err, errWriteOutsideSend) {

@@ -631,6 +631,19 @@ func TestRefreshAttachmentURLsReportsDecodeAndFallbackErrors(t *testing.T) {
 	if _, err := sPartial.refreshAttachmentURLs("", []string{target, target2}, "", ""); err == nil || !strings.Contains(err.Error(), "could not refresh all") {
 		t.Fatalf("partial refresh err = %v, want incomplete refresh error", err)
 	}
+
+	// Partial refresh + failing ChannelMessage fallback must preserve the fallback error.
+	sessPartialFallbackFail, _ := discordgo.New("TOK_PARTIAL_FB")
+	sessPartialFallbackFail.Client = guardWrites(&http.Client{Transport: directoryTransport(func(req *http.Request) (*http.Response, error) {
+		if req.Method == http.MethodPost {
+			return jsonResponse(req, 200, `{"refreshed_urls":[{"original":"`+target+`","refreshed":"https://cdn.discordapp.com/attachments/c1/a1/photo.png?ex=new"}]}`), nil
+		}
+		return jsonResponse(req, 403, `{"message":"Missing Access"}`), nil
+	})})
+	sPartialFB := &sidecar{session: sessPartialFallbackFail, out: &output{encoder: json.NewEncoder(io.Discard)}}
+	if _, err := sPartialFB.refreshAttachmentURLs("", []string{target, target2}, "c1", "m1"); err == nil || !strings.Contains(err.Error(), "fetch message for Discord attachment refresh") {
+		t.Fatalf("partial refresh + fallback fail err = %v, want fallback fetch error", err)
+	}
 }
 
 func TestRecordTransportNonceEvictsFIFO(t *testing.T) {

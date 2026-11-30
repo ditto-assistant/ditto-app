@@ -766,13 +766,18 @@ class ChannelRuntime {
             (error?.httpStatus === 403 || error?.httpStatus === 404) &&
             typeof this.channels.refreshAttachments === "function"
           ) {
-            const refreshed = await this.channels.refreshAttachments(
-              service,
-              [targetUrl],
-              accountId,
-              channelId,
-              messageId
-            )
+            let refreshed
+            try {
+              refreshed = await this.channels.refreshAttachments(
+                service,
+                [targetUrl],
+                accountId,
+                channelId,
+                messageId
+              )
+            } catch {
+              throw error
+            }
             const freshUrl = refreshed?.refreshedUrls?.find(
               (entry) => entry && entry.refreshed
             )?.refreshed

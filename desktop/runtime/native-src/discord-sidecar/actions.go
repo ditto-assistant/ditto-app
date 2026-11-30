@@ -994,6 +994,7 @@ func (s *sidecar) refreshAttachmentURLs(accountID string, rawURLs []string, chan
 			break
 		}
 	}
+	var fallbackErr error
 	if missing && channelID != "" && messageID != "" {
 		msg, msgErr := acct.session.ChannelMessage(channelID, messageID)
 		if msgErr == nil && msg != nil {
@@ -1037,17 +1038,11 @@ func (s *sidecar) refreshAttachmentURLs(accountID string, rawURLs []string, chan
 					refreshedByOriginal[u] = fresh
 				}
 			}
-		} else if len(refreshedByOriginal) == 0 {
-			if refreshErr != nil {
-				return nil, fmt.Errorf("refresh Discord attachment URLs: %w", refreshErr)
-			}
-			if msgErr != nil {
-				return nil, fmt.Errorf("fetch message for Discord attachment refresh: %w", msgErr)
-			}
-			return nil, errors.New("message not found for Discord attachment refresh")
+		} else if msgErr != nil {
+			fallbackErr = fmt.Errorf("fetch message for Discord attachment refresh: %w", msgErr)
+		} else {
+			fallbackErr = errors.New("message not found for Discord attachment refresh")
 		}
-	} else if refreshErr != nil && len(refreshedByOriginal) == 0 {
-		return nil, fmt.Errorf("refresh Discord attachment URLs: %w", refreshErr)
 	}
 
 	out := make([]wireRefreshedAttachmentURL, 0, len(urls))
@@ -1057,6 +1052,12 @@ func (s *sidecar) refreshAttachmentURLs(accountID string, rawURLs []string, chan
 		}
 	}
 	if len(out) != len(urls) {
+		if refreshErr != nil && fallbackErr != nil {
+			return nil, fmt.Errorf("refresh Discord attachment URLs: %w (%v)", refreshErr, fallbackErr)
+		}
+		if fallbackErr != nil {
+			return nil, fallbackErr
+		}
 		if refreshErr != nil {
 			return nil, fmt.Errorf("refresh Discord attachment URLs: %w", refreshErr)
 		}

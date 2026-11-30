@@ -262,6 +262,26 @@ test("discord: attachment contentType, long filename extension preservation, err
   )
   assert.equal(cancelledBodies, 2, "500 error response body must be cancelled before throwing")
 
+  // If refreshAttachments rejects after a 403, preserve the original expired-attachment error.
+  const origRefresh = host.channels.refreshAttachments.bind(host.channels)
+  host.channels.refreshAttachments = async () => {
+    throw new Error("Discord account changed")
+  }
+  globalThis.fetch = async () => new Response("expired", { status: 403 })
+  try {
+    await assert.rejects(
+      host.call(
+        "fetch-attachment",
+        "discord",
+        "https://cdn.discordapp.com/attachments/fixture/gone.pdf",
+        "discord-fixture"
+      ),
+      /Attachment expired or unavailable \(HTTP 403\)/
+    )
+  } finally {
+    host.channels.refreshAttachments = origRefresh
+  }
+
   // Malformed percent-escapes in a Discord CDN filename must not crash fetch-attachment.
   globalThis.fetch = async () =>
     new Response(new Uint8Array(Buffer.from("OK")), {

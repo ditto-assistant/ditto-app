@@ -828,7 +828,7 @@ export function localConnectorMessage(
           url: stickerUrl,
           ...(sticker.id ? { sourceId: sticker.id } : {}),
         })
-      } else if (sticker.name) {
+      } else if ((sticker.formatType === 3 || !stickerUrl) && sticker.name) {
         lottieNames.push(`[Sticker: ${sticker.name}]`)
       }
     }

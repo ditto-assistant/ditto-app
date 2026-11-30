@@ -580,6 +580,9 @@ export const ConnectorAttachmentView: Component<{
   const [root, setRoot] = createSignal<HTMLDivElement | undefined>()
   let objectURL = ""
   let localBlob: Blob | undefined
+  let localFilePromise:
+    | Promise<{ blob: Blob; filename: string; contentType: string } | undefined>
+    | undefined
   let controller: AbortController | undefined
   let refreshedOnce = false
   let refreshToken = 0
@@ -699,6 +702,7 @@ export const ConnectorAttachmentView: Component<{
       objectURL = ""
     }
     localBlob = undefined
+    localFilePromise = undefined
     refreshedOnce = false
     refreshToken += 1
     setLocalURL("")
@@ -726,28 +730,38 @@ export const ConnectorAttachmentView: Component<{
           "application/octet-stream",
       }
     }
-    const token = ++refreshToken
+    if (localFilePromise) return localFilePromise
+    const token = refreshToken
     setState("loading")
     setError("")
-    try {
-      const fetched = await fetchLocalDiscordAttachmentBlob(
-        localURL() || props.attachment.url,
-        ctx,
-        props.attachment.name,
-        props.attachment.contentType
-      )
-      if (token !== refreshToken) return undefined
-      localBlob = fetched.blob
-      setState("ready")
-      return fetched
-    } catch (err) {
-      if (token !== refreshToken) return undefined
-      const message = localError(err)
-      setError(message)
-      setState("error")
-      toast.error(message)
-      return undefined
+    const run = async (): Promise<
+      { blob: Blob; filename: string; contentType: string } | undefined
+    > => {
+      try {
+        const fetched = await fetchLocalDiscordAttachmentBlob(
+          localURL() || props.attachment.url,
+          ctx,
+          props.attachment.name,
+          props.attachment.contentType
+        )
+        if (token !== refreshToken) return undefined
+        localBlob = fetched.blob
+        setState("ready")
+        return fetched
+      } catch (err) {
+        if (token !== refreshToken) return undefined
+        const message = localError(err)
+        setError(message)
+        setState("error")
+        toast.error(message)
+        return undefined
+      }
     }
+    const pending = run().finally(() => {
+      if (localFilePromise === pending) localFilePromise = undefined
+    })
+    localFilePromise = pending
+    return pending
   }
 
   const openFile = async () => {
@@ -801,6 +815,7 @@ export const ConnectorAttachmentView: Component<{
     if (objectURL) URL.revokeObjectURL(objectURL)
     objectURL = ""
     localBlob = undefined
+    localFilePromise = undefined
     refreshedOnce = false
     refreshToken += 1
     setLocalURL("")
@@ -1080,9 +1095,45 @@ const ConnectorImageCollage: Component<{
                 },
               }
             : {}),
-          ...(image.url.startsWith("/api/") && {
-            retry: () => fetchGalleryImage(props.images[position], position),
-          }),
+          ...(image.url.startsWith("/api/")
+            ? {
+                retry: () =>
+                  fetchGalleryImage(props.images[position], position),
+              }
+            : ctx?.accountId &&
+                isDiscordCDNURL(downloadUrl) &&
+                localBridge()?.channelRefreshAttachments
+              ? {
+                  retry: () => {
+                    const refresh = localBridge()?.channelRefreshAttachments
+                    if (!refresh || !ctx || disposed) return
+                    const currentUrl = urls()[position] || image.url
+                    void refresh(
+                      "discord",
+                      [currentUrl],
+                      ctx.accountId,
+                      ctx.channelId,
+                      ctx.messageId
+                    )
+                      .then((result) => {
+                        if (disposed) return
+                        const refreshed =
+                          result?.refreshedUrls?.find(
+                            (entry) =>
+                              entry.original === currentUrl && entry.refreshed
+                          )?.refreshed || result?.refreshedUrls?.[0]?.refreshed
+                        if (
+                          refreshed &&
+                          refreshed !== currentUrl &&
+                          isDiscordCDNURL(refreshed)
+                        ) {
+                          imageReady(position, refreshed)
+                        }
+                      })
+                      .catch(() => {})
+                  },
+                }
+              : {}),
         }
       }),
       index

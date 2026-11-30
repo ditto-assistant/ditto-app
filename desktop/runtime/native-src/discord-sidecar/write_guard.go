@@ -54,6 +54,9 @@ func isAttachmentRefreshRequest(req *http.Request) bool {
 	return req != nil &&
 		req.Method == http.MethodPost &&
 		req.URL != nil &&
+		strings.EqualFold(req.URL.Scheme, "https") &&
+		strings.EqualFold(req.URL.Hostname(), "discord.com") &&
+		req.URL.Port() == "" &&
 		strings.HasSuffix(req.URL.Path, "/attachments/refresh-urls")
 }
 

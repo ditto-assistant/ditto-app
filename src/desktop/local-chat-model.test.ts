@@ -596,6 +596,28 @@ describe("Discord attachments, stickers, embeds, and multi-account send checks",
     })
     expect(lottieWithUrl.attachments).toEqual([])
     expect(lottieWithUrl.text).toBe("Party time\n\n[Sticker: Balloon]")
+
+    // Duplicate non-Lottie sticker URL already present as an attachment must NOT append a text fallback.
+    const dupStickerUrl = "https://media.discordapp.net/stickers/st-1.png"
+    const dupSticker = localConnectorMessage("discord", "chan-1", {
+      id: "msg-dup-sticker",
+      content: "Hi",
+      timestamp: "2026-11-29T12:00:03Z",
+      author: { id: "u1", displayName: "Alice" },
+      attachments: [
+        {
+          id: "a-st",
+          filename: "st-1.png",
+          contentType: "image/png",
+          url: dupStickerUrl,
+        },
+      ],
+      stickers: [
+        { id: "st-1", name: "Wave", formatType: 1, url: dupStickerUrl },
+      ],
+    })
+    expect(dupSticker.attachments).toHaveLength(1)
+    expect(dupSticker.text).toBe("Hi")
   })
 
   it("forwards contentType, rejects cross-account mismatch, and enforces Discord file limits", async () => {

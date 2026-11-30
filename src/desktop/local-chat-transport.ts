@@ -70,7 +70,17 @@ function matchesOptimisticMessage(
   if (cTime && oTime && (cTime < oTime - 15_000 || cTime > oTime + 240_000)) {
     return false
   }
-  if (canonical.text.trim() !== optimistic.text.trim()) return false
+  const canonicalText = canonical.text.trim()
+  const optimisticText = optimistic.text.trim()
+  if (
+    canonicalText !== optimisticText &&
+    !(
+      optimisticText.length > 0 &&
+      canonicalText.startsWith(`${optimisticText}\n\n`)
+    )
+  ) {
+    return false
+  }
   if (
     optimistic.attachments.length > 0 &&
     canonical.attachments.length !== optimistic.attachments.length
@@ -94,19 +104,28 @@ function matchesOptimisticMessage(
 
 function dedupeAndSortMessages(rows: ConnectorMessage[]): ConnectorMessage[] {
   const canonicalRows = rows.filter((row) => !isOptimisticRow(row))
-  const canonicalActionIds = new Set<string>()
+  const canonicalByActionId = new Map<string, ConnectorMessage>()
   for (const row of canonicalRows) {
     if (row.clientActionId) {
-      canonicalActionIds.add(row.clientActionId)
+      canonicalByActionId.set(row.clientActionId, row)
     }
   }
   const byId = new Map<string, ConnectorMessage>()
+  const matchedCanonicalRows = new Set<ConnectorMessage>()
   for (const row of rows) {
     if (isOptimisticRow(row)) {
-      if (row.clientActionId && canonicalActionIds.has(row.clientActionId)) {
-        continue
+      if (row.clientActionId) {
+        const exactCanonical = canonicalByActionId.get(row.clientActionId)
+        if (exactCanonical) {
+          matchedCanonicalRows.add(exactCanonical)
+          continue
+        }
       }
-      if (canonicalRows.some((c) => matchesOptimisticMessage(c, row))) {
+      const matchedCanonical = canonicalRows.find(
+        (c) => !matchedCanonicalRows.has(c) && matchesOptimisticMessage(c, row)
+      )
+      if (matchedCanonical) {
+        matchedCanonicalRows.add(matchedCanonical)
         continue
       }
     }

@@ -405,6 +405,8 @@ describe("useLocalConnectorMessages multi-account attachment delivery", () => {
           author: { id: "acct-a", displayName: "Alpha", isSelf: true },
           embeds: [
             {
+              title: "Quarterly Chart",
+              description: "Q4 numbers",
               imageUrl: "https://cdn.discordapp.com/attachments/c/1/thumb.png",
             },
           ],
@@ -417,6 +419,72 @@ describe("useLocalConnectorMessages multi-account attachment delivery", () => {
       expect(thread.messages()[0].attachments).toHaveLength(1)
 
       resolveSend({ id: "rest-unfurl-1" })
+      await flushMicrotasks(6)
+    } finally {
+      dispose()
+    }
+  })
+
+  it("consumes each canonical REST row at most once when two identical optimistic sends are in flight", async () => {
+    setLocalSelection({
+      service: "discord",
+      conversation: {
+        id: "chan-dup-opt",
+        accountId: "acct-a",
+        title: "general",
+        kind: "channel",
+      },
+    })
+    flush()
+    const sessionId = localSessionID("discord", "chan-dup-opt", "acct-a")
+    const resolvers: Array<(value: unknown) => void> = []
+    mocks.channelSend.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolvers.push(resolve)
+        })
+    )
+
+    let dispose!: () => void
+    let thread!: ReturnType<typeof useLocalConnectorMessages>
+    createRoot((d) => {
+      dispose = d
+      thread = useLocalConnectorMessages(() => sessionId)
+    })
+
+    try {
+      await flushMicrotasks()
+      thread.send("ping", { retryActionId: "act-dup-1" })
+      thread.send("ping", { retryActionId: "act-dup-2" })
+      flush()
+      await flushMicrotasks(6)
+      expect(thread.messages()).toHaveLength(2)
+
+      // Only one canonical REST message has landed so far (without clientActionId).
+      mocks.channelMessages.mockResolvedValue([
+        {
+          id: "rest-ping-1",
+          accountId: "acct-a",
+          channelId: "chan-dup-opt",
+          content: "ping",
+          timestamp: new Date().toISOString(),
+          author: { id: "acct-a", displayName: "Alpha", isSelf: true },
+        },
+      ])
+      await thread.refresh()
+      flush()
+      // First optimistic row reconciled with rest-ping-1; second optimistic row stays visible.
+      expect(thread.messages()).toHaveLength(2)
+      expect(
+        thread
+          .messages()
+          .some((m) => m.messageId.includes(":message:rest-ping-1"))
+      ).toBe(true)
+      expect(
+        thread.messages().some((m) => m.id.startsWith("optimistic:"))
+      ).toBe(true)
+
+      resolvers.forEach((r, idx) => r({ id: `rest-ping-${idx + 1}` }))
       await flushMicrotasks(6)
     } finally {
       dispose()
