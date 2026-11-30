@@ -611,10 +611,9 @@ class DesktopChatSync {
     // 2. Catalog-first: keep contacts, DMs, and channels synced before fetching messages.
     const shouldCheckCatalog =
       current.catalogDirty ||
-      (current.catalogDigest !== "unsupported" &&
-        (!current.catalogDigest ||
-          nowMs - (current.lastCatalogAt || 0) >= CATALOG_REFRESH_INTERVAL_MS));
-    if (shouldCheckCatalog) {
+      !current.catalogDigest ||
+      nowMs - (current.lastCatalogAt || 0) >= CATALOG_REFRESH_INTERVAL_MS;
+    if (shouldCheckCatalog && (current.catalogDirty || nowMs - (current.lastCatalogAt || 0) >= CATALOG_REFRESH_INTERVAL_MS || !current.lastCatalogAt)) {
       const catalogItems = allowedConversations.map(normalizedCatalogItem).filter(Boolean);
       const nextDigest = digest(catalogItems);
       current.catalogCount = catalogItems.length;
@@ -657,10 +656,11 @@ class DesktopChatSync {
 
     const remainingPriority = [];
     for (const chatId of current.priorityChatIds || []) {
+      if (currentExcluded.has(chatId)) continue;
       if (!targetConv && byId.has(chatId)) {
         targetConv = byId.get(chatId);
         isPriority = true;
-      } else if (byId.has(chatId)) {
+      } else {
         remainingPriority.push(chatId);
       }
     }
@@ -999,16 +999,17 @@ class DesktopChatSync {
     } else if ((status === 400 || status === 413) && source.pending) {
       source.pending = null;
     } else if (
-      status === 404 &&
+      (status === 404 || status === 400 || status === 413) &&
       !source.pending &&
       Array.isArray(source.catalogQueue) &&
       source.catalogQueue.length > 0
     ) {
-      // Older backend that does not yet expose /catalog — fall back smoothly to message ingest.
+      // Drop the rejected/unsupported catalog queue so message ingest keeps flowing,
+      // and wait CATALOG_REFRESH_INTERVAL_MS before checking the catalog again.
       source.catalogQueue = [];
-      source.catalogDigest = "unsupported";
       source.catalogDirty = false;
-      source.error = "";
+      source.lastCatalogAt = this.now();
+      source.error = status === 404 ? "" : reason || DEFAULT_SYNC_ERROR;
       source.lastAttempt = this.now();
       this.save(source);
       return;

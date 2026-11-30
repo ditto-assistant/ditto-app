@@ -341,7 +341,7 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
             ) {
               void api
                 .chatSyncTouch?.(uid, "discord", event.data.channelId, acctId)
-                .catch(() => {})
+                ?.catch(() => {})
               scheduleEventKick(350)
             } else if (
               event.event === "login.completed" ||
@@ -404,7 +404,7 @@ export function DiscordAccountCloudSyncControl(props: {
     return s.accountEnabled !== false
   }
   const excludedIds = () => source()?.excludedChatIds ?? []
-  const syncError = () => error() || source()?.error || loopError()
+  const retryableSyncError = () => source()?.error || loopError()
 
   const toggleAccount = async () => {
     const principal = user()
@@ -503,7 +503,7 @@ export function DiscordAccountCloudSyncControl(props: {
           </Show>
         </div>
         <div class="ditto-local-account-sync-actions">
-          <Show when={syncError() && accountEnabled()}>
+          <Show when={retryableSyncError() && accountEnabled()}>
             <button
               type="button"
               class="ditto-discord-mini-btn"
@@ -685,10 +685,7 @@ export function DiscordChatSyncHeaderButton(props: {
     <Show when={user() && !unresolvedMultiAccount()}>
       <button
         type="button"
-        class={{
-          "is-active": accountEnabled() && !excluded(),
-          "is-excluded": !accountEnabled() || excluded(),
-        }}
+        class={accountEnabled() && !excluded() ? "is-active" : "is-excluded"}
         disabled={busy()}
         aria-pressed={accountEnabled() && !excluded() ? "true" : "false"}
         title={

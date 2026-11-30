@@ -3948,10 +3948,16 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       const failure = toUserFacingError(result.err, t)
       setDesktopDiscordHydrateError(failure.message)
       setDesktopDiscordHydrate("error")
+      if (beforeId) {
+        toast.error(failure.message)
+      }
       return
     }
     if (!result.ok.desktopOnline) {
       setDesktopDiscordHydrate("offline")
+      if (beforeId) {
+        toast.info(t(msg("Open Ditto Desktop to load older Discord messages.")))
+      }
       return
     }
     setDesktopDiscordHasMore(Boolean(result.ok.hasMore))
