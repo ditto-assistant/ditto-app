@@ -115,4 +115,36 @@ describe("release notes plan over real git history", () => {
       "first ever feature"
     )
   })
+
+  it("caps large catch-up backlogs into bounded batches without starving newer releases behind older holes", () => {
+    const { cwd, git, commit } = repository()
+    commit(`${NOTES_DIR}/1.0.0.json`, "{}")
+    git("tag", "v1.0.0")
+    commit("src/a.ts", "hole 1")
+    git("tag", "v1.0.1")
+    commit("src/a.ts", "hole 2")
+    git("tag", "v1.0.2")
+    commit(`${NOTES_DIR}/1.1.0.json`, "{}")
+    git("tag", "v1.1.0")
+    commit("src/a.ts", "new 1")
+    git("tag", "v1.2.0")
+    commit("src/a.ts", "new 2")
+    git("tag", "v1.3.0")
+    commit("src/a.ts", "new 3")
+    git("tag", "v1.4.0")
+
+    // With maxReleases=3, holes + oldest newer release fit and plan.version matches batch tip.
+    const mixed = planReleaseNotes(cwd, 3)
+    expect(mixed.version).toBe("1.2.0")
+    expect(mixed.releases.map((r) => r.version)).toEqual([
+      "1.0.1",
+      "1.0.2",
+      "1.2.0",
+    ])
+
+    // When maxReleases=2 would only cover pre-tip holes, prioritize newer releases instead of stalling.
+    const crowded = planReleaseNotes(cwd, 2)
+    expect(crowded.version).toBe("1.3.0")
+    expect(crowded.releases.map((r) => r.version)).toEqual(["1.2.0", "1.3.0"])
+  })
 })

@@ -942,12 +942,15 @@ test("the actual workflow gate lets the newest conflicted PR recover before olde
     writeFileSync(join(cwd, "pulls.json"), JSON.stringify([pulls]))
     writeFileSync(join(cwd, "gh"), '#!/bin/sh\ncat "$RUNNER_TEMP/pulls.json"\n')
     chmodSync(join(cwd, "gh"), 0o755)
-    const run = (number, branch, recovery = "true") => {
+    const run = (number, branch, recovery = "true", extraPlan = {}) => {
       const output = join(cwd, "output")
       writeFileSync(output, "")
       writeFileSync(
         join(cwd, "release-notes-input/plan.json"),
-        JSON.stringify({ recovery: { number, branch } })
+        JSON.stringify({
+          ...(number ? { recovery: { number, branch } } : {}),
+          ...extraPlan,
+        })
       )
       execFileSync("bash", ["-c", shell], {
         cwd,
@@ -961,7 +964,7 @@ test("the actual workflow gate lets the newest conflicted PR recover before olde
           RECOVERY_PR: String(number),
           NOTES: "true",
           STALE: "true",
-          VERSION: "2.6.0",
+          VERSION: extraPlan.version ?? "2.6.0",
           OBSOLETE: "false",
         },
       })
@@ -970,6 +973,23 @@ test("the actual workflow gate lets the newest conflicted PR recover before olde
     assert.match(run(124, "release-notes/v2.6.0"), /run=true/)
     assert.match(run(123, "release-notes/v2.5.2"), /run=false/)
     assert.match(run(0, "", "false"), /run=false/)
+    // Current open PR 124 (v2.6.0) still defers when plan reaches only v2.6.0.
+    assert.match(
+      run(0, "", "false", {
+        version: "2.6.0",
+        releases: [{ version: "2.6.0" }],
+      }),
+      /run=false/
+    )
+    // Outgrown open PRs (v2.5.2, v2.6.0) must never deadlock a newer planned
+    // release (v2.7.0) even when supersession fell back to recovery=false.
+    assert.match(
+      run(0, "", "false", {
+        version: "2.7.0",
+        releases: [{ version: "2.6.0" }, { version: "2.7.0" }],
+      }),
+      /run=true/
+    )
   } finally {
     rmSync(cwd, { recursive: true, force: true })
   }
@@ -1097,16 +1117,29 @@ test("stopped/cancelled Ditto Review retries once and then stops cleanly", () =>
   const reviewCheck = s.checks.find((c) => c.name === "Ditto Review")
   reviewCheck.status = "completed"
   reviewCheck.conclusion = "cancelled"
+  reviewCheck.completed_at = "2026-11-24T15:55:06Z"
   s.comments = [
     {
       user: { id: RELEASE_BOT },
+      created_at: "2026-11-24T15:54:56Z",
       body: `@ditto review\n\n<!-- release-notes-auto-review:${head} -->`,
     },
   ]
   assert.equal(assess(s).action, "review")
 
-  // Second request already sent -> terminal wait after completion without verdict
-  s.comments.push(structuredClone(s.comments[0]))
+  // Immediately after posting the retry comment, the old completed check run
+  // (completed_at < latest comment created_at) must not end polling as terminal.
+  s.comments.push({
+    user: { id: RELEASE_BOT },
+    created_at: "2026-11-24T15:56:00Z",
+    body: `@ditto review\n\n<!-- release-notes-auto-review:${head} -->`,
+  })
+  const pendingRetry = assess(s)
+  assert.equal(pendingRetry.action, "wait")
+  assert.notEqual(pendingRetry.terminal, true)
+
+  // Once the retry check run itself completes without approval -> terminal wait
+  reviewCheck.completed_at = "2026-11-24T15:56:30Z"
   const d = assess(s)
   assert.equal(d.action, "wait")
   assert.equal(d.terminal, true)
@@ -1222,6 +1255,7 @@ test("release-notes workflow defaults to Gemini 4 Neon and keeps periodic safety
     "utf8"
   )
   assert.match(autoMergeWorkflow, /^\s*schedule:/m)
+  assert.match(autoMergeWorkflow, /did not finish/)
 })
 
 test("transient BLOCKED merge state after all gates pass stays non-terminal so act polls to merge", async () => {
@@ -1296,7 +1330,7 @@ test("fetchReviewThreads paginates comments beyond the first page", () => {
   assert.equal(isReviewBotOnlyThread(threads[0]), true)
 })
 
-test("auto-merge rejects changed corrupted translations when merge-base catalogs are present", () => {
+test("auto-merge blocks merging changed corrupted translations and triggers regeneration instead of deadlocking", () => {
   const s = fixture()
   s.translationConfig = { sourceLocale: "en", targetLocales: ["zh-CN"] }
   s.translations = {
@@ -1316,5 +1350,12 @@ test("auto-merge rejects changed corrupted translations when merge-base catalogs
   s.baseTranslations = { "src/locales/zh-CN.json": {} }
   s.files.push({ filename: "src/locales/zh-CN.json", status: "modified" })
   s.pr.changed_files++
-  assert.equal(assess(s).action, "ignore")
+  // Never merges corrupted translations; regenerates cleanly from main instead.
+  assert.equal(assess(s).action, "regenerate")
+
+  // Structural/security violations still fail closed with ignore.
+  const forged = structuredClone(s)
+  forged.translations["src/locales/.solid-translate.lock"].keys.Hello.hash =
+    "forged"
+  assert.equal(assess(forged).action, "ignore")
 })

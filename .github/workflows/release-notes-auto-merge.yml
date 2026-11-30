@@ -10,7 +10,14 @@ on:
   issue_comment:
     types: [created, edited]
   workflow_run:
-    workflows: ["Release Notes", "PR Title", "Firebase Preview Deployment"]
+    workflows:
+      [
+        "Release Notes",
+        "PR Title",
+        "Firebase Preview Deployment",
+        "Fast Gate",
+        "Contributor License Agreement",
+      ]
     types: [completed]
   # Periodic reconciler: picks up PRs if any review/check webhook was missed,
   # delayed past the bounded wait, or resolved externally. No-ops in ~3s when
@@ -41,7 +48,8 @@ jobs:
       github.event_name == 'schedule' ||
       (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
        github.event.issue.user.id == 316714704 &&
-       github.event.comment.user.id == 288481362 && contains(github.event.comment.body, 'Ditto reviewed')) ||
+       github.event.comment.user.id == 288481362 &&
+       (contains(github.event.comment.body, 'Ditto reviewed') || contains(github.event.comment.body, 'did not finish'))) ||
       (github.event_name == 'workflow_run' &&
        ((github.event.workflow_run.conclusion == 'success' &&
          (github.event.workflow_run.path == '.github/workflows/release-notes.yml' || startsWith(github.event.workflow_run.head_branch, 'release-notes/'))) ||
