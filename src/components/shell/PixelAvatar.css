@@ -356,6 +356,7 @@
   .pixel-avatar--working .pixel-avatar__halo,
   .pixel-avatar--working .pixel-avatar__bit,
   [data-needs-you] .pixel-avatar [data-sway],
+  .app-avatar,
   .app-avatar [data-sway],
   .app-avatar img {
     animation: none !important;
