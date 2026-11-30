@@ -26,12 +26,18 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         (UIApplication.shared.delegate as? AppDelegate)?.window = window
 
         // A cold launch delivers its URL or Universal Link here instead of
-        // through scene(_:openURLContexts:) / scene(_:continue:).
-        if !connectionOptions.urlContexts.isEmpty {
-            openURLContexts(connectionOptions.urlContexts)
-        }
-        for userActivity in connectionOptions.userActivities {
-            continueUserActivity(userActivity)
+        // through scene(_:openURLContexts:) / scene(_:continue:). At this point
+        // the storyboard's MainViewController has not loaded its view, so the
+        // Capacitor bridge and App plugin do not exist yet and an `appUrlOpen`
+        // posted now would have no listener. One main-queue hop later UIKit has
+        // finished connecting the scene and the bridge is up.
+        DispatchQueue.main.async {
+            if !connectionOptions.urlContexts.isEmpty {
+                self.openURLContexts(connectionOptions.urlContexts)
+            }
+            for userActivity in connectionOptions.userActivities {
+                self.continueUserActivity(userActivity)
+            }
         }
     }
 
