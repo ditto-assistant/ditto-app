@@ -447,7 +447,11 @@ export default function BrowserSurface() {
   )
   // Coming back online or to the tab is the moment a drop is most likely
   // fixable, so skip the backoff wait.
-  const reconnectNowIfNeeded = () => {
+  // Callers pass the state their event just changed: a signal write is not
+  // visible to a read until the next flush, so offline()/pageHidden() would
+  // still report the old value here.
+  const reconnectNowIfNeeded = (now: { online: boolean; visible: boolean }) => {
+    if (!now.online || !now.visible) return
     if (disposed || !needsRecovery() || minimized() || handingBack()) return
     autoReconnectAttempts = 0
     reconnect({ auto: true })
@@ -711,13 +715,13 @@ export default function BrowserSurface() {
     const interval = window.setInterval(refreshTabs, 3_000)
     const goOnline = () => {
       setOffline(false)
-      reconnectNowIfNeeded()
+      reconnectNowIfNeeded({ online: true, visible: !pageHidden() })
     }
     const goOffline = () => setOffline(true)
     const syncVisibility = () => {
       const hidden = document.visibilityState === "hidden"
       setPageHidden(hidden)
-      if (!hidden) reconnectNowIfNeeded()
+      if (!hidden) reconnectNowIfNeeded({ online: !offline(), visible: true })
     }
     window.addEventListener("online", goOnline)
     window.addEventListener("offline", goOffline)

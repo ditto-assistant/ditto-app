@@ -1698,6 +1698,39 @@ describe("BrowserSurface live view auto-recovery", () => {
     expect(createBrowserSession).toHaveBeenCalledTimes(2)
   })
 
+  it("coming back online in a hidden tab waits until the tab is visible", async () => {
+    vi.useFakeTimers()
+    await startDesktop()
+    setOnline(false)
+    postState({ type: "ditto-desktop-state", state: "disconnected" })
+    setVisibility("hidden")
+    setOnline(true)
+    await vi.advanceTimersByTimeAsync(60_000)
+    await settle()
+    expect(createBrowserSession).toHaveBeenCalledTimes(1)
+
+    setVisibility("visible")
+    await settle()
+    expect(createBrowserSession).toHaveBeenCalledTimes(2)
+  })
+
+  it("becoming visible while offline waits for the network", async () => {
+    vi.useFakeTimers()
+    await startDesktop()
+    setVisibility("hidden")
+    setOnline(false)
+    postState({ type: "ditto-desktop-state", state: "disconnected" })
+    setVisibility("visible")
+    await vi.advanceTimersByTimeAsync(60_000)
+    await settle()
+    expect(createBrowserSession).toHaveBeenCalledTimes(1)
+    expect(screen.getByText(/You’re offline/)).toBeInTheDocument()
+
+    setOnline(true)
+    await settle()
+    expect(createBrowserSession).toHaveBeenCalledTimes(2)
+  })
+
   it("does not reconnect a minimized window until it is restored", async () => {
     vi.useFakeTimers()
     await startDesktop()
