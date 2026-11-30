@@ -56,21 +56,27 @@ const MAILTO_PATTERN = /^mailto:[^\s@/?#%]+@[^\s@/?#%]+$/i
  * Hosts on this machine. A chat link to one would have the browser send a
  * request to a local service (a dev server, a wallet RPC), so it never leaves
  * the app. `hostname` is WHATWG-normalized, so short, hex and decimal IPv4
- * forms arrive dotted and IPv6 literals arrive compressed.
+ * forms arrive dotted. Raw IPv6 literals are refused as a class: loopback has
+ * too many spellings (mapped, compatible, zone ids) and chat links to real
+ * sites use names.
  */
-const THIS_MACHINE_IPV6_HOSTS = new Set(["[::]", "[::1]", "[::ffff:0:0]"])
+const THIS_MACHINE_NAMES = new Set([
+  "localhost",
+  "localhost.localdomain",
+  "localhost6",
+  "localhost6.localdomain6",
+  "ip6-localhost",
+  "ip6-loopback",
+])
 
 function isThisMachineHost(hostname: string): boolean {
   const host = hostname.toLowerCase().replace(/\.$/, "")
   return (
-    host === "localhost" ||
+    THIS_MACHINE_NAMES.has(host) ||
     host.endsWith(".localhost") ||
-    host === "localhost.localdomain" ||
+    host.startsWith("[") ||
     host === "0.0.0.0" ||
-    /^127(?:\.\d{1,3}){3}$/.test(host) ||
-    THIS_MACHINE_IPV6_HOSTS.has(host) ||
-    // IPv4-mapped (::ffff:127.x) and IPv4-compatible (::127.x) loopback.
-    /^\[::(?:ffff:)?7f[0-9a-f]{2}:[0-9a-f]{1,4}\]$/.test(host)
+    /^127(?:\.\d{1,3}){3}$/.test(host)
   )
 }
 

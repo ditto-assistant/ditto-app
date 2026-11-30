@@ -402,6 +402,11 @@ describe("desktop security policy", () => {
       "http://[::127.0.0.1]/",
       "http://[::ffff:0.0.0.0]/",
       "http://[0:0:0:0:0:0:0:1]/",
+      "http://[::1%25eth0]:8545/",
+      "http://ip6-localhost:3000/",
+      "http://ip6-loopback/",
+      "http://localhost6/",
+      "http://[2606:4700:4700::1111]/",
       "http://0.0.0.0:3000/",
     ])
       expect(isAllowedExternalURL(url), url).toBe(false)
