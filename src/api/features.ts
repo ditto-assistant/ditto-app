@@ -106,6 +106,9 @@ export const FLAG_DITTO_EDGE = "ditto_edge"
 // multiple Discord accounts simultaneously via QR-code login with explicit
 // per-account routing. Ships off globally (omniaura.ai override); fails closed.
 export const FLAG_DESKTOP_MULTI_ACCOUNT_CHAT = "desktop_multi_account_chat"
+// Experimental Obsidian MCP (cloud Headless Sync + Ditto Desktop local CLI).
+// Ships off globally; @omniaura.ai accounts receive it via domain override.
+export const FLAG_OBSIDIAN = "obsidian"
 
 // Backend capability (DITTO-2489): a consent that asks for no expiry gets
 // none. While false (the rollout is off, or an older backend) the connection

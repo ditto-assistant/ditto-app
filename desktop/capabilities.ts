@@ -39,6 +39,12 @@ const RENDERER_METHODS = new Set([
   "omnisynth.set-chat-access",
   "omnisynth.link",
   "omnisynth.unlink",
+  "obsidian.status",
+  "obsidian.set-enabled",
+  "obsidian.install-cli",
+  "obsidian.remove-vault",
+  "obsidian.link",
+  "obsidian.unlink",
   "localChat.env",
   "localChat.history",
   "localChat.send",
@@ -183,6 +189,15 @@ export function registerDesktopCapabilities(options: Registration): void {
               ok: true,
               value: folder
                 ? await local.call("pi.set-workspace", uid, folder)
+                : null,
+            }
+          }
+          case "obsidian.choose-vault": {
+            const folder = await choose("Choose an Obsidian vault folder")
+            return {
+              ok: true,
+              value: folder
+                ? await local.call("obsidian.add-vault", uid, folder)
                 : null,
             }
           }

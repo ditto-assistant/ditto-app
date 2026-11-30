@@ -19,6 +19,7 @@ import {
   localSelection,
   markLocalConversationRead,
   resolveConversationAccountId,
+  touchLocalConversationActivity,
 } from "./local-chat-state"
 import {
   extractLocalMessageId,
@@ -700,7 +701,8 @@ export function useLocalConnectorMessages(
                 "id" in receipt &&
                 typeof (receipt as LocalMessage).id === "string"
               ) {
-                const mapped = toConnector(receipt as LocalMessage)
+                const localMsg = receipt as LocalMessage
+                const mapped = toConnector(localMsg)
                 const canonical: ConnectorMessage = {
                   ...mapped,
                   clientActionId: mapped.clientActionId || sent.actionId,
@@ -710,6 +712,18 @@ export function useLocalConnectorMessages(
                     ...current.filter((m) => m.id !== optimisticId),
                     canonical,
                   ])
+                )
+                touchLocalConversationActivity(
+                  destination.service,
+                  destination.conversation!.id,
+                  {
+                    accountId:
+                      accountId() || destination.conversation?.accountId,
+                    messageId: localMsg.id,
+                    timestamp: localMsg.timestamp || new Date().toISOString(),
+                    isSelf: true,
+                    isViewing: true,
+                  }
                 )
               } else {
                 setMessages((current) =>
