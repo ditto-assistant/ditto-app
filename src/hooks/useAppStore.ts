@@ -16,9 +16,13 @@ import {
   provisionCompanyGraph,
   renameGraphSlug,
   revokeGraphShare,
+  revokeSpaceSharedMCPServer,
   setGraphKeyThreads,
   shareGraph,
+  shareMCPServerWithSpace,
   SpacePrivacySettingsSchema,
+  SpaceSharedMCPServerListSchema,
+  SpaceSharedMCPToolsResponseSchema,
   StoreAppsResponseSchema,
   updateGraphKeyTools,
   updateSpacePrivacySettings,
@@ -186,6 +190,85 @@ export function useRevokeGraphShare(appId: Accessor<string>) {
       queryClient.invalidateQueries({ queryKey: ["graphShares", appId()] }),
     onError: (e: Error) =>
       toast.error(e.message || t(msg("Failed to update sharing"))),
+  }))
+}
+
+export function useSpaceSharedMCPServers(appId: Accessor<string>) {
+  return useDittoQuery({
+    queryKey: () => ["spaceSharedMCPServers", appId()],
+    url: () => `/api/v5/graphs/${encodeURIComponent(appId())}/mcp-servers`,
+    schema: SpaceSharedMCPServerListSchema,
+    enabled: () => appId().length > 0,
+    staleTime: 15 * 1000,
+  })
+}
+
+export function useSpaceSharedMCPServerTools(
+  appId: Accessor<string>,
+  serverId: Accessor<string>,
+  enabled: Accessor<boolean>
+) {
+  return useDittoQuery({
+    queryKey: () => ["spaceSharedMCPServerTools", appId(), serverId()],
+    url: () =>
+      `/api/v5/graphs/${encodeURIComponent(appId())}/mcp-servers/${encodeURIComponent(serverId())}/tools`,
+    schema: SpaceSharedMCPToolsResponseSchema,
+    enabled: () => enabled() && appId().length > 0 && serverId().length > 0,
+    staleTime: 60 * 1000,
+  })
+}
+
+export function useShareMCPServerWithSpace(appId: Accessor<string>) {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const t = useT()
+  return useMutation(() => ({
+    mutationFn: async (serverId: string) => {
+      if (!user()?.uid) throw new Error("User not authenticated")
+      const result = await shareMCPServerWithSpace(appId(), serverId)
+      if (result.err) throw result.err
+      return result.ok
+    },
+    onSuccess: () => {
+      toast.success(t(msg("Shared MCP connection with this Space")))
+      return Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ["spaceSharedMCPServers"],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["spaceSharedMCPServerTools"],
+        }),
+      ])
+    },
+    onError: (e: Error) =>
+      toast.error(e.message || t(msg("Failed to share MCP connection"))),
+  }))
+}
+
+export function useRevokeSpaceSharedMCPServer(appId: Accessor<string>) {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const t = useT()
+  return useMutation(() => ({
+    mutationFn: async (serverId: string) => {
+      if (!user()?.uid) throw new Error("User not authenticated")
+      const result = await revokeSpaceSharedMCPServer(appId(), serverId)
+      if (result.err) throw result.err
+      return result.ok
+    },
+    onSuccess: () => {
+      toast.success(t(msg("Revoked shared MCP connection")))
+      return Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ["spaceSharedMCPServers"],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["spaceSharedMCPServerTools"],
+        }),
+      ])
+    },
+    onError: (e: Error) =>
+      toast.error(e.message || t(msg("Failed to revoke MCP connection"))),
   }))
 }
 

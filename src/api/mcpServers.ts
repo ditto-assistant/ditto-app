@@ -14,6 +14,7 @@ import { Result } from "@/types/common"
 export const MCPServerTransportSchema = z.enum(["sse", "streamable_http"])
 
 export const MCPServerAuthTypeSchema = z.enum(["headers", "oauth"])
+const MCPServerReadAuthTypeSchema = z.enum(["", "headers", "oauth"])
 
 export const MCPServerConfigSchema = z.object({
   url: z.string().optional(),
@@ -21,6 +22,10 @@ export const MCPServerConfigSchema = z.object({
   // "headers" (default) sends the static headers above; "oauth" runs the MCP
   // OAuth authorization flow — the backend manages the tokens.
   auth_type: MCPServerAuthTypeSchema.optional(),
+})
+
+const MCPServerReadConfigSchema = MCPServerConfigSchema.extend({
+  auth_type: MCPServerReadAuthTypeSchema.optional(),
 })
 
 export const MCPServerOAuthStatusSchema = z.enum([
@@ -35,7 +40,7 @@ export const MCPServerSchema = z.object({
   name: z.string(),
   description: z.string().optional(),
   transport: MCPServerTransportSchema,
-  config: MCPServerConfigSchema,
+  config: MCPServerReadConfigSchema,
   enabled: z.boolean(),
   created_at: z.coerce.date(),
   updated_at: z.coerce.date(),
