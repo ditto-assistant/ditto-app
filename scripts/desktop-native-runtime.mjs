@@ -8,6 +8,9 @@ import { dirname, join, relative, resolve } from "node:path"
 export async function bundleNativeRuntime(root, app) {
   for (const module of [
     "channels",
+    "channel-relay",
+    "computer-relay",
+    "egress-tunnel",
     "memory",
     "devices",
     "ws",
@@ -56,14 +59,24 @@ export function verifyNativeRuntime(app) {
       process.execPath,
       [
         "-e",
-        'const {CapabilityRuntime}=require(process.argv[1]); if(typeof CapabilityRuntime!=="function") throw new Error("Missing capability host");',
+        [
+          'const { CapabilityRuntime } = require(process.argv[1]); if (typeof CapabilityRuntime !== "function") throw new Error("Missing capability host");',
+          'const { ChannelRuntime } = require(process.argv[2]); if (typeof ChannelRuntime !== "function") throw new Error("Missing channel host");',
+          'const { createEgressTunnelHost } = require(process.argv[3]); if (typeof createEgressTunnelHost !== "function") throw new Error("Missing egress tunnel host");',
+          'const { LocalRuntime } = require(process.argv[4]); if (typeof LocalRuntime !== "function") throw new Error("Missing local runtime host");',
+          'const { ComputerRelay } = require(process.argv[5]); if (typeof ComputerRelay !== "function") throw new Error("Missing computer relay");',
+        ].join(" "),
         join(isolated, "runtime/capability-host.cjs"),
+        join(isolated, "runtime/channel-host.cjs"),
+        join(isolated, "runtime/egress-tunnel-host.cjs"),
+        join(isolated, "runtime/host.cjs"),
+        join(isolated, "runtime/src/computer-relay.cjs"),
       ],
       { cwd: isolated, env, encoding: "utf8" }
     )
     if (result.status !== 0)
       throw new Error(
-        "Packaged native capability closure failed: " +
+        "Packaged native runtime closure failed: " +
           (result.error?.message || result.stderr)
       )
   } finally {
