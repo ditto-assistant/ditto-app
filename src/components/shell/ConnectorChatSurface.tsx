@@ -206,6 +206,7 @@ const PLATFORM_LABEL: Record<ConnectorPlatform, string> = {
   discord: "Discord",
   whatsapp: "WhatsApp",
   groupme: "GroupMe",
+  googlemessages: "Google Messages",
   unknown: "Chat",
 }
 

@@ -98,6 +98,8 @@ const SLUG_ALIASES: Record<string, string> = {
   google_sheets: "googlesheets",
   "google-calendar": "googlecalendar",
   google_calendar: "googlecalendar",
+  "google-messages": "googlemessages",
+  google_messages: "googlemessages",
   "mcp-highlevel": "highlevel",
   desktop: "computer",
 }

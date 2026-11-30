@@ -164,6 +164,63 @@ afterEach(() => {
 })
 
 describe("a held WhatsApp or Slack message", () => {
+  it("renders a held Google Messages send as an editable message card", async () => {
+    api.get.mockResolvedValue(
+      chatRow("googlemessages", "google_messages_send_message")
+    )
+    api.approve.mockResolvedValue(
+      ok(
+        chatRow(
+          "googlemessages",
+          "google_messages_send_message",
+          { editable: false, text: "See you at 7!" },
+          {
+            status: "applied",
+            result: { status: "succeeded", is_from_self: true },
+          }
+        )
+      )
+    )
+
+    const view = renderCard("google_messages_send_message")
+    expect(
+      await screen.findByRole("heading", { name: "Ana Ruiz" })
+    ).toBeTruthy()
+    expect(
+      view.container.querySelector('[data-tool-approval-kind="googlemessages"]')
+    ).not.toBeNull()
+    expect(screen.getByText(/Draft · Google Messages message/)).toBeTruthy()
+    const input = screen.getByRole("textbox") as HTMLTextAreaElement
+    expect(input.value).toBe("Running late, there in 10")
+
+    fireEvent.input(input, { target: { value: "See you at 7!" } })
+    flush()
+    fireEvent.click(sendButton())
+    flush()
+
+    await screen.findByText("Sent to Ana Ruiz")
+    expect(api.approve).toHaveBeenCalledTimes(1)
+    expect(api.approve).toHaveBeenCalledWith("approval-1", {
+      always: false,
+      edits: { text: "See you at 7!" },
+      expectedSender: undefined,
+    })
+  })
+
+  it("names a Google Messages self-chat as Message yourself instead of Saved Messages", async () => {
+    api.get.mockResolvedValue(
+      chatRow("googlemessages", "google_messages_send_message", {
+        recipient: "",
+        recipientIsSelf: true,
+      })
+    )
+    renderCard("google_messages_send_message")
+    expect(
+      await screen.findByRole("heading", { name: "Message yourself" })
+    ).toBeTruthy()
+    expect(screen.queryByText("Saved Messages")).toBeNull()
+  })
+
   it("reads as the message, with no routing ids, and sends the edit once", async () => {
     api.get.mockResolvedValue(chatRow("whatsapp", "whatsapp_send_message"))
     api.approve.mockResolvedValue(

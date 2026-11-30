@@ -31,6 +31,7 @@ export const CHAT_SEND_APPS: Readonly<Record<string, string>> = {
   telegram: "Telegram",
   whatsapp: "WhatsApp",
   slack: "Slack",
+  googlemessages: "Google Messages",
 }
 
 export type TelegramCardState =
@@ -140,6 +141,7 @@ export const TelegramSendApproval: Component<{
     if (p?.recipientIsSelf) {
       switch (provider()) {
         case "whatsapp":
+        case "googlemessages":
           return t(msg("Message yourself"))
         case "slack":
           return t(msg("Your direct message to yourself"))

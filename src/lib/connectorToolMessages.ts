@@ -23,6 +23,7 @@ const TOOL_PREFIXES: readonly [string, ConnectorPlatform][] = [
   ["slack_", "slack"],
   ["whatsapp_", "whatsapp"],
   ["groupme_", "groupme"],
+  ["google_messages_", "googlemessages"],
 ]
 
 export interface ConnectorToolMessages {

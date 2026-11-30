@@ -41,7 +41,7 @@ export function isConnectorBatchPair(
     .join("\n")
   const firstLine = text.split("\n", 1)[0]?.trim() ?? ""
   if (parseTranscriptHeader(firstLine)?.channel) return true
-  return /^(?:Telegram|Slack|Discord|WhatsApp|GroupMe) Conversation="[^"\n]*"\s+\d{4}-\d{2}-\d{2}/i.test(
+  return /^(?:Telegram|Slack|Discord|WhatsApp|GroupMe|Google Messages) Conversation="[^"\n]*"\s+\d{4}-\d{2}-\d{2}/i.test(
     firstLine
   )
 }
@@ -69,12 +69,13 @@ const PLATFORMS: readonly ConnectorPlatform[] = [
   "discord",
   "whatsapp",
   "groupme",
+  "googlemessages",
 ]
 
 export function connectorPlatformForProvider(
   provider: string | undefined
 ): ConnectorPlatform {
-  const raw = provider?.toLowerCase() ?? ""
+  const raw = provider?.toLowerCase().replace(/[^a-z0-9]/g, "") ?? ""
   return (PLATFORMS as readonly string[]).includes(raw)
     ? (raw as ConnectorPlatform)
     : "unknown"

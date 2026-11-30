@@ -58,6 +58,7 @@ const CHAT_SEND_TOOLS: Readonly<Record<string, string>> = {
   telegram_send_message: "telegram",
   whatsapp_send_message: "whatsapp",
   slack_personal_send_message: "slack",
+  google_messages_send_message: "googlemessages",
 }
 
 /**
