@@ -129,6 +129,26 @@ describe("web push service worker", () => {
     expect(await pushBody('"{\\"digest\\":\\"inside\\"}"')).toBe("inside")
     expect(await pushBody('["one", "two"]')).toBe("one; two")
     expect(await pushBody("{}")).toBe("Open Ditto to see the details.")
+    const fallback = "Open Ditto to see the details."
+    expect(await pushBody('{"failed": 0, "created": 2, "outc')).toBe(fallback)
+    expect(await pushBody('[{"a": 1}, {"b"')).toBe(fallback)
+    expect(await pushBody('"{\\"failed\\": 0, \\"li')).toBe(fallback)
+    expect(
+      await pushBody(
+        JSON.stringify({ detail: '{"failed": 0, "li', status: "done" })
+      )
+    ).toBe("Status: done")
+    expect(await pushBody(JSON.stringify(['{"failed":0}', "Done"]))).toBe(
+      "Failed: 0; Done"
+    )
+    expect(
+      await pushBody(
+        JSON.stringify({ summary: "{}", detail: "Build finished" })
+      )
+    ).toBe("Detail: Build finished")
+    expect(await pushBody(JSON.stringify({ "": [1, 2], ok: true }))).toBe(
+      "Ok: yes"
+    )
     expect(
       await pushBody('{"detail": "{\\"failed\\":0,\\"created\\":2}"}')
     ).toBe("Detail: Created: 2")

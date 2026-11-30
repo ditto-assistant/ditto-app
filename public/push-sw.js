@@ -64,6 +64,13 @@ function isJsonDocument(text) {
   }
 }
 
+// Text that opens like a JSON object or array, valid or not: `{"…`, `[{…`,
+// `[]`, `"{\"…`. Prose such as "{not json} at all" does not match.
+function isJsonish(text) {
+  const trimmed = typeof text === "string" ? text.trim() : ""
+  return /^"?[[{]\s*(\\?"|[[\]{}]|$)/.test(trimmed)
+}
+
 function humanizeKey(key) {
   const words = String(key)
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
@@ -83,13 +90,13 @@ function readableValue(value, depth) {
     if (isJsonDocument(text)) {
       return readableValue(JSON.parse(text), depth + 1)
     }
-    return text
+    return isJsonish(text) ? "" : text
   }
   if (Array.isArray(value)) {
     if (value.length === 0) return ""
     if (value.every((item) => typeof item === "string")) {
       return value
-        .map((item) => item.trim())
+        .map((item) => readableValue(item, depth + 1))
         .filter(Boolean)
         .join("; ")
     }
@@ -100,8 +107,9 @@ function readableValue(value, depth) {
     const keys = Object.keys(value)
     for (const want of ANSWER_KEYS) {
       const key = keys.find((k) => k.toLowerCase() === want)
-      if (key && typeof value[key] === "string" && value[key].trim()) {
-        return readableValue(value[key], depth + 1)
+      if (key && typeof value[key] === "string") {
+        const answer = readableValue(value[key], depth + 1)
+        if (answer) return answer
       }
     }
     const shown = []
@@ -110,14 +118,14 @@ function readableValue(value, depth) {
       const label = humanizeKey(key)
       const field = value[key]
       if (!label || field === null || typeof field === "object") {
-        if (Array.isArray(field)) {
+        if (label && Array.isArray(field)) {
           ;(field.length ? shown : quiet).push(`${label}: ${field.length}`)
         }
         continue
       }
       if (typeof field === "string") {
         const text = readableValue(field, depth + 1).replace(/\s+/g, " ")
-        if (text && !isJsonDocument(text)) {
+        if (text && !isJsonDocument(text) && !isJsonish(text)) {
           shown.push(`${label}: ${text.slice(0, 80)}`)
         }
       } else if (typeof field === "boolean") {
@@ -143,11 +151,16 @@ function readableText(text, fallback) {
     readable = readableValue(text, 0)
   } else {
     const trimmed = text.trim()
-    if (trimmed !== "null" && !isJsonDocument(trimmed)) return text
+    if (trimmed !== "null" && !isJsonDocument(trimmed)) {
+      // A fragment of a blob (truncated, say) is not prose either.
+      return isJsonish(trimmed) ? fallback : text
+    }
     readable = readableValue(JSON.parse(trimmed), 0)
   }
-  // Never a JSON document, however deeply it was nested or re-encoded.
-  return readable && !isJsonDocument(readable) ? readable : fallback
+  // Never JSON, however deeply it was nested or re-encoded.
+  return readable && !isJsonDocument(readable) && !isJsonish(readable)
+    ? readable
+    : fallback
 }
 
 function parsePush(event) {
