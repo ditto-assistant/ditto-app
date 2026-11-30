@@ -579,8 +579,8 @@ export class GoogleMessagesSidecarManager {
       for (const entry of await readdir(bridgeRoot)) {
         if (
           entry === this.manifest.version ||
-          entry.startsWith(".staging-") ||
-          !RELEASE_VERSION_PATTERN.test(entry)
+          (!entry.startsWith(".staging-") &&
+            !RELEASE_VERSION_PATTERN.test(entry))
         ) {
           continue
         }

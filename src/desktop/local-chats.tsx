@@ -1317,23 +1317,9 @@ function LocalChatSurfaceInner(props: {
   ) => {
     await refreshChannel(provider)
     if (generation !== loginGeneration) return
-    const refreshError = channels()[provider]?.error
-    if (refreshError) {
-      clearTimeout(qrExpiryTimer)
-      setBusy(false)
-      setAddingAccount(false)
-      setQR("")
-      setPairingEmoji("")
-      setError(refreshError)
-      return
-    }
-    const status = channels()[provider]?.status
+    const channel = channels()[provider]
+    const status = channel?.status
     const connected = connectedLocalAccounts(status)
-    applyPairingVisuals(
-      status?.qrDataUrl,
-      status?.pairingEmoji,
-      status?.qrExpiresAt
-    )
     const completed = isAddAccount
       ? connected.some((acct) => !previousAccountIds.has(acct.accountId))
       : Boolean(status?.connected)
@@ -1345,6 +1331,21 @@ function LocalChatSurfaceInner(props: {
       setPairingEmoji("")
       return
     }
+    const statusError = channel?.statusError
+    if (statusError) {
+      clearTimeout(qrExpiryTimer)
+      setBusy(false)
+      setAddingAccount(false)
+      setQR("")
+      setPairingEmoji("")
+      setError(statusError)
+      return
+    }
+    applyPairingVisuals(
+      status?.qrDataUrl,
+      status?.pairingEmoji,
+      status?.qrExpiresAt
+    )
     const statusExpiry = status?.qrExpiresAt
       ? Date.parse(status.qrExpiresAt)
       : Number.NaN

@@ -1406,4 +1406,132 @@ describe("Local Discord organized directory UI", () => {
       expect(surface.queryByTestId("local-gm-pairing-emoji")).toBeNull()
     })
   })
+
+  it("completes Google Messages sign-in even when the initial conversation fetch fails on the completion poll", async () => {
+    channelStatus.mockResolvedValueOnce({
+      connected: false,
+      configured: true,
+      detail: "Sign in with Google to connect Google Messages locally.",
+    })
+    channelConversations.mockResolvedValue([])
+    await refreshChannel("googlemessages")
+    setLocalSelection({ service: "googlemessages" })
+
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+
+    await waitFor(() => {
+      expect(
+        surface.getByRole("button", { name: "Sign in with Google" })
+      ).toBeTruthy()
+    })
+
+    channelLogin.mockResolvedValueOnce({
+      connected: false,
+      configured: true,
+      loginPending: true,
+      pairingMethod: "google",
+      pairingEmoji: "🌟",
+      expiresInSeconds: 180,
+    })
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      loginPending: false,
+      user: { id: "gm-pixel-1", displayName: "Pixel 9" },
+      accounts: [
+        {
+          accountId: "gm-pixel-1",
+          connected: true,
+          user: { id: "gm-pixel-1", displayName: "Pixel 9" },
+        },
+      ],
+    })
+    channelConversations.mockRejectedValueOnce(
+      new Error("Temporary sync error")
+    )
+
+    await fireEvent.click(
+      surface.getByRole("button", { name: "Sign in with Google" })
+    )
+
+    await waitFor(() => {
+      expect(surface.queryByTestId("local-gm-pairing-emoji")).toBeNull()
+      expect(surface.getByText("Disconnect this Mac")).toBeTruthy()
+    })
+    // A subsequent healthy refresh clears the transient directory error;
+    // if pollLogin had latched a login error, it would remain stuck here.
+    channelConversations.mockResolvedValueOnce([])
+    await refreshChannel("googlemessages")
+    await waitFor(() => {
+      expect(surface.queryByText(/Temporary sync error/i)).toBeNull()
+    })
+  })
+
+  it("keeps Discord add-account polling alive when a sibling account directory listing fails partially", async () => {
+    setTestFlags({ desktop_multi_account_chat: true })
+    const twoAccounts = [
+      {
+        accountId: "acct-alpha",
+        connected: true,
+        user: { id: "acct-alpha", displayName: "Alpha", handle: "alpha_dev" },
+      },
+      {
+        accountId: "acct-beta",
+        connected: true,
+        user: { id: "acct-beta", displayName: "Beta", handle: "beta_ops" },
+      },
+    ]
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      multiAccountSupported: true,
+      multiAccountEnabled: true,
+      accounts: twoAccounts,
+    })
+    channelConversations.mockResolvedValue([])
+    await refreshChannel("discord")
+    setLocalSelection({ service: "discord" })
+
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+
+    await waitFor(() => {
+      expect(surface.getByTestId("add-discord-account-btn")).toBeTruthy()
+    })
+
+    // Add-account starts pending QR, status succeeds with loginPending=true,
+    // while acct-beta's directory listing fails partially.
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      loginPending: true,
+      addAccountPending: true,
+      qrDataUrl: "data:image/png;base64,FAKEQR",
+      multiAccountSupported: true,
+      multiAccountEnabled: true,
+      accounts: twoAccounts,
+    })
+    channelConversations.mockImplementation(
+      async (_service: string, acctId?: string) => {
+        if (acctId === "acct-beta") {
+          throw new Error("Transient sibling listing error")
+        }
+        return []
+      }
+    )
+
+    await fireEvent.click(surface.getByTestId("add-discord-account-btn"))
+
+    await waitFor(() => {
+      expect(
+        surface.getByAltText("Scan with Discord on your phone")
+      ).toBeTruthy()
+    })
+    expect(surface.queryByText(/Transient sibling listing error/i)).toBeNull()
+  })
 })

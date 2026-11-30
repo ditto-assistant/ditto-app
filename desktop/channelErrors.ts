@@ -45,8 +45,10 @@ export function classifyChannelError(error: unknown): {
       message: "This attachment expired or is no longer available.",
     }
   }
+  const isSidecarHttpError =
+    errorCode === "download_failed" || errorCode === "request_failed"
   if (
-    errorCode !== "download_failed" &&
+    !isSidecarHttpError &&
     /HTTP 413|Request Entity Too Large|payload_too_large/i.test(raw)
   ) {
     return {
@@ -56,7 +58,7 @@ export function classifyChannelError(error: unknown): {
     }
   }
   if (
-    errorCode !== "download_failed" &&
+    !isSidecarHttpError &&
     /HTTP 403|Missing Permissions|permission_denied|Cannot send messages/i.test(
       raw
     )

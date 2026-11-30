@@ -326,12 +326,12 @@ describe("GoogleMessagesSidecarManager verified download & caching", () => {
     })
   })
 
-  it("prunes superseded release version directories after installing an updated manifest version", async () => {
+  it("prunes superseded release version and abandoned staging directories after installing an updated manifest version", async () => {
     const dir = makeTempDir()
     tempDirs.push(dir)
     const bridgeRoot = join(dir, "sidecars", "google-messages-bridge")
     const oldVersionDir = join(bridgeRoot, "v0.0.9")
-    const stagingDir = join(bridgeRoot, ".staging-other")
+    const stagingDir = join(bridgeRoot, ".staging-abandoned")
     const unrelatedDir = join(bridgeRoot, "notes")
     mkdirSync(oldVersionDir, { recursive: true })
     mkdirSync(stagingDir, { recursive: true })
@@ -340,6 +340,7 @@ describe("GoogleMessagesSidecarManager verified download & caching", () => {
       join(oldVersionDir, "google-messages-bridge-linux-x64"),
       "old"
     )
+    writeFileSync(join(stagingDir, "partial.tmp"), "partial")
 
     const nextManifest: GoogleMessagesSidecarManifest = {
       ...validManifest,
@@ -361,7 +362,7 @@ describe("GoogleMessagesSidecarManager verified download & caching", () => {
     const installed = await manager.ensureInstalled()
     expect(existsSync(installed)).toBe(true)
     expect(existsSync(oldVersionDir)).toBe(false)
-    expect(existsSync(stagingDir)).toBe(true)
+    expect(existsSync(stagingDir)).toBe(false)
     expect(existsSync(unrelatedDir)).toBe(true)
   })
 })

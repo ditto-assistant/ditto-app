@@ -122,6 +122,26 @@ describe("classifyChannelError", () => {
     })
     expect(
       classifyChannelError(
+        new GoogleMessagesSidecarError(
+          "request_failed",
+          "Google Messages bridge returned HTTP 403."
+        )
+      )
+    ).toEqual({
+      code: "local-operation-failed",
+    })
+    expect(
+      classifyChannelError(
+        new GoogleMessagesSidecarError(
+          "request_failed",
+          "Google Messages bridge returned HTTP 413."
+        )
+      )
+    ).toEqual({
+      code: "local-operation-failed",
+    })
+    expect(
+      classifyChannelError(
         new Error("OS keychain encryption is unavailable on this host")
       )
     ).toEqual({

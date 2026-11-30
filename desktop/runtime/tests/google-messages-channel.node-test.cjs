@@ -518,3 +518,63 @@ test("GoogleMessagesChannel rolls back sync_cursor when bridge returns an invali
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("ChannelRuntime forwards resolved googlemessages accountId and rejects reads when account swaps before adapter read", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-gm-acct-read-"));
+  const vault = createInMemoryVault(true);
+  vault.save({
+    accountId: "gm-acct-A",
+    displayName: "Phone A",
+    session: "session-A",
+  });
+
+  const runtime = new ChannelRuntime({
+    home,
+    binaryDir: home,
+    allowLocal: true,
+    emit: () => {},
+    googleMessagesDeps: {
+      vault,
+      syncMinIntervalMs: 0,
+      sidecar: {
+        isConfigured: () => true,
+        ensureRunning: async () => ({ port: 12345, token: "t" }),
+        stop: async () => {},
+        request: async () => ({ threads: [], messages: [], nextCursor: "c1" }),
+      },
+    },
+  });
+
+  try {
+    // Swap the active vault account right after resolveReadAccount returns gm-acct-A
+    // and before the adapter reads conversations or messages.
+    const origResolve = runtime.resolveReadAccount.bind(runtime);
+    runtime.resolveReadAccount = async (service, requested) => {
+      const resolved = await origResolve(service, requested);
+      vault.save({
+        accountId: "gm-acct-B",
+        displayName: "Phone B",
+        session: "session-B",
+      });
+      return resolved;
+    };
+
+    await assert.rejects(
+      runtime.call("conversations", "googlemessages"),
+      /local account changed/i,
+    );
+
+    vault.save({
+      accountId: "gm-acct-A",
+      displayName: "Phone A",
+      session: "session-A",
+    });
+    await assert.rejects(
+      runtime.call("messages", "googlemessages", "conv-1", 50),
+      /local account changed/i,
+    );
+  } finally {
+    await runtime.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});

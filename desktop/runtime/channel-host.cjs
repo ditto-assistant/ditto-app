@@ -427,7 +427,9 @@ class ChannelRuntime {
         const accountId = await this.resolveReadAccount(service, args[0])
         return this.channels.conversations(
           service,
-          service === "discord" ? accountId : undefined
+          service === "discord" || service === "googlemessages"
+            ? accountId
+            : undefined
         )
       }
       case "login": {
@@ -502,7 +504,9 @@ class ChannelRuntime {
           id,
           limit,
           beforeId,
-          service === "discord" ? accountId : undefined
+          service === "discord" || service === "googlemessages"
+            ? accountId
+            : undefined
         )
       }
       case "send": {

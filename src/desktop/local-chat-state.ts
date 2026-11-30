@@ -25,6 +25,8 @@ interface ChannelState {
   rows: LocalConversation[]
   loading?: boolean
   error?: string
+  /** Set only when `channelStatus` itself fails, distinct from directory-listing errors. */
+  statusError?: string
 }
 export const [channels, setChannels] = createSignal<
   Partial<Record<LocalService, ChannelState>>
@@ -121,9 +123,11 @@ export async function refreshChannel(service: LocalService): Promise<void> {
     return flights.get(service)
   }
   const request = (async () => {
-    update(service, { loading: true, error: "" })
+    update(service, { loading: true, error: "", statusError: "" })
+    let statusResolved = false
     try {
       const status = await bridge().channelStatus(service)
+      statusResolved = true
       const connected = connectedLocalAccounts(status)
       update(service, {
         status,
@@ -298,7 +302,11 @@ export async function refreshChannel(service: LocalService): Promise<void> {
         }
       }
     } catch (error) {
-      update(service, { error: localError(error) })
+      const message = localError(error)
+      update(service, {
+        error: message,
+        ...(statusResolved ? {} : { statusError: message }),
+      })
     } finally {
       update(service, { loading: false })
     }
