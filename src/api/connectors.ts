@@ -316,6 +316,12 @@ export const ConnectorAttachmentSchema = z.object({
   name: z.string().optional().default(""),
   url: z.string().optional().default(""),
   sourceId: z.string().optional(),
+  contentType: z.string().optional(),
+  size: z.number().int().nonnegative().optional(),
+  proxyUrl: z.string().optional(),
+  width: z.number().int().positive().optional(),
+  height: z.number().int().positive().optional(),
+  durationSecs: z.number().nonnegative().optional(),
 })
 export type ConnectorAttachment = z.infer<typeof ConnectorAttachmentSchema>
 

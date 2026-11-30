@@ -140,19 +140,36 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
       case "message.send": {
         const acct = resolveAcct(req.params && req.params.accountId);
         const ch = req.params.channelId;
+        const attItems = Array.isArray(req.params.attachments) ? req.params.attachments : [];
         const msg = {
           id: "sent-" + acct.id + "-" + (++state.seq),
           accountId: acct.id,
           channelId: ch,
           content: req.params.content,
+          nonce: req.params.idempotencyKey || "",
           replyToId: req.params.replyToId || "",
           timestamp: "2026-11-28T00:05:00Z",
           author: { id: acct.id, displayName: acct.displayName, handle: acct.handle, isSelf: true },
+          attachments: attItems.map((item, idx) => ({
+            id: "att-" + acct.id + "-" + idx,
+            filename: item.filename || "file",
+            contentType: item.contentType || "application/octet-stream",
+            url: "https://cdn.discordapp.com/attachments/" + ch + "/" + acct.id + "/" + encodeURIComponent(item.filename || "file"),
+          })),
         };
         state.messages[acct.id] ||= {};
         state.messages[acct.id][ch] ||= [];
         state.messages[acct.id][ch].push(msg);
         result = msg;
+        break;
+      }
+      case "attachments.refresh": {
+        const acct = resolveAcct(req.params && req.params.accountId);
+        const urls = Array.isArray(req.params && req.params.urls) ? req.params.urls : [];
+        result = {
+          accountId: acct.id,
+          refreshedUrls: urls.map((u) => ({ original: u, refreshed: u + "?acct=" + acct.id })),
+        };
         break;
       }
       case "message.receipt":
@@ -317,6 +334,41 @@ test("ChannelRuntime gates multi-account QR login behind feature flag and enforc
   )
   assert.equal(sentBetaReply.accountId, "acct-beta")
   assert.equal(sentBetaReply.replyToId, "m-b1")
+
+  // Multi-account attachment sends and attachment URL refreshes enforce strict explicit accountId.
+  const sentAlphaAtt = await host.call(
+    "send",
+    "discord",
+    "chan-shared",
+    "",
+    randomUUID(),
+    "acct-alpha",
+    undefined,
+    {
+      attachments: [
+        { name: "alpha.pdf", contentType: "application/pdf", bytes: new Uint8Array(Buffer.from("%PDF")) },
+      ],
+    }
+  )
+  assert.equal(sentAlphaAtt.accountId, "acct-alpha")
+  assert.equal(sentAlphaAtt.attachments[0].filename, "alpha.pdf")
+  assert.equal(sentAlphaAtt.attachments[0].contentType, "application/pdf")
+
+  await assert.rejects(
+    host.call("refresh-attachments", "discord", ["https://cdn.discordapp.com/attachments/chan-shared/1/a.png"]),
+    /no default account/i
+  )
+  const refreshedBeta = await host.call(
+    "refresh-attachments",
+    "discord",
+    ["https://cdn.discordapp.com/attachments/chan-shared/1/b.png"],
+    "acct-beta"
+  )
+  assert.equal(refreshedBeta.accountId, "acct-beta")
+  assert.equal(
+    refreshedBeta.refreshedUrls[0].refreshed,
+    "https://cdn.discordapp.com/attachments/chan-shared/1/b.png?acct=acct-beta"
+  )
 
   // Health diagnostics log must never contain tokens.
   const healthFile = path.join(stateDir, "channel-health.jsonl")

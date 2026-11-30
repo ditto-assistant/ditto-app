@@ -43,6 +43,7 @@ import {
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import nativeColors from "../public/assets/brand-kit/themes-hex.json"
+import { classifyChannelError } from "./channelErrors"
 import { formatDesktopLogDetail, sanitizeDesktopLogValue } from "./logging"
 import { type DesktopUpdaterHandle, installDesktopUpdater } from "./update"
 import {
@@ -177,7 +178,7 @@ for (const [channel, sync] of [
         }
       } catch (error) {
         logDesktopError("Local chat operation failed", error)
-        return { ok: false, code: "local-operation-failed" }
+        return { ok: false, ...classifyChannelError(error) }
       }
     }
   )
