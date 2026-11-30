@@ -192,6 +192,15 @@ export function isSpendLimitErrorCode(code: string | undefined): boolean {
 }
 
 /**
+ * The org refused to fund this member's usage (backend DQ006): no assigned
+ * license, or the org's funding owner can no longer pay. Only an owner or
+ * admin can fix either; the saved turn retries once they do.
+ */
+export function isOrgUsageErrorCode(code: string | undefined): boolean {
+  return code === "org_license_required" || code === "org_funding_unavailable"
+}
+
+/**
  * A connected-chat refusal the backend sends on purpose while a connection is
  * syncing, reconnecting or still settling a send. It clears on its own, so a
  * surface shows its own copy instead of a generic failure (DITTO-1228).
@@ -431,6 +440,32 @@ function classify(
   // An org's monthly spending limit (or this member's share of it) is used
   // up. Credits may remain, so "add credits" would be wrong; an owner or admin
   // raises the limit. Before the 402 fallback below.
+  if (code === "org_license_required") {
+    return {
+      title: t(msg("You need an organization license")),
+      message: t(
+        msg(
+          "Ask an owner or admin of this organization to assign you a license. Your message is saved and ready to retry."
+        )
+      ),
+      action: "request_access",
+      retryable: true,
+      reportable: false,
+    }
+  }
+  if (code === "org_funding_unavailable") {
+    return {
+      title: t(msg("Organization billing needs attention")),
+      message: t(
+        msg(
+          "This organization's plan can't cover usage right now. Ask its owner to check billing. Your message is saved and ready to retry."
+        )
+      ),
+      action: "request_access",
+      retryable: true,
+      reportable: false,
+    }
+  }
   if (isSpendLimitErrorCode(code)) {
     return {
       title: t(msg("Monthly spending limit reached")),

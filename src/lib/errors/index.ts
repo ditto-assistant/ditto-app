@@ -6,6 +6,7 @@ export {
   handleRefusalMessage,
   isExpectedConnectorConflict,
   isOutOfCreditsErrorCode,
+  isOrgUsageErrorCode,
   isSpendLimitErrorCode,
   OUT_OF_CREDITS_ERROR_CODES,
   type UserFacingError,

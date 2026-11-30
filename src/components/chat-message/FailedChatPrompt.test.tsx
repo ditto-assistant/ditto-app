@@ -211,6 +211,28 @@ describe("FailedChatPrompt", () => {
     expect(settingsNav.requestSettings).toHaveBeenCalledWith("usage")
   })
 
+  it("tells an unlicensed org member to ask for a license, without feedback", () => {
+    const { retryable: _omitted, ...rest } = failedMessage()
+    render(() => (
+      <FailedChatPrompt
+        message={{ ...rest, code: "org_license_required" }}
+        retryAvailable
+        onRetry={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    ))
+
+    expect(
+      screen.getByText("You need an organization license")
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: /Send feedback/ })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Retry failed message" })
+    ).toBeEnabled()
+  })
+
   it("keeps a spend-limit failure retryable when the row omits retryable", () => {
     const { retryable: _omitted, ...rest } = failedMessage()
     render(() => (
