@@ -219,6 +219,38 @@ describe("live controls on Pixel", () => {
 
   afterEach(() => vi.unstubAllGlobals())
 
+  it("leaves the call to Ditto Desktop's floating Pixel window even while the composer Pixel is visible", () => {
+    render(() => (
+      <>
+        <LiveModeDock />
+        <ComposerPixel />
+      </>
+    ))
+    setActive(true)
+    flush()
+    intersect?.(true)
+    flush()
+    expect(screen.getByTestId("live-dock")).toHaveAttribute(
+      "data-view",
+      "pixel"
+    )
+
+    // The floating window is the call's one avatar: no composer controls and
+    // no orb, or two Pixels would run the same call.
+    setDesktopOverlayOpen(true)
+    flush()
+    expect(screen.getByTestId("live-dock")).toHaveAttribute("data-view", "none")
+    expect(screen.queryByTestId("pixel-live-controls")).not.toBeInTheDocument()
+    expect(screen.queryByTestId("live-orb")).not.toBeInTheDocument()
+
+    setDesktopOverlayOpen(false)
+    flush()
+    expect(screen.getByTestId("live-dock")).toHaveAttribute(
+      "data-view",
+      "pixel"
+    )
+  })
+
   it("moves a minimized call's controls onto Pixel instead of floating the orb over it", () => {
     const [showPixel, setShowPixel] = createSignal(true)
     render(() => (
