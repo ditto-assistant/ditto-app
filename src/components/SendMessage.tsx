@@ -9621,7 +9621,7 @@ export default function SendMessage(props: SendMessageProps) {
                         ? skillCatalog.isError ||
                           savedWorkflows.isError ||
                           skillPolicyError()
-                        : mentionFiles.isError
+                        : mentionFiles.isError || agentToolCatalog.isError
                     }
                     isLoading={
                       skillPickerActive()
@@ -9641,7 +9641,9 @@ export default function SendMessage(props: SendMessageProps) {
                               ownedApps.isFetching) ||
                             (mentionActive() &&
                               (threadPolicyPending() ||
-                                mentionPolicy().kind === "pending")) ||
+                                (mentionPolicy().kind === "pending" &&
+                                  !agentToolCatalog.isError &&
+                                  activeGraph().canWrite))) ||
                             mentionFiles.isFetching
                           )
                     }
@@ -9653,7 +9655,12 @@ export default function SendMessage(props: SendMessageProps) {
                           void pendingSkillAgent.refetch()
                         }
                         if (policyThreadId()) void threadToolPolicy.refetch()
-                      } else void mentionFiles.refetch()
+                      } else {
+                        void mentionFiles.refetch()
+                        if (agentToolCatalog.isError) {
+                          void agentToolCatalog.refetch()
+                        }
+                      }
                     }}
                     visible={!accountTransitionMasked() && mentionActive()}
                     selectedIndex={mentionIndex()}

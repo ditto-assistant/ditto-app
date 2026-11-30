@@ -4725,6 +4725,42 @@ describe("SendMessage", () => {
       }
     })
 
+    it("surfaces agent-tool catalog errors instead of leaving a restricted @ picker loading and retries the catalog", () => {
+      mockActiveThreadId[1]("thread-restricted")
+      const refetchAgentTools = vi.fn(async () => {})
+      realComposerQueries.set("thread-tool-policy", () => ({
+        status: "success",
+        isSuccess: true,
+        isPending: false,
+        dataUpdatedAt: 1,
+        data: ["github_list_repos"],
+        refetch: vi.fn(async () => {}),
+      }))
+      realComposerQueries.set("agent-tools", () => ({
+        status: "error",
+        isSuccess: false,
+        isPending: false,
+        isError: true,
+        isFetching: false,
+        dataUpdatedAt: 0,
+        data: undefined,
+        refetch: refetchAgentTools,
+      }))
+
+      renderSendMessage()
+      fireEvent.input(screen.getByTestId("chat-composer-textarea"), {
+        target: { value: "Check @" },
+      })
+
+      const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      expect(props?.visible).toBe(true)
+      expect(props?.filesError).toBe(true)
+      expect(props?.isLoading).toBe(false)
+
+      props?.onRetryFiles?.()
+      expect(refetchAgentTools).toHaveBeenCalledTimes(1)
+    })
+
     describe("native iOS composer taps", () => {
       const pointerDown = () =>
         Object.assign(
