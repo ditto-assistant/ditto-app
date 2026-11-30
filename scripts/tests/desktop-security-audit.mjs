@@ -488,44 +488,26 @@ requireIncludes(
   "shows copy affordances for selected page text",
   "desktop menu tests should cover selected text context menus"
 )
-requireIncludes(
+requireMatches(
   "security",
-  'url.protocol !== "https:"',
-  "non-HTTPS URLs rejected"
+  /const EXTERNAL_WEB_PROTOCOLS = new Set\(\["https:", "http:"\]\)/,
+  "only web links (plus the narrow discord: and mailto: rules) may reach shell.openExternal"
 )
 requireIncludes(
   "security",
-  "hostname.endsWith(`.${domain}`)",
-  "allowlisted domains must not allow lookalike suffixes"
+  "!EXTERNAL_WEB_PROTOCOLS.has(url.protocol)",
+  "non-web schemes (file:, javascript:, custom app protocols) must stay blocked"
 )
-
-for (const domain of [
-  "antigravity.google",
-  "anthropic.com",
-  "brave.com",
-  "cerebras.ai",
-  "chutes.ai",
-  "claude.com",
-  "clawhub.ai",
-  "cursor.com",
-  "desearch.ai",
-  "exa.ai",
-  "firecrawl.dev",
-  "jina.ai",
-  "nvidia.com",
-  "openai.com",
-  "openclaw.ai",
-  "opencode.ai",
-  "openrouter.ai",
-  "parallel.ai",
-  "perplexity.ai",
-]) {
-  requireIncludes(
-    "security",
-    `"${domain}"`,
-    `known Settings docs/key-management links on ${domain} should open in the system browser`
-  )
-}
+requireIncludes(
+  "security",
+  "!url.username && !url.password",
+  "credential-bearing links must not open externally"
+)
+requireIncludes(
+  "securityTest",
+  '"https://cadmind.ai/"',
+  "desktop policy tests should cover an arbitrary chat link host"
+)
 
 for (const docsURL of [
   "https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp",

@@ -283,8 +283,18 @@ describe("desktop security policy", () => {
     ).toBe("open-external")
   })
 
-  it("allowlists trusted HTTPS external domains and subdomains", () => {
+  it("opens any credential-free web link in the system browser", () => {
     for (const url of [
+      // Links people paste in chats go anywhere, not to a known list.
+      "https://cadmind.ai/",
+      "https://example.com",
+      "http://example.com/plain-http",
+      "https://discord.gg/invite-code",
+      "https://discord.com/invite/abc?ref=chat",
+      "https://news.ycombinator.com/item?id=1#comments",
+      "https://localhost:3000/dev",
+      "mailto:support@heyditto.ai",
+      "mailto:support@heyditto.ai?subject=Hello%20there",
       "https://checkout.stripe.com/session/test",
       "https://docs.heyditto.ai/start",
       "https://github.com/ditto-assistant",
@@ -333,16 +343,6 @@ describe("desktop security policy", () => {
     ).toBe(true)
     expect(
       isAllowedExternalURL(
-        "https://discord.com/channels/@me/12345678901234567?redirect=evil"
-      )
-    ).toBe(false)
-    expect(
-      isAllowedExternalURL(
-        "https://discord.com:8080/channels/@me/12345678901234567"
-      )
-    ).toBe(false)
-    expect(
-      isAllowedExternalURL(
         "https://user:pass@discord.com/channels/@me/12345678901234567"
       )
     ).toBe(false)
@@ -359,14 +359,21 @@ describe("desktop security policy", () => {
     expect(
       isAllowedExternalURL("discord://evil.example/channels/12345678901234567")
     ).toBe(false)
-    expect(
-      isAllowedExternalURL("http://checkout.stripe.com/session/test")
-    ).toBe(false)
-    expect(isAllowedExternalURL("https://stripe.com.evil.example")).toBe(false)
-    expect(isAllowedExternalURL("https://openai.com.evil.example")).toBe(false)
-    expect(isAllowedExternalURL("https://claude.com.evil.example")).toBe(false)
+    expect(isAllowedExternalURL("https://user:pass@example.com")).toBe(false)
+    expect(isAllowedExternalURL("https://stripe.com@evil.example/")).toBe(false)
+    expect(isAllowedExternalURL("https://example.com/\nnext")).toBe(false)
     expect(isAllowedExternalURL("file:///etc/passwd")).toBe(false)
     expect(isAllowedExternalURL("ditto://auth/callback")).toBe(false)
+    expect(isAllowedExternalURL("javascript:alert(1)")).toBe(false)
+    expect(isAllowedExternalURL("data:text/html,<script>1</script>")).toBe(
+      false
+    )
+    expect(isAllowedExternalURL("smb://evil.example/share")).toBe(false)
+    expect(isAllowedExternalURL("ms-msdt:/id PCWDiagnostic")).toBe(false)
+    expect(isAllowedExternalURL("vscode://file/etc/passwd")).toBe(false)
+    expect(isAllowedExternalURL("mailto:")).toBe(false)
+    expect(isAllowedExternalURL("mailto:a@b.example\nBcc:x@y")).toBe(false)
+    expect(isAllowedExternalURL("not a url")).toBe(false)
   })
 
   it("classifies main-window navigation separately from external handoffs", () => {
@@ -385,7 +392,10 @@ describe("desktop security policy", () => {
         hostedOrigin
       )
     ).toBe("open-external")
-    expect(classifyNavigationURL("https://example.com", hostedOrigin)).toBe(
+    expect(classifyNavigationURL("https://cadmind.ai/", hostedOrigin)).toBe(
+      "open-external"
+    )
+    expect(classifyNavigationURL("file:///etc/passwd", hostedOrigin)).toBe(
       "block"
     )
   })
@@ -421,7 +431,11 @@ describe("desktop security policy", () => {
         hostedOrigin
       )
     ).toBe("open-external")
-    expect(classifyWindowOpenURL("https://example.com", hostedOrigin)).toBe(
+    // A target="_blank" chat link goes to the browser, whatever its host.
+    expect(classifyWindowOpenURL("https://cadmind.ai/", hostedOrigin)).toBe(
+      "open-external"
+    )
+    expect(classifyWindowOpenURL("javascript:alert(1)", hostedOrigin)).toBe(
       "block"
     )
   })
@@ -783,12 +797,12 @@ describe("desktop security policy", () => {
       expect(
         classifyWindowOpenURL(url, hostedOrigin, { openerIsDesktopApp: true })
       ).toBe("block")
-    // A real URL is still classified as before, whoever opened it.
+    // A real URL is a link, whoever opened it: it goes to the system browser.
     expect(
       classifyWindowOpenURL("https://example.com/x", hostedOrigin, {
         openerIsDesktopApp: true,
       })
-    ).toBe("block")
+    ).toBe("open-external")
   })
 
   it("opens a provider authorize popup in-app only for app popups", () => {
@@ -801,15 +815,15 @@ describe("desktop security policy", () => {
           popupWindow: true,
         })
       ).toBe("allow-connection-popup")
-      // Before FB-13 these were denied outright.
-      expect(classifyWindowOpenURL(url, hostedOrigin)).toBe("block")
-      // A tab-style link is not a popup; a third-party page is not the app.
+      // Anything short of an app popup never opens in-app: a tab-style link
+      // or a third-party page's popup is an ordinary link for the browser.
+      expect(classifyWindowOpenURL(url, hostedOrigin)).toBe("open-external")
       expect(
         classifyWindowOpenURL(url, hostedOrigin, { openerIsDesktopApp: true })
-      ).toBe("block")
+      ).toBe("open-external")
       expect(
         classifyWindowOpenURL(url, hostedOrigin, { popupWindow: true })
-      ).toBe("block")
+      ).toBe("open-external")
     }
     // Links keep going to the system browser.
     expect(
@@ -825,8 +839,15 @@ describe("desktop security policy", () => {
         { openerIsDesktopApp: true, popupWindow: true }
       )
     ).toBe("allow-auth-popup")
+    // Plain HTTP never opens in-app; it is handed to the browser instead.
     expect(
       classifyWindowOpenURL("http://slack.com/oauth", hostedOrigin, {
+        openerIsDesktopApp: true,
+        popupWindow: true,
+      })
+    ).toBe("open-external")
+    expect(
+      classifyWindowOpenURL("file:///etc/passwd", hostedOrigin, {
         openerIsDesktopApp: true,
         popupWindow: true,
       })
@@ -872,12 +893,12 @@ describe("desktop security policy", () => {
         })
       ).toBe("block")
     }
-    // The main window and other popups keep the old, narrow policy.
+    // The main window never navigates there in-app; it is a browser link.
     expect(
       classifyNavigationURL(
         "https://connect.composio.dev/link/lk_test",
         hostedOrigin
       )
-    ).toBe("block")
+    ).toBe("open-external")
   })
 })

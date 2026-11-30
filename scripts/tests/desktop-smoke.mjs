@@ -1130,9 +1130,13 @@ try {
     const allowedDocsExternal = bridge
       ? await bridge.openExternal("https://developers.openai.com/codex/mcp")
       : null
+    // Any web link opens; a credential-bearing one is still refused.
+    const chatLinkExternal = bridge
+      ? await bridge.openExternal("https://cadmind.ai/desktop-smoke")
+      : null
     const blockedExternal = bridge
       ? await bridge.openExternal(
-          "https://example.com/blocked?token=secret-token#id_token=secret-id"
+          "https://smoke-user:smoke-pass@example.com/blocked?token=secret-token#id_token=secret-id"
         )
       : null
     const authSessionClear = bridge ? await bridge.clearAuthSession() : null
@@ -1142,6 +1146,7 @@ try {
       allowedDocsExternal,
       authSessionClear,
       blockedExternal,
+      chatLinkExternal,
       hasBridge: !!bridge,
       hasIpcRenderer: typeof globalThis.ipcRenderer !== "undefined",
       hasProcess: typeof globalThis.process !== "undefined",
@@ -1181,6 +1186,7 @@ try {
   assert.equal(result.hasIpcRenderer, false)
   assert.deepEqual(result.allowedExternal, { ok: true })
   assert.deepEqual(result.allowedDocsExternal, { ok: true })
+  assert.deepEqual(result.chatLinkExternal, { ok: true })
   assert.deepEqual(result.authSessionClear, { ok: true })
   assert.deepEqual(result.blockedExternal, {
     error: "URL is not allowlisted for external navigation",
@@ -1193,6 +1199,7 @@ try {
     [
       "https://checkout.stripe.com/desktop-smoke",
       "https://developers.openai.com/codex/mcp",
+      "https://cadmind.ai/desktop-smoke",
     ]
   )
   assert.equal(typeof externalOpenRecords[0]?.timestamp, "string")
@@ -1202,7 +1209,10 @@ try {
   const desktopLog = readFileSync(logPath, "utf8")
   assert.match(desktopLog, /Blocked external URL/)
   assert.match(desktopLog, /\?\[redacted\]#\[redacted\]/)
-  assert.doesNotMatch(desktopLog, /secret-token|secret-id|token=|id_token=/)
+  assert.doesNotMatch(
+    desktopLog,
+    /secret-token|secret-id|token=|id_token=|smoke-pass/
+  )
 
   if (smokeMode === "local") {
     const expectedWindowState = {
@@ -1222,9 +1232,19 @@ try {
     assert.ok(persistedWindowState.width >= 900)
     assert.ok(persistedWindowState.height >= 640)
 
+    // A chat link is a target="_blank" anchor: whatever its host, it goes to
+    // the system browser and never opens an Electron window. A blocked scheme
+    // opens nothing at all.
     const pageCountBeforePopup = getPageCount(browser)
     await page.evaluate(() => {
-      window.open("https://example.com/blocked-popup", "_blank")
+      const link = document.createElement("a")
+      link.href = "https://cadmind.ai/desktop-smoke-link"
+      link.target = "_blank"
+      link.rel = "noopener noreferrer"
+      document.body.append(link)
+      link.click()
+      link.remove()
+      window.open("file:///etc/passwd", "_blank")
     })
     await wait(500)
     assert.equal(getPageCount(browser), pageCountBeforePopup)
@@ -1238,10 +1258,19 @@ try {
 
     const urlBeforeNavigation = page.url()
     await page.evaluate(() => {
-      location.href = "https://example.com/blocked-navigation"
+      location.href = "https://example.com/external-navigation"
     })
     await wait(500)
     assert.equal(page.url(), urlBeforeNavigation)
+    assert.deepEqual(
+      readExternalOpenRecords(externalOpenLogPath)
+        .map((record) => record.url)
+        .slice(3),
+      [
+        "https://cadmind.ai/desktop-smoke-link",
+        "https://example.com/external-navigation",
+      ]
+    )
 
     const mediaPermissionResult = await page.evaluate(async () => {
       if (!navigator.mediaDevices?.getUserMedia) {
