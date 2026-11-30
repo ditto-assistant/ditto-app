@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "When the wake word is unavailable",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Know when Ditto Desktop needs an update",
+          "description": "If Ditto Desktop cannot detect the wake word, its settings now tell you to update the app. Other unsupported environments explain that the wake word cannot run there, instead of suggesting a retry that will not help."
+        }
+      ]
+    }
+  ]
+}

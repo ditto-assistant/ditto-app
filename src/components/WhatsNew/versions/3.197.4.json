@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A better connected-chat composer",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep typing while a message sends",
+          "description": "After you send a connected-chat message, the composer clears right away so you can start the next one. If a send fails, its text and attachments are restored without overwriting newer work; pressing Enter during a send queues the next message when the composer has not changed."
+        }
+      ]
+    }
+  ]
+}

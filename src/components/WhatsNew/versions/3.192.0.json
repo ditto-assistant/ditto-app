@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connect Google Messages on Ditto Desktop",
+      "features": [
+        {
+          "type": "new",
+          "title": "Pair your Google account to chat locally",
+          "description": "Ditto Desktop can connect to Google Messages on your computer. Pair with your Google account using the on-screen code or QR option, then browse conversations and send messages from the local chat view."
+        }
+      ]
+    }
+  ]
+}

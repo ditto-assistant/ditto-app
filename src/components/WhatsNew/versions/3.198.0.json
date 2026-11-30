@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep Discord chats in sync on desktop",
+      "features": [
+        {
+          "type": "new",
+          "title": "Sync Discord conversations across your account",
+          "description": "Ditto Desktop can sync your Discord chat history across your Ditto account, so conversations are available from your other devices. Review the account-level sync consent before enabling it, and use remote control to manage the connected Discord session."
+        }
+      ]
+    }
+  ]
+}

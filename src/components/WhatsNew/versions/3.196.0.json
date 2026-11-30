@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A more expressive Live mode on desktop",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep Pixel with you during Live mode",
+          "description": "Ditto Desktop's Live mode now uses a floating Pixel companion, bringing its live presence and controls together in a compact window. The updated experience keeps your conversation visible while you work."
+        }
+      ]
+    }
+  ]
+}
