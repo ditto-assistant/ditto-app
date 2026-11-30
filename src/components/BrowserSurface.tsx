@@ -70,6 +70,28 @@ const WINDOW_SHADOW =
 export const LIVE_VIEW_RECONNECT_BASE_MS = 1_000
 export const LIVE_VIEW_RECONNECT_MAX_MS = 30_000
 
+const COMPOSER_GAP_PX = 8
+const WINDOW_TOP_CLEARANCE_PX = 64
+const MIN_WINDOW_HEIGHT_PX = 160
+
+/**
+ * Top edge of the composer the user is looking at, or undefined when none is
+ * on screen. Several composers can be mounted (a pane behind Settings, the
+ * agent pane); the visible one lowest on the page is the chat box.
+ */
+export function measureComposerTop(root?: ParentNode): number | undefined {
+  root ??= typeof document !== "undefined" ? document : undefined
+  if (!root) return undefined
+  let best: DOMRect | undefined
+  for (const el of root.querySelectorAll<HTMLElement>(".composer-form-body")) {
+    const rect = el.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) continue
+    if (rect.top >= window.innerHeight) continue
+    if (!best || rect.bottom > best.bottom) best = rect
+  }
+  return best ? Math.round(best.top) : undefined
+}
+
 export function liveViewReconnectDelay(
   attempt: number,
   random: () => number = Math.random
@@ -140,8 +162,6 @@ export default function BrowserSurface() {
       setLocalMinimized(value)
     }
   }
-  // Open, the window sits over the composer and its live button.
-  registerComposerOccluder(() => !minimized())
   const [maximized, setMaximized] = createSignal(false)
   const [handingBack, setHandingBack] = createSignal(false)
   const [position, setPosition] = createSignal<{ x: number; y: number }>()
@@ -151,6 +171,19 @@ export default function BrowserSurface() {
   // turns off mid-session; new local-view requests are gated at their entry
   // points instead.
   const localComputer = () => requestedLocalComputer?.()
+  // The window auto-opens whenever an agent drives the computer, so in its
+  // default spot it must leave the composer usable: it rests above the
+  // composer's top edge instead of over it (a 1024x768 window used to cover
+  // the whole chat box until the user handed control back).
+  const [composerTop, setComposerTop] = createSignal<number>()
+  const [viewportHeight, setViewportHeight] = createSignal(
+    typeof window !== "undefined" ? window.innerHeight : 0
+  )
+  const restsAboveComposer = () =>
+    composerTop() !== undefined && !position() && !maximized()
+  // Only where it still covers the composer does it hide the composer's live
+  // button (maximized, or dragged somewhere the composer may be).
+  registerComposerOccluder(() => !minimized() && !restsAboveComposer())
   const activeComputerSessionID = () => {
     const req = requestedBrowserSession?.()
     if (req) return isDesktopBrowserSession(req) ? req.id : undefined
@@ -701,7 +734,11 @@ export default function BrowserSurface() {
 
   onSettled(() => {
     window.addEventListener("message", handleMessage)
-    const syncViewport = () => setIsCompactViewport(window.innerWidth < 768)
+    const syncViewport = () => {
+      setIsCompactViewport(window.innerWidth < 768)
+      setViewportHeight(window.innerHeight)
+      setComposerTop(measureComposerTop())
+    }
     syncViewport()
     window.addEventListener("resize", syncViewport)
     const syncKeyboard = () => setIsKeyboardOpen(softKeyboardOpen())
@@ -715,6 +752,12 @@ export default function BrowserSurface() {
       attributeFilter: ["class"],
     })
     const interval = window.setInterval(refreshTabs, 3_000)
+    // The composer grows with a draft and mounts after route changes; a cheap
+    // rect read keeps the window's resting spot above it.
+    const composerInterval = window.setInterval(() => {
+      const next = measureComposerTop()
+      if (next !== composerTop()) setComposerTop(next)
+    }, 500)
     const goOnline = () => {
       setOffline(false)
       reconnectNowIfNeeded({ online: true, visible: !pageHidden() })
@@ -730,6 +773,7 @@ export default function BrowserSurface() {
     document.addEventListener("visibilitychange", syncVisibility)
     return () => {
       window.clearInterval(interval)
+      window.clearInterval(composerInterval)
       window.removeEventListener("online", goOnline)
       window.removeEventListener("offline", goOffline)
       document.removeEventListener("visibilitychange", syncVisibility)
@@ -823,6 +867,24 @@ export default function BrowserSurface() {
     const current = position()
     const dockTop =
       !current && (isKeyboardOpen() || (minimized() && isCompactViewport()))
+    const top = composerTop()
+    if (!dockTop && restsAboveComposer() && top !== undefined) {
+      const bottom = Math.max(8, viewportHeight() - top + COMPOSER_GAP_PX)
+      // Leave the app header clear; below that the window takes what is left.
+      const room = Math.max(
+        MIN_WINDOW_HEIGHT_PX,
+        viewportHeight() - bottom - WINDOW_TOP_CLEARANCE_PX
+      )
+      return {
+        ...shadow,
+        right: "1.5rem",
+        bottom: `${bottom}px`,
+        width: minimized()
+          ? "min(22rem, calc(100vw - 2rem))"
+          : "min(60rem, calc(100vw - 3rem))",
+        height: minimized() ? "2.25rem" : `min(33.75rem, ${room}px)`,
+      }
+    }
     return {
       ...shadow,
       left: current ? `${current.x}px` : undefined,
