@@ -900,9 +900,15 @@ it.each([
     if (change === "version") h.accountVersion = 2
     rejection(op)
     await tick()
+    // Submit emptied the composer, so "Newer input" was typed into an empty
+    // box; the refused message goes back above it rather than being lost.
     expect(readLocalDraft(scope)?.prompt).toBe(
-      change === "newer-input" ? "Newer input" : "Original input"
+      change === "newer-input"
+        ? "Original input\n\nNewer input"
+        : "Original input"
     )
+    if (change === "newer-input")
+      expect(field().value).toBe("Original input\n\nNewer input")
     expect(readLocalDraft(scope)?.meta?.connectorRetry?.actionId).toBe(
       change === "newer-input" || change === "inactive-thread"
         ? undefined

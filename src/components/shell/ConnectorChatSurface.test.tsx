@@ -1734,7 +1734,9 @@ describe("ConnectorChatSurface Ditto ChatFeed handoff", () => {
     const newer = mocks.threadSend.mock.calls[1][1].retryActionId
     await Promise.resolve()
     flush()
-    expect(field()).toHaveValue("Newer active send")
+    // The newer send emptied the box itself; the older receipt's queued
+    // cleanup must not raise a recovery banner over it.
+    expect(field()).toHaveValue("")
     expect(screen.queryByTestId("connector-send-recovery")).toBeNull()
     mocks.threadOnSendSuccess?.({
       text: "Newer active send",
@@ -1917,9 +1919,13 @@ describe("ConnectorChatSurface Ditto ChatFeed handoff", () => {
       type("Uncertain reply")
       submitViaEnter()
       const sent = mocks.threadSend.mock.calls[0]
-      fireEvent.keyDown(field(), { key: "Escape" })
-      flush()
+      expect(screen.queryByTestId("composer-context")).toBeNull()
       mocks.threadOnSendError?.(sent[0], active.id, sent[1].retryActionId, [])
+      flush()
+      // The failed send comes back whole, reply target included.
+      expect(field().value).toBe("Uncertain reply")
+      expect(screen.getByTestId("composer-context")).toBeTruthy()
+      fireEvent.keyDown(field(), { key: "Escape" })
       flush()
       expect(screen.queryByTestId("composer-context")).toBeNull()
       view.unmount()
@@ -2441,8 +2447,10 @@ describe("ConnectorChatSurface thread attachments", () => {
       expect(text).toBe("look at this")
       expect(options.files).toHaveLength(1)
       expect((options.files[0] as File).type).toBe("image/png")
-      expect(screen.getByTestId("composer-attachments")).toBeTruthy()
-      expect(field().value).toBe("look at this")
+      // The composer empties on dispatch, before any receipt: the optimistic
+      // bubble now carries the message.
+      expect(screen.queryByTestId("composer-attachments")).toBeNull()
+      expect(field().value).toBe("")
       mocks.threadOnSendSuccess?.({
         ...options,
         text,
@@ -2576,6 +2584,9 @@ describe("ConnectorChatSurface thread attachments", () => {
     submitViaEnter()
     await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledTimes(2))
     expect(mocks.threadSend.mock.calls.at(-1)?.[1].retryActionId).toBe(original)
+    // The retry fails too, which puts first.png back in the tray.
+    mocks.threadOnSendError?.("", active.id, original, sentFiles)
+    flush()
     pasteFiles([png("second.png")])
     submitViaEnter()
     await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledTimes(3))
@@ -2583,6 +2594,70 @@ describe("ConnectorChatSurface thread attachments", () => {
       original
     )
     expect(mocks.threadSend.mock.calls.at(-1)?.[1].files).toHaveLength(2)
+  })
+
+  it("empties the composer on Enter, so text typed before the receipt is only the new text", async () => {
+    const active = session()
+    render(() => <ConnectorChatSurface session={active} />)
+    type("o? a new 1?")
+    submitViaEnter()
+    await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledOnce())
+    // No receipt yet: the box is already empty.
+    expect(field().value).toBe("")
+    type("what it do")
+    expect(field().value).toBe("what it do")
+    const [text, options] = mocks.threadSend.mock.calls[0]
+    mocks.threadOnSendSuccess?.({
+      ...options,
+      text,
+      sessionID: active.id,
+      actionId: options.retryActionId,
+    })
+    flush()
+    expect(field().value).toBe("what it do")
+    submitViaEnter()
+    await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledTimes(2))
+    expect(mocks.threadSend.mock.calls[1][0]).toBe("what it do")
+    expect(field().value).toBe("")
+  })
+
+  it("puts a failed send back above newer text, and takes it out again when a late receipt proves delivery", async () => {
+    const active = session()
+    render(() => <ConnectorChatSurface session={active} />)
+    type("first")
+    submitViaEnter()
+    await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledOnce())
+    const [text, options] = mocks.threadSend.mock.calls[0]
+    type("second")
+    mocks.threadOnSendError?.(text, active.id, options.retryActionId, [])
+    flush()
+    expect(field().value).toBe("first\n\nsecond")
+    mocks.threadOnSendSuccess?.({
+      ...options,
+      text,
+      sessionID: active.id,
+      actionId: options.retryActionId,
+    })
+    flush()
+    expect(field().value).toBe("second")
+  })
+
+  it("restores an untouched failed send exactly and retries it under the same action id", async () => {
+    const active = session()
+    render(() => <ConnectorChatSurface session={active} />)
+    type("try me")
+    submitViaEnter()
+    await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledOnce())
+    expect(field().value).toBe("")
+    const [text, options] = mocks.threadSend.mock.calls[0]
+    mocks.threadOnSendError?.(text, active.id, options.retryActionId, [])
+    flush()
+    expect(field().value).toBe("try me")
+    submitViaEnter()
+    await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledTimes(2))
+    expect(mocks.threadSend.mock.calls[1][1].retryActionId).toBe(
+      options.retryActionId
+    )
   })
 
   it("preserves new content when an older send succeeds", async () => {
@@ -3205,8 +3280,9 @@ describe("ConnectorChatSurface message actions", () => {
       replyToMessageId: "500",
       mentions: [],
     })
-    // The reply target stays available until the send is confirmed.
-    expect(screen.getByTestId("composer-context")).toBeTruthy()
+    // The reply target leaves with the message, on dispatch.
+    expect(screen.queryByTestId("composer-context")).toBeNull()
+    expect(field().value).toBe("")
   })
 
   it("cancels a reply without sending it", () => {
@@ -4021,7 +4097,8 @@ describe("ConnectorChatSurface draft durability", () => {
       mentions: [],
     })
     flush()
-    expect(field().value).toBe("Owner A pending send")
+    // Emptied on dispatch; the stored record is what must survive untouched.
+    expect(field().value).toBe("")
     expect(draftMocks.mirrorWrites).toHaveLength(writes)
     expect(store.readLocalDraft(scope)).toEqual(before)
   })
@@ -5180,7 +5257,7 @@ describe("GroupMe long messages", () => {
         "x".repeat(4001),
         expect.anything()
       )
-      expect(field().value).toHaveLength(4001)
+      expect(field().value).toBe("")
     }
   )
 })
@@ -5211,7 +5288,7 @@ it("accepts long GroupMe emoji without truncation and only shows a count when ne
   submitViaEnter()
   expect(mocks.threadSend).toHaveBeenCalledTimes(2)
   expect(mocks.threadSend.mock.calls[1][0]).toBe("🙂".repeat(4001))
-  expect(field().value).toBe("🙂".repeat(4001))
+  expect(field().value).toBe("")
   type("Short message")
   expect(screen.queryByText(/Sends as .* GroupMe messages/)).toBeNull()
 })
