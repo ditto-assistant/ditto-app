@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer computer session replies",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep browser replies focused on the session",
+          "description": "When a chat reply includes a remote browser session, Ditto now shows the session card without exposing technical run details. If the run fails, the reply still shows the error instead of suggesting the browser is ready."
+        }
+      ]
+    }
+  ]
+}

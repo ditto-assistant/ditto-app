@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Computer sessions in temporary chats",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open the live computer viewer automatically",
+          "description": "When a temporary chat starts a live computer session, its desktop viewer now opens automatically so you can follow along."
+        }
+      ]
+    }
+  ]
+}

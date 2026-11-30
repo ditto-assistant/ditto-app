@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More reliable chat controls",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Stop responds reliably while Ditto is busy",
+          "description": "The composer no longer gets stuck showing a busy Stop state after work has finished. Ditto has also removed the separate Interrupt control for a simpler set of chat controls."
+        }
+      ]
+    }
+  ]
+}

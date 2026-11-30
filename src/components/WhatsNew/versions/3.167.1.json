@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Live Mode call layout",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep calls in your chat",
+          "description": "Live Mode stays alongside your conversation instead of switching to a separate fullscreen view. Its controls remain available when you minimize the call."
+        }
+      ]
+    }
+  ]
+}

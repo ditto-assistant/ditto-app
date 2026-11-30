@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Easier Discord account setup",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Find the QR sign-in for another account",
+          "description": "The desktop Discord account list now has a prominent Add account action that starts QR sign-in. If your desktop app needs an update for this, Ditto shows an update prompt instead of a missing control."
+        }
+      ]
+    }
+  ]
+}
