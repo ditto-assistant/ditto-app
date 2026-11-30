@@ -334,7 +334,7 @@ test("floating Pixel aura window forwards mirror snapshots, allowlisted actions,
   const aura = createAuraWindow({
     getSetting: () => null,
     setSetting() {},
-    onOverlayAction: (action) => actions.push(action),
+    onOverlayAction: (action, approvalId) => actions.push([action, approvalId]),
     onGone() {},
   });
 
@@ -349,7 +349,14 @@ test("floating Pixel aura window forwards mirror snapshots, allowlisted actions,
   ipcMain.emit("ditto-live:overlay-action", event, "toggle-mute");
   ipcMain.emit("ditto-live:overlay-action", event, "not-an-action");
   ipcMain.emit("ditto-live:overlay-action", event, "focus-app");
-  assert.deepEqual(actions, ["toggle-mute", "focus-app"]);
+  ipcMain.emit("ditto-live:overlay-action", event, "approve", "appr-42");
+  ipcMain.emit("ditto-live:overlay-action", event, "decline", 999);
+  assert.deepEqual(actions, [
+    ["toggle-mute", undefined],
+    ["focus-app", undefined],
+    ["approve", "appr-42"],
+    ["decline", undefined],
+  ]);
 
   aura.close({ immediate: true });
   assert.equal(win.destroyed, true);

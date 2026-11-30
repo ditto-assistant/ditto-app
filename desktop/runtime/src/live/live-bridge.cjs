@@ -241,6 +241,8 @@ function registerLiveBridge({
   getSession,
   emit,
   recordDiagnostic = () => {},
+  registerIpc = true,
+  notifyAura = true,
   // Test seams; Electron and macOS by default.
   electron = require("electron"),
   run = execText,
@@ -286,7 +288,10 @@ function registerLiveBridge({
   };
 
   const aura = () => usable(getAuraWindow?.());
-  const send = (command) => aura()?.webContents.send("ditto-live:command", command);
+  const send = (command) => {
+    if (!notifyAura) return;
+    aura()?.webContents.send("ditto-live:command", command);
+  };
   const setState = (state) => {
     if (state === liveState) return;
     liveState = state;
@@ -862,18 +867,20 @@ function registerLiveBridge({
     if (message && typeof message === "object" && typeof message.route === "string")
       send({ type: "client_context", message });
   };
-  ipcMain.on("ditto-live:client-context", onClientContext);
+  if (registerIpc) {
+    ipcMain.on("ditto-live:client-context", onClientContext);
+  }
 
-  function startSession() {
+  function startSession({ notifyAura: shouldNotify = notifyAura } = {}) {
     if (disposed) throw new Error("Live mode was shut down.");
     generation += 1;
     active = true;
     frontCache = null;
     keyboardAppPid = undefined;
-    watchMainWindow();
+    if (registerIpc) watchMainWindow();
     setState("connecting");
     display = null;
-    send({ type: "start" });
+    if (shouldNotify) send({ type: "start" });
   }
 
   function stopSession(reason = "stopped") {
@@ -886,7 +893,7 @@ function registerLiveBridge({
     unwatchMainWindow();
     closeSession();
     // The aura's own goodbye arrives after main has disposed this bridge.
-    void clientSession({ ready: false });
+    if (registerIpc) void clientSession({ ready: false });
     send({ type: "stop" });
     for (const listener of stopListeners) {
       try {
@@ -921,27 +928,36 @@ function registerLiveBridge({
       }
       return handlers[key](event, ...args);
     };
-  for (const key of INVOKE) ipcMain.handle(`ditto-live:${key}`, guarded(key));
-  // Accept both send and invoke for void calls so either preload style works.
-  const listeners = SEND.map((key) => {
-    const listener = (event, ...args) => {
-      try {
-        guarded(key)(event, ...args);
-      } catch {}
-    };
-    ipcMain.on(`ditto-live:${key}`, listener);
-    ipcMain.handle(`ditto-live:${key}`, guarded(key));
-    return [key, listener];
-  });
+  let listeners = [];
+  if (registerIpc) {
+    for (const key of INVOKE) ipcMain.handle(`ditto-live:${key}`, guarded(key));
+    // Accept both send and invoke for void calls so either preload style works.
+    listeners = SEND.map((key) => {
+      const listener = (event, ...args) => {
+        try {
+          guarded(key)(event, ...args);
+        } catch {}
+      };
+      ipcMain.on(`ditto-live:${key}`, listener);
+      ipcMain.handle(`ditto-live:${key}`, guarded(key));
+      return [key, listener];
+    });
+  }
 
   // Disabling Computer Use must end Live too. ComputerService has a single
   // onChange hook owned by main.cjs, so chain onto it and restore on dispose.
-  const previousOnChange = computer.onChange;
-  const onChange = (status) => {
-    previousOnChange?.call(computer, status);
-    if (!status.enabled) stopSession("computer-use-disabled");
-  };
-  computer.onChange = onChange;
+  // Capture-only bridges (`registerIpc: false`) are torn down by computer-live-host's
+  // own `computer.onChange` handler so they never collide with a legacy bridge.
+  let previousOnChange = null;
+  let onChange = null;
+  if (registerIpc) {
+    previousOnChange = computer.onChange;
+    onChange = (status) => {
+      previousOnChange?.call(computer, status);
+      if (!status.enabled) stopSession("computer-use-disabled");
+    };
+    computer.onChange = onChange;
+  }
 
   return {
     startSession,
@@ -963,11 +979,13 @@ function registerLiveBridge({
       if (disposed) return;
       disposed = true;
       stopSession("disposed");
-      for (const key of [...INVOKE, ...SEND]) ipcMain.removeHandler(`ditto-live:${key}`);
-      for (const [key, listener] of listeners)
-        ipcMain.removeListener(`ditto-live:${key}`, listener);
-      ipcMain.removeListener("ditto-live:client-context", onClientContext);
-      if (computer.onChange === onChange) computer.onChange = previousOnChange;
+      if (registerIpc) {
+        for (const key of [...INVOKE, ...SEND]) ipcMain.removeHandler(`ditto-live:${key}`);
+        for (const [key, listener] of listeners)
+          ipcMain.removeListener(`ditto-live:${key}`, listener);
+        ipcMain.removeListener("ditto-live:client-context", onClientContext);
+        if (computer.onChange === onChange) computer.onChange = previousOnChange;
+      }
       stopListeners.clear();
     },
   };

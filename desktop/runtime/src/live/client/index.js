@@ -61,8 +61,8 @@ export function mountAura({
     onFocusApp: () => {
       dispatchAction("focus-app");
     },
-    onApproval: (approved) => {
-      dispatchAction(approved ? "approve" : "decline");
+    onApproval: (approved, approvalId) => {
+      dispatchAction(approved ? "approve" : "decline", approvalId);
     },
     onInteractive: (interactive) => live.setInteractive(interactive),
   });

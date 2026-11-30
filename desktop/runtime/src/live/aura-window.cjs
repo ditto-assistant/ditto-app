@@ -89,9 +89,10 @@ function createAuraWindow({ getSetting, setSetting, onGone = () => {}, onOverlay
     if (!trusted(event)) return;
     window.setIgnoreMouseEvents(interactive !== true, { forward: true });
   };
-  const onAction = (event, action) => {
+  const onAction = (event, action, approvalId) => {
     if (!trusted(event) || !OVERLAY_ACTIONS.has(action)) return;
-    onOverlayAction(action);
+    const id = typeof approvalId === "string" && approvalId ? approvalId.slice(0, 200) : undefined;
+    onOverlayAction(action, id);
   };
   ipcMain.on("ditto-live:aura-drag", onDrag);
   ipcMain.on("ditto-live:interactive", onInteractive);

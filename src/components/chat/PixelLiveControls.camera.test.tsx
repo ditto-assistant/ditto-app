@@ -150,14 +150,22 @@ describe("Live Mode camera controls", () => {
     expect(screen.getByText("What Ditto sees")).toBeVisible()
   })
 
-  it("renders a Computer Use toggle on Ditto Desktop when the flag is available", () => {
+  it("renders a Computer Use toggle and Seeing screen indicator on Ditto Desktop", () => {
     mocks.desktopAvailable = true
     mocks.desktopComputerEnabled = false
-    render(() => <PixelLiveControls />)
+    const { unmount } = render(() => <PixelLiveControls />)
     const toggle = screen.getByTestId("pixel-live-computer-use")
     expect(toggle).toHaveAttribute("aria-pressed", "false")
     expect(toggle).toHaveAttribute("aria-label", "Turn on Computer Use")
+    expect(screen.queryByTestId("pixel-live-screen-badge")).toBeNull()
     fireEvent.click(toggle)
     expect(mocks.toggleDesktopComputer).toHaveBeenCalledOnce()
+    unmount()
+
+    mocks.desktopComputerEnabled = true
+    render(() => <PixelLiveControls />)
+    expect(screen.getByTestId("pixel-live-screen-badge")).toHaveTextContent(
+      "Seeing screen"
+    )
   })
 })

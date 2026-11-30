@@ -42,6 +42,7 @@ export function PixelLiveControls(props: {
   const notice = useLiveSessionNotice()
   const lost = () => state() === "resume_unavailable"
   const desktopAvailable = () => !!live.desktopAvailable?.()
+  const computerActive = () => !!live.desktopComputerActive?.()
   const computerEnabled = () =>
     !!live.desktopComputerActive?.() || !!live.desktopComputerEnabled?.()
   const level = createMemo(() => {
@@ -85,6 +86,14 @@ export function PixelLiveControls(props: {
         >
           {status()}
         </span>
+        <Show when={computerActive()}>
+          <span
+            class="pixel-live-screen-badge"
+            data-testid="pixel-live-screen-badge"
+          >
+            {t(msg("Seeing screen"))}
+          </span>
+        </Show>
         <Show when={elapsed()}>
           {(value) => (
             <>

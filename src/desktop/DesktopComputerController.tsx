@@ -45,6 +45,7 @@ export const DESKTOP_LIVE_FLAG = "desktop_live_mode"
 
 const EMOTE_HOLD_MS = 7500
 const LEVEL_PUSH_INTERVAL_MS = 66
+const OVERLAY_OPEN_RETRY_DELAYS_MS = [500, 1500, 3000] as const
 
 function clampLevel(level: number): number {
   if (!Number.isFinite(level)) return 0
@@ -231,28 +232,61 @@ export default function DesktopComputerController() {
   onCleanup(connectDesktopLiveActions(desktop))
 
   // 4. Open/close the floating Pixel avatar window in lockstep with Live Mode.
+  //    Retries boundedly if overlayOpen fails transiently while the call stays active.
   let openSeq = 0
+  let retryTimer: ReturnType<typeof setTimeout> | undefined
+  const clearRetryTimer = () => {
+    if (retryTimer !== undefined) {
+      clearTimeout(retryTimer)
+      retryTimer = undefined
+    }
+  }
+  onCleanup(clearRetryTimer)
+
   createEffect(overlayWanted, (wanted) => {
     const seq = ++openSeq
+    clearRetryTimer()
     if (!wanted) {
       setDesktopOverlayOpen(false)
       void desktop.overlayClose?.()
       return
     }
     if (!desktop.overlayOpen) return
-    void desktop.overlayOpen().then(
-      (res) => {
-        if (seq !== openSeq || !overlayWanted()) {
-          if (computerLiveValue(res) === true) void desktop.overlayClose?.()
-          return
+
+    const attemptOpen = (attempt: number) => {
+      if (seq !== openSeq || !untrack(overlayWanted)) return
+      const scheduleRetry = () => {
+        if (seq !== openSeq || !untrack(overlayWanted)) return
+        const delay = OVERLAY_OPEN_RETRY_DELAYS_MS[attempt]
+        if (delay === undefined) return
+        retryTimer = setTimeout(() => {
+          retryTimer = undefined
+          attemptOpen(attempt + 1)
+        }, delay)
+      }
+      void desktop.overlayOpen!().then(
+        (res) => {
+          const stillWanted = untrack(overlayWanted)
+          if (seq !== openSeq || !stillWanted) {
+            if (computerLiveValue(res) === true && !stillWanted) {
+              void desktop.overlayClose?.()
+            }
+            return
+          }
+          if (computerLiveValue(res) === true) {
+            setDesktopOverlayOpen(true)
+            pushMirrorSnapshot(untrack(baseSnapshot), untrack(currentLevel))
+          } else {
+            scheduleRetry()
+          }
+        },
+        () => {
+          scheduleRetry()
         }
-        if (computerLiveValue(res) === true) {
-          setDesktopOverlayOpen(true)
-          pushMirrorSnapshot()
-        }
-      },
-      () => {}
-    )
+      )
+    }
+    attemptOpen(0)
+    return () => clearRetryTimer()
   })
 
   // 5. Push reactive Pixel state/emotion/controls to the floating window.
@@ -319,7 +353,7 @@ export default function DesktopComputerController() {
     const stopOverlayAction = onComputerLiveEvent(
       desktop,
       "overlay-action",
-      ({ action }) => {
+      ({ action, approvalId }) => {
         switch (action) {
           case "toggle-mute":
             live.toggleMute()
@@ -340,12 +374,18 @@ export default function DesktopComputerController() {
             void desktop.focusMainWindow?.()
             returnToCall()
             break
-          case "approve":
+          case "approve": {
+            const current = live.pendingApproval()
+            if (!approvalId || current?.id !== approvalId) break
             live.respondToApproval(true)
             break
-          case "decline":
+          }
+          case "decline": {
+            const current = live.pendingApproval()
+            if (!approvalId || current?.id !== approvalId) break
             live.respondToApproval(false)
             break
+          }
         }
       }
     )

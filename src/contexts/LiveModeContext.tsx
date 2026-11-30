@@ -2553,16 +2553,17 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       liveMode: mode() === "live",
       available: computerLiveAvailable(),
       enabled: desktopComputerEnabled(),
+      connectionState: state(),
     }),
-    ({ active, liveMode, available, enabled }, prev) => {
+    ({ active, liveMode, available, enabled, connectionState }, prev) => {
       if (!active || !liveMode || !prev || !prev.active) return
       const want = available && enabled
       const currentActive = untrack(desktopComputerActive)
-      const currentState = untrack(state)
       if (want === currentActive) return
       if (
-        currentState === "connecting" ||
-        currentState === "resume_unavailable"
+        connectionState === "connecting" ||
+        connectionState === "reconnecting" ||
+        connectionState === "resume_unavailable"
       )
         return
       queueMicrotask(() => {
@@ -2574,10 +2575,15 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   async function toggleDesktopComputer(): Promise<void> {
     const bridge = computerLiveBridge()
     if (!bridge || !computerLiveAvailable()) return
-    if (desktopComputerEnabled()) {
-      await bridge.revoke()
-    } else {
-      await bridge.openSetup()
+    try {
+      const result = desktopComputerEnabled()
+        ? await bridge.revoke()
+        : await bridge.openSetup()
+      if (!result.ok) {
+        toast.error(t(msg("Couldn't update Computer Use. Try again.")))
+      }
+    } catch {
+      toast.error(t(msg("Couldn't update Computer Use. Try again.")))
     }
   }
 

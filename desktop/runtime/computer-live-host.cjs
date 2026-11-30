@@ -247,9 +247,13 @@ function createComputerLiveHost({
   const aura = createAuraWindow({
     getSetting,
     setSetting,
-    onOverlayAction: (action) => {
+    onOverlayAction: (action, approvalId) => {
       if (action === "focus-app") focusMainWindow()
-      emit({ type: "overlay-action", action })
+      emit({
+        type: "overlay-action",
+        action,
+        ...(typeof approvalId === "string" && approvalId ? { approvalId } : {}),
+      })
     },
     onGone: (reason) => {
       diagnostics.record({ event: "aura-gone", reason })
@@ -257,7 +261,7 @@ function createComputerLiveHost({
         overlayOpen = false
         setMainBackgroundThrottling(true)
         emit({ type: "overlay-gone", reason })
-        return
+        if (live?.state === "idle") return
       }
       if (live?.state === "idle") return
       void live.stop(reason)
@@ -282,6 +286,10 @@ function createComputerLiveHost({
       return { ok: false, code: "computer-disabled" }
     }
     if (computerBridge) return { ok: true, value: true }
+    // Unified Live runs in the main renderer and mirrors into the aura window.
+    // Register no `ditto-live:*` IPC channels here (avoiding duplicate-handler
+    // collisions with legacy Live) and do not send a legacy `start` command to
+    // the mirroring aura window.
     computerBridge = registerLiveBridge({
       ipcMain,
       computer,
@@ -294,8 +302,10 @@ function createComputerLiveHost({
       }),
       emit: () => {},
       recordDiagnostic: (entry) => diagnostics.record(entry),
+      registerIpc: false,
+      notifyAura: false,
     })
-    computerBridge.startSession()
+    computerBridge.startSession({ notifyAura: false })
     return { ok: true, value: true }
   }
 
@@ -319,7 +329,7 @@ function createComputerLiveHost({
     try {
       await aura.open({ skipMicCheck: true })
       if (!overlayOpen || closed) {
-        aura.close({ immediate: true })
+        if (live.state === "idle") aura.close({ immediate: true })
         setMainBackgroundThrottling(true)
         return false
       }
@@ -335,7 +345,7 @@ function createComputerLiveHost({
     if (!overlayOpen) return false
     overlayOpen = false
     setMainBackgroundThrottling(true)
-    aura.close({ immediate: true })
+    if (live.state === "idle") aura.close({ immediate: true })
     return true
   }
 
@@ -410,7 +420,9 @@ function createComputerLiveHost({
   }
 
   function syncShortcut() {
-    const want = !closed && (signedIn || available)
+    // Keep the global shortcut gated behind `desktop_live_mode` (`available`)
+    // so non-flagged users keep Cmd+Shift+L in VS Code, Safari, etc.
+    const want = !closed && available
     if (want && !shortcut) {
       shortcut = globalShortcut.register(LIVE_SHORTCUT, onGlobalShortcut)
       if (!shortcut)

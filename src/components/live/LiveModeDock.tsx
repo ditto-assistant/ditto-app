@@ -85,6 +85,8 @@ export interface LiveOrbViewProps {
   muted: boolean
   /** True while desktop Computer Use is executing an action. */
   acting?: boolean
+  /** True while desktop Computer Use is actively sharing the screen. */
+  computerUseActive?: boolean
   /** Optional explicit Pixel emotion override (e.g. from `chat.emote`). */
   mood?: ChatEmoteMood
   /** Optional physical micro-animation override for the current mood. */
@@ -253,6 +255,14 @@ export function LiveOrbView(props: LiveOrbViewProps): JSX.Element {
           >
             {props.status}
           </span>
+          <Show when={props.computerUseActive}>
+            <span
+              class="live-dock-screen-badge"
+              data-testid="live-orb-screen-badge"
+            >
+              {t(msg("Seeing screen"))}
+            </span>
+          </Show>
           <Show when={props.agent}>
             {(agent) => (
               <>
@@ -1120,6 +1130,19 @@ export function LiveModeDock(): JSX.Element {
       live.callThreadId?.() ?? "main"
     )
   )
+  const [emoteHoldExpired, setEmoteHoldExpired] = createSignal(false)
+  createEffect(
+    () => [callEmote()?.seq ?? 0, callEmote()?.phase] as const,
+    ([seq, phase]) => {
+      if (!seq || phase === "draft") {
+        setEmoteHoldExpired(false)
+        return
+      }
+      setEmoteHoldExpired(false)
+      const timer = setTimeout(() => setEmoteHoldExpired(true), 7_500)
+      return () => clearTimeout(timer)
+    }
+  )
   const effectiveMood = createMemo<ChatEmoteMood>(() => {
     if (acting()) return "determined"
     const emote = callEmote()
@@ -1128,13 +1151,15 @@ export function LiveModeDock(): JSX.Element {
       !preview() &&
       emote &&
       emote.phase !== "draft" &&
-      emote.at >= startedAt
+      emote.at >= startedAt &&
+      !emoteHoldExpired()
     ) {
       return emote.mood
     }
     return liveMoodForState(state())
   })
   const desktopAvailable = () => !preview() && !!live.desktopAvailable?.()
+  const computerActive = () => !preview() && !!live.desktopComputerActive?.()
   const computerEnabled = () =>
     !!live.desktopComputerActive?.() || !!live.desktopComputerEnabled?.()
 
@@ -1249,8 +1274,13 @@ export function LiveModeDock(): JSX.Element {
         <LiveOrbView
           state={state()}
           acting={acting()}
+          computerUseActive={computerActive()}
           mood={effectiveMood()}
-          motion={callEmote()?.motion}
+          motion={
+            callEmote()?.mood === effectiveMood()
+              ? callEmote()?.motion
+              : undefined
+          }
           emoteSeq={callEmote()?.seq}
           shape={callPixelLook().shape}
           tint={callPixelLook().tint}

@@ -13,6 +13,8 @@ import {
 const LEVEL_STATES = new Set(["listening", "speaking"]);
 const LEVEL_TICK_MS = 66;
 const LEVEL_STEP = 0.05;
+const GAZE_MIN_INTERVAL_MS = 66;
+const GAZE_STEP_DEG = 2;
 const DEFAULT_TINT = "#5CE1E6";
 const DEFAULT_RIM = "#B9F6F8";
 const DEFAULT_CORE = "#0B2236";
@@ -229,6 +231,7 @@ export function createPixelView({
         <div class="ditto-pixel-status-row">
           <span class="ditto-pixel-dot" aria-hidden="true"></span>
           <span class="ditto-pixel-status" role="status" aria-live="polite"></span>
+          <span class="ditto-pixel-screen-badge" title="Seeing your screen — click Computer Use to turn off" hidden>Screen</span>
           <button type="button" class="ditto-pixel-agent" hidden></button>
           <span class="ditto-pixel-timer" hidden></span>
         </div>
@@ -260,6 +263,7 @@ export function createPixelView({
   const declineBtn = el.querySelector(".ditto-pixel-decline-btn");
   const statusWrapEl = el.querySelector(".ditto-pixel-status-wrap");
   const statusEl = el.querySelector(".ditto-pixel-status");
+  const screenBadgeEl = el.querySelector(".ditto-pixel-screen-badge");
   const agentBtn = el.querySelector(".ditto-pixel-agent");
   const timerEl = el.querySelector(".ditto-pixel-timer");
   const captionEl = el.querySelector(".ditto-pixel-caption");
@@ -303,6 +307,10 @@ export function createPixelView({
 
   let yaw = 0;
   let pitch = 0;
+  let pendingGaze = null;
+  let gazeRaf = null;
+  let gazeTimer = null;
+  let lastGazeRenderAt = 0;
   let lastRenderKey = "";
   let lastAnimatedKey = "";
   let lieAnim = null;
@@ -463,10 +471,11 @@ export function createPixelView({
   function renderTimer() {
     if (typeof current.startedAt === "number" && Number.isFinite(current.startedAt)) {
       timerEl.hidden = false;
-      timerEl.textContent = formatElapsed(Date.now() - current.startedAt);
+      const next = formatElapsed(Date.now() - current.startedAt);
+      if (timerEl.textContent !== next) timerEl.textContent = next;
     } else {
       timerEl.hidden = true;
-      timerEl.textContent = "";
+      if (timerEl.textContent !== "") timerEl.textContent = "";
     }
   }
 
@@ -490,6 +499,7 @@ export function createPixelView({
     const statusText = current.status || LABELS[st] || LABELS.idle;
 
     el.dataset.state = st;
+    el.dataset.computerActive = current.computerUseActive ? "true" : "false";
     el.classList.toggle("is-muted", current.muted);
     el.classList.toggle("is-computer-active", Boolean(current.computerUseEnabled || current.computerUseActive));
     el.classList.toggle(
@@ -509,17 +519,21 @@ export function createPixelView({
       cardEl.hidden = false;
       approvalEl.hidden = false;
       statusWrapEl.hidden = true;
-      approvalTitleEl.textContent = approval.title || "Approve this action?";
-      approvalSummaryEl.textContent = approval.summary || "";
+      const nextTitle = approval.title || "Approve this action?";
+      const nextSummary = approval.summary || "";
+      if (approvalTitleEl.textContent !== nextTitle) approvalTitleEl.textContent = nextTitle;
+      if (approvalSummaryEl.textContent !== nextSummary) approvalSummaryEl.textContent = nextSummary;
       approvalSummaryEl.hidden = !approval.summary;
     } else {
       approvalEl.hidden = true;
       statusWrapEl.hidden = false;
-      statusEl.textContent = statusText;
+      if (statusEl.textContent !== statusText) statusEl.textContent = statusText;
+      if (screenBadgeEl) screenBadgeEl.hidden = !current.computerUseActive;
 
       if (current.agent) {
         agentBtn.hidden = false;
-        agentBtn.textContent = `with ${current.agent}`;
+        const nextAgent = `with ${current.agent}`;
+        if (agentBtn.textContent !== nextAgent) agentBtn.textContent = nextAgent;
         agentBtn.setAttribute("aria-label", `Back to chat with ${current.agent}`);
       } else {
         agentBtn.hidden = true;
@@ -527,10 +541,10 @@ export function createPixelView({
 
       if (current.caption) {
         captionEl.hidden = false;
-        captionEl.textContent = current.caption;
+        if (captionEl.textContent !== current.caption) captionEl.textContent = current.caption;
       } else {
         captionEl.hidden = true;
-        captionEl.textContent = "";
+        if (captionEl.textContent !== "") captionEl.textContent = "";
       }
 
       // Show the status card whenever active so the user has clear feedback,
@@ -576,8 +590,14 @@ export function createPixelView({
   cameraBtn.addEventListener("click", () => onToggleCamera());
   focusBtn.addEventListener("click", () => onFocusApp());
   agentBtn.addEventListener("click", () => onFocusApp());
-  approveBtn.addEventListener("click", () => onApproval(true));
-  declineBtn.addEventListener("click", () => onApproval(false));
+  approveBtn.addEventListener("click", () => {
+    const id = current.pendingApproval?.id;
+    if (id) onApproval(true, id);
+  });
+  declineBtn.addEventListener("click", () => {
+    const id = current.pendingApproval?.id;
+    if (id) onApproval(false, id);
+  });
 
   if (!embedded) {
     el.addEventListener("pointerenter", () => onInteractive(true));
@@ -617,22 +637,60 @@ export function createPixelView({
         applyLevel(current.muted && nextState !== "speaking" ? 0 : snapshot.level);
       }
       renderPixel();
+      animateMoodTransition(current.mood, current.emoteSeq, current.motion);
       syncChrome();
     },
     setGaze(nextYaw, nextPitch) {
       if (reducedMotion) return;
-      const y = Math.max(-16, Math.min(16, Math.round(nextYaw)));
-      const p = Math.max(-10, Math.min(10, Math.round(nextPitch)));
-      if (y === yaw && p === pitch) return;
-      yaw = y;
-      pitch = p;
-      renderPixel();
+      const quantize = (value, max) =>
+        Math.max(-max, Math.min(max, Math.round(value / GAZE_STEP_DEG) * GAZE_STEP_DEG));
+      const y = quantize(nextYaw, 16);
+      const p = quantize(nextPitch, 10);
+      if (y === yaw && p === pitch && !pendingGaze) return;
+      pendingGaze = { y, p };
+
+      const flushGaze = () => {
+        gazeRaf = null;
+        gazeTimer = null;
+        if (!pendingGaze) return;
+        const target = pendingGaze;
+        pendingGaze = null;
+        if (target.y === yaw && target.p === pitch) return;
+        yaw = target.y;
+        pitch = target.p;
+        lastGazeRenderAt = Date.now();
+        renderPixel();
+      };
+
+      if (gazeRaf !== null || gazeTimer !== null) return;
+      const elapsed = Date.now() - lastGazeRenderAt;
+      const waitMs = Math.max(0, GAZE_MIN_INTERVAL_MS - elapsed);
+      const scheduleFrame = () => {
+        gazeTimer = null;
+        if (typeof globalThis.requestAnimationFrame === "function") {
+          gazeRaf = globalThis.requestAnimationFrame(flushGaze);
+        } else {
+          flushGaze();
+        }
+      };
+      if (waitMs > 0) {
+        gazeTimer = setTimeout(scheduleFrame, waitMs);
+      } else {
+        scheduleFrame();
+      }
     },
     destroy() {
       if (frame !== null) clearInterval(frame);
       if (elapsedTimer !== null) clearInterval(elapsedTimer);
+      if (gazeTimer !== null) clearTimeout(gazeTimer);
+      if (gazeRaf !== null && typeof globalThis.cancelAnimationFrame === "function") {
+        globalThis.cancelAnimationFrame(gazeRaf);
+      }
       frame = null;
       elapsedTimer = null;
+      gazeTimer = null;
+      gazeRaf = null;
+      pendingGaze = null;
       lieAnim?.cancel();
       lieAnim = null;
       el.remove();

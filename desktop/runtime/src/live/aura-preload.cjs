@@ -77,7 +77,9 @@ contextBridge.exposeInMainWorld("dittoAura", {
     if (["start", "move", "end"].includes(phase)) ipcRenderer.send("ditto-live:aura-drag", phase);
   },
   setMuted: (muted) => dispatch({ type: muted === true ? "mute" : "unmute" }),
-  action: (action) => {
-    if (OVERLAY_ACTIONS.has(action)) ipcRenderer.send("ditto-live:overlay-action", action);
+  action: (action, approvalId) => {
+    if (!OVERLAY_ACTIONS.has(action)) return;
+    const id = typeof approvalId === "string" && approvalId ? approvalId.slice(0, 200) : undefined;
+    ipcRenderer.send("ditto-live:overlay-action", action, id);
   },
 });

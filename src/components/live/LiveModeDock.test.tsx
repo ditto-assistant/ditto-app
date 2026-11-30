@@ -1003,22 +1003,61 @@ describe("formatCallElapsed", () => {
 
 describe("unified floating Pixel avatar in LiveModeDock", () => {
   it("renders a floating holographic Ditto Pixel avatar with emotions instead of a plain sphere", () => {
-    setCallStartedAt(Date.now() - 1000)
-    setActive(true)
-    flush()
-    render(() => <LiveModeDock />)
+    vi.useFakeTimers()
+    try {
+      setCallStartedAt(Date.now() - 1000)
+      setActive(true)
+      flush()
+      render(() => <LiveModeDock />)
 
-    const dock = screen.getByTestId("live-orb")
-    expect(dock).toHaveAttribute("data-pixel-mood", "curious")
-    expect(dock.querySelector("svg.pixel-companion-svg")).not.toBeNull()
+      const dock = screen.getByTestId("live-orb")
+      expect(dock).toHaveAttribute("data-pixel-mood", "curious")
+      expect(dock.querySelector("svg.pixel-companion-svg")).not.toBeNull()
 
-    setState("speaking")
-    flush()
-    expect(dock).toHaveAttribute("data-pixel-mood", "chatty")
+      setState("speaking")
+      flush()
+      expect(dock).toHaveAttribute("data-pixel-mood", "chatty")
 
-    applyChatEmoteEvent("main", "", { mood: "celebrate", phase: "response" })
-    flush()
-    expect(dock).toHaveAttribute("data-pixel-mood", "celebrate")
+      applyChatEmoteEvent("main", "", { mood: "celebrate", phase: "response" })
+      flush()
+      expect(dock).toHaveAttribute("data-pixel-mood", "celebrate")
+
+      // Call emote expires after 7.5s and returns to the live-state mood.
+      vi.advanceTimersByTime(7_600)
+      flush()
+      expect(dock).toHaveAttribute("data-pixel-mood", "chatty")
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("does not apply a pre-call emote's lie motion when showing a state-derived mood", () => {
+    const animate = vi.fn((_frames?: unknown) => ({ cancel: vi.fn() }))
+    const prevAnimate = Element.prototype.animate
+    Element.prototype.animate =
+      animate as unknown as typeof Element.prototype.animate
+    try {
+      // Pre-call emote recorded before the call started.
+      applyChatEmoteEvent("main", "", {
+        mood: "sleepy",
+        phase: "response",
+        motion: "lie",
+      })
+      setCallStartedAt(Date.now() + 5_000)
+      setActive(true)
+      flush()
+      render(() => <LiveModeDock />)
+
+      const dock = screen.getByTestId("live-orb")
+      expect(dock).toHaveAttribute("data-pixel-mood", "curious")
+      // No rotation keyframes from the pre-call "lie" emote should have run.
+      const ranLie = animate.mock.calls.some(([frames]) =>
+        JSON.stringify(frames).includes("-96deg")
+      )
+      expect(ranLie).toBe(false)
+    } finally {
+      Element.prototype.animate = prevAnimate
+    }
   })
 
   it("defers the non-chat floating dock while Ditto Desktop's always-on-top Pixel window is open", () => {

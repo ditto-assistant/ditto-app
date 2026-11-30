@@ -516,7 +516,11 @@ export type DesktopComputerLiveEvent =
   | { type: "live-token-request"; id: string }
   | { type: "live-toggle-request" }
   | { type: "live-stop-request"; reason: string }
-  | { type: "overlay-action"; action: DesktopOverlayAction }
+  | {
+      type: "overlay-action"
+      action: DesktopOverlayAction
+      approvalId?: string
+    }
   | { type: "overlay-gone"; reason: string }
 
 /** Computer Use and Unified Live (desktop/preloadComputerLive.ts). */

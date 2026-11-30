@@ -143,6 +143,30 @@ body {
   color: var(--pixel-ink);
 }
 
+.ditto-pixel-screen-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--pixel-tint) 48%, transparent);
+  background: color-mix(in srgb, var(--pixel-tint) 18%, transparent);
+  color: var(--pixel-rim);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 14px;
+}
+
+.ditto-pixel-screen-badge::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--pixel-tint);
+}
+
 .ditto-pixel-agent {
   border: 0;
   padding: 0;

@@ -4744,9 +4744,21 @@ describe("live session lifecycle", () => {
       expect(live().isActive()).toBe(true)
       expect(live().desktopComputerActive()).toBe(false)
 
-      // toggleDesktopComputer opens setup when disabled.
+      // toggleDesktopComputer opens setup when disabled and surfaces failures via toast.
       await live().toggleDesktopComputer()
       expect(openSetup).toHaveBeenCalledOnce()
+
+      openSetup.mockResolvedValueOnce({
+        ok: false as const,
+        code: "unavailable",
+      } as never)
+      await live().toggleDesktopComputer()
+      expect(toast.error).toHaveBeenCalled()
+
+      vi.mocked(toast.error).mockClear()
+      openSetup.mockRejectedValueOnce(new Error("ipc boom"))
+      await live().toggleDesktopComputer()
+      expect(toast.error).toHaveBeenCalled()
 
       live().stopLiveMode()
       flush()
@@ -4755,6 +4767,69 @@ describe("live session lifecycle", () => {
       setDesktopComputerEnabled(false)
       window.dittoDesktop = prevDesktop
       resetChatEmotes()
+      flush()
+    }
+  })
+
+  it("applies Computer Use consent toggled while the live call is still connecting once connected", async () => {
+    const started = vi.fn(async () => ({ ok: true as const, value: true }))
+    const prevDesktop = window.dittoDesktop
+    window.dittoDesktop = {
+      platform: "electron",
+      computerLive: {
+        status: async () => ({ ok: true, value: {} as never }),
+        setAvailable: async () => ({ ok: true, value: {} as never }),
+        openSetup: async () => ({ ok: true, value: true }),
+        revoke: async () => ({ ok: true, value: {} as never }),
+        liveToggle: async () => ({ ok: true, value: false }),
+        liveStatus: async () => ({ ok: true, value: { active: false } }),
+        liveStop: async () => ({ ok: true, value: true }),
+        liveTokenReply: async () => ({ ok: true, value: true }),
+        computerSessionStart: started,
+        computerSessionStop: async () => ({ ok: true, value: true }),
+        captureScreen: async () => ({ ok: true, value: {} as never }),
+        frontmost: async () => ({ ok: true, value: {} as never }),
+        runComputerTool: async () => ({ ok: true, value: { ok: true } }),
+        liveClientContext: () => {},
+        onEvent: () => () => {},
+      },
+      clearAuthSession: async () => ({ ok: true }),
+      openExternal: async () => ({ ok: true }),
+      persistWindowStateForSmoke: async () => ({ ok: true }),
+      onCommand: () => () => {},
+    }
+
+    try {
+      setComputerLiveAvailable(true)
+      setDesktopComputerEnabled(false)
+      flush()
+
+      const live = renderLiveModeProvider()
+      await live().startLiveMode()
+      expect(live().state()).toBe("connecting")
+      expect(webSockets).toHaveLength(1)
+      expect(new URL(webSockets[0].url).searchParams.has("client")).toBe(false)
+
+      // Consent granted while still connecting must be applied once session_started arrives.
+      setDesktopComputerEnabled(true)
+      flush()
+      openSession()
+
+      await vi.waitFor(() => {
+        expect(started).toHaveBeenCalledOnce()
+        expect(webSockets).toHaveLength(2)
+      })
+      expect(new URL(webSockets[1].url).searchParams.get("client")).toBe(
+        "ditto-desktop"
+      )
+      expect(live().desktopComputerActive()).toBe(true)
+
+      live().stopLiveMode()
+      flush()
+    } finally {
+      setComputerLiveAvailable(false)
+      setDesktopComputerEnabled(false)
+      window.dittoDesktop = prevDesktop
       flush()
     }
   })
