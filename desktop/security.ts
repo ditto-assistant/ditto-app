@@ -408,6 +408,34 @@ export function isAuthPopupNavigationURL(
   return AUTH_POPUP_NAVIGATION_HOSTS.has(url.hostname)
 }
 
+function isHomeLinkDestination(url: URL): boolean {
+  if (url.port || url.username || url.password) return false
+
+  switch (url.hostname) {
+    case "linear.app":
+      return /^\/[A-Za-z0-9-]+\/issue\/[A-Za-z][A-Za-z0-9]{0,9}-\d{1,7}(?:\/[^/]+)?\/?$/.test(
+        url.pathname
+      )
+    case "www.figma.com":
+      return /^\/(?:file|design|board|proto|slides|deck)\/[A-Za-z0-9]+(?:\/[^/]+)?\/?$/.test(
+        url.pathname
+      )
+    case "www.youtube.com":
+      return url.pathname === "/watch"
+        ? /^[A-Za-z0-9_-]{11}$/.test(url.searchParams.get("v") ?? "")
+        : /^\/shorts\/[A-Za-z0-9_-]{11}\/?$/.test(url.pathname)
+    default:
+      if (/^[a-z0-9][a-z0-9-]*\.slack\.com$/.test(url.hostname)) {
+        return /^\/archives\/[A-Z][A-Z0-9]+\/p\d{16}\/?$/.test(url.pathname)
+      }
+      return (
+        /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.atlassian\.net$/.test(
+          url.hostname
+        ) && /^\/browse\/[A-Z][A-Z0-9_]{1,15}-\d{1,7}\/?$/.test(url.pathname)
+      )
+  }
+}
+
 export function isAllowedExternalURL(value: string): boolean {
   if (/[\u0000-\u001f\u007f]/.test(value)) return false
   const url = parseURL(value)
@@ -428,6 +456,8 @@ export function isAllowedExternalURL(value: string): boolean {
       !url.password &&
       !url.port
     )
+
+  if (isHomeLinkDestination(url)) return true
 
   return EXTERNAL_LINK_DOMAINS.some((domain) =>
     hostMatchesDomain(url.hostname, domain)
