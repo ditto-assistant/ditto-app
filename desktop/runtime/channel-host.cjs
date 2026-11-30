@@ -548,9 +548,14 @@ class ChannelRuntime {
         const status = await this.status(service)
         this.mux.resolve(service, accountId, status, { requireExplicit: true })
         if (service === "googlemessages") {
+          if (!this.channels.googleMessages) {
+            throw new Error(
+              "Local Google Messages bridge is not configured in this build."
+            )
+          }
           // Verify the local sidecar is installed and healthy BEFORE recording
           // a SendClaims intent so pre-send startup failures stay retryable.
-          await this.channels.googleMessages?.ensureReadyForSend?.()
+          await this.channels.googleMessages.ensureReadyForSend()
         }
         const staged = this.stageAttachments(rawAttachments)
         try {

@@ -59,6 +59,14 @@ async function createKnowledgePacket(
 ) {
   if (!["discord", "telegram", "imessage", "googlemessages"].includes(service))
     throw new Error("Unsupported chat source.");
+  if (service === "googlemessages" && accountId) {
+    const status = await channels.status(service);
+    if (status?.user?.id !== accountId) {
+      throw new Error(
+        "This local account changed or is not connected. Refresh before continuing.",
+      );
+    }
+  }
   const conversations = accountId
     ? await channels.conversations(service, accountId)
     : await channels.conversations(service);

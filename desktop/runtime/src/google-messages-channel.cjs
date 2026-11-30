@@ -842,16 +842,32 @@ class GoogleMessagesChannel {
     if (!saved) {
       throw new Error("No connected Google Messages account. Sign in first.")
     }
+    const sessionGen = this.sessionGeneration
+    const accountId = saved.accountId
     const response = await this.sidecar.request("/v1/send", {
       credentials: { session: saved.session },
       threadId: conversationId,
       text,
     })
+    if (
+      this.closed ||
+      sessionGen !== this.sessionGeneration ||
+      this.vault?.read?.()?.accountId !== accountId
+    ) {
+      throw new Error(
+        "Local chats connection changed; the send result was discarded.",
+      )
+    }
     const normalized = normalizeBridgeMessage(response?.message, conversationId)
     if (!normalized) {
       throw new Error(
         "Delivery is uncertain. Check the latest messages before retrying.",
       )
+    }
+    normalized.author = {
+      ...normalized.author,
+      displayName: "You",
+      isSelf: true,
     }
 
     this.db.exec("BEGIN IMMEDIATE")
@@ -913,21 +929,6 @@ class GoogleMessagesChannel {
       data: result,
     })
     return result
-  }
-
-  async receiptLookup(conversationId, actionId) {
-    if (!conversationId || !actionId) return null
-    const saved = this.vault?.read?.()
-    const row = this.db
-      .prepare(
-        `SELECT id, conversation_id, content, timestamp, sender_id, sender_name,
-                is_from_self, attachments_json, client_action_id
-         FROM messages
-         WHERE conversation_id = ? AND client_action_id = ?
-         LIMIT 1`,
-      )
-      .get(conversationId, actionId)
-    return row ? this.rowToLocalMessage(row, saved?.accountId || "") : null
   }
 
   async stopSidecar() {

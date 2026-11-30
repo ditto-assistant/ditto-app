@@ -482,27 +482,37 @@ registerDesktopIdentity({
   desktopAppOrigin: desktopAppURL.origin,
   authProviderOrigins: DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS,
   onAccountSwitch: () => {
+    if (quitting) return
     try {
-      const runtime = getChannelRuntime()
-      void runtime
-        .call("logout", "googlemessages")
-        .catch((error) => {
-          logDesktopError(
-            "Failed to log out of Google Messages on account switch",
-            error
-          )
-        })
-        .finally(() => {
-          void runtime.stopGoogleMessagesSidecar?.().catch((error) => {
+      if (channelRuntime) {
+        const runtime = channelRuntime
+        void runtime
+          .call("logout", "googlemessages")
+          .catch((error) => {
             logDesktopError(
-              "Failed to stop Google Messages sidecar on account switch",
+              "Failed to log out of Google Messages on account switch",
               error
             )
           })
-        })
+          .finally(() => {
+            void runtime.stopGoogleMessagesSidecar?.().catch((error) => {
+              logDesktopError(
+                "Failed to stop Google Messages sidecar on account switch",
+                error
+              )
+            })
+          })
+      } else {
+        // Clear any persisted Google Messages session on disk without lazily
+        // starting the channel runtime during an account switch.
+        new GoogleMessagesVault(
+          join(app.getPath("userData"), "local-channels"),
+          safeStorage
+        ).clear()
+      }
     } catch (error) {
       logDesktopError(
-        "Failed to initialize channel runtime for Google Messages account-switch teardown",
+        "Failed to clear Google Messages state on account switch",
         error
       )
     }
@@ -1024,13 +1034,22 @@ ipcMain.handle("desktop:clear-auth-session", async (event) => {
 
   try {
     await clearDesktopAuthProviderSessionData()
-    const runtime = getChannelRuntime()
-    await runtime.call("logout", "googlemessages").catch((error) => {
-      logDesktopError("Failed to log out of local Google Messages", error)
-    })
-    await runtime.stopGoogleMessagesSidecar?.().catch((error) => {
-      logDesktopError("Failed to stop local Google Messages sidecar", error)
-    })
+    if (!quitting) {
+      if (channelRuntime) {
+        const runtime = channelRuntime
+        await runtime.call("logout", "googlemessages").catch((error) => {
+          logDesktopError("Failed to log out of local Google Messages", error)
+        })
+        await runtime.stopGoogleMessagesSidecar?.().catch((error) => {
+          logDesktopError("Failed to stop local Google Messages sidecar", error)
+        })
+      } else {
+        new GoogleMessagesVault(
+          join(app.getPath("userData"), "local-channels"),
+          safeStorage
+        ).clear()
+      }
+    }
     return { ok: true }
   } catch (error) {
     logDesktopError("Failed to clear desktop auth provider session data", error)

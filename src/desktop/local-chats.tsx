@@ -1350,7 +1350,7 @@ function LocalChatSurfaceInner(props: {
       ? Date.parse(status.qrExpiresAt)
       : Number.NaN
     const effectiveDeadline = Number.isFinite(statusExpiry)
-      ? Math.min(deadline, statusExpiry)
+      ? statusExpiry
       : deadline
     if (status?.loginPending || status?.restoring) {
       if (Date.now() < effectiveDeadline)

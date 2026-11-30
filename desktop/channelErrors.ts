@@ -139,7 +139,7 @@ export function classifyChannelError(error: unknown): {
   }
   if (
     errorCode === "unsupported_platform" ||
-    /unsupported_platform|not available for this platform|not available for [a-z0-9]+\/[a-z0-9]+/i.test(
+    /unsupported_platform|Google Messages bridge.*not available for [a-z0-9]+\/[a-z0-9]+|No Google Messages bridge binary is defined for/i.test(
       raw
     )
   ) {
@@ -161,14 +161,19 @@ export function classifyChannelError(error: unknown): {
         "The Google Messages bridge download exceeded the safety size limit.",
     }
   }
-  if (errorCode === "download_failed") {
+  if (
+    errorCode === "download_failed" &&
+    !/Sidecar storage path is not a regular directory|Could not prepare cached Google Messages bridge binary/i.test(
+      raw
+    )
+  ) {
     return {
       code: "sidecar_download_failed",
       message:
         "Could not download the Google Messages bridge. Check your connection and try again.",
     }
   }
-  if (/keychain encryption is unavailable|safeStorage/i.test(raw)) {
+  if (/keychain encryption is unavailable/i.test(raw)) {
     return {
       code: "local_vault_unavailable",
       message:

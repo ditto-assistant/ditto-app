@@ -519,10 +519,12 @@ export class GoogleMessagesSidecarManager {
     const resolvedBinary = await realpath(this.overrideBinaryPath)
     if (this.smokeHooksEnabled && this.isPackaged) {
       const userDataReal = await realpath(this.userDataDir)
-      const prefix = userDataReal.endsWith("/")
-        ? userDataReal
-        : `${userDataReal}/`
-      if (!resolvedBinary.startsWith(prefix)) {
+      const normalizedUserData = userDataReal.replace(/\\/g, "/")
+      const normalizedBinary = resolvedBinary.replace(/\\/g, "/")
+      const prefix = normalizedUserData.endsWith("/")
+        ? normalizedUserData
+        : `${normalizedUserData}/`
+      if (!normalizedBinary.startsWith(prefix)) {
         throw new GoogleMessagesSidecarError(
           "untrusted_url",
           "Smoke sidecar binary must stay inside the disposable userData directory."
@@ -901,10 +903,6 @@ export class GoogleMessagesSidecarManager {
           return
         }
         buffer += typeof chunk === "string" ? chunk : chunk.toString("utf8")
-        // Cap buffered bytes to avoid unbounded memory if a non-JSON line appears.
-        if (buffer.length > 64 * 1024) {
-          buffer = buffer.slice(-16 * 1024)
-        }
         let newlineIdx = buffer.indexOf("\n")
         while (newlineIdx !== -1) {
           const line = buffer.slice(0, newlineIdx).trim()
@@ -937,6 +935,11 @@ export class GoogleMessagesSidecarManager {
             }
           }
           newlineIdx = buffer.indexOf("\n")
+        }
+        // Cap only the remaining incomplete trailing line after parsing all
+        // complete lines so an earlier listening event is never discarded.
+        if (buffer.length > 64 * 1024) {
+          buffer = buffer.slice(-16 * 1024)
         }
       }
       const timer = setTimeout(() => finish(null), this.healthTimeoutMs)
