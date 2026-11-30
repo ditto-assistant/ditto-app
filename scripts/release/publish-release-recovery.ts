@@ -131,7 +131,10 @@ if (import.meta.main) {
     console.log("handled=false")
   } else {
     const git = (args: string[]) =>
-      execFileSync("git", args, { encoding: "utf8" })
+      execFileSync("git", args, {
+        encoding: "utf8",
+        maxBuffer: 32 * 1024 * 1024,
+      })
     const authed = (args: string[]) =>
       git([
         "-c",

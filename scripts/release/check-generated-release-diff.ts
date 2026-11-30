@@ -11,7 +11,8 @@ import {
 import type { ReleaseNotesPlan } from "./plan-release-notes"
 
 const git = (...args: string[]) =>
-  execFileSync("git", args, { encoding: "utf8" })
+  // Locale catalogs exceed Node/Bun's 1 MiB default maxBuffer.
+  execFileSync("git", args, { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 })
 const plan: ReleaseNotesPlan = JSON.parse(
   readFileSync(process.env.RELEASE_NOTES_PLAN!, "utf8")
 )
