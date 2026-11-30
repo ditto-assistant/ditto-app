@@ -46,8 +46,28 @@ const AUTH_CALLBACK_PATH_PREFIXES = ["/__/auth/"] as const
  */
 const EXTERNAL_WEB_PROTOCOLS = new Set(["https:", "http:"])
 
-/** A plain mailto: address opens the person's mail app. */
-const MAILTO_PATTERN = /^mailto:[^\s@/?#]+@[^\s@/?#]+(?:\?[^\s]*)?$/i
+/**
+ * A bare mailto: address opens the person's mail app. No query: a chat link
+ * must not prefill hidden cc/bcc recipients.
+ */
+const MAILTO_PATTERN = /^mailto:[^\s@/?#]+@[^\s@/?#]+$/i
+
+/**
+ * Hosts on this machine. A chat link to one would have the browser send a
+ * request to a local service (a dev server, a wallet RPC), so it never leaves
+ * the app.
+ */
+function isThisMachineHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/\.$/, "")
+  return (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host === "[::1]" ||
+    host.startsWith("[::ffff:7f") ||
+    host === "0.0.0.0" ||
+    /^127(?:\.\d{1,3}){3}$/.test(host)
+  )
+}
 
 export type NavigationPolicyDecision =
   | "allow-in-app"
@@ -398,7 +418,12 @@ export function isAllowedExternalURL(value: string): boolean {
   if (url.protocol === "mailto:") return MAILTO_PATTERN.test(value)
   if (!EXTERNAL_WEB_PROTOCOLS.has(url.protocol)) return false
   // user:pass@host links are a phishing shape ("https://bank.com@evil.example").
-  return Boolean(url.hostname) && !url.username && !url.password
+  return (
+    Boolean(url.hostname) &&
+    !url.username &&
+    !url.password &&
+    !isThisMachineHost(url.hostname)
+  )
 }
 
 const GOOGLE_MESSAGES_SIGN_IN_HOSTS = new Set([

@@ -292,9 +292,7 @@ describe("desktop security policy", () => {
       "https://discord.gg/invite-code",
       "https://discord.com/invite/abc?ref=chat",
       "https://news.ycombinator.com/item?id=1#comments",
-      "https://localhost:3000/dev",
       "mailto:support@heyditto.ai",
-      "mailto:support@heyditto.ai?subject=Hello%20there",
       "https://checkout.stripe.com/session/test",
       "https://docs.heyditto.ai/start",
       "https://github.com/ditto-assistant",
@@ -374,6 +372,27 @@ describe("desktop security policy", () => {
     expect(isAllowedExternalURL("mailto:")).toBe(false)
     expect(isAllowedExternalURL("mailto:a@b.example\nBcc:x@y")).toBe(false)
     expect(isAllowedExternalURL("not a url")).toBe(false)
+    // A mailto query can prefill hidden recipients.
+    expect(
+      isAllowedExternalURL("mailto:a@b.example?bcc=attacker@evil.example")
+    ).toBe(false)
+    expect(isAllowedExternalURL("mailto:a@b.example?subject=Hi")).toBe(false)
+    // Links to this machine would reach local services through the browser.
+    for (const url of [
+      "http://localhost:3000/",
+      "https://LOCALHOST/",
+      "http://localhost./",
+      "http://app.localhost/",
+      "http://127.0.0.1:8545/",
+      "http://127.1.2.3/",
+      "http://[::1]:8080/",
+      "http://[::ffff:127.0.0.1]/",
+      "http://2130706433/",
+      "http://0.0.0.0:3000/",
+    ])
+      expect(isAllowedExternalURL(url), url).toBe(false)
+    expect(isAllowedExternalURL("https://localhost.example.com/")).toBe(true)
+    expect(isAllowedExternalURL("https://127.example.com/")).toBe(true)
   })
 
   it("classifies main-window navigation separately from external handoffs", () => {

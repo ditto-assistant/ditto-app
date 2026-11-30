@@ -498,10 +498,15 @@ requireIncludes(
   "!EXTERNAL_WEB_PROTOCOLS.has(url.protocol)",
   "non-web schemes (file:, javascript:, custom app protocols) must stay blocked"
 )
+requireMatches(
+  "security",
+  /!url\.username &&\s+!url\.password &&\s+!isThisMachineHost\(url\.hostname\)/,
+  "credential-bearing links must not open externally"
+)
 requireIncludes(
   "security",
-  "!url.username && !url.password",
-  "credential-bearing links must not open externally"
+  "!isThisMachineHost(url.hostname)",
+  "chat links must not make the browser reach services on this machine"
 )
 requireIncludes(
   "securityTest",
