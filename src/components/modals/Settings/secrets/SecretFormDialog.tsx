@@ -78,15 +78,32 @@ const MODE_STRICTNESS: Record<string, number> = {
   ask: 2,
 }
 
+/** The vault's "any destination" allowlist entry (backend egress, #2843). */
+export const ANY_HOST = "*"
+
+/**
+ * The allowlist to send for what was typed in "Allowed destinations". The vault
+ * requires a non-empty list for an opaque secret; an empty field means "any
+ * destination", which is spelled ["*"].
+ */
+export const destinationList = (typed: string): string[] => {
+  const hosts = parseList(typed).filter((h) => h !== ANY_HOST)
+  return hosts.length > 0 ? hosts : [ANY_HOST]
+}
+
+/** Whether an allowlist lets the secret go anywhere: [] (legacy) or ["*"]. */
+const isUnrestricted = (hosts: readonly string[]): boolean =>
+  hosts.length === 0 || (hosts.length === 1 && hosts[0] === ANY_HOST)
+
 const widensAllowlist = (
   before: readonly string[],
   next: readonly string[]
 ): boolean => {
-  // An empty stored allowlist already means unrestricted. Adding entries to it
-  // narrows access, even though those entries are technically "new" strings.
-  if (before.length === 0) return false
-  // Moving from a restricted list to empty removes the restriction entirely.
-  return next.length === 0 || next.some((value) => !before.includes(value))
+  // An unrestricted stored allowlist ([] or ["*"]) cannot be widened. Adding
+  // entries to it narrows access, even though those entries are "new" strings.
+  if (isUnrestricted(before)) return false
+  // Moving from a restricted list to unrestricted removes the restriction.
+  return isUnrestricted(next) || next.some((value) => !before.includes(value))
 }
 
 export const widensSecretAccess = (
@@ -166,7 +183,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
       setDescription(s?.description ?? "")
       setTier(s?.tier ?? "standard")
       setAccessMode(s?.accessMode ?? "ask")
-      setHosts((s?.allowedHosts ?? []).join(", "))
+      setHosts((s?.allowedHosts ?? []).filter((h) => h !== ANY_HOST).join(", "))
       setSurfaces(s?.allowedSurfaces ?? [])
       setValue("")
       setPassphrase("")
@@ -214,7 +231,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
     if (!before) return false
     return widensSecretAccess(before, {
       accessMode: accessMode(),
-      allowedHosts: parseList(hosts()),
+      allowedHosts: destinationList(hosts()),
       allowedSurfaces: surfaces(),
     })
   }
@@ -367,7 +384,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
           scope: scope().trim(),
           description: description().trim(),
           accessMode: accessMode(),
-          allowedHosts: parseList(hosts()),
+          allowedHosts: destinationList(hosts()),
           allowedSurfaces: surfaces(),
           passphrase: widensAccess() ? auth.passphrase : undefined,
           walletProof: widensAccess() ? auth.walletProof : undefined,
@@ -409,7 +426,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
         description: description().trim(),
         tier: tier(),
         accessMode: accessMode(),
-        allowedHosts: parseList(hosts()),
+        allowedHosts: destinationList(hosts()),
         allowedSurfaces: surfaces(),
       })
       .then(save.saved)

@@ -387,7 +387,10 @@ export function useDeleteSecret() {
       toast.success(t(msg("Secret deleted")))
     },
     onError: (error: Error) =>
-      toast.error(error.message || t(msg("Couldn't delete that secret"))),
+      notifyError(error, t, {
+        operation: t(msg("Couldn't delete that secret")),
+        where: "Secrets › delete",
+      }),
   }))
 }
 

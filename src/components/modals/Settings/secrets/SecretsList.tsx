@@ -148,7 +148,10 @@ export default function SecretsList(props: SecretsListProps) {
                         <Show when={secret.allowedHosts.length > 0}>
                           <span>
                             {" · "}
-                            {secret.allowedHosts.join(", ")}
+                            {secret.allowedHosts.length === 1 &&
+                            secret.allowedHosts[0] === "*"
+                              ? t(msg("Any site"))
+                              : secret.allowedHosts.join(", ")}
                           </span>
                         </Show>
                         <Show
