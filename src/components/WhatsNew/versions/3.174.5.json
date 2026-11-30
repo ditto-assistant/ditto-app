@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More reliable Space conversations and audio",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep chat access and playback in sync",
+          "description": "Space privacy and chat access now behave more consistently, and audio playback handles session changes more reliably."
+        }
+      ]
+    }
+  ]
+}

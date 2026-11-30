@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "More ways to sign in and manage your account",
+      "features": [
+        {
+          "type": "new",
+          "title": "Set up an account with a wallet",
+          "description": "When wallet sign-in is available, you can start with a Bittensor wallet and finish setting up your account. You can also connect or manage sign-in methods from Sign-in & security in Settings."
+        },
+        {
+          "type": "improved",
+          "title": "Manage sign-in methods in one place",
+          "description": "Sign-in & security brings account sign-in options together, making it easier to link methods and review how you access your account."
+        }
+      ]
+    }
+  ]
+}

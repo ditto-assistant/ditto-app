@@ -59193,6 +59193,238 @@
     "When you open Ditto on mobile, your Agents home appears immediately with your remembered agents and personal space while the latest details load.": {
       "hash": "e2e0f64b8ede876e",
       "source": "When you open Ditto on mobile, your Agents home appears immediately with your remembered agents and personal space while the latest details load."
+    },
+    "A simpler desktop update experience": {
+      "hash": "dd770696c2473ceb",
+      "source": "A simpler desktop update experience"
+    },
+    "A smoother MCP sign-in": {
+      "hash": "2dd06ff804d71819",
+      "source": "A smoother MCP sign-in"
+    },
+    "Add credits with TAO or staked $DITTO": {
+      "hash": "058fa0695f7371dc",
+      "source": "Add credits with TAO or staked $DITTO"
+    },
+    "Approve wallet sign-in in your browser": {
+      "hash": "b1770f864b508581",
+      "source": "Approve wallet sign-in in your browser"
+    },
+    "Choose a model on mobile": {
+      "hash": "818915558f7c3b19",
+      "source": "Choose a model on mobile"
+    },
+    "Clearer workflow and code task updates": {
+      "hash": "7a89c574fb36d064",
+      "source": "Clearer workflow and code task updates"
+    },
+    "Connect with a TAO wallet on mobile": {
+      "hash": "2b28ecae79f8ff55",
+      "source": "Connect with a TAO wallet on mobile"
+    },
+    "Continue chatting after adding suggested agents": {
+      "hash": "a3c52c4aceb681ff",
+      "source": "Continue chatting after adding suggested agents"
+    },
+    "Copy link to this Space": {
+      "hash": "fb72a2833cf2fcb1",
+      "source": "Copy link to this Space"
+    },
+    "Ditto Desktop now shows available updates and download progress beside Settings. Once an update is ready, choose Restart now or Later; Check for Updates also confirms when you are up to date.": {
+      "hash": "cb145f5f8c46fc80",
+      "source": "Ditto Desktop now shows available updates and download progress beside Settings. Once an update is ready, choose Restart now or Later; Check for Updates also confirms when you are up to date."
+    },
+    "DOCX previews and proposed edits now handle more document structures and selection changes reliably. File uploads also explain when Ditto can't add a document.": {
+      "hash": "e35a64f1b28123a6",
+      "source": "DOCX previews and proposed edits now handle more document structures and selection changes reliably. File uploads also explain when Ditto can't add a document."
+    },
+    "Find MCP connections in coding clients": {
+      "hash": "7042be6618efd1a5",
+      "source": "Find MCP connections in coding clients"
+    },
+    "If a browser tab closes just before you select it in a live computer, the viewer now refreshes the tab list so you can choose an open tab instead of seeing a generic retry message.": {
+      "hash": "1387eb95069d5140",
+      "source": "If a browser tab closes just before you select it in a live computer, the viewer now refreshes the tab list so you can choose an open tab instead of seeing a generic retry message."
+    },
+    "If an account merge stops before moving data, the receiving account can try again. The source account no longer sees a retry option that cannot succeed.": {
+      "hash": "e0675eb32740b093",
+      "source": "If an account merge stops before moving data, the receiving account can try again. The source account no longer sees a retry option that cannot succeed."
+    },
+    "If you reopen a live computer after its viewing link has expired, Ditto now tries to reconnect automatically. If it still cannot reconnect, you can use the existing Reconnect option.": {
+      "hash": "4483b3f6e9238baf",
+      "source": "If you reopen a live computer after its viewing link has expired, Ditto now tries to reconnect automatically. If it still cannot reconnect, you can use the existing Reconnect option."
+    },
+    "If your account has Pay with TAO, open Settings → Usage to link a wallet payment key and add credits with TAO. You can also use eligible SN118 $DITTO stake, finish a pending deposit, and follow the provided command-line instructions when needed.": {
+      "hash": "20391de5c9f45be0",
+      "source": "If your account has Pay with TAO, open Settings → Usage to link a wallet payment key and add credits with TAO. You can also use eligible SN118 $DITTO stake, finish a pending deposit, and follow the provided command-line instructions when needed."
+    },
+    "Instructions & style now shows the last learning check, why a preference was or was not saved, and when another check is expected. The status also explains pauses and inactive agents, and refreshes when you open the page.": {
+      "hash": "6c6932f223ea97bd",
+      "source": "Instructions & style now shows the last learning check, why a preference was or was not saved, and when another check is expected. The status also explains pauses and inactive agents, and refreshes when you open the page."
+    },
+    "Keep chat access and playback in sync": {
+      "hash": "7742a7a0e9cd178a",
+      "source": "Keep chat access and playback in sync"
+    },
+    "Keep Ditto in the loop when building an agent team": {
+      "hash": "9125dda376bb04df",
+      "source": "Keep Ditto in the loop when building an agent team"
+    },
+    "Keep live computer tabs in sync": {
+      "hash": "3b44f7b5c395e748",
+      "source": "Keep live computer tabs in sync"
+    },
+    "Know when your computer is ready": {
+      "hash": "d315751f128dae6e",
+      "source": "Know when your computer is ready"
+    },
+    "Link copied. Only members of this Space can open it.": {
+      "hash": "2cd277de6bf247be",
+      "source": "Link copied. Only members of this Space can open it."
+    },
+    "Live and Computer Use Live on desktop": {
+      "hash": "1b47dcb1b274f8d6",
+      "source": "Live and Computer Use Live on desktop"
+    },
+    "Manage sign-in methods in one place": {
+      "hash": "b583391dd79cf3fb",
+      "source": "Manage sign-in methods in one place"
+    },
+    "MCP sign-in now opens secure authorization pages and returns the connection result to Ditto, including for connectors that do not provide a receipt. If Ditto can't open an address securely, it explains what to do.": {
+      "hash": "66fac952ff576b59",
+      "source": "MCP sign-in now opens secure authorization pages and returns the connection result to Ditto, including for connectors that do not provide a receipt. If Ditto can't open an address securely, it explains what to do."
+    },
+    "More reliable Space conversations and audio": {
+      "hash": "744376c7847a54ed",
+      "source": "More reliable Space conversations and audio"
+    },
+    "More ways to sign in and manage your account": {
+      "hash": "335bc16ed4da723c",
+      "source": "More ways to sign in and manage your account"
+    },
+    "Older MCP connections are now recognized and shown with your other MCP containers, making them easier to find when setting up a coding client.": {
+      "hash": "b31360ec1af45ee2",
+      "source": "Older MCP connections are now recognized and shown with your other MCP containers, making them easier to find when setting up a coding client."
+    },
+    "On mobile, Sign in with TAO can continue through a browser approval step for your wallet. Review the request and approve or cancel it to return to Ditto.": {
+      "hash": "0525aaea2494f243",
+      "source": "On mobile, Sign in with TAO can continue through a browser approval step for your wallet. Review the request and approve or cancel it to return to Ditto."
+    },
+    "On phones, tap the model in the composer to open a compact picker, choose Auto or a model, and adjust its reasoning setting. The Settings model list also fits more choices on screen.": {
+      "hash": "f42143c838c3fb77",
+      "source": "On phones, tap the model in the composer to open a compact picker, choose Auto or a model, and adjust its reasoning setting. The Settings model list also fits more choices on screen."
+    },
+    "Open the model picker in one tap": {
+      "hash": "6861b2ff7b18dc40",
+      "source": "Open the model picker in one tap"
+    },
+    "Opening an agent computer now shows a startup message and elapsed time while the session begins, followed by a connection message while the desktop loads.": {
+      "hash": "7e7d73f179a18a92",
+      "source": "Opening an agent computer now shows a startup message and elapsed time while the session begins, followed by a connection message while the desktop loads."
+    },
+    "Pay with TAO in Usage settings": {
+      "hash": "b5b14309ab18a4f5",
+      "source": "Pay with TAO in Usage settings"
+    },
+    "Reconnect to a live computer": {
+      "hash": "b4fdcf916380c628",
+      "source": "Reconnect to a live computer"
+    },
+    "Recover an expired computer view": {
+      "hash": "9a2dc021869a35e5",
+      "source": "Recover an expired computer view"
+    },
+    "Refresh the tab list when a tab has closed": {
+      "hash": "c4742c4fceee5511",
+      "source": "Refresh the tab list when a tab has closed"
+    },
+    "Retry an account merge from the right account": {
+      "hash": "0c283af353a10b55",
+      "source": "Retry an account merge from the right account"
+    },
+    "Return to Ditto after connecting an app": {
+      "hash": "e350ba01c801c2fe",
+      "source": "Return to Ditto after connecting an app"
+    },
+    "Review and approve document changes more reliably": {
+      "hash": "ab7f622cc491969e",
+      "source": "Review and approve document changes more reliably"
+    },
+    "See older MCP connections in the right place": {
+      "hash": "e86e74b69de9d16b",
+      "source": "See older MCP connections in the right place"
+    },
+    "See retry only where it can work": {
+      "hash": "31672d3843cab91a",
+      "source": "See retry only where it can work"
+    },
+    "See startup and connection progress": {
+      "hash": "6b6ba3ed8c391a8d",
+      "source": "See startup and connection progress"
+    },
+    "See why learning paused or saved nothing": {
+      "hash": "c2e953aed823a5da",
+      "source": "See why learning paused or saved nothing"
+    },
+    "Set up an account with a wallet": {
+      "hash": "b6ed0c77eb714c61",
+      "source": "Set up an account with a wallet"
+    },
+    "Sign in with a browser wallet": {
+      "hash": "16cf1cefed1cc4d9",
+      "source": "Sign in with a browser wallet"
+    },
+    "Sign-in & security brings account sign-in options together, making it easier to link methods and review how you access your account.": {
+      "hash": "351446c083d61d02",
+      "source": "Sign-in & security brings account sign-in options together, making it easier to link methods and review how you access your account."
+    },
+    "Space privacy and chat access now behave more consistently, and audio playback handles session changes more reliably.": {
+      "hash": "7f6663d348846659",
+      "source": "Space privacy and chat access now behave more consistently, and audio playback handles session changes more reliably."
+    },
+    "Start Live in the app": {
+      "hash": "5f84406c6bfd22fe",
+      "source": "Start Live in the app"
+    },
+    "The Live button and shortcut now start the in-app Live session on desktop, as they do on the web. When available for your account, start or stop Computer Use Live, which can see your screen, from the profile menu.": {
+      "hash": "56bbb2bbb4bd17df",
+      "source": "The Live button and shortcut now start the in-app Live session on desktop, as they do on the web. When available for your account, start or stop Computer Use Live, which can see your screen, from the profile menu."
+    },
+    "Track updates from the sidebar": {
+      "hash": "dfe1ac7350baef67",
+      "source": "Track updates from the sidebar"
+    },
+    "Understand preference learning in Main Ditto": {
+      "hash": "25cabe985d3a3371",
+      "source": "Understand preference learning in Main Ditto"
+    },
+    "Understand when a task needs attention": {
+      "hash": "48c1cb276919ea1a",
+      "source": "Understand when a task needs attention"
+    },
+    "Use a Substrate wallet to sign in": {
+      "hash": "6b3a777068e9d21c",
+      "source": "Use a Substrate wallet to sign in"
+    },
+    "When Sign in with TAO is available, Ditto can detect compatible browser wallet extensions and guide you through connecting one. Wallet connection status and errors are clearer, including when a wallet becomes available after the page opens.": {
+      "hash": "2550dd02595b918b",
+      "source": "When Sign in with TAO is available, Ditto can detect compatible browser wallet extensions and guide you through connecting one. Wallet connection status and errors are clearer, including when a wallet becomes available after the page opens."
+    },
+    "When wallet sign-in is available, you can start with a Bittensor wallet and finish setting up your account. You can also connect or manage sign-in methods from Sign-in & security in Settings.": {
+      "hash": "58e6f543f7778cb1",
+      "source": "When wallet sign-in is available, you can start with a Bittensor wallet and finish setting up your account. You can also connect or manage sign-in methods from Sign-in & security in Settings."
+    },
+    "When you add suggested agents from a team card, Ditto now gets the result and can acknowledge the new team before continuing the conversation.": {
+      "hash": "f7464c6094a1f093",
+      "source": "When you add suggested agents from a team card, Ditto now gets the result and can acknowledge the new team before continuing the conversation."
+    },
+    "Work with Word documents": {
+      "hash": "44f6c960cf5185af",
+      "source": "Work with Word documents"
+    },
+    "Workflow and Ditto Code task cards now explain common failure and access states in clearer terms. If a run fails temporarily while reserving wallet funds, you can run it again.": {
+      "hash": "faf3de1e47f8afaf",
+      "source": "Workflow and Ditto Code task cards now explain common failure and access states in clearer terms. If a run fails temporarily while reserving wallet funds, you can run it again."
     }
   }
 }
