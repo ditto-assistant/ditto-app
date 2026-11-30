@@ -127,13 +127,31 @@ export function selectGoogleMessagesCookies(
 
 /**
  * Removes Electron and app-name tokens from Chromium's User-Agent string so
- * Google's sign-in page treats the isolated sign-in window as stock Chrome
- * instead of refusing embedded browsers.
+ * embedded browser headers do not advertise the wrapper app.
  */
 export function stripEmbeddedBrowserTokens(userAgent: string): string {
   return userAgent
     .replace(/\s+Electron\/[^\s]+/gi, "")
-    .replace(/\s+(?:Ditto|ditto-app)\/[^\s]+/gi, "")
+    .replace(/\s+(?:Ditto|ditto-app|ditto-pwa)\/[^\s]+/gi, "")
     .replace(/\s{2,}/g, " ")
     .trim()
+}
+
+const FIREFOX_FALLBACK_VERSION = "136.0"
+
+/**
+ * Platform-matched Firefox desktop User-Agent used only when no installed
+ * Chromium-family browser is available and sign-in falls back to Electron's
+ * isolated window (paired with stripping Chromium's `Sec-CH-UA*` headers).
+ */
+export function buildFirefoxFallbackUserAgent(
+  platform: NodeJS.Platform = process.platform
+): string {
+  if (platform === "darwin") {
+    return `Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:${FIREFOX_FALLBACK_VERSION}) Gecko/20100101 Firefox/${FIREFOX_FALLBACK_VERSION}`
+  }
+  if (platform === "win32") {
+    return `Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:${FIREFOX_FALLBACK_VERSION}) Gecko/20100101 Firefox/${FIREFOX_FALLBACK_VERSION}`
+  }
+  return `Mozilla/5.0 (X11; Linux x86_64; rv:${FIREFOX_FALLBACK_VERSION}) Gecko/20100101 Firefox/${FIREFOX_FALLBACK_VERSION}`
 }

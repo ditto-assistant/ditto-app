@@ -1,21 +1,30 @@
 /**
- * Google Account pairing for Google Messages: the isolated sign-in window.
+ * Google Account pairing for Google Messages: isolated sign-in flow.
  *
- * Opens an in-memory Electron session (no `persist:` partition) at Google's
- * AccountChooser continuing to Messages for web with a stock Chrome user agent,
- * lets the user sign in (2-step, passkeys, account chooser), and watches the
- * session's cookies until Messages for web sets `OSID`. It returns only the
- * filtered Google auth cookies, closes the window, and wipes the session so
- * the cookies exist only long enough to start pairing on Ditto's hosted
- * backend (which talks to the separately deployed bridge; no AGPL code lives
- * in Ditto Desktop).
+ * Primary path: launches a real installed Chromium-family browser (Google
+ * Chrome, Microsoft Edge, Brave, Vivaldi, or Chromium) in an isolated 0700
+ * temporary `--user-data-dir` in `--app` window mode so Google's sign-in page
+ * sees a genuine supported browser (passing Google's browser-security check,
+ * passkeys, and 2-step verification without touching the user's daily profile).
+ *
+ * Fallback path (when no supported desktop browser is installed or launchable):
+ * opens an isolated in-memory Electron BrowserWindow with a platform-matched
+ * Firefox User-Agent and Chromium `Sec-CH-UA*` Client Hints stripped.
+ *
+ * In both paths, once Messages for web sets `OSID`, only the filtered Google
+ * auth cookies are returned, the temporary browser/session is closed and wiped,
+ * and no AGPL/libgm code runs in Ditto Desktop.
  */
 import { randomUUID } from "node:crypto"
 import { app, BrowserWindow, session as electronSession } from "electron"
 import type { WebContents } from "electron"
 import {
+  findInstalledChromiumBrowsers,
+  signInWithIsolatedBrowser,
+} from "./googleMessagesBrowser"
+import {
+  buildFirefoxFallbackUserAgent,
   selectGoogleMessagesCookies,
-  stripEmbeddedBrowserTokens,
 } from "./googleMessagesCookies"
 import { createSecureWebPreferences } from "./security"
 
@@ -34,21 +43,20 @@ const COOKIE_POLL_INTERVAL_MS = 750
 const SIGN_IN_TIMEOUT_MS = 10 * 60 * 1000
 
 interface ActiveSignIn {
-  readonly window: BrowserWindow
-  readonly finish: (result: GoogleMessagesSignInResult) => void
+  readonly cancel: (code: "closed" | "superseded") => void
 }
 
 let active: ActiveSignIn | null = null
 let attemptCounter = 0
 
-/** Closes any open Google Messages sign-in window and settles its caller. */
+/** Closes any open Google Messages sign-in window/browser and settles its caller. */
 export function cancelGoogleMessagesSignIn(
   code: "closed" | "superseded" = "closed"
 ): void {
   const current = active
   if (current === null) return
   active = null
-  current.finish({ ok: false, code })
+  current.cancel(code)
 }
 
 async function wipeSession(browserSession: Electron.Session): Promise<void> {
@@ -61,26 +69,34 @@ async function wipeSession(browserSession: Electron.Session): Promise<void> {
 }
 
 export interface SignInToGoogleMessagesOptions {
-  /** Called immediately after window creation so main.ts marks its webContents for the Google sign-in navigation allowlist. */
+  /** Called immediately after fallback Electron window creation so main.ts marks its webContents for the Google sign-in navigation allowlist. */
   registerWebContents?: (contents: WebContents) => void
-  /** Parent window so the sign-in sheet stays visible over Ditto. */
+  /** Parent window so the fallback sign-in sheet stays visible over Ditto. */
   parent?: BrowserWindow | null
+  /** Test seam for browser discovery. */
+  findBrowsers?: () => string[]
+  /** Test seam for running an isolated browser sign-in candidate. */
+  runIsolatedBrowser?: typeof signInWithIsolatedBrowser
 }
 
-/**
- * Runs one Google Messages sign-in flow. Only one window can be open at a time:
- * starting another supersedes the first.
- */
-export function signInToGoogleMessages(
-  options: SignInToGoogleMessagesOptions = {}
+function signInWithElectronFallback(
+  options: SignInToGoogleMessagesOptions,
+  registerCancel: (cancel: (code: "closed" | "superseded") => void) => void
 ): Promise<GoogleMessagesSignInResult> {
-  cancelGoogleMessagesSignIn("superseded")
-
   const partition = `${SIGN_IN_PARTITION_PREFIX}-${++attemptCounter}-${randomUUID()}`
   const browserSession = electronSession.fromPartition(partition)
-  browserSession.setUserAgent(
-    stripEmbeddedBrowserTokens(browserSession.getUserAgent())
-  )
+  // Present a clean Firefox Desktop User-Agent and strip Chromium Sec-CH-UA*
+  // Client Hints headers so Google's sign-in check does not see a mismatched
+  // bare-Chromium WebView when no installed desktop browser is available.
+  browserSession.setUserAgent(buildFirefoxFallbackUserAgent(process.platform))
+  browserSession.webRequest?.onBeforeSendHeaders?.((details, callback) => {
+    const requestHeaders: Record<string, string> = {}
+    for (const [key, value] of Object.entries(details.requestHeaders)) {
+      if (key.toLowerCase().startsWith("sec-ch-ua")) continue
+      requestHeaders[key] = value
+    }
+    callback({ requestHeaders })
+  })
   browserSession.setPermissionCheckHandler(() => false)
   browserSession.setPermissionRequestHandler((_wc, _perm, callback) =>
     callback(false)
@@ -115,7 +131,6 @@ export function signInToGoogleMessages(
       settled = true
       if (pollTimer !== null) clearTimeout(pollTimer)
       if (timeoutTimer !== null) clearTimeout(timeoutTimer)
-      if (active?.window === window) active = null
       window.removeListener("closed", onClosed)
       if (!window.isDestroyed()) window.close()
       void wipeSession(browserSession).finally(() => resolve(result))
@@ -145,7 +160,7 @@ export function signInToGoogleMessages(
       }, COOKIE_POLL_INTERVAL_MS)
     }
 
-    active = { window, finish }
+    registerCancel((code) => finish({ ok: false, code }))
     window.once("closed", onClosed)
     // Keep sign-in strictly inside this window; deny popups/help links.
     window.webContents.setWindowOpenHandler(() => ({ action: "deny" }))
@@ -183,4 +198,59 @@ export function signInToGoogleMessages(
     })
     schedulePoll()
   })
+}
+
+/**
+ * Runs one Google Messages sign-in flow. Only one sign-in can be active at a
+ * time: starting another supersedes the first.
+ */
+export async function signInToGoogleMessages(
+  options: SignInToGoogleMessagesOptions = {}
+): Promise<GoogleMessagesSignInResult> {
+  cancelGoogleMessagesSignIn("superseded")
+
+  let cancelledCode: "closed" | "superseded" | null = null
+  let innerCancel: ((code: "closed" | "superseded") => void) | null = null
+  const flow: ActiveSignIn = {
+    cancel(code) {
+      cancelledCode = code
+      innerCancel?.(code)
+    },
+  }
+  active = flow
+
+  const registerCancel = (
+    cancel: (code: "closed" | "superseded") => void
+  ): void => {
+    innerCancel = cancel
+    if (cancelledCode !== null) cancel(cancelledCode)
+  }
+
+  try {
+    const browsers = (options.findBrowsers ?? findInstalledChromiumBrowsers)()
+    const runIsolatedBrowser =
+      options.runIsolatedBrowser ?? signInWithIsolatedBrowser
+
+    for (const binaryPath of browsers) {
+      if (cancelledCode !== null) return { ok: false, code: cancelledCode }
+      innerCancel = null
+      const outcome = await runIsolatedBrowser({
+        binaryPath,
+        signInUrl: SIGN_IN_URL,
+        timeoutMs: SIGN_IN_TIMEOUT_MS,
+        pollIntervalMs: COOKIE_POLL_INTERVAL_MS,
+        onRegisterCancel: registerCancel,
+      })
+      if (outcome.status === "completed") {
+        return outcome.result
+      }
+      if (cancelledCode !== null) return { ok: false, code: cancelledCode }
+    }
+    innerCancel = null
+
+    if (cancelledCode !== null) return { ok: false, code: cancelledCode }
+    return await signInWithElectronFallback(options, registerCancel)
+  } finally {
+    if (active === flow) active = null
+  }
 }

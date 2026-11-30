@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
+  buildFirefoxFallbackUserAgent,
   selectGoogleMessagesCookies,
   stripEmbeddedBrowserTokens,
 } from "./googleMessagesCookies"
@@ -83,7 +84,7 @@ describe("selectGoogleMessagesCookies", () => {
 })
 
 describe("stripEmbeddedBrowserTokens", () => {
-  it("strips Electron and Ditto tokens while keeping stock Chrome UA", () => {
+  it("strips Electron, Ditto, and ditto-pwa tokens while keeping stock Chrome UA", () => {
     expect(
       stripEmbeddedBrowserTokens(
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Ditto/3.167.0 Chrome/142.0.0.0 Electron/43.8.6 Safari/537.36"
@@ -91,5 +92,27 @@ describe("stripEmbeddedBrowserTokens", () => {
     ).toBe(
       "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36"
     )
+    expect(
+      stripEmbeddedBrowserTokens(
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) ditto-pwa/3.128.5 Chrome/145.0.0.0 Electron/43.8.6 Safari/537.36"
+      )
+    ).toBe(
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36"
+    )
+  })
+})
+
+describe("buildFirefoxFallbackUserAgent", () => {
+  it("builds a platform-appropriate Firefox desktop User-Agent", () => {
+    expect(buildFirefoxFallbackUserAgent("darwin")).toContain(
+      "Macintosh; Intel Mac OS X 10.15"
+    )
+    expect(buildFirefoxFallbackUserAgent("win32")).toContain(
+      "Windows NT 10.0; Win64; x64"
+    )
+    expect(buildFirefoxFallbackUserAgent("linux")).toContain(
+      "X11; Linux x86_64"
+    )
+    expect(buildFirefoxFallbackUserAgent("darwin")).toContain("Firefox/")
   })
 })
