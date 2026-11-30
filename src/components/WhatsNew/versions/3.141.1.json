@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep progress updates below memory cards",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Position progress updates beneath memory cards",
+          "description": "When a reply includes both a memory card and a live progress update, the progress line now sits beneath the card for a clearer chat layout."
+        }
+      ]
+    }
+  ]
+}

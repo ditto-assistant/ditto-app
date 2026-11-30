@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose which app updates to hear about",
+      "features": [
+        {
+          "type": "new",
+          "title": "Opt in to app update notifications",
+          "description": "App update notices are now off until you enable them in Settings → Notifications. When enabled, notices include a short summary of what's new in the release."
+        }
+      ]
+    }
+  ]
+}

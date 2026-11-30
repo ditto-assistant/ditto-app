@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Jump straight into your conversation",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open chats without the welcome screen",
+          "description": "New chats now open directly to the conversation feed and composer. Home's chat actions take you to your Main conversation, including its history, instead of starting a blank draft."
+        }
+      ]
+    }
+  ]
+}

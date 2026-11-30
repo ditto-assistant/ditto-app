@@ -1,0 +1,29 @@
+{
+  "sections": [
+    {
+      "title": "Meet Pixel in your chats",
+      "features": [
+        {
+          "type": "new",
+          "title": "A companion that reacts as you chat",
+          "description": "Pixel now appears beside the composer, looking toward your typing and reacting to the conversation as Ditto replies. The companion follows your active agent when you switch chats."
+        },
+        {
+          "type": "new",
+          "title": "Give each agent a distinct look",
+          "description": "Main Ditto and your custom agents now have recognizable Pixel avatars in the sidebar. Each agent's color, shape, and optional accessories carry through to its chat companion."
+        }
+      ]
+    },
+    {
+      "title": "Revisit what Ditto remembered",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open remembered details from a reply",
+          "description": "Replies that use memories now show a cleaner memory card with clickable details. Expand the card to see more memories and open one to review it."
+        }
+      ]
+    }
+  ]
+}
