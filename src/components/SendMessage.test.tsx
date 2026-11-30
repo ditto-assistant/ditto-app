@@ -4688,6 +4688,156 @@ describe("SendMessage", () => {
       })
     })
 
+    it("proactively schedules non-blocking idle warming on scope changes and composer focus without enabling lazy observers", () => {
+      const scheduled = new Map<number, IdleRequestCallback>()
+      let nextHandle = 1
+      const originalIdle = window.requestIdleCallback
+      const originalCancelIdle = window.cancelIdleCallback
+      window.requestIdleCallback = vi.fn((cb: IdleRequestCallback) => {
+        const id = nextHandle++
+        scheduled.set(id, cb)
+        return id
+      }) as typeof window.requestIdleCallback
+      window.cancelIdleCallback = vi.fn((id: number) => {
+        scheduled.delete(id)
+      })
+      const prefetchQuery = vi.fn(async () => undefined)
+      const prefetchInfiniteQuery = vi.fn(async () => undefined)
+      realComposerQueryClient = {
+        ...mockQueryClient,
+        prefetchQuery,
+        prefetchInfiniteQuery,
+      } as unknown as QueryClient
+
+      try {
+        renderSendMessage()
+
+        // Reactive observers stay lazy until `@` starts (no Suspense/polling).
+        expect(mockUseMCPServersList.mock.calls[0]?.[0]?.()).toBe(false)
+        expect(
+          (mockUseComposioApps.mock.calls[0]?.[0]?.() as { enabled: boolean })
+            .enabled
+        ).toBe(false)
+        // Idle warming is scheduled, never run synchronously during render.
+        expect(window.requestIdleCallback).toHaveBeenCalledTimes(1)
+        expect(prefetchQuery).not.toHaveBeenCalled()
+        expect(prefetchInfiniteQuery).not.toHaveBeenCalled()
+
+        // Switching threads cancels the stale idle task and schedules the new thread scope.
+        mockActiveThreadId[1]("thread-42")
+        flush()
+        expect(window.cancelIdleCallback).toHaveBeenCalledWith(1)
+        expect(window.requestIdleCallback).toHaveBeenCalledTimes(2)
+
+        // Focusing the composer cancels the pending scope idle task and schedules one idle refresh while closed.
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        fireEvent.focus(textarea)
+        expect(window.cancelIdleCallback).toHaveBeenCalledWith(2)
+        expect(window.requestIdleCallback).toHaveBeenCalledTimes(3)
+        expect(scheduled.size).toBe(1)
+        expect(prefetchQuery).not.toHaveBeenCalled()
+      } finally {
+        window.requestIdleCallback = originalIdle
+        window.cancelIdleCallback = originalCancelIdle
+      }
+    })
+
+    it("surfaces loading state for placeholder-backed sources while fetching on cold @ open", () => {
+      const previousImplementation = mockUseComposioApps.getMockImplementation()
+      mockUseComposioApps.mockReturnValue({
+        data: { pages: [{ apps: [] }] },
+        dataUpdatedAt: 0,
+        fetchStatus: "fetching",
+        isPlaceholderData: true,
+        isFetching: true,
+        isPending: false,
+        status: "success",
+        isSuccess: true,
+      } as unknown as MockComposioAppsResult)
+      try {
+        renderSendMessage()
+        fireEvent.input(screen.getByTestId("chat-composer-textarea"), {
+          target: { value: "Check @" },
+        })
+        const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+        expect(props?.visible).toBe(true)
+        expect(props?.isLoading).toBe(true)
+      } finally {
+        if (previousImplementation) {
+          mockUseComposioApps.mockImplementation(previousImplementation)
+        } else {
+          mockUseComposioApps.mockReset()
+        }
+      }
+    })
+
+    it("surfaces agent-tool catalog errors only for restricted threads with resolved policy and ignores stale catalog errors elsewhere", () => {
+      mockActiveThreadId[1]("thread-restricted")
+      const [policyMode, setPolicyMode] = createSignal<
+        "restricted" | "unrestricted" | "pending"
+      >("restricted")
+      const refetchAgentTools = vi.fn(async () => {})
+      realComposerQueries.set("thread-tool-policy", () => ({
+        get status() {
+          return policyMode() === "pending" ? "pending" : "success"
+        },
+        get isSuccess() {
+          return policyMode() !== "pending"
+        },
+        get isPending() {
+          return policyMode() === "pending"
+        },
+        get dataUpdatedAt() {
+          return policyMode() === "pending" ? 0 : 1
+        },
+        get data() {
+          if (policyMode() === "restricted") return ["github_list_repos"]
+          if (policyMode() === "unrestricted") return []
+          return undefined
+        },
+        refetch: vi.fn(async () => {}),
+      }))
+      realComposerQueries.set("agent-tools", () => ({
+        status: "error",
+        isSuccess: false,
+        isPending: false,
+        isError: true,
+        isFetching: false,
+        dataUpdatedAt: 0,
+        data: undefined,
+        refetch: refetchAgentTools,
+      }))
+
+      renderSendMessage()
+      fireEvent.input(screen.getByTestId("chat-composer-textarea"), {
+        target: { value: "Check @" },
+      })
+
+      const latestProps = () => mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      expect(latestProps()?.visible).toBe(true)
+      expect(latestProps()?.filesError).toBe(true)
+      expect(latestProps()?.isLoading).toBe(false)
+
+      latestProps()?.onRetryFiles?.()
+      expect(refetchAgentTools).toHaveBeenCalledTimes(1)
+
+      // Switching to an unrestricted thread in the same graph must ignore the stale catalog error.
+      setPolicyMode("unrestricted")
+      flush()
+      expect(latestProps()?.filesError).toBe(false)
+      expect(latestProps()?.isLoading).toBe(false)
+      latestProps()?.onRetryFiles?.()
+      expect(refetchAgentTools).toHaveBeenCalledTimes(1)
+
+      // While another thread's policy is still pending, show loading without a stale catalog error.
+      setPolicyMode("pending")
+      flush()
+      expect(latestProps()?.filesError).toBe(false)
+      expect(latestProps()?.isLoading).toBe(true)
+      latestProps()?.onRetryFiles?.()
+      expect(refetchAgentTools).toHaveBeenCalledTimes(1)
+    })
+
     describe("native iOS composer taps", () => {
       const pointerDown = () =>
         Object.assign(

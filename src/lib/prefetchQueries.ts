@@ -44,6 +44,10 @@ import {
   readMainFeedSnapshot,
   writeMainFeedSnapshot,
 } from "@/lib/mainFeedSnapshot"
+import {
+  prefetchAccountMentionSources,
+  prefetchMentionSources,
+} from "@/lib/prefetchMentionSources"
 import { queryClient } from "@/lib/queryClient"
 
 const FIVE_MINUTES_MS = 5 * 60 * 1000
@@ -268,6 +272,29 @@ export function prefetchQueries(_uidAtAuthEvent: string) {
     if (!uid) return
     if (!criticalPrefetched || uid !== immediateUid) {
       prefetchCritical(uid)
+    }
+
+    // Composer @ mention tools/sources — proactively warm connected apps, MCP
+    // servers, GitHub status/repos, and (on Personal Main) workflows/files
+    // during idle time so the @ picker opens immediately without blocking
+    // initial render or boot. For non-main `?graph=` routes, SendMessage warms
+    // the resolved space's workflows/files/policy once activeGraph() settles.
+    const requestedGraph =
+      typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search).get("graph")
+        : null
+    const isMainGraph = !requestedGraph || requestedGraph === "main"
+    if (isMainGraph) {
+      prefetchMentionSources({
+        uid,
+        kgID: "",
+        threadId: null,
+        canWrite: true,
+        includeWorkflows: true,
+        includeFiles: true,
+      })
+    } else {
+      prefetchAccountMentionSources(uid)
     }
 
     // useMemoryCount - PersonalityAssessment

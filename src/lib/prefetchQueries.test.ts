@@ -17,6 +17,8 @@ const mocks = vi.hoisted(() => ({
   fetchConversationHistoryPage: vi.fn(),
   fetchDittoAPIOrThrow: vi.fn(),
   getUser: vi.fn(),
+  prefetchAccountMentionSources: vi.fn(),
+  prefetchMentionSources: vi.fn(),
 }))
 
 vi.mock("@/lib/firebase", () => ({
@@ -49,6 +51,11 @@ vi.mock("@/api/userContent", () => ({
   getConversationCount: vi.fn(async () => 0),
 }))
 
+vi.mock("@/lib/prefetchMentionSources", () => ({
+  prefetchAccountMentionSources: mocks.prefetchAccountMentionSources,
+  prefetchMentionSources: mocks.prefetchMentionSources,
+}))
+
 vi.mock(
   "@/components/modals/PersonalityAssessments/hooks/usePersonalityAssessments",
   () => ({
@@ -70,6 +77,9 @@ describe("prefetchQueries", () => {
     mocks.fetchConversationHistoryPage.mockReset()
     mocks.fetchDittoAPIOrThrow.mockReset()
     mocks.getUser.mockReset()
+    mocks.prefetchAccountMentionSources.mockReset()
+    mocks.prefetchMentionSources.mockReset()
+    window.history.replaceState(null, "", "/")
     mocks.fetchDittoAPIOrThrow.mockResolvedValue({ has_accepted: true })
     mocks.getUser.mockResolvedValue({ ok: { uid: "user-1" } })
     scheduledIdle = null
@@ -308,5 +318,51 @@ describe("prefetchQueries", () => {
       expect(updated?.agents?.[0]?.name).toBe("Refreshed Ditto")
       expect(updated?.counts?.providers[0]?.unread).toBe(3)
     })
+  })
+
+  it("defers @ mention source warming to browser idle time rather than critical boot", () => {
+    mocks.fetchConversationHistoryPage.mockResolvedValue({
+      items: [],
+      nextCursor: "",
+    })
+
+    prefetchQueries("user-1")
+
+    // Must not block critical boot work synchronously.
+    expect(mocks.prefetchMentionSources).not.toHaveBeenCalled()
+    expect(scheduledIdle).not.toBeNull()
+
+    scheduledIdle!({
+      didTimeout: false,
+      timeRemaining: () => 50,
+    })
+
+    expect(mocks.prefetchMentionSources).toHaveBeenCalledTimes(1)
+    expect(mocks.prefetchMentionSources).toHaveBeenCalledWith({
+      uid: "user-1",
+      kgID: "",
+      threadId: null,
+      canWrite: true,
+      includeWorkflows: true,
+      includeFiles: true,
+    })
+  })
+
+  it("warms only account mention sources during auth idle when a non-main ?graph= route is open", () => {
+    window.history.replaceState(null, "", "/?graph=company-space")
+    mocks.fetchConversationHistoryPage.mockResolvedValue({
+      items: [],
+      nextCursor: "",
+    })
+
+    prefetchQueries("user-1")
+    scheduledIdle!({
+      didTimeout: false,
+      timeRemaining: () => 50,
+    })
+
+    expect(mocks.prefetchAccountMentionSources).toHaveBeenCalledTimes(1)
+    expect(mocks.prefetchAccountMentionSources).toHaveBeenCalledWith("user-1")
+    expect(mocks.prefetchMentionSources).not.toHaveBeenCalled()
   })
 })
