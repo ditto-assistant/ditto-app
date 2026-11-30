@@ -68,7 +68,7 @@
   textarea[data-has-prompt-suggestion="true"],
 html:is(.dark, :not(.dark))
   .product-shell.product-shell
-  .composer-form-body[data-composer-expanded]
+  .composer-form-body[data-composer-expanded="true"]
   .composer-message-box-row
   textarea[data-has-prompt-suggestion="true"] {
   min-height: var(

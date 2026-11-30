@@ -53,6 +53,8 @@ export function PromptSuggestionGhost(props: {
   onDismiss: () => void
   /** Focus entered or left the Insert/Dismiss buttons. */
   onActionsFocusChange?: () => void
+  /** Return focus to the draft, under the composer's own focus policy. */
+  onRestoreFocus?: () => void
   textarea: HTMLTextAreaElement | undefined
   onHeight: (height: number) => void
 }) {
@@ -202,9 +204,9 @@ export function PromptSuggestionGhost(props: {
     () => ({ suggestion: props.suggestion, textarea: props.textarea }),
     ({ suggestion, textarea }) => {
       if (!suggestion || !textarea) {
-        if (actionsFocused && textarea) {
+        if (actionsFocused) {
           actionsFocused = false
-          textarea.focus({ preventScroll: true })
+          props.onRestoreFocus?.()
         }
         clearTail()
         props.onHeight(0)
@@ -312,6 +314,13 @@ export function PromptSuggestionGhost(props: {
         data-prompt-suggestion-actions=""
         data-testid="prompt-suggestion-actions"
         data-prompt-suggestion-idle={current() ? undefined : ""}
+        // Escape is shown as the dismiss shortcut; honour it here too, where
+        // the textarea's own key handler does not see it.
+        onKeyDown={(event) => {
+          if (event.key !== "Escape" || event.isComposing) return
+          event.preventDefault()
+          props.onDismiss()
+        }}
         onFocusIn={() => {
           actionsFocused = true
           props.onActionsFocusChange?.()

@@ -2156,6 +2156,18 @@ describe("prompt autocomplete in the real composer", () => {
     expect(document.activeElement).toBe(h.textarea)
   })
 
+  it("Escape on a focused suggestion button dismisses it and returns focus to the draft", async () => {
+    const h = await begin()
+    h.finished.resolve(true)
+    await waitFor(() => expect(shownGhost()).not.toBeNull())
+    const accept = screen.getByTestId("prompt-suggestion-accept")
+    accept.focus()
+    fireEvent.keyDown(accept, { key: "Escape" })
+    await waitFor(() => expect(shownGhost()).toBeNull())
+    expect(h.textarea.value).toBe("Make a")
+    expect(document.activeElement).toBe(h.textarea)
+  })
+
   it.each(["prompt-suggestion-text", "prompt-suggestion-accept"])(
     "clicking %s fills the same draft and retains keyboard focus",
     async (target) => {

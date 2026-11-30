@@ -2479,6 +2479,17 @@ export default function SendMessage(props: SendMessageProps) {
           !!active.closest?.(PROMPT_SUGGESTION_ACTIONS_SELECTOR))
       if (untrack(promptFocusWithin) !== within) setPromptFocusWithin(within)
     })
+  // A focused node removed by a surface or account transition may not fire
+  // blur; re-read focus whenever those change.
+  createEffect(
+    () =>
+      [
+        temporaryComposerActive(),
+        codeChromeActive(),
+        accountTransitionMasked(),
+      ] as const,
+    () => syncPromptFocus()
+  )
 
   const scheduleMentionTextareaFocus = (
     options: { force?: boolean; caretPosition?: number } = {}
@@ -5253,7 +5264,6 @@ export default function SendMessage(props: SendMessageProps) {
       if (
         !prev &&
         next &&
-        draft !== "" &&
         (ghost || suggestionForced) &&
         !untrack(promptSuggestionCardLatch) &&
         !resolveComposerExpanded({
@@ -9890,6 +9900,10 @@ export default function SendMessage(props: SendMessageProps) {
                     // The dismissed control disappears; give focus back to
                     // the draft rather than dropping it on the page.
                     if (fromActions && canFocusTextareaNode(textAreaRef))
+                      textAreaRef.focus({ preventScroll: true })
+                  }}
+                  onRestoreFocus={() => {
+                    if (canFocusTextareaNode(textAreaRef))
                       textAreaRef.focus({ preventScroll: true })
                   }}
                   onActionsFocusChange={syncPromptFocus}
