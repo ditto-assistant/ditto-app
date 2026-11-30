@@ -17,6 +17,11 @@ function setStyle(target: HTMLElement, property: string, value: string) {
 // :has() rules; a zero-width space keeps the same node alive.
 const KEEP = "\u200b"
 
+/** The suggestion's Insert/Dismiss row; focus inside it still counts as the
+ * composer's (SendMessage keeps the suggestion and restores focus). */
+export const PROMPT_SUGGESTION_ACTIONS_SELECTOR =
+  "[data-prompt-suggestion-actions]"
+
 const COPIED_PROPERTIES = [
   "font",
   "font-size",
@@ -182,6 +187,10 @@ export function PromptSuggestionGhost(props: {
         if (props.suggestion) schedule()
       })
       observer.observe(textarea)
+      // The field can move without resizing (a row added above it inside the
+      // same container); the container's size changes then.
+      const container = textarea.offsetParent ?? textarea.parentElement
+      if (container) observer.observe(container)
       return () => observer.disconnect()
     }
   )
@@ -293,6 +302,7 @@ export function PromptSuggestionGhost(props: {
           hidden until focused (CSS). */}
       <div
         class="prompt-suggestion-actions"
+        data-prompt-suggestion-actions=""
         data-testid="prompt-suggestion-actions"
         data-prompt-suggestion-idle={current() ? undefined : ""}
         onFocusIn={() => props.onActionsFocusChange?.()}
@@ -316,7 +326,7 @@ export function PromptSuggestionGhost(props: {
           // "Suggesting…" names it, so the attribute is not rewritten per delta.
           aria-label={
             complete()
-              ? `${t(msg("Insert suggested prompt"))}: ${current()?.text ?? ""}`
+              ? `${t(msg("Insert suggestion"))}: ${current()?.text ?? ""}`
               : undefined
           }
         >

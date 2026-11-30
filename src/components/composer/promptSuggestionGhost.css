@@ -91,6 +91,7 @@ html:is(.dark, :not(.dark))
 }
 
 .prompt-suggestion-key {
+  position: relative;
   display: inline;
   margin-inline-start: 0.4em;
   padding: 1px 5px;
@@ -112,6 +113,13 @@ html:is(.dark, :not(.dark))
     opacity var(--app-motion-fast, 120ms) ease-out,
     color var(--app-motion-fast, 120ms) ease-out,
     border-color var(--app-motion-fast, 120ms) ease-out;
+}
+
+/* A 24px click target around the ~15px keycap, without touching layout. */
+.prompt-suggestion-key::after {
+  position: absolute;
+  inset: -5px -3px;
+  content: "";
 }
 
 /* Present while streaming so the wrap point never jumps when it completes;
