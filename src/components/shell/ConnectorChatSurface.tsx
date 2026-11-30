@@ -3927,42 +3927,54 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
   const [desktopDiscordHydrateError, setDesktopDiscordHydrateError] =
     createSignal("")
   let attemptedDesktopDiscordThread = ""
+  const desktopDiscordInFlight = new Set<string>()
   const requestDesktopDiscordHistory = async (beforeId = "") => {
     const sessionID = props.session.id
     const attemptKey = `${user()?.uid ?? ""}:${sessionID}`
-    if (!isDesktopSyncedDiscord() || desktopDiscordHydrate() === "loading")
+    if (
+      !isDesktopSyncedDiscord() ||
+      desktopDiscordHydrate() === "loading" ||
+      desktopDiscordInFlight.has(attemptKey)
+    )
       return
+    desktopDiscordInFlight.add(attemptKey)
     setDesktopDiscordHydrate("loading")
     setDesktopDiscordHydrateError("")
-    const result = await hydrateDesktopThread(sessionID, {
-      beforeId: beforeId || undefined,
-      limit: 50,
-    })
-    if (props.session.id !== sessionID) {
-      if (!beforeId && attemptedDesktopDiscordThread === attemptKey) {
-        attemptedDesktopDiscordThread = ""
+    try {
+      const result = await hydrateDesktopThread(sessionID, {
+        beforeId: beforeId || undefined,
+        limit: 50,
+      })
+      if (props.session.id !== sessionID) {
+        if (!beforeId && attemptedDesktopDiscordThread === attemptKey) {
+          attemptedDesktopDiscordThread = ""
+        }
+        return
       }
-      return
-    }
-    if (result.err) {
-      const failure = toUserFacingError(result.err, t)
-      setDesktopDiscordHydrateError(failure.message)
-      setDesktopDiscordHydrate("error")
-      if (beforeId) {
-        toast.error(failure.message)
+      if (result.err) {
+        const failure = toUserFacingError(result.err, t)
+        setDesktopDiscordHydrateError(failure.message)
+        setDesktopDiscordHydrate("error")
+        if (beforeId) {
+          toast.error(failure.message)
+        }
+        return
       }
-      return
-    }
-    if (!result.ok.desktopOnline) {
-      setDesktopDiscordHydrate("offline")
-      if (beforeId) {
-        toast.info(t(msg("Open Ditto Desktop to load older Discord messages.")))
+      if (!result.ok.desktopOnline) {
+        setDesktopDiscordHydrate("offline")
+        if (beforeId) {
+          toast.info(
+            t(msg("Open Ditto Desktop to load older Discord messages."))
+          )
+        }
+        return
       }
-      return
+      setDesktopDiscordHasMore(Boolean(result.ok.hasMore))
+      setDesktopDiscordHydrate("done")
+      await thread.refresh()
+    } finally {
+      desktopDiscordInFlight.delete(attemptKey)
     }
-    setDesktopDiscordHasMore(Boolean(result.ok.hasMore))
-    setDesktopDiscordHydrate("done")
-    await thread.refresh()
   }
   let desktopDiscordHistoryThread = ""
   createEffect(

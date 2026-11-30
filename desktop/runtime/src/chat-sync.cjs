@@ -165,16 +165,16 @@ function normalizedCatalogItem(conv) {
 function hydrateSourceShape(source) {
   if (!source || typeof source !== "object") return source;
   if (!Array.isArray(source.chats)) source.chats = [];
+  if (typeof source.next !== "number" || !Number.isFinite(source.next)) source.next = 0;
   if (source.provider === "discord") {
     if (!source.syncMode) {
-      source.syncMode = "account";
-      // Preserve explicit pause for legacy per-chat sources where every chat was
-      // disabled; newly created Discord sources set syncMode="account" and
-      // accountEnabled=true explicitly.
-      source.accountEnabled = source.chats.some((c) => c.enabled);
+      // Preserve legacy per-chat opt-in consent instead of silently promoting
+      // an existing source to account-wide uploads; newly created Discord
+      // sources explicitly set syncMode="account".
+      source.syncMode = "chat";
     }
     if (typeof source.accountEnabled !== "boolean") {
-      source.accountEnabled = true;
+      source.accountEnabled = source.syncMode === "account";
     }
     if (!Array.isArray(source.excludedChatIds)) source.excludedChatIds = [];
     if (!Array.isArray(source.priorityChatIds)) source.priorityChatIds = [];
@@ -701,13 +701,25 @@ class DesktopChatSync {
       return null;
     }
 
-    const rows = await this.channels.messages(
-      current.provider,
-      targetConv.id,
-      DISCORD_SYNC_PAGE_SIZE,
-      "",
-      current.provider === "discord" ? current.accountId : undefined,
-    );
+    let rows;
+    try {
+      rows = await this.channels.messages(
+        current.provider,
+        targetConv.id,
+        DISCORD_SYNC_PAGE_SIZE,
+        "",
+        current.provider === "discord" ? current.accountId : undefined,
+      );
+    } catch (error) {
+      if (isPriority) {
+        const latest = this.get(uid, current.key);
+        if (latest && (latest.priorityChatIds || []).includes(targetConv.id)) {
+          latest.priorityChatIds = latest.priorityChatIds.filter((id) => id !== targetConv.id);
+          this.save(latest);
+        }
+      }
+      throw error;
+    }
 
     // Recheck consent and identity after async provider work.
     const currentStatus = await this.channels.status(current.provider);
@@ -807,12 +819,13 @@ class DesktopChatSync {
 
   async preparePerChatSyncWork(uid, source) {
     const currentEnabled = source.chats.filter((c) => c.enabled);
-    const conversation = currentEnabled[source.next % currentEnabled.length];
+    const conversation = currentEnabled[(source.next || 0) % currentEnabled.length];
     const rows = await this.channels.messages(
       source.provider,
       conversation.id,
       GOOGLE_MESSAGES_SYNC_PAGE_SIZE,
       conversation.before,
+      source.provider === "discord" ? source.accountId : undefined,
     );
     const currentStatus = await this.channels.status(source.provider);
     const currentConnected = normalizeAccounts(source.provider, currentStatus).filter(

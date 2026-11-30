@@ -338,3 +338,88 @@ test("pages carry senderHandle, avatarUrl, reactions, attachments, and sanitize 
   assert.doesNotMatch(JSON.stringify(page), /token|credential|password/i);
   assert.ok(ACTIVE_CHAT_WINDOW_MS > 0);
 });
+
+test("legacy Discord source without syncMode stays per-chat and does not upload unselected chats", async (t) => {
+  const now = Date.parse("2026-11-30T12:00:00Z");
+  const f = fixture(t, {
+    nowMs: now,
+    conversations: [
+      { id: "dm-opted-in", title: "Opted In", kind: "dm", latestMessageAt: new Date(now).toISOString() },
+      { id: "dm-unselected", title: "Private Unselected", kind: "dm", latestMessageAt: new Date(now).toISOString() },
+    ],
+  });
+  const byChat = {
+    "dm-opted-in": [
+      { id: "m1", content: "allowed message", timestamp: new Date(now).toISOString(), author: { id: "u1", displayName: "A" } },
+    ],
+    "dm-unselected": [
+      { id: "m2", content: "must not upload", timestamp: new Date(now).toISOString(), author: { id: "u2", displayName: "B" } },
+    ],
+  };
+  f.channels.messages = async (_service, chatId) => byChat[chatId] || [];
+
+  // Seed a legacy pre-account-mode row directly in SQLite (no syncMode field).
+  const initial = await f.queue.prepare("owner");
+  const key = initial.key;
+  f.queue.db
+    .prepare("INSERT OR REPLACE INTO sources(key, value) VALUES(?, ?)")
+    .run(
+      key,
+      JSON.stringify({
+        key,
+        uid: "owner",
+        provider: "discord",
+        accountId: "discord-account",
+        displayName: "QA",
+        sourceId,
+        cursor: "",
+        chats: [{ id: "dm-opted-in", title: "Opted In", kind: "dm", enabled: true, before: "", complete: false }],
+      }),
+    );
+
+  const work = await f.queue.prepare("owner");
+  assert.equal(work.kind, "ingest");
+  assert.deepEqual(
+    work.batch.messages.map((m) => m.threadId),
+    ["dm-opted-in"],
+  );
+  f.queue.acknowledge("owner", work.key, { sourceId, cursor: work.batch.cursor });
+  const next = await f.queue.prepare("owner");
+  assert.equal(next, null);
+});
+
+test("failing priority chat is cleared from priority queue so other chats are not starved", async (t) => {
+  const now = Date.parse("2026-11-30T12:00:00Z");
+  const f = fixture(t, {
+    nowMs: now,
+    conversations: [
+      { id: "broken-chat", title: "Broken", kind: "channel", latestMessageAt: new Date(now).toISOString() },
+      { id: "healthy-chat", title: "Healthy", kind: "dm", latestMessageAt: new Date(now).toISOString() },
+    ],
+  });
+  f.channels.messages = async (_service, chatId) => {
+    if (chatId === "broken-chat") {
+      throw new Error("forbidden");
+    }
+    return [
+      { id: "h1", content: "still syncs", timestamp: new Date(now).toISOString(), author: { id: "u1", displayName: "Friend" } },
+    ];
+  };
+
+  const reg = await f.queue.prepare("owner");
+  f.queue.registered("owner", reg.key, { sourceId, cursor: "" });
+  const cat = await f.queue.prepare("owner");
+  f.queue.catalogAcked("owner", cat.key, cat.catalogDigest);
+
+  await f.queue.touchChat("owner", "discord", "healthy-chat", "discord-account");
+  await f.queue.touchChat("owner", "discord", "broken-chat", "discord-account");
+
+  // First prepare attempts broken-chat, fails, and drops it from priority queue.
+  const first = await f.queue.prepare("owner");
+  assert.equal(first, null);
+
+  // Next prepare advances to healthy-chat instead of starving on broken-chat.
+  const second = await f.queue.prepare("owner");
+  assert.equal(second.kind, "ingest");
+  assert.equal(second.batch.messages[0].threadId, "healthy-chat");
+});

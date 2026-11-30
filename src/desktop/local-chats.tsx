@@ -2358,8 +2358,8 @@ function LocalChatSurfaceInner(props: {
                     <Show
                       when={
                         service() === "discord" &&
-                        (connectedAccounts().length > 0 ||
-                          state()?.status?.user?.id)
+                        Boolean(state()?.status?.connected) &&
+                        connectedAccounts().length > 0
                       }
                     >
                       <div class="ditto-local-accounts-section">

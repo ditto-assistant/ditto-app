@@ -137,6 +137,7 @@ function describeSyncFailure(failure: unknown): SyncFailureDetail {
 }
 
 const [statuses, setStatuses] = createSignal<SyncStatus[]>([])
+const [statusesLoaded, setStatusesLoaded] = createSignal(false)
 const [loopError, setLoopError] = createSignal("")
 let kick: (() => void) | undefined
 let cancelCurrent: (() => void) | undefined
@@ -180,6 +181,7 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
   if (!hasChatSyncBridge()) return
   createEffect(user, (principal) => {
     setStatuses([])
+    setStatusesLoaded(false)
     setLoopError("")
     activeSyncUid = principal?.uid || ""
     if (!principal) return
@@ -191,13 +193,20 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
     let timer: ReturnType<typeof setTimeout> | undefined
     let eventKickTimer: ReturnType<typeof setTimeout> | undefined
     let request: AbortController | undefined
+    const pendingTouches = new Map<
+      string,
+      { channelId: string; accountId?: string }
+    >()
     const current = () => !stopped && user()?.uid === uid
     const refresh = async () => {
       const api = bridge()
       if (!hasChatSyncBridge(api)) return
       try {
         const next = await api.chatSyncStatus(uid)
-        if (current()) setStatuses(next)
+        if (current()) {
+          setStatuses(next)
+          setStatusesLoaded(true)
+        }
       } catch (failure) {
         console.warn("[desktop-chat-sync] status refresh failed", {
           error: localError(failure),
@@ -325,7 +334,28 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
     const scheduleEventKick = (ms = 400) => {
       clearTimeout(eventKickTimer)
       eventKickTimer = setTimeout(() => {
-        if (current()) trigger()
+        if (!current()) return
+        if (pendingTouches.size > 0) {
+          const touches = Array.from(pendingTouches.values())
+          pendingTouches.clear()
+          const currentApi = bridge()
+          void Promise.all(
+            touches.map((item) =>
+              currentApi
+                ?.chatSyncTouch?.(
+                  uid,
+                  "discord",
+                  item.channelId,
+                  item.accountId
+                )
+                ?.catch(() => {})
+            )
+          ).finally(() => {
+            if (current()) trigger()
+          })
+          return
+        }
+        trigger()
       }, ms)
     }
     const api = bridge()
@@ -339,9 +369,10 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
                 event.event === "message.updated") &&
               event.data?.channelId
             ) {
-              void api
-                .chatSyncTouch?.(uid, "discord", event.data.channelId, acctId)
-                ?.catch(() => {})
+              pendingTouches.set(`${acctId ?? ""}:${event.data.channelId}`, {
+                channelId: event.data.channelId,
+                accountId: acctId,
+              })
               scheduleEventKick(350)
             } else if (
               event.event === "login.completed" ||
@@ -364,6 +395,7 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
       if (activeSyncUid === uid) activeSyncUid = ""
       clearTimeout(timer)
       clearTimeout(eventKickTimer)
+      pendingTouches.clear()
       unsubscribeEvents?.()
       request?.abort()
       if (kick === trigger) {
@@ -398,9 +430,10 @@ export function DiscordAccountCloudSyncControl(props: {
   const [showExcluded, setShowExcluded] = createSignal(false)
 
   const source = () => findDiscordSource(props.accountId)
+  const statusUnknown = () => !source() && !statusesLoaded()
   const accountEnabled = () => {
     const s = source()
-    if (!s) return true
+    if (!s) return statusesLoaded()
     return s.accountEnabled !== false
   }
   const excludedIds = () => source()?.excludedChatIds ?? []
@@ -408,7 +441,7 @@ export function DiscordAccountCloudSyncControl(props: {
 
   const toggleAccount = async () => {
     const principal = user()
-    if (!principal) return
+    if (!principal || statusUnknown()) return
     const api = bridge()
     if (!hasChatSyncBridge(api) || typeof api.chatSyncAccount !== "function") {
       setError("Update Ditto Desktop to manage account-level cloud sync.")
@@ -427,6 +460,7 @@ export function DiscordAccountCloudSyncControl(props: {
       )
       if (user()?.uid === principal.uid) {
         setStatuses(next)
+        setStatusesLoaded(true)
         kick?.()
       }
     } catch (failure) {
@@ -454,6 +488,7 @@ export function DiscordAccountCloudSyncControl(props: {
       )
       if (user()?.uid === principal.uid) {
         setStatuses(next)
+        setStatusesLoaded(true)
         kick?.()
       }
     } catch (failure) {
@@ -465,6 +500,7 @@ export function DiscordAccountCloudSyncControl(props: {
 
   const statusCopy = () => {
     if (!user()) return "Sign in with Ditto to sync"
+    if (statusUnknown()) return "Checking cloud sync status…"
     if (!accountEnabled()) return "Cloud sync paused for this account"
     const s = source()
     if (s?.error) return s.error
@@ -516,16 +552,23 @@ export function DiscordAccountCloudSyncControl(props: {
           <button
             type="button"
             class={
-              accountEnabled()
+              !statusUnknown() && accountEnabled()
                 ? "ditto-local-sync-toggle is-on"
                 : "ditto-local-sync-toggle"
             }
-            disabled={busy() || !user()}
-            aria-pressed={accountEnabled() ? "true" : "false"}
+            disabled={busy() || !user() || statusUnknown()}
+            aria-busy={statusUnknown() ? "true" : undefined}
+            aria-pressed={
+              statusUnknown() ? undefined : accountEnabled() ? "true" : "false"
+            }
             aria-label={`Cloud sync for ${props.accountLabel || props.accountId}`}
             onClick={() => void toggleAccount()}
           >
-            {accountEnabled() ? "Cloud sync: On" : "Cloud sync: Paused"}
+            {statusUnknown()
+              ? "Cloud sync…"
+              : accountEnabled()
+                ? "Cloud sync: On"
+                : "Cloud sync: Paused"}
           </button>
         </div>
       </div>
