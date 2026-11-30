@@ -239,6 +239,22 @@ describe("AccountMergeRequests", () => {
     expect(retryButtons[1]).toHaveTextContent("Try again")
   })
 
+  it("offers Try again on a pre-move failure only to the receiving account", () => {
+    state.requests = [
+      makeRequest({
+        id: "req-failed-pre-source",
+        status: "failed",
+        stage: "",
+        errorCode: "account_merge_failed",
+        role: "source",
+        completedAt: undefined,
+      }),
+    ]
+    renderRequests()
+    expect(screen.getByText("The merge didn't go through")).toBeInTheDocument()
+    expect(screen.queryByTestId("merge-retry")).toBeNull()
+  })
+
   it("shows an inline Connection interrupted notice inside ApproveMergeDialog on network drop while online", async () => {
     state.requests = [
       makeRequest({

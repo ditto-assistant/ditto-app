@@ -144,66 +144,112 @@ func compareSnowflakes(a, b string) int {
 	return strings.Compare(a, b)
 }
 
-func (s *sidecar) recordReadyState(ready *discordgo.Ready, expectedGen uint64) {
-	if ready == nil {
+func (s *sidecar) recordReadyStateForAccount(acct *discordAccount, ready *discordgo.Ready, expectedGen uint64) {
+	if ready == nil || acct == nil {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.authGeneration != expectedGen {
+	if !s.isAccountGenerationCurrentLocked(acct, expectedGen) {
 		return
 	}
-	if s.readStates == nil {
-		s.readStates = make(map[string]readStateEntry)
+	if acct.legacy {
+		if s.readStates == nil {
+			s.readStates = make(map[string]readStateEntry)
+		}
+		if ready.ReadState != nil {
+			for _, entry := range ready.ReadState.Entries {
+				if entry == nil || entry.ID == "" {
+					continue
+				}
+				s.readStates[entry.ID] = readStateEntry{
+					LastMessageID: string(entry.LastMessageID),
+					MentionCount:  entry.MentionCount,
+				}
+			}
+		}
+		if ready.Settings != nil && len(ready.Settings.GuildPositions) > 0 {
+			s.guildOrder = make(map[string]int, len(ready.Settings.GuildPositions))
+			for idx, guildID := range ready.Settings.GuildPositions {
+				s.guildOrder[guildID] = idx + 1
+			}
+		}
+		if len(ready.Relationships) > 0 {
+			s.relationships = make(map[string]*discordgo.Relationship, len(ready.Relationships))
+			for _, rel := range ready.Relationships {
+				if rel != nil && rel.ID != "" {
+					s.relationships[rel.ID] = rel
+				}
+			}
+		}
+		if len(ready.Users) > 0 {
+			s.readyUsers = make(map[string]*discordgo.User, len(ready.Users))
+			for _, u := range ready.Users {
+				if u != nil && u.ID != "" {
+					s.readyUsers[u.ID] = u
+				}
+			}
+		}
+		return
+	}
+	if acct.readStates == nil {
+		acct.readStates = make(map[string]readStateEntry)
 	}
 	if ready.ReadState != nil {
 		for _, entry := range ready.ReadState.Entries {
 			if entry == nil || entry.ID == "" {
 				continue
 			}
-			s.readStates[entry.ID] = readStateEntry{
+			acct.readStates[entry.ID] = readStateEntry{
 				LastMessageID: string(entry.LastMessageID),
 				MentionCount:  entry.MentionCount,
 			}
 		}
 	}
 	if ready.Settings != nil && len(ready.Settings.GuildPositions) > 0 {
-		s.guildOrder = make(map[string]int, len(ready.Settings.GuildPositions))
+		acct.guildOrder = make(map[string]int, len(ready.Settings.GuildPositions))
 		for idx, guildID := range ready.Settings.GuildPositions {
-			s.guildOrder[guildID] = idx + 1
+			acct.guildOrder[guildID] = idx + 1
 		}
 	}
 	if len(ready.Relationships) > 0 {
-		s.relationships = make(map[string]*discordgo.Relationship, len(ready.Relationships))
+		acct.relationships = make(map[string]*discordgo.Relationship, len(ready.Relationships))
 		for _, rel := range ready.Relationships {
 			if rel != nil && rel.ID != "" {
-				s.relationships[rel.ID] = rel
+				acct.relationships[rel.ID] = rel
 			}
 		}
 	}
 	if len(ready.Users) > 0 {
-		s.readyUsers = make(map[string]*discordgo.User, len(ready.Users))
+		acct.readyUsers = make(map[string]*discordgo.User, len(ready.Users))
 		for _, u := range ready.Users {
 			if u != nil && u.ID != "" {
-				s.readyUsers[u.ID] = u
+				acct.readyUsers[u.ID] = u
 			}
 		}
 	}
 }
 
-func (s *sidecar) recordAck(channelID, messageID string, expectedGen uint64) bool {
-	if channelID == "" {
+func (s *sidecar) recordAckForAccount(acct *discordAccount, channelID, messageID string, expectedGen uint64) bool {
+	if channelID == "" || acct == nil {
 		return false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.authGeneration != expectedGen {
+	if !s.isAccountGenerationCurrentLocked(acct, expectedGen) {
 		return false
 	}
-	if s.readStates == nil {
-		s.readStates = make(map[string]readStateEntry)
+	if acct.legacy {
+		if s.readStates == nil {
+			s.readStates = make(map[string]readStateEntry)
+		}
+		s.readStates[channelID] = readStateEntry{LastMessageID: messageID, MentionCount: 0}
+		return true
 	}
-	s.readStates[channelID] = readStateEntry{
+	if acct.readStates == nil {
+		acct.readStates = make(map[string]readStateEntry)
+	}
+	acct.readStates[channelID] = readStateEntry{
 		LastMessageID: messageID,
 		MentionCount:  0,
 	}
@@ -211,29 +257,67 @@ func (s *sidecar) recordAck(channelID, messageID string, expectedGen uint64) boo
 }
 
 func (s *sidecar) readStateFor(channelID string) (readStateEntry, bool) {
+	acct, err := s.resolveAccount("")
+	if err != nil {
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+		if s.readStates == nil {
+			return readStateEntry{}, false
+		}
+		entry, ok := s.readStates[channelID]
+		return entry, ok
+	}
+	return s.readStateForAccount(acct, channelID)
+}
+
+func (s *sidecar) readStateForAccount(acct *discordAccount, channelID string) (readStateEntry, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if s.readStates == nil {
+	var states map[string]readStateEntry
+	if acct == nil || acct.legacy {
+		states = s.readStates
+	} else {
+		states = acct.readStates
+	}
+	if states == nil {
 		return readStateEntry{}, false
 	}
-	entry, ok := s.readStates[channelID]
+	entry, ok := states[channelID]
 	return entry, ok
 }
 
-func (s *sidecar) guildPositionFor(guildID string) int {
+func (s *sidecar) guildPositionForAccount(acct *discordAccount, guildID string) int {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if s.guildOrder == nil {
+	var order map[string]int
+	if acct == nil || acct.legacy {
+		order = s.guildOrder
+	} else {
+		order = acct.guildOrder
+	}
+	if order == nil {
 		return 0
 	}
-	return s.guildOrder[guildID]
+	return order[guildID]
 }
 
 func (s *sidecar) applyReadState(conv *wireConversation) {
+	acct, err := s.resolveAccount("")
+	if err != nil {
+		s.applyReadStateForAccount(nil, conv)
+		return
+	}
+	s.applyReadStateForAccount(acct, conv)
+}
+
+func (s *sidecar) applyReadStateForAccount(acct *discordAccount, conv *wireConversation) {
 	if conv == nil || conv.ID == "" {
 		return
 	}
-	entry, ok := s.readStateFor(conv.ID)
+	if acct != nil && acct.accountID() != "" && conv.AccountID == "" {
+		conv.AccountID = acct.accountID()
+	}
+	entry, ok := s.readStateForAccount(acct, conv.ID)
 	if !ok {
 		return
 	}
@@ -246,8 +330,8 @@ func (s *sidecar) applyReadState(conv *wireConversation) {
 	}
 }
 
-func (s *sidecar) editMessage(channelID, guildID, messageID, content string) (wireMessage, error) {
-	session, err := s.currentSession()
+func (s *sidecar) editMessage(accountID, channelID, guildID, messageID, content string) (wireMessage, error) {
+	acct, err := s.resolveAccount(accountID)
 	if err != nil {
 		return wireMessage{}, err
 	}
@@ -255,16 +339,16 @@ func (s *sidecar) editMessage(channelID, guildID, messageID, content string) (wi
 		return wireMessage{}, errors.New("channelId, messageId, and content are required")
 	}
 	intent := withExplicitWriteIntent(s.ctx)
-	options := []discordgo.RequestOption{sendReferer(session, channelID, guildID), discordgo.WithContext(intent)}
-	message, err := session.ChannelMessageEdit(channelID, messageID, content, options...)
+	options := []discordgo.RequestOption{sendReferer(acct.session, channelID, guildID), discordgo.WithContext(intent)}
+	message, err := acct.session.ChannelMessageEdit(channelID, messageID, content, options...)
 	if err != nil {
 		return wireMessage{}, fmt.Errorf("edit Discord message: %w", err)
 	}
-	return s.message(message), nil
+	return s.messageForAccount(acct, message), nil
 }
 
-func (s *sidecar) deleteMessage(channelID, guildID, messageID string) (map[string]any, error) {
-	session, err := s.currentSession()
+func (s *sidecar) deleteMessage(accountID, channelID, guildID, messageID string) (map[string]any, error) {
+	acct, err := s.resolveAccount(accountID)
 	if err != nil {
 		return nil, err
 	}
@@ -272,15 +356,19 @@ func (s *sidecar) deleteMessage(channelID, guildID, messageID string) (map[strin
 		return nil, errors.New("channelId and messageId are required")
 	}
 	intent := withExplicitWriteIntent(s.ctx)
-	options := []discordgo.RequestOption{sendReferer(session, channelID, guildID), discordgo.WithContext(intent)}
-	if err := session.ChannelMessageDelete(channelID, messageID, options...); err != nil {
+	options := []discordgo.RequestOption{sendReferer(acct.session, channelID, guildID), discordgo.WithContext(intent)}
+	if err := acct.session.ChannelMessageDelete(channelID, messageID, options...); err != nil {
 		return nil, fmt.Errorf("delete Discord message: %w", err)
 	}
-	return map[string]any{"deleted": true, "id": messageID, "channelId": channelID}, nil
+	res := map[string]any{"deleted": true, "id": messageID, "channelId": channelID}
+	if id := acct.accountID(); id != "" {
+		res["accountId"] = id
+	}
+	return res, nil
 }
 
-func (s *sidecar) reactMessage(channelID, guildID, messageID, emoji string, remove bool) (map[string]any, error) {
-	session, err := s.currentSession()
+func (s *sidecar) reactMessage(accountID, channelID, guildID, messageID, emoji string, remove bool) (map[string]any, error) {
+	acct, err := s.resolveAccount(accountID)
 	if err != nil {
 		return nil, err
 	}
@@ -292,28 +380,32 @@ func (s *sidecar) reactMessage(channelID, guildID, messageID, emoji string, remo
 		return nil, err
 	}
 	intent := withExplicitWriteIntent(s.ctx)
-	options := []discordgo.RequestOption{sendReferer(session, channelID, guildID), discordgo.WithContext(intent)}
+	options := []discordgo.RequestOption{sendReferer(acct.session, channelID, guildID), discordgo.WithContext(intent)}
 	if remove {
-		if err := session.MessageReactionRemove(channelID, messageID, param, "@me", options...); err != nil {
+		if err := acct.session.MessageReactionRemove(channelID, messageID, param, "@me", options...); err != nil {
 			return nil, fmt.Errorf("remove Discord reaction: %w", err)
 		}
 	} else {
-		if err := session.MessageReactionAdd(channelID, messageID, param, options...); err != nil {
+		if err := acct.session.MessageReactionAdd(channelID, messageID, param, options...); err != nil {
 			return nil, fmt.Errorf("add Discord reaction: %w", err)
 		}
 	}
-	return map[string]any{"ok": true, "channelId": channelID, "messageId": messageID, "emoji": emoji, "removed": remove}, nil
+	res := map[string]any{"ok": true, "channelId": channelID, "messageId": messageID, "emoji": emoji, "removed": remove}
+	if id := acct.accountID(); id != "" {
+		res["accountId"] = id
+	}
+	return res, nil
 }
 
-func (s *sidecar) listPins(channelID string) ([]wireMessage, error) {
-	session, err := s.currentSession()
+func (s *sidecar) listPins(accountID, channelID string) ([]wireMessage, error) {
+	acct, err := s.resolveAccount(accountID)
 	if err != nil {
 		return nil, err
 	}
 	if channelID == "" {
 		return nil, errors.New("channelId is required")
 	}
-	pins, err := session.ChannelMessagesPinned(channelID, nil, 50)
+	pins, err := acct.session.ChannelMessagesPinned(channelID, nil, 50)
 	if err != nil {
 		return nil, fmt.Errorf("list Discord pinned messages: %w", err)
 	}
@@ -325,15 +417,15 @@ func (s *sidecar) listPins(channelID string) ([]wireMessage, error) {
 		if item == nil || item.Message == nil {
 			continue
 		}
-		wire := s.message(item.Message)
+		wire := s.messageForAccount(acct, item.Message)
 		wire.Pinned = true
 		result = append(result, wire)
 	}
 	return result, nil
 }
 
-func (s *sidecar) setPinMessage(channelID, guildID, messageID string, pinned bool) (map[string]any, error) {
-	session, err := s.currentSession()
+func (s *sidecar) setPinMessage(accountID, channelID, guildID, messageID string, pinned bool) (map[string]any, error) {
+	acct, err := s.resolveAccount(accountID)
 	if err != nil {
 		return nil, err
 	}
@@ -341,21 +433,25 @@ func (s *sidecar) setPinMessage(channelID, guildID, messageID string, pinned boo
 		return nil, errors.New("channelId and messageId are required")
 	}
 	intent := withExplicitWriteIntent(s.ctx)
-	options := []discordgo.RequestOption{sendReferer(session, channelID, guildID), discordgo.WithContext(intent)}
+	options := []discordgo.RequestOption{sendReferer(acct.session, channelID, guildID), discordgo.WithContext(intent)}
 	if pinned {
-		if err := session.ChannelMessagePin(channelID, messageID, options...); err != nil {
+		if err := acct.session.ChannelMessagePin(channelID, messageID, options...); err != nil {
 			return nil, fmt.Errorf("pin Discord message: %w", err)
 		}
 	} else {
-		if err := session.ChannelMessageUnpin(channelID, messageID, options...); err != nil {
+		if err := acct.session.ChannelMessageUnpin(channelID, messageID, options...); err != nil {
 			return nil, fmt.Errorf("unpin Discord message: %w", err)
 		}
 	}
-	return map[string]any{"pinned": pinned, "channelId": channelID, "messageId": messageID}, nil
+	res := map[string]any{"pinned": pinned, "channelId": channelID, "messageId": messageID}
+	if id := acct.accountID(); id != "" {
+		res["accountId"] = id
+	}
+	return res, nil
 }
 
-func (s *sidecar) sendTyping(channelID, guildID string) (map[string]any, error) {
-	session, err := s.currentSession()
+func (s *sidecar) sendTyping(accountID, channelID, guildID string) (map[string]any, error) {
+	acct, err := s.resolveAccount(accountID)
 	if err != nil {
 		return nil, err
 	}
@@ -363,40 +459,48 @@ func (s *sidecar) sendTyping(channelID, guildID string) (map[string]any, error) 
 		return nil, errors.New("channelId is required")
 	}
 	intent := withExplicitWriteIntent(s.ctx)
-	options := []discordgo.RequestOption{sendReferer(session, channelID, guildID), discordgo.WithContext(intent)}
-	if err := session.ChannelTyping(channelID, options...); err != nil {
+	options := []discordgo.RequestOption{sendReferer(acct.session, channelID, guildID), discordgo.WithContext(intent)}
+	if err := acct.session.ChannelTyping(channelID, options...); err != nil {
 		return nil, fmt.Errorf("send Discord typing indicator: %w", err)
 	}
 	return map[string]any{"ok": true}, nil
 }
 
-func (s *sidecar) ackChannel(channelID, messageID string) (map[string]any, error) {
-	s.mu.RLock()
-	session := s.session
-	gen := s.authGeneration
-	s.mu.RUnlock()
-	if session == nil {
-		return nil, errors.New("Discord is not connected")
+func (s *sidecar) ackChannel(accountID, channelID, messageID string) (map[string]any, error) {
+	acct, err := s.resolveAccount(accountID)
+	if err != nil {
+		return nil, err
 	}
 	if channelID == "" || messageID == "" {
 		return nil, errors.New("channelId and messageId are required")
 	}
+	gen := s.accountGeneration(acct)
 	intent := withExplicitWriteIntent(s.ctx)
-	options := []discordgo.RequestOption{sendReferer(session, channelID, ""), discordgo.WithContext(intent)}
-	if _, err := session.ChannelMessageAckNoToken(channelID, messageID, options...); err != nil {
+	options := []discordgo.RequestOption{sendReferer(acct.session, channelID, ""), discordgo.WithContext(intent)}
+	if _, err := acct.session.ChannelMessageAckNoToken(channelID, messageID, options...); err != nil {
 		return nil, fmt.Errorf("mark Discord channel read: %w", err)
 	}
-	if s.recordAck(channelID, messageID, gen) {
-		s.out.write(event{Event: "channel.ack", Data: map[string]string{"channelId": channelID, "messageId": messageID}})
+	acctID := acct.accountID()
+	if s.recordAckForAccount(acct, channelID, messageID, gen) {
+		data := map[string]string{"channelId": channelID, "messageId": messageID}
+		if acctID != "" {
+			data["accountId"] = acctID
+		}
+		s.emit(event{Event: "channel.ack", AccountID: acctID, Data: data})
 	}
-	return map[string]any{"ok": true, "channelId": channelID, "messageId": messageID}, nil
+	res := map[string]any{"ok": true, "channelId": channelID, "messageId": messageID}
+	if acctID != "" {
+		res["accountId"] = acctID
+	}
+	return res, nil
 }
 
-func (s *sidecar) listMembers(channelID, guildID, query string, limit int) ([]wireParticipant, error) {
-	session, err := s.currentSession()
+func (s *sidecar) listMembers(accountID, channelID, guildID, query string, limit int) ([]wireParticipant, error) {
+	acct, err := s.resolveAccount(accountID)
 	if err != nil {
 		return nil, err
 	}
+	session := acct.session
 	if limit <= 0 || limit > 100 {
 		limit = 50
 	}
@@ -407,7 +511,7 @@ func (s *sidecar) listMembers(channelID, guildID, query string, limit int) ([]wi
 		if user == nil || user.ID == "" || seen[user.ID] {
 			return
 		}
-		p := participantFromUser(user, s.isSelf(user))
+		p := participantFromUser(user, s.isSelfForAccount(acct, user))
 		if nick != "" {
 			p.DisplayName = nick
 		}
@@ -478,15 +582,16 @@ func (s *sidecar) listMembers(channelID, guildID, query string, limit int) ([]wi
 	return participants, nil
 }
 
-func (s *sidecar) listFriends() ([]wireParticipant, error) {
-	session, err := s.currentSession()
+func (s *sidecar) listFriends(accountID string) ([]wireParticipant, error) {
+	acct, err := s.resolveAccount(accountID)
 	if err != nil {
 		return nil, err
 	}
+	session := acct.session
 	seen := make(map[string]bool)
 	friends := make([]wireParticipant, 0)
 	addUser := func(user *discordgo.User, nick string) {
-		if user == nil || user.ID == "" || seen[user.ID] || s.isSelf(user) {
+		if user == nil || user.ID == "" || seen[user.ID] || s.isSelfForAccount(acct, user) {
 			return
 		}
 		seen[user.ID] = true
@@ -507,14 +612,20 @@ func (s *sidecar) listFriends() ([]wireParticipant, error) {
 		}
 		// Include friends from READY relationships using READY users and guild member caches.
 		s.mu.RLock()
-		rels := make([]*discordgo.Relationship, 0, len(s.relationships))
-		for _, rel := range s.relationships {
+		srcRels := acct.relationships
+		srcReadyUsers := acct.readyUsers
+		if acct.legacy {
+			srcRels = s.relationships
+			srcReadyUsers = s.readyUsers
+		}
+		rels := make([]*discordgo.Relationship, 0, len(srcRels))
+		for _, rel := range srcRels {
 			if rel != nil && rel.Type == discordgo.RelationshipFriend {
 				rels = append(rels, rel)
 			}
 		}
-		readyUsers := make(map[string]*discordgo.User, len(s.readyUsers))
-		for id, u := range s.readyUsers {
+		readyUsers := make(map[string]*discordgo.User, len(srcReadyUsers))
+		for id, u := range srcReadyUsers {
 			readyUsers[id] = u
 		}
 		s.mu.RUnlock()
@@ -558,11 +669,12 @@ func (s *sidecar) listFriends() ([]wireParticipant, error) {
 	return friends, nil
 }
 
-func (s *sidecar) openDM(userID string) (wireConversation, error) {
-	session, err := s.currentSession()
+func (s *sidecar) openDM(accountID, userID string) (wireConversation, error) {
+	acct, err := s.resolveAccount(accountID)
 	if err != nil {
 		return wireConversation{}, err
 	}
+	session := acct.session
 	if !isSnowflake(userID) {
 		return wireConversation{}, errors.New("a valid Discord userId is required")
 	}
@@ -575,16 +687,22 @@ func (s *sidecar) openDM(userID string) (wireConversation, error) {
 		_ = session.State.ChannelAdd(channel)
 	}
 	conv := conversationFromChannel(channel, "", "", "")
-	s.applyReadState(&conv)
-	s.out.write(event{Event: "directory.changed", Data: map[string]string{"reason": "dm.open", "channelId": conv.ID}})
+	s.applyReadStateForAccount(acct, &conv)
+	acctID := acct.accountID()
+	data := map[string]string{"reason": "dm.open", "channelId": conv.ID}
+	if acctID != "" {
+		data["accountId"] = acctID
+	}
+	s.emit(event{Event: "directory.changed", AccountID: acctID, Data: data})
 	return conv, nil
 }
 
-func (s *sidecar) createThread(channelID, guildID, messageID, name string, autoArchive int) (wireConversation, error) {
-	session, err := s.currentSession()
+func (s *sidecar) createThread(accountID, channelID, guildID, messageID, name string, autoArchive int) (wireConversation, error) {
+	acct, err := s.resolveAccount(accountID)
 	if err != nil {
 		return wireConversation{}, err
 	}
+	session := acct.session
 	name = strings.TrimSpace(name)
 	if channelID == "" || name == "" {
 		return wireConversation{}, errors.New("channelId and thread name are required")
@@ -621,16 +739,22 @@ func (s *sidecar) createThread(channelID, guildID, messageID, name string, autoA
 		guildID = thread.GuildID
 	}
 	conv := conversationFromChannel(thread, guildID, guildName, guildAvatar)
-	s.applyReadState(&conv)
-	s.out.write(event{Event: "directory.changed", Data: map[string]string{"reason": "thread.create", "channelId": conv.ID}})
+	s.applyReadStateForAccount(acct, &conv)
+	acctID := acct.accountID()
+	data := map[string]string{"reason": "thread.create", "channelId": conv.ID}
+	if acctID != "" {
+		data["accountId"] = acctID
+	}
+	s.emit(event{Event: "directory.changed", AccountID: acctID, Data: data})
 	return conv, nil
 }
 
-func (s *sidecar) listGuildEmojis(guildID string) ([]wireGuildEmoji, error) {
-	session, err := s.currentSession()
+func (s *sidecar) listGuildEmojis(accountID, guildID string) ([]wireGuildEmoji, error) {
+	acct, err := s.resolveAccount(accountID)
 	if err != nil {
 		return nil, err
 	}
+	session := acct.session
 	result := make([]wireGuildEmoji, 0)
 	if session.State == nil {
 		return result, nil
@@ -664,7 +788,7 @@ func (s *sidecar) listGuildEmojis(guildID string) ([]wireGuildEmoji, error) {
 	return result, nil
 }
 
-func (s *sidecar) resolveTypingDisplayName(session *discordgo.Session, evt *discordgo.TypingStart) string {
+func (s *sidecar) resolveTypingDisplayName(acct *discordAccount, session *discordgo.Session, evt *discordgo.TypingStart) string {
 	if evt == nil {
 		return "Someone"
 	}
@@ -688,7 +812,12 @@ func (s *sidecar) resolveTypingDisplayName(session *discordgo.Session, evt *disc
 		}
 	}
 	s.mu.RLock()
-	cached := s.readyUsers[evt.UserID]
+	var cached *discordgo.User
+	if acct != nil && !acct.legacy && acct.readyUsers != nil {
+		cached = acct.readyUsers[evt.UserID]
+	} else if s.readyUsers != nil {
+		cached = s.readyUsers[evt.UserID]
+	}
 	s.mu.RUnlock()
 	if cached != nil {
 		return participantFromUser(cached, false).DisplayName
@@ -696,10 +825,20 @@ func (s *sidecar) resolveTypingDisplayName(session *discordgo.Session, evt *disc
 	return "Someone"
 }
 
-func (s *sidecar) isSelfID(userID string) bool {
+func (s *sidecar) isSelfIDForAccount(acct *discordAccount, userID string) bool {
+	if userID == "" {
+		return false
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return userID != "" && s.self != nil && s.self.ID == userID
+	if acct != nil && !acct.legacy {
+		return acct.self != nil && acct.self.ID == userID
+	}
+	return s.self != nil && s.self.ID == userID
+}
+
+func (s *sidecar) isSelfForAccount(acct *discordAccount, user *discordgo.User) bool {
+	return user != nil && s.isSelfIDForAccount(acct, user.ID)
 }
 
 func embedsFromMessage(embeds []*discordgo.MessageEmbed) []wireEmbed {
@@ -848,23 +987,32 @@ func buildGuildChannelConversations(
 	return rows
 }
 
-func emitReactionEvent(s *sidecar, eventName string, channelID, messageID, guildID, userID string, emoji discordgo.Emoji) {
-	isSelf := s.isSelfID(userID)
+func emitReactionEvent(s *sidecar, acct *discordAccount, eventName string, channelID, messageID, guildID, userID string, emoji discordgo.Emoji) {
+	isSelf := s.isSelfIDForAccount(acct, userID)
 	reaction := wireReactionFromEmoji(&emoji, 1, isSelf)
-	s.out.write(event{
-		Event: eventName,
-		Data: map[string]any{
-			"channelId":       channelID,
-			"messageId":       messageID,
-			"guildId":         guildID,
-			"userId":          userID,
-			"isSelf":          isSelf,
-			"emoji":           reaction.Emoji,
-			"customEmojiId":   reaction.CustomEmojiID,
-			"customEmojiName": reaction.CustomEmojiName,
-			"animated":        reaction.Animated,
-			"emojiUrl":        reaction.EmojiURL,
-		},
+	acctID := ""
+	if acct != nil {
+		acctID = acct.accountID()
+	}
+	data := map[string]any{
+		"channelId":       channelID,
+		"messageId":       messageID,
+		"guildId":         guildID,
+		"userId":          userID,
+		"isSelf":          isSelf,
+		"emoji":           reaction.Emoji,
+		"customEmojiId":   reaction.CustomEmojiID,
+		"customEmojiName": reaction.CustomEmojiName,
+		"animated":        reaction.Animated,
+		"emojiUrl":        reaction.EmojiURL,
+	}
+	if acctID != "" {
+		data["accountId"] = acctID
+	}
+	s.emit(event{
+		Event:     eventName,
+		AccountID: acctID,
+		Data:      data,
 	})
 }
 

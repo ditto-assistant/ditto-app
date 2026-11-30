@@ -61,7 +61,10 @@ const hasUnsettledCard = (output: readonly ContentV2[] | undefined) =>
   !!output?.some(
     (part) =>
       part.type === "tool_result" &&
-      isUnresolvedInteractiveResult(part.toolCallResponse?.output)
+      isUnresolvedInteractiveResult(
+        part.toolCallResponse?.output,
+        part.toolCallResponse?.id
+      )
   )
 
 /** One line of text for the note: whitespace folded, clipped. */

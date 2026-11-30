@@ -157,6 +157,8 @@ class CapabilityRuntime {
     createTerminal = (onEvent) => new DesktopTerminal({ onEvent }),
     maintenance,
     omnisynth = new OmniSynth(),
+    getChannelRuntime = () => null,
+    approveChannelAction,
     externalBusy = () => false,
     resolveBinary = binaryFor,
     writeCommand = (file, text) => fsp.writeFile(file, text, { mode: 0o700 }),
@@ -174,6 +176,8 @@ class CapabilityRuntime {
       runPi,
       createBrowser,
       omnisynth,
+      getChannelRuntime,
+      approveChannelAction,
       externalBusy,
       resolveBinary,
       writeCommand,
@@ -706,6 +710,11 @@ class CapabilityRuntime {
           this.setting(context, "omnisynthAccess", false) === true
             ? this.omnisynth
             : null,
+        channelRuntime:
+          typeof this.getChannelRuntime === "function"
+            ? this.getChannelRuntime()
+            : null,
+        approveChannelAction: this.approveChannelAction,
         check,
         onBrowserOpen: () => this.emit({ scope: "browser", type: "open" }),
         onEvent: (event) => {

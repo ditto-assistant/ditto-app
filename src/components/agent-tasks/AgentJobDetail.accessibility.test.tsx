@@ -147,6 +147,9 @@ describe("AgentJobDetail", () => {
   })
 
   it("translates an empty task title with the active French dictionary", async () => {
+    // Pre-warm the lazy French dictionary chunk so cold Vite transform under
+    // parallel full-suite load does not outlast waitFor's default timeout.
+    await import("@/locales/fr.json")
     localStorage.setItem(LOCALE_STORAGE_KEY, "fr")
     try {
       render(() => (

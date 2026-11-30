@@ -4058,7 +4058,11 @@ const handleSimulatorRequest = (
   // and has no wallet extension, so wallet sign-in reads as off and the
   // Settings card (behind its flag) lists no coldkeys.
   if (method === "GET" && path === "/api/v5/auth/bittensor/status") {
-    return { handled: true, status: 200, body: { enabled: false } }
+    return {
+      handled: true,
+      status: 200,
+      body: { enabled: false, instantStart: false, mobileEnabled: false },
+    }
   }
   if (method === "GET" && path === "/api/v5/auth/bittensor/identities") {
     return { handled: true, status: 200, body: { identities: [] } }
@@ -5461,6 +5465,17 @@ const handleSimulatorRequest = (
         eligible: true,
         status: "pending",
         nextSyncAt: simulatorTimestamp,
+        // A scheduled check that found nothing, with its reason (DITTO-3245).
+        learning: {
+          state: "scheduled",
+          nextCheckAt: simulatorTimestamp,
+          lastRun: {
+            at: simulatorTimestamp,
+            outcome: "abstained",
+            reason: "no_evidence",
+          },
+          sources: 0,
+        },
         effective: [],
         effectivePrompt: "",
         settings: {
@@ -5490,6 +5505,17 @@ const handleSimulatorRequest = (
         ? view.settings.extensions.filter((e) => e.enabled)
         : []
       view.effectivePrompt = view.effective.map((e) => e.text).join("\n")
+      const learning = view.settings.enabled && view.settings.syncEnabled
+      view.learning = {
+        ...view.learning,
+        state: learning ? "scheduled" : "paused",
+        pausedBy: learning
+          ? undefined
+          : view.settings.enabled
+            ? "learning_off"
+            : "instructions_off",
+        nextCheckAt: learning ? simulatorTimestamp : null,
+      }
       instructionViews.set(agentId, view)
     }
     return { handled: true, status: 200, body: view }

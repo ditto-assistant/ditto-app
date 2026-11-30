@@ -1,11 +1,16 @@
 import { For, Show } from "solid-js"
 import { ChevronDown } from "lucide-solid"
 import { Button } from "@/components/ui/button"
-import { T } from "@/i18n"
+import { msg, T, useT } from "@/i18n"
 import type { AuthPageData } from "./contracts"
 
 export default function AccountChooser(props: { page: AuthPageData }) {
+  const t = useT()
   const session = () => props.page.session
+  const activeAccount = () =>
+    session()?.accounts.find((entry) => entry.userID === session()?.userID)
+  const activeLabel = () =>
+    session()?.email || activeAccount()?.displayName || t(msg("Wallet account"))
   return (
     <Show when={session()?.accounts.length}>
       <section
@@ -19,7 +24,7 @@ export default function AccountChooser(props: { page: AuthPageData }) {
           <T>Connecting as</T>
         </p>
         <Show when={session()?.userID}>
-          <p class="mt-1 truncate font-medium">{session()?.email}</p>
+          <p class="mt-1 truncate font-medium">{activeLabel()}</p>
         </Show>
         <details class="group mt-2">
           <summary class="flex w-fit list-none items-center gap-1 text-sm underline [&::-webkit-details-marker]:hidden">
@@ -43,13 +48,24 @@ export default function AccountChooser(props: { page: AuthPageData }) {
                     name="returnTo"
                     value={props.page.returnTo}
                   />
+                  <Show when={props.page.appReturn}>
+                    {(appReturn) => (
+                      <input
+                        type="hidden"
+                        name="appReturn"
+                        value={appReturn()}
+                      />
+                    )}
+                  </Show>
                   <input type="hidden" name="userID" value={account.userID} />
                   <Button
                     variant="outline"
                     class="h-11 w-full justify-start rounded-md border-border bg-input font-medium shadow-none"
                     type="submit"
                   >
-                    {account.displayName || account.email}
+                    {account.email ||
+                      account.displayName ||
+                      t(msg("Wallet account"))}
                   </Button>
                 </form>
               )}
@@ -58,7 +74,11 @@ export default function AccountChooser(props: { page: AuthPageData }) {
               as="a"
               variant="outline"
               class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
-              href={`/login?redirect=${encodeURIComponent(props.page.returnTo)}&add=1`}
+              href={
+                props.page.appReturn
+                  ? `/login?appReturn=${encodeURIComponent(props.page.appReturn)}&add=1`
+                  : `/login?redirect=${encodeURIComponent(props.page.returnTo)}&add=1`
+              }
             >
               <T>Add account</T>
             </Button>
@@ -74,6 +94,11 @@ export default function AccountChooser(props: { page: AuthPageData }) {
                   name="returnTo"
                   value={props.page.returnTo}
                 />
+                <Show when={props.page.appReturn}>
+                  {(appReturn) => (
+                    <input type="hidden" name="appReturn" value={appReturn()} />
+                  )}
+                </Show>
                 <input
                   type="hidden"
                   name="userID"

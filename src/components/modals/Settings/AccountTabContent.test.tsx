@@ -96,7 +96,8 @@ vi.mock("@/hooks/useAIDataConsent", () => ({
   }),
 }))
 
-vi.mock("@/lib/platform", () => ({
+vi.mock("@/lib/platform", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/platform")>()),
   isNativeIOSPlatform: () => mocks.isNativeIOS,
 }))
 

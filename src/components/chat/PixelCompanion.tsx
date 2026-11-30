@@ -20,6 +20,8 @@ import {
   releasePixelStage,
 } from "@/lib/pixelStage"
 import type { PixelShape } from "@/components/shell/PixelAvatar"
+import type { LiveModeState } from "@/contexts/LiveModeContext"
+import { pixelLiveHostRef } from "@/lib/pixelLiveHost"
 import { computePixelRenderVals } from "./pixelEngine"
 import "./PixelCompanion.css"
 
@@ -92,6 +94,29 @@ export interface PixelCompanionProps {
   isStreaming: boolean
   /** True when the current chat has messages (vs empty hero state). */
   hasMessages: boolean
+  /**
+   * The state of a minimized live call whose controls sit beside Pixel, or
+   * null with no call there. Pixel stands fully up and acts out the call.
+   */
+  liveState?: LiveModeState | null
+}
+
+/** Pixel's mood for each live call state. */
+function liveMood(state: LiveModeState): ChatEmoteMood {
+  switch (state) {
+    case "speaking":
+      return "chatty"
+    case "tool_calling":
+    case "connecting":
+    case "reconnecting":
+      return "thinking"
+    case "resume_unavailable":
+      return "sad"
+    case "listening":
+      return "curious"
+    default:
+      return "warm"
+  }
 }
 
 const RISE = {
@@ -107,6 +132,9 @@ const RISE = {
  */
 export function PixelCompanion(props: PixelCompanionProps) {
   const uid = `px-${createUniqueId()}`
+  // While Pixel is on screen, a minimized live call's controls grow out of
+  // its side instead of floating as an orb on top of it.
+  const liveHostRef = pixelLiveHostRef()
   let clipRef: HTMLDivElement | undefined
   let fxRef: HTMLDivElement | undefined
   let hostRef: HTMLDivElement | undefined
@@ -279,6 +307,8 @@ export function PixelCompanion(props: PixelCompanionProps) {
   // - After a turn finishes (before the user starts typing), the final turn
   //   emote holds for 7.5s, then settles to warm / happy / bashful.
   const effectiveMood = createMemo<ChatEmoteMood>(() => {
+    const live = props.liveState
+    if (live) return liveMood(live)
     const emote = serverEmote()
     if (emote) {
       if (emote.phase === "draft") {
@@ -297,6 +327,7 @@ export function PixelCompanion(props: PixelCompanionProps) {
 
   // Height above the composer top edge (viewBox units: head top 8, chin 98).
   const riseAmount = createMemo<number>(() => {
+    if (props.liveState) return RISE.out
     const emote = serverEmote()
     const mood = effectiveMood()
     const emoteActive =
@@ -480,7 +511,10 @@ export function PixelCompanion(props: PixelCompanionProps) {
         aria-hidden="true"
       />
       <div
-        ref={clipRef}
+        ref={(el) => {
+          clipRef = el
+          liveHostRef(el)
+        }}
         class="pixel-companion-clip"
         data-testid="pixel-companion"
         data-pixel-mood={effectiveMood()}

@@ -42,13 +42,8 @@ import {
   liveActionDriver,
 } from "@/lib/liveClientActions"
 import type { JSX } from "@solidjs/web"
-import { computerLiveBridge } from "@/desktop/desktopComputerLive"
-import {
-  desktopLiveRouted,
-  toggleDesktopLive,
-} from "@/desktop/liveLauncherState"
 
-type LiveModeState =
+export type LiveModeState =
   | "idle"
   | "connecting"
   | "reconnecting"
@@ -58,10 +53,6 @@ type LiveModeState =
   | "resume_unavailable"
 
 export type LiveSessionMode = "live" | "meeting"
-
-/** How a live (not meeting) session is presented: the floating orb in the
- * chat feed, or the full-screen view. Switching never touches the socket. */
-export type LiveView = "orb" | "expanded"
 
 interface Transcript {
   role: "user" | "assistant"
@@ -386,8 +377,6 @@ interface LiveModeContextValue {
   flipCamera: () => void
   toggleCamera: () => void
   getVideoElement: () => HTMLVideoElement | null
-  liveView: Accessor<LiveView>
-  setLiveView: (view: LiveView) => void
   /**
    * The thread the running call is attached to, captured when it started:
    * `null` is the main agent, `undefined` means no call. Like a phone call it
@@ -468,12 +457,10 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   }
 
   const [isActive, setIsActive] = createSignal(false)
-  const [liveView, setLiveView] = createSignal<LiveView>("orb")
   const [actionCaption, setActionCaption] = createSignal<string | null>(null)
-  // Every session opens as the orb; presentation never outlives its session.
+  // Action feedback belongs to the call that produced it.
   createEffect(isActive, (active, previous) => {
     if (previous === undefined || active) return
-    setLiveView("orb")
     setActionCaption(null)
   })
   const [mode, setMode] = createSignal<LiveSessionMode>("live")
@@ -698,6 +685,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   // Request text by task id, kept apart from the short visible list so a
   // task that scrolled out of it still shows its request on a later update.
   const delegatedTaskText = new Map<string, string>()
+  const warnedUnknownFrames = new Set<string>()
   let unqueuedHandOffs = 0
   const dismissDelegatedTaskToasts = () => {
     for (const id of openTaskToasts) toast.dismiss(id)
@@ -805,7 +793,6 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   let contextSocket: WebSocket | null = null
   const clientActions = createLiveClientActions({
     driver: liveActionDriver,
-    setLiveView: () => setLiveView,
     sessionReady: () =>
       !!ws && ws === contextSocket && ws.readyState === WebSocket.OPEN,
     sendContext: (message) => ws?.send(JSON.stringify(message)),
@@ -1118,6 +1105,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         device_id: getDeviceID(),
         app_version: APP_VERSION,
         platform: getPlatformString(),
+        client_caps: "delegated_task",
       })
       if (config.mode === "meeting") {
         wsParams.set("mode", "meeting")
@@ -1242,6 +1230,14 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     audio.flushPlayback()
     void liveAudioSession.stop()
     removeNativeAppStateListener()
+    // A call that cannot resume must not keep the screen on: drop the held
+    // lock and orphan any in-flight request (acquireWakeLock releases a lock
+    // whose request is no longer current).
+    wakeLockRequest = null
+    if (wakeLock) {
+      wakeLock.release().catch(() => {})
+      wakeLock = null
+    }
     setRecoveryNeedsInput(false)
     setRecoveryNeedsUnmute(false)
     setCallControlNotice(false)
@@ -1660,8 +1656,20 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         })
         break
 
-      default:
+      default: {
+        const frameType = typeof data.type === "string" ? data.type : "missing"
+        if (
+          !warnedUnknownFrames.has(frameType) &&
+          warnedUnknownFrames.size < 20
+        ) {
+          warnedUnknownFrames.add(frameType)
+          console.warn("[LiveMode] Ignored unknown server frame type", {
+            type: frameType,
+            appVersion: APP_VERSION,
+          })
+        }
         break
+      }
     }
   }
 
@@ -1887,13 +1895,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   }
 
   async function startLiveMode(): Promise<void> {
-    // Ditto Desktop with `desktop_live_mode`: Live runs in the native aura,
-    // which sees the screen and can use the computer once consented. Meeting
-    // mode keeps the in-app session.
-    if (desktopLiveRouted()) {
-      await toggleDesktopLive(computerLiveBridge())
-      return
-    }
+    // Live is the in-app session everywhere, Ditto Desktop included. The
+    // desktop's Computer Use Live is started from the account menu.
     flush()
     return startSession("live")
   }
@@ -1997,7 +2000,13 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     wakeLockRequest = request
     try {
       const lock = await navigator.wakeLock.request("screen")
-      if (providerDisposed || startupGeneration !== generation || !isActive()) {
+      if (
+        providerDisposed ||
+        startupGeneration !== generation ||
+        wakeLockRequest !== request ||
+        !isActive() ||
+        state() === "resume_unavailable"
+      ) {
         await lock.release().catch(() => {})
         return
       }
@@ -2074,7 +2083,10 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       liveAudioSession.ensureActive()
       void audio.ensureActive?.()
     }
-    if (document.visibilityState === "visible") {
+    if (
+      document.visibilityState === "visible" &&
+      state() !== "resume_unavailable"
+    ) {
       if (state() === "reconnecting" && !ws) {
         clearReconnectTimer()
         void connectLiveModeWebSocket(true)
@@ -2192,6 +2204,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     setApprovalResolution(null)
     setDelegatedTasks([])
     delegatedTaskText.clear()
+    warnedUnknownFrames.clear()
     dismissDelegatedTaskToasts()
     sessionStartedAt = 0
     currentConnection = undefined
@@ -2367,8 +2380,6 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     flipCamera,
     toggleCamera,
     getVideoElement: camera.getVideoElement,
-    liveView,
-    setLiveView,
     callThreadId,
     callGraph,
     callStartedAt,

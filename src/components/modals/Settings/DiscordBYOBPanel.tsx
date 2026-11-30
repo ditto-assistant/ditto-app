@@ -907,7 +907,7 @@ const Step: Component<{
         <p class="text-sm font-medium leading-tight">
           {props.title}
           <span class="sr-only">
-            {" — "}
+            {", "}
             <Switch>
               <Match when={props.state === "done"}>
                 <T>done</T>

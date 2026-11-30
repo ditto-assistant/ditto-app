@@ -222,7 +222,6 @@ describe("renderComment provenance", () => {
     })
     expect(text).toMatch(/edited in Backroom/)
     expect(text).toMatch(/trimmed to allowlisted testers/)
-    expect(text).toMatch(/migration rehearsal/)
     expect(text).not.toContain("Add `[db:full]`")
   })
 
@@ -233,7 +232,13 @@ describe("renderComment provenance", () => {
       prTitle: "feat: preview [database:full]",
     })
     expect(text).toMatch(/Database title markers are ignored/)
-    expect(text).toMatch(/migration rehearsal/)
+  })
+
+  it("identifies synthetic tester data in the sticky comment", () => {
+    const text = renderComment({ ...base, databaseMode: "synthetic" })
+    expect(text).toContain(
+      "synthetic tester data with no imported production records"
+    )
   })
 
   it("does not misreport a legacy full fallback as trimmed", () => {

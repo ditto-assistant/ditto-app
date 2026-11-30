@@ -57,6 +57,9 @@ const chutesSvg = `<svg viewBox="0 0 62 41" fill="none" xmlns="http://www.w3.org
 // Engy logo from the official engy.ai mark (three staggered bars).
 const engySvg = `<svg viewBox="205 246 614 533" fill="none" xmlns="http://www.w3.org/2000/svg"><rect x="205" y="246" width="472" height="132" rx="66" fill="currentColor"/><rect x="347" y="444" width="472" height="134" rx="67" fill="currentColor"/><rect x="205" y="647" width="472" height="132" rx="66" fill="currentColor"/></svg>`
 
+// Bittensor (TAO) symbol. Uses `currentColor` so it adapts to light/dark mode.
+const taoSvg = `<svg viewBox="116 116 210 210" xmlns="http://www.w3.org/2000/svg"><path fill="currentColor" fill-rule="evenodd" d="M153.733 124.867c-7.066 1.866-14.133 6.933-18.4 12.933-2.8 3.867-6.666 14.267-6.666 18.133 0 1.334 7.066 1.734 37.333 1.734h37.333v66.4c0 74.533.134 75.866 8.934 84.933 7.466 7.6 15.066 10.533 27.733 10.533 8.533.134 12-.533 17.2-3.066l6.533-3.2-5.6-1.734c-7.6-2.266-11.6-5.066-14.4-10.266-2.133-3.867-2.533-10-3.066-60.267-.667-49.467-1.067-56.533-3.067-61.067-3.467-7.6-11.467-15.6-18.933-19.066l-6.667-3.2h34.8c41.467 0 45.467-.8 55.2-10.667 6-5.867 10.667-15.733 10.667-22.267 0-2.533-149.6-2.4-158.934.134Z"/></svg>`
+
 // Instant (Bittensor SN46) symbol from the official instantnetwork.ai favicon
 // (instant-symbol-circle-20261004), without its white circle backdrop.
 const instantSvg = `<svg viewBox="0 0 262 213" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M159.104 0C184.713 7.42186e-05 205.473 20.7599 205.473 46.3682C205.473 48.7351 205.293 51.0605 204.951 53.332C208.332 52.5473 211.856 52.1328 215.476 52.1328C241.084 52.1329 261.844 72.8927 261.844 98.501C261.844 124.109 241.084 144.869 215.476 144.869C214.765 144.869 214.058 144.852 213.355 144.82V144.86H167.935L155.83 166.359H184.52L145.945 212.004H114.037L132.293 169.625H85.4609L90.1885 144.86H47.2168C46.9345 144.865 46.6516 144.869 46.3682 144.869C46.0847 144.869 45.8018 144.865 45.5195 144.86H43.6426V144.786C19.303 143.375 7.1576e-05 123.194 0 98.501C0 72.8926 20.7598 52.1328 46.3682 52.1328C49.9861 52.1328 53.5072 52.5472 56.8867 53.3311C56.5447 51.0599 56.3672 48.7347 56.3672 46.3682C56.3672 20.7598 77.127 0 102.735 0C113.338 3.07295e-05 123.108 3.56151 130.919 9.5498C138.73 3.561 148.501 0 159.104 0ZM95.0078 76.0078V101.343H120.343V76.0078H95.0078ZM140.135 101.343H165.471V76.0078H140.135V101.343Z" fill="currentColor"/></svg>`
@@ -119,6 +122,7 @@ export const SiGithub = createLobeIcon(githubSvg, "GitHub")
 // provider id so future maintainers can trace it back.
 export const SiTwitter = createLobeIcon(twitterSvg, "X")
 export const SiMicrosoft = createLobeIcon(microsoftColorSvg, "Microsoft")
+export const SiTao = createLobeIcon(taoSvg, "TAO")
 
 // AI provider icons (companies)
 export const SiOpenai = createLobeIcon(openaiSvg, "OpenAI")

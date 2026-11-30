@@ -1,36 +1,59 @@
+import { App as CapacitorApp } from "@capacitor/app"
+import { Capacitor, type PluginListenerHandle } from "@capacitor/core"
+import { InAppBrowser } from "@capacitor/inappbrowser"
 import { Check, Copy, ExternalLink, Loader2, Wallet } from "lucide-solid"
-import { createSignal, For, Match, onCleanup, Show, Switch } from "solid-js"
+import {
+  createEffect,
+  createSignal,
+  For,
+  Match,
+  onCleanup,
+  onSettled,
+  Show,
+  Switch,
+} from "solid-js"
 import type { BittensorIdentity } from "@/api/bittensorAuth"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { useInjectedBittensorWallets } from "@/hooks/useBittensorSignIn"
 import { msg, T, useT, Var } from "@/i18n"
 import {
   approvalCode,
+  bittensorApprovalTarget,
   type BrowserApprovalFlow,
+  clearPendingMobileApproval,
   desktopBtcliAvailable,
   finishPastedSignatureLink,
   finishPastedSignatureSignIn,
   linkBrowserWallet,
+  parseBittensorNativeCallbackURL,
   type PastedSignatureFlow,
+  type PendingMobileApproval,
   pollRedeem,
   RedeemCancelledError,
+  savePendingMobileApproval,
   signInWithBrowserWallet,
   startBrowserApproval,
   startPastedSignatureSignIn,
+  subWalletApprovalURL,
   type WalletSignInResult,
 } from "@/lib/bittensorSignIn"
 import {
   connectWallets,
+  connectWalletSource,
+  type InjectedWalletInfo,
   shortAddress,
   type WalletAccount,
+  walletDisplayName,
 } from "@/lib/bittensorWallet"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { toUserFacingError, type UserFacingError } from "@/lib/errors"
 import { isDesktopApp } from "@/lib/platform"
 
 type Purpose = "sign-in" | "link"
+type MobileApprovalTarget = "subwallet" | "browser"
 
 export type BittensorWalletFlowProps = {
   purpose: Purpose
@@ -39,6 +62,8 @@ export type BittensorWalletFlowProps = {
   /** Link: the coldkey now on the account. */
   onLinked?: (identity: BittensorIdentity | undefined) => void
   onCancel?: () => void
+  /** Native mobile: resume an unexpired PKCE approval after app relaunch. */
+  initialMobileApproval?: PendingMobileApproval | null
 }
 
 type Step =
@@ -46,23 +71,33 @@ type Step =
   | { kind: "accounts"; accounts: WalletAccount[] }
   | { kind: "btcli"; flow: PastedSignatureFlow }
   | { kind: "browser"; flow: BrowserApprovalFlow; opened: boolean }
+  | {
+      kind: "mobile"
+      flow: PendingMobileApproval
+      opened: boolean
+      target: MobileApprovalTarget
+    }
   | { kind: "no-btcli" }
 
 /**
  * The steps of Sign in with Bittensor and of linking a coldkey (DITTO-2803).
- * Web and PWA sign with a browser wallet; the desktop app signs with btcli or
- * hands the request to the system browser. Mount it only where
- * `bittensorSignInSurface()` is true: never on native iOS or Android.
+ * Web and PWA sign with a browser wallet; desktop signs with btcli or hands
+ * the request to the system browser; native iOS/Android uses PKCE wallet or
+ * browser approval with deep-link return.
  */
 export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
   const t = useT()
-  const desktop = isDesktopApp()
+  const native = Capacitor.isNativePlatform()
+  const desktop = !native && isDesktopApp()
   const [step, setStep] = createSignal<Step>({ kind: "start" })
   const [busy, setBusy] = createSignal(false)
   const [error, setError] = createSignal<UserFacingError | null>(null)
   const [address, setAddress] = createSignal("")
   const [pasted, setPasted] = createSignal("")
   const [copied, setCopied] = createSignal(false)
+  const detectedWallets = useInjectedBittensorWallets()
+  const [connectingWallet, setConnectingWallet] =
+    createSignal<InjectedWalletInfo | null>(null)
   // Undefined until the desktop shell answers whether btcli is installed:
   // neither the btcli path nor the no-btcli fallback is chosen before that.
   const [btcli, setBtcli] = createSignal<boolean | undefined>(
@@ -92,6 +127,7 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
       setError(ue)
     } finally {
       setBusy(false)
+      setConnectingWallet(null)
     }
   }
 
@@ -105,20 +141,47 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
     await props.onSession?.(result as WalletSignInResult)
   }
 
-  const connect = () =>
+  const signAccount = async (account: WalletAccount) => {
+    await finish(
+      props.purpose === "link"
+        ? await linkBrowserWallet(account)
+        : await signInWithBrowserWallet(account)
+    )
+  }
+
+  const connect = (wallet?: InjectedWalletInfo) =>
     run(async () => {
-      const accounts = await connectWallets()
+      setConnectingWallet(wallet ?? null)
+      const accounts = wallet
+        ? await connectWalletSource(wallet.source)
+        : await connectWallets()
+      if (props.purpose === "sign-in" && accounts.length === 1) {
+        await signAccount(accounts[0]!)
+        return
+      }
       setStep({ kind: "accounts", accounts })
     })
 
-  const useAccount = (account: WalletAccount) =>
-    run(async () => {
-      await finish(
-        props.purpose === "link"
-          ? await linkBrowserWallet(account)
-          : await signInWithBrowserWallet(account)
-      )
-    })
+  const useAccount = (account: WalletAccount) => run(() => signAccount(account))
+
+  // When sign-in opens in a browser with exactly one detected Substrate wallet
+  // (e.g. Taostats), connect it right away instead of making the user click a
+  // second "Connect wallet" button. Uses a reactive effect so a wallet that
+  // injects shortly after mount still triggers auto-connect once.
+  let autoConnected = false
+  createEffect(detectedWallets, (wallets) => {
+    if (
+      autoConnected ||
+      desktop ||
+      native ||
+      props.purpose !== "sign-in" ||
+      wallets.length !== 1
+    ) {
+      return
+    }
+    autoConnected = true
+    void connect(wallets[0])
+  })
 
   const startBtcli = () =>
     run(async () => {
@@ -177,9 +240,137 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
       await finish(session)
     })
 
+  /** False, never a throw, when the mobile browser/wallet link did not open. */
+  const openMobileApproval = async (url: string): Promise<boolean> => {
+    try {
+      await InAppBrowser.openInExternalBrowser({ url })
+      return true
+    } catch (caught) {
+      console.warn("[bittensor] couldn't open external browser", caught)
+      return false
+    }
+  }
+
+  /** Wakes redeem polling immediately when the user returns to the native app. */
+  const createMobileWake = (challengeId: string) => (onWake: () => void) => {
+    let disposed = false
+    const handles: PluginListenerHandle[] = []
+    const register = (promise: Promise<PluginListenerHandle>) => {
+      void promise
+        .then((handle) => {
+          if (disposed) {
+            void handle.remove().catch(() => undefined)
+            return
+          }
+          handles.push(handle)
+        })
+        .catch(() => undefined)
+    }
+    register(
+      CapacitorApp.addListener("appStateChange", ({ isActive }) => {
+        if (isActive) onWake()
+      })
+    )
+    register(
+      CapacitorApp.addListener("appUrlOpen", ({ url }) => {
+        const parsed = parseBittensorNativeCallbackURL(url)
+        if (parsed?.challengeId === challengeId) onWake()
+      })
+    )
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") onWake()
+    }
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibility)
+    }
+    return () => {
+      disposed = true
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibility)
+      }
+      for (const handle of handles) {
+        void handle.remove().catch(() => undefined)
+      }
+    }
+  }
+
+  const pollMobileApproval = async (flow: PendingMobileApproval) => {
+    polling?.abort()
+    const controller = new AbortController()
+    polling = controller
+    try {
+      const session = await pollRedeem({
+        challengeId: flow.challengeId,
+        verifier: flow.verifier,
+        expiresAt: flow.expiresAt,
+        signal: controller.signal,
+        wake: createMobileWake(flow.challengeId),
+      })
+      if (controller.signal.aborted) return
+      clearPendingMobileApproval(flow.challengeId)
+      await finish(session)
+    } catch (caught) {
+      if (!(caught instanceof RedeemCancelledError)) {
+        clearPendingMobileApproval(flow.challengeId)
+      }
+      throw caught
+    }
+  }
+
+  const startMobileApproval = (target: MobileApprovalTarget) =>
+    run(async () => {
+      const { origin, apiBase } = bittensorApprovalTarget()
+      const flow = await startBrowserApproval({
+        address: address(),
+        origin,
+        client: "mobile",
+        apiBase,
+      })
+      const pending: PendingMobileApproval = {
+        challengeId: flow.challengeId,
+        verifier: flow.verifier,
+        expiresAt: flow.expiresAt,
+        address: address().trim(),
+        url: flow.url,
+      }
+      savePendingMobileApproval(pending)
+      const launchUrl =
+        target === "subwallet" ? subWalletApprovalURL(flow.url) : flow.url
+      const opened = await openMobileApproval(launchUrl)
+      setStep({ kind: "mobile", flow: pending, opened, target })
+      await pollMobileApproval(pending)
+    })
+
+  // Not through run(): it is busy for as long as the redeem poll runs.
+  const reopenMobileApproval = async (
+    url: string,
+    target: MobileApprovalTarget
+  ) => {
+    const launchUrl = target === "subwallet" ? subWalletApprovalURL(url) : url
+    const opened = await openMobileApproval(launchUrl)
+    setStep((s) => (s.kind === "mobile" ? { ...s, opened, target } : s))
+  }
+
+  onSettled(() => {
+    const initial = props.initialMobileApproval
+    if (!native || props.purpose !== "sign-in" || !initial) return
+    setAddress(initial.address)
+    setStep({
+      kind: "mobile",
+      flow: initial,
+      opened: true,
+      target: "browser",
+    })
+    void run(() => pollMobileApproval(initial))
+  })
+
   const back = () => {
     polling?.abort()
     polling = null
+    const current = step()
+    if (current.kind === "mobile") {
+      clearPendingMobileApproval(current.flow.challengeId)
+    }
     setError(null)
     setStep({ kind: "start" })
   }
@@ -196,12 +387,17 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
   return (
     <div class="space-y-4">
       <Switch>
-        <Match when={step().kind === "start" && !desktop}>
+        <Match when={step().kind === "start" && !desktop && !native}>
           <p class="text-sm text-muted-foreground">
             {props.purpose === "link" ? (
               <T>
-                Connect your Polkadot-compatible wallet (Talisman, SubWallet or
+                Connect your Bittensor wallet (Taostats, Talisman, SubWallet or
                 Polkadot.js), choose your coldkey and approve the request.
+              </T>
+            ) : detectedWallets().length > 1 ? (
+              <T>
+                Choose a wallet extension to sign in with your Bittensor
+                coldkey. Ditto never sees your keys.
               </T>
             ) : (
               <T>
@@ -210,12 +406,269 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
               </T>
             )}
           </p>
-          <Button class="h-11 w-full" disabled={busy()} onClick={connect}>
-            <Show when={busy()} fallback={<Wallet class="h-4 w-4" />}>
-              <Loader2 class="h-4 w-4 animate-spin" />
-            </Show>
-            <T>Connect wallet</T>
-          </Button>
+          <Show
+            when={detectedWallets().length > 1}
+            fallback={
+              <Button
+                class="h-11 w-full"
+                disabled={busy()}
+                onClick={() => void connect(detectedWallets()[0])}
+              >
+                <Show when={busy()} fallback={<Wallet class="h-4 w-4" />}>
+                  <Loader2 class="h-4 w-4 animate-spin" />
+                </Show>
+                <Show
+                  when={busy() && connectingWallet()?.name}
+                  fallback={
+                    <Show
+                      when={detectedWallets().length === 1}
+                      fallback={<T>Connect wallet</T>}
+                    >
+                      <T>
+                        Connect <Var>{detectedWallets()[0]!.name}</Var>
+                      </T>
+                    </Show>
+                  }
+                >
+                  <T>
+                    Connecting to <Var>{connectingWallet()!.name}</Var>…
+                  </T>
+                </Show>
+              </Button>
+            }
+          >
+            <ul class="space-y-2" aria-label={t(msg("Wallet extensions"))}>
+              <For each={detectedWallets()} keyed={(w) => w.source}>
+                {(wallet) => (
+                  <li>
+                    <Button
+                      variant="outline"
+                      class="h-11 w-full justify-start gap-3 rounded-md border-border bg-input px-3 font-medium shadow-none"
+                      disabled={busy()}
+                      onClick={() => void connect(wallet())}
+                    >
+                      <Show
+                        when={
+                          busy() &&
+                          connectingWallet()?.source === wallet().source
+                        }
+                        fallback={
+                          <Wallet class="h-4 w-4 shrink-0 text-muted-foreground" />
+                        }
+                      >
+                        <Loader2 class="h-4 w-4 shrink-0 animate-spin" />
+                      </Show>
+                      <span>{wallet().name}</span>
+                    </Button>
+                  </li>
+                )}
+              </For>
+            </ul>
+          </Show>
+        </Match>
+
+        {/* Native mobile: linking requires an authenticated browser session. */}
+        <Match
+          when={step().kind === "start" && native && props.purpose === "link"}
+        >
+          <p class="rounded-md bg-muted/60 p-3 text-xs leading-5 text-muted-foreground">
+            <T>
+              To link a coldkey, open Ditto in a browser with your Bittensor
+              wallet.
+            </T>
+          </p>
+        </Match>
+
+        {/* Native mobile sign-in: PKCE approval via SubWallet Universal Link,
+            system browser, or a copyable link for Nova Wallet / another device. */}
+        <Match
+          when={
+            step().kind === "start" && native && props.purpose === "sign-in"
+          }
+        >
+          <form
+            class="space-y-3"
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (!addressReady()) return
+              void startMobileApproval("subwallet")
+            }}
+          >
+            <div class="space-y-2">
+              <Label for="bittensor-coldkey">
+                <T>Coldkey address</T>
+              </Label>
+              <Input
+                id="bittensor-coldkey"
+                value={address()}
+                onInput={(e) => setAddress(e.currentTarget.value)}
+                placeholder="5…"
+                autocomplete="off"
+                autocapitalize="off"
+                autocorrect="off"
+                spellcheck={false}
+                disabled={busy()}
+                class="h-11 rounded-md bg-input px-3 font-mono text-sm shadow-none"
+              />
+              <p class="text-xs text-muted-foreground">
+                <T>
+                  Paste your public coldkey address. You'll approve a one-time
+                  message in your wallet app or browser. Ditto never sees your
+                  keys.
+                </T>
+              </p>
+            </div>
+            <Button
+              type="button"
+              class="h-11 w-full"
+              disabled={busy() || !addressReady()}
+              data-testid="bittensor-open-subwallet"
+              onClick={() => void startMobileApproval("subwallet")}
+            >
+              <Show when={busy()} fallback={<Wallet class="h-4 w-4" />}>
+                <Loader2 class="h-4 w-4 animate-spin" />
+              </Show>
+              <T>Open in SubWallet</T>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              class="h-11 w-full"
+              disabled={busy() || !addressReady()}
+              data-testid="bittensor-open-browser"
+              onClick={() => void startMobileApproval("browser")}
+            >
+              <ExternalLink class="h-4 w-4" />
+              <T>Approve in browser or another wallet</T>
+            </Button>
+            <p class="text-xs text-muted-foreground">
+              <T>
+                Using Nova Wallet or a desktop wallet? Tap “Approve in browser
+                or another wallet” to copy the approval link.
+              </T>
+            </p>
+          </form>
+        </Match>
+
+        <Match when={step().kind === "mobile" && step()}>
+          {(current) => {
+            const state = () => current() as Extract<Step, { kind: "mobile" }>
+            return (
+              <div class="space-y-3" aria-live="polite">
+                <p class="text-sm text-muted-foreground">
+                  <Show
+                    when={state().opened}
+                    fallback={
+                      <T>
+                        Copy this link and open it in SubWallet, Nova Wallet's
+                        browser, or a browser with your wallet installed.
+                      </T>
+                    }
+                  >
+                    <Show
+                      when={state().target === "subwallet"}
+                      fallback={
+                        <T>
+                          Approve the request for coldkey{" "}
+                          <Var>{shortAddress(state().flow.address)}</Var> in
+                          your browser or wallet app, then return to Ditto.
+                        </T>
+                      }
+                    >
+                      <T>
+                        We opened SubWallet. Confirm this code and approve the
+                        request for coldkey{" "}
+                        <Var>{shortAddress(state().flow.address)}</Var>, then
+                        return to Ditto.
+                      </T>
+                    </Show>
+                  </Show>
+                </p>
+                <div class="rounded-md bg-muted/60 p-3 text-center">
+                  <p class="text-xs text-muted-foreground">
+                    <T>The approval page shows this code</T>
+                  </p>
+                  <p
+                    class="mt-1 font-mono text-2xl tracking-[0.3em]"
+                    data-testid="approval-code"
+                  >
+                    {approvalCode(state().flow.challengeId)}
+                  </p>
+                </div>
+                <div class="space-y-1.5">
+                  <div class="relative rounded-md bg-muted/60 p-3 pr-12">
+                    <code
+                      class="block font-mono text-xs break-all"
+                      data-testid="mobile-approval-url"
+                    >
+                      {state().flow.url}
+                    </code>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      class="absolute top-1 right-1 min-h-11 min-w-11"
+                      aria-label={t(msg("Copy link"))}
+                      onClick={() => void copy(state().flow.url)}
+                    >
+                      <Show when={copied()} fallback={<Copy class="h-4 w-4" />}>
+                        <Check class="h-4 w-4" />
+                      </Show>
+                    </Button>
+                  </div>
+                  <p class="text-xs text-muted-foreground">
+                    <T>
+                      Using Nova Wallet or another device? Copy this link and
+                      open it in your wallet's browser.
+                    </T>
+                  </p>
+                </div>
+                <Show when={busy()}>
+                  <p class="flex items-center gap-2 text-sm text-muted-foreground">
+                    <Loader2 class="h-4 w-4 animate-spin" />
+                    <T>Waiting for approval…</T>
+                  </p>
+                </Show>
+                <div class="flex flex-col gap-2">
+                  <div class="flex gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      class="h-11 flex-1"
+                      onClick={() =>
+                        void reopenMobileApproval(state().flow.url, "subwallet")
+                      }
+                    >
+                      <Wallet class="h-4 w-4" />
+                      <T>Open SubWallet</T>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      class="h-11 flex-1"
+                      onClick={() =>
+                        void reopenMobileApproval(state().flow.url, "browser")
+                      }
+                    >
+                      <ExternalLink class="h-4 w-4" />
+                      <T>Open browser</T>
+                    </Button>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    class="h-11 w-full"
+                    onClick={() => {
+                      back()
+                      props.onCancel?.()
+                    }}
+                  >
+                    <T>Cancel</T>
+                  </Button>
+                </div>
+              </div>
+            )
+          }}
         </Match>
 
         {/* Linking from the desktop app needs btcli: a link challenge is
@@ -332,7 +785,8 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
                               {account().name}
                             </span>
                             <span class="block truncate font-mono text-xs text-muted-foreground">
-                              {shortAddress(account().address)}
+                              {shortAddress(account().address)} ·{" "}
+                              {walletDisplayName(account().source)}
                             </span>
                           </span>
                         </Button>

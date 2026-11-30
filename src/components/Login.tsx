@@ -79,6 +79,13 @@ import { track } from "@/lib/analytics"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import { withActionCodeSettingsFallback } from "@/lib/authActionCodeSettings"
 import {
+  buildAuthPortalLoginURL,
+  fetchAuthPortalRedirectEnabled,
+  markAuthPortalReturnPending,
+  resolveAuthPortalOrigin,
+  shouldRedirectToAuthPortal,
+} from "@/lib/authPortalRedirect"
+import {
   SiApple,
   SiGithub,
   SiGoogle,
@@ -146,6 +153,8 @@ import {
 } from "@/lib/displayName"
 import {
   campaignOfDestination,
+  detectBrowserContext,
+  directAcquisitionDestination,
   isGoogleDocsNotionDestination,
 } from "@/lib/onboardingIntent"
 import type { JSX } from "@solidjs/web"
@@ -256,6 +265,7 @@ const LoginForm = (props: LoginFormProps) => {
   const location = useLocation()
   const {
     user: authUser,
+    isLoading: authLoading,
     signOut,
     addAccount,
     switchAccount,
@@ -435,23 +445,39 @@ const LoginForm = (props: LoginFormProps) => {
   // localStorage (see pendingRedirect): persist it when present on this load, and
   // fall back to it when the URL has none. OAuth keeps working via the in-memory
   // snapshot; this only adds recovery for the link-out flows.
-  const paramDestination = searchParams.redirect ?? searchParams.next ?? ""
-  if (paramDestination) setPendingRedirect(paramDestination)
-  const postLoginDestination = paramDestination || getPendingRedirect() || "/"
+  const explicitDestination = searchParams.redirect ?? searchParams.next
+  const pendingDestination = getPendingRedirect()
+  const directAcquisition =
+    !explicitDestination &&
+    !pendingDestination &&
+    location.pathname.startsWith("/signup")
+      ? directAcquisitionDestination(
+          new URLSearchParams(window.location.search)
+        )
+      : ""
+  if (explicitDestination) setPendingRedirect(explicitDestination)
+  const postLoginDestination =
+    explicitDestination || pendingDestination || directAcquisition || "/"
   // A brand-new account lands in the app itself: HomeScreen's gate opens the
   // one welcome modal (which also collects the Terms). Deep links (templates,
   // invites, device claims) keep their destination and are asked for the terms
   // there if needed.
   const redirectTo = (): string => postLoginDestination
   // An ad visitor's campaign tags ride inside the destination; analytics
-  // counts sign-up views and completions per ad (DITTO-2748). Ids only.
+  // counts sign-up views, completions, and auth failures per ad (DITTO-2748),
+  // including whether auth ran in X's in-app WebView. Ids only.
   const campaign = campaignOfDestination(postLoginDestination)
+  const browserContext = detectBrowserContext()
   // /login and /signup share this form, so a switch between them is a new view.
   createEffect(
     () => (location.pathname.startsWith("/signup") ? "signup" : "login"),
     (mode) => {
       if (campaign.utm_campaign) {
-        track("campaign_signup_view", { ...campaign, mode })
+        track("campaign_signup_view", {
+          ...campaign,
+          browser_context: browserContext,
+          mode,
+        })
       }
     }
   )
@@ -625,6 +651,62 @@ const LoginForm = (props: LoginFormProps) => {
     }
   )
 
+  // Flagged browser-only redirect to auth.heyditto.ai: keeps app.heyditto.ai/login
+  // intact for native iOS/Android, desktop, simulator, incoming email links,
+  // and fallback whenever the global `web_auth_portal_redirect` flag is off.
+  let portalRedirectChecked = false
+  createEffect(
+    () => ({
+      loading: authLoading?.() ?? false,
+      authenticated: canAccessAuthenticatedRoutes(authUser()),
+      pathname: location.pathname,
+      search: location.search,
+    }),
+    ({ loading, authenticated, pathname, search }) => {
+      if (loading || portalRedirectChecked) return
+      const origin = window.location.origin
+      if (
+        !shouldRedirectToAuthPortal({
+          locationOrigin: origin,
+          search,
+          hasIncomingEmailLink: incomingEmailLink !== null,
+          hasPendingGoogleRedirect: pendingGoogleRedirect,
+          isAuthenticated: authenticated,
+        })
+      ) {
+        return
+      }
+      const authOrigin = resolveAuthPortalOrigin(origin)
+      if (!authOrigin) return
+      portalRedirectChecked = true
+      void fetchAuthPortalRedirectEnabled().then((enabled) => {
+        if (!enabled) {
+          portalRedirectChecked = false
+          return
+        }
+        if ((authLoading?.() ?? false) || isAuthBusy()) {
+          portalRedirectChecked = false
+          return
+        }
+        if (canAccessAuthenticatedRoutes(authUser())) {
+          portalRedirectChecked = false
+          return
+        }
+        const params = new URLSearchParams(search)
+        markAuthPortalReturnPending()
+        window.location.replace(
+          buildAuthPortalLoginURL({
+            authOrigin,
+            pathname,
+            appReturn: redirectTo(),
+            add: params.get("add") === "1",
+            method: params.get("method") === "email" ? "email" : undefined,
+          })
+        )
+      })
+    }
+  )
+
   createEffect(
     () => searchParams.authReason,
     (reason) => {
@@ -653,7 +735,11 @@ const LoginForm = (props: LoginFormProps) => {
       }
       await prepareProviderLink(user)
 
-      track("login", { method: "email", ...campaign })
+      track("login", {
+        method: "email",
+        browser_context: browserContext,
+        ...campaign,
+      })
       // The navigation will be handled by the createEffect hook
     } catch (error) {
       console.error("Error signing in:", error)
@@ -880,7 +966,11 @@ const LoginForm = (props: LoginFormProps) => {
       await signOutIfActiveUser(user.uid)
       return
     }
-    track(isNewUser ? "signup_completed" : "login", { method, ...campaign })
+    track(isNewUser ? "signup_completed" : "login", {
+      method,
+      browser_context: browserContext,
+      ...campaign,
+    })
     // No Terms pop-up here: the welcome modal in the app asks for them.
     if (!linkInProgress) navigate(redirectTo())
   }
@@ -1198,7 +1288,12 @@ const LoginForm = (props: LoginFormProps) => {
 
     console.error(`Error signing in with ${method}:`, error)
     const details = getAuthErrorDetails(error, method)
-    track("login_failed", { method, error_code: details.code ?? "unknown" })
+    track("login_failed", {
+      method,
+      error_code: details.code ?? "unknown",
+      browser_context: browserContext,
+      ...campaign,
+    })
     void props.checkRegionBlocked("sign_in_failed").then((blocked) => {
       // The region page explains the failure; the provider's error would not.
       if (blocked) return
@@ -1290,6 +1385,7 @@ const LoginForm = (props: LoginFormProps) => {
       const includeNames =
         via === "signup" ||
         (via === "resend" && emailLinkSentFor() === "signup")
+      if (directAcquisition) setPendingRedirect(directAcquisition)
       await sendEmailSignInLink(auth, trimmed, {
         returnTo:
           postLoginDestination === "/" ? undefined : postLoginDestination,
@@ -1297,7 +1393,11 @@ const LoginForm = (props: LoginFormProps) => {
         lastName: includeNames ? lastName() : undefined,
         linkMethod,
       })
-      track("email_link_sent", { via })
+      track("email_link_sent", {
+        via,
+        browser_context: browserContext,
+        ...campaign,
+      })
       if (via !== "resend") {
         setEmailLinkSentFor(via === "signup" ? "signup" : "signin")
       }
@@ -1309,6 +1409,8 @@ const LoginForm = (props: LoginFormProps) => {
       track("email_link_send_failed", {
         via,
         error_code: firebaseErrorCode(error) ?? "unknown",
+        browser_context: browserContext,
+        ...campaign,
       })
       toast.error(t(mapEmailLinkSendError(error)))
       return firebaseErrorCode(error) === "auth/too-many-requests"
@@ -1373,6 +1475,8 @@ const LoginForm = (props: LoginFormProps) => {
       track("login_failed", {
         method: "email_link",
         error_code: code ?? "unknown",
+        browser_context: browserContext,
+        ...campaign,
       })
       toast.error(
         t(
@@ -2141,7 +2245,11 @@ const LoginForm = (props: LoginFormProps) => {
       await sendVerificationEmail(user)
 
       // Track successful email signup
-      track("signup_completed", { method: "email", ...campaign })
+      track("signup_completed", {
+        method: "email",
+        browser_context: browserContext,
+        ...campaign,
+      })
 
       setCreatedAccountEmail(signupEmail)
       switchMode("signin")
@@ -2152,7 +2260,12 @@ const LoginForm = (props: LoginFormProps) => {
       setVerificationMessage("")
     } catch (error) {
       console.error("Error creating account:", error)
-      track("signup_failed", { method: "email" })
+      track("signup_failed", {
+        method: "email",
+        error_code: firebaseErrorCode(error) ?? "unknown",
+        browser_context: browserContext,
+        ...campaign,
+      })
 
       // Handle specific Firebase auth errors
       if (!(error instanceof FirebaseError)) {
@@ -2833,11 +2946,11 @@ const LoginForm = (props: LoginFormProps) => {
                   <Show when={isCreatingAccount()}>
                     <Collapsible open={!emailSignupMode()}>
                       <div class="flex flex-col gap-2 sm:gap-3">
-                        <SocialProviderList />
                         <BittensorSignInButton
                           disabled={isAuthBusy()}
                           onSession={handleBittensorSession}
                         />
+                        <SocialProviderList />
                         <Button
                           variant="outline"
                           class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
@@ -3080,11 +3193,11 @@ const LoginForm = (props: LoginFormProps) => {
                 </div>
               </div>
               <div class="flex flex-col gap-2 sm:gap-3">
-                <SocialProviderList />
                 <BittensorSignInButton
                   disabled={isAuthBusy()}
                   onSession={handleBittensorSession}
                 />
+                <SocialProviderList />
               </div>
             </Show>
 

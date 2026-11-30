@@ -61,6 +61,20 @@ interface Registration {
   isAppContents(contents: WebContents): boolean
   logError(message: string, error?: unknown): void
   busy?: () => boolean
+  getChannelRuntime?: () => unknown
+  approveChannelAction?: (
+    details: {
+      action: string
+      service: string
+      accountId: string
+      accountLabel?: string
+      channelId: string
+      guildId?: string
+      replyToId?: string
+      content: string
+    },
+    signal?: AbortSignal
+  ) => Promise<"accept" | "decline">
 }
 
 function runtimePath(file: string): string {
@@ -113,6 +127,8 @@ export function registerDesktopCapabilities(options: Registration): void {
             ),
         emit,
         externalBusy: options.busy,
+        getChannelRuntime: options.getChannelRuntime,
+        approveChannelAction: options.approveChannelAction,
         createBrowser: (partition: string, onState: (s: unknown) => void) => {
           const window = appWindow(options.isAppContents)
           return window ? new DesktopBrowser(window, onState, partition) : null

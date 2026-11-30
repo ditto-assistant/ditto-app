@@ -1324,12 +1324,13 @@ function databaseModeNote(mode: string | undefined): string | null {
     return "Database: full production clone from a legacy coordinator fallback — not a trimmed preview. Reinstall the trusted coordinator and recreate this preview before QA."
   if (mode === "full")
     return "Database: full production clone (real user data). It predates the DITTO-2772 trim; only a redeploy under the tester-only coordinator replaces it with tester data."
+  if (mode === "synthetic")
+    return "Database: synthetic tester data with no imported production records."
   if (mode !== "trimmed")
     return "Database: unknown coordinator provenance (" + mode + ")."
   return (
     "Database: trimmed to allowlisted testers — only @omniaura.ai and the " +
-    "Backroom-listed accounts keep their data. Use migration rehearsal " +
-    "for full production-data testing; named previews cannot request a full clone."
+    "Backroom-listed accounts keep their data."
   )
 }
 
