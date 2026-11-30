@@ -1,3 +1,4 @@
+import { CornerDownLeft, X } from "lucide-solid"
 import { createEffect, onCleanup } from "solid-js"
 import { msg, useT } from "@/i18n"
 import type { PromptSuggestion } from "@/hooks/usePromptSuggestions"
@@ -92,6 +93,12 @@ export function PromptSuggestionGhost(props: {
       textarea.clientWidth +
       parseFloat(style.borderLeftWidth || "0") +
       parseFloat(style.borderRightWidth || "0")
+    // The overlay paints over the textarea's own box, wherever the composer
+    // layout puts it: a fixed inset assumed an action bar under the field and
+    // clipped every line past the first once the row became a flex row.
+    setStyle(overlay, "top", `${textarea.offsetTop}px`)
+    setStyle(overlay, "left", `${textarea.offsetLeft}px`)
+    setStyle(overlay, "height", `${textarea.offsetHeight}px`)
     for (const target of targets) {
       setStyle(target, "border-style", "solid")
       setStyle(target, "border-color", "transparent")
@@ -201,6 +208,9 @@ export function PromptSuggestionGhost(props: {
       >
         {/* One expression keeps one text node, updated in place. */}
         {(current()?.prefix ?? "") + (current()?.text ?? "") || KEEP}
+        {/* Static twin of the overlay's keycap, so the measured height wraps
+            exactly where the painted ghost does. */}
+        <kbd class="prompt-suggestion-key">Tab</kbd>
       </div>
       <div
         ref={(node) => {
@@ -245,8 +255,22 @@ export function PromptSuggestionGhost(props: {
           >
             {current()?.text || KEEP}
           </span>
+          <kbd
+            class="prompt-suggestion-key"
+            data-ready={complete() ? "true" : "false"}
+            data-testid="prompt-suggestion-key"
+            title={complete() ? `${t(msg("Insert suggestion"))} (Tab)` : ""}
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={() => {
+              if (complete()) props.onAccept()
+            }}
+          >
+            Tab
+          </kbd>
         </div>
       </div>
+      {/* Touch only (CSS): a pointer-fine reader has the inline Tab keycap,
+          Tab and Escape. */}
       <div
         class="prompt-suggestion-actions"
         data-testid="prompt-suggestion-actions"
@@ -274,23 +298,21 @@ export function PromptSuggestionGhost(props: {
               : undefined
           }
         >
+          <CornerDownLeft aria-hidden="true" class="prompt-suggestion-icon" />
           <span>
             {complete() ? t(msg("Insert suggestion")) : t(msg("Suggesting…"))}
           </span>
-          <kbd
-            aria-hidden="true"
-            data-prompt-suggestion-idle={complete() ? undefined : ""}
-          >
-            Tab
-          </kbd>
         </button>
         <button
           type="button"
           class="prompt-suggestion-dismiss"
+          data-testid="prompt-suggestion-dismiss"
+          aria-label={t(msg("Dismiss"))}
+          title={t(msg("Dismiss"))}
           onPointerDown={(event) => event.preventDefault()}
           onClick={props.onDismiss}
         >
-          {t(msg("Dismiss"))}
+          <X aria-hidden="true" class="prompt-suggestion-icon" />
         </button>
       </div>
       {/* Mounted for the ghost's lifetime, so a polite live region rather than

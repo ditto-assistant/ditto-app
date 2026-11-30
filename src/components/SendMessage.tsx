@@ -5117,6 +5117,11 @@ export default function SendMessage(props: SendMessageProps) {
   // bottom button bar once the draft approaches the inline buttons or media is
   // attached.
   const [composerExpanded, setComposerExpanded] = createSignal(false)
+  // The draft as it reads with the visible autocomplete/follow-up ghost, plus
+  // room for its inline accept hint. The pill sizes for what is painted, so a
+  // suggestion that would not fit inline opens the card instead of wrapping
+  // inside the pill. Set from the suggestion hook further down.
+  const [promptGhostDraft, setPromptGhostDraft] = createSignal("")
   let measuredCompactSlotWidth: number | null = null
   let measuredCompactFormHeight: number | null = null
   const hasComposerAttachments = () =>
@@ -5175,8 +5180,10 @@ export default function SendMessage(props: SendMessageProps) {
         showDictationButton(),
         composerForceExpanded(),
         isVoiceRecording(),
+        promptGhostDraft(),
       ] as const,
-    ([text, width, textarea, hasMic, forced, recording]) => {
+    ([draft, width, textarea, hasMic, forced, recording, ghost]) => {
+      const text = ghost || draft
       if (recording) {
         if (untrack(composerExpanded)) setComposerExpanded(false)
         return
@@ -8422,6 +8429,19 @@ export default function SendMessage(props: SendMessageProps) {
     socketSupportsDraftEmote: () =>
       chatSocket.supports(CHAT_DRAFT_EMOTE_CAPABILITY),
   })
+  createEffect(
+    () => {
+      const suggestion = accountTransitionMasked()
+        ? null
+        : promptSuggestions.suggestion()
+      if (!suggestion) return ""
+      // Two em spaces and "Tab" stand in for the inline keycap's width.
+      return `${suggestion.prefix}${suggestion.text}\u2003\u2003Tab`
+    },
+    (ghost) => {
+      if (untrack(promptGhostDraft) !== ghost) setPromptGhostDraft(ghost)
+    }
+  )
   const acceptPromptSuggestion = () => {
     const accepted = promptSuggestions.accept()
     if (accepted === null) return false
@@ -9559,7 +9579,14 @@ export default function SendMessage(props: SendMessageProps) {
                   </For>
                 </div>
               </Show>
-              <div class="composer-message-box-row relative w-full mb-2">
+              <div
+                class="composer-message-box-row relative w-full mb-2"
+                data-has-prompt-suggestion={
+                  !accountTransitionMasked() && promptSuggestions.suggestion()
+                    ? "true"
+                    : undefined
+                }
+              >
                 <Loading fallback={null}>
                   <RepoMentionPopover
                     items={mentionFiltered()}

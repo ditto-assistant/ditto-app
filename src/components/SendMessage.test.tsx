@@ -1558,6 +1558,7 @@ vi.mock("lucide-solid", () => ({
   CameraOff: () => <span data-testid="icon-camera-off" />,
   Check: () => <span data-testid="icon-check" />,
   Clock: () => <span data-testid="icon-clock" />,
+  CornerDownLeft: () => <span data-testid="icon-corner-down-left" />,
   ChevronLeft: () => <span data-testid="icon-chevron-left" />,
   ChevronRight: () => <span data-testid="icon-chevron-right" />,
   Layers: () => <span data-testid="icon-layers" />,
