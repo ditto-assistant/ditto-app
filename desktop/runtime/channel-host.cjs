@@ -933,6 +933,32 @@ class ChannelRuntime {
           args[2],
           optionalId(args[3], 256)
         )
+      case "account":
+        if (
+          !["discord", "googlemessages"].includes(args[0]) ||
+          typeof args[2] !== "boolean"
+        )
+          throw new Error("Unsupported local account sync setting.")
+        return this.sync.setAccountSync(
+          uid,
+          args[0],
+          optionalId(args[1], 256),
+          args[2]
+        )
+      case "touch":
+        if (!["discord", "googlemessages"].includes(args[0]))
+          throw new Error("Unsupported local sync touch.")
+        return this.sync.touchChat(
+          uid,
+          args[0],
+          conversation(args[1]),
+          optionalId(args[2], 256),
+          args[3] && typeof args[3] === "object"
+            ? { refreshCatalog: Boolean(args[3].refreshCatalog) }
+            : {}
+        )
+      case "catalog-ack":
+        return this.sync.catalogAcked(uid, args[0], optionalId(args[1], 256))
       case "registered":
         return this.sync.registered(uid, args[0], args[1])
       case "ack":

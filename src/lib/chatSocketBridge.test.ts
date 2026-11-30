@@ -583,6 +583,19 @@ describe("chatEventInvalidations", () => {
     ).toEqual([["sessions", graphID]])
   })
 
+  it("also refreshes connector connections on Discord presence and thread updates", () => {
+    expect(
+      chatEventInvalidations(
+        event({
+          type: "connector.threads.updated",
+          topic: userTopic(SELF),
+          data: { provider: "discord", sessionIDs: [] },
+        }),
+        scope()
+      )
+    ).toEqual([["sessions", ""], ["connector-connections"]])
+  })
+
   it("refreshes the main graph when a connector update omits graphID", () => {
     // Connector threads live in the owner's main graph, which the backend
     // encodes as "" (omitted on the wire). Viewing an app graph must not

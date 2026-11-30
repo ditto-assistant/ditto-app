@@ -816,6 +816,106 @@
   background: var(--ditto-raised);
   text-align: left;
 }
+.ditto-local-account-card--with-sync {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+.ditto-local-account-card-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ditto-local-account-sync {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in oklch, var(--ditto-ink) 8%, transparent);
+}
+.ditto-local-account-sync-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ditto-local-account-sync-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.ditto-local-account-sync-status {
+  font-size: 11px;
+  color: var(--ditto-muted);
+}
+.ditto-local-account-sync-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ditto-local-sync-toggle {
+  border: 1px solid color-mix(in oklch, var(--ditto-ink) 16%, transparent);
+  border-radius: 999px;
+  padding: 4px 10px;
+  background: transparent;
+  color: var(--ditto-ink);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ditto-local-sync-toggle.is-on {
+  border-color: color-mix(in oklch, var(--primary) 55%, transparent);
+  background: color-mix(in oklch, var(--primary) 16%, transparent);
+  color: var(--ditto-ink);
+}
+.ditto-local-sync-toggle:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.ditto-local-link-btn {
+  align-self: flex-start;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--primary);
+  font-size: 11px;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.ditto-local-excluded-list {
+  list-style: none;
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: color-mix(in oklch, var(--ditto-ink) 4%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ditto-local-excluded-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--ditto-ink);
+}
+.ditto-local-account-sync-error {
+  font-size: 11px;
+  color: var(--destructive);
+}
+.ditto-discord-channel-actions button.is-excluded {
+  opacity: 0.7;
+}
+.ditto-chat-sync--alert {
+  border-bottom: 1px solid
+    color-mix(in oklch, var(--destructive) 25%, transparent);
+  background: color-mix(in oklch, var(--destructive) 8%, transparent);
+}
 .ditto-local-account-card-copy {
   display: flex;
   flex-direction: column;

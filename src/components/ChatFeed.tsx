@@ -439,10 +439,15 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   const connectorDecision = useConnectorSurfaceDecision(
     () =>
       chatConnectorsEnabled() ? (activeConnectorSession()?.id ?? null) : null,
-    () =>
-      ["whatsapp", "groupme"].includes(
-        activeConnectorSession()?.metadata?.provider?.toLowerCase() ?? ""
+    () => {
+      const session = activeConnectorSession()
+      const provider = session?.metadata?.provider?.toLowerCase() ?? ""
+      return (
+        ["whatsapp", "groupme"].includes(provider) ||
+        (provider === "discord" &&
+          session?.metadata?.source === "desktop-local")
       )
+    }
   )
   // The provider owns this projection's request and every imperative cache write.
   // Pending connector decisions retain the ordinary feed until native/legacy is known.

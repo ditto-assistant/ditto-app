@@ -99,6 +99,12 @@ function makeRuntime(accounts) {
           }
         case "react":
           return { ok: true }
+        case "edit":
+          return { id: args[1], content: args[2], editedAt: "2026-11-30T10:05:00Z" }
+        case "delete":
+          return { deleted: true, id: args[1], channelId: args[0] }
+        case "typing":
+          return { ok: true }
         default:
           throw new Error(`unexpected method ${method}`)
       }
@@ -414,4 +420,60 @@ test("ChannelRelay rejects mismatched JWT uid", async () => {
     () => relay.link("uid-a", fakeJwt("uid-b"), "http://127.0.0.1:8080"),
     /Sign in again/,
   )
+})
+
+test("ChannelRelay supports edit, delete, typing, and blocks forCloudSync on excluded chats", async () => {
+  FakeWebSocket.instances = []
+  const runtime = makeRuntime([{ accountId: "acct-1", displayName: "Peyton", handle: "peyton" }])
+  runtime.sync = {
+    isChatExcluded: (_uid, _service, _accountId, channelId) => channelId === "ch-excluded",
+  }
+  const relay = new ChannelRelay({
+    channelRuntime: runtime,
+    WebSocketImpl: FakeWebSocket,
+    allowLocal: true,
+  })
+  const linkPromise = relay.link("uid-remote", fakeJwt("uid-remote"), "http://127.0.0.1:8080")
+  const socket = FakeWebSocket.instances[0]
+  socket.emit("message", JSON.stringify({ type: "ready", leaseID: crypto.randomUUID() }))
+  await linkPromise
+
+  const deadline = Math.floor(Date.now() / 1000) + 60
+  const sendRpc = (action, params) => {
+    const id = crypto.randomUUID()
+    const replyPromise = socket.waitFor((m) => m.id === id)
+    socket.emit("message", JSON.stringify({ id, service: "discord", action, params, deadline }))
+    return replyPromise
+  }
+
+  const excludedReply = await sendRpc("read_messages", {
+    accountId: "acct-1",
+    channelId: "ch-excluded",
+    forCloudSync: true,
+  })
+  assert.match(excludedReply.error, /excluded from cloud sync/i)
+
+  const editReply = await sendRpc("edit_message", {
+    accountId: "acct-1",
+    channelId: "ch-1",
+    messageId: "m-1",
+    content: "edited remotely",
+  })
+  assert.equal(editReply.result.ok, true)
+  assert.equal(editReply.result.editedAt, "2026-11-30T10:05:00Z")
+
+  const delReply = await sendRpc("delete_message", {
+    accountId: "acct-1",
+    channelId: "ch-1",
+    messageId: "m-1",
+  })
+  assert.equal(delReply.result.deleted, true)
+
+  const typingReply = await sendRpc("send_typing", {
+    accountId: "acct-1",
+    channelId: "ch-1",
+  })
+  assert.equal(typingReply.result.ok, true)
+
+  relay.stop()
 })

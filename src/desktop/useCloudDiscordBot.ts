@@ -7,6 +7,8 @@ import { queryData } from "@/lib/queryData"
 export interface CloudDiscordBotInfo {
   connected: boolean
   threadCount: number
+  connectionId?: string
+  syncPaused: boolean
 }
 
 /**
@@ -17,6 +19,10 @@ export interface CloudDiscordBotInfo {
  * surface (UnifiedDiscordPane, ChatContactsSidebar, LocalChatSurface) reads
  * current status before any drill pane mounts, while it is open, and after it
  * closes — including a freshly linked bot with zero chats.
+ *
+ * Desktop-only Discord rows (`desktopOnly: true`) hold synced user-account
+ * threads without a hosted bot credential and are excluded here so they never
+ * falsely appear as a connected Ditto Bot.
  */
 export function useCloudDiscordBot(
   enabled?: Accessor<boolean>
@@ -36,14 +42,16 @@ export function useCloudDiscordBot(
 
   return createMemo<CloudDiscordBotInfo>(() => {
     if (enabled && !enabled()) {
-      return { connected: false, threadCount: 0 }
+      return { connected: false, threadCount: 0, syncPaused: false }
     }
     const list = connections ? (queryData(connections) ?? []) : []
-    const hasActiveConnection = list.some(
+    const hostedBot = list.find(
       (connection) =>
         normalizeChatSidebarProvider(connection.provider) === "discord" &&
-        connection.status === "active"
+        connection.status === "active" &&
+        !connection.desktopOnly
     )
+    const hasActiveConnection = Boolean(hostedBot)
     const providers = threads?.sidebarCounts?.()?.providers ?? []
     let threadCount = 0
     for (const row of providers) {
@@ -51,12 +59,15 @@ export function useCloudDiscordBot(
         threadCount += row.total
       }
     }
+    const connected =
+      connections?.isSuccess || connections?.isError
+        ? hasActiveConnection
+        : hasActiveConnection || threadCount > 0
     return {
-      connected:
-        connections?.isSuccess || connections?.isError
-          ? hasActiveConnection
-          : hasActiveConnection || threadCount > 0,
-      threadCount,
+      connected,
+      threadCount: connected ? threadCount : 0,
+      connectionId: hostedBot?.id,
+      syncPaused: Boolean(hostedBot?.syncPaused),
     }
   })
 }

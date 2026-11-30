@@ -461,7 +461,9 @@ export function connectorMessageActions(
   const isLocal = messageId.startsWith("desktop-local:")
   const isLocalDiscord = messageId.startsWith("desktop-local:discord:")
   const exists = messageId.length > 0 && (!isLocal || isLocalDiscord)
-  const groupMe = provider?.trim().toLowerCase() === "groupme"
+  const normalizedProvider = provider?.trim().toLowerCase() ?? ""
+  const groupMe = normalizedProvider === "groupme"
+  const isDiscord = normalizedProvider === "discord" || isLocalDiscord
   const age = now - Date.parse(message.sentAt ?? "")
   const mine = message.isFromSelf === true
   return {
@@ -478,7 +480,7 @@ export function connectorMessageActions(
       mine &&
       (message.text ?? "").trim().length > 0,
     // Discord has no "delete for me only" — deleting removes the message for everyone.
-    canDelete: exists && !groupMe && !isLocalDiscord,
+    canDelete: exists && !groupMe && !isDiscord,
     canDeleteForEveryone: exists && mine,
   }
 }

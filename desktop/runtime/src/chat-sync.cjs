@@ -3,6 +3,7 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const { DatabaseSync } = require("node:sqlite");
 const { normalizeAccounts, resolveTargetAccount } = require("./account-mux.cjs");
+
 const CONSENT_VERSION = "2026-10-desktop-chat-v1";
 const DEFAULT_SYNC_ERROR =
   "Cloud sync is waiting. Your local chats and queued page are safe. Retry when the service is available.";
@@ -12,9 +13,19 @@ const MAX_SENDER_NAME_BYTES = 1024;
 const MAX_ATTACHMENTS = 10;
 const MAX_ATTACHMENT_NAME_BYTES = 256;
 const MAX_ATTACHMENT_URL_BYTES = 2048;
+const MAX_CATALOG_CHUNK = 200;
+const MAX_AUTO_SYNC_CHATS = 25;
+const MAX_PRIORITY_CHATS = 40;
+const DISCORD_SYNC_PAGE_SIZE = 50;
+const GOOGLE_MESSAGES_SYNC_PAGE_SIZE = 100;
+const ACTIVE_CHAT_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
+const CATALOG_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
+const CHAT_COOLDOWN_MS = 5 * 60 * 1000;
 const SUPPORTED_THREAD_KINDS = new Set(["dm", "group", "group-dm", "channel", "supergroup"]);
+
 const digest = (value) => crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const allowed = (provider) => provider === "discord" || provider === "googlemessages";
+
 function utf8Truncate(value, maxBytes) {
   const str = typeof value === "string" ? value : "";
   if (Buffer.byteLength(str, "utf8") <= maxBytes) return str;
@@ -29,6 +40,7 @@ function utf8Truncate(value, maxBytes) {
   }
   return str.slice(0, end);
 }
+
 function normalizeThreadKind(kind) {
   if (kind === "direct") return "dm";
   if (SUPPORTED_THREAD_KINDS.has(kind)) return kind;
@@ -36,6 +48,7 @@ function normalizeThreadKind(kind) {
   // map to "channel" so sync works across both current and older backends.
   return "channel";
 }
+
 function isSafeHttpsUrl(rawUrl) {
   if (typeof rawUrl !== "string" || !rawUrl || Buffer.byteLength(rawUrl, "utf8") > MAX_ATTACHMENT_URL_BYTES)
     return false;
@@ -46,11 +59,13 @@ function isSafeHttpsUrl(rawUrl) {
     return false;
   }
 }
+
 function sanitizeFailureReason(reason) {
   if (typeof reason !== "string") return "";
   const cleaned = reason.replace(/[\x00-\x1f\x7f]+/g, " ").trim();
   return cleaned ? cleaned.slice(0, 280) : "";
 }
+
 function inferSyncAttachmentType(contentType, filename) {
   const major =
     typeof contentType === "string"
@@ -63,6 +78,7 @@ function inferSyncAttachmentType(contentType, filename) {
   if ([".mp3", ".wav", ".ogg", ".oga", ".opus", ".m4a", ".flac", ".aac"].includes(ext)) return "audio";
   return "file";
 }
+
 function normalizedMessage(conversation, message) {
   if (!message.id || !Number.isFinite(Date.parse(message.timestamp)))
     throw new Error("A local message has no stable identity or timestamp.");
@@ -82,9 +98,7 @@ function normalizedMessage(conversation, message) {
       type: inferSyncAttachmentType(a.contentType, a.filename),
       name: utf8Truncate(a.filename || "Attachment", MAX_ATTACHMENT_NAME_BYTES) || "Attachment",
       url,
-      ...(typeof a.id === "string" && a.id
-        ? { sourceId: utf8Truncate(a.id, 256) }
-        : {}),
+      ...(typeof a.id === "string" && a.id ? { sourceId: utf8Truncate(a.id, 256) } : {}),
     };
   });
   if (attachments.some((a) => !isSafeHttpsUrl(a.url)))
@@ -92,6 +106,18 @@ function normalizedMessage(conversation, message) {
   const editedMs = message.editedAt ? Date.parse(message.editedAt) : Number.NaN;
   const handle = typeof message.author?.handle === "string" ? message.author.handle : "";
   const handleRunes = handle ? [...handle].length : 0;
+  const avatarUrl = isSafeHttpsUrl(message.author?.avatarUrl) ? message.author.avatarUrl : "";
+  const reactions = (Array.isArray(message.reactions) ? message.reactions : [])
+    .filter((r) => r && Number.isFinite(Number(r.count)) && Number(r.count) > 0)
+    .slice(0, 30)
+    .map((r) => ({
+      emoji: typeof r.emoji === "string" ? r.emoji.slice(0, 64) : "",
+      ...(typeof r.customEmojiId === "string" && r.customEmojiId
+        ? { customEmojiId: r.customEmojiId.slice(0, 128) }
+        : {}),
+      count: Math.trunc(Number(r.count)),
+      byMe: Boolean(r.byMe),
+    }));
   return {
     threadId: conversation.id,
     threadName: utf8Truncate(conversation.title || "", MAX_THREAD_NAME_BYTES),
@@ -105,16 +131,70 @@ function normalizedMessage(conversation, message) {
     // The Discord username people type ("@someone"); display names are not
     // unique. Omitted when unknown or longer than the backend accepts.
     ...(handleRunes > 0 && handleRunes <= 64 ? { senderHandle: handle } : {}),
+    ...(avatarUrl ? { senderAvatarUrl: avatarUrl } : {}),
     isFromSelf: message.author?.isSelf === true,
     ...(message.replyToId ? { replyToMessageId: String(message.replyToId) } : {}),
     attachments,
+    ...(reactions.length > 0 ? { reactions } : {}),
   };
+}
+
+function normalizedCatalogItem(conv) {
+  if (!conv || typeof conv.id !== "string" || !conv.id.trim()) return null;
+  const latestMs = conv.latestMessageAt ? Date.parse(conv.latestMessageAt) : Number.NaN;
+  const handle = typeof conv.handle === "string" ? conv.handle.trim() : "";
+  const handleRunes = handle ? [...handle].length : 0;
+  return {
+    threadId: conv.id.trim(),
+    threadName: utf8Truncate(conv.title || "", MAX_THREAD_NAME_BYTES),
+    threadKind: normalizeThreadKind(conv.kind),
+    ...(typeof conv.guildId === "string" && conv.guildId.trim()
+      ? { guildId: utf8Truncate(conv.guildId.trim(), 256) }
+      : {}),
+    ...(typeof conv.guildName === "string" && conv.guildName.trim()
+      ? { guildName: utf8Truncate(conv.guildName.trim(), 256) }
+      : {}),
+    ...(handleRunes > 0 && handleRunes <= 64 ? { handle } : {}),
+    ...(isSafeHttpsUrl(conv.avatarUrl) ? { avatarUrl: conv.avatarUrl } : {}),
+    ...(Number.isFinite(latestMs) && latestMs > 0
+      ? { latestMessageAt: new Date(latestMs).toISOString() }
+      : {}),
+  };
+}
+
+function hydrateSourceShape(source) {
+  if (!source || typeof source !== "object") return source;
+  if (!Array.isArray(source.chats)) source.chats = [];
+  if (source.provider === "discord") {
+    if (!source.syncMode) {
+      source.syncMode = "account";
+      source.accountEnabled = true;
+    }
+    if (typeof source.accountEnabled !== "boolean") {
+      source.accountEnabled = true;
+    }
+    if (!Array.isArray(source.excludedChatIds)) source.excludedChatIds = [];
+    if (!Array.isArray(source.priorityChatIds)) source.priorityChatIds = [];
+    if (!Array.isArray(source.catalogQueue)) source.catalogQueue = [];
+    if (typeof source.catalogDigest !== "string") source.catalogDigest = "";
+    if (typeof source.catalogCount !== "number") source.catalogCount = 0;
+    if (typeof source.handle !== "string") source.handle = "";
+  } else {
+    source.syncMode = "chat";
+  }
+  return source;
+}
+
+function sourceIsActive(source) {
+  if (!source) return false;
+  if (source.syncMode === "account") return source.accountEnabled !== false;
+  return Array.isArray(source.chats) && source.chats.some((c) => c.enabled);
 }
 
 // The queue contains selected chat data, never provider credentials or Ditto tokens.
 // A page and its exact checkpoint survive restart until the server acknowledges it.
 class DesktopChatSync {
-  constructor(directory, channels) {
+  constructor(directory, channels, options = {}) {
     fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
     const file = path.join(directory, "chat-sync.sqlite");
     this.db = new DatabaseSync(file);
@@ -128,36 +208,201 @@ class DesktopChatSync {
     this.device = device?.value || crypto.randomUUID();
     this.db.prepare("INSERT OR IGNORE INTO settings VALUES('device',?)").run(this.device);
     this.channels = channels;
+    this.now = typeof options.now === "function" ? options.now : () => Date.now();
     this.preparing = null;
   }
+
   all(uid) {
     if (typeof uid !== "string" || !uid || uid.length > 256)
       throw new Error("Sign in with Ditto first.");
     return this.db
       .prepare("SELECT value FROM sources")
       .all()
-      .map((r) => JSON.parse(r.value))
+      .map((r) => hydrateSourceShape(JSON.parse(r.value)))
       .filter((s) => s.uid === uid);
   }
+
   save(source) {
     this.db
       .prepare("INSERT OR REPLACE INTO sources VALUES(?,?)")
       .run(source.key, JSON.stringify(source));
   }
+
   get(uid, key) {
     return this.all(uid).find((s) => s.key === key);
   }
+
   status(uid) {
-    return this.all(uid).map(({ key, provider, accountId, chats, error, lastSynced, pending }) => ({
-      key,
-      provider,
-      accountId,
-      chats: chats.map(({ id, enabled, complete }) => ({ id, enabled, complete })),
-      error: error || "",
-      lastSynced: lastSynced || "",
-      queued: !!pending && !pending.cancelled,
+    return this.all(uid).map((source) => ({
+      key: source.key,
+      provider: source.provider,
+      accountId: source.accountId,
+      displayName: source.displayName || "",
+      handle: source.handle || "",
+      syncMode: source.syncMode || (source.provider === "discord" ? "account" : "chat"),
+      ...(source.provider === "discord"
+        ? {
+            accountEnabled: source.accountEnabled !== false,
+            excludedChatIds: [...(source.excludedChatIds || [])],
+            catalogCount: Number(source.catalogCount) || 0,
+          }
+        : {}),
+      chats: (source.chats || []).map(({ id, enabled, complete }) => ({ id, enabled, complete })),
+      error: source.error || "",
+      lastSynced: source.lastSynced || "",
+      queued: !!source.pending && !source.pending.cancelled,
     }));
   }
+
+  isChatExcluded(uid, provider, accountId, conversationId) {
+    if (!uid || !allowed(provider) || !conversationId) return false;
+    const sources = this.all(uid).filter((s) => s.provider === provider);
+    const source = accountId
+      ? sources.find((s) => s.accountId === accountId)
+      : sources.length === 1
+        ? sources[0]
+        : undefined;
+    if (!source) return false;
+    if (source.syncMode === "account") {
+      if (source.accountEnabled === false) return true;
+      return (source.excludedChatIds || []).includes(conversationId);
+    }
+    return !source.chats.some((c) => c.id === conversationId && c.enabled);
+  }
+
+  async ensureDiscordSources(uid) {
+    let status;
+    try {
+      status = await this.channels.status("discord");
+    } catch {
+      return [];
+    }
+    const connectedAccounts = normalizeAccounts("discord", status).filter((a) => a.connected);
+    if (!status?.connected || connectedAccounts.length === 0) return [];
+    const existing = this.all(uid);
+    for (const acct of connectedAccounts) {
+      const key = digest([uid, "discord", acct.accountId]);
+      const found = existing.find((s) => s.key === key);
+      if (!found) {
+        const created = hydrateSourceShape({
+          key,
+          uid,
+          provider: "discord",
+          accountId: acct.accountId,
+          displayName: acct.displayName || acct.handle || "",
+          handle: acct.handle || "",
+          syncMode: "account",
+          accountEnabled: true,
+          excludedChatIds: [],
+          priorityChatIds: [],
+          catalogDigest: "",
+          catalogQueue: [],
+          catalogCount: 0,
+          cursor: "",
+          sourceId: "",
+          chats: [],
+          next: 0,
+          needsRegistration: true,
+        });
+        this.save(created);
+      } else {
+        let dirty = false;
+        if (acct.displayName && found.displayName !== acct.displayName) {
+          found.displayName = acct.displayName;
+          dirty = true;
+        }
+        if (acct.handle && found.handle !== acct.handle) {
+          found.handle = acct.handle;
+          dirty = true;
+        }
+        if (dirty) this.save(found);
+      }
+    }
+    return connectedAccounts;
+  }
+
+  async setAccountSync(uid, provider, accountId, enabled) {
+    if (!allowed(provider) || typeof enabled !== "boolean")
+      throw new Error("Unsupported chat sync setting.");
+    this.all(uid);
+    const trimmedAccountId = typeof accountId === "string" ? accountId.trim() : "";
+    let target = null;
+    let status;
+    try {
+      status = await this.channels.status(provider);
+      target = resolveTargetAccount(provider, trimmedAccountId, status);
+    } catch (error) {
+      if (enabled) {
+        if (!status?.connected)
+          throw new Error("Connect this chat account on this Mac first.");
+        throw error;
+      }
+    }
+    const resolvedAccountId = target?.accountId || trimmedAccountId;
+    if (!resolvedAccountId) {
+      throw new Error("Choose a Discord account to update cloud sync.");
+    }
+    const key = digest([uid, provider, resolvedAccountId]);
+    const source =
+      this.get(uid, key) ||
+      hydrateSourceShape({
+        key,
+        uid,
+        provider,
+        accountId: resolvedAccountId,
+        displayName: target?.displayName || "",
+        handle: target?.handle || "",
+        syncMode: "account",
+        accountEnabled: enabled,
+        excludedChatIds: [],
+        priorityChatIds: [],
+        catalogDigest: "",
+        catalogQueue: [],
+        catalogCount: 0,
+        cursor: "",
+        sourceId: "",
+        chats: [],
+        next: 0,
+      });
+    source.syncMode = "account";
+    source.accountEnabled = enabled;
+    source.error = "";
+    if (!enabled) {
+      if (source.pending) source.pending.cancelled = true;
+      source.catalogQueue = [];
+    } else {
+      source.catalogDirty = true;
+    }
+    source.needsRegistration = true;
+    this.save(source);
+    return this.status(uid);
+  }
+
+  touchChat(uid, provider, conversationId, accountId = "", opts = {}) {
+    if (provider !== "discord" || typeof conversationId !== "string" || !conversationId.trim())
+      return;
+    const trimmedChatId = conversationId.trim();
+    const sources = this.all(uid).filter((s) => s.provider === "discord");
+    const source = accountId
+      ? sources.find((s) => s.accountId === accountId)
+      : sources.length === 1
+        ? sources[0]
+        : undefined;
+    if (!source || source.accountEnabled === false) return;
+    if ((source.excludedChatIds || []).includes(trimmedChatId)) return;
+    const priority = (source.priorityChatIds || []).filter((id) => id !== trimmedChatId);
+    priority.unshift(trimmedChatId);
+    source.priorityChatIds = priority.slice(0, MAX_PRIORITY_CHATS);
+    const existingChat = source.chats.find((c) => c.id === trimmedChatId);
+    if (existingChat) {
+      existingChat.lastFetchedAt = 0;
+    }
+    if (opts && opts.refreshCatalog) {
+      source.catalogDirty = true;
+    }
+    this.save(source);
+  }
+
   async select(uid, provider, conversationId, enabled, accountId = "") {
     if (!allowed(provider) || typeof enabled !== "boolean")
       throw new Error("Unsupported chat sync selection.");
@@ -172,24 +417,56 @@ class DesktopChatSync {
       throw error;
     }
     const key = digest([uid, provider, target.accountId]);
-    const source = this.get(uid, key) || {
-      key,
-      uid,
-      provider,
-      accountId: target.accountId,
-      displayName: target.displayName || "",
-      cursor: "",
-      sourceId: "",
-      chats: [],
-      next: 0,
-    };
+    const source =
+      this.get(uid, key) ||
+      hydrateSourceShape({
+        key,
+        uid,
+        provider,
+        accountId: target.accountId,
+        displayName: target.displayName || "",
+        handle: target.handle || "",
+        cursor: "",
+        sourceId: "",
+        chats: [],
+        next: 0,
+      });
+
+    if (provider === "discord") {
+      source.syncMode = "account";
+      const excluded = new Set(source.excludedChatIds || []);
+      if (enabled) {
+        excluded.delete(conversationId);
+        const priority = (source.priorityChatIds || []).filter((id) => id !== conversationId);
+        priority.unshift(conversationId);
+        source.priorityChatIds = priority.slice(0, MAX_PRIORITY_CHATS);
+        let chat = source.chats.find((c) => c.id === conversationId);
+        if (chat) {
+          chat.enabled = true;
+          chat.lastFetchedAt = 0;
+        }
+        source.catalogDirty = true;
+      } else {
+        excluded.add(conversationId);
+        source.priorityChatIds = (source.priorityChatIds || []).filter(
+          (id) => id !== conversationId,
+        );
+        const chat = source.chats.find((c) => c.id === conversationId);
+        if (chat) chat.enabled = false;
+        if (source.pending?.conversation === conversationId) source.pending.cancelled = true;
+        source.catalogDirty = true;
+      }
+      source.excludedChatIds = [...excluded];
+      source.error = "";
+      this.save(source);
+      return this.status(uid);
+    }
+
+    // Google Messages keeps explicit per-chat opt-in semantics.
     let chat = source.chats.find((c) => c.id === conversationId);
     if (!chat) {
       if (!enabled) return this.status(uid);
-      const conversations = await this.channels.conversations(
-        provider,
-        provider === "discord" ? target.accountId : undefined,
-      );
+      const conversations = await this.channels.conversations(provider);
       const conversation = conversations.find((c) => c.id === conversationId);
       if (!conversation) throw new Error("This conversation is no longer available.");
       chat = {
@@ -206,11 +483,11 @@ class DesktopChatSync {
     source.error = "";
     if (!enabled && source.pending?.conversation === conversationId)
       source.pending.cancelled = true;
-    // Re-registering explicitly resumes server consent without discarding its receipt.
     source.needsRegistration = true;
     this.save(source);
     return this.status(uid);
   }
+
   async prepare(uid) {
     if (this.preparing) return null;
     this.preparing = this.prepareOne(uid);
@@ -220,19 +497,22 @@ class DesktopChatSync {
       this.preparing = null;
     }
   }
+
   async prepareOne(uid) {
+    await this.ensureDiscordSources(uid);
     const sources = this.all(uid).sort((a, b) => (a.lastAttempt || 0) - (b.lastAttempt || 0));
     for (let source of sources) {
       try {
-        const enabled = source.chats.filter((c) => c.enabled);
-        if (!enabled.length) {
-          if (source.needsRegistration && source.sourceId)
+        const active = sourceIsActive(source);
+        if (!active) {
+          if (source.needsRegistration && source.sourceId) {
             return {
               kind: "pause",
               key: source.key,
               provider: source.provider,
               sourceId: source.sourceId,
             };
+          }
           continue;
         }
         const status = await this.channels.status(source.provider);
@@ -242,8 +522,8 @@ class DesktopChatSync {
         if (!status.connected || !connectedAccounts.some((a) => a.accountId === source.accountId))
           continue;
         source = this.get(uid, source.key);
-        if (!source || !source.chats.some((c) => c.enabled)) continue;
-        if (!source.sourceId || source.needsRegistration)
+        if (!source || !sourceIsActive(source)) continue;
+        if (!source.sourceId || source.needsRegistration) {
           return {
             kind: "register",
             key: source.key,
@@ -251,11 +531,12 @@ class DesktopChatSync {
             registration: {
               accountId: source.accountId,
               deviceId: this.device,
-              displayName: source.displayName,
+              displayName: source.displayName || "",
               consentVersion: CONSENT_VERSION,
             },
           };
-        if (source.pending)
+        }
+        if (source.pending && !source.pending.cancelled) {
           return {
             kind: "ingest",
             key: source.key,
@@ -263,89 +544,20 @@ class DesktopChatSync {
             sourceId: source.sourceId,
             batch: source.pending.batch,
           };
-        const currentEnabled = source.chats.filter((c) => c.enabled);
-        const conversation = currentEnabled[source.next % currentEnabled.length];
-        const rows = await this.channels.messages(
-          source.provider,
-          conversation.id,
-          100,
-          conversation.before,
-          source.provider === "discord" ? source.accountId : undefined,
-        );
-        // Recheck consent and identity after asynchronous provider work.
-        const currentStatus = await this.channels.status(source.provider);
-        const currentConnected = normalizeAccounts(source.provider, currentStatus).filter(
-          (acct) => acct.connected,
-        );
-        const current = this.get(uid, source.key);
-        const currentChat = current?.chats.find((c) => c.id === conversation.id);
-        if (
-          !currentChat?.enabled ||
-          !currentStatus.connected ||
-          !currentConnected.some((a) => a.accountId === source.accountId)
-        )
-          continue;
-        let messages;
-        try {
-          messages = rows
-            .filter((m) => m.content?.trim() || m.attachments?.length)
-            .map((m) => normalizedMessage(conversation, m));
-        } catch (error) {
-          // A message that can never sync is not an outage: say why, and move
-          // on to the next chat instead of retrying this one forever.
-          current.lastAttempt = Date.now();
-          current.next = (source.next || 0) + 1;
-          current.error = error.message;
-          this.save(current);
+        }
+        if (source.pending?.cancelled) {
+          source.pending = null;
+          this.save(source);
+        }
+
+        if (source.syncMode === "account") {
+          const work = await this.prepareAccountSyncWork(uid, source);
+          if (work) return work;
           continue;
         }
-        const changed = messages.filter(
-          (m) =>
-            this.db
-              .prepare(
-                "SELECT fingerprint FROM delivered WHERE source=? AND conversation=? AND id=?",
-              )
-              .get(source.key, conversation.id, m.messageId)?.fingerprint !== digest(m),
-        );
-        // Discord pagination uses the oldest snowflake, independent of presentation order.
-        const oldest =
-          [...rows].sort(
-            (a, b) =>
-              Date.parse(a.timestamp) - Date.parse(b.timestamp) ||
-              String(a.id).localeCompare(String(b.id)),
-          )[0]?.id || "";
-        const hasKnown = messages.some((message) =>
-          this.db
-            .prepare("SELECT 1 FROM delivered WHERE source=? AND conversation=? AND id=?")
-            .get(source.key, conversation.id, message.messageId),
-        );
-        const keepPaging =
-          rows.length === 100 &&
-          (!currentChat.complete || !hasKnown);
-        const progress = {
-          before: keepPaging ? oldest : "",
-          complete: currentChat.complete || rows.length < 100,
-        };
-        current.lastAttempt = Date.now();
-        current.next = (source.next || 0) + 1;
-        if (!changed.length) {
-          Object.assign(currentChat, progress);
-          this.save(current);
-          continue;
-        }
-        current.pending = {
-          conversation: conversation.id,
-          progress,
-          batch: { previousCursor: current.cursor, cursor: crypto.randomUUID(), messages: changed },
-        };
-        this.save(current);
-        return {
-          kind: "ingest",
-          key: current.key,
-          provider: current.provider,
-          sourceId: current.sourceId,
-          batch: current.pending.batch,
-        };
+
+        const work = await this.preparePerChatSyncWork(uid, source);
+        if (work) return work;
       } catch {
         // A disconnected or malformed local source must not starve other
         // selected accounts. Persist safe status, never provider diagnostics.
@@ -354,27 +566,365 @@ class DesktopChatSync {
     }
     return null;
   }
+
+  async prepareAccountSyncWork(uid, source) {
+    const nowMs = this.now();
+    // 1. Drain any remaining chunk of an in-progress catalog sync first.
+    if (Array.isArray(source.catalogQueue) && source.catalogQueue.length > 0) {
+      const nextChunk = source.catalogQueue[0];
+      return {
+        kind: "catalog",
+        key: source.key,
+        provider: source.provider,
+        sourceId: source.sourceId,
+        catalogDigest: nextChunk.digest,
+        batch: {
+          ...(source.displayName ? { accountDisplayName: source.displayName } : {}),
+          ...(source.handle ? { accountHandle: source.handle } : {}),
+          conversations: nextChunk.items,
+        },
+      };
+    }
+
+    const conversations = await this.channels.conversations(
+      source.provider,
+      source.provider === "discord" ? source.accountId : undefined,
+    );
+    const excluded = new Set(source.excludedChatIds || []);
+    const visibleConversations = (Array.isArray(conversations) ? conversations : []).filter(
+      (conv) => conv && typeof conv.id === "string" && conv.id.trim() && !excluded.has(conv.id),
+    );
+
+    // Re-read after async call to guard against mid-flight account pause/exclusion.
+    const current = this.get(uid, source.key);
+    if (!current || !sourceIsActive(current)) return null;
+    const currentExcluded = new Set(current.excludedChatIds || []);
+    const allowedConversations = visibleConversations.filter(
+      (conv) => !currentExcluded.has(conv.id),
+    );
+
+    // 2. Catalog-first: keep contacts, DMs, and channels synced before fetching messages.
+    const shouldCheckCatalog =
+      !current.catalogDigest ||
+      current.catalogDirty ||
+      nowMs - (current.lastCatalogAt || 0) >= CATALOG_REFRESH_INTERVAL_MS;
+    if (shouldCheckCatalog) {
+      const catalogItems = allowedConversations.map(normalizedCatalogItem).filter(Boolean);
+      const nextDigest = digest(catalogItems);
+      current.catalogCount = catalogItems.length;
+      current.lastCatalogAt = nowMs;
+      if (catalogItems.length > 0 && nextDigest !== current.catalogDigest) {
+        const chunks = [];
+        for (let i = 0; i < catalogItems.length; i += MAX_CATALOG_CHUNK) {
+          chunks.push({
+            digest: nextDigest,
+            items: catalogItems.slice(i, i + MAX_CATALOG_CHUNK),
+          });
+        }
+        current.catalogQueue = chunks;
+        current.lastAttempt = nowMs;
+        this.save(current);
+        return {
+          kind: "catalog",
+          key: current.key,
+          provider: current.provider,
+          sourceId: current.sourceId,
+          catalogDigest: nextDigest,
+          batch: {
+            ...(current.displayName ? { accountDisplayName: current.displayName } : {}),
+            ...(current.handle ? { accountHandle: current.handle } : {}),
+            conversations: chunks[0].items,
+          },
+        };
+      }
+      current.catalogDirty = false;
+      this.save(current);
+    }
+
+    // 3. Pick ONE chat to fetch messages for:
+    //    - Priority chats first (user clicked on Desktop or live message arrived)
+    //    - Otherwise ONLY recent/unread active chats (within 14d, top 25) off cooldown.
+    //    Old, rarely-visited chats stay catalog-only until clicked!
+    const byId = new Map(allowedConversations.map((conv) => [conv.id, conv]));
+    let targetConv = null;
+    let isPriority = false;
+
+    const remainingPriority = [];
+    for (const chatId of current.priorityChatIds || []) {
+      if (!targetConv && byId.has(chatId)) {
+        targetConv = byId.get(chatId);
+        isPriority = true;
+      } else if (byId.has(chatId)) {
+        remainingPriority.push(chatId);
+      }
+    }
+
+    if (!targetConv) {
+      const cutoff = nowMs - ACTIVE_CHAT_WINDOW_MS;
+      const activeRecent = allowedConversations
+        .filter((conv) => {
+          if (conv.hasUnread) return true;
+          const ts = conv.latestMessageAt ? Date.parse(conv.latestMessageAt) : Number.NaN;
+          return Number.isFinite(ts) && ts >= cutoff;
+        })
+        .sort((a, b) => {
+          if (Boolean(a.hasUnread) !== Boolean(b.hasUnread)) return a.hasUnread ? -1 : 1;
+          const aTs = a.latestMessageAt ? Date.parse(a.latestMessageAt) : 0;
+          const bTs = b.latestMessageAt ? Date.parse(b.latestMessageAt) : 0;
+          return bTs - aTs;
+        })
+        .slice(0, MAX_AUTO_SYNC_CHATS);
+
+      const due = activeRecent.filter((conv) => {
+        const state = current.chats.find((c) => c.id === conv.id);
+        if (!state || !state.lastFetchedAt) return true;
+        if (conv.hasUnread && nowMs - state.lastFetchedAt >= 30_000) return true;
+        const latestMs = conv.latestMessageAt ? Date.parse(conv.latestMessageAt) : Number.NaN;
+        if (Number.isFinite(latestMs) && latestMs > (state.lastSeenMessageMs || 0)) return true;
+        return nowMs - state.lastFetchedAt >= CHAT_COOLDOWN_MS;
+      });
+      if (due.length > 0) {
+        targetConv = due[current.next % due.length];
+      }
+    }
+
+    if (!targetConv) {
+      current.priorityChatIds = remainingPriority;
+      current.lastAttempt = nowMs;
+      this.save(current);
+      return null;
+    }
+
+    const rows = await this.channels.messages(
+      current.provider,
+      targetConv.id,
+      DISCORD_SYNC_PAGE_SIZE,
+      "",
+      current.provider === "discord" ? current.accountId : undefined,
+    );
+
+    // Recheck consent and identity after async provider work.
+    const currentStatus = await this.channels.status(current.provider);
+    const currentConnected = normalizeAccounts(current.provider, currentStatus).filter(
+      (acct) => acct.connected,
+    );
+    const fresh = this.get(uid, current.key);
+    if (
+      !fresh ||
+      !sourceIsActive(fresh) ||
+      (fresh.excludedChatIds || []).includes(targetConv.id) ||
+      !currentStatus.connected ||
+      !currentConnected.some((a) => a.accountId === current.accountId)
+    ) {
+      return null;
+    }
+
+    if (isPriority) {
+      fresh.priorityChatIds = (fresh.priorityChatIds || []).filter((id) => id !== targetConv.id);
+    }
+
+    let chatState = fresh.chats.find((c) => c.id === targetConv.id);
+    if (!chatState) {
+      chatState = {
+        id: targetConv.id,
+        title: targetConv.title || "",
+        kind: targetConv.kind || "channel",
+        enabled: true,
+        before: "",
+        complete: true,
+        lastFetchedAt: 0,
+        lastSeenMessageMs: 0,
+      };
+      fresh.chats.push(chatState);
+    } else {
+      chatState.title = targetConv.title || chatState.title;
+      chatState.kind = targetConv.kind || chatState.kind;
+      chatState.enabled = true;
+    }
+
+    const validRows = Array.isArray(rows) ? rows : [];
+    const newestRowMs = validRows.reduce((max, r) => {
+      const ts = r?.timestamp ? Date.parse(r.timestamp) : Number.NaN;
+      return Number.isFinite(ts) && ts > max ? ts : max;
+    }, chatState.lastSeenMessageMs || 0);
+
+    let messages;
+    try {
+      messages = validRows
+        .filter((m) => m.content?.trim() || m.attachments?.length)
+        .map((m) => normalizedMessage(targetConv, m));
+    } catch (error) {
+      fresh.lastAttempt = this.now();
+      fresh.next = (fresh.next || 0) + 1;
+      chatState.lastFetchedAt = this.now();
+      fresh.error = error.message;
+      this.save(fresh);
+      return null;
+    }
+
+    const changed = messages.filter(
+      (m) =>
+        this.db
+          .prepare("SELECT fingerprint FROM delivered WHERE source=? AND conversation=? AND id=?")
+          .get(fresh.key, targetConv.id, m.messageId)?.fingerprint !== digest(m),
+    );
+
+    const progress = {
+      before: "",
+      complete: true,
+      lastFetchedAt: this.now(),
+      lastSeenMessageMs: newestRowMs,
+    };
+    fresh.lastAttempt = this.now();
+    fresh.next = (fresh.next || 0) + 1;
+
+    if (!changed.length) {
+      Object.assign(chatState, progress);
+      this.save(fresh);
+      return null;
+    }
+
+    fresh.pending = {
+      conversation: targetConv.id,
+      progress,
+      batch: { previousCursor: fresh.cursor, cursor: crypto.randomUUID(), messages: changed },
+    };
+    this.save(fresh);
+    return {
+      kind: "ingest",
+      key: fresh.key,
+      provider: fresh.provider,
+      sourceId: fresh.sourceId,
+      batch: fresh.pending.batch,
+    };
+  }
+
+  async preparePerChatSyncWork(uid, source) {
+    const currentEnabled = source.chats.filter((c) => c.enabled);
+    const conversation = currentEnabled[source.next % currentEnabled.length];
+    const rows = await this.channels.messages(
+      source.provider,
+      conversation.id,
+      GOOGLE_MESSAGES_SYNC_PAGE_SIZE,
+      conversation.before,
+    );
+    const currentStatus = await this.channels.status(source.provider);
+    const currentConnected = normalizeAccounts(source.provider, currentStatus).filter(
+      (acct) => acct.connected,
+    );
+    const current = this.get(uid, source.key);
+    const currentChat = current?.chats.find((c) => c.id === conversation.id);
+    if (
+      !currentChat?.enabled ||
+      !currentStatus.connected ||
+      !currentConnected.some((a) => a.accountId === source.accountId)
+    )
+      return null;
+    let messages;
+    try {
+      messages = rows
+        .filter((m) => m.content?.trim() || m.attachments?.length)
+        .map((m) => normalizedMessage(conversation, m));
+    } catch (error) {
+      current.lastAttempt = this.now();
+      current.next = (source.next || 0) + 1;
+      current.error = error.message;
+      this.save(current);
+      return null;
+    }
+    const changed = messages.filter(
+      (m) =>
+        this.db
+          .prepare("SELECT fingerprint FROM delivered WHERE source=? AND conversation=? AND id=?")
+          .get(source.key, conversation.id, m.messageId)?.fingerprint !== digest(m),
+    );
+    const oldest =
+      [...rows].sort(
+        (a, b) =>
+          Date.parse(a.timestamp) - Date.parse(b.timestamp) ||
+          String(a.id).localeCompare(String(b.id)),
+      )[0]?.id || "";
+    const hasKnown = messages.some((message) =>
+      this.db
+        .prepare("SELECT 1 FROM delivered WHERE source=? AND conversation=? AND id=?")
+        .get(source.key, conversation.id, message.messageId),
+    );
+    const keepPaging =
+      rows.length === GOOGLE_MESSAGES_SYNC_PAGE_SIZE && (!currentChat.complete || !hasKnown);
+    const progress = {
+      before: keepPaging ? oldest : "",
+      complete: currentChat.complete || rows.length < GOOGLE_MESSAGES_SYNC_PAGE_SIZE,
+    };
+    current.lastAttempt = this.now();
+    current.next = (source.next || 0) + 1;
+    if (!changed.length) {
+      Object.assign(currentChat, progress);
+      this.save(current);
+      return null;
+    }
+    current.pending = {
+      conversation: conversation.id,
+      progress,
+      batch: { previousCursor: current.cursor, cursor: crypto.randomUUID(), messages: changed },
+    };
+    this.save(current);
+    return {
+      kind: "ingest",
+      key: current.key,
+      provider: current.provider,
+      sourceId: current.sourceId,
+      batch: current.pending.batch,
+    };
+  }
+
   registered(uid, key, receipt) {
     const source = this.get(uid, key);
     if (!source || typeof receipt?.sourceId !== "string" || typeof receipt.cursor !== "string")
       throw new Error("Invalid cloud sync receipt.");
-    if (source.pending && receipt.cursor === source.pending.batch.cursor)
+    if (source.pending && receipt.cursor === source.pending.batch.cursor) {
       this.acknowledge(uid, key, receipt);
-    else if (receipt.cursor !== source.cursor)
-      throw new Error("Cloud sync checkpoint differs from this Mac. Pause sync and reconnect.");
-    if (source.pending?.cancelled && receipt.cursor === source.cursor) {
+    } else if (receipt.cursor !== source.cursor) {
+      // Auto-reconcile diverged server checkpoints instead of stranding the user
+      // on a permanent conflict error. Backend message ingest is idempotent and
+      // deduplicated by provider message ID, so re-queuing with the server's
+      // authoritative cursor is always safe.
+      source.cursor = receipt.cursor;
       source.pending = null;
       this.save(source);
     }
+    const afterPending = this.get(uid, key);
+    if (afterPending.pending?.cancelled && receipt.cursor === afterPending.cursor) {
+      afterPending.pending = null;
+      this.save(afterPending);
+    }
     const fresh = this.get(uid, key);
     fresh.sourceId = receipt.sourceId;
-    // This receipt confirms server-active state; local consent may have changed
-    // while the request was in flight. Preserve the opposite pending transition.
-    fresh.needsRegistration = !fresh.chats.some((chat) => chat.enabled);
+    fresh.needsRegistration = !sourceIsActive(fresh);
     fresh.error = "";
-    fresh.lastAttempt = Date.now();
+    fresh.lastAttempt = this.now();
     this.save(fresh);
   }
+
+  catalogAcked(uid, key, catalogDigest) {
+    const source = this.get(uid, key);
+    if (!source) return;
+    if (Array.isArray(source.catalogQueue) && source.catalogQueue.length > 0) {
+      source.catalogQueue.shift();
+    }
+    if (!source.catalogQueue || source.catalogQueue.length === 0) {
+      source.catalogQueue = [];
+      if (typeof catalogDigest === "string" && catalogDigest) {
+        source.catalogDigest = catalogDigest;
+      }
+      source.catalogDirty = false;
+      source.lastCatalogAt = this.now();
+      source.lastSynced = new Date(this.now()).toISOString();
+    }
+    source.error = "";
+    source.lastAttempt = this.now();
+    this.save(source);
+  }
+
   acknowledge(uid, key, receipt) {
     const source = this.get(uid, key);
     if (
@@ -386,15 +936,16 @@ class DesktopChatSync {
     const pending = source.pending;
     this.db.exec("BEGIN IMMEDIATE");
     try {
-      for (const message of pending.batch.messages)
+      for (const message of pending.batch.messages) {
         this.db
           .prepare("INSERT OR REPLACE INTO delivered VALUES(?,?,?,?)")
           .run(key, pending.conversation, message.messageId, digest(message));
+      }
       const chat = source.chats.find((c) => c.id === pending.conversation);
-      Object.assign(chat, pending.progress);
+      if (chat) Object.assign(chat, pending.progress);
       source.cursor = receipt.cursor;
       source.pending = null;
-      source.lastSynced = new Date().toISOString();
+      source.lastSynced = new Date(this.now()).toISOString();
       source.error = "";
       this.save(source);
       this.db.exec("COMMIT");
@@ -403,13 +954,16 @@ class DesktopChatSync {
       throw error;
     }
   }
+
   paused(uid, key) {
     const source = this.get(uid, key);
     if (source) {
-      source.needsRegistration = source.chats.some((chat) => chat.enabled);
+      source.needsRegistration = sourceIsActive(source);
+      source.catalogQueue = [];
       this.save(source);
     }
   }
+
   failed(uid, key, detail) {
     const source = this.get(uid, key);
     if (!source) return;
@@ -422,21 +976,34 @@ class DesktopChatSync {
     const status = Number.isSafeInteger(info.status) ? info.status : 0;
     const code = typeof info.code === "string" ? info.code : "";
     const reason = sanitizeFailureReason(info.reason);
-    // A checkpoint conflict (409) means the server cursor moved ahead or diverged;
-    // re-register on the next tick so registered() reconciles the durable receipt.
     if (code === "desktop_chat_checkpoint_conflict" || status === 409) {
       source.needsRegistration = true;
     } else if ((status === 400 || status === 413) && source.pending) {
-      // A permanently rejected page (invalid payload or oversized batch) must not
-      // stay pinned at the head of the queue and starve every other selected chat.
       source.pending = null;
+    } else if (status === 404 && Array.isArray(source.catalogQueue) && source.catalogQueue.length > 0) {
+      // Older backend that does not yet expose /catalog — fall back smoothly to message ingest.
+      source.catalogQueue = [];
+      source.catalogDigest = "unsupported";
+      source.catalogDirty = false;
+      source.error = "";
+      source.lastAttempt = this.now();
+      this.save(source);
+      return;
     }
     source.error = reason || DEFAULT_SYNC_ERROR;
-    source.lastAttempt = Date.now();
+    source.lastAttempt = this.now();
     this.save(source);
   }
+
   close() {
     this.db.close();
   }
 }
-module.exports = { DesktopChatSync };
+
+module.exports = {
+  DesktopChatSync,
+  ACTIVE_CHAT_WINDOW_MS,
+  CATALOG_REFRESH_INTERVAL_MS,
+  CHAT_COOLDOWN_MS,
+  MAX_AUTO_SYNC_CHATS,
+};

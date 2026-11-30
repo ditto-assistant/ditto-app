@@ -199,6 +199,21 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
       enabled: boolean,
       accountId?: string
     ) => syncCall("select", uid, service, id, enabled, accountId),
+    chatSyncAccount: (
+      uid: string,
+      service: string,
+      accountId: string,
+      enabled: boolean
+    ) => syncCall("account", uid, service, accountId, enabled),
+    chatSyncTouch: (
+      uid: string,
+      service: string,
+      id: string,
+      accountId?: string,
+      options?: { refreshCatalog?: boolean }
+    ) => syncCall("touch", uid, service, id, accountId, options),
+    chatSyncCatalogAck: (uid: string, key: string, catalogDigest: string) =>
+      syncCall("catalog-ack", uid, key, catalogDigest),
     chatSyncRegistered: (uid: string, key: string, receipt: unknown) =>
       syncCall("registered", uid, key, receipt),
     chatSyncAck: (uid: string, key: string, receipt: unknown) =>
