@@ -2642,6 +2642,29 @@ describe("ConnectorChatSurface thread attachments", () => {
     expect(field().value).toBe("second")
   })
 
+  it("brings back a failed send's files when the same text was retyped meanwhile", async () => {
+    const active = session()
+    render(() => <ConnectorChatSurface session={active} />)
+    pasteFiles([png("keep-me.png")])
+    type("same words")
+    submitViaEnter()
+    await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledOnce())
+    expect(screen.queryByTestId("composer-attachments")).toBeNull()
+    type("same words")
+    const [text, options] = mocks.threadSend.mock.calls[0]
+    mocks.threadOnSendError?.(
+      text,
+      active.id,
+      options.retryActionId,
+      options.files
+    )
+    flush()
+    expect(field().value).toBe("same words")
+    expect(screen.getByTestId("composer-attachments").textContent).toContain(
+      "keep-me.png"
+    )
+  })
+
   it("restores an untouched failed send exactly and retries it under the same action id", async () => {
     const active = session()
     render(() => <ConnectorChatSurface session={active} />)

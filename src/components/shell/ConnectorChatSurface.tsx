@@ -3442,9 +3442,12 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     const sent = captured.sent
     const current = draft()
     const owned = composerClearedForSend()
-    if (!owned && current.trim() === sent.text.trim()) return
-    const merged = !owned && current.trim() !== ""
-    setDraftSignal(merged ? `${sent.text}\n\n${current}` : sent.text)
+    // Retyped identically meanwhile: the text is already there, but the
+    // failed message's files, reply and mentions still have to come back.
+    const retyped = !owned && current.trim() === sent.text.trim()
+    const merged = !owned && !retyped && current.trim() !== ""
+    if (!retyped)
+      setDraftSignal(merged ? `${sent.text}\n\n${current}` : sent.text)
     // Write only what is missing: Solid 2 effects have no equality, so even
     // an equal list re-runs the metadata mirror and saves the record again.
     const missingFiles = sent.files.filter((file) => !files().includes(file))
