@@ -72,12 +72,16 @@ html:is(.dark, :not(.dark))
   flex-wrap: wrap;
 }
 
-/* Inline accept hint right after the ghost text. display: inline with a
-   line-height of 1 so it never grows the line box: the overlay's lines must
-   stay aligned with the textarea's, which has no keycap. */
+/* Inline Tab/Esc hints right after the ghost text. display: inline with a
+   line-height of 1 so they never grow the line box: the overlay's lines must
+   stay aligned with the textarea's, which has no keycaps. */
+.prompt-suggestion-keys {
+  white-space: nowrap;
+}
+
 .prompt-suggestion-key {
   display: inline;
-  margin-inline-start: 0.5em;
+  margin-inline-start: 0.4em;
   padding: 1px 5px;
   border: 1px solid
     color-mix(in oklch, var(--muted-foreground) 40%, transparent);
@@ -103,6 +107,10 @@ html:is(.dark, :not(.dark))
 .prompt-suggestion-key[data-ready="false"] {
   opacity: 0;
   pointer-events: none;
+}
+
+.prompt-suggestion-keys .prompt-suggestion-key:first-child {
+  margin-inline-start: 0.6em;
 }
 
 .prompt-suggestion-key[data-ready="true"]:hover {
@@ -134,50 +142,52 @@ textarea[data-has-prompt-suggestion] {
   order: 10;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 0 6px 4px;
+  gap: var(--app-space-2, 8px);
+  padding: 0 2px;
   color: var(--muted-foreground);
 }
 
+/* 44px buttons (the shared minimum target) around 34px visuals. */
 .prompt-suggestion-accept,
 .prompt-suggestion-dismiss {
-  position: relative;
+  display: inline-flex;
+  min-width: var(--app-target-min, 44px);
+  height: var(--app-target-min, 44px);
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.prompt-suggestion-accept-face,
+.prompt-suggestion-dismiss-face {
   display: inline-flex;
   height: 34px;
   align-items: center;
   justify-content: center;
-  border-radius: 999px;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
+  border-radius: var(--app-radius-pill, 999px);
   transition:
     background-color 120ms ease-out,
     color 120ms ease-out,
     opacity 120ms ease-out;
 }
 
-/* 44px touch targets around 34px visuals. */
-.prompt-suggestion-accept::before,
-.prompt-suggestion-dismiss::before {
-  position: absolute;
-  inset: -5px;
-  content: "";
-}
-
-.prompt-suggestion-accept {
-  min-width: 0;
+.prompt-suggestion-accept-face {
   gap: 6px;
   padding: 0 14px 0 11px;
   border: 1px solid color-mix(in oklch, var(--foreground) 16%, transparent);
   background: color-mix(in oklch, var(--foreground) 7%, transparent);
   color: var(--foreground);
-  font-size: 0.8125rem;
+  font-size: var(--font-size-small, 0.8125rem);
   font-weight: 500;
   line-height: 1;
 }
 
-.prompt-suggestion-dismiss {
+.prompt-suggestion-dismiss-face {
   width: 34px;
-  flex: none;
   color: var(--muted-foreground);
 }
 
@@ -187,30 +197,33 @@ textarea[data-has-prompt-suggestion] {
   flex: none;
 }
 
-.prompt-suggestion-accept:not([aria-disabled="true"]):active {
+.prompt-suggestion-accept:not([aria-disabled="true"]):active
+  .prompt-suggestion-accept-face {
   background: color-mix(in oklch, var(--foreground) 14%, transparent);
 }
 
-.prompt-suggestion-dismiss:active {
+.prompt-suggestion-dismiss:active .prompt-suggestion-dismiss-face {
   background: color-mix(in oklch, var(--foreground) 10%, transparent);
   color: var(--foreground);
 }
 
 .prompt-suggestion-accept:focus-visible,
 .prompt-suggestion-dismiss:focus-visible {
+  outline: none;
+}
+
+.prompt-suggestion-accept:focus-visible .prompt-suggestion-accept-face,
+.prompt-suggestion-dismiss:focus-visible .prompt-suggestion-dismiss-face {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
 
 .prompt-suggestion-accept[aria-disabled="true"] {
   cursor: default;
-  opacity: 0.6;
 }
 
-/* The compact pill has no room for a second line: there the ghost itself is
-   the tap target, and a suggestion too long for the pill opens the card. */
-.composer-form-body[data-composer-expanded="false"] .prompt-suggestion-actions {
-  display: none;
+.prompt-suggestion-accept[aria-disabled="true"] .prompt-suggestion-accept-face {
+  opacity: 0.6;
 }
 
 @media (min-width: 768px) {
@@ -219,11 +232,18 @@ textarea[data-has-prompt-suggestion] {
   }
 }
 
-/* A mouse/trackpad reader gets the inline keycap, Tab and Escape; touch
-   readers get the action row instead of a key they do not have. */
+/* A mouse/trackpad reader gets the inline keycaps, Tab and Escape; touch
+   readers get the action row instead of keys they do not have. With a fine
+   pointer the row stays in the accessibility tree, visually hidden until one
+   of its buttons takes focus. */
 @media (pointer: fine) {
-  .prompt-suggestion-actions {
-    display: none;
+  .prompt-suggestion-actions:not(:focus-within) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 

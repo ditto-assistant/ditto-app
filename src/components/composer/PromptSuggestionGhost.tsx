@@ -208,9 +208,12 @@ export function PromptSuggestionGhost(props: {
       >
         {/* One expression keeps one text node, updated in place. */}
         {(current()?.prefix ?? "") + (current()?.text ?? "") || KEEP}
-        {/* Static twin of the overlay's keycap, so the measured height wraps
-            exactly where the painted ghost does. */}
-        <kbd class="prompt-suggestion-key">Tab</kbd>
+        {/* Static twins of the overlay's keycaps, so the measured height
+            wraps exactly where the painted ghost does. */}
+        <span class="prompt-suggestion-keys">
+          <kbd class="prompt-suggestion-key">Tab</kbd>
+          <kbd class="prompt-suggestion-key">Esc</kbd>
+        </span>
       </div>
       <div
         ref={(node) => {
@@ -255,22 +258,37 @@ export function PromptSuggestionGhost(props: {
           >
             {current()?.text || KEEP}
           </span>
-          <kbd
-            class="prompt-suggestion-key"
-            data-ready={complete() ? "true" : "false"}
-            data-testid="prompt-suggestion-key"
-            title={complete() ? `${t(msg("Insert suggestion"))} (Tab)` : ""}
-            onPointerDown={(event) => event.preventDefault()}
-            onClick={() => {
-              if (complete()) props.onAccept()
-            }}
-          >
-            Tab
-          </kbd>
+          {/* Pointer affordances for the Tab/Escape shortcuts. The overlay is
+              aria-hidden; assistive technology gets the native buttons below. */}
+          <span class="prompt-suggestion-keys">
+            <kbd
+              class="prompt-suggestion-key"
+              data-ready={complete() ? "true" : "false"}
+              data-testid="prompt-suggestion-key"
+              title={complete() ? `${t(msg("Insert suggestion"))} (Tab)` : ""}
+              onPointerDown={(event) => event.preventDefault()}
+              onClick={() => {
+                if (complete()) props.onAccept()
+              }}
+            >
+              Tab
+            </kbd>
+            <kbd
+              class="prompt-suggestion-key"
+              data-ready="true"
+              data-testid="prompt-suggestion-dismiss-key"
+              title={`${t(msg("Dismiss"))} (Esc)`}
+              onPointerDown={(event) => event.preventDefault()}
+              onClick={props.onDismiss}
+            >
+              Esc
+            </kbd>
+          </span>
         </div>
       </div>
-      {/* Touch only (CSS): a pointer-fine reader has the inline Tab keycap,
-          Tab and Escape. */}
+      {/* Visible on touch. With a fine pointer the inline keycaps and Tab/Escape
+          act instead, and these stay in the accessibility tree, visually
+          hidden until focused (CSS). */}
       <div
         class="prompt-suggestion-actions"
         data-testid="prompt-suggestion-actions"
@@ -298,9 +316,11 @@ export function PromptSuggestionGhost(props: {
               : undefined
           }
         >
-          <CornerDownLeft aria-hidden="true" class="prompt-suggestion-icon" />
-          <span>
-            {complete() ? t(msg("Insert suggestion")) : t(msg("Suggesting…"))}
+          <span class="prompt-suggestion-accept-face">
+            <CornerDownLeft aria-hidden="true" class="prompt-suggestion-icon" />
+            <span>
+              {complete() ? t(msg("Insert suggestion")) : t(msg("Suggesting…"))}
+            </span>
           </span>
         </button>
         <button
@@ -312,7 +332,9 @@ export function PromptSuggestionGhost(props: {
           onPointerDown={(event) => event.preventDefault()}
           onClick={props.onDismiss}
         >
-          <X aria-hidden="true" class="prompt-suggestion-icon" />
+          <span class="prompt-suggestion-dismiss-face">
+            <X aria-hidden="true" class="prompt-suggestion-icon" />
+          </span>
         </button>
       </div>
       {/* Mounted for the ghost's lifetime, so a polite live region rather than

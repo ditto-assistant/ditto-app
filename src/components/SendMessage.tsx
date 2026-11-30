@@ -5122,6 +5122,10 @@ export default function SendMessage(props: SendMessageProps) {
   // suggestion that would not fit inline opens the card instead of wrapping
   // inside the pill. Set from the suggestion hook further down.
   const [promptGhostDraft, setPromptGhostDraft] = createSignal("")
+  // Touch has no Tab or Escape: a visible suggestion needs the card's action
+  // row, so it opens the card even from the compact pill.
+  const [promptSuggestionNeedsCard, setPromptSuggestionNeedsCard] =
+    createSignal(false)
   let measuredCompactSlotWidth: number | null = null
   let measuredCompactFormHeight: number | null = null
   const hasComposerAttachments = () =>
@@ -5139,6 +5143,7 @@ export default function SendMessage(props: SendMessageProps) {
     if (isVoiceRecording() || showUsageLimitCard()) return false
     return (
       hasComposerAttachments() ||
+      promptSuggestionNeedsCard() ||
       visibleArtifactMentions().length > 0 ||
       (!accountTransitionMasked() && !!editingMessage()) ||
       (!accountTransitionMasked() && !!uploadProgress()) ||
@@ -8434,12 +8439,22 @@ export default function SendMessage(props: SendMessageProps) {
       const suggestion = accountTransitionMasked()
         ? null
         : promptSuggestions.suggestion()
-      if (!suggestion) return ""
-      // Two em spaces and "Tab" stand in for the inline keycap's width.
-      return `${suggestion.prefix}${suggestion.text}\u2003\u2003Tab`
+      if (!suggestion) return { ghost: "", card: false }
+      const finePointer =
+        typeof window !== "undefined" &&
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(pointer: fine)").matches
+      if (!finePointer) return { ghost: "", card: true }
+      // Em spaces and the key names stand in for the inline keycaps' width.
+      return {
+        ghost: `${suggestion.prefix}${suggestion.text}\u2003\u2003Tab\u2003Esc`,
+        card: false,
+      }
     },
-    (ghost) => {
+    ({ ghost, card }) => {
       if (untrack(promptGhostDraft) !== ghost) setPromptGhostDraft(ghost)
+      if (untrack(promptSuggestionNeedsCard) !== card)
+        setPromptSuggestionNeedsCard(card)
     }
   )
   const acceptPromptSuggestion = () => {
