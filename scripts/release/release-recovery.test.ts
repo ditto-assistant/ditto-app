@@ -471,7 +471,7 @@ describe("verified translation reuse", () => {
       mkdirSync(join(cwd, "src/locales"), { recursive: true })
       const large: Record<string, string> = {}
       const payload = "x".repeat(1024)
-      for (let i = 0; i < 1500; i++) {
+      for (let i = 0; i < 1600; i++) {
         large[`key_${i}`] = payload
       }
       const raw = JSON.stringify(large, null, 2) + "\n"
@@ -482,7 +482,7 @@ describe("verified translation reuse", () => {
 
       const loaded = readHeadCatalog("es", cwd)
       expect(loaded.key_0).toBe(payload)
-      expect(loaded.key_1499).toBe(payload)
+      expect(loaded.key_1599).toBe(payload)
       expect(readHeadCatalog("missing", cwd)).toEqual({})
     } finally {
       rmSync(cwd, { recursive: true, force: true })
