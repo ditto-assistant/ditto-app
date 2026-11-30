@@ -3285,8 +3285,11 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       sentDrafts.get(props.session.id)?.actionId === intent.actionId
     )
   }
-  /** Enter was pressed while a send was in flight; send once it settles. */
-  let queuedSend = false
+  /**
+   * Enter was pressed while a send was in flight: the composer revision at
+   * that moment. Sent once that send settles, only if nothing has changed.
+   */
+  let queuedSend: number | null = null
   /** A restored reply target whose message has not been fetched yet. */
   let pendingReplyToMessageId = ""
 
@@ -3393,7 +3396,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
    * saved for the thread being opened.
    */
   const resetComposerForSession = (resetEditor = true): void => {
-    queuedSend = false
+    queuedSend = null
     cancelTyping()
     setDraftSignal("")
     lastAppliedDraft = null
@@ -3444,7 +3447,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
   const bringBackFailedSend = (
     captured: NonNullable<ReturnType<typeof sentDrafts.get>>
   ): void => {
-    queuedSend = false
+    queuedSend = null
     const sent = captured.sent
     const current = draft()
     const owned = composerClearedForSend()
@@ -3496,7 +3499,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     // just its caption.
     const captured = sentDrafts.get(forSessionID)
     // A message queued behind this send must not go out on its own now.
-    if (forSessionID === props.session.id) queuedSend = false
+    if (forSessionID === props.session.id) queuedSend = null
     if (captured?.actionId === actionId) captured.failed = true
     // Removing an inactive account advances the version for the same active
     // Firebase principal. Its permission error still belongs here, while its
@@ -5483,11 +5486,16 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
   createEffect(
     () => thread.isSending(),
     (sending) => {
-      if (sending || !queuedSend) return
+      if (sending || queuedSend === null) return
       // A macrotask: the send's own success/failure handling runs first.
       setTimeout(() => {
-        if (disposed || !queuedSend || thread.isSending()) return
-        queuedSend = false
+        if (disposed || queuedSend === null || thread.isSending()) return
+        const queuedAt = queuedSend
+        queuedSend = null
+        // Only what was in the box at that Enter: any edit since (more text,
+        // a file, a reply, editing a message) bumped the revision, and the
+        // composer then waits for an explicit send.
+        if (editing() || composerRevision() !== queuedAt) return
         if (failedSendActionId()) return
         void submit()
       }, 0)
@@ -5497,11 +5505,11 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
   const submit = async (): Promise<void> => {
     if (props.privateMode) return
     if (!editing() && thread.isSending() && canSubmit(true)) {
-      queuedSend = true
+      queuedSend = composerRevision()
       return
     }
     if (!canSubmit()) return
-    queuedSend = false
+    queuedSend = null
     const text = (editing() ? editText() : draft()).trim()
     const target = editing()
     if (target) {

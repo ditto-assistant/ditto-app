@@ -2748,6 +2748,43 @@ describe("ConnectorChatSurface thread attachments", () => {
     }
   )
 
+  it.each(["more text", "edit mode"])(
+    "does not auto-send a queued message once the composer changed (%s)",
+    async (change) => {
+      const setSending = reactiveSending()
+      const active = session()
+      mocks.messages = [{ ...platformMessage, isFromSelf: true }]
+      render(() => <ConnectorChatSurface session={active} />)
+      type("first")
+      submitViaEnter()
+      await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledOnce())
+      setSending(true)
+      flush()
+      type("second")
+      submitViaEnter()
+      if (change === "more text") type("second, and more")
+      else {
+        fireEvent.click(screen.getAllByTestId("action-more")[0])
+        flush()
+        fireEvent.click(screen.getByTestId("action-edit"))
+        flush()
+      }
+      const [text, options] = mocks.threadSend.mock.calls[0]
+      mocks.threadOnSendSuccess?.({
+        ...options,
+        text,
+        sessionID: active.id,
+        actionId: options.retryActionId,
+      })
+      setSending(false)
+      flush()
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(mocks.threadSend).toHaveBeenCalledOnce()
+      expect(mocks.threadEdit).not.toHaveBeenCalled()
+      if (change === "more text") expect(field().value).toBe("second, and more")
+    }
+  )
+
   it("keeps the box empty when switching back to a thread whose send is still in flight", async () => {
     const first = session()
     const other = session()
