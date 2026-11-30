@@ -40,7 +40,9 @@ class WakeWordCapture extends AudioWorkletProcessor {
     const data = new Float32Array(this.carry.length + frames)
     data.set(this.carry)
     data.set(mono, this.carry.length)
-    const span = Math.max(1, Math.round(this.ratio))
+    // Average at least every input sample a 16 kHz output sample covers
+    // (2 at 22.05 kHz, 3 at 44.1/48 kHz) so content above 8 kHz is damped.
+    const span = Math.max(1, Math.ceil(this.ratio))
     while (this.pos + span < data.length) {
       const i = Math.floor(this.pos)
       let acc = 0

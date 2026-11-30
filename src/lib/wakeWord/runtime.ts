@@ -52,12 +52,19 @@ type Ort = typeof import("onnxruntime-web/wasm")
 
 let ortPromise: Promise<Ort> | null = null
 function loadOrt(): Promise<Ort> {
-  ortPromise ??= import("onnxruntime-web/wasm").then((ort) => {
-    ort.env.wasm.wasmPaths = { mjs: ortWasmModuleUrl, wasm: ortWasmBinaryUrl }
-    // Threads need cross-origin isolation, which the app does not enable.
-    ort.env.wasm.numThreads = 1
-    return ort
-  })
+  ortPromise ??= import("onnxruntime-web/wasm").then(
+    (ort) => {
+      ort.env.wasm.wasmPaths = { mjs: ortWasmModuleUrl, wasm: ortWasmBinaryUrl }
+      // Threads need cross-origin isolation, which the app does not enable.
+      ort.env.wasm.numThreads = 1
+      return ort
+    },
+    (error: unknown) => {
+      // Let the next start retry a failed chunk load (offline, new deploy).
+      ortPromise = null
+      throw error
+    }
+  )
   return ortPromise
 }
 
@@ -104,6 +111,8 @@ export function loadWakeWordModel(): Promise<LoadedModel> {
 }
 
 const DIGITAL_SILENCE_RMS = 1e-5
+/** Consecutive failed inferences (about 0.3 s of audio) before giving up. */
+const MAX_CONSECUTIVE_FAILURES = 3
 
 export function isDigitalSilence(window: Float32Array): boolean {
   let energy = 0
@@ -160,6 +169,8 @@ export async function startWakeWordEngine(
     source.connect(node)
 
     let busy = false
+    // A model that keeps failing must not leave the UI saying "listening".
+    let failures = 0
     node.port.onmessage = (event: MessageEvent<Float32Array>) => {
       if (stopped) return
       ring.push(event.data)
@@ -186,6 +197,7 @@ export async function startWakeWordEngine(
         .run({ [metadata.input.name]: input })
         .then((result) => {
           if (stopped) return
+          failures = 0
           const probability = Number(
             (result[metadata.output.name].data as Float32Array)[0]
           )
@@ -197,6 +209,10 @@ export async function startWakeWordEngine(
         })
         .catch((error: unknown) => {
           console.warn("[WakeWord] inference failed", error)
+          failures++
+          if (failures === MAX_CONSECUTIVE_FAILURES && !stopped) {
+            options.onInterrupted?.()
+          }
         })
         .finally(() => {
           busy = false
