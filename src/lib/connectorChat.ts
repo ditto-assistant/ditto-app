@@ -75,7 +75,7 @@ const PLATFORMS: readonly ConnectorPlatform[] = [
 export function connectorPlatformForProvider(
   provider: string | undefined
 ): ConnectorPlatform {
-  const raw = provider?.toLowerCase() ?? ""
+  const raw = provider?.toLowerCase().replace(/[^a-z0-9]/g, "") ?? ""
   return (PLATFORMS as readonly string[]).includes(raw)
     ? (raw as ConnectorPlatform)
     : "unknown"
