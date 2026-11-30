@@ -179,6 +179,8 @@ async function verifyStartup(
     (expected) => localStorage.getItem("app-version") === expected,
     version
   )
+  await page.locator("#mobile-sidebar .mobile-home__bar").waitFor()
+  assert.equal(await page.locator(".desktop-sidebar").count(), 0)
   assert.deepEqual(
     await page.evaluate(async () => ({
       controlled: Boolean(navigator.serviceWorker.controller),
@@ -203,7 +205,7 @@ try {
   await page.evaluate(async () => {
     await navigator.serviceWorker.register("/sw.js")
     localStorage.setItem("upgrade-test-session", "preserve")
-    document.cookie = "upgrade-test-cookie=preserve; Path=/"
+    document.cookie = "upgrade-test-cookie=preserve; Path=/; Max-Age=3600"
     const request = indexedDB.open("upgrade-test-drafts", 1)
     request.onupgradeneeded = () => request.result.createObjectStore("drafts")
     await new Promise<void>((done, reject) => {
@@ -220,11 +222,21 @@ try {
       }
     })
   })
-  await page.waitForFunction(
-    async () =>
-      (await navigator.serviceWorker.getRegistration())?.active?.state ===
-      "activated"
-  )
+  await page.evaluate(async () => {
+    const active = (await navigator.serviceWorker.ready).active
+    if (active?.state === "activated") return
+    await new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(
+        () => reject(new Error("Old Workbox worker did not activate")),
+        20_000
+      )
+      active?.addEventListener("statechange", () => {
+        if (active.state !== "activated") return
+        clearTimeout(timeout)
+        resolve()
+      })
+    })
+  })
   console.log("Legacy Workbox worker activated.")
   await context.close()
 
