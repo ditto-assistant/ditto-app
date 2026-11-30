@@ -272,7 +272,7 @@ export interface DesktopSyncBridge {
     provider: string,
     id: string,
     accountId?: string,
-    options?: { refreshCatalog?: boolean }
+    options?: { refreshCatalog?: boolean; force?: boolean }
   ): Promise<void>
   chatSyncCatalogAck?(
     uid: string,

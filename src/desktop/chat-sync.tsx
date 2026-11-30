@@ -139,6 +139,7 @@ function describeSyncFailure(failure: unknown): SyncFailureDetail {
 const [statuses, setStatuses] = createSignal<SyncStatus[]>([])
 const [statusesLoaded, setStatusesLoaded] = createSignal(false)
 const [loopError, setLoopError] = createSignal("")
+const openedDiscordChats = new Set<string>()
 let kick: (() => void) | undefined
 let cancelCurrent: (() => void) | undefined
 let activeSyncUid = ""
@@ -152,15 +153,22 @@ export const useDesktopSyncStatuses = statuses
 export function touchDiscordChatForSync(
   conversationId: string,
   accountId?: string,
-  options?: { refreshCatalog?: boolean }
+  options?: { refreshCatalog?: boolean; force?: boolean }
 ): void {
+  if (conversationId) {
+    openedDiscordChats.add(`${accountId ?? ""}:${conversationId}`)
+    openedDiscordChats.add(`:${conversationId}`)
+  }
   const uid = activeSyncUid
   const api = bridge()
   if (!uid || !conversationId || typeof api?.chatSyncTouch !== "function") {
     return
   }
   void api
-    .chatSyncTouch(uid, "discord", conversationId, accountId, options)
+    .chatSyncTouch(uid, "discord", conversationId, accountId, {
+      ...options,
+      force: options?.force ?? true,
+    })
     .then(() => {
       kick?.()
     })
@@ -183,6 +191,7 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
     setStatuses([])
     setStatusesLoaded(false)
     setLoopError("")
+    openedDiscordChats.clear()
     activeSyncUid = principal?.uid || ""
     if (!principal) return
     const uid = principal.uid
@@ -369,11 +378,18 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
                 event.event === "message.updated") &&
               event.data?.channelId
             ) {
-              pendingTouches.set(`${acctId ?? ""}:${event.data.channelId}`, {
-                channelId: event.data.channelId,
-                accountId: acctId,
-              })
-              scheduleEventKick(350)
+              const channelId = event.data.channelId
+              const isOpenedLocally =
+                openedDiscordChats.has(`${acctId ?? ""}:${channelId}`) ||
+                openedDiscordChats.has(`:${channelId}`)
+              const isDirectMessage = !event.data?.guildId
+              if (isOpenedLocally || isDirectMessage) {
+                pendingTouches.set(`${acctId ?? ""}:${channelId}`, {
+                  channelId,
+                  accountId: acctId,
+                })
+                scheduleEventKick(350)
+              }
             } else if (
               event.event === "login.completed" ||
               event.event === "connection.ready" ||
@@ -433,9 +449,11 @@ export function DiscordAccountCloudSyncControl(props: {
   const statusUnknown = () => !source() && !statusesLoaded()
   const accountEnabled = () => {
     const s = source()
-    if (!s) return statusesLoaded()
-    return s.accountEnabled !== false
+    if (!s) return false
+    return s.syncMode === "account" && s.accountEnabled === true
   }
+  const hasPriorRegistration = () =>
+    Boolean(source()?.lastSynced || (source()?.catalogCount ?? 0) > 0)
   const excludedIds = () => source()?.excludedChatIds ?? []
   const retryableSyncError = () => source()?.error || loopError()
 
@@ -501,7 +519,9 @@ export function DiscordAccountCloudSyncControl(props: {
   const statusCopy = () => {
     if (!user()) return "Sign in with Ditto to sync"
     if (statusUnknown()) return "Checking cloud sync status…"
-    if (!accountEnabled()) return "Cloud sync paused for this account"
+    if (!accountEnabled()) {
+      return "Syncs this account's conversation list, active chats, and messages you open (including other people's messages) to Ditto Cloud. Exclude chats anytime; pausing stops future uploads without deleting history."
+    }
     const s = source()
     if (s?.error) return s.error
     const count = s?.catalogCount ?? 0
@@ -568,7 +588,9 @@ export function DiscordAccountCloudSyncControl(props: {
               ? "Cloud sync…"
               : accountEnabled()
                 ? "Cloud sync: On"
-                : "Cloud sync: Paused"}
+                : hasPriorRegistration()
+                  ? "Cloud sync: Paused"
+                  : "Enable cloud sync"}
           </button>
         </div>
       </div>
@@ -684,8 +706,8 @@ export function DiscordChatSyncHeaderButton(props: {
   const accountEnabled = () => {
     if (unresolvedMultiAccount()) return false
     const s = source()
-    if (!s) return true
-    return s.accountEnabled !== false
+    if (!s) return false
+    return s.syncMode === "account" && s.accountEnabled === true
   }
   const excluded = () =>
     Boolean(source()?.excludedChatIds?.includes(props.conversationId))

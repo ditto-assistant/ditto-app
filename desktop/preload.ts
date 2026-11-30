@@ -210,7 +210,7 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
       service: string,
       id: string,
       accountId?: string,
-      options?: { refreshCatalog?: boolean }
+      options?: { refreshCatalog?: boolean; force?: boolean }
     ) => syncCall("touch", uid, service, id, accountId, options),
     chatSyncCatalogAck: (uid: string, key: string, catalogDigest: string) =>
       syncCall("catalog-ack", uid, key, catalogDigest),

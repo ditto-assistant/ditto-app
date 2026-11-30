@@ -344,4 +344,54 @@ describe("DesktopChatSync, account controls, and LocalChatCloudSync", () => {
       expect(getByRole("alert").textContent).toMatch(/Update Ditto Desktop/i)
     })
   })
+
+  it("shows explicit account-scope disclosure when cloud sync is not yet enabled and ignores unopened guild message events", async () => {
+    let channelListener: ((event: unknown) => void) | undefined
+    const bridge = installMockSyncBridge({
+      chatSyncStatus: vi.fn().mockResolvedValue([
+        {
+          key: "k-off",
+          provider: "discord",
+          accountId: "acct-new",
+          syncMode: "account",
+          accountEnabled: false,
+          excludedChatIds: [],
+          catalogCount: 0,
+          chats: [],
+          error: "",
+          lastSynced: "",
+          queued: false,
+        },
+      ]),
+      onChannelEvent: vi.fn().mockImplementation((cb) => {
+        channelListener = cb
+        return () => {}
+      }),
+    })
+
+    const { getByText } = render(() => (
+      <>
+        <DesktopChatSync user={() => mockUser.current} />
+        <DiscordAccountCloudSyncControl
+          accountId="acct-new"
+          accountLabel="@new"
+        />
+      </>
+    ))
+
+    await waitFor(() => {
+      expect(getByText("Enable cloud sync")).toBeTruthy()
+      expect(getByText(/including other people's messages/i)).toBeTruthy()
+    })
+
+    // Live message in an unopened guild channel must NOT trigger chatSyncTouch.
+    channelListener?.({
+      service: "discord",
+      accountId: "acct-new",
+      event: "message.created",
+      data: { channelId: "busy-guild-chan", guildId: "guild-1" },
+    })
+    await new Promise((resolve) => setTimeout(resolve, 420))
+    expect(bridge.chatSyncTouch).not.toHaveBeenCalled()
+  })
 })

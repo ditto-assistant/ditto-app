@@ -90,7 +90,7 @@ function fixture(t, opts = {}) {
   };
 }
 
-test("Discord account auto-discovers whole-account sync: register -> catalog -> active recent messages", async (t) => {
+test("Discord account defaults off until explicit opt-in, then syncs register (account consent) -> catalog -> active recent messages", async (t) => {
   const f = fixture(t);
   const nowIso = "2026-11-30T11:59:00Z";
   const oldIso = "2026-09-01T00:00:00Z";
@@ -111,10 +111,17 @@ test("Discord account auto-discovers whole-account sync: register -> catalog -> 
     ];
   };
 
-  // 1. Auto-discovers connected Discord account and registers it without per-chat opt-in.
+  // 0. Newly connected Discord account uploads nothing before explicit user opt-in.
+  assert.equal(await f.queue.prepare("owner"), null);
+  assert.equal(f.queue.status("owner")[0].accountEnabled, false);
+  assert.deepEqual(fetchedChannels, []);
+
+  // 1. Explicit account-level opt-in registers with the distinct account-scope consent version.
+  await f.queue.setAccountSync("owner", "discord", "discord-account", true);
   const reg = await f.queue.prepare("owner");
   assert.equal(reg.kind, "register");
   assert.equal(reg.registration.accountId, "discord-account");
+  assert.equal(reg.registration.consentVersion, "2026-11-desktop-chat-account-v1");
   assert.equal("credentials" in reg.registration, false);
   f.queue.registered("owner", reg.key, { sourceId, cursor: "" });
 
@@ -133,12 +140,13 @@ test("Discord account auto-discovers whole-account sync: register -> catalog -> 
   assert.deepEqual(fetchedChannels, ["recent-dm"]);
   f.queue.acknowledge("owner", first.key, { sourceId, cursor: first.batch.cursor });
 
-  // Next tick does NOT touch ancient-ch (data-efficient!).
+  // Non-forced live touch within the 15s priority cooldown does not re-fetch recent-dm.
+  f.queue.touchChat("owner", "discord", "recent-dm", "discord-account");
   assert.equal(await f.queue.prepare("owner"), null);
   assert.deepEqual(fetchedChannels, ["recent-dm"]);
 
-  // 4. Clicking ancient-ch on Desktop calls touchChat -> hydrates immediately on demand.
-  f.queue.touchChat("owner", "discord", "ancient-ch", "discord-account");
+  // 4. Clicking ancient-ch on Desktop calls touchChat(..., { force: true }) -> hydrates immediately on demand.
+  f.queue.touchChat("owner", "discord", "ancient-ch", "discord-account", { force: true });
   const onDemand = await f.queue.prepare("owner");
   assert.equal(onDemand.kind, "ingest");
   assert.equal(onDemand.batch.messages[0].threadId, "ancient-ch");
@@ -155,6 +163,7 @@ test("Discord supports per-account pause/resume and per-chat exclusion", async (
     { id: "chat-mute", title: "Mute", kind: "channel", latestMessageAt: nowIso },
   ]);
 
+  await f.queue.setAccountSync("owner", "discord", "discord-account", true);
   const reg = await f.queue.prepare("owner");
   f.queue.registered("owner", reg.key, { sourceId, cursor: "" });
   const cat = await f.queue.prepare("owner");
@@ -203,6 +212,7 @@ test("Discord supports per-account pause/resume and per-chat exclusion", async (
 
 test("diverged server cursor auto-reconciles on register without throwing conflict loop", async (t) => {
   const f = fixture(t);
+  await f.queue.setAccountSync("owner", "discord", "discord-account", true);
   const reg = await f.queue.prepare("owner");
   f.queue.registered("owner", reg.key, { sourceId, cursor: "" });
   const cat = await f.queue.prepare("owner");
@@ -240,14 +250,14 @@ test("multiple Discord accounts maintain independent sync toggles and catalogs",
     ],
   });
 
-  // Pause acct-work while leaving acct-personal enabled.
-  await f.queue.setAccountSync("owner", "discord", "acct-work", false);
+  // Enable only acct-personal while leaving acct-work off.
+  await f.queue.setAccountSync("owner", "discord", "acct-personal", true);
   const reg = await f.queue.prepare("owner");
   assert.equal(reg.kind, "register");
   assert.equal(reg.registration.accountId, "acct-personal");
   f.queue.registered("owner", reg.key, { sourceId, cursor: "" });
 
-  // Resume acct-work -> gets its own independent registration.
+  // Enable acct-work -> gets its own independent registration.
   await f.queue.setAccountSync("owner", "discord", "acct-work", true);
   const nextWork = await f.queue.prepare("owner");
   assert.ok(nextWork);
@@ -280,6 +290,7 @@ test("Google Messages retains explicit per-chat opt-in and checkpoint persistenc
 
 test("404 on /catalog degrades gracefully for older backends without stalling ingest", async (t) => {
   const f = fixture(t);
+  await f.queue.setAccountSync("owner", "discord", "discord-account", true);
   const reg = await f.queue.prepare("owner");
   f.queue.registered("owner", reg.key, { sourceId, cursor: "" });
   const cat = await f.queue.prepare("owner");
@@ -292,6 +303,7 @@ test("404 on /catalog degrades gracefully for older backends without stalling in
 
 test("pages carry senderHandle, avatarUrl, reactions, attachments, and sanitize invalid data safely", async (t) => {
   const f = fixture(t);
+  await f.queue.setAccountSync("owner", "discord", "discord-account", true);
   const reg = await f.queue.prepare("owner");
   f.queue.registered("owner", reg.key, { sourceId, cursor: "" });
   const cat = await f.queue.prepare("owner");
@@ -359,8 +371,8 @@ test("legacy Discord source without syncMode stays per-chat and does not upload 
   f.channels.messages = async (_service, chatId) => byChat[chatId] || [];
 
   // Seed a legacy pre-account-mode row directly in SQLite (no syncMode field).
-  const initial = await f.queue.prepare("owner");
-  const key = initial.key;
+  await f.queue.prepare("owner");
+  const key = f.queue.status("owner")[0].key;
   f.queue.db
     .prepare("INSERT OR REPLACE INTO sources(key, value) VALUES(?, ?)")
     .run(
@@ -406,6 +418,7 @@ test("failing priority chat is cleared from priority queue so other chats are no
     ];
   };
 
+  await f.queue.setAccountSync("owner", "discord", "discord-account", true);
   const reg = await f.queue.prepare("owner");
   f.queue.registered("owner", reg.key, { sourceId, cursor: "" });
   const cat = await f.queue.prepare("owner");

@@ -5,6 +5,7 @@ const { DatabaseSync } = require("node:sqlite");
 const { normalizeAccounts, resolveTargetAccount } = require("./account-mux.cjs");
 
 const CONSENT_VERSION = "2026-10-desktop-chat-v1";
+const ACCOUNT_CONSENT_VERSION = "2026-11-desktop-chat-account-v1";
 const DEFAULT_SYNC_ERROR =
   "Cloud sync is waiting. Your local chats and queued page are safe. Retry when the service is available.";
 const MAX_TEXT_BYTES = 32 * 1024;
@@ -21,6 +22,7 @@ const GOOGLE_MESSAGES_SYNC_PAGE_SIZE = 100;
 const ACTIVE_CHAT_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
 const CATALOG_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 const CHAT_COOLDOWN_MS = 5 * 60 * 1000;
+const PRIORITY_CHAT_COOLDOWN_MS = 15 * 1000;
 const SUPPORTED_THREAD_KINDS = new Set(["dm", "group", "group-dm", "channel", "supergroup"]);
 
 const digest = (value) => crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -287,6 +289,8 @@ class DesktopChatSync {
       const key = digest([uid, "discord", acct.accountId]);
       const found = existing.find((s) => s.key === key);
       if (!found) {
+        // Default off until the user explicitly opts in at the account level
+        // with the account-scope cloud sync disclosure.
         const created = hydrateSourceShape({
           key,
           uid,
@@ -295,7 +299,7 @@ class DesktopChatSync {
           displayName: acct.displayName || acct.handle || "",
           handle: acct.handle || "",
           syncMode: "account",
-          accountEnabled: true,
+          accountEnabled: false,
           excludedChatIds: [],
           priorityChatIds: [],
           catalogDigest: "",
@@ -305,7 +309,7 @@ class DesktopChatSync {
           sourceId: "",
           chats: [],
           next: 0,
-          needsRegistration: true,
+          needsRegistration: false,
         });
         this.save(created);
       } else {
@@ -391,13 +395,13 @@ class DesktopChatSync {
       : sources.length === 1
         ? sources[0]
         : undefined;
-    if (!source || source.accountEnabled === false) return;
+    if (!source || source.syncMode !== "account" || source.accountEnabled !== true) return;
     if ((source.excludedChatIds || []).includes(trimmedChatId)) return;
     const priority = (source.priorityChatIds || []).filter((id) => id !== trimmedChatId);
     priority.unshift(trimmedChatId);
     source.priorityChatIds = priority.slice(0, MAX_PRIORITY_CHATS);
     const existingChat = source.chats.find((c) => c.id === trimmedChatId);
-    if (existingChat) {
+    if (existingChat && opts && opts.force) {
       existingChat.lastFetchedAt = 0;
     }
     if (opts && opts.refreshCatalog) {
@@ -537,7 +541,8 @@ class DesktopChatSync {
               accountId: source.accountId,
               deviceId: this.device,
               displayName: source.displayName || "",
-              consentVersion: CONSENT_VERSION,
+              consentVersion:
+                source.syncMode === "account" ? ACCOUNT_CONSENT_VERSION : CONSENT_VERSION,
             },
           };
         }
@@ -658,6 +663,12 @@ class DesktopChatSync {
     for (const chatId of current.priorityChatIds || []) {
       if (currentExcluded.has(chatId)) continue;
       if (!targetConv && byId.has(chatId)) {
+        const state = current.chats.find((c) => c.id === chatId);
+        if (state && state.lastFetchedAt && nowMs - state.lastFetchedAt < PRIORITY_CHAT_COOLDOWN_MS) {
+          // Rate-limit repeated priority fetches for the same chat so busy
+          // channels cannot spam Discord REST reads.
+          continue;
+        }
         targetConv = byId.get(chatId);
         isPriority = true;
       } else {
@@ -820,10 +831,12 @@ class DesktopChatSync {
   async preparePerChatSyncWork(uid, source) {
     const currentEnabled = source.chats.filter((c) => c.enabled);
     const conversation = currentEnabled[(source.next || 0) % currentEnabled.length];
+    const pageSize =
+      source.provider === "discord" ? DISCORD_SYNC_PAGE_SIZE : GOOGLE_MESSAGES_SYNC_PAGE_SIZE;
     const rows = await this.channels.messages(
       source.provider,
       conversation.id,
-      GOOGLE_MESSAGES_SYNC_PAGE_SIZE,
+      pageSize,
       conversation.before,
       source.provider === "discord" ? source.accountId : undefined,
     );
