@@ -27,7 +27,7 @@ import (
 
 const (
 	remoteAuthGateway     = "wss://remote-auth-gateway.discord.gg/?v=2"
-	remoteAuthQRPrefix    = "https://discordapp.com/ra/"
+	remoteAuthQRPrefix    = "https://discord.com/ra/"
 	remoteAuthReadTimeout = 3 * time.Minute
 )
 
@@ -47,13 +47,14 @@ type remoteAuthResult struct {
 }
 
 // ticketExchanger turns a pending_login ticket into Discord's encrypted token.
-type ticketExchanger func(ticket string) (string, error)
+type ticketExchanger func(ctx context.Context, ticket string) (string, error)
 
 type remoteAuthClient struct {
-	key      *rsa.PrivateKey
-	gateway  string
-	header   http.Header
-	exchange ticketExchanger
+	key       *rsa.PrivateKey
+	gateway   string
+	header    http.Header
+	exchange  ticketExchanger
+	onScanned func(remoteAuthUser)
 }
 
 func newRemoteAuthClient() (*remoteAuthClient, error) {
@@ -68,14 +69,65 @@ func newRemoteAuthClient() (*remoteAuthClient, error) {
 	return &remoteAuthClient{key: key, gateway: remoteAuthGateway, header: header, exchange: exchangeRemoteAuthTicket}, nil
 }
 
-// exchangeRemoteAuthTicket uses an unauthenticated discordgo session so the
-// request carries the library's browser headers and rate-limit bucket.
-func exchangeRemoteAuthTicket(ticket string) (string, error) {
+// exchangeRemoteAuthTicket redeems a QR login ticket using Discord web-client
+// browser headers (never the default DiscordBot User-Agent), fails fast on
+// Cloudflare 429 / 1015 rate limits, and surfaces CAPTCHA challenges cleanly.
+func exchangeRemoteAuthTicket(ctx context.Context, ticket string) (string, error) {
+	return exchangeRemoteAuthTicketAt(ctx, discordgo.EndpointRemoteAuthLogin, nil, ticket)
+}
+
+func exchangeRemoteAuthTicketAt(ctx context.Context, endpoint string, httpClient *http.Client, ticket string) (string, error) {
 	session, err := discordgo.New("")
 	if err != nil {
 		return "", err
 	}
-	return session.RemoteAuthLogin(ticket)
+	session.UserAgent = discordgo.DroidBrowserUserAgent
+	session.ShouldRetryOnRateLimit = false
+	session.MaxRestRetries = 0
+	if httpClient != nil {
+		session.Client = guardLongRateLimits(httpClient)
+	} else {
+		session.Client = guardLongRateLimits(session.Client)
+	}
+
+	opts := []discordgo.RequestOption{
+		discordgo.WithContext(ctx),
+		func(cfg *discordgo.RequestConfig) {
+			for name, value := range discordgo.DroidBaseHeaders {
+				cfg.Request.Header.Set(name, value)
+			}
+			cfg.Request.Header.Set("Referer", "https://discord.com/login")
+			cfg.Request.Header.Set("Sec-Fetch-Dest", "empty")
+			cfg.Request.Header.Set("Sec-Fetch-Mode", "cors")
+			cfg.Request.Header.Set("Sec-Fetch-Site", "same-origin")
+			cfg.Request.Header.Set("X-Debug-Options", "bugReporterEnabled")
+			cfg.Request.Header.Set("X-Discord-Locale", "en-US")
+			cfg.Request.Header.Set("X-Discord-Timezone", "UTC")
+		},
+	}
+
+	body := map[string]string{"ticket": ticket}
+	resp, err := session.RequestWithBucketID(http.MethodPost, endpoint, body, endpoint, opts...)
+	if err != nil {
+		var rlErr *discordRateLimitError
+		if errors.As(err, &rlErr) {
+			return "", rlErr
+		}
+		if isDiscordCaptchaError(err) {
+			return "", errDiscordCaptchaRequired
+		}
+		return "", err
+	}
+	var payload struct {
+		EncryptedToken string `json:"encrypted_token"`
+	}
+	if err := json.Unmarshal(resp, &payload); err != nil {
+		return "", fmt.Errorf("decode remote-auth token response: %w", err)
+	}
+	if payload.EncryptedToken == "" {
+		return "", errors.New("Discord did not return an encrypted login token")
+	}
+	return payload.EncryptedToken, nil
 }
 
 // start dials the gateway and returns once the socket is open. The QR channel
@@ -208,10 +260,17 @@ func (a *remoteAuthAttempt) next(ctx context.Context) (remoteAuthUser, error) {
 			return remoteAuthUser{}, err
 		}
 		a.user = user
+		if a.client.onScanned != nil {
+			a.client.onScanned(user)
+		}
 		return remoteAuthUser{}, errRemoteAuthPending
 	case "pending_login":
-		encrypted, err := a.client.exchange(frame.Ticket)
+		encrypted, err := a.client.exchange(ctx, frame.Ticket)
 		if err != nil {
+			var rlErr *discordRateLimitError
+			if errors.As(err, &rlErr) || errors.Is(err, errDiscordCaptchaRequired) {
+				return remoteAuthUser{}, err
+			}
 			return remoteAuthUser{}, fmt.Errorf("exchange remote-auth ticket: %w", err)
 		}
 		token, err := a.decrypt(encrypted)

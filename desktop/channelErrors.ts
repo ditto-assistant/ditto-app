@@ -81,6 +81,30 @@ export function classifyChannelError(error: unknown): {
     }
   }
   if (
+    errorCode === "rate_limited" ||
+    (!isSidecarHttpError &&
+      /HTTP 429|Cloudflare 1015|error code:\s*1015|rate-limiting this network/i.test(
+        raw
+      ))
+  ) {
+    return {
+      code: "rate_limited",
+      message:
+        "Discord is temporarily rate-limiting this network (HTTP 429). Wait or switch networks (for example, turn off shared Wi-Fi on your phone) and try again.",
+    }
+  }
+  if (
+    errorCode === "captcha_required" ||
+    (!isSidecarHttpError &&
+      /captcha[_ -]?required|CAPTCHA to finish QR sign-in/i.test(raw))
+  ) {
+    return {
+      code: "captcha_required",
+      message:
+        "Discord asked for a CAPTCHA to finish QR sign-in. Sign in on discord.com in your browser on this network, then retry QR sign-in.",
+    }
+  }
+  if (
     /no default account|specify accountId explicitly|account_required/i.test(
       raw
     )

@@ -40,6 +40,33 @@ describe("classifyChannelError", () => {
     })
   })
 
+  it("classifies Discord Cloudflare 429 / 1015 rate-limit and CAPTCHA errors cleanly", () => {
+    expect(
+      classifyChannelError(
+        new Error(
+          "Discord is temporarily rate-limiting this network (HTTP 429 / Cloudflare 1015 (retry after ~23h))."
+        )
+      )
+    ).toEqual({
+      code: "rate_limited",
+      message:
+        "Discord is temporarily rate-limiting this network (HTTP 429). Wait or switch networks (for example, turn off shared Wi-Fi on your phone) and try again.",
+    })
+    const coded = Object.assign(new Error("raw"), { code: "rate_limited" })
+    expect(classifyChannelError(coded).code).toBe("rate_limited")
+    expect(
+      classifyChannelError(
+        new Error(
+          'exchange remote-auth ticket: HTTP 400 Bad Request, {"captcha_key":["captcha-required"]}'
+        )
+      )
+    ).toEqual({
+      code: "captcha_required",
+      message:
+        "Discord asked for a CAPTCHA to finish QR sign-in. Sign in on discord.com in your browser on this network, then retry QR sign-in.",
+    })
+  })
+
   it("classifies real GoogleMessagesSidecarError instances and vault/pairing errors safely", () => {
     expect(
       classifyChannelError(

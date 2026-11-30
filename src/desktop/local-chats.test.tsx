@@ -1656,4 +1656,40 @@ describe("Local Discord organized directory UI", () => {
     })
     await slowFlight
   })
+
+  it("formats raw Discord Cloudflare 1015 / 429 and CAPTCHA details cleanly in setup status", async () => {
+    channelStatus.mockResolvedValueOnce({
+      connected: false,
+      configured: true,
+      detail: "exchange remote-auth ticket: HTTP 429 error code: 1015",
+    })
+    await refreshChannel("discord")
+    setLocalSelection({ service: "discord" })
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+    await waitFor(() => {
+      expect(
+        surface.getByText(
+          "Discord is temporarily rate-limiting this network (HTTP 429). Wait or switch networks (for example, turn off shared Wi-Fi on your phone) and try again."
+        )
+      ).toBeTruthy()
+    })
+
+    channelStatus.mockResolvedValueOnce({
+      connected: false,
+      configured: true,
+      detail:
+        'exchange remote-auth ticket: {"captcha_key":["captcha-required"]}',
+    })
+    await refreshChannel("discord")
+    await waitFor(() => {
+      expect(
+        surface.getByText(
+          "Discord asked for a CAPTCHA to finish QR sign-in. Sign in on discord.com in your browser on this network, then retry QR sign-in."
+        )
+      ).toBeTruthy()
+    })
+  })
 })

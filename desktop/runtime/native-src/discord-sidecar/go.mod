@@ -16,4 +16,4 @@ require (
 	golang.org/x/sys v0.27.0 // indirect
 )
 
-replace github.com/bwmarrin/discordgo => github.com/beeper/discordgo v0.0.0-20260808090638-8051e14a4471
+replace github.com/bwmarrin/discordgo => github.com/beeper/discordgo v0.0.0-20261127141049-82f259474e10

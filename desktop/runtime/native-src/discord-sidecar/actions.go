@@ -160,9 +160,11 @@ func (s *sidecar) recordReadyStateForAccount(acct *discordAccount, ready *discor
 	if ready == nil || acct == nil {
 		return
 	}
+	var persistAccountID string
+	var persistToken string
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if !s.isAccountGenerationCurrentLocked(acct, expectedGen) {
+		s.mu.Unlock()
 		return
 	}
 	if acct.legacy {
@@ -202,6 +204,7 @@ func (s *sidecar) recordReadyStateForAccount(acct *discordAccount, ready *discor
 				}
 			}
 		}
+		s.mu.Unlock()
 		return
 	}
 	if acct.readStates == nil {
@@ -239,6 +242,25 @@ func (s *sidecar) recordReadyStateForAccount(acct *discordAccount, ready *discor
 				acct.readyUsers[u.ID] = u
 			}
 		}
+	}
+	if refreshed := strings.TrimSpace(ready.AuthToken); refreshed != "" && acct.id != "" && refreshed != acct.token {
+		acct.token = refreshed
+		persistAccountID = acct.id
+		persistToken = refreshed
+	}
+	s.mu.Unlock()
+
+	if persistAccountID != "" && persistToken != "" {
+		// Persist rotated auth_token from READY so restarts do not attempt the
+		// invalidated pre-rotation token (lock ordering: credMu -> mu).
+		s.credMu.Lock()
+		s.mu.RLock()
+		stillCurrent := s.isAccountGenerationCurrentLocked(acct, expectedGen)
+		s.mu.RUnlock()
+		if stillCurrent {
+			_ = s.sessionVault().Save(persistAccountID, persistToken)
+		}
+		s.credMu.Unlock()
 	}
 }
 

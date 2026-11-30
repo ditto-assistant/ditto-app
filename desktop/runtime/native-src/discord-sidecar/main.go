@@ -114,6 +114,7 @@ type sidecar struct {
 	session        *discordgo.Session
 	self           *discordgo.User
 	loginStop      context.CancelFunc
+	loginDetail    string
 	connectionErr  string
 	authGeneration uint64
 	sendMu         sync.Mutex
@@ -332,6 +333,7 @@ func (s *sidecar) dispatch(method string, params json.RawMessage) (any, error) {
 			s.loginStop()
 			s.loginStop = nil
 		}
+		s.loginDetail = ""
 		s.mu.Unlock()
 		return map[string]bool{"cancelled": true}, nil
 	case "logout":
@@ -635,7 +637,11 @@ func (s *sidecar) statusLocked() statusResult {
 	} else if result.Connected {
 		result.Detail = "Connected directly to Discord on this device."
 	} else if result.LoginPending {
-		result.Detail = "Waiting for Discord login approval."
+		if s.loginDetail != "" {
+			result.Detail = s.loginDetail
+		} else {
+			result.Detail = "Waiting for Discord login approval."
+		}
 	} else if s.connectionErr != "" {
 		result.Detail = s.connectionErr
 	} else {
@@ -902,6 +908,7 @@ func (s *sidecar) startLogin(addAccount bool) (any, error) {
 	s.authGeneration++
 	generation := s.authGeneration
 	s.loginStop = cancel
+	s.loginDetail = ""
 	s.connectionErr = ""
 	factory := s.remoteAuthFactory
 	s.mu.Unlock()
@@ -914,6 +921,24 @@ func (s *sidecar) startLogin(addAccount bool) (any, error) {
 		cancel()
 		s.clearPendingLogin(generation)
 		return nil, err
+	}
+	if client.onScanned == nil {
+		client.onScanned = func(user remoteAuthUser) {
+			label := strings.TrimSpace(user.Username)
+			detail := "QR code scanned. Tap \"Yes, log me in\" on your phone to finish."
+			if label != "" {
+				detail = fmt.Sprintf("QR code scanned for @%s. Tap \"Yes, log me in\" on your phone to finish.", label)
+			}
+			s.mu.Lock()
+			if s.authGeneration != generation || s.loginStop == nil {
+				s.mu.Unlock()
+				return
+			}
+			s.loginDetail = detail
+			status := s.statusLocked()
+			s.mu.Unlock()
+			s.emit(event{Event: "connection.status", Data: status})
+		}
 	}
 	qr, result, err := client.start(ctx)
 	if err != nil {
@@ -1080,6 +1105,7 @@ func (s *sidecar) clearPendingLogin(generation uint64) {
 	s.mu.Lock()
 	if s.authGeneration == generation {
 		s.loginStop = nil
+		s.loginDetail = ""
 	}
 	s.mu.Unlock()
 }
@@ -1093,7 +1119,7 @@ func (s *sidecar) prepareDiscordSession(token string) (*discordgo.Session, *disc
 	if err != nil {
 		return nil, nil, false, fmt.Errorf("create Discord session: %w", err)
 	}
-	session.Client = guardWrites(session.Client)
+	session.Client = guardWrites(guardLongRateLimits(session.Client))
 	baseCtx := s.ctx
 	if baseCtx == nil {
 		baseCtx = context.Background()
@@ -1487,6 +1513,7 @@ func (s *sidecar) closeAllSessions() {
 		s.loginStop()
 		s.loginStop = nil
 	}
+	s.loginDetail = ""
 	s.mu.Unlock()
 	for _, sess := range sessions {
 		_ = sess.Close()
@@ -2276,6 +2303,13 @@ func errorCode(err error) string {
 	if errors.Is(err, errAccountNotFound) {
 		return "account_not_found"
 	}
+	var rlErr *discordRateLimitError
+	if errors.As(err, &rlErr) {
+		return "rate_limited"
+	}
+	if errors.Is(err, errDiscordCaptchaRequired) {
+		return "captcha_required"
+	}
 	var apiError *discordgo.RESTError
 	if errors.As(err, &apiError) && apiError.Response != nil {
 		switch apiError.Response.StatusCode {
@@ -2285,6 +2319,8 @@ func errorCode(err error) string {
 			return "not_found"
 		case http.StatusUnauthorized:
 			return "authentication_failed"
+		case http.StatusTooManyRequests:
+			return "rate_limited"
 		case http.StatusBadRequest:
 			return "invalid_request"
 		case http.StatusRequestEntityTooLarge:

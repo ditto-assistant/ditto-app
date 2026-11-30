@@ -2291,6 +2291,22 @@ function LocalChatSurfaceInner(props: {
                 ) {
                   return "Your Discord session expired or was signed out. Scan a QR code to reconnect."
                 }
+                if (
+                  service() === "discord" &&
+                  /HTTP 429|Cloudflare 1015|error code:\s*1015|rate-limiting this network/i.test(
+                    rawDetail
+                  )
+                ) {
+                  return "Discord is temporarily rate-limiting this network (HTTP 429). Wait or switch networks (for example, turn off shared Wi-Fi on your phone) and try again."
+                }
+                if (
+                  service() === "discord" &&
+                  /captcha[_ -]?required|CAPTCHA to finish QR sign-in/i.test(
+                    rawDetail
+                  )
+                ) {
+                  return "Discord asked for a CAPTCHA to finish QR sign-in. Sign in on discord.com in your browser on this network, then retry QR sign-in."
+                }
                 return rawDetail
               })()}
             </p>

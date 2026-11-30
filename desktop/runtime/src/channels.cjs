@@ -72,9 +72,13 @@ class Sidecar {
           : {}),
         ...(Array.isArray(message.result) ? { count: message.result.length } : {}),
       });
-      if (message.error)
-        request.reject(new Error(message.error.message || "Channel request failed."));
-      else request.resolve(message.result);
+      if (message.error) {
+        const err = new Error(message.error.message || "Channel request failed.");
+        if (typeof message.error.code === "string" && message.error.code) {
+          err.code = message.error.code;
+        }
+        request.reject(err);
+      } else request.resolve(message.result);
     });
     // Authentication and protocol details must not be copied into app logs.
     child.stderr.resume();

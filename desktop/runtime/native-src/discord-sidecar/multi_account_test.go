@@ -181,7 +181,7 @@ func TestMultiAccountQRLoginRoutingNoDefaultAndEncryptedStorage(t *testing.T) {
 				gateway: wsURL,
 				header:  http.Header{},
 				// Fake server places the RSA-encrypted token directly in the ticket field.
-				exchange: func(ticket string) (string, error) { return ticket, nil },
+				exchange: func(_ context.Context, ticket string) (string, error) { return ticket, nil },
 			}, nil
 		},
 		sessionOpener: func(token string) (*discordgo.Session, *discordgo.User, error) {
@@ -474,7 +474,7 @@ func TestRestorePrunesRevoked401TokenAndAllowsQRReconnect(t *testing.T) {
 				key:      key,
 				gateway:  "ws" + strings.TrimPrefix(srvFresh.URL, "http"),
 				header:   http.Header{},
-				exchange: func(ticket string) (string, error) { return ticket, nil },
+				exchange: func(_ context.Context, ticket string) (string, error) { return ticket, nil },
 			}, nil
 		},
 	}
@@ -791,5 +791,51 @@ func TestStale401DoesNotCloseOrDeleteReplacementAccount(t *testing.T) {
 	savedAfter, _, loadErr := vault.LoadAll()
 	if loadErr != nil || savedAfter["111111"] != newTok {
 		t.Fatalf("expected newer vault token preserved when closing mismatched token, got saved=%v err=%v", savedAfter, loadErr)
+	}
+}
+
+func TestReadyAuthTokenRotationPersistsToVault(t *testing.T) {
+	keys := newMemoryKeyStore()
+	vault := newSessionVault(t.TempDir(), keys)
+	const initialTok = "synthetic-initial-token"
+	const rotatedTok = "synthetic-rotated-token-from-ready"
+	const staleTok = "synthetic-stale-generation-token"
+	if err := vault.Save("111111", initialTok); err != nil {
+		t.Fatalf("save initial token: %v", err)
+	}
+
+	sess, err := discordgo.New(initialTok)
+	if err != nil {
+		t.Fatal(err)
+	}
+	acct := &discordAccount{
+		id:             "111111",
+		session:        sess,
+		self:           &discordgo.User{ID: "111111", Username: "alice"},
+		token:          initialTok,
+		authGeneration: 2,
+	}
+	app := &sidecar{
+		ctx:      context.Background(),
+		accounts: map[string]*discordAccount{"111111": acct},
+		receipts: make(map[string]sendReceipt),
+		vault:    vault,
+	}
+
+	// Stale generation READY must be ignored.
+	app.recordReadyStateForAccount(acct, &discordgo.Ready{AuthToken: staleTok}, 1)
+	saved, _, loadErr := vault.LoadAll()
+	if loadErr != nil || saved["111111"] != initialTok {
+		t.Fatalf("stale READY should not rotate vault token, got %v err=%v", saved, loadErr)
+	}
+
+	// Current generation READY rotates acct.token and persists to vault.
+	app.recordReadyStateForAccount(acct, &discordgo.Ready{AuthToken: rotatedTok}, 2)
+	if acct.token != rotatedTok {
+		t.Fatalf("acct.token = %q, want %q", acct.token, rotatedTok)
+	}
+	saved, _, loadErr = vault.LoadAll()
+	if loadErr != nil || saved["111111"] != rotatedTok {
+		t.Fatalf("expected rotated READY token persisted in vault, got %v err=%v", saved, loadErr)
 	}
 }
