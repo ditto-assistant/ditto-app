@@ -110,11 +110,21 @@ const validateDiscordCdnUrl = (raw) => {
 }
 async function downloadDiscordCdnUrl(rawUrl, maxBytes) {
   const validUrl = validateDiscordCdnUrl(rawUrl)
-  const response = await fetch(validUrl, {
-    redirect: "manual",
-    signal: AbortSignal.timeout(60000),
-  })
+  const controller = new AbortController()
+  const headerTimer = setTimeout(() => {
+    controller.abort(new Error("Attachment download timed out."))
+  }, 60000)
+  let response
+  try {
+    response = await fetch(validUrl, {
+      redirect: "manual",
+      signal: controller.signal,
+    })
+  } finally {
+    clearTimeout(headerTimer)
+  }
   if (response.status === 403 || response.status === 404) {
+    await response.body?.cancel().catch(() => {})
     const err = new Error(
       `Attachment expired or unavailable (HTTP ${response.status}).`
     )
@@ -122,6 +132,7 @@ async function downloadDiscordCdnUrl(rawUrl, maxBytes) {
     throw err
   }
   if (!response.ok || !response.body) {
+    await response.body?.cancel().catch(() => {})
     const err = new Error(`Attachment host returned HTTP ${response.status}.`)
     err.httpStatus = response.status
     throw err
@@ -133,14 +144,27 @@ async function downloadDiscordCdnUrl(rawUrl, maxBytes) {
   }
   const chunks = []
   let total = 0
-  for await (const chunk of response.body) {
-    const buf = Buffer.from(chunk)
-    total += buf.byteLength
-    if (total > maxBytes) {
-      await response.body.cancel().catch(() => {})
-      throw new Error("Attachment exceeds the 100 MB download safety limit.")
+  let idleTimer = null
+  const resetIdleTimer = () => {
+    if (idleTimer) clearTimeout(idleTimer)
+    idleTimer = setTimeout(() => {
+      controller.abort(new Error("Attachment download stalled."))
+    }, 60000)
+  }
+  resetIdleTimer()
+  try {
+    for await (const chunk of response.body) {
+      resetIdleTimer()
+      const buf = Buffer.from(chunk)
+      total += buf.byteLength
+      if (total > maxBytes) {
+        await response.body.cancel().catch(() => {})
+        throw new Error("Attachment exceeds the 100 MB download safety limit.")
+      }
+      chunks.push(buf)
     }
-    chunks.push(buf)
+  } finally {
+    if (idleTimer) clearTimeout(idleTimer)
   }
   const parsed = new URL(validUrl)
   const rawBase = path.basename(parsed.pathname) || "attachment"

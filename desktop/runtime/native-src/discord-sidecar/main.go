@@ -120,6 +120,7 @@ type sidecar struct {
 	receipts       map[string]sendReceipt
 	nonceMu        sync.RWMutex
 	nonceToKey     map[string]string
+	nonceOrder     []string
 	receiptPath    string
 	readStates     map[string]readStateEntry
 	guildOrder     map[string]int
@@ -1567,11 +1568,17 @@ func (s *sidecar) recordTransportNonce(actionID string) string {
 	if s.nonceToKey == nil {
 		s.nonceToKey = make(map[string]string)
 	}
-	if len(s.nonceToKey) >= 1024 {
-		for k := range s.nonceToKey {
-			delete(s.nonceToKey, k)
-			break
+	if _, exists := s.nonceToKey[transport]; !exists {
+		for len(s.nonceToKey) >= 1024 && len(s.nonceOrder) > 0 {
+			oldest := s.nonceOrder[0]
+			s.nonceOrder[0] = ""
+			s.nonceOrder = s.nonceOrder[1:]
+			delete(s.nonceToKey, oldest)
 		}
+		if cap(s.nonceOrder) > 2048 {
+			s.nonceOrder = append([]string(nil), s.nonceOrder...)
+		}
+		s.nonceOrder = append(s.nonceOrder, transport)
 	}
 	s.nonceToKey[transport] = actionID
 	return transport

@@ -67,7 +67,7 @@ export function classifyChannelError(error: unknown): {
     }
   }
   if (
-    /account changed|account\b[^\n]*not connected|not connected to|account_not_found|Refresh this local account/i.test(
+    /account changed|account\b[^\n]*not connected|account_not_found|Refresh this local account/i.test(
       raw
     )
   ) {

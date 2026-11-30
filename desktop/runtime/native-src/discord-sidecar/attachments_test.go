@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -489,11 +490,11 @@ func TestWireMessageAttachmentsStickersAndEmbeds(t *testing.T) {
 		},
 		Embeds: []*discordgo.MessageEmbed{
 			{
-				Type:        discordgo.EmbedTypeGifv,
-				Title:       "Reaction",
-				Image:       &discordgo.MessageEmbedImage{URL: "https://cdn.discordapp.com/img.png", ProxyURL: "https://media.discordapp.net/img.png"},
-				Thumbnail:   &discordgo.MessageEmbedThumbnail{URL: "https://cdn.discordapp.com/thumb.png", ProxyURL: "https://media.discordapp.net/thumb.png"},
-				Video:       &discordgo.MessageEmbedVideo{URL: "https://media.tenor.com/clip.mp4", ProxyURL: "https://images-ext-1.discordapp.net/clip.mp4"},
+				Type:      discordgo.EmbedTypeGifv,
+				Title:     "Reaction",
+				Image:     &discordgo.MessageEmbedImage{URL: "https://cdn.discordapp.com/img.png", ProxyURL: "https://media.discordapp.net/img.png"},
+				Thumbnail: &discordgo.MessageEmbedThumbnail{URL: "https://cdn.discordapp.com/thumb.png", ProxyURL: "https://media.discordapp.net/thumb.png"},
+				Video:     &discordgo.MessageEmbedVideo{URL: "https://media.tenor.com/clip.mp4", ProxyURL: "https://images-ext-1.discordapp.net/clip.mp4"},
 			},
 		},
 	}
@@ -618,5 +619,33 @@ func TestRefreshAttachmentURLsReportsDecodeAndFallbackErrors(t *testing.T) {
 	sFallback := &sidecar{session: sessFallbackFail, out: &output{encoder: json.NewEncoder(io.Discard)}}
 	if _, err := sFallback.refreshAttachmentURLs("", []string{target}, "c1", "m1"); err == nil {
 		t.Fatal("expected error when refresh omits URL and ChannelMessage fallback fails")
+	}
+
+	// Partial refresh (1 of 2 URLs resolved) must still return an error.
+	const target2 = "https://cdn.discordapp.com/attachments/c1/a2/second.png?ex=old"
+	sessPartial, _ := discordgo.New("TOK_PARTIAL")
+	sessPartial.Client = guardWrites(&http.Client{Transport: directoryTransport(func(req *http.Request) (*http.Response, error) {
+		return jsonResponse(req, 200, `{"refreshed_urls":[{"original":"`+target+`","refreshed":"https://cdn.discordapp.com/attachments/c1/a1/photo.png?ex=new"}]}`), nil
+	})})
+	sPartial := &sidecar{session: sessPartial, out: &output{encoder: json.NewEncoder(io.Discard)}}
+	if _, err := sPartial.refreshAttachmentURLs("", []string{target, target2}, "", ""); err == nil || !strings.Contains(err.Error(), "could not refresh all") {
+		t.Fatalf("partial refresh err = %v, want incomplete refresh error", err)
+	}
+}
+
+func TestRecordTransportNonceEvictsFIFO(t *testing.T) {
+	s := &sidecar{}
+	firstAction := "00000000-0000-0000-0000-000000000000"
+	firstTransport := s.recordTransportNonce(firstAction)
+	var latestAction, latestTransport string
+	for i := 1; i <= 1030; i++ {
+		latestAction = fmt.Sprintf("00000000-0000-0000-0000-%012d", i)
+		latestTransport = s.recordTransportNonce(latestAction)
+	}
+	if got := s.resolveTransportNonce(firstTransport); got == firstAction {
+		t.Fatalf("oldest nonce %q was not evicted after >1024 inserts", firstTransport)
+	}
+	if got := s.resolveTransportNonce(latestTransport); got != latestAction {
+		t.Fatalf("newest nonce %q resolved to %q, want %q", latestTransport, got, latestAction)
 	}
 }

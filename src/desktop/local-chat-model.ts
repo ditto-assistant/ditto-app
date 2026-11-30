@@ -816,7 +816,11 @@ export function localConnectorMessage(
     const lottieNames: string[] = []
     for (const sticker of message.stickers) {
       const stickerUrl = safeRemoteURL(sticker.url)
-      if (stickerUrl && !existingUrls.has(stickerUrl)) {
+      if (
+        stickerUrl &&
+        sticker.formatType !== 3 &&
+        !existingUrls.has(stickerUrl)
+      ) {
         existingUrls.add(stickerUrl)
         attachments.push({
           type: "image",

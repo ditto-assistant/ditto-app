@@ -67,11 +67,14 @@ function matchesOptimisticMessage(
   }
   const cTime = Date.parse(canonical.sentAt) || 0
   const oTime = Date.parse(optimistic.sentAt) || 0
-  if (cTime && oTime && (cTime < oTime - 15_000 || cTime > oTime + 120_000)) {
+  if (cTime && oTime && (cTime < oTime - 15_000 || cTime > oTime + 240_000)) {
     return false
   }
   if (canonical.text.trim() !== optimistic.text.trim()) return false
-  if (canonical.attachments.length !== optimistic.attachments.length)
+  if (
+    optimistic.attachments.length > 0 &&
+    canonical.attachments.length !== optimistic.attachments.length
+  )
     return false
   if (
     optimistic.attachments.length > 0 &&

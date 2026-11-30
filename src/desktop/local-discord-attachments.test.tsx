@@ -522,6 +522,11 @@ describe("classifyChannelError IPC safety", () => {
       code: "local-operation-failed",
     })
     expect(
+      classifyChannelError(new Error("proxy is not connected to host"))
+    ).toEqual({
+      code: "local-operation-failed",
+    })
+    expect(
       classifyChannelError(
         new Error("unexpected token=SECRET_TOKEN_XYZ at /Users/peyton/.ditto")
       )

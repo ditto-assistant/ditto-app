@@ -329,14 +329,15 @@ describe("useLocalConnectorMessages multi-account attachment delivery", () => {
       await flushMicrotasks(6)
       expect(thread.messages()).toHaveLength(1)
 
-      // REST page already has the delivered message, with no nonce/clientActionId.
+      // REST page already has the delivered message, with no nonce/clientActionId,
+      // even after a slow 150s upload (within the 180s upload timeout).
       mocks.channelMessages.mockResolvedValue([
         {
           id: "rest-msg-1",
           accountId: "acct-a",
           channelId: "chan-dedupe",
           content: "check this",
-          timestamp: new Date().toISOString(),
+          timestamp: new Date(Date.now() + 150_000).toISOString(),
           author: { id: "acct-a", displayName: "Alpha", isSelf: true },
           attachments: [
             {
@@ -354,6 +355,68 @@ describe("useLocalConnectorMessages multi-account attachment delivery", () => {
       expect(thread.messages()[0].messageId).toContain(":message:rest-msg-1")
 
       resolveSend({ id: "rest-msg-1" })
+      await flushMicrotasks(6)
+    } finally {
+      dispose()
+    }
+  })
+
+  it("deduplicates a text-only optimistic send when REST returns a canonical row with an unfurled embed image", async () => {
+    setLocalSelection({
+      service: "discord",
+      conversation: {
+        id: "chan-unfurl",
+        accountId: "acct-a",
+        title: "links",
+        kind: "channel",
+      },
+    })
+    flush()
+    const sessionId = localSessionID("discord", "chan-unfurl", "acct-a")
+    let resolveSend!: (value: unknown) => void
+    mocks.channelSend.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveSend = resolve
+        })
+    )
+
+    let dispose!: () => void
+    let thread!: ReturnType<typeof useLocalConnectorMessages>
+    createRoot((d) => {
+      dispose = d
+      thread = useLocalConnectorMessages(() => sessionId)
+    })
+
+    try {
+      await flushMicrotasks()
+      thread.send("https://example.com/chart", { retryActionId: "act-unfurl" })
+      flush()
+      await flushMicrotasks(6)
+      expect(thread.messages()).toHaveLength(1)
+
+      mocks.channelMessages.mockResolvedValue([
+        {
+          id: "rest-unfurl-1",
+          accountId: "acct-a",
+          channelId: "chan-unfurl",
+          content: "https://example.com/chart",
+          timestamp: new Date().toISOString(),
+          author: { id: "acct-a", displayName: "Alpha", isSelf: true },
+          embeds: [
+            {
+              imageUrl: "https://cdn.discordapp.com/attachments/c/1/thumb.png",
+            },
+          ],
+        },
+      ])
+      await thread.refresh()
+      flush()
+      expect(thread.messages()).toHaveLength(1)
+      expect(thread.messages()[0].messageId).toContain(":message:rest-unfurl-1")
+      expect(thread.messages()[0].attachments).toHaveLength(1)
+
+      resolveSend({ id: "rest-unfurl-1" })
       await flushMicrotasks(6)
     } finally {
       dispose()

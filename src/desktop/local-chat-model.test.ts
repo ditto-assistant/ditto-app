@@ -578,6 +578,24 @@ describe("Discord attachments, stickers, embeds, and multi-account send checks",
       stickers: [{ id: "st-lottie", name: "Confetti", formatType: 3 }],
     })
     expect(withText.text).toBe("Congrats!\n\n[Sticker: Confetti]")
+
+    // Lottie sticker (formatType=3) with a JSON URL must NOT become an image attachment.
+    const lottieWithUrl = localConnectorMessage("discord", "chan-1", {
+      id: "msg-lottie-url",
+      content: "Party time",
+      timestamp: "2026-11-29T12:00:02Z",
+      author: { id: "u1", displayName: "Alice" },
+      stickers: [
+        {
+          id: "st-3",
+          name: "Balloon",
+          formatType: 3,
+          url: "https://media.discordapp.net/stickers/st-3.json",
+        },
+      ],
+    })
+    expect(lottieWithUrl.attachments).toEqual([])
+    expect(lottieWithUrl.text).toBe("Party time\n\n[Sticker: Balloon]")
   })
 
   it("forwards contentType, rejects cross-account mismatch, and enforces Discord file limits", async () => {

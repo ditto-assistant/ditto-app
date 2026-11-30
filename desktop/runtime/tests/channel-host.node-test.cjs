@@ -202,12 +202,22 @@ test("discord: attachment contentType, long filename extension preservation, err
     /Only Discord attachment URLs/i
   )
 
-  // fetch-attachment auto-refreshes an expired Discord CDN URL on 403 and downloads the refreshed bytes.
+  // fetch-attachment auto-refreshes an expired Discord CDN URL on 403 and cancels error response bodies.
   const fetchedUrls = []
+  let cancelledBodies = 0
   globalThis.fetch = async (url) => {
     fetchedUrls.push(String(url))
     if (!String(url).includes("refreshed=1")) {
-      return new Response("expired", { status: 403 })
+      return {
+        status: 403,
+        ok: false,
+        headers: new Headers(),
+        body: {
+          async cancel() {
+            cancelledBodies += 1
+          },
+        },
+      }
     }
     return new Response(new Uint8Array(Buffer.from("PDF-BYTES")), {
       status: 200,
@@ -223,11 +233,34 @@ test("discord: attachment contentType, long filename extension preservation, err
     sent.id
   )
   assert.equal(fetched.refreshed, true)
+  assert.equal(cancelledBodies, 1, "403 error response body must be cancelled before retry")
   assert.equal(fetched.contentType, "application/pdf")
   assert.equal(fetched.filename, "report.pdf")
   assert.equal(Buffer.from(fetched.bytes).toString("utf8"), "PDF-BYTES")
   assert.equal(fetchedUrls.length, 2)
   assert.ok(fetchedUrls[1].includes("refreshed=1"))
+
+  // Non-OK (500) responses also cancel their body before throwing.
+  globalThis.fetch = async () => ({
+    status: 500,
+    ok: false,
+    headers: new Headers(),
+    body: {
+      async cancel() {
+        cancelledBodies += 1
+      },
+    },
+  })
+  await assert.rejects(
+    host.call(
+      "fetch-attachment",
+      "discord",
+      "https://cdn.discordapp.com/attachments/fixture/err.pdf",
+      "discord-fixture"
+    ),
+    /HTTP 500/
+  )
+  assert.equal(cancelledBodies, 2, "500 error response body must be cancelled before throwing")
 
   // Malformed percent-escapes in a Discord CDN filename must not crash fetch-attachment.
   globalThis.fetch = async () =>

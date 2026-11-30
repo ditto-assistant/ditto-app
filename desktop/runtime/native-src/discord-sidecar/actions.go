@@ -1056,6 +1056,12 @@ func (s *sidecar) refreshAttachmentURLs(accountID string, rawURLs []string, chan
 			out = append(out, wireRefreshedAttachmentURL{Original: u, Refreshed: fresh})
 		}
 	}
+	if len(out) != len(urls) {
+		if refreshErr != nil {
+			return nil, fmt.Errorf("refresh Discord attachment URLs: %w", refreshErr)
+		}
+		return nil, errors.New("could not refresh all Discord attachment URLs")
+	}
 	res := map[string]any{"refreshedUrls": out}
 	if acctID := acct.accountID(); acctID != "" {
 		res["accountId"] = acctID
