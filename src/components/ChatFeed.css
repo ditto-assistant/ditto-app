@@ -391,8 +391,8 @@
    (keyboard/composer) changes, and prepended history lands beyond the origin
    without moving what is on screen. Readers above the origin are held by
    native scroll anchoring (Chromium) or the controller's WebKit fallback.
-   container-type lets the latest turn reserve the viewport in pure CSS
-   (100cqh tracks the live scroller height; no measured buffer). */
+   container-type lets the latest turn size its compact send buffer in pure CSS
+   (cqh tracks the live scroller height; no measured buffer). */
 .chat-scroll-view,
 .messages-scroll-view {
   display: flex;
@@ -452,14 +452,30 @@ body.kb-open
   overflow-anchor: none;
 }
 
-/* The turn this device just sent fills the viewport, so its prompt sits at
-   the top with the reply streaming below (ChatGPT-style). It is CSS, not a
-   measured buffer: 100cqh is the scroller's live height, so a keyboard
-   opening or closing never leaves a stale band. Kept after the stream ends,
-   so nothing moves then either. */
+/* The turn this device just sent keeps a compact breathing buffer below it so
+   the prompt stays steady while the memory card, rolling progress line, and
+   short reply arrive — without pushing prior conversation off-screen into a
+   full-viewport void. Capped below the live viewport minus the list's actual
+   bottom padding so the prompt never clips above the top edge; if a longer
+   reply outgrows the viewport, the scroll controller's liftLatest holds the
+   prompt at LIFT_TOP_INSET_PX (12px). */
 .messages-list[data-reserve-latest="true"] .message-pair[data-latest-turn] {
   box-sizing: border-box;
-  min-height: calc(100cqh - var(--chat-feed-bottom-reserve, 0px) - 12px);
+  min-height: max(
+    0px,
+    min(
+      28cqh,
+      220px,
+      calc(
+        100cqh -
+          var(
+            --chat-feed-list-bottom-padding,
+            var(--chat-feed-bottom-reserve, 0px)
+          ) -
+          12px
+      )
+    )
+  );
 }
 
 /* Jump to latest: an overlay over the bottom of the scroller, never part of
@@ -1306,6 +1322,27 @@ body.platform-native .settings-apps-content {
 }
 
 @media (max-width: 767px) {
+  /* Tuck the floating Pixel mascot away whenever Jump to latest is visible on
+     mobile so the two overlays never collide on narrow phones or cover
+     scrolled transcript text and action buttons. */
+  .chat-feed-container:has(.chat-jump-latest) .pixel-companion-clip,
+  .chat-feed-container:has(.chat-jump-latest) .pixel-companion-ledge {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  /* Keep the latest message cleanly above the floating Pixel mascot even when
+     a multiline draft grows the mobile composer upward over the feed. */
+  .product-shell.studio-shell .messages-container .messages-list {
+    --chat-feed-mobile-base-padding: 124px;
+    --chat-feed-list-bottom-padding: max(
+      calc(var(--chat-feed-mobile-base-padding) + var(--composer-growth, 0px)),
+      var(--app-mobile-bottom-clearance, 0px),
+      var(--chat-feed-bottom-reserve, 0px)
+    );
+  }
+
   .main-surface-shell[data-main-surface="files"] {
     background: var(--files-surface-canvas);
   }
@@ -1625,5 +1662,58 @@ body.platform-native .settings-apps-content {
   }
   50% {
     opacity: 0.7;
+  }
+}
+
+/* Subtle single-line indicator above the composer while Ditto has work running
+   in the background for this conversation (DITTO-3155). */
+.background-task-indicator {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  max-width: 100%;
+  margin: 0 auto 6px;
+  padding: 0 12px;
+  font-size: 0.75rem;
+  line-height: 1.3;
+  color: var(--app-muted, var(--muted-foreground));
+  pointer-events: none;
+  user-select: none;
+}
+
+.background-task-indicator-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+  background: currentColor;
+  opacity: 0.75;
+  animation: backgroundTaskPulse 1.8s ease-in-out infinite;
+}
+
+.background-task-indicator-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@keyframes backgroundTaskPulse {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.08);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .background-task-indicator-dot {
+    animation: none;
+    opacity: 0.75;
   }
 }

@@ -1,278 +1,215 @@
-import { createSignal, For, Show } from "solid-js"
-import { toast } from "@/lib/toast"
+import { queryData } from "@/lib/queryData"
+import { createSignal, For, Match, Show, Switch } from "solid-js"
+import type { BrowserLogin } from "@/api/secrets"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
+import ErrorState from "@/components/ui/ErrorState"
+import { Skeleton } from "@/components/ui/skeleton"
+import { KeyRound, Plus, Trash2 } from "@/components/shell/AppIcons"
 import {
   SettingsEmpty,
   SettingsGroup,
 } from "@/components/shell/SettingsPrimitives"
-import { useBrowserLogins, usePutBrowserLogin } from "@/hooks/useSecrets"
+import { useBrowserLogins } from "@/hooks/useSecrets"
 import { msg, T, useT } from "@/i18n"
-import { track } from "@/lib/analytics"
-import { parseList } from "./secretsFormat"
+import { loginSiteLabel } from "./loginSite"
+import SaveBrowserLoginDialog from "./SaveBrowserLoginDialog"
 
 /**
- * Website logins the agent can use in a browser.
+ * Website logins: the first thing on Settings → Secrets.
  *
  * The credential never reaches the agent. It asks what login exists for a page,
  * gets back the redacted descriptor shown in this list, and asks the runner to
  * fill it; the password crosses into the page at the DOM boundary and the
  * agent's screenshot shows a masked field. That is why this list has no reveal
  * action and never will.
- *
- * The domain list is required, and the form says why: a login with no domain
- * could be offered on any page, which is exactly how a phishing page harvests
- * one.
  */
-export default function BrowserLoginsSection() {
+export default function BrowserLoginsSection(props: {
+  /** Set when the vault is sealed: logins only work while you are present. */
+  sealed?: boolean
+  walletOnly?: boolean
+  onSetPassphrase?: () => void
+  onDelete: (login: BrowserLogin) => void
+}) {
   const t = useT()
   const loginsQuery = useBrowserLogins()
-  const putLogin = usePutBrowserLogin()
   const [showForm, setShowForm] = createSignal(false)
 
-  const [name, setName] = createSignal("")
-  const [username, setUsername] = createSignal("")
-  const [password, setPassword] = createSignal("")
-  const [totpSeed, setTotpSeed] = createSignal("")
-  const [domains, setDomains] = createSignal("")
-  const [passphrase, setPassphrase] = createSignal("")
+  const logins = () =>
+    [...(queryData(loginsQuery)?.logins ?? [])].sort((a, b) =>
+      loginSiteLabel(a.domains).localeCompare(loginSiteLabel(b.domains))
+    )
 
-  const logins = () => {
-    if (loginsQuery.isPending || !loginsQuery.isSuccess) return []
-    return loginsQuery.data?.logins ?? []
-  }
-
-  const openForm = () => {
-    setName("")
-    setUsername("")
-    setPassword("")
-    setTotpSeed("")
-    setDomains("")
-    setPassphrase("")
-    setShowForm(true)
-  }
-
-  const submit = (e: Event) => {
-    e.preventDefault()
-    if (!name().trim() || !username() || !password()) {
-      toast.error(t(msg("Fill in the name, username, and password")))
-      return
-    }
-    const domainList = parseList(domains())
-    if (domainList.length === 0) {
-      toast.error(t(msg("Name at least one site this login may be used on")))
-      return
-    }
-    if (!passphrase()) {
-      toast.error(t(msg("Enter your vault passphrase")))
-      return
-    }
-    track("secrets", { action: "create_browser_login" })
-    void putLogin
-      .mutate({
-        passphrase: passphrase(),
-        name: name().trim(),
-        username: username(),
-        password: password(),
-        totpSeed: totpSeed() || undefined,
-        domains: domainList,
-      })
-      .then(() => {
-        setPassword("")
-        setTotpSeed("")
-        setPassphrase("")
-        setShowForm(false)
-      })
-      .catch(() => {})
-  }
+  const openForm = () => setShowForm(true)
 
   return (
     <>
       <SettingsGroup
         title={<T>Website logins</T>}
         description={
-          <T>
-            Sign-ins Ditto can use in a browser. It types them into the page
-            without showing them to itself.
-          </T>
+          <Show
+            when={props.sealed}
+            fallback={
+              <T>
+                Ditto signs in to these sites for you. It never sees the
+                passwords.
+              </T>
+            }
+          >
+            <T>
+              Your vault is sealed: Ditto can sign in only while you are here to
+              unlock it, never in scheduled runs.
+            </T>
+          </Show>
         }
         action={
-          <Button variant="outline" size="sm" onClick={openForm}>
-            <T>Add a login</T>
-          </Button>
+          <Show when={logins().length > 0}>
+            <Show
+              when={!props.walletOnly}
+              fallback={
+                <Show when={props.onSetPassphrase}>
+                  {(onSet) => (
+                    <Button
+                      variant="outline"
+                      class="min-h-11"
+                      onClick={() => onSet()()}
+                    >
+                      <T>Set a passphrase</T>
+                    </Button>
+                  )}
+                </Show>
+              }
+            >
+              <Button class="min-h-11" onClick={openForm}>
+                <Plus class="h-4 w-4" aria-hidden="true" />
+                <T>Add a login</T>
+              </Button>
+            </Show>
+          </Show>
         }
       >
-        <Show
-          when={logins().length > 0}
-          fallback={
+        <Switch>
+          <Match when={loginsQuery.isError && logins().length === 0}>
+            <ErrorState
+              title={t(msg("Couldn't load your logins"))}
+              message={t(msg("Check your connection and try again."))}
+              onRetry={() => loginsQuery.refetch()}
+            />
+          </Match>
+          <Match when={loginsQuery.isPending}>
+            <div class="space-y-2 p-3" aria-busy="true">
+              <Skeleton class="h-11 w-full" />
+              <Skeleton class="h-11 w-full" />
+            </div>
+          </Match>
+          <Match when={logins().length === 0}>
             <SettingsEmpty
-              title={<T>No website logins</T>}
+              icon={<KeyRound class="h-5 w-5" />}
+              title={<T>No logins yet</T>}
               description={
-                <T>
-                  Add one so Ditto can sign in to a site on your behalf while
-                  you watch.
-                </T>
+                <Show
+                  when={!props.walletOnly}
+                  fallback={
+                    <T>
+                      Saving website logins requires a vault passphrase for now.
+                      Set a passphrase with your recovery kit to save logins.
+                    </T>
+                  }
+                >
+                  <T>
+                    Save a site's username and password, and Ditto can sign in
+                    there when it uses a browser for you.
+                  </T>
+                </Show>
+              }
+              action={
+                <Show
+                  when={!props.walletOnly}
+                  fallback={
+                    <Show when={props.onSetPassphrase}>
+                      {(onSet) => (
+                        <Button
+                          variant="outline"
+                          class="min-h-11"
+                          onClick={() => onSet()()}
+                        >
+                          <T>Set a passphrase</T>
+                        </Button>
+                      )}
+                    </Show>
+                  }
+                >
+                  <Button class="min-h-11" onClick={openForm}>
+                    <Plus class="h-4 w-4" aria-hidden="true" />
+                    <T>Add a login</T>
+                  </Button>
+                </Show>
               }
             />
-          }
-        >
-          <ul class="settings-composed-body">
-            <For each={logins()}>
-              {(login) => (
-                <li class="settings-row">
-                  <span class="settings-row-copy min-w-0">
-                    <span class="settings-row-title flex flex-wrap items-center gap-2">
-                      <span class="font-mono">{login.name}</span>
-                      <Show when={login.hasTotp}>
-                        <Badge variant="outline">
-                          <T>2FA</T>
-                        </Badge>
-                      </Show>
-                    </span>
-                    <span class="settings-row-description">
-                      {login.usernameHint}
-                      {" · "}
-                      {login.domains.join(", ")}
-                    </span>
-                  </span>
-                </li>
-              )}
-            </For>
-          </ul>
-        </Show>
+          </Match>
+          <Match when={true}>
+            <Show when={props.walletOnly}>
+              <p class="px-4 pb-2 text-xs text-muted-foreground">
+                <T>
+                  Saving new website logins requires a vault passphrase for now.
+                  Set a passphrase with your recovery kit to add more.
+                </T>
+              </p>
+            </Show>
+            <ul class="settings-composed-body" data-testid="browser-logins">
+              <For each={logins()} keyed={(login) => login.name}>
+                {(login) => {
+                  const site = () => loginSiteLabel(login().domains)
+                  return (
+                    // Compact action: the remove button stays on the row's
+                    // trailing edge at phone width instead of wrapping below.
+                    <li class="settings-row settings-row-compact-action !flex-nowrap !items-center">
+                      <span class="settings-row-copy min-w-0 flex-1">
+                        <span class="settings-row-title flex flex-wrap items-center gap-2">
+                          <span class="[overflow-wrap:anywhere]">{site()}</span>
+                          <Show when={login().hasTotp}>
+                            <Badge variant="outline">
+                              <T>2FA</T>
+                            </Badge>
+                          </Show>
+                        </span>
+                        <span class="settings-row-description [overflow-wrap:anywhere]">
+                          <Show when={login().description}>
+                            {(label) => <span>{label()} · </span>}
+                          </Show>
+                          {login().usernameHint}
+                        </span>
+                      </span>
+                      <span class="settings-row-action !ml-auto !w-auto">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          class="size-11 text-muted-foreground hover:text-destructive"
+                          aria-label={t(msg("Remove login for {{site}}"), {
+                            site: site(),
+                          })}
+                          onClick={() =>
+                            props.onDelete({
+                              ...login(),
+                              domains: [...login().domains],
+                            })
+                          }
+                        >
+                          <Trash2 class="h-4 w-4" aria-hidden="true" />
+                        </Button>
+                      </span>
+                    </li>
+                  )
+                }}
+              </For>
+            </ul>
+          </Match>
+        </Switch>
       </SettingsGroup>
 
-      <Dialog open={showForm()} onOpenChange={(o) => !o && setShowForm(false)}>
-        <DialogContent class="max-h-[90vh] overflow-y-auto sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle>
-              <T>Add a website login</T>
-            </DialogTitle>
-            <DialogDescription>
-              <T>
-                Ditto fills these into the page itself. The password never
-                reaches the model or the transcript.
-              </T>
-            </DialogDescription>
-          </DialogHeader>
-          <form onSubmit={submit} class="space-y-4">
-            <div class="space-y-1.5">
-              <label for="login-name" class="text-sm font-medium">
-                <T>Name</T>
-              </label>
-              <Input
-                id="login-name"
-                placeholder="GITHUB_LOGIN"
-                value={name()}
-                onInput={(e) => setName(e.currentTarget.value)}
-                required
-              />
-            </div>
-            <div class="space-y-1.5">
-              <label for="login-domains" class="text-sm font-medium">
-                <T>Sites Ditto may use it on</T>
-              </label>
-              <Input
-                id="login-domains"
-                placeholder="github.com, *.github.com"
-                value={domains()}
-                onInput={(e) => setDomains(e.currentTarget.value)}
-                required
-              />
-              <p class="text-xs text-muted-foreground">
-                <T>
-                  Required. Ditto refuses to type this login into any other
-                  site, which is what stops a lookalike page collecting it.
-                </T>
-              </p>
-            </div>
-            <div class="grid grid-cols-2 gap-3">
-              <div class="space-y-1.5">
-                <label for="login-username" class="text-sm font-medium">
-                  <T>Username</T>
-                </label>
-                <Input
-                  id="login-username"
-                  autocomplete="off"
-                  value={username()}
-                  onInput={(e) => setUsername(e.currentTarget.value)}
-                  required
-                />
-              </div>
-              <div class="space-y-1.5">
-                <label for="login-password" class="text-sm font-medium">
-                  <T>Password</T>
-                </label>
-                <Input
-                  id="login-password"
-                  type="password"
-                  autocomplete="off"
-                  value={password()}
-                  onInput={(e) => setPassword(e.currentTarget.value)}
-                  required
-                />
-              </div>
-            </div>
-            <div class="space-y-1.5">
-              <label for="login-totp" class="text-sm font-medium">
-                <T>Two-factor secret</T>
-              </label>
-              <Input
-                id="login-totp"
-                class="font-mono"
-                placeholder={t(
-                  msg("Optional. The base32 setup key, not a code.")
-                )}
-                value={totpSeed()}
-                onInput={(e) => setTotpSeed(e.currentTarget.value)}
-              />
-              <p class="text-xs text-muted-foreground">
-                <T>
-                  Add this and Ditto can finish a two-factor sign-in on its own.
-                  Leave it out and it will stop and wait for you.
-                </T>
-              </p>
-            </div>
-            <div class="space-y-1.5">
-              <label for="login-passphrase" class="text-sm font-medium">
-                <T>Vault passphrase</T>
-              </label>
-              <Input
-                id="login-passphrase"
-                type="password"
-                autocomplete="current-password"
-                value={passphrase()}
-                onInput={(e) => setPassphrase(e.currentTarget.value)}
-                required
-              />
-            </div>
-            <DialogFooter class="gap-2">
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => setShowForm(false)}
-                disabled={putLogin.isPending}
-              >
-                <T>Cancel</T>
-              </Button>
-              <Button type="submit" disabled={putLogin.isPending}>
-                <Show when={putLogin.isPending} fallback={<T>Save login</T>}>
-                  <T>Saving…</T>
-                </Show>
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <Show when={showForm() && !props.walletOnly}>
+        <SaveBrowserLoginDialog open onClose={() => setShowForm(false)} />
+      </Show>
     </>
   )
 }

@@ -6,11 +6,12 @@ import {
   onCleanup,
   onSettled,
   Show,
-  untrack,
 } from "solid-js"
 import {
+  Check,
   Clipboard,
   ClipboardPaste,
+  Loader2,
   Maximize2,
   Minimize2,
   Minus,
@@ -20,25 +21,30 @@ import {
 import {
   activateBrowserTab,
   type BrowserSession,
+  type BrowserSessionScope,
   type BrowserTab,
   browserViewURL,
+  closedTabSwitchTabs,
   createBrowserSession,
+  isDesktopBrowserSession,
   listBrowserTabs,
+  suspendBrowserSession,
   transferBrowserClipboard,
 } from "@/api/browserSessions"
 import { Button } from "@/components/ui/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
+import { isDesktopApp } from "@/lib/platform"
 import { getNotificationScopeRevision } from "@/components/notifications/notificationList"
-import { closeBrowser } from "@/hooks/useHomeScreen"
+import {
+  browserMinimized,
+  browserOpen,
+  clearRequestedBrowserSession,
+  closeBrowser,
+  consumeRequestedBrowserSessionFresh,
+  requestedBrowserSession,
+  setBrowserMinimized,
+} from "@/hooks/useHomeScreen"
 import { msg, useT } from "@/i18n"
-import { getPlatformInfo, isDesktopApp } from "@/lib/platform"
+import { softKeyboardOpen } from "@/lib/chat/jumpLatestPress"
 import { toast } from "@/lib/toast"
 import { registerComposerOccluder } from "@/lib/liveDockObstacles"
 import type { JSX } from "@solidjs/web"
@@ -52,70 +58,230 @@ const WINDOW_SHADOW =
 
 export default function BrowserSurface() {
   const t = useT()
-  const desktop = isDesktopApp()
   const [liveViewFrame, setLiveViewFrame] = createSignal<HTMLIFrameElement>()
-  const [pasteButton, setPasteButton] = createSignal<HTMLButtonElement>()
-  const [pastePrompt, setPastePrompt] = createSignal<{
-    session: BrowserSession
-    scope: number
-  }>()
-  let restoreRemoteFocus = false
   let refreshingTabs = false
+  // A plain flag, not only the signal: a signal write is not visible to a
+  // read until the next flush, so a second click in the same tick (seen on
+  // prod as two activate requests in one millisecond) got past the guard.
+  let tabSwitchInFlight = false
+  // Session/frame identity may survive a tab switch, including away and back.
+  let clipboardTabRevision = 0
   let disposed = false
+  let sessionRequestSeq = 0
+  let expiredReconnects = 0
   const [generation, setGeneration] = createSignal(1)
   const [disconnected, setDisconnected] = createSignal(false)
+  const [streamState, setStreamState] = createSignal<
+    | "idle"
+    | "connecting"
+    | "connected"
+    | "reconnecting"
+    | "recovering"
+    | "disconnected"
+  >("idle")
   const [connectionError, setConnectionError] = createSignal(false)
+  const [isCompactViewport, setIsCompactViewport] = createSignal(
+    typeof window !== "undefined" && window.innerWidth < 768
+  )
+  const [isKeyboardOpen, setIsKeyboardOpen] = createSignal(
+    typeof document !== "undefined" && softKeyboardOpen()
+  )
   const [viewSession, setViewSession] = createSignal<BrowserSession>()
   const [tabs, setTabs] = createSignal<BrowserTab[]>([])
   const [selectedTabID, setSelectedTabID] = createSignal("")
   const [knownTabIDs, setKnownTabIDs] = createSignal(new Set<string>())
   const [switchingTab, setSwitchingTab] = createSignal(false)
-  const [minimized, setMinimized] = createSignal(false)
+  const [localMinimized, setLocalMinimized] = createSignal(false)
+  const minimized = () =>
+    typeof browserMinimized === "function"
+      ? browserMinimized()
+      : localMinimized()
+  const setMinimized = (next: boolean | ((prev: boolean) => boolean)) => {
+    const value = typeof next === "function" ? next(minimized()) : next
+    if (typeof setBrowserMinimized === "function") {
+      setBrowserMinimized(value)
+    } else {
+      setLocalMinimized(value)
+    }
+  }
   // Open, the window sits over the composer and its live button.
   registerComposerOccluder(() => !minimized())
   const [maximized, setMaximized] = createSignal(false)
+  const [handingBack, setHandingBack] = createSignal(false)
   const [position, setPosition] = createSignal<{ x: number; y: number }>()
+  const activeComputerSessionID = () => {
+    const req = requestedBrowserSession?.()
+    if (req) return isDesktopBrowserSession(req) ? req.id : undefined
+    const current = viewSession()
+    if (current && isDesktopBrowserSession(current)) return current.id
+    return undefined
+  }
+  const sessionScope = (): Omit<BrowserSessionScope, "url"> | undefined => {
+    const computerSessionId = activeComputerSessionID()
+    return computerSessionId ? { computerSessionId } : undefined
+  }
+  const isDesktop = () => {
+    const req = requestedBrowserSession?.()
+    if (req) return isDesktopBrowserSession(req)
+    return isDesktopBrowserSession(viewSession())
+  }
   const session = createMemo(() => {
-    generation()
+    const gen = generation()
+    const seq = ++sessionRequestSeq
+    if (browserOpen?.() === false) {
+      return Promise.resolve({
+        seq,
+        value: undefined,
+        failed: false,
+        closed: true,
+      })
+    }
+    const req = requestedBrowserSession?.()
+    const computerSessionId =
+      req && isDesktopBrowserSession(req) ? req.id : undefined
+    // When a live tool call just minted a fresh desktop viewUrl ticket, attach
+    // the floating stream immediately instead of paying an extra round-trip to
+    // POST /api/v5/browser/sessions. Manual opens from history and retries
+    // still request a fresh ticket from the backend.
+    if (
+      gen === 1 &&
+      req &&
+      isDesktopBrowserSession(req) &&
+      req.viewUrl &&
+      consumeRequestedBrowserSessionFresh?.() === true
+    ) {
+      return Promise.resolve({
+        seq,
+        value: req,
+        failed: false,
+        closed: false,
+      })
+    }
     // Resolve failures as data so transport errors remain inside this window.
-    return createBrowserSession().then(
-      (value) => ({ value, failed: false }),
-      () => ({ value: undefined, failed: true })
+    return (
+      computerSessionId
+        ? createBrowserSession({ computerSessionId })
+        : createBrowserSession()
+    ).then(
+      (value) => ({ seq, value, failed: false, closed: false }),
+      () => ({ seq, value: undefined, failed: true, closed: false })
     )
   })
 
   createEffect(session, (result) => {
-    if (disposed) return
+    if (disposed || result.seq !== sessionRequestSeq) return
+    if (result.closed) {
+      setViewSession(undefined)
+      setTabs([])
+      setSelectedTabID("")
+      setKnownTabIDs(new Set<string>())
+      setDisconnected(false)
+      setStreamState("idle")
+      setConnectionError(false)
+      return
+    }
     setConnectionError(result.failed)
     if (result.value) {
       setViewSession(result.value)
       setDisconnected(false)
+      setStreamState("idle")
     }
   })
 
+  // A first boot takes tens of seconds and the live view is black until noVNC
+  // connects, so say what is happening rather than showing an empty window.
+  const startingComputer = () =>
+    !minimized() &&
+    browserOpen?.() !== false &&
+    !viewSession() &&
+    !connectionError()
+  const [startingSeconds, setStartingSeconds] = createSignal(0)
+  createEffect(startingComputer, (starting) => {
+    if (!starting) return
+    const startedAt = Date.now()
+    setStartingSeconds(0)
+    const timer = setInterval(() => {
+      setStartingSeconds(Math.floor((Date.now() - startedAt) / 1000))
+    }, 1000)
+    return () => clearInterval(timer)
+  })
+  // noVNC reports "connected" itself. If a view never reports (an older page),
+  // stop covering it shortly after the frame loads.
+  const [viewFrameStalled, setViewFrameStalled] = createSignal(false)
+  let viewFrameStallTimer: ReturnType<typeof setTimeout> | undefined
+  const armViewFrameFallback = () => {
+    clearTimeout(viewFrameStallTimer)
+    viewFrameStallTimer = setTimeout(() => setViewFrameStalled(true), 20_000)
+  }
+  createEffect(viewSession, () => {
+    setViewFrameStalled(false)
+    return () => clearTimeout(viewFrameStallTimer)
+  })
+  const connectingDesktop = () =>
+    !minimized() &&
+    isDesktop() &&
+    !!viewSession() &&
+    !connectionError() &&
+    !disconnected() &&
+    !viewFrameStalled() &&
+    (streamState() === "idle" || streamState() === "connecting")
+
   const switchToTab = async (tabID: string) => {
-    if (!tabID || switchingTab()) return
+    if (!tabID || tabSwitchInFlight) return
+    tabSwitchInFlight = true
+    clipboardTabRevision += 1
+    const seq = sessionRequestSeq
     setSwitchingTab(true)
     try {
-      const value = await activateBrowserTab(tabID)
-      if (disposed) return
+      const scope = sessionScope()
+      const value = scope
+        ? await activateBrowserTab(tabID, scope)
+        : await activateBrowserTab(tabID)
+      if (disposed || seq !== sessionRequestSeq) return
       setSelectedTabID(tabID)
-      setViewSession(value)
+      // All tabs on a computer desktop share the same live X11/noVNC display;
+      // preserve the exact viewSession object reference so <Show keyed> keeps
+      // the live noVNC iframe and WebSocket mounted across tab switches.
+      setViewSession((prev) =>
+        prev &&
+        isDesktopBrowserSession(prev) &&
+        isDesktopBrowserSession(value) &&
+        prev.id === value.id
+          ? prev
+          : value
+      )
       setDisconnected(false)
       setConnectionError(false)
-    } catch {
-      if (!disposed) setConnectionError(true)
+      setStreamState((prev) => (prev === "disconnected" ? "idle" : prev))
+    } catch (error) {
+      if (disposed || seq !== sessionRequestSeq) return
+      const current = closedTabSwitchTabs(error)
+      if (current) {
+        // The tab closed after the last poll (an OAuth popup, say). The live
+        // view is fine: redraw the tab strip from the list the backend sent.
+        setTabs(current)
+        setKnownTabIDs(new Set(current.map((tab) => tab.id)))
+        const active = current.find((tab) => tab.active) ?? current[0]
+        setSelectedTabID(active?.id ?? "")
+        return
+      }
+      setConnectionError(true)
     } finally {
+      tabSwitchInFlight = false
       setSwitchingTab(false)
     }
   }
 
   const refreshTabs = async () => {
-    if (!viewSession() || refreshingTabs || disposed) return
+    if (!viewSession() || refreshingTabs || handingBack() || disposed) return
+    const seq = sessionRequestSeq
     refreshingTabs = true
     try {
-      const nextTabs = await listBrowserTabs()
-      if (disposed) return
+      const scope = sessionScope()
+      const nextTabs = scope
+        ? await listBrowserTabs(scope)
+        : await listBrowserTabs()
+      if (disposed || seq !== sessionRequestSeq) return
       const previousIDs = knownTabIDs()
       const newTabs = nextTabs.filter((tab) => !previousIDs.has(tab.id))
       const selectedStillExists = nextTabs.some(
@@ -124,13 +290,19 @@ export default function BrowserSurface() {
       setTabs(nextTabs)
       setKnownTabIDs(new Set(nextTabs.map((tab) => tab.id)))
 
-      // The first poll establishes the resumed session baseline. Browserbase's
-      // list order is not an activation order, so select its active page rather
-      // than treating every restored tab as a newly opened popup.
+      // The first poll establishes the resumed session baseline. On a shared
+      // desktop stream the active tab is already visible on X11, so record its
+      // ID without forcing an activation call (which would otherwise reload the
+      // live stream). Browserbase's list order is not an activation order, so
+      // keep selecting its active page explicitly.
       if (previousIDs.size === 0) {
         const activeTab = nextTabs.find((tab) => tab.active) ?? nextTabs[0]
         if (activeTab && activeTab.id !== selectedTabID()) {
-          await switchToTab(activeTab.id)
+          if (isDesktop()) {
+            setSelectedTabID(activeTab.id)
+          } else {
+            await switchToTab(activeTab.id)
+          }
         }
         return
       }
@@ -158,7 +330,16 @@ export default function BrowserSurface() {
   }
 
   const retry = () => {
+    const req = requestedBrowserSession?.()
+    const current = viewSession()
+    const errorBelongsToView =
+      connectionError() && req && current && req.id === current.id
+    if (connectionError() && !errorBelongsToView) {
+      clearRequestedBrowserSession?.()
+    }
     setConnectionError(false)
+    setDisconnected(false)
+    setStreamState("idle")
     setGeneration((value) => value + 1)
   }
 
@@ -182,123 +363,290 @@ export default function BrowserSurface() {
     else toast.info(message, receipt)
   }
 
-  const pasteIntoBrowser = async (
-    readText: () => string | Promise<string>,
-    { scope, session } = {
-      scope: getNotificationScopeRevision(),
-      session: viewSession(),
+  const captureClipboardContext = () => {
+    const scopeRev = getNotificationScopeRevision()
+    const session = viewSession()
+    const requestSeq = sessionRequestSeq
+    const tabRevision = clipboardTabRevision
+    return {
+      scopeRev,
+      remoteScope: sessionScope(),
+      isCurrent: () =>
+        !disposed &&
+        scopeRev === getNotificationScopeRevision() &&
+        session === viewSession() &&
+        requestSeq === sessionRequestSeq &&
+        tabRevision === clipboardTabRevision &&
+        !tabSwitchInFlight &&
+        browserOpen?.() !== false,
     }
-  ) => {
+  }
+
+  const pasteClipboard = async () => {
+    const context = captureClipboardContext()
+    const { scopeRev } = context
+    const canPaste = () => {
+      if (context.isCurrent()) return true
+      clipboardNotice(
+        t(msg("Remote browser changed. Try pasting again.")),
+        scopeRev
+      )
+      return false
+    }
+    if (!canPaste()) return
+    // Read on the user's click, then forward directly to the focused remote
+    // page. The value is never placed in app state, logs, or chat history.
+    // Reading triggers the permission prompt (the browser's, or the desktop
+    // app's own dialog), so a failure here means access was refused, not
+    // that the remote page lost focus — say which, and how to fix it.
+    if (!navigator.clipboard?.readText) {
+      // No API at all (insecure or unsupported context): no permission can
+      // fix this, so don't tell the user to grant one.
+      clipboardNotice("Clipboard isn’t available here", scopeRev, {
+        status: "error",
+        description:
+          "This window can’t read your clipboard. Type the text in the remote page instead.",
+      })
+      return
+    }
+    let text: string
     try {
-      // Forward directly without storing the text in UI state.
-      const text = await readText()
-      if (disposed || scope !== getNotificationScopeRevision()) return
-      if (session !== viewSession() || switchingTab()) {
-        clipboardNotice(
-          t(msg("Remote browser changed. Try pasting again.")),
-          scope
-        )
-        return
-      }
+      text = await navigator.clipboard.readText()
+    } catch (error) {
+      if (!context.isCurrent()) return
+      // Chromium also rejects with NotAllowedError when this window lost
+      // focus. That is not a refusal, so don't send the user to settings.
+      const focusLost =
+        error instanceof DOMException &&
+        /document is not focused/i.test(error.message)
+      // The read runs in the local shell (Ditto Desktop's Electron window or
+      // a browser tab), whatever kind of remote session is open, so pick the
+      // permission guidance from the local shell.
+      clipboardNotice(
+        focusLost ? "Couldn’t read your clipboard" : "Clipboard access needed",
+        scopeRev,
+        {
+          status: "error",
+          description: focusLost
+            ? "Click in the Ditto window, then press Paste again."
+            : isDesktopApp()
+              ? "Choose Allow when Ditto asks to read your clipboard, then press Paste again."
+              : "Allow clipboard access for this site in your browser settings, then press Paste again.",
+        }
+      )
+      return
+    }
+    try {
+      if (!canPaste()) return
       if (!text) {
-        clipboardNotice("Clipboard is empty", scope)
+        clipboardNotice("Clipboard is empty", scopeRev)
         return
       }
       // The toolbar takes focus away from the cross-origin view. Restore it
       // before inserting so the remote page's focused field receives the text.
       liveViewFrame()?.focus()
-      await transferBrowserClipboard("paste", text)
-      clipboardNotice("Pasted into remote browser", scope, {
-        status: "success",
-      })
+      const scope = context.remoteScope
+      if (scope) {
+        await transferBrowserClipboard("paste", text, scope)
+      } else {
+        await transferBrowserClipboard("paste", text)
+      }
+      if (!context.isCurrent()) return
+      clipboardNotice(
+        isDesktop()
+          ? "Pasted into remote computer"
+          : "Pasted into remote browser",
+        scopeRev,
+        {
+          status: "success",
+        }
+      )
     } catch {
-      clipboardNotice("Couldn’t paste", scope, {
+      if (!context.isCurrent()) return
+      clipboardNotice("Couldn’t paste", scopeRev, {
         status: "error",
-        description: desktop
-          ? t(msg("Focus a field in the remote browser and try again."))
-          : "Check clipboard permission and focus a field first.",
+        description: "Click a text field on the remote page, then try again.",
       })
     }
-  }
-
-  const pasteClipboard = () => {
-    if (desktop) {
-      // Electron denies programmatic clipboard reads but allows user paste.
-      const session = viewSession()
-      if (session)
-        setPastePrompt({ session, scope: getNotificationScopeRevision() })
-      return
-    }
-    void pasteIntoBrowser(() => {
-      if (!navigator.clipboard?.readText)
-        throw new Error("Clipboard access unavailable")
-      return navigator.clipboard.readText()
-    })
-  }
-
-  const handleDesktopPaste: JSX.EventHandler<
-    HTMLInputElement,
-    ClipboardEvent
-  > = (event) => {
-    event.preventDefault()
-    const prompt = pastePrompt()
-    setPastePrompt(undefined)
-    if (!prompt) return
-    restoreRemoteFocus = true
-    void pasteIntoBrowser(
-      () => event.clipboardData?.getData("text/plain") ?? "",
-      prompt
-    )
   }
 
   const copySelection = async () => {
-    const scope = getNotificationScopeRevision()
-    const session = viewSession()
-    const copyIsCurrent = () =>
-      !disposed &&
-      scope === getNotificationScopeRevision() &&
-      session === viewSession() &&
-      !switchingTab()
+    const context = captureClipboardContext()
+    const { scopeRev } = context
+    const canCopy = () => {
+      if (context.isCurrent()) return true
+      clipboardNotice(
+        t(msg("Remote browser changed. Try copying again.")),
+        scopeRev
+      )
+      return false
+    }
+    if (!canCopy()) return
     try {
       if (!navigator.clipboard?.writeText)
         throw new Error("Clipboard access unavailable")
-      const { text } = await transferBrowserClipboard("copy")
-      if (!copyIsCurrent()) {
-        clipboardNotice(
-          t(msg("Remote browser changed. Try copying again.")),
-          scope
-        )
-        return
-      }
+      const scope = context.remoteScope
+      const { text } = scope
+        ? await transferBrowserClipboard("copy", "", scope)
+        : await transferBrowserClipboard("copy")
+      if (!canCopy()) return
       if (!text) {
-        clipboardNotice("No text selected", scope, {
+        clipboardNotice("No text selected", scopeRev, {
           description: "Select text in the remote browser, then copy again.",
         })
         return
       }
       await navigator.clipboard.writeText(text)
-      if (!copyIsCurrent()) return
+      if (!context.isCurrent()) return
       liveViewFrame()?.focus()
-      clipboardNotice("Copied from remote browser", scope, {
-        status: "success",
-      })
+      clipboardNotice(
+        isDesktop()
+          ? "Copied from remote computer"
+          : "Copied from remote browser",
+        scopeRev,
+        {
+          status: "success",
+        }
+      )
     } catch {
-      if (!copyIsCurrent()) return
-      clipboardNotice("Couldn’t copy", scope, {
+      if (!context.isCurrent()) return
+      clipboardNotice("Couldn’t copy", scopeRev, {
         status: "error",
         description: "Check clipboard permission.",
       })
     }
   }
 
+  const handBackToDitto = async () => {
+    if (handingBack()) return
+    setHandingBack(true)
+    const scopeRev = getNotificationScopeRevision()
+    try {
+      await suspendBrowserSession(sessionScope())
+      clipboardNotice("Session saved — Ditto can continue", scopeRev, {
+        status: "success",
+      })
+    } catch {
+      clipboardNotice("Couldn’t save browser session", scopeRev, {
+        status: "error",
+        description:
+          "Control returned to Ditto, but recent page state may not have been saved.",
+      })
+    } finally {
+      setHandingBack(false)
+      closeBrowser()
+    }
+  }
+
+  const parseDesktopStateMessage = (
+    data: unknown
+  ):
+    | "connecting"
+    | "connected"
+    | "reconnecting"
+    | "recovering"
+    | "disconnected"
+    | "expired"
+    | null => {
+    if (
+      data === "browserbase-disconnected" ||
+      data === "ditto-desktop-disconnected"
+    ) {
+      return "disconnected"
+    }
+    if (
+      data &&
+      typeof data === "object" &&
+      (data as { type?: unknown }).type === "ditto-desktop-state"
+    ) {
+      const state = (data as { state?: unknown }).state
+      if (
+        state === "connecting" ||
+        state === "connected" ||
+        state === "reconnecting" ||
+        state === "recovering" ||
+        state === "disconnected" ||
+        state === "expired"
+      ) {
+        return state
+      }
+    }
+    return null
+  }
+
   const handleMessage = (event: MessageEvent) => {
-    if (event.data === "browserbase-disconnected") setDisconnected(true)
+    const state = parseDesktopStateMessage(event.data)
+    if (!state) return
+    const frame = liveViewFrame()
+    const current = viewSession()
+    if (!frame || !current || event.source !== frame.contentWindow) return
+    const allowedOrigins = new Set<string>(["https://www.browserbase.com"])
+    try {
+      allowedOrigins.add(
+        new URL(viewURL(current), window.location.origin).origin
+      )
+    } catch {
+      return
+    }
+    if (!allowedOrigins.has(event.origin)) return
+    if (state === "expired") {
+      // The single-use view ticket was already spent (a window restored or
+      // remounted after its ticket was used or timed out). Mint a fresh one
+      // instead of leaving a dead frame; give up after two tries.
+      if (expiredReconnects < 2) {
+        expiredReconnects += 1
+        setDisconnected(false)
+        setConnectionError(false)
+        setStreamState("reconnecting")
+        setGeneration((value) => value + 1)
+      } else {
+        setStreamState("disconnected")
+        setDisconnected(true)
+      }
+      return
+    }
+    if (state === "connected") expiredReconnects = 0
+    const prevState = streamState()
+    const effectiveState =
+      state === "connecting" &&
+      (disconnected() ||
+        prevState === "disconnected" ||
+        prevState === "reconnecting" ||
+        prevState === "recovering")
+        ? "reconnecting"
+        : state
+    setStreamState(effectiveState)
+    if (effectiveState === "disconnected") {
+      setDisconnected(true)
+    } else if (effectiveState === "connected") {
+      setDisconnected(false)
+      setConnectionError(false)
+    } else {
+      setDisconnected(false)
+    }
   }
 
   onSettled(() => {
     window.addEventListener("message", handleMessage)
+    const syncViewport = () => setIsCompactViewport(window.innerWidth < 768)
+    syncViewport()
+    window.addEventListener("resize", syncViewport)
+    const syncKeyboard = () => setIsKeyboardOpen(softKeyboardOpen())
+    syncKeyboard()
+    const observer =
+      typeof MutationObserver !== "undefined" && document.body
+        ? new MutationObserver(syncKeyboard)
+        : undefined
+    observer?.observe(document.body, {
+      attributes: true,
+      attributeFilter: ["class"],
+    })
     const interval = window.setInterval(refreshTabs, 3_000)
-    return () => window.clearInterval(interval)
+    return () => {
+      window.clearInterval(interval)
+      window.removeEventListener("resize", syncViewport)
+      observer?.disconnect()
+    }
   })
   onCleanup(() => {
     disposed = true
@@ -307,12 +655,58 @@ export default function BrowserSurface() {
 
   const viewURL = (value: BrowserSession) => browserViewURL(value.viewUrl)
 
-  // Only shown while the page itself is hidden, so a collapsed window still
-  // says which page it is holding.
-  const pageLabel = () => {
+  const iframeAllow = () => {
+    const origins = new Set<string>(["https://www.browserbase.com"])
+    try {
+      const apiOrigin = new URL(browserViewURL("/"), window.location.origin)
+        .origin
+      if (apiOrigin) origins.add(apiOrigin)
+    } catch {
+      // Ignore relative paths in non-browser tests.
+    }
+    const allowOrigins = [...origins].join(" ")
+    return `autoplay; clipboard-read ${allowOrigins}; clipboard-write ${allowOrigins}; fullscreen`
+  }
+
+  const activeEgress = () =>
+    viewSession() ? viewSession()?.egress : requestedBrowserSession?.()?.egress
+
+  // A desktop session streams the whole Chrome window, which already carries
+  // its own tab strip, so a second strip of ours would only duplicate it. A
+  // Browserbase session streams just the page, so there ours is the only one.
+  const showTabStrip = () => !minimized() && !isDesktop() && tabs().length > 1
+
+  const desktopHeaderLabel = () => {
+    // With several desktop tabs Chrome's own strip names the page, and a tab
+    // the user clicks there never reaches our selection, so any title we
+    // showed (open or minimized) could name the wrong one.
+    if (isDesktop() && tabs().length > 1) return ""
     const tab = tabs().find((candidate) => candidate.id === selectedTabID())
     const page = viewSession()?.page
-    return tab?.title || tab?.url || page?.title || page?.url || "Browser"
+    return tab?.title || tab?.url || page?.title || page?.url || ""
+  }
+
+  // Only shown while the page itself is hidden, so a collapsed window still
+  // says which page it is holding.
+  const pageLabel = () =>
+    isDesktop()
+      ? desktopHeaderLabel()
+        ? `Live computer · ${desktopHeaderLabel()}`
+        : "Live computer"
+      : desktopHeaderLabel() || "Browser"
+
+  const desktopStatusDotClass = () => {
+    if (disconnected() || connectionError()) {
+      return "size-2 shrink-0 rounded-full bg-destructive"
+    }
+    if (
+      streamState() === "connecting" ||
+      streamState() === "reconnecting" ||
+      streamState() === "recovering"
+    ) {
+      return "size-2 shrink-0 rounded-full bg-amber-500 animate-pulse"
+    }
+    return "size-2 shrink-0 rounded-full bg-emerald-500"
   }
 
   const windowStyle = (): JSX.CSSProperties => {
@@ -323,12 +717,18 @@ export default function BrowserSurface() {
       return { ...shadow, inset: "1rem", width: "auto", height: "auto" }
     }
     const current = position()
+    const dockTop =
+      !current && (isKeyboardOpen() || (minimized() && isCompactViewport()))
     return {
       ...shadow,
       left: current ? `${current.x}px` : undefined,
-      top: current ? `${current.y}px` : undefined,
-      right: current ? undefined : "1.5rem",
-      bottom: current ? undefined : "1.5rem",
+      top: current
+        ? `${current.y}px`
+        : dockTop
+          ? "calc(env(safe-area-inset-top, 0px) + 3.5rem)"
+          : undefined,
+      right: current ? undefined : dockTop ? "1rem" : "1.5rem",
+      bottom: current || dockTop ? undefined : "1.5rem",
       width: minimized()
         ? "min(22rem, calc(100vw - 2rem))"
         : "min(60rem, calc(100vw - 3rem))",
@@ -396,10 +796,48 @@ export default function BrowserSurface() {
         onPointerDown={startDrag}
       >
         <Show
-          when={!minimized() && tabs().length > 1}
+          when={showTabStrip()}
           fallback={
             <div class="flex min-w-0 flex-1 items-center gap-2">
-              <Show when={minimized()}>
+              <Show
+                when={minimized()}
+                fallback={
+                  <Show when={isDesktop()}>
+                    <span class={desktopStatusDotClass()} aria-hidden="true" />
+                    <span class="truncate text-xs font-medium text-foreground/90">
+                      Live computer
+                    </span>
+                    <Show when={activeEgress()?.mode === "desktop"}>
+                      <span
+                        class="shrink-0 rounded-full bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300"
+                        data-testid="browser-egress-badge"
+                        title="Web traffic is routing through your Ditto Desktop network"
+                      >
+                        Via Desktop
+                      </span>
+                    </Show>
+                    <Show
+                      when={
+                        activeEgress()?.mode === "cloud" &&
+                        activeEgress()?.fallback
+                      }
+                    >
+                      <span
+                        class="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
+                        data-testid="browser-egress-badge"
+                        title="Ditto Desktop disconnected; using standard cloud egress"
+                      >
+                        Cloud egress
+                      </span>
+                    </Show>
+                    <Show when={desktopHeaderLabel()}>
+                      <span class="truncate text-xs text-muted-foreground">
+                        {desktopHeaderLabel()}
+                      </span>
+                    </Show>
+                  </Show>
+                }
+              >
                 <Monitor size={14} class="shrink-0 text-muted-foreground" />
                 <span class="truncate text-xs text-muted-foreground">
                   {pageLabel()}
@@ -439,14 +877,37 @@ export default function BrowserSurface() {
           </div>
         </Show>
         <div class="flex shrink-0 items-center text-muted-foreground transition-colors hover:text-foreground motion-reduce:transition-none">
+          <Show when={!minimized() && viewSession() && isDesktop()}>
+            <Button
+              variant="ghost"
+              size="sm"
+              class="h-7 gap-1 px-2 text-xs text-current"
+              aria-label={
+                handingBack()
+                  ? "Saving session and handing control back to Ditto"
+                  : "Save session and hand control back to Ditto"
+              }
+              aria-busy={handingBack() ? "true" : undefined}
+              title={
+                handingBack()
+                  ? "Saving session…"
+                  : "Save session and hand control back to Ditto"
+              }
+              disabled={handingBack()}
+              onClick={handBackToDitto}
+            >
+              <Show when={handingBack()} fallback={<Check size={14} />}>
+                <Loader2 size={14} class="animate-spin" />
+              </Show>
+              {handingBack() ? "Saving…" : "Hand back"}
+            </Button>
+          </Show>
           <Show when={!minimized() && viewSession()}>
             <Button
               variant="ghost"
               size="sm"
               class="h-7 gap-1 px-2 text-xs text-current"
-              ref={setPasteButton}
               aria-label="Paste from clipboard into remote browser"
-              aria-haspopup={desktop ? "dialog" : undefined}
               title="Paste from clipboard"
               onClick={pasteClipboard}
             >
@@ -501,48 +962,23 @@ export default function BrowserSurface() {
         </div>
       </div>
 
-      <Show when={desktop}>
-        <Dialog
-          open={!!pastePrompt()}
-          onOpenChange={(open) => {
-            if (!open) setPastePrompt(undefined)
-          }}
+      <Show
+        when={
+          !minimized() &&
+          (streamState() === "recovering" || streamState() === "reconnecting")
+        }
+      >
+        <div
+          class="flex shrink-0 items-center gap-2 bg-muted/60 px-3 py-1.5 text-xs text-muted-foreground"
+          role="status"
         >
-          <DialogContent
-            onCloseAutoFocus={(event) => {
-              const focusTarget =
-                (restoreRemoteFocus ? untrack(liveViewFrame) : undefined) ??
-                untrack(pasteButton)
-              restoreRemoteFocus = false
-              if (!focusTarget?.isConnected) return
-              event.preventDefault()
-              focusTarget.focus({ preventScroll: true })
-            }}
-          >
-            <DialogHeader>
-              <DialogTitle>{t(msg("Paste into remote browser"))}</DialogTitle>
-              <DialogDescription>
-                {t(
-                  msg(
-                    "Press {{shortcut}} to send clipboard text to the remote browser."
-                  ),
-                  {
-                    shortcut: `${getPlatformInfo().modKey}V`,
-                  }
-                )}
-              </DialogDescription>
-            </DialogHeader>
-            <Input
-              aria-label={t(msg("Clipboard text"))}
-              autocomplete="off"
-              spellcheck={false}
-              onInput={(event) => {
-                event.currentTarget.value = ""
-              }}
-              onPaste={handleDesktopPaste}
-            />
-          </DialogContent>
-        </Dialog>
+          <Loader2 size={13} class="shrink-0 animate-spin" />
+          <span>
+            {streamState() === "recovering"
+              ? "Switching to a healthy computer… Your session is safe."
+              : "Reconnecting to live computer… Your session is safe."}
+          </span>
+        </div>
       </Show>
 
       <Show when={!minimized() && disconnected()}>
@@ -558,7 +994,11 @@ export default function BrowserSurface() {
         <div class="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
           <Monitor size={28} class="text-muted-foreground" />
           <div>
-            <div class="font-medium">Couldn’t open the remote browser</div>
+            <div class="font-medium">
+              {isDesktop()
+                ? "Couldn’t open the remote computer"
+                : "Couldn’t open the remote browser"}
+            </div>
             <div class="mt-1 text-sm text-muted-foreground">
               Your saved session is safe. Try reconnecting.
             </div>
@@ -567,15 +1007,33 @@ export default function BrowserSurface() {
         </div>
       </Show>
 
+      <Show when={startingComputer()}>
+        <div
+          class="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center"
+          role="status"
+          aria-live="polite"
+        >
+          <Loader2 size={28} class="animate-spin text-muted-foreground" />
+          <div>
+            <div class="font-medium">
+              {isDesktop() ? "Starting your computer…" : "Opening the browser…"}
+            </div>
+            <div class="mt-1 text-sm text-muted-foreground tabular-nums">
+              {startingSeconds()}s · a fresh computer can take up to a minute
+            </div>
+          </div>
+        </div>
+      </Show>
+
       <Show when={viewSession()} keyed>
         {(value) => (
           <div
             id="remote-browser-panel"
-            class="min-h-0 flex-1"
+            class="relative min-h-0 flex-1"
             style={{ display: minimized() ? "none" : undefined }}
             role="tabpanel"
             aria-labelledby={
-              tabs().length > 1 && selectedTabID()
+              showTabStrip() && selectedTabID()
                 ? `browser-tab-${selectedTabID()}`
                 : undefined
             }
@@ -587,9 +1045,24 @@ export default function BrowserSurface() {
               ref={setLiveViewFrame}
               class="h-full w-full border-0 bg-black"
               src={viewURL(value)}
-              title="Remote browser control"
-              allow="autoplay; clipboard-read https://www.browserbase.com; clipboard-write https://www.browserbase.com; fullscreen"
+              title={
+                isDesktop()
+                  ? "Remote computer desktop"
+                  : "Remote browser control"
+              }
+              allow={iframeAllow()}
+              onLoad={armViewFrameFallback}
             />
+            <Show when={connectingDesktop()}>
+              <div
+                class="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/80 text-center text-white"
+                role="status"
+                aria-live="polite"
+              >
+                <Loader2 size={24} class="animate-spin opacity-80" />
+                <div class="text-sm">Connecting to the desktop…</div>
+              </div>
+            </Show>
           </div>
         )}
       </Show>

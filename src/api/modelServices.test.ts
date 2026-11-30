@@ -84,6 +84,31 @@ describe("getLLMModel", () => {
     expect(url).toBe("/api/v5/models/prompt?modelId=gpt-4o")
   })
 
+  it.each(["ditto/auto", "ditto/auto-balanced", "ditto/auto-thorough"])(
+    "loads Haiku capabilities for %s",
+    async (autoId) => {
+      mockFetchDittoAPIOrThrow.mockResolvedValue(
+        makeLLMModel({
+          name: "anthropic/claude-haiku-5.5" as Model,
+          displayName: "Claude Haiku 5.5",
+          attachableImageCount: 5,
+          contextLength: 1_000_000,
+          reasoningEfforts: ["low", "medium", "high"],
+        })
+      )
+
+      const result = await getLLMModel(autoId as Model)
+
+      expect(mockFetchDittoAPIOrThrow.mock.calls[0][0]).toBe(
+        "/api/v5/models/prompt?modelId=anthropic%2Fclaude-haiku-5.5"
+      )
+      expect(result.name).toBe(autoId)
+      expect(result.attachableImageCount).toBe(5)
+      expect(result.contextLength).toBe(1_000_000)
+      expect(result.reasoningEfforts).toEqual([])
+    }
+  )
+
   it("URL-encodes model IDs with special characters", async () => {
     mockFetchDittoAPIOrThrow.mockResolvedValue(makeLLMModel())
 

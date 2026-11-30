@@ -26,7 +26,10 @@ import {
 } from "@/api/creditPacks"
 import {
   DEFAULT_TOKEN_TOPUP_USD,
+  estimateCreditCheckoutTotalCents,
+  estimateCreditProcessingFeeCents,
   estimateTokenTopUpTokens,
+  MAX_TOKEN_TOPUP_USD,
   MIN_TOKEN_TOPUP_USD,
   setupCreditFunding,
   startTokenCheckout,
@@ -64,7 +67,16 @@ import type { JSX } from "@solidjs/web"
 const CREDIT_PACK_STALE_TIME_MS = 5 * 60 * 1000
 const CREDIT_PURCHASE_REFRESH_ATTEMPTS = 4
 const CREDIT_PURCHASE_REFRESH_DELAY_MS = 1250
-const WEB_TOP_UP_AMOUNTS_USD = [25, 50, 100] as const
+const WEB_TOP_UP_AMOUNTS_USD = [5, 10, 25, 50, 100] as const
+
+function formatUsdCents(cents: number) {
+  return new Intl.NumberFormat("en-US", {
+    currency: "USD",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+    style: "currency",
+  }).format(cents / 100)
+}
 
 function wait(ms: number) {
   return new Promise((resolve) => window.setTimeout(resolve, ms))
@@ -542,11 +554,21 @@ const CreditTopUpCard: Component<{
         min: MIN_TOKEN_TOPUP_USD,
       })
     }
+    if (amount > MAX_TOKEN_TOPUP_USD) {
+      return t(msg("Enter a whole-dollar amount of at most ${{max}}."), {
+        max: MAX_TOKEN_TOPUP_USD.toLocaleString("en-US"),
+      })
+    }
     return null
   })
   const estimatedWebTopUpTokens = createMemo(() => {
     const amount = webTopUpUsd()
-    if (amount === null || amount < MIN_TOKEN_TOPUP_USD) return null
+    if (
+      amount === null ||
+      amount < MIN_TOKEN_TOPUP_USD ||
+      amount > MAX_TOKEN_TOPUP_USD
+    )
+      return null
     return estimateTokenTopUpTokens(amount)
   })
   // Dollars first, as on heyditto.ai/pricing (1B credits = $1 of usage).
@@ -559,6 +581,22 @@ const CreditTopUpCard: Component<{
           amount: amount.toLocaleString("en-US"),
           credits: (tokens / 1_000_000_000).toLocaleString("en-US"),
         })
+  })
+  const estimatedCheckoutSummary = createMemo(() => {
+    const amount = webTopUpUsd()
+    if (
+      amount === null ||
+      amount < MIN_TOKEN_TOPUP_USD ||
+      amount > MAX_TOKEN_TOPUP_USD
+    )
+      return null
+    const feeCents = estimateCreditProcessingFeeCents(amount)
+    const totalCents = estimateCreditCheckoutTotalCents(amount)
+    return {
+      creditsLabel: formatUsdCents(amount * 100),
+      feeLabel: formatUsdCents(feeCents),
+      subtotalLabel: formatUsdCents(totalCents),
+    }
   })
   const isBusy = () => isStartingWebCheckout()
 
@@ -658,8 +696,9 @@ const CreditTopUpCard: Component<{
           }
         >
           <T>
-            A one-time purchase from $<Var>{MIN_TOKEN_TOPUP_USD}</Var>. It does
-            not start a subscription or automatic refills.
+            A one-time purchase from $<Var>{MIN_TOKEN_TOPUP_USD}</Var> plus a
+            Stripe processing fee. It does not start a subscription or automatic
+            refills.
           </T>
         </Show>
       }
@@ -725,6 +764,7 @@ const CreditTopUpCard: Component<{
                         id="credit-top-up-usd"
                         type="number"
                         min={MIN_TOKEN_TOPUP_USD}
+                        max={MAX_TOKEN_TOPUP_USD}
                         step="1"
                         inputmode="numeric"
                         value={webTopUpUsdInput()}
@@ -772,6 +812,43 @@ const CreditTopUpCard: Component<{
                       class="text-xs text-destructive"
                     >
                       {error()}
+                    </div>
+                  )}
+                </Show>
+                <Show when={estimatedCheckoutSummary()}>
+                  {(summary) => (
+                    <div
+                      data-testid="credit-top-up-fee-summary"
+                      class="space-y-1 rounded-lg border bg-muted/30 p-3 text-xs"
+                    >
+                      <div class="flex items-center justify-between text-muted-foreground">
+                        <span>
+                          <T>Credits</T>
+                        </span>
+                        <span class="font-medium text-foreground">
+                          {summary().creditsLabel}
+                        </span>
+                      </div>
+                      <div class="flex items-center justify-between text-muted-foreground">
+                        <span>
+                          <T>Payment processing fee (Stripe)</T>
+                        </span>
+                        <span class="font-medium text-foreground">
+                          {summary().feeLabel}
+                        </span>
+                      </div>
+                      <div class="flex items-center justify-between border-t pt-1.5 font-medium text-foreground">
+                        <span>
+                          <T>Checkout total (before tax)</T>
+                        </span>
+                        <span>{summary().subtotalLabel}</span>
+                      </div>
+                      <p class="pt-0.5 text-[11px] text-muted-foreground">
+                        <T>
+                          Covers Stripe card and tax processing fees. Processing
+                          fees and sales tax do not add credits.
+                        </T>
+                      </p>
                     </div>
                   )}
                 </Show>

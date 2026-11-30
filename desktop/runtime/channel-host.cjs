@@ -1,10 +1,27 @@
 const fs = require("node:fs")
 const { once } = require("node:events")
 const path = require("node:path")
+const { createHash } = require("node:crypto")
 const { SendClaims } = require("./send-claims.cjs")
 const { LocalChannels } = require("./src/channels.cjs")
+const { ChannelRelay } = require("./src/channel-relay.cjs")
 const { DesktopChatSync } = require("./src/chat-sync.cjs")
 const { createKnowledgePacket } = require("./src/packets.cjs")
+const {
+  ChatAccountMultiplexer,
+  validateAccountId,
+} = require("./src/account-mux.cjs")
+
+const MAX_ATTACHMENTS = 10
+const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024
+const MAX_TOTAL_UPLOAD_BYTES = 100 * 1024 * 1024
+const MAX_DOWNLOAD_ATTACHMENT_BYTES = 100 * 1024 * 1024
+const MAX_REFRESH_ATTACHMENT_URLS = 25
+const DISCORD_CDN_HOSTS = new Set([
+  "cdn.discordapp.com",
+  "media.discordapp.net",
+])
+const SAFE_MIME_PATTERN = /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i
 
 const services = new Set([
   "discord",
@@ -21,9 +38,187 @@ const conversation = (value) => {
     throw new Error("Choose a conversation.")
   return value
 }
+const optionalId = (value, max = 150) => {
+  if (value === undefined || value === null || value === "") return ""
+  if (typeof value !== "string" || value.length > max)
+    throw new Error("Invalid identifier.")
+  return value
+}
+const requiredMessageId = (value) => {
+  if (typeof value !== "string" || !value || value.length > 150)
+    throw new Error("Choose a message.")
+  return value
+}
+const optionalSyncFailureDetail = (value) => {
+  if (value === undefined || value === null) return undefined
+  if (typeof value === "string") {
+    const reason = value.trim().slice(0, 280)
+    return reason ? { reason } : undefined
+  }
+  if (typeof value !== "object" || Array.isArray(value))
+    throw new Error("Invalid sync failure detail.")
+  const detail = {}
+  if (typeof value.reason === "string" && value.reason.trim())
+    detail.reason = value.reason.trim().slice(0, 280)
+  if (typeof value.code === "string" && /^[a-z0-9_.-]{1,64}$/i.test(value.code))
+    detail.code = value.code
+  if (
+    Number.isSafeInteger(value.status) &&
+    value.status >= 100 &&
+    value.status <= 599
+  )
+    detail.status = value.status
+  return Object.keys(detail).length > 0 ? detail : undefined
+}
+const safeAttachmentFilename = (name, index) => {
+  const base = path
+    .basename(String(name || "attachment"))
+    .replace(/[^\w. -]/g, "_")
+  const trimmed = base.replace(/^[.\s]+/, "")
+  if (!trimmed) return `attachment-${index + 1}`
+  if (trimmed.length <= 120) return trimmed
+  const ext = path.extname(trimmed)
+  if (ext && ext.length <= 20 && ext.length < trimmed.length) {
+    const stem = trimmed.slice(0, 120 - ext.length).replace(/[.\s]+$/, "")
+    return `${stem || `attachment-${index + 1}`}${ext}`
+  }
+  return trimmed.slice(0, 120)
+}
+const safeAttachmentContentType = (value) => {
+  if (typeof value !== "string") return ""
+  const base = value.split(";")[0].trim().toLowerCase()
+  return base.length <= 128 && SAFE_MIME_PATTERN.test(base) ? base : ""
+}
+const validateDiscordCdnUrl = (raw) => {
+  if (typeof raw !== "string" || !raw.trim() || raw.length > 4096)
+    throw new Error("Only Discord attachment URLs are supported.")
+  let parsed
+  try {
+    parsed = new URL(raw.trim())
+  } catch {
+    throw new Error("Only Discord attachment URLs are supported.")
+  }
+  if (
+    parsed.protocol !== "https:" ||
+    parsed.username ||
+    parsed.password ||
+    parsed.port ||
+    !DISCORD_CDN_HOSTS.has(parsed.hostname.toLowerCase())
+  ) {
+    throw new Error("Only Discord attachment URLs are supported.")
+  }
+  return parsed.toString()
+}
+async function downloadDiscordCdnUrl(rawUrl, maxBytes) {
+  const validUrl = validateDiscordCdnUrl(rawUrl)
+  const controller = new AbortController()
+  const headerTimer = setTimeout(() => {
+    controller.abort(new Error("Attachment download timed out."))
+  }, 60000)
+  let response
+  try {
+    response = await fetch(validUrl, {
+      redirect: "manual",
+      signal: controller.signal,
+    })
+  } finally {
+    clearTimeout(headerTimer)
+  }
+  if (response.status === 403 || response.status === 404) {
+    await response.body?.cancel().catch(() => {})
+    const err = new Error(
+      `Attachment expired or unavailable (HTTP ${response.status}).`
+    )
+    err.httpStatus = response.status
+    throw err
+  }
+  if (!response.ok || !response.body) {
+    await response.body?.cancel().catch(() => {})
+    const err = new Error(`Attachment host returned HTTP ${response.status}.`)
+    err.httpStatus = response.status
+    throw err
+  }
+  const declared = Number(response.headers.get("content-length") || 0)
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    await response.body.cancel().catch(() => {})
+    throw new Error("Attachment exceeds the 100 MB download safety limit.")
+  }
+  const chunks = []
+  let total = 0
+  let idleTimer = null
+  const resetIdleTimer = () => {
+    if (idleTimer) clearTimeout(idleTimer)
+    idleTimer = setTimeout(() => {
+      controller.abort(new Error("Attachment download stalled."))
+    }, 60000)
+  }
+  resetIdleTimer()
+  try {
+    for await (const chunk of response.body) {
+      resetIdleTimer()
+      const buf = Buffer.from(chunk)
+      total += buf.byteLength
+      if (total > maxBytes) {
+        await response.body.cancel().catch(() => {})
+        throw new Error("Attachment exceeds the 100 MB download safety limit.")
+      }
+      chunks.push(buf)
+    }
+  } finally {
+    if (idleTimer) clearTimeout(idleTimer)
+  }
+  const parsed = new URL(validUrl)
+  const rawBase = path.basename(parsed.pathname) || "attachment"
+  let urlBase = rawBase
+  try {
+    urlBase = decodeURIComponent(rawBase)
+  } catch {
+    // Keep literal basename when percent escapes are malformed.
+  }
+  return {
+    bytes: new Uint8Array(Buffer.concat(chunks, total)),
+    contentType: safeAttachmentContentType(
+      response.headers.get("content-type") || ""
+    ),
+    filename: safeAttachmentFilename(urlBase, 0),
+    url: validUrl,
+  }
+}
+const toUploadBuffer = (bytes) => {
+  if (Buffer.isBuffer(bytes)) return bytes
+  if (bytes instanceof Uint8Array)
+    return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  if (bytes instanceof ArrayBuffer) return Buffer.from(bytes)
+  throw new Error("Attachment data is invalid.")
+}
+
+function writeTailAccountArg(method, args) {
+  switch (method) {
+    case "send":
+      return args[3]
+    case "edit":
+      return args[3]
+    case "delete":
+      return args[2]
+    case "react":
+      return args[4]
+    case "pin":
+      return args[3]
+    case "ack":
+      return args[2]
+    case "open-dm":
+      return args[1]
+    case "create-thread":
+      return args[3]
+    case "logout":
+      return args[0]
+    default:
+      return ""
+  }
+}
 
 // Only named channel operations cross IPC. Provider credentials remain in the
-// original native credential store; no token or arbitrary process/file API is exposed.
+// encrypted native credential store; no token or arbitrary process/file API is exposed.
 class ChannelRuntime {
   constructor({
     home,
@@ -31,15 +226,54 @@ class ChannelRuntime {
     emit = () => {},
     Channels = LocalChannels,
     Sync = DesktopChatSync,
+    Relay = ChannelRelay,
+    allowLocal = false,
+    multiAccountEnabled = false,
   }) {
     fs.mkdirSync(home, { recursive: true, mode: 0o700 })
     this.home = fs.realpathSync(home)
-    this.channels = new Channels(binaryDir, this.home, emit)
+    for (const entry of fs.readdirSync(this.home)) {
+      const match = /^\.upload-(\d+)-/.exec(entry)
+      if (!match) continue
+      const ownerPid = Number(match[1])
+      if (!Number.isSafeInteger(ownerPid) || ownerPid <= 0) continue
+      let alive = true
+      try {
+        process.kill(ownerPid, 0)
+      } catch (err) {
+        if (err && err.code === "ESRCH") alive = false
+      }
+      if (!alive)
+        fs.rmSync(path.join(this.home, entry), { recursive: true, force: true })
+    }
+    this.mux = new ChatAccountMultiplexer()
+    this.multiAccountEnabled = Boolean(multiAccountEnabled)
+    const forwardEmit = (event) => {
+      emit(event)
+      if (
+        event &&
+        event.service === "discord" &&
+        [
+          "login.completed",
+          "connection.ready",
+          "connection.status",
+          "directory.changed",
+        ].includes(event.event)
+      ) {
+        this.relay?.refreshPresence()
+      }
+    }
+    this.channels = new Channels(binaryDir, this.home, forwardEmit)
     this.sync = new Sync(this.home, this.channels)
+    this.relay = new Relay({ channelRuntime: this, allowLocal })
     this.sends = new SendClaims(path.join(this.home, "send-claims.sqlite"))
     this.tails = new Map()
     this.operations = new Set()
     this.closing = false
+  }
+  setMultiAccountEnabled(enabled) {
+    this.multiAccountEnabled = Boolean(enabled)
+    return { multiAccountEnabled: this.multiAccountEnabled }
   }
   track(promise) {
     this.operations.add(promise)
@@ -49,50 +283,229 @@ class ChannelRuntime {
   }
   call(method, service, ...args) {
     let operation
-    if (["send", "login", "logout", "cancel-login"].includes(method)) {
-      operation = (this.tails.get(service) || Promise.resolve())
-        .catch(() => {})
-        .then(() => this.perform(method, service, ...args))
-      this.tails.set(service, operation)
+    if (
+      [
+        "send",
+        "edit",
+        "delete",
+        "react",
+        "pin",
+        "ack",
+        "open-dm",
+        "create-thread",
+        "login",
+        "logout",
+        "cancel-login",
+      ].includes(method)
+    ) {
+      let tailKey = service
+      const rawAcctArg = writeTailAccountArg(method, args)
+      if (
+        rawAcctArg !== undefined &&
+        rawAcctArg !== null &&
+        rawAcctArg !== ""
+      ) {
+        let safeAcctArg
+        try {
+          safeAcctArg = validateAccountId(rawAcctArg)
+        } catch (error) {
+          return this.track(Promise.reject(error))
+        }
+        if (safeAcctArg) tailKey = this.mux.writeTailKey(service, safeAcctArg)
+      }
+      const waits =
+        tailKey === service
+          ? [...this.tails.entries()]
+              .filter(([k]) => k === service || k.startsWith(`${service}:`))
+              .map(([, p]) => p)
+          : [this.tails.get(tailKey), this.tails.get(service)].filter(Boolean)
+      operation = Promise.allSettled(waits).then(() =>
+        this.perform(method, service, ...args)
+      )
+      this.tails.set(tailKey, operation)
       const done = () => {
-        if (this.tails.get(service) === operation) this.tails.delete(service)
+        if (this.tails.get(tailKey) === operation) this.tails.delete(tailKey)
       }
       operation.then(done, done)
     } else operation = this.perform(method, service, ...args)
     return this.track(operation)
   }
+  async verifyAccount(service, accountId) {
+    if (typeof accountId !== "string" || !accountId || accountId.length > 256)
+      throw new Error("Refresh this local account before acting.")
+    const status = await this.status(service)
+    const matched = this.mux.resolve(service, accountId, status, {
+      requireExplicit: true,
+    })
+    return { status, account: matched }
+  }
+  async resolveReadAccount(service, requestedAccountId) {
+    const status = await this.status(service)
+    const connected = this.mux.listConnected(service, status)
+    const safeRequested = validateAccountId(requestedAccountId)
+    if (connected.length === 0) {
+      if (safeRequested) {
+        // Fail closed when caller requested a specific accountId while none are connected.
+        this.mux.resolve(service, safeRequested, status)
+      }
+      return ""
+    }
+    if (connected.length > 1 || safeRequested) {
+      const target = this.mux.resolve(service, safeRequested, status)
+      return target.accountId
+    }
+    return connected[0].accountId
+  }
+  stageAttachments(attachments) {
+    if (!Array.isArray(attachments) || attachments.length === 0)
+      return { dir: null, paths: [], items: [], hashes: [] }
+    if (attachments.length > MAX_ATTACHMENTS)
+      throw new Error(
+        `Discord messages support at most ${MAX_ATTACHMENTS} attachments.`
+      )
+    const dir = fs.mkdtempSync(path.join(this.home, `.upload-${process.pid}-`))
+    fs.chmodSync(dir, 0o700)
+    const paths = []
+    const items = []
+    const hashes = []
+    let total = 0
+    try {
+      for (let i = 0; i < attachments.length; i += 1) {
+        const item = attachments[i]
+        if (!item || typeof item !== "object")
+          throw new Error("Attachment data is invalid.")
+        const name = safeAttachmentFilename(item.name, i)
+        const buffer = toUploadBuffer(item.bytes)
+        if (buffer.byteLength > MAX_ATTACHMENT_BYTES)
+          throw new Error(`"${name}" exceeds the 25 MB local safety limit.`)
+        total += buffer.byteLength
+        if (total > MAX_TOTAL_UPLOAD_BYTES)
+          throw new Error("Attachments exceed the 100 MB local safety limit.")
+        const contentType = safeAttachmentContentType(item.contentType)
+        const subdir = path.join(dir, String(i))
+        fs.mkdirSync(subdir, { mode: 0o700 })
+        const target = path.join(subdir, name)
+        fs.writeFileSync(target, buffer, { mode: 0o600 })
+        paths.push(target)
+        items.push({
+          path: target,
+          filename: name,
+          ...(contentType ? { contentType } : {}),
+        })
+        hashes.push(
+          `${name}:${buffer.byteLength}:${createHash("sha256").update(buffer).digest("hex")}`
+        )
+      }
+      return { dir, paths, items, hashes }
+    } catch (error) {
+      fs.rmSync(dir, { recursive: true, force: true })
+      throw error
+    }
+  }
   async perform(method, service, ...args) {
     if (this.closing) throw new Error("Local chats are closing.")
+    if (method === "set-multi-account") {
+      return this.setMultiAccountEnabled(Boolean(service))
+    }
     if (!services.has(service)) throw new Error("Choose a local chat service.")
     switch (method) {
       case "status":
         return this.status(service)
-      case "conversations":
-        return this.channels.conversations(service)
-      case "login":
-        return this.channels.startLogin(service)
+      case "accounts": {
+        const status = await this.status(service)
+        return this.mux.listConnected(service, status)
+      }
+      case "conversations": {
+        const accountId = await this.resolveReadAccount(service, args[0])
+        return this.channels.conversations(
+          service,
+          service === "discord" ? accountId : undefined
+        )
+      }
+      case "login": {
+        const options = args[0] && typeof args[0] === "object" ? args[0] : {}
+        const addAccount = Boolean(options.addAccount)
+        if (addAccount) {
+          if (!this.multiAccountEnabled) {
+            throw new Error(
+              "Multi-account chat login is not enabled for this account."
+            )
+          }
+          if (!this.mux.supportsMultiAccount(service)) {
+            throw new Error(
+              `Multi-account login is not yet supported for ${service}.`
+            )
+          }
+        }
+        return this.channels.startLogin(
+          service,
+          addAccount ? { addAccount: true } : undefined
+        )
+      }
       case "cancel-login":
         return this.channels.cancelLogin(service)
-      case "logout":
-        return this.channels.logout(service)
+      case "logout": {
+        const requested = validateAccountId(args[0])
+        if (service === "discord") {
+          const status = await this.status(service)
+          const connected = this.mux.listConnected(service, status)
+          if (requested) {
+            this.mux.resolve(service, requested, status, {
+              requireExplicit: true,
+            })
+          } else if (connected.length > 1) {
+            this.mux.resolve(service, "", status)
+          }
+        }
+        const loggedOut = await this.channels.logout(
+          service,
+          requested || undefined
+        )
+        if (service === "discord") this.relay?.refreshPresence()
+        return loggedOut
+      }
       case "messages": {
         const id = conversation(args[0])
         const limit = args[1] ?? 80
+        const beforeId = optionalId(args[2])
         if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200)
           throw new Error("Choose a supported history page size.")
-        return this.channels.messages(service, id, limit)
+        const accountId = await this.resolveReadAccount(service, args[3])
+        return this.channels.messages(
+          service,
+          id,
+          limit,
+          beforeId,
+          service === "discord" ? accountId : undefined
+        )
       }
       case "send": {
         const id = conversation(args[0])
         const content = args[1]
         const actionId = args[2]
         const accountId = args[3]
+        const handle = args[4]
+        const options = args[5] && typeof args[5] === "object" ? args[5] : {}
+        const guildId = optionalId(options.guildId)
+        const replyToId = optionalId(options.replyToId)
+        const rawAttachments = Array.isArray(options.attachments)
+          ? options.attachments
+          : []
+        if (rawAttachments.length > 0 && service !== "discord")
+          throw new Error("Attachments are only supported for local Discord.")
+        if (replyToId && service !== "discord")
+          throw new Error("Replies are only supported for local Discord.")
+        const text = typeof content === "string" ? content : ""
+        const maxLen = service === "discord" ? 4000 : 8000
         if (
-          typeof content !== "string" ||
-          !content.trim() ||
-          content.length > 8000
+          (!text.trim() && rawAttachments.length === 0) ||
+          text.length > maxLen
         )
-          throw new Error("Enter a message under 8,000 characters.")
+          throw new Error(
+            service === "discord"
+              ? "Enter a message under 4,000 characters."
+              : "Enter a message under 8,000 characters."
+          )
         if (typeof actionId !== "string" || !/^[a-f0-9-]{36}$/i.test(actionId))
           throw new Error("A local send needs a stable intent identity.")
         if (
@@ -101,54 +514,350 @@ class ChannelRuntime {
           accountId.length > 256
         )
           throw new Error("Refresh this local account before sending.")
-        const handle = args[4]
         if (
           service === "imessage" &&
           (typeof handle !== "string" || !handle || handle.length > 100)
         )
           throw new Error("This iMessage chat needs a verified recipient.")
         const status = await this.status(service)
-        if (!status.connected || status.user?.id !== accountId)
-          throw new Error("This local account changed. Refresh before sending.")
-        return this.sends.run(
-          { service, actionId, accountId, conversationId: id, text: content },
-          () =>
-            this.channels.send(
+        this.mux.resolve(service, accountId, status, { requireExplicit: true })
+        const staged = this.stageAttachments(rawAttachments)
+        try {
+          return await this.sends.run(
+            {
               service,
-              id,
-              content,
-              service === "imessage" ? handle : undefined,
-              actionId
-            ),
-          async () =>
-            receiptServices.has(service)
-              ? (
-                  await this.channels
-                    .sidecar(service)
-                    .request("message.receipt", {
-                      channelId: id,
-                      idempotencyKey: actionId,
-                    })
-                )?.receipt
-              : null
+              actionId,
+              accountId,
+              conversationId: id,
+              text,
+              replyToId,
+              attachmentHashes: staged.hashes,
+            },
+            () =>
+              this.channels.send(
+                service,
+                id,
+                text,
+                service === "imessage" ? handle : undefined,
+                actionId,
+                service === "discord"
+                  ? {
+                      accountId,
+                      guildId,
+                      replyToId,
+                      attachmentPaths: staged.paths,
+                      attachments: staged.items,
+                    }
+                  : undefined
+              ),
+            async () =>
+              receiptServices.has(service)
+                ? (
+                    await this.channels
+                      .sidecar(service)
+                      .request("message.receipt", {
+                        channelId: id,
+                        idempotencyKey: actionId,
+                        ...(service === "discord" ? { accountId } : {}),
+                      })
+                  )?.receipt
+                : null
+          )
+        } finally {
+          if (staged.dir)
+            fs.rmSync(staged.dir, { recursive: true, force: true })
+        }
+      }
+      case "edit": {
+        if (service !== "discord")
+          throw new Error("Editing is supported only for local Discord.")
+        const id = conversation(args[0])
+        const messageId = requiredMessageId(args[1])
+        const content = args[2]
+        const accountId = args[3]
+        const guildId = optionalId(args[4])
+        if (
+          typeof content !== "string" ||
+          !content.trim() ||
+          content.length > 4000
+        )
+          throw new Error("Enter a message under 4,000 characters.")
+        await this.verifyAccount(service, accountId)
+        return this.channels.editMessage(
+          service,
+          id,
+          messageId,
+          content,
+          guildId,
+          accountId
         )
       }
-      case "packet":
+      case "delete": {
+        if (service !== "discord")
+          throw new Error("Deleting is supported only for local Discord.")
+        const id = conversation(args[0])
+        const messageId = requiredMessageId(args[1])
+        const accountId = args[2]
+        const guildId = optionalId(args[3])
+        await this.verifyAccount(service, accountId)
+        return this.channels.deleteMessage(
+          service,
+          id,
+          messageId,
+          guildId,
+          accountId
+        )
+      }
+      case "react": {
+        if (service !== "discord")
+          throw new Error("Reactions are supported only for local Discord.")
+        const id = conversation(args[0])
+        const messageId = requiredMessageId(args[1])
+        const emoji = args[2]
+        const remove = Boolean(args[3])
+        const accountId = args[4]
+        const guildId = optionalId(args[5])
+        if (typeof emoji !== "string" || !emoji.trim() || emoji.length > 128)
+          throw new Error("Choose a reaction.")
+        await this.verifyAccount(service, accountId)
+        return this.channels.reactMessage(
+          service,
+          id,
+          messageId,
+          emoji.trim(),
+          remove,
+          guildId,
+          accountId
+        )
+      }
+      case "pins": {
+        if (service !== "discord")
+          throw new Error(
+            "Pinned messages are supported only for local Discord."
+          )
+        const accountId = await this.resolveReadAccount(service, args[1])
+        return this.channels.listPins(service, conversation(args[0]), accountId)
+      }
+      case "pin": {
+        if (service !== "discord")
+          throw new Error(
+            "Pinning messages is supported only for local Discord."
+          )
+        const id = conversation(args[0])
+        const messageId = requiredMessageId(args[1])
+        const pinned = Boolean(args[2])
+        const accountId = args[3]
+        const guildId = optionalId(args[4])
+        await this.verifyAccount(service, accountId)
+        return this.channels.pinMessage(
+          service,
+          id,
+          messageId,
+          pinned,
+          guildId,
+          accountId
+        )
+      }
+      case "typing": {
+        if (service !== "discord")
+          throw new Error(
+            "Typing indicators are supported only for local Discord."
+          )
+        const id = conversation(args[0])
+        const accountId = args[1]
+        const guildId = optionalId(args[2])
+        await this.verifyAccount(service, accountId)
+        return this.channels.sendTyping(service, id, guildId, accountId)
+      }
+      case "ack": {
+        if (service !== "discord")
+          throw new Error("Read receipts are supported only for local Discord.")
+        const id = conversation(args[0])
+        const messageId = requiredMessageId(args[1])
+        const accountId = args[2]
+        await this.verifyAccount(service, accountId)
+        return this.channels.ackChannel(service, id, messageId, accountId)
+      }
+      case "members": {
+        if (service !== "discord")
+          throw new Error("Member lookup is supported only for local Discord.")
+        const id = optionalId(args[0])
+        const guildId = optionalId(args[1])
+        const query = typeof args[2] === "string" ? args[2].slice(0, 100) : ""
+        const limit =
+          Number.isSafeInteger(args[3]) && args[3] >= 1 && args[3] <= 100
+            ? args[3]
+            : 50
+        if (!id && !guildId) throw new Error("Choose a conversation or server.")
+        const accountId = await this.resolveReadAccount(service, args[4])
+        return this.channels.listMembers(
+          service,
+          id,
+          guildId,
+          query,
+          limit,
+          accountId
+        )
+      }
+      case "friends": {
+        if (service !== "discord")
+          throw new Error("Friends list is supported only for local Discord.")
+        const accountId = await this.resolveReadAccount(service, args[0])
+        return this.channels.listFriends(service, accountId)
+      }
+      case "open-dm": {
+        if (service !== "discord")
+          throw new Error("Opening DMs is supported only for local Discord.")
+        const userId = requiredMessageId(args[0])
+        const accountId = args[1]
+        await this.verifyAccount(service, accountId)
+        return this.channels.openDm(service, userId, accountId)
+      }
+      case "create-thread": {
+        if (service !== "discord")
+          throw new Error(
+            "Creating threads is supported only for local Discord."
+          )
+        const id = conversation(args[0])
+        const name = args[1]
+        const messageId = optionalId(args[2])
+        const accountId = args[3]
+        const guildId = optionalId(args[4])
+        if (
+          typeof name !== "string" ||
+          !name.trim() ||
+          name.trim().length > 100
+        )
+          throw new Error("Enter a thread name under 100 characters.")
+        await this.verifyAccount(service, accountId)
+        return this.channels.createThread(
+          service,
+          id,
+          name.trim(),
+          messageId,
+          guildId,
+          accountId
+        )
+      }
+      case "emojis": {
+        if (service !== "discord")
+          throw new Error("Custom emojis are supported only for local Discord.")
+        const accountId = await this.resolveReadAccount(service, args[1])
+        return this.channels.listEmojis(service, optionalId(args[0]), accountId)
+      }
+      case "refresh-attachments": {
+        if (service !== "discord")
+          throw new Error(
+            "Attachment refresh is supported only for local Discord."
+          )
+        const rawUrls = Array.isArray(args[0]) ? args[0] : []
+        if (
+          rawUrls.length === 0 ||
+          rawUrls.length > MAX_REFRESH_ATTACHMENT_URLS
+        )
+          throw new Error(
+            `Choose between 1 and ${MAX_REFRESH_ATTACHMENT_URLS} attachments to refresh.`
+          )
+        const urls = rawUrls.map((u) => validateDiscordCdnUrl(u))
+        const accountId = await this.resolveReadAccount(service, args[1])
+        const channelId = optionalId(args[2])
+        const messageId = optionalId(args[3])
+        return this.channels.refreshAttachments(
+          service,
+          urls,
+          accountId,
+          channelId,
+          messageId
+        )
+      }
+      case "fetch-attachment": {
+        if (service !== "discord")
+          throw new Error(
+            "Attachment downloads are supported only for local Discord."
+          )
+        const targetUrl = validateDiscordCdnUrl(args[0])
+        const accountId = await this.resolveReadAccount(service, args[1])
+        const channelId = optionalId(args[2])
+        const messageId = optionalId(args[3])
+        try {
+          const downloaded = await downloadDiscordCdnUrl(
+            targetUrl,
+            MAX_DOWNLOAD_ATTACHMENT_BYTES
+          )
+          return { ...downloaded, refreshed: false }
+        } catch (error) {
+          if (
+            (error?.httpStatus === 403 || error?.httpStatus === 404) &&
+            typeof this.channels.refreshAttachments === "function"
+          ) {
+            let refreshed
+            try {
+              refreshed = await this.channels.refreshAttachments(
+                service,
+                [targetUrl],
+                accountId,
+                channelId,
+                messageId
+              )
+            } catch {
+              throw error
+            }
+            const freshUrl = refreshed?.refreshedUrls?.find(
+              (entry) => entry && entry.refreshed
+            )?.refreshed
+            if (freshUrl) {
+              const downloaded = await downloadDiscordCdnUrl(
+                freshUrl,
+                MAX_DOWNLOAD_ATTACHMENT_BYTES
+              )
+              return { ...downloaded, refreshed: true }
+            }
+          }
+          throw error
+        }
+      }
+      case "packet": {
+        const accountId = await this.resolveReadAccount(service, args[1])
         return createKnowledgePacket(
           this.home,
           this.channels,
           service,
-          conversation(args[0])
+          conversation(args[0]),
+          service === "discord" ? accountId : undefined
         )
+      }
       default:
         throw new Error("Unsupported local chat operation.")
     }
   }
   async status(service) {
     const status = await this.channels.status(service)
-    return service === "imessage" && status.connected
-      ? { ...status, user: { id: IMESSAGE_ACCOUNT, displayName: "This Mac" } }
-      : status
+    if (service === "imessage" && status.connected) {
+      const user = { id: IMESSAGE_ACCOUNT, displayName: "This Mac" }
+      return {
+        ...status,
+        user,
+        accounts: [{ accountId: IMESSAGE_ACCOUNT, connected: true, user }],
+      }
+    }
+    const accounts = this.mux.listConnected(service, status)
+    return {
+      ...status,
+      multiAccountSupported: this.mux.supportsMultiAccount(service),
+      multiAccountEnabled:
+        this.multiAccountEnabled && this.mux.supportsMultiAccount(service),
+      accounts: accounts.map((acct) => ({
+        accountId: acct.accountId,
+        connected: acct.connected,
+        user: {
+          id: acct.accountId,
+          displayName: acct.displayName,
+          handle: acct.handle,
+          avatarUrl: acct.avatarUrl,
+        },
+        detail: acct.detail,
+      })),
+    }
   }
   syncCall(method, uid, ...args) {
     return this.track(this.performSync(method, uid, ...args))
@@ -165,7 +874,13 @@ class ChannelRuntime {
       case "select":
         if (args[0] !== "discord" || typeof args[2] !== "boolean")
           throw new Error("Unsupported local sync selection.")
-        return this.sync.select(uid, args[0], conversation(args[1]), args[2])
+        return this.sync.select(
+          uid,
+          args[0],
+          conversation(args[1]),
+          args[2],
+          optionalId(args[3], 256)
+        )
       case "registered":
         return this.sync.registered(uid, args[0], args[1])
       case "ack":
@@ -173,14 +888,47 @@ class ChannelRuntime {
       case "paused":
         return this.sync.paused(uid, args[0])
       case "failed":
-        return this.sync.failed(uid, args[0])
+        return this.sync.failed(
+          uid,
+          args[0],
+          optionalSyncFailureDetail(args[1])
+        )
       default:
         throw new Error("Unsupported local sync operation.")
     }
   }
+  relayCall(method, ...args) {
+    return this.track(this.performRelay(method, ...args))
+  }
+  async performRelay(method, ...args) {
+    if (this.closing) throw new Error("Local chats are closing.")
+    switch (method) {
+      case "status":
+        return this.relay.status()
+      case "link": {
+        const [uid, token, apiBase] = args
+        if (
+          typeof uid !== "string" ||
+          typeof token !== "string" ||
+          typeof apiBase !== "string"
+        ) {
+          throw new Error("Invalid local chat relay link arguments.")
+        }
+        return this.relay.link(uid, token, apiBase)
+      }
+      case "unlink":
+        return this.relay.stop()
+      default:
+        throw new Error("Unsupported local chat relay operation.")
+    }
+  }
+  stopRelayForSuspend() {
+    this.relay?.stop()
+  }
   close() {
     if (this.closed) return this.closed
     this.closing = true
+    this.relay?.stop()
     const children = Object.values(this.channels.clients)
       .map((client) => client.child)
       .filter(Boolean)

@@ -14,13 +14,16 @@ import {
 } from "./consentForms"
 import {
   actingContext,
+  appReturnURL,
   authAPI,
   authRequestContext,
   authResponse,
   loadAuthPage,
+  parseDesktopSignInParams,
   publicError,
   readAuthForm,
   readAuthSession,
+  safeAppReturn,
   safeReturnTo,
   validAuthPost,
 } from "./server"
@@ -177,11 +180,27 @@ export default async function authMiddleware(
       return finish(json({ service: "ditto-auth", rendering: "solid-2-ssr" }))
     if (event.request.method === "GET") {
       if (
-        !["/", "/login", "/signup", "/oauth/consent"].includes(url.pathname) &&
+        ![
+          "/",
+          "/login",
+          "/signup",
+          "/oauth/consent",
+          "/desktop-sign-in",
+        ].includes(url.pathname) &&
         !/^\/apps\/consent\/[A-Za-z0-9_-]+$/.test(url.pathname)
       )
         return finish(new Response("Not found", { status: 404 }))
       const page = await loadAuthPage(context)
+      if (
+        (url.pathname === "/login" || url.pathname === "/signup") &&
+        page.returnTo === "/" &&
+        page.appReturn &&
+        page.session?.canAccess &&
+        url.searchParams.get("add") !== "1" &&
+        !url.searchParams.has("oobCode")
+      ) {
+        return finish(redirect(appReturnURL(context.config, page.appReturn)))
+      }
       return render(page)
     }
     if (event.request.method !== "POST")
@@ -197,6 +216,8 @@ export default async function authMiddleware(
         new Response("Reload this page and try again.", { status: 403 })
       )
     const target = safeReturnTo(field(form, "returnTo"))
+    const appReturn =
+      target === "/" ? safeAppReturn(field(form, "appReturn")) : null
     if (url.pathname === "/auth/session") {
       const token = field(form, "idToken")
       if (!token || token.length > 16_384)
@@ -222,15 +243,22 @@ export default async function authMiddleware(
           : undefined
       if (!(await createMissingUser(context, signup)))
         return finish(json({ error: "account_unavailable" }, 503))
-      return finish(json({ returnTo: target }))
+      return finish(
+        json({
+          returnTo: target,
+          ...(appReturn
+            ? { appRedirectURL: appReturnURL(context.config, appReturn) }
+            : {}),
+        })
+      )
     }
     const initialSession = await readAuthSession(context)
     if (url.pathname === "/auth/switch") {
       const userID = field(form, "userID")
-      if (
-        !userID ||
-        !initialSession?.accounts.some((account) => account.userID === userID)
-      )
+      const switchedAccount = userID
+        ? initialSession?.accounts.find((account) => account.userID === userID)
+        : undefined
+      if (!userID || !switchedAccount)
         return finish(
           new Response("Sign in to that account again.", { status: 401 })
         )
@@ -239,8 +267,14 @@ export default async function authMiddleware(
         body: { userID },
       })
       if (result.status >= 200 && result.status < 300)
-        return finish(redirect(target))
-      const page = await loadAuthPage(context, target)
+        return finish(
+          redirect(
+            appReturn && switchedAccount.canAccess
+              ? appReturnURL(context.config, appReturn)
+              : target
+          )
+        )
+      const page = await loadAuthPage(context, target, undefined, appReturn)
       page.error = publicError(
         msg("That account was signed out. Sign in again to continue."),
         result
@@ -262,16 +296,89 @@ export default async function authMiddleware(
         { method: "DELETE" }
       )
       if (result.status >= 200 && result.status < 300)
-        return finish(redirect(target))
-      const page = await loadAuthPage(context, target)
+        return finish(
+          redirect(
+            appReturn
+              ? `/login?appReturn=${encodeURIComponent(appReturn)}&add=1`
+              : target
+          )
+        )
+      const page = await loadAuthPage(context, target, undefined, appReturn)
       page.error = publicError(
         msg("Couldn't sign out. Please try again."),
         result
       )
       return render(page, 503)
     }
+    if (url.pathname === "/auth/desktop-sign-in/confirm") {
+      const params = new URLSearchParams()
+      params.set("port", field(form, "port") || "")
+      params.set("state", field(form, "state") || "")
+      params.set("code", field(form, "code") || "")
+      const parsed = parseDesktopSignInParams(params)
+      const actingUserID = field(form, "actingUserID") || ""
+      if (!parsed) {
+        const page = await loadAuthPage(context, target, initialSession)
+        page.path = "/desktop-sign-in"
+        page.error = publicError(
+          msg(
+            "This desktop sign-in link expired. Start again from Ditto Desktop."
+          )
+        )
+        return render(page, 400)
+      }
+      const acting = await actingContext(context, actingUserID)
+      if (!acting) {
+        const page = await loadAuthPage(context, target, initialSession)
+        page.path = "/login"
+        page.error = publicError(
+          msg("Your session ended. Sign in again to continue.")
+        )
+        return render(page, 401)
+      }
+      const checkedPage = await loadAuthPage(acting, target)
+      if (
+        !checkedPage.session?.canAccess ||
+        checkedPage.session.userID !== actingUserID
+      ) {
+        checkedPage.path = "/login"
+        checkedPage.error = publicError(
+          msg("Your session ended. Sign in again to continue.")
+        )
+        return render(checkedPage, 401)
+      }
+      const handoff = await authAPI<{ userID: string; customToken: string }>(
+        acting,
+        "/api/v5/auth/session/handoff",
+        {
+          method: "POST",
+          body: { userID: actingUserID },
+        }
+      )
+      if (
+        handoff.status < 200 ||
+        handoff.status >= 300 ||
+        !handoff.data?.customToken ||
+        handoff.data.userID !== actingUserID
+      ) {
+        checkedPage.path = "/desktop-sign-in"
+        checkedPage.desktopSignIn = parsed
+        checkedPage.error = publicError(
+          msg("Couldn't complete desktop sign-in. Try again."),
+          handoff
+        )
+        return render(checkedPage, handoff.status === 401 ? 401 : 503)
+      }
+      checkedPage.path = "/desktop-sign-in"
+      checkedPage.desktopHandoff = {
+        port: parsed.port,
+        state: parsed.state,
+        customToken: handoff.data.customToken,
+      }
+      return render(checkedPage)
+    }
     if (url.pathname === "/auth/login") {
-      const page = await loadAuthPage(context, target)
+      const page = await loadAuthPage(context, target, undefined, appReturn)
       page.path = "/login"
       page.error = publicError(
         msg("Enable JavaScript to sign in, then try again.")
@@ -323,7 +430,8 @@ export default async function authMiddleware(
         acting,
         actingUserID,
         form,
-        action
+        action,
+        Boolean(page.session?.email?.trim())
       )
       page.error = error
       return render(page, status)

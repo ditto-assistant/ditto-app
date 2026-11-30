@@ -14,13 +14,15 @@ Existing notes, including previously merged rollups, stay unchanged.
 
 There is one generated-content workflow after a successful deployment of
 `main`; feature and integration branches continue through their normal PR flow.
-The former push-triggered `translate.yml` is retired. The no-shell agent drafts
-the backlog with read-only GitHub access and a restricted `faircopy` tool. That
+The former push-triggered `translate.yml` is retired. The no-shell agent runs `gm/gemini-4-neon` through Ditto Router (`ditto-app-release-notes`)
+and drafts the backlog with read-only GitHub access and a restricted `faircopy` tool. That
 tool runs the pinned [Faircopy CLI](https://faircopy.dev/) from an isolated,
 locked install, outside the agent-writable checkout. It offers no arbitrary
 commands or paths and passes no Router/GitHub keys to the CLI. The agent must
 call it, revise errors and consider warnings. Both the draft and publish jobs
-independently lint final new notes; an error prevents publication.
+independently lint final new notes; an error prevents publication. A periodic
+schedule (`release-notes.yml`, every 2 hours) acts as a no-op when everything is
+fresh and automatically catches up if a deploy-triggered run failed transiently.
 
 The pipeline checks translation freshness without inference. Fresh catalogs
 and no missing notes are a no-op. Only stale catalogs trigger translation. While
@@ -105,8 +107,14 @@ Skipped preview builds only count alongside a successful preview on that head.
 Automatic full-app validation remains paused under DITTO-843; this does not
 pretend those paused jobs have run.
 
-The controller uses a bounded wait while review/CI settle. Final Ditto comments, preview-account comments and completed title/release
-workflows resume reconciliation on the default branch. The controller does not
+The controller uses a bounded wait while review/CI settle, exiting immediately
+on terminal states (failed checks, human unresolved threads, exhausted retries)
+instead of holding the concurrency slot. Final Ditto comments, preview-account
+comments, completed title/release workflows, and a 15-minute scheduled sweep
+resume reconciliation on the default branch. If Ditto Review stops or cancels
+without posting a verdict on the current head, the controller retries `@ditto review`
+once. Read-only GitHub API calls retry transient 5xx/429/network errors with
+exponential backoff. The controller does not
 run as a pull_request_target check on the generated head: otherwise Entire
 Gates waits for the controller while the controller waits for Entire, creating
 a circular wait. It avoids relying on check_run events, which
@@ -117,19 +125,31 @@ a GITHUB_TOKEN merge. A manual retry can run **Release Notes Auto-merge** with
 the PR number. Both credentials already used by the publisher must stay set.
 
 A generated branch that falls behind main is updated through GitHub's branch-update
-API with an expected-head guard. That push must receive fresh CI and Review approval.
-If a generated PR conflicts, or its package version has been superseded, the
-controller dispatches the combined generator on latest main. It validates the
+API with an expected-head guard only when GitHub reports `BEHIND` (or a behind-gated
+check failed), avoiding needless merge commits that cancel in-flight Ditto Reviews
+when `main` allows clean squash merges. That push must receive fresh CI and Review approval.
+If a generated PR conflicts, its package version has been superseded, or Ditto Review
+leaves unresolved bot-only review threads (or `CHANGES_REQUESTED` with bot-only threads),
+the controller dispatches the combined generator on latest main. Human review threads
+are never overridden or auto-resolved. It validates the
 old PR identity, exact head and entire data scope again in both draft and publish
-jobs. Current notes and valid main translations win. Pending notes may seed the
-draft when their tagged history still matches; Faircopy still checks every draft.
-Cached translations are reused only for matching source hashes and context. A
-new lock entry requires complete translations for every configured target; a
-missing value for a current entry is repaired only in that locale. Remaining new
-or changed source strings go through solid-translate’s incremental scheduler.
+jobs. For auto-discovered supersession, if the older PR merges or moves during drafting,
+publication continues cleanly from `main` instead of failing. Current notes and valid
+main translations win. Pending notes seed the draft only when their tagged history
+matches (checked locally via git ancestry) and no unresolved review thread flagged them;
+Faircopy still checks every draft.
+Cached translations are reused only for matching source hashes, context, and
+deterministic quality checks (rejecting foreign-script bleed such as Cyrillic in
+`zh-CN` or CJK in Latin locales, and enforcing placeholder parity). Verified
+single-key suggestions from `ditto-code[bot]` that pass quality checks are applied
+automatically; other review-flagged keys are excluded from cache reuse and freshly
+re-translated. After `solid-translate` finishes, up to two targeted repair passes
+re-translate any defective keys before publication, and the diff gate rejects any
+remaining defect in changed keys.
 
 Recovery updates the same version’s PR with a new tree built on main, retaining
-the previous PR head as a parent. An ancestry check plus an exact Git lease
+the previous PR head as a parent, and resolves superseded `ditto-code[bot]`-only
+threads from before the push so fresh Ditto Review on the new head is the gate. An ancestry check plus an exact Git lease
 preserves history and rejects concurrent pushes. It never executes the old PR
 tree. A newer release gets its own canonical combined PR; an obsolete or empty PR with
 all its notes already on main is closed without provider calls. Branch history

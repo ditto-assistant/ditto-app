@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { DittoBackendError } from "@/types/errors"
+import { DesktopWalletError } from "@/lib/bittensorSignIn"
 import { toUserFacingError } from "./userFacingError"
 
 const backend = (status: number, code: string, action?: string) =>
@@ -91,5 +92,78 @@ describe("Sign in with Bittensor error copy", () => {
     const ue = toUserFacingError(backend(500, "bittensor_failed", "retry"))
     expect(ue.code).toBe("bittensor_failed")
     expect(`${ue.title} ${ue.message}`).not.toContain("internal")
+  })
+})
+
+describe("Desktop instant start error copy", () => {
+  it.each([
+    [
+      "unavailable",
+      "Instant start isn't available on this computer",
+      undefined,
+      false,
+    ],
+    ["failed", "Couldn't use this computer's wallet", "retry", true],
+  ] as const)(
+    "a desktop key that answers %s reads as %s",
+    (reason, title, action, retryable) => {
+      const ue = toUserFacingError(new DesktopWalletError(reason))
+      expect(ue.title).toBe(title)
+      expect(ue.action).toBe(action)
+      expect(ue.retryable).toBe(retryable)
+      expect(ue.reportable).toBe(false)
+      // The bridge's own reason never reaches the screen.
+      expect(`${ue.title} ${ue.message}`).not.toContain("desktop wallet:")
+    }
+  )
+
+  it("an old shell without the key reads as unavailable", () => {
+    expect(toUserFacingError(new DesktopWalletError("absent")).code).toBe(
+      "bittensor_device_wallet_unavailable"
+    )
+    expect(toUserFacingError(new DesktopWalletError("refused")).code).toBe(
+      "bittensor_device_wallet_failed"
+    )
+  })
+})
+
+describe("Pay with TAO error copy", () => {
+  const chainError = (code: string) =>
+    Object.assign(new Error(`${code}: internal`), { code })
+
+  it("never offers a retry for an endpoint the app refused", () => {
+    for (const code of [
+      "chain_gamma_rpc_untrusted",
+      "chain_gamma_wrong_chain",
+    ]) {
+      const shown = toUserFacingError(chainError(code))
+      expect(shown.retryable, code).toBe(false)
+      expect(shown.action, code).not.toBe("retry")
+      expect(shown.reportable, code).toBe(true)
+    }
+  })
+
+  it("keeps a retry for a node that is only unreachable", () => {
+    const shown = toUserFacingError(chainError("chain_gamma_unavailable"))
+    expect(shown.retryable).toBe(true)
+  })
+
+  it("never invites a second payment when one may still land", () => {
+    for (const code of [
+      "chain_gamma_tx_pending",
+      "chain_gamma_deposit_unreadable",
+    ]) {
+      const shown = toUserFacingError(chainError(code))
+      expect(shown.retryable, code).toBe(false)
+      expect(shown.action, code).not.toBe("retry")
+      expect(shown.message, code).not.toMatch(/Nothing was (charged|sent)/)
+    }
+  })
+
+  it("tells a missing key apart from nothing pending", () => {
+    const missing = toUserFacingError(chainError("chain_gamma_key_missing"))
+    const nothing = toUserFacingError(chainError("chain_gamma_nothing_pending"))
+    expect(missing.message).toMatch(/browser/)
+    expect(nothing.message).not.toMatch(/browser/)
   })
 })

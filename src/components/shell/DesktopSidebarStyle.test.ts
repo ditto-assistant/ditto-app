@@ -38,7 +38,6 @@ const responsiveSources = [
   "src/components/files/FileDirectoryControls.tsx",
   "src/components/files/FilesSurface.tsx",
   "src/components/shell/FriendsSurface.tsx",
-  "src/components/shell/HomeSurface.tsx",
   "src/components/shell/Shell.tsx",
 ].map((path) => readFileSync(resolve(path), "utf8"))
 

@@ -17,7 +17,9 @@ import {
   resolveVisibleMessagePages,
   useConversationHistory,
 } from "./useConversationHistory"
+import { buildChatTimeline } from "@/lib/chatTimeline"
 import { messageRenderKey } from "@/lib/messageRenderKeys"
+import { resetPendingMessageDeletesForTesting } from "@/lib/pendingMessageDeletes"
 import type { MemoryUpdatedEventDetail } from "@/lib/memoryEvents"
 import {
   autoOpenBrowser,
@@ -127,6 +129,8 @@ beforeEach(() => {
   graphMocks.graph = () => ""
   authMocks.user = () => ({ uid: "user-1" })
   resetPendingCommandMessagesForTesting()
+  resetPendingMessageDeletesForTesting()
+  localStorage.clear()
   activeThreadIdAccessor = () => null
   const [selectedReadState, setNextSelectedReadState] =
     createSignal<SelectedReadState>(null)
@@ -3218,6 +3222,81 @@ describe("selected read acknowledgement", () => {
     )
     expect(fetchMock).toHaveBeenCalledTimes(3)
   })
+
+  it("retries body proof and acknowledges after switching away during an in-flight proof refetch", async () => {
+    const [active, setActive] = createSignal<string | null>("thread-a")
+    activeThreadIdAccessor = active
+    queryClient.setQueryData(["conversations", "user-1", "", "thread-a"], {
+      pages: [{ items: [], nextCursor: "" }],
+      pageParams: [""],
+    })
+    queryClient.setQueryData(["conversations", "user-1", "", "thread-b"], {
+      pages: [{ items: [], nextCursor: "" }],
+      pageParams: [""],
+    })
+    flush()
+    const resolvers: Array<(value: { items: []; nextCursor: "" }) => void> = []
+    fetchMock.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolvers.push(
+            resolve as (value: { items: []; nextCursor: "" }) => void
+          )
+        })
+    )
+    renderProvider()
+
+    await waitFor(() => expect(resolvers).toHaveLength(1))
+    resolvers[0]?.({ items: [], nextCursor: "" })
+
+    setSelectedReadState({
+      sessionId: "thread-a",
+      readToken: "token-a1",
+      unread: true,
+      unreadMessages: 1,
+    })
+    flush()
+
+    // Proof refetch for thread-a starts.
+    await waitFor(() => expect(resolvers).toHaveLength(2))
+
+    // User clicks another agent before the proof refetch resolves.
+    setActive("thread-b")
+    setSelectedReadState(null)
+    flush()
+    // Let thread-a's in-flight proof refetch settle while away on thread-b.
+    resolvers[1]?.({ items: [], nextCursor: "" })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    // Resolve any fetch started for thread-b if triggered.
+    while (resolvers.length > 2) {
+      resolvers.pop()?.({ items: [], nextCursor: "" })
+    }
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(threadMocks.acknowledgeSelectedThreadRead).not.toHaveBeenCalled()
+
+    // Returning to thread-a with the same unread token must retry proof and ack.
+    const callsBeforeReturn = fetchMock.mock.calls.length
+    setActive("thread-a")
+    setSelectedReadState({
+      sessionId: "thread-a",
+      readToken: "token-a1",
+      unread: true,
+      unreadMessages: 1,
+    })
+    flush()
+
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.length).toBeGreaterThan(callsBeforeReturn)
+    )
+    resolvers.at(-1)?.({ items: [], nextCursor: "" })
+
+    await waitFor(() =>
+      expect(threadMocks.acknowledgeSelectedThreadRead).toHaveBeenCalledWith(
+        "thread-a",
+        "token-a1"
+      )
+    )
+  })
 })
 
 describe("memory deletion cache scope", () => {
@@ -3292,6 +3371,135 @@ describe("memory deletion cache scope", () => {
         ])
         ?.pages[0]?.items.map((item) => item.id)
     ).toEqual(["pair-delete"])
+  })
+
+  // Prod, 2026-11-24: a pair deleted (202) while the reader was scrolling up
+  // stayed in the feed; deleting it again answered 404. An older-page fetch
+  // writes back the pages it read when it STARTED, so a page in flight when
+  // the delete lands puts the removed row back.
+  it("keeps a deleted pair out of the feed when an in-flight page fetch lands", async () => {
+    const pair = (id: string) => ({
+      id,
+      input: [],
+      output: [],
+      timestamp: new Date(),
+      score: 0,
+      vector_distance: 0,
+      depth: 0,
+    })
+    let releaseOlderPage!: () => void
+    fetchMock.mockImplementation(async (url: () => string) => {
+      const cursor = new URL(url(), "https://example.test").searchParams.get(
+        "cursor"
+      )
+      if (!cursor)
+        return { items: [pair("newest"), pair("pair-delete")], nextCursor: "1" }
+      await new Promise<void>((resolve) => {
+        releaseOlderPage = resolve
+      })
+      return { items: [pair("older")], nextCursor: "" }
+    })
+    const ctx = renderProvider()
+    await waitFor(() =>
+      expect(
+        ctx()
+          .messages()
+          .map((m) => m.id)
+      ).toEqual(["newest", "pair-delete"])
+    )
+
+    const olderPage = ctx().fetchNextPage()
+    await waitFor(() => expect(releaseOlderPage).toBeTypeOf("function"))
+    memoryEventMock.handler?.(
+      new CustomEvent("memoryUpdated", {
+        detail: { memoryId: "pair-delete", action: "deleted" },
+      })
+    )
+    flush()
+    expect(
+      ctx()
+        .messages()
+        .map((m) => m.id)
+    ).toEqual(["newest"])
+
+    releaseOlderPage()
+    await olderPage
+    await waitFor(() => expect(ctx().isFetching()).toBe(false))
+    flush()
+    expect(
+      ctx()
+        .messages()
+        .map((m) => m.id)
+    ).toEqual(["newest", "older"])
+  })
+
+  // After a reload the stored tombstone must hide the pair before any new
+  // delete happens: the server may not have finished removing it.
+  it("hides a pair deleted before a reload as soon as the feed loads", async () => {
+    localStorage.setItem(
+      "ditto:pending-message-deletes:user-1",
+      JSON.stringify([
+        {
+          ids: ["pair-delete"],
+          deleted: ["pair-delete"],
+          createdAt: Date.now(),
+        },
+      ])
+    )
+    const pair = (id: string) => ({
+      id,
+      input: [],
+      output: [],
+      timestamp: new Date(),
+      score: 0,
+      vector_distance: 0,
+      depth: 0,
+    })
+    fetchMock.mockResolvedValue({
+      items: [pair("newest"), pair("pair-delete")],
+      nextCursor: "",
+    })
+    const ctx = renderProvider()
+    await waitFor(() => expect(ctx().isFetching()).toBe(false))
+    flush()
+    expect(
+      ctx()
+        .messages()
+        .map((m) => m.id)
+    ).toEqual(["newest"])
+  })
+
+  // The delete endpoint answers 202 and removes the pair afterwards, so a
+  // refresh right after the delete can still return it.
+  it("keeps a deleted pair out of the feed when a refresh returns it again", async () => {
+    const pair = (id: string) => ({
+      id,
+      input: [],
+      output: [],
+      timestamp: new Date(),
+      score: 0,
+      vector_distance: 0,
+      depth: 0,
+    })
+    fetchMock.mockResolvedValue({
+      items: [pair("newest"), pair("pair-delete")],
+      nextCursor: "",
+    })
+    const ctx = renderProvider()
+    await waitFor(() => expect(ctx().messages()).toHaveLength(2))
+
+    memoryEventMock.handler?.(
+      new CustomEvent("memoryUpdated", {
+        detail: { memoryId: "pair-delete", action: "deleted" },
+      })
+    )
+    await queryClient.refetchQueries({ queryKey: ["conversations"] })
+    flush()
+    expect(
+      ctx()
+        .messages()
+        .map((m) => m.id)
+    ).toEqual(["newest"])
   })
 })
 
@@ -3748,6 +3956,117 @@ describe("remote stream ingestion", () => {
     get().addOptimisticMessage([{ type: "text", content: "browse for me" }])
     flush()
     get().addToolResult({ id: "call-2", output: JSON.stringify(session) })
+    flush()
+    expect(browserOpen()).toBe(true)
+
+    closeBrowser()
+    flush()
+    rearmBrowserAutoOpen()
+    flush()
+  })
+
+  it("auto-opens the live browser immediately from remote WebSocket browser_session progress events", () => {
+    const get = renderProvider()
+    closeBrowser()
+    flush()
+    rearmBrowserAutoOpen()
+    flush()
+
+    const identity = { streamID: "stream-browser-1", turnID: "turn-browser-1" }
+    const desktopSession = {
+      id: "ditto-c-live-1",
+      viewUrl: "/api/v5/browser/sessions/ditto-c-live-1/view/?ticket=abc",
+      mode: "desktop" as const,
+      page: { title: "Wikipedia", url: "https://en.wikipedia.org" },
+    }
+
+    // Ignore events from another thread even when that thread is streaming.
+    get().startRemoteStream("other-thread", "open page", "", {
+      streamID: "stream-other",
+      turnID: "turn-other",
+    })
+    flush()
+    get().addRemoteToolCallProgress(
+      "other-thread",
+      {
+        id: "call-other",
+        type: "browser_session",
+        session: desktopSession,
+      },
+      "",
+      { streamID: "stream-other", turnID: "turn-other" }
+    )
+    flush()
+    expect(browserOpen()).toBe(false)
+
+    // Viewed thread's active remote stream opens the floating window immediately
+    // without appending a bogus tool_call part to output.
+    get().startRemoteStream("main", "click article 1", "", identity)
+    flush()
+    // Mismatched stream identity must not open the window.
+    get().addRemoteToolCallProgress(
+      "main",
+      {
+        id: "call-stale",
+        type: "browser_session",
+        session: desktopSession,
+      },
+      "",
+      { streamID: "stream-stale", turnID: "turn-stale" }
+    )
+    flush()
+    expect(browserOpen()).toBe(false)
+
+    get().addRemoteToolCallProgress(
+      "main",
+      {
+        id: "call-live",
+        type: "browser_session",
+        session: desktopSession,
+      },
+      "",
+      identity
+    )
+    flush()
+    expect(browserOpen()).toBe(true)
+    expect(
+      get()
+        .streamingAssistant()
+        ?.output.some((part) => part.type === "tool_call")
+    ).toBe(false)
+
+    // Closing mid-run suppresses further auto-opens until a new command is sent.
+    closeBrowser()
+    flush()
+    get().addRemoteToolCallProgress(
+      "main",
+      {
+        id: "call-live-2",
+        type: "browser_session",
+        session: desktopSession,
+      },
+      "",
+      identity
+    )
+    flush()
+    expect(browserOpen()).toBe(false)
+
+    get().addSendingCommandMessage(
+      [{ type: "text", content: "next turn" }],
+      "main",
+      "client-msg-rearm"
+    )
+    flush()
+    get().addRemoteToolCallProgress(
+      "main",
+      {
+        id: "call-live-3",
+        type: "browser_session",
+        session: desktopSession,
+      },
+      "",
+      identity
+    )
     flush()
     expect(browserOpen()).toBe(true)
 
@@ -7246,5 +7565,191 @@ describe("concurrent turns in one thread", () => {
     flush()
     expect(ids(get)).not.toContain("remote-unknown-turn")
     expect(get().streamingAssistant()?.output ?? []).toEqual([])
+  })
+
+  it("preserves chronological order when a queued turn retires an earlier streaming turn", async () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date("2026-11-28T01:27:00.000Z"))
+      const get = renderProvider()
+      await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+
+      const turnA = { streamID: "stream-a", turnID: "turn-a" }
+      const turnB = { streamID: "stream-b", turnID: "turn-b" }
+
+      // User sends Message A at 01:27 and Ditto starts streaming on it.
+      get().addCommandMessage(
+        [{ type: "text", content: "Message A" }],
+        "turn-a",
+        "main"
+      )
+      get().startRemoteStream("main", "Message A", "", turnA)
+      flush()
+      get().appendRemoteStream("main", "Thinking on A", "", turnA)
+      flush()
+
+      // User queues Message B at 01:40 while A is still streaming.
+      vi.setSystemTime(new Date("2026-11-28T01:40:00.000Z"))
+      get().addCommandMessage(
+        [{ type: "text", content: "Message B" }],
+        "turn-b",
+        "main"
+      )
+      flush()
+
+      // At 01:49 Message B starts streaming, retiring Turn A.
+      vi.setSystemTime(new Date("2026-11-28T01:49:00.000Z"))
+      get().startRemoteStream("main", "Message B", "", turnB)
+      flush()
+
+      const oldestFirst = get().messages().slice().reverse()
+      const timeline = buildChatTimeline(oldestFirst, [])
+      expect(
+        timeline.map((entry) =>
+          entry.kind === "memory" ? entry.message.id : entry.key
+        )
+      ).toEqual(["remote-turn-a", "remote-turn-b"])
+
+      // Turn A's retired row kept its original 01:27 send timestamp, not 01:49.
+      const rowA = oldestFirst.find((m) => m.id === "remote-turn-a")
+      const rowB = oldestFirst.find((m) => m.id === "remote-turn-b")
+      expect(rowA?.timestamp?.getTime()).toBeLessThan(
+        rowB?.timestamp?.getTime() ?? 0
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("keeps a queued turn below an earlier streaming slot when the active slot falls back from the cache", async () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date("2026-11-28T01:27:00.000Z"))
+      const get = renderProvider()
+      await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+
+      // Turn A streams from another device (slot-only, not in query cache).
+      get().startRemoteStream("main", "Message A", "", {
+        streamID: "stream-a",
+        turnID: "turn-a",
+      })
+      flush()
+
+      // At 01:40 this device sends Message B while A is still live.
+      vi.setSystemTime(new Date("2026-11-28T01:40:00.000Z"))
+      get().addSendingCommandMessage(
+        [{ type: "text", content: "Message B" }],
+        "main",
+        "cmid-b"
+      )
+      flush()
+
+      // Feed messages are newest-first: [sending-cmid-b, remote-turn-a].
+      expect(ids(get)).toEqual(["sending-cmid-b", "remote-turn-a"])
+      const timeline = buildChatTimeline(get().messages().slice().reverse(), [])
+      expect(
+        timeline.map((entry) =>
+          entry.kind === "memory" ? entry.message.id : entry.key
+        )
+      ).toEqual(["remote-turn-a", "sending-cmid-b"])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe("isFetching non-holding thread switch", () => {
+  beforeEach(() => {
+    fetchMock.mockReset()
+    activeThreadIdAccessor = () => null
+    selectedReadStateAccessor = () => null
+    authMocks.user = () => ({ uid: "user-1" })
+    graphMocks.graph = () => ""
+  })
+
+  afterEach(() => {
+    cleanup()
+  })
+
+  it("commits thread-switch DOM updates immediately even when an effect reads isFetching() and the new feed is pending", async () => {
+    let releaseSecondFeed:
+      | ((value: { items: unknown[]; nextCursor: string }) => void)
+      | undefined
+    fetchMock.mockImplementation((getUrl: string | (() => string)) => {
+      const resolvedUrl = typeof getUrl === "function" ? getUrl() : getUrl
+      if (resolvedUrl.includes("thread-slow")) {
+        return new Promise((resolve) => {
+          releaseSecondFeed = resolve
+        })
+      }
+      return Promise.resolve({
+        items: [
+          {
+            id: "pair-main-1",
+            prompt: "hi",
+            response: "hello",
+            timestamp: "2026-11-24T12:00:00Z",
+          },
+        ],
+        nextCursor: "",
+      })
+    })
+
+    const [threadId, setThreadId] = createSignal<string | null>(null)
+    activeThreadIdAccessor = threadId
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    let history!: ReturnType<typeof useConversationHistory>
+
+    function Probe() {
+      history = useConversationHistory()
+      // Mirrors ChatFeed's effect that reads isFetching() / isFetchingNextPage()
+      // alongside the active thread key.
+      createEffect(
+        () =>
+          [
+            threadId(),
+            history.isFetching(),
+            history.isFetchingNextPage(),
+          ] as const,
+        () => {}
+      )
+      return (
+        <output data-testid="active-thread-output">
+          {threadId() ?? "main"}
+        </output>
+      )
+    }
+
+    render(() => (
+      <QueryClientProvider client={client}>
+        <ConversationProvider>
+          <Probe />
+        </ConversationProvider>
+      </QueryClientProvider>
+    ))
+
+    await vi.waitFor(() => {
+      expect(history.isLoading()).toBe(false)
+      expect(history.isFetching()).toBe(false)
+    })
+
+    // Switch to an uncached thread whose /conversations fetch has NOT resolved.
+    setThreadId("thread-slow")
+    flush()
+
+    await vi.waitFor(() => expect(releaseSecondFeed).toBeDefined())
+    expect(history.isFetching()).toBe(true)
+
+    // Sibling UI driven by activeThreadId must commit immediately without
+    // waiting on the unresolved /conversations request.
+    expect(
+      document.querySelector('[data-testid="active-thread-output"]')
+        ?.textContent
+    ).toBe("thread-slow")
+
+    releaseSecondFeed!({ items: [], nextCursor: "" })
+    await vi.waitFor(() => expect(history.isFetching()).toBe(false))
   })
 })

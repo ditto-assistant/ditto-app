@@ -42,8 +42,8 @@ import {
 } from "./sessionCookieScope"
 import {
   defaultOrgSlug,
-  derivePassword,
   parseRoster,
+  previewQAPassword,
   previewTestEmail,
   previewTestUID,
   prScope,
@@ -52,10 +52,10 @@ import {
 
 const pr = Number(process.env.PR_NUMBER)
 const scope = prScope(pr)
-const secret = process.env.PREVIEW_TEST_ACCOUNT_SECRET
+const qaPassword = previewQAPassword(scope)
 const manifestFile = process.env.PREVIEW_SERVICES_FILE
-if (!secret || !manifestFile)
-  throw new Error("Missing preview test secret or services manifest")
+if (!qaPassword || !manifestFile)
+  throw new Error("Missing preview QA password or services manifest")
 const services = JSON.parse(readFileSync(manifestFile, "utf8")) as Record<
   string,
   { url: string; sha: string }
@@ -154,7 +154,7 @@ await context.route("**/*", async (route) => {
  */
 async function backroomOAuthChecks(): Promise<void> {
   const lane = backroomLane("pr", pr)
-  const password = derivePassword(secret!, scope)
+  const password = qaPassword
   const redact = (text: string) => text.split(password).join("[password]")
   const staffAdmin = roster.accounts.find(
     (spec) => spec.backroomRole === "admin"
@@ -323,7 +323,7 @@ async function backroomOAuthChecks(): Promise<void> {
  * sessionCookieScope).
  */
 async function cookieScopeChecks(): Promise<void> {
-  const password = derivePassword(secret!, scope)
+  const password = qaPassword
   const second =
     roster.accounts.find((spec) => spec.handle === "friend") ??
     roster.accounts.find((spec) => spec.handle !== account)
@@ -569,7 +569,7 @@ async function shareSessionBridge(
       Promise.allSettled(reads),
       new Promise((resolve) => setTimeout(resolve, 5_000)),
     ])
-    const password = derivePassword(secret!, scope)
+    const password = qaPassword
     throw new LabelledFailure(
       describeShareBridgeFailure(seen).split(password).join("[redacted]")
     )
@@ -601,9 +601,7 @@ try {
   stage = "app"
   await page.goto(origin("app") + "/login?redirect=%2Fsettings%2Fapps")
   await page.locator('input[type="email"]').fill(email)
-  await page
-    .locator('input[type="password"]')
-    .fill(derivePassword(secret, scope))
+  await page.locator('input[type="password"]').fill(qaPassword)
   await page.getByRole("button", { name: /^sign in$/i }).click()
   // A fresh account accepts the terms on /onboarding and, because it arrived
   // on a deep link, returns straight to Settings → Apps.

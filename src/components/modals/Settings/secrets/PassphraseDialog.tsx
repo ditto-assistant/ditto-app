@@ -1,4 +1,5 @@
 import { createEffect, createSignal, Show } from "solid-js"
+import type { KeyringWallet, WalletUnlockProof } from "@/api/secrets"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -10,6 +11,7 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { msg, T, useT } from "@/i18n"
+import WalletUnlockPrompt from "./WalletUnlockPrompt"
 
 interface PassphraseDialogProps {
   open: boolean
@@ -19,7 +21,10 @@ interface PassphraseDialogProps {
   confirmLabel?: string
   destructive?: boolean
   pending?: boolean
+  wallet?: KeyringWallet | null
+  hasPassphrase?: boolean
   onConfirm: (passphrase: string) => void
+  onConfirmWallet?: (proof: WalletUnlockProof) => void
   onCancel: () => void
 }
 
@@ -75,40 +80,77 @@ export default function PassphraseDialog(props: PassphraseDialogProps) {
           <DialogTitle>{props.title}</DialogTitle>
           <DialogDescription>{props.description}</DialogDescription>
         </DialogHeader>
-        <form onSubmit={submit} class="space-y-4">
-          <Input
-            type="password"
-            autocomplete="current-password"
-            autofocus
-            placeholder={t(msg("Secrets passphrase"))}
-            aria-label={t(msg("Secrets passphrase"))}
-            value={passphrase()}
-            onInput={(e) => setPassphrase(e.currentTarget.value)}
-            disabled={props.pending}
-          />
-          <DialogFooter class="gap-2">
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={props.onCancel}
-              disabled={props.pending}
-            >
-              <T>Cancel</T>
-            </Button>
-            <Button
-              type="submit"
-              variant={props.destructive ? "destructive" : "default"}
-              disabled={!passphrase() || props.pending}
-            >
-              <Show
-                when={props.pending}
-                fallback={props.confirmLabel ?? t(msg("Confirm"))}
-              >
-                <T>Working…</T>
-              </Show>
-            </Button>
-          </DialogFooter>
-        </form>
+        <Show
+          when={
+            props.wallet &&
+            props.hasPassphrase === false &&
+            props.onConfirmWallet
+              ? props.wallet
+              : null
+          }
+          fallback={
+            <form onSubmit={submit} class="space-y-4">
+              <Input
+                type="password"
+                autocomplete="current-password"
+                autofocus
+                placeholder={t(msg("Secrets passphrase"))}
+                aria-label={t(msg("Secrets passphrase"))}
+                value={passphrase()}
+                onInput={(e) => setPassphrase(e.currentTarget.value)}
+                disabled={props.pending}
+              />
+              <DialogFooter class="gap-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={props.onCancel}
+                  disabled={props.pending}
+                >
+                  <T>Cancel</T>
+                </Button>
+                <Button
+                  type="submit"
+                  variant={props.destructive ? "destructive" : "default"}
+                  disabled={!passphrase() || props.pending}
+                >
+                  <Show
+                    when={props.pending}
+                    fallback={props.confirmLabel ?? t(msg("Confirm"))}
+                  >
+                    <T>Working…</T>
+                  </Show>
+                </Button>
+              </DialogFooter>
+            </form>
+          }
+        >
+          {(wallet) => (
+            <div class="space-y-4">
+              <WalletUnlockPrompt
+                address={wallet().address}
+                cryptoType={wallet().cryptoType}
+                mode={wallet().mode}
+                actionLabel={
+                  props.confirmLabel ?? t(msg("Sign with TAO wallet"))
+                }
+                pending={props.pending}
+                onProof={(proof) => props.onConfirmWallet?.(proof)}
+                testIdPrefix="passphrase-dialog-wallet"
+              />
+              <DialogFooter class="gap-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={props.onCancel}
+                  disabled={props.pending}
+                >
+                  <T>Cancel</T>
+                </Button>
+              </DialogFooter>
+            </div>
+          )}
+        </Show>
       </DialogContent>
     </Dialog>
   )

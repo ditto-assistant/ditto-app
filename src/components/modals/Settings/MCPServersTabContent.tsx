@@ -49,6 +49,12 @@ import {
 import { track } from "@/lib/analytics"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import { watchOAuthCompletion } from "@/lib/oauthCompletionWatch"
+import {
+  openSignInPopup,
+  requireSafeAuthorizationURL,
+  severOpener,
+  UnsafeAuthorizationURLError,
+} from "@/lib/oauthNavigation"
 import { clearMCPReconnect, pendingReconnect } from "@/lib/mcpReconnect"
 import { requestConnectorManager } from "@/components/apps/connectorManagerRequest"
 import { requestSettings } from "@/hooks/useHomeScreen"
@@ -885,21 +891,33 @@ const MCPServersTabContent: Component = () => {
     existingPopup?: Window | null
   ) => {
     const popup =
-      existingPopup === undefined
-        ? window.open("about:blank", "_blank", "width=600,height=720")
-        : existingPopup
+      existingPopup === undefined ? openSignInPopup() : existingPopup
+    // A handed-in window may have been opened without this.
+    severOpener(popup)
     if (popup) oauthPopups.set(popup, serverId)
     try {
       track("mcp_servers", { action: "oauth_start" })
       const result = await startOAuthMutation.mutate(serverId)
+      const authorizationURL = requireSafeAuthorizationURL(
+        result.authorization_url
+      )
       if (popup && !popup.closed) {
-        popup.location.href = result.authorization_url
+        popup.location.href = authorizationURL
       } else {
-        window.location.assign(result.authorization_url)
+        window.location.assign(authorizationURL)
       }
       if (popup) watchOAuthServer(serverId)
-    } catch {
-      // Error handled by mutation hook
+    } catch (error) {
+      // Mutation errors are shown by the mutation hook; an unsafe sign-in
+      // URL never reaches it (DITTO-3203).
+      if (error instanceof UnsafeAuthorizationURLError)
+        toast.error(
+          t(
+            msg(
+              "This server's sign-in page isn't a secure https address, so Ditto didn't open it."
+            )
+          )
+        )
       if (popup) oauthPopups.delete(popup)
       popup?.close()
     }
@@ -954,10 +972,7 @@ const MCPServersTabContent: Component = () => {
   const handleCreateServer = async (request: CreateMCPServerRequest) => {
     const isOAuth = request.config.auth_type === "oauth"
     // Open the popup inside the submit gesture so it isn't blocked.
-    const popup = isOAuth
-      ? (window.open("about:blank", "_blank", "width=600,height=720") ??
-        undefined)
-      : undefined
+    const popup = isOAuth ? (openSignInPopup() ?? undefined) : undefined
     try {
       track("mcp_servers", { action: "create" })
       const created = await createServerMutation.mutate(request)

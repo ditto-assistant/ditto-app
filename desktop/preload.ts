@@ -5,6 +5,8 @@ import { capabilitiesBridge } from "./capabilitiesPreload"
 import { identityBridge } from "./identity/preload"
 import { computerLivePreload } from "./preloadComputerLive"
 import { edgeNodePreload } from "./preloadEdgeNode"
+import { egressTunnelPreload } from "./preloadEgressTunnel"
+import { localWalletPreload } from "./preloadLocalWallet"
 
 type DesktopCommand = "new-chat" | "settings"
 type ExternalOpenResult = { ok: true } | { error: string; ok: false }
@@ -20,38 +22,193 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
   channels: {
     messagesSettings: () => channelCall("messages-settings", "imessage"),
     channelStatus: (service: string) => channelCall("status", service),
-    channelConversations: (service: string) =>
-      channelCall("conversations", service),
-    channelMessages: (service: string, id: string, limit: number) =>
-      channelCall("messages", service, id, limit),
-    channelLogin: (service: string) => channelCall("login", service),
+    channelAccounts: (service: string) => channelCall("accounts", service),
+    channelSetMultiAccount: (enabled: boolean) =>
+      channelCall("set-multi-account", Boolean(enabled)),
+    channelConversations: (service: string, accountId?: string) =>
+      channelCall("conversations", service, accountId),
+    channelMessages: (
+      service: string,
+      id: string,
+      limit: number,
+      beforeId?: string,
+      accountId?: string
+    ) => channelCall("messages", service, id, limit, beforeId, accountId),
+    channelLogin: (service: string, options?: { addAccount?: boolean }) =>
+      channelCall("login", service, options),
     channelCancelLogin: (service: string) =>
       channelCall("cancel-login", service),
-    channelLogout: (service: string) => channelCall("logout", service),
+    channelLogout: (service: string, accountId?: string) =>
+      channelCall("logout", service, accountId),
     channelSend: (
       service: string,
       id: string,
       text: string,
       handle: string | undefined,
       actionId: string,
+      accountId: string,
+      options?: {
+        guildId?: string
+        replyToId?: string
+        attachments?: {
+          name: string
+          bytes: Uint8Array
+          contentType?: string
+        }[]
+      }
+    ) =>
+      channelCall(
+        "send",
+        service,
+        id,
+        text,
+        actionId,
+        accountId,
+        handle,
+        options
+      ),
+    channelEdit: (
+      service: string,
+      id: string,
+      messageId: string,
+      text: string,
+      accountId: string,
+      guildId?: string
+    ) => channelCall("edit", service, id, messageId, text, accountId, guildId),
+    channelDelete: (
+      service: string,
+      id: string,
+      messageId: string,
+      accountId: string,
+      guildId?: string
+    ) => channelCall("delete", service, id, messageId, accountId, guildId),
+    channelReact: (
+      service: string,
+      id: string,
+      messageId: string,
+      emoji: string,
+      remove: boolean,
+      accountId: string,
+      guildId?: string
+    ) =>
+      channelCall(
+        "react",
+        service,
+        id,
+        messageId,
+        emoji,
+        remove,
+        accountId,
+        guildId
+      ),
+    channelPins: (service: string, id: string, accountId?: string) =>
+      channelCall("pins", service, id, accountId),
+    channelPin: (
+      service: string,
+      id: string,
+      messageId: string,
+      pinned: boolean,
+      accountId: string,
+      guildId?: string
+    ) => channelCall("pin", service, id, messageId, pinned, accountId, guildId),
+    channelTyping: (
+      service: string,
+      id: string,
+      accountId: string,
+      guildId?: string
+    ) => channelCall("typing", service, id, accountId, guildId),
+    channelAck: (
+      service: string,
+      id: string,
+      messageId: string,
       accountId: string
-    ) => channelCall("send", service, id, text, actionId, accountId, handle),
-    createPacket: (service: string, id: string) =>
-      channelCall("packet", service, id),
+    ) => channelCall("ack", service, id, messageId, accountId),
+    channelMembers: (
+      service: string,
+      id: string,
+      guildId?: string,
+      query?: string,
+      limit?: number,
+      accountId?: string
+    ) => channelCall("members", service, id, guildId, query, limit, accountId),
+    channelFriends: (service: string, accountId?: string) =>
+      channelCall("friends", service, accountId),
+    channelOpenDm: (service: string, userId: string, accountId: string) =>
+      channelCall("open-dm", service, userId, accountId),
+    channelCreateThread: (
+      service: string,
+      id: string,
+      name: string,
+      messageId: string | undefined,
+      accountId: string,
+      guildId?: string
+    ) =>
+      channelCall(
+        "create-thread",
+        service,
+        id,
+        name,
+        messageId,
+        accountId,
+        guildId
+      ),
+    channelEmojis: (service: string, guildId?: string, accountId?: string) =>
+      channelCall("emojis", service, guildId, accountId),
+    channelRefreshAttachments: (
+      service: string,
+      urls: string[],
+      accountId?: string,
+      channelId?: string,
+      messageId?: string
+    ) =>
+      channelCall(
+        "refresh-attachments",
+        service,
+        urls,
+        accountId,
+        channelId,
+        messageId
+      ),
+    channelFetchAttachment: (
+      service: string,
+      url: string,
+      accountId?: string,
+      channelId?: string,
+      messageId?: string
+    ) =>
+      channelCall(
+        "fetch-attachment",
+        service,
+        url,
+        accountId,
+        channelId,
+        messageId
+      ),
+    createPacket: (service: string, id: string, accountId?: string) =>
+      channelCall("packet", service, id, accountId),
     chatSyncStatus: (uid: string) => syncCall("status", uid),
     chatSyncPrepare: (uid: string) => syncCall("prepare", uid),
     chatSyncSelect: (
       uid: string,
       service: string,
       id: string,
-      enabled: boolean
-    ) => syncCall("select", uid, service, id, enabled),
+      enabled: boolean,
+      accountId?: string
+    ) => syncCall("select", uid, service, id, enabled, accountId),
     chatSyncRegistered: (uid: string, key: string, receipt: unknown) =>
       syncCall("registered", uid, key, receipt),
     chatSyncAck: (uid: string, key: string, receipt: unknown) =>
       syncCall("ack", uid, key, receipt),
     chatSyncPaused: (uid: string, key: string) => syncCall("paused", uid, key),
-    chatSyncFailed: (uid: string, key: string) => syncCall("failed", uid, key),
+    chatSyncFailed: (
+      uid: string,
+      key: string,
+      detail?: { reason?: string; code?: string; status?: number }
+    ) => syncCall("failed", uid, key, detail),
+    channelRelayLink: (uid: string, token: string, apiBase: string) =>
+      relayCall("link", uid, token, apiBase),
+    channelRelayUnlink: () => relayCall("unlink"),
+    channelRelayStatus: () => relayCall("status"),
     onChannelEvent(callback: (event: unknown) => void) {
       const listener = (_event: IpcRendererEvent, value: unknown) =>
         callback(value)
@@ -61,7 +218,18 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
   },
   computerLive: computerLivePreload,
   edgeNode: edgeNodePreload,
+  egressTunnel: egressTunnelPreload,
+  googleMessages: {
+    signIn: () => ipcRenderer.invoke("desktop:google-messages-sign-in"),
+    cancelSignIn: () =>
+      ipcRenderer.invoke("desktop:google-messages-sign-in-cancel"),
+  },
   auth: {
+    dittoSignIn: (options: { pairingCode: string }) =>
+      ipcRenderer.invoke("desktop:ditto-sign-in", {
+        pairingCode: String(options.pairingCode),
+      }),
+    cancelDittoSignIn: () => ipcRenderer.invoke("desktop:ditto-sign-in-cancel"),
     browserSignInProviders: Object.keys(BROWSER_SIGN_IN_PROVIDERS),
     browserSignIn: (options: { provider: string; pairingCode: string }) =>
       ipcRenderer.invoke("desktop:browser-sign-in", {
@@ -97,6 +265,9 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
       const result = await ipcRenderer.invoke("desktop:bittensor-btcli")
       return result?.ok === true && result.available === true
     },
+    // Desktop instant start: a key on this computer that signs Ditto
+    // sign-in challenges and nothing else (localWallet.ts).
+    localWallet: localWalletPreload,
   },
   local: {
     networkStatus: () => ipcRenderer.invoke("desktop:local", "network-status"),
@@ -119,6 +290,21 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
     schedule: (uid: string, reviewID: string) =>
       ipcRenderer.invoke("desktop:legacy-import", "schedule", uid, reviewID),
     restart: () => ipcRenderer.invoke("desktop:legacy-import", "restart"),
+  },
+  // Software update state for the sidebar button. `state()` also subscribes
+  // this page to `onState`; until a page subscribes, Ditto uses its native
+  // dialogs. Channel names repeat update.ts: preload must not import main code.
+  updates: {
+    state: () => ipcRenderer.invoke("desktop:update", "state"),
+    check: () => ipcRenderer.invoke("desktop:update", "check"),
+    download: () => ipcRenderer.invoke("desktop:update", "download"),
+    install: () => ipcRenderer.invoke("desktop:update", "install"),
+    onState(callback: (state: unknown) => void) {
+      const listener = (_event: IpcRendererEvent, value: unknown) =>
+        callback(value)
+      ipcRenderer.on("desktop:update-state", listener)
+      return () => ipcRenderer.removeListener("desktop:update-state", listener)
+    },
   },
   openExternal(url: string): Promise<ExternalOpenResult> {
     return ipcRenderer.invoke("desktop:open-external", url)
@@ -157,15 +343,22 @@ async function syncCall(method: string, ...args: unknown[]) {
     await ipcRenderer.invoke("desktop:chat-sync", method, ...args)
   )
 }
+async function relayCall(method: string, ...args: unknown[]) {
+  return unwrapChannel(
+    await ipcRenderer.invoke("desktop:channel-relay", method, ...args)
+  )
+}
 function unwrapChannel(
-  result: { ok: boolean; value?: unknown },
+  result: { ok: boolean; value?: unknown; message?: string },
   sending = false
 ) {
   if (!result?.ok)
     throw new Error(
-      sending
-        ? "Check the latest messages before retrying this send."
-        : "Check this local connection and try again."
+      typeof result?.message === "string" && result.message.trim()
+        ? result.message
+        : sending
+          ? "Check the latest messages before retrying this send."
+          : "Check this local connection and try again."
     )
   return result.value
 }

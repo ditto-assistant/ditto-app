@@ -925,6 +925,216 @@ const noUnstableKeyedShowRule = {
   },
 }
 
+const QUERY_DATA_HELPERS = new Set([
+  "queryData",
+  "untrackedQueryData",
+  "latestQueryData",
+])
+
+const DEEP_DETACH_HELPERS = new Set(["deep", "deepData"])
+
+const PRIMITIVE_RETURNING_METHODS = new Set([
+  "some",
+  "every",
+  "includes",
+  "indexOf",
+  "lastIndexOf",
+  "findIndex",
+  "findLastIndex",
+  "join",
+  "toString",
+  "valueOf",
+  "trim",
+  "trimStart",
+  "trimEnd",
+  "toLowerCase",
+  "toUpperCase",
+  "startsWith",
+  "endsWith",
+  "charAt",
+  "charCodeAt",
+  "codePointAt",
+  "localeCompare",
+  "toFixed",
+  "toPrecision",
+  "toExponential",
+  "has",
+])
+
+function isDirectQueryDataExpr(node, queryNames) {
+  node = unwrapExpression(node)
+  if (!node) return false
+  if (node.type === "CallExpression") {
+    const name = calleeName(node.callee)
+    if (name === "snapshot") return false
+    if (DEEP_DETACH_HELPERS.has(name)) {
+      const arg = unwrapExpression(node.arguments?.[0])
+      if (arg?.type === "ArrayExpression" || arg?.type === "ObjectExpression") {
+        return isDirectQueryDataExpr(arg, queryNames)
+      }
+      return false
+    }
+    if (name === "structuredClone") {
+      return isDirectQueryDataExpr(node.arguments?.[0], queryNames)
+    }
+    if (QUERY_DATA_HELPERS.has(name)) return true
+    const callee = unwrapExpression(node.callee)
+    if (callee?.type === "MemberExpression" && !callee.computed) {
+      const methodName = nodeName(callee.property)
+      if (PRIMITIVE_RETURNING_METHODS.has(methodName)) return false
+      return isDirectQueryDataExpr(callee.object, queryNames)
+    }
+    return false
+  }
+  if (node.type === "ArrayExpression") {
+    return (node.elements ?? []).some((element) =>
+      element
+        ? isDirectQueryDataExpr(
+            element.type === "SpreadElement" ? element.argument : element,
+            queryNames
+          )
+        : false
+    )
+  }
+  if (node.type === "ObjectExpression") {
+    return (node.properties ?? []).some((property) =>
+      isDirectQueryDataExpr(property.value ?? property.argument, queryNames)
+    )
+  }
+  if (node.type === "MemberExpression" && !node.computed) {
+    const propName = nodeName(node.property)
+    if (propName === "length" || propName === "size") return false
+    const obj = unwrapExpression(node.object)
+    if (
+      propName === "data" &&
+      (obj?.type === "Identifier" || obj?.type === "IdentifierReference") &&
+      queryNames.has(obj.name)
+    ) {
+      return true
+    }
+    return isDirectQueryDataExpr(obj, queryNames)
+  }
+  if (node.type === "ConditionalExpression") {
+    return (
+      isDirectQueryDataExpr(node.consequent, queryNames) ||
+      isDirectQueryDataExpr(node.alternate, queryNames)
+    )
+  }
+  if (
+    node.type === "LogicalExpression" &&
+    (node.operator === "||" || node.operator === "??" || node.operator === "&&")
+  ) {
+    return (
+      isDirectQueryDataExpr(node.left, queryNames) ||
+      isDirectQueryDataExpr(node.right, queryNames)
+    )
+  }
+  return false
+}
+
+function directReturnExpressions(fnNode) {
+  const body = fnNode?.body
+  if (!body) return []
+  if (body.type !== "BlockStatement") return [body]
+  const returns = []
+  const stack = [...(body.body ?? [])]
+  while (stack.length > 0) {
+    const current = stack.pop()
+    if (!current || typeof current !== "object") continue
+    if (FUNCTION_TYPES.has(current.type)) continue
+    if (current.type === "ReturnStatement") {
+      if (current.argument) returns.push(current.argument)
+      continue
+    }
+    for (const key of Object.keys(current)) {
+      if (key === "parent") continue
+      const child = current[key]
+      if (Array.isArray(child)) {
+        for (const item of child) stack.push(item)
+      } else if (
+        child &&
+        typeof child === "object" &&
+        typeof child.type === "string"
+      ) {
+        stack.push(child)
+      }
+    }
+  }
+  return returns
+}
+
+const noUnsnapshottedQuerySignalRule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Disallow storing live Solid Query .data/queryData() projection proxies directly in signals without snapshot() or deep()/deepData().",
+    },
+    messages: {
+      unsnapshottedQuerySignal:
+        "Do not store live Solid Query data directly in a signal. Wrap it with snapshot() (or deep()/deepData() in an effect compute) to detach the projection proxy and prevent in-place mutation or reactive feedback cycles (OOM).",
+    },
+  },
+  create(context) {
+    const queryNames = new Set()
+    const signalSetters = new Set()
+    return {
+      VariableDeclarator(node) {
+        const init = unwrapExpression(node.init)
+        if (init?.type === "CallExpression") {
+          const callee = calleeName(init.callee)
+          const name = nodeName(node.id)
+          if (
+            name &&
+            (isQueryHookCall(init) ||
+              (HOOK_RESULT_CALLEE.test(callee) && QUERY_RESULT_NAME.test(name)))
+          ) {
+            queryNames.add(name)
+          }
+          if (callee === "createSignal" && node.id?.type === "ArrayPattern") {
+            const setter = node.id.elements?.[1]
+            const setterName = nodeName(setter)
+            if (setterName) signalSetters.add(setterName)
+          }
+        }
+      },
+      CallExpression(node) {
+        const callee = calleeName(node.callee)
+        if (callee === "createSignal") {
+          const firstArg = node.arguments?.[0]
+          if (firstArg && isDirectQueryDataExpr(firstArg, queryNames)) {
+            context.report({
+              node: firstArg,
+              messageId: "unsnapshottedQuerySignal",
+            })
+          }
+          return
+        }
+        if (!signalSetters.has(callee)) return
+        const firstArg = unwrapExpression(node.arguments?.[0])
+        if (!firstArg) return
+        if (isDirectQueryDataExpr(firstArg, queryNames)) {
+          context.report({
+            node: firstArg,
+            messageId: "unsnapshottedQuerySignal",
+          })
+          return
+        }
+        if (FUNCTION_TYPES.has(firstArg.type)) {
+          for (const returnedExpr of directReturnExpressions(firstArg)) {
+            if (isDirectQueryDataExpr(returnedExpr, queryNames)) {
+              context.report({
+                node: returnedExpr,
+                messageId: "unsnapshottedQuerySignal",
+              })
+            }
+          }
+        }
+      },
+    }
+  },
+}
+
 export const rules = {
   "no-query-result-destructure": {
     meta: {
@@ -955,6 +1165,8 @@ export const rules = {
   "no-static-accessor-query-key": noStaticAccessorQueryKeyRule,
 
   "no-unstable-keyed-show": noUnstableKeyedShowRule,
+
+  "no-unsnapshotted-query-signal": noUnsnapshottedQuerySignalRule,
 
   // Backwards-compatible alias for older local configs while the stack rolls out.
   "require-pending-guarded-query-data": requireGuardedQueryDataRule,

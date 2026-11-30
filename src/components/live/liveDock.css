@@ -1,4 +1,4 @@
-/* Live-mode entry button and the minimized live orb dock.
+/* Live-mode entry button and the floating live orb dock.
    Colours are kit roles (--ditto-*) with app-token fallbacks; the end-call
    button uses the status danger pair, which deliberately ignores the palette.
    The aura's motion is driven by --live-level (0..1, set per audio frame). */
@@ -12,7 +12,7 @@
     var(--live-dock-lift, 0px)
   );
   /* Above floating app windows (the remote browser, z 90) so the entry point
-     is on every surface; below the expanded view (300) and portalled
+     is on every surface; below Meeting Mode (300) and portalled
      dialogs and toasts (4000). */
   z-index: 95;
   display: flex;
@@ -52,14 +52,27 @@
   cursor: not-allowed;
 }
 
-/* In the send slot it must not borrow Send's state colours (muted when the
-   field is empty, red while streaming): repeat the class to outrank them. */
+/* In the send slot it shares the agent-colored primary action button rather
+   than borrowing Send's muted/destructive states: repeat the class to outrank
+   generic composer resets. */
 .product-shell
   .composer-send-slot
   .live-mode-button.live-mode-button.live-mode-button {
-  background: var(--app-raised) !important;
-  color: var(--app-ink) !important;
+  background: var(--composer-agent-bg, var(--app-ink)) !important;
+  color: var(
+    --composer-agent-ink,
+    var(--app-surface, var(--app-bg))
+  ) !important;
   opacity: 1 !important;
+}
+
+.product-shell
+  .composer-send-slot
+  .live-mode-button.live-mode-button.live-mode-button:hover {
+  background: var(
+    --composer-agent-bg-hover,
+    var(--composer-agent-bg, var(--app-ink))
+  ) !important;
 }
 
 .product-shell
@@ -72,8 +85,17 @@
   .composer-send-slot
   .live-mode-button.live-mode-button.live-mode-button[data-active="true"],
 .live-mode-button.studio-icon-button[data-active="true"] {
-  background: var(--app-ink) !important;
-  color: var(--app-surface, var(--app-bg)) !important;
+  background: var(--composer-agent-bg, var(--app-ink)) !important;
+  color: var(
+    --composer-agent-ink,
+    var(--app-surface, var(--app-bg))
+  ) !important;
+  box-shadow: 0 0 0 2px
+    color-mix(
+      in oklch,
+      var(--composer-agent-bg, var(--app-ink)) 38%,
+      transparent
+    ) !important;
 }
 
 .live-dock-kbd {
@@ -223,7 +245,6 @@
   border: 0;
   border-radius: 999px;
   background: transparent;
-  cursor: pointer;
   isolation: isolate;
 }
 
@@ -353,22 +374,6 @@
     linear-gradient(#000 0 0);
 }
 
-.live-orb-expand-glyph {
-  position: relative;
-  width: 18px;
-  height: 18px;
-  color: var(--live-orb-paper);
-  opacity: 0;
-  filter: drop-shadow(0 1px 2px var(--live-orb-navy));
-  transition: opacity 140ms ease;
-}
-
-.live-orb:hover .live-orb-expand-glyph,
-.live-orb:focus-visible .live-orb-expand-glyph {
-  opacity: 0.95;
-}
-
-/* Connecting: dim, slow pulse while the line comes up. */
 .live-orb[data-state="connecting"] .live-orb-core,
 .live-orb[data-state="reconnecting"] .live-orb-core {
   animation: live-orb-pulse 1.6s ease-in-out infinite;

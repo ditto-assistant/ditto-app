@@ -25,6 +25,7 @@ export type MentionToolPolicy =
   | { kind: "restricted"; connections: ReadonlySet<string> }
 
 export type MentionTargetKind =
+  | "skill"
   | "artifact"
   | "app"
   | "mcp_server"
@@ -97,8 +98,9 @@ export function mentionAllowedByPolicy(
   if (policy.kind === "unrestricted") return true
   if (policy.kind === "pending") return false
   // An agent held to a tool list does not get to start the user's workflows:
-  // a workflow runs with its own tools, outside that list.
-  if (target.kind === "workflow") return false
+  // a workflow runs with its own tools, outside that list. Skills are gated
+  // separately by `get_skill` in the slash picker, so fail closed here.
+  if (target.kind === "workflow" || target.kind === "skill") return false
   const has = (id: string) => policy.connections.has(id)
   const hasGitHub = () => GITHUB_CONNECTIONS.some(has)
   switch (target.kind) {

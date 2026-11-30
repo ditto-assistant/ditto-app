@@ -302,3 +302,159 @@ test("pages carry each author's Discord username, never a token or an oversized 
   assert.equal("senderHandle" in byId["3"], false);
   assert.doesNotMatch(JSON.stringify(page), /token|credential|password/i);
 });
+
+test("Discord thread and announcement conversations normalize to backend-accepted channel kind", async (t) => {
+  const f = fixture(t);
+  const convCalls = [];
+  f.channels.conversations = async (_provider, accountId) => {
+    convCalls.push(accountId);
+    return [
+      { id: "thread-1", title: "Release thread", kind: "thread" },
+      { id: "news-1", title: "Announcements", kind: "announcement" },
+    ];
+  };
+  await f.queue.select("owner", "discord", "thread-1", true);
+  await f.queue.select("owner", "discord", "news-1", true);
+  assert.deepEqual(convCalls, ["discord-account", "discord-account"]);
+  const registration = await f.queue.prepare("owner");
+  f.queue.registered("owner", registration.key, { sourceId, cursor: "" });
+
+  const first = await f.queue.prepare("owner");
+  assert.equal(first.batch.messages[0].threadId, "thread-1");
+  assert.equal(first.batch.messages[0].threadKind, "channel");
+  f.queue.acknowledge("owner", first.key, { sourceId, cursor: first.batch.cursor });
+
+  const second = await f.queue.prepare("owner");
+  assert.equal(second.batch.messages[0].threadId, "news-1");
+  assert.equal(second.batch.messages[0].threadKind, "channel");
+});
+
+test("409 checkpoint conflict re-triggers registration to reconcile durable cursor", async (t) => {
+  const f = fixture(t);
+  await f.queue.select("owner", "discord", "room", true);
+  const registration = await f.queue.prepare("owner");
+  f.queue.registered("owner", registration.key, { sourceId, cursor: "" });
+  const page = await f.queue.prepare("owner");
+  assert.equal(page.kind, "ingest");
+
+  f.queue.failed("owner", page.key, {
+    status: 409,
+    code: "desktop_chat_checkpoint_conflict",
+    reason: "Cloud sync checkpoint changed. Reconciling on the next sync.",
+  });
+  const reconcile = await f.queue.prepare("owner");
+  assert.equal(reconcile.kind, "register");
+  // Server already committed the queued page before the HTTP response was lost.
+  f.queue.registered("owner", reconcile.key, { sourceId, cursor: page.batch.cursor });
+  assert.equal(await f.queue.prepare("owner"), null);
+  assert.equal(f.queue.status("owner")[0].queued, false);
+});
+
+test("permanent 400 rejection clears poisoned pending batch while 503 preserves queued page", async (t) => {
+  const f = fixture(t);
+  f.channels.conversations = async () => [
+    { id: "room-a", title: "Room A", kind: "channel" },
+    { id: "room-b", title: "Room B", kind: "channel" },
+  ];
+  await f.queue.select("owner", "discord", "room-a", true);
+  await f.queue.select("owner", "discord", "room-b", true);
+  const reg = await f.queue.prepare("owner");
+  f.queue.registered("owner", reg.key, { sourceId, cursor: "" });
+
+  const pageA = await f.queue.prepare("owner");
+  assert.equal(pageA.batch.messages[0].threadId, "room-a");
+
+  // Transient 503 retains queued page and records server reason.
+  f.queue.failed("owner", pageA.key, {
+    status: 503,
+    code: "desktop_chat_unavailable",
+    reason: "Desktop cloud sync is not enabled on this Ditto server yet.",
+  });
+  assert.equal(f.queue.status("owner")[0].queued, true);
+  assert.match(f.queue.status("owner")[0].error, /not enabled on this Ditto server/i);
+  assert.deepEqual((await f.queue.prepare("owner")).batch, pageA.batch);
+
+  // Permanent 400 drops the rejected pending page so room-b is not starved forever.
+  f.queue.failed("owner", pageA.key, {
+    status: 400,
+    reason: "unsupported Desktop conversation kind",
+  });
+  assert.equal(f.queue.status("owner")[0].queued, false);
+  assert.match(f.queue.status("owner")[0].error, /unsupported Desktop conversation kind/);
+  const pageB = await f.queue.prepare("owner");
+  assert.equal(pageB.batch.messages[0].threadId, "room-b");
+});
+
+test("invalid editedAt, oversized attachment URL, and oversized text fail safely without poisoning queue", async (t) => {
+  const f = fixture(t);
+  await f.queue.select("owner", "discord", "room", true);
+  const reg = await f.queue.prepare("owner");
+  f.queue.registered("owner", reg.key, { sourceId, cursor: "" });
+
+  // Unparseable editedAt is dropped instead of throwing RangeError.
+  f.setRows([
+    {
+      id: "1",
+      timestamp: "2026-10-01T12:00:00Z",
+      editedAt: "not-a-date",
+      content: "Valid body",
+      author: { id: "u1", displayName: "Avery" },
+    },
+  ]);
+  const cleaned = await f.queue.prepare("owner");
+  assert.equal(cleaned.kind, "ingest");
+  assert.equal("editedAt" in cleaned.batch.messages[0], false);
+  f.queue.acknowledge("owner", cleaned.key, { sourceId, cursor: cleaned.batch.cursor });
+
+  // Oversized attachment URL is caught locally and does not queue a broken batch.
+  f.setRows([
+    {
+      id: "2",
+      timestamp: "2026-10-01T12:01:00Z",
+      content: "Long URL",
+      attachments: [
+        {
+          filename: "pic.png",
+          contentType: "image/png",
+          url: `https://cdn.discordapp.com/${"a".repeat(2100)}`,
+        },
+      ],
+    },
+  ]);
+  assert.equal(await f.queue.prepare("owner"), null);
+  assert.equal(f.queue.status("owner")[0].queued, false);
+  assert.match(f.queue.status("owner")[0].error, /cannot yet sync securely/);
+});
+
+test("chat sync infers attachment type from filename, falls back to proxyUrl, and preserves sourceId", async (t) => {
+  const f = fixture(t);
+  await f.queue.select("owner", "discord", "room", true);
+  const reg = await f.queue.prepare("owner");
+  f.queue.registered("owner", reg.key, { sourceId, cursor: "" });
+
+  f.setRows([
+    {
+      id: "10",
+      timestamp: "2026-10-01T12:05:00Z",
+      content: "",
+      author: { id: "u1", displayName: "Avery" },
+      attachments: [
+        { id: "att-img", filename: "shot.webp", proxyUrl: "https://media.discordapp.net/attachments/1/shot.webp" },
+        { id: "att-vid", filename: "clip.mp4", url: "https://cdn.discordapp.com/attachments/1/clip.mp4" },
+        { id: "att-aud", filename: "note.ogg", url: "https://cdn.discordapp.com/attachments/1/note.ogg" },
+        { id: "att-doc", filename: "spec.pdf", contentType: "application/pdf", url: "https://cdn.discordapp.com/attachments/1/spec.pdf" },
+        { id: "att-fallback", filename: "safe.png", url: "http://insecure.example/safe.png", proxyUrl: "https://media.discordapp.net/attachments/1/safe.png" },
+      ],
+    },
+  ]);
+
+  const page = await f.queue.prepare("owner");
+  assert.equal(page.kind, "ingest");
+  assert.deepEqual(page.batch.messages[0].attachments, [
+    { type: "image", name: "shot.webp", url: "https://media.discordapp.net/attachments/1/shot.webp", sourceId: "att-img" },
+    { type: "video", name: "clip.mp4", url: "https://cdn.discordapp.com/attachments/1/clip.mp4", sourceId: "att-vid" },
+    { type: "audio", name: "note.ogg", url: "https://cdn.discordapp.com/attachments/1/note.ogg", sourceId: "att-aud" },
+    { type: "file", name: "spec.pdf", url: "https://cdn.discordapp.com/attachments/1/spec.pdf", sourceId: "att-doc" },
+    { type: "image", name: "safe.png", url: "https://media.discordapp.net/attachments/1/safe.png", sourceId: "att-fallback" },
+  ]);
+});

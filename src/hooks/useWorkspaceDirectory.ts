@@ -1,4 +1,3 @@
-import { queryData } from "@/lib/queryData"
 import { createMemo } from "solid-js"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import {
@@ -6,7 +5,10 @@ import {
   graphAliasMatches,
   setActiveGraphAlias,
 } from "@/hooks/activeGraphParam"
-import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
+import {
+  useAccessibleKnowledgeGraphs,
+  useCachedAccessibleKnowledgeGraphs,
+} from "@/hooks/useAccessibleKnowledgeGraphs"
 
 /**
  * Main memory is "personal"; everything else is a graph you own beyond main, or
@@ -36,6 +38,7 @@ export function workspaceScopeForGraph(
  */
 export function useWorkspaceDirectory() {
   const accessible = useAccessibleKnowledgeGraphs()
+  const cachedList = useCachedAccessibleKnowledgeGraphs()
 
   const isPending = () => accessible.isPending || accessible.isLoading
 
@@ -44,7 +47,11 @@ export function useWorkspaceDirectory() {
     // The accessible-graphs response is authoritative for access and already
     // carries company graphs and labels. Do not delay it on the independent
     // companies directory or fold it with guessed rows.
-    return [...(queryData(accessible)?.knowledgeGraphs ?? [])]
+    //
+    // Read from the cache: a switch mounts readers that refetch a list older
+    // than ACCESS_REMOUNT_FRESH_MS, and a `.data` read of that refetch kept
+    // the header naming the space being left until it answered (DITTO-3065).
+    return [...cachedList()]
   })
 
   const activeWorkspace = createMemo(() => {

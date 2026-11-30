@@ -12,17 +12,24 @@ import {
 export const REPOSITORY = "ditto-assistant/ditto-app"
 export const RELEASE_BOT = 316714704
 export const REVIEW_BOT = 288481362
+// GitHub GraphQL Bot.login omits the "[bot]" suffix that REST includes
+// (verified live on ditto-app#4415: { __typename: "Bot", login: "ditto-code" }).
+export const REVIEW_BOT_GRAPHQL_LOGIN = "ditto-code"
+export const MAX_REVIEW_REQUESTS_PER_HEAD = 2
+const PREVIEW_BUILD_CHECK = "Firebase Preview / build_and_preview"
 export const REQUIRED_CHECKS = new Map([
   ["validate", 15368],
-  ["Depot Preview Deployment / route", 219785],
-  ["Depot Preview Deployment / changes", 219785],
-  ["Depot Preview Deployment / build_and_preview", 219785],
-  ["Deploy Preview", 219785],
   ["Ditto Review", 3889634],
+  ["Firebase Preview / route", 15368],
+  ["Firebase Preview / changes", 15368],
+  [PREVIEW_BUILD_CHECK, 15368],
+  ["Deploy Preview", 15368],
 ])
 const SEMVER = /^\d+\.\d+\.\d+$/
 const SHA = /^[a-f0-9]{40}$/
 const NOTES = "src/components/WhatsNew/versions/"
+const TRANSIENT_API_ERROR =
+  /\(HTTP (?:429|500|502|503|504)\)|ECONNRESET|ETIMEDOUT|EAI_AGAIN|TLS handshake timeout|socket hang up|temporarily unavailable/i
 const branchVersion = (ref) =>
   /^release-notes\/(?:backfill-)?v(\d+\.\d+\.\d+)$/.exec(ref)?.[1]
 const compare = (a, b) => {
@@ -56,6 +63,22 @@ function validNotes(notes) {
             text(feature.description)
         )
     )
+  )
+}
+
+/**
+ * True only when every comment in a review thread is verified to come from
+ * `ditto-code[bot]` (no human replies, no truncated comment pages).
+ */
+export function isReviewBotOnlyThread(thread) {
+  const comments = thread?.comments?.nodes
+  const total = thread?.comments?.totalCount
+  if (!Array.isArray(comments) || comments.length === 0) return false
+  if (Number.isSafeInteger(total) && total > comments.length) return false
+  return comments.every(
+    (comment) =>
+      comment?.author?.__typename === "Bot" &&
+      comment.author.login === REVIEW_BOT_GRAPHQL_LOGIN
   )
 }
 
@@ -153,7 +176,8 @@ export function scopeProblem(snapshot, { allowEmpty = false } = {}) {
     const problem = translationProblem(
       translationFiles,
       snapshot.translations,
-      snapshot.translationConfig
+      snapshot.translationConfig,
+      snapshot.baseTranslations ?? null
     )
     if (problem) return problem
   }
@@ -205,6 +229,20 @@ export function recoveryDecision(snapshot) {
   }
 }
 
+function latestBotVerdict(reviews, head) {
+  const botReviews = (reviews ?? [])
+    .filter(
+      (review) =>
+        review.commit_id === head &&
+        review.user?.id === REVIEW_BOT &&
+        review.user.type === "Bot" &&
+        review.user.login === "ditto-code[bot]" &&
+        ["APPROVED", "CHANGES_REQUESTED", "DISMISSED"].includes(review.state)
+    )
+    .sort((a, b) => a.id - b.id)
+  return botReviews.at(-1)
+}
+
 export function assess(snapshot) {
   const problem = scopeProblem(snapshot)
   if (problem && recoveryScopeProblem(snapshot))
@@ -221,79 +259,163 @@ export function assess(snapshot) {
     snapshot.pr.mergeable === false
   )
     return recoveryDecision(snapshot)
-  if (snapshot.behind > 0) {
-    if (snapshot.mergeState === "UNKNOWN" || snapshot.pr.mergeable !== true)
-      return {
-        action: "wait",
-        reason: "awaiting branch mergeability calculation",
-      }
-    return {
-      action: "update",
-      reason: "refresh generated content onto current main before review/CI",
-    }
-  }
+
   const { pr, reviews, checks, statuses, unresolved, mergeState, comments } =
     snapshot
   const head = pr.head.sha
   // Pagination can contain reruns. The newest check per app/name is authoritative.
   const latest = new Map()
-  for (const check of checks) {
+  for (const check of checks ?? []) {
     if (check.head_sha !== head) continue
     const key = `${check.app?.id}:${check.name}`
     if (!latest.has(key) || latest.get(key).id < check.id)
       latest.set(key, check)
   }
-  const botReviews = reviews
-    .filter(
-      (review) =>
-        review.commit_id === head &&
-        review.user?.id === REVIEW_BOT &&
-        review.user.type === "Bot" &&
-        review.user.login === "ditto-code[bot]" &&
-        ["APPROVED", "CHANGES_REQUESTED", "DISMISSED"].includes(review.state)
-    )
-    .sort((a, b) => a.id - b.id)
-  const verdict = botReviews.at(-1)
+
+  // Only push a branch-update merge commit when GitHub (or a behind-sensitive
+  // gate like Entire Gates) actually requires the branch to catch up to main.
+  // Unconditionally updating whenever behind > 0 cancels in-flight Ditto Review
+  // runs and previews on busy days even when main allows clean squash merges.
+  if (snapshot.behind > 0) {
+    if (mergeState === "UNKNOWN" || pr.mergeable !== true)
+      return {
+        action: "wait",
+        reason: "awaiting branch mergeability calculation",
+      }
+    const entireBehindFailure =
+      latest.get("2626939:Entire Gates")?.status === "completed" &&
+      latest.get("2626939:Entire Gates")?.conclusion === "failure"
+    if (mergeState === "BEHIND" || entireBehindFailure)
+      return {
+        action: "update",
+        reason: "refresh generated content onto current main before review/CI",
+      }
+  }
+
+  const verdict = latestBotVerdict(reviews, head)
   const approved =
     verdict?.state === "APPROVED" &&
     verdict.body.includes(`<!-- ditto-review-verdict:v1:APPROVE:${head} -->`)
   const marker = `<!-- release-notes-auto-review:${head} -->`
-  const requested = comments.some(
+  const reviewRequests = (comments ?? []).filter(
     (comment) =>
       comment.user?.id === RELEASE_BOT && comment.body.includes(marker)
   )
   // GitHub may carry an APPROVED review to a base-only merge's new commit_id
   // without changing its old signed marker. That is not a new review run.
-  const reviewRunning = latest.has("3889634:Ditto Review")
-  if (!approved && !requested && !reviewRunning)
-    return { action: "review", reason: "request current-head Ditto Review" }
-  if (!approved)
+  const reviewCheck = latest.get("3889634:Ditto Review")
+  const reviewInProgress = Boolean(
+    reviewCheck && reviewCheck.status !== "completed"
+  )
+  const unresolvedBot = Number.isSafeInteger(snapshot.unresolvedBot)
+    ? snapshot.unresolvedBot
+    : 0
+  const unresolvedHuman = Number.isSafeInteger(snapshot.unresolvedHuman)
+    ? snapshot.unresolvedHuman
+    : Math.max(0, (unresolved ?? 0) - unresolvedBot)
+
+  if (!approved) {
+    if (reviewInProgress)
+      return {
+        action: "wait",
+        reason: "awaiting trusted current-head Ditto Review approval",
+      }
+    if (verdict?.state === "CHANGES_REQUESTED") {
+      if (unresolvedHuman > 0)
+        return {
+          action: "wait",
+          terminal: true,
+          reason: "Ditto Review requested changes with human review threads",
+        }
+      if (unresolvedBot > 0) return recoveryDecision(snapshot)
+      return {
+        action: "wait",
+        terminal: true,
+        reason: "Ditto Review requested changes without actionable bot threads",
+      }
+    }
+    if (reviewRequests.length === 0)
+      return { action: "review", reason: "request current-head Ditto Review" }
+    // If Ditto Review stopped/cancelled/failed without posting any verdict on
+    // this head (e.g. "review stopped because the PR changed"), retry once.
+    if (
+      reviewCheck?.status === "completed" &&
+      reviewRequests.length < MAX_REVIEW_REQUESTS_PER_HEAD
+    )
+      return {
+        action: "review",
+        reason: "retry stopped/incomplete Ditto Review on current head",
+      }
+    if (reviewCheck?.status === "completed")
+      return {
+        action: "wait",
+        terminal: true,
+        reason: "Ditto Review completed without approval after retry",
+      }
     return {
       action: "wait",
       reason: "awaiting trusted current-head Ditto Review approval",
     }
-  if (unresolved !== 0)
-    return { action: "wait", reason: "unresolved review threads" }
+  }
+
+  if (unresolved !== 0) {
+    if (unresolvedHuman > 0)
+      return {
+        action: "wait",
+        terminal: true,
+        reason: "unresolved review threads",
+      }
+    // Only ditto-code[bot] threads remain after review completed (e.g. Medium
+    // translation defect): regenerate with bot guidance instead of deadlocking.
+    if (unresolvedBot > 0) {
+      if (reviewInProgress)
+        return {
+          action: "wait",
+          reason:
+            "awaiting Ditto Review completion before resolving bot threads",
+        }
+      return recoveryDecision(snapshot)
+    }
+    return {
+      action: "wait",
+      terminal: true,
+      reason: "unresolved review threads",
+    }
+  }
+
+  const provider = snapshot.previewProvider
+  if (provider === "paused")
+    return { action: "wait", reason: "frontend previews are paused" }
+  if (provider !== "github")
+    return {
+      action: "wait",
+      terminal: true,
+      reason: "invalid frontend preview owner",
+    }
   for (const [name, app] of REQUIRED_CHECKS) {
     const check = latest.get(`${app}:${name}`)
     const skippedBuild =
-      name === "Depot Preview Deployment / build_and_preview" &&
-      check?.conclusion === "skipped"
-    if (
-      !check ||
-      check.status !== "completed" ||
-      (check.conclusion !== "success" && !skippedBuild)
-    )
+      name === PREVIEW_BUILD_CHECK && check?.conclusion === "skipped"
+    if (!check || check.status !== "completed")
       return { action: "wait", reason: `waiting for successful ${name}` }
+    if (check.conclusion !== "success" && !skippedBuild)
+      return {
+        action: "wait",
+        terminal: true,
+        reason: `waiting for successful ${name}`,
+      }
   }
   for (const check of latest.values()) {
     if (check.name === "Release notes auto-merge" && check.app?.id === 15368)
       continue
-    if (
-      check.status !== "completed" ||
-      !["success", "skipped", "neutral"].includes(check.conclusion)
-    )
+    if (check.status !== "completed")
       return { action: "wait", reason: `non-green check: ${check.name}` }
+    if (!["success", "skipped", "neutral"].includes(check.conclusion))
+      return {
+        action: "wait",
+        terminal: true,
+        reason: `non-green check: ${check.name}`,
+      }
   }
   const legacy = new Map()
   for (const status of statuses)
@@ -302,21 +424,56 @@ export function assess(snapshot) {
       legacy.get(status.context).id < status.id
     )
       legacy.set(status.context, status)
-  if ([...legacy.values()].some((status) => status.state !== "success"))
-    return { action: "wait", reason: "non-green legacy commit status" }
-  // Our own in-progress check can make GitHub report UNSTABLE. Every other
-  // check has already passed above; BLOCKED/UNKNOWN/DIRTY remain ineligible.
+  const badLegacy = [...legacy.values()].find(
+    (status) => status.state !== "success"
+  )
+  if (badLegacy)
+    return {
+      action: "wait",
+      terminal: badLegacy.state !== "pending",
+      reason: "non-green legacy commit status",
+    }
+  // Our own in-progress check can make GitHub report UNSTABLE, and GitHub can
+  // briefly report a stale BLOCKED state right after checks/reviews settle.
+  // Keep this wait non-terminal so bounded polling retries until GitHub catches up.
   if (!["CLEAN", "UNSTABLE"].includes(mergeState) || pr.mergeable !== true)
-    return { action: "wait", reason: "GitHub has not confirmed a clean merge" }
+    return {
+      action: "wait",
+      reason: "GitHub has not confirmed a clean merge",
+    }
   return {
     action: "merge",
     reason: "scope, CI, review and GitHub merge gates passed",
   }
 }
 
+function syncSleep(ms) {
+  if (ms <= 0) return
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+}
+
+function isRetryableRead(endpoint, method, body) {
+  if (!method || method.toUpperCase() === "GET") return true
+  if (
+    endpoint === "graphql" &&
+    method.toUpperCase() === "POST" &&
+    typeof body?.query === "string" &&
+    !/^\s*mutation\b/.test(body.query)
+  )
+    return true
+  return false
+}
+
+export function isTransientApiError(error) {
+  const status = error?.status
+  if ([429, 500, 502, 503, 504].includes(status)) return true
+  const text = `${error?.stderr ?? ""} ${error?.message ?? ""}`
+  return TRANSIENT_API_ERROR.test(text)
+}
+
 /**
  * @param {string} endpoint
- * @param {{token?: string, method?: string, body?: unknown, paginate?: boolean}} [options]
+ * @param {{token?: string, method?: string, body?: unknown, paginate?: boolean, maxRetries?: number, sleep?: (ms: number) => void, exec?: typeof execFileSync}} [options]
  */
 export function api(endpoint, options = {}) {
   const {
@@ -324,19 +481,39 @@ export function api(endpoint, options = {}) {
     method,
     body,
     paginate = false,
+    maxRetries = 3,
+    sleep = syncSleep,
+    exec = execFileSync,
   } = options
   const args = ["api", endpoint, "-H", "X-GitHub-Api-Version: 2026-03-10"]
   if (method) args.push("--method", method)
   if (body) args.push("--input", "-")
   if (paginate) args.push("--paginate", "--slurp")
-  const output = execFileSync("gh", args, {
-    env: { ...process.env, GH_TOKEN: token },
-    input: body ? JSON.stringify(body) : undefined,
-    encoding: "utf8",
-    maxBuffer: 32 * 1024 * 1024,
-  })
-  return output.trim() ? JSON.parse(output) : null
+  const canRetry = isRetryableRead(endpoint, method, body)
+  const attempts = canRetry ? Math.max(1, maxRetries + 1) : 1
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      const output = exec("gh", args, {
+        env: { ...process.env, GH_TOKEN: token },
+        input: body ? JSON.stringify(body) : undefined,
+        encoding: "utf8",
+        maxBuffer: 32 * 1024 * 1024,
+      })
+      return output.trim() ? JSON.parse(output) : null
+    } catch (error) {
+      if (attempt < attempts && isTransientApiError(error)) {
+        const delayMs = 1000 * 2 ** (attempt - 1)
+        console.error(
+          `Transient GitHub API error on ${endpoint} (attempt ${attempt}/${attempts}); retrying in ${delayMs}ms`
+        )
+        sleep(delayMs)
+        continue
+      }
+      throw error
+    }
+  }
 }
+
 function tagRef(version, request) {
   try {
     return request(`repos/${REPOSITORY}/git/ref/tags/v${version}`).ref
@@ -349,7 +526,7 @@ function tagRef(version, request) {
 // Only immutable commit contents are cached; live heads, reviews and checks
 // are fetched on every poll. Avoid downloading every locale again every 15s.
 const contentCaches = new WeakMap()
-function content(ref, filename, request = api) {
+export function rawContent(ref, filename, request = api) {
   let cache = contentCaches.get(request)
   if (!cache) {
     cache = new Map()
@@ -368,6 +545,7 @@ function content(ref, filename, request = api) {
   if (key) cache.set(key, value)
   return value
 }
+const content = rawContent
 export function untrustedJSON(ref, filename, request = api) {
   try {
     return JSON.parse(content(ref, filename, request))
@@ -382,6 +560,89 @@ export function untrustedJSON(ref, filename, request = api) {
     // a PR has safe scope. Malformed/missing data is a per-PR rejection.
     throw error
   }
+}
+
+const THREAD_COMMENT_PAGE_QUERY = `query($threadId:ID!,$after:String){node(id:$threadId){... on PullRequestReviewThread{comments(first:100,after:$after){totalCount pageInfo{hasNextPage endCursor} nodes{createdAt author{__typename login} body}}}}}`
+
+function hydrateThreadComments(thread, request) {
+  let commentPage = thread.comments?.pageInfo
+  if (!commentPage?.hasNextPage || !thread.id) return thread
+  const allNodes = [...(thread.comments?.nodes ?? [])]
+  let commentCursor = commentPage.endCursor
+  let totalCount = thread.comments?.totalCount ?? allNodes.length
+  while (commentPage?.hasNextPage) {
+    if (!commentCursor)
+      throw new Error("Review-thread comment pagination did not advance")
+    const extra = request("graphql", {
+      method: "POST",
+      body: {
+        query: THREAD_COMMENT_PAGE_QUERY,
+        variables: { threadId: thread.id, after: commentCursor },
+      },
+    })
+    const more = extra.data?.node?.comments
+    if (extra.errors || !more?.pageInfo || !Array.isArray(more.nodes))
+      throw new Error("Incomplete review-thread comment page")
+    allNodes.push(...more.nodes)
+    if (Number.isSafeInteger(more.totalCount)) totalCount = more.totalCount
+    if (
+      more.pageInfo.hasNextPage &&
+      (!more.pageInfo.endCursor || more.pageInfo.endCursor === commentCursor)
+    )
+      throw new Error("Review-thread comment pagination did not advance")
+    commentPage = more.pageInfo
+    commentCursor = more.pageInfo.hasNextPage ? more.pageInfo.endCursor : null
+  }
+  return {
+    ...thread,
+    comments: {
+      ...thread.comments,
+      totalCount,
+      nodes: allNodes,
+      pageInfo: commentPage,
+    },
+  }
+}
+
+export function fetchReviewThread(threadId, request = api) {
+  const query = `query($threadId:ID!){node(id:$threadId){... on PullRequestReviewThread{id isResolved isOutdated path line originalLine comments(first:50){totalCount pageInfo{hasNextPage endCursor} nodes{createdAt author{__typename login} body}}}}}`
+  const graph = request("graphql", {
+    method: "POST",
+    body: { query, variables: { threadId } },
+  })
+  const node = graph.data?.node
+  if (graph.errors || !node?.id)
+    throw new Error("Incomplete review-thread lookup")
+  return hydrateThreadComments(node, request)
+}
+
+export function fetchReviewThreads(number, request = api) {
+  const query = `query($endCursor:String){repository(owner:"ditto-assistant",name:"ditto-app"){pullRequest(number:${number}){mergeStateStatus reviewThreads(first:100,after:$endCursor){nodes{id isResolved isOutdated path line originalLine comments(first:50){totalCount pageInfo{hasNextPage endCursor} nodes{createdAt author{__typename login} body}}} pageInfo{hasNextPage endCursor}}}}}`
+  const threads = []
+  let mergeState = null
+  let cursor = null
+  do {
+    const graph = request("graphql", {
+      method: "POST",
+      body: { query, variables: { endCursor: cursor } },
+    })
+    const pull = graph.data?.repository?.pullRequest
+    if (
+      graph.errors ||
+      !pull?.reviewThreads?.pageInfo ||
+      !Array.isArray(pull.reviewThreads.nodes)
+    )
+      throw new Error("Incomplete review-thread response")
+    for (const thread of pull.reviewThreads.nodes) {
+      threads.push(hydrateThreadComments(thread, request))
+    }
+    mergeState = pull.mergeStateStatus
+    const page = pull.reviewThreads.pageInfo
+    if (page.hasNextPage && (!page.endCursor || page.endCursor === cursor))
+      throw new Error("Review-thread pagination did not advance")
+    cursor = page.hasNextPage ? page.endCursor : null
+  } while (cursor)
+  return { mergeState, threads }
 }
 
 export function loadSnapshot(number, request = api, { gates = true } = {}) {
@@ -410,6 +671,7 @@ export function loadSnapshot(number, request = api, { gates = true } = {}) {
       content(main, "solid-translate.config.json", request)
     ),
     translations: {},
+    baseTranslations: {},
   }
   snapshot.releaseTag = tagRef(branchVersion(pr.head.ref), request)
   // Reject executable/unexpected files before fetching any contributor content.
@@ -455,8 +717,16 @@ export function loadSnapshot(number, request = api, { gates = true } = {}) {
         request
       )
     }
+    for (const locale of snapshot.translationConfig.targetLocales) {
+      const filename = `src/locales/${locale}.json`
+      snapshot.baseTranslations[filename] =
+        untrustedJSON(ancestor, filename, request) ?? {}
+    }
   }
   if (recoveryScopeProblem(snapshot) || !gates) return snapshot
+  snapshot.previewProvider = JSON.parse(
+    content(main, ".github/preview-deployer.json", request)
+  ).provider
   snapshot.reviews = list(
     `repos/${REPOSITORY}/pulls/${number}/reviews?per_page=100`
   )
@@ -470,34 +740,22 @@ export function loadSnapshot(number, request = api, { gates = true } = {}) {
   snapshot.comments = list(
     `repos/${REPOSITORY}/issues/${number}/comments?per_page=100`
   )
-  const query = `query($endCursor:String){repository(owner:"ditto-assistant",name:"ditto-app"){pullRequest(number:${number}){mergeStateStatus reviewThreads(first:100,after:$endCursor){nodes{isResolved} pageInfo{hasNextPage endCursor}}}}}`
-  snapshot.unresolved = 0
-  let cursor = null
-  do {
-    const graph = request("graphql", {
-      method: "POST",
-      body: { query, variables: { endCursor: cursor } },
-    })
-    const pull = graph.data?.repository?.pullRequest
-    if (
-      graph.errors ||
-      !pull?.reviewThreads?.pageInfo ||
-      !Array.isArray(pull.reviewThreads.nodes)
-    )
-      throw new Error("Incomplete review-thread response")
-    snapshot.unresolved += pull.reviewThreads.nodes.filter(
-      (thread) => !thread.isResolved
-    ).length
-    snapshot.mergeState = pull.mergeStateStatus
-    const page = pull.reviewThreads.pageInfo
-    if (page.hasNextPage && (!page.endCursor || page.endCursor === cursor))
-      throw new Error("Review-thread pagination did not advance")
-    cursor = page.hasNextPage ? page.endCursor : null
-  } while (cursor)
+  const { mergeState, threads } = fetchReviewThreads(number, request)
+  const unresolvedThreads = threads.filter((thread) => !thread.isResolved)
+  snapshot.unresolved = unresolvedThreads.length
+  snapshot.unresolvedBot = unresolvedThreads.filter(
+    isReviewBotOnlyThread
+  ).length
+  snapshot.unresolvedHuman = snapshot.unresolved - snapshot.unresolvedBot
+  snapshot.mergeState = mergeState
+
+  const verdict = latestBotVerdict(snapshot.reviews, pr.head.sha)
   if (
     scopeProblem(snapshot) ||
     snapshot.mergeState === "DIRTY" ||
-    pr.mergeable === false
+    pr.mergeable === false ||
+    snapshot.unresolvedBot > 0 ||
+    verdict?.state === "CHANGES_REQUESTED"
   ) {
     const since = new Date(Date.now() - 7 * 86400_000)
       .toISOString()
@@ -516,6 +774,12 @@ export function candidates(eventName, event, request = api) {
   if (eventName === "pull_request_target") return [event.pull_request?.number]
   if (eventName === "issue_comment")
     return event.issue?.pull_request ? [event.issue.number] : []
+  if (eventName === "schedule")
+    return inventory(
+      `repos/${REPOSITORY}/pulls?state=open&base=main&per_page=100`
+    )
+      .filter(eligible)
+      .map((pr) => pr.number)
   if (eventName === "workflow_run") {
     if (event.workflow_run?.path === ".github/workflows/release-notes.yml")
       return inventory(
@@ -545,7 +809,7 @@ export async function act(
     load = loadSnapshot,
     send = api,
     pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-    attempts = 60,
+    attempts = 40,
   } = {}
 ) {
   for (let attempt = 0; attempt < attempts; attempt++) {
@@ -558,6 +822,7 @@ export async function act(
     const decision = assess(snapshot)
     console.log(`#${number} ${expectedHead.slice(0, 7)}: ${decision.reason}`)
     if (["ignore", "recovering"].includes(decision.action)) return decision
+    if (decision.action === "wait" && decision.terminal) return decision
     if (decision.action === "regenerate") {
       const live = send(`repos/${REPOSITORY}/pulls/${number}`)
       if (!eligible(live) || live.head.sha !== expectedHead)
@@ -622,12 +887,17 @@ export async function act(
     if (decision.action === "merge") {
       // Refresh the head immediately before the server-side SHA guard.
       const live = send(`repos/${REPOSITORY}/pulls/${number}`)
-      if (
-        !eligible(live) ||
-        live.head.sha !== expectedHead ||
-        live.base.sha !== snapshot.baseSha
-      )
+      if (!eligible(live) || live.head.sha !== expectedHead)
         return { action: "ignore", reason: "PR or main changed before merge" }
+      if (live.base.sha !== snapshot.baseSha) {
+        // Main advanced during our check. On a single-attempt run abort cleanly;
+        // otherwise loop to re-validate against the new main before merging.
+        if (attempt + 1 < attempts) {
+          await pause(5000)
+          continue
+        }
+        return { action: "ignore", reason: "PR or main changed before merge" }
+      }
       const result = send(`repos/${REPOSITORY}/pulls/${number}/merge`, {
         method: "PUT",
         token: writeToken,
@@ -681,7 +951,10 @@ if (
       const snapshot = loadSnapshot(number)
       const decision = assess(snapshot)
       console.log(`#${number}: ${decision.action}: ${decision.reason}`)
-      if (!["ignore", "recovering"].includes(decision.action))
+      if (
+        !["ignore", "recovering"].includes(decision.action) &&
+        !decision.terminal
+      )
         plan.push({ number, head: snapshot.pr.head.sha })
     }
     writeFileSync(planFile, JSON.stringify(plan))

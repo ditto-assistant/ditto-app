@@ -6,7 +6,28 @@ const state = vi.hoisted(() => ({
     uid: "uid-1",
     email: "new.user+signup@example.com",
     displayName: "New User",
-  } as { uid: string; email: string; displayName: string | null },
+    photoURL: null as string | null,
+  } as {
+    uid: string
+    email: string
+    displayName: string | null
+    photoURL?: string | null
+  } | null,
+  isLoading: false,
+  activeAccountID: "default",
+  accountSessions: [] as Array<{
+    id: string
+    uid: string
+    email: string | null
+    displayName: string | null
+    photoURL: string | null
+    lastActiveAt: number
+    profile?: {
+      name: string | null
+      handle: string | null
+      avatarURL: string | null
+    }
+  }>,
   profile: {
     data: undefined as
       | {
@@ -15,6 +36,7 @@ const state = vi.hoisted(() => ({
           email?: string
           firstName?: string
           lastName?: string
+          avatarURL?: string
         }
       | undefined,
     isSuccess: false,
@@ -25,7 +47,12 @@ const state = vi.hoisted(() => ({
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => state.user }),
+  useAuth: () => ({
+    user: () => state.user,
+    isLoading: () => state.isLoading,
+    activeAccountID: () => state.activeAccountID,
+    accountSessions: () => state.accountSessions,
+  }),
 }))
 vi.mock("@/hooks/useUser", () => ({
   useUser: () => state.profile,
@@ -36,7 +63,12 @@ import { useProfileIdentity } from "./ProfileMenu"
 const identity = () =>
   createRoot((dispose) => {
     const value = useProfileIdentity()
-    const read = { name: value.name(), detail: value.detail() }
+    const read = {
+      name: value.name(),
+      detail: value.detail(),
+      initials: value.initials(),
+      avatarURL: value.avatarURL(),
+    }
     dispose()
     return read
   })
@@ -57,7 +89,11 @@ describe("useProfileIdentity (DITTO-1795)", () => {
       uid: "uid-1",
       email: "new.user+signup@example.com",
       displayName: "New User",
+      photoURL: null,
     }
+    state.isLoading = false
+    state.activeAccountID = "default"
+    state.accountSessions = []
     state.profile = {
       data: undefined,
       isSuccess: false,
@@ -85,8 +121,75 @@ describe("useProfileIdentity (DITTO-1795)", () => {
   })
 
   it("never names a nameless account by its full address while loading", () => {
-    state.user = { ...state.user, displayName: null }
+    state.user = { ...state.user!, displayName: null }
     const { name } = identity()
     expect(name).not.toContain("@")
+  })
+
+  it("paints the remembered profile photo and name while auth is restoring, and drops them when signed out", () => {
+    state.user = null
+    state.isLoading = true
+    state.accountSessions = [
+      {
+        id: "default",
+        uid: "uid-1",
+        email: "peyton@omniaura.ai",
+        displayName: "Peyton Spencer",
+        photoURL: "https://example.com/provider.jpg",
+        lastActiveAt: Date.now(),
+        profile: {
+          name: "Peyton Spencer",
+          handle: "peyton",
+          avatarURL: "https://example.com/ditto-avatar.jpg",
+        },
+      },
+    ]
+
+    const booting = identity()
+    expect(booting.name).toBe("Peyton Spencer")
+    expect(booting.detail).toBe("@peyton")
+    expect(booting.avatarURL).toBe("https://example.com/ditto-avatar.jpg")
+    expect(booting.initials).toBe("PS")
+
+    // Once auth settles signed out, never show a remembered account's identity.
+    state.isLoading = false
+    const signedOut = identity()
+    expect(signedOut.name).toBe("Your account")
+    expect(signedOut.avatarURL).toBeUndefined()
+  })
+
+  it("stops falling back to a remembered avatar after the profile query settles without one", () => {
+    state.user = {
+      uid: "uid-1",
+      displayName: "Peyton Spencer",
+      email: "peyton@omniaura.ai",
+      photoURL: null,
+    }
+    state.isLoading = false
+    state.profile = {
+      data: { firstName: "Peyton", lastName: "Spencer", avatarURL: undefined },
+      isSuccess: true,
+      isRefetchError: false,
+      isPending: false,
+      isLoading: false,
+    }
+    state.accountSessions = [
+      {
+        id: "default",
+        uid: "uid-1",
+        email: "peyton@omniaura.ai",
+        displayName: "Peyton Spencer",
+        photoURL: "https://example.com/old-provider.jpg",
+        lastActiveAt: Date.now(),
+        profile: {
+          name: "Peyton Spencer",
+          handle: "peyton",
+          avatarURL: "https://example.com/removed-avatar.jpg",
+        },
+      },
+    ]
+
+    const settled = identity()
+    expect(settled.avatarURL).toBeUndefined()
   })
 })

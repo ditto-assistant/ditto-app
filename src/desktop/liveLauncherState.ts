@@ -33,16 +33,18 @@ export function followLiveActive(
   }
 }
 
-// Whether Live starts in the desktop aura rather than ditto-app's in-window
-// session: the shell has the bridge and this account has `desktop_live_mode`.
+// Whether Computer Use Live (the desktop aura, which sees the screen and can
+// use the computer) can be started: the shell has the bridge and this account
+// has `desktop_live_mode`. Live itself is always ditto-app's in-window
+// session, as on the web; the aura is its own entry in the account menu.
 // DesktopComputerController owns both signals.
-const [desktopLiveRouted, setDesktopLiveRouted] = createSignal(false)
+const [computerLiveAvailable, setComputerLiveAvailable] = createSignal(false)
 const [desktopLiveActive, setDesktopLiveActive] = createSignal(false)
 export {
+  computerLiveAvailable,
   desktopLiveActive,
-  desktopLiveRouted,
+  setComputerLiveAvailable,
   setDesktopLiveActive,
-  setDesktopLiveRouted,
 }
 
 /**

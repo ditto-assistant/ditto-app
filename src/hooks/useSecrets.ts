@@ -17,6 +17,8 @@ import {
   type PutSecretInput,
   recoverPassphrase,
   type RecoverPassphraseResponse,
+  reissueRecoveryKit,
+  type ReissueRecoveryKitResponse,
   revokeGrant,
   type RevokeGrantInput,
   rotatePassphrase,
@@ -25,9 +27,14 @@ import {
   SecretMetadataSchema,
   SecretsVocabularySchema,
   setupKeyring,
+  setupKeyringWithWallet,
   type SetupKeyringResponse,
+  type SetupWalletKeyringInput,
   type UnlockInput,
   unlockSecrets,
+  verifyWalletVaultUnlock,
+  type VerifyWalletUnlockResponse,
+  type WalletUnlockProof,
 } from "@/api/secrets"
 import { toast } from "@/lib/toast"
 import { useAuth } from "@/hooks/useAuth"
@@ -121,15 +128,20 @@ export function useBrowserLogins() {
 
 // --- Invalidation -----------------------------------------------------------
 
-function useInvalidateSecrets() {
+export function useInvalidateSecrets() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   return () => {
-    queryClient.invalidateQueries({ queryKey: [SECRETS_KEY] })
+    const pending: Promise<void>[] = [
+      queryClient.invalidateQueries({ queryKey: [SECRETS_KEY] }),
+    ]
     const userId = user()?.uid
     if (userId) {
-      queryClient.invalidateQueries({ queryKey: [SECRETS_KEY, userId] })
+      pending.push(
+        queryClient.invalidateQueries({ queryKey: [SECRETS_KEY, userId] })
+      )
     }
+    return Promise.all(pending).then(() => undefined)
   }
 }
 
@@ -151,6 +163,58 @@ export function useSetupVault() {
     onError: (error: Error) =>
       toast.error(error.message || t(msg("Couldn't create your vault"))),
   }))
+}
+
+export function useSetupVaultWithWallet() {
+  const t = useT()
+  const queryClient = useQueryClient()
+  const invalidate = useInvalidateSecrets()
+  return useMutation<SetupKeyringResponse, Error, SetupWalletKeyringInput>(
+    () => ({
+      mutationFn: async (input) => {
+        const result = await setupKeyringWithWallet(input)
+        if (result.err) throw result.err
+        return result.ok
+      },
+      onSuccess: () => {
+        invalidate()
+        void queryClient.invalidateQueries({ queryKey: ["graphEncryption"] })
+        toast.success(t(msg("TAO wallet vault created")))
+      },
+    })
+  )
+}
+
+export class WalletUnlockIncompleteError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = "WalletUnlockIncompleteError"
+  }
+}
+
+export function useVerifyWalletVaultUnlock() {
+  const t = useT()
+  return useMutation<VerifyWalletUnlockResponse, Error, WalletUnlockProof>(
+    () => ({
+      mutationFn: async (walletProof) => {
+        const result = await verifyWalletVaultUnlock(walletProof)
+        if (result.err) throw result.err
+        if (!result.ok.unlocked || !result.ok.graphKeyOpened) {
+          throw new WalletUnlockIncompleteError(
+            t(
+              msg(
+                "Wallet signature verified, but Ditto couldn't unlock your encrypted memories. Try again or use your recovery kit."
+              )
+            )
+          )
+        }
+        return result.ok
+      },
+      onSuccess: () => {
+        toast.success(t(msg("TAO wallet unlock verified")))
+      },
+    })
+  )
 }
 
 export function useRotatePassphrase() {
@@ -207,12 +271,34 @@ export function useRecoverPassphrase() {
   }))
 }
 
+export function useReissueRecoveryKit() {
+  const invalidate = useInvalidateSecrets()
+  return useMutation<
+    ReissueRecoveryKitResponse,
+    Error,
+    string | { walletProof: WalletUnlockProof }
+  >(() => ({
+    mutationFn: async (auth) => {
+      const result = await reissueRecoveryKit(auth)
+      if (result.err) throw result.err
+      return result.ok
+    },
+    onSuccess: () => invalidate(),
+    // No error toast: callers render failures inline inside the open modal
+    // dialog (DITTO-2321).
+  }))
+}
+
 export function useDestroyVault() {
   const t = useT()
   const invalidate = useInvalidateSecrets()
-  return useMutation<{ status: string }, Error, string>(() => ({
-    mutationFn: async (passphrase) => {
-      const result = await destroyVault(passphrase)
+  return useMutation<
+    { status: string },
+    Error,
+    string | { walletProof: WalletUnlockProof }
+  >(() => ({
+    mutationFn: async (auth) => {
+      const result = await destroyVault(auth)
       if (result.err) throw result.err
       return result.ok
     },
@@ -280,10 +366,19 @@ export function useDeleteSecret() {
   return useMutation<
     { status: string },
     Error,
-    { name: string; passphrase: string; scope?: string }
+    {
+      name: string
+      passphrase?: string
+      walletProof?: WalletUnlockProof
+      scope?: string
+    }
   >(() => ({
-    mutationFn: async ({ name, passphrase, scope }) => {
-      const result = await deleteSecret(name, passphrase, scope)
+    mutationFn: async ({ name, passphrase, walletProof, scope }) => {
+      const result = await deleteSecret(
+        name,
+        walletProof ? { walletProof } : (passphrase ?? ""),
+        scope
+      )
       if (result.err) throw result.err
       return result.ok
     },
@@ -353,8 +448,8 @@ export function usePutBrowserLogin() {
       invalidate()
       toast.success(t(msg("Login saved")))
     },
-    onError: (error: Error) =>
-      toast.error(error.message || t(msg("Couldn't save that login"))),
+    // No error toast: SaveBrowserLoginDialog, the only caller, shows the
+    // failure inline. A toast lands in the drawer the modal makes unreachable.
   }))
 }
 

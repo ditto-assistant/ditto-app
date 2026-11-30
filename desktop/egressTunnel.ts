@@ -1,0 +1,111 @@
+import { app, BrowserWindow, ipcMain, powerMonitor } from "electron"
+import type { IpcMainInvokeEvent, WebContents } from "electron"
+import { join, resolve } from "node:path"
+
+export const EGRESS_TUNNEL_CHANNEL = "desktop:egress-tunnel"
+export const EGRESS_TUNNEL_EVENT_CHANNEL = "desktop:egress-tunnel-event"
+
+interface EgressTunnelHost {
+  handle(operation: unknown, ...args: unknown[]): Promise<unknown>
+  stopForSuspend(): void
+  close(): Promise<void>
+}
+
+interface EgressTunnelOptions {
+  desktopMainDir: string
+  nativeRequire: (id: string) => unknown
+  trustedSender: (event: IpcMainInvokeEvent) => boolean
+  isAppContents: (contents: WebContents) => boolean
+  logError: (message: string, error?: unknown) => void
+}
+
+// Residential egress tunnel for cloud computer_browser sessions. All network
+// policy and SSRF enforcement lives in desktop/runtime/src/egress-policy.cjs
+// and desktop/runtime/egress-tunnel-host.cjs; this only binds it to Electron.
+export function registerEgressTunnel(options: EgressTunnelOptions): void {
+  let host: EgressTunnelHost | undefined
+  let closing: Promise<void> | undefined
+
+  const emit = (status: unknown) => {
+    for (const window of BrowserWindow.getAllWindows()) {
+      if (!window.isDestroyed() && options.isAppContents(window.webContents)) {
+        window.webContents.send(EGRESS_TUNNEL_EVENT_CHANNEL, status)
+      }
+    }
+  }
+
+  const getHost = () => {
+    if (!host) {
+      const { createEgressTunnelHost } = options.nativeRequire(
+        app.isPackaged
+          ? join(app.getAppPath(), "desktop/runtime/egress-tunnel-host.cjs")
+          : resolve(
+              options.desktopMainDir,
+              "../../desktop/runtime/egress-tunnel-host.cjs"
+            )
+      ) as { createEgressTunnelHost(opts: unknown): EgressTunnelHost }
+      const { collectBrowserEnvironment } = options.nativeRequire(
+        app.isPackaged
+          ? join(app.getAppPath(), "desktop/runtime/src/egress-env.cjs")
+          : resolve(
+              options.desktopMainDir,
+              "../../desktop/runtime/src/egress-env.cjs"
+            )
+      ) as { collectBrowserEnvironment(overrides?: unknown): unknown }
+
+      host = createEgressTunnelHost({
+        userDataDir: app.getPath("userData"),
+        allowLocal: !app.isPackaged,
+        emit,
+        logError: options.logError,
+        getEnv: () =>
+          collectBrowserEnvironment({
+            locale: app.getLocale?.(),
+            preferredLanguages: app.getPreferredSystemLanguages?.(),
+          }),
+      })
+    }
+    return host
+  }
+
+  ipcMain.handle(
+    EGRESS_TUNNEL_CHANNEL,
+    async (event, operation: unknown, ...args: unknown[]) => {
+      if (closing || !options.trustedSender(event)) {
+        return { ok: false, code: "unauthorized" }
+      }
+      try {
+        return await getHost().handle(operation, ...args)
+      } catch (error) {
+        options.logError("Residential egress operation failed", error)
+        return { ok: false, code: "egress-tunnel-failed" }
+      }
+    }
+  )
+
+  // Drop the tunnel immediately on system sleep so the cloud browser switches
+  // cleanly to fallback instead of waiting on a stalled home NAT socket.
+  powerMonitor.on("suspend", () => {
+    host?.stopForSuspend()
+  })
+
+  let drained = false
+  app.on("before-quit", (event) => {
+    if (!host) {
+      if (closing && !drained) event.preventDefault()
+      return
+    }
+    event.preventDefault()
+    const current = host
+    host = undefined
+    closing ??= current
+      .close()
+      .catch((error) =>
+        options.logError("Residential egress tunnel did not stop", error)
+      )
+      .finally(() => {
+        drained = true
+        setImmediate(() => app.quit())
+      })
+  })
+}

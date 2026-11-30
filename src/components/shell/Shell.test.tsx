@@ -1,3 +1,4 @@
+import { announceSurfaceNavigation } from "@/lib/surfaceNavigation"
 import { flush } from "solid-js"
 vi.mock("@/hooks/useHasConnectedApps", () => ({
   useHasConnectedApps: () => () => true,
@@ -103,6 +104,7 @@ vi.mock("@/components/appearance-provider", () => ({
   }),
 }))
 const mocks = vi.hoisted(() => ({
+  activityIslandMounts: 0,
   createHotkey: vi.fn(),
   isDesktop: true,
   mainSurface: "new-chat",
@@ -110,6 +112,9 @@ const mocks = vi.hoisted(() => ({
   activeThreadID: null as string | null,
   sessions: [] as Array<Record<string, unknown>>,
   agents: [] as ChatAgent[],
+  sidebarProviders: undefined as
+    | Array<{ provider: string; total: number; unread?: number }>
+    | undefined,
   openMainAgent: vi.fn(),
   openNewChat: vi.fn(),
   openPrimary: vi.fn(),
@@ -203,15 +208,18 @@ vi.mock("@/components/QuickSearch", () => ({
 }))
 
 vi.mock("@/components/shell/ActivityIsland", () => ({
-  default: () => (
-    <button
-      type="button"
-      aria-label="No cards available"
-      data-testid="card-indicator"
-    >
-      Cards
-    </button>
-  ),
+  default: () => {
+    mocks.activityIslandMounts += 1
+    return (
+      <button
+        type="button"
+        aria-label="No cards available"
+        data-testid="card-indicator"
+      >
+        Cards
+      </button>
+    )
+  },
 }))
 
 vi.mock("@/components/connectors/ConnectorLogo", () => ({
@@ -386,6 +394,13 @@ vi.mock("@/components/shell/WorkspaceStrip", () => ({
       ) : null}
     </div>
   ),
+  SidebarSpaceSwitcher: (props: { iconOnly?: boolean }) => (
+    <div class="workspace-context">
+      <button type="button" class="workspace-trigger">
+        {props.iconOnly ? "Space icon" : "Space selector"}
+      </button>
+    </div>
+  ),
 }))
 
 vi.mock("@/components/modals/Settings/Settings", () => ({
@@ -454,6 +469,17 @@ vi.mock("@/components/shell/ChatContactsSidebar", () => ({
 
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => "",
+  useActiveGraphState: () => () => ({
+    alias: "main",
+    kgID: "",
+    status: "main" as const,
+    label: "Personal Space",
+    canWrite: true,
+    canAdminister: true,
+    owned: true,
+    mode: "personal" as const,
+    ready: true,
+  }),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -527,6 +553,10 @@ vi.mock("@/hooks/useThreads", () => ({
     activeThreadId: () => mocks.activeThreadID,
     sessions: () => mocks.sessions,
     sidebarAgents: () => mocks.agents,
+    sidebarCounts: () =>
+      mocks.sidebarProviders
+        ? { providers: mocks.sidebarProviders }
+        : undefined,
     setActiveThreadId: vi.fn(),
     isThreadUnread: () => false,
     isPending: () => false,
@@ -1113,9 +1143,6 @@ describe("Shell desktop sidebar", () => {
       const search = within(header).getByRole("button", {
         name: "Search Ditto",
       })
-      const memory = within(header).getByRole("button", {
-        name: "Compact memory selector",
-      })
       const cards = within(header).getByTestId("card-indicator")
       if (desktop) {
         const sidebar = screen.getByRole("complementary", {
@@ -1146,7 +1173,7 @@ describe("Shell desktop sidebar", () => {
       expect(screen.getAllByTestId("quick-search-palette")).toHaveLength(1)
       expect(document.querySelector(".shell-header")).toBe(header)
       expect(screen.getByRole("main")).toBe(main)
-      for (const control of [search, memory, cards]) {
+      for (const control of [search, cards]) {
         expect(control.isConnected).toBe(true)
         const hiddenChrome = control.closest<HTMLElement>(
           '[aria-hidden="true"]'
@@ -1170,9 +1197,6 @@ describe("Shell desktop sidebar", () => {
         ).toHaveFocus()
       )
       expect(screen.queryByTestId("quick-search-palette")).toBeNull()
-      expect(
-        within(header).getByRole("button", { name: "Compact memory selector" })
-      ).toBe(memory)
       expect(within(header).getByTestId("card-indicator")).toBe(cards)
       expect(screen.getByRole("main")).toBe(main)
     }
@@ -1254,6 +1278,399 @@ describe("Shell desktop sidebar", () => {
     expect(screen.getByRole("main")).toBe(main)
   })
 
+  it("steps the phone home aside on any explicit navigation, even to where you already are", async () => {
+    // A notification, live action or quick search can open a chat while
+    // home covers the stage; it must come forward (DITTO-3169). Re-opening
+    // the chat already underneath changes no state, so the close follows the
+    // navigation command, not a state diff.
+    setIsDesktop(false)
+    setMainSurface("chat")
+    render(() => <Shell chatFeed={<div>Chat canvas</div>} />)
+    const header = document.querySelector<HTMLElement>(".shell-header")!
+    await fireEvent.click(
+      within(header).getByRole("button", { name: "Open app menu" })
+    )
+    expect(
+      await screen.findByRole("dialog", { name: "App menu" })
+    ).toBeInTheDocument()
+    announceSurfaceNavigation()
+    flush()
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+    )
+  })
+
+  it("starts already on the mobile Agents home without slide-in animation and stays there through cold launch hydration", async () => {
+    setIsDesktop(false)
+    setMainSurface("chat")
+    const priorPath = window.location.pathname
+    window.history.replaceState({}, "", "/")
+    try {
+      render(() => <Shell landOnMobileHome chatFeed={<div>Chat canvas</div>} />)
+      // Available on initial render with `.is-instant` (no slide-in animation
+      // or flash of Main Ditto underneath).
+      const dialog = screen.getByRole("dialog", { name: "App menu" })
+      expect(dialog).toBeInTheDocument()
+      expect(dialog.closest(".studio-mobile-overlay")).toHaveClass("is-instant")
+
+      // Quiet launch hydration must not dismiss the phone home.
+      setMainSurface("chat")
+      flush()
+      expect(screen.getByRole("dialog", { name: "App menu" })).toBe(dialog)
+
+      // An explicit user navigation clears `.is-instant` and steps home aside.
+      announceSurfaceNavigation()
+      flush()
+      expect(dialog.closest(".studio-mobile-overlay")).not.toHaveClass(
+        "is-instant"
+      )
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+      )
+    } finally {
+      window.history.replaceState({}, "", priorPath)
+    }
+  })
+
+  it("returns to the mobile Agents home screen on hardware/browser Back instead of cycling through chats", async () => {
+    setIsDesktop(false)
+    setMainSurface("chat")
+    const priorPath = window.location.pathname
+    window.history.replaceState({}, "", "/")
+    const backSpy = vi
+      .spyOn(window.history, "back")
+      .mockImplementation(() => {})
+    try {
+      render(() => <Shell landOnMobileHome chatFeed={<div>Chat canvas</div>} />)
+      expect(screen.getByRole("dialog", { name: "App menu" })).toBeVisible()
+      expect(
+        (window.history.state as { dittoMobileNav?: string } | null)
+          ?.dittoMobileNav
+      ).toBe("home")
+
+      // Leaving mobile home pushes a single stage entry above home.
+      announceSurfaceNavigation()
+      flush()
+      expect(
+        (window.history.state as { dittoMobileNav?: string } | null)
+          ?.dittoMobileNav
+      ).toBe("stage")
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+      )
+
+      // Hardware/browser Back pops back to the home entry and re-opens mobile home.
+      window.history.replaceState({ dittoMobileNav: "home" }, "", "/")
+      window.dispatchEvent(
+        new PopStateEvent("popstate", { state: { dittoMobileNav: "home" } })
+      )
+      flush()
+      expect(screen.getByRole("dialog", { name: "App menu" })).toBeVisible()
+
+      // Entering another chat and tapping the in-app Back button pops the stage entry.
+      announceSurfaceNavigation()
+      flush()
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+      )
+      expect(
+        (window.history.state as { dittoMobileNav?: string } | null)
+          ?.dittoMobileNav
+      ).toBe("stage")
+
+      const header = document.querySelector<HTMLElement>(".shell-header")!
+      fireEvent.click(
+        within(header).getByRole("button", { name: "Open app menu" })
+      )
+      flush()
+      expect(screen.getByRole("dialog", { name: "App menu" })).toBeVisible()
+      expect(backSpy).toHaveBeenCalledTimes(1)
+    } finally {
+      backSpy.mockRestore()
+      window.history.replaceState({}, "", priorPath)
+    }
+  })
+
+  it("restores the stage entry and defers mobile home when Back hits a blocking leave guard", async () => {
+    setIsDesktop(false)
+    setMainSurface("chat")
+    const priorPath = window.location.pathname
+    window.history.replaceState({}, "", "/")
+    let resolveGuard!: (allowed: boolean) => void
+    let dirty = true
+    const { registerSurfaceLeaveGuard } =
+      await import("@/lib/surfaceLeaveGuard")
+    const unregister = registerSurfaceLeaveGuard({
+      shouldBlock: () => dirty,
+      beforeLeave: () =>
+        new Promise<boolean>((resolve) => {
+          resolveGuard = resolve
+        }),
+    })
+    const backSpy = vi
+      .spyOn(window.history, "back")
+      .mockImplementation(() => {})
+    try {
+      render(() => <Shell landOnMobileHome chatFeed={<div>Chat canvas</div>} />)
+      announceSurfaceNavigation()
+      flush()
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+      )
+
+      // Back pops to home while guard blocks: home must stay closed and stage restored.
+      window.history.replaceState({ dittoMobileNav: "home" }, "", "/")
+      window.dispatchEvent(
+        new PopStateEvent("popstate", { state: { dittoMobileNav: "home" } })
+      )
+      flush()
+      expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+      expect(
+        (window.history.state as { dittoMobileNav?: string } | null)
+          ?.dittoMobileNav
+      ).toBe("stage")
+
+      // Even if shouldBlock flips false while the transaction is still awaiting,
+      // another Back must not open mobile home prematurely.
+      dirty = false
+      window.history.replaceState({ dittoMobileNav: "home" }, "", "/")
+      window.dispatchEvent(
+        new PopStateEvent("popstate", { state: { dittoMobileNav: "home" } })
+      )
+      flush()
+      expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+
+      // Approving the guard replays opening mobile home.
+      resolveGuard(true)
+      await waitFor(() =>
+        expect(screen.getByRole("dialog", { name: "App menu" })).toBeVisible()
+      )
+    } finally {
+      unregister()
+      backSpy.mockRestore()
+      window.history.replaceState({}, "", priorPath)
+    }
+  })
+
+  it("opens mobile home after a router-owned pending leave guard approves, closes on untagged popstate, and cleans up popstate on unmount", async () => {
+    setIsDesktop(false)
+    setMainSurface("chat")
+    const priorPath = window.location.pathname
+    window.history.replaceState({}, "", "/")
+    let resolveGuard!: (allowed: boolean) => void
+    const routerRetry = vi.fn()
+    const { deferSurfaceLeave, registerSurfaceLeaveGuard } =
+      await import("@/lib/surfaceLeaveGuard")
+    const unregister = registerSurfaceLeaveGuard({
+      shouldBlock: () => true,
+      beforeLeave: () =>
+        new Promise<boolean>((resolve) => {
+          resolveGuard = resolve
+        }),
+    })
+    try {
+      const { unmount } = render(() => (
+        <Shell landOnMobileHome chatFeed={<div>Chat canvas</div>} />
+      ))
+      announceSurfaceNavigation()
+      flush()
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+      )
+
+      // Router's useBeforeLeave already started a pending leave transaction.
+      expect(deferSurfaceLeave(routerRetry)).toBe(true)
+      window.history.replaceState({ dittoMobileNav: "home" }, "", "/")
+      window.dispatchEvent(
+        new PopStateEvent("popstate", { state: { dittoMobileNav: "home" } })
+      )
+      flush()
+      expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+
+      // Approving runs the router retry AND opens mobile home.
+      resolveGuard(true)
+      await waitFor(() => {
+        expect(routerRetry).toHaveBeenCalledTimes(1)
+        expect(screen.getByRole("dialog", { name: "App menu" })).toBeVisible()
+      })
+
+      // Popping to an untagged route closes mobile home instead of leaving it stuck open.
+      window.history.replaceState({ _depth: 0 }, "", "/chat/earlier")
+      window.dispatchEvent(
+        new PopStateEvent("popstate", { state: { _depth: 0 } })
+      )
+      flush()
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+      )
+
+      // Unmounting removes the popstate listener so it never fires after cleanup.
+      const removeSpy = vi.spyOn(window, "removeEventListener")
+      unmount()
+      expect(removeSpy).toHaveBeenCalledWith("popstate", expect.any(Function))
+      removeSpy.mockRestore()
+    } finally {
+      unregister()
+      window.history.replaceState({}, "", priorPath)
+    }
+  })
+
+  it("pushes a mobile drill history entry for Chat Apps so hardware Back returns home and chat Back returns to the app list", async () => {
+    setIsDesktop(false)
+    setMainSurface("chat")
+    const priorPath = window.location.pathname
+    window.history.replaceState({}, "", "/")
+    const { setSidebarDrill, sidebarDrill } = await import("./agentPane")
+    setSidebarDrill(null)
+    const backSpy = vi
+      .spyOn(window.history, "back")
+      .mockImplementation(() => {})
+    try {
+      render(() => <Shell landOnMobileHome chatFeed={<div>Chat canvas</div>} />)
+      flush()
+      expect(
+        (window.history.state as { dittoMobileNav?: string } | null)
+          ?.dittoMobileNav
+      ).toBe("home")
+
+      // Tapping a Chat App (e.g. Telegram) pushes a single drill entry above home.
+      setSidebarDrill({ kind: "app", provider: "telegram" })
+      flush()
+      expect(
+        (window.history.state as { dittoMobileNav?: string } | null)
+          ?.dittoMobileNav
+      ).toBe("drill")
+
+      // Hardware/browser Back from the Chat App list returns directly to mobile home.
+      window.history.replaceState({ dittoMobileNav: "home" }, "", "/")
+      window.dispatchEvent(
+        new PopStateEvent("popstate", { state: { dittoMobileNav: "home" } })
+      )
+      flush()
+      expect(sidebarDrill()).toBeNull()
+      expect(screen.getByRole("dialog", { name: "App menu" })).toBeVisible()
+      expect(backSpy).not.toHaveBeenCalled()
+
+      // Tapping Telegram again pushes drill, and opening a Telegram chat pushes stage above drill.
+      setSidebarDrill({ kind: "app", provider: "telegram" })
+      flush()
+      expect(
+        (window.history.state as { dittoMobileNav?: string } | null)
+          ?.dittoMobileNav
+      ).toBe("drill")
+
+      announceSurfaceNavigation()
+      flush()
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+      )
+      expect(
+        (window.history.state as { dittoMobileNav?: string } | null)
+          ?.dittoMobileNav
+      ).toBe("stage")
+
+      // Hardware Back from the Telegram chat returns to the Telegram chat list (drill),
+      // and a second hardware Back returns to mobile home.
+      window.history.replaceState({ dittoMobileNav: "drill" }, "", "/")
+      window.dispatchEvent(
+        new PopStateEvent("popstate", { state: { dittoMobileNav: "drill" } })
+      )
+      flush()
+      expect(screen.getByRole("dialog", { name: "App menu" })).toBeVisible()
+      expect(sidebarDrill()).toEqual({ kind: "app", provider: "telegram" })
+
+      // Tapping in-app "< All agents" clears the drill and pops the drill entry.
+      setSidebarDrill(null)
+      flush()
+      expect(backSpy).toHaveBeenCalledTimes(1)
+    } finally {
+      setSidebarDrill(null)
+      backSpy.mockRestore()
+      window.history.replaceState({}, "", priorPath)
+    }
+  })
+
+  it("preserves drill history across a pending stage pop and skips restoring disconnected app drills", async () => {
+    setIsDesktop(false)
+    setMainSurface("chat")
+    const priorPath = window.location.pathname
+    window.history.replaceState({}, "", "/")
+    const { setSidebarDrill, sidebarDrill } = await import("./agentPane")
+    setSidebarDrill(null)
+    mocks.sidebarProviders = [{ provider: "telegram", total: 3, unread: 1 }]
+    const backSpy = vi
+      .spyOn(window.history, "back")
+      .mockImplementation(() => {})
+    try {
+      render(() => <Shell landOnMobileHome chatFeed={<div>Chat canvas</div>} />)
+      flush()
+      // Open a chat from home (pushes stage), then tap header Back (starts pending stage pop).
+      announceSurfaceNavigation()
+      flush()
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+      )
+      fireEvent.click(screen.getByRole("button", { name: "Open app menu" }))
+      flush()
+      expect(backSpy).toHaveBeenCalledTimes(1)
+
+      // Before the stage pop lands on home, select a Chat App drill.
+      setSidebarDrill({ kind: "app", provider: "telegram" })
+      flush()
+      // Now the stage pop lands on home: Shell must push the deferred drill entry.
+      window.history.replaceState({ dittoMobileNav: "home" }, "", "/")
+      window.dispatchEvent(
+        new PopStateEvent("popstate", { state: { dittoMobileNav: "home" } })
+      )
+      flush()
+      expect(
+        (window.history.state as { dittoMobileNav?: string } | null)
+          ?.dittoMobileNav
+      ).toBe("drill")
+
+      // Open a chat from that drill, disconnect Telegram, then press Back to drill:
+      // the disconnected app drill must be cleared instead of restored.
+      announceSurfaceNavigation()
+      flush()
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+      )
+      setSidebarDrill(null)
+      mocks.sidebarProviders = []
+      window.history.replaceState({ dittoMobileNav: "drill" }, "", "/")
+      window.dispatchEvent(
+        new PopStateEvent("popstate", { state: { dittoMobileNav: "drill" } })
+      )
+      flush()
+      expect(screen.getByRole("dialog", { name: "App menu" })).toBeVisible()
+      expect(sidebarDrill()).toBeNull()
+    } finally {
+      mocks.sidebarProviders = undefined
+      setSidebarDrill(null)
+      backSpy.mockRestore()
+      window.history.replaceState({}, "", priorPath)
+    }
+  })
+
+  it("keeps the phone home open when the surface or chat changes by itself", async () => {
+    // A deleted or unreadable chat falls back to Main, a pending chat takes
+    // its saved id: none of that is the person navigating, so home stays.
+    setIsDesktop(false)
+    setMainSurface("chat")
+    mocks.activeThreadID = "chat-1"
+    render(() => <Shell chatFeed={<div>Chat canvas</div>} />)
+    const header = document.querySelector<HTMLElement>(".shell-header")!
+    await fireEvent.click(
+      within(header).getByRole("button", { name: "Open app menu" })
+    )
+    const home = await screen.findByRole("dialog", { name: "App menu" })
+    mocks.activeThreadID = null
+    setMainSurface("files")
+    flush()
+    expect(home.isConnected).toBe(true)
+    expect(screen.getByRole("dialog", { name: "App menu" })).toBe(home)
+  })
+
   it("hands mobile sidebar search to the header without stealing input focus", async () => {
     setIsDesktop(false)
     flush()
@@ -1274,8 +1691,24 @@ describe("Shell desktop sidebar", () => {
       const drawer = await screen.findByRole("dialog", {
         name: "App menu",
       })
+      // The phone home has no header Search button: search lives in the
+      // bottom dock, whose sheet hands a typed term to the header search.
       await fireEvent.click(
-        within(drawer).getByRole("button", { name: /^Search$/ })
+        within(drawer).getByRole("button", { name: "Search agents and chats" })
+      )
+      const sheet = await screen.findByRole("dialog", {
+        name: "Search agents and chats",
+      })
+      await fireEvent.input(
+        within(sheet).getByRole("searchbox", {
+          name: "Search agents and chats",
+        }),
+        { target: { value: "roadmap" } }
+      )
+      await fireEvent.click(
+        within(sheet).getByRole("button", {
+          name: "Search chats, files and memories for “roadmap”",
+        })
       )
 
       const palette = screen.getByTestId("quick-search-palette")
@@ -1286,8 +1719,14 @@ describe("Shell desktop sidebar", () => {
       await waitFor(() =>
         expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
       )
-      const input = within(palette).getByRole("textbox")
+      expect(
+        screen.queryByRole("dialog", { name: "Search agents and chats" })
+      ).toBeNull()
+      const input = header.querySelector<HTMLInputElement>(
+        ".quick-search.is-header input"
+      )!
       expect(input).toHaveFocus()
+      expect(input).toHaveValue("roadmap")
       await new Promise<void>((resolve) =>
         requestAnimationFrame(() => resolve())
       )
@@ -1351,6 +1790,38 @@ describe("Shell desktop sidebar", () => {
     expect(draft).toHaveValue("Unsent")
     expect(mocks.activeThreadID).toBe("chat-1")
     expect(mocks.openNewChat).not.toHaveBeenCalled()
+  })
+
+  it("opens this chat's search with Mod+F instead of a top-bar button", async () => {
+    mocks.mainSurface = "chat"
+    mocks.activeThreadID = "chat-1"
+    render(() => <Shell chatFeed={<div>Chat canvas</div>} />)
+    expect(
+      screen.queryByRole("button", { name: "Search this chat" })
+    ).toBeNull()
+
+    const thisChatHotkey = mocks.createHotkey.mock.calls.find(([binding]) => {
+      const shortcut = (
+        binding as () => { key: string; mod?: boolean; shift?: boolean }
+      )()
+      return shortcut.key === "F" && shortcut.mod && !shortcut.shift
+    })
+    expect(thisChatHotkey).toBeDefined()
+    const options = thisChatHotkey?.[2] as () => {
+      enabled: boolean
+      ignoreInputs: boolean
+    }
+    // Live while typing in the composer, so the browser's find never opens.
+    expect(options()).toEqual({ enabled: true, ignoreInputs: false })
+
+    expect(rightSidebarOpen()).toBe(false)
+    ;(thisChatHotkey?.[1] as () => void)()
+    flush()
+    await waitFor(() => expect(rightSidebarOpen()).toBe(true))
+    expect(
+      screen.getByRole("region", { name: "Chat details" })
+    ).toBeInTheDocument()
+    expect(mocks.activeThreadID).toBe("chat-1")
   })
 
   it("opens a desktop file preview in the header without replacing shell owners", async () => {
@@ -1502,7 +1973,7 @@ describe("Shell desktop sidebar", () => {
       const columns = stage.style.gridTemplateColumns
       const composer = screen.getByRole("textbox", { name: "Message Ditto" })
       const trigger = within(header).getByRole("button", {
-        name: "Show chat details",
+        name: /, chat details$/,
       })
       await fireEvent.input(composer, { target: { value: "Keep this draft" } })
       await fireEvent.click(trigger)
@@ -1534,15 +2005,98 @@ describe("Shell desktop sidebar", () => {
       expect(screen.getByRole("main")).toBe(main)
       expect(stage.style.gridTemplateColumns).toBe(columns)
       expect(composer).toHaveValue("Keep this draft")
-      await waitFor(() =>
-        expect(
-          desktop
-            ? trigger
-            : screen.getByRole("button", { name: /^Chat actions/ })
-        ).toHaveFocus()
-      )
+      await waitFor(() => expect(trigger).toHaveFocus())
     }
   )
+
+  it("keeps desktop details above a composer replaced while details stay open", async () => {
+    setIsDesktop(true)
+    flush()
+    mocks.mainSurface = "chat"
+    const [composerShown, setComposerShown] = createSignal(true)
+    let composerTop = 700
+    const box = (x: number, y: number, width: number, height: number) =>
+      ({
+        x,
+        y,
+        left: x,
+        top: y,
+        width,
+        height,
+        right: x + width,
+        bottom: y + height,
+        toJSON: () => ({}),
+      }) as DOMRect
+    const rects = vi
+      .spyOn(Element.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: Element) {
+        if (this.classList.contains("header-context-drawer"))
+          return box(867, 49, 400, 600)
+        if (this.classList.contains("composer-shell-root"))
+          return box(300, composerTop, 900, 60)
+        return box(0, 0, 0, 0)
+      })
+    try {
+      render(() => (
+        <Shell
+          chatFeed={
+            <Show when={composerShown()}>
+              <div class="composer-shell-root" />
+            </Show>
+          }
+        />
+      ))
+      const header = document.querySelector<HTMLElement>(".shell-header")!
+      await fireEvent.click(
+        within(header).getByRole("button", { name: /, chat details$/ })
+      )
+      const pane = await screen.findByRole("region", { name: "Chat details" })
+      const height = () => pane.style.getPropertyValue("--app-details-height")
+      // 12px above the composer's top edge, measured from the pane's top.
+      await waitFor(() => expect(height()).toBe(`${700 - 12 - 49}px`))
+
+      setComposerShown(false)
+      flush()
+      await waitFor(() =>
+        expect(height()).toBe(`${window.innerHeight - 12 - 49}px`)
+      )
+
+      // With no composer mounted, unrelated churn (a streaming reply, say)
+      // is not a reason to search the whole document for one.
+      const query = vi.spyOn(document, "querySelector")
+      const churn = document.body.appendChild(document.createElement("div"))
+      // Observers are notified in creation order, so once one made now has
+      // seen a batch, the pane's observer (made when details opened) has too.
+      const delivered = () =>
+        new Promise<void>((resolve) => {
+          const after = new MutationObserver(() => {
+            after.disconnect()
+            resolve()
+          })
+          after.observe(churn, { childList: true })
+        })
+      for (let i = 0; i < 5; i += 1) {
+        const seen = delivered()
+        churn.appendChild(document.createElement("span")).textContent = "tok"
+        await seen
+      }
+      const composerQueries = query.mock.calls.filter(
+        ([selector]) => selector === ".composer-shell-root"
+      )
+      query.mockRestore()
+      churn.remove()
+      expect(composerQueries).toHaveLength(0)
+
+      // A different composer mounts while details stay open; nothing resizes.
+      composerTop = 600
+      setComposerShown(true)
+      flush()
+      await waitFor(() => expect(height()).toBe(`${600 - 12 - 49}px`))
+      expect(screen.getByRole("region", { name: "Chat details" })).toBe(pane)
+    } finally {
+      rects.mockRestore()
+    }
+  })
 
   it.each([true, false])(
     "gives only one header drawer ownership while switching chat details on desktop=%s",
@@ -1553,19 +2107,13 @@ describe("Shell desktop sidebar", () => {
       render(() => <Shell chatFeed={<textarea aria-label="Draft" />} />)
       const header = document.querySelector<HTMLElement>(".shell-header")!
       const main = screen.getByRole("main")
-      const memory = within(header).getByRole("button", {
-        name: "Compact memory selector",
-      })
-      await fireEvent.click(memory)
-      expect(
-        screen.getByRole("menu", { name: "Choose memory" })
-      ).toBeInTheDocument()
+      // The space switcher lives in the sidebar now, never in the bar.
+      expect(header.querySelector(".workspace-context")).toBeNull()
 
       await fireEvent.click(
-        within(header).getByRole("button", { name: "Show chat details" })
+        within(header).getByRole("button", { name: /, chat details$/ })
       )
       await screen.findByRole("region", { name: "Chat details" })
-      expect(screen.queryByRole("menu", { name: "Choose memory" })).toBeNull()
       expect(header).toHaveAttribute("data-header-drawer-layout", "context")
 
       toggleNotificationsPopover(true)
@@ -1582,17 +2130,6 @@ describe("Shell desktop sidebar", () => {
       flush()
       await screen.findByRole("region", { name: "Chat details" })
       expect(notificationsPopoverOpen()).toBe(false)
-      await fireEvent.click(memory)
-      expect(rightSidebarOpen()).toBe(false)
-      expect(header).toHaveAttribute("data-header-drawer-layout", "memory")
-      expect(
-        screen.getByRole("menu", { name: "Choose memory" })
-      ).toBeInTheDocument()
-
-      setRightSidebarOpen(true)
-      flush()
-      await screen.findByRole("region", { name: "Chat details" })
-      expect(screen.queryByRole("menu", { name: "Choose memory" })).toBeNull()
       await fireEvent.click(
         within(header).getByRole("button", { name: "Search Ditto" })
       )
@@ -1627,7 +2164,7 @@ describe("Shell desktop sidebar", () => {
       flush()
       mocks.mainSurface = "chat"
       render(() => <Shell chatFeed={<input aria-label="Draft" />} />)
-      const trigger = screen.getByRole("button", { name: "Show chat details" })
+      const trigger = screen.getByRole("button", { name: /, chat details$/ })
       await fireEvent.click(trigger)
       const pane = await screen.findByRole("region", { name: "Chat details" })
       await waitFor(() => expect(pane).toHaveFocus())
@@ -1638,13 +2175,7 @@ describe("Shell desktop sidebar", () => {
       await fireEvent.keyDown(control, { key: "Escape" })
       expect(rightSidebarOpen()).toBe(false)
       expect(screen.queryByRole("region", { name: "Chat details" })).toBeNull()
-      await waitFor(() =>
-        expect(
-          desktop
-            ? trigger
-            : screen.getByRole("button", { name: /^Chat actions/ })
-        ).toHaveFocus()
-      )
+      await waitFor(() => expect(trigger).toHaveFocus())
       expect(screen.getByRole("textbox", { name: "Draft" })).toBeVisible()
     }
   )
@@ -1655,7 +2186,7 @@ describe("Shell desktop sidebar", () => {
     try {
       mocks.mainSurface = "chat"
       render(() => <Shell chatFeed={<input aria-label="Draft" />} />)
-      const trigger = screen.getByRole("button", { name: "Show chat details" })
+      const trigger = screen.getByRole("button", { name: /, chat details$/ })
       await fireEvent.click(trigger)
       const pane = await screen.findByRole("region", { name: "Chat details" })
       const body = within(pane).getByText("Conversation context")
@@ -1685,7 +2216,7 @@ describe("Shell desktop sidebar", () => {
       mocks.mainSurface = "chat"
       render(() => <Shell chatFeed={<input aria-label="Draft" />} />)
       await fireEvent.click(
-        screen.getByRole("button", { name: "Show chat details" })
+        screen.getByRole("button", { name: /, chat details$/ })
       )
       await screen.findByRole("region", { name: "Chat details" })
       const composer = screen.getByRole("textbox", { name: "Draft" })
@@ -1697,7 +2228,7 @@ describe("Shell desktop sidebar", () => {
     }
   )
 
-  it.each(["Escape", "memory", "notifications", "search"] as const)(
+  it.each(["Escape", "notifications", "search"] as const)(
     "keeps a dirty details editor mounted until the leave guard permits %s",
     async (destination) => {
       const { registerSurfaceLeaveGuard } =
@@ -1705,7 +2236,7 @@ describe("Shell desktop sidebar", () => {
       mocks.mainSurface = "chat"
       render(() => <Shell chatFeed={<input aria-label="Draft" />} />)
       await fireEvent.click(
-        screen.getByRole("button", { name: "Show chat details" })
+        screen.getByRole("button", { name: /, chat details$/ })
       )
       const pane = await screen.findByRole("region", { name: "Chat details" })
       const header = document.querySelector<HTMLElement>(".shell-header")!
@@ -1726,19 +2257,13 @@ describe("Shell desktop sidebar", () => {
           flush()
         } else
           await fireEvent.click(
-            within(header).getByRole("button", {
-              name:
-                destination === "memory"
-                  ? "Compact memory selector"
-                  : "Search Ditto",
-            })
+            within(header).getByRole("button", { name: "Search Ditto" })
           )
         expect(beforeLeave).toHaveBeenCalledOnce()
         expect(rightSidebarOpen()).toBe(true)
         expect(screen.getByRole("region", { name: "Chat details" })).toBe(pane)
         expect(header).toHaveAttribute("data-header-drawer-layout", "context")
         expect(notificationsPopoverOpen()).toBe(false)
-        expect(screen.queryByRole("menu", { name: "Choose memory" })).toBeNull()
         expect(
           screen.queryByRole("search", { name: "Quick search" })
         ).toBeNull()
@@ -1789,7 +2314,7 @@ describe("Shell desktop sidebar", () => {
     expect(screen.getByRole("main")).toHaveTextContent("Full Tasks surface")
   })
 
-  it("uses the full header card as the Memory drawer on mobile", async () => {
+  it("opens chat details from the title and chooses the space in the menu on mobile", async () => {
     setIsDesktop(false)
     flush()
     mocks.mainSurface = "chat"
@@ -1799,19 +2324,24 @@ describe("Shell desktop sidebar", () => {
     const header = document.querySelector<HTMLElement>(".shell-header")
     expect(header).not.toBeNull()
     expect(header!).toHaveAttribute("data-device", "mobile")
-    expect(
-      header!.querySelector(".workspace-context.is-header-drawer")
-    ).not.toBeNull()
+    expect(header!.querySelector(".workspace-context")).toBeNull()
+
+    const title = within(header!).getByRole("button", {
+      name: /, chat details$/,
+    })
+    expect(within(header!).getByRole("heading", { level: 1 })).toContainElement(
+      title
+    )
+    await fireEvent.click(title)
+    expect(header!).toHaveAttribute("data-header-drawer-layout", "context")
+    expect(title).toHaveAttribute("aria-expanded", "true")
 
     await fireEvent.click(
-      within(header!).getByRole("button", {
-        name: "Compact memory selector",
-      })
+      within(header!).getByRole("button", { name: "Open app menu" })
     )
-
-    expect(header!).toHaveAttribute("data-header-drawer-layout", "memory")
+    const menu = await screen.findByRole("dialog", { name: "App menu" })
     expect(
-      within(header!).getByRole("menu", { name: "Choose memory" })
+      within(menu).getByRole("button", { name: "Space selector" })
     ).toBeVisible()
   })
 
@@ -1937,7 +2467,7 @@ describe("Shell desktop sidebar", () => {
     }
   )
 
-  it("keeps desktop Files navigation global and workspace selection in the header", async () => {
+  it("keeps desktop Files navigation global and space selection out of the header", async () => {
     mocks.mainSurface = "files"
     render(() => <Shell chatFeed={<div>Files canvas</div>} />)
     const sidebar = screen.getByRole("complementary", {
@@ -1953,9 +2483,11 @@ describe("Shell desktop sidebar", () => {
       within(pane).getByRole("button", { name: "Back to agents" })
     ).toBeVisible()
     expect(within(sidebar).queryByText("Memory selector")).toBeNull()
-    expect(document.querySelector(".shell-header")).toContainElement(
-      screen.getByRole("button", { name: "Compact memory selector" })
-    )
+    // The Library panel is titled for itself; the space heads the agents.
+    expect(within(pane).queryByText("Space selector")).toBeNull()
+    expect(
+      document.querySelector(".shell-header .workspace-context")
+    ).toBeNull()
     expect(screen.getByRole("main")).toHaveTextContent("Files canvas")
     expectDesktopLauncher()
   })
@@ -2008,32 +2540,38 @@ describe("Shell desktop sidebar", () => {
       render(() => <Shell chatFeed={<div>Surface content</div>} />)
       const main = screen.getByRole("main")
       const header = screen.getByRole("banner")
-      const memory = within(header).getByRole("button", {
-        name: "Compact memory selector",
-      })
+      expect(header.querySelector(".workspace-context")).toBeNull()
       const opener = screen.getByRole("button", {
         name: "Open app menu",
       })
       await fireEvent.click(opener)
       const menu = await screen.findByRole("dialog", { name: "App menu" })
+      // The phone home is headed by the space switcher, not a "Ditto home"
+      // brand button; search sits in the bottom dock.
       expect(
-        within(menu).getByRole("button", { name: "Ditto home" })
+        within(menu).queryByRole("button", { name: "Ditto home" })
+      ).toBeNull()
+      expect(
+        within(menu).getByRole("button", { name: "Search agents and chats" })
       ).toBeVisible()
       expect(within(menu).queryByRole("region", { name: "Spaces" })).toBeNull()
-      expect(menu.querySelector(".workspace-context")).toBeNull()
-      expect(header).toContainElement(memory)
+      expect(
+        within(menu).getByRole("button", { name: "Space selector" })
+      ).toBeVisible()
       expect(
         within(menu).getByRole("button", {
           name: /Account menu for Alan/,
         })
-      ).toHaveTextContent("Alan")
-      expect(
-        within(menu).getByRole("button", {
-          name: surface === "settings" ? "Exit settings" : "Settings",
-        })
       ).toBeVisible()
-      // No rail in the drawer either: the launcher in its header carries the
-      // destinations, and New chat stays one tap away.
+      // Settings lives in the account menu now: no gear or "Exit settings"
+      // footer on the home.
+      expect(
+        within(menu).queryByRole("button", {
+          name: /^(Exit settings|Settings)$/,
+        })
+      ).toBeNull()
+      // No rail on the home either: the launcher in its header carries the
+      // destinations.
       expect(
         within(menu).queryByRole("navigation", { name: "Primary navigation" })
       ).toBeNull()
@@ -2042,10 +2580,10 @@ describe("Shell desktop sidebar", () => {
         name: "Apps, code and tools",
       })
       expect(launcher).toBeVisible()
-      expect(launcher.closest(".studio-brand-row")).not.toBeNull()
+      expect(launcher.closest(".mobile-home__bar")).not.toBeNull()
       expect(
-        within(menu).getByRole("button", { name: "New chat" })
-      ).toBeVisible()
+        within(menu).queryByRole("button", { name: "New chat" })
+      ).toBeNull()
       expect(
         within(menu).queryByRole("button", { name: /^Connect apps/ })
       ).toBeNull()
@@ -2062,45 +2600,47 @@ describe("Shell desktop sidebar", () => {
         "aria-hidden",
         "true"
       )
-      await fireEvent.click(
-        within(menu).getByRole("button", { name: "Close app menu" })
-      )
+      // The home has no close button; Escape leaves it without picking.
+      expect(
+        within(menu).queryByRole("button", { name: "Close app menu" })
+      ).toBeNull()
+      await fireEvent.keyDown(window, { key: "Escape" })
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
       expect(document.getElementById("main-content")).toBe(main)
-      expect(
-        within(header).getByRole("button", { name: "Compact memory selector" })
-      ).toBe(memory)
-      await fireEvent.click(memory)
-      expect(
-        within(header).getByRole("menu", { name: "Choose memory" })
-      ).toBeVisible()
+      expect(header.querySelector(".workspace-context")).toBeNull()
     }
   )
 
-  it("keeps one New chat command and an account footer in the mobile menu", async () => {
+  it("has no New chat command and a compact account trigger in the mobile home", async () => {
     setIsDesktop(false)
     flush()
     render(() => <Shell chatFeed={<div>Chat canvas</div>} />)
     await fireEvent.click(screen.getByRole("button", { name: "Open app menu" }))
     const drawer = await screen.findByRole("dialog", { name: "App menu" })
+    // The agents home is the list itself: no New chat button and no footer.
     expect(
-      within(drawer).getAllByRole("button", { name: "New chat" })
-    ).toHaveLength(1)
-    const footer = drawer.querySelector<HTMLElement>(".studio-sidebar-footer")!
-    expect(within(footer).queryByRole("button", { name: "Create" })).toBeNull()
+      within(drawer).queryByRole("button", { name: "New chat" })
+    ).toBeNull()
+    expect(drawer.querySelector(".studio-sidebar-footer")).toBeNull()
+    expect(within(drawer).queryByRole("button", { name: "Create" })).toBeNull()
+    // The account is a compact avatar in the header, beside the launcher.
+    const header = drawer.querySelector<HTMLElement>(".mobile-home__bar")!
+    const account = within(header).getByRole("button", {
+      name: /Account menu for Alan/,
+    })
+    expect(account).toBeVisible()
+    expect(account).toHaveClass("is-compact")
     expect(
-      within(footer).getByRole("button", {
-        name: /Account menu for Alan/,
-      })
+      within(drawer).getByRole("heading", { level: 1, name: "Agents" })
     ).toBeVisible()
+    // Appearance and Settings live in the account menu, not on the home.
     expect(
-      within(footer).getByRole("button", {
-        name: mocks.mainSurface === "settings" ? "Exit settings" : "Settings",
+      within(drawer).queryByRole("button", { name: "Switch to light theme" })
+    ).toBeNull()
+    expect(
+      within(drawer).queryByRole("button", {
+        name: /^(Exit settings|Settings)$/,
       })
-    ).toBeVisible()
-    // Appearance moved into the account menu; the footer is account + gear.
-    expect(
-      within(footer).queryByRole("button", { name: "Switch to light theme" })
     ).toBeNull()
   })
 
@@ -2183,7 +2723,7 @@ describe("Shell desktop sidebar", () => {
     expect(screen.getByText("File actions")).toBeInTheDocument()
   })
 
-  it("opens the Ditto pane from Home's own header control on narrow screens", async () => {
+  it("opens the Ditto pane from the narrow header control without a deprecated Home menu", async () => {
     setIsDesktop(false)
     flush()
     mocks.mainSurface = "new-chat"
@@ -2192,8 +2732,8 @@ describe("Shell desktop sidebar", () => {
 
     const header = screen.getByRole("banner")
     expect(
-      within(header).getByRole("button", { name: "Home menu" })
-    ).toBeInTheDocument()
+      within(header).queryByRole("button", { name: "Home menu" })
+    ).toBeNull()
     const trigger = within(header).getByRole("button", {
       name: "Open app menu",
     })
@@ -2235,11 +2775,7 @@ describe("Shell desktop sidebar", () => {
     expect(
       within(header).getByRole("button", { name: "Open app menu" })
     ).toBeInTheDocument()
-    expect(
-      within(header).getByRole("button", {
-        name: "Compact memory selector",
-      })
-    ).toBeInTheDocument()
+    expect(header.querySelector(".workspace-context")).toBeNull()
     expect(
       within(header).getByRole("button", { name: "No cards available" })
     ).toHaveAttribute("data-testid", "card-indicator")
@@ -2247,44 +2783,25 @@ describe("Shell desktop sidebar", () => {
     expect(screen.queryByText("@ditto")).toBeNull()
   })
 
-  it("keeps memory selection independent of the unified chat details panel", async () => {
-    setIsDesktop(false)
-    flush()
-    mocks.mainSurface = "chat"
-
-    render(() => <Shell chatFeed={<div>Chat canvas</div>} />)
-
-    const header = screen.getByRole("banner")
-    const memory = within(header).getByRole("button", {
-      name: "Compact memory selector",
-    })
-    expect(memory).toHaveTextContent("Compact memory selector")
-    expect(
-      within(header).getByRole("button", { name: "Show chat details" })
-    ).toBeInTheDocument()
-
-    fireEvent.click(memory)
-    flush()
-    expect(memory).toHaveAttribute("aria-expanded", "true")
-    expect(
-      within(header).getByRole("menu", { name: "Choose memory" })
-    ).toBeInTheDocument()
-    expect(
-      document.querySelector('[data-main-surface="chat-contact"]')
-    ).toBeNull()
-
-    fireEvent.click(memory)
-    flush()
-    expect(memory).toHaveAttribute("aria-expanded", "false")
-    fireEvent.click(
-      within(header).getByRole("button", { name: "Show chat details" })
-    )
-    flush()
-    expect(
-      await screen.findByRole("region", { name: "Chat details" })
-    ).toBeInTheDocument()
-    expect(screen.queryByRole("dialog", { name: "Contact details" })).toBeNull()
-  })
+  it.each([false, true])(
+    "builds the bar's actions once, grouped only on desktop=%s",
+    (desktop) => {
+      setIsDesktop(desktop)
+      flush()
+      mocks.mainSurface = "chat"
+      mocks.activityIslandMounts = 0
+      render(() => <Shell chatFeed={<div>Chat canvas</div>} />)
+      const header = document.querySelector<HTMLElement>(".shell-header")!
+      // Only the active width's branch is built: one notifications island,
+      // in the desktop capsule or directly in the phone bar.
+      expect(mocks.activityIslandMounts).toBe(1)
+      const cards = within(header).getByTestId("card-indicator")
+      expect(header.querySelectorAll(".header-actions")).toHaveLength(
+        desktop ? 1 : 0
+      )
+      expect(cards.closest(".header-actions") !== null).toBe(desktop)
+    }
+  )
 
   it.each([false, true])(
     "has one chat inspector control on desktop=%s",
@@ -2297,9 +2814,11 @@ describe("Shell desktop sidebar", () => {
       const draft = screen.getByRole("textbox", { name: "Chat draft" })
       const header = document.querySelector<HTMLElement>(".shell-header")!
       const trigger = within(header).getByRole("button", {
-        name: "Show chat details",
+        name: /, chat details$/,
       })
-      expect(header.querySelectorAll(".studio-context-toggle")).toHaveLength(1)
+      // The title is the inspector's control; there is no separate info icon.
+      expect(header.querySelectorAll(".header-title-pill")).toHaveLength(1)
+      expect(header.querySelector(".studio-context-toggle")).toBeNull()
       expect(header.querySelector(".v2-studio-contact")).toBeNull()
       expect(trigger).toHaveAttribute("aria-expanded", "false")
       expect(trigger).toHaveAttribute("aria-controls", "v2-context-right-pane")
@@ -2471,9 +2990,7 @@ describe("Shell desktop sidebar", () => {
         header.querySelector<HTMLElement>("[data-header-page-title]")!
       ).getByTestId("connector-logo")
     ).toHaveAttribute("data-provider", "slack")
-    expect(
-      within(header).getByRole("button", { name: "Compact memory selector" })
-    ).toHaveTextContent("Compact memory selector")
+    expect(header.querySelector(".workspace-context")).toBeNull()
     expect(
       within(header).getByRole("button", { name: "No cards available" })
     ).toBeInTheDocument()
@@ -2494,7 +3011,7 @@ describe("Shell desktop sidebar", () => {
     ]
     render(() => <Shell chatFeed={<div>Connector transcript</div>} />)
     expect(
-      screen.getByRole("button", { name: "Show chat details" })
+      screen.getByRole("button", { name: /, chat details$/ })
     ).toBeVisible()
     expect(screen.getByRole("button", { name: "Open app menu" })).toBeVisible()
     expect(screen.queryByRole("button", { name: "Back to chats" })).toBeNull()
@@ -2512,9 +3029,7 @@ describe("Shell desktop sidebar", () => {
     })
     expect(document.querySelector(".shell-brand-wave")).toBeNull()
     expect(document.querySelector(".mobile-sidebar-wave")).toBeNull()
-    expect(
-      screen.queryByRole("button", { name: "Show chat details" })
-    ).toBeNull()
+    expect(screen.queryByRole("button", { name: /, chat details$/ })).toBeNull()
     expect(profileTrigger).toHaveAttribute("aria-haspopup", "dialog")
     expect(profileTrigger).toHaveAttribute("aria-expanded", "false")
     expect(profileTrigger).toHaveAttribute("aria-controls", "mobile-sidebar")
@@ -2539,18 +3054,25 @@ describe("Shell desktop sidebar", () => {
     expect(
       drawerQueries.queryByRole("region", { name: "Settings sections" })
     ).toBeNull()
+    // The agents home replaces New chat and the Settings gear with the
+    // agents list, the bottom search dock and the compact account menu.
+    expect(drawerQueries.queryByRole("button", { name: "New chat" })).toBeNull()
     expect(
-      drawerQueries.getByRole("button", { name: "New chat" })
+      drawerQueries.getByRole("button", { name: "Search agents and chats" })
     ).toBeVisible()
     expect(
-      drawerQueries.getByRole("button", { name: "Settings" })
+      drawerQueries.getByRole("button", { name: /Account menu for Alan/ })
     ).toBeVisible()
-    expect(drawer.querySelector(".workspace-context")).toBeNull()
+    // The space heads the drawer's agents, as it heads the desktop pane.
+    expect(
+      drawerQueries.getByRole("button", { name: "Space selector" })
+    ).toBeVisible()
     expect(drawer).toHaveAttribute("data-sidebar-state", "app-menu")
     expect(drawer).toHaveAttribute("id", "mobile-sidebar")
+    // The home is headed by the space switcher, not a "Ditto home" brand.
     expect(
-      drawerQueries.getByRole("button", { name: "Ditto home" })
-    ).toBeVisible()
+      drawerQueries.queryByRole("button", { name: "Ditto home" })
+    ).toBeNull()
     expect(profileTrigger).toHaveAttribute("aria-expanded", "true")
     expect(shell).toHaveClass("is-mobile-sidebar-open")
     expect(stage).toHaveAttribute("inert")
@@ -2564,9 +3086,11 @@ describe("Shell desktop sidebar", () => {
       drawerQueries.getByRole("button", { name: "Apps, code and tools" })
     ).toBeVisible()
 
-    await fireEvent.click(
-      drawerQueries.getByRole("button", { name: "Close app menu" })
-    )
+    // No close button on the home: Escape leaves it without picking.
+    expect(
+      drawerQueries.queryByRole("button", { name: "Close app menu" })
+    ).toBeNull()
+    await fireEvent.keyDown(window, { key: "Escape" })
     expect(shell).not.toHaveClass("is-mobile-sidebar-open")
     expect(drawer).toBeInTheDocument()
     expect(drawer.closest(".sidebar-overlay")).toHaveClass("is-closing")
@@ -2622,10 +3146,18 @@ describe("Shell desktop sidebar", () => {
     render(() => <Shell chatFeed={<div>Chat canvas</div>} />)
     await fireEvent.click(screen.getByRole("button", { name: "Open app menu" }))
     const drawer = await screen.findByRole("dialog", { name: "App menu" })
-    await fireEvent.click(
-      within(drawer).getByRole("button", { name: "Settings" })
+    // No gear on the phone home: Settings opens from the account menu's
+    // Account item, straight onto the full surface.
+    await fireEvent.pointerDown(
+      within(drawer).getByRole("button", { name: /Account menu for Alan/ }),
+      { pointerType: "mouse", button: 0 }
     )
-    expect(mocks.openSettings).toHaveBeenCalledWith()
+    // Kobalte selects on pointer up, not on click.
+    const item = await screen.findByRole("menuitem", { name: "Account" })
+    await fireEvent.pointerDown(item, { pointerType: "mouse", button: 0 })
+    await fireEvent.pointerUp(item, { pointerType: "mouse", button: 0 })
+    await fireEvent.click(item)
+    expect(mocks.openSettings).toHaveBeenCalledWith("general")
     expect(
       within(drawer).queryByRole("region", { name: "Settings sections" })
     ).toBeNull()
@@ -2794,8 +3326,11 @@ describe("Shell desktop sidebar", () => {
     expect(container.querySelector("#main-content")).toBe(main)
   })
 
-  it.each(["Escape", "Close app menu"])(
-    "returns focus to pending Main app menu after %s even when touch did not focus the trigger",
+  // The agents home has no "Close app menu" button: Escape is the way out
+  // without picking an agent. The focus trap listens on window, so cover
+  // Escape from inside the home and from window itself.
+  it.each(["drawer", "window"] as const)(
+    "returns focus to pending Main app menu after Escape on %s even when touch did not focus the trigger",
     async (close) => {
       setIsDesktop(false)
       flush()
@@ -2823,11 +3358,9 @@ describe("Shell desktop sidebar", () => {
       // Mobile Safari can deliver click without moving focus onto the button.
       await fireEvent.click(back)
       const drawer = await screen.findByRole("dialog", { name: "App menu" })
-      if (close === "Escape") await fireEvent.keyDown(drawer, { key: "Escape" })
-      else
-        await fireEvent.click(
-          within(drawer).getByRole("button", { name: close })
-        )
+      await fireEvent.keyDown(close === "drawer" ? drawer : window, {
+        key: "Escape",
+      })
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
       await waitFor(() => expect(back).toHaveFocus())
       expect(
@@ -3250,7 +3783,9 @@ describe("Shell desktop sidebar", () => {
       expect(mocks.returnFromSettings).toHaveBeenCalledTimes(1)
       expect(screen.getByRole("main")).toHaveTextContent("Configuration canvas")
       expect(screen.queryByRole("button", { name: "Create" })).toBeNull()
-      expect(screen.getByText("Compact memory selector")).toBeVisible()
+      expect(
+        document.querySelector(".shell-header .workspace-context")
+      ).toBeNull()
     }
   )
 
@@ -3285,6 +3820,7 @@ describe("Shell desktop sidebar", () => {
         "passport",
         "security",
         "instructions",
+        "skills",
         "models",
         "groups",
         "workflows",
@@ -3347,17 +3883,33 @@ describe("Shell desktop sidebar", () => {
       setMainSurface("settings")
       flush()
       render(() => <Shell chatFeed={<div>Configuration canvas</div>} />)
-      await fireEvent.click(
-        screen.getByRole("button", { name: "Open app menu" })
-      )
+      const opener = screen.getByRole("button", { name: "Open app menu" })
+      // Focus only returns to a laid-out trigger; jsdom has no layout.
+      vi.spyOn(opener, "getBoundingClientRect").mockReturnValue({
+        x: 0,
+        y: 0,
+        top: 0,
+        left: 0,
+        right: 44,
+        bottom: 44,
+        width: 44,
+        height: 44,
+        toJSON: () => ({}),
+      })
+      opener.focus()
+      await fireEvent.click(opener)
       const drawer = await screen.findByRole("dialog", { name: "App menu" })
-      expect(
-        within(drawer).getByRole("button", { name: "Close app menu" })
-      ).toBeVisible()
+      // The home keeps its launcher on Settings; with no close button,
+      // Escape leaves it and hands focus back to the header opener.
       expect(
         within(drawer).getByRole("button", { name: "Apps, code and tools" })
       ).toBeVisible()
       expect(within(drawer).queryByRole("link")).toBeNull()
+      await fireEvent.keyDown(window, { key: "Escape" })
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+      )
+      await waitFor(() => expect(opener).toHaveFocus())
     }
   )
 
@@ -3482,11 +4034,7 @@ describe("Shell desktop sidebar", () => {
       ))
       const header = screen.getByRole("banner")
 
-      expect(
-        within(header).getByRole("button", {
-          name: "Compact memory selector",
-        })
-      ).toBeInTheDocument()
+      expect(header.querySelector(".workspace-context")).toBeNull()
       expect(
         within(header).getByRole("button", { name: "No cards available" })
       ).toHaveAttribute("data-testid", "card-indicator")

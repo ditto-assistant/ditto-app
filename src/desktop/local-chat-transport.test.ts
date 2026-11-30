@@ -1,0 +1,579 @@
+import { createRoot, flush } from "solid-js"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { ChannelEvent } from "@/types/desktopChannels"
+import {
+  connectorMessageAttachments,
+  resetConnectorLocalAttachments,
+} from "@/lib/connectorChat"
+
+const mocks = vi.hoisted(() => ({
+  channelMessages: vi.fn(),
+  channelSend: vi.fn(),
+  channelAck: vi.fn().mockResolvedValue({ ok: true }),
+  channelEmojis: vi.fn().mockResolvedValue([]),
+  toastError: vi.fn(),
+  listeners: new Set<(event: ChannelEvent) => void>(),
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "user-1" }) }),
+}))
+
+vi.mock("@/lib/toast", () => ({
+  toast: { error: mocks.toastError, success: vi.fn() },
+}))
+
+import {
+  clearLocalSelection,
+  setChannels,
+  setLocalSelection,
+} from "./local-chat-state"
+import type { ConnectorMessage } from "@/api/connectors"
+import { localSessionID } from "./local-chat-model"
+import {
+  dedupeAndSortMessages,
+  useLocalConnectorMessages,
+} from "./local-chat-transport"
+
+async function flushMicrotasks(turns = 6): Promise<void> {
+  for (let i = 0; i < turns; i++) {
+    await Promise.resolve()
+  }
+}
+
+describe("useLocalConnectorMessages multi-account attachment delivery", () => {
+  beforeEach(() => {
+    mocks.listeners.clear()
+    mocks.channelMessages.mockReset().mockResolvedValue([])
+    mocks.channelSend.mockReset()
+    mocks.channelAck.mockReset().mockResolvedValue({ ok: true })
+    mocks.channelEmojis.mockReset().mockResolvedValue([])
+    mocks.toastError.mockReset()
+    resetConnectorLocalAttachments()
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+      platform: "electron",
+      channels: {
+        channelStatus: vi.fn(),
+        channelConversations: vi.fn(),
+        channelMessages: mocks.channelMessages,
+        channelSend: mocks.channelSend,
+        channelAck: mocks.channelAck,
+        channelEmojis: mocks.channelEmojis,
+        channelLogin: vi.fn(),
+        channelCancelLogin: vi.fn(),
+        channelLogout: vi.fn(),
+        messagesSettings: vi.fn(),
+        createPacket: vi.fn(),
+        onChannelEvent: (listener: (event: ChannelEvent) => void) => {
+          mocks.listeners.add(listener)
+          return () => mocks.listeners.delete(listener)
+        },
+      },
+    }
+    setChannels({
+      discord: {
+        status: {
+          connected: true,
+          accounts: [
+            {
+              accountId: "acct-a",
+              connected: true,
+              user: { id: "acct-a", displayName: "Alpha" },
+            },
+            {
+              accountId: "acct-b",
+              connected: true,
+              user: { id: "acct-b", displayName: "Beta" },
+            },
+          ],
+        },
+        rows: [],
+      },
+    })
+  })
+
+  afterEach(() => {
+    clearLocalSelection()
+    setChannels({})
+    resetConnectorLocalAttachments()
+  })
+
+  it("shows optimistic attachment preview, reconciles canonical receipt without duplicates, and ignores other account events", async () => {
+    setLocalSelection({
+      service: "discord",
+      conversation: {
+        id: "chan-shared",
+        accountId: "acct-a",
+        title: "general",
+        kind: "channel",
+        guildId: "guild-1",
+      },
+    })
+    flush()
+    const sessionId = localSessionID("discord", "chan-shared", "acct-a")
+    let resolveSend!: (value: unknown) => void
+    mocks.channelSend.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveSend = resolve
+        })
+    )
+    const onSendSuccess = vi.fn()
+
+    let dispose!: () => void
+    let thread!: ReturnType<typeof useLocalConnectorMessages>
+    createRoot((d) => {
+      dispose = d
+      thread = useLocalConnectorMessages(() => sessionId, { onSendSuccess })
+    })
+
+    try {
+      await flushMicrotasks()
+      expect(mocks.channelMessages).toHaveBeenCalledWith(
+        "discord",
+        "chan-shared",
+        50,
+        undefined,
+        "acct-a"
+      )
+
+      // Event from acct-b in the same channelId must be ignored.
+      for (const listener of mocks.listeners) {
+        listener({
+          service: "discord",
+          event: "message.created",
+          accountId: "acct-b",
+          data: {
+            id: "msg-from-b",
+            accountId: "acct-b",
+            channelId: "chan-shared",
+            content: "leak from beta",
+            timestamp: "2026-11-29T12:00:00Z",
+          },
+        })
+      }
+      expect(thread.messages()).toHaveLength(0)
+
+      // Send an attachment-only message from acct-a.
+      const img = new File(["PNGDATA"], "shot.png", { type: "image/png" })
+      thread.send("", {
+        files: [img],
+        retryActionId: "act-1",
+      })
+      flush()
+      expect(thread.isSending()).toBe(true)
+      expect(thread.messages()).toHaveLength(1)
+      expect(thread.messages()[0].id).toBe("optimistic:act-1")
+      expect(thread.messages()[0].clientActionId).toBe("act-1")
+      expect(thread.messages()[0].attachments[0].name).toBe("shot.png")
+
+      // Wait for file.arrayBuffer() to resolve and invoke channelSend.
+      await flushMicrotasks(6)
+      expect(mocks.channelSend).toHaveBeenCalledTimes(1)
+
+      // Realtime message.created arrives with matching nonce before receipt settles.
+      const canonical = {
+        id: "real-msg-1",
+        accountId: "acct-a",
+        channelId: "chan-shared",
+        content: "",
+        nonce: "act-1",
+        timestamp: "2026-11-29T12:00:05Z",
+        author: { id: "acct-a", displayName: "Alpha", isSelf: true },
+        attachments: [
+          {
+            id: "att-1",
+            filename: "shot.png",
+            contentType: "image/png",
+            size: 7,
+            url: "https://cdn.discordapp.com/attachments/chan-shared/att-1/shot.png",
+          },
+        ],
+      }
+      mocks.channelMessages.mockResolvedValue([canonical])
+      for (const listener of mocks.listeners) {
+        listener({
+          service: "discord",
+          event: "message.created",
+          accountId: "acct-a",
+          data: canonical,
+        })
+      }
+      flush()
+      expect(thread.messages()).toHaveLength(1)
+      expect(thread.messages()[0].messageId).toContain(":message:real-msg-1")
+
+      // Resolve channelSend with the receipt; still exactly one message row.
+      resolveSend(canonical)
+      await flushMicrotasks(10)
+      flush()
+      expect(onSendSuccess).toHaveBeenCalledTimes(1)
+      expect(thread.isSending()).toBe(false)
+      expect(thread.messages()).toHaveLength(1)
+      expect(mocks.channelSend.mock.calls[0][5]).toBe("acct-a")
+
+      // Realtime message.updated unfurls an embed image without dropping existing file attachments.
+      for (const listener of mocks.listeners) {
+        listener({
+          service: "discord",
+          event: "message.updated",
+          accountId: "acct-a",
+          data: {
+            id: "real-msg-1",
+            accountId: "acct-a",
+            channelId: "chan-shared",
+            embeds: [
+              {
+                title: "Preview",
+                imageUrl: "https://cdn.discordapp.com/embeds/preview.png",
+              },
+            ],
+          },
+        })
+      }
+      flush()
+      expect(thread.messages()[0].attachments).toHaveLength(2)
+      expect(
+        thread.messages()[0].attachments.some((a) => a.name === "shot.png")
+      ).toBe(true)
+      expect(
+        thread.messages()[0].attachments.some((a) => a.name === "Preview")
+      ).toBe(true)
+    } finally {
+      dispose()
+    }
+  })
+
+  it("rolls back optimistic row and forgets local attachment previews on send error", async () => {
+    setLocalSelection({
+      service: "discord",
+      conversation: {
+        id: "chan-err",
+        accountId: "acct-b",
+        title: "alerts",
+        kind: "channel",
+      },
+    })
+    flush()
+    const sessionId = localSessionID("discord", "chan-err", "acct-b")
+    mocks.channelSend.mockRejectedValue(
+      new Error("Discord rejected this file because it is too large.")
+    )
+    const onSendError = vi.fn()
+
+    let dispose!: () => void
+    let thread!: ReturnType<typeof useLocalConnectorMessages>
+    createRoot((d) => {
+      dispose = d
+      thread = useLocalConnectorMessages(() => sessionId, { onSendError })
+    })
+
+    try {
+      await flushMicrotasks()
+      const doc = new File(["PDF"], "large.pdf", { type: "application/pdf" })
+      thread.send("here it is", {
+        files: [doc],
+        retryActionId: "act-fail",
+      })
+      await flushMicrotasks(10)
+
+      expect(thread.messages()).toHaveLength(0)
+      expect(thread.isSending()).toBe(false)
+      expect(onSendError).toHaveBeenCalledTimes(1)
+      expect(mocks.toastError).toHaveBeenCalledWith(
+        "Discord rejected this file because it is too large."
+      )
+      // Local blob preview must have been cleaned up.
+      expect(
+        connectorMessageAttachments({
+          clientActionId: "act-fail",
+          attachments: [],
+        })
+      ).toEqual([])
+    } finally {
+      dispose()
+    }
+  })
+
+  it("deduplicates an in-flight optimistic send when refresh returns the canonical REST message without nonce", async () => {
+    setLocalSelection({
+      service: "discord",
+      conversation: {
+        id: "chan-dedupe",
+        accountId: "acct-a",
+        title: "general",
+        kind: "channel",
+      },
+    })
+    flush()
+    const sessionId = localSessionID("discord", "chan-dedupe", "acct-a")
+    let resolveSend!: (value: unknown) => void
+    mocks.channelSend.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveSend = resolve
+        })
+    )
+
+    let dispose!: () => void
+    let thread!: ReturnType<typeof useLocalConnectorMessages>
+    createRoot((d) => {
+      dispose = d
+      thread = useLocalConnectorMessages(() => sessionId)
+    })
+
+    try {
+      await flushMicrotasks()
+      const file = new File(["DATA"], "spec.pdf", { type: "application/pdf" })
+      thread.send("check this", {
+        files: [file],
+        retryActionId: "act-rest",
+      })
+      flush()
+      await flushMicrotasks(6)
+      expect(thread.messages()).toHaveLength(1)
+
+      // REST page already has the delivered message, with no nonce/clientActionId,
+      // even after a slow 150s upload (within the 180s upload timeout).
+      mocks.channelMessages.mockResolvedValue([
+        {
+          id: "rest-msg-1",
+          accountId: "acct-a",
+          channelId: "chan-dedupe",
+          content: "check this",
+          timestamp: new Date(Date.now() + 150_000).toISOString(),
+          author: { id: "acct-a", displayName: "Alpha", isSelf: true },
+          attachments: [
+            {
+              id: "att-rest",
+              filename: "spec.pdf",
+              contentType: "application/pdf",
+              url: "https://cdn.discordapp.com/attachments/chan-dedupe/att-rest/spec.pdf",
+            },
+          ],
+        },
+      ])
+      await thread.refresh()
+      flush()
+      expect(thread.messages()).toHaveLength(1)
+      expect(thread.messages()[0].messageId).toContain(":message:rest-msg-1")
+
+      resolveSend({ id: "rest-msg-1" })
+      await flushMicrotasks(6)
+    } finally {
+      dispose()
+    }
+  })
+
+  it("deduplicates a text-only optimistic send when REST returns a canonical row with an unfurled embed image", async () => {
+    setLocalSelection({
+      service: "discord",
+      conversation: {
+        id: "chan-unfurl",
+        accountId: "acct-a",
+        title: "links",
+        kind: "channel",
+      },
+    })
+    flush()
+    const sessionId = localSessionID("discord", "chan-unfurl", "acct-a")
+    let resolveSend!: (value: unknown) => void
+    mocks.channelSend.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveSend = resolve
+        })
+    )
+
+    let dispose!: () => void
+    let thread!: ReturnType<typeof useLocalConnectorMessages>
+    createRoot((d) => {
+      dispose = d
+      thread = useLocalConnectorMessages(() => sessionId)
+    })
+
+    try {
+      await flushMicrotasks()
+      thread.send("https://example.com/chart", { retryActionId: "act-unfurl" })
+      flush()
+      await flushMicrotasks(6)
+      expect(thread.messages()).toHaveLength(1)
+
+      mocks.channelMessages.mockResolvedValue([
+        {
+          id: "rest-unfurl-1",
+          accountId: "acct-a",
+          channelId: "chan-unfurl",
+          content: "https://example.com/chart",
+          timestamp: new Date().toISOString(),
+          author: { id: "acct-a", displayName: "Alpha", isSelf: true },
+          embeds: [
+            {
+              title: "Quarterly Chart",
+              description: "Q4 numbers",
+              imageUrl: "https://cdn.discordapp.com/attachments/c/1/thumb.png",
+            },
+          ],
+        },
+      ])
+      await thread.refresh()
+      flush()
+      expect(thread.messages()).toHaveLength(1)
+      expect(thread.messages()[0].messageId).toContain(":message:rest-unfurl-1")
+      expect(thread.messages()[0].attachments).toHaveLength(1)
+
+      resolveSend({ id: "rest-unfurl-1" })
+      await flushMicrotasks(6)
+    } finally {
+      dispose()
+    }
+  })
+
+  it("consumes each canonical REST row at most once when two identical optimistic rows exist", () => {
+    const now = new Date().toISOString()
+    const makeOptimistic = (actionId: string): ConnectorMessage => ({
+      id: `optimistic:${actionId}`,
+      messageId: "",
+      clientActionId: actionId,
+      senderId: "acct-a",
+      senderName: "You",
+      senderAvatarUrl: "",
+      text: "ping",
+      sentAt: now,
+      editedAt: "",
+      replyToMessageId: "",
+      reactions: [],
+      isFromSelf: true,
+      attachments: [],
+    })
+    const canonical: ConnectorMessage = {
+      id: "local:discord:acct-a:chan-dup-opt:message:rest-ping-1",
+      messageId: "local:discord:acct-a:chan-dup-opt:message:rest-ping-1",
+      clientActionId: "",
+      senderId: "acct-a",
+      senderName: "Alpha",
+      senderAvatarUrl: "",
+      text: "ping",
+      sentAt: now,
+      editedAt: "",
+      replyToMessageId: "",
+      reactions: [],
+      isFromSelf: true,
+      attachments: [],
+    }
+
+    const deduped = dedupeAndSortMessages([
+      canonical,
+      makeOptimistic("act-dup-1"),
+      makeOptimistic("act-dup-2"),
+    ])
+
+    // First optimistic row reconciled with rest-ping-1; second optimistic row stays visible.
+    expect(deduped).toHaveLength(2)
+    expect(
+      deduped.some((m) => m.messageId.includes(":message:rest-ping-1"))
+    ).toBe(true)
+    expect(deduped.some((m) => m.id === "optimistic:act-dup-2")).toBe(true)
+  })
+
+  it("keeps the optimistic row when a non-LocalMessage receipt is followed by a failed refresh", async () => {
+    setLocalSelection({
+      service: "discord",
+      conversation: {
+        id: "chan-non-msg-receipt",
+        accountId: "acct-a",
+        title: "general",
+        kind: "channel",
+      },
+    })
+    flush()
+    const sessionId = localSessionID(
+      "discord",
+      "chan-non-msg-receipt",
+      "acct-a"
+    )
+    mocks.channelMessages
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(new Error("temporary offline"))
+    mocks.channelSend.mockResolvedValue({ ok: true })
+
+    let dispose!: () => void
+    let thread!: ReturnType<typeof useLocalConnectorMessages>
+    createRoot((d) => {
+      dispose = d
+      thread = useLocalConnectorMessages(() => sessionId)
+    })
+
+    try {
+      await flushMicrotasks()
+      thread.send("still here", { retryActionId: "act-keep-opt" })
+      flush()
+      await flushMicrotasks(10)
+      flush()
+
+      expect(thread.messages()).toHaveLength(1)
+      expect(thread.messages()[0].id).toBe("optimistic:act-keep-opt")
+      expect(thread.messages()[0].text).toBe("still here")
+    } finally {
+      dispose()
+    }
+  })
+
+  it("reconciles a nonce-less canonical REST row timestamped 30 seconds earlier due to clock skew", async () => {
+    setLocalSelection({
+      service: "discord",
+      conversation: {
+        id: "chan-clock-skew",
+        accountId: "acct-a",
+        title: "general",
+        kind: "channel",
+      },
+    })
+    flush()
+    const sessionId = localSessionID("discord", "chan-clock-skew", "acct-a")
+    let resolveSend!: (value: unknown) => void
+    mocks.channelSend.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveSend = resolve
+        })
+    )
+
+    let dispose!: () => void
+    let thread!: ReturnType<typeof useLocalConnectorMessages>
+    createRoot((d) => {
+      dispose = d
+      thread = useLocalConnectorMessages(() => sessionId)
+    })
+
+    try {
+      await flushMicrotasks()
+      thread.send("skewed clock", { retryActionId: "act-skew" })
+      flush()
+      await flushMicrotasks(6)
+      expect(thread.messages()).toHaveLength(1)
+
+      const skewedEarlier = new Date(Date.now() - 30_000).toISOString()
+      mocks.channelMessages.mockResolvedValue([
+        {
+          id: "rest-skew-1",
+          accountId: "acct-a",
+          channelId: "chan-clock-skew",
+          content: "skewed clock",
+          timestamp: skewedEarlier,
+          author: { id: "acct-a", displayName: "Alpha", isSelf: true },
+        },
+      ])
+      await thread.refresh()
+      flush()
+
+      expect(thread.messages()).toHaveLength(1)
+      expect(thread.messages()[0].messageId).toContain(":message:rest-skew-1")
+
+      resolveSend({ id: "rest-skew-1" })
+      await flushMicrotasks(6)
+    } finally {
+      dispose()
+    }
+  })
+})

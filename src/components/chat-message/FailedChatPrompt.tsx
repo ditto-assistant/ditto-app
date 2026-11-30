@@ -1,6 +1,8 @@
 import {
   AlertCircle,
+  Coins,
   Copy,
+  KeyRound,
   Loader2,
   MessageSquareWarning,
   Paperclip,
@@ -14,14 +16,17 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardFooter } from "@/components/ui/card"
 import { msg, T, useT } from "@/i18n"
-import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import { requestSettings } from "@/hooks/useHomeScreen"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import {
   formatErrorDetails,
+  isOutOfCreditsErrorCode,
+  isSpendLimitErrorCode,
   notifyError,
   sendErrorFeedback,
   toUserFacingError,
 } from "@/lib/errors"
+import { openProviderKeys } from "@/lib/providerKeys"
 import { formatChatTimestamp } from "@/lib/time"
 import AgentMessageLabel from "./AgentMessageLabel"
 import "./ChatResponsePresentation.css"
@@ -66,10 +71,33 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
     const date = new Date(raw)
     return Number.isNaN(date.getTime()) ? "" : formatChatTimestamp(date)
   })
+  const isOutOfCreditsFailure = createMemo(() =>
+    isOutOfCreditsErrorCode(props.message.code)
+  )
+  // The org's monthly spending limit is used up: an owner raises it, so the
+  // card points at Usage settings rather than asking for feedback.
+  const isSpendLimitFailure = createMemo(() =>
+    isSpendLimitErrorCode(props.message.code)
+  )
   const isProviderCreditFailure = createMemo(
     () => props.message.code === "provider_insufficient_credits"
   )
+  // Out-of-credits and spend-limit turns can always be retried once credits,
+  // a BYOK key or a raised limit are in place, even when a row omits the
+  // optional retryable flag.
+  const canRetry = createMemo(
+    () =>
+      props.message.retryable ||
+      isOutOfCreditsFailure() ||
+      isSpendLimitFailure()
+  )
   const providerAuthFailure = createMemo(() => {
+    if (
+      isOutOfCreditsFailure() ||
+      isSpendLimitFailure() ||
+      isProviderCreditFailure()
+    )
+      return false
     const error =
       `${props.message.code ?? ""} ${props.message.error}`.toLowerCase()
     return /\b401\b|invalid[_ ]api[_ ]key|invalid_api_key|provider_auth|unauthorized/.test(
@@ -93,27 +121,38 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
       t
     )
   )
+  // A failed card stays in the thread until it is retried or dismissed, so it
+  // can be reported weeks later. The report carries when the turn failed, not
+  // when someone clicked (DITTO-3130). failedAt is absent on older rows.
+  const failedWhen = () =>
+    [props.message.failedAt, props.message.createdAt]
+      .map((raw) => new Date(raw ?? ""))
+      .find((date) => !Number.isNaN(date.getTime()))
   const copyDetails = async () => {
     const copied = await copyTextToClipboard(
-      formatErrorDetails(failure(), { where: "Chat" })
+      formatErrorDetails(failure(), { where: "Chat", when: failedWhen() })
     )
     if (copied) toast.success(t(msg("Error details copied")))
   }
   const failureTitle = createMemo(() => {
+    if (isOutOfCreditsFailure()) return t(msg("You're out of credits"))
+    if (isSpendLimitFailure()) return failure().title
+    if (isProviderCreditFailure()) return t(msg("Provider credits needed"))
     if (providerAuthFailure())
       return t(msg("Provider connection needs attention"))
-    if (isProviderCreditFailure()) return t(msg("Provider credits needed"))
     if (props.message.code === "generation_failed")
       return t(msg("Response failed"))
     return t(msg("Message needs attention"))
   })
+  const openBillingSettings = () => {
+    requestSettings("usage")
+  }
   const manageProviderKeys = () => {
-    setSettingsSurfaceTab("models")
-    requestSettings()
+    openProviderKeys()
   }
 
   const retry = async () => {
-    if (retrying() || !props.retryAvailable || !props.message.retryable) return
+    if (retrying() || !props.retryAvailable || !canRetry()) return
     setRetrying(true)
     try {
       await props.onRetry()
@@ -192,12 +231,11 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
               </Show>
 
               <p class="chat-failed-turn-explanation text-sm leading-relaxed text-muted-foreground">
-                {providerAuthFailure()
+                {isOutOfCreditsFailure()
                   ? t(
                       msg(
-                        "{{provider}} rejected the API key. Your message is saved. Review the key or choose another model before retrying."
-                      ),
-                      { provider: providerName() }
+                        "Add credits, upgrade your plan, or connect your own API key to keep going. Your message is saved and ready to retry."
+                      )
                     )
                   : isProviderCreditFailure()
                     ? t(
@@ -205,11 +243,49 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
                           "Your selected AI provider is out of credits. Add provider credits, switch models, or remove your API key to use Ditto billing. Your message is saved."
                         )
                       )
-                    : failure().message}
+                    : providerAuthFailure()
+                      ? t(
+                          msg(
+                            "{{provider}} rejected the API key. Your message is saved. Review the key or choose another model before retrying."
+                          ),
+                          { provider: providerName() }
+                        )
+                      : failure().message}
               </p>
             </CardContent>
 
             <CardFooter class="chat-failed-turn-actions flex-wrap items-center justify-start gap-2 border-t border-border bg-background px-3 py-2.5 sm:px-4">
+              <Show when={isOutOfCreditsFailure()}>
+                <Button
+                  variant="default"
+                  class="h-11"
+                  data-testid="failed-prompt-add-credits"
+                  onClick={openBillingSettings}
+                >
+                  <Coins aria-hidden="true" class="size-4" />
+                  <T>Add credits</T>
+                </Button>
+                <Button
+                  variant="outline"
+                  class="h-11"
+                  data-testid="failed-prompt-connect-api-key"
+                  onClick={manageProviderKeys}
+                >
+                  <KeyRound aria-hidden="true" class="size-4" />
+                  <T>Connect API key</T>
+                </Button>
+              </Show>
+              <Show when={isSpendLimitFailure()}>
+                <Button
+                  variant="default"
+                  class="h-11"
+                  data-testid="failed-prompt-spend-limit"
+                  onClick={openBillingSettings}
+                >
+                  <Coins aria-hidden="true" class="size-4" />
+                  <T>Review spending limits</T>
+                </Button>
+              </Show>
               <Show when={isProviderCreditFailure() || providerAuthFailure()}>
                 <Button
                   variant="outline"
@@ -219,12 +295,24 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
                   <T>Manage API keys</T>
                 </Button>
               </Show>
-              <Show when={!isProviderCreditFailure() && !providerAuthFailure()}>
+              <Show
+                when={
+                  !isOutOfCreditsFailure() &&
+                  !isSpendLimitFailure() &&
+                  !isProviderCreditFailure() &&
+                  !providerAuthFailure()
+                }
+              >
                 <Button
                   variant="outline"
                   class="h-11"
                   onClick={() =>
-                    sendErrorFeedback(failure(), t, "Chat › failed message")
+                    sendErrorFeedback(
+                      failure(),
+                      t,
+                      "Chat › failed message",
+                      failedWhen()
+                    )
                   }
                 >
                   <MessageSquareWarning aria-hidden="true" class="size-4" />
@@ -277,7 +365,7 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
                 {dismissing() ? t(msg("Dismissing…")) : t(msg("Dismiss"))}
               </Button>
               <Show
-                when={props.message.retryable}
+                when={canRetry()}
                 fallback={
                   <span class="text-xs text-muted-foreground">
                     <T>Retry unavailable</T>

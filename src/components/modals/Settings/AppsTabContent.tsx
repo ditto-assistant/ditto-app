@@ -1,4 +1,4 @@
-import { deep } from "solid-js"
+import { deep, snapshot } from "solid-js"
 import { queryData } from "@/lib/queryData"
 import {
   AlertTriangle,
@@ -58,6 +58,15 @@ import {
   SettingsPage,
 } from "@/components/shell/SettingsPrimitives"
 import { GitHubLinkedAccounts } from "@/components/modals/Settings/GitHubLinkedAccounts"
+import {
+  ObsidianAppDialog,
+  ObsidianGlyph,
+} from "@/components/modals/Settings/ObsidianAppDialog"
+import {
+  listObsidianConnections,
+  type ObsidianConnection,
+} from "@/api/obsidian"
+import { FLAG_OBSIDIAN } from "@/api/features"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
@@ -177,6 +186,47 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   )
   const googleAccounts = (): GoogleAccount[] => retainedGoogleAccounts
   const workspace = useGoogleWorkspaceBundle()
+  const obsidianEnabled = useFeature(FLAG_OBSIDIAN)
+  const [obsidianConnections, setObsidianConnections] = createSignal<
+    ObsidianConnection[]
+  >([])
+  const [obsidianLoading, setObsidianLoading] = createSignal(false)
+  const [obsidianLoadError, setObsidianLoadError] = createSignal(false)
+  let obsidianFetchGeneration = 0
+  const refreshObsidianConnections = async () => {
+    const gen = ++obsidianFetchGeneration
+    if (!obsidianEnabled()) {
+      setObsidianConnections([])
+      setObsidianLoadError(false)
+      return
+    }
+    setObsidianLoading(true)
+    try {
+      const res = await listObsidianConnections()
+      if (gen !== obsidianFetchGeneration || !obsidianEnabled()) return
+      if (res.ok) {
+        setObsidianConnections(res.ok)
+        setObsidianLoadError(false)
+      } else {
+        setObsidianLoadError(true)
+      }
+    } catch {
+      if (gen === obsidianFetchGeneration && obsidianEnabled()) {
+        setObsidianLoadError(true)
+      }
+    } finally {
+      if (gen === obsidianFetchGeneration) setObsidianLoading(false)
+    }
+  }
+  createEffect(obsidianEnabled, (enabled) => {
+    if (enabled) void refreshObsidianConnections()
+    else {
+      obsidianFetchGeneration++
+      setObsidianConnections([])
+      setObsidianLoadError(false)
+      setObsidianLoading(false)
+    }
+  })
   const workspaceStatus = (): SettingsAppStatus => {
     if (workspace.summary().needsAttention) return "attention"
     return isGoogleWorkspaceConnected(workspace.summary())
@@ -373,6 +423,36 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         status: googleStatus.isError ? "attention" : "connected",
         onManage: () => setOpenAppId(GOOGLE_APP_ID),
       })
+    if (obsidianEnabled()) {
+      const conns = obsidianConnections()
+      const hasError =
+        obsidianLoadError() ||
+        conns.some((c) => c.status === "error" || c.status === "needs_reauth")
+      apps.push({
+        slug: "obsidian",
+        name: "Obsidian",
+        description: obsidianLoadError()
+          ? t(msg("Could not check Obsidian cloud connections. Open to retry."))
+          : conns.length > 0
+            ? t(msg("{{count}} cloud vault(s) connected"), {
+                count: String(conns.length),
+              })
+            : t(
+                msg(
+                  "Headless Sync cloud vaults and local Ditto Desktop Obsidian CLI."
+                )
+              ),
+        categories: ["Productivity"],
+        icon: <ObsidianGlyph />,
+        connected: conns.length > 0,
+        status: hasError
+          ? "attention"
+          : conns.length > 0
+            ? "connected"
+            : "available",
+        onManage: () => setOpenAppId("obsidian"),
+      })
+    }
     apps.push(...officialMcp.apps())
     return apps
   })
@@ -557,6 +637,18 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
             : undefined
         }
       />
+
+      <Show when={obsidianEnabled()}>
+        <ObsidianAppDialog
+          open={openAppId() === "obsidian"}
+          onOpenChange={(open) => {
+            if (!open) setOpenAppId(null)
+          }}
+          connections={obsidianConnections()}
+          loading={obsidianLoading()}
+          onRefresh={refreshObsidianConnections}
+        />
+      </Show>
 
       <SettingsAppDialog
         open={openAppId() === GOOGLE_APP_ID}
@@ -1207,7 +1299,7 @@ const SlackInstallRow: Component<{
   // accumulate into a draft and resync from server truth when the persisted
   // settings change (each mutation refetch reflects our just-saved value).
   const [draft, setDraft] = createSignal<SlackInstallSettings>(
-    props.install.settings ?? {}
+    snapshot(props.install.settings ?? {})
   )
   createEffect(
     () => deep(props.install.settings ?? {}),

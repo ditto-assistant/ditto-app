@@ -102,6 +102,13 @@ export const FLAG_SPACE_TEMPLATES = "space_templates"
 // granted per tester from Backroom. The node stays off until the person turns
 // it on, and a node that is on always shows its switch, flag or not.
 export const FLAG_DITTO_EDGE = "ditto_edge"
+// Multi-account local chat in Ditto Desktop (DITTO-3237): allows signing into
+// multiple Discord accounts simultaneously via QR-code login with explicit
+// per-account routing. Ships off globally (omniaura.ai override); fails closed.
+export const FLAG_DESKTOP_MULTI_ACCOUNT_CHAT = "desktop_multi_account_chat"
+// Experimental Obsidian MCP (cloud Headless Sync + Ditto Desktop local CLI).
+// Ships off globally; @omniaura.ai accounts receive it via domain override.
+export const FLAG_OBSIDIAN = "obsidian"
 
 // Backend capability (DITTO-2489): a consent that asks for no expiry gets
 // none. While false (the rollout is off, or an older backend) the connection
@@ -110,6 +117,11 @@ export const CAPABILITY_OAUTH_CONNECTIONS_UNTIL_REVOKED =
   "oauth_connections_until_revoked"
 
 // GET /api/v5/features → the caller's resolved {key: bool} map.
+// Pay with TAO (DITTO-2803): the Settings → Usage card that mints SN118
+// chain gamma with a wallet and spends it at Ditto for usage credits. The
+// chain-gamma endpoints answer 404 while it is off for the caller.
+export const FLAG_CHAIN_GAMMA_CREDITS = "chain_gamma_credits"
+
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),
 })

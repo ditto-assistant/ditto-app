@@ -22,8 +22,8 @@ REPOSITORIES = {"ditto-assistant/ditto-app": ("pr", "frontend"),
                 "ditto-assistant/backend": ("be", "backend")}
 MAX_CLEANUP = 10
 CLOSE_GRACE = 3600
-# ditto-preview-1's tailnet address first. Depot jobs join the omniaura tailnet as
-# tag:depot, whose only grant is port 22 on this host (infra
+# GitHub Actions joins the preview tailnet as tag:preview-ci, whose only grant
+# is port 22 on this host (infra
 # tailscale/policy.hujson). No public SSH fallback is permitted.
 PREVIEW_HOSTS = ("100.95.18.117",)
 
@@ -117,9 +117,9 @@ def main():
     if repository.endswith("/ditto-app"):
         payload = api("/contents/.github/preview-deployer.json")
         owner = json.loads(base64.b64decode(payload["content"]))["provider"]
-        if owner not in ("github", "depot", "paused"):
+        if owner not in ("github", "paused"):
             raise ValueError("Unknown preview owner")
-        if owner != "depot":
+        if owner != "github":
             if sys.argv[1] == "discover":
                 with open(os.environ["GITHUB_OUTPUT"], "a") as output:
                     output.write("previews=[]\n")
@@ -154,7 +154,11 @@ def main():
                 output.write("previews=" + json.dumps(candidates) + "\n")
         elif sys.argv[1] == "cleanup":
             number = int(os.environ["PREVIEW_NUMBER"])
-            print(f"Preview {number}: " + cleanup(number, repository, get_pr, host, time.time()))
+            result = cleanup(number, repository, get_pr, host, time.time())
+            print(f"Preview {number}: {result}")
+            if result in ("deleted", "absent") and os.environ.get("GITHUB_OUTPUT"):
+                with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+                    output.write("reconcile_accounts=true\n")
         else:
             raise ValueError("Expected discover or cleanup")
 

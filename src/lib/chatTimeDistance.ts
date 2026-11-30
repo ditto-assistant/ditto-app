@@ -1,6 +1,7 @@
 import { msg, type TranslateFn } from "@/i18n"
 
 const HOUR_MS = 60 * 60 * 1000
+const MINUTE_MS = 60 * 1000
 const DAY_MS = 24 * HOUR_MS
 
 /**
@@ -150,3 +151,59 @@ export const formatChatDayDetail = (
   locale: string
 ): string =>
   calendarDaysBetween(at, now) < 7 ? formatDate(at, locale, false) : ""
+
+/**
+ * A chat list's time column, as short as a messaging app's: "now", "5m",
+ * "3h", then the weekday within a week and the date after that. Units use
+ * the locale's narrow relative-time style, so they translate themselves.
+ */
+export function compactChatTime(
+  at: number,
+  now: number,
+  t: TranslateFn,
+  locale: string
+): string {
+  const age = now - at
+  if (!Number.isFinite(age)) return ""
+  if (age < MINUTE_MS) return t(msg("now"))
+  const narrow = (value: number, unit: "minute" | "hour"): string =>
+    new Intl.NumberFormat(locale, {
+      style: "unit",
+      unit,
+      unitDisplay: "narrow",
+    })
+      .format(value)
+      .replace(/\s+/g, "")
+  if (age < HOUR_MS) return narrow(Math.floor(age / MINUTE_MS), "minute")
+  // Same rule as chatTimeDistance: a short gap across midnight stays in
+  // hours rather than jumping to yesterday's weekday.
+  const days = calendarDaysBetween(at, now)
+  if (days <= 0 || age < HOURS_ACROSS_MIDNIGHT_MS)
+    return narrow(Math.floor(age / HOUR_MS), "hour")
+  if (days < 7)
+    return new Intl.DateTimeFormat(locale, { weekday: "short" }).format(at)
+  return new Intl.DateTimeFormat(locale, {
+    month: "short",
+    day: "numeric",
+    ...(new Date(at).getFullYear() === new Date(now).getFullYear()
+      ? {}
+      : { year: "2-digit" }),
+  }).format(at)
+}
+
+/**
+ * Milliseconds for a timestamp that should be a Date but may arrive as an
+ * ISO string or a number: query data restored by the persisted cache is not
+ * re-parsed by its Zod schema, so a `z.coerce.date()` field can come back as
+ * a string. Null when it is missing or not a real time.
+ */
+export const timestampMs = (value: unknown): number | null => {
+  if (value === null || value === undefined || value === "") return null
+  const ms =
+    value instanceof Date
+      ? value.getTime()
+      : typeof value === "number" || typeof value === "string"
+        ? new Date(value).getTime()
+        : Number.NaN
+  return Number.isFinite(ms) ? ms : null
+}

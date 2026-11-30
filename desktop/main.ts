@@ -5,6 +5,7 @@ import {
   ipcMain,
   Menu,
   nativeTheme,
+  powerMonitor,
   session,
   shell,
 } from "electron"
@@ -16,12 +17,21 @@ import { registerDesktopCapabilities } from "./capabilities"
 import { registerDesktopIdentity } from "./identity/register"
 import { registerComputerLive } from "./computerLive"
 import { registerEdgeNode } from "./edgeNode"
+import { registerEgressTunnel } from "./egressTunnel"
 import { btcliAvailable } from "./btcli"
 import {
+  cancelGoogleMessagesSignIn,
+  signInToGoogleMessages,
+} from "./googleMessagesSignIn"
+import { registerLocalWallet } from "./localWallet"
+import {
   type BrowserSignInHandle,
+  type DittoAuthSignInHandle,
   isBrowserSignInProvider,
   PAIRING_CODE_PATTERN,
+  resolveDesktopAuthOrigin,
   startBrowserSignIn,
+  startDittoAuthSignIn,
 } from "./browserSignIn"
 import {
   appendFileSync,
@@ -34,8 +44,13 @@ import {
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import nativeColors from "../public/assets/brand-kit/themes-hex.json"
+import { classifyChannelError } from "./channelErrors"
+import {
+  CLIPBOARD_READ_PROMPT_COPY,
+  createClipboardReadConsent,
+} from "./clipboardReadConsent"
 import { formatDesktopLogDetail, sanitizeDesktopLogValue } from "./logging"
-import { installDesktopUpdater } from "./update"
+import { type DesktopUpdaterHandle, installDesktopUpdater } from "./update"
 import {
   buildDesktopContextMenuTemplate,
   buildDesktopMenuTemplate,
@@ -47,6 +62,7 @@ import {
   createSecureWebPreferences,
   DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS,
   isAllowedExternalURL,
+  isDesktopClipboardReadConsentRequest,
   resolveDesktopAppURL,
   shouldGrantDesktopPermissionCheck,
   shouldGrantDesktopPermissionRequest,
@@ -77,6 +93,7 @@ const desktopAppURL = resolveDesktopAppURL({
   runtimeOverride: process.env.DITTO_DESKTOP_URL,
 })
 const authNavigationWebContents = new WeakSet<WebContents>()
+const googleMessagesSignInWebContents = new WeakSet<WebContents>()
 const desktopAppWebContents = new WeakSet<WebContents>()
 const guardedWebContents = new WeakSet<WebContents>()
 const nativeRequire = createRequire(import.meta.url)
@@ -106,6 +123,8 @@ let channelRuntime:
         uid: unknown,
         ...args: unknown[]
       ): Promise<unknown>
+      relayCall(method: string, ...args: unknown[]): Promise<unknown>
+      stopRelayForSuspend(): void
       close(): Promise<void>
     }
   | undefined
@@ -132,6 +151,7 @@ function getChannelRuntime() {
     channelRuntime = new ChannelRuntime({
       home: join(app.getPath("userData"), "local-channels"),
       binaryDir,
+      allowLocal: !app.isPackaged,
       emit: (event: unknown) => {
         for (const window of BrowserWindow.getAllWindows())
           if (desktopAppWebContents.has(window.webContents))
@@ -142,9 +162,10 @@ function getChannelRuntime() {
   return channelRuntime!
 }
 
-for (const [channel, sync] of [
-  ["desktop:channels", false],
-  ["desktop:chat-sync", true],
+for (const [channel, mode] of [
+  ["desktop:channels", "channel"],
+  ["desktop:chat-sync", "sync"],
+  ["desktop:channel-relay", "relay"],
 ] as const) {
   ipcMain.handle(
     channel,
@@ -152,22 +173,40 @@ for (const [channel, sync] of [
       if (quitting || !trustedSender(event) || typeof method !== "string")
         return { ok: false, code: "unauthorized" }
       try {
-        if (!sync && method === "messages-settings" && scope === "imessage") {
+        if (
+          mode === "channel" &&
+          method === "messages-settings" &&
+          scope === "imessage"
+        ) {
           await shell.openExternal(
             "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
           )
           return { ok: true }
         }
         const runtime = getChannelRuntime()
+        const value =
+          mode === "relay"
+            ? await runtime.relayCall(
+                method,
+                ...(scope === undefined ? [] : [scope, ...args])
+              )
+            : mode === "sync"
+              ? await runtime.syncCall(method, scope, ...args)
+              : await runtime.call(method, scope, ...args)
         return {
           ok: true,
-          value: await (sync
-            ? runtime.syncCall(method, scope, ...args)
-            : runtime.call(method, scope, ...args)),
+          value,
         }
       } catch (error) {
         logDesktopError("Local chat operation failed", error)
-        return { ok: false, code: "local-operation-failed" }
+        if (mode === "relay" && error instanceof Error && error.message) {
+          return {
+            ok: false,
+            code: "local-operation-failed",
+            message: error.message.slice(0, 300),
+          }
+        }
+        return { ok: false, ...classifyChannelError(error) }
       }
     }
   )
@@ -285,6 +324,52 @@ registerDesktopCapabilities({
   trustedSender,
   isAppContents: (contents) => desktopAppWebContents.has(contents),
   logError: logDesktopError,
+  getChannelRuntime,
+  approveChannelAction: async (details, signal) => {
+    const focused = BrowserWindow.getFocusedWindow()
+    const window =
+      focused &&
+      !focused.isDestroyed() &&
+      desktopAppWebContents.has(focused.webContents)
+        ? focused
+        : BrowserWindow.getAllWindows().find(
+            (candidate) =>
+              !candidate.isDestroyed() &&
+              desktopAppWebContents.has(candidate.webContents)
+          )
+    if (!window) return "decline"
+    const accountSummary = details.accountLabel
+      ? `${details.accountLabel} (${details.accountId})`
+      : details.accountId
+    const lines = [
+      `Account: ${accountSummary}`,
+      `Channel: ${details.channelId}`,
+      ...(details.replyToId ? [`Replying to: ${details.replyToId}`] : []),
+      "",
+      details.content,
+    ]
+    const serviceLabel =
+      details.service === "discord"
+        ? "Discord"
+        : details.service === "telegram"
+          ? "Telegram"
+          : details.service
+    const result = await dialog.showMessageBox(window, {
+      type: "question",
+      title: `Approve ${serviceLabel} message`,
+      message:
+        details.action === `${details.service}.reply`
+          ? `Allow Ditto to reply to this ${serviceLabel} message?`
+          : `Allow Ditto to send this ${serviceLabel} message?`,
+      detail: lines.join("\n").slice(0, 12000),
+      buttons: ["Deny", "Send message"],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+      signal,
+    })
+    return result.response === 1 ? "accept" : "decline"
+  },
 })
 
 registerComputerLive({
@@ -303,6 +388,22 @@ registerEdgeNode({
   logError: logDesktopError,
 })
 
+registerEgressTunnel({
+  desktopMainDir,
+  nativeRequire,
+  trustedSender,
+  isAppContents: (contents) => desktopAppWebContents.has(contents),
+  logError: logDesktopError,
+})
+
+// Desktop instant start (DITTO-3077). Registered before any window loads, so
+// its fresh-install answer reads userData as this launch found it.
+registerLocalWallet({
+  trustedSender,
+  isQuitting: () => quitting,
+  logError: logDesktopError,
+})
+
 registerDesktopIdentity({
   trustedSender,
   isQuitting: () => quitting,
@@ -318,6 +419,7 @@ registerDesktopIdentity({
 let drained = false
 let quitting = false
 app.on("before-quit", (event) => {
+  cancelGoogleMessagesSignIn("closed")
   if ((!localRuntime && !channelRuntime) || drained) return
   event.preventDefault()
   quitting = true
@@ -466,7 +568,9 @@ async function openExternalAllowlisted(url: string): Promise<boolean> {
   if (/^discord:\/\//i.test(url)) {
     const parsed = new URL(url)
     const web = `https://discord.com${parsed.pathname}`
-    if (!await Promise.resolve(app.getApplicationNameForProtocol(parsed.href))) {
+    if (
+      !(await Promise.resolve(app.getApplicationNameForProtocol(parsed.href)))
+    ) {
       await shell.openExternal(web)
       return true
     }
@@ -526,7 +630,12 @@ function installNavigationGuards(contents: WebContents): void {
   if (guardedWebContents.has(contents)) return
   guardedWebContents.add(contents)
 
-  contents.setWindowOpenHandler(({ url }) => handleWindowOpen(url))
+  contents.setWindowOpenHandler(({ url }) => {
+    if (googleMessagesSignInWebContents.has(contents)) {
+      return { action: "deny" as const }
+    }
+    return handleWindowOpen(url)
+  })
 
   contents.on("did-create-window", (window, details) => {
     if (
@@ -543,6 +652,8 @@ function installNavigationGuards(contents: WebContents): void {
       desktopAppURL.origin,
       {
         allowAuthNavigation: authNavigationWebContents.has(contents),
+        allowGoogleMessagesSignIn:
+          googleMessagesSignInWebContents.has(contents),
       }
     )
 
@@ -588,6 +699,27 @@ function installNavigationGuards(contents: WebContents): void {
   })
 }
 
+// Paste in the live computer panel reads the clipboard on click. Electron has
+// no built-in permission prompt, so ask the user instead of silently denying.
+const clipboardReadConsent = createClipboardReadConsent(
+  async (webContents: WebContents) => {
+    const window = BrowserWindow.fromWebContents(webContents)
+    if (!window || window.isDestroyed()) return false
+    const result = await dialog.showMessageBox(window, {
+      type: "question",
+      title: CLIPBOARD_READ_PROMPT_COPY.title,
+      message: CLIPBOARD_READ_PROMPT_COPY.message,
+      detail: CLIPBOARD_READ_PROMPT_COPY.detail,
+      buttons: [...CLIPBOARD_READ_PROMPT_COPY.buttons],
+      // Enter must not grant access by accident: Allow is a deliberate click.
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    })
+    return result.response === 1
+  }
+)
+
 function installSessionGuards(): void {
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
     callback({
@@ -605,6 +737,20 @@ function installSessionGuards(): void {
     (webContents, permission, requestingOrigin, details) => {
       if (!webContents || !desktopAppWebContents.has(webContents)) {
         return false
+      }
+
+      if (
+        isDesktopClipboardReadConsentRequest({
+          desktopAppOrigin: desktopAppURL.origin,
+          isMainFrame: details.isMainFrame,
+          permission,
+          requestingOrigin,
+          requestingUrl: details.requestingUrl,
+          securityOrigin: details.securityOrigin,
+          webContentsUrl: webContents.getURL(),
+        })
+      ) {
+        return clipboardReadConsent.isGranted()
       }
 
       return shouldGrantDesktopPermissionCheck({
@@ -626,6 +772,21 @@ function installSessionGuards(): void {
         "mediaTypes" in details ? details.mediaTypes : undefined
       const securityOrigin =
         "securityOrigin" in details ? details.securityOrigin : undefined
+
+      if (
+        desktopAppWebContents.has(webContents) &&
+        isDesktopClipboardReadConsentRequest({
+          desktopAppOrigin: desktopAppURL.origin,
+          isMainFrame: details.isMainFrame,
+          permission,
+          requestingUrl: details.requestingUrl,
+          securityOrigin,
+          webContentsUrl: webContents.getURL(),
+        })
+      ) {
+        void clipboardReadConsent.request(webContents).then(callback)
+        return
+      }
 
       callback(
         desktopAppWebContents.has(webContents) &&
@@ -746,6 +907,61 @@ ipcMain.handle("desktop:clear-auth-session", async (event) => {
 })
 
 let pendingBrowserSignIn: BrowserSignInHandle | null = null
+let pendingDittoSignIn: DittoAuthSignInHandle | null = null
+
+// Single-button "Sign in with Ditto" runs through auth.heyditto.ai in the
+// default browser so Desktop never duplicates OAuth providers or login forms.
+ipcMain.handle("desktop:ditto-sign-in", async (event, options: unknown) => {
+  if (!trustedSender(event)) return { ok: false, code: "failed" }
+  const request =
+    typeof options === "object" && options !== null
+      ? (options as { pairingCode?: unknown })
+      : {}
+  const { pairingCode } = request
+  if (
+    typeof pairingCode !== "string" ||
+    !PAIRING_CODE_PATTERN.test(pairingCode)
+  ) {
+    return { ok: false, code: "failed" }
+  }
+
+  pendingBrowserSignIn?.cancel()
+  pendingDittoSignIn?.cancel()
+  const authOrigin = resolveDesktopAuthOrigin(
+    desktopAppURL.origin,
+    process.env.DITTO_DESKTOP_AUTH_URL
+  )
+  const handle = startDittoAuthSignIn({
+    authOrigin,
+    pairingCode,
+    openExternal: async (url) => {
+      if (!recordExternalOpenForSmoke(url)) await shell.openExternal(url)
+    },
+  })
+  pendingDittoSignIn = handle
+  const result = await handle.result
+  if (pendingDittoSignIn === handle) pendingDittoSignIn = null
+
+  if (result.ok) {
+    const window = BrowserWindow.fromWebContents(event.sender)
+    if (window && !window.isDestroyed()) {
+      if (window.isMinimized()) window.restore()
+      window.show()
+    }
+    app.focus({ steal: true })
+  } else if (result.code === "failed") {
+    logDesktopError(
+      "Ditto auth.heyditto.ai sign-in in the default browser failed"
+    )
+  }
+  return result
+})
+
+ipcMain.handle("desktop:ditto-sign-in-cancel", (event) => {
+  if (!trustedSender(event)) return { ok: false }
+  pendingDittoSignIn?.cancel()
+  return { ok: true }
+})
 
 // Social sign-in happens in the default browser so it reuses the person's
 // existing provider session; see browserSignIn.ts.
@@ -765,6 +981,7 @@ ipcMain.handle("desktop:browser-sign-in", async (event, options: unknown) => {
   }
 
   pendingBrowserSignIn?.cancel()
+  pendingDittoSignIn?.cancel()
   const handle = startBrowserSignIn({
     appOrigin: desktopAppURL.origin,
     provider,
@@ -796,6 +1013,38 @@ ipcMain.handle("desktop:browser-sign-in-cancel", (event) => {
   return { ok: true }
 })
 
+// Google Messages Account pairing: opens an isolated in-memory sign-in window
+// and returns only the filtered Google auth cookies so the renderer can start
+// emoji pairing through Ditto's hosted backend (no AGPL code in Desktop).
+ipcMain.handle("desktop:google-messages-sign-in", async (event) => {
+  if (quitting || !trustedSender(event)) return { ok: false, code: "failed" }
+  try {
+    const parent = BrowserWindow.fromWebContents(event.sender)
+    const result = await signInToGoogleMessages({
+      parent,
+      logError: logDesktopError,
+      registerWebContents: (contents) => {
+        googleMessagesSignInWebContents.add(contents)
+      },
+    })
+    if (result.ok && parent && !parent.isDestroyed()) {
+      if (parent.isMinimized()) parent.restore()
+      parent.show()
+      app.focus({ steal: true })
+    }
+    return result
+  } catch (error) {
+    logDesktopError("Google Messages sign-in window failed", error)
+    return { ok: false, code: "failed" }
+  }
+})
+
+ipcMain.handle("desktop:google-messages-sign-in-cancel", (event) => {
+  if (!trustedSender(event)) return { ok: false }
+  cancelGoogleMessagesSignIn("closed")
+  return { ok: true }
+})
+
 // Sign in with Bittensor offers "Sign with btcli" only where btcli is
 // installed. A file lookup on PATH: nothing runs and no wallet is read.
 ipcMain.handle("desktop:bittensor-btcli", async (event) => {
@@ -822,12 +1071,23 @@ ipcMain.handle("desktop:smoke-persist-window-state", (event) => {
   return { ok: true }
 })
 
+// The renderer's update button. Builds without the updater (development,
+// staging, unsigned) answer null and the button stays hidden.
+let desktopUpdater: DesktopUpdaterHandle | undefined
+ipcMain.handle("desktop:update", (event, method: unknown) => {
+  if (!trustedSender(event)) return null
+  return desktopUpdater?.handle(method, event.sender) ?? null
+})
+
 app.whenReady().then(async () => {
   app.setAppUserModelId("ai.omniaura.ditto.desktop")
   app.setName("Ditto")
   app.setAppLogsPath(join(app.getPath("userData"), "logs"))
 
   installCrashLogging()
+  powerMonitor.on("suspend", () => {
+    channelRuntime?.stopRelayForSuspend?.()
+  })
   // Before any window can start a local runtime that opens these databases.
   await legacyImport.runPending()
   installSessionGuards()
@@ -843,6 +1103,7 @@ app.whenReady().then(async () => {
     appOrigin: desktopAppURL.origin,
     logError: logDesktopError,
   })
+  desktopUpdater = updater
   createAppMenu(updater?.check)
   createMainWindow()
 

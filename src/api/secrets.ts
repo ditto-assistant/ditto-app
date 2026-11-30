@@ -44,14 +44,47 @@ export function getSecretsVocabulary(): Promise<Result<SecretsVocabulary>> {
 
 // --- Keyring ----------------------------------------------------------------
 
+export const WalletUnlockModeSchema = z.enum([
+  "ed25519_hkdf",
+  "wallet_challenge",
+])
+export type WalletUnlockMode = z.infer<typeof WalletUnlockModeSchema>
+
+export interface WalletUnlockProof {
+  challengeId: string
+  signature: string
+}
+
+export const KeyringWalletSchema = z.object({
+  mode: WalletUnlockModeSchema,
+  address: z.string().min(1),
+  publicKey: z.string().min(1),
+  cryptoType: z.enum(["sr25519", "ed25519"]),
+})
+export type KeyringWallet = z.infer<typeof KeyringWalletSchema>
+
 export const KeyringSchema = z.object({
   configured: z.boolean(),
   /** False when the vault is sealed: no server wrapping, so no 3am workflow. */
   unattendedAvailable: z.boolean(),
   rotatedAt: z.string().optional().nullable(),
   envTag: z.string().optional(),
+  hasPassphrase: z.boolean().optional(),
+  wallet: KeyringWalletSchema.optional(),
 })
 export type Keyring = z.infer<typeof KeyringSchema>
+
+export const VerifyWalletUnlockResponseSchema = z.object({
+  unlocked: z.boolean(),
+  mode: WalletUnlockModeSchema,
+  address: z.string().min(1),
+  cryptoType: z.enum(["sr25519", "ed25519"]),
+  verifiedAt: z.string(),
+  graphKeyOpened: z.boolean(),
+})
+export type VerifyWalletUnlockResponse = z.infer<
+  typeof VerifyWalletUnlockResponseSchema
+>
 
 export const SetupKeyringResponseSchema = z.object({
   recoveryCode: z.string(),
@@ -66,11 +99,18 @@ export const RotatePassphraseResponseSchema = z.object({
 export const RecoverPassphraseResponseSchema = z.object({
   status: z.literal("recovered"),
 })
+export const ReissueRecoveryKitResponseSchema = z.object({
+  recoveryCode: z.string(),
+  issuedAt: z.string(),
+})
 export type RotatePassphraseResponse = z.infer<
   typeof RotatePassphraseResponseSchema
 >
 export type RecoverPassphraseResponse = z.infer<
   typeof RecoverPassphraseResponseSchema
+>
+export type ReissueRecoveryKitResponse = z.infer<
+  typeof ReissueRecoveryKitResponseSchema
 >
 
 export function getKeyring(): Promise<Result<Keyring>> {
@@ -89,6 +129,47 @@ export function setupKeyring(
     method: "POST",
     body: { passphrase },
   })
+}
+
+export interface SetupWalletKeyringInput {
+  challengeId: string
+  signature: string
+  mode?: WalletUnlockMode
+  confirmSignature?: string
+}
+
+/**
+ * First-time vault setup backed by a linked Bittensor coldkey. Returns the
+ * one-time recovery code shown exactly once.
+ */
+export function setupKeyringWithWallet(
+  input: SetupWalletKeyringInput
+): Promise<Result<SetupKeyringResponse>> {
+  return fetchDittoAPI(
+    "/api/v5/secrets/keyring/wallet",
+    SetupKeyringResponseSchema,
+    {
+      method: "POST",
+      body: input,
+    }
+  )
+}
+
+/**
+ * Verifies a live Bittensor wallet unlock round-trip against the vault DEK
+ * and any enrolled main memory graph key. Returns no key material.
+ */
+export function verifyWalletVaultUnlock(
+  walletProof: WalletUnlockProof
+): Promise<Result<VerifyWalletUnlockResponse>> {
+  return fetchDittoAPI(
+    "/api/v5/secrets/keyring/wallet/unlock",
+    VerifyWalletUnlockResponseSchema,
+    {
+      method: "POST",
+      body: { walletProof },
+    }
+  )
 }
 
 export function rotatePassphrase(
@@ -119,13 +200,31 @@ export function recoverPassphrase(
   )
 }
 
+/**
+ * Issues a replacement recovery kit using the current passphrase or a
+ * Bittensor wallet proof, immediately invalidating the previous recovery code.
+ * The new code is shown EXACTLY once and is never retrievable again.
+ */
+export function reissueRecoveryKit(
+  auth: string | { walletProof: WalletUnlockProof }
+): Promise<Result<ReissueRecoveryKitResponse>> {
+  return fetchDittoAPI(
+    "/api/v5/secrets/keyring/recovery-kit",
+    ReissueRecoveryKitResponseSchema,
+    {
+      method: "POST",
+      body: typeof auth === "string" ? { currentPassphrase: auth } : auth,
+    }
+  )
+}
+
 /** Irreversible: deletes the keyring and every secret under it. */
 export function destroyVault(
-  passphrase: string
+  auth: string | { walletProof: WalletUnlockProof }
 ): Promise<Result<{ status: string }>> {
   return fetchDittoAPI("/api/v5/secrets/keyring", StatusSchema, {
     method: "DELETE",
-    body: { passphrase },
+    body: typeof auth === "string" ? { passphrase: auth } : auth,
   })
 }
 
@@ -170,7 +269,8 @@ export function listSecrets(
 }
 
 export interface PutSecretInput {
-  passphrase: string
+  passphrase?: string
+  walletProof?: WalletUnlockProof
   name: string
   value: string
   scope?: string
@@ -216,6 +316,7 @@ export interface PatchSecretInput {
    * the safe action stays the cheap one.
    */
   passphrase?: string
+  walletProof?: WalletUnlockProof
 }
 
 export function patchSecret(
@@ -238,15 +339,18 @@ export function renameSecret(
   })
 }
 
-/** Irreversible — the ciphertext is gone. Gated on the passphrase for that reason. */
+/** Irreversible — the ciphertext is gone. Gated on passphrase or wallet proof. */
 export function deleteSecret(
   name: string,
-  passphrase: string,
+  auth: string | { walletProof: WalletUnlockProof },
   scope?: string
 ): Promise<Result<{ status: string }>> {
   return fetchDittoAPI("/api/v5/secrets", StatusSchema, {
     method: "DELETE",
-    body: { name, passphrase, scope },
+    body:
+      typeof auth === "string"
+        ? { name, passphrase: auth, scope }
+        : { name, walletProof: auth.walletProof, scope },
   })
 }
 
@@ -270,7 +374,8 @@ const GrantsListSchema = z.object({ grants: z.array(GrantSchema) })
 export interface UnlockInput {
   sessionKind: string
   sessionId: string
-  passphrase: string
+  passphrase?: string
+  walletProof?: WalletUnlockProof
   scope?: string
   /** Empty means every secret in the scope — the deliberate "unlock all". */
   names?: string[]

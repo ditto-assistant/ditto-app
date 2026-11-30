@@ -31,6 +31,9 @@ import { ComposeProvider } from "@/contexts/ComposeContext"
 import { ChatSocketProvider } from "@/contexts/ChatSocketContext"
 import { LiveModeProvider } from "@/contexts/LiveModeContext"
 import AuthenticatedRoute from "@/hooks/AuthenticatedRoute"
+import { useAuth } from "@/hooks/useAuth"
+import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
+import { isDesktopApp } from "@/lib/platform"
 import ConsentGate, {
   LinkedAPIConsentGate,
 } from "@/components/onboarding/ConsentGate"
@@ -61,6 +64,8 @@ import ShellRoute from "@/components/ShellRoute"
 import LiveActionBridge from "@/components/LiveActionBridge"
 import { installDevMainContentGuard } from "@/lib/devMainContentGuard"
 import { TimezoneSync } from "@/hooks/useTimezoneSync"
+import { ProfileNameSync } from "@/hooks/useProfileNameSync"
+import { BrowserEnvironmentSync } from "@/hooks/useBrowserEnvironmentSync"
 import TermsSendHoldSync from "@/components/onboarding/TermsSendHoldSync"
 import { ReferralClaimSync } from "@/hooks/useReferralClaim"
 import { markAppRenderHealthy, queryClient } from "@/lib/queryClient"
@@ -73,11 +78,22 @@ import type { JSX } from "@solidjs/web"
 const DesktopComputerController = lazy(
   () => import("@/desktop/DesktopComputerController")
 )
+const DesktopLocalShell = lazy(() => import("@/desktop/DesktopLocalShell"))
 const DesktopMusicController = lazy(
   () => import("@/desktop/DesktopMusicController")
 )
+const DesktopObsidianController = lazy(
+  () => import("@/desktop/DesktopObsidianController")
+)
+const DesktopEgressController = lazy(
+  () => import("@/desktop/DesktopEgressController")
+)
+const DesktopChannelRelayController = lazy(
+  () => import("@/desktop/DesktopChannelRelayController")
+)
 
 const Login = lazy(() => import("@/components/Login"))
+const AuthAction = lazy(() => import("@/screens/AuthAction"))
 const DeviceAuth = lazy(() => import("@/screens/DeviceAuth"))
 const CLIAuth = lazy(() => import("@/screens/CLIAuth"))
 const OAuthConsent = lazy(() => import("@/screens/OAuthConsent"))
@@ -290,6 +306,17 @@ const FullAppRouter = createRouter({
             <Layout class="login-layout">
               <Loading fallback={<PageLoader />}>
                 <Login />
+              </Loading>
+            </Layout>
+          ),
+        },
+
+        {
+          path: "/auth/action",
+          component: () => (
+            <Layout class="login-layout">
+              <Loading fallback={<PageLoader />}>
+                <AuthAction />
               </Loading>
             </Layout>
           ),
@@ -692,15 +719,7 @@ const FullAppRouter = createRouter({
 
         {
           path: "*",
-          component: () => (
-            <Loading fallback={<AppSkeleton />}>
-              <RegionGate>
-                <AuthenticatedRoute preserveRedirect={false}>
-                  <ShellRoute />
-                </AuthenticatedRoute>
-              </RegionGate>
-            </Loading>
-          ),
+          component: () => <MainAppEntry />,
         },
       ],
     },
@@ -763,15 +782,44 @@ const FullApp = () => {
                                   <DesktopMusicController />
                                 </Loading>
                               </Show>
+                              <Show
+                                when={
+                                  window.dittoDesktop?.capabilities
+                                    ?.obsidianRelayLink
+                                }
+                              >
+                                <Loading fallback={null}>
+                                  <DesktopObsidianController />
+                                </Loading>
+                              </Show>
                               <Show when={window.dittoDesktop?.computerLive}>
                                 <Loading fallback={null}>
                                   <DesktopComputerController />
+                                </Loading>
+                              </Show>
+                              <Show
+                                when={window.dittoDesktop?.egressTunnel?.link}
+                              >
+                                <Loading fallback={null}>
+                                  <DesktopEgressController />
+                                </Loading>
+                              </Show>
+                              <Show
+                                when={
+                                  window.dittoDesktop?.channels
+                                    ?.channelRelayLink
+                                }
+                              >
+                                <Loading fallback={null}>
+                                  <DesktopChannelRelayController />
                                 </Loading>
                               </Show>
                               <NativeNotificationsController />
                               <AwayDigestController />
                               <WebPushNotificationsController />
                               <TimezoneSync />
+                              <ProfileNameSync />
+                              <BrowserEnvironmentSync />
                               <TermsSendHoldSync />
                               <ReferralClaimSync />
                               <MemoryLinkHandler />
@@ -797,6 +845,33 @@ const FullApp = () => {
 }
 
 export default FullApp
+
+function MainAppEntry() {
+  const { user, isLoading } = useAuth()
+  const desktopHydrating = () => isDesktopApp() && isLoading()
+  const desktopLocalFirst = () => isDesktopApp() && !isLoading() && !user()
+
+  return (
+    <Loading fallback={<AppSkeleton />}>
+      <RegionGate>
+        <Show when={!desktopHydrating()} fallback={<AppSkeleton />}>
+          <Show
+            when={!desktopLocalFirst()}
+            fallback={
+              <Loading fallback={<AppSkeleton />}>
+                <DesktopLocalShell />
+              </Loading>
+            }
+          >
+            <AuthenticatedRoute preserveRedirect={false}>
+              <ShellRoute />
+            </AuthenticatedRoute>
+          </Show>
+        </Show>
+      </RegionGate>
+    </Loading>
+  )
+}
 
 function SimulatorSnapshotController() {
   const threads = useThreads()

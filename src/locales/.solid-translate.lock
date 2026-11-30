@@ -35430,10 +35430,6 @@
       "hash": "6947171fb748ac63",
       "source": "Exciting New Models"
     },
-    "Expand live mode": {
-      "hash": "93e7b7067042f60c",
-      "source": "Expand live mode"
-    },
     "Expand the file editor to fill the screen from the Files sidebar header. The left navigation stays visible for easy switching.": {
       "hash": "f7eb5b5efac3e17e",
       "source": "Expand the file editor to fill the screen from the Files sidebar header. The left navigation stays visible for easy switching."
@@ -36597,10 +36593,6 @@
     "Messages from Home reach the right chat": {
       "hash": "d94f31fa77b90954",
       "source": "Messages from Home reach the right chat"
-    },
-    "Minimize live mode": {
-      "hash": "395610c01f1fc40e",
-      "source": "Minimize live mode"
     },
     "Minimum monthly limit: {0}, so one refill has room for applicable tax.": {
       "hash": "d040df071ccc7e68",
@@ -37873,10 +37865,6 @@
     "Show fewer apps": {
       "hash": "2e416d183d3a52a6",
       "source": "Show fewer apps"
-    },
-    "Show live mode": {
-      "hash": "13bc358f644c76cb",
-      "source": "Show live mode"
     },
     "Show who voted": {
       "hash": "2c1b07e51057d30a",
@@ -41190,9 +41178,9 @@
       "source": "Google sign-in now opens in your default browser, so you can use your existing Google session. Confirm the matching code in both the app and browser to finish signing in.",
       "hash": "798fecd925040a62"
     },
-    "I checked the terminal—allow retry": {
-      "source": "I checked the terminal—allow retry",
-      "hash": "35686e52bc52a3b5"
+    "I checked the terminal. Allow retry": {
+      "source": "I checked the terminal. Allow retry",
+      "hash": "f24e5bc6b2e8e145"
     },
     "If Telegram can’t connect, Ditto explains what happened and when to try again instead of showing a technical error.": {
       "source": "If Telegram can’t connect, Ditto explains what happened and when to try again instead of showing a technical error.",
@@ -42850,9 +42838,9 @@
       "hash": "87c2fa2cecce1951",
       "source": "This connection is reconnecting or disconnecting"
     },
-    "This is taking longer than usual. It's still going — no need to press again.": {
-      "hash": "e46506bf33cfb622",
-      "source": "This is taking longer than usual. It's still going — no need to press again."
+    "This is taking longer than usual. It's still going, so there's no need to press again.": {
+      "hash": "36555aaf64c85edb",
+      "source": "This is taking longer than usual. It's still going, so there's no need to press again."
     },
     "Track workflow saves and retry if needed": {
       "hash": "02782232fb44e57f",
@@ -53665,6 +53653,282 @@
     "You can now leave setup from the header at any time, so a missed step won't leave you without a way to reach the rest of Ditto. Adding or dismissing a suggested team also counts as your answer when the team appears in another chat, and Ditto lets you retry if it couldn't save that answer.": {
       "hash": "b60aa714bb4c131a",
       "source": "You can now leave setup from the header at any time, so a missed step won't leave you without a way to reach the rest of Ditto. Adding or dismissing a suggested team also counts as your answer when the team appears in another chat, and Ditto lets you retry if it couldn't save that answer."
+    },
+    "Open sharing settings in a company Space": {
+      "hash": "b56c3d8eee97cae2",
+      "source": "Open sharing settings in a company Space"
+    },
+    "Spaces & sharing now stays available when friend-sharing settings aren't supported for the company Space you're viewing.": {
+      "hash": "fd8f1857d026026c",
+      "source": "Spaces & sharing now stays available when friend-sharing settings aren't supported for the company Space you're viewing."
+    },
+    "{{source}} is encrypted and stays encrypted, so {{into}} is encrypted after the merge too. Encryption can't be turned off.": {
+      "hash": "2e0fd1c8fe05f90e",
+      "source": "{{source}} is encrypted and stays encrypted, so {{into}} is encrypted after the merge too. Encryption can't be turned off."
+    },
+    "A Space you chose can't take part in the merge": {
+      "hash": "0c0d7096532df9ba",
+      "source": "A Space you chose can't take part in the merge"
+    },
+    "A Space you chose is shared": {
+      "hash": "a33f019013861bcb",
+      "source": "A Space you chose is shared"
+    },
+    "A team's encryption key protects one of these Spaces": {
+      "hash": "b384e6c0b66dbac1",
+      "source": "A team's encryption key protects one of these Spaces"
+    },
+    "A team's encryption key protects some of its Spaces": {
+      "hash": "c7a6e4b0ae2e1660",
+      "source": "A team's encryption key protects some of its Spaces"
+    },
+    "An encrypted Space would merge into it and encrypt it, and encrypted Spaces can't be shared. Stop sharing that Space, or move the encrypted Space as a Space of its own.": {
+      "hash": "996d3dcf1aa899f4",
+      "source": "An encrypted Space would merge into it and encrypt it, and encrypted Spaces can't be shared. Stop sharing that Space, or move the encrypted Space as a Space of its own."
+    },
+    "Ditto can't open the key of some of its encrypted Spaces": {
+      "hash": "56153d141a176e65",
+      "source": "Ditto can't open the key of some of its encrypted Spaces"
+    },
+    "Ditto is being updated to merge encrypted Spaces. Nothing was changed. Try again in a little while.": {
+      "hash": "7418f08c205b524c",
+      "source": "Ditto is being updated to merge encrypted Spaces. Nothing was changed. Try again in a little while."
+    },
+    "Ditto is being updated to move encrypted Spaces. Try again in a little while.": {
+      "hash": "4fdc4b5ec4eb40b2",
+      "source": "Ditto is being updated to move encrypted Spaces. Try again in a little while."
+    },
+    "Ditto keeps encrypted Spaces encrypted through a merge. The preview explains that the merge also encrypts the destination Space, and Ditto gives clearer guidance when encryption or a team's key prevents a merge.": {
+      "hash": "8dfcfc8ccf7be995",
+      "source": "Ditto keeps encrypted Spaces encrypted through a merge. The preview explains that the merge also encrypts the destination Space, and Ditto gives clearer guidance when encryption or a team's key prevents a merge."
+    },
+    "Encrypted Spaces can't be merged right now": {
+      "hash": "f7faaff73a603666",
+      "source": "Encrypted Spaces can't be merged right now"
+    },
+    "Encrypted Spaces can't be merged yet": {
+      "hash": "73d6fc0f1f6775c3",
+      "source": "Encrypted Spaces can't be merged yet"
+    },
+    "Encrypted Spaces can't be moved right now": {
+      "hash": "0bcfb5bdf36f433d",
+      "source": "Encrypted Spaces can't be moved right now"
+    },
+    "Encrypted Spaces stay encrypted, so that account needs a vault to keep their keys. Sign in to it, set one up in Settings › Privacy & security › Secrets, then try again.": {
+      "hash": "a1812e18e916fe4d",
+      "source": "Encrypted Spaces stay encrypted, so that account needs a vault to keep their keys. Sign in to it, set one up in Settings › Privacy & security › Secrets, then try again."
+    },
+    "It encrypts its retained AI traffic with its own key": {
+      "hash": "a183225019ab329d",
+      "source": "It encrypts its retained AI traffic with its own key"
+    },
+    "It uses an older kind of encryption that can't be merged.": {
+      "hash": "c8a39f034c406c7e",
+      "source": "It uses an older kind of encryption that can't be merged."
+    },
+    "It uses an older kind of encryption that can't be merged. Choose a different Space for it.": {
+      "hash": "07f314dc0e06f72f",
+      "source": "It uses an older kind of encryption that can't be merged. Choose a different Space for it."
+    },
+    "Merge encrypted Spaces with confidence": {
+      "hash": "1611eb3bff48b704",
+      "source": "Merge encrypted Spaces with confidence"
+    },
+    "Merging an encrypted Space into it would encrypt it, and encrypted Spaces can't be shared. Stop sharing it first, or choose another Space.": {
+      "hash": "57aee6fd16ae8ea2",
+      "source": "Merging an encrypted Space into it would encrypt it, and encrypted Spaces can't be shared. Stop sharing it first, or choose another Space."
+    },
+    "Moving them now could leave them unreadable, so the merge waits. Try again later.": {
+      "hash": "55cdebd39b0bbd18",
+      "source": "Moving them now could leave them unreadable, so the merge waits. Try again later."
+    },
+    "Nothing has changed. Try again later.": {
+      "hash": "3eca1ffd1a77386e",
+      "source": "Nothing has changed. Try again later."
+    },
+    "Nothing was changed. Try again later.": {
+      "hash": "084ac2d53dc82001",
+      "source": "Nothing was changed. Try again later."
+    },
+    "One of these Spaces can't be merged": {
+      "hash": "a4dc04c61736369c",
+      "source": "One of these Spaces can't be merged"
+    },
+    "See what happens to encryption before a merge": {
+      "hash": "6145e2bc5fd3f14f",
+      "source": "See what happens to encryption before a merge"
+    },
+    "Some of its Spaces use an earlier kind of encryption": {
+      "hash": "bdd39b366aa0ce49",
+      "source": "Some of its Spaces use an earlier kind of encryption"
+    },
+    "Stays encrypted.": {
+      "hash": "b63ac088a0adc62f",
+      "source": "Stays encrypted."
+    },
+    "Stays encrypted. {{into}} will be encrypted too.": {
+      "hash": "f2a6dff0fa47a1e5",
+      "source": "Stays encrypted. {{into}} will be encrypted too."
+    },
+    "That key belongs to the team and doesn't move, so these Spaces can't be merged.": {
+      "hash": "d83333ae399ac58d",
+      "source": "That key belongs to the team and doesn't move, so these Spaces can't be merged."
+    },
+    "That key belongs to the team and doesn't move. Send feedback from Settings › Help and feedback so the team can help.": {
+      "hash": "dc1ff5d6f7954933",
+      "source": "That key belongs to the team and doesn't move. Send feedback from Settings › Help and feedback so the team can help."
+    },
+    "That key can't move to another account yet. Send feedback from Settings › Help and feedback so the team can help.": {
+      "hash": "7e7df30f79e07b08",
+      "source": "That key can't move to another account yet. Send feedback from Settings › Help and feedback so the team can help."
+    },
+    "That Space is shared": {
+      "hash": "9cb6a3fc760b54d9",
+      "source": "That Space is shared"
+    },
+    "The account you're keeping needs a vault": {
+      "hash": "2ebc40e1f71ac49a",
+      "source": "The account you're keeping needs a vault"
+    },
+    "The encryption of some of its Spaces is being changed": {
+      "hash": "7077f3cbfe78fcab",
+      "source": "The encryption of some of its Spaces is being changed"
+    },
+    "Those Spaces can't move yet. Send feedback from Settings › Help and feedback so the team can update them.": {
+      "hash": "43927da859cd3dfc",
+      "source": "Those Spaces can't move yet. Send feedback from Settings › Help and feedback so the team can update them."
+    },
+    "Try again once Ditto support has finished.": {
+      "hash": "092db19754d0320d",
+      "source": "Try again once Ditto support has finished."
+    },
+    "Remembered": {
+      "hash": "a913983316ada7af",
+      "source": "Remembered"
+    },
+    "Couldn't load memories.": {
+      "hash": "68003a9ea7eef45c",
+      "source": "Couldn't load memories."
+    },
+    "Ditto is replying": {
+      "hash": "29e78417febda95b",
+      "source": "Ditto is replying"
+    },
+    "What's on your mind?": {
+      "hash": "a3e9a84f1ff987f6",
+      "source": "What's on your mind?"
+    },
+    "Remember something for me": {
+      "hash": "aa60a31489acf1b5",
+      "source": "Remember something for me"
+    },
+    "Start a conversation": {
+      "hash": "258150cb3ee4ce73",
+      "source": "Start a conversation"
+    },
+    "Tell it once. It remembers, so you never explain yourself twice.": {
+      "hash": "fde42e1df96794a2",
+      "source": "Tell it once. It remembers, so you never explain yourself twice."
+    },
+    "Suggested prompts": {
+      "hash": "096ff51b5a017194",
+      "source": "Suggested prompts"
+    },
+    "Plan a small surprise": {
+      "hash": "d6827e9a659fdc33",
+      "source": "Plan a small surprise"
+    },
+    "Draft a card": {
+      "hash": "08ed7ddc0ecaf777",
+      "source": "Draft a card"
+    },
+    "Another window or device issued a newer recovery kit. Use that code, or try again to create a new one.": {
+      "hash": "8b7f7e3ab3e440ec",
+      "source": "Another window or device issued a newer recovery kit. Use that code, or try again to create a new one."
+    },
+    "Change your passphrase, replace your recovery kit, or delete everything.": {
+      "hash": "7841cb161e417ea4",
+      "source": "Change your passphrase, replace your recovery kit, or delete everything."
+    },
+    "Check your recovery code": {
+      "hash": "a7969957f74942ab",
+      "source": "Check your recovery code"
+    },
+    "Couldn't replace your recovery kit": {
+      "hash": "fb0509966b9d13f4",
+      "source": "Couldn't replace your recovery kit"
+    },
+    "Creates a new recovery kit and makes your previous recovery code stop working immediately. Your passphrase, secrets, and active unlocks stay the same.": {
+      "hash": "18672d63aac8010d",
+      "source": "Creates a new recovery kit and makes your previous recovery code stop working immediately. Your passphrase, secrets, and active unlocks stay the same."
+    },
+    "Creates a new recovery kit and makes your previous recovery code stop working. Your passphrase and secrets stay the same.": {
+      "hash": "2f418f2a16f5b6bb",
+      "source": "Creates a new recovery kit and makes your previous recovery code stop working. Your passphrase and secrets stay the same."
+    },
+    "Failed recovery attempt": {
+      "hash": "74201596b0117551",
+      "source": "Failed recovery attempt"
+    },
+    "I've saved my new recovery kit somewhere safe.": {
+      "hash": "e3e7d115c628932c",
+      "source": "I've saved my new recovery kit somewhere safe."
+    },
+    "Keep current kit": {
+      "hash": "8da1ded2573a0fb7",
+      "source": "Keep current kit"
+    },
+    "Passphrase recovered": {
+      "hash": "2719fad6186d8322",
+      "source": "Passphrase recovered"
+    },
+    "Recovery kit already replaced": {
+      "hash": "eda38ee038d7abdd",
+      "source": "Recovery kit already replaced"
+    },
+    "Recovery kit replaced": {
+      "hash": "05ee1979f78f4ac1",
+      "source": "Recovery kit replaced"
+    },
+    "Replace recovery kit": {
+      "hash": "428999cf4f87b469",
+      "source": "Replace recovery kit"
+    },
+    "Replace your recovery kit?": {
+      "hash": "bf7a2ed6603a0f8f",
+      "source": "Replace your recovery kit?"
+    },
+    "Replacing…": {
+      "hash": "44207eb29645f6ab",
+      "source": "Replacing…"
+    },
+    "Save your new recovery kit": {
+      "hash": "73ce4069965d1078",
+      "source": "Save your new recovery kit"
+    },
+    "That recovery code doesn't open this vault. Check it and try again.": {
+      "hash": "1fff9f2d8d60f613",
+      "source": "That recovery code doesn't open this vault. Check it and try again."
+    },
+    "Your new passphrase is active and existing unlocks are off. Because you entered your recovery code on this device, you can replace your recovery kit now so the old code stops working, or keep your current kit and replace it later in Settings.": {
+      "hash": "6b3b87bd3e63d34f",
+      "source": "Your new passphrase is active and existing unlocks are off. Because you entered your recovery code on this device, you can replace your recovery kit now so the old code stops working, or keep your current kit and replace it later in Settings."
+    },
+    "Your previous recovery code no longer works. Download the PDF or copy this code to your password manager now. Ditto shows it only once.": {
+      "hash": "9e88a70790ce5ced",
+      "source": "Your previous recovery code no longer works. Download the PDF or copy this code to your password manager now. Ditto shows it only once."
+    },
+    "Your recovery kit was replaced, but the new code wasn't shown. Replace your recovery kit again from that account to get a new code.": {
+      "hash": "52ff33db173ab59f",
+      "source": "Your recovery kit was replaced, but the new code wasn't shown. Replace your recovery kit again from that account to get a new code."
+    },
+    "Back to chat with {{agent}}": {
+      "hash": "49460aa95f8c1073",
+      "source": "Back to chat with {{agent}}"
+    },
+    "Live mode with {{agent}}": {
+      "hash": "b8c0a675683611e7",
+      "source": "Live mode with {{agent}}"
     }
   }
 }

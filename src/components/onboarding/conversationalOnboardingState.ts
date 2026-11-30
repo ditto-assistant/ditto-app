@@ -75,6 +75,18 @@ export function useSetupSteps(): Accessor<SetupSteps> {
   }
 }
 
+/**
+ * Reactive: true once ConversationalOnboardingController has published the
+ * setup steps record for the currently signed-in account.
+ */
+export function useSetupStepsReady(): Accessor<boolean> {
+  const { user } = useAuth()
+  return () => {
+    const current = setupSteps()
+    return Boolean(current && current.uid === user()?.uid)
+  }
+}
+
 /** The chat is waiting on the consent card: no composer, no starters. */
 export const awaitingConsent = (
   phase: ConversationalOnboardingPhase | null
@@ -183,26 +195,6 @@ export function chatHeldForConsent(uid?: string): boolean {
     termsSendState(uid, untrack(termsHold), untrack(termsHoldSyncs)) !==
     "accepted"
   )
-}
-
-/**
- * What Home shows. While consent is owed it is always Ditto's chat, where
- * the consent card is: the dashboard has its own composer and every way
- * into the app (DITTO-2776). While the Terms are not known yet, Home's own
- * loading state, so an account whose Terms are current never sees the chat
- * flash in place of its dashboard. When the read failed, the dashboard: Home
- * stays usable (its sends stay held, with a Retry) instead of loading forever.
- */
-export function homeSurfaceView(input: {
-  pendingThread: boolean
-  phase: ConversationalOnboardingPhase | null
-  terms: TermsSendState
-}): "dashboard" | "chat" | "loading" {
-  if (input.pendingThread || awaitingConsent(input.phase)) return "chat"
-  if (input.terms === "owed") return "chat"
-  if (input.terms === "unknown") return "loading"
-  // "accepted", or "error": never stuck on the skeleton.
-  return "dashboard"
 }
 
 // The chrome the last stage change revealed, for a moment: the shell animates

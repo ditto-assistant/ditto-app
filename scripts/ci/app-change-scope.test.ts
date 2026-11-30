@@ -21,7 +21,7 @@ test("tooling and preview-only edits skip browser jobs", () => {
     js: "true",
     browser: "false",
   })
-  assert.deepEqual(classify([".depot/workflows/preview-cleanup.yml"]), {
+  assert.deepEqual(classify([".github/workflows/preview-cleanup.yml"]), {
     js: "true",
     browser: "false",
   })
@@ -29,6 +29,20 @@ test("tooling and preview-only edits skip browser jobs", () => {
     js: "true",
     browser: "false",
   })
+})
+
+test("GitHub preview workflow and ownership edits run the static gate", () => {
+  for (const file of [
+    ".github/preview-deployer.json",
+    ...[
+      "backend-preview",
+      "backroom-preview",
+      "preview-cleanup",
+      "scheduled-preview-cleanup",
+      "firebase-hosting-pull-request",
+    ].map((name) => `.github/workflows/${name}.yml`),
+  ])
+    assert.deepEqual(classify([file]), { js: "true", browser: "false" }, file)
 })
 
 test("shell, composer, scroll, simulator and unknown edits keep full coverage", () => {
@@ -40,7 +54,7 @@ test("shell, composer, scroll, simulator and unknown edits keep full coverage", 
     "src/styles/layouts/chat.css",
     "scripts/tests/simulator-scroll-harness.ts",
     "simulator/routes/chat.ts",
-    ".depot/workflows/ci.yml",
+    ".github/workflows/ci.yml",
     ".github/workflows/ci.yml",
     "package.json",
   ]) {
