@@ -632,8 +632,17 @@ describe("desktop security policy", () => {
 
   it("allows Firebase Auth's Google popup loader scripts in desktop CSP", () => {
     expect(getDesktopContentSecurityPolicy()).toContain(
-      "script-src 'self' 'unsafe-inline' https://apis.google.com https://www.gstatic.com https://plausible.io"
+      "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://apis.google.com https://www.gstatic.com https://plausible.io"
     )
+  })
+
+  it("allows WebAssembly compilation but not JavaScript eval", () => {
+    const scriptSources = getDesktopContentSecurityPolicy()
+      .split("; ")
+      .find((directive) => directive.startsWith("script-src "))
+      ?.split(" ")
+    expect(scriptSources).toContain("'wasm-unsafe-eval'")
+    expect(scriptSources).not.toContain("'unsafe-eval'")
   })
 
   it("enumerates only OAuth provider origins for desktop sign-out cleanup", () => {

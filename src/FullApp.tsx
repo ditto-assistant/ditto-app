@@ -25,6 +25,7 @@ import AppSkeleton from "@/components/skeletons/AppSkeleton"
 import PageLoader from "@/components/ui/loading/PageLoader"
 import LiveMode from "@/components/LiveMode"
 import { LiveModeDock } from "@/components/live/LiveModeDock"
+import { WakeWordController } from "@/components/live/WakeWordController"
 import FeedbackCommentModalHost from "@/components/chat-message/FeedbackCommentModalHost"
 import { BookmarkProvider } from "@/contexts/BookmarkContext"
 import { ComposeProvider } from "@/contexts/ComposeContext"
@@ -775,6 +776,7 @@ const FullApp = () => {
                             <BookmarkProvider>
                               <SimulatorSnapshotController />
                               <DesktopCommandController />
+                              <WakeWordController />
                               <Show
                                 when={
                                   window.dittoDesktop?.capabilities
