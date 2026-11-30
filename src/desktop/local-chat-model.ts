@@ -42,15 +42,41 @@ export interface LocalEmbedField {
 }
 
 export interface LocalEmbed {
+  type?: string
   title?: string
   description?: string
   url?: string
   authorName?: string
   footerText?: string
   imageUrl?: string
+  imageProxyUrl?: string
   thumbnailUrl?: string
+  thumbnailProxyUrl?: string
+  videoUrl?: string
+  videoProxyUrl?: string
   color?: number
   fields?: LocalEmbedField[]
+}
+
+export interface LocalSticker {
+  id: string
+  name?: string
+  formatType?: number
+  url?: string
+}
+
+export interface LocalAttachment {
+  id?: string
+  filename?: string
+  contentType?: string
+  size?: number
+  url?: string
+  proxyUrl?: string
+  width?: number
+  height?: number
+  description?: string
+  durationSecs?: number
+  flags?: number
 }
 
 export interface LocalGuildEmoji {
@@ -225,14 +251,8 @@ export interface LocalMessage {
   pinned?: boolean
   nonce?: string
   author?: LocalParticipant
-  attachments?: {
-    id?: string
-    filename?: string
-    contentType?: string
-    size?: number
-    url?: string
-    proxyUrl?: string
-  }[]
+  attachments?: LocalAttachment[]
+  stickers?: LocalSticker[]
   reactions?: LocalReaction[]
   embeds?: LocalEmbed[]
   mentions?: LocalParticipant[]
@@ -690,6 +710,49 @@ function formatEmbedsText(
   return baseText.trim() ? `${baseText}\n\n${combined}` : combined
 }
 
+const LOCAL_IMAGE_EXT = /\.(?:png|jpe?g|gif|webp|avif|bmp|ico)$/i
+const LOCAL_VIDEO_EXT = /\.(?:mp4|mov|webm|m4v|ogv|mkv)$/i
+const LOCAL_AUDIO_EXT = /\.(?:mp3|wav|ogg|oga|opus|m4a|flac|aac)$/i
+
+export function inferLocalAttachmentType(
+  contentType?: string,
+  filename?: string
+): "image" | "video" | "audio" | "file" {
+  const major = (contentType ?? "")
+    .split(";")[0]
+    .trim()
+    .toLowerCase()
+    .split("/")[0]
+  if (major === "image" || major === "video" || major === "audio") return major
+  const name = (filename ?? "").trim()
+  if (LOCAL_IMAGE_EXT.test(name)) return "image"
+  if (LOCAL_VIDEO_EXT.test(name)) return "video"
+  if (LOCAL_AUDIO_EXT.test(name)) return "audio"
+  return "file"
+}
+
+function isPlayableEmbedVideoURL(url: string, embedType?: string): boolean {
+  if (!url) return false
+  try {
+    const parsed = new URL(url)
+    if (parsed.protocol !== "https:") return false
+    const pathLower = parsed.pathname.toLowerCase()
+    if (/\.(?:mp4|webm|mov|m4v|ogv)$/.test(pathLower)) return true
+    if (
+      embedType === "gifv" &&
+      (parsed.hostname === "media.discordapp.net" ||
+        parsed.hostname === "cdn.discordapp.com" ||
+        parsed.hostname.endsWith(".tenor.com") ||
+        parsed.hostname.endsWith(".giphy.com"))
+    ) {
+      return true
+    }
+    return false
+  } catch {
+    return false
+  }
+}
+
 export function localConnectorMessage(
   service: LocalService,
   conversationID: string,
@@ -698,7 +761,7 @@ export function localConnectorMessage(
 ) {
   const prefix = localMessagePrefix(service, conversationID, accountId)
   const rawText = message.content ?? ""
-  const displayText =
+  let displayText =
     service === "discord"
       ? formatEmbedsText(
           formatDiscordMentionsForDisplay(rawText, message.mentions),
@@ -710,22 +773,96 @@ export function localConnectorMessage(
     type: "image" | "video" | "audio" | "file"
     name: string
     url: string
-  }[] = (message.attachments ?? []).map((attachment) => ({
-    type: (attachment.contentType?.split("/")[0] === "image"
-      ? "image"
-      : attachment.contentType?.split("/")[0] === "video"
-        ? "video"
-        : attachment.contentType?.split("/")[0] === "audio"
-          ? "audio"
-          : "file") as "image" | "video" | "audio" | "file",
-    name: attachment.filename || "Attachment",
-    url: safeRemoteURL(attachment.url),
-  }))
+    sourceId?: string
+    contentType?: string
+    size?: number
+    proxyUrl?: string
+    width?: number
+    height?: number
+    durationSecs?: number
+  }[] = (message.attachments ?? []).map((attachment) => {
+    const primaryUrl = safeRemoteURL(attachment.url)
+    const fallbackProxy = safeRemoteURL(attachment.proxyUrl)
+    return {
+      type: inferLocalAttachmentType(
+        attachment.contentType,
+        attachment.filename
+      ),
+      name: attachment.filename || "Attachment",
+      url: primaryUrl || fallbackProxy,
+      ...(attachment.id ? { sourceId: attachment.id } : {}),
+      ...(attachment.contentType
+        ? { contentType: attachment.contentType }
+        : {}),
+      ...(typeof attachment.size === "number" && attachment.size >= 0
+        ? { size: attachment.size }
+        : {}),
+      ...(fallbackProxy ? { proxyUrl: fallbackProxy } : {}),
+      ...(typeof attachment.width === "number" && attachment.width > 0
+        ? { width: attachment.width }
+        : {}),
+      ...(typeof attachment.height === "number" && attachment.height > 0
+        ? { height: attachment.height }
+        : {}),
+      ...(typeof attachment.durationSecs === "number" &&
+      attachment.durationSecs >= 0
+        ? { durationSecs: attachment.durationSecs }
+        : {}),
+    }
+  })
+
+  if (service === "discord" && message.stickers?.length) {
+    const existingUrls = new Set(attachments.map((a) => a.url).filter(Boolean))
+    const lottieNames: string[] = []
+    for (const sticker of message.stickers) {
+      const stickerUrl = safeRemoteURL(sticker.url)
+      if (
+        stickerUrl &&
+        sticker.formatType !== 3 &&
+        !existingUrls.has(stickerUrl)
+      ) {
+        existingUrls.add(stickerUrl)
+        attachments.push({
+          type: "image",
+          name: sticker.name || "Sticker",
+          url: stickerUrl,
+          ...(sticker.id ? { sourceId: sticker.id } : {}),
+        })
+      } else if ((sticker.formatType === 3 || !stickerUrl) && sticker.name) {
+        lottieNames.push(`[Sticker: ${sticker.name}]`)
+      }
+    }
+    if (lottieNames.length > 0) {
+      const fallback = lottieNames.join(" ")
+      displayText = displayText.trim()
+        ? `${displayText.trimEnd()}\n\n${fallback}`
+        : fallback
+    }
+  }
 
   if (service === "discord" && message.embeds?.length) {
-    const existingUrls = new Set(attachments.map((a) => a.url))
+    const existingUrls = new Set(attachments.map((a) => a.url).filter(Boolean))
     for (const embed of message.embeds) {
-      const image = safeRemoteURL(embed.imageUrl || embed.thumbnailUrl)
+      const videoCandidate =
+        safeRemoteURL(embed.videoProxyUrl) || safeRemoteURL(embed.videoUrl)
+      if (
+        videoCandidate &&
+        isPlayableEmbedVideoURL(videoCandidate, embed.type) &&
+        !existingUrls.has(videoCandidate)
+      ) {
+        existingUrls.add(videoCandidate)
+        attachments.push({
+          type: "video",
+          name: embed.title || "Embedded video",
+          url: videoCandidate,
+        })
+        continue
+      }
+      const image =
+        safeRemoteURL(embed.imageUrl) ||
+        safeRemoteURL(embed.imageProxyUrl) ||
+        safeRemoteURL(embed.thumbnailUrl) ||
+        safeRemoteURL(embed.thumbnailProxyUrl)
       if (image && !existingUrls.has(image)) {
         existingUrls.add(image)
         attachments.push({
@@ -763,9 +900,9 @@ export function localConnectorMessage(
   }
 }
 
-const MAX_DISCORD_ATTACHMENTS = 10
-const MAX_DISCORD_ATTACHMENT_BYTES = 25 * 1024 * 1024
-const MAX_DISCORD_TOTAL_BYTES = 100 * 1024 * 1024
+export const MAX_DISCORD_ATTACHMENTS = 10
+export const MAX_DISCORD_ATTACHMENT_BYTES = 25 * 1024 * 1024
+export const MAX_DISCORD_TOTAL_BYTES = 100 * 1024 * 1024
 
 /** Captures the destination before awaiting IPC; a later chat switch cannot retarget a send. */
 export async function sendLocalMessage(
@@ -780,7 +917,11 @@ export async function sendLocalMessage(
       options?: {
         guildId?: string
         replyToId?: string
-        attachments?: { name: string; bytes: Uint8Array }[]
+        attachments?: {
+          name: string
+          bytes: Uint8Array
+          contentType?: string
+        }[]
       }
     ) => Promise<unknown>
   },
@@ -824,6 +965,16 @@ export async function sendLocalMessage(
     )
   }
 
+  if (
+    options?.localAccountId &&
+    conversation!.accountId &&
+    options.localAccountId !== conversation!.accountId
+  ) {
+    throw new Error(
+      "Selected Discord account does not match this conversation. Switch conversations and try again."
+    )
+  }
+
   const content = formatDiscordMentionsForSend(text, options?.mentions).trim()
   if (!content && files.length === 0)
     throw new Error("Enter a message or attach a file.")
@@ -834,7 +985,9 @@ export async function sendLocalMessage(
       `Discord messages support at most ${MAX_DISCORD_ATTACHMENTS} attachments.`
     )
 
-  let attachments: { name: string; bytes: Uint8Array }[] | undefined
+  let attachments:
+    | { name: string; bytes: Uint8Array; contentType?: string }[]
+    | undefined
   if (files.length > 0) {
     let total = 0
     attachments = []
@@ -848,6 +1001,7 @@ export async function sendLocalMessage(
       attachments.push({
         name: file.name || "attachment",
         bytes: new Uint8Array(buffer),
+        ...(file.type ? { contentType: file.type } : {}),
       })
     }
   }
@@ -864,7 +1018,7 @@ export async function sendLocalMessage(
   const extraOptions: {
     guildId?: string
     replyToId?: string
-    attachments?: { name: string; bytes: Uint8Array }[]
+    attachments?: { name: string; bytes: Uint8Array; contentType?: string }[]
   } = {
     ...(conversation!.guildId ? { guildId: conversation!.guildId } : {}),
     ...(replyToId ? { replyToId } : {}),
@@ -877,7 +1031,7 @@ export async function sendLocalMessage(
     content,
     conversation!.handle,
     options?.retryActionId || crypto.randomUUID(),
-    options?.localAccountId || conversation!.accountId,
+    conversation!.accountId || options?.localAccountId,
     Object.keys(extraOptions).length > 0 ? extraOptions : undefined
   )
 }

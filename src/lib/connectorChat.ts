@@ -356,6 +356,16 @@ export function connectorAttachmentLabel(
   return attachment.name || "Attachment"
 }
 
+/** Compact human-readable byte size for attachment chips and upload trays. */
+export function formatAttachmentSize(bytes?: number): string {
+  if (typeof bytes !== "number" || !Number.isFinite(bytes) || bytes <= 0)
+    return ""
+  if (bytes < 1024) return `${Math.round(bytes)} B`
+  if (bytes < 1024 * 1024)
+    return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
 // ---------------------------------------------------------------------------
 // Replies, reactions, and message actions
 // ---------------------------------------------------------------------------
@@ -648,14 +658,22 @@ export function activeConnectorMentions(
 // Outbound attachments (composer)
 // ---------------------------------------------------------------------------
 
+const IMAGE_FILE_EXT = /\.(?:png|jpe?g|gif|webp|avif|bmp|ico)$/i
+const VIDEO_FILE_EXT = /\.(?:mp4|mov|webm|m4v|ogv|mkv)$/i
+const AUDIO_FILE_EXT = /\.(?:mp3|wav|ogg|oga|opus|m4a|flac|aac)$/i
+
 /** The chip/preview class the composer and the sent bubble render a file as. */
 export function connectorAttachmentTypeForFile(
   file: Pick<File, "type" | "name">
 ): ConnectorAttachment["type"] {
-  const mime = file.type.toLowerCase()
+  const mime = (file.type || "").split(";")[0].trim().toLowerCase()
   if (mime.startsWith("image/")) return "image"
   if (mime.startsWith("video/")) return "video"
   if (mime.startsWith("audio/")) return "audio"
+  const name = (file.name || "").trim()
+  if (IMAGE_FILE_EXT.test(name)) return "image"
+  if (VIDEO_FILE_EXT.test(name)) return "video"
+  if (AUDIO_FILE_EXT.test(name)) return "audio"
   return "file"
 }
 
@@ -684,16 +702,24 @@ export interface ConnectorFileSelection {
   /** The files to keep — the existing ones plus everything that fit. */
   files: File[]
   /** Stable reason for rejected files; the UI translates it. */
-  rejection: "" | "too-large" | "too-many"
+  rejection: "" | "file-too-large" | "too-large" | "too-many"
+  /** First file name rejected for exceeding the per-file size limit, if any. */
+  rejectedFileName?: string
   /** The exact caps that admitted this selection, for actionable feedback. */
-  limits: { maxFiles: number; maxBytes: number }
+  limits: { maxFiles: number; maxBytes: number; maxFileBytes?: number }
 }
 
 export function connectorFileRejectionMessage(
   selection: ConnectorFileSelection,
   t: TranslateFn
 ): string {
-  const { rejection: reason, limits } = selection
+  const { rejection: reason, limits, rejectedFileName } = selection
+  if (reason === "file-too-large" && limits.maxFileBytes) {
+    const cap = `${limits.maxFileBytes / (1024 * 1024)} MB`
+    return rejectedFileName
+      ? `"${rejectedFileName}" ${t(msg("exceeds the {{value}} per-file upload limit."), { value: cap })}`
+      : `${t(msg("File is too large to upload."))} (${t(msg("max {{value}}"), { value: cap })})`
+  }
   return reason === "too-large"
     ? `${t(msg("Files are too large to upload."))} (${t(msg("max {{value}}"), { value: `${limits.maxBytes / (1024 * 1024)} MB` })})`
     : reason === "too-many"
@@ -711,16 +737,26 @@ export function connectorFileRejectionMessage(
 export function addConnectorFiles(
   current: readonly File[],
   incoming: readonly File[],
-  limits: { maxFiles: number; maxBytes: number }
+  limits: { maxFiles: number; maxBytes: number; maxFileBytes?: number }
 ): ConnectorFileSelection {
   const files = [...current]
   let bytes = files.reduce((total, file) => total + file.size, 0)
   let overCount = false
+  let overFileSize = false
+  let rejectedFileName: string | undefined
   let overSize = false
 
   for (const file of incoming) {
     if (files.length >= limits.maxFiles) {
       overCount = true
+      continue
+    }
+    if (
+      typeof limits.maxFileBytes === "number" &&
+      file.size > limits.maxFileBytes
+    ) {
+      overFileSize = true
+      if (!rejectedFileName) rejectedFileName = file.name || undefined
       continue
     }
     if (bytes + file.size > limits.maxBytes) {
@@ -732,12 +768,19 @@ export function addConnectorFiles(
   }
 
   let rejection: ConnectorFileSelection["rejection"] = ""
-  if (overSize) {
+  if (overFileSize) {
+    rejection = "file-too-large"
+  } else if (overSize) {
     rejection = "too-large"
   } else if (overCount) {
     rejection = "too-many"
   }
-  return { files, rejection, limits: { ...limits } }
+  return {
+    files,
+    rejection,
+    ...(rejectedFileName ? { rejectedFileName } : {}),
+    limits: { ...limits },
+  }
 }
 
 /**

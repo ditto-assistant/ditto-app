@@ -50,6 +50,7 @@ interface MediaViewerProps {
   filename?: string
   /** The artifact behind the media, when known (see MediaMetadata). */
   artifact?: MediaMetadata["artifact"]
+  onDownload?: MediaMetadata["onDownload"]
   contentType?: string
   sizeBytes?: number
   gallery: readonly ImageViewerItem[]
@@ -115,6 +116,7 @@ export default function ImageViewer() {
       type={mediaType()}
       filename={filename()}
       artifact={mediaMetadata().artifact}
+      onDownload={mediaMetadata().onDownload}
       contentType={mediaMetadata().contentType}
       sizeBytes={mediaMetadata().sizeBytes}
       gallery={mediaGallery()}
@@ -363,10 +365,14 @@ function MediaViewer(props: MediaViewerProps) {
       return
     }
     // URL-only media (chat images, screenshots): read the URL the viewer
-    // itself renders from and save it.
+    // itself renders from and save it, or delegate to a custom handler.
     setSavingMedia(true)
     try {
-      await saveRemoteFile(props.url, props.filename || "file")
+      if (props.onDownload) {
+        await props.onDownload()
+      } else {
+        await saveRemoteFile(props.url, props.filename || "file")
+      }
     } catch (error) {
       console.error("Failed to save media:", error)
       toast.error(t(msg("Failed to download file")))

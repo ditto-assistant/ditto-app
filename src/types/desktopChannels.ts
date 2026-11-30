@@ -30,6 +30,7 @@ export interface ChannelEventData {
   attachments?: LocalMessage["attachments"]
   reactions?: LocalMessage["reactions"]
   embeds?: LocalMessage["embeds"]
+  stickers?: LocalMessage["stickers"]
   mentions?: LocalParticipant[]
   pinned?: boolean
   replyToId?: string
@@ -48,6 +49,22 @@ export interface ChannelEvent {
 export interface LocalSendAttachmentPayload {
   name: string
   bytes: Uint8Array
+  contentType?: string
+}
+export interface LocalRefreshedAttachmentUrl {
+  original: string
+  refreshed: string
+}
+export interface LocalRefreshAttachmentsResult {
+  accountId?: string
+  refreshedUrls: LocalRefreshedAttachmentUrl[]
+}
+export interface LocalFetchedAttachmentResult {
+  bytes: Uint8Array
+  contentType: string
+  filename: string
+  url: string
+  refreshed: boolean
 }
 export interface LocalSendOptions {
   guildId?: string
@@ -159,6 +176,20 @@ export interface DesktopChannelBridge {
     guildId?: string,
     accountId?: string
   ) => Promise<LocalGuildEmoji[]>
+  channelRefreshAttachments?: (
+    service: LocalService,
+    urls: string[],
+    accountId?: string,
+    channelId?: string,
+    messageId?: string
+  ) => Promise<LocalRefreshAttachmentsResult>
+  channelFetchAttachment?: (
+    service: LocalService,
+    url: string,
+    accountId?: string,
+    channelId?: string,
+    messageId?: string
+  ) => Promise<LocalFetchedAttachmentResult>
   channelLogin: (
     service: LocalService,
     options?: { addAccount?: boolean }
