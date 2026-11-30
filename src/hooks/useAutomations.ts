@@ -20,7 +20,11 @@ import {
   updateAutomation,
 } from "@/api/automations"
 import { formatCron } from "@/components/automations/cronFormat"
-import { resolveApprovalWithPasskeyRetry } from "@/api/passkeys"
+import {
+  formatPasskeyError,
+  isPasskeyGuidanceError,
+  resolveApprovalWithPasskeyRetry,
+} from "@/api/passkeys"
 import { track } from "@/lib/analytics"
 import { notifyError } from "@/lib/errors"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
@@ -395,6 +399,10 @@ export function useResolveAutomationAction() {
       )
     },
     onError: (e, vars) => {
+      if (vars.apply && isPasskeyGuidanceError(e)) {
+        toast.error(formatPasskeyError(e, t).message)
+        return
+      }
       notifyError(e, t, {
         operation: vars.apply
           ? t(msg("Couldn't apply this action"))

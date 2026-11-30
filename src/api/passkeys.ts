@@ -2,7 +2,7 @@ import { z } from "zod"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { toUserFacingError } from "@/lib/errors"
 import { isNativePlatform } from "@/lib/platform"
-import { getErrorCode, getErrorStatus } from "@/types/errors"
+import { DittoBackendError, getErrorCode, getErrorStatus } from "@/types/errors"
 import {
   authenticateBrowserPasskey,
   createBrowserPasskey,
@@ -376,7 +376,22 @@ export function isPasskeyApprovalRetryableError(error: unknown): boolean {
   return (
     code === "passkey_required" ||
     code === "passkey_always_not_allowed" ||
-    getErrorStatus(error) === 428
+    (getErrorStatus(error) === 428 && code !== "passkey_reauth_required")
+  )
+}
+
+export function isPasskeyGuidanceError(error: unknown): boolean {
+  const code = getErrorCode(error)
+  if (
+    code === "passkey_origin_rejected" ||
+    code === "passkey_reauth_required" ||
+    code === "passkey_step_up_required"
+  ) {
+    return true
+  }
+  return (
+    error instanceof Error &&
+    (error.name === "AbortError" || error.name === "NotAllowedError")
   )
 }
 
@@ -384,7 +399,8 @@ export function isPasskeyApprovalRetryableError(error: unknown): boolean {
  * Runs an approval API call and, if the backend replies with 428
  * `passkey_required` (or `passkey_always_not_allowed`), performs the WebAuthn
  * ceremony bound to `targetId` and retries once with the single-use proof.
- * On Capacitor native mobile, returns actionable web/Desktop guidance instead.
+ * On Capacitor native mobile, returns a typed `passkey_origin_rejected` error
+ * so callers format localized web/Desktop guidance via `formatPasskeyError`.
  */
 export async function resolveApprovalWithPasskeyRetry<T>(
   targetId: string,
@@ -396,21 +412,17 @@ export async function resolveApprovalWithPasskeyRetry<T>(
     return first
   }
   if (isNativePlatform()) {
-    return { err: new Error(NATIVE_PASSKEY_APPROVAL_GUIDANCE) }
+    return {
+      err: new DittoBackendError({
+        status: 403,
+        code: "passkey_origin_rejected",
+        message: NATIVE_PASSKEY_APPROVAL_GUIDANCE,
+      }),
+    }
   }
   const proof = await requestPasskeyApprovalProof(targetId)
   if (proof.err || !proof.ok) {
-    const err = proof.err ?? first.err
-    if (getErrorCode(err) === "passkey_origin_rejected") {
-      return { err: new Error(NATIVE_PASSKEY_APPROVAL_GUIDANCE) }
-    }
-    if (
-      err instanceof Error &&
-      (err.name === "AbortError" || err.name === "NotAllowedError")
-    ) {
-      return { err: new Error("Passkey verification was cancelled.") }
-    }
-    return { err }
+    return { err: proof.err ?? first.err }
   }
   onPasskeyRetry?.()
   return invoke(proof.ok)
