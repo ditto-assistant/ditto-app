@@ -1485,6 +1485,23 @@ describe("BrowserSurface live view auto-recovery", () => {
     expect(screen.queryByText(/Starting up the desktop/)).toBeNull()
   })
 
+  it("still says the desktop is starting when a later tool call asked for a page-only session", async () => {
+    vi.useFakeTimers()
+    await startDesktop()
+    // The desktop stays on screen while the requested session is swapped.
+    requestedSessionState.current = {
+      id: "page-only",
+      viewUrl: "",
+      mode: "browser",
+      page: { title: "", url: "about:blank" },
+    }
+    vi.mocked(createBrowserSession).mockReturnValueOnce(new Promise(() => {}))
+    postState({ type: "ditto-desktop-state", state: "disconnected" })
+    await vi.advanceTimersByTimeAsync(1_250)
+    await settle()
+    expect(screen.getByText(/Starting up the desktop/)).toBeInTheDocument()
+  })
+
   it("waits while the page is hidden and reconnects as soon as it is visible", async () => {
     vi.useFakeTimers()
     await startDesktop()
