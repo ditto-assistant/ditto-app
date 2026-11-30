@@ -3268,6 +3268,8 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       sent: SentThreadDraft
       /** The reply target, so a failed send can bring its chip back. */
       replyTo: ConnectorMessage | null
+      /** The provider call failed; the send is no longer in flight. */
+      failed?: boolean
     }
   >()
   /**
@@ -3283,6 +3285,8 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       sentDrafts.get(props.session.id)?.actionId === intent.actionId
     )
   }
+  /** Enter was pressed while a send was in flight; send once it settles. */
+  let queuedSend = false
   /** A restored reply target whose message has not been fetched yet. */
   let pendingReplyToMessageId = ""
 
@@ -3389,6 +3393,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
    * saved for the thread being opened.
    */
   const resetComposerForSession = (resetEditor = true): void => {
+    queuedSend = false
     cancelTyping()
     setDraftSignal("")
     lastAppliedDraft = null
@@ -3439,6 +3444,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
   const bringBackFailedSend = (
     captured: NonNullable<ReturnType<typeof sentDrafts.get>>
   ): void => {
+    queuedSend = false
     const sent = captured.sent
     const current = draft()
     const owned = composerClearedForSend()
@@ -3489,6 +3495,9 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     // on dispatch). Bind retries to every part of the failed message, never
     // just its caption.
     const captured = sentDrafts.get(forSessionID)
+    // A message queued behind this send must not go out on its own now.
+    if (forSessionID === props.session.id) queuedSend = false
+    if (captured?.actionId === actionId) captured.failed = true
     // Removing an inactive account advances the version for the same active
     // Firebase principal. Its permission error still belongs here, while its
     // old draft does not. A replacement login must never inherit this error.
@@ -3871,6 +3880,22 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
             resolved.meta?.connectorRetry?.actionId) === sendIntent()?.actionId
         )
           return
+        // Back on a thread whose send is still in flight from this surface:
+        // keep the box empty (it was emptied on dispatch) but take the send's
+        // intent back, so its receipt or failure is handled as before.
+        const inFlight = sentDrafts.get(props.session.id)
+        if (
+          switching &&
+          inFlight &&
+          !inFlight.failed &&
+          resolved.meta?.connectorSend?.actionId === inFlight.actionId
+        ) {
+          setSendIntent(resolved.meta.connectorSend)
+          setRetryIntent(
+            resolved.meta.connectorRetry ?? resolved.meta.connectorSend
+          )
+          return
+        }
         const meta = resolved.meta
         setSendIntent(meta?.connectorSend)
         setRetryIntent(meta?.connectorRetry ?? meta?.connectorSend)
@@ -5044,10 +5069,10 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         props.session.metadata?.threadKind
     ).canEdit
   }
-  const canSubmit = (): boolean => {
+  const canSubmit = (ignoreSending = false): boolean => {
     if (
       !composer().enabled ||
-      thread.isSending() ||
+      (!ignoreSending && thread.isSending()) ||
       preparingSend() ||
       savingEdit()
     )
@@ -5451,8 +5476,32 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     }
   }
 
+  // Enter while the previous send is still in flight: the composer is
+  // already empty and inviting the next message, so hold this one and send
+  // it, in order, once that send settles. A failure cancels it (the failed
+  // message comes back into this same box), as does leaving the thread.
+  createEffect(
+    () => thread.isSending(),
+    (sending) => {
+      if (sending || !queuedSend) return
+      // A macrotask: the send's own success/failure handling runs first.
+      setTimeout(() => {
+        if (disposed || !queuedSend || thread.isSending()) return
+        queuedSend = false
+        if (failedSendActionId()) return
+        void submit()
+      }, 0)
+    }
+  )
+
   const submit = async (): Promise<void> => {
-    if (props.privateMode || !canSubmit()) return
+    if (props.privateMode) return
+    if (!editing() && thread.isSending() && canSubmit(true)) {
+      queuedSend = true
+      return
+    }
+    if (!canSubmit()) return
+    queuedSend = false
     const text = (editing() ? editText() : draft()).trim()
     const target = editing()
     if (target) {

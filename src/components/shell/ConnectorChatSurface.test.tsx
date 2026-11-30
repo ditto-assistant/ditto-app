@@ -2689,6 +2689,87 @@ describe("ConnectorChatSurface thread attachments", () => {
     expect(screen.queryByTestId("composer-context")).toBeNull()
   })
 
+  const reactiveSending = () => {
+    const [sending, setSending] = createSignal(false)
+    Object.defineProperty(mocks, "threadSending", {
+      get: sending,
+      configurable: true,
+      enumerable: true,
+    })
+    onTestFinished(() => {
+      Object.defineProperty(mocks, "threadSending", {
+        value: false,
+        writable: true,
+        configurable: true,
+        enumerable: true,
+      })
+    })
+    return setSending
+  }
+
+  it.each(["success", "failure"])(
+    "queues Enter pressed while the previous send is in flight, then %s",
+    async (outcome) => {
+      const setSending = reactiveSending()
+      const active = session()
+      render(() => <ConnectorChatSurface session={active} />)
+      type("first")
+      submitViaEnter()
+      await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledOnce())
+      setSending(true)
+      flush()
+      type("second")
+      submitViaEnter()
+      expect(mocks.threadSend).toHaveBeenCalledOnce()
+      expect(field().value).toBe("second")
+      const [text, options] = mocks.threadSend.mock.calls[0]
+      if (outcome === "success")
+        mocks.threadOnSendSuccess?.({
+          ...options,
+          text,
+          sessionID: active.id,
+          actionId: options.retryActionId,
+        })
+      else mocks.threadOnSendError?.(text, active.id, options.retryActionId, [])
+      setSending(false)
+      flush()
+      if (outcome === "success") {
+        // Sent in order, once the first settled.
+        await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledTimes(2))
+        expect(mocks.threadSend.mock.calls[1][0]).toBe("second")
+        expect(field().value).toBe("")
+      } else {
+        // The failed message is back above the queued one; nothing goes out
+        // on its own.
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        expect(mocks.threadSend).toHaveBeenCalledOnce()
+        expect(field().value).toBe("first\n\nsecond")
+      }
+    }
+  )
+
+  it("keeps the box empty when switching back to a thread whose send is still in flight", async () => {
+    const first = session()
+    const other = session()
+    const [current, setCurrent] = createSignal(first)
+    render(() => <ConnectorChatSurface session={current()} />)
+    type("still sending")
+    submitViaEnter()
+    await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledOnce())
+    const [text, options] = mocks.threadSend.mock.calls[0]
+    setCurrent(other)
+    flush()
+    setCurrent(first)
+    flush()
+    await Promise.resolve()
+    flush()
+    expect(field().value).toBe("")
+    // A failure still comes back into this box.
+    mocks.threadOnSendError?.(text, first.id, options.retryActionId, [])
+    flush()
+    expect(field().value).toBe("still sending")
+  })
+
   it("restores an untouched failed send exactly and retries it under the same action id", async () => {
     const active = session()
     render(() => <ConnectorChatSurface session={active} />)

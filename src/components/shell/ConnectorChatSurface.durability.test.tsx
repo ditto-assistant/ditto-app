@@ -696,7 +696,16 @@ it("drops failed input with its query removal without crossing another thread's 
   await tick()
   client.removeQueries({ queryKey: draftKey(), exact: true })
   navigate(scope.agentID)
-  await waitFor(() => expect(field().value).toBe("Physical A"))
+  await waitFor(() =>
+    expect(
+      client.getQueryCache().find({ queryKey: draftKey(), exact: true })
+    ).toBeTruthy()
+  )
+  await tick()
+  // "Physical A" is still in flight from this surface, so its stored record
+  // does not refill the box (that would invite a duplicate send), and the
+  // volatile text did not survive the storage fault.
+  expect(field().value).toBe("")
   expect(
     client.getQueryCache().find({ queryKey: draftKey(), exact: true })
   ).not.toBe(old)
