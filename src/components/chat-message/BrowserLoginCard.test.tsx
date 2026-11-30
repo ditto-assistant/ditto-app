@@ -425,7 +425,9 @@ describe("BrowserLoginCard", () => {
       status: "no_saved_login",
       host: "example.com",
     })
-    expect(screen.queryByRole("button", { name: /save a login for/i })).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: /save a login for/i })
+    ).toBeNull()
     fireEvent.click(
       screen.getByRole("button", {
         name: /set a passphrase with your recovery kit/i,

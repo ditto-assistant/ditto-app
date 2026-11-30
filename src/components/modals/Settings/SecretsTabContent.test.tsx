@@ -476,7 +476,9 @@ describe("SecretsTabContent", () => {
     // 0. Website logins hides "Add a login" on a wallet-only vault and links to setting a passphrase,
     // and Rename is hidden. Add a secret validates before invoking wallet signing, then sends { walletProof, ... }.
     expect(screen.queryByRole("button", { name: "Add a login" })).toBeNull()
-    expect(screen.getByRole("button", { name: "Set a passphrase" })).toBeTruthy()
+    expect(
+      screen.getByRole("button", { name: "Set a passphrase" })
+    ).toBeTruthy()
     expect(screen.queryByLabelText("Rename STRIPE_KEY")).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Add a secret" }))
     flush()
