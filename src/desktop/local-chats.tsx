@@ -1274,11 +1274,37 @@ function LocalChatSurfaceInner(props: {
   const [threadSourceMsgId, setThreadSourceMsgId] = createSignal("")
   const [threadBusy, setThreadBusy] = createSignal(false)
   let loginTimer: ReturnType<typeof setTimeout> | undefined
+  let qrExpiryTimer: ReturnType<typeof setTimeout> | undefined
   let memberSearchTimer: ReturnType<typeof setTimeout> | undefined
   let loginGeneration = 0
+  const applyPairingVisuals = (
+    qrDataUrl?: string,
+    emoji?: string,
+    qrExpiresAt?: string
+  ) => {
+    clearTimeout(qrExpiryTimer)
+    const expiresMs = qrExpiresAt ? Date.parse(qrExpiresAt) : Number.NaN
+    if (Number.isFinite(expiresMs) && expiresMs <= Date.now()) {
+      setQR("")
+      setPairingEmoji("")
+      return
+    }
+    setQR(qrDataUrl || "")
+    setPairingEmoji(emoji || "")
+    if (Number.isFinite(expiresMs) && (qrDataUrl || emoji)) {
+      qrExpiryTimer = setTimeout(
+        () => {
+          setQR("")
+          setPairingEmoji("")
+        },
+        Math.max(0, expiresMs - Date.now())
+      )
+    }
+  }
   onCleanup(() => {
     ++loginGeneration
     clearTimeout(loginTimer)
+    clearTimeout(qrExpiryTimer)
     clearTimeout(memberSearchTimer)
   })
 
@@ -1289,36 +1315,58 @@ function LocalChatSurfaceInner(props: {
     isAddAccount = false,
     previousAccountIds: ReadonlySet<string> = new Set()
   ) => {
-    await refreshChannel(provider)
+    try {
+      await refreshChannel(provider)
+    } catch (failure) {
+      if (generation !== loginGeneration) return
+      clearTimeout(qrExpiryTimer)
+      setBusy(false)
+      setAddingAccount(false)
+      setQR("")
+      setPairingEmoji("")
+      setError(localError(failure))
+      return
+    }
     if (generation !== loginGeneration) return
     const status = channels()[provider]?.status
     const connected = connectedLocalAccounts(status)
-    setQR(status?.qrDataUrl || "")
-    setPairingEmoji(status?.pairingEmoji || "")
+    applyPairingVisuals(
+      status?.qrDataUrl,
+      status?.pairingEmoji,
+      status?.qrExpiresAt
+    )
     const completed = isAddAccount
       ? connected.some((acct) => !previousAccountIds.has(acct.accountId))
       : Boolean(status?.connected)
     if (completed) {
+      clearTimeout(qrExpiryTimer)
       setBusy(false)
       setAddingAccount(false)
       setQR("")
       setPairingEmoji("")
       return
     }
+    const statusExpiry = status?.qrExpiresAt
+      ? Date.parse(status.qrExpiresAt)
+      : Number.NaN
+    const effectiveDeadline = Number.isFinite(statusExpiry)
+      ? Math.min(deadline, statusExpiry)
+      : deadline
     if (status?.loginPending || status?.restoring) {
-      if (Date.now() < deadline)
+      if (Date.now() < effectiveDeadline)
         loginTimer = setTimeout(
           () =>
             void pollLogin(
               provider,
               generation,
-              deadline,
+              effectiveDeadline,
               isAddAccount,
               previousAccountIds
             ),
           2500
         )
       else {
+        clearTimeout(qrExpiryTimer)
         setBusy(false)
         setAddingAccount(false)
         setQR("")
@@ -1326,6 +1374,7 @@ function LocalChatSurfaceInner(props: {
         setError("Sign-in expired. Connect again to retry.")
       }
     } else {
+      clearTimeout(qrExpiryTimer)
       setBusy(false)
       setAddingAccount(false)
       setQR("")
@@ -1337,6 +1386,7 @@ function LocalChatSurfaceInner(props: {
   }
   createEffect(service, (provider) => {
     clearTimeout(loginTimer)
+    clearTimeout(qrExpiryTimer)
     const generation = ++loginGeneration
     setError("")
     setBusy(false)
@@ -1386,6 +1436,7 @@ function LocalChatSurfaceInner(props: {
   onSettled(() => () => {
     ++loginGeneration
     clearTimeout(loginTimer)
+    clearTimeout(qrExpiryTimer)
   })
   const connect = async (addAccount = false, method?: "google" | "qr") => {
     const provider = service(),
@@ -1393,6 +1444,7 @@ function LocalChatSurfaceInner(props: {
     const previousAccountIds = new Set(
       connectedAccounts().map((acct) => acct.accountId)
     )
+    clearTimeout(qrExpiryTimer)
     setBusy(true)
     setAddingAccount(addAccount)
     setQR("")
@@ -1409,12 +1461,21 @@ function LocalChatSurfaceInner(props: {
         ? await bridge().channelLogin(provider, loginOptions)
         : await bridge().channelLogin(provider)
       if (generation !== loginGeneration) return
-      setQR(result.qrDataUrl || "")
-      setPairingEmoji(result.pairingEmoji || "")
+      applyPairingVisuals(
+        result.qrDataUrl,
+        result.pairingEmoji,
+        result.qrExpiresAt
+      )
+      const expiresMs = result.qrExpiresAt
+        ? Date.parse(result.qrExpiresAt)
+        : Number.NaN
+      const deadline = Number.isFinite(expiresMs)
+        ? expiresMs
+        : Date.now() + (result.expiresInSeconds || 180) * 1000
       void pollLogin(
         provider,
         generation,
-        Date.now() + (result.expiresInSeconds || 180) * 1000,
+        deadline,
         addAccount,
         previousAccountIds
       )
@@ -1460,6 +1521,7 @@ function LocalChatSurfaceInner(props: {
     const provider = service()
     ++loginGeneration
     clearTimeout(loginTimer)
+    clearTimeout(qrExpiryTimer)
     setQR("")
     setPairingEmoji("")
     setError("")

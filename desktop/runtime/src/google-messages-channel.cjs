@@ -333,7 +333,16 @@ class GoogleMessagesChannel {
         throw new Error("Local Google Messages bridge did not return a pairing challenge.")
       }
 
-      await this.applyChallenge(method, flowID, challenge)
+      const applied = await this.applyChallenge(
+        generation,
+        method,
+        flowID,
+        challenge,
+        true,
+      )
+      if (!applied || generation !== this.loginGeneration || this.closed) {
+        return this.status()
+      }
       this.schedulePairingPoll(generation, flowID, method)
       const current = await this.status()
       return { ...current, expiresInSeconds: Math.floor(PAIRING_TTL_MS / 1000) }
@@ -349,19 +358,30 @@ class GoogleMessagesChannel {
     }
   }
 
-  async applyChallenge(method, flowID, challenge) {
-    const expiresAt = this.pendingLogin?.expiresAt || this.now() + PAIRING_TTL_MS
+  async applyChallenge(
+    generation,
+    method,
+    flowID,
+    challenge,
+    resetExpiry = false,
+  ) {
+    if (generation !== this.loginGeneration || this.closed) return false
+    const expiresAt = resetExpiry
+      ? this.now() + PAIRING_TTL_MS
+      : this.pendingLogin?.expiresAt || this.now() + PAIRING_TTL_MS
     if (challenge.kind === "qr" && challenge.prompt) {
       const qrDataUrl = await QRCode.toDataURL(challenge.prompt, {
         width: 220,
         margin: 1,
       })
+      if (generation !== this.loginGeneration || this.closed) return false
       this.pendingLogin = {
         method,
         flowID,
         qrUrl: challenge.prompt,
         qrDataUrl,
         expiresAt,
+        consecutivePollErrors: 0,
         detail:
           "On your Android phone, open Google Messages → profile picture → Device pairing → QR code scanner.",
       }
@@ -371,6 +391,7 @@ class GoogleMessagesChannel {
         flowID,
         emoji: challenge.prompt || "",
         expiresAt,
+        consecutivePollErrors: 0,
         detail:
           "Tap the matching emoji in Google Messages on your Android phone to finish pairing.",
       }
@@ -379,9 +400,11 @@ class GoogleMessagesChannel {
       event: "connection.status",
       data: { connected: false, loginPending: true },
     })
+    return true
   }
 
   schedulePairingPoll(generation, flowID, method) {
+    if (generation !== this.loginGeneration || this.closed) return
     clearTimeout(this.pollTimer)
     this.pollTimer = setTimeout(() => {
       void this.pollPairingOnce(generation, flowID, method)
@@ -406,6 +429,9 @@ class GoogleMessagesChannel {
         credentials: { poll: "1", flowID },
       })
       if (generation !== this.loginGeneration || this.closed) return
+      if (this.pendingLogin) {
+        this.pendingLogin.consecutivePollErrors = 0
+      }
       if (response?.credentials?.session) {
         await this.completePairing(
           response.credentials.session,
@@ -419,12 +445,32 @@ class GoogleMessagesChannel {
             ? this.pendingLogin?.qrUrl
             : this.pendingLogin?.emoji
         if (response.challenge.prompt !== prevPrompt) {
-          await this.applyChallenge(method, flowID, response.challenge)
+          const applied = await this.applyChallenge(
+            generation,
+            method,
+            flowID,
+            response.challenge,
+            false,
+          )
+          if (!applied) return
         }
       }
       this.schedulePairingPoll(generation, flowID, method)
     } catch (error) {
-      if (generation !== this.loginGeneration || this.closed) return
+      if (generation !== this.loginGeneration || this.closed || !this.pendingLogin) {
+        return
+      }
+      const httpStatus =
+        error && typeof error === "object" && typeof error.httpStatus === "number"
+          ? error.httpStatus
+          : 0
+      const isTerminal = httpStatus >= 400 && httpStatus < 500
+      const nextErrors = (this.pendingLogin.consecutivePollErrors || 0) + 1
+      if (!isTerminal && nextErrors <= 10 && this.now() < this.pendingLogin.expiresAt) {
+        this.pendingLogin.consecutivePollErrors = nextErrors
+        this.schedulePairingPoll(generation, flowID, method)
+        return
+      }
       this.pendingLogin = null
       this.onEvent({
         event: "login.failed",
@@ -525,6 +571,9 @@ class GoogleMessagesChannel {
       const insertedMessages = []
       let threadsChanged = false
 
+      const getConv = this.db.prepare(
+        "SELECT title, kind, latest_message_at FROM conversations WHERE id = ?",
+      )
       const upsertConv = this.db.prepare(`
         INSERT INTO conversations(id, title, kind, latest_message_at)
         VALUES(?, ?, ?, ?)
@@ -561,8 +610,21 @@ class GoogleMessagesChannel {
           const title = String(thread?.threadName || tid).trim()
           const kind = thread?.threadKind === "group" ? "group" : "direct"
           const latestAt = normalizeTimestamp(thread?.lastMessageAt)
+          const existing = getConv.get(tid)
           upsertConv.run(tid, title, kind, latestAt)
-          threadsChanged = true
+          const effectiveTitle = title || existing?.title || ""
+          const effectiveLatest =
+            existing && existing.latest_message_at > latestAt
+              ? existing.latest_message_at
+              : latestAt
+          if (
+            !existing ||
+            existing.title !== effectiveTitle ||
+            existing.kind !== kind ||
+            existing.latest_message_at !== effectiveLatest
+          ) {
+            threadsChanged = true
+          }
         }
 
         for (const raw of rawMessages) {
@@ -580,14 +642,18 @@ class GoogleMessagesChannel {
             JSON.stringify(normalized.attachments),
           )
           // Ensure a conversation row exists even if threads[] omitted it.
-          const fallbackTitle = String(raw?.threadName || normalized.channelId).trim()
+          // Pass empty title when raw.threadName is absent so the CASE guard
+          // never overwrites an existing contact/group title with a raw ID.
+          const fallbackTitle = String(raw?.threadName || "").trim()
           const fallbackKind = raw?.threadKind === "group" ? "group" : "direct"
+          const existingConv = getConv.get(normalized.channelId)
           upsertConv.run(
             normalized.channelId,
             fallbackTitle,
             fallbackKind,
             normalized.timestamp,
           )
+          if (!existingConv) threadsChanged = true
           if (!existed) insertedMessages.push(normalized)
         }
 

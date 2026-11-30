@@ -7,6 +7,13 @@ export function classifyChannelError(error: unknown): {
   code: string
   message?: string
 } {
+  const errorCode =
+    error &&
+    typeof error === "object" &&
+    "code" in error &&
+    typeof (error as { code?: unknown }).code === "string"
+      ? (error as { code: string }).code
+      : ""
   const raw = error instanceof Error ? error.message : String(error ?? "")
   if (/at most \d+ attachments/i.test(raw)) {
     return {
@@ -96,14 +103,22 @@ export function classifyChannelError(error: unknown): {
       message: "The attachment download timed out. Try again.",
     }
   }
-  if (/checksum_mismatch|integrity check/i.test(raw)) {
+  if (
+    errorCode === "checksum_mismatch" ||
+    /checksum_mismatch|integrity check|failed SHA-256 verification/i.test(raw)
+  ) {
     return {
       code: "sidecar_checksum_mismatch",
       message:
         "The downloaded Google Messages bridge failed integrity verification and was discarded. Try again.",
     }
   }
-  if (/unpinned_release|not pinned with a verified SHA-256/i.test(raw)) {
+  if (
+    errorCode === "unpinned_release" ||
+    /unpinned_release|not pinned with a verified SHA-256|checksum is not pinned yet/i.test(
+      raw
+    )
+  ) {
     return {
       code: "sidecar_unpinned_release",
       message:
@@ -111,7 +126,10 @@ export function classifyChannelError(error: unknown): {
     }
   }
   if (
-    /untrusted_url|Untrusted Google Messages bridge download URL/i.test(raw)
+    errorCode === "untrusted_url" ||
+    /untrusted_url|Untrusted Google Messages bridge download URL|Refused untrusted Google Messages bridge/i.test(
+      raw
+    )
   ) {
     return {
       code: "sidecar_untrusted_url",
@@ -119,14 +137,24 @@ export function classifyChannelError(error: unknown): {
         "Blocked an untrusted download location for the Google Messages bridge.",
     }
   }
-  if (/unsupported_platform|not available for this platform/i.test(raw)) {
+  if (
+    errorCode === "unsupported_platform" ||
+    /unsupported_platform|not available for this platform|not available for [a-z0-9]+\/[a-z0-9]+/i.test(
+      raw
+    )
+  ) {
     return {
       code: "sidecar_unsupported_platform",
       message:
         "The local Google Messages bridge is not available for this platform.",
     }
   }
-  if (/size_limit_exceeded|exceeded the maximum download size/i.test(raw)) {
+  if (
+    errorCode === "size_limit_exceeded" ||
+    /size_limit_exceeded|exceeded the (?:maximum download|safety) size/i.test(
+      raw
+    )
+  ) {
     return {
       code: "sidecar_size_limit_exceeded",
       message:
@@ -159,7 +187,8 @@ export function classifyChannelError(error: unknown): {
     }
   }
   if (
-    /Could not reach the local Google Messages bridge|did not start|health check timed out/i.test(
+    errorCode === "start_failed" ||
+    /Could not reach the local Google Messages bridge|Could not start local Google Messages bridge|failed to become healthy|Local Google Messages bridge request timed out|did not start|health check timed out/i.test(
       raw
     )
   ) {

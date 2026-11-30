@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { classifyChannelError } from "./channelErrors"
+import { GoogleMessagesSidecarError } from "./googleMessagesSidecar"
 
 describe("classifyChannelError", () => {
   it("classifies attachment download timeout and stall messages", () => {
@@ -25,10 +26,13 @@ describe("classifyChannelError", () => {
     })
   })
 
-  it("classifies Google Messages sidecar, vault, and pairing errors safely", () => {
+  it("classifies real GoogleMessagesSidecarError instances and vault/pairing errors safely", () => {
     expect(
       classifyChannelError(
-        new Error("checksum_mismatch: /Users/me/secret/file")
+        new GoogleMessagesSidecarError(
+          "checksum_mismatch",
+          "Google Messages bridge failed SHA-256 verification and was discarded."
+        )
       )
     ).toEqual({
       code: "sidecar_checksum_mismatch",
@@ -37,8 +41,9 @@ describe("classifyChannelError", () => {
     })
     expect(
       classifyChannelError(
-        new Error(
-          "unpinned_release: binary is not pinned with a verified SHA-256"
+        new GoogleMessagesSidecarError(
+          "unpinned_release",
+          "Google Messages local bridge release checksum is not pinned yet for darwin-arm64."
         )
       )
     ).toEqual({
@@ -48,14 +53,48 @@ describe("classifyChannelError", () => {
     })
     expect(
       classifyChannelError(
-        new Error(
-          "Untrusted Google Messages bridge download URL: https://evil.example/x"
+        new GoogleMessagesSidecarError(
+          "untrusted_url",
+          "Refused untrusted Google Messages bridge download host: evil.example"
         )
       )
     ).toEqual({
       code: "sidecar_untrusted_url",
       message:
         "Blocked an untrusted download location for the Google Messages bridge.",
+    })
+    expect(
+      classifyChannelError(
+        new GoogleMessagesSidecarError(
+          "size_limit_exceeded",
+          "Google Messages bridge download exceeded the safety size limit."
+        )
+      )
+    ).toEqual({
+      code: "sidecar_size_limit_exceeded",
+      message:
+        "The Google Messages bridge download exceeded the safety size limit.",
+    })
+    expect(
+      classifyChannelError(
+        new GoogleMessagesSidecarError(
+          "start_failed",
+          "Google Messages bridge failed to become healthy."
+        )
+      )
+    ).toEqual({
+      code: "google_messages_bridge_unavailable",
+      message:
+        "Could not start or reach the local Google Messages bridge. Try again.",
+    })
+    expect(
+      classifyChannelError(
+        new Error("Local Google Messages bridge request timed out.")
+      )
+    ).toEqual({
+      code: "google_messages_bridge_unavailable",
+      message:
+        "Could not start or reach the local Google Messages bridge. Try again.",
     })
     expect(
       classifyChannelError(

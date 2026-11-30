@@ -203,7 +203,7 @@ export function registerDesktopIdentity(options: {
         return { ok: false, code: "unauthorized" }
       try {
         const value = await getIdentity().dispatch(method, args)
-        if (method === "setActiveAccount" || method === "signOut") {
+        if (method === "account.set-active" || method === "account.sign-out") {
           options.onAccountSwitch?.()
         }
         return { ok: true, value }

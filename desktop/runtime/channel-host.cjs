@@ -31,10 +31,11 @@ const services = new Set([
 ])
 // Messages on this Mac has no per-account identity; the local database is the account.
 const IMESSAGE_ACCOUNT = "this-mac"
-// Discord/Telegram Go helpers and local Google Messages cache implement read-only
-// receipt lookup. iMessage cannot prove an earlier attempt landed, so its uncertain
-// sends stay fenced.
-const receiptServices = new Set(["discord", "telegram", "googlemessages"])
+// Discord and Telegram Go helpers implement provider-side read-only receipt
+// lookup by idempotency key. iMessage and Google Messages have no upstream
+// client-nonce receipt API, so their uncertain sends stay fenced to prevent
+// duplicate delivery.
+const receiptServices = new Set(["discord", "telegram"])
 const conversation = (value) => {
   if (typeof value !== "string" || !value || value.length > 150)
     throw new Error("Choose a conversation.")

@@ -53,7 +53,6 @@ async function createLoopbackBridgeStub() {
       },
       {
         threadId: "conv-1",
-        threadName: "Alice",
         threadKind: "dm",
         messageId: "gm-m2",
         timestamp: "2026-11-29T10:01:00.000Z",
@@ -87,6 +86,12 @@ async function createLoopbackBridgeStub() {
       if (req.url === "/v1/connect") {
         if (creds.poll === "1") {
           state.pairPolls += 1;
+          if (state.pairPolls === 1) {
+            // Simulate a transient 503 on the first poll to verify pairing retries cleanly.
+            res.writeHead(503, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ error: "temporary bridge hiccup" }));
+            return;
+          }
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(
             JSON.stringify({

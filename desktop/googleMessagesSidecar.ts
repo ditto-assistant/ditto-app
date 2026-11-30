@@ -434,6 +434,8 @@ export class GoogleMessagesSidecarManager {
 
   private installFlight: Promise<string> | null = null
   private startFlight: Promise<{ port: number; token: string }> | null = null
+  private startGeneration = 0
+  private pendingChild: ChildProcess | null = null
   private child: ChildProcess | null = null
   private port: number | null = null
   private token: string | null = null
@@ -602,7 +604,7 @@ export class GoogleMessagesSidecarManager {
       if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") {
         throw new GoogleMessagesSidecarError(
           "download_failed",
-          "Could not inspect cached Google Messages bridge binary."
+          "Could not prepare cached Google Messages bridge binary."
         )
       }
     }
@@ -639,12 +641,31 @@ export class GoogleMessagesSidecarManager {
         mode: 0o600,
       })
       let totalBytes = 0
+      const reader = response.body!.getReader()
       try {
-        for await (const chunk of response.body!) {
-          const buf = Buffer.from(chunk)
+        while (true) {
+          let chunkTimer: ReturnType<typeof setTimeout> | undefined
+          const { done, value } = await Promise.race([
+            reader.read(),
+            new Promise<never>((_, reject) => {
+              chunkTimer = setTimeout(() => {
+                void reader.cancel().catch(() => {})
+                reject(
+                  new GoogleMessagesSidecarError(
+                    "download_failed",
+                    "Google Messages bridge download timed out."
+                  )
+                )
+              }, DOWNLOAD_TIMEOUT_MS)
+            }),
+          ]).finally(() => {
+            if (chunkTimer) clearTimeout(chunkTimer)
+          })
+          if (done) break
+          const buf = Buffer.from(value)
           totalBytes += buf.byteLength
           if (totalBytes > this.maxDownloadBytes) {
-            await response.body?.cancel().catch(() => {})
+            await reader.cancel().catch(() => {})
             throw new GoogleMessagesSidecarError(
               "size_limit_exceeded",
               "Google Messages bridge download exceeded the safety size limit."
@@ -663,6 +684,7 @@ export class GoogleMessagesSidecarManager {
           writer.end(() => res())
         })
       } catch (error) {
+        await reader.cancel().catch(() => {})
         writer.destroy()
         throw error
       }
@@ -707,7 +729,8 @@ export class GoogleMessagesSidecarManager {
       return { port: this.port, token: this.token }
     }
     if (this.startFlight) return this.startFlight
-    const flight = this.startProcess()
+    const generation = this.startGeneration
+    const flight = this.startProcess(generation)
     this.startFlight = flight
     try {
       return await flight
@@ -716,18 +739,32 @@ export class GoogleMessagesSidecarManager {
     }
   }
 
-  private async startProcess(): Promise<{ port: number; token: string }> {
+  private async startProcess(
+    generation: number
+  ): Promise<{ port: number; token: string }> {
     const binaryPath = await this.ensureInstalled()
-    if (this.closing) {
+    if (this.closing || generation !== this.startGeneration) {
       throw new GoogleMessagesSidecarError(
         "start_failed",
-        "Google Messages bridge is shutting down."
+        "Google Messages bridge startup was stopped."
       )
     }
 
     let lastError: unknown
     for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (this.closing || generation !== this.startGeneration) {
+        throw new GoogleMessagesSidecarError(
+          "start_failed",
+          "Google Messages bridge startup was stopped."
+        )
+      }
       const port = await this.allocatePort()
+      if (this.closing || generation !== this.startGeneration) {
+        throw new GoogleMessagesSidecarError(
+          "start_failed",
+          "Google Messages bridge startup was stopped."
+        )
+      }
       // 32 random bytes = 64 hex chars (>= 32 char minimum required by bridge).
       const token = randomBytes(32).toString("hex")
       const env: NodeJS.ProcessEnv = {
@@ -758,6 +795,7 @@ export class GoogleMessagesSidecarManager {
         continue
       }
 
+      this.pendingChild = child
       let spawnErrored = false
       child.on("error", (error) => {
         spawnErrored = true
@@ -768,6 +806,9 @@ export class GoogleMessagesSidecarManager {
       child.stderr?.resume()
 
       const clearIfCurrent = () => {
+        if (this.pendingChild === child) {
+          this.pendingChild = null
+        }
         if (this.child === child) {
           this.child = null
           this.port = null
@@ -779,17 +820,27 @@ export class GoogleMessagesSidecarManager {
       const healthy = await this.waitForHealth(
         port,
         child,
-        () => spawnErrored || this.closing
+        () =>
+          spawnErrored || this.closing || generation !== this.startGeneration
       )
-      if (healthy) {
+      if (this.pendingChild === child) {
+        this.pendingChild = null
+      }
+      if (healthy && !this.closing && generation === this.startGeneration) {
         this.child = child
         this.port = port
         this.token = token
         return { port, token }
       }
 
-      lastError = new Error("Google Messages bridge failed to become healthy.")
       await this.terminateChild(child)
+      if (this.closing || generation !== this.startGeneration) {
+        throw new GoogleMessagesSidecarError(
+          "start_failed",
+          "Google Messages bridge startup was stopped."
+        )
+      }
+      lastError = new Error("Google Messages bridge failed to become healthy.")
     }
 
     throw new GoogleMessagesSidecarError(
@@ -912,11 +963,14 @@ export class GoogleMessagesSidecarManager {
       return parsed
     } catch (error) {
       if (error instanceof GoogleMessagesSidecarError) throw error
+      const cancelled = options.signal?.aborted === true
       throw new GoogleMessagesSidecarError(
         "request_failed",
-        error instanceof Error && error.name === "AbortError"
-          ? "Local Google Messages bridge request timed out."
-          : "Could not reach the local Google Messages bridge."
+        cancelled
+          ? "Local Google Messages bridge request was cancelled."
+          : error instanceof Error && error.name === "AbortError"
+            ? "Local Google Messages bridge request timed out."
+            : "Could not reach the local Google Messages bridge."
       )
     } finally {
       clearTimeout(timer)
@@ -926,13 +980,21 @@ export class GoogleMessagesSidecarManager {
 
   /** Stops the running sidecar cleanly without marking the manager permanently closed. */
   async stop(): Promise<void> {
+    this.startGeneration += 1
     const active = this.child
+    const pending = this.pendingChild
+    const flight = this.startFlight
     this.child = null
+    this.pendingChild = null
     this.port = null
     this.token = null
-    if (active) {
-      await this.terminateChild(active)
-    }
+    await Promise.allSettled([
+      active ? this.terminateChild(active) : Promise.resolve(),
+      pending && pending !== active
+        ? this.terminateChild(pending)
+        : Promise.resolve(),
+      flight ? flight.catch(() => {}) : Promise.resolve(),
+    ])
   }
 
   /** Permanently closes the manager (app quit). */

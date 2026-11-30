@@ -1,5 +1,4 @@
 import { createMemo, createSignal, onSettled, untrack } from "solid-js"
-import type { User } from "firebase/auth"
 import { useAuth } from "@/hooks/useAuth"
 import { toast } from "@/lib/toast"
 import type {
@@ -654,7 +653,7 @@ export function useLocalConnectorMessages(
       if (sending() || sessionID() !== id) return
       setSending(true)
       const sent = {
-        principal: principal as unknown as User,
+        principal: principal ?? null,
         text: text.trim(),
         sessionID: id,
         actionId: options?.retryActionId || crypto.randomUUID(),

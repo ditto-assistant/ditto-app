@@ -482,7 +482,18 @@ registerDesktopIdentity({
   desktopAppOrigin: desktopAppURL.origin,
   authProviderOrigins: DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS,
   onAccountSwitch: () => {
-    void channelRuntime?.stopGoogleMessagesSidecar?.()
+    const runtime = getChannelRuntime()
+    void runtime
+      .call("logout", "googlemessages")
+      .catch((error) => {
+        logDesktopError(
+          "Failed to log out of Google Messages on account switch",
+          error
+        )
+      })
+      .finally(() => {
+        void runtime.stopGoogleMessagesSidecar?.()
+      })
   },
 })
 
@@ -1001,7 +1012,11 @@ ipcMain.handle("desktop:clear-auth-session", async (event) => {
 
   try {
     await clearDesktopAuthProviderSessionData()
-    await channelRuntime?.stopGoogleMessagesSidecar?.().catch((error) => {
+    const runtime = getChannelRuntime()
+    await runtime.call("logout", "googlemessages").catch((error) => {
+      logDesktopError("Failed to log out of local Google Messages", error)
+    })
+    await runtime.stopGoogleMessagesSidecar?.().catch((error) => {
       logDesktopError("Failed to stop local Google Messages sidecar", error)
     })
     return { ok: true }
