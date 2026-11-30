@@ -102,12 +102,44 @@ describe("GoogleMessagesSidecarManager manifest & URL validation", () => {
     }
   })
 
-  it("fails closed when the pinned release manifest has empty SHA-256 digests", async () => {
+  it.each([
+    ["darwin", "arm64", "darwin-arm64"],
+    ["darwin", "x64", "darwin-x64"],
+    ["linux", "x64", "linux-x64"],
+    ["win32", "x64", "win32-x64"],
+  ] as const)(
+    "configures the pinned release for %s/%s",
+    (platform, arch, assetKey) => {
+      expect(GOOGLE_MESSAGES_BRIDGE_MANIFEST.assets[assetKey].sha256).toMatch(
+        /^[0-9a-f]{64}$/
+      )
+      const manager = new GoogleMessagesSidecarManager({
+        userDataDir: tmpdir(),
+        platform,
+        arch,
+        isPackaged: true,
+      })
+
+      expect(manager.isConfigured()).toBe(true)
+    }
+  )
+
+  it("fails closed when the target asset has an empty SHA-256 digest", async () => {
     const dir = makeTempDir()
     tempDirs.push(dir)
+    const unpinnedManifest: GoogleMessagesSidecarManifest = {
+      ...GOOGLE_MESSAGES_BRIDGE_MANIFEST,
+      assets: {
+        ...GOOGLE_MESSAGES_BRIDGE_MANIFEST.assets,
+        "darwin-arm64": {
+          ...GOOGLE_MESSAGES_BRIDGE_MANIFEST.assets["darwin-arm64"],
+          sha256: "",
+        },
+      },
+    }
     const manager = new GoogleMessagesSidecarManager({
       userDataDir: dir,
-      manifest: GOOGLE_MESSAGES_BRIDGE_MANIFEST,
+      manifest: unpinnedManifest,
       platform: "darwin",
       arch: "arm64",
       isPackaged: true,
