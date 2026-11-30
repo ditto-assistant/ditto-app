@@ -25,7 +25,8 @@ function isPlatformSupported(platform = process.platform) {
 function decodeBase64URL(value) {
   if (typeof value !== "string") return null
   const trimmed = value.trim().replace(/=+$/, "")
-  if (!trimmed || !/^[A-Za-z0-9_-]+$/.test(trimmed)) return null
+  if (!trimmed || trimmed.length % 4 === 1 || !/^[A-Za-z0-9_-]+$/.test(trimmed))
+    return null
   try {
     return Buffer.from(trimmed, "base64url")
   } catch {

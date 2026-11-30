@@ -412,6 +412,12 @@ func computePinUvAuthParam(token: Data, protocolVersion: Int64, message: Data) -
     return protocolVersion == 2 ? full : Data(full.prefix(16))
 }
 
+enum ExchangeResult {
+    case packet(UInt8, Data)
+    case timedOut
+    case transportError
+}
+
 enum CTAPCBORResult {
     case cbor(status: UInt8, body: Data)
     case hidError(UInt8)
@@ -533,15 +539,19 @@ final class FIDOHIDDevice {
         return incoming.removeFirst()
     }
 
-    func exchange(cid: UInt32, cmd: UInt8, payload: Data, timeoutSec: Double, onTouchNeeded: () -> Void) -> (UInt8, Data)? {
+    func exchange(cid: UInt32, cmd: UInt8, payload: Data, timeoutSec: Double, onTouchNeeded: () -> Void) -> ExchangeResult {
         for pkt in packetizeCTAPHID(cid: cid, cmd: cmd, payload: payload) {
-            guard sendPacket(pkt) else { return nil }
+            guard sendPacket(pkt) else { return .transportError }
         }
         let deadline = Date().addingTimeInterval(timeoutSec)
         var emittedTouch = false
+        var sawKeepalive = false
         while Date() < deadline {
-            let remaining = max(0.1, deadline.timeIntervalSinceNow)
-            guard let pkt = readPacket(timeoutSec: remaining), pkt.count >= 7 else { return nil }
+            let remaining = max(0.05, deadline.timeIntervalSinceNow)
+            guard let pkt = readPacket(timeoutSec: remaining) else {
+                return (sawKeepalive || Date() >= deadline) ? .timedOut : .transportError
+            }
+            guard pkt.count >= 7 else { return .transportError }
             let respCid = (UInt32(pkt[0]) << 24) | (UInt32(pkt[1]) << 16) | (UInt32(pkt[2]) << 8) | UInt32(pkt[3])
             if respCid != cid { continue }
             let respCmd = pkt[4]
@@ -550,8 +560,11 @@ final class FIDOHIDDevice {
             var data = Data(pkt[7..<min(pkt.count, 7 + bcnt)])
             var expectedSeq: UInt8 = 0
             while data.count < bcnt {
-                let rem2 = max(0.1, deadline.timeIntervalSinceNow)
-                guard let cont = readPacket(timeoutSec: rem2), cont.count >= 5 else { return nil }
+                let rem2 = max(0.05, deadline.timeIntervalSinceNow)
+                guard let cont = readPacket(timeoutSec: rem2) else {
+                    return (sawKeepalive || Date() >= deadline) ? .timedOut : .transportError
+                }
+                guard cont.count >= 5 else { return .transportError }
                 let cCid = (UInt32(cont[0]) << 24) | (UInt32(cont[1]) << 16) | (UInt32(cont[2]) << 8) | UInt32(cont[3])
                 if cCid != cid { continue }
                 if cont[4] != expectedSeq { continue }
@@ -560,21 +573,22 @@ final class FIDOHIDDevice {
                 expectedSeq &+= 1
             }
             if respCmd == CTAPHID_CMD_KEEPALIVE {
+                sawKeepalive = true
                 if data.first == 0x02 && !emittedTouch {
                     emittedTouch = true
                     onTouchNeeded()
                 }
                 continue
             }
-            return (respCmd, data)
+            return .packet(respCmd, data)
         }
-        return nil
+        return .timedOut
     }
 
     func initChannel() -> Bool {
         var nonce = Data(count: 8)
         _ = nonce.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, 8, $0.baseAddress!) }
-        guard let (respCmd, data) = exchange(cid: CTAPHID_BROADCAST_CID, cmd: CTAPHID_CMD_INIT, payload: nonce, timeoutSec: 3.0, onTouchNeeded: {}),
+        guard case .packet(let respCmd, let data) = exchange(cid: CTAPHID_BROADCAST_CID, cmd: CTAPHID_CMD_INIT, payload: nonce, timeoutSec: 3.0, onTouchNeeded: {}),
               respCmd == CTAPHID_CMD_INIT,
               data.count >= 12,
               data.prefix(8) == nonce else {
@@ -589,16 +603,20 @@ final class FIDOHIDDevice {
         if let body = body {
             payload.append(encodeCBOR(body))
         }
-        guard let (respCmd, data) = exchange(cid: cid, cmd: CTAPHID_CMD_CBOR, payload: payload, timeoutSec: timeoutSec, onTouchNeeded: onTouchNeeded) else {
+        switch exchange(cid: cid, cmd: CTAPHID_CMD_CBOR, payload: payload, timeoutSec: timeoutSec, onTouchNeeded: onTouchNeeded) {
+        case .timedOut:
+            return .cbor(status: 0x3A, body: Data())
+        case .transportError:
             return .transportLost
+        case .packet(let respCmd, let data):
+            if respCmd == CTAPHID_CMD_ERROR {
+                return .hidError(data.first ?? 0x7F)
+            }
+            guard respCmd == CTAPHID_CMD_CBOR, let status = data.first else {
+                return .transportLost
+            }
+            return .cbor(status: status, body: data.dropFirst())
         }
-        if respCmd == CTAPHID_CMD_ERROR {
-            return .hidError(data.first ?? 0x7F)
-        }
-        guard respCmd == CTAPHID_CMD_CBOR, let status = data.first else {
-            return .transportLost
-        }
-        return .cbor(status: status, body: data.dropFirst())
     }
 
     func ctapCBOR(command: UInt8, body: CBORValue?, timeoutSec: Double, onTouchNeeded: () -> Void) -> (UInt8, Data)? {
@@ -625,8 +643,11 @@ func discoverFIDODevice() -> FIDOHIDDevice? {
     guard IOHIDManagerOpen(manager, IOOptionBits(kIOHIDOptionsTypeNone)) == kIOReturnSuccess else {
         return nil
     }
-    defer { IOHIDManagerClose(manager, IOOptionBits(kIOHIDOptionsTypeNone)) }
-    guard let set = IOHIDManagerCopyDevices(manager) as? Set<IOHIDDevice>, !set.isEmpty else {
+    let copied = IOHIDManagerCopyDevices(manager) as? Set<IOHIDDevice>
+    // Close the enumerating manager BEFORE individually opening any copied device;
+    // otherwise IOHIDManagerClose tears down the device connection opened below.
+    IOHIDManagerClose(manager, IOOptionBits(kIOHIDOptionsTypeNone))
+    guard let set = copied, !set.isEmpty else {
         return nil
     }
     for dev in set {
