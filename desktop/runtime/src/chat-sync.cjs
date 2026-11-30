@@ -203,6 +203,24 @@ class DesktopChatSync {
       source.chats.push(chat);
     }
     chat.enabled = enabled;
+    // Server channels reference each other, so a server chat brings its
+    // sibling channels along; the cloud copy then answers across the server.
+    if (enabled && provider === "discord") {
+      const conversations = await this.channels.conversations(provider, target.accountId);
+      const picked = conversations.find((c) => c.id === conversationId);
+      for (const sibling of conversations) {
+        if (!picked?.guildId || sibling.guildId !== picked.guildId) continue;
+        if (source.chats.some((c) => c.id === sibling.id)) continue;
+        source.chats.push({
+          id: sibling.id,
+          title: sibling.title,
+          kind: sibling.kind,
+          enabled: true,
+          before: "",
+          complete: false,
+        });
+      }
+    }
     source.error = "";
     if (!enabled && source.pending?.conversation === conversationId)
       source.pending.cancelled = true;
