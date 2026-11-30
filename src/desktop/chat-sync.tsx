@@ -632,8 +632,14 @@ export function DiscordChatSyncHeaderButton(props: {
   const { user } = useAuth()
   const [busy, setBusy] = createSignal(false)
 
-  const source = () => findDiscordSource(props.accountId)
+  const discordSources = () =>
+    statuses().filter((s) => s.provider === "discord")
+  const unresolvedMultiAccount = () =>
+    !props.accountId && discordSources().length > 1
+  const source = () =>
+    unresolvedMultiAccount() ? undefined : findDiscordSource(props.accountId)
   const accountEnabled = () => {
+    if (unresolvedMultiAccount()) return false
     const s = source()
     if (!s) return true
     return s.accountEnabled !== false
@@ -643,7 +649,7 @@ export function DiscordChatSyncHeaderButton(props: {
 
   const toggleChat = async () => {
     const principal = user()
-    if (!principal || !props.conversationId) return
+    if (!principal || !props.conversationId || unresolvedMultiAccount()) return
     if (!accountEnabled()) {
       props.onOpenAccounts?.()
       return
@@ -676,7 +682,7 @@ export function DiscordChatSyncHeaderButton(props: {
   }
 
   return (
-    <Show when={user()}>
+    <Show when={user() && !unresolvedMultiAccount()}>
       <button
         type="button"
         class={{

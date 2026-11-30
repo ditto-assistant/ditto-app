@@ -168,7 +168,10 @@ function hydrateSourceShape(source) {
   if (source.provider === "discord") {
     if (!source.syncMode) {
       source.syncMode = "account";
-      source.accountEnabled = true;
+      // Preserve explicit pause for legacy per-chat sources where every chat was
+      // disabled; newly created Discord sources set syncMode="account" and
+      // accountEnabled=true explicitly.
+      source.accountEnabled = source.chats.some((c) => c.enabled);
     }
     if (typeof source.accountEnabled !== "boolean") {
       source.accountEnabled = true;
@@ -445,6 +448,7 @@ class DesktopChatSync {
           chat.enabled = true;
           chat.lastFetchedAt = 0;
         }
+        source.catalogQueue = [];
         source.catalogDirty = true;
       } else {
         excluded.add(conversationId);
@@ -454,6 +458,7 @@ class DesktopChatSync {
         const chat = source.chats.find((c) => c.id === conversationId);
         if (chat) chat.enabled = false;
         if (source.pending?.conversation === conversationId) source.pending.cancelled = true;
+        source.catalogQueue = [];
         source.catalogDirty = true;
       }
       source.excludedChatIds = [...excluded];
@@ -605,9 +610,10 @@ class DesktopChatSync {
 
     // 2. Catalog-first: keep contacts, DMs, and channels synced before fetching messages.
     const shouldCheckCatalog =
-      !current.catalogDigest ||
       current.catalogDirty ||
-      nowMs - (current.lastCatalogAt || 0) >= CATALOG_REFRESH_INTERVAL_MS;
+      (current.catalogDigest !== "unsupported" &&
+        (!current.catalogDigest ||
+          nowMs - (current.lastCatalogAt || 0) >= CATALOG_REFRESH_INTERVAL_MS));
     if (shouldCheckCatalog) {
       const catalogItems = allowedConversations.map(normalizedCatalogItem).filter(Boolean);
       const nextDigest = digest(catalogItems);
@@ -917,6 +923,10 @@ class DesktopChatSync {
     const source = this.get(uid, key);
     if (!source) return;
     if (Array.isArray(source.catalogQueue) && source.catalogQueue.length > 0) {
+      if (catalogDigest && source.catalogQueue[0]?.digest !== catalogDigest) {
+        // Stale ack from an earlier catalog snapshot; keep the current queue intact.
+        return;
+      }
       source.catalogQueue.shift();
     }
     if (!source.catalogQueue || source.catalogQueue.length === 0) {
@@ -988,7 +998,12 @@ class DesktopChatSync {
       source.needsRegistration = true;
     } else if ((status === 400 || status === 413) && source.pending) {
       source.pending = null;
-    } else if (status === 404 && Array.isArray(source.catalogQueue) && source.catalogQueue.length > 0) {
+    } else if (
+      status === 404 &&
+      !source.pending &&
+      Array.isArray(source.catalogQueue) &&
+      source.catalogQueue.length > 0
+    ) {
       // Older backend that does not yet expose /catalog — fall back smoothly to message ingest.
       source.catalogQueue = [];
       source.catalogDigest = "unsupported";

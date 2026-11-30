@@ -560,8 +560,8 @@ class ChannelRelay {
           typeof params.channelId === "string" ? params.channelId.trim() : ""
         const messageId =
           typeof params.messageId === "string" ? params.messageId.trim() : ""
-        const content = typeof params.content === "string" ? params.content.trim() : ""
-        if (!channelId || !messageId || !content) {
+        const content = typeof params.content === "string" ? params.content : ""
+        if (!channelId || !messageId || !content.trim()) {
           throw new Error("channelId, messageId, and content are required.")
         }
         if (content.length > 4000) {

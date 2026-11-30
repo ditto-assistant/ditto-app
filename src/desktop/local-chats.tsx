@@ -1911,13 +1911,20 @@ function LocalChatSurfaceInner(props: {
                 </div>
               </div>
               <div class="ditto-discord-channel-actions">
-                <DiscordChatSyncHeaderButton
-                  conversationId={conv().id}
-                  accountId={activeConvAccountId() || undefined}
-                  onOpenAccounts={() =>
-                    setLocalSelection({ service: "discord" })
+                <Show
+                  when={
+                    Boolean(activeConvAccountId()) ||
+                    connectedAccounts().length <= 1
                   }
-                />
+                >
+                  <DiscordChatSyncHeaderButton
+                    conversationId={conv().id}
+                    accountId={activeConvAccountId() || undefined}
+                    onOpenAccounts={() =>
+                      setLocalSelection({ service: "discord" })
+                    }
+                  />
+                </Show>
                 <Show when={bridge()?.channelPins}>
                   <button
                     type="button"

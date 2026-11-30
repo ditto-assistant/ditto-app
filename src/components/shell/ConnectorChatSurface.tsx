@@ -3929,6 +3929,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
   let attemptedDesktopDiscordThread = ""
   const requestDesktopDiscordHistory = async (beforeId = "") => {
     const sessionID = props.session.id
+    const attemptKey = `${user()?.uid ?? ""}:${sessionID}`
     if (!isDesktopSyncedDiscord() || desktopDiscordHydrate() === "loading")
       return
     setDesktopDiscordHydrate("loading")
@@ -3937,7 +3938,12 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       beforeId: beforeId || undefined,
       limit: 50,
     })
-    if (props.session.id !== sessionID) return
+    if (props.session.id !== sessionID) {
+      if (!beforeId && attemptedDesktopDiscordThread === attemptKey) {
+        attemptedDesktopDiscordThread = ""
+      }
+      return
+    }
     if (result.err) {
       const failure = toUserFacingError(result.err, t)
       setDesktopDiscordHydrateError(failure.message)
@@ -3969,8 +3975,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     thread.messages().length > 0 &&
     Boolean(thread.messages()[0]?.messageId?.trim()) &&
     !thread.hasMore() &&
-    desktopDiscordHasMore() &&
-    desktopDiscordHydrate() !== "offline"
+    desktopDiscordHasMore()
   createEffect(
     () => ({
       key: `${user()?.uid ?? ""}:${props.session.id}`,
@@ -4001,7 +4006,9 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
           props.session.metadata?.provider
         )
     if (!resolved || !isDesktopSyncedDiscord()) return resolved
-    const rawAcctId = props.session.metadata?.desktopAccountId
+    const rawAcctId =
+      props.session.metadata?.desktopAccountId ??
+      props.session.metadata?.accountId
     const rawAcctLabel = props.session.metadata?.desktopAccountLabel
     const acctId = typeof rawAcctId === "string" ? rawAcctId.trim() : ""
     const acctLabel =
@@ -4018,11 +4025,15 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         sendMode: accountOnline ? ("user" as const) : ("read_only" as const),
         sendHint: accountOnline
           ? acctLabel
-            ? `Sends as ${acctLabel} via Ditto Desktop`
-            : "Sends via Ditto Desktop"
+            ? t(msg("Sends as {{account}} via Ditto Desktop"), {
+                account: acctLabel,
+              })
+            : t(msg("Sends via Ditto Desktop"))
           : acctLabel
-            ? `Open Ditto Desktop to reply as ${acctLabel}`
-            : "Open Ditto Desktop to reply to this Discord chat",
+            ? t(msg("Open Ditto Desktop to reply as {{account}}"), {
+                account: acctLabel,
+              })
+            : t(msg("Open Ditto Desktop to reply to this Discord chat")),
       },
     }
   })
@@ -5840,15 +5851,25 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
               fallback={
                 <p>
                   {desktopDiscordHydrate() === "offline"
-                    ? "Ditto Desktop is offline. Open Ditto Desktop to load this Discord chat’s history."
+                    ? t(
+                        msg(
+                          "Ditto Desktop is offline. Open Ditto Desktop to load this Discord chat’s history."
+                        )
+                      )
                     : desktopDiscordHydrate() === "error"
                       ? desktopDiscordHydrateError() ||
-                        "Couldn’t load this Discord chat from Ditto Desktop."
-                      : "No messages in this Discord chat yet."}
+                        t(
+                          msg(
+                            "Couldn’t load this Discord chat from Ditto Desktop."
+                          )
+                        )
+                      : t(msg("No messages in this Discord chat yet."))}
                 </p>
               }
             >
-              <p>Loading recent Discord messages from Ditto Desktop…</p>
+              <p>
+                {t(msg("Loading recent Discord messages from Ditto Desktop…"))}
+              </p>
             </Show>
             <Show when={desktopDiscordHydrate() !== "loading"}>
               <button
@@ -5856,8 +5877,8 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
                 onClick={() => void requestDesktopDiscordHistory("")}
               >
                 {desktopDiscordHydrate() === "done"
-                  ? "Refresh from Ditto Desktop"
-                  : "Try again"}
+                  ? t(msg("Refresh from Ditto Desktop"))
+                  : t(msg("Try again"))}
               </button>
             </Show>
           </div>
