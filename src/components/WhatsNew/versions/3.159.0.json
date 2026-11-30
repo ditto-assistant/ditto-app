@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find workflows while composing",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Browse workflows from the slash picker",
+          "description": "Workflows now appear in the composer’s slash picker, along with a hint about the trigger you can use to run each one."
+        }
+      ]
+    }
+  ]
+}

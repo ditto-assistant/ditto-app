@@ -58449,6 +58449,502 @@
     "You can now rename any agent, including Main Ditto, and choose a Pixel avatar to make agents easier to recognize.": {
       "hash": "66390eac82e5edfa",
       "source": "You can now rename any agent, including Main Ditto, and choose a Pixel avatar to make agents easier to recognize."
+    },
+    "A guided encryption setup card helps you configure a passphrase and recovery options while setting up Ditto.": {
+      "hash": "7fcc59a04795e1fb",
+      "source": "A guided encryption setup card helps you configure a passphrase and recovery options while setting up Ditto."
+    },
+    "A home for agents on your phone": {
+      "hash": "7e06b7464fb04ba8",
+      "source": "A home for agents on your phone"
+    },
+    "A more consistent desktop app": {
+      "hash": "34c12097e2b83daa",
+      "source": "A more consistent desktop app"
+    },
+    "A more reliable phone home": {
+      "hash": "de44d5be1175ceeb",
+      "source": "A more reliable phone home"
+    },
+    "A New Space button in the Space switcher lets you create a Space without leaving the sidebar.": {
+      "hash": "80dae0bab1efd59a",
+      "source": "A New Space button in the Space switcher lets you create a Space without leaving the sidebar."
+    },
+    "A simpler chat header": {
+      "hash": "01331376c99ba305",
+      "source": "A simpler chat header"
+    },
+    "A subtle indicator now appears when a background task is still in progress, so you can tell that work is continuing even when its response is not currently streaming.": {
+      "hash": "ad78c691678cdd7a",
+      "source": "A subtle indicator now appears when a background task is still in progress, so you can tell that work is continuing even when its response is not currently streaming."
+    },
+    "Account merge requests now handle moved or unavailable history more clearly. You can retry supported temporary failures before a merge completes, and the request status updates as it progresses.": {
+      "hash": "34ef241311b16e61",
+      "source": "Account merge requests now handle moved or unavailable history more clearly. You can retry supported temporary failures before a merge completes, and the request status updates as it progresses."
+    },
+    "Account merge requests now show progress as data moves, update related account views, and let you retry supported temporary failures.": {
+      "hash": "5a3c2900fb483b42",
+      "source": "Account merge requests now show progress as data moves, update related account views, and let you retry supported temporary failures."
+    },
+    "Add a Space from the sidebar": {
+      "hash": "cc861f2bc12f359d",
+      "source": "Add a Space from the sidebar"
+    },
+    "Approval cards explain when an edit or recipient needs attention and tell you when the app cannot confirm delivery. Your draft stays available when you need to correct it or try again.": {
+      "hash": "a4818f62bd279b92",
+      "source": "Approval cards explain when an edit or recipient needs attention and tell you when the app cannot confirm delivery. Your draft stays available when you need to correct it or try again."
+    },
+    "Audio artifacts and supported files now have an inline player, so you can stream and listen without leaving the preview. Download actions follow your access permissions.": {
+      "hash": "2e0dc6cfd263af73",
+      "source": "Audio artifacts and supported files now have an inline player, so you can stream and listen without leaving the preview. Download actions follow your access permissions."
+    },
+    "Auto top-up now presents its defaults and active status more clearly, and your balance refreshes after settings change.": {
+      "hash": "478b6d9824afb716",
+      "source": "Auto top-up now presents its defaults and active status more clearly, and your balance refreshes after settings change."
+    },
+    "Browse workflows from the slash picker": {
+      "hash": "d136f549dba4508a",
+      "source": "Browse workflows from the slash picker"
+    },
+    "Buy credits starting at $5": {
+      "hash": "6dabb85e543b04f3",
+      "source": "Buy credits starting at $5"
+    },
+    "Choose how members use a Space": {
+      "hash": "c9a9ac52379039a9",
+      "source": "Choose how members use a Space"
+    },
+    "Choose Move to another Space from an agent’s menu to relocate a custom agent.": {
+      "hash": "885b5deca7a2d6ea",
+      "source": "Choose Move to another Space from an agent’s menu to relocate a custom agent."
+    },
+    "Clearer billing, approvals, and account activity": {
+      "hash": "71a59b9c349a6dce",
+      "source": "Clearer billing, approvals, and account activity"
+    },
+    "Clearer progress during chat": {
+      "hash": "5f62a1230c976304",
+      "source": "Clearer progress during chat"
+    },
+    "Connect an MCP server from chat": {
+      "hash": "8676946059164774",
+      "source": "Connect an MCP server from chat"
+    },
+    "Connect Google Calendar during setup": {
+      "hash": "663fbec56dd1236e",
+      "source": "Connect Google Calendar during setup"
+    },
+    "Connector chat now handles mention suggestions more reliably and shows loading feedback while suggestions refresh, including when Ditto refreshes cached results.": {
+      "hash": "e02157fba6c02813",
+      "source": "Connector chat now handles mention suggestions more reliably and shows loading feedback while suggestions refresh, including when Ditto refreshes cached results."
+    },
+    "Continue a Live Mode session with the screen off": {
+      "hash": "4c9b163cdc343521",
+      "source": "Continue a Live Mode session with the screen off"
+    },
+    "Continue setup in conversation": {
+      "hash": "003598631d53087e",
+      "source": "Continue setup in conversation"
+    },
+    "Couldn’t load this Discord chat from Ditto Desktop.": {
+      "hash": "390d7bff15a80bfb",
+      "source": "Couldn’t load this Discord chat from Ditto Desktop."
+    },
+    "Create Spaces from the switcher": {
+      "hash": "4cd74c332e8f7c6d",
+      "source": "Create Spaces from the switcher"
+    },
+    "Ditto Desktop is offline. Open Ditto Desktop to load this Discord chat’s history.": {
+      "hash": "f2dffac9f00d2a19",
+      "source": "Ditto Desktop is offline. Open Ditto Desktop to load this Discord chat’s history."
+    },
+    "Ditto now keeps the response progress indicator active while tools run and retains text written between tool calls, making longer responses easier to follow.": {
+      "hash": "7a738c1a85abbaf1",
+      "source": "Ditto now keeps the response progress indicator active while tools run and retains text written between tool calls, making longer responses easier to follow."
+    },
+    "Ditto saves your setup conversation, so you can return to its transcript later. Onboarding also explains when it skips a step or when a step needs attention.": {
+      "hash": "18dc0266b6c2a425",
+      "source": "Ditto saves your setup conversation, so you can return to its transcript later. Onboarding also explains when it skips a step or when a step needs attention."
+    },
+    "Edit message and email drafts before approval": {
+      "hash": "d4ad0b56c0453c9b",
+      "source": "Edit message and email drafts before approval"
+    },
+    "Email account creation now captures your first and last name, and setup can fill in missing profile name details.": {
+      "hash": "7890d6988104560a",
+      "source": "Email account creation now captures your first and last name, and setup can fill in missing profile name details."
+    },
+    "Email sign-in links now work in installed PWAs that use Chromium, so you can finish signing in without switching to a separate browser.": {
+      "hash": "22f4489054dda0c4",
+      "source": "Email sign-in links now work in installed PWAs that use Chromium, so you can finish signing in without switching to a separate browser."
+    },
+    "File sharing now uses a compact popover and gives clearer feedback when a claim or sharing step needs attention.": {
+      "hash": "46776258a69ff3e5",
+      "source": "File sharing now uses a compact popover and gives clearer feedback when a claim or sharing step needs attention."
+    },
+    "Find workflows while composing": {
+      "hash": "8daf5d3cfd1c2e72",
+      "source": "Find workflows while composing"
+    },
+    "Find your MCP server connection details": {
+      "hash": "928eafada3cc4a30",
+      "source": "Find your MCP server connection details"
+    },
+    "Get clearer auto top-up settings": {
+      "hash": "99f44fe2bcf0b820",
+      "source": "Get clearer auto top-up settings"
+    },
+    "Give members a student role": {
+      "hash": "8afcfc99ac41092c",
+      "source": "Give members a student role"
+    },
+    "Go straight to the reply’s Space": {
+      "hash": "68b7e0515c18b33c",
+      "source": "Go straight to the reply’s Space"
+    },
+    "Initial Gmail scanning now shows staged progress and a time expectation, making setup easier to follow.": {
+      "hash": "428f8a1a0ae21d7e",
+      "source": "Initial Gmail scanning now shows staged progress and a time expectation, making setup easier to follow."
+    },
+    "Installed mobile browser apps can use email sign-in links, and Firebase account action links now open on a branded Ditto page.": {
+      "hash": "b21a54f9ca184129",
+      "source": "Installed mobile browser apps can use email sign-in links, and Firebase account action links now open on a branded Ditto page."
+    },
+    "Keep Live Mode available on mobile": {
+      "hash": "7fb68d2d6d228093",
+      "source": "Keep Live Mode available on mobile"
+    },
+    "Keep progress and text visible across tool calls": {
+      "hash": "c2252fb4040f009d",
+      "source": "Keep progress and text visible across tool calls"
+    },
+    "Keep the header focused": {
+      "hash": "c3874548d52f9d63",
+      "source": "Keep the header focused"
+    },
+    "Keep the phone home focused on your list": {
+      "hash": "1e684f9841519460",
+      "source": "Keep the phone home focused on your list"
+    },
+    "Keep workflows organized by Space": {
+      "hash": "abb925abd4984f5e",
+      "source": "Keep workflows organized by Space"
+    },
+    "Know when you can interrupt a running agent": {
+      "hash": "6ff0c328df3f316c",
+      "source": "Know when you can interrupt a running agent"
+    },
+    "Limit a Space to chat": {
+      "hash": "b55ad14494c850f1",
+      "source": "Limit a Space to chat"
+    },
+    "Listen to audio inline": {
+      "hash": "19420f0627513490",
+      "source": "Listen to audio inline"
+    },
+    "Live Mode now uses mobile audio-session support to keep working when your screen turns off, with recovery handling for common interruptions.": {
+      "hash": "1139edb18196f218",
+      "source": "Live Mode now uses mobile audio-session support to keep working when your screen turns off, with recovery handling for common interruptions."
+    },
+    "Loading recent Discord messages from Ditto Desktop…": {
+      "hash": "ec1a8344d331406d",
+      "source": "Loading recent Discord messages from Ditto Desktop…"
+    },
+    "More control over account and security setup": {
+      "hash": "5b89934fda276055",
+      "source": "More control over account and security setup"
+    },
+    "More dependable account merging": {
+      "hash": "61f6b39baf16ed91",
+      "source": "More dependable account merging"
+    },
+    "More expressive chat and composer tools": {
+      "hash": "fc70ad922ef389e3",
+      "source": "More expressive chat and composer tools"
+    },
+    "More reliable connector chat": {
+      "hash": "0854d7a2c3cd9f48",
+      "source": "More reliable connector chat"
+    },
+    "More room for your agents": {
+      "hash": "1c69d434f8ddb8be",
+      "source": "More room for your agents"
+    },
+    "More ways to work with Spaces and agents": {
+      "hash": "975b63b101ba7a6b",
+      "source": "More ways to work with Spaces and agents"
+    },
+    "Move an agent to another Space": {
+      "hash": "50657bf5841088c2",
+      "source": "Move an agent to another Space"
+    },
+    "Move between chats and other screens smoothly": {
+      "hash": "7e4c513fafac073b",
+      "source": "Move between chats and other screens smoothly"
+    },
+    "No messages in this Discord chat yet.": {
+      "hash": "4cae9e219f42591d",
+      "source": "No messages in this Discord chat yet."
+    },
+    "Notice background tasks in chat": {
+      "hash": "5074d15c5295e48c",
+      "source": "Notice background tasks in chat"
+    },
+    "On phones, the agent list is now the home screen, with recent messages, unread counts, and compact timestamps. Search from the bottom of the screen and filter results by All, Unread, Agents, or Apps.": {
+      "hash": "7486bc489350ec05",
+      "source": "On phones, the agent list is now the home screen, with recent messages, unread counts, and compact timestamps. Search from the bottom of the screen and filter results by All, Unread, Agents, or Apps."
+    },
+    "Open chat search with a shortcut": {
+      "hash": "09fe9b9510b0ce24",
+      "source": "Open chat search with a shortcut"
+    },
+    "Open Ditto Desktop to load older Discord messages.": {
+      "hash": "2eb4dc5d789830f9",
+      "source": "Open Ditto Desktop to load older Discord messages."
+    },
+    "Open Ditto Desktop to reply as {{account}}": {
+      "hash": "8c65ef3d432ad8ef",
+      "source": "Open Ditto Desktop to reply as {{account}}"
+    },
+    "Open Ditto Desktop to reply to this Discord chat": {
+      "hash": "35d0a5587598f4b0",
+      "source": "Open Ditto Desktop to reply to this Discord chat"
+    },
+    "Open email sign-in links in Chromium PWAs": {
+      "hash": "d4f371a4c57a5393",
+      "source": "Open email sign-in links in Chromium PWAs"
+    },
+    "Open notification replies in the right Space": {
+      "hash": "38296e80b79789a1",
+      "source": "Open notification replies in the right Space"
+    },
+    "Open the agent list after returning to the app": {
+      "hash": "6e5ed9f0fb78da8a",
+      "source": "Open the agent list after returning to the app"
+    },
+    "Opening a chat or another destination brings it in front of the phone home screen, while the back control returns you to your agent list.": {
+      "hash": "f7545e85d539689a",
+      "source": "Opening a chat or another destination brings it in front of the phone home screen, while the back control returns you to your agent list."
+    },
+    "Pick up setup where you left off": {
+      "hash": "fcd864f33401c277",
+      "source": "Pick up setup where you left off"
+    },
+    "Pixel can now respond with an expression while you type a draft, adding a reaction before you send.": {
+      "hash": "df497bd2416599e2",
+      "source": "Pixel can now respond with an expression while you type a draft, adding a reaction before you send."
+    },
+    "Play audio files where you find them": {
+      "hash": "f974600f4ea5ce77",
+      "source": "Play audio files where you find them"
+    },
+    "Press Mod+F while viewing a chat to open its search field. You can rebind the shortcut in Keyboard Shortcuts settings.": {
+      "hash": "14a93ae76f12fcbd",
+      "source": "Press Mod+F while viewing a chat to open its search field. You can rebind the shortcut in Keyboard Shortcuts settings."
+    },
+    "Refresh from Ditto Desktop": {
+      "hash": "99b67f8d95291437",
+      "source": "Refresh from Ditto Desktop"
+    },
+    "Remote computer sessions without duplicate cards": {
+      "hash": "8b5bda55038b25fa",
+      "source": "Remote computer sessions without duplicate cards"
+    },
+    "Replace a Secrets recovery kit": {
+      "hash": "3a8c31e762a0fa5a",
+      "source": "Replace a Secrets recovery kit"
+    },
+    "Resolve draft issues before approval": {
+      "hash": "babe981de7586a6e",
+      "source": "Resolve draft issues before approval"
+    },
+    "Review connected-app actions before sending": {
+      "hash": "afedb0fc83c949c6",
+      "source": "Review connected-app actions before sending"
+    },
+    "Save your name with your account": {
+      "hash": "763560fa44c007c1",
+      "source": "Save your name with your account"
+    },
+    "Saved and active workflows are now unlimited on every plan.": {
+      "hash": "2edee7e22f9b2258",
+      "source": "Saved and active workflows are now unlimited on every plan."
+    },
+    "See account merge status updates": {
+      "hash": "3ab0f389d09833a0",
+      "source": "See account merge status updates"
+    },
+    "See merge progress and recover from temporary errors": {
+      "hash": "e913cdd5fa0a0af0",
+      "source": "See merge progress and recover from temporary errors"
+    },
+    "See one current card for each computer session": {
+      "hash": "34dce74f1b05bf55",
+      "source": "See one current card for each computer session"
+    },
+    "See Pixel react as you write": {
+      "hash": "862769e8ede796ae",
+      "source": "See Pixel react as you write"
+    },
+    "See progress during your first Gmail scan": {
+      "hash": "9afcda47c778b103",
+      "source": "See progress during your first Gmail scan"
+    },
+    "See Space tools together": {
+      "hash": "5931081815454916",
+      "source": "See Space tools together"
+    },
+    "See the server URL before setup guides": {
+      "hash": "b44f7385f77689f2",
+      "source": "See the server URL before setup guides"
+    },
+    "See when background work is active": {
+      "hash": "3edca3c61794684e",
+      "source": "See when background work is active"
+    },
+    "Selecting a reply notification now switches to the Space containing that conversation before opening it. If the Space is unavailable, Ditto tells you instead of leaving a reply request to open unexpectedly later.": {
+      "hash": "d1deff111419492f",
+      "source": "Selecting a reply notification now switches to the Space containing that conversation before opening it. If the Space is unavailable, Ditto tells you instead of leaving a reply request to open unexpectedly later."
+    },
+    "Sends as {{account}} via Ditto Desktop": {
+      "hash": "eaea38889c55b1fd",
+      "source": "Sends as {{account}} via Ditto Desktop"
+    },
+    "Sends via Ditto Desktop": {
+      "hash": "f8fef8c7b8cf058b",
+      "source": "Sends via Ditto Desktop"
+    },
+    "Set up memory encryption": {
+      "hash": "b383d8b4d9408f3b",
+      "source": "Set up memory encryption"
+    },
+    "Share files from a compact panel": {
+      "hash": "3291be66f5128af4",
+      "source": "Share files from a compact panel"
+    },
+    "Sign in from installed browser apps": {
+      "hash": "92fbd156deeff39e",
+      "source": "Sign in from installed browser apps"
+    },
+    "Sign in without a password on supported mobile PWAs": {
+      "hash": "62ce8b3d99689084",
+      "source": "Sign in without a password on supported mobile PWAs"
+    },
+    "Spaces now support a Student role for members who should have a more limited experience.": {
+      "hash": "dc8453a3a4d6e96a",
+      "source": "Spaces now support a Student role for members who should have a more limited experience."
+    },
+    "Start from your agent list": {
+      "hash": "092f7febec46e2bf",
+      "source": "Start from your agent list"
+    },
+    "Supported onboarding flows can now guide you through connecting Google Calendar as part of getting started.": {
+      "hash": "5afd73f5ae25c540",
+      "source": "Supported onboarding flows can now guide you through connecting Google Calendar as part of getting started."
+    },
+    "The agent tool picker now groups Space tools, and the switcher reflects changes agents make to Spaces.": {
+      "hash": "85d4c79a7175e942",
+      "source": "The agent tool picker now groups Space tools, and the switcher reflects changes agents make to Spaces."
+    },
+    "The chat composer now adjusts between a compact input and a larger card, with a microphone and actions styled for the selected agent available in context.": {
+      "hash": "0fac72d1e2403f0b",
+      "source": "The chat composer now adjusts between a compact input and a larger card, with a microphone and actions styled for the selected agent available in context."
+    },
+    "The chat header now keeps its right side focused on notifications. Temporary chat remains available from the Launcher and menus, and chat search is available in Chat details.": {
+      "hash": "ab6b49df4f28c25f",
+      "source": "The chat header now keeps its right side focused on notifications. Temporary chat remains available from the Launcher and menus, and chat search is available in Chat details."
+    },
+    "The composer now makes the interrupt action clearer while an agent is running, so you can tell how to stop its work.": {
+      "hash": "3ec3695804b86019",
+      "source": "The composer now makes the interrupt action clearer while an agent is running, so you can tell how to stop its work."
+    },
+    "The desktop app now shares Ditto’s universal interface, bringing its familiar chat and navigation experience to the local desktop shell.": {
+      "hash": "99d8b23c2229c424",
+      "source": "The desktop app now shares Ditto’s universal interface, bringing its familiar chat and navigation experience to the local desktop shell."
+    },
+    "The MCP settings page now puts your server URL front and center, making it easier to find the connection address before following setup instructions for your provider.": {
+      "hash": "ec38e9bc6650d3c7",
+      "source": "The MCP settings page now puts your server URL front and center, making it easier to find the connection address before following setup instructions for your provider."
+    },
+    "The minimum credit purchase is now $5. Billing shows the payment processing fee as part of the purchase total.": {
+      "hash": "13b5a7685bc5ef2a",
+      "source": "The minimum credit purchase is now $5. Billing shows the payment processing fee as part of the purchase total."
+    },
+    "The phone home no longer repeats an Agents title above the agent list, leaving the Space switcher to lead the screen.": {
+      "hash": "43d4263380c962b0",
+      "source": "The phone home no longer repeats an Agents title above the agent list, leaving the Space switcher to lead the screen."
+    },
+    "The phone home now handles saved agent timestamps safely, so restored chat data no longer prevents the agent list from opening.": {
+      "hash": "a36f7c3f84940ef7",
+      "source": "The phone home now handles saved agent timestamps safely, so restored chat data no longer prevents the agent list from opening."
+    },
+    "Top up credits in smaller amounts": {
+      "hash": "458ae710170fa1db",
+      "source": "Top up credits in smaller amounts"
+    },
+    "Understand credit and connection problems": {
+      "hash": "dc026f32f5288d7c",
+      "source": "Understand credit and connection problems"
+    },
+    "Understand when a suggested team is missing": {
+      "hash": "76e91b75359cdb9d",
+      "source": "Understand when a suggested team is missing"
+    },
+    "Update Ditto Desktop to use the wake word. This version can't run it.": {
+      "hash": "de9466e704fd49d2",
+      "source": "Update Ditto Desktop to use the wake word. This version can't run it."
+    },
+    "Use @mentions without waiting on a stalled search": {
+      "hash": "5630a7f3a8cb707f",
+      "source": "Use @mentions without waiting on a stalled search"
+    },
+    "Use a composer that adapts to your task": {
+      "hash": "9d50af4e3912de2d",
+      "source": "Use a composer that adapts to your task"
+    },
+    "Use the same Ditto experience on desktop": {
+      "hash": "301dbb653ab7dbfd",
+      "source": "Use the same Ditto experience on desktop"
+    },
+    "Use this option to keep members focused on conversations in a Space. You can also manage thread privacy from the Space access settings.": {
+      "hash": "2638ceed295c6aae",
+      "source": "Use this option to keep members focused on conversations in a Space. You can also manage thread privacy from the Space access settings."
+    },
+    "Use unlimited workflows on every plan": {
+      "hash": "03b4cf8d6d1cf116",
+      "source": "Use unlimited workflows on every plan"
+    },
+    "When a response cannot continue because of insufficient credits, Ditto explains how to continue and distinguishes provider credit issues. You can retry temporary failures when appropriate.": {
+      "hash": "e4fe5f71b65249f3",
+      "source": "When a response cannot continue because of insufficient credits, Ditto explains how to continue and distinguishes provider credit issues. You can retry temporary failures when appropriate."
+    },
+    "When Ditto can no longer find a suggested team, it explains why while preserving the status of agents already added.": {
+      "hash": "eff50bd3c3949feb",
+      "source": "When Ditto can no longer find a suggested team, it explains why while preserving the status of agents already added."
+    },
+    "When Ditto offers to connect an MCP server you shared in chat, use the sign-in card to authorize your own server connection and see when Ditto connects it.": {
+      "hash": "23f45cb0acd424c7",
+      "source": "When Ditto offers to connect an MCP server you shared in chat, use the sign-in card to authorize your own server connection and see when Ditto connects it."
+    },
+    "When Ditto proposes a message or email through a connected app, you can review and edit the content and recipients before you approve it. Email drafts include recipient, subject, sender, and message details, with checks for incomplete or invalid addresses.": {
+      "hash": "b966facba28be60f",
+      "source": "When Ditto proposes a message or email through a connected app, you can review and edit the content and recipients before you approve it. Email drafts include recipient, subject, sender, and message details, with checks for incomplete or invalid addresses."
+    },
+    "When you reconnect to a computer or take it over again in a chat, Ditto now shows the newest session card instead of showing older cards again.": {
+      "hash": "e87b3fa043911a9f",
+      "source": "When you reconnect to a computer or take it over again in a chat, Ditto now shows the newest session card instead of showing older cards again."
+    },
+    "Workflows now appear in the composer’s slash picker, along with a hint about the trigger you can use to run each one.": {
+      "hash": "700320a0e7d15a02",
+      "source": "Workflows now appear in the composer’s slash picker, along with a hint about the trigger you can use to run each one."
+    },
+    "Workflows now follow their Space, and the sidebar offers a Space switcher in workflow settings so you can find and manage the right set.": {
+      "hash": "41aeed685d834d92",
+      "source": "Workflows now follow their Space, and the sidebar offers a Space switcher in workflow settings so you can find and manage the right set."
+    },
+    "You can create a replacement recovery kit from Secrets settings after confirming your passphrase. After recovering a forgotten passphrase, Ditto can also offer to issue a new kit.": {
+      "hash": "f8a4aed8eecccd45",
+      "source": "You can create a replacement recovery kit from Secrets settings after confirming your passphrase. After recovering a forgotten passphrase, Ditto can also offer to issue a new kit."
     }
   }
 }

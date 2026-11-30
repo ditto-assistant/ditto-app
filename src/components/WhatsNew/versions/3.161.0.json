@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Top up credits in smaller amounts",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Buy credits starting at $5",
+          "description": "The minimum credit purchase is now $5. Billing shows the payment processing fee as part of the purchase total."
+        }
+      ]
+    }
+  ]
+}

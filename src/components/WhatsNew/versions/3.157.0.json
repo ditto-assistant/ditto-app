@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Create Spaces from the switcher",
+      "features": [
+        {
+          "type": "new",
+          "title": "Add a Space from the sidebar",
+          "description": "A New Space button in the Space switcher lets you create a Space without leaving the sidebar."
+        }
+      ]
+    }
+  ]
+}

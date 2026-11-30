@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Remote computer sessions without duplicate cards",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See one current card for each computer session",
+          "description": "When you reconnect to a computer or take it over again in a chat, Ditto now shows the newest session card instead of showing older cards again."
+        }
+      ]
+    }
+  ]
+}
