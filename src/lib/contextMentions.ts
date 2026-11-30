@@ -1,12 +1,14 @@
 import type { MessageMention, PromptContextMention } from "@/api/LLM"
 
-const tokenSlug = (value: string) =>
+export const mentionTokenSlug = (value: string) =>
   value
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9._-]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 48)
+
+const tokenSlug = mentionTokenSlug
 
 export const agentMentionToken = (name: string, id: string) =>
   `@agent:${tokenSlug(name) || "agent"}--${id.trim()}`

@@ -1,19 +1,57 @@
 import { type Accessor, createMemo, deep } from "solid-js"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
-import type { CompanyMember } from "@/api/companies"
+import type { Company, CompanyMember } from "@/api/companies"
 import { activeGraphAlias } from "@/hooks/activeGraphParam"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useAuth } from "@/hooks/useAuth"
 import { useCompanies, useCompanyMembers } from "@/hooks/useCompanies"
+import { mentionTokenSlug } from "@/lib/contextMentions"
 import { createQueryProjection } from "@/lib/createQueryProjection"
 import { queryData } from "@/lib/queryData"
-import { findOwningCompanyId } from "@/lib/senderTags"
 
 export interface MentionablePerson {
   uid: string
   handle: string
   displayName: string
   detail: string
+}
+
+/**
+ * Resolves the owning company ID for a mention roster strictly by exact
+ * `mainKgID` match — never guessing from a user's unrelated sole company.
+ */
+export function findExactOwningCompanyId(
+  entry: Pick<AccessibleKnowledgeGraph, "kgID" | "isMain"> | null,
+  companies: readonly Pick<Company, "id" | "mainKgID">[]
+): string {
+  if (!entry || entry.isMain || !entry.kgID) return ""
+  return (
+    companies.find(
+      (company) => Boolean(company.mainKgID) && company.mainKgID === entry.kgID
+    )?.id ?? ""
+  )
+}
+
+/**
+ * Normalizes a company member into a mentionable person whose composer handle
+ * matches the serialized `@user:<slug>--<uid>` display label before and after send.
+ */
+export function toMentionablePerson(
+  m: Pick<CompanyMember, "userUid" | "handle" | "name" | "email" | "role">,
+  selfUid: string
+): MentionablePerson | null {
+  if (!m.userUid || m.userUid === selfUid) return null
+  const username = m.handle?.trim().replace(/^@/, "") || ""
+  const fullName = m.name?.trim() || ""
+  const emailLocal = m.email?.split("@")[0]?.trim() || ""
+  const normalizedHandle = mentionTokenSlug(username || fullName || emailLocal)
+  if (!normalizedHandle) return null
+  return {
+    uid: m.userUid,
+    handle: `@${normalizedHandle}`,
+    displayName: fullName || `@${normalizedHandle}`,
+    detail: m.role || m.email || "",
+  }
 }
 
 /**
@@ -55,7 +93,10 @@ export function useMentionableParticipants(
       companies.status !== "success"
     )
       return ""
-    return findOwningCompanyId(entry, queryData(companies)?.companies ?? [])
+    return findExactOwningCompanyId(
+      entry,
+      queryData(companies)?.companies ?? []
+    )
   })
 
   const members = useCompanyMembers(owningCompanyId)
@@ -72,18 +113,8 @@ export function useMentionableParticipants(
     if (!selfUid) return []
     const out: MentionablePerson[] = []
     for (const m of projectedMembers()) {
-      if (!m.userUid || m.userUid === selfUid) continue
-      const username = m.handle?.trim().replace(/^@/, "") || ""
-      const fullName = m.name?.trim() || ""
-      const emailLocal = m.email?.split("@")[0]?.trim() || ""
-      const handle = username || fullName || emailLocal
-      if (!handle) continue
-      out.push({
-        uid: m.userUid,
-        handle: username ? `@${username}` : handle,
-        displayName: fullName || (username ? `@${username}` : emailLocal),
-        detail: m.role || m.email || "",
-      })
+      const person = toMentionablePerson(m, selfUid)
+      if (person) out.push(person)
     }
     return out
   })

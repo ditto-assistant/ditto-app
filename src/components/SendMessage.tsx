@@ -5857,7 +5857,7 @@ export default function SendMessage(props: SendMessageProps) {
     if (
       agentMentionsEnabled() &&
       hasMentionTriggerToken(submittedMessageText) &&
-      mentionAgents.status === "pending"
+      (mentionAgents.status === "pending" || mentionAgents.status === "error")
     ) {
       await Promise.race([
         mentionAgents.refetch().catch(() => undefined),

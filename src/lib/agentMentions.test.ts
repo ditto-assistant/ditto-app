@@ -15,6 +15,10 @@ import {
 } from "@/lib/contextMentionPresentation"
 import { mentionAllowedByPolicy } from "@/lib/mentionToolPolicy"
 import { splitSerializedContextMentions } from "@/components/ContextMentionText"
+import {
+  findExactOwningCompanyId,
+  toMentionablePerson,
+} from "@/hooks/useMentionableParticipants"
 
 describe("agent and user mentions", () => {
   it("builds canonical tokens matching backend format and serializes cleanly", () => {
@@ -178,5 +182,45 @@ describe("agent and user mentions", () => {
     expect(
       mentionAllowedByPolicy({ kind: "user", id: "uid-1" }, restricted)
     ).toBe(true)
+  })
+
+  it("only resolves company mention rosters by exact mainKgID match", () => {
+    const companies = [{ id: "co-1", mainKgID: "kg-acme" }]
+    expect(
+      findExactOwningCompanyId({ kgID: "kg-acme", isMain: false }, companies)
+    ).toBe("co-1")
+    // Must not fall back to the user's sole company on an unrelated shared graph.
+    expect(
+      findExactOwningCompanyId(
+        { kgID: "kg-other-shared", isMain: false },
+        companies
+      )
+    ).toBe("")
+    expect(
+      findExactOwningCompanyId({ kgID: "kg-acme", isMain: true }, companies)
+    ).toBe("")
+  })
+
+  it("keeps fallback user mention labels identical before and after sending", () => {
+    const memberWithoutHandle = {
+      userUid: "u-alice",
+      handle: "",
+      name: "Alice Smith",
+      email: "alice@example.com",
+      role: "member",
+    }
+    const person = toMentionablePerson(memberWithoutHandle, "u-self")
+    expect(person).not.toBeNull()
+    const displayToken = composerMentionDisplayToken(
+      person!.handle.replace(/^@/, "")
+    )
+    const serializedToken = userMentionToken(person!.handle, person!.uid)
+    const rendered = resolveContextMentionDisplay(
+      "user",
+      serializedToken.replace(/^@user:/, "")
+    )
+    expect(displayToken).toBe("@alice-smith")
+    expect(rendered.label).toBe(displayToken)
+    expect(toMentionablePerson(memberWithoutHandle, "u-alice")).toBeNull()
   })
 })
