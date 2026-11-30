@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Play audio files where you find them",
+      "features": [
+        {
+          "type": "new",
+          "title": "Listen to audio inline",
+          "description": "Audio artifacts and supported files now have an inline player, so you can stream and listen without leaving the preview. Download actions follow your access permissions."
+        }
+      ]
+    }
+  ]
+}

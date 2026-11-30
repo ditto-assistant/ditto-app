@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Continue setup in conversation",
+      "features": [
+        {
+          "type": "new",
+          "title": "Connect Google Calendar during setup",
+          "description": "Supported onboarding flows can now guide you through connecting Google Calendar as part of getting started."
+        },
+        {
+          "type": "new",
+          "title": "Set up memory encryption",
+          "description": "A guided encryption setup card helps you configure a passphrase and recovery options while setting up Ditto."
+        },
+        {
+          "type": "improved",
+          "title": "Pick up setup where you left off",
+          "description": "Ditto saves your setup conversation, so you can return to its transcript later. Onboarding also explains when it skips a step or when a step needs attention."
+        }
+      ]
+    }
+  ]
+}
