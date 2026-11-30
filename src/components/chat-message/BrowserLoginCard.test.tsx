@@ -405,4 +405,32 @@ describe("BrowserLoginCard", () => {
     fireEvent.click(screen.getByRole("button", { name: /retry/i }))
     expect(mocks.keyringRefetch).toHaveBeenCalledTimes(1)
   })
+
+  it("guides wallet-only users to set a passphrase instead of opening the passphrase-only login save form", () => {
+    mocks.keyring = {
+      configured: true,
+      hasPassphrase: false,
+      wallet: {
+        mode: "wallet_challenge",
+        address: "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY",
+        publicKey: `0x${"11".repeat(32)}`,
+        cryptoType: "sr25519",
+      },
+    }
+    mocks.keyringError = false
+    mocks.requestSettings.mockClear()
+    renderCard({
+      ...session,
+      kind: "browser_login",
+      status: "no_saved_login",
+      host: "example.com",
+    })
+    expect(screen.queryByRole("button", { name: /save a login for/i })).toBeNull()
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /set a passphrase with your recovery kit/i,
+      })
+    )
+    expect(mocks.requestSettings).toHaveBeenCalledWith("secrets")
+  })
 })

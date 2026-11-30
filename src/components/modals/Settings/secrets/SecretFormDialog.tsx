@@ -303,10 +303,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
     if (problem()?.failure === failure) setCopied(ok ? "copied" : "failed")
   }
 
-  const submitWithAuth = (auth: {
-    passphrase?: string
-    walletProof?: WalletUnlockProof
-  }) => {
+  const validateBeforeAuth = () => {
     if (
       !props.secret &&
       props.initialProvider === "discord" &&
@@ -316,13 +313,12 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
       showProblem(
         t(msg("Wait for Discord setup to finish loading, then try again."))
       )
-      return
+      return false
     }
     setProblem(null)
-    const save = saveHandlers()
     if (!name().trim()) {
       showProblem(t(msg("Give the secret a name")))
-      return
+      return false
     }
     if (!isEdit() && !validName()) {
       showProblem(
@@ -332,8 +328,38 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
           )
         )
       )
-      return
+      return false
     }
+    if (!isEdit()) {
+      if (!value()) {
+        showProblem(
+          isDiscord()
+            ? t(msg("Paste your bot token"))
+            : t(msg("Paste the secret value"))
+        )
+        return false
+      }
+      if (isDiscord() && !looksLikeDiscordBotToken(value())) {
+        // Never echo the paste: it may be a real credential of another kind.
+        showProblem(
+          t(
+            msg(
+              "That doesn't look like a Discord bot token. Copy it from the Discord Developer Portal: your application, then Bot, then Reset Token."
+            )
+          )
+        )
+        return false
+      }
+    }
+    return true
+  }
+
+  const submitWithAuth = (auth: {
+    passphrase?: string
+    walletProof?: WalletUnlockProof
+  }) => {
+    if (!validateBeforeAuth()) return
+    const save = saveHandlers()
     if (isEdit()) {
       void patchSecret
         .mutate({
@@ -348,25 +374,6 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
         })
         .then(save.saved)
         .catch(save.failed)
-      return
-    }
-    if (!value()) {
-      showProblem(
-        isDiscord()
-          ? t(msg("Paste your bot token"))
-          : t(msg("Paste the secret value"))
-      )
-      return
-    }
-    if (isDiscord() && !looksLikeDiscordBotToken(value())) {
-      // Never echo the paste: it may be a real credential of another kind.
-      showProblem(
-        t(
-          msg(
-            "That doesn't look like a Discord bot token. Copy it from the Discord Developer Portal: your application, then Bot, then Reset Token."
-          )
-        )
-      )
       return
     }
     if (!auth.passphrase && !auth.walletProof) {
@@ -836,6 +843,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
                           : t(msg("Sign with TAO wallet to save secret"))
                     }
                     pending={pending()}
+                    beforeSign={validateBeforeAuth}
                     onProof={(walletProof) => submitWithAuth({ walletProof })}
                     testIdPrefix="secret-form-wallet"
                   />

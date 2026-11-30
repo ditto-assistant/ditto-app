@@ -22,7 +22,10 @@ import SaveBrowserLoginDialog from "./SaveBrowserLoginDialog"
  * could be offered on any page, which is exactly how a phishing page harvests
  * one.
  */
-export default function BrowserLoginsSection() {
+export default function BrowserLoginsSection(props: {
+  walletOnly?: boolean
+  onSetPassphrase?: () => void
+}) {
   const loginsQuery = useBrowserLogins()
   const [showForm, setShowForm] = createSignal(false)
 
@@ -44,9 +47,22 @@ export default function BrowserLoginsSection() {
           </T>
         }
         action={
-          <Button variant="outline" size="sm" onClick={openForm}>
-            <T>Add a login</T>
-          </Button>
+          <Show
+            when={!props.walletOnly}
+            fallback={
+              <Show when={props.onSetPassphrase}>
+                {(onSet) => (
+                  <Button variant="outline" size="sm" onClick={() => onSet()()}>
+                    <T>Set a passphrase</T>
+                  </Button>
+                )}
+              </Show>
+            }
+          >
+            <Button variant="outline" size="sm" onClick={openForm}>
+              <T>Add a login</T>
+            </Button>
+          </Show>
         }
       >
         <Show
@@ -55,14 +71,32 @@ export default function BrowserLoginsSection() {
             <SettingsEmpty
               title={<T>No website logins</T>}
               description={
-                <T>
-                  Add one so Ditto can sign in to a site on your behalf while
-                  you watch.
-                </T>
+                <Show
+                  when={!props.walletOnly}
+                  fallback={
+                    <T>
+                      Saving website logins requires a vault passphrase for now.
+                      Set a passphrase with your recovery kit to save logins.
+                    </T>
+                  }
+                >
+                  <T>
+                    Add one so Ditto can sign in to a site on your behalf while
+                    you watch.
+                  </T>
+                </Show>
               }
             />
           }
         >
+          <Show when={props.walletOnly}>
+            <p class="px-4 pb-2 text-xs text-muted-foreground">
+              <T>
+                Saving new website logins requires a vault passphrase for now.
+                Set a passphrase with your recovery kit to add more.
+              </T>
+            </p>
+          </Show>
           <ul class="settings-composed-body">
             <For each={logins()}>
               {(login) => (

@@ -473,11 +473,21 @@ describe("SecretsTabContent", () => {
     mocks.destroyVault.mockResolvedValue({ status: "destroyed" })
     render(() => <SecretsTabContent />)
 
-    // 0. Add a secret uses WalletUnlockPrompt and sends { walletProof, ... } (and Rename is hidden).
+    // 0. Website logins hides "Add a login" on a wallet-only vault and links to setting a passphrase,
+    // and Rename is hidden. Add a secret validates before invoking wallet signing, then sends { walletProof, ... }.
+    expect(screen.queryByRole("button", { name: "Add a login" })).toBeNull()
+    expect(screen.getByRole("button", { name: "Set a passphrase" })).toBeTruthy()
     expect(screen.queryByLabelText("Rename STRIPE_KEY")).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Add a secret" }))
     flush()
-    fireEvent.input(await screen.findByLabelText("Name"), {
+    // Clicking sign before filling Name/Value shows validation without invoking wallet sign.
+    fireEvent.click(await screen.findByTestId("secret-form-wallet-sign"))
+    flush()
+    expect(screen.getByTestId("secret-save-error").textContent).toContain(
+      "Give the secret a name"
+    )
+    expect(mocks.putSecret).not.toHaveBeenCalled()
+    fireEvent.input(screen.getByLabelText("Name"), {
       target: { value: "TAO_API_KEY" },
     })
     fireEvent.input(screen.getByLabelText("Value"), {

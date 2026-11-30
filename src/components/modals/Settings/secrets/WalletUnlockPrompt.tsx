@@ -27,6 +27,7 @@ interface WalletUnlockPromptProps {
   actionLabel: string
   pending?: boolean
   error?: string | null
+  beforeSign?: () => boolean
   onProof: (proof: WalletUnlockProof) => Promise<void> | void
   onError?: (message: string | null) => void
   onUsePassphrase?: () => void
@@ -85,6 +86,7 @@ export default function WalletUnlockPrompt(props: WalletUnlockPromptProps) {
 
   const handleWalletSign = async (source?: string) => {
     if (busy()) return
+    if (props.beforeSign && !props.beforeSign()) return
     reportError(null)
     setSigning(true)
     try {
@@ -109,6 +111,7 @@ export default function WalletUnlockPrompt(props: WalletUnlockPromptProps) {
 
   const startBtcli = async () => {
     if (busy()) return
+    if (props.beforeSign && !props.beforeSign()) return
     reportError(null)
     setSigning(true)
     try {

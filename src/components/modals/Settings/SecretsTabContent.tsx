@@ -258,7 +258,10 @@ const SecretsTabContent: Component = () => {
             </Switch>
           </SettingsGroup>
 
-          <BrowserLoginsSection />
+          <BrowserLoginsSection
+            walletOnly={walletOnly()}
+            onSetPassphrase={() => setRotateOpen(true)}
+          />
           <GrantsSection />
           <AccessLogSection />
 
@@ -411,6 +414,7 @@ const SecretsTabContent: Component = () => {
       <DestroyVaultDialog
         open={destroyConfirmationOpen()}
         blockedBy={destructionBlock()}
+        walletOnly={walletOnly()}
         onClose={() => setDestroyConfirmationOpen(false)}
         onContinue={() => {
           setDestroyConfirmationOpen(false)

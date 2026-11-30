@@ -371,6 +371,9 @@ const NoSavedLoginPanel: Component<{ host: string }> = (props) => {
   const [open, setOpen] = createSignal(false)
   const [saved, setSaved] = createSignal(false)
   const vaultReady = () => queryData(keyring)?.configured === true
+  const walletOnly = () =>
+    Boolean(queryData(keyring)?.wallet) &&
+    queryData(keyring)?.hasPassphrase === false
 
   return (
     <section class="rounded-lg border border-border bg-card/70 p-4">
@@ -411,16 +414,42 @@ const NoSavedLoginPanel: Component<{ host: string }> = (props) => {
                 </Show>
               }
             >
-              <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
-                <KeyRound size={14} aria-hidden="true" />{" "}
-                <T>Save a login for</T>{" "}
-                <span class="font-mono">{props.host}</span>
-              </Button>
+              <Show
+                when={!walletOnly()}
+                fallback={
+                  <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                    <span>
+                      <T>
+                        Saving website logins requires a vault passphrase for
+                        now.
+                      </T>
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => requestSettings("secrets")}
+                    >
+                      <KeyRound size={14} aria-hidden="true" />{" "}
+                      <T>Set a passphrase with your recovery kit</T>
+                    </Button>
+                  </div>
+                }
+              >
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setOpen(true)}
+                >
+                  <KeyRound size={14} aria-hidden="true" />{" "}
+                  <T>Save a login for</T>{" "}
+                  <span class="font-mono">{props.host}</span>
+                </Button>
+              </Show>
             </Show>
           </Show>
         </div>
       </Show>
-      <Show when={open()}>
+      <Show when={open() && !walletOnly()}>
         <SaveBrowserLoginDialog
           open
           onClose={() => setOpen(false)}
