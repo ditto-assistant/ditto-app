@@ -188,6 +188,7 @@ export function registerDesktopIdentity(options: {
       tailscale,
       ws,
       allowLoopbackPeers: options.smokeHooks,
+      onAccountSwitch: options.onAccountSwitch,
     })
     return identity
   }
@@ -202,11 +203,7 @@ export function registerDesktopIdentity(options: {
       )
         return { ok: false, code: "unauthorized" }
       try {
-        const value = await getIdentity().dispatch(method, args)
-        if (method === "account.set-active" || method === "account.sign-out") {
-          options.onAccountSwitch?.()
-        }
-        return { ok: true, value }
+        return { ok: true, value: await getIdentity().dispatch(method, args) }
       } catch (error) {
         // Only messages this layer wrote reach the renderer, and never a secret.
         const message = redactSecrets(

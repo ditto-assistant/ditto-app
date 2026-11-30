@@ -1453,7 +1453,10 @@ function LocalChatSurfaceInner(props: {
     try {
       const loginOptions =
         provider === "googlemessages"
-          ? { method: method ?? "google" }
+          ? {
+              ...(addAccount ? { addAccount: true } : {}),
+              method: method ?? "google",
+            }
           : addAccount
             ? { addAccount: true }
             : undefined
@@ -2513,7 +2516,8 @@ function LocalChatSurfaceInner(props: {
                 <strong>Match this emoji on your Android phone</strong>
                 <div
                   class="ditto-local-emoji-badge"
-                  aria-label={pairingEmoji()}
+                  role="img"
+                  aria-label={`Pairing emoji ${pairingEmoji()}`}
                 >
                   {pairingEmoji()}
                 </div>

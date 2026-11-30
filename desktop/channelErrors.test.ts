@@ -98,12 +98,24 @@ describe("classifyChannelError", () => {
     })
     expect(
       classifyChannelError(
+        new GoogleMessagesSidecarError(
+          "download_failed",
+          "Google Messages bridge download timed out."
+        )
+      )
+    ).toEqual({
+      code: "sidecar_download_failed",
+      message:
+        "Could not download the Google Messages bridge. Check your connection and try again.",
+    })
+    expect(
+      classifyChannelError(
         new Error("OS keychain encryption is unavailable on this host")
       )
     ).toEqual({
       code: "local_vault_unavailable",
       message:
-        "OS keychain encryption is unavailable, so Ditto cannot store your Google Messages session securely on this computer.",
+        "OS keychain encryption is unavailable, so Ditto cannot securely store local channel credentials on this computer.",
     })
     expect(classifyChannelError(new Error("Google sign-in timed out"))).toEqual(
       {

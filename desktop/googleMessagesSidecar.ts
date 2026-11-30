@@ -425,7 +425,7 @@ export class GoogleMessagesSidecarManager {
     args: readonly string[],
     env: NodeJS.ProcessEnv
   ) => ChildProcess
-  private readonly allocatePort: () => Promise<number>
+  private readonly allocatePort: (() => Promise<number>) | null
   private readonly chmodImpl: (path: string, mode: number) => Promise<void>
   private readonly maxDownloadBytes: number
   private readonly healthTimeoutMs: number
@@ -458,7 +458,7 @@ export class GoogleMessagesSidecarManager {
           env,
           windowsHide: true,
         }))
-    this.allocatePort = options.allocatePort ?? findFreeLoopbackPort
+    this.allocatePort = options.allocatePort ?? null
     this.chmodImpl =
       options.chmodImpl ?? ((target, mode) => chmod(target, mode))
     this.maxDownloadBytes =
@@ -674,8 +674,16 @@ export class GoogleMessagesSidecarManager {
           hasher.update(buf)
           if (!writer.write(buf)) {
             await new Promise<void>((res, rej) => {
-              writer.once("drain", res)
-              writer.once("error", rej)
+              const onDrain = () => {
+                writer.off("error", onError)
+                res()
+              }
+              const onError = (error: Error) => {
+                writer.off("drain", onDrain)
+                rej(error)
+              }
+              writer.once("drain", onDrain)
+              writer.once("error", onError)
             })
           }
         }
@@ -758,7 +766,7 @@ export class GoogleMessagesSidecarManager {
           "Google Messages bridge startup was stopped."
         )
       }
-      const port = await this.allocatePort()
+      const preallocatedPort = this.allocatePort ? await this.allocatePort() : 0
       if (this.closing || generation !== this.startGeneration) {
         throw new GoogleMessagesSidecarError(
           "start_failed",
@@ -779,11 +787,13 @@ export class GoogleMessagesSidecarManager {
             }
           : {}),
         BIND_HOST: "127.0.0.1",
-        PORT: String(port),
+        PORT: String(preallocatedPort),
         BRIDGE_TOKEN: token,
         BRIDGE_EXIT_ON_STDIN_EOF: "1",
         BRIDGE_PARENT_PID: String(process.pid),
-        LOG_LEVEL: "warn",
+        // `info` emits the structured JSON `listening` line with the kernel-bound
+        // loopback port (`PORT=0`), eliminating any port-allocation TOCTOU race.
+        LOG_LEVEL: "info",
       }
 
       let child: ChildProcess
@@ -801,8 +811,7 @@ export class GoogleMessagesSidecarManager {
         spawnErrored = true
         this.logError("Google Messages bridge process error", error)
       })
-      // Drain stdio so pipes never block; never log bridge stdout/stderr verbatim.
-      child.stdout?.resume()
+      // Never log bridge stderr verbatim.
       child.stderr?.resume()
 
       const clearIfCurrent = () => {
@@ -817,20 +826,30 @@ export class GoogleMessagesSidecarManager {
       }
       child.once("exit", clearIfCurrent)
 
-      const healthy = await this.waitForHealth(
-        port,
-        child,
-        () =>
-          spawnErrored || this.closing || generation !== this.startGeneration
-      )
+      const shouldAbort = () =>
+        spawnErrored || this.closing || generation !== this.startGeneration
+
+      const boundPort =
+        preallocatedPort > 0
+          ? (child.stdout?.resume(), preallocatedPort)
+          : await this.waitForListeningPort(child, shouldAbort)
+
+      const healthy =
+        boundPort !== null &&
+        (await this.waitForHealth(boundPort, child, shouldAbort))
       if (this.pendingChild === child) {
         this.pendingChild = null
       }
-      if (healthy && !this.closing && generation === this.startGeneration) {
+      if (
+        healthy &&
+        boundPort !== null &&
+        !this.closing &&
+        generation === this.startGeneration
+      ) {
         this.child = child
-        this.port = port
+        this.port = boundPort
         this.token = token
-        return { port, token }
+        return { port: boundPort, token }
       }
 
       await this.terminateChild(child)
@@ -851,6 +870,88 @@ export class GoogleMessagesSidecarManager {
     )
   }
 
+  /**
+   * Reads the child's private stdout pipe for its structured JSON `listening`
+   * event when spawned with `PORT=0`, ensuring the kernel-assigned loopback
+   * port comes directly from our spawned child with no TOCTOU port race.
+   */
+  private async waitForListeningPort(
+    child: ChildProcess,
+    shouldAbort: () => boolean
+  ): Promise<number | null> {
+    const stdout = child.stdout
+    if (!stdout) return null
+    return await new Promise<number | null>((resolvePort) => {
+      let settled = false
+      let buffer = ""
+      const finish = (port: number | null) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        stdout.off("data", onData)
+        child.off("exit", onExit)
+        // Keep draining stdout so the child never blocks on a full pipe.
+        stdout.resume()
+        resolvePort(port)
+      }
+      const onExit = () => finish(null)
+      const onData = (chunk: Buffer | string) => {
+        if (shouldAbort()) {
+          finish(null)
+          return
+        }
+        buffer += typeof chunk === "string" ? chunk : chunk.toString("utf8")
+        // Cap buffered bytes to avoid unbounded memory if a non-JSON line appears.
+        if (buffer.length > 64 * 1024) {
+          buffer = buffer.slice(-16 * 1024)
+        }
+        let newlineIdx = buffer.indexOf("\n")
+        while (newlineIdx !== -1) {
+          const line = buffer.slice(0, newlineIdx).trim()
+          buffer = buffer.slice(newlineIdx + 1)
+          if (line.startsWith("{")) {
+            try {
+              const parsed = JSON.parse(line) as {
+                event?: unknown
+                addr?: unknown
+                port?: unknown
+              }
+              if (
+                parsed.event === "listening" &&
+                typeof parsed.addr === "string" &&
+                parsed.addr.startsWith("127.0.0.1:")
+              ) {
+                const parsedPort = Number(parsed.port)
+                if (
+                  Number.isInteger(parsedPort) &&
+                  parsedPort >= 1 &&
+                  parsedPort <= 65535 &&
+                  parsed.addr === `127.0.0.1:${parsedPort}`
+                ) {
+                  finish(parsedPort)
+                  return
+                }
+              }
+            } catch {
+              // Ignore non-JSON log lines.
+            }
+          }
+          newlineIdx = buffer.indexOf("\n")
+        }
+      }
+      const timer = setTimeout(() => finish(null), this.healthTimeoutMs)
+      stdout.on("data", onData)
+      child.once("exit", onExit)
+      if (
+        shouldAbort() ||
+        child.exitCode !== null ||
+        child.signalCode !== null
+      ) {
+        finish(null)
+      }
+    })
+  }
+
   private async waitForHealth(
     port: number,
     child: ChildProcess,
@@ -858,6 +959,7 @@ export class GoogleMessagesSidecarManager {
   ): Promise<boolean> {
     const deadline = Date.now() + this.healthTimeoutMs
     const healthUrl = `http://127.0.0.1:${port}/health`
+    const authCheckUrl = `http://127.0.0.1:${port}/v1/sync`
     while (Date.now() < deadline) {
       if (
         shouldAbort() ||
@@ -876,7 +978,18 @@ export class GoogleMessagesSidecarManager {
           const body = (await res.json().catch(() => null)) as {
             status?: string
           } | null
-          if (body?.status === "ok") return true
+          if (body?.status === "ok") {
+            // Confirm the listener enforces bearer authentication (401 without token).
+            const authProbe = await this.fetchImpl(authCheckUrl, {
+              method: "POST",
+              redirect: "error",
+              headers: { "Content-Type": "application/json" },
+              body: "{}",
+              signal: AbortSignal.timeout(1_500),
+            })
+            await authProbe.body?.cancel().catch(() => {})
+            if (authProbe.status === 401) return true
+          }
         } else {
           await res.body?.cancel().catch(() => {})
         }
@@ -919,12 +1032,25 @@ export class GoogleMessagesSidecarManager {
     body: unknown,
     options: SidecarRequestOptions = {}
   ): Promise<T> {
+    if (options.signal?.aborted) {
+      throw new GoogleMessagesSidecarError(
+        "request_failed",
+        "Local Google Messages bridge request was cancelled."
+      )
+    }
     const { port, token } = await this.ensureRunning()
+    if (options.signal?.aborted) {
+      throw new GoogleMessagesSidecarError(
+        "request_failed",
+        "Local Google Messages bridge request was cancelled."
+      )
+    }
     const timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), timeoutMs)
     const onAbort = () => controller.abort()
-    options.signal?.addEventListener("abort", onAbort, { once: true })
+    if (options.signal?.aborted) onAbort()
+    else options.signal?.addEventListener("abort", onAbort, { once: true })
 
     try {
       const response = await this.fetchImpl(

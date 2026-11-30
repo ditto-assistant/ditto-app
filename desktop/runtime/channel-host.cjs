@@ -433,6 +433,14 @@ class ChannelRuntime {
       case "login": {
         const options = args[0] && typeof args[0] === "object" ? args[0] : {}
         const addAccount = Boolean(options.addAccount)
+        if (
+          service === "googlemessages" &&
+          options.method !== undefined &&
+          options.method !== "qr" &&
+          options.method !== "google"
+        ) {
+          throw new Error("Unsupported Google Messages sign-in method.")
+        }
         const method =
           options.method === "qr" || options.method === "google"
             ? options.method
@@ -451,7 +459,10 @@ class ChannelRuntime {
         }
         const loginOpts =
           service === "googlemessages"
-            ? { ...(method ? { method } : {}) }
+            ? {
+                ...(addAccount ? { addAccount: true } : {}),
+                ...(method ? { method } : {}),
+              }
             : addAccount
               ? { addAccount: true }
               : undefined
@@ -536,6 +547,11 @@ class ChannelRuntime {
           throw new Error("This iMessage chat needs a verified recipient.")
         const status = await this.status(service)
         this.mux.resolve(service, accountId, status, { requireExplicit: true })
+        if (service === "googlemessages") {
+          // Verify the local sidecar is installed and healthy BEFORE recording
+          // a SendClaims intent so pre-send startup failures stay retryable.
+          await this.channels.googleMessages?.ensureReadyForSend?.()
+        }
         const staged = this.stageAttachments(rawAttachments)
         try {
           return await this.sends.run(
@@ -965,7 +981,7 @@ class ChannelRuntime {
         ? Promise.resolve()
         : once(child, "exit").catch(() => {})
     )
-    const channelsClosed = Promise.resolve(this.channels.close())
+    const channelsClosed = Promise.resolve().then(() => this.channels.close())
     this.closed = Promise.allSettled([
       ...exits,
       ...this.operations,

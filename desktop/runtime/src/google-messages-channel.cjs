@@ -29,13 +29,14 @@ function normalizeTimestamp(value) {
   if (typeof value === "string" && Number.isFinite(Date.parse(value))) {
     return new Date(value).toISOString()
   }
-  return new Date(0).toISOString()
+  return ""
 }
 
 function normalizeBridgeMessage(raw, fallbackThreadId = "") {
   const id = String(raw?.messageId || raw?.id || "").trim()
   const channelId = String(raw?.threadId || fallbackThreadId || "").trim()
-  if (!id || !channelId) return null
+  const timestamp = normalizeTimestamp(raw?.timestamp)
+  if (!id || !channelId || !timestamp) return null
   const isSelf = raw?.isFromSelf === true
   const senderName =
     String(raw?.senderName || "").trim() || (isSelf ? "You" : "Unknown")
@@ -59,7 +60,7 @@ function normalizeBridgeMessage(raw, fallbackThreadId = "") {
     id,
     channelId,
     content: typeof raw?.text === "string" ? raw.text : "",
-    timestamp: normalizeTimestamp(raw?.timestamp),
+    timestamp,
     author: {
       ...(senderId ? { id: senderId } : {}),
       displayName: senderName,
@@ -122,6 +123,13 @@ class GoogleMessagesChannel {
       CREATE INDEX IF NOT EXISTS idx_gm_messages_action
         ON messages(conversation_id, client_action_id);
     `)
+    for (const suffix of ["-wal", "-shm"]) {
+      try {
+        fs.chmodSync(`${dbPath}${suffix}`, 0o600)
+      } catch {
+        // Sidecar files may not exist yet or POSIX mode bits are not enforced on Windows.
+      }
+    }
 
     this.sidecar = sidecar
     this.vault = vault
@@ -135,6 +143,7 @@ class GoogleMessagesChannel {
     this.pendingLogin = null
     this.pollTimer = null
     this.loginGeneration = 0
+    this.sessionGeneration = 0
     this.syncFlight = null
     this.lastSyncAt = 0
     this.closed = false
@@ -363,12 +372,9 @@ class GoogleMessagesChannel {
     method,
     flowID,
     challenge,
-    resetExpiry = false,
   ) {
     if (generation !== this.loginGeneration || this.closed) return false
-    const expiresAt = resetExpiry
-      ? this.now() + PAIRING_TTL_MS
-      : this.pendingLogin?.expiresAt || this.now() + PAIRING_TTL_MS
+    const expiresAt = this.now() + PAIRING_TTL_MS
     if (challenge.kind === "qr" && challenge.prompt) {
       const qrDataUrl = await QRCode.toDataURL(challenge.prompt, {
         width: 220,
@@ -464,7 +470,8 @@ class GoogleMessagesChannel {
         error && typeof error === "object" && typeof error.httpStatus === "number"
           ? error.httpStatus
           : 0
-      const isTerminal = httpStatus >= 400 && httpStatus < 500
+      const isTerminal =
+        httpStatus >= 400 && httpStatus < 500 && httpStatus !== 429
       const nextErrors = (this.pendingLogin.consecutivePollErrors || 0) + 1
       if (!isTerminal && nextErrors <= 10 && this.now() < this.pendingLogin.expiresAt) {
         this.pendingLogin.consecutivePollErrors = nextErrors
@@ -486,12 +493,16 @@ class GoogleMessagesChannel {
 
   async completePairing(session, displayName) {
     const accountId = deriveAccountId(displayName, session)
-    this.clearCache()
+    // Save the new sealed session first so a keychain write failure never
+    // wipes an existing local cache.
     this.vault.save({
       accountId,
       displayName: String(displayName || "Android phone").trim(),
       session,
     })
+    ++this.sessionGeneration
+    this.syncFlight = null
+    this.clearCache()
     this.setMeta("account_id", accountId)
     this.pendingLogin = null
     clearTimeout(this.pollTimer)
@@ -531,6 +542,8 @@ class GoogleMessagesChannel {
 
   async logout() {
     this.abortPendingLogin()
+    ++this.sessionGeneration
+    this.syncFlight = null
     this.vault?.clear?.()
     this.clearCache()
     await this.sidecar?.stop?.()
@@ -553,6 +566,8 @@ class GoogleMessagesChannel {
     }
     if (this.syncFlight) return this.syncFlight
 
+    const sessionGen = this.sessionGeneration
+    const accountId = saved.accountId
     const run = (async () => {
       const cursor = this.getMeta("sync_cursor")
       const response = await this.sidecar.request("/v1/sync", {
@@ -560,6 +575,15 @@ class GoogleMessagesChannel {
         cursor,
         limit: SYNC_BATCH_LIMIT,
       })
+      // If logout, re-pairing, or close happened while /v1/sync was in flight,
+      // discard the stale payload so signed-out data never repopulates SQLite.
+      if (
+        this.closed ||
+        sessionGen !== this.sessionGeneration ||
+        this.vault?.read?.()?.accountId !== accountId
+      ) {
+        return { synced: false }
+      }
 
       const threads = Array.isArray(response?.threads) ? response.threads : []
       const rawMessages = Array.isArray(response?.messages)
@@ -607,7 +631,7 @@ class GoogleMessagesChannel {
         for (const thread of threads) {
           const tid = String(thread?.threadId || "").trim()
           if (!tid) continue
-          const title = String(thread?.threadName || tid).trim()
+          const title = String(thread?.threadName || "").trim()
           const kind = thread?.threadKind === "group" ? "group" : "direct"
           const latestAt = normalizeTimestamp(thread?.lastMessageAt)
           const existing = getConv.get(tid)
@@ -797,6 +821,22 @@ class GoogleMessagesChannel {
     }
   }
 
+  /**
+   * Ensures a sealed session exists and the loopback bridge process is healthy
+   * before SendClaims records an intent, so guaranteed pre-send failures remain
+   * retryable with the same actionId.
+   */
+  async ensureReadyForSend() {
+    if (this.closed) throw new Error("Local chats are closing.")
+    const saved = this.vault?.read?.()
+    if (!saved) {
+      throw new Error("No connected Google Messages account. Sign in first.")
+    }
+    if (typeof this.sidecar?.ensureRunning === "function") {
+      await this.sidecar.ensureRunning()
+    }
+  }
+
   async send(conversationId, text, actionId) {
     const saved = this.vault?.read?.()
     if (!saved) {
@@ -898,6 +938,8 @@ class GoogleMessagesChannel {
   async close() {
     if (this.closed) return
     this.closed = true
+    ++this.sessionGeneration
+    this.syncFlight = null
     this.abortPendingLogin()
     try {
       await this.sidecar?.close?.()

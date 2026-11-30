@@ -831,11 +831,6 @@ class LocalChannels {
   }
 
   async receiptLookup(service, conversationId, actionId, accountId = "") {
-    if (service === "googlemessages") {
-      return this.googleMessages
-        ? this.googleMessages.receiptLookup(conversationId, actionId)
-        : null;
-    }
     return (
       await this.sidecar(service).request("message.receipt", {
         channelId: conversationId,

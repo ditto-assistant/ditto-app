@@ -161,23 +161,24 @@ export function classifyChannelError(error: unknown): {
         "The Google Messages bridge download exceeded the safety size limit.",
     }
   }
+  if (errorCode === "download_failed") {
+    return {
+      code: "sidecar_download_failed",
+      message:
+        "Could not download the Google Messages bridge. Check your connection and try again.",
+    }
+  }
   if (/keychain encryption is unavailable|safeStorage/i.test(raw)) {
     return {
       code: "local_vault_unavailable",
       message:
-        "OS keychain encryption is unavailable, so Ditto cannot store your Google Messages session securely on this computer.",
+        "OS keychain encryption is unavailable, so Ditto cannot securely store local channel credentials on this computer.",
     }
   }
   if (/Google sign-in timed out/i.test(raw)) {
     return {
       code: "google_messages_sign_in_timeout",
       message: "Google sign-in timed out. Try signing in again.",
-    }
-  }
-  if (/Google sign-in was cancelled/i.test(raw)) {
-    return {
-      code: "google_messages_sign_in_cancelled",
-      message: "Google sign-in was cancelled.",
     }
   }
   if (/pairing was rejected or expired|pairing expired/i.test(raw)) {

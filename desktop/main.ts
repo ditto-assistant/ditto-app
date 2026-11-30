@@ -482,18 +482,30 @@ registerDesktopIdentity({
   desktopAppOrigin: desktopAppURL.origin,
   authProviderOrigins: DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS,
   onAccountSwitch: () => {
-    const runtime = getChannelRuntime()
-    void runtime
-      .call("logout", "googlemessages")
-      .catch((error) => {
-        logDesktopError(
-          "Failed to log out of Google Messages on account switch",
-          error
-        )
-      })
-      .finally(() => {
-        void runtime.stopGoogleMessagesSidecar?.()
-      })
+    try {
+      const runtime = getChannelRuntime()
+      void runtime
+        .call("logout", "googlemessages")
+        .catch((error) => {
+          logDesktopError(
+            "Failed to log out of Google Messages on account switch",
+            error
+          )
+        })
+        .finally(() => {
+          void runtime.stopGoogleMessagesSidecar?.().catch((error) => {
+            logDesktopError(
+              "Failed to stop Google Messages sidecar on account switch",
+              error
+            )
+          })
+        })
+    } catch (error) {
+      logDesktopError(
+        "Failed to initialize channel runtime for Google Messages account-switch teardown",
+        error
+      )
+    }
   },
 })
 

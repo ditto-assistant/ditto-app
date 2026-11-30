@@ -371,7 +371,23 @@ const server = http.createServer((req, res) => {
   });
 });
 
-server.listen(port, bindHost);
+server.listen(port, bindHost, () => {
+  const actual = server.address();
+  fs.writeFileSync(${JSON.stringify(envReportPath)}, JSON.stringify({
+    argv: process.argv.slice(2),
+    bindHost,
+    requestedPort: port,
+    port: actual.port,
+    tokenLength: token ? token.length : 0,
+    exitOnStdinEof: process.env.BRIDGE_EXIT_ON_STDIN_EOF,
+    parentPid: process.env.BRIDGE_PARENT_PID,
+  }));
+  process.stdout.write(JSON.stringify({
+    event: "listening",
+    addr: bindHost + ":" + actual.port,
+    port: String(actual.port),
+  }) + "\\n");
+});
 process.stdin.resume();
 process.stdin.on("end", () => {
   server.close(() => process.exit(0));
@@ -429,6 +445,14 @@ process.on("SIGTERM", () => {
       expect(report.parentPid).toBe(String(process.pid))
 
       await manager.stop()
+      expect(manager.isRunning()).toBe(false)
+
+      // Already-aborted signals must cancel without launching the sidecar.
+      const aborted = new AbortController()
+      aborted.abort()
+      await expect(
+        manager.request("/v1/sync", {}, { signal: aborted.signal })
+      ).rejects.toThrow(/cancelled/i)
       expect(manager.isRunning()).toBe(false)
     } finally {
       await manager.close()
