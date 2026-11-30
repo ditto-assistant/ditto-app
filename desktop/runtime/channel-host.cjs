@@ -933,6 +933,34 @@ class ChannelRuntime {
           args[2],
           optionalId(args[3], 256)
         )
+      case "account":
+        if (args[0] !== "discord" || typeof args[2] !== "boolean")
+          throw new Error(
+            "Account-level cloud sync is supported only for Discord."
+          )
+        return this.sync.setAccountSync(
+          uid,
+          args[0],
+          optionalId(args[1], 256),
+          args[2]
+        )
+      case "touch":
+        if (args[0] !== "discord")
+          throw new Error("On-demand sync touch is supported only for Discord.")
+        return this.sync.touchChat(
+          uid,
+          args[0],
+          conversation(args[1]),
+          optionalId(args[2], 256),
+          args[3] && typeof args[3] === "object"
+            ? {
+                refreshCatalog: Boolean(args[3].refreshCatalog),
+                force: Boolean(args[3].force),
+              }
+            : {}
+        )
+      case "catalog-ack":
+        return this.sync.catalogAcked(uid, args[0], optionalId(args[1], 256))
       case "registered":
         return this.sync.registered(uid, args[0], args[1])
       case "ack":

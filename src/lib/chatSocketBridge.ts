@@ -591,7 +591,14 @@ export function chatEventInvalidations(
     // the owner's MAIN graph, which is also where connector threads live today.
     // Do NOT fall back to the active graph — a user viewing an app graph would
     // refetch that graph's list while the stale main-graph rows stayed cached.
-    return [["sessions", event.graphID]]
+    const provider =
+      typeof (event.data as { provider?: unknown } | undefined)?.provider ===
+      "string"
+        ? (event.data as { provider: string }).provider.toLowerCase()
+        : ""
+    return provider === "discord"
+      ? [["sessions", event.graphID], ["connector-connections"]]
+      : [["sessions", event.graphID]]
   }
 
   if (!eventTargetsScope(event, scope)) return []

@@ -1466,7 +1466,8 @@ function UnifiedDiscordPane(props: {
         (session) =>
           session.status !== "archived" &&
           session.status !== "deleted" &&
-          !isDittoCodeSession(session)
+          !isDittoCodeSession(session) &&
+          session.metadata?.source !== "desktop-local"
       )
   )
   const cloudBot = useCloudDiscordBot()

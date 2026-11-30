@@ -30,7 +30,12 @@ import {
   Show,
   untrack,
 } from "solid-js"
-import { LocalChatCloudSync } from "./chat-sync"
+import {
+  DiscordAccountCloudSyncControl,
+  DiscordBotCloudSyncControl,
+  DiscordChatSyncHeaderButton,
+  LocalChatCloudSync,
+} from "./chat-sync"
 import { FLAG_DESKTOP_MULTI_ACCOUNT_CHAT } from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
 import { toast } from "@/lib/toast"
@@ -1906,6 +1911,20 @@ function LocalChatSurfaceInner(props: {
                 </div>
               </div>
               <div class="ditto-discord-channel-actions">
+                <Show
+                  when={
+                    Boolean(activeConvAccountId()) ||
+                    connectedAccounts().length <= 1
+                  }
+                >
+                  <DiscordChatSyncHeaderButton
+                    conversationId={conv().id}
+                    accountId={activeConvAccountId() || undefined}
+                    onOpenAccounts={() =>
+                      setLocalSelection({ service: "discord" })
+                    }
+                  />
+                </Show>
                 <Show when={bridge()?.channelPins}>
                   <button
                     type="button"
@@ -2308,6 +2327,10 @@ function LocalChatSurfaceInner(props: {
                                 : ""}
                             </span>
                           </div>
+                          <DiscordBotCloudSyncControl
+                            connectionId={cloudDiscordBot().connectionId}
+                            syncPaused={cloudDiscordBot().syncPaused}
+                          />
                           <button
                             type="button"
                             onClick={() => surfaces.openSettings?.("apps")}
@@ -2332,6 +2355,55 @@ function LocalChatSurfaceInner(props: {
                       Signed in as {state()?.status?.user?.displayName || "you"}
                       . Choose a server channel or DM in the sidebar.
                     </p>
+                    <Show
+                      when={
+                        service() === "discord" &&
+                        Boolean(state()?.status?.connected) &&
+                        connectedAccounts().length > 0
+                      }
+                    >
+                      <div class="ditto-local-accounts-section">
+                        <div class="ditto-local-accounts-section-head">
+                          <span>Cloud sync</span>
+                        </div>
+                        <div class="ditto-local-accounts-list">
+                          <div class="ditto-local-account-card ditto-local-account-card--with-sync">
+                            <div class="ditto-local-account-card-top">
+                              <div class="ditto-local-account-card-copy">
+                                <strong>
+                                  {state()?.status?.user?.displayName || "You"}
+                                </strong>
+                                <span>
+                                  {state()?.status?.user?.handle
+                                    ? `@${state()?.status?.user?.handle}`
+                                    : state()?.status?.user?.id || "Discord"}
+                                </span>
+                              </div>
+                            </div>
+                            <DiscordAccountCloudSyncControl
+                              accountId={
+                                connectedAccounts()[0]?.accountId ||
+                                state()?.status?.user?.id ||
+                                ""
+                              }
+                              accountLabel={
+                                state()?.status?.user?.displayName ||
+                                state()?.status?.user?.handle ||
+                                "Discord"
+                              }
+                              excludedTitles={Object.fromEntries(
+                                (state()?.rows ?? []).map((r) => [
+                                  r.id,
+                                  r.guildName
+                                    ? `${r.guildName} · ${r.title}`
+                                    : r.title,
+                                ])
+                              )}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    </Show>
                     <Show
                       when={
                         service() === "discord" && cloudDiscordBot().connected
@@ -2359,6 +2431,10 @@ function LocalChatSurfaceInner(props: {
                                   : ""}
                               </span>
                             </div>
+                            <DiscordBotCloudSyncControl
+                              connectionId={cloudDiscordBot().connectionId}
+                              syncPaused={cloudDiscordBot().syncPaused}
+                            />
                             <button
                               type="button"
                               onClick={() => surfaces.openSettings?.("apps")}
@@ -2387,42 +2463,58 @@ function LocalChatSurfaceInner(props: {
                   >
                     <For each={connectedAccounts()}>
                       {(acct) => (
-                        <div class="ditto-local-account-card">
-                          <Show
-                            when={acct.user?.avatarUrl}
-                            fallback={
-                              <span class="ditto-discord-avatar-fallback">
-                                {serverInitials(localAccountLabel(acct))}
+                        <div class="ditto-local-account-card ditto-local-account-card--with-sync">
+                          <div class="ditto-local-account-card-top">
+                            <Show
+                              when={acct.user?.avatarUrl}
+                              fallback={
+                                <span class="ditto-discord-avatar-fallback">
+                                  {serverInitials(localAccountLabel(acct))}
+                                </span>
+                              }
+                            >
+                              {(url) => (
+                                <img
+                                  class="ditto-discord-avatar"
+                                  src={url()}
+                                  alt=""
+                                  loading="lazy"
+                                />
+                              )}
+                            </Show>
+                            <div class="ditto-local-account-card-copy">
+                              <strong>
+                                {acct.user?.displayName || acct.accountId}
+                              </strong>
+                              <span>
+                                {acct.user?.handle
+                                  ? `@${acct.user.handle}`
+                                  : acct.accountId}
                               </span>
-                            }
-                          >
-                            {(url) => (
-                              <img
-                                class="ditto-discord-avatar"
-                                src={url()}
-                                alt=""
-                                loading="lazy"
-                              />
-                            )}
-                          </Show>
-                          <div class="ditto-local-account-card-copy">
-                            <strong>
-                              {acct.user?.displayName || acct.accountId}
-                            </strong>
-                            <span>
-                              {acct.user?.handle
-                                ? `@${acct.user.handle}`
-                                : acct.accountId}
-                            </span>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={busy()}
+                              aria-label={`Disconnect ${localAccountLabel(acct)}`}
+                              onClick={() => void disconnect(acct.accountId)}
+                            >
+                              Disconnect
+                            </button>
                           </div>
-                          <button
-                            type="button"
-                            disabled={busy()}
-                            aria-label={`Disconnect ${localAccountLabel(acct)}`}
-                            onClick={() => void disconnect(acct.accountId)}
-                          >
-                            Disconnect
-                          </button>
+                          <DiscordAccountCloudSyncControl
+                            accountId={acct.accountId}
+                            accountLabel={localAccountLabel(acct)}
+                            excludedTitles={Object.fromEntries(
+                              (state()?.rows ?? [])
+                                .filter((r) => r.accountId === acct.accountId)
+                                .map((r) => [
+                                  r.id,
+                                  r.guildName
+                                    ? `${r.guildName} · ${r.title}`
+                                    : r.title,
+                                ])
+                            )}
+                          />
                         </div>
                       )}
                     </For>
@@ -2444,6 +2536,10 @@ function LocalChatSurfaceInner(props: {
                               : ""}
                           </span>
                         </div>
+                        <DiscordBotCloudSyncControl
+                          connectionId={cloudDiscordBot().connectionId}
+                          syncPaused={cloudDiscordBot().syncPaused}
+                        />
                         <button
                           type="button"
                           onClick={() => surfaces.openSettings?.("apps")}

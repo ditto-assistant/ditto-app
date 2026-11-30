@@ -157,6 +157,14 @@ export const ConnectionSchema = z.object({
   lastError: z.string().optional().default(""),
   logoKey: z.string().optional().default(""),
   capabilities: ConnectionCapabilitiesSchema.optional(),
+  desktopAccounts: z
+    .array(z.string())
+    .nullable()
+    .transform((v) => v ?? undefined)
+    .optional(),
+  desktopOnly: z.boolean().optional(),
+  syncPaused: z.boolean().optional(),
+  desktopOnline: z.boolean().optional(),
 })
 export type Connection = z.infer<typeof ConnectionSchema>
 
@@ -275,6 +283,22 @@ export function syncConnection(id: string): Promise<Result<SyncResult>> {
     SyncResultSchema,
     { method: "POST" }
   )
+}
+
+/**
+ * Toggles cloud sync for a hosted connection (e.g. Discord Bot) without
+ * disconnecting or removing its credentials.
+ */
+export function setConnectionSyncEnabled(
+  id: string,
+  enabled: boolean
+): Promise<Result<Connection>> {
+  return fetchDittoAPI(
+    (uid) =>
+      `/api/v5/users/${encodeURIComponent(uid)}/connections/${encodeURIComponent(id)}/sync-enabled`,
+    ConnectionEnvelopeSchema,
+    { method: "PUT", body: { enabled } }
+  ).then((r) => (r.err ? r : { ok: r.ok.connection }))
 }
 
 /**
@@ -413,6 +437,41 @@ export function loadGroupMePage(
       messages: z.array(ConnectorMessageSchema),
     }),
     { method: "POST", body: { beforeId, refresh } }
+  )
+}
+
+export const DesktopHydrateResultSchema = z.object({
+  messages: z
+    .array(ConnectorMessageSchema)
+    .nullable()
+    .optional()
+    .transform((v) => v ?? []),
+  oldestMessageId: z.string().optional().default(""),
+  hasMore: z.boolean().optional().default(false),
+  desktopOnline: z.boolean().optional().default(false),
+})
+export type DesktopHydrateResult = z.infer<typeof DesktopHydrateResultSchema>
+
+/**
+ * Hydrates one page of a Desktop-synced Discord thread on demand via the user's
+ * live Ditto Desktop relay. Safe to call when opening an unvisited catalog-only
+ * thread or when scrolling up past the synced history window.
+ */
+export function hydrateDesktopThread(
+  sessionID: string,
+  opts?: { beforeId?: string; limit?: number }
+): Promise<Result<DesktopHydrateResult>> {
+  return fetchDittoAPI(
+    (uid) =>
+      `/api/v5/users/${encodeURIComponent(uid)}/connector-threads/${encodeURIComponent(sessionID)}/hydrate-desktop`,
+    DesktopHydrateResultSchema,
+    {
+      method: "POST",
+      body: {
+        ...(opts?.beforeId ? { beforeId: opts.beforeId } : {}),
+        ...(opts?.limit ? { limit: opts.limit } : {}),
+      },
+    }
   )
 }
 

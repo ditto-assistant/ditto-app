@@ -59,6 +59,7 @@ import {
   type ConnectorParticipant,
   type ConnectorReaction,
   fetchConnectorAttachment,
+  hydrateDesktopThread,
   setConnectorTyping,
 } from "@/api/connectors"
 import type { Session } from "@/api/sessions"
@@ -4056,6 +4057,102 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     }
   )
 
+  const isDesktopSyncedDiscord = createMemo(
+    () =>
+      !local() &&
+      props.session.metadata?.provider?.toLowerCase() === "discord" &&
+      props.session.metadata?.source === "desktop-local"
+  )
+  const [desktopDiscordHydrate, setDesktopDiscordHydrate] = createSignal<
+    "idle" | "loading" | "done" | "offline" | "error"
+  >("idle")
+  const [desktopDiscordHasMore, setDesktopDiscordHasMore] = createSignal(true)
+  const [desktopDiscordHydrateError, setDesktopDiscordHydrateError] =
+    createSignal("")
+  let attemptedDesktopDiscordThread = ""
+  const desktopDiscordInFlight = new Set<string>()
+  const requestDesktopDiscordHistory = async (beforeId = "") => {
+    const sessionID = props.session.id
+    const attemptKey = `${user()?.uid ?? ""}:${sessionID}`
+    if (
+      !isDesktopSyncedDiscord() ||
+      desktopDiscordHydrate() === "loading" ||
+      desktopDiscordInFlight.has(attemptKey)
+    )
+      return
+    desktopDiscordInFlight.add(attemptKey)
+    setDesktopDiscordHydrate("loading")
+    setDesktopDiscordHydrateError("")
+    try {
+      const result = await hydrateDesktopThread(sessionID, {
+        beforeId: beforeId || undefined,
+        limit: 50,
+      })
+      if (props.session.id !== sessionID) {
+        if (!beforeId && attemptedDesktopDiscordThread === attemptKey) {
+          attemptedDesktopDiscordThread = ""
+        }
+        return
+      }
+      if (result.err) {
+        const failure = toUserFacingError(result.err, t)
+        setDesktopDiscordHydrateError(failure.message)
+        setDesktopDiscordHydrate("error")
+        if (beforeId) {
+          toast.error(failure.message)
+        }
+        return
+      }
+      if (!result.ok.desktopOnline) {
+        setDesktopDiscordHydrate("offline")
+        if (beforeId) {
+          toast.info(
+            t(msg("Open Ditto Desktop to load older Discord messages."))
+          )
+        }
+        return
+      }
+      setDesktopDiscordHasMore(Boolean(result.ok.hasMore))
+      setDesktopDiscordHydrate("done")
+      await thread.refresh()
+    } finally {
+      desktopDiscordInFlight.delete(attemptKey)
+    }
+  }
+  let desktopDiscordHistoryThread = ""
+  createEffect(
+    () => `${user()?.uid ?? ""}:${props.session.id}`,
+    (key) => {
+      if (key !== desktopDiscordHistoryThread) {
+        desktopDiscordHistoryThread = key
+        setDesktopDiscordHydrate("idle")
+        setDesktopDiscordHasMore(true)
+        setDesktopDiscordHydrateError("")
+      }
+    }
+  )
+  const canRequestDesktopDiscordOlder = () =>
+    isDesktopSyncedDiscord() &&
+    thread.messages().length > 0 &&
+    Boolean(thread.messages()[0]?.messageId?.trim()) &&
+    !thread.hasMore() &&
+    desktopDiscordHasMore()
+  createEffect(
+    () => ({
+      key: `${user()?.uid ?? ""}:${props.session.id}`,
+      eligible:
+        isDesktopSyncedDiscord() &&
+        !thread.isPending() &&
+        !thread.isError() &&
+        thread.messages().length === 0,
+    }),
+    ({ key, eligible }) => {
+      if (!eligible || attemptedDesktopDiscordThread === key) return
+      attemptedDesktopDiscordThread = key
+      void requestDesktopDiscordHistory("")
+    }
+  )
+
   // `.data` read untracked: a tracked read here registered this surface's
   // <Suspense> boundary, and the next connections refetch swapped the whole
   // surface out for its skeleton and back — blurring the composer and zeroing
@@ -4063,12 +4160,43 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
   const connection = createMemo(() => {
     if (local()) return localConnection(props.session)
     void user()?.uid // the connections key
-    return connections.isPending
+    const resolved = connections.isPending
       ? null
       : connectionForProvider(
           untrackedQueryData(connections) ?? [],
           props.session.metadata?.provider
         )
+    if (!resolved || !isDesktopSyncedDiscord()) return resolved
+    const rawAcctId =
+      props.session.metadata?.desktopAccountId ??
+      props.session.metadata?.accountId
+    const rawAcctLabel = props.session.metadata?.desktopAccountLabel
+    const acctId = typeof rawAcctId === "string" ? rawAcctId.trim() : ""
+    const acctLabel =
+      typeof rawAcctLabel === "string" ? rawAcctLabel.trim() : ""
+    const onlineAccounts = resolved.desktopAccounts ?? []
+    const accountOnline = acctId
+      ? onlineAccounts.includes(acctId)
+      : Boolean(resolved.desktopOnline)
+    return {
+      ...resolved,
+      capabilities: {
+        canSend: accountOnline,
+        canSendTyping: accountOnline,
+        sendMode: accountOnline ? ("user" as const) : ("read_only" as const),
+        sendHint: accountOnline
+          ? acctLabel
+            ? t(msg("Sends as {{account}} via Ditto Desktop"), {
+                account: acctLabel,
+              })
+            : t(msg("Sends via Ditto Desktop"))
+          : acctLabel
+            ? t(msg("Open Ditto Desktop to reply as {{account}}"), {
+                account: acctLabel,
+              })
+            : t(msg("Open Ditto Desktop to reply to this Discord chat")),
+      },
+    }
   })
   const composer = createMemo(() =>
     connectorComposerState({
@@ -4799,10 +4927,12 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       thread.isFetchingOlder() ||
       props.isLoadingOlderPrivateMessages ||
       whatsAppBackfill() === "loading" ||
+      desktopDiscordHydrate() === "loading" ||
       olderLoadFailed ||
       (!thread.hasMore() &&
         !props.hasOlderPrivateMessages &&
-        !canRequestWhatsAppOlder())
+        !canRequestWhatsAppOlder() &&
+        !canRequestDesktopDiscordOlder())
     )
       return
     // A DOM anchor also covers private rows without a provider message ID.
@@ -4827,7 +4957,14 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
           ? requestWhatsAppHistory().then(() =>
               thread.hasMore() ? thread.fetchOlder() : undefined
             )
-          : undefined,
+          : canRequestDesktopDiscordOlder()
+            ? (() => {
+                const oldestId = thread.messages()[0]?.messageId?.trim() || ""
+                return oldestId
+                  ? requestDesktopDiscordHistory(oldestId)
+                  : undefined
+              })()
+            : undefined,
       props.hasOlderPrivateMessages
         ? props.onLoadOlderPrivateMessages?.()
         : undefined,
@@ -5902,6 +6039,56 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
                 onClick={() => void requestWhatsAppHistory()}
               >
                 Try importing history
+              </button>
+            </Show>
+          </div>
+        </Show>
+
+        <Show
+          when={
+            isDesktopSyncedDiscord() &&
+            !thread.isPending() &&
+            thread.messages().length === 0
+          }
+        >
+          <div
+            class="connector-history-status"
+            role="status"
+            aria-live="polite"
+          >
+            <Show
+              when={desktopDiscordHydrate() === "loading"}
+              fallback={
+                <p>
+                  {desktopDiscordHydrate() === "offline"
+                    ? t(
+                        msg(
+                          "Ditto Desktop is offline. Open Ditto Desktop to load this Discord chat’s history."
+                        )
+                      )
+                    : desktopDiscordHydrate() === "error"
+                      ? desktopDiscordHydrateError() ||
+                        t(
+                          msg(
+                            "Couldn’t load this Discord chat from Ditto Desktop."
+                          )
+                        )
+                      : t(msg("No messages in this Discord chat yet."))}
+                </p>
+              }
+            >
+              <p>
+                {t(msg("Loading recent Discord messages from Ditto Desktop…"))}
+              </p>
+            </Show>
+            <Show when={desktopDiscordHydrate() !== "loading"}>
+              <button
+                type="button"
+                onClick={() => void requestDesktopDiscordHistory("")}
+              >
+                {desktopDiscordHydrate() === "done"
+                  ? t(msg("Refresh from Ditto Desktop"))
+                  : t(msg("Try again"))}
               </button>
             </Show>
           </div>

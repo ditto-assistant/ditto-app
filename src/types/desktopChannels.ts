@@ -212,10 +212,17 @@ export interface DesktopChannelBridge {
   onChannelEvent: (listener: (event: ChannelEvent) => void) => () => void
 }
 
-interface SyncStatus {
+export interface SyncStatus {
   key: string
   provider: string
   accountId: string
+  displayName?: string
+  handle?: string
+  syncMode?: "account" | "chat"
+  accountEnabled?: boolean
+  hasConsented?: boolean
+  excludedChatIds?: string[]
+  catalogCount?: number
   chats: { id: string; enabled: boolean; complete: boolean }[]
   error: string
   lastSynced: string
@@ -227,17 +234,24 @@ interface ReceiptValue {
   windowsWritten?: number
 }
 interface Work {
-  kind: "register" | "ingest" | "pause"
+  kind: "register" | "catalog" | "ingest" | "pause"
   key: string
   provider: string
   sourceId?: string
+  catalogDigest?: string
   registration?: {
     accountId: string
     deviceId: string
     displayName: string
     consentVersion: string
   }
-  batch?: { previousCursor: string; cursor: string; messages: unknown[] }
+  batch?:
+    | { previousCursor: string; cursor: string; messages: unknown[] }
+    | {
+        accountDisplayName?: string
+        accountHandle?: string
+        conversations: unknown[]
+      }
 }
 export interface DesktopSyncBridge {
   chatSyncStatus(uid: string): Promise<SyncStatus[]>
@@ -248,6 +262,24 @@ export interface DesktopSyncBridge {
     enabled: boolean,
     accountId?: string
   ): Promise<SyncStatus[]>
+  chatSyncAccount?(
+    uid: string,
+    provider: string,
+    accountId: string,
+    enabled: boolean
+  ): Promise<SyncStatus[]>
+  chatSyncTouch?(
+    uid: string,
+    provider: string,
+    id: string,
+    accountId?: string,
+    options?: { refreshCatalog?: boolean; force?: boolean }
+  ): Promise<void>
+  chatSyncCatalogAck?(
+    uid: string,
+    key: string,
+    catalogDigest: string
+  ): Promise<void>
   chatSyncPrepare(uid: string): Promise<Work | null>
   chatSyncRegistered(
     uid: string,

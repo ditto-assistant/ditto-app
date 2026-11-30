@@ -379,11 +379,26 @@ class ChannelRelay {
         }
       }
       case "read_messages": {
-        if (typeof params.channelId !== "string" || !params.channelId.trim()) {
+        const channelId =
+          typeof params.channelId === "string" ? params.channelId.trim() : ""
+        if (!channelId) {
           throw new Error("channelId is required.")
         }
         const status = await this.channelRuntime.call("status", service)
         const target = resolveTargetAccount(service, params.accountId, status)
+        if (
+          params.forCloudSync === true &&
+          this.uid &&
+          typeof this.channelRuntime.sync?.isChatExcluded === "function" &&
+          this.channelRuntime.sync.isChatExcluded(
+            this.uid,
+            service,
+            target.accountId,
+            channelId,
+          )
+        ) {
+          throw new Error("This chat is excluded from cloud sync on Ditto Desktop.")
+        }
         const limit =
           Number.isSafeInteger(params.limit) && params.limit >= 1 && params.limit <= 100
             ? params.limit
@@ -392,29 +407,79 @@ class ChannelRelay {
         const messages = await this.channelRuntime.call(
           "messages",
           service,
-          params.channelId.trim(),
+          channelId,
           limit,
           beforeId,
           target.accountId,
         )
+        const safeHttps = (raw) => {
+          if (typeof raw !== "string" || !raw || raw.length > 2048) return ""
+          try {
+            const parsed = new URL(raw)
+            return parsed.protocol === "https:" &&
+              parsed.hostname &&
+              !parsed.username &&
+              !parsed.password
+              ? raw
+              : ""
+          } catch {
+            return ""
+          }
+        }
         return {
           service,
           accountId: target.accountId,
-          channelId: params.channelId.trim(),
+          channelId,
           messages: (Array.isArray(messages) ? messages : []).map((msg) => ({
             id: msg.id,
-            channelId: msg.channelId || params.channelId.trim(),
+            channelId: msg.channelId || channelId,
             content: msg.content || "",
             timestamp: msg.timestamp || "",
+            ...(msg.editedAt ? { editedAt: msg.editedAt } : {}),
             replyToId: msg.replyToId || "",
             author: msg.author
               ? {
                   id: msg.author.id || "",
                   displayName: msg.author.displayName || "",
                   handle: msg.author.handle || "",
+                  ...(safeHttps(msg.author.avatarUrl)
+                    ? { avatarUrl: safeHttps(msg.author.avatarUrl) }
+                    : {}),
                   isSelf: Boolean(msg.author.isSelf),
                 }
               : null,
+            attachments: (Array.isArray(msg.attachments) ? msg.attachments : [])
+              .slice(0, 10)
+              .map((a) => {
+                const url = safeHttps(a?.url) || safeHttps(a?.proxyUrl)
+                if (!url) return null
+                const major =
+                  typeof a?.contentType === "string"
+                    ? a.contentType.split(";")[0].trim().toLowerCase().split("/")[0]
+                    : ""
+                const type =
+                  major === "image" || major === "audio" || major === "video"
+                    ? major
+                    : "file"
+                return {
+                  type,
+                  name: typeof a?.filename === "string" && a.filename ? a.filename.slice(0, 256) : "Attachment",
+                  url,
+                  ...(typeof a?.id === "string" && a.id ? { sourceId: a.id.slice(0, 256) } : {}),
+                }
+              })
+              .filter(Boolean),
+            reactions: (Array.isArray(msg.reactions) ? msg.reactions : [])
+              .filter((r) => r && Number.isFinite(Number(r.count)) && Number(r.count) > 0)
+              .slice(0, 30)
+              .map((r) => ({
+                emoji: typeof r.emoji === "string" ? r.emoji.slice(0, 64) : "",
+                ...(typeof r.customEmojiId === "string" && r.customEmojiId
+                  ? { customEmojiId: r.customEmojiId.slice(0, 128) }
+                  : {}),
+                count: Math.trunc(Number(r.count)),
+                byMe: Boolean(r.byMe),
+              })),
           })),
         }
       }
@@ -488,6 +553,92 @@ class ChannelRelay {
           messageId,
           emoji,
           removed: remove,
+        }
+      }
+      case "edit_message": {
+        const channelId =
+          typeof params.channelId === "string" ? params.channelId.trim() : ""
+        const messageId =
+          typeof params.messageId === "string" ? params.messageId.trim() : ""
+        const content = typeof params.content === "string" ? params.content : ""
+        if (!channelId || !messageId || !content.trim()) {
+          throw new Error("channelId, messageId, and content are required.")
+        }
+        if (content.length > 4000) {
+          throw new Error("Message content must be under 4,000 characters.")
+        }
+        const guildId = typeof params.guildId === "string" ? params.guildId.trim() : ""
+        const status = await this.channelRuntime.call("status", service)
+        const target = resolveTargetAccount(service, params.accountId, status)
+        const edited = await this.channelRuntime.call(
+          "edit",
+          service,
+          channelId,
+          messageId,
+          content,
+          target.accountId,
+          guildId,
+        )
+        return {
+          ok: true,
+          service,
+          accountId: target.accountId,
+          channelId,
+          messageId,
+          editedAt:
+            typeof edited?.editedAt === "string" && edited.editedAt
+              ? edited.editedAt
+              : new Date().toISOString(),
+        }
+      }
+      case "delete_message": {
+        const channelId =
+          typeof params.channelId === "string" ? params.channelId.trim() : ""
+        const messageId =
+          typeof params.messageId === "string" ? params.messageId.trim() : ""
+        if (!channelId || !messageId) {
+          throw new Error("channelId and messageId are required.")
+        }
+        const guildId = typeof params.guildId === "string" ? params.guildId.trim() : ""
+        const status = await this.channelRuntime.call("status", service)
+        const target = resolveTargetAccount(service, params.accountId, status)
+        await this.channelRuntime.call(
+          "delete",
+          service,
+          channelId,
+          messageId,
+          target.accountId,
+          guildId,
+        )
+        return {
+          deleted: true,
+          service,
+          accountId: target.accountId,
+          channelId,
+          messageId,
+        }
+      }
+      case "send_typing": {
+        const channelId =
+          typeof params.channelId === "string" ? params.channelId.trim() : ""
+        if (!channelId) {
+          throw new Error("channelId is required.")
+        }
+        const guildId = typeof params.guildId === "string" ? params.guildId.trim() : ""
+        const status = await this.channelRuntime.call("status", service)
+        const target = resolveTargetAccount(service, params.accountId, status)
+        await this.channelRuntime.call(
+          "typing",
+          service,
+          channelId,
+          target.accountId,
+          guildId,
+        )
+        return {
+          ok: true,
+          service,
+          accountId: target.accountId,
+          channelId,
         }
       }
       default:
