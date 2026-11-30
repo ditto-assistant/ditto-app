@@ -4413,11 +4413,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
           `remote-${answeredQueueTurnID}`
         )
       clearRemoteStreamingArgs(key)
-      // A queued or command-scheduled turn never touches addOptimisticMessage,
-      // so this is where those turns earn a fresh auto-open. Only on a NEW
-      // remote stream: `stream.start` repeats within one turn, and re-arming on
-      // every frame would undo the user's close mid-run.
-      rearmBrowserAutoOpen()
+      // A remote stream does not re-arm the live computer's auto-open: it may
+      // be a turn this tab never sent (scheduled, another device) or a replay
+      // after the socket reconnects, and a user who closed or handed back the
+      // window meant it. A queued turn the user sent from this tab was already
+      // re-armed when they sent it (addSendingCommandMessage).
       rememberNewerRemoteRow(
         getConversationSessionId(sessionId),
         graphID,

@@ -5,7 +5,7 @@ import {
 } from "@/lib/secretFormRequest"
 import { registerSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
 import { surfaceNavigationRequests } from "@/lib/surfaceNavigation"
-import { beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   pendingAgentThread,
   startNewAgentThread,
@@ -514,6 +514,79 @@ describe("useHomeScreen tasks navigation", () => {
     returnFromAgentTasks()
     flush()
     expect(mainSurface()).toBe("files")
+  })
+})
+
+describe("useHomeScreen browser auto-open with nobody watching", () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "visible",
+    })
+    closeBrowser()
+    flush()
+    rearmBrowserAutoOpen()
+    flush()
+  })
+
+  it("idle chat with a ready computer never enters take-control by itself", () => {
+    vi.useFakeTimers()
+    closeBrowser()
+    flush()
+    rearmBrowserAutoOpen() // the user's last send from this tab
+    flush()
+    // Half an hour later, nobody has touched the tab.
+    vi.setSystemTime(Date.now() + 30 * 60_000)
+
+    // A turn this tab did not send hands back a live computer.
+    autoOpenBrowser()
+    flush()
+    expect(browserOpen()).toBe(true)
+    expect(browserMinimized()).toBe(true)
+
+    // More progress from that turn keeps it a pill, never the full window.
+    autoOpenBrowser()
+    autoOpenBrowser()
+    flush()
+    expect(browserMinimized()).toBe(true)
+
+    // After the user hands control back, it stays closed until they send.
+    closeBrowser()
+    flush()
+    vi.setSystemTime(Date.now() + 20 * 60_000)
+    autoOpenBrowser()
+    flush()
+    expect(browserOpen()).toBe(false)
+  })
+
+  it("opens minimized in a hidden tab even right after a send", () => {
+    closeBrowser()
+    flush()
+    rearmBrowserAutoOpen()
+    flush()
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "hidden",
+    })
+    autoOpenBrowser()
+    flush()
+    expect(browserOpen()).toBe(true)
+    expect(browserMinimized()).toBe(true)
+  })
+
+  it("takes the screen again once the user is back in the tab", () => {
+    vi.useFakeTimers()
+    closeBrowser()
+    flush()
+    rearmBrowserAutoOpen()
+    flush()
+    vi.setSystemTime(Date.now() + 30 * 60_000)
+    window.dispatchEvent(new Event("pointerdown"))
+    autoOpenBrowser()
+    flush()
+    expect(browserOpen()).toBe(true)
+    expect(browserMinimized()).toBe(false)
   })
 })
 
