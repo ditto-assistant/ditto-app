@@ -23,7 +23,10 @@ import {
   validateRecovery,
 } from "./prepare-release-recovery"
 import { RELEASE_BOT } from "./auto-merge-release-notes.mjs"
-import { purgeDefectiveTranslations } from "./generate-release-translations"
+import {
+  purgeDefectiveTranslations,
+  readHeadCatalog,
+} from "./generate-release-translations"
 
 const entry = (source: string, context?: string) => ({
   source,
@@ -455,6 +458,35 @@ describe("verified translation reuse", () => {
         mode: "supersede",
       })
     ).toThrow(/Unsafe recovery scope/)
+  })
+
+  it("reads committed locale catalogs larger than Node's 1 MiB default maxBuffer", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "release-head-catalog-"))
+    const git = (args: string[]) =>
+      execFileSync("git", args, { cwd, stdio: "ignore" })
+    try {
+      git(["init", "-q", "-b", "main"])
+      git(["config", "user.name", "test"])
+      git(["config", "user.email", "test@example.test"])
+      mkdirSync(join(cwd, "src/locales"), { recursive: true })
+      const large: Record<string, string> = {}
+      const payload = "x".repeat(1024)
+      for (let i = 0; i < 1600; i++) {
+        large[`key_${i}`] = payload
+      }
+      const raw = JSON.stringify(large, null, 2) + "\n"
+      expect(Buffer.byteLength(raw)).toBeGreaterThan(1.5 * 1024 * 1024)
+      writeFileSync(join(cwd, "src/locales/es.json"), raw)
+      git(["add", "src/locales/es.json"])
+      git(["commit", "-q", "-m", "add large locale"])
+
+      const loaded = readHeadCatalog("es", cwd)
+      expect(loaded.key_0).toBe(payload)
+      expect(loaded.key_1599).toBe(payload)
+      expect(readHeadCatalog("missing", cwd)).toEqual({})
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
   })
 })
 
