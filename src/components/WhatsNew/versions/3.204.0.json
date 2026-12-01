@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Reply to a specific message",
+      "features": [
+        {
+          "type": "new",
+          "title": "Keep replies in context",
+          "description": "Reply to a particular message in Main Ditto or an agent chat. Your reply includes a quote of the original message, making it easier to follow what you're responding to."
+        }
+      ]
+    }
+  ]
+}
