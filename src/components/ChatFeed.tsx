@@ -4,6 +4,9 @@ import { localSelection } from "@/desktop/local-chat-state"
 import { LocalChatSurface } from "@/desktop/lazy-local-chats"
 import { registerGenUIDeckCard } from "@/components/shell/genUIDeckIndex"
 import { registerGenUIAnswer } from "@/lib/genUIAnswers"
+import { type MessageReplyRole, parseReplyMetadata } from "@/lib/messageReply"
+import { toast } from "@/lib/toast"
+import { useThinkingAgentName } from "@/components/chat-message/thinkingAgentContext"
 import {
   type Component,
   createEffect,
@@ -594,6 +597,169 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   const [feedScrollReady, setFeedScrollReady] = createSignal(false, {
     ownedWrite: true,
   })
+
+  const MAX_REPLY_JUMP_PAGES = 25
+  let replyJumpRunId = 0
+  let replyJumpHighlightTimer: number | undefined
+  let replyJumpHighlightedEl: HTMLElement | null = null
+
+  const clearReplyJumpHighlight = () => {
+    if (replyJumpHighlightTimer !== undefined) {
+      window.clearTimeout(replyJumpHighlightTimer)
+      replyJumpHighlightTimer = undefined
+    }
+    if (replyJumpHighlightedEl) {
+      replyJumpHighlightedEl.classList.remove("is-reply-jump-target")
+      replyJumpHighlightedEl = null
+    }
+  }
+  onCleanup(clearReplyJumpHighlight)
+
+  const findReplyTargetElement = (
+    view: HTMLElement,
+    target: { pairID: string; role: MessageReplyRole }
+  ): HTMLElement | null => {
+    const escapedId =
+      typeof CSS !== "undefined" && typeof CSS.escape === "function"
+        ? CSS.escape(target.pairID)
+        : target.pairID.replace(/["\\]/g, "\\$&")
+    return view.querySelector<HTMLElement>(
+      `.chat-message-row[data-reply-pair-id="${escapedId}"][data-reply-role="${target.role}"]`
+    )
+  }
+
+  const highlightReplyTargetElement = (targetEl: HTMLElement) => {
+    clearReplyJumpHighlight()
+    feedScroll?.reveal(targetEl, { block: "center", smooth: true })
+    const focusTarget =
+      targetEl.querySelector<HTMLElement>(".chat-message-card") ?? targetEl
+    if (!focusTarget.hasAttribute("tabindex")) {
+      focusTarget.setAttribute("tabindex", "-1")
+    }
+    focusTarget.focus({ preventScroll: true })
+    targetEl.classList.remove("is-reply-jump-target")
+    void targetEl.offsetWidth
+    targetEl.classList.add("is-reply-jump-target")
+    replyJumpHighlightedEl = targetEl
+    replyJumpHighlightTimer = window.setTimeout(() => {
+      targetEl.classList.remove("is-reply-jump-target")
+      if (replyJumpHighlightedEl === targetEl) {
+        replyJumpHighlightedEl = null
+      }
+      replyJumpHighlightTimer = undefined
+    }, 1600)
+  }
+
+  const waitForPaintFrame = () =>
+    new Promise<void>((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    })
+
+  const waitForBusyHistoryMs = (ms: number) =>
+    new Promise<void>((resolve) => {
+      window.setTimeout(resolve, ms)
+    })
+
+  const jumpToReplyTarget = async (target: {
+    pairID: string
+    role: MessageReplyRole
+  }) => {
+    const view = feedScroll?.element
+    if (!view || !view.isConnected) return
+    const runId = ++replyJumpRunId
+    const scope = feedKey()
+
+    let targetEl = findReplyTargetElement(view, target)
+    let pagesLoaded = 0
+    let busyWaits = 0
+    const MAX_BUSY_WAITS = 10
+    while (
+      !targetEl &&
+      pagesLoaded < MAX_REPLY_JUMP_PAGES &&
+      runId === replyJumpRunId &&
+      feedKey() === scope &&
+      view.isConnected &&
+      (conversationHistory.hasUnrevealedPages() ||
+        conversationHistory.hasNextPage())
+    ) {
+      let progressed = false
+      try {
+        progressed = await conversationHistory.fetchNextPageIfIdle()
+      } catch (error) {
+        if (runId === replyJumpRunId && feedKey() === scope) {
+          notifyError(error, t, {
+            operation: t(msg("Couldn't load older messages")),
+            where: "Chat history",
+          })
+        }
+        return
+      }
+      if (runId !== replyJumpRunId || feedKey() !== scope || !view.isConnected)
+        return
+      if (!progressed) {
+        if (
+          busyWaits < MAX_BUSY_WAITS &&
+          (conversationHistory.isFetchingNextPage() ||
+            conversationHistory.isLoading())
+        ) {
+          busyWaits += 1
+          await waitForBusyHistoryMs(150)
+          if (
+            runId !== replyJumpRunId ||
+            feedKey() !== scope ||
+            !view.isConnected
+          )
+            return
+          targetEl = findReplyTargetElement(view, target)
+          continue
+        }
+        // A head refresh may have just finished between check and retry; wait once.
+        if (busyWaits < MAX_BUSY_WAITS) {
+          busyWaits += 1
+          await waitForBusyHistoryMs(150)
+          if (
+            runId !== replyJumpRunId ||
+            feedKey() !== scope ||
+            !view.isConnected
+          )
+            return
+          targetEl = findReplyTargetElement(view, target)
+          if (targetEl) break
+          continue
+        }
+        break
+      }
+      busyWaits = 0
+      pagesLoaded += 1
+      await waitForPaintFrame()
+      if (runId !== replyJumpRunId || feedKey() !== scope || !view.isConnected)
+        return
+      targetEl = findReplyTargetElement(view, target)
+      if (
+        !targetEl &&
+        !conversationHistory.hasUnrevealedPages() &&
+        !conversationHistory.hasNextPage()
+      ) {
+        break
+      }
+    }
+
+    if (runId !== replyJumpRunId || feedKey() !== scope || !view.isConnected) {
+      return
+    }
+    if (targetEl) {
+      highlightReplyTargetElement(targetEl)
+    } else if (
+      conversationHistory.hasUnrevealedPages() ||
+      conversationHistory.hasNextPage()
+    ) {
+      toast.info(
+        t(msg("Couldn't load enough history to find the original message"))
+      )
+    } else {
+      toast.info(t(msg("Original message unavailable")))
+    }
+  }
   // The turn this device sent reserves the viewport (CSS, see ChatFeed.css)
   // so its prompt sits at the top with the reply below. Cleared per feed.
   const [reserveLatestTurn, setReserveLatestTurn] = createSignal(false)
@@ -2199,6 +2365,9 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                               )}
                               onRetryFailed={retryFailedPrompt}
                               onDismissFailed={dismissFailedPrompt}
+                              onJumpToReplyTarget={(target) =>
+                                void jumpToReplyTarget(target)
+                              }
                             />
                           </AccessibleKnowledgeGraphsContext>
                         </Match>
@@ -2461,6 +2630,10 @@ interface MessagesListProps {
   retryAvailable: boolean
   onRetryFailed: (message: ChatSocketEvent) => Promise<void>
   onDismissFailed: (message: ChatSocketEvent) => Promise<void>
+  onJumpToReplyTarget?: (target: {
+    pairID: string
+    role: MessageReplyRole
+  }) => void
   /** The latest turn was sent from here: it reserves the viewport (CSS). */
   reserveLatestTurn: boolean
 }
@@ -2551,6 +2724,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
         retryAvailable={props.retryAvailable}
         onRetryFailed={props.onRetryFailed}
         onDismissFailed={props.onDismissFailed}
+        onJumpToReplyTarget={props.onJumpToReplyTarget}
       />
       <Show when={props.isSummarizing}>
         <SummarizingIndicator />
@@ -2628,6 +2802,10 @@ interface ServerMessagesProps {
   retryAvailable: boolean
   onRetryFailed: (message: ChatSocketEvent) => Promise<void>
   onDismissFailed: (message: ChatSocketEvent) => Promise<void>
+  onJumpToReplyTarget?: (target: {
+    pairID: string
+    role: MessageReplyRole
+  }) => void
 }
 
 // ----------------------------------------------------------------------------
@@ -2661,10 +2839,45 @@ interface MessageRowProps {
   openSuggestionPairId?: string
   /** id of the latest (most recent) message pair — gates the Edit action. */
   latestMessageId?: string
+  onJumpToReplyTarget?: (target: {
+    pairID: string
+    role: MessageReplyRole
+  }) => void
+}
+
+function resolveReplySpeakerLabel(
+  metadata: Record<string, unknown> | null | undefined,
+  assistantDisplayName: string,
+  actorUID: string | undefined,
+  resolveSender: SenderResolver,
+  t: ReturnType<typeof useT>,
+  isSharedGraph = false
+): string | undefined {
+  const reply = parseReplyMetadata(metadata)
+  if (!reply || !reply.available) return undefined
+  if (reply.role === "assistant") return assistantDisplayName
+  if (reply.authorUID && actorUID && reply.authorUID === actorUID) {
+    return t(msg("You"))
+  }
+  if (reply.authorUID) {
+    return resolveSender(reply.authorUID)?.label || t(msg("Member"))
+  }
+  return isSharedGraph ? t(msg("Member")) : t(msg("You"))
 }
 
 const MessageRow: Component<MessageRowProps> = (props) => {
   const t = useT()
+  const assistantDisplayName = useThinkingAgentName()
+  const replySpeakerLabel = createMemo(() =>
+    resolveReplySpeakerLabel(
+      props.message.metadata,
+      assistantDisplayName(),
+      props.actorUID,
+      props.resolveSender,
+      t,
+      Boolean(props.kgID)
+    )
+  )
   // Reactive check: is this specific message currently streaming?
   // Recalculates only when streamingAssistant changes — not when other messages update.
   const isPending = createMemo(
@@ -3024,6 +3237,9 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           genUIEnabled={props.genUIEnabled}
           isLatestMessagePair={isLatestEditablePair()}
           canForwardToAgent
+          canReplyToMessage
+          replySpeakerLabel={replySpeakerLabel()}
+          onJumpToReplyTarget={props.onJumpToReplyTarget}
           feed={props.message.feed}
           menuProps={{
             id: props.message.id,
@@ -3060,6 +3276,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           genUIEnabled={props.genUIEnabled}
           saveAsWorkflow={isPending() ? undefined : detailsSaveAsWorkflow()}
           canForwardToAgent
+          canReplyToMessage
           feed={isPending() ? undefined : props.message.feed}
           respondingAgent={props.message.respondingAgent ?? null}
           afterReply={
@@ -3206,6 +3423,8 @@ const TurnRow: Component<TurnRowProps> = (props) => {
 }
 
 const ServerMessages: Component<ServerMessagesProps> = (props) => {
+  const t = useT()
+  const assistantDisplayName = useThinkingAgentName()
   // With normal column flow, content grows downward (away from scroll origin)
   // No spacer or ResizeObserver needed - scroll position is structurally stable
   //
@@ -3388,6 +3607,7 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
                       sessionId={props.sessionId}
                       openSuggestionPairId={props.openSuggestionPairId}
                       latestMessageId={props.latestMessageId}
+                      onJumpToReplyTarget={props.onJumpToReplyTarget}
                     />
                   )}
                 </Show>
@@ -3397,6 +3617,15 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
                       message={message()}
                       userAvatarSrc={props.userAvatarSrc}
                       retryAvailable={props.retryAvailable}
+                      replySpeakerLabel={resolveReplySpeakerLabel(
+                        message().metadata as Record<string, unknown>,
+                        assistantDisplayName(),
+                        props.actorUID,
+                        props.resolveSender,
+                        t,
+                        Boolean(props.kgID)
+                      )}
+                      onJumpToReplyTarget={props.onJumpToReplyTarget}
                       onRetry={() => props.onRetryFailed(message())}
                       onDismiss={() => props.onDismissFailed(message())}
                     />

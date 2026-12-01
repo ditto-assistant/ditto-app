@@ -9,8 +9,10 @@ import {
 import { createEffect, createSignal, onCleanup, Show } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import { TextSelect } from "lucide-solid"
-import { Check, Copy } from "@/components/shell/AppIcons"
+import { Check, Copy, Reply } from "@/components/shell/AppIcons"
+import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { msg, T, useT } from "@/i18n"
+import { useOptionalQueryClient } from "@/lib/autoDecision"
 import { getTopDrawerPortalRoot } from "@/lib/topDrawer"
 import MarkdownRenderer from "../MarkdownRenderer"
 import "./MessageActionSheet.css"
@@ -25,6 +27,9 @@ export interface MessageActionSheetProps {
   onOpenChange: (open: boolean) => void
   /** Copies the whole message; resolves whether it worked. */
   onCopy: () => Promise<boolean>
+  /** Starts a reply to this message and focuses the composer. */
+  canReply?: boolean
+  onReply?: () => void
   /** The message as Markdown, shown selectable in "Select text". */
   text: string
   /** The message's own action row (feedback, ⋯ menu), unchanged. */
@@ -43,6 +48,9 @@ export interface MessageActionSheetProps {
  */
 export default function MessageActionSheet(props: MessageActionSheetProps) {
   const t = useT()
+  const isWritable = useOptionalQueryClient()
+    ? useSelectedKgWritable()
+    : () => true
   const [mode, setMode] = createSignal<"actions" | "select">("actions")
   const [copied, setCopied] = createSignal(false)
   const [drag, setDrag] = createSignal(0)
@@ -202,6 +210,24 @@ export default function MessageActionSheet(props: MessageActionSheetProps) {
                     nothing to copy or select. */}
                 <Show when={hasText()}>
                   <div class="message-action-sheet-list" role="group">
+                    <Show
+                      when={props.canReply && props.onReply && isWritable()}
+                    >
+                      <button
+                        type="button"
+                        class="message-action-sheet-item"
+                        data-testid="message-action-sheet-reply"
+                        onClick={() => {
+                          close()
+                          requestAnimationFrame(() => props.onReply?.())
+                        }}
+                      >
+                        <Reply size={20} aria-hidden="true" />
+                        <span>
+                          <T>Reply</T>
+                        </span>
+                      </button>
+                    </Show>
                     <button
                       type="button"
                       class="message-action-sheet-item"

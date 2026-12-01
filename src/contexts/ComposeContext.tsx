@@ -17,6 +17,11 @@ import {
   consumeComposerPrefill,
   discardBlockedComposerPrefill,
 } from "@/lib/pendingComposerPrefill"
+import {
+  type MessageReplyDraft,
+  replyDraftFromDraftMeta,
+  replyDraftToDraftMeta,
+} from "@/lib/messageReply"
 import type { JSX } from "@solidjs/web"
 
 type CallbackDisposer = () => void
@@ -50,6 +55,7 @@ interface ComposerSnapshot {
   images: Array<string | File>
   documents: File[]
   audios: File[]
+  replyingTo: MessageReplyDraft | null
 }
 
 interface ComposeContextType {
@@ -76,6 +82,10 @@ interface ComposeContextType {
   ) => void
   cancelMessageEdit: () => void
   finishMessageEdit: () => void
+  replyingTo: Accessor<MessageReplyDraft | null>
+  setReplyingTo: (target: MessageReplyDraft | null) => void
+  beginMessageReply: (target: MessageReplyDraft) => void
+  clearMessageReply: () => void
   handleSubmit: () => Promise<ComposeSubmitReceipt>
   /**
    * Back-compat single "is the active composer waiting" flag. Left as a global
@@ -206,6 +216,8 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   const [audios, setAudios] = createSignal<File[]>([])
   const [editingMessage, setEditingMessage] =
     createSignal<MessageEditDraft | null>(null)
+  const [replyingTo, setReplyingToSignal] =
+    createSignal<MessageReplyDraft | null>(null)
   let composerBeforeEdit: ComposerSnapshot | null = null
 
   // Scope transitions AND draft hydration live in ONE effect, deliberately.
@@ -239,6 +251,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         previousDraftScope !== null && previousDraftScope !== draftScope
       if (accountChanged) {
         setEditingMessage(null)
+        setReplyingToSignal(null)
         composerBeforeEdit = null
         setLocalMessage("")
         setUserHasTyped(false)
@@ -270,6 +283,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
           setAudios(composerBeforeEdit.audios)
         }
         setEditingMessage(null)
+        setReplyingToSignal(null)
         composerBeforeEdit = null
         setLocalMessage("")
         setUserHasTyped(false)
@@ -290,7 +304,11 @@ export function ComposeProvider(props: { children: JSX.Element }) {
       // `userHasTyped` is the guard that makes async hydration unable to clobber
       // an in-progress edit.
       if (!resolved) return
-      const identity = `${draftScope}\u0000${resolved.updatedAt}\u0000${resolved.prompt}`
+      const restoredReply = replyDraftFromDraftMeta(resolved.meta)
+      const replyIdentity = restoredReply
+        ? `${restoredReply.pairID}\u0001${restoredReply.role}\u0001${String(restoredReply.available ?? "")}\u0001${restoredReply.preview}\u0001${restoredReply.author ?? ""}\u0001${restoredReply.authorUID ?? ""}`
+        : ""
+      const identity = `${draftScope}\u0000${resolved.updatedAt}\u0000${resolved.prompt}\u0000${replyIdentity}`
       if (identity === lastAppliedHydration) return
       const initialHydration = lastAppliedHydration === null
       lastAppliedHydration = identity
@@ -300,7 +318,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         const editing = !accountChanged && !scopeChanged && editingMessage()
         if (
           initialHydration &&
-          (resolved.prompt || message || typed || editing)
+          (resolved.prompt || restoredReply || message || typed || editing)
         ) {
           discardBlockedComposerPrefill(
             user()?.uid ?? "",
@@ -316,7 +334,36 @@ export function ComposeProvider(props: { children: JSX.Element }) {
               promptStorage.agentId()
             )
           : ""
-        if (typed || editing) return
+        if (typed || editing) {
+          // If the user started typing or picked a reply before the server
+          // draft GET finished hydrating the same target, apply the server's
+          // resolved preview/availability without touching the composer text.
+          if (!editing && restoredReply) {
+            const currentReply = replyingTo()
+            if (
+              currentReply &&
+              currentReply.pairID === restoredReply.pairID &&
+              currentReply.role === restoredReply.role &&
+              (restoredReply.preview || restoredReply.available !== undefined)
+            ) {
+              setReplyingToSignal(
+                restoredReply.available === false
+                  ? restoredReply
+                  : {
+                      ...restoredReply,
+                      author: restoredReply.author ?? currentReply.author,
+                      authorUID:
+                        restoredReply.authorUID ?? currentReply.authorUID,
+                    }
+              )
+            }
+          }
+          return
+        }
+        setReplyingToSignal(restoredReply)
+        const replyMeta = restoredReply
+          ? { replyTo: replyDraftToDraftMeta(restoredReply) }
+          : undefined
         // It joins a draft already waiting here rather than being held back.
         if (forwarded) {
           const existing = resolved.prompt || message
@@ -324,14 +371,18 @@ export function ComposeProvider(props: { children: JSX.Element }) {
             ? `${existing.trimEnd()}\n\n${forwarded}`
             : forwarded
           setLocalMessage(next)
-          promptStorage.savePrompt(next)
+          if (replyMeta) {
+            promptStorage.savePrompt(next, replyMeta)
+          } else {
+            promptStorage.savePrompt(next)
+          }
           return
         }
         const starter =
-          initialHydration && !resolved.prompt && !message
+          initialHydration && !resolved.prompt && !restoredReply && !message
             ? consumeComposerPrefill(user()?.uid ?? "", promptStorage.agentId())
             : null
-        if (!resolved.prompt && !message && starter) {
+        if (!resolved.prompt && !restoredReply && !message && starter) {
           setLocalMessage(starter)
           promptStorage.savePrompt(starter)
           return
@@ -369,12 +420,61 @@ export function ComposeProvider(props: { children: JSX.Element }) {
    * the row moments after a send cleared it) and removes the local mirror, so
    * a reload does not restore text the user already sent.
    */
-  const persistDraft = (msg: string) => {
-    if (msg === "") {
+  const persistDraft = (
+    msg: string,
+    replyTarget: MessageReplyDraft | null = replyingTo()
+  ) => {
+    if (msg === "" && !replyTarget) {
       promptStorage.discardPrompt()
       return
     }
-    promptStorage.savePrompt(msg)
+    if (replyTarget) {
+      promptStorage.savePrompt(msg, {
+        replyTo: replyDraftToDraftMeta(replyTarget),
+      })
+    } else {
+      promptStorage.savePrompt(msg)
+    }
+  }
+
+  const setReplyingTo = (target: MessageReplyDraft | null) => {
+    flush()
+    let normalizedTarget: MessageReplyDraft | null = null
+    if (target) {
+      const pairID = target.pairID.trim()
+      if (!pairID) return
+      normalizedTarget = { ...target, pairID }
+    }
+    if (!userHasTyped()) {
+      setUserHasTyped(true)
+    }
+    setReplyingToSignal(normalizedTarget)
+    if (!editingMessage()) {
+      persistDraft(localMessage(), normalizedTarget)
+    }
+  }
+
+  const beginMessageReply = (target: MessageReplyDraft) => {
+    flush()
+    const pairID = target.pairID.trim()
+    if (!pairID) return
+    if (editingMessage()) {
+      cancelMessageEdit()
+    }
+    setUserHasTyped(true)
+    const normalizedTarget = { ...target, pairID }
+    setReplyingToSignal(normalizedTarget)
+    persistDraft(localMessage(), normalizedTarget)
+  }
+
+  const clearMessageReply = () => {
+    flush()
+    if (!replyingTo()) return
+    setUserHasTyped(true)
+    setReplyingToSignal(null)
+    if (!editingMessage()) {
+      persistDraft(localMessage(), null)
+    }
   }
 
   // Function to append text to existing message
@@ -404,6 +504,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
       images: [...images()],
       documents: [...documents()],
       audios: [...audios()],
+      replyingTo: replyingTo(),
     }
     setEditingMessage({
       pairID,
@@ -411,6 +512,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
       agentID: promptStorage.agentId(),
       ...(kgID !== undefined ? { kgID } : {}),
     })
+    setReplyingToSignal(null)
     setLocalMessage(originalText)
     setImages([])
     setDocuments([])
@@ -428,7 +530,8 @@ export function ComposeProvider(props: { children: JSX.Element }) {
     setImages(snapshot.images)
     setDocuments(snapshot.documents)
     setAudios(snapshot.audios)
-    persistDraft(snapshot.message)
+    setReplyingToSignal(snapshot.replyingTo)
+    persistDraft(snapshot.message, snapshot.replyingTo)
   }
 
   const finishMessageEdit = () => {
@@ -525,6 +628,10 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         beginMessageEdit,
         cancelMessageEdit,
         finishMessageEdit,
+        replyingTo,
+        setReplyingTo,
+        beginMessageReply,
+        clearMessageReply,
         handleSubmit,
         isWaitingForResponse,
         setIsWaitingForResponse,

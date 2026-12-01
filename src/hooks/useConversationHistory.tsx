@@ -39,6 +39,11 @@ import {
   isVoiceAgentMessage,
   voiceAgentMetadata,
 } from "@/lib/voiceAgentMessage"
+import {
+  type MessageReplyDraft,
+  parseReplyMetadata,
+  type ResolvedMessageReply,
+} from "@/lib/messageReply"
 import { androidExplicitContentSafetyFromPayload } from "@/lib/androidModeration"
 import { findBrowserSessionInToolResult } from "@/lib/browserToolResult"
 import {
@@ -114,18 +119,27 @@ export interface OptimisticMessageOptions {
    * backend records the same mark; setting it here labels the row at once.
    */
   voiceAgent?: boolean
+  /**
+   * Explicit reply target quote (DITTO-3400). Rendered immediately on the
+   * optimistic/queued/streaming user row until the durable hydrated pair lands.
+   */
+  replyTo?: ResolvedMessageReply
 }
 
 const optimisticMessageMetadata = (
-  options: Pick<OptimisticMessageOptions, "conversationStart" | "voiceAgent">
+  options: Pick<
+    OptimisticMessageOptions,
+    "conversationStart" | "voiceAgent" | "replyTo"
+  >
 ): Pick<Memory, "metadata"> =>
-  options.conversationStart || options.voiceAgent
+  options.conversationStart || options.voiceAgent || options.replyTo
     ? {
         metadata: {
           ...(options.conversationStart
             ? conversationStartMetadata(options.conversationStart)
             : {}),
           ...(options.voiceAgent ? voiceAgentMetadata() : {}),
+          ...(options.replyTo ? { replyTo: options.replyTo } : {}),
         },
       }
     : {}
@@ -287,6 +301,7 @@ export interface RollbackData {
   images: Array<string | File>
   documents: File[]
   audios: File[]
+  replyTo?: MessageReplyDraft | null
 }
 
 type InfiniteQueryResult = ReturnType<
@@ -337,6 +352,9 @@ interface SessionStreamState {
   // Live Mode's Voice Agent sent this turn (see OptimisticMessageOptions);
   // kept on the slot for the same reason as conversationStart.
   voiceAgent?: boolean
+  // Explicit reply target quote (DITTO-3400); kept on the slot so mid-turn
+  // history refetches preserve the quote on the streaming user row.
+  replyTo?: ResolvedMessageReply
   // The clientMessageID this turn was enqueued/sent with, so the chat-socket
   // bridge can match THIS turn's own WS echo frames and suppress only them
   // (per-turn dedupe). "" when the send path supplied none — an empty-id frame
@@ -2813,6 +2831,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         startedAt: timestamp,
         conversationStart: options.conversationStart,
         voiceAgent: options.voiceAgent,
+        replyTo: options.replyTo,
         // Recorded so the socket bridge suppresses only THIS turn's own WS echo
         // (per-turn dedupe), letting a concurrent turn on the same session render.
         clientMessageID,
@@ -4487,6 +4506,17 @@ export function ConversationProvider(props: { children: JSX.Element }) {
               )
               return row ? isVoiceAgentMessage(row) || undefined : undefined
             })(),
+        replyTo: (() => {
+          const row = commandMessageRow(
+            sessionId,
+            graphID,
+            `remote-${answeredQueueTurnID || stableRemoteID}`
+          )
+          const resolvedReply = row ? parseReplyMetadata(row.metadata) : null
+          return (
+            resolvedReply ?? (existingRemote ? existing.replyTo : undefined)
+          )
+        })(),
         // A command-driven local send already has the complete uploaded input,
         // including image/file parts. Keep that richer optimistic bubble when the
         // backend's later stream.start echo carries only its text summary.

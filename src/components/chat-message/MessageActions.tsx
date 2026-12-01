@@ -6,6 +6,7 @@ import {
   FileText,
   Link2,
   Loader2,
+  Reply,
   Share2,
   Trash,
   Volume2,
@@ -119,6 +120,9 @@ interface MessageActionsProps {
    */
   canEdit?: boolean
   onEdit?: () => void
+  /** Completed user/assistant messages with readable text can be replied to. */
+  canReply?: boolean
+  onReply?: () => void
 }
 
 const paragraphTags = "h1, h2, h3, h4, h5, h6, p, blockquote, pre, table"
@@ -242,7 +246,13 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
   let actionsRoot: HTMLDivElement | undefined
   let moreActionsTrigger: HTMLButtonElement | undefined
   let editFromMenu = false
+  let replyFromMenu = false
   const triggerLightHaptic = () => triggerHaptic(HapticPattern.Light)
+  const handleReplyClick = () => {
+    triggerLightHaptic()
+    track("conversation", { action: "reply" })
+    props.onReply?.()
+  }
   const compactUserActions = () => props.isUser && props.compactUser === true
 
   const handleCopyLink = async () => {
@@ -462,6 +472,28 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
           </Button>
         </Show>
 
+        {/* Reply button - quick inline action on completed user/assistant messages */}
+        <Show
+          when={
+            props.canReply &&
+            props.onReply &&
+            isWritable() &&
+            !compactUserActions()
+          }
+        >
+          <Button
+            variant="ghost"
+            size="icon"
+            class="h-11 w-11 text-foreground/70 hover:bg-background/20"
+            data-testid="message-reply-action"
+            onClick={handleReplyClick}
+            disabled={props.isOptimistic}
+            aria-label={t(msg("Reply to message"))}
+          >
+            <Reply size={16} aria-hidden="true" />
+          </Button>
+        </Show>
+
         {/* Edit button - only for the latest user message pair. Starts a
             transactional composer state; deletion is deferred until Submit so
             Cancel leaves the original pair untouched. */}
@@ -559,15 +591,17 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             align={props.isUser ? "end" : "start"}
             class="min-w-[160px]"
             onCloseAutoFocus={(event) => {
-              // The report dialog owns focus after its menu item is selected.
+              // The report dialog or composer owns focus after its menu item is selected.
               if (
                 flagDialogOpen() ||
                 shareDialogOpen() ||
                 usageDialogOpen() ||
-                editFromMenu
+                editFromMenu ||
+                replyFromMenu
               )
                 event.preventDefault()
               editFromMenu = false
+              replyFromMenu = false
             }}
           >
             <Show when={props.usage}>
@@ -617,6 +651,22 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
                 </Show>
               </div>
               <DropdownMenuSeparator />
+            </Show>
+            <Show when={props.canReply && props.onReply && isWritable()}>
+              <DropdownMenuItem
+                class="gap-2"
+                data-testid="message-reply-menu-item"
+                disabled={props.isOptimistic}
+                onSelect={() => {
+                  replyFromMenu = true
+                  handleReplyClick()
+                }}
+              >
+                <Reply class="h-4 w-4" aria-hidden="true" />
+                <span>
+                  <T>Reply</T>
+                </span>
+              </DropdownMenuItem>
             </Show>
             <Show when={compactUserActions()}>
               <Show when={props.canCopy !== false}>

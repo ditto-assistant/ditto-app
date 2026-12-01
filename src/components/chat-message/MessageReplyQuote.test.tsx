@@ -1,0 +1,52 @@
+import { describe, expect, it, vi } from "vitest"
+import { render, fireEvent } from "@solidjs/testing-library"
+import MessageReplyQuote from "./MessageReplyQuote"
+
+describe("MessageReplyQuote", () => {
+  it("renders a clickable quote button when the target is available", () => {
+    const onJump = vi.fn()
+    const { getByTestId, queryByTestId } = render(() => (
+      <MessageReplyQuote
+        reply={{
+          pairID: "pair-1",
+          role: "assistant",
+          available: true,
+          preview: "The value is MARIGOLD-73.",
+        }}
+        speakerLabel="Ditto"
+        onJump={onJump}
+      />
+    ))
+
+    const button = getByTestId("message-reply-quote")
+    expect(button.tagName).toBe("BUTTON")
+    expect(button.textContent).toContain("Ditto")
+    expect(button.textContent).toContain("MARIGOLD-73")
+    expect(queryByTestId("message-reply-quote-unavailable")).toBeNull()
+
+    fireEvent.click(button)
+    expect(onJump).toHaveBeenCalledWith({ pairID: "pair-1", role: "assistant" })
+  })
+
+  it("renders a non-interactive unavailable notice without source text", () => {
+    const onJump = vi.fn()
+    const { getByTestId, queryByTestId } = render(() => (
+      <MessageReplyQuote
+        reply={{
+          pairID: "pair-deleted",
+          role: "user",
+          available: false,
+        }}
+        onJump={onJump}
+      />
+    ))
+
+    const notice = getByTestId("message-reply-quote-unavailable")
+    expect(notice.tagName).toBe("DIV")
+    expect(notice.textContent).toContain("Original message unavailable")
+    expect(queryByTestId("message-reply-quote")).toBeNull()
+
+    fireEvent.click(notice)
+    expect(onJump).not.toHaveBeenCalled()
+  })
+})
