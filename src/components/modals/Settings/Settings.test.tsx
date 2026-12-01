@@ -1137,7 +1137,7 @@ describe("Studio settings navigation", () => {
       items.find((item) => item.label === "Privacy & security")
     ).toMatchObject({
       section: "Personal",
-      tabs: ["security", "secrets", "storage"],
+      tabs: ["security", "approvals", "security-keys", "secrets", "storage"],
     })
     expect(items.find((item) => item.label === "Developer")?.tabs).toEqual([
       "consoles",

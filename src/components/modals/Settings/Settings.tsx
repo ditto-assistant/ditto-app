@@ -35,6 +35,7 @@ import KeyboardShortcutsTabContent from "@/components/modals/Settings/KeyboardSh
 import NotificationsTabContent from "@/components/modals/Settings/NotificationsTabContent"
 import SecretsTabContent from "@/components/modals/Settings/SecretsTabContent"
 import SecurityKeysTabContent from "@/components/modals/Settings/SecurityKeysTabContent"
+import StandingApprovalsTabContent from "@/components/modals/Settings/StandingApprovalsTabContent"
 import SkillsTabContent from "@/components/modals/Settings/SkillsTabContent"
 import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
 import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabContent"
@@ -315,6 +316,8 @@ function useSettingsContent(
             onOpenSharing={() => onTabChange("groups")}
           />
         )
+      case "approvals":
+        return <StandingApprovalsTabContent />
       case "security-keys":
         return <SecurityKeysTabContent />
       case "secrets":

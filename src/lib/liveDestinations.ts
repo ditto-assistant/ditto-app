@@ -133,6 +133,18 @@ const TAB_DESTINATIONS: Record<
       "fido2",
     ],
   },
+  approvals: {
+    label: "Standing approvals",
+    description:
+      "Review and revoke actions you chose to always approve for specific targets.",
+    aliases: [
+      "approvals",
+      "always approve",
+      "always allow",
+      "standing approvals",
+      "revoke approval",
+    ],
+  },
   danger: {
     label: "Privacy and account controls",
     description: "Privacy, data consent, sign out and account deletion.",

@@ -16,6 +16,8 @@ import {
   denyComposioActionProposal,
   getComposioActionProposal,
 } from "@/api/composio"
+import { grantComposioStandingApproval } from "@/api/standingApprovals"
+import { StandingApprovalBar } from "./StandingApprovalBar"
 import type { SendEdits } from "@/api/sendPresentation"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
@@ -560,6 +562,31 @@ export const ComposioActionApprovalCard: Component<{
     JSON.stringify(spec().arguments, null, 2)
   )
 
+  const refreshAfterStandingChange = () => {
+    const uid = auth.user()?.uid
+    if (uid) {
+      void queryClient
+        .invalidateQueries({
+          queryKey: composioActionProposalQueryKey(uid, spec().proposalId),
+        })
+        .catch(() => {})
+    }
+  }
+
+  const standingBar = () => (
+    <StandingApprovalBar
+      standing={() => serverState()?.standingApproval ?? undefined}
+      onGrant={async () => {
+        const uid = auth.user()?.uid
+        if (!uid) {
+          return { ok: undefined, err: new Error("Sign in to continue") }
+        }
+        return grantComposioStandingApproval(uid, spec().proposalId)
+      }}
+      onChanged={refreshAfterStandingChange}
+    />
+  )
+
   const describedCard = () => (
     <div data-composio-action-proposal={spec().proposalId}>
       <Show
@@ -584,6 +611,7 @@ export const ComposioActionApprovalCard: Component<{
             onDiscard={() => void runDecision("deny")}
             onReload={() => void serverQuery.refetch()}
             setStatusRef={(el) => (statusRef = el)}
+            footer={standingBar()}
           />
         }
       >
@@ -607,6 +635,7 @@ export const ComposioActionApprovalCard: Component<{
           onDiscard={() => void runDecision("deny")}
           onReload={() => void serverQuery.refetch()}
           setStatusRef={(el) => (statusRef = el)}
+          footer={standingBar()}
         />
       </Show>
     </div>
@@ -783,6 +812,7 @@ export const ComposioActionApprovalCard: Component<{
                 </pre>
               </details>
             </Show>
+            {standingBar()}
           </div>
         </div>
       </div>

@@ -95,6 +95,7 @@ export const EmailSendApproval: Component<{
   onDiscard: () => void
   onReload: () => void
   setStatusRef: (el: HTMLElement) => void
+  footer?: JSX.Element
 }> = (props) => {
   const t = useT()
   const instance = createUniqueId()
@@ -940,6 +941,7 @@ export const EmailSendApproval: Component<{
           </span>
         </Show>
       </div>
+      {props.footer}
     </div>
   )
 }

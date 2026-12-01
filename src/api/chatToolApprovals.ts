@@ -2,6 +2,7 @@ import { z } from "zod"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import type { Result } from "@/types/common"
 import { type SendEdits, SendPresentationSchema } from "./sendPresentation"
+import { StandingApprovalStatusSchema } from "./standingApprovals"
 
 export type { SendEdits, SendPresentation } from "./sendPresentation"
 
@@ -64,6 +65,8 @@ export const ToolApprovalSchema = z.object({
   presentation: SendPresentationSchema.nullish().catch(undefined),
   /** True when the server requires a verified passkey proof to approve this purchase. */
   requiresPasskey: z.boolean().nullish().catch(undefined),
+  /** Narrow standing approval eligibility or active grant metadata. */
+  standingApproval: StandingApprovalStatusSchema.nullish().catch(undefined),
 })
 
 export type ToolApproval = z.infer<typeof ToolApprovalSchema>

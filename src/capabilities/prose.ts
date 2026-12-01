@@ -575,6 +575,37 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     ],
   },
   {
+    tab: "approvals",
+    category: "account",
+    summary:
+      "Review and revoke standing Always approve grants you created from chat approval cards. Each grant is scoped to one action type and one specific target (such as a recipient, channel, document, or calendar) and revoking it takes effect immediately.",
+    exampleQueries: [
+      "manage my always approve rules",
+      "revoke a standing approval",
+      "stop Ditto from auto-approving actions",
+      "see what I always approved",
+      "turn off always approve for Gmail",
+    ],
+    howTo: [
+      "Open Settings → Privacy & security → Approvals",
+      "Review each standing approval's action type, narrow target, and usage count",
+      "Choose Revoke on any grant to require an approval card again immediately",
+    ],
+    keywords: [
+      "always approve",
+      "standing approvals",
+      "standing approval",
+      "auto approve",
+      "approval cards",
+      "revoke approval",
+      "tool approvals",
+    ],
+    constraints: [
+      "Standing approvals are never global — each grant only matches the exact action type and target you explicitly allowed after approving it once",
+      "Destructive and outbound actions still require explicit approval first before offering Always approve",
+    ],
+  },
+  {
     tab: "secrets",
     category: "account",
     summary:

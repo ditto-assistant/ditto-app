@@ -19,6 +19,8 @@ import {
   type SendEdits,
   type ToolApproval,
 } from "@/api/chatToolApprovals"
+import { grantToolStandingApproval } from "@/api/standingApprovals"
+import { StandingApprovalBar } from "./StandingApprovalBar"
 import { formatPasskeyError, requestPasskeyApprovalProof } from "@/api/passkeys"
 import { isNativePlatform } from "@/lib/platform"
 import { Button } from "@/components/ui/button"
@@ -813,6 +815,24 @@ export const ToolApprovalCard: Component<{
     state() === "approving" ||
     state() === "rejecting"
 
+  const refreshAfterStandingChange = () => {
+    const id = approvalId()
+    const uid = auth.user()?.uid
+    if (uid) {
+      void queryClient
+        .invalidateQueries({ queryKey: [...toolApprovalQueryKey(id), uid] })
+        .catch(() => {})
+    }
+  }
+
+  const standingBar = () => (
+    <StandingApprovalBar
+      standing={() => row()?.standingApproval ?? undefined}
+      onGrant={() => grantToolStandingApproval(approvalId())}
+      onChanged={refreshAfterStandingChange}
+    />
+  )
+
   return (
     <Show
       when={isChatSend()}
@@ -838,6 +858,7 @@ export const ToolApprovalCard: Component<{
             onDiscard={() => void decide("reject")}
             onReload={() => void query.refetch()}
             setStatusRef={(el) => (statusRef = el)}
+            footer={standingBar()}
           />
         </Show>
       }
@@ -857,6 +878,7 @@ export const ToolApprovalCard: Component<{
         onDiscard={() => void decide("reject")}
         onReload={() => void query.refetch()}
         setStatusRef={(el) => (statusRef = el)}
+        footer={standingBar()}
       />
     </Show>
   )
@@ -1268,6 +1290,7 @@ export const ToolApprovalCard: Component<{
                 </span>
               </Show>
             </div>
+            {standingBar()}
           </div>
         </div>
       </div>
