@@ -79,6 +79,7 @@ historical notes left exactly 20 runtime entries and evicted the oldest.
 - Focused Vitest suite: About, drawer/acknowledgement, offer selection, all 95
   note schemas, PWA update-consent contracts and build-cache policy.
 - `bun run typecheck`, focused oxlint/oxfmt, production Vite build.
-- Automatic validation/Depot CI jobs remain paused per AGENTS.md (DITTO-843).
+- Heavy automatic validation remains paused per AGENTS.md (DITTO-843). The
+  GitHub Actions fast gate still runs on pull requests.
   Hosted preview, current-head Ditto Review and served-worker checks are
   recorded on the PR.
