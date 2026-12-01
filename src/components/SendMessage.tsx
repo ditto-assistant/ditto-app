@@ -92,6 +92,7 @@ import {
   mentionMatchesQuery,
   mentionMatchScore,
   mergeMentionableDittoAgents,
+  reconcileDismissedMentionAtPos,
 } from "@/lib/chat/mentionSearch"
 import { dittoCodeAgentIds } from "@/components/shell/dittoCodeFilter"
 import { registerAccountTransitionParticipant } from "@/lib/accountTransition"
@@ -8457,6 +8458,7 @@ export default function SendMessage(props: SendMessageProps) {
     if (shouldAutoFocusTextarea()) {
       renewComposerFocusLease()
     }
+    const prevVal = composerText()
     const val = e.currentTarget.value
     setComposerText(val)
     updatePromptSelection(e.currentTarget)
@@ -8490,14 +8492,14 @@ export default function SendMessage(props: SendMessageProps) {
     // Detect @ mention (supports spaces in the search query; Escape dismisses the active @).
     const cursorPos = e.currentTarget.selectionStart ?? val.length
     const dismissedAt = dismissedMentionAtPos()
-    const effectiveDismissedAt =
-      dismissedAt !== null &&
-      cursorPos > dismissedAt &&
-      val[dismissedAt] === "@"
-        ? dismissedAt
-        : null
-    if (effectiveDismissedAt === null && dismissedAt !== null) {
-      setDismissedMentionAtPos(null)
+    const effectiveDismissedAt = reconcileDismissedMentionAtPos(
+      prevVal,
+      val,
+      cursorPos,
+      dismissedAt
+    )
+    if (effectiveDismissedAt !== dismissedAt) {
+      setDismissedMentionAtPos(effectiveDismissedAt)
     }
     const mentionTrigger = detectComposerMentionTrigger(val, cursorPos, {
       committedMentions: composerMentions(),

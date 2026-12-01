@@ -126,18 +126,80 @@ export function detectComposerMentionTrigger(
     for (const item of committed) {
       const display = item.displayToken
       if (!display || !display.startsWith("@")) continue
-      if (!textBeforeCursor.startsWith(display, lastAtIndex)) continue
+      if (!value.startsWith(display, lastAtIndex)) continue
       const tokenEnd = lastAtIndex + display.length
-      if (clampedCursor > tokenEnd) {
-        const nextChar = textBeforeCursor[tokenEnd]
-        if (nextChar && /[\s.,!?;:)\]}]/.test(nextChar)) {
-          return null
-        }
+      if (clampedCursor <= tokenEnd) {
+        return null
+      }
+      const nextChar = value[tokenEnd]
+      if (nextChar && /[\s.,!?;:)\]}]/.test(nextChar)) {
+        return null
       }
     }
   }
 
   return { startPos: lastAtIndex, query }
+}
+
+/**
+ * Reconciles a previously Escape-dismissed `@` offset across a single composer
+ * edit so typing after that specific `@` stays dismissed, while inserting a new
+ * `@` at the same offset (shifting the dismissed `@` right) or replacing the
+ * dismissed mention clears or shifts the dismissal instead of suppressing the
+ * new trigger.
+ */
+export function reconcileDismissedMentionAtPos(
+  prevValue: string,
+  nextValue: string,
+  nextCursorPos: number,
+  dismissedAtPos: number | null
+): number | null {
+  if (dismissedAtPos === null) return null
+  const clampedCursor = Math.max(0, Math.min(nextCursorPos, nextValue.length))
+  const delta = nextValue.length - prevValue.length
+
+  // If text was inserted at or before the dismissed `@` (e.g. placing the caret
+  // before the dismissed `@` and typing a new `@foo`), shift the dismissed
+  // marker right so the newly inserted `@` at `dismissedAtPos` is NOT treated
+  // as the dismissed one.
+  if (delta > 0 && clampedCursor - delta <= dismissedAtPos) {
+    const shifted = dismissedAtPos + delta
+    return nextValue[shifted] === "@" ? shifted : null
+  }
+
+  // If text was deleted strictly before the dismissed `@`, shift left.
+  if (delta < 0 && clampedCursor <= dismissedAtPos) {
+    const shifted = dismissedAtPos + delta
+    if (shifted >= 0 && nextValue[shifted] === "@") {
+      return shifted
+    }
+    return null
+  }
+
+  if (clampedCursor <= dismissedAtPos || nextValue[dismissedAtPos] !== "@") {
+    return null
+  }
+
+  // Prefix before the dismissed `@` changed without a pure shift -> clear.
+  if (
+    prevValue.slice(0, dismissedAtPos) !== nextValue.slice(0, dismissedAtPos)
+  ) {
+    return null
+  }
+
+  // Replacing the dismissed `@old` wholesale with a different `@foo` in one
+  // input event (same `@` index, zero shared query prefix) should reopen.
+  const prevTail = prevValue.slice(dismissedAtPos + 1)
+  const nextQuery = nextValue.slice(dismissedAtPos + 1, clampedCursor)
+  if (
+    prevTail.length > 0 &&
+    nextQuery.length > 0 &&
+    prevTail[0] !== nextQuery[0]
+  ) {
+    return null
+  }
+
+  return dismissedAtPos
 }
 
 /**

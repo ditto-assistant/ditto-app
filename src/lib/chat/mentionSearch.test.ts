@@ -6,6 +6,7 @@ import {
   mentionMatchesQuery,
   mentionMatchScore,
   mergeMentionableDittoAgents,
+  reconcileDismissedMentionAtPos,
 } from "./mentionSearch"
 
 function makeAgent(
@@ -154,6 +155,62 @@ describe("detectComposerMentionTrigger", () => {
       detectComposerMentionTrigger(text, text.length, {
         committedMentions: committed,
       })
+    ).toBeNull()
+    // Caret exactly at the end of the committed token stays suppressed.
+    const tokenEnd =
+      text.indexOf("@Gmail Opportunities Collector") +
+      "@Gmail Opportunities Collector".length
+    expect(
+      detectComposerMentionTrigger(text, tokenEnd, {
+        committedMentions: committed,
+      })
+    ).toBeNull()
+    // Caret strictly inside the committed token stays suppressed.
+    expect(
+      detectComposerMentionTrigger(text, tokenEnd - 10, {
+        committedMentions: committed,
+      })
+    ).toBeNull()
+  })
+})
+
+describe("reconcileDismissedMentionAtPos", () => {
+  it("keeps dismissal when continuing to type after the dismissed @", () => {
+    expect(
+      reconcileDismissedMentionAtPos(
+        "talk to @google dr",
+        "talk to @google drive tomorrow",
+        30,
+        8
+      )
+    ).toBe(8)
+  })
+
+  it("shifts dismissal right when inserting a new @ at the same offset so the new @ is not suppressed", () => {
+    // User dismissed @old at index 6, placed caret at 6, and typed @foo.
+    const shifted = reconcileDismissedMentionAtPos(
+      "hello @old",
+      "hello @foo@old",
+      10,
+      6
+    )
+    expect(shifted).toBe(10)
+    expect(
+      detectComposerMentionTrigger("hello @foo@old", 10, {
+        dismissedAtPos: shifted,
+      })
+    ).toEqual({ startPos: 6, query: "foo" })
+  })
+
+  it("clears dismissal when replacing the dismissed mention with a different one", () => {
+    expect(
+      reconcileDismissedMentionAtPos("hello @old", "hello @foo", 10, 6)
+    ).toBeNull()
+  })
+
+  it("clears dismissal when the dismissed @ is deleted", () => {
+    expect(
+      reconcileDismissedMentionAtPos("hello @old", "hello old", 6, 6)
     ).toBeNull()
   })
 })

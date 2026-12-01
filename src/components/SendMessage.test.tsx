@@ -4813,11 +4813,29 @@ describe("SendMessage", () => {
       picker = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
       expect(picker?.visible).toBe(false)
 
-      // A new @ later in the message opens the search again.
+      // A new @ inserted at the same offset before the dismissed @ opens the search.
       fireEvent.input(textarea, {
         target: {
-          value: "talk to @google drive tomorrow @google dr",
-          selectionStart: 41,
+          value: "talk to @google @google drive tomorrow",
+          selectionStart: 15,
+        },
+      })
+      flush()
+      picker = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      expect(picker?.visible).toBe(true)
+      expect(picker?.items.some((item) => item.label === "Google Drive")).toBe(
+        true
+      )
+
+      // Dismiss again, then verify a new @ later in the message opens the search.
+      fireEvent.keyDown(textarea, { key: "Escape" })
+      flush()
+      expect(mockRepoMentionPopover.mock.calls.at(-1)?.[0]?.visible).toBe(false)
+
+      fireEvent.input(textarea, {
+        target: {
+          value: "talk to @google @google drive tomorrow @google dr",
+          selectionStart: 49,
         },
       })
       flush()
