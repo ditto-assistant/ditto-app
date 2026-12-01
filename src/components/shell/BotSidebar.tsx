@@ -193,6 +193,36 @@ export default function BotSidebar(props: {
     useThreadStreaming()
   const pane = useAgentPaneDirectory()
   const sharedWithMe = useSharedAgentsWithMe()
+  const registeredShared = new Map<
+    string,
+    { mainThreadId: string; agentId: string }
+  >()
+  createEffect(
+    () => ({
+      loading: sharedWithMe.isLoading(),
+      list: sharedWithMe.agents(),
+    }),
+    ({ loading, list }) => {
+      if (loading || registeredShared.size === 0) return
+      const activeKeys = new Set(
+        list.map((item) => `${item.ownerUid}:${item.id}`)
+      )
+      for (const [key, entry] of registeredShared.entries()) {
+        if (activeKeys.has(key)) continue
+        registeredShared.delete(key)
+        const threadStillShared = list.some(
+          (item) => item.mainThreadId === entry.mainThreadId
+        )
+        const agentStillShared = list.some((item) => item.id === entry.agentId)
+        if (!threadStillShared) {
+          threads.unregisterThreadMetadata?.(
+            entry.mainThreadId,
+            agentStillShared ? undefined : entry.agentId
+          )
+        }
+      }
+    }
+  )
   const { directory, agents, primary } = pane
   // Every agent with a reply in flight animates, not just the open one. A
   // fallback Main (Personal or a fresh Space) is not in the directory yet, so
@@ -1454,8 +1484,13 @@ export default function BotSidebar(props: {
                         threads.activeThreadId() === shared().mainThreadId
                       const openShared = (): void => {
                         const s = shared()
+                        if (!s.mainThreadId.trim()) return
                         dropPendingOpen()
                         clearLocalSelection()
+                        registeredShared.set(`${s.ownerUid}:${s.id}`, {
+                          mainThreadId: s.mainThreadId,
+                          agentId: s.id,
+                        })
                         const nowIso = new Date().toISOString()
                         threads.registerThreadMetadata(
                           {

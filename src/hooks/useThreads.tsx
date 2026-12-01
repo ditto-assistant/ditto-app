@@ -187,6 +187,8 @@ interface ThreadContextType {
     session: Session,
     agents?: readonly ChatAgent[]
   ) => void
+  /** Remove previously registered local metadata (for example when a shared agent is revoked). */
+  unregisterThreadMetadata: (sessionId: string, agentId?: string) => void
   /** Selected read frontier from rendered metadata lanes, excluding background unread. */
   selectedReadState: Accessor<{
     sessionId: string
@@ -2224,6 +2226,20 @@ export function ThreadProvider(props: {
     }
   }
 
+  const unregisterThreadMetadata = (sessionId: string, agentId?: string) => {
+    setRegisteredSessions((previous) =>
+      previous.filter((session) => session.id !== sessionId)
+    )
+    if (agentId) {
+      setRegisteredAgents((previous) =>
+        previous.filter((agent) => agent.id !== agentId)
+      )
+    }
+    if (activeThreadId() === sessionId) {
+      setActiveThreadIdSignal(null)
+    }
+  }
+
   // A row registered from search sits outside every server lane, so no lane
   // refetch can drop it. Remove it once it is deleted or leaves `active`.
   function pruneRegisteredSession(
@@ -2288,6 +2304,7 @@ export function ThreadProvider(props: {
         fetchNextUnreadPage: () => unreadQuery.fetchNextPage(),
         sidebarAgents,
         registerThreadMetadata,
+        unregisterThreadMetadata,
         selectedReadState,
         acknowledgeSelectedThreadRead,
         refreshSelectedThreadMetadata,
