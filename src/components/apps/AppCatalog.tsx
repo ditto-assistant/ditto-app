@@ -678,25 +678,24 @@ export const AppCatalog: Component<{
     void attentionCatalog.refetch()
     if (showingConnectedIssues()) void connectedIssues.refetch()
   }
+  const catalogHasNextPage = () => !catalogPending() && catalog.hasNextPage
+  const issuesHaveNextPage = () =>
+    showingConnectedIssues() && connectedIssues.hasNextPage
   const hasNextPage = () =>
-    !suggested() &&
-    !catalogPending() &&
-    (catalog.hasNextPage ||
-      (showingConnectedIssues() && connectedIssues.hasNextPage))
+    !suggested() && (catalogHasNextPage() || issuesHaveNextPage())
   const fetchingNextPage = () =>
-    catalog.isFetchingNextPage ||
-    (showingConnectedIssues() && connectedIssues.isFetchingNextPage)
+    !suggested() &&
+    ((!catalogPending() && catalog.isFetchingNextPage) ||
+      (showingConnectedIssues() && connectedIssues.isFetchingNextPage))
   const nextPageError = () =>
-    !!catalog.isFetchNextPageError ||
-    (showingConnectedIssues() && !!connectedIssues.isFetchNextPageError)
+    !suggested() &&
+    ((catalogHasNextPage() && !!catalog.isFetchNextPageError) ||
+      (issuesHaveNextPage() && !!connectedIssues.isFetchNextPageError))
   const loadMore = () => {
-    if (catalog.hasNextPage && !catalog.isFetchingNextPage)
+    if (suggested()) return
+    if (catalogHasNextPage() && !catalog.isFetchingNextPage)
       void catalog.fetchNextPage()
-    if (
-      showingConnectedIssues() &&
-      connectedIssues.hasNextPage &&
-      !connectedIssues.isFetchingNextPage
-    )
+    if (issuesHaveNextPage() && !connectedIssues.isFetchingNextPage)
       void connectedIssues.fetchNextPage()
   }
   createEffect(
@@ -2155,7 +2154,7 @@ export const AppCatalog: Component<{
         retryAriaLabel={t(msg("Retry loading apps"))}
         maxAutoPages={50}
         rootMargin="1400px 0px"
-        resetKey={requestKey}
+        resetKey={() => `${directoryView()}:${requestKey()}`}
         hideButtonWhileAuto
       />
 

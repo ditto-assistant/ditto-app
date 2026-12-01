@@ -315,14 +315,18 @@ describe("InfiniteListSentinel", () => {
     const sentinel = document.querySelector("[data-infinite-sentinel]")
     expect(sentinel?.className).not.toContain("sr-only")
 
-    // Loading state replaces the button with a subtle status spinner row.
+    // Loading state shows the visual status spinner while keeping the sr-only
+    // button mounted and disabled when not focused.
     setFetching(true)
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("button", { name: "Load more apps" })
-      ).not.toBeInTheDocument()
-    )
-    expect(screen.getByText("Loading…")).toBeInTheDocument()
+    await waitFor(() => {
+      const loadingButton = screen.getByRole("button", {
+        name: "Loading apps…",
+      })
+      expect(loadingButton).toBe(button)
+      expect(loadingButton).toBeDisabled()
+      expect(loadingButton.closest(".sr-only")).not.toBeNull()
+    })
+    expect(screen.getAllByText("Loading…").length).toBeGreaterThanOrEqual(1)
     setFetching(false)
 
     // Scroll inner container -> observer uses the container as root with 800px margin.
@@ -349,12 +353,13 @@ describe("InfiniteListSentinel", () => {
       const visibleButton = screen.getByRole("button", {
         name: "Load more apps",
       })
+      expect(visibleButton).toBe(button)
       expect(visibleButton.closest(".sr-only")).toBeNull()
     })
 
     // While the manual fallback button is visible (e.g. exhausted budget or
-    // non-overflowing list), starting a fetch must keep that button mounted
-    // instead of unmounting it for the auto-scroll spinner.
+    // non-overflowing list), starting a fetch keeps that button mounted and
+    // preserves keyboard focus across the fetch.
     const manualButton = screen.getByRole("button", { name: "Load more apps" })
     manualButton.focus()
     setFetching(true)
@@ -363,6 +368,56 @@ describe("InfiniteListSentinel", () => {
         name: "Loading apps…",
       })
       expect(loadingButton).toBe(manualButton)
+      expect(document.activeElement).toBe(manualButton)
+      expect(loadingButton).toHaveAttribute("aria-disabled", "true")
+    })
+  })
+
+  it("keeps the focused auto-hidden load button mounted and focused during fetch", async () => {
+    const [fetching, setFetching] = createSignal(false)
+    const fetchNext = vi.fn(() => setFetching(true))
+    render(() => (
+      <InfiniteListSentinel
+        hasMore={() => true}
+        isFetching={fetching}
+        fetchNext={fetchNext}
+        label="apps"
+        loadLabel="Load more"
+        loadAriaLabel="Load more apps"
+        loadingLabel="Loading apps…"
+        hideButtonWhileAuto
+      />
+    ))
+
+    const button = screen.getByRole("button", { name: "Load more apps" })
+    button.focus()
+    expect(document.activeElement).toBe(button)
+
+    // Activating the focused sr-only button starts a fetch without unmounting
+    // the button or dropping focus to document.body.
+    await fireEvent.click(button)
+    expect(fetchNext).toHaveBeenCalledOnce()
+    await waitFor(() => {
+      const loadingButton = screen.getByRole("button", {
+        name: "Loading apps…",
+      })
+      expect(loadingButton).toBe(button)
+      expect(document.activeElement).toBe(button)
+      expect(loadingButton).toHaveAttribute("aria-disabled", "true")
+      expect(loadingButton).not.toBeDisabled()
+    })
+
+    // Repeated activation while fetching stays a no-op.
+    await fireEvent.click(button)
+    expect(fetchNext).toHaveBeenCalledOnce()
+
+    setFetching(false)
+    await waitFor(() => {
+      const readyButton = screen.getByRole("button", {
+        name: "Load more apps",
+      })
+      expect(readyButton).toBe(button)
+      expect(document.activeElement).toBe(button)
     })
   })
 

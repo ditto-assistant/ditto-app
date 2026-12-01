@@ -103,7 +103,7 @@ export function InfiniteListSentinel(props: {
   /**
    * Hide the manual button visually while automatic scroll-paging is active
    * and the container can scroll. The button stays keyboard-focusable
-   * (`focus-visible:not-sr-only`) and becomes visible automatically if the
+   * (`focus-within:not-sr-only`) and becomes visible automatically if the
    * container does not overflow, automatic paging exhausts its budget, or
    * IntersectionObserver is unavailable.
    */
@@ -122,6 +122,7 @@ export function InfiniteListSentinel(props: {
   const [scrollRoot, setScrollRoot] = createSignal<HTMLElement | Document>()
   const [sentinel, setSentinel] = createSignal<HTMLDivElement>()
   const [canScroll, setCanScroll] = createSignal(true)
+  const [buttonFocused, setButtonFocused] = createSignal(false)
 
   const scrolled = () => scrollRoot() !== undefined
   const maxAutoPages = () => props.maxAutoPages ?? 5
@@ -132,6 +133,11 @@ export function InfiniteListSentinel(props: {
     autoExhausted() ||
     !hasIntersectionObserver ||
     !canScroll()
+  const showAutoSpinner = () =>
+    !!props.hideButtonWhileAuto &&
+    props.isFetching() &&
+    !showManualButton() &&
+    !buttonFocused()
 
   const request = (automatic: boolean) => {
     if (!props.hasMore() || props.isFetching() || failed()) return
@@ -155,6 +161,14 @@ export function InfiniteListSentinel(props: {
       setAutoPages(0)
       setScrollRoot(undefined)
       setCanScroll(true)
+      setButtonFocused(false)
+    }
+  )
+
+  createEffect(
+    () => failed() || (!props.hasMore() && !props.isFetching()),
+    (buttonHidden) => {
+      if (buttonHidden) setButtonFocused(false)
     }
   )
 
@@ -300,7 +314,8 @@ export function InfiniteListSentinel(props: {
             : props.hideButtonWhileAuto &&
                 !props.isFetching() &&
                 !failed() &&
-                !showManualButton()
+                !showManualButton() &&
+                !buttonFocused()
               ? "min-h-4 w-full"
               : "px-3 py-2",
           props.class
@@ -331,60 +346,46 @@ export function InfiniteListSentinel(props: {
             </Button>
           }
         >
-          <Show
-            when={
-              !(
-                props.hideButtonWhileAuto &&
-                props.isFetching() &&
-                !showManualButton()
-              )
-            }
-            fallback={
-              <div class="flex h-11 w-full items-center justify-center gap-2 text-xs text-muted-foreground">
-                <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
-                <T>Loading…</T>
-              </div>
+          <Show when={showAutoSpinner()}>
+            <div
+              class="flex h-11 w-full items-center justify-center gap-2 text-xs text-muted-foreground"
+              aria-hidden="true"
+            >
+              <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
+              <T>Loading…</T>
+            </div>
+          </Show>
+          <span
+            class={
+              showManualButton()
+                ? "block w-full"
+                : "sr-only focus-within:not-sr-only focus-within:block focus-within:w-full"
             }
           >
-            <Show
-              when={showManualButton()}
-              fallback={
-                <span class="sr-only focus-within:not-sr-only focus-within:block focus-within:w-full">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    class="h-11 w-full justify-center text-xs text-muted-foreground"
-                    disabled={props.isFetching()}
-                    aria-label={loadAriaLabel()}
-                    onClick={() => request(false)}
-                  >
-                    {props.loadLabel ?? <T>Load older</T>}
-                  </Button>
-                </span>
+            <Button
+              variant="ghost"
+              size="sm"
+              // 44px min target: this is the one control at the end of a long
+              // list on a phone, so it stays thumb-sized even though it is
+              // visually quiet.
+              class="h-11 w-full justify-center text-xs text-muted-foreground"
+              aria-disabled={props.isFetching() ? "true" : undefined}
+              disabled={!buttonFocused() && props.isFetching()}
+              aria-label={
+                props.isFetching() ? loadingAnnouncement() : loadAriaLabel()
               }
+              onFocus={() => setButtonFocused(true)}
+              onBlur={() => setButtonFocused(false)}
+              onClick={() => request(false)}
             >
-              <Button
-                variant="ghost"
-                size="sm"
-                // 44px min target: this is the one control at the end of a long
-                // list on a phone, so it stays thumb-sized even though it is
-                // visually quiet.
-                class="h-11 w-full justify-center text-xs text-muted-foreground"
-                disabled={props.isFetching()}
-                aria-label={
-                  props.isFetching() ? loadingAnnouncement() : loadAriaLabel()
-                }
-                onClick={() => request(false)}
+              <Show
+                when={props.isFetching()}
+                fallback={props.loadLabel ?? <T>Load older</T>}
               >
-                <Show
-                  when={props.isFetching()}
-                  fallback={props.loadLabel ?? <T>Load older</T>}
-                >
-                  <T>Loading…</T>
-                </Show>
-              </Button>
-            </Show>
-          </Show>
+                <T>Loading…</T>
+              </Show>
+            </Button>
+          </span>
         </Show>
       </div>
     </Show>

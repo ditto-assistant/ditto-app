@@ -104,6 +104,7 @@ const mocks = vi.hoisted(() => ({
   catalogHasNextPage: true,
   catalogFetchingNextPage: false,
   catalogFetchNextPageError: false,
+  catalogPending: false,
   issuesHaveNextPage: true,
   issuesFetchingNextPage: false,
   issuesFetchNextPageError: false,
@@ -271,12 +272,14 @@ vi.mock("@/hooks/useComposioApps", () => ({
         }
       },
       get isPending() {
-        return globalAttention && mocks.attentionPending
+        return globalAttention
+          ? mocks.attentionPending
+          : !auxiliary && mocks.catalogPending
       },
       get isSuccess() {
-        return (
-          !globalAttention || (!mocks.attentionPending && !mocks.attentionError)
-        )
+        return globalAttention
+          ? !mocks.attentionPending && !mocks.attentionError
+          : auxiliary || !mocks.catalogPending
       },
       isPlaceholderData: false,
       get isError() {
@@ -398,6 +401,7 @@ describe("AppCatalog", () => {
     mocks.catalogHasNextPage = false
     mocks.catalogFetchingNextPage = false
     mocks.catalogFetchNextPageError = false
+    mocks.catalogPending = false
     mocks.issuesHaveNextPage = false
     mocks.issuesFetchingNextPage = false
     mocks.issuesFetchNextPageError = false
@@ -1755,6 +1759,40 @@ describe("AppCatalog", () => {
     fireEvent.click(retry)
     flush()
     expect(mocks.fetchNextPage).toHaveBeenCalledOnce()
+
+    // Switching to Suggested hides the catalog pagination error instead of
+    // leaving a dead Retry control on an unpaginated tab.
+    fireEvent.click(screen.getByRole("button", { name: "Suggested" }))
+    flush()
+    expect(
+      screen.queryByRole("button", { name: "Retry loading apps" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("hides stale next-page errors when no next page is available", () => {
+    mocks.catalogHasNextPage = false
+    mocks.catalogFetchNextPageError = true
+    render(() => <AppCatalog connectionDirectory />)
+    expect(
+      screen.queryByRole("button", { name: "Retry loading apps" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("still paginates connected issues while the primary catalog lane is pending", () => {
+    mocks.catalogPending = true
+    mocks.catalogHasNextPage = true
+    mocks.issueApps = [issueApp()]
+    mocks.issuesHaveNextPage = true
+    render(() => <AppCatalog connectionDirectory />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Connected" }))
+    flush()
+
+    const loadMore = screen.getByRole("button", { name: "Load more apps" })
+    fireEvent.click(loadMore)
+    flush()
+    expect(mocks.fetchNextAttentionPage).toHaveBeenCalledOnce()
+    expect(mocks.fetchNextPage).not.toHaveBeenCalled()
   })
   it("opens the connection directory on all apps with working native details", () => {
     const manage = vi.fn()
