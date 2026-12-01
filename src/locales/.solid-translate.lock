@@ -60245,6 +60245,42 @@
     "When you're signed in to Ditto Desktop, chats can now use the active desktop music connection. The connection follows the account you're using and reconnects as needed, so music controls stay linked to the right session.": {
       "hash": "b20b13db05b19947",
       "source": "When you're signed in to Ditto Desktop, chats can now use the active desktop music connection. The connection follows the account you're using and reconnects as needed, so music controls stay linked to the right session."
+    },
+    "Add @mentions to your messages": {
+      "hash": "479362605bf094fa",
+      "source": "Add @mentions to your messages"
+    },
+    "Ditto agent": {
+      "hash": "34a2d794cdeed28a",
+      "source": "Ditto agent"
+    },
+    "Main Ditto agent": {
+      "hash": "94f6f68f4118ffe2",
+      "source": "Main Ditto agent"
+    },
+    "Mention chain paused at hop limit": {
+      "hash": "89f9464d3a00e131",
+      "source": "Mention chain paused at hop limit"
+    },
+    "Mention chain paused at hop limit ({{hop}}/{{maxHops}})": {
+      "hash": "b73047c5c7c744ea",
+      "source": "Mention chain paused at hop limit ({{hop}}/{{maxHops}})"
+    },
+    "Mention people and agents in chat": {
+      "hash": "e4cd1794b319c5e1",
+      "source": "Mention people and agents in chat"
+    },
+    "mentioned by {0}": {
+      "hash": "e317a96f9c6f4f89",
+      "source": "mentioned by {0}"
+    },
+    "Use @agent or @user autocomplete in the composer to mention agents and people. Mentions appear as chips in your message, and replies show who responded.": {
+      "hash": "504f852089f8fa93",
+      "source": "Use @agent or @user autocomplete in the composer to mention agents and people. Mentions appear as chips in your message, and replies show who responded."
+    },
+    "Workspace member": {
+      "hash": "1967459e628b4a0f",
+      "source": "Workspace member"
     }
   }
 }
