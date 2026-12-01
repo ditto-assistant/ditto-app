@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Share personal agents",
+      "features": [
+        {
+          "type": "new",
+          "title": "Find and collaborate with shared agents",
+          "description": "When agent sharing is available on your account, share a personal agent with others and find agents shared with you in the sidebar. Shared conversations also show who sent each message."
+        }
+      ]
+    }
+  ]
+}

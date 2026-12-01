@@ -60365,6 +60365,74 @@
     "That message is no longer available to reply to. Clear the reply or choose another message.": {
       "hash": "2025a0372a4de61d",
       "source": "That message is no longer available to reply to. Clear the reply or choose another message."
+    },
+    "Couldn't revoke access to this agent": {
+      "hash": "c5de1ba4567fec01",
+      "source": "Couldn't revoke access to this agent"
+    },
+    "Couldn't share this agent": {
+      "hash": "9eacc9a7f91c5f41",
+      "source": "Couldn't share this agent"
+    },
+    "Everyone here talks to this agent in one shared chat using your attached tools. Only you can manage access or edit tools.": {
+      "hash": "7730b0481adf9de9",
+      "source": "Everyone here talks to this agent in one shared chat using your attached tools. Only you can manage access or edit tools."
+    },
+    "Find and collaborate with shared agents": {
+      "hash": "b95f127c48a9588e",
+      "source": "Find and collaborate with shared agents"
+    },
+    "Invited {{email}} to this agent": {
+      "hash": "336a546c42da5a09",
+      "source": "Invited {{email}} to this agent"
+    },
+    "Pending invite": {
+      "hash": "f49aac6fe81bc86f",
+      "source": "Pending invite"
+    },
+    "Person's @username or email": {
+      "hash": "68fd20d3e4206214",
+      "source": "Person's @username or email"
+    },
+    "Removed {{label}} from this agent": {
+      "hash": "fa1604ca08c344f4",
+      "source": "Removed {{label}} from this agent"
+    },
+    "Revoke access for {{who}}": {
+      "hash": "b23358f8d3dbaf60",
+      "source": "Revoke access for {{who}}"
+    },
+    "Revoke pending invite for {{email}}": {
+      "hash": "254b60e6d618726c",
+      "source": "Revoke pending invite for {{email}}"
+    },
+    "Share personal agents": {
+      "hash": "88de8f8272b67518",
+      "source": "Share personal agents"
+    },
+    "Share with specific people": {
+      "hash": "bfe007acb8c3f2d7",
+      "source": "Share with specific people"
+    },
+    "Shared agent": {
+      "hash": "5cec16a7834b8504",
+      "source": "Shared agent"
+    },
+    "Shared agent with {{who}}": {
+      "hash": "02bb1c534004ba26",
+      "source": "Shared agent with {{who}}"
+    },
+    "Shared by {{name}}": {
+      "hash": "d009be42a5aa420b",
+      "source": "Shared by {{name}}"
+    },
+    "Shared by @{{handle}}": {
+      "hash": "e5a9cf4af46153f2",
+      "source": "Shared by @{{handle}}"
+    },
+    "When agent sharing is available on your account, share a personal agent with others and find agents shared with you in the sidebar. Shared conversations also show who sent each message.": {
+      "hash": "a805a2fb83e895bd",
+      "source": "When agent sharing is available on your account, share a personal agent with others and find agents shared with you in the sidebar. Shared conversations also show who sent each message."
     }
   }
 }
