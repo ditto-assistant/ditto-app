@@ -60317,6 +60317,54 @@
     "When group chats are available on your account, create a conversation with multiple people and agents, follow replies as they stream, and see who wrote each message. Add or remove participants from the chat, and mention agents when you want to direct a message to them.": {
       "hash": "7d068723574bc1d9",
       "source": "When group chats are available on your account, create a conversation with multiple people and agents, follow replies as they stream, and see who wrote each message. Add or remove participants from the chat, and mention agents when you want to direct a message to them."
+    },
+    "Couldn't load enough history to find the original message": {
+      "hash": "dffd0650fef41961",
+      "source": "Couldn't load enough history to find the original message"
+    },
+    "Couldn't load the whole message to reply to it.": {
+      "hash": "9b2d5371c3c19b8d",
+      "source": "Couldn't load the whole message to reply to it."
+    },
+    "Jump to replied message from {{speaker}}": {
+      "hash": "99aa51b74aac5076",
+      "source": "Jump to replied message from {{speaker}}"
+    },
+    "Keep replies in context": {
+      "hash": "6f3da7b3a29a7b44",
+      "source": "Keep replies in context"
+    },
+    "Original message unavailable": {
+      "hash": "c5112239cbf2e34a",
+      "source": "Original message unavailable"
+    },
+    "Quoted message": {
+      "hash": "ce30eafcef0ffe1b",
+      "source": "Quoted message"
+    },
+    "Remove reply target": {
+      "hash": "b42b1463d8eabb4f",
+      "source": "Remove reply target"
+    },
+    "Reply to a particular message in Main Ditto or an agent chat. Your reply includes a quote of the original message, making it easier to follow what you're responding to.": {
+      "hash": "5d3208050b5a2313",
+      "source": "Reply to a particular message in Main Ditto or an agent chat. Your reply includes a quote of the original message, making it easier to follow what you're responding to."
+    },
+    "Reply to a specific message": {
+      "hash": "cd9a4b55628b5397",
+      "source": "Reply to a specific message"
+    },
+    "Reply to message": {
+      "hash": "11dab6274664c362",
+      "source": "Reply to message"
+    },
+    "Replying to {0}": {
+      "hash": "19f89380ffb04ab1",
+      "source": "Replying to {0}"
+    },
+    "That message is no longer available to reply to. Clear the reply or choose another message.": {
+      "hash": "2025a0372a4de61d",
+      "source": "That message is no longer available to reply to. Clear the reply or choose another message."
     }
   }
 }
