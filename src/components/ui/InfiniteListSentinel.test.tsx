@@ -316,14 +316,16 @@ describe("InfiniteListSentinel", () => {
     expect(sentinel?.className).not.toContain("sr-only")
 
     // Loading state shows the visual status spinner while keeping the sr-only
-    // button mounted and disabled when not focused.
+    // button mounted and keyboard-focusable (aria-disabled rather than native
+    // disabled, so leaving/re-entering tab order during a fetch still works).
     setFetching(true)
     await waitFor(() => {
       const loadingButton = screen.getByRole("button", {
         name: "Loading apps…",
       })
       expect(loadingButton).toBe(button)
-      expect(loadingButton).toBeDisabled()
+      expect(loadingButton).toHaveAttribute("aria-disabled", "true")
+      expect(loadingButton).not.toBeDisabled()
       expect(loadingButton.closest(".sr-only")).not.toBeNull()
     })
     expect(screen.getAllByText("Loading…").length).toBeGreaterThanOrEqual(1)
@@ -526,5 +528,62 @@ describe("InfiniteListSentinel", () => {
     expect(button.closest(".sr-only")).not.toBeNull()
     scrollBottomIntoView()
     expect(fetchNext).toHaveBeenCalledTimes(3)
+  })
+
+  it("re-arms per-scroll automatic paging after Retry succeeds", async () => {
+    const [failed, setFailed] = createSignal(false)
+    const fetchNext = vi.fn()
+    render(() => (
+      <div
+        data-testid="scroller"
+        style={{ "overflow-y": "auto", height: "300px" }}
+      >
+        <InfiniteListSentinel
+          hasMore={() => true}
+          isFetching={() => false}
+          isError={failed}
+          fetchNext={fetchNext}
+          label="apps"
+          loadLabel="Load more"
+          loadAriaLabel="Load more apps"
+          retryAriaLabel="Retry loading apps"
+          maxAutoPages={30}
+          maxAutoPagesPerScroll={1}
+          hideButtonWhileAuto
+        />
+      </div>
+    ))
+
+    const scroller = screen.getByTestId("scroller")
+    Object.defineProperty(scroller, "scrollHeight", {
+      value: 2000,
+      configurable: true,
+    })
+    Object.defineProperty(scroller, "clientHeight", {
+      value: 300,
+      configurable: true,
+    })
+
+    fireEvent.scroll(scroller)
+    await waitFor(() => expect(observers.size).toBe(1))
+
+    // Automatic fetch reaches maxAutoPagesPerScroll=1 and fails.
+    scrollBottomIntoView()
+    expect(fetchNext).toHaveBeenCalledTimes(1)
+    setFailed(true)
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Retry loading apps" })
+      ).toBeInTheDocument()
+    )
+
+    // Clicking Retry resets both autoPages and pagesSinceScroll so automatic
+    // paging re-arms once the error clears.
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Retry loading apps" })
+    )
+    expect(fetchNext).toHaveBeenCalledTimes(2)
+    setFailed(false)
+    await waitFor(() => expect(observers.size).toBe(1))
   })
 })

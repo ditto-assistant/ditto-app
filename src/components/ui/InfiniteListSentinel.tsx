@@ -391,6 +391,7 @@ export function InfiniteListSentinel(props: {
               aria-label={retryAriaLabel()}
               onClick={() => {
                 setAutoPages(0)
+                setPagesSinceScroll(0)
                 props.fetchNext()
               }}
             >
@@ -422,7 +423,6 @@ export function InfiniteListSentinel(props: {
               // visually quiet.
               class="h-11 w-full justify-center text-xs text-muted-foreground"
               aria-disabled={props.isFetching() ? "true" : undefined}
-              disabled={!buttonFocused() && props.isFetching()}
               aria-label={
                 props.isFetching() ? loadingAnnouncement() : loadAriaLabel()
               }

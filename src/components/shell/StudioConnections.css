@@ -185,9 +185,10 @@
   /* .settings-row-open:focus-visible uses outline-offset: -3px (app.css),
      so paint containment from content-visibility: auto never clips it. */
   content-visibility: auto;
-  /* min-height: 72px with border-box and 24px vertical padding leaves a 48px content box. */
-  contain-intrinsic-block-size: 48px;
-  contain-intrinsic-block-size: auto 48px;
+  /* min-height: 72px with border-box, 24px vertical padding, and the
+     .settings-row 1px top border leave a 47px content box. */
+  contain-intrinsic-block-size: 47px;
+  contain-intrinsic-block-size: auto 47px;
 }
 .studio-shell
   .studio-catalog[data-directory]
