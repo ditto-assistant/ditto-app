@@ -2907,6 +2907,62 @@ describe("bounded schedule run limits", () => {
     )
   })
 
+  it("clears cron run limits and expiry when switching a bounded cron schedule to once mode", async () => {
+    state.promote.mockResolvedValueOnce({ id: "recipe-cron-to-once", kgId: "" })
+    state.updateSchedule.mockResolvedValueOnce({ id: "auto-cron-to-once" })
+
+    render(() => (
+      <WorkflowEditor
+        seedName="Switched report"
+        seedSteps={[{ type: "agentic", goal: "Compile report" }]}
+        seedSchedule={{
+          runMode: "cron",
+          cronExpr: "0 9 * * *",
+          timezone: "UTC",
+          maxRuns: 5,
+          expiresAt: "2026-12-20T09:00",
+        }}
+        existing={{
+          recipeId: "recipe-cron-to-once",
+          automationId: "auto-cron-to-once",
+          kgId: "",
+          keepAutomation: {
+            name: "Switched report",
+            triggerType: "cron",
+            cronExpr: "0 9 * * *",
+            timezone: "UTC",
+            executionMode: "recipe",
+            recipeId: "recipe-cron-to-once",
+            maxRuns: 5,
+            expiresAt: "2026-12-20T09:00:00.000Z",
+          },
+        }}
+        onDone={vi.fn()}
+      />
+    ))
+
+    fireEvent.click(screen.getByRole("radio", { name: "Once, at a time" }))
+    flush()
+    const runAtInput = document.querySelector(
+      'input[type="datetime-local"]'
+    ) as HTMLInputElement
+    fireEvent.input(runAtInput, { target: { value: "2026-12-10T09:00" } })
+    flush()
+
+    fireEvent.click(screen.getByRole("button", { name: "Save workflow" }))
+    await waitFor(() => expect(state.updateSchedule).toHaveBeenCalledTimes(1))
+    expect(state.updateSchedule).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "auto-cron-to-once",
+        spec: expect.objectContaining({
+          triggerType: "once",
+          maxRuns: 0,
+          expiresAt: null,
+        }),
+      })
+    )
+  })
+
   it("blocks saving a cron schedule when maxRuns is negative", () => {
     render(() => (
       <WorkflowEditor
