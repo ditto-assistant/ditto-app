@@ -5868,6 +5868,24 @@ export default function SendMessage(props: SendMessageProps) {
       }
     }
 
+    if (
+      !messageEdit &&
+      !temporaryComposerActive() &&
+      !codeChromeActive() &&
+      replyingTo()?.available === false
+    ) {
+      const reason = t(
+        msg(
+          "That message is no longer available to reply to. Clear the reply or choose another message."
+        )
+      )
+      setReplyTargetError(reason)
+      return {
+        status: "blocked",
+        reason,
+      }
+    }
+
     let submissionRevision = observeComposerRevision()
     const submittedReplyDraft =
       !messageEdit && !temporaryComposerActive() && !codeChromeActive()

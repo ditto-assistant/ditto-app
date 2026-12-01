@@ -59,6 +59,14 @@ vi.mock("@/lib/useDittoQuery", () => ({
     get isPending() {
       return server.isPending
     },
+    get isSuccess() {
+      return !server.isPending && server.data !== undefined
+    },
+    get dataUpdatedAt() {
+      return !server.isPending && server.data !== undefined
+        ? server.data.updatedAt || 1
+        : 0
+    },
     get data() {
       return server.data
     },
@@ -245,5 +253,63 @@ describe("ComposeContext message reply draft durability", () => {
     expect(compose.editingMessage()).toBeNull()
     expect(compose.message()).toBe("Draft reply")
     expect(compose.replyingTo()?.pairID).toBe("pair-1")
+  })
+
+  it("applies late server hydration marking a selected reply target unavailable", () => {
+    const [user] = createSignal<{ uid: string } | null>({ uid: "user-a" })
+    const [version] = createSignal(1)
+    const [thread] = createSignal<string | null>("main")
+    const [kg] = createSignal("")
+    const [serverPending, setServerPending] = createSignal(true)
+    const [serverData, setServerData] = createSignal<
+      { prompt: string; updatedAt: number; metadata?: unknown } | undefined
+    >(undefined)
+    currentUser = user
+    currentVersion = version
+    activeThread = thread
+    activeKg = kg
+    server = {
+      get isPending() {
+        return serverPending()
+      },
+      get data() {
+        return serverData()
+      },
+    }
+
+    const { compose } = mountComposer()
+    compose.setMessage("Follow-up while draft loads")
+    compose.beginMessageReply({
+      pairID: "pair-deleted",
+      role: "assistant",
+      preview: "Stale client preview",
+      author: "Ditto",
+    })
+    flush()
+    expect(compose.replyingTo()?.preview).toBe("Stale client preview")
+    expect(compose.replyingTo()?.available).toBeUndefined()
+
+    setServerData({
+      prompt: "Follow-up while draft loads",
+      updatedAt: Date.now() + 1000,
+      metadata: {
+        replyTo: {
+          messageId: "pair-deleted",
+          role: "assistant",
+          available: false,
+          preview: "",
+        },
+      },
+    })
+    setServerPending(false)
+    flush()
+
+    expect(compose.message()).toBe("Follow-up while draft loads")
+    expect(compose.replyingTo()).toEqual({
+      pairID: "pair-deleted",
+      role: "assistant",
+      available: false,
+      preview: "",
+    })
   })
 })

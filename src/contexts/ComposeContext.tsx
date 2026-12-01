@@ -335,20 +335,27 @@ export function ComposeProvider(props: { children: JSX.Element }) {
             )
           : ""
         if (typed || editing) {
-          // If the user started typing before the server draft GET finished
-          // hydrating an already-restored pointer-only reply target, fill in
-          // the server-resolved preview/availability without touching text.
+          // If the user started typing or picked a reply before the server
+          // draft GET finished hydrating the same target, apply the server's
+          // resolved preview/availability without touching the composer text.
           if (!editing && restoredReply) {
             const currentReply = replyingTo()
             if (
               currentReply &&
               currentReply.pairID === restoredReply.pairID &&
               currentReply.role === restoredReply.role &&
-              !currentReply.preview &&
-              currentReply.available === undefined &&
               (restoredReply.preview || restoredReply.available !== undefined)
             ) {
-              setReplyingToSignal(restoredReply)
+              setReplyingToSignal(
+                restoredReply.available === false
+                  ? restoredReply
+                  : {
+                      ...restoredReply,
+                      author: restoredReply.author ?? currentReply.author,
+                      authorUID:
+                        restoredReply.authorUID ?? currentReply.authorUID,
+                    }
+              )
             }
           }
           return

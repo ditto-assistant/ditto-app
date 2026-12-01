@@ -678,6 +678,9 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
         role: props.isUser ? "user" : "assistant",
         preview,
         author,
+        ...(props.isUser && props.authorUID
+          ? { authorUID: props.authorUID }
+          : {}),
       })
       compose.focusMainInput()
     }

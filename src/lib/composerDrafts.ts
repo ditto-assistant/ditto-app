@@ -717,6 +717,30 @@ export interface DraftHydration {
  * older non-empty server draft. "I cleared this" is an edit, and a DELETE
  * that failed offline must not resurrect the text on the next load.
  */
+const mergeHydratedReplyMeta = (
+  localMeta: DraftMeta | undefined,
+  serverMeta: DraftMeta | undefined
+): DraftMeta | undefined => {
+  const localReply = localMeta?.replyTo
+  const serverReply = serverMeta?.replyTo
+  if (
+    !localMeta ||
+    !localReply?.role ||
+    !serverReply?.role ||
+    localReply.messageId !== serverReply.messageId ||
+    localReply.role !== serverReply.role
+  ) {
+    return localMeta
+  }
+  if (serverReply.available === undefined && !serverReply.preview) {
+    return localMeta
+  }
+  return {
+    ...localMeta,
+    replyTo: serverReply,
+  }
+}
+
 export const resolveDraftHydration = (
   local: DraftRecord | null,
   server: ServerDraft | undefined
@@ -750,11 +774,19 @@ export const resolveDraftHydration = (
   //
   // Destination and reply changes are edits even when the text is identical.
   // Resolve dirty metadata first so an older server copy cannot undo a toggle
-  // or restore a reply target the user just dismissed.
+  // or restore a reply target the user just dismissed. When both copies point
+  // to the same message-reply target, still carry the server's live preview
+  // and availability hydration onto the pointer-only local record.
+  const localMetaWithReplyHydration = mergeHydratedReplyMeta(
+    localRecord.meta,
+    serverDraft.meta
+  )
   if (localRecord.dirty) {
     return {
       prompt: localRecord.prompt,
-      ...(localRecord.meta ? { meta: localRecord.meta } : {}),
+      ...(localMetaWithReplyHydration
+        ? { meta: localMetaWithReplyHydration }
+        : {}),
       source: "local",
       updatedAt: localRecord.updatedAt,
     }
@@ -794,7 +826,9 @@ export const resolveDraftHydration = (
   }
   return {
     prompt: localRecord.prompt,
-    ...(localRecord.meta ? { meta: localRecord.meta } : {}),
+    ...(localMetaWithReplyHydration
+      ? { meta: localMetaWithReplyHydration }
+      : {}),
     source: "local",
     updatedAt: localRecord.updatedAt,
   }
