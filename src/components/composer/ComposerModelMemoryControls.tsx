@@ -339,15 +339,13 @@ export function ComposerDesktopContextControls(
     () => !props.fusionActive() && props.availableReasoningLevels().length > 0
   )
 
+  // Keep non-empty stored efforts distinct from "auto" even when the active
+  // model does not list them: SendMessage still surfaces and submits the raw
+  // preference, so leaving no radio checked avoids falsely claiming Automatic
+  // and lets clicking Automatic clear the stored override.
   const desktopReasoningValue = createMemo<string>(() => {
     const current = props.currentReasoningEffort()
-    if (
-      current !== "" &&
-      props.availableReasoningLevels().some((level) => level.value === current)
-    ) {
-      return current
-    }
-    return "auto"
+    return current === "" ? "auto" : current
   })
 
   return (
@@ -739,7 +737,10 @@ export function ComposerMobileControlsSheet(
     ...props.availableReasoningLevels().map((level) => level.value),
   ])
 
-  const activeReasoningOption = createMemo<ReasoningEffort>(() => {
+  // Checked state tracks the raw preference (so an unsupported stored effort
+  // does not falsely check Automatic), while roving tabIndex keeps index 0
+  // ("Automatic") tabbable per WAI-ARIA radio-group guidance when none match.
+  const rovingReasoningOption = createMemo<ReasoningEffort>(() => {
     const current = props.currentReasoningEffort()
     return reasoningOptions().includes(current) ? current : ""
   })
@@ -747,12 +748,15 @@ export function ComposerMobileControlsSheet(
   const handleReasoningKeyDown = (event: KeyboardEvent): void => {
     const options = reasoningOptions()
     if (options.length === 0) return
-    const currentIndex = Math.max(0, options.indexOf(activeReasoningOption()))
+    const currentIndex = options.indexOf(props.currentReasoningEffort())
     let nextIndex: number | undefined
     if (event.key === "ArrowRight" || event.key === "ArrowDown") {
-      nextIndex = (currentIndex + 1) % options.length
+      nextIndex = currentIndex === -1 ? 0 : (currentIndex + 1) % options.length
     } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
-      nextIndex = (currentIndex - 1 + options.length) % options.length
+      nextIndex =
+        currentIndex === -1
+          ? options.length - 1
+          : (currentIndex - 1 + options.length) % options.length
     } else if (event.key === "Home") {
       nextIndex = 0
     } else if (event.key === "End") {
@@ -844,16 +848,18 @@ export function ComposerMobileControlsSheet(
                 type="button"
                 role="radio"
                 class="composer-context-menu-item"
-                aria-checked={activeReasoningOption() === "" ? "true" : "false"}
+                aria-checked={
+                  props.currentReasoningEffort() === "" ? "true" : "false"
+                }
                 tabindex={
-                  props.isOpen() && activeReasoningOption() === "" ? 0 : -1
+                  props.isOpen() && rovingReasoningOption() === "" ? 0 : -1
                 }
                 onClick={() => props.onReasoningEffortChange("")}
               >
                 <span>
                   <T>Automatic</T>
                 </span>
-                <Show when={activeReasoningOption() === ""}>
+                <Show when={props.currentReasoningEffort() === ""}>
                   <BrandIcon name="check" />
                 </Show>
               </button>
@@ -864,17 +870,19 @@ export function ComposerMobileControlsSheet(
                     role="radio"
                     class="composer-context-menu-item"
                     aria-checked={
-                      activeReasoningOption() === level.value ? "true" : "false"
+                      props.currentReasoningEffort() === level.value
+                        ? "true"
+                        : "false"
                     }
                     tabindex={
-                      props.isOpen() && activeReasoningOption() === level.value
+                      props.isOpen() && rovingReasoningOption() === level.value
                         ? 0
                         : -1
                     }
                     onClick={() => props.onReasoningEffortChange(level.value)}
                   >
                     <span>{level.label}</span>
-                    <Show when={activeReasoningOption() === level.value}>
+                    <Show when={props.currentReasoningEffort() === level.value}>
                       <BrandIcon name="check" />
                     </Show>
                   </button>

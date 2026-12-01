@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, within } from "@solidjs/testing-library"
-import { createSignal, flush, omit } from "solid-js"
+import { createContext, createSignal, flush, omit, useContext } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   type ChatAppRecallOption,
@@ -14,6 +14,10 @@ import {
 } from "./ComposerModelMemoryControls"
 import type { ChatAppRecallPreference } from "@/lib/memorySourcePreferences"
 import type { ReasoningEffort } from "@/types/llm"
+
+const RadioGroupValueContext = createContext<() => string | undefined>(
+  () => undefined
+)
 
 vi.mock("@/components/ui/dropdown-menu", () => ({
   DropdownMenu: (props: { open?: boolean; children?: unknown }) => (
@@ -76,30 +80,35 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
     onChange?: (next: string) => void
     children?: unknown
   }) => (
-    <div
-      role="radiogroup"
-      data-radio-value={props.value}
-      onClick={(event) => {
-        const item = (event.target as HTMLElement | null)?.closest<HTMLElement>(
-          "[data-radio-item-value]"
-        )
-        const next = item?.dataset.radioItemValue
-        if (next !== undefined) props.onChange?.(next)
-      }}
-    >
-      {props.children as any}
-    </div>
+    <RadioGroupValueContext value={() => props.value}>
+      <div
+        role="radiogroup"
+        data-radio-value={props.value}
+        onClick={(event) => {
+          const item = (
+            event.target as HTMLElement | null
+          )?.closest<HTMLElement>("[data-radio-item-value]")
+          const next = item?.dataset.radioItemValue
+          if (next !== undefined && next !== props.value) props.onChange?.(next)
+        }}
+      >
+        {props.children as any}
+      </div>
+    </RadioGroupValueContext>
   ),
   DropdownMenuRadioItem: (props: Record<string, unknown>) => {
-    const { children, value, ...rest } = props
+    const groupValue = useContext(RadioGroupValueContext)
     return (
       <button
         type="button"
         role="menuitemradio"
-        data-radio-item-value={String(value ?? "")}
-        {...(rest as any)}
+        aria-checked={
+          groupValue() === String(props.value ?? "") ? "true" : "false"
+        }
+        data-radio-item-value={String(props.value ?? "")}
+        {...(omit(props, "children", "value") as any)}
       >
-        {children as any}
+        {props.children as any}
       </button>
     )
   },
@@ -387,6 +396,27 @@ describe("ComposerDesktopContextControls layout and interactions", () => {
     expect(optionsBtn).toHaveAttribute("data-has-overrides", "true")
     expect(optionsBtn).toHaveTextContent("High")
 
+    // An unsupported non-empty stored effort leaves no radio checked rather than
+    // falsely marking Automatic, and clicking Automatic clears the stored override.
+    setReasoning("xhigh")
+    flush()
+    const desktopAutoRadio = within(optionsMenu).getByRole("menuitemradio", {
+      name: "Automatic",
+    })
+    const desktopHighRadio = within(optionsMenu).getByRole("menuitemradio", {
+      name: "High",
+    })
+    expect(desktopAutoRadio).toHaveAttribute("aria-checked", "false")
+    expect(desktopHighRadio).toHaveAttribute("aria-checked", "false")
+    fireEvent.click(desktopAutoRadio)
+    flush()
+    expect(reasoning()).toBe("")
+    expect(desktopAutoRadio).toHaveAttribute("aria-checked", "true")
+
+    fireEvent.click(desktopHighRadio)
+    flush()
+    expect(reasoning()).toBe("high")
+
     // Re-enabling memory and choosing all connected chats via radio item reflects in summary
     fireEvent.click(memoryBtn)
     const allChatsRadio = within(optionsMenu).getByRole("menuitemradio", {
@@ -559,13 +589,19 @@ describe("ComposerMobilePrimaryControls + ComposerMobileControlsSheet", () => {
     expect(reasoning()).toBe("high")
     expect(getByTestId("composer-mobile-controls-dot")).toBeInTheDocument()
 
-    // Unavailable stored effort falls back to marking Automatic checked & tabbable
+    // Unavailable stored effort leaves no radio checked while keeping Automatic
+    // tabbable (WAI-ARIA radio-group pattern) so keyboard users can still reach it.
     setReasoning("xhigh")
     flush()
-    expect(autoRadio).toHaveAttribute("aria-checked", "true")
+    expect(autoRadio).toHaveAttribute("aria-checked", "false")
     expect(autoRadio).toHaveAttribute("tabindex", "0")
     expect(highRadio).toHaveAttribute("aria-checked", "false")
     expect(highRadio).toHaveAttribute("tabindex", "-1")
+
+    fireEvent.click(autoRadio)
+    flush()
+    expect(reasoning()).toBe("")
+    expect(autoRadio).toHaveAttribute("aria-checked", "true")
 
     fireEvent.click(highRadio)
     flush()
