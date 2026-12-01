@@ -60281,6 +60281,18 @@
     "Workspace member": {
       "hash": "1967459e628b4a0f",
       "source": "Workspace member"
+    },
+    "Browse apps as you scroll": {
+      "hash": "b37edd50027ea140",
+      "source": "Browse apps as you scroll"
+    },
+    "Load more apps automatically": {
+      "hash": "0decd1e57b288793",
+      "source": "Load more apps automatically"
+    },
+    "The app catalog now loads additional results as you scroll, so you can keep browsing without repeatedly selecting Load more. A manual load option remains available while results are fetching.": {
+      "hash": "77806561ccb9d781",
+      "source": "The app catalog now loads additional results as you scroll, so you can keep browsing without repeatedly selecting Load more. A manual load option remains available while results are fetching."
     }
   }
 }
