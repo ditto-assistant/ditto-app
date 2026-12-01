@@ -59877,6 +59877,18 @@
     "Use Live mode controls in the floating Pixel window": {
       "hash": "3ef6c8b871c8b893",
       "source": "Use Live mode controls in the floating Pixel window"
+    },
+    "Push notifications now turn JSON content into a readable summary, so workflow updates are easier to understand from your notification.": {
+      "hash": "30b4b354576b872c",
+      "source": "Push notifications now turn JSON content into a readable summary, so workflow updates are easier to understand from your notification."
+    },
+    "Read push notifications at a glance": {
+      "hash": "5dfb05f36c983964",
+      "source": "Read push notifications at a glance"
+    },
+    "See readable text instead of raw JSON": {
+      "hash": "cab5cc8bcb2accb4",
+      "source": "See readable text instead of raw JSON"
     }
   }
 }
