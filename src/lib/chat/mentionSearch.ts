@@ -176,7 +176,16 @@ export function reconcileDismissedMentionAtPos(
     return null
   }
 
-  if (clampedCursor <= dismissedAtPos || nextValue[dismissedAtPos] !== "@") {
+  if (clampedCursor <= dismissedAtPos) {
+    if (
+      nextValue[dismissedAtPos] === "@" &&
+      prevValue.slice(dismissedAtPos) === nextValue.slice(dismissedAtPos)
+    ) {
+      return dismissedAtPos
+    }
+    return null
+  }
+  if (nextValue[dismissedAtPos] !== "@") {
     return null
   }
 

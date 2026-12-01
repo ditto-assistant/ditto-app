@@ -213,6 +213,19 @@ describe("reconcileDismissedMentionAtPos", () => {
       reconcileDismissedMentionAtPos("hello @old", "hello old", 6, 6)
     ).toBeNull()
   })
+
+  it("preserves dismissal when an equal-length edit before the dismissed @ leaves it intact", () => {
+    const kept = reconcileDismissedMentionAtPos(
+      "hello @old",
+      "howdy @old",
+      5,
+      6
+    )
+    expect(kept).toBe(6)
+    expect(
+      detectComposerMentionTrigger("howdy @old", 10, { dismissedAtPos: kept })
+    ).toBeNull()
+  })
 })
 
 describe("mentionMatchesQuery & mentionMatchScore", () => {
