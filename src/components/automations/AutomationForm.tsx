@@ -338,7 +338,9 @@ export const AutomationForm: Component<{
   // autosave stays on and submit promotes it. A blank/proposal form is a new
   // draft. isEdit (= editingActive) gates create-time helpers + the no-autosave rule.
   const editingActive = () =>
-    !!props.automation && props.automation.status === "active"
+    !!props.automation &&
+    (props.automation.status === "active" ||
+      props.automation.status === "completed_by_limit")
   const resuming = () =>
     !!props.automation && props.automation.status === "draft"
   const isEdit = editingActive
@@ -1531,7 +1533,11 @@ export const AutomationForm: Component<{
             label={t(msg("Max runs"))}
             value={f.maxRuns}
             onInput={(v) => setField("maxRuns", v)}
-            hint={t(msg("0 = unlimited"))}
+            hint={t(
+              msg(
+                "0 = unlimited. Failed scheduled runs count toward the limit; manual runs do not."
+              )
+            )}
           />
           <NumberField
             label={t(msg("Auto-pause after N failures"))}

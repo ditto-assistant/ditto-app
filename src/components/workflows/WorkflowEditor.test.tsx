@@ -26,6 +26,7 @@ const state = vi.hoisted(() => ({
   replan: vi.fn(),
   // The schedule (automation) writes, and the hook options they were made with.
   createSchedule: vi.fn(),
+  updateSchedule: vi.fn(),
   scheduleHookOptions: [] as unknown[],
   // The person's tool catalog (undefined: not loaded).
   toolCatalog: undefined as { name: string }[] | undefined,
@@ -85,7 +86,10 @@ vi.mock("@/hooks/useAutomations", () => {
       state.scheduleHookOptions.push(opts)
       return { isPending: false, mutate: state.createSchedule }
     },
-    useUpdateAutomation: mutation,
+    useUpdateAutomation: () => ({
+      isPending: false,
+      mutate: state.updateSchedule,
+    }),
     useDeleteAutomation: mutation,
     useAutomationTools: () => ({
       get isSuccess() {
@@ -146,6 +150,7 @@ beforeEach(() => {
   state.saveHookOptions = []
   state.copied = []
   state.createSchedule.mockReset().mockResolvedValue({ id: "schedule-1" })
+  state.updateSchedule.mockReset().mockResolvedValue({ id: "schedule-1" })
   state.scheduleHookOptions = []
   state.toolCatalog = undefined
   state.track.mockReset()
@@ -2852,5 +2857,182 @@ describe("apps a workflow needs", () => {
     } finally {
       state.graph = { alias: "main", kgID: "", ready: true, canWrite: true }
     }
+  })
+})
+
+describe("bounded schedule run limits", () => {
+  it("preserves stored maxRuns and expiresAt when saving an existing once-mode schedule", async () => {
+    state.promote.mockResolvedValueOnce({ id: "recipe-once-1", kgId: "" })
+    state.updateSchedule.mockResolvedValueOnce({ id: "auto-once-1" })
+
+    render(() => (
+      <WorkflowEditor
+        seedName="One-time report"
+        seedSteps={[{ type: "agentic", goal: "Compile report" }]}
+        seedSchedule={{
+          runMode: "once",
+          runAt: "2026-12-10T09:00",
+          timezone: "UTC",
+        }}
+        existing={{
+          recipeId: "recipe-once-1",
+          automationId: "auto-once-1",
+          kgId: "",
+          keepAutomation: {
+            name: "One-time report",
+            triggerType: "once",
+            cronExpr: "",
+            runAt: "2026-12-10T09:00:00.000Z",
+            timezone: "UTC",
+            executionMode: "recipe",
+            recipeId: "recipe-once-1",
+            maxRuns: 5,
+            expiresAt: "2026-12-20T09:00:00.000Z",
+          },
+        }}
+        onDone={vi.fn()}
+      />
+    ))
+
+    fireEvent.click(screen.getByRole("button", { name: "Save workflow" }))
+    await waitFor(() => expect(state.updateSchedule).toHaveBeenCalledTimes(1))
+    expect(state.updateSchedule).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "auto-once-1",
+        spec: expect.objectContaining({
+          maxRuns: 5,
+          expiresAt: "2026-12-20T09:00:00.000Z",
+        }),
+      })
+    )
+  })
+
+  it("clears cron run limits and expiry when switching a bounded cron schedule to once mode", async () => {
+    state.promote.mockResolvedValueOnce({ id: "recipe-cron-to-once", kgId: "" })
+    state.updateSchedule.mockResolvedValueOnce({ id: "auto-cron-to-once" })
+
+    render(() => (
+      <WorkflowEditor
+        seedName="Switched report"
+        seedSteps={[{ type: "agentic", goal: "Compile report" }]}
+        seedSchedule={{
+          runMode: "cron",
+          cronExpr: "0 9 * * *",
+          timezone: "UTC",
+          maxRuns: 5,
+          expiresAt: "2026-12-20T09:00",
+        }}
+        existing={{
+          recipeId: "recipe-cron-to-once",
+          automationId: "auto-cron-to-once",
+          kgId: "",
+          keepAutomation: {
+            name: "Switched report",
+            triggerType: "cron",
+            cronExpr: "0 9 * * *",
+            timezone: "UTC",
+            executionMode: "recipe",
+            recipeId: "recipe-cron-to-once",
+            maxRuns: 5,
+            expiresAt: "2026-12-20T09:00:00.000Z",
+          },
+        }}
+        onDone={vi.fn()}
+      />
+    ))
+
+    fireEvent.click(screen.getByRole("radio", { name: "Once, at a time" }))
+    flush()
+    const runAtInput = document.querySelector(
+      'input[type="datetime-local"]'
+    ) as HTMLInputElement
+    fireEvent.input(runAtInput, { target: { value: "2026-12-10T09:00" } })
+    flush()
+
+    fireEvent.click(screen.getByRole("button", { name: "Save workflow" }))
+    await waitFor(() => expect(state.updateSchedule).toHaveBeenCalledTimes(1))
+    expect(state.updateSchedule).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "auto-cron-to-once",
+        spec: expect.objectContaining({
+          triggerType: "once",
+          maxRuns: 0,
+          expiresAt: null,
+        }),
+      })
+    )
+  })
+
+  it("blocks saving a cron schedule when maxRuns is negative", () => {
+    render(() => (
+      <WorkflowEditor
+        seedName="Bounded digest"
+        seedSteps={[{ type: "agentic", goal: "Write digest" }]}
+        seedSchedule={{
+          runMode: "cron",
+          cronExpr: "0 9 * * *",
+          timezone: "UTC",
+        }}
+        onDone={vi.fn()}
+      />
+    ))
+
+    const input = screen.getByLabelText(/Stop after N runs/) as HTMLInputElement
+    fireEvent.input(input, { target: { value: "-2" } })
+    flush()
+
+    expect(
+      screen.getByText("Stop after N runs must be a non-negative number.")
+    ).toBeTruthy()
+    expect(
+      screen.getByRole("button", { name: "Create workflow" })
+    ).toBeDisabled()
+  })
+
+  it("includes normalized run limits in the schedule idempotency key on retry", async () => {
+    state.promote.mockResolvedValue({ id: "recipe-idem-1", kgId: "" })
+    state.createSchedule
+      .mockRejectedValueOnce(new Error("transient schedule failure"))
+      .mockRejectedValueOnce(new Error("transient schedule failure"))
+      .mockResolvedValueOnce({ id: "auto-idem-1" })
+
+    render(() => (
+      <WorkflowEditor
+        seedName="Retry digest"
+        seedSteps={[{ type: "agentic", goal: "Write digest" }]}
+        seedSchedule={{
+          runMode: "cron",
+          cronExpr: "0 9 * * *",
+          timezone: "UTC",
+          maxRuns: 5,
+        }}
+        onDone={vi.fn()}
+      />
+    ))
+
+    fireEvent.click(screen.getByRole("button", { name: "Create workflow" }))
+    await waitFor(() => expect(state.createSchedule).toHaveBeenCalledTimes(1))
+    const keyInitial = (
+      state.createSchedule.mock.calls[0][0] as { idempotencyKey?: string }
+    ).idempotencyKey
+
+    // Retry unchanged: preserves the exact same idempotency key.
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    await waitFor(() => expect(state.createSchedule).toHaveBeenCalledTimes(2))
+    const keyUnchanged = (
+      state.createSchedule.mock.calls[1][0] as { idempotencyKey?: string }
+    ).idempotencyKey
+    expect(keyUnchanged).toBe(keyInitial)
+
+    // Edit maxRuns and retry: must produce a distinct idempotency key.
+    const input = screen.getByLabelText(/Stop after N runs/) as HTMLInputElement
+    fireEvent.input(input, { target: { value: "8" } })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    await waitFor(() => expect(state.createSchedule).toHaveBeenCalledTimes(3))
+    const keyEdited = (
+      state.createSchedule.mock.calls[2][0] as { idempotencyKey?: string }
+    ).idempotencyKey
+    expect(keyEdited).not.toBe(keyInitial)
   })
 })

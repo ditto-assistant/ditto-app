@@ -65,6 +65,11 @@ import {
 import { attentionFor } from "./workflowAttention"
 import { WorkflowAttentionChip } from "./WorkflowAttentionBadges"
 import {
+  completionSummaryText,
+  isCompletedByLimit,
+  runsLeftLabel,
+} from "./runBudget"
+import {
   buildWorkflowRows,
   dispatchRecipeRun,
   type WorkflowRow,
@@ -936,6 +941,17 @@ const WorkflowsSurface: Component = () => {
 
   const automationUsage = (a: Automation): string => {
     const parts: string[] = []
+    const left = runsLeftLabel(a, t)
+    if (left) parts.push(left)
+    else if (a.runCount === 1) parts.push(t(msg("1 run")))
+    else if (a.runCount > 1)
+      parts.push(t(msg("{{count}} runs"), { count: a.runCount }))
+    if (a.expiresAt && !isCompletedByLimit(a))
+      parts.push(
+        t(msg("ends {{date}}"), {
+          date: new Date(a.expiresAt).toLocaleDateString(),
+        })
+      )
     if (a.budgetMillicents > 0)
       parts.push(
         t(msg("{{spent}} / {{budget}} budget"), {
@@ -946,22 +962,6 @@ const WorkflowsSurface: Component = () => {
     else if (a.spentMillicents > 0)
       parts.push(
         t(msg("{{spent}} spent"), { spent: fmtCost(a.spentMillicents) })
-      )
-    if (a.maxRuns > 0)
-      parts.push(
-        t(msg("{{count}} / {{max}} runs"), {
-          count: a.runCount,
-          max: a.maxRuns,
-        })
-      )
-    else if (a.runCount === 1) parts.push(t(msg("1 run")))
-    else if (a.runCount > 1)
-      parts.push(t(msg("{{count}} runs"), { count: a.runCount }))
-    if (a.expiresAt)
-      parts.push(
-        t(msg("expires {{date}}"), {
-          date: new Date(a.expiresAt).toLocaleDateString(),
-        })
       )
     return parts.join(" · ")
   }
@@ -1320,6 +1320,25 @@ const WorkflowsSurface: Component = () => {
                                               ).automation.id
                                             )
                                           }
+                                          onOpenFinalRun={() => {
+                                            const a = (
+                                              row as { automation: Automation }
+                                            ).automation
+                                            if (
+                                              a.finalRecipeRunId &&
+                                              a.recipeId
+                                            ) {
+                                              openRecipeRun(
+                                                a.recipeId,
+                                                a.finalRecipeRunId
+                                              )
+                                            } else if (a.finalRunId) {
+                                              openAutomationRun(
+                                                a.id,
+                                                a.finalRunId
+                                              )
+                                            }
+                                          }}
                                           onConfigure={() => editWorkflow(row)}
                                           onRun={() =>
                                             startAutomationRun(
@@ -1526,6 +1545,7 @@ const AutomationRow: Component<{
   scheduleLabel: (a: Automation) => string
   usage: (a: Automation) => string
   onOpen: () => void
+  onOpenFinalRun?: () => void
   onConfigure: () => void
   onRun: (id: string) => void
   onToggle: (id: string, enabled: boolean) => void
@@ -1533,6 +1553,9 @@ const AutomationRow: Component<{
 }> = (props) => {
   const t = useT()
   const a = () => props.automation
+  const completedByLimit = () => isCompletedByLimit(a())
+  const hasFinalRun = () =>
+    Boolean((a().finalRecipeRunId && a().recipeId) || a().finalRunId)
   const { showConfirmationDialog } = useConfirmationDialog()
   // For a scheduled multi-step workflow this resolves to the RECIPE's run state:
   // the automation row is only the ~25ms dispatch and always reads "completed".
@@ -1555,6 +1578,11 @@ const AutomationRow: Component<{
           <Show when={a().status === "draft"}>
             <DraftChip />
           </Show>
+          <Show when={completedByLimit()}>
+            <span class="shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+              <T>Completed</T>
+            </span>
+          </Show>
           <StructureChip
             steps={
               a().executionMode === "recipe"
@@ -1570,7 +1598,12 @@ const AutomationRow: Component<{
               owner chose. Showing both would say "paused" twice. */}
           <WorkflowAttentionChip automation={a()} />
           <Show
-            when={a().status !== "draft" && !a().enabled && !attentionFor(a())}
+            when={
+              a().status !== "draft" &&
+              !completedByLimit() &&
+              !a().enabled &&
+              !attentionFor(a())
+            }
           >
             <span class="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
               <T>paused</T>
@@ -1596,6 +1629,11 @@ const AutomationRow: Component<{
                   </T>
                 </Show>
               </p>
+              <Show when={completedByLimit()}>
+                <p class="mt-0.5 text-xs text-emerald-700 dark:text-emerald-300">
+                  {completionSummaryText(a(), t)}
+                </p>
+              </Show>
               <Show when={runState().status}>
                 <LastRunLine state={runState()} />
               </Show>
@@ -1613,6 +1651,17 @@ const AutomationRow: Component<{
         </Show>
       </button>
       <ActionRow class="workflow-directory-actions shrink-0 gap-x-1">
+        <Show
+          when={completedByLimit() && hasFinalRun() && props.onOpenFinalRun}
+        >
+          <SecondaryAction
+            title={t(msg("View final run"))}
+            aria-label={t(msg("View final run"))}
+            onClick={() => props.onOpenFinalRun?.()}
+          >
+            <T>Final run</T>
+          </SecondaryAction>
+        </Show>
         <Show when={a().status !== "draft"}>
           <SecondaryAction
             title={t(msg("Run now"))}
@@ -1621,8 +1670,8 @@ const AutomationRow: Component<{
           >
             <T>Run now</T>
           </SecondaryAction>
-          {/* One-time workflows fire once — pause/resume is meaningless. */}
-          <Show when={a().triggerType !== "once"}>
+          {/* One-time and completed-by-limit workflows have no active recurring schedule to pause/resume. */}
+          <Show when={a().triggerType !== "once" && !completedByLimit()}>
             <SecondaryAction
               title={
                 a().enabled

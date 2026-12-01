@@ -15,6 +15,8 @@ export type EditorSchedule = {
   cronExpr?: string
   runAt?: string
   timezone?: string
+  maxRuns?: number
+  expiresAt?: string
   // Prefilled from what the chat said ("Mondays at 9:00").
   suggestedNote?: string
 }
@@ -120,7 +122,13 @@ export const toLocalInput = (iso?: string | null): string => {
 
 export const automationSchedule = (a: Automation): EditorSchedule =>
   a.triggerType === "cron"
-    ? { runMode: "cron", cronExpr: a.cronExpr, timezone: a.timezone }
+    ? {
+        runMode: "cron",
+        cronExpr: a.cronExpr,
+        timezone: a.timezone,
+        ...(a.maxRuns > 0 ? { maxRuns: a.maxRuns } : {}),
+        ...(a.expiresAt ? { expiresAt: toLocalInput(a.expiresAt) } : {}),
+      }
     : { runMode: "once", runAt: toLocalInput(a.runAt), timezone: a.timezone }
 
 /**

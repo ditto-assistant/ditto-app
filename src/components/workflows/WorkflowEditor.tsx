@@ -214,6 +214,8 @@ interface WFState {
   cronExpr: string
   runAt: string // <input type=datetime-local> local wall-clock
   timezone: string
+  maxRuns: string // "" or "0" = unlimited
+  expiresAt: string // <input type=datetime-local> optional end time
 }
 
 /** A seeded "When it runs". `suggestedNote` marks one prefilled from a chat. */
@@ -222,6 +224,8 @@ export interface WorkflowEditorSchedule {
   cronExpr?: string
   runAt?: string
   timezone?: string
+  maxRuns?: number
+  expiresAt?: string
   // How the chat said it ("Mondays at 9:00"); "" when it said no more.
   suggestedNote?: string
 }
@@ -369,6 +373,11 @@ export const WorkflowEditor: Component<{
     cronExpr: props.seedSchedule?.cronExpr || "0 9 * * *",
     runAt: props.seedSchedule?.runAt ?? "",
     timezone: props.seedSchedule?.timezone || browserTimezone(),
+    maxRuns:
+      props.seedSchedule?.maxRuns && props.seedSchedule.maxRuns > 0
+        ? String(props.seedSchedule.maxRuns)
+        : "",
+    expiresAt: props.seedSchedule?.expiresAt ?? "",
   })
 
   const isEdit = () => !!props.existing
@@ -1300,37 +1309,66 @@ export const WorkflowEditor: Component<{
     })
   }
 
+  const normalizedCronLimits = () => ({
+    maxRuns:
+      f.runMode === "cron"
+        ? Math.max(0, Math.floor(Number(f.maxRuns) || 0))
+        : 0,
+    expiresAt:
+      f.runMode === "cron" && f.expiresAt
+        ? new Date(f.expiresAt).toISOString()
+        : null,
+  })
+
   const scheduleSpec = (
     recipeId: string,
     recipeKgId?: string
-  ): AutomationWriteSpec => ({
-    // Preserve the existing schedule row's advanced settings, then override the
-    // fields this editor owns.
-    ...props.existing?.keepAutomation,
-    kgId:
-      props.existing?.keepAutomation?.kgId ??
-      recipeKgId ??
-      props.existing?.kgId ??
-      activeGraph().kgID,
-    name: f.name.trim(),
-    executionMode: "recipe",
-    recipeId,
-    goal: "",
-    script: "",
-    triggerType: f.runMode === "once" ? "once" : "cron",
-    cronExpr: f.runMode === "cron" ? f.cronExpr : "",
-    runAt:
-      f.runMode === "once" && f.runAt ? new Date(f.runAt).toISOString() : null,
-    timezone: f.timezone,
-  })
+  ): AutomationWriteSpec => {
+    const limits = normalizedCronLimits()
+    return {
+      // Preserve the existing schedule row's advanced settings, then override
+      // the fields this editor owns.
+      ...props.existing?.keepAutomation,
+      kgId:
+        props.existing?.keepAutomation?.kgId ??
+        recipeKgId ??
+        props.existing?.kgId ??
+        activeGraph().kgID,
+      name: f.name.trim(),
+      executionMode: "recipe",
+      recipeId,
+      goal: "",
+      script: "",
+      triggerType: f.runMode === "once" ? "once" : "cron",
+      cronExpr: f.runMode === "cron" ? f.cronExpr : "",
+      runAt:
+        f.runMode === "once" && f.runAt
+          ? new Date(f.runAt).toISOString()
+          : null,
+      timezone: f.timezone,
+      ...(f.runMode === "cron"
+        ? { maxRuns: limits.maxRuns, expiresAt: limits.expiresAt }
+        : props.existing?.keepAutomation?.triggerType === "once"
+          ? {}
+          : { maxRuns: 0, expiresAt: null }),
+    }
+  }
 
   // The schedule's own key: the review's key plus what was asked for, so the
   // same schedule sent twice is one, and a changed one is a new request.
-  const scheduleKey = (key: string) =>
-    `${key}:${f.runMode}:${f.runMode === "cron" ? f.cronExpr : f.runAt}:${f.timezone}`
+  const scheduleKey = (key: string) => {
+    const limits = normalizedCronLimits()
+    return `${key}:${f.runMode}:${f.runMode === "cron" ? f.cronExpr : f.runAt}:${f.timezone}:${limits.maxRuns}:${limits.expiresAt ?? ""}`
+  }
 
   const validationError = (): string | null => {
     if (!f.name.trim()) return t(msg("Give your workflow a name."))
+    if (
+      f.runMode === "cron" &&
+      f.maxRuns.trim() !== "" &&
+      (!Number.isFinite(Number(f.maxRuns)) || Number(f.maxRuns) < 0)
+    )
+      return t(msg("Stop after N runs must be a non-negative number."))
     if (f.runMode === "once" && !f.runAt) return t(msg("Pick a time to run."))
     if (advanced()) return advHandle()?.validationError() ?? null
     const problem = inputIssues()[0]
@@ -2151,6 +2189,65 @@ export const WorkflowEditor: Component<{
             })
           }
         />
+      </Show>
+      <Show when={f.runMode === "cron"}>
+        <div class="mt-2 flex flex-col gap-2">
+          <div class="flex flex-wrap items-end gap-3">
+            <label class="flex flex-col gap-1">
+              <span class={fieldLabel}>
+                <T>Stop after N runs (optional)</T>
+              </span>
+              <Input
+                type="number"
+                min="0"
+                step="1"
+                placeholder={t(msg("Unlimited"))}
+                value={f.maxRuns}
+                onInput={(e) => {
+                  const value = e.currentTarget.value
+                  set((s) => {
+                    s.maxRuns = value
+                  })
+                }}
+                class="w-36"
+              />
+            </label>
+            <label class="flex flex-col gap-1">
+              <span class={fieldLabel}>
+                <T>End time (optional)</T>
+              </span>
+              <Input
+                type="datetime-local"
+                value={f.expiresAt}
+                onInput={(e) => {
+                  const value = e.currentTarget.value
+                  set((s) => {
+                    s.expiresAt = value
+                  })
+                }}
+                class="max-w-xs"
+              />
+            </label>
+            <Show when={Boolean(f.maxRuns || f.expiresAt)}>
+              <TextAction
+                onClick={() =>
+                  set((s) => {
+                    s.maxRuns = ""
+                    s.expiresAt = ""
+                  })
+                }
+              >
+                <T>Clear limit</T>
+              </TextAction>
+            </Show>
+          </div>
+          <p class={helperText}>
+            <T>
+              Leave blank to run indefinitely. Failed scheduled runs count
+              toward the limit; manual Run now runs do not.
+            </T>
+          </p>
+        </div>
       </Show>
     </fieldset>
   )
