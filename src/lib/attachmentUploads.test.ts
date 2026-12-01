@@ -429,4 +429,27 @@ describe("AttachmentUploadQueue", () => {
     await expect(sent).resolves.toBe("url")
     expect(upload).toHaveBeenCalledTimes(2)
   })
+
+  it("reports isReady only for fresh ready uploads matching the scope", async () => {
+    let now = 0
+    const gate = deferred<string>()
+    const upload = vi.fn<AttachmentUploadFn<string>>(() => gate.promise)
+    const { queue } = makeQueue(upload, {
+      now: () => now,
+      maxResultAgeMs: 1_000,
+    })
+    const file = new File(["a"], "a.pdf")
+
+    expect(queue.isReady(file, scope)).toBe(false)
+    queue.start(file, "document", scope)
+    expect(queue.isReady(file, scope)).toBe(false)
+
+    gate.resolve("url")
+    await flush()
+    expect(queue.isReady(file, scope)).toBe(true)
+    expect(queue.isReady(file, { uid: "u2", sessionId: "main" })).toBe(false)
+
+    now = 1_001
+    expect(queue.isReady(file, scope)).toBe(false)
+  })
 })

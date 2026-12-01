@@ -91,20 +91,21 @@ html:is(.dark, :not(.dark))
 }
 
 .prompt-suggestion-key {
+  --prompt-key-accent: var(--muted-foreground);
   position: relative;
   display: inline;
   margin-inline-start: 0.4em;
-  padding: 1px 5px;
+  padding: 1px 6px;
   border: 1px solid
-    color-mix(in oklch, var(--muted-foreground) 40%, transparent);
+    color-mix(in oklch, var(--prompt-key-accent) 42%, transparent);
   border-radius: var(--radius-sm, 5px);
-  background: color-mix(in oklch, var(--foreground) 6%, transparent);
-  color: var(--muted-foreground);
+  background: color-mix(in oklch, var(--prompt-key-accent) 12%, transparent);
+  color: var(--prompt-key-accent);
   font-family: inherit;
   font-size: 0.6875em;
   font-weight: 500;
   line-height: 1;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.015em;
   vertical-align: 0.15em;
   white-space: nowrap;
   pointer-events: auto;
@@ -112,7 +113,33 @@ html:is(.dark, :not(.dark))
   transition:
     opacity var(--app-motion-fast, 120ms) ease-out,
     color var(--app-motion-fast, 120ms) ease-out,
+    background-color var(--app-motion-fast, 120ms) ease-out,
     border-color var(--app-motion-fast, 120ms) ease-out;
+}
+
+.prompt-suggestion-key--accept {
+  --prompt-key-accent: oklch(0.52 0.15 158);
+}
+
+.prompt-suggestion-key--dismiss {
+  --prompt-key-accent: oklch(0.54 0.16 24);
+}
+
+html.dark .prompt-suggestion-key--accept {
+  --prompt-key-accent: oklch(0.78 0.14 158);
+}
+
+html.dark .prompt-suggestion-key--dismiss {
+  --prompt-key-accent: oklch(0.75 0.14 24);
+}
+
+.prompt-suggestion-key-cap {
+  font-weight: 650;
+}
+
+.prompt-suggestion-key-label {
+  margin-inline-start: 0.35em;
+  opacity: 0.88;
 }
 
 /* A 24px click target around the ~15px keycap, without touching layout. */
@@ -148,8 +175,12 @@ html:is(.dark, :not(.dark))
 }
 
 .prompt-suggestion-key[data-ready="true"]:hover {
-  border-color: color-mix(in oklch, var(--foreground) 55%, transparent);
-  color: var(--foreground);
+  border-color: color-mix(in oklch, var(--prompt-key-accent) 72%, transparent);
+  background: color-mix(in oklch, var(--prompt-key-accent) 22%, transparent);
+}
+
+.prompt-suggestion-key[data-ready="true"]:hover .prompt-suggestion-key-label {
+  opacity: 1;
 }
 
 /* The ghost reserves scroll room with padding-bottom and reads it back to find

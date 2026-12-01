@@ -5144,18 +5144,33 @@ export default function SendMessage(props: SendMessageProps) {
       seen.add(audio.name)
     }
 
-    let settledCount = 0
-    setUploadProgressStore((store) => {
-      store.value = {
-        current: 0,
-        total: totalFiles,
-        currentFile: "",
-      }
-    })
-
-    setIsUploading(true)
+    const uploadScope = {
+      uid: fileArrays.user.uid,
+      sessionId: fileArrays.sessionId ?? "main",
+      user: fileArrays.user,
+    }
+    const readyBeforeSend = [
+      ...fileArrays.images,
+      ...fileArrays.documents,
+      ...fileArrays.audios,
+    ].filter((item) =>
+      composerAttachmentUploads.isReady(item, uploadScope)
+    ).length
+    const needsUpload = readyBeforeSend < totalFiles
+    let settledCount = readyBeforeSend
+    if (needsUpload) {
+      setUploadProgressStore((store) => {
+        store.value = {
+          current: settledCount,
+          total: totalFiles,
+          currentFile: "",
+        }
+      })
+      setIsUploading(true)
+    }
     try {
       const updateUploadProgress = (currentFile: string) => {
+        if (!needsUpload) return
         setUploadProgressStore((store) => {
           store.value = {
             current: settledCount,
@@ -5170,25 +5185,26 @@ export default function SendMessage(props: SendMessageProps) {
         label: string,
         upload: () => Promise<T | Error>
       ): Promise<T> => {
+        const alreadyReady = composerAttachmentUploads.isReady(
+          item,
+          uploadScope
+        )
         const currentFile = getUploadLabel(item, label)
-        updateUploadProgress(currentFile)
+        if (!alreadyReady) updateUploadProgress(currentFile)
         try {
           const result = await upload()
           if (result instanceof Error) throw result
           return result
         } finally {
-          settledCount += 1
-          updateUploadProgress(currentFile)
+          if (!alreadyReady) {
+            settledCount += 1
+            updateUploadProgress(currentFile)
+          }
         }
       }
 
       // Join or reuse each attachment's own upload. Most finished while the
       // user was composing; a failed one gets one more round here.
-      const uploadScope = {
-        uid: fileArrays.user.uid,
-        sessionId: fileArrays.sessionId ?? "main",
-        user: fileArrays.user,
-      }
       const imagePromises = fileArrays.images.map((img, index) =>
         runTrackedUpload(img, t(msg("Image {{n}}"), { n: index + 1 }), () =>
           composerAttachmentUploads.resultFor(img, "image", uploadScope, {
@@ -8904,9 +8920,9 @@ export default function SendMessage(props: SendMessageProps) {
         : promptSuggestions.suggestion()
       if (!suggestion) return { ghost: "", card: false }
       if (!hasFinePointer()) return { ghost: "", card: true }
-      // Em spaces and the key names stand in for the inline keycaps' width.
+      // Em spaces and the labeled key hints stand in for the inline chips' width.
       return {
-        ghost: `${suggestion.prefix}${suggestion.text}\u2003\u2003Tab\u2003Esc`,
+        ghost: `${suggestion.prefix}${suggestion.text}\u2003\u2003Tab ${t(msg("Accept"))}\u2003Esc ${t(msg("Dismiss"))}`,
         card: false,
       }
     },
