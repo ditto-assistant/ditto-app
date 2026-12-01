@@ -145,6 +145,64 @@ describe("DesktopEgressController", () => {
     await Promise.resolve()
     expect(refreshEnv).toHaveBeenCalledTimes(1)
   })
+
+  it("ignores stale connected link replies older than a newer disconnect status and does not double-advance backoff", async () => {
+    let statusCb: ((st: DesktopEgressTunnelStatus) => void) | undefined
+    let resolveFirstLink:
+      | ((res: { ok: true; value: DesktopEgressTunnelStatus }) => void)
+      | undefined
+    const link = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<{ ok: true; value: DesktopEgressTunnelStatus }>((r) => {
+            resolveFirstLink = r
+          })
+      )
+      .mockImplementation(async () => ({
+        ok: true as const,
+        value: makeStatus({ seq: 10, connected: true }),
+      }))
+    const api = {
+      status: vi.fn(async () => ({ ok: true as const, value: makeStatus() })),
+      setEnabled: vi.fn(async () => ({
+        ok: true as const,
+        value: makeStatus(),
+      })),
+      link,
+      unlink: vi.fn(async () => ({ ok: true as const, value: makeStatus() })),
+      onStatus: vi.fn((cb: (st: DesktopEgressTunnelStatus) => void) => {
+        statusCb = cb
+        return () => {
+          statusCb = undefined
+        }
+      }),
+    }
+    window.dittoDesktop = {
+      egressTunnel: api as unknown as DittoDesktopEgressTunnelAPI,
+    } as never
+
+    setMockUser({ uid: "u-3", getIdToken: async () => "jwt-token" })
+    render(() => <DesktopEgressController />)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(link).toHaveBeenCalledTimes(1)
+
+    // Newer disconnect event arrives before the older connected link reply resolves.
+    statusCb?.(makeStatus({ seq: 5, connected: false, state: "disconnected" }))
+    // Duplicate disconnect status must not double-advance the 1s initial backoff.
+    statusCb?.(makeStatus({ seq: 6, connected: false, state: "disconnected" }))
+    resolveFirstLink?.({
+      ok: true,
+      value: makeStatus({ seq: 2, connected: true }),
+    })
+    await Promise.resolve()
+    await Promise.resolve()
+
+    // 1s (+ <=250ms jitter) timer should still fire because stale seq=2 reply did not mark tunnelConnected=true.
+    await vi.advanceTimersByTimeAsync(1_300)
+    expect(link).toHaveBeenCalledTimes(2)
+  })
 })
 
 describe("collectWebBrowserEnvironment", () => {

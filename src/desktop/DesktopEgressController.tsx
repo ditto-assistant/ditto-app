@@ -46,7 +46,11 @@ export default function DesktopEgressController() {
 
     function scheduleReconnect(immediate = false) {
       if (disposed || replacedByPeer) return
-      clearRetryTimer()
+      if (immediate) {
+        clearRetryTimer()
+      } else if (retryTimer !== undefined) {
+        return
+      }
       if (immediate) {
         void connect()
         return
@@ -80,15 +84,18 @@ export default function DesktopEgressController() {
         if (disposed || auth.user()?.uid !== user!.uid) return
         const res = await api!.link(user!.uid, token, base)
         if (res && res.ok && res.value) {
+          const stale =
+            typeof res.value.seq === "number" && res.value.seq < lastStatusSeq
           if (
             typeof res.value.seq === "number" &&
             res.value.seq > lastStatusSeq
           ) {
             lastStatusSeq = res.value.seq
           }
-          if (res.value.connected || !res.value.enabled) {
+          if (!stale && (res.value.connected || !res.value.enabled)) {
             tunnelConnected = true
           } else if (
+            !stale &&
             !disposed &&
             !replacedByPeer &&
             res.value.state === "disconnected"

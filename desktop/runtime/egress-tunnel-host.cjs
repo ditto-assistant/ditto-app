@@ -80,12 +80,16 @@ function createEgressTunnelHost({
     deviceId: loaded.deviceId || randomUUID(),
   }
   let saving = Promise.resolve()
+  let deviceIdPersisted = !loaded.needsSave
   let closed = false
   let lastCreds = null // { uid, token, apiBase } in memory only, never persisted
 
   function saveSettings(patch) {
     settings = { ...settings, ...patch }
-    const write = saving.then(() => writeSettingsImpl(settingsFile, settings))
+    const write = saving.then(async () => {
+      await writeSettingsImpl(settingsFile, settings)
+      deviceIdPersisted = true
+    })
     saving = write.catch(() => {})
     return write
   }
@@ -93,7 +97,9 @@ function createEgressTunnelHost({
   if (loaded.needsSave) {
     // Persist newly minted stable deviceId in the background so restarts and
     // reconnects identify this exact machine instead of creating duplicate slots.
-    saveSettings({}).catch(() => {})
+    saveSettings({}).catch((error) => {
+      logError("Residential egress deviceId could not be saved", error)
+    })
   }
 
   const client = new EgressTunnelClient({
@@ -142,6 +148,13 @@ function createEgressTunnelHost({
 
   async function connectIfEnabled() {
     if (closed || !settings.enabled || !lastCreds) return status()
+    if (!deviceIdPersisted) {
+      try {
+        await saveSettings({})
+      } catch (error) {
+        logError("Residential egress deviceId could not be saved", error)
+      }
+    }
     try {
       await client.link(lastCreds.uid, lastCreds.token, lastCreds.apiBase)
     } catch (error) {
