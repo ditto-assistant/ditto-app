@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A clearer composer",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Clearer suggestion shortcuts and upload status",
+          "description": "Prompt suggestions make the Tab-to-accept and Esc-to-dismiss shortcuts easier to understand. Attachment upload status also stays in sync with your draft, preventing stray upload indicators."
+        }
+      ]
+    }
+  ]
+}
