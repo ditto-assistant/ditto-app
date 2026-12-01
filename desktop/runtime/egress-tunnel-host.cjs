@@ -110,10 +110,13 @@ function createEgressTunnelHost({
     onChange: () => publish(),
   })
 
+  let hostSeq = 0
+
   function status() {
     const base = client.status()
     const enabled = settings.enabled !== false
     return {
+      seq: (base.seq || 0) + hostSeq,
       enabled,
       state: enabled ? base.state : "off",
       connected: enabled && base.connected,
@@ -129,6 +132,7 @@ function createEgressTunnelHost({
   }
 
   function publish() {
+    hostSeq += 1
     try {
       emit(status())
     } catch (error) {
@@ -207,7 +211,7 @@ function createEgressTunnelHost({
       const current = client.status()
       client.stop({
         replaced: Boolean(current.replaced),
-        closeCode: current.lastCloseCode || 0,
+        closeCode: current.closeCode || 0,
       })
       publish()
     },

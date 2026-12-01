@@ -125,6 +125,13 @@ function defaultWebGLForPlatform(platform, arch) {
     }
   }
   if (platform === "Windows") {
+    if (arch === "arm") {
+      return {
+        webglVendor: "Google Inc. (Qualcomm)",
+        webglRenderer:
+          "ANGLE (Qualcomm, Qualcomm(R) Adreno(TM) GPU Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      }
+    }
     return {
       webglVendor: "Google Inc. (Intel)",
       webglRenderer:

@@ -108,10 +108,17 @@ class EgressTunnelClient {
     this.bytesReceived = 0
     this.env = this.getEnv()
     this._lastSentEnvJSON = ""
+    this._statusSeq = 0
+  }
+
+  _emitChange() {
+    this._statusSeq += 1
+    this.onChange(this.status())
   }
 
   status() {
     return {
+      seq: this._statusSeq,
       connected: Boolean(this.leaseID && this.socket?.readyState === this.WebSocket.OPEN),
       state: this.state,
       replaced: this.replaced,
@@ -140,7 +147,7 @@ class EgressTunnelClient {
     ) {
       this._lastSentEnvJSON = nextJSON
       this._sendText(this.socket, { type: "env_update", env: next })
-      this.onChange(this.status())
+      this._emitChange()
       return true
     }
     return false
@@ -213,7 +220,7 @@ class EgressTunnelClient {
     } catch {
       // Ignore teardown errors.
     }
-    if (hadState) this.onChange(this.status())
+    if (hadState) this._emitChange()
     return this.status()
   }
 
@@ -250,7 +257,7 @@ class EgressTunnelClient {
     this._connectingKey = credKey
     this.maxStreams = this.configuredMaxStreams
     this.env = this.getEnv()
-    this.onChange(this.status())
+    this._emitChange()
 
     const socket = new this.WebSocket(url, {
       headers: { Authorization: `Bearer ${token}` },
@@ -336,7 +343,7 @@ class EgressTunnelClient {
               }, this.envRefreshIntervalMs)
               this.envRefreshTimer.unref?.()
             }
-            this.onChange(this.status())
+            this._emitChange()
             resolve(this.status())
             return
           }
@@ -391,7 +398,7 @@ class EgressTunnelClient {
     if (notifyBackend && this.socket) {
       this._sendBinary(this.socket, proto.encodeFrame(proto.FRAME_CLOSE, streamId))
     }
-    this.onChange(this.status())
+    this._emitChange()
   }
 
   _writeToStream(socket, streamId, entry, payload) {
@@ -513,7 +520,7 @@ class EgressTunnelClient {
     this.streams.set(streamId, entry)
     this.totalStreams++
     this._touchIdle(streamId, entry)
-    this.onChange(this.status())
+    this._emitChange()
 
     let sock
     try {
@@ -529,7 +536,7 @@ class EgressTunnelClient {
       this.streams.delete(streamId)
       if (entry.idleTimer) clearTimeout(entry.idleTimer)
       this._sendBinary(socket, proto.encodeOpenErr(streamId, code, err?.message || "dial failed"))
-      this.onChange(this.status())
+      this._emitChange()
       return
     }
 

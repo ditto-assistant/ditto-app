@@ -25,6 +25,7 @@ export default function DesktopEgressController() {
     let reconnect = false
     let replacedByPeer = false
     let tunnelConnected = false
+    let lastStatusSeq = -1
     let backoffMs = INITIAL_BACKOFF_MS
     let retryTimer: ReturnType<typeof setTimeout> | undefined
     let stableResetTimer: ReturnType<typeof setTimeout> | undefined
@@ -78,13 +79,23 @@ export default function DesktopEgressController() {
         // reactivate a previous account's tunnel.
         if (disposed || auth.user()?.uid !== user!.uid) return
         const res = await api!.link(user!.uid, token, base)
-        if (res && res.ok && res.value?.connected) {
-          tunnelConnected = true
-        } else if (
-          !disposed &&
-          !replacedByPeer &&
-          (!res || !res.ok || res.value?.enabled)
-        ) {
+        if (res && res.ok && res.value) {
+          if (
+            typeof res.value.seq === "number" &&
+            res.value.seq > lastStatusSeq
+          ) {
+            lastStatusSeq = res.value.seq
+          }
+          if (res.value.connected || !res.value.enabled) {
+            tunnelConnected = true
+          } else if (
+            !disposed &&
+            !replacedByPeer &&
+            res.value.state === "disconnected"
+          ) {
+            scheduleReconnect(false)
+          }
+        } else if (!disposed && !replacedByPeer) {
           scheduleReconnect(false)
         }
       } catch {
@@ -102,6 +113,10 @@ export default function DesktopEgressController() {
 
     const off = api!.onStatus((status) => {
       if (disposed) return
+      if (typeof status.seq === "number") {
+        if (status.seq < lastStatusSeq) return
+        lastStatusSeq = status.seq
+      }
       if (status.replaced) {
         replacedByPeer = true
         tunnelConnected = false
@@ -123,7 +138,7 @@ export default function DesktopEgressController() {
       }
       tunnelConnected = !status.enabled
       clearStableResetTimer()
-      if (status.enabled && !status.replaced) {
+      if (status.enabled) {
         replacedByPeer = false
       }
       if (status.enabled && status.state === "disconnected") {
