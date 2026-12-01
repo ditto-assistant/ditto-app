@@ -1026,10 +1026,12 @@ export function useLiveDockView(): () => LiveDockView {
     if (simulatorDevtoolsEnabled() && dockPreview()) return "orb"
     if (!auth.user() || !live.isActive()) return "none"
     if (live.mode() !== "live") return "none"
-    if (pixelLiveHostMounted()) return "pixel"
-    // On Ditto Desktop, the always-on-top floating Pixel window already
-    // provides the floating avatar and controls across every surface.
+    // On Ditto Desktop, the always-on-top floating Pixel window is the call's
+    // only avatar and controls on every surface. It wins over the composer's
+    // Pixel: otherwise two Pixels run the same call side by side, and the
+    // composer hides its Pixel while the window is open (SendMessage).
     if (desktopOverlayOpen()) return "none"
+    if (pixelLiveHostMounted()) return "pixel"
     return "orb"
   })
 }

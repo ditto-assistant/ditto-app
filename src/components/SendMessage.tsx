@@ -199,6 +199,7 @@ import { useDraftEmote } from "@/hooks/useDraftEmote"
 import { useFusionModels } from "@/hooks/useFusionModels"
 import { useFeature } from "@/hooks/useFeatures"
 import { PixelCompanion } from "@/components/chat/PixelCompanion"
+import { desktopOverlayOpen } from "@/desktop/liveLauncherState"
 import { PixelLiveControls } from "@/components/chat/PixelLiveControls"
 import { storedPaperLook } from "@/components/shell/PaperAvatar"
 import {
@@ -9293,6 +9294,9 @@ export default function SendMessage(props: SendMessageProps) {
             when={
               !accountTransitionMasked() &&
               !codeChromeActive() &&
+              // Ditto Desktop's floating Pixel window is the one avatar while
+              // it is open; a second Pixel here would mirror it.
+              !desktopOverlayOpen() &&
               resolvedActiveKgID() !== undefined
             }
           >
