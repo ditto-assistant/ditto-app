@@ -240,6 +240,19 @@ export function handleMarkdownEnter(
   // Plain Enter on a non-empty list item in desktop "send" mode submits as usual.
   if (!wantsNewline) return null
 
+  // A non-collapsed selection starting inside the list prefix replaces that
+  // prefix rather than continuing the list with a generated marker.
+  if (!collapsed && start < line.contentStart) {
+    const nextValue = value.slice(0, start) + "\n" + value.slice(end)
+    const caret = start + 1
+    return {
+      value: nextValue,
+      selectionStart: caret,
+      selectionEnd: caret,
+      action: "continue-list",
+    }
+  }
+
   // Caret is before the list content (inside leading indent or marker): insert a
   // clean newline before the entire line so the marker is never split across lines.
   if (collapsed && start < line.contentStart) {

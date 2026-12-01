@@ -191,6 +191,22 @@ describe("chatMarkdownEditor", () => {
         selectionEnd: 1,
         action: "continue-list",
       })
+
+      // Non-collapsed selection covering the marker replaces with a bare newline
+      const selectedMarker = handleMarkdownEnter({
+        value: "1. hello",
+        selectionStart: 0,
+        selectionEnd: 2,
+        shiftKey: true,
+        enterKeyBehavior: "send",
+        isMobile: false,
+      })
+      expect(selectedMarker).toEqual({
+        value: "\n hello",
+        selectionStart: 1,
+        selectionEnd: 1,
+        action: "continue-list",
+      })
     })
 
     it("renumbers same-level ordered siblings across nested sub-items", () => {
