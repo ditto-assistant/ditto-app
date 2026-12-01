@@ -782,6 +782,18 @@ describe("resource plans and voluntary migrations", () => {
     renderCard()
     expect(await screen.findByLabelText("Total licensed seats")).toHaveValue(4)
   })
+  it("does not invent 4 included seats on Pro when the catalogue omits includedSeats", async () => {
+    const plans = plansFixture()
+    delete plans.plans.find((plan) => plan.planKey === "pro")!.includedSeats
+    mocks.plans.mockResolvedValue(plans)
+    renderCard()
+    const choices = await screen.findByRole("radiogroup", {
+      name: "Choose a Ditto plan",
+    })
+    const pro = within(choices).getByRole("radio", { name: /Pro/ })
+    expect(pro).not.toHaveTextContent(/4 seats included/)
+    expect(pro).toHaveTextContent("Custom domains, manual models")
+  })
   it("does not invent a deposit price when the catalogue omits it", async () => {
     const plans = plansFixture()
     delete plans.plans.find((plan) => plan.purchaseType === "deposit")!

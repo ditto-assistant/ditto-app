@@ -1285,20 +1285,26 @@ const WebResourcePlanCard: Component<{
                                     )
                                   )
                                 : plan.planKey === "pro"
-                                  ? t(
-                                      msg(
-                                        "{{seats}} seats included (+{{extraCredits}}/mo per extra seat at {{price}}/mo). Custom domains & manual models."
-                                      ),
-                                      {
-                                        seats: plan.includedSeats ?? 4,
-                                        extraCredits: formatCreditAmount(
-                                          plan.additionalSeatCreditUnits ?? 0
+                                  ? (plan.includedSeats ?? 1) > 1
+                                    ? t(
+                                        msg(
+                                          "{{seats}} seats included (+{{extraCredits}}/mo per extra seat at {{price}}/mo). Custom domains & manual models."
                                         ),
-                                        price: planPrice(
-                                          plan.additionalSeatAmountCents ?? 0
-                                        ),
-                                      }
-                                    )
+                                        {
+                                          seats: plan.includedSeats ?? 1,
+                                          extraCredits: formatCreditAmount(
+                                            plan.additionalSeatCreditUnits ?? 0
+                                          ),
+                                          price: planPrice(
+                                            plan.additionalSeatAmountCents ?? 0
+                                          ),
+                                        }
+                                      )
+                                    : t(
+                                        msg(
+                                          "Custom domains, manual models & team seat options."
+                                        )
+                                      )
                                   : t(
                                       msg(
                                         "All chat connectors, Ditto Review, Remote Control & higher limits."

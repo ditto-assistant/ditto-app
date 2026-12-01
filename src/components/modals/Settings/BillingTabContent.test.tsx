@@ -406,15 +406,29 @@ describe("BillingTabContent", () => {
   })
 
   it("does not present an unavailable credit balance as zero in the summary strip", () => {
+    mocks.billingSnapshot = {
+      billingModel: "flexible_credits",
+      planKey: "pro",
+      planName: "Pro",
+      status: "active",
+      flexibleAllowance: {
+        granted: 60_000_000_000,
+        used: 10_000_000_000,
+        reserved: 0,
+        remaining: 50_000_000_000,
+      },
+    }
     mocks.userData = {
       ...mocks.userData,
       balance: undefined as unknown as number,
     }
     render(() => <BillingTabContent />)
     flush()
-    const balance = screen.getByTestId("billing-credit-balance")
+    const summary = screen.getByRole("region", { name: "Billing summary" })
+    const balance = within(summary).getByTestId("billing-credit-balance")
     expect(balance).toHaveTextContent("—")
     expect(balance).not.toHaveTextContent("0 credits")
+    expect(within(summary).queryByText(/top-up/)).toBeNull()
   })
 
   it("puts plan selection before credit funding and collapsed usage controls, hiding empty usage", () => {

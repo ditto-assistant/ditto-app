@@ -201,10 +201,12 @@ const WebBillingTabContent: Component<{
     return amount == null ? "—" : formatCredits(amount, t)
   })
   const summaryAllowanceSub = () => {
+    if (userQuery.isPending || userQuery.isError) return undefined
+    const topUp = user()?.balance
+    if (topUp == null) return undefined
     const current = personalBilling.snapshot()
     const allowance = current?.flexibleAllowance
     if (!allowance || !allowance.granted) return undefined
-    const topUp = user()?.balance ?? 0
     return t(msg("{{plan}} plan + {{topUp}} top-up"), {
       plan: formatCreditAmount(allowance.remaining),
       topUp: formatCreditAmount(topUp),
