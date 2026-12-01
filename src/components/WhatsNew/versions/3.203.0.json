@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Bring people and agents into group chats",
+      "features": [
+        {
+          "type": "new",
+          "title": "Chat with multiple people and agents",
+          "description": "When group chats are available on your account, create a conversation with multiple people and agents, follow replies as they stream, and see who wrote each message. Add or remove participants from the chat, and mention agents when you want to direct a message to them."
+        }
+      ]
+    }
+  ]
+}
