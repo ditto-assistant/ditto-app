@@ -65,10 +65,10 @@ function isJsonDocument(text) {
 }
 
 // Text that opens like a JSON object or array, valid or not: `{"…`, `[{…`,
-// `{\"…`, `"{\"…`, `[1, 2…`. Prose such as "{not json} at all" or a
-// "[ ] task" checkbox does not match.
+// `{\"…`, `"{\"…`, an unclosed `[1, 2…`. Prose such as "{not json} at all",
+// a "[ ] task" checkbox or "[1, 2, 3] tasks still open" does not match.
 const JSONISH =
-  /^"?(?:[[{]\s*(?:\\?"|[[{]|$)|\[\s*(?:-?\d[\d.eE+-]*|true|false|null)\s*,)/
+  /^"?(?:[[{]\s*(?:\\?"|[[{]|$)|\[\s*(?:-?\d[\d.eE+-]*|true|false|null)\s*,[^\]]*$)/
 function isJsonish(text) {
   const trimmed = typeof text === "string" ? text.trim() : ""
   return JSONISH.test(trimmed)
@@ -123,6 +123,21 @@ function readableValue(value, depth) {
       if (!label || field === null || typeof field === "object") {
         if (label && Array.isArray(field)) {
           ;(field.length ? shown : quiet).push(`${label}: ${field.length}`)
+        } else if (label && field && depth === 0) {
+          // A nested object says something only through its own answer
+          // field, as the backend's readableField does.
+          const nestedKeys = Object.keys(field)
+          for (const want of ANSWER_KEYS) {
+            const nestedKey = nestedKeys.find((k) => k.toLowerCase() === want)
+            if (!nestedKey || typeof field[nestedKey] !== "string") continue
+            const answer = readableValue(field[nestedKey], depth + 1)
+            if (answer) {
+              shown.push(
+                `${label}: ${answer.replace(/\s+/g, " ").slice(0, 80)}`
+              )
+              break
+            }
+          }
         }
         continue
       }

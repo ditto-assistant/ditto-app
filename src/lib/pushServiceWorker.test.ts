@@ -138,6 +138,14 @@ describe("web push service worker", () => {
       "[ ] review the report"
     )
     expect(await pushBody("[1] see the note")).toBe("[1] see the note")
+    expect(await pushBody("[1, 2, 3] tasks still open")).toBe(
+      "[1, 2, 3] tasks still open"
+    )
+    expect(
+      await pushBody(
+        JSON.stringify({ result: { summary: "Workflow finished" }, ok: true })
+      )
+    ).toBe("Result: Workflow finished · Ok: yes")
     expect(await pushBody('"{\\"failed\\": 0, \\"li')).toBe(fallback)
     expect(
       await pushBody(
