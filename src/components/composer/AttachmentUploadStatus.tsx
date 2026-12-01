@@ -51,8 +51,8 @@ export function AttachmentUploadStatus(props: {
     "absolute bottom-0.5 left-0.5 flex h-5 w-5 items-center justify-center rounded-full pointer-events-none"
 
   return (
-    <>
-      <Show when={pending()}>
+    <Switch>
+      <Match when={pending()}>
         <span
           role="status"
           aria-label={label()}
@@ -69,8 +69,8 @@ export function AttachmentUploadStatus(props: {
             <WifiOff class="h-3 w-3" aria-hidden="true" />
           </Show>
         </span>
-      </Show>
-      <Show when={status() === "ready"}>
+      </Match>
+      <Match when={status() === "ready"}>
         <span
           role="img"
           aria-label={label()}
@@ -80,8 +80,8 @@ export function AttachmentUploadStatus(props: {
         >
           <Check class="h-3 w-3" stroke-width={3} aria-hidden="true" />
         </span>
-      </Show>
-      <Show when={!props.state && props.deferred}>
+      </Match>
+      <Match when={!props.state && props.deferred}>
         <span
           role="img"
           aria-label={label()}
@@ -91,8 +91,8 @@ export function AttachmentUploadStatus(props: {
         >
           <Clock class="h-3 w-3" aria-hidden="true" />
         </span>
-      </Show>
-      <Show when={status() === "failed"}>
+      </Match>
+      <Match when={status() === "failed"}>
         <button
           type="button"
           data-upload-status="failed"
@@ -111,8 +111,8 @@ export function AttachmentUploadStatus(props: {
             <RotateCw class="h-3.5 w-3.5" aria-hidden="true" />
           </span>
         </button>
-      </Show>
-    </>
+      </Match>
+    </Switch>
   )
 }
 

@@ -231,8 +231,14 @@ export function PromptSuggestionGhost(props: {
         {/* Static twins of the overlay's keycaps, so the measured height
             wraps exactly where the painted ghost does. */}
         <span class="prompt-suggestion-keys">
-          <kbd class="prompt-suggestion-key">Tab</kbd>
-          <kbd class="prompt-suggestion-key">Esc</kbd>
+          <kbd class="prompt-suggestion-key prompt-suggestion-key--accept">
+            <span class="prompt-suggestion-key-cap">Tab</span>
+            <span class="prompt-suggestion-key-label">{t(msg("Accept"))}</span>
+          </kbd>
+          <kbd class="prompt-suggestion-key prompt-suggestion-key--dismiss">
+            <span class="prompt-suggestion-key-cap">Esc</span>
+            <span class="prompt-suggestion-key-label">{t(msg("Dismiss"))}</span>
+          </kbd>
         </span>
       </div>
       <div
@@ -282,26 +288,36 @@ export function PromptSuggestionGhost(props: {
               aria-hidden; assistive technology gets the native buttons below. */}
           <span class="prompt-suggestion-keys">
             <kbd
-              class="prompt-suggestion-key"
+              class="prompt-suggestion-key prompt-suggestion-key--accept"
+              data-action="accept"
               data-ready={complete() ? "true" : "false"}
               data-testid="prompt-suggestion-key"
-              title={complete() ? `${t(msg("Insert suggestion"))} (Tab)` : ""}
+              title={
+                complete() ? `${t(msg("Accept"))} (Tab)` : t(msg("Suggesting…"))
+              }
               onPointerDown={(event) => event.preventDefault()}
               onClick={() => {
                 if (complete()) props.onAccept()
               }}
             >
-              Tab
+              <span class="prompt-suggestion-key-cap">Tab</span>
+              <span class="prompt-suggestion-key-label">
+                {t(msg("Accept"))}
+              </span>
             </kbd>
             <kbd
-              class="prompt-suggestion-key"
+              class="prompt-suggestion-key prompt-suggestion-key--dismiss"
+              data-action="dismiss"
               data-ready="true"
               data-testid="prompt-suggestion-dismiss-key"
               title={`${t(msg("Dismiss"))} (Esc)`}
               onPointerDown={(event) => event.preventDefault()}
               onClick={props.onDismiss}
             >
-              Esc
+              <span class="prompt-suggestion-key-cap">Esc</span>
+              <span class="prompt-suggestion-key-label">
+                {t(msg("Dismiss"))}
+              </span>
             </kbd>
           </span>
         </div>

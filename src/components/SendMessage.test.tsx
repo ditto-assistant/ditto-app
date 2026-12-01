@@ -2289,6 +2289,71 @@ describe("prompt autocomplete in the real composer", () => {
     )
   })
 
+  it("renders distinct Tab (Accept) and Esc (Dismiss) hint chips with labels, tooltips, and mirror parity", async () => {
+    const h = await begin()
+    const acceptKey = screen.getByTestId("prompt-suggestion-key")
+    const dismissKey = screen.getByTestId("prompt-suggestion-dismiss-key")
+
+    // Distinct styling modifiers & action metadata
+    expect(acceptKey).toHaveClass(
+      "prompt-suggestion-key",
+      "prompt-suggestion-key--accept"
+    )
+    expect(dismissKey).toHaveClass(
+      "prompt-suggestion-key",
+      "prompt-suggestion-key--dismiss"
+    )
+    expect(acceptKey).toHaveAttribute("data-action", "accept")
+    expect(dismissKey).toHaveAttribute("data-action", "dismiss")
+
+    // Visible keycap + short action label
+    expect(acceptKey).toHaveTextContent("TabAccept")
+    expect(dismissKey).toHaveTextContent("EscDismiss")
+
+    // While streaming, Tab chip indicates it is still suggesting and ignores clicks
+    expect(acceptKey).toHaveAttribute("data-ready", "false")
+    expect(acceptKey).toHaveAttribute("title", "Suggesting…")
+    expect(dismissKey).toHaveAttribute("title", "Dismiss (Esc)")
+    fireEvent.click(acceptKey)
+    expect(h.textarea.value).toBe("Make a")
+
+    // Mirror twins match overlay classes and labels so height wrapping stays aligned
+    const mirror = screen
+      .getByTestId("prompt-suggestion-ghost")
+      .parentElement!.querySelector(".prompt-suggestion-mirror")!
+    const mirrorKeys = mirror.querySelectorAll(".prompt-suggestion-key")
+    expect(mirrorKeys).toHaveLength(2)
+    expect(mirrorKeys[0]).toHaveClass("prompt-suggestion-key--accept")
+    expect(mirrorKeys[0]).toHaveTextContent("TabAccept")
+    expect(mirrorKeys[1]).toHaveClass("prompt-suggestion-key--dismiss")
+    expect(mirrorKeys[1]).toHaveTextContent("EscDismiss")
+
+    // Once complete, Tab chip advertises Accept (Tab) and accepts on click
+    h.finished.resolve(true)
+    await waitFor(() => expect(acceptKey).toHaveAttribute("data-ready", "true"))
+    expect(acceptKey).toHaveAttribute("title", "Accept (Tab)")
+    fireEvent.pointerDown(acceptKey)
+    fireEvent.click(acceptKey)
+    expect(h.textarea.value).toBe("Make a checklist of the decisions.")
+    expect(shownGhost()).toBeNull()
+  })
+
+  it("clicking the Esc hint chip dismisses the suggestion and keeps the draft", async () => {
+    const h = await begin()
+    h.finished.resolve(true)
+    await waitFor(() =>
+      expect(screen.getByTestId("prompt-suggestion-key")).toHaveAttribute(
+        "data-ready",
+        "true"
+      )
+    )
+    const dismissKey = screen.getByTestId("prompt-suggestion-dismiss-key")
+    fireEvent.pointerDown(dismissKey)
+    fireEvent.click(dismissKey)
+    await waitFor(() => expect(shownGhost()).toBeNull())
+    expect(h.textarea.value).toBe("Make a")
+  })
+
   it("a steered first send also unlocks full followups after the thread becomes idle", async () => {
     mockCommandProtocolEnabled[1](true)
     mockPromptAutocomplete[1](true)
@@ -13319,6 +13384,90 @@ describe("SendMessage", () => {
         finish()
         await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
         expect(mockUploadFile).toHaveBeenCalledOnce()
+      })
+
+      it("shows only file thumbnails and the ready pill with no stray Uploading card once uploads finish", async () => {
+        const resolvers = new Map<string, () => void>()
+        mockUploadFile.mockImplementation(
+          (file: File) =>
+            new Promise((resolve) => {
+              resolvers.set(file.name, () =>
+                resolve({
+                  downloadURL: `https://example.com/${file.name}`,
+                  filename: file.name,
+                  contentType: file.type,
+                })
+              )
+            })
+        )
+        const { container } = renderSendMessage()
+        attachDocument(container, [
+          createTestFile("first.pdf", "application/pdf"),
+          createTestFile("second.pdf", "application/pdf"),
+        ])
+
+        await screen.findByLabelText("Uploading first.pdf")
+        await screen.findByLabelText("Uploading second.pdf")
+        expect(summary()).toHaveTextContent("Uploading · 0 of 2 ready")
+
+        resolvers.get("first.pdf")!()
+        await screen.findByLabelText("first.pdf uploaded")
+        expect(summary()).toHaveTextContent("Uploading · 1 of 2 ready")
+
+        resolvers.get("second.pdf")!()
+        await screen.findByLabelText("second.pdf uploaded")
+
+        const tray = screen.getByTestId("composer-attachments")
+        expect(summary()).toHaveAttribute("data-upload-summary", "ready")
+        expect(summary().textContent).toBe("All 2 ready to send")
+        expect(tray.textContent).not.toMatch(/uploading/i)
+        expect(
+          tray.querySelectorAll(".composer-attachment-thumb")
+        ).toHaveLength(2)
+        expect(tray.children).toHaveLength(3)
+        expect(
+          tray.querySelectorAll('[data-upload-status="ready"]')
+        ).toHaveLength(2)
+        expect(
+          tray.querySelectorAll(
+            '[data-upload-status="uploading"], [data-upload-status="retrying"]'
+          )
+        ).toHaveLength(0)
+        expect(screen.queryByTestId("send-upload-progress")).toBeNull()
+      })
+
+      it("does not flash the send upload progress bar when all attachments are already ready", async () => {
+        mockUploadFile.mockImplementation(async (file: File) => ({
+          downloadURL: `https://example.com/${file.name}`,
+          filename: file.name,
+          contentType: file.type,
+        }))
+        mockMessage[1]("ready files")
+        const { container } = renderSendMessage()
+        attachDocument(container, [
+          createTestFile("one.pdf", "application/pdf"),
+          createTestFile("two.pdf", "application/pdf"),
+        ])
+
+        await vi.waitFor(() =>
+          expect(summary().textContent).toBe("All 2 ready to send")
+        )
+
+        let sawProgressBar = false
+        const observer = new MutationObserver(() => {
+          if (document.querySelector('[data-testid="send-upload-progress"]')) {
+            sawProgressBar = true
+          }
+        })
+        observer.observe(container, { childList: true, subtree: true })
+        try {
+          fireEvent.click(screen.getByLabelText("Send message"))
+          await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+        } finally {
+          observer.disconnect()
+        }
+        expect(sawProgressBar).toBe(false)
+        expect(mockUploadFile).toHaveBeenCalledTimes(2)
       })
     })
 
