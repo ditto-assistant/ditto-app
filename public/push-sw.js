@@ -68,7 +68,7 @@ function isJsonDocument(text) {
 // `{\"…`, `"{\"…`, an unclosed `[1, 2…`. Prose such as "{not json} at all",
 // a "[ ] task" checkbox or "[1, 2, 3] tasks still open" does not match.
 const JSONISH =
-  /^"?(?:[[{]\s*(?:\\?"|[[{]|$)|\[\s*(?:-?\d[\d.eE+-]*|true|false|null)\s*,[^\]]*$)/
+  /^"?(?:[[{]\s*(?:\\?"|[[{]|$)|\[\s*(?:-?\d[\d.eE+-]*|true|false|null)\s*,)/
 function isJsonish(text) {
   const trimmed = typeof text === "string" ? text.trim() : ""
   return JSONISH.test(trimmed) && !closesThenProse(trimmed)
@@ -91,7 +91,8 @@ function closesThenProse(text) {
       depth++
     } else if (c === "]" || c === "}") {
       depth--
-      if (depth === 0) return /^\s+\p{L}{2,}/u.test(text.slice(i + 1))
+      // Whitespace, then anything that does not open more JSON.
+      if (depth === 0) return /^\s+[^\s{["]/.test(text.slice(i + 1))
     }
   }
   return false
