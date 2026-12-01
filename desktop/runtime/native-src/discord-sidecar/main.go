@@ -1032,6 +1032,9 @@ func (s *sidecar) finishLogin(generation uint64, cancel context.CancelFunc, resu
 			message = "QR code expired. Connect again for a new code."
 		} else if result.err != nil && !errors.Is(result.err, context.Canceled) {
 			code = errorCode(result.err)
+			if code == "transport_failed" || code == "login_failed" {
+				code = ""
+			}
 			message = result.err.Error()
 		}
 		s.failLoginWithCode(generation, code, message)

@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -221,7 +222,14 @@ func (a *remoteAuthAttempt) run(ctx context.Context) {
 }
 
 func (a *remoteAuthAttempt) halt() {
+	a.haltWithReason(false)
+}
+
+func (a *remoteAuthAttempt) haltWithReason(expired bool) {
 	a.stopOnce.Do(func() {
+		if expired {
+			a.expired.Store(true)
+		}
 		close(a.stop)
 		_ = a.conn.Close()
 	})
@@ -236,7 +244,9 @@ func (a *remoteAuthAttempt) next(ctx context.Context) (remoteAuthUser, error) {
 		if ctx.Err() != nil {
 			return remoteAuthUser{}, ctx.Err()
 		}
-		if a.expired.Load() {
+		// Only classify as QR expiry when expireAfter itself closed the local
+		// socket; a peer transport error racing expiry keeps its real error.
+		if a.expired.Load() && errors.Is(err, net.ErrClosed) {
 			return remoteAuthUser{}, fmt.Errorf("read remote auth: %w", context.DeadlineExceeded)
 		}
 		return remoteAuthUser{}, fmt.Errorf("read remote auth: %w", err)
@@ -365,7 +375,6 @@ func (a *remoteAuthAttempt) expireAfter(timeout time.Duration) {
 	select {
 	case <-a.stop:
 	case <-timer.C:
-		a.expired.Store(true)
-		a.halt()
+		a.haltWithReason(true)
 	}
 }
