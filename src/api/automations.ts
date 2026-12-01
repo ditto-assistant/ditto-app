@@ -6,6 +6,14 @@ import { getErrorStatus } from "@/types/errors"
 
 // Schemas mirror pkg/services/automations/types.go (camelCase JSON tags).
 
+export const RunBudgetSchema = z.object({
+  maxRuns: z.number().default(0),
+  expiresAt: z.string().nullable().optional(),
+  runsCompleted: z.number().default(0),
+  runsRemaining: z.number().nullable().optional(),
+})
+export type RunBudget = z.infer<typeof RunBudgetSchema>
+
 export const AutomationSchema = z.object({
   id: z.string(),
   userId: z.string(),
@@ -16,8 +24,9 @@ export const AutomationSchema = z.object({
   name: z.string(),
   description: z.string().default(""),
   enabled: z.boolean(),
-  // 'active' for a live automation, 'draft' for autosaved in-progress work.
-  status: z.enum(["draft", "active"]).default("active"),
+  // 'active' for a live automation, 'draft' for autosaved work, or
+  // 'completed_by_limit' once a bounded schedule reaches its run cap or end time.
+  status: z.enum(["draft", "active", "completed_by_limit"]).default("active"),
   triggerType: z.enum(["cron", "once"]),
   cronExpr: z.string().default(""),
   timezone: z.string(),
@@ -56,6 +65,14 @@ export const AutomationSchema = z.object({
   spentMillicents: z.number().default(0),
   maxRuns: z.number().default(0),
   runCount: z.number().default(0),
+  runsCompleted: z.number().optional(),
+  runsReserved: z.number().optional(),
+  runsRemaining: z.number().nullable().optional(),
+  runBudget: RunBudgetSchema.nullable().optional(),
+  completionReason: z.string().optional(),
+  completedAt: z.string().nullable().optional(),
+  finalRunId: z.string().optional(),
+  finalRecipeRunId: z.string().optional(),
   consecutiveFailures: z.number().default(0),
   disableOnFailureCount: z.number().default(0),
   // Validity window + overlap policy.
@@ -290,6 +307,16 @@ export interface AutomationWriteSpec {
   budgetMillicents?: number
   maxRuns?: number
   disableOnFailureCount?: number
+  // Optional structured or plain-language run budget. Pass null or clear: true
+  // on update to return the workflow to unlimited.
+  runBudget?: {
+    maxRuns?: number
+    expiresAt?: string | null
+    clear?: boolean
+  } | null
+  clearRunBudget?: boolean
+  scheduleText?: string
+  limitText?: string
   // Validity window + overlap policy.
   startAt?: string | null
   expiresAt?: string | null

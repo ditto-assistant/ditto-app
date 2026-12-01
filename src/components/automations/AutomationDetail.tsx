@@ -1,5 +1,6 @@
 import {
   ArrowLeft,
+  CheckCircle2,
   ChevronRight,
   Pause,
   Pencil,
@@ -42,6 +43,11 @@ import { RunHistorySort } from "@/components/workflows/RunHistorySort"
 import { formatCron } from "./cronFormat"
 import { WorkflowAttentionBanner } from "@/components/workflows/WorkflowAttentionBadges"
 import { attentionFor } from "@/components/workflows/workflowAttention"
+import {
+  completionSummaryText,
+  isCompletedByLimit,
+  runsLeftLabel,
+} from "@/components/workflows/runBudget"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 
 /**
@@ -98,6 +104,9 @@ export const AutomationDetail: Component<{
   // meaningless (there is no recurring schedule to suspend) — hide it and let
   // Delete be the way to cancel a not-yet-fired one-shot.
   const isOnce = () => a().triggerType === "once"
+  const completedByLimit = () => isCompletedByLimit(a())
+  const budgetLabel = () => runsLeftLabel(a())
+  const finalRunId = () => a().finalRunId || sortedRuns()[0]?.id || ""
 
   const schedule = () =>
     isOnce()
@@ -109,12 +118,18 @@ export const AutomationDetail: Component<{
   // Config rows shown in the definition grid. Conditional rows are filtered out.
   const rows = (): Array<[string, string]> => {
     const x = a()
+    const left = runsLeftLabel(x)
     const out: Array<[string, string | undefined]> = [
       [t(msg("Schedule")), schedule()],
+      [t(msg("Run limit")), left ?? undefined],
       [t(msg("Model")), modelLabel()],
       [
         t(msg("Next run")),
-        x.enabled ? fmtShortDateTime(x.nextRunAt) : t(msg("paused")),
+        completedByLimit()
+          ? t(msg("Completed"))
+          : x.enabled
+            ? fmtShortDateTime(x.nextRunAt)
+            : t(msg("paused")),
       ],
       [
         t(msg("Last run")),
@@ -215,7 +230,14 @@ export const AutomationDetail: Component<{
               <h3 class="line-clamp-2 text-lg font-semibold break-words text-pretty">
                 {a().name}
               </h3>
-              <Show when={!a().enabled && !attentionFor(a())}>
+              <Show when={completedByLimit()}>
+                <span class="mt-1 shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                  <T>Completed</T>
+                </span>
+              </Show>
+              <Show
+                when={!completedByLimit() && !a().enabled && !attentionFor(a())}
+              >
                 <span class="mt-1 shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
                   <T>paused</T>
                 </span>
@@ -253,7 +275,7 @@ export const AutomationDetail: Component<{
               >
                 <Pencil size={15} />
               </Button>
-              <Show when={!isOnce()}>
+              <Show when={!isOnce() && !completedByLimit()}>
                 <Button
                   size="sm"
                   variant="ghost"
@@ -299,12 +321,54 @@ export const AutomationDetail: Component<{
           </Show>
         </div>
 
+        {/* Completed-by-limit state with direct link to the final run. */}
+        <Show when={completedByLimit()}>
+          <div
+            role="status"
+            data-testid="workflow-completed-banner"
+            class="flex items-start gap-3 rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3"
+          >
+            <CheckCircle2
+              size={16}
+              class="mt-0.5 shrink-0 text-emerald-600 dark:text-emerald-400"
+            />
+            <div class="min-w-0 flex-1">
+              <p class="text-sm font-medium text-emerald-800 dark:text-emerald-200">
+                <T>Workflow completed</T>
+              </p>
+              <p class="mt-0.5 text-sm text-foreground">
+                {completionSummaryText(a())}
+              </p>
+              <Show when={a().completedAt}>
+                {(at) => (
+                  <p class="mt-0.5 text-xs text-muted-foreground">
+                    <T>
+                      Finished <Var>{fmtDateTime(at())}</Var>
+                    </T>
+                  </p>
+                )}
+              </Show>
+            </div>
+            <Show when={finalRunId()}>
+              {(rid) => (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => props.onSelectRun(rid())}
+                >
+                  <T>View final run</T>
+                </Button>
+              )}
+            </Show>
+          </div>
+        </Show>
+
         {/* Why it needs you — a system pause, a failing streak, an empty
             balance — with the error and the one action that fixes it. */}
         <WorkflowAttentionBanner
           automation={a()}
           onResume={
-            props.writable
+            props.writable && !completedByLimit()
               ? () => setEnabled.mutate({ id: a().id, enabled: true })
               : undefined
           }
@@ -317,11 +381,11 @@ export const AutomationDetail: Component<{
           </pre>
         </Show>
 
-        {/* Schedule, model and last/next run up front; limits and budgets are
-            for the few who tune them. */}
+        {/* Schedule, run limit, model and last/next run up front; limits and
+            budgets are for the few who tune them. */}
         <section>
           <dl class="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
-            <For each={rows().slice(0, 4)}>
+            <For each={rows().slice(0, budgetLabel() ? 5 : 4)}>
               {([k, v]) => (
                 <>
                   <dt class="text-muted-foreground">{k}</dt>
@@ -330,12 +394,20 @@ export const AutomationDetail: Component<{
               )}
             </For>
           </dl>
+          <Show when={budgetLabel() || a().expiresAt}>
+            <p class="mt-2 text-xs text-muted-foreground">
+              <T>
+                Failed scheduled runs count toward the run limit. Manual Run now
+                runs do not.
+              </T>
+            </p>
+          </Show>
           <details class="mt-2 text-sm">
             <summary class="cursor-pointer text-muted-foreground">
               <T>More settings</T>
             </summary>
             <dl class="mt-1 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">
-              <For each={rows().slice(4)}>
+              <For each={rows().slice(budgetLabel() ? 5 : 4)}>
                 {([k, v]) => (
                   <>
                     <dt class="text-muted-foreground">{k}</dt>

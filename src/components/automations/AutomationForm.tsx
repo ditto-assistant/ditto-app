@@ -1531,7 +1531,11 @@ export const AutomationForm: Component<{
             label={t(msg("Max runs"))}
             value={f.maxRuns}
             onInput={(v) => setField("maxRuns", v)}
-            hint={t(msg("0 = unlimited"))}
+            hint={t(
+              msg(
+                "0 = unlimited. Failed scheduled runs count toward the limit; manual runs do not."
+              )
+            )}
           />
           <NumberField
             label={t(msg("Auto-pause after N failures"))}

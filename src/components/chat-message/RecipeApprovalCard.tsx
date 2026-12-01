@@ -133,6 +133,9 @@ const ProposalScheduleSchema = z.object({
   cronExpr: z.string().optional(),
   runAt: z.string().optional(),
   timezone: z.string().optional(),
+  maxRuns: z.number().optional(),
+  expiresAt: z.string().optional(),
+  clearLimit: z.boolean().optional(),
   summary: z.string().optional(),
   // True for a cron schedule. The card leads with "Repeats" or "One time" so
   // the difference never hides inside the summary sentence.
@@ -1294,6 +1297,9 @@ export const RecipeApprovalCard: Component<{
     cronExpr: s.runMode === "cron" ? (s.cronExpr ?? "") : "",
     runAt: s.runMode === "once" && s.runAt ? s.runAt : null,
     timezone: s.timezone || "UTC",
+    maxRuns: s.clearLimit ? 0 : (s.maxRuns ?? 0),
+    expiresAt: s.clearLimit ? null : (s.expiresAt ?? null),
+    clearRunBudget: s.clearLimit || undefined,
   })
 
   // The server decision outbox durably resumes the original chat. Authoring

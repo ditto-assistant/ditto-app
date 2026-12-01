@@ -66,6 +66,7 @@ describe("workflowEditSeed", () => {
       runMode: "cron",
       cronExpr: "0 8 * * 1-5",
       timezone: "America/Denver",
+      maxRuns: 10,
     })
     expect(seed.existing.automationId).toBe("a1")
     expect(seed.existing.keepAutomation).toMatchObject({
