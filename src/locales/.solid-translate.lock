@@ -60281,6 +60281,30 @@
     "Workspace member": {
       "hash": "1967459e628b4a0f",
       "source": "Workspace member"
+    },
+    "Browse apps as you scroll": {
+      "source": "Browse apps as you scroll",
+      "hash": "b37edd50027ea140"
+    },
+    "Load more apps automatically": {
+      "source": "Load more apps automatically",
+      "hash": "0decd1e57b288793"
+    },
+    "The app catalog now loads additional results as you scroll, so you can keep browsing without repeatedly selecting Load more. A manual load option remains available while results are fetching.": {
+      "source": "The app catalog now loads additional results as you scroll, so you can keep browsing without repeatedly selecting Load more. A manual load option remains available while results are fetching.",
+      "hash": "77806561ccb9d781"
+    },
+    "More reliable @mentions": {
+      "hash": "f3321b8205af44b2",
+      "source": "More reliable @mentions"
+    },
+    "Replies to messages with @mentions now identify the responding agent based on the server’s response. If a message can’t be prepared to send, you can try again instead of getting stuck with a disabled send button.": {
+      "hash": "f4aa98ce63933a5c",
+      "source": "Replies to messages with @mentions now identify the responding agent based on the server’s response. If a message can’t be prepared to send, you can try again instead of getting stuck with a disabled send button."
+    },
+    "Show which agent replied": {
+      "hash": "92c5faeee2d4fa67",
+      "source": "Show which agent replied"
     }
   }
 }
