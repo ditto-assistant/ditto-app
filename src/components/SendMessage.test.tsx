@@ -38,6 +38,11 @@ import { DEFAULT_PREFERENCES } from "@/constants"
 import type { BillingResources } from "@/api/billingResources"
 import { resourcesFixture } from "@/components/modals/Settings/resourceBilling.test.fixtures"
 import { runAccountTransition } from "@/lib/accountTransition"
+import {
+  handOffSharedAttachments,
+  resetIncomingSharesForTest,
+  sharedAttachmentHandoff,
+} from "@/lib/shareTarget/incomingShare"
 import { clearTransitionInputs } from "@/lib/draftSessionRetention"
 import { requestGenUIResponse } from "@/lib/genUIEvents"
 
@@ -1799,6 +1804,7 @@ beforeEach(() => {
   mockIsReadAloudSupported[1](false)
   mockCurrentPairId[1](null)
   mockActiveThreadId[1](null)
+  resetIncomingSharesForTest()
   mockSessions[1]([])
   mockStreamingSessionId[1](null)
   mockConnectorConnections[1]([])
@@ -12490,6 +12496,48 @@ describe("SendMessage", () => {
         action: "attach",
         context: "image_drop",
       })
+    })
+
+    it("takes files shared from another app into the chat they were sent to", async () => {
+      handOffSharedAttachments("test-user-123", "shared-thread", [
+        createTestFile("shared-photo.png", "image/png"),
+      ])
+      mockActiveThreadId[1]("shared-thread")
+      renderSendMessage()
+
+      await vi.waitFor(() => {
+        expect(mockTrack).toHaveBeenCalledWith("compose", {
+          action: "attach",
+          context: "image_share",
+        })
+      })
+      expect(sharedAttachmentHandoff()).toBeNull()
+    })
+
+    it("leaves shared files for another chat's composer", () => {
+      handOffSharedAttachments("test-user-123", "shared-thread", [
+        createTestFile("shared-photo.png", "image/png"),
+      ])
+      mockActiveThreadId[1]("some-other-thread")
+      renderSendMessage()
+      flush()
+
+      expect(mockTrack).not.toHaveBeenCalledWith("compose", {
+        action: "attach",
+        context: "image_share",
+      })
+      expect(sharedAttachmentHandoff()?.draftThreadId).toBe("shared-thread")
+    })
+
+    it("does not take another account's shared files", () => {
+      handOffSharedAttachments("other-account", "shared-thread", [
+        createTestFile("shared-photo.png", "image/png"),
+      ])
+      mockActiveThreadId[1]("shared-thread")
+      renderSendMessage()
+      flush()
+
+      expect(sharedAttachmentHandoff()?.uid).toBe("other-account")
     })
 
     it("ignores file-like drops from drags that started inside the app", () => {

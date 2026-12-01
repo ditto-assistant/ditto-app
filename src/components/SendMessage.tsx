@@ -260,6 +260,10 @@ import {
   type PendingAgentThread,
   pendingAgentThread,
 } from "@/hooks/usePendingAgentThread"
+import {
+  sharedAttachmentHandoff,
+  takeSharedAttachments,
+} from "@/lib/shareTarget/incomingShare"
 import { createChatAgentThread, ensureSpaceMain } from "@/api/chatAgents"
 import {
   CONVERSATION_START_HOME,
@@ -8098,11 +8102,12 @@ export default function SendMessage(props: SendMessageProps) {
    */
   const commitAttachmentRouting = async (
     routing: AttachmentRouting,
-    source: "picker" | "drop"
+    source: "picker" | "drop" | "share"
   ) => {
     if (accountTransitionMasked() || !isCurrentPrincipal()) return
     const owner = authUser()?.uid
-    const suffix = source === "drop" ? "_drop" : ""
+    const suffix =
+      source === "drop" ? "_drop" : source === "share" ? "_share" : ""
     if (routing.images.length > 0) {
       track("compose", { action: "attach", context: `image${suffix}` })
       setImages((prev) => [...prev, ...routing.images])
@@ -8129,6 +8134,39 @@ export default function SendMessage(props: SendMessageProps) {
       setDocuments((prev) => [...prev, ...documents])
     }
   }
+
+  // Files shared into Ditto from another app (DITTO-3110) arrive for one
+  // chat. Take them once this composer shows that chat and knows what its
+  // model accepts, then route them exactly like a drop.
+  createEffect(
+    () => {
+      const handoff = sharedAttachmentHandoff()
+      if (!handoff) return null
+      if (
+        temporaryComposerActive() ||
+        codeComposerActive() ||
+        accountTransitionMasked() ||
+        !isCurrentPrincipal() ||
+        isCurrentModelLoading() ||
+        authUser()?.uid !== handoff.uid
+      )
+        return null
+      const draftThreadId =
+        activeThreadId() ?? newThreadDraftAgentID() ?? MAIN_SESSION_ID
+      return draftThreadId === handoff.draftThreadId ? handoff.seq : null
+    },
+    (seq) => {
+      if (seq === null) return
+      const handoff = takeSharedAttachments(seq)
+      if (!handoff) return
+      const routing = routeAttachmentFiles(
+        handoff.files,
+        attachmentCapabilities(),
+        (message) => toast.error(message)
+      )
+      void commitAttachmentRouting(routing, "share")
+    }
+  )
 
   /** One toast per rejection category, shared by every attachment entry point. */
   const reportAttachmentRoutingRejections = (routing: AttachmentRouting) => {

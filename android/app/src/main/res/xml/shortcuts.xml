@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Direct-share targets for Ditto agents (DITTO-3110). The shortcuts
+     themselves are published at runtime by DittoShareTargetPlugin with this
+     category; MIME types mirror the SEND filters in AndroidManifest.xml. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <share-target android:targetClass="ai.omniaura.ditto.MainActivity">
+        <data android:mimeType="text/*" />
+        <data android:mimeType="image/*" />
+        <data android:mimeType="audio/*" />
+        <data android:mimeType="application/pdf" />
+        <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+        <category android:name="ai.omniaura.ditto.category.SHARE_AGENT" />
+    </share-target>
+</shortcuts>

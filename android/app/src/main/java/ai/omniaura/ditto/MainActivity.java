@@ -51,6 +51,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(DittoNativeHttpStreamPlugin.class);
         registerPlugin(DittoAppSettingsPlugin.class);
         registerPlugin(DittoSystemBarsPlugin.class);
+        registerPlugin(DittoShareTargetPlugin.class);
         registerPlugin(DittoLiveAudioSessionPlugin.class);
         super.onCreate(savedInstanceState);
         installDittoNavigationBarInsets();

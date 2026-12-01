@@ -25,9 +25,13 @@ and `native-mobile.yml`, and that minimum together.
 ## Signing and artifact validation
 
 The repository secrets `IOS_DISTRIBUTION_P12_BASE64`,
-`IOS_DISTRIBUTION_P12_PASSWORD`, `IOS_APP_PROFILE_BASE64` and
-`IOS_EXTENSION_PROFILE_BASE64` contain the distribution identity and matching
-profiles for the app and Live Activities extension. The workflow imports them
+`IOS_DISTRIBUTION_P12_PASSWORD`, `IOS_APP_PROFILE_BASE64`,
+`IOS_EXTENSION_PROFILE_BASE64` and `IOS_SHARE_EXTENSION_PROFILE_BASE64` contain
+the distribution identity and matching profiles for the app, the Live
+Activities extension and the Share extension (`ai.heyditto.assistant.DittoShare`,
+DITTO-3110). The app and Share extension profiles must both include the
+`group.ai.heyditto.assistant` App Group, which is how a share reaches the app;
+`verify.sh` fails an IPA whose profiles lack it. The workflow imports them
 into the ephemeral runner and verifies the exported IPA’s signatures, bundle
 identifiers, profile identifiers and versions. The IPA is retained as a GitHub
 Actions artifact for 30 days. The November 4 artifact-only run produced version

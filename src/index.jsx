@@ -18,6 +18,7 @@ import App from "./App"
 import { getBuildAPIBaseURL } from "./lib/apiBase"
 import { canonicalPreviewAppURL } from "./lib/previewEnvironment"
 import { clearLegacyAppShellPreference } from "./lib/shell"
+import { captureWebShareLaunch } from "./lib/shareTarget/webShareTarget"
 import { captureWebPushLaunchTap } from "./lib/webPush"
 
 const canonicalPreviewURL = canonicalPreviewAppURL(
@@ -32,6 +33,8 @@ if (canonicalPreviewURL) {
   clearLegacyAppShellPreference()
   // Before the router reads the URL: a tapped alert's text must not linger in it.
   captureWebPushLaunchTap()
+  // Same for a share from another app into the installed web app (DITTO-3110).
+  captureWebShareLaunch()
 
   const root = document.getElementById("root")
 
