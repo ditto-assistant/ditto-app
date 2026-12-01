@@ -77,7 +77,10 @@ export async function runComposerOverlayFeedHeight(
   const viewport = page.viewportSize()
   const composer = page.getByTestId("chat-composer-textarea")
   const chip = page.locator(".composer-context-panel .composer-model-chip")
-  const drawer = page.getByRole("menu", { name: "Model context options" })
+  const controlsTrigger = page.locator(
+    ".composer-context-panel .composer-mobile-controls-trigger"
+  )
+  const controlsSheet = page.locator(".composer-controls-sheet-panel")
   const picker = page.locator(".composer-model-picker-panel")
   const results: Record<string, Stages> = {}
 
@@ -94,6 +97,22 @@ export async function runComposerOverlayFeedHeight(
     after: contextAfter,
   }
 
+  // Mobile controls sheet: opens above the composer without shrinking the feed.
+  await composer.focus()
+  const controlsBefore = await settled(page)
+  await controlsTrigger.tap()
+  await controlsSheet.waitFor({ state: "visible" })
+  const controlsOpen = await settled(page)
+  await page.keyboard.press("Escape")
+  await controlsSheet.waitFor({ state: "hidden" })
+  await composer.focus()
+  const controlsAfter = await settled(page)
+  results.controlsSheet = {
+    before: controlsBefore,
+    open: controlsOpen,
+    after: controlsAfter,
+  }
+
   // Full model picker: on a phone the model chip opens it in one tap.
   await composer.focus()
   const pickerBefore = await settled(page)
@@ -101,8 +120,10 @@ export async function runComposerOverlayFeedHeight(
   await picker.waitFor({ state: "visible" })
   await picker.getByPlaceholder("Search models", { exact: true }).waitFor()
   const pickerOpen = await settled(page)
-  if (await drawer.isVisible())
-    throw new Error("the model chip opened the reasoning drawer on a phone")
+  if (await controlsSheet.isVisible())
+    throw new Error(
+      "the model chip opened the controls sheet instead of picker"
+    )
   await page.keyboard.press("Escape")
   await picker.waitFor({ state: "hidden" })
   await composer.focus()
@@ -134,8 +155,8 @@ export async function runComposerOverlayFeedHeight(
       const selectors = [
         ".composer-form-body",
         ".composer-plus-slot",
-        ...(!compact ? [".composer-context-panel .composer-recall-chip"] : []),
         ".composer-context-panel .composer-model-chip",
+        ".composer-context-panel .composer-mobile-controls-trigger",
         ...(compact ? [".composer-dictation-button"] : []),
         ".composer-send-slot",
       ]
@@ -180,15 +201,14 @@ export async function runComposerOverlayFeedHeight(
         await page.screenshot({
           path: `${process.env.SCROLL_HARNESS_SCREENSHOTS}/composer-crowded-${viewportId}.png`,
         })
-      // A phone chip opens the picker itself; the reasoning drawer is a
-      // desktop shortcut and stays shut.
+      // A phone chip opens the picker itself; the controls sheet stays shut.
       const openPicker = page.locator(
         '.composer-model-picker-panel[data-active="true"]'
       )
       await chip.tap()
       await openPicker.waitFor({ state: "visible" })
-      if (await drawer.isVisible())
-        throw new Error("The phone chip opened the reasoning drawer")
+      if (await controlsSheet.isVisible())
+        throw new Error("The phone chip opened the controls sheet")
       await page.keyboard.press("Escape")
       await openPicker.waitFor({ state: "hidden" })
     }
@@ -234,6 +254,7 @@ export async function runComposerOverlayFeedHeight(
   )
   const expectLayout: Record<string, string> = {
     contextRow: "context",
+    controlsSheet: "controls",
     modelPicker: "picker",
     draftGrowth: "context",
   }

@@ -50,7 +50,7 @@ describe("V2 composer context style contract", () => {
     expect(desktopStyles).not.toContain("width: fit-content")
     expect(desktopStyles).not.toContain(".composer-model-chip")
     expect(desktopStyles).toMatch(
-      /\.composer-form-body:is\([\s\S]*?data-v2-composer-layout="context"[\s\S]*?data-v2-composer-layout="model"[\s\S]*?border-top-color: transparent;[\s\S]*?border-radius: 0 0 28px 28px;/
+      /\.composer-form-body\[data-v2-composer-layout="context"\]\s*\{[\s\S]*?border-top-color: transparent;[\s\S]*?border-radius: 0 0 28px 28px;/
     )
     const finalDesktop = styles.slice(
       styles.indexOf(
@@ -58,17 +58,12 @@ describe("V2 composer context style contract", () => {
       )
     )
     expect(finalDesktop).toMatch(
-      /\.composer-form-body:focus-within:is\([^)]*data-v2-composer-layout="model"[^)]*\)\s*\{\s*border-top-color: transparent;/
+      /\.composer-form-body:focus-within\[data-v2-composer-layout="context"\]\s*\{\s*border-top-color: transparent;/
     )
-    expect(desktopStyles).toMatch(
-      /\.composer-context-deck\[data-layout="model"\] \{[\s\S]*?height: min\(calc\(104px \+ var\(--app-model-drawer-rows, 2\) \* 48px\), 52vh\);[\s\S]*?grid-template-rows: minmax\(0, 1fr\) var\(--app-target-min\);/
-    )
-    expect(desktopStyles).toMatch(
-      /\.composer-context-deck\[data-layout="model"\][\s\S]*?\.composer-model-drawer-panel \{[\s\S]*?grid-area: 1 \/ 1;[\s\S]*?grid-template-columns: minmax\(0, 1\.25fr\) minmax\(0, 1fr\);/
-    )
-    expect(desktopStyles).toMatch(
-      /\.composer-context-deck\[data-layout="model"\][\s\S]*?\.composer-context-panel \{[\s\S]*?grid-area: 2 \/ 1;/
-    )
+    expect(desktopStyles).not.toContain('data-layout="model"')
+    expect(styles).toContain(".composer-desktop-model-group")
+    expect(styles).toContain(".composer-options-chip")
+    expect(styles).toContain(".composer-mobile-controls-trigger")
   })
 
   it("keeps the context chips in the phone composer's action line", () => {

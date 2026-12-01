@@ -119,11 +119,8 @@ try {
           clip: { x: 0, y: 670, width: 390, height: 174 },
         })
       await plus.tap()
-      const recall = page.getByRole("menuitemcheckbox", {
-        name: "Automatic recall",
-        exact: true,
-      })
-      await recall.waitFor({ state: "visible" })
+      const controlsMenuItem = page.getByTestId("composer-attach-controls-item")
+      await controlsMenuItem.waitFor({ state: "visible" })
       const modelMenuItem = page.getByTestId("composer-attach-model-item")
       await modelMenuItem.waitFor({ state: "visible" })
       await modelMenuItem.tap()
@@ -135,12 +132,18 @@ try {
       if ((await field.inputValue()) !== "Help me plan today")
         throw Error("Model picker lost the draft")
       await plus.tap()
-      await recall.waitFor({ state: "visible" })
+      await controlsMenuItem.waitFor({ state: "visible" })
+      await controlsMenuItem.tap()
+      const controlsSheet = page.locator(
+        '#v2-composer-controls-sheet[data-active="true"]'
+      )
+      await controlsSheet.waitFor({ state: "visible" })
+      await page
+        .getByTestId("composer-sheet-memory-toggle")
+        .waitFor({ state: "visible" })
       await page.keyboard.press("Escape")
-      // Closing the picker hands focus back to the draft, and + opens over
-      // the draft without taking the keyboard, so Escape leaves the person
-      // typing where they were.
-      await recall.waitFor({ state: "hidden" })
+      // Closing the sheet hands focus back to the draft cleanly.
+      await controlsSheet.waitFor({ state: "hidden" })
       await page.waitForFunction(
         () =>
           document.activeElement ===

@@ -37,7 +37,6 @@ import {
   Bot,
   Brain,
   Camera,
-  ChevronDown,
   Coins,
   FileText,
   KeyRound,
@@ -162,7 +161,6 @@ import { chatHeldForConsent } from "@/components/onboarding/conversationalOnboar
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"
 import { ComposerMentionOverlay } from "@/components/ComposerMentionOverlay"
 import { ArtifactMentionPreview } from "@/components/ArtifactMentionPreview"
-import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
 import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
 import { ProviderKeyRecoveryDialog } from "@/components/ProviderKeyRecoveryDialog"
@@ -183,11 +181,8 @@ import {
 } from "@/components/ui/card"
 import {
   DropdownMenu,
-  DropdownMenuCheckboxItem,
   DropdownMenuContent,
-  DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
@@ -330,7 +325,6 @@ import {
 } from "@/lib/mentionToolPolicy"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import {
-  chatAppProviderIsSelected,
   type ChatAppRecallPreference,
   pruneChatAppRecallPreference,
   readChatAppRecallPreference,
@@ -398,6 +392,7 @@ import {
   keyboardShortcut,
   registerableKeyboardShortcut,
   shortcutAriaKeyShortcuts,
+  shortcutDisplayParts,
 } from "@/lib/keyboardShortcuts"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { reasoningLevelsForModel } from "@/lib/model-reasoning"
@@ -408,6 +403,13 @@ import {
 } from "@/components/composer/AttachmentUploadStatus"
 import { summarizeAttachmentUploads } from "@/lib/attachmentUploadSummary"
 import { ComposerAttachMenu } from "@/components/composer/ComposerAttachMenu"
+import {
+  ComposerDesktopContextControls,
+  ComposerMobileControlsSheet,
+  ComposerMobilePrimaryControls,
+  ComposerRecallMenuItems,
+  formatMobileControlsAttachSummary,
+} from "@/components/composer/ComposerModelMemoryControls"
 import {
   captureComposerMorph,
   composerAgentActionColors,
@@ -1007,8 +1009,7 @@ export default function SendMessage(props: SendMessageProps) {
     return composerAttachmentUploads.snapshot(item)
   }
   const [isModelSwitchOpen, setIsModelSwitchOpen] = createSignal(false)
-  const [isContextMenuOpen, setIsContextMenuOpen] = createSignal(false)
-  const [isRecallMenuOpen, setIsRecallMenuOpen] = createSignal(false)
+  const [isControlsMenuOpen, setIsControlsMenuOpen] = createSignal(false)
   const [isContextFocused, setIsContextFocused] = createSignal(false)
   const [memoryRecallEnabled, setMemoryRecallEnabled] = createSignal(
     readMemoryRecallPreference()
@@ -1076,64 +1077,14 @@ export default function SendMessage(props: SendMessageProps) {
     )
   }
   const recallMenuItems = () => (
-    <>
-      <DropdownMenuCheckboxItem
-        class="min-h-11"
-        checked={memoryRecallEnabled()}
-        onChange={setRecallEnabled}
-      >
-        <T>Automatic recall</T>
-      </DropdownMenuCheckboxItem>
-      <DropdownMenuSeparator />
-      <DropdownMenuGroup>
-        <DropdownMenuLabel>
-          <T>Chats in other Spaces</T>
-        </DropdownMenuLabel>
-        <DropdownMenuItem
-          class="min-h-11"
-          onSelect={() =>
-            setChatAppRecallPreference({ mode: "all", providers: [] })
-          }
-        >
-          <T>Use all connected chats</T>
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          class="min-h-11"
-          onSelect={() =>
-            setChatAppRecallPreference({ mode: "none", providers: [] })
-          }
-        >
-          <T>Don't use chats elsewhere</T>
-        </DropdownMenuItem>
-        <Show
-          when={chatApps().length > 0}
-          fallback={
-            <DropdownMenuItem class="min-h-11" disabled>
-              <T>No chats connected</T>
-            </DropdownMenuItem>
-          }
-        >
-          <DropdownMenuSeparator />
-          <For each={chatApps()}>
-            {(app) => (
-              <DropdownMenuCheckboxItem
-                class="min-h-11"
-                checked={chatAppProviderIsSelected(
-                  chatAppRecall(),
-                  app.provider
-                )}
-                onChange={(enabled) =>
-                  toggleChatAppRecall(app.provider, enabled)
-                }
-              >
-                <ConnectorLogo logoKey={app.logoKey} size={16} />
-                <span>{app.label}</span>
-              </DropdownMenuCheckboxItem>
-            )}
-          </For>
-        </Show>
-      </DropdownMenuGroup>
-    </>
+    <ComposerRecallMenuItems
+      memoryRecallEnabled={memoryRecallEnabled}
+      onRecallEnabledChange={setRecallEnabled}
+      chatApps={chatApps}
+      chatAppRecall={chatAppRecall}
+      onChatAppRecallChange={setChatAppRecallPreference}
+      onToggleChatApp={toggleChatAppRecall}
+    />
   )
   const [modelSwitchReturnFocusTo, setModelSwitchReturnFocusTo] =
     createSignal<HTMLElement | null>(null)
@@ -1154,6 +1105,7 @@ export default function SendMessage(props: SendMessageProps) {
       entry,
     })
     updateModelDrawerLayout(() => {
+      setIsControlsMenuOpen(false)
       setModelSwitchReturnFocusTo(returnFocusTo)
       setIsModelSwitchOpen(true)
     })
@@ -1205,29 +1157,42 @@ export default function SendMessage(props: SendMessageProps) {
   let textAreaRef!: HTMLTextAreaElement
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let modelContextTriggerRef!: HTMLButtonElement
-  const toggleModelDrawer = (): void => {
+  let mobileControlsTriggerRef: HTMLButtonElement | undefined
+  let mobileControlsSheetRef: HTMLDivElement | undefined
+  const toggleMobileModelPicker = (): void => {
     if (isMobileModelPickerOpen()) {
       closeModelSwitch()
       return
     }
-    // On a phone or tablet the model is one tap away: the chip opens the
-    // picker itself, which carries Auto and the in-use model's reasoning
-    // effort. The reasoning drawer stays a desktop shortcut.
-    if (!isDesktopViewport()) {
-      openComposerModelSwitch()
+    openComposerModelSwitch()
+  }
+  const closeMobileControlsSheet = (): void => {
+    const target = textAreaRef?.isConnected
+      ? textAreaRef
+      : mobileControlsTriggerRef?.isConnected &&
+          !mobileControlsTriggerRef.disabled
+        ? mobileControlsTriggerRef
+        : null
+    updateModelDrawerLayout(() => {
+      if (target === mobileControlsTriggerRef || target === textAreaRef) {
+        setIsContextFocused(true)
+      }
+      target?.focus({ preventScroll: true })
+      setIsControlsMenuOpen(false)
+    })
+    requestAnimationFrame(() => {
+      if (isMobileControlsSheetOpen()) return
+      if (target?.isConnected) target.focus({ preventScroll: true })
+    })
+  }
+  const toggleMobileControlsSheet = (): void => {
+    if (isMobileControlsSheetOpen()) {
+      closeMobileControlsSheet()
       return
     }
     updateModelDrawerLayout(() => {
-      const opening = !isContextMenuOpen()
-      if (opening) setIsRecallMenuOpen(false)
-      setIsContextMenuOpen(opening)
-    })
-  }
-  const closeModelDrawer = (): void => {
-    updateModelDrawerLayout(() => {
-      setIsContextFocused(true)
-      modelContextTriggerRef?.focus({ preventScroll: true })
-      setIsContextMenuOpen(false)
+      setIsModelSwitchOpen(false)
+      setIsControlsMenuOpen(true)
     })
   }
   const openComposerModelSwitch = (): void => {
@@ -1237,7 +1202,7 @@ export default function SendMessage(props: SendMessageProps) {
       entry: "v2-context",
     })
     updateModelDrawerLayout(() => {
-      setIsContextMenuOpen(false)
+      setIsControlsMenuOpen(false)
       setModelSwitchReturnFocusTo(modelContextTriggerRef)
       setIsModelSwitchOpen(true)
     })
@@ -2144,12 +2109,14 @@ export default function SendMessage(props: SendMessageProps) {
   const hasFinePointer = useMediaQuery("(pointer: fine)")
   const isMobileModelPickerOpen = () =>
     isModelSwitchOpen() && !isDesktopViewport()
+  const isMobileControlsSheetOpen = () =>
+    isControlsMenuOpen() && !isDesktopViewport()
   const [isMobileModelPickerMounted, setIsMobileModelPickerMounted] =
     createSignal(false)
   // Room between the top of the visible viewport and the composer card, read
-  // while the picker is open. The picker grows up from the card, so a
-  // multi-line draft or an attachment row must shorten it, not push it under
-  // the top bar.
+  // while the picker or mobile controls sheet is open. Overlays grow up from
+  // the card, so a multi-line draft or an attachment row must shorten them,
+  // not push them under the top bar.
   const [composerPickerSpace, setComposerPickerSpace] = createSignal<
     number | undefined
   >()
@@ -2159,11 +2126,11 @@ export default function SendMessage(props: SendMessageProps) {
     createSignal(false)
   let mobileModelPickerRef: HTMLDivElement | undefined
   createEffect(
-    () => isMobileModelPickerOpen(),
-    () => {
-      if (!isMobileModelPickerOpen()) return
+    () => isMobileModelPickerOpen() || isMobileControlsSheetOpen(),
+    (isOverlayOpen) => {
+      if (!isOverlayOpen) return
       // Measured against the visible viewport, so an open keyboard counts.
-      // Read afresh on open so a keyboard transition or previous picker
+      // Read afresh on open so a keyboard transition or previous overlay
       // cannot leave stale room.
       const updateViewport = () => {
         const body = composerBodyRef
@@ -2172,10 +2139,8 @@ export default function SendMessage(props: SendMessageProps) {
           body.getBoundingClientRect().top -
           (window.visualViewport?.offsetTop ?? 0)
         const cramped = space - readSafeAreaTopPx() < MIN_MOBILE_PICKER_ROOM_PX
-        updateModelDrawerLayout(() => {
-          setComposerPickerSpace(Math.max(0, Math.round(space)))
-          setIsComposerPickerCramped(cramped)
-        })
+        setComposerPickerSpace(Math.max(0, Math.round(space)))
+        setIsComposerPickerCramped(cramped)
       }
       updateViewport()
       const resizeObserver =
@@ -2190,6 +2155,16 @@ export default function SendMessage(props: SendMessageProps) {
         window.visualViewport?.removeEventListener("resize", updateViewport)
         window.removeEventListener("resize", updateViewport)
       }
+    }
+  )
+  createEffect(
+    () => isMobileControlsSheetOpen(),
+    (isSheetOpen) => {
+      if (!isSheetOpen) return
+      const frame = requestAnimationFrame(() =>
+        mobileControlsSheetRef?.focus({ preventScroll: true })
+      )
+      return () => cancelAnimationFrame(frame)
     }
   )
   createEffect(
@@ -3942,8 +3917,7 @@ export default function SendMessage(props: SendMessageProps) {
     return composerHasText() ||
       isTextareaFocused() ||
       isContextFocused() ||
-      isContextMenuOpen() ||
-      isRecallMenuOpen() ||
+      isControlsMenuOpen() ||
       isModelSwitchOpen() ||
       isMobileModelPickerOpen()
       ? "context"
@@ -3952,7 +3926,7 @@ export default function SendMessage(props: SendMessageProps) {
   // The composer's in-flow shape. Only this decides the composer's height,
   // and nothing a focus does changes it (DITTO-2108): the context chips a
   // focus reveals are an overlay over the bottom of the feed on a phone, as
-  // the model drawer and model picker are. A row is in flow only when it is
+  // the controls sheet and model picker are. A row is in flow only when it is
   // there regardless of focus: a code task's workspace chip.
   const composerFlowLayout = createMemo<"idle" | "context" | "blocked">(() => {
     if (showUsageLimitCard()) return "blocked"
@@ -3962,11 +3936,11 @@ export default function SendMessage(props: SendMessageProps) {
   // The flow shape plus the overlay that is open, if any. The device capture
   // and the stylesheet read these values from data-v2-composer-layout.
   const composerLayout = createMemo<
-    "idle" | "context" | "model" | "picker" | "blocked"
+    "idle" | "context" | "controls" | "picker" | "blocked"
   >(() => {
     if (showUsageLimitCard()) return "blocked"
     if (isMobileModelPickerOpen()) return "picker"
-    if (isContextMenuOpen()) return "model"
+    if (isMobileControlsSheetOpen()) return "controls"
     return composerDeckPanel()
   })
   // The context chips are the handle of every overlay opened from them, so
@@ -5337,9 +5311,9 @@ export default function SendMessage(props: SendMessageProps) {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let composerBodyRef: HTMLDivElement | undefined
   createEffect(
-    () => [isContextMenuOpen(), isMobileModelPickerOpen()],
-    () => {
-      if (!isContextMenuOpen() && !isMobileModelPickerOpen()) return
+    () => [isMobileControlsSheetOpen(), isMobileModelPickerOpen()] as const,
+    ([sheetOpen, pickerOpen]) => {
+      if (!sheetOpen && !pickerOpen) return
 
       const closeFromOutside = (event: PointerEvent): void => {
         if (
@@ -5347,17 +5321,19 @@ export default function SendMessage(props: SendMessageProps) {
           composerBodyRef?.contains(event.target)
         )
           return
-        if (isMobileModelPickerOpen()) {
+        if (pickerOpen) {
           if (hasActiveModalRoot()) return
           closeModelSwitch()
-        } else updateModelDrawerLayout(() => setIsContextMenuOpen(false))
+        } else {
+          updateModelDrawerLayout(() => setIsControlsMenuOpen(false))
+        }
       }
       const closeFromKeyboard = (event: KeyboardEvent): void => {
         if (event.key !== "Escape" || event.defaultPrevented) return
-        if (isMobileModelPickerOpen() && hasActiveModalRoot()) return
+        if (pickerOpen && hasActiveModalRoot()) return
         event.preventDefault()
-        if (isMobileModelPickerOpen()) closeModelSwitch()
-        else closeModelDrawer()
+        if (pickerOpen) closeModelSwitch()
+        else closeMobileControlsSheet()
       }
 
       document.addEventListener("pointerdown", closeFromOutside)
@@ -5423,7 +5399,7 @@ export default function SendMessage(props: SendMessageProps) {
       !!codeThreadReplyBlockedReason() ||
       codeComposerActive() ||
       (!isDesktopViewport() &&
-        (isContextMenuOpen() || isMobileModelPickerOpen()))
+        (isMobileControlsSheetOpen() || isMobileModelPickerOpen()))
     )
   })
   // Kept apart from composerForceExpanded so the latch can tell whether the
@@ -9473,22 +9449,6 @@ export default function SendMessage(props: SendMessageProps) {
     }
   })
 
-  // Capture listeners attach in the ref callback, so an element that mounts
-  // late (behind a Loading boundary) or remounts (composer mode switches)
-  // gets one too. Each listener lives and dies with its element.
-  function captureEvent<T extends HTMLElement, E extends Event>(
-    type: string,
-    handler: (event: E & { currentTarget: T }) => void
-  ) {
-    return (element: T) => {
-      element.addEventListener(
-        type,
-        (event) => handler(event as E & { currentTarget: T }),
-        true
-      )
-    }
-  }
-
   const attachTextarea = (textarea: HTMLTextAreaElement) => {
     textAreaRef = textarea
     composerFieldAccountScope = null
@@ -10427,11 +10387,7 @@ export default function SendMessage(props: SendMessageProps) {
                   <div
                     class="composer-context-deck"
                     data-layout={composerLayout()}
-                    style={{
-                      "--app-model-drawer-rows": Math.ceil(
-                        (availableReasoningLevels().length + 1) / 3
-                      ),
-                    }}
+                    data-platform={isDesktopViewport() ? "desktop" : "mobile"}
                     aria-hidden={composerLayout() === "idle" ? "true" : "false"}
                   >
                     <div
@@ -10456,282 +10412,156 @@ export default function SendMessage(props: SendMessageProps) {
                           </Show>
                         }
                       >
-                        <Show when={!compactMobileComposer()}>
-                          <DropdownMenu
-                            open={isRecallMenuOpen()}
-                            onOpenChange={setIsRecallMenuOpen}
-                          >
-                            <DropdownMenuTrigger
-                              class="composer-context-chip composer-recall-chip"
-                              title={
-                                memoryRecallEnabled()
-                                  ? t(msg("Memory recall on"))
-                                  : t(msg("Memory recall off"))
+                        <Show
+                          when={isDesktopViewport()}
+                          fallback={
+                            <ComposerMobilePrimaryControls
+                              isContextPanelVisible={isContextPanelVisible}
+                              isUploading={isUploading}
+                              isMobileModelPickerOpen={isMobileModelPickerOpen}
+                              isMobileControlsSheetOpen={
+                                isMobileControlsSheetOpen
                               }
-                              aria-label={
-                                memoryRecallEnabled()
-                                  ? t(msg("Memory recall on"))
-                                  : t(msg("Memory recall off"))
+                              modelTriggerRef={(el) => {
+                                modelContextTriggerRef = el
+                              }}
+                              controlsTriggerRef={(el) => {
+                                mobileControlsTriggerRef = el
+                              }}
+                              modelIcon={() =>
+                                getModelIcon(
+                                  currentModelDisplayName(),
+                                  currentModelDetails()?.provider as
+                                    | Vendor
+                                    | undefined,
+                                  "size-4",
+                                  currentModelName()
+                                ) ?? <Bot class="size-4" />
                               }
-                              aria-pressed={
-                                memoryRecallEnabled() ? "true" : "false"
+                              modelDisplayLabel={() =>
+                                fusionActive()
+                                  ? `Fusion · ${fusion.count()}`
+                                  : currentModelDisplayName()
                               }
-                              tabindex={isContextPanelVisible() ? 0 : -1}
-                              disabled={!isContextPanelVisible()}
-                              ref={[
-                                captureEvent(
-                                  "pointerdown",
-                                  (
-                                    event: PointerEvent & {
-                                      currentTarget: HTMLButtonElement
-                                    }
-                                  ) => {
-                                    event.stopPropagation()
-                                    preserveComposerContextFocus(event)
-                                  }
-                                ),
-                                captureEvent(
-                                  "pointerup",
-                                  (
-                                    event: PointerEvent & {
-                                      currentTarget: HTMLButtonElement
-                                    }
-                                  ) => {
-                                    event.stopPropagation()
-                                    if (completeComposerContextTap(event)) {
-                                      setIsRecallMenuOpen(!isRecallMenuOpen())
-                                    }
-                                  }
-                                ),
-                                captureEvent(
-                                  "pointercancel",
-                                  (
-                                    event: PointerEvent & {
-                                      currentTarget: HTMLButtonElement
-                                    }
-                                  ) => {
-                                    event.stopPropagation()
-                                    cancelComposerContextTap(event)
-                                  }
-                                ),
-                                captureEvent(
-                                  "click",
-                                  (
-                                    event: MouseEvent & {
-                                      currentTarget: HTMLButtonElement
-                                    }
-                                  ) => {
-                                    if (event.detail === 0) return
-                                    event.preventDefault()
-                                    event.stopPropagation()
-                                  }
-                                ),
-                              ]}
-                            >
-                              <BrandIcon name="bookmark" />
-                              {/* One word, not a status line: "on" is the
-                                norm, so only the exception says so. */}
-                              <span class="composer-recall-label">
-                                {memoryRecallEnabled()
-                                  ? t(msg("Memory"))
-                                  : t(msg("Memory off"))}
-                              </span>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent
-                              onEscapeKeyDown={() => setIsContextFocused(true)}
-                            >
-                              {recallMenuItems()}
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        </Show>
-
-                        <button
-                          ref={modelContextTriggerRef}
-                          type="button"
-                          class="composer-context-chip composer-model-chip"
-                          aria-label={`${currentModelLabel()}, reasoning ${currentReasoningLabel()}`}
-                          aria-expanded={
-                            isContextMenuOpen() || isMobileModelPickerOpen()
-                              ? "true"
-                              : "false"
+                              modelAriaLabel={() =>
+                                `${currentModelLabel()}, reasoning ${currentReasoningLabel()}`
+                              }
+                              fusionActive={fusionActive}
+                              availableReasoningLevels={
+                                availableReasoningLevels
+                              }
+                              currentReasoningEffort={currentReasoningEffort}
+                              currentReasoningLabel={currentReasoningLabel}
+                              memoryRecallEnabled={memoryRecallEnabled}
+                              chatApps={chatApps}
+                              chatAppRecall={chatAppRecall}
+                              onToggleModelPicker={toggleMobileModelPicker}
+                              onToggleControlsSheet={toggleMobileControlsSheet}
+                              onPreserveFocus={preserveComposerContextFocus}
+                              onCompleteTap={completeComposerContextTap}
+                              onCancelTap={cancelComposerContextTap}
+                              onSwallowTapClick={swallowTapClick}
+                            />
                           }
-                          aria-controls={
-                            isMobileModelPickerOpen()
-                              ? "v2-composer-model-picker"
-                              : "v2-composer-model-drawer"
-                          }
-                          tabindex={isContextPanelVisible() ? 0 : -1}
-                          disabled={!isContextPanelVisible() || isUploading()}
-                          onClick={(event) => {
-                            if (event.detail === 0) {
-                              toggleModelDrawer()
-                              return
-                            }
-                            event.preventDefault()
-                            event.stopPropagation()
-                          }}
-                          onPointerDown={(event) => {
-                            event.stopPropagation()
-                            if (isDesktopViewport()) {
-                              if (event.button !== 0) return
-                              event.preventDefault()
-                              vibrateLight()
-                              toggleModelDrawer()
-                            } else {
-                              preserveComposerContextFocus(event)
-                            }
-                          }}
-                          onPointerUp={(event) => {
-                            event.stopPropagation()
-                            if (
-                              !isDesktopViewport() &&
-                              completeComposerContextTap(event)
-                            ) {
-                              // The tap's click follows this pointerup. When
-                              // the picker opens over the card (a cramped
-                              // screen) that click would land inside it.
-                              if (!isMobileModelPickerOpen())
-                                swallowTapClick(event)
-                              toggleModelDrawer()
-                            }
-                          }}
-                          onPointerCancel={(event) => {
-                            event.stopPropagation()
-                            cancelComposerContextTap(event)
-                          }}
                         >
-                          {/* Reasoning lives in the drawer this chip opens;
-                              the resting composer shows only the model. */}
-                          <span class="composer-model-logo" aria-hidden="true">
-                            {getModelIcon(
-                              currentModelDisplayName(),
-                              currentModelDetails()?.provider as
-                                | Vendor
-                                | undefined,
-                              "size-4",
-                              currentModelName()
-                            ) ?? <Bot class="size-4" />}
-                          </span>
-                          <span class="composer-model-name">
-                            {fusionActive()
-                              ? `Fusion · ${fusion.count()}`
-                              : currentModelDisplayName()}
-                          </span>
-                          <ChevronDown
-                            class="size-3 shrink-0"
-                            aria-hidden="true"
+                          <ComposerDesktopContextControls
+                            isContextPanelVisible={isContextPanelVisible}
+                            isUploading={isUploading}
+                            isModelSwitchOpen={isModelSwitchOpen}
+                            isOptionsMenuOpen={() =>
+                              isControlsMenuOpen() && isDesktopViewport()
+                            }
+                            onOptionsMenuOpenChange={setIsControlsMenuOpen}
+                            onOptionsMenuEscape={() =>
+                              setIsContextFocused(true)
+                            }
+                            modelTriggerRef={(el) => {
+                              modelContextTriggerRef = el
+                            }}
+                            modelIcon={() =>
+                              getModelIcon(
+                                currentModelDisplayName(),
+                                currentModelDetails()?.provider as
+                                  | Vendor
+                                  | undefined,
+                                "size-4",
+                                currentModelName()
+                              ) ?? <Bot class="size-4" />
+                            }
+                            modelDisplayLabel={() =>
+                              fusionActive()
+                                ? `Fusion · ${fusion.count()}`
+                                : currentModelDisplayName()
+                            }
+                            modelAriaLabel={() =>
+                              `${currentModelLabel()}, reasoning ${currentReasoningLabel()}`
+                            }
+                            switchModelKeyShortcuts={() =>
+                              shortcutAriaKeyShortcuts(
+                                keyboardShortcut("switch-model"),
+                                isMac
+                              )
+                            }
+                            switchModelShortcutLabel={() =>
+                              shortcutDisplayParts(
+                                keyboardShortcut("switch-model"),
+                                isMac
+                              ).join(isMac ? "" : "+")
+                            }
+                            onOpenModelSwitch={openComposerModelSwitch}
+                            fusionActive={fusionActive}
+                            availableReasoningLevels={availableReasoningLevels}
+                            currentReasoningEffort={currentReasoningEffort}
+                            currentReasoningLabel={currentReasoningLabel}
+                            onReasoningEffortChange={updateReasoningEffort}
+                            memoryRecallEnabled={memoryRecallEnabled}
+                            memoryRecallOnHint={t(MEMORY_RECALL_ON_MESSAGE)}
+                            memoryRecallOffHint={t(MEMORY_RECALL_OFF_MESSAGE)}
+                            onRecallEnabledChange={setRecallEnabled}
+                            chatApps={chatApps}
+                            chatAppRecall={chatAppRecall}
+                            onChatAppRecallChange={setChatAppRecallPreference}
+                            onToggleChatApp={toggleChatAppRecall}
+                            onVibrateLight={vibrateLight}
                           />
-                        </button>
+                        </Show>
                       </Show>
                     </div>
 
-                    <div
-                      id="v2-composer-model-drawer"
-                      class="composer-deck-panel composer-model-drawer-panel"
-                      data-active={
-                        composerLayout() === "model" ? "true" : "false"
+                    <ComposerMobileControlsSheet
+                      isOpen={isMobileControlsSheetOpen}
+                      sheetRef={(el) => {
+                        mobileControlsSheetRef = el
+                      }}
+                      onFocusIn={() => setIsContextFocused(true)}
+                      onClose={closeMobileControlsSheet}
+                      isUploading={isUploading}
+                      modelIcon={() =>
+                        getModelIcon(
+                          currentModelDisplayName(),
+                          currentModelDetails()?.provider as Vendor | undefined,
+                          "size-5",
+                          currentModelName()
+                        ) ?? <Bot class="size-5" />
                       }
-                      role="menu"
-                      aria-label="Model context options"
-                      aria-hidden={
-                        composerLayout() !== "model" ? "true" : "false"
+                      modelDisplayLabel={() =>
+                        fusionActive()
+                          ? `Fusion · ${fusion.count()}`
+                          : currentModelDisplayName()
                       }
-                    >
-                      <div class="composer-model-drawer-section">
-                        <div class="composer-context-menu-label">
-                          Reasoning effort
-                        </div>
-                        <div
-                          class="composer-reasoning-options"
-                          role="group"
-                          aria-label="Reasoning effort"
-                        >
-                          <button
-                            type="button"
-                            role="menuitemradio"
-                            class="composer-context-menu-item"
-                            aria-checked={
-                              currentReasoningEffort() === "" ? "true" : "false"
-                            }
-                            tabindex={composerLayout() === "model" ? 0 : -1}
-                            onClick={() => {
-                              updateReasoningEffort("")
-                              closeModelDrawer()
-                            }}
-                          >
-                            <span>Automatic</span>
-                            <Show when={currentReasoningEffort() === ""}>
-                              <BrandIcon name="check" />
-                            </Show>
-                          </button>
-                          <For each={availableReasoningLevels()}>
-                            {(level) => (
-                              <button
-                                type="button"
-                                role="menuitemradio"
-                                class="composer-context-menu-item"
-                                aria-checked={
-                                  currentReasoningEffort() === level.value
-                                    ? "true"
-                                    : "false"
-                                }
-                                tabindex={composerLayout() === "model" ? 0 : -1}
-                                onClick={() => {
-                                  updateReasoningEffort(level.value)
-                                  closeModelDrawer()
-                                }}
-                              >
-                                <span>{level.label}</span>
-                                <Show
-                                  when={
-                                    currentReasoningEffort() === level.value
-                                  }
-                                >
-                                  <BrandIcon name="check" />
-                                </Show>
-                              </button>
-                            )}
-                          </For>
-                        </div>
-                      </div>
-                      <div class="composer-model-drawer-section">
-                        <div class="composer-context-menu-label">Model</div>
-                        <button
-                          type="button"
-                          role="menuitem"
-                          class="composer-context-menu-item composer-model-choice"
-                          tabindex={composerLayout() === "model" ? 0 : -1}
-                          aria-label={t(msg("Choose model: {{model}}"), {
-                            model: currentModelLabel(),
-                          })}
-                          onClick={openComposerModelSwitch}
-                        >
-                          <span
-                            class="composer-model-choice-logo"
-                            aria-hidden="true"
-                          >
-                            {getModelIcon(
-                              currentModelDisplayName(),
-                              currentModelDetails()?.provider as
-                                | Vendor
-                                | undefined,
-                              "size-5",
-                              currentModelName()
-                            ) ?? <Bot class="size-5" />}
-                          </span>
-                          <span class="composer-model-choice-name">
-                            {currentModelDisplayName()}
-                          </span>
-                          <ChevronDown
-                            class="composer-model-choice-chevron"
-                            aria-hidden="true"
-                          />
-                          <span class="composer-menu-value">
-                            <T>Choose model</T>
-                          </span>
-                        </button>
-                      </div>
-                    </div>
+                      modelFullLabel={currentModelLabel}
+                      onOpenModelPicker={openComposerModelSwitch}
+                      fusionActive={fusionActive}
+                      availableReasoningLevels={availableReasoningLevels}
+                      currentReasoningEffort={currentReasoningEffort}
+                      onReasoningEffortChange={updateReasoningEffort}
+                      memoryRecallEnabled={memoryRecallEnabled}
+                      onRecallEnabledChange={setRecallEnabled}
+                      chatApps={chatApps}
+                      chatAppRecall={chatAppRecall}
+                      onChatAppRecallChange={setChatAppRecallPreference}
+                      onToggleChatApp={toggleChatAppRecall}
+                    />
 
                     <div
                       id="v2-composer-model-picker"
@@ -10902,27 +10732,6 @@ export default function SendMessage(props: SendMessageProps) {
                                 <AtSign class="brand-icon" />
                                 <T>Add connected source</T>
                               </DropdownMenuItem>
-                              <DropdownMenuItem
-                                data-testid="composer-attach-model-item"
-                                aria-label={currentModelAriaLabel()}
-                                onSelect={() => {
-                                  compactAttachAction = toggleModelDrawer
-                                }}
-                                disabled={isUploading()}
-                                class="composer-menu-item"
-                              >
-                                <BrandIcon name="models" />
-                                <span>
-                                  <Show
-                                    when={fusionActive()}
-                                    fallback={currentModelDisplayName()}
-                                  >
-                                    <T>
-                                      Fusion · <Var>{fusion.count()}</Var>
-                                    </T>
-                                  </Show>
-                                </span>
-                              </DropdownMenuItem>
                             </Show>
                             <Show when={hasAudioInput()}>
                               <DropdownMenuItem
@@ -10958,12 +10767,56 @@ export default function SendMessage(props: SendMessageProps) {
                             </DropdownMenuItem>
                             <Show when={compactMobileComposer()}>
                               <DropdownMenuSeparator />
-                              <DropdownMenuGroup>
-                                <DropdownMenuLabel>
-                                  <T>Memory</T>
-                                </DropdownMenuLabel>
-                                {recallMenuItems()}
-                              </DropdownMenuGroup>
+                              <DropdownMenuItem
+                                data-testid="composer-attach-model-item"
+                                aria-label={currentModelAriaLabel()}
+                                onSelect={() => {
+                                  compactAttachAction = toggleMobileModelPicker
+                                }}
+                                disabled={isUploading()}
+                                class="composer-menu-item"
+                              >
+                                <BrandIcon name="models" />
+                                <span>
+                                  <Show
+                                    when={fusionActive()}
+                                    fallback={currentModelDisplayName()}
+                                  >
+                                    <T>
+                                      Fusion · <Var>{fusion.count()}</Var>
+                                    </T>
+                                  </Show>
+                                </span>
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                data-testid="composer-attach-controls-item"
+                                onSelect={() => {
+                                  compactAttachAction =
+                                    toggleMobileControlsSheet
+                                }}
+                                class="composer-menu-item"
+                              >
+                                <BrandIcon name="sliders" />
+                                <span>
+                                  <T>Memory & reasoning</T>
+                                </span>
+                                <span class="composer-menu-value">
+                                  {formatMobileControlsAttachSummary(
+                                    {
+                                      reasoningEffort: currentReasoningEffort(),
+                                      reasoningLabel: currentReasoningLabel(),
+                                      hasReasoningLevels:
+                                        availableReasoningLevels().length > 0,
+                                      fusionActive: fusionActive(),
+                                      memoryRecallEnabled:
+                                        memoryRecallEnabled(),
+                                      chatAppRecall: chatAppRecall(),
+                                      chatApps: chatApps(),
+                                    },
+                                    t
+                                  )}
+                                </span>
+                              </DropdownMenuItem>
                             </Show>
                           </ComposerAttachMenu>
                         </div>

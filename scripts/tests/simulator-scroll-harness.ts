@@ -4307,14 +4307,14 @@ async function main() {
           await textarea.click()
 
           const recall = page.locator(
-            '.composer-context-panel > button[aria-label^="Memory recall"]'
+            '.composer-context-panel > button.composer-mobile-controls-trigger, .composer-context-panel > button[aria-label^="Memory recall"]'
           )
           await recall.waitFor({ state: "visible", timeout: 15_000 })
-          // Recall is a menu trigger, not a toggle: aria-pressed reports the
-          // current recall state and never flips on tap, so "did the imperfect
-          // touch activate the control" is aria-expanded — the same signal this
-          // scenario already uses for the model-context button below.
-          const expandedBefore = await recall.getAttribute("aria-expanded")
+          // On mobile this is the controls sheet trigger (aria-expanded); on
+          // desktop it is the direct Memory recall toggle (aria-pressed).
+          const expandedBefore =
+            (await recall.getAttribute("aria-expanded")) ??
+            (await recall.getAttribute("aria-pressed"))
           const box = await recall.boundingBox()
           if (!box) throw new Error("Memory recall has no touch target")
 
@@ -4364,7 +4364,9 @@ async function main() {
           await dispatchImperfectTouch(x, y)
           await page.waitForTimeout(250)
 
-          const expandedAfter = await recall.getAttribute("aria-expanded")
+          const expandedAfter =
+            (await recall.getAttribute("aria-expanded")) ??
+            (await recall.getAttribute("aria-pressed"))
           const metrics = await page.evaluate(() => {
             const main = document.querySelector<HTMLElement>("#main-content")
             const composer = document.querySelector<HTMLElement>(
@@ -9005,14 +9007,12 @@ async function main() {
           )
           const beforeComposerDrawer = await readScroll(page)
 
-          const modelTrigger = page.locator(
-            ".composer-context-panel .composer-model-chip"
+          const optionsTrigger = page.locator(
+            ".composer-context-panel .composer-options-chip"
           )
-          await modelTrigger.click()
+          await optionsTrigger.click()
           await page
-            .locator(
-              '.composer-context-deck[data-layout="model"] .composer-model-drawer-panel[data-active="true"]'
-            )
+            .locator('[data-testid="composer-desktop-options-menu"]')
             .waitFor({ state: "visible", timeout: 15_000 })
           await page.waitForFunction(() => {
             const form = document.querySelector(".composer-form-body")
@@ -9026,10 +9026,9 @@ async function main() {
           const composerMetrics = await page.evaluate(() => {
             const form = document.querySelector(".composer-form-body")
             const deck = form?.querySelector(".composer-context-deck")
-            const drawer = deck?.querySelector(".composer-model-drawer-panel")
             const context = deck?.querySelector(".composer-context-panel")
-            if (!form || !deck || !drawer || !context) {
-              throw new Error("composer model drawer is incomplete")
+            if (!form || !deck || !context) {
+              throw new Error("composer context shelf is incomplete")
             }
             const formBox = form.getBoundingClientRect()
             const deckBox = deck.getBoundingClientRect()
@@ -9045,15 +9044,11 @@ async function main() {
               formTopRadius: formStyle.borderTopLeftRadius,
               sameBackground:
                 formStyle.backgroundColor === deckStyle.backgroundColor,
-              drawerOwnedByComposer: form.contains(drawer),
               contextStillActive:
                 context.getAttribute("data-active") === "true",
               // The deck no longer holds a Jump to latest to exclude.
               deckJumps: deck.querySelectorAll(
                 '[data-testid="chat-jump-to-latest"]'
-              ).length,
-              portaledModelMenus: document.querySelectorAll(
-                ".composer-context-menu"
               ).length,
             }
           })
@@ -9062,9 +9057,11 @@ async function main() {
             Math.abs(composerMetrics.formWidth - composerMetrics.deckWidth) >
               1 ||
             Math.abs(composerMetrics.seamOverlap - 6) > 1 ||
-            composerMetrics.deckHeight <= 60
+            composerMetrics.deckHeight < 48
           ) {
-            throw new Error("model drawer did not grow from the composer pill")
+            throw new Error(
+              "context shelf did not stay joined to the composer pill"
+            )
           }
           if (
             composerMetrics.deckTopRadius !== "28px" ||
@@ -9072,16 +9069,16 @@ async function main() {
             composerMetrics.formTopRadius !== "0px" ||
             !composerMetrics.sameBackground
           ) {
-            throw new Error("model drawer and composer do not read as one card")
+            throw new Error(
+              "context shelf and composer do not read as one card"
+            )
           }
           if (
-            !composerMetrics.drawerOwnedByComposer ||
             !composerMetrics.contextStillActive ||
-            composerMetrics.portaledModelMenus !== 0 ||
             composerMetrics.deckJumps !== 0
           ) {
             throw new Error(
-              "Model drawer ownership is wrong, or Jump to latest is in the deck"
+              "Context shelf state is wrong, or Jump to latest is in the deck"
             )
           }
 
