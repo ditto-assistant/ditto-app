@@ -14254,6 +14254,16 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
 
   .product-shell
     .mobile-command-region
+    .composer-form-body:is(
+      [data-v2-composer-layout="controls"],
+      [data-v2-composer-layout="picker"]
+    )
+    .composer-message-box-row:has([data-repo-mention-popover]) {
+    z-index: 7;
+  }
+
+  .product-shell
+    .mobile-command-region
     :is(.composer-controls-sheet-panel, .composer-model-picker-panel) {
     position: absolute;
     z-index: 1;
@@ -14274,10 +14284,14 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
     flex-direction: column;
     align-items: stretch;
     gap: 0;
-    max-height: min(
-      440px,
-      calc(
-        var(--app-picker-space, 68dvh) - 16px - env(safe-area-inset-top, 0px)
+    max-height: max(
+      0px,
+      min(
+        440px,
+        calc(
+          var(--app-picker-space, calc(100dvh - 107px)) - 72px -
+            env(safe-area-inset-top, 0px)
+        )
       )
     );
     min-height: 0;
