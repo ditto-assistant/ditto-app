@@ -7,6 +7,7 @@ import { routes, getAPIBaseURL } from "@/firebaseConfig"
 import { desktopMusicLease } from "@/desktop/desktopMusicTools"
 import { desktopObsidianLease } from "@/desktop/desktopObsidianTools"
 import type { ConversationStart } from "@/lib/conversationStart"
+import type { MessageReplyRef } from "@/lib/messageReply"
 import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
 import { fetchEventSource } from "@/lib/fetch-event-source"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
@@ -631,6 +632,9 @@ export async function prompt(opts: {
   // Live Mode's Voice Agent sent this turn (@/lib/voiceAgentMessage). The
   // backend records it on the saved pair for the feed's label.
   voiceAgent?: boolean
+  // Specific earlier message in this conversation that the user is explicitly
+  // replying to (DITTO-3400). Resolved server-side within authorized scope.
+  replyTo?: MessageReplyRef
 }): Promise<string> {
   if (import.meta.env.VITE_SIMULATOR) {
     const { simulatePrompt } =
@@ -710,6 +714,9 @@ export async function prompt(opts: {
     }
     if (opts.a2uiAction) {
       body.a2uiAction = opts.a2uiAction
+    }
+    if (opts.replyTo) {
+      body.replyTo = opts.replyTo
     }
     if (opts.surfaceContext) {
       body.surfaceContext = opts.surfaceContext

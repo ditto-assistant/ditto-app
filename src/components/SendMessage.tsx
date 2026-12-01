@@ -41,10 +41,19 @@ import {
   Mic,
   Paperclip,
   Pencil,
+  Reply,
   Sparkles,
   Square,
   X,
 } from "@/components/shell/AppIcons"
+import {
+  isInvalidReplyTargetError,
+  type MessageReplyRef,
+  type ResolvedMessageReply,
+  replyDraftKey,
+  replyDraftToRef,
+  replyDraftToResolved,
+} from "@/lib/messageReply"
 import {
   createEffect,
   createMemo,
@@ -553,7 +562,8 @@ export const queuedPromptMetadata = (
   orchestrationUserID?: string,
   voiceAgent = false,
   omitLegacyToolStream = false,
-  mentions: MessageMention[] = []
+  mentions: MessageMention[] = [],
+  replyTo?: MessageReplyRef
 ) => ({
   input,
   // Explicitly persist the active workspace, including the empty Personal Main
@@ -568,6 +578,7 @@ export const queuedPromptMetadata = (
   ...(mentions.length > 0 ? { mentions } : {}),
   ...(a2uiAction ? { a2uiAction } : {}),
   ...(surfaceContext ? { surfaceContext } : {}),
+  ...(replyTo ? { replyTo } : {}),
   // Where the user began this turn when that was not inside its thread. The
   // worker carries it onto the saved pair, which is what draws the feed's
   // "new conversation" divider after a reload.
@@ -1214,6 +1225,7 @@ export default function SendMessage(props: SendMessageProps) {
     setImages(data.images)
     setDocuments(data.documents)
     setAudios(data.audios)
+    setReplyingTo(data.replyTo ?? null)
     return true
   }
 
@@ -1855,6 +1867,9 @@ export default function SendMessage(props: SendMessageProps) {
     editingMessage,
     cancelMessageEdit,
     finishMessageEdit,
+    replyingTo = () => null,
+    setReplyingTo = () => {},
+    clearMessageReply = () => {},
     setThreadWaiting,
     isThreadWaiting,
     isAnyThreadWaiting,
@@ -3557,6 +3572,15 @@ export default function SendMessage(props: SendMessageProps) {
     ])
   /** New Thread's draft scope and the created thread's it became. */
   let createdThreadDraftMove: { from: string; to: string } | null = null
+  const [replyTargetError, setReplyTargetError] = createSignal<string | null>(
+    null
+  )
+  createEffect(
+    () => [composerScopeKey(), replyDraftKey(replyingTo())] as const,
+    () => {
+      setReplyTargetError(null)
+    }
+  )
   const composerRevisions = createComposerRevisionTracker()
   const observeComposerRevision = (): ComposerRevision =>
     composerRevisions.observe(composerScopeKey(), {
@@ -3565,6 +3589,7 @@ export default function SendMessage(props: SendMessageProps) {
       documents: documents(),
       audios: audios(),
       mentions: composerMentions(),
+      replyTo: replyDraftKey(replyingTo()),
     })
   // Observe each rendered draft revision before paint. Event handlers also
   // snapshot directly so an earlier send never consumes a newer draft.
@@ -3577,6 +3602,7 @@ export default function SendMessage(props: SendMessageProps) {
         documents: documents(),
         audios: audios(),
         mentions: composerMentions(),
+        replyTo: replyDraftKey(replyingTo()),
       },
     }),
     ({ scope, data }) => {
@@ -5843,11 +5869,20 @@ export default function SendMessage(props: SendMessageProps) {
     }
 
     let submissionRevision = observeComposerRevision()
+    const submittedReplyDraft =
+      !messageEdit && !temporaryComposerActive() && !codeChromeActive()
+        ? replyingTo()
+        : null
+    const submittedReplyRef = replyDraftToRef(submittedReplyDraft)
+    const submittedReplyResolved = submittedReplyDraft
+      ? replyDraftToResolved(submittedReplyDraft)
+      : undefined
     const submittedDraft: RollbackData = {
       messageText: submittedMessageText,
       images: [...images()],
       documents: [...documents()],
       audios: [...audios()],
+      replyTo: submittedReplyDraft ? { ...submittedReplyDraft } : null,
     }
     const submittedMentions = [...composerMentions()]
     let submittedSerializedMessageText = submittedMessageText
@@ -6248,12 +6283,21 @@ export default function SendMessage(props: SendMessageProps) {
       const voiceAgent = options.voiceAgent === true
       const conversationStartOptions:
         | []
-        | [{ conversationStart?: ConversationStart; voiceAgent?: true }] =
-        conversationStart || voiceAgent
+        | [
+            {
+              conversationStart?: ConversationStart
+              voiceAgent?: true
+              replyTo?: ResolvedMessageReply
+            },
+          ] =
+        conversationStart || voiceAgent || submittedReplyResolved
           ? [
               {
                 ...(conversationStart ? { conversationStart } : {}),
                 ...(voiceAgent ? { voiceAgent: true as const } : {}),
+                ...(submittedReplyResolved
+                  ? { replyTo: submittedReplyResolved }
+                  : {}),
               },
             ]
           : []
@@ -6603,6 +6647,14 @@ export default function SendMessage(props: SendMessageProps) {
             )
           )
             setAudios([])
+          if (
+            composerRevisions.ownsField(
+              submissionRevision,
+              consumeRevision,
+              "replyTo"
+            )
+          )
+            clearMessageReply()
         }
         // The recovery lease must describe the cleared draft, not the sent one.
         flush()
@@ -6802,6 +6854,7 @@ export default function SendMessage(props: SendMessageProps) {
         const providedCard =
           genUIEnabled() &&
           !submittedGenUIAction &&
+          !submittedReplyRef &&
           input.every((part) => part.type === "text")
             ? await provideCard(messageText)
             : null
@@ -6916,7 +6969,8 @@ export default function SendMessage(props: SendMessageProps) {
                 voiceAgent,
                 !submittedCodeThreadID &&
                   chatSocketCapabilities().includes(CHAT_PROGRESS_CAPABILITY),
-                submittedStructuredMentions
+                submittedStructuredMentions,
+                submittedReplyRef
               ),
             },
           })
@@ -7015,6 +7069,7 @@ export default function SendMessage(props: SendMessageProps) {
             surfaceContext,
             conversationStart,
             voiceAgent,
+            replyTo: submittedReplyRef,
             onOpen: () => {
               ownedSubmission.streamOpened = true
               // The server has the turn: a first message finishes
@@ -7489,6 +7544,7 @@ export default function SendMessage(props: SendMessageProps) {
                 setImages([])
                 setDocuments([])
                 setAudios([])
+                clearMessageReply()
                 flush()
               }
               // The rollback slot is global: a newer send's snapshot is its own.
@@ -7510,10 +7566,17 @@ export default function SendMessage(props: SendMessageProps) {
             msg("An error occurred while sending your message.")
           )
 
+          const invalidReplyTarget = isInvalidReplyTargetError(error)
           if (messageEditDeleted) {
             errorMessage = t(
               msg(
                 "The original message was removed, but the edit was not sent. Your revised text is back in the composer."
+              )
+            )
+          } else if (invalidReplyTarget) {
+            errorMessage = t(
+              msg(
+                "That message is no longer available to reply to. Clear the reply or choose another message."
               )
             )
           } else if (error instanceof Error) {
@@ -7551,7 +7614,10 @@ export default function SendMessage(props: SendMessageProps) {
           }
 
           // Rollback optimistic message and restore the user's input
-          restoreInputAfterError()
+          const restoredResult = restoreInputAfterError()
+          if (invalidReplyTarget && restoredResult === "full") {
+            setReplyTargetError(errorMessage)
+          }
           finishSubmissionWaiting()
           if (!user.isLoading) {
             user.refetch()
@@ -8187,6 +8253,18 @@ export default function SendMessage(props: SendMessageProps) {
     if (e.key === "Escape" && editingMessage()) {
       e.preventDefault()
       cancelMessageEdit()
+      scheduleTextareaFocusBurst()
+      return
+    }
+    if (
+      e.key === "Escape" &&
+      replyingTo() &&
+      !editingMessage() &&
+      !temporaryComposerActive() &&
+      !codeChromeActive()
+    ) {
+      e.preventDefault()
+      clearMessageReply()
       scheduleTextareaFocusBurst()
       return
     }
@@ -9767,6 +9845,80 @@ export default function SendMessage(props: SendMessageProps) {
                     <T>Cancel</T>
                   </Button>
                 </div>
+              </Show>
+
+              <Show
+                when={
+                  !accountTransitionMasked() &&
+                  !editingMessage() &&
+                  !temporaryComposerActive() &&
+                  !codeChromeActive() &&
+                  replyingTo()
+                }
+              >
+                {(target) => (
+                  <div
+                    id="composer-reply-banner"
+                    data-testid="composer-reply-banner"
+                    role="status"
+                    class={cn(
+                      "composer-reply-banner mb-2 flex items-start justify-between gap-2.5 rounded-lg border px-3 py-2",
+                      replyTargetError()
+                        ? "border-destructive/50 bg-destructive/5"
+                        : "border-primary/25 bg-muted/60"
+                    )}
+                  >
+                    <div class="min-w-0 flex-1 border-l-2 border-primary/70 pl-2.5">
+                      <div class="flex items-center gap-1.5 text-xs font-medium text-foreground/85">
+                        <Reply
+                          class="h-3.5 w-3.5 shrink-0 text-primary"
+                          aria-hidden="true"
+                        />
+                        <span class="truncate">
+                          <T>
+                            Replying to{" "}
+                            <Var>
+                              {target().author ||
+                                (target().role === "assistant"
+                                  ? activeBotName() || t(msg("Ditto"))
+                                  : t(msg("You")))}
+                            </Var>
+                          </T>
+                        </span>
+                      </div>
+                      <p
+                        class="mt-0.5 truncate text-xs text-muted-foreground"
+                        data-testid="composer-reply-preview"
+                      >
+                        {target().preview}
+                      </p>
+                      <Show when={replyTargetError()}>
+                        {(reason) => (
+                          <p
+                            class="mt-1 text-xs font-medium text-destructive"
+                            data-testid="composer-reply-error"
+                          >
+                            {reason()}
+                          </p>
+                        )}
+                      </Show>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      class="h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground"
+                      data-testid="composer-reply-cancel"
+                      onClick={() => {
+                        clearMessageReply()
+                        scheduleTextareaFocusBurst()
+                      }}
+                      aria-label={t(msg("Remove reply target"))}
+                    >
+                      <X class="h-4 w-4" aria-hidden="true" />
+                    </Button>
+                  </div>
+                )}
               </Show>
 
               {/* The raw textarea row lives OUTSIDE every composer-chrome

@@ -5,6 +5,7 @@ export interface SubmissionDraft {
   documents: readonly File[]
   audios: readonly File[]
   mentions: readonly unknown[]
+  replyTo?: string
 }
 
 type DraftField = keyof SubmissionDraft
@@ -14,6 +15,7 @@ const fields: readonly DraftField[] = [
   "documents",
   "audios",
   "mentions",
+  "replyTo",
 ]
 
 export interface ComposerRevision {
@@ -26,11 +28,20 @@ export interface ComposerRevision {
 const sameField = (
   left: SubmissionDraft[DraftField],
   right: SubmissionDraft[DraftField]
-) =>
-  typeof left === "string" || typeof right === "string"
-    ? left === right
-    : left.length === right.length &&
-      left.every((value, index) => value === right[index])
+) => {
+  if (
+    typeof left === "string" ||
+    typeof right === "string" ||
+    left === undefined ||
+    right === undefined
+  ) {
+    return (left ?? "") === (right ?? "")
+  }
+  return (
+    left.length === right.length &&
+    left.every((value, index) => value === right[index])
+  )
+}
 
 /** Observe synchronously from Solid so typing then deleting is still a new revision. */
 export function createComposerRevisionTracker() {
@@ -39,7 +50,14 @@ export function createComposerRevisionTracker() {
     scope: "",
     epoch: 0,
     revision: 0,
-    fields: { messageText: 0, images: 0, documents: 0, audios: 0, mentions: 0 },
+    fields: {
+      messageText: 0,
+      images: 0,
+      documents: 0,
+      audios: 0,
+      mentions: 0,
+      replyTo: 0,
+    },
   }
   const observe = (scope: string, draft: SubmissionDraft): ComposerRevision => {
     const scopeChanged = state.scope !== scope
@@ -67,6 +85,7 @@ export function createComposerRevisionTracker() {
         documents: [...draft.documents],
         audios: [...draft.audios],
         mentions: [...draft.mentions],
+        replyTo: draft.replyTo ?? "",
       }
     }
     return { ...state, fields: { ...state.fields } }

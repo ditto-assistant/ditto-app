@@ -7,6 +7,7 @@ import {
   Copy,
   Edit3,
   Link2,
+  Reply,
   Trash,
   Volume2,
 } from "@/components/shell/AppIcons"
@@ -39,10 +40,12 @@ export type MessageContextMenuInput = {
   plainTextSource?: string
   getPlainTextSource?: () => string | Promise<string>
   canEdit?: boolean
+  canReply?: boolean
   canDelete?: boolean
   hideDelete?: boolean
   onCopy: () => Promise<boolean>
   onEdit?: () => void
+  onReply?: () => void
   onDelete: () => void
   onBeforeOpen?: () => void
 }
@@ -113,6 +116,21 @@ export function useMessageContextMenu() {
       canLinkMemoryInGraph(input.kgID, deps.auth.user()?.uid)
 
     const entries: ContextMenuEntry[] = []
+
+    if (input.canReply && deps.isWritable() && input.onReply) {
+      entries.push({
+        kind: "item",
+        id: "reply-message",
+        label: t(msg("Reply")),
+        icon: () => <Reply size={15} />,
+        disabled: input.isOptimistic,
+        onSelect: () => {
+          triggerHaptic(HapticPattern.Light)
+          track("conversation", { action: "reply", entry: "context_menu" })
+          input.onReply?.()
+        },
+      })
+    }
 
     if (input.canCopy) {
       entries.push({

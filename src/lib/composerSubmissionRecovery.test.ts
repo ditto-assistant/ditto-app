@@ -68,6 +68,18 @@ describe("composer submission ownership", () => {
       tracker.ownsField(lease, tracker.observe("scope", initial), "images")
     ).toBe(false)
   })
+  it("tracks reply target changes independently from message text", () => {
+    const tracker = createComposerRevisionTracker()
+    const initial = { ...draft(), replyTo: "pair-1:assistant" }
+    const lease = tracker.observe("scope", initial)
+    const replaced = tracker.observe("scope", {
+      ...initial,
+      replyTo: "pair-2:user",
+    })
+    expect(tracker.ownsField(lease, replaced, "messageText")).toBe(true)
+    expect(tracker.ownsField(lease, replaced, "replyTo")).toBe(false)
+    expect(tracker.owns(lease, replaced)).toBe(false)
+  })
 })
 
 describe("cancellation acknowledgement", () => {

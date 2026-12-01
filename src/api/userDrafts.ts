@@ -25,6 +25,7 @@ const DraftMetadataSchema = z.object({
   replyTo: z
     .object({
       messageId: z.string(),
+      role: z.enum(["user", "assistant"]).optional(),
       preview: z.string().optional().default(""),
       author: z.string().optional(),
     })

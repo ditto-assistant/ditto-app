@@ -25,6 +25,7 @@ import { DEFAULT_USER_AVATAR, DITTO_AVATAR } from "@/constants"
 
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { createMemoryDeletion } from "@/hooks/useMemoryDeletion"
+import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { msg, T, useT, Var } from "@/i18n"
 import { hasAndroidExplicitContentSafety } from "@/lib/androidModeration"
 import { copyTextToClipboard } from "@/lib/clipboard"
@@ -40,7 +41,7 @@ import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { formatChatTimestamp } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { messageTokenUsage } from "@/lib/messageTokenUsage"
-import { type AutoDecision } from "@/lib/autoDecision"
+import { type AutoDecision, useOptionalQueryClient } from "@/lib/autoDecision"
 import {
   activeChatProgress,
   initialAppConnectedProgress,
@@ -83,6 +84,13 @@ import SenderTag, {
 import VoiceAgentMessageLabel from "./VoiceAgentMessageLabel"
 import { isVoiceAgentMessage } from "@/lib/voiceAgentMessage"
 import { useThinkingAgentName } from "./thinkingAgentContext"
+import MessageReplyQuote from "./MessageReplyQuote"
+import {
+  formatMessageReplyPreview,
+  isReplyablePairId,
+  type MessageReplyRole,
+  parseReplyMetadata,
+} from "@/lib/messageReply"
 import type { JSX } from "@solidjs/web"
 
 /**
@@ -233,6 +241,15 @@ interface ChatMessageProps {
   respondingAgent?: RespondingAgent | null
   /** Bounded agent-to-agent mention chain metadata (for handoff / hop cap UI). */
   mentionChain?: MentionChain | null
+  /** Whether the active surface allows starting a message reply (Main Ditto & agent chats). */
+  canReplyToMessage?: boolean
+  /** Resolved speaker label for metadata.replyTo when this user message is a reply. */
+  replySpeakerLabel?: string
+  /** Jump to the referenced original message in the transcript. */
+  onJumpToReplyTarget?: (target: {
+    pairID: string
+    role: MessageReplyRole
+  }) => void
 }
 
 export default function ChatMessage(rawProps: ChatMessageProps) {
@@ -264,6 +281,9 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   const assistantDisplayName = useThinkingAgentName()
   const { confirmMemoryDeletion } = createMemoryDeletion()
   const compose = useComposeContext()
+  const isWritable = useOptionalQueryClient()
+    ? useSelectedKgWritable()
+    : () => true
   const { openMessageContextMenu } = useMessageContextMenu()
 
   const onDelete = () => {
@@ -627,6 +647,55 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     !shouldShowPendingModerationSmoke() &&
     responsePresentation().kind === "unknown" &&
     (props.outputParts?.length ?? 0) > 0
+  const canReply = createMemo(
+    () =>
+      props.canReplyToMessage !== false &&
+      isWritable() &&
+      !props.isOptimistic &&
+      !isStreaming() &&
+      isReplyablePairId(props.menuProps.id) &&
+      !isOnboardingMessage() &&
+      props.source !== "onboarding" &&
+      !connectorSource() &&
+      !isRealtimeSummary() &&
+      !isArtifactEdit() &&
+      !isAgentMemory() &&
+      !isAndroidExplicitContentHidden() &&
+      getMessageText().trim().length > 0
+  )
+
+  const onReply = () => {
+    if (!canReply()) return
+    const startReply = (text: string) => {
+      if (!canReply()) return
+      const preview = formatMessageReplyPreview(text)
+      if (!preview) return
+      const author = props.isUser
+        ? senderIdentity()?.label || t(msg("You"))
+        : assistantDisplayName()
+      compose.beginMessageReply?.({
+        pairID: props.menuProps.id,
+        role: props.isUser ? "user" : "assistant",
+        preview,
+        author,
+      })
+      compose.focusMainInput()
+    }
+    if (!messageTextIsCut()) {
+      startReply(getMessageText())
+      return
+    }
+    void getFullMessageText().then(
+      (text) => startReply(text),
+      () =>
+        toast.error(t(msg("Couldn't load the whole message to reply to it.")))
+    )
+  }
+
+  const replyQuote = createMemo(() =>
+    props.isUser ? parseReplyMetadata(props.memoryMetadata) : null
+  )
+
   const [summaryOpen, setSummaryOpen] = createSignal(false)
   const pendingModerationLines = createMemo(() => {
     const runeCount = Array.from(props.pendingModerationText ?? "").length
@@ -895,6 +964,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
               canDelete={canDelete()}
               canEdit={canEdit()}
               onEdit={onEdit}
+              canReply={canReply()}
+              onReply={onReply}
             />
           </Show>
         </Show>
@@ -906,6 +977,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     // Outer wrapper: stack messages vertically, align left/right
     <div
       ref={setRowElement}
+      data-reply-pair-id={props.menuProps.id}
+      data-reply-role={props.isUser ? "user" : "assistant"}
       class={[
         cn(
           "chat-message-row flex flex-col w-full", // stack each message
@@ -974,10 +1047,12 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
               canCopyUnformatted: hasCopyableRenderedMarkdown(),
               getPlainTextSource: () => actionText() ?? getFullMessageText(),
               canEdit: canEdit(),
+              canReply: canReply(),
               canDelete: canDelete(),
               hideDelete: rawProps.hideActions?.delete,
               onCopy: copyMessage,
               onEdit,
+              onReply,
               onDelete,
               onBeforeOpen: readWholeTextForActions,
             })
@@ -1030,6 +1105,17 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                     </Show>
                     <Show when={fromVoiceAgent()}>
                       <VoiceAgentMessageLabel />
+                    </Show>
+                    <Show when={replyQuote()}>
+                      {(reply) => (
+                        <div class="px-3 pt-2.5 sm:px-4 -mb-1">
+                          <MessageReplyQuote
+                            reply={reply()}
+                            speakerLabel={props.replySpeakerLabel}
+                            onJump={props.onJumpToReplyTarget}
+                          />
+                        </div>
+                      )}
                     </Show>
                     <Show when={isAgentMemory()}>
                       <div
@@ -1462,6 +1548,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
             setActionSheetOpen(open)
           }}
           onCopy={copyMessage}
+          canReply={canReply()}
+          onReply={onReply}
           text={isAndroidExplicitContentHidden() ? "" : getMessageText()}
         >
           <MessageUtility inSheet />

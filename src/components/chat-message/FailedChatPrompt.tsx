@@ -28,13 +28,20 @@ import {
 } from "@/lib/errors"
 import { openProviderKeys } from "@/lib/providerKeys"
 import { formatChatTimestamp } from "@/lib/time"
+import { type MessageReplyRole, parseReplyMetadata } from "@/lib/messageReply"
 import AgentMessageLabel from "./AgentMessageLabel"
+import MessageReplyQuote from "./MessageReplyQuote"
 import "./ChatResponsePresentation.css"
 
 interface FailedChatPromptProps {
   message: ChatSocketEvent
   retryAvailable: boolean
   userAvatarSrc?: string
+  replySpeakerLabel?: string
+  onJumpToReplyTarget?: (target: {
+    pairID: string
+    role: MessageReplyRole
+  }) => void
   onRetry: () => Promise<void>
   /**
    * Clears the card for good by cancelling the queued turn server-side, so it
@@ -55,6 +62,9 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
   const [dismissing, setDismissing] = createSignal(false)
   const promptText = createMemo(() =>
     props.message.content.replaceAll("\u200b", "").trim()
+  )
+  const replyQuote = createMemo(() =>
+    parseReplyMetadata(props.message.metadata as Record<string, unknown>)
   )
   const attachments = createMemo<FailedAttachment[]>(() => {
     const value = props.message.metadata?.attachments
@@ -207,6 +217,16 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
                   </span>
                 </Show>
               </div>
+
+              <Show when={replyQuote()}>
+                {(reply) => (
+                  <MessageReplyQuote
+                    reply={reply()}
+                    speakerLabel={props.replySpeakerLabel}
+                    onJump={props.onJumpToReplyTarget}
+                  />
+                )}
+              </Show>
 
               <Show when={promptText()}>
                 <p class="whitespace-pre-wrap break-words text-base leading-relaxed text-foreground">
