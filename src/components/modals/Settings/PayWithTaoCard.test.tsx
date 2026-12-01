@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -555,4 +556,40 @@ describe("PayWithTaoCard", () => {
     expect(deps.refresh).not.toHaveBeenCalled()
     expect(chain.spend).not.toHaveBeenCalled()
   })
+
+  it("starts collapsed in a disclosure when collapsible is true and expands on click", async () => {
+    api.fetchChainGammaStatus.mockResolvedValue(status())
+    const { deps } = fakeDeps()
+    renderCard({ deps, desktop: false, collapsible: true })
+    const trigger = await screen.findByRole("button", {
+      name: /Pay with crypto \(TAO \/ \$DITTO\)/,
+    })
+    expect(trigger).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByLabelText("Amount in TAO")).toBeNull()
+    fireEvent.click(trigger)
+    flush()
+    expect(trigger).toHaveAttribute("aria-expanded", "true")
+    expect(await screen.findByLabelText("Amount in TAO")).toBeInTheDocument()
+  })
+
+  it.each(["pending", "stranded"] as const)(
+    "surfaces a recovery indicator on the collapsed trigger for %s payments",
+    async (kind) => {
+      api.fetchChainGammaStatus.mockResolvedValue(
+        status({ keys: [pendingKey] })
+      )
+      const { deps } = fakeDeps()
+      if (kind === "stranded") deps.loadKey = vi.fn(async () => null)
+      renderCard({ deps, desktop: false, collapsible: true })
+      const trigger = await screen.findByRole("button", {
+        name: /Pay with crypto \(TAO \/ \$DITTO\)/,
+      })
+      expect(trigger).toHaveAttribute("aria-expanded", "false")
+      expect(
+        await screen.findByText("Payment needs attention")
+      ).toBeInTheDocument()
+      expect(screen.queryByTestId("pay-with-tao-pending")).toBeNull()
+      expect(screen.queryByTestId("pay-with-tao-stranded")).toBeNull()
+    }
+  )
 })

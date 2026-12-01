@@ -20,7 +20,10 @@ import {
   unlinkChainGammaKey,
 } from "@/api/chainGamma"
 import { FLAG_CHAIN_GAMMA_CREDITS } from "@/api/features"
-import { SettingsGroup } from "@/components/shell/SettingsPrimitives"
+import {
+  SettingsDisclosure,
+  SettingsGroup,
+} from "@/components/shell/SettingsPrimitives"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -86,11 +89,11 @@ const QUOTE_DELAY_MS = 400
  * from a Bittensor wallet. Shown only on the web, the PWA and the desktop
  * app (never the native store builds) while `chain_gamma_credits` is on.
  */
-function PayWithTaoSection() {
+function PayWithTaoSection(props: { collapsible?: boolean } = {}) {
   const enabled = useFeature(FLAG_CHAIN_GAMMA_CREDITS)
   return (
     <Show when={isCryptoPurchaseSurface() && enabled()}>
-      <PayWithTaoCard />
+      <PayWithTaoCard collapsible={props.collapsible} />
     </Show>
   )
 }
@@ -101,6 +104,8 @@ type CardProps = {
   connectWallets?: typeof connectBrowserWallets
   /** Defaults to the Electron check; the desktop app has no extension. */
   desktop?: boolean
+  /** Render tucked inside a collapsed disclosure inside the unified Credits section. */
+  collapsible?: boolean
 }
 
 const unitsOf = (text: string | undefined) => parseUnitsString(text) ?? 0n
@@ -444,454 +449,473 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
     }
   }
 
-  return (
-    <Show when={uid() && (status() || query.isError)}>
-      <SettingsGroup
-        title={
-          <span class="flex items-center gap-2">
-            <Coins class="h-4 w-4 text-muted-foreground" />
-            <T>Pay with TAO</T>
-          </span>
-        }
-        description={
-          <T>
-            Buy credit with TAO from your Bittensor wallet. $1 of TAO adds $1 of
-            credit.
-          </T>
+  const [taoOpen, setTaoOpen] = createSignal(false)
+  const needsRecoveryAttention = () =>
+    (!block() && !!pending()) || stranded().length > 0
+  const cardBody = () => (
+    <div class="space-y-4 px-4 py-3" data-testid="pay-with-tao">
+      <Show
+        when={status()}
+        fallback={
+          <p class="text-sm text-muted-foreground">
+            <Show
+              when={query.isError}
+              fallback={<Loader2 class="h-4 w-4 animate-spin" />}
+            >
+              <T>Couldn't load Pay with TAO. Try again later.</T>
+            </Show>
+          </p>
         }
       >
-        <div class="space-y-4 px-4 py-3" data-testid="pay-with-tao">
-          <Show
-            when={status()}
-            fallback={
-              <p class="text-sm text-muted-foreground">
-                <Show
-                  when={query.isError}
-                  fallback={<Loader2 class="h-4 w-4 animate-spin" />}
-                >
-                  <T>Couldn't load Pay with TAO. Try again later.</T>
-                </Show>
-              </p>
-            }
-          >
-            {(current) => (
-              <>
-                <p class="text-sm">
-                  <T>
-                    Credit added with TAO so far:{" "}
-                    <Var>
-                      {formatGammaUsd(unitsOf(current().creditedUnits))}
-                    </Var>
-                  </T>
+        {(current) => (
+          <>
+            <p class="text-sm">
+              <T>
+                Credit added with TAO so far:{" "}
+                <Var>{formatGammaUsd(unitsOf(current().creditedUnits))}</Var>
+              </T>
+            </p>
+
+            <Switch>
+              <Match when={block() === "unavailable"}>
+                <p role="status" class="text-sm text-muted-foreground">
+                  <T>Paying with TAO is unavailable right now.</T>
                 </p>
+              </Match>
+              <Match when={block() === "opening_soon"}>
+                <p role="status" class="text-sm text-muted-foreground">
+                  <T>Payments with TAO open soon.</T>
+                </p>
+              </Match>
+            </Switch>
 
-                <Switch>
-                  <Match when={block() === "unavailable"}>
-                    <p role="status" class="text-sm text-muted-foreground">
-                      <T>Paying with TAO is unavailable right now.</T>
-                    </p>
-                  </Match>
-                  <Match when={block() === "opening_soon"}>
-                    <p role="status" class="text-sm text-muted-foreground">
-                      <T>Payments with TAO open soon.</T>
-                    </p>
-                  </Match>
-                </Switch>
-
-                <Show when={!block() && pending()}>
-                  {(waiting) => (
-                    <div
-                      class="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3"
-                      data-testid="pay-with-tao-pending"
-                    >
-                      <p class="text-sm">
-                        <T>
-                          <Var>
-                            {formatGammaUsd(
-                              unitsOf(waiting().deposit?.spendableUnits)
-                            )}
-                          </Var>{" "}
-                          from an earlier payment is waiting to be added.
-                        </T>
-                      </p>
-                      <Button
-                        type="button"
-                        size="sm"
-                        class="min-h-11"
-                        disabled={busy()}
-                        onClick={finish}
-                      >
-                        <T>Finish</T>
-                      </Button>
-                    </div>
-                  )}
-                </Show>
-
-                <For each={stranded()} keyed={(key) => key.id}>
-                  {(key) => (
-                    <div
-                      class="space-y-2 rounded-md border p-3"
-                      data-testid="pay-with-tao-stranded"
-                    >
-                      <p class="text-sm">
-                        <T>
-                          <Var>
-                            {formatGammaUsd(
-                              unitsOf(key().deposit?.balanceUnits)
-                            )}
-                          </Var>{" "}
-                          is waiting on payment key{" "}
-                          <Var>{shortAddress(key().address)}</Var>, which this
-                          browser can't use.
-                        </T>
-                      </p>
-                      <p class="text-xs text-muted-foreground">
-                        <T>
-                          This payment key's balance can be moved to a new key
-                          with your wallet:
-                        </T>
-                      </p>
-                      <CommandBlock
-                        command={btcliMoveCommand(
-                          key().address,
-                          localAddress()
+            <Show when={!block() && pending()}>
+              {(waiting) => (
+                <div
+                  class="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3"
+                  data-testid="pay-with-tao-pending"
+                >
+                  <p class="text-sm">
+                    <T>
+                      <Var>
+                        {formatGammaUsd(
+                          unitsOf(waiting().deposit?.spendableUnits)
                         )}
-                        testId="pay-with-tao-btcli-move"
-                      />
-                    </div>
-                  )}
-                </For>
+                      </Var>{" "}
+                      from an earlier payment is waiting to be added.
+                    </T>
+                  </p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    class="min-h-11"
+                    disabled={busy()}
+                    onClick={finish}
+                  >
+                    <T>Finish</T>
+                  </Button>
+                </div>
+              )}
+            </Show>
 
-                <Show when={!desktop}>
-                  <fieldset class="space-y-3" disabled={!!block() || busy()}>
-                    <Show when={positions().length > 0}>
-                      {/* Native radios: the browser gives the group one tab
+            <For each={stranded()} keyed={(key) => key.id}>
+              {(key) => (
+                <div
+                  class="space-y-2 rounded-md border p-3"
+                  data-testid="pay-with-tao-stranded"
+                >
+                  <p class="text-sm">
+                    <T>
+                      <Var>
+                        {formatGammaUsd(unitsOf(key().deposit?.balanceUnits))}
+                      </Var>{" "}
+                      is waiting on payment key{" "}
+                      <Var>{shortAddress(key().address)}</Var>, which this
+                      browser can't use.
+                    </T>
+                  </p>
+                  <p class="text-xs text-muted-foreground">
+                    <T>
+                      This payment key's balance can be moved to a new key with
+                      your wallet:
+                    </T>
+                  </p>
+                  <CommandBlock
+                    command={btcliMoveCommand(key().address, localAddress())}
+                    testId="pay-with-tao-btcli-move"
+                  />
+                </div>
+              )}
+            </For>
+
+            <Show when={!desktop}>
+              <fieldset class="space-y-3" disabled={!!block() || busy()}>
+                <Show when={positions().length > 0}>
+                  {/* Native radios: the browser gives the group one tab
                           stop and arrow-key selection (WAI-ARIA radio group),
                           styled like the Settings segmented choices. */}
-                      <fieldset class="flex flex-wrap gap-2">
-                        <legend class="sr-only">
-                          <T>Pay with</T>
-                        </legend>
-                        <For
-                          each={[
-                            {
-                              id: "tao" as const,
-                              label: t(msg("Buy with TAO")),
-                            },
-                            {
-                              id: "stake" as const,
-                              label: t(msg("Use my $DITTO")),
-                            },
-                          ]}
-                        >
-                          {(option) => (
-                            <label
-                              class={cn(
-                                "flex min-h-11 cursor-pointer items-center justify-center rounded-md border px-3 text-sm font-medium transition-colors focus-within:ring-2 focus-within:ring-ring",
-                                mode() === option.id
-                                  ? "border-foreground bg-foreground text-background"
-                                  : "border-border bg-background text-foreground hover:bg-muted"
-                              )}
-                            >
-                              <input
-                                type="radio"
-                                name="pay-with-tao-source"
-                                value={option.id}
-                                class="sr-only"
-                                checked={mode() === option.id}
-                                onChange={() => setMode(option.id)}
-                              />
-                              {option.label}
-                            </label>
+                  <fieldset class="flex flex-wrap gap-2">
+                    <legend class="sr-only">
+                      <T>Pay with</T>
+                    </legend>
+                    <For
+                      each={[
+                        {
+                          id: "tao" as const,
+                          label: t(msg("Buy with TAO")),
+                        },
+                        {
+                          id: "stake" as const,
+                          label: t(msg("Use my $DITTO")),
+                        },
+                      ]}
+                    >
+                      {(option) => (
+                        <label
+                          class={cn(
+                            "flex min-h-11 cursor-pointer items-center justify-center rounded-md border px-3 text-sm font-medium transition-colors focus-within:ring-2 focus-within:ring-ring",
+                            mode() === option.id
+                              ? "border-foreground bg-foreground text-background"
+                              : "border-border bg-background text-foreground hover:bg-muted"
                           )}
-                        </For>
-                      </fieldset>
+                        >
+                          <input
+                            type="radio"
+                            name="pay-with-tao-source"
+                            value={option.id}
+                            class="sr-only"
+                            checked={mode() === option.id}
+                            onChange={() => setMode(option.id)}
+                          />
+                          {option.label}
+                        </label>
+                      )}
+                    </For>
+                  </fieldset>
+                </Show>
+                <Show when={mode() === "stake" && positions().length > 0}>
+                  <div class="space-y-1">
+                    <Label for="pay-with-tao-origin">
+                      <T>Staked with</T>
+                    </Label>
+                    <select
+                      id="pay-with-tao-origin"
+                      class="border-input h-11 w-full rounded-md border bg-transparent px-3 text-sm"
+                      value={origin()}
+                      onChange={(e) => setOrigin(e.currentTarget.value)}
+                    >
+                      <For each={positions()}>
+                        {(option) => (
+                          <option value={option.hotkey}>
+                            {shortAddress(option.hotkey)} ·{" "}
+                            {formatCoinUnits(option.alphaUnits)} $DITTO
+                          </option>
+                        )}
+                      </For>
+                    </select>
+                  </div>
+                </Show>
+                <div class="space-y-1">
+                  <div class="flex items-center justify-between gap-2">
+                    <Label for="pay-with-tao-amount">
+                      <Show
+                        when={mode() === "stake"}
+                        fallback={<T>Amount in TAO</T>}
+                      >
+                        <T>Amount in $DITTO</T>
+                      </Show>
+                    </Label>
+                    <Show when={mode() === "stake" && position()}>
+                      {(from) => (
+                        <Button
+                          type="button"
+                          variant="link"
+                          size="sm"
+                          class="h-auto min-h-11 p-0"
+                          onClick={() =>
+                            setAmount(formatCoinUnits(from().alphaUnits))
+                          }
+                        >
+                          <T>Max</T>
+                        </Button>
+                      )}
                     </Show>
-                    <Show when={mode() === "stake" && positions().length > 0}>
+                  </div>
+                  <Input
+                    id="pay-with-tao-amount"
+                    inputmode="decimal"
+                    autocomplete="off"
+                    placeholder="0.1"
+                    value={amount()}
+                    aria-invalid={
+                      amount().trim() !== "" && !amountUnits()
+                        ? "true"
+                        : undefined
+                    }
+                    aria-describedby="pay-with-tao-quote"
+                    onInput={(e) => setAmount(e.currentTarget.value)}
+                  />
+                  <p
+                    id="pay-with-tao-quote"
+                    class="text-xs text-muted-foreground"
+                    aria-live="polite"
+                  >
+                    <Switch>
+                      <Match when={amount().trim() !== "" && !amountUnits()}>
+                        <T>Enter an amount like 0.5.</T>
+                      </Match>
+                      <Match when={overStake()}>
+                        <T>That's more than you have staked there.</T>
+                      </Match>
+                      <Match when={quote().state === "loading"}>
+                        <T>Getting a price…</T>
+                      </Match>
+                      <Match when={quote().state === "refused"}>
+                        <T>
+                          Paying with TAO isn't available for this amount right
+                          now.
+                        </T>
+                      </Match>
+                      <Match when={quote().state === "error"}>
+                        <T>Couldn't get a price right now.</T>
+                      </Match>
+                      <Match
+                        when={(() => {
+                          const q = quote()
+                          return q.state === "ready" ? q : undefined
+                        })()}
+                      >
+                        {(ready) => (
+                          <span data-testid="pay-with-tao-quote">
+                            <T>
+                              About <Var>{formatGammaUsd(ready().gamma)}</Var>{" "}
+                              in credit
+                            </T>
+                          </span>
+                        )}
+                      </Match>
+                    </Switch>
+                  </p>
+                </div>
+
+                <Show
+                  when={accounts()}
+                  fallback={
+                    <Button
+                      type="button"
+                      variant="outline"
+                      class="min-h-11"
+                      onClick={() => void connect()}
+                    >
+                      <T>Connect wallet</T>
+                    </Button>
+                  }
+                >
+                  {(list) => (
+                    <div class="space-y-3">
                       <div class="space-y-1">
-                        <Label for="pay-with-tao-origin">
-                          <T>Staked with</T>
+                        <Label for="pay-with-tao-account">
+                          <T>Pay from</T>
                         </Label>
                         <select
-                          id="pay-with-tao-origin"
+                          id="pay-with-tao-account"
                           class="border-input h-11 w-full rounded-md border bg-transparent px-3 text-sm"
-                          value={origin()}
-                          onChange={(e) => setOrigin(e.currentTarget.value)}
+                          value={selected()}
+                          onChange={(e) => setSelected(e.currentTarget.value)}
                         >
-                          <For each={positions()}>
+                          <For each={list()}>
                             {(option) => (
-                              <option value={option.hotkey}>
-                                {shortAddress(option.hotkey)} ·{" "}
-                                {formatCoinUnits(option.alphaUnits)} $DITTO
+                              <option value={option.address}>
+                                {option.name} ({shortAddress(option.address)})
                               </option>
                             )}
                           </For>
                         </select>
                       </div>
-                    </Show>
-                    <div class="space-y-1">
-                      <div class="flex items-center justify-between gap-2">
-                        <Label for="pay-with-tao-amount">
-                          <Show
-                            when={mode() === "stake"}
-                            fallback={<T>Amount in TAO</T>}
+                      <Button
+                        type="button"
+                        class="min-h-11"
+                        disabled={
+                          !account() ||
+                          !amountUnits() ||
+                          overStake() ||
+                          (mode() === "stake" && !position())
+                        }
+                        onClick={pay}
+                      >
+                        <Show when={busy()}>
+                          <Loader2 class="h-4 w-4 animate-spin" />
+                        </Show>
+                        <T>Pay</T>
+                      </Button>
+                    </div>
+                  )}
+                </Show>
+                <p class="text-xs text-muted-foreground">
+                  <T>
+                    Your wallet asks you to approve the payment. Ditto keeps a
+                    payment key in this browser to add the credit to your
+                    account.
+                  </T>
+                </p>
+              </fieldset>
+            </Show>
+
+            <PhaseLine phase={phase()} result={lastResult()} />
+
+            <Show when={current().keys.length > 0}>
+              <ul class="space-y-2" aria-label={t(msg("Payment keys"))}>
+                <For each={current().keys} keyed={(key) => key.id}>
+                  {(key) => (
+                    <li class="rounded-md border p-3">
+                      <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div class="min-w-0">
+                          <p
+                            class="truncate font-mono text-sm"
+                            title={key().address}
                           >
-                            <T>Amount in $DITTO</T>
-                          </Show>
-                        </Label>
-                        <Show when={mode() === "stake" && position()}>
-                          {(from) => (
+                            {shortAddress(key().address)}
+                          </p>
+                          <p class="text-xs text-muted-foreground">
+                            <Show
+                              when={
+                                linkedKeyFor(current(), local())?.id ===
+                                key().id
+                              }
+                              fallback={<T>Payment key</T>}
+                            >
+                              <T>Payment key in this browser</T>
+                            </Show>
+                            {" · "}
+                            <T>
+                              Credit added:{" "}
+                              <Var>
+                                {formatGammaUsd(unitsOf(key().creditedUnits))}
+                              </Var>
+                            </T>
+                          </p>
+                        </div>
+                        <Show
+                          when={confirming() === key().id}
+                          fallback={
                             <Button
                               type="button"
-                              variant="link"
+                              variant="ghost"
                               size="sm"
-                              class="h-auto min-h-11 p-0"
-                              onClick={() =>
-                                setAmount(formatCoinUnits(from().alphaUnits))
-                              }
+                              class="min-h-11"
+                              disabled={removing() !== null || busy()}
+                              aria-label={t(
+                                msg("Remove payment key {{address}}"),
+                                { address: shortAddress(key().address) }
+                              )}
+                              onClick={() => setConfirming(key().id)}
                             >
-                              <T>Max</T>
+                              <T>Remove</T>
                             </Button>
-                          )}
+                          }
+                        >
+                          <div class="flex items-center gap-2">
+                            <Button
+                              type="button"
+                              variant="destructive"
+                              size="sm"
+                              class="min-h-11"
+                              disabled={removing() !== null || busy()}
+                              onClick={() => void unlink(key())}
+                            >
+                              <T>Remove</T>
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              class="min-h-11"
+                              disabled={removing() !== null}
+                              onClick={() => setConfirming(null)}
+                            >
+                              <T>Keep</T>
+                            </Button>
+                          </div>
                         </Show>
                       </div>
-                      <Input
-                        id="pay-with-tao-amount"
-                        inputmode="decimal"
-                        autocomplete="off"
-                        placeholder="0.1"
-                        value={amount()}
-                        aria-invalid={
-                          amount().trim() !== "" && !amountUnits()
-                            ? "true"
-                            : undefined
-                        }
-                        aria-describedby="pay-with-tao-quote"
-                        onInput={(e) => setAmount(e.currentTarget.value)}
-                      />
-                      <p
-                        id="pay-with-tao-quote"
-                        class="text-xs text-muted-foreground"
-                        aria-live="polite"
-                      >
-                        <Switch>
-                          <Match
-                            when={amount().trim() !== "" && !amountUnits()}
-                          >
-                            <T>Enter an amount like 0.5.</T>
-                          </Match>
-                          <Match when={overStake()}>
-                            <T>That's more than you have staked there.</T>
-                          </Match>
-                          <Match when={quote().state === "loading"}>
-                            <T>Getting a price…</T>
-                          </Match>
-                          <Match when={quote().state === "refused"}>
-                            <T>
-                              Paying with TAO isn't available for this amount
-                              right now.
-                            </T>
-                          </Match>
-                          <Match when={quote().state === "error"}>
-                            <T>Couldn't get a price right now.</T>
-                          </Match>
-                          <Match
-                            when={(() => {
-                              const q = quote()
-                              return q.state === "ready" ? q : undefined
-                            })()}
-                          >
-                            {(ready) => (
-                              <span data-testid="pay-with-tao-quote">
-                                <T>
-                                  About{" "}
-                                  <Var>{formatGammaUsd(ready().gamma)}</Var> in
-                                  credit
-                                </T>
-                              </span>
-                            )}
-                          </Match>
-                        </Switch>
-                      </p>
-                    </div>
+                      <Show when={confirming() === key().id}>
+                        <p class="mt-2 text-xs text-muted-foreground">
+                          <T>
+                            Credit it already added stays on your account.
+                            Payments from it after this aren't added.
+                          </T>
+                        </p>
+                      </Show>
+                    </li>
+                  )}
+                </For>
+              </ul>
+            </Show>
 
-                    <Show
-                      when={accounts()}
-                      fallback={
-                        <Button
-                          type="button"
-                          variant="outline"
-                          class="min-h-11"
-                          onClick={() => void connect()}
-                        >
-                          <T>Connect wallet</T>
-                        </Button>
-                      }
-                    >
-                      {(list) => (
-                        <div class="space-y-3">
-                          <div class="space-y-1">
-                            <Label for="pay-with-tao-account">
-                              <T>Pay from</T>
-                            </Label>
-                            <select
-                              id="pay-with-tao-account"
-                              class="border-input h-11 w-full rounded-md border bg-transparent px-3 text-sm"
-                              value={selected()}
-                              onChange={(e) =>
-                                setSelected(e.currentTarget.value)
-                              }
-                            >
-                              <For each={list()}>
-                                {(option) => (
-                                  <option value={option.address}>
-                                    {option.name} (
-                                    {shortAddress(option.address)})
-                                  </option>
-                                )}
-                              </For>
-                            </select>
-                          </div>
-                          <Button
-                            type="button"
-                            class="min-h-11"
-                            disabled={
-                              !account() ||
-                              !amountUnits() ||
-                              overStake() ||
-                              (mode() === "stake" && !position())
-                            }
-                            onClick={pay}
-                          >
-                            <Show when={busy()}>
-                              <Loader2 class="h-4 w-4 animate-spin" />
-                            </Show>
-                            <T>Pay</T>
-                          </Button>
-                        </div>
-                      )}
-                    </Show>
-                    <p class="text-xs text-muted-foreground">
-                      <T>
-                        Your wallet asks you to approve the payment. Ditto keeps
-                        a payment key in this browser to add the credit to your
-                        account.
-                      </T>
-                    </p>
-                  </fieldset>
+            <BtcliSection
+              status={current()}
+              open={btcliOpen()}
+              onToggle={setBtcliOpen}
+              amount={mode() === "tao" ? amountUnits() : null}
+              stake={
+                mode() === "stake"
+                  ? { origin: origin() || null, amount: amountUnits() }
+                  : null
+              }
+              desktop={desktop}
+              onLinked={() => adoptStatus(null)}
+            />
+          </>
+        )}
+      </Show>
+    </div>
+  )
+
+  return (
+    <Show when={uid() && (status() || query.isError)}>
+      <Show
+        when={!props.collapsible}
+        fallback={
+          <div class="border-t">
+            <SettingsDisclosure
+              open={taoOpen()}
+              onOpenChange={setTaoOpen}
+              tone={needsRecoveryAttention() ? "warning" : "neutral"}
+              label={t(msg("Pay with crypto (TAO / $DITTO)"))}
+              title={<T>Pay with crypto (TAO / $DITTO)</T>}
+              description={
+                <T>Fund your balance from a Bittensor wallet or btcli.</T>
+              }
+              action={
+                <Show when={needsRecoveryAttention()}>
+                  <span class="text-xs font-medium text-warning">
+                    <T>Payment needs attention</T>
+                  </span>
                 </Show>
-
-                <PhaseLine phase={phase()} result={lastResult()} />
-
-                <Show when={current().keys.length > 0}>
-                  <ul class="space-y-2" aria-label={t(msg("Payment keys"))}>
-                    <For each={current().keys} keyed={(key) => key.id}>
-                      {(key) => (
-                        <li class="rounded-md border p-3">
-                          <div class="flex flex-wrap items-center justify-between gap-2">
-                            <div class="min-w-0">
-                              <p
-                                class="truncate font-mono text-sm"
-                                title={key().address}
-                              >
-                                {shortAddress(key().address)}
-                              </p>
-                              <p class="text-xs text-muted-foreground">
-                                <Show
-                                  when={
-                                    linkedKeyFor(current(), local())?.id ===
-                                    key().id
-                                  }
-                                  fallback={<T>Payment key</T>}
-                                >
-                                  <T>Payment key in this browser</T>
-                                </Show>
-                                {" · "}
-                                <T>
-                                  Credit added:{" "}
-                                  <Var>
-                                    {formatGammaUsd(
-                                      unitsOf(key().creditedUnits)
-                                    )}
-                                  </Var>
-                                </T>
-                              </p>
-                            </div>
-                            <Show
-                              when={confirming() === key().id}
-                              fallback={
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  class="min-h-11"
-                                  disabled={removing() !== null || busy()}
-                                  aria-label={t(
-                                    msg("Remove payment key {{address}}"),
-                                    { address: shortAddress(key().address) }
-                                  )}
-                                  onClick={() => setConfirming(key().id)}
-                                >
-                                  <T>Remove</T>
-                                </Button>
-                              }
-                            >
-                              <div class="flex items-center gap-2">
-                                <Button
-                                  type="button"
-                                  variant="destructive"
-                                  size="sm"
-                                  class="min-h-11"
-                                  disabled={removing() !== null || busy()}
-                                  onClick={() => void unlink(key())}
-                                >
-                                  <T>Remove</T>
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="sm"
-                                  class="min-h-11"
-                                  disabled={removing() !== null}
-                                  onClick={() => setConfirming(null)}
-                                >
-                                  <T>Keep</T>
-                                </Button>
-                              </div>
-                            </Show>
-                          </div>
-                          <Show when={confirming() === key().id}>
-                            <p class="mt-2 text-xs text-muted-foreground">
-                              <T>
-                                Credit it already added stays on your account.
-                                Payments from it after this aren't added.
-                              </T>
-                            </p>
-                          </Show>
-                        </li>
-                      )}
-                    </For>
-                  </ul>
-                </Show>
-
-                <BtcliSection
-                  status={current()}
-                  open={btcliOpen()}
-                  onToggle={setBtcliOpen}
-                  amount={mode() === "tao" ? amountUnits() : null}
-                  stake={
-                    mode() === "stake"
-                      ? { origin: origin() || null, amount: amountUnits() }
-                      : null
-                  }
-                  desktop={desktop}
-                  onLinked={() => adoptStatus(null)}
-                />
-              </>
-            )}
-          </Show>
-        </div>
-      </SettingsGroup>
+              }
+            >
+              {cardBody()}
+            </SettingsDisclosure>
+          </div>
+        }
+      >
+        <SettingsGroup
+          title={
+            <span class="flex items-center gap-2">
+              <Coins class="h-4 w-4 text-muted-foreground" />
+              <T>Pay with TAO</T>
+            </span>
+          }
+          description={
+            <T>
+              Buy credit with TAO from your Bittensor wallet. $1 of TAO adds $1
+              of credit.
+            </T>
+          }
+        >
+          {cardBody()}
+        </SettingsGroup>
+      </Show>
     </Show>
   )
 }

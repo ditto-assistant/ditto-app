@@ -22,26 +22,31 @@ import {
   untrack,
 } from "solid-js"
 import { toast } from "@/lib/toast"
+import { getAutoTopUp } from "@/api/autoTopUp"
+import { peekAutoTopUpSetupHandoff } from "@/lib/billingHandoff"
 import {
   createBillingPortalSession,
   createSubscriptionCheckoutSession,
   getSubscriptionTiers,
   type SubscriptionTier,
 } from "@/api/subscriptions"
-import { MIN_TOKEN_TOPUP_USD } from "@/api/buyTokens"
 import type { User } from "@/api/getUser"
 import { getResourceSubscription } from "@/api/resourceSubscriptions"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
+  SettingsDisclosure,
   SettingsGroup,
   SettingsRow,
 } from "@/components/shell/SettingsPrimitives"
 import { msg, T, useT, Var } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
+import { requestSettings } from "@/hooks/useHomeScreen"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { useUser } from "@/hooks/useUser"
 import {
+  formatCreditAmount,
+  formatCredits,
   formatDollarBalance,
   formatSubscriptionStatus,
 } from "@/lib/billingFormat"
@@ -105,11 +110,13 @@ const WebBillingTabContent: Component<{
   const isPWA = getPlatformInfo().isPWA
   const { user: authUser } = useAuth()
   const userQuery = useUser()
-  let retainedUserID = authUser()?.uid
+  let retainedUserID = untrack(() => authUser()?.uid)
   const [retainedUser, setRetainedUser] = createSignal<User | undefined>(
-    userQuery.isPending || userQuery.isError
-      ? undefined
-      : snapshot(queryData(userQuery))
+    untrack(() =>
+      userQuery.isPending || userQuery.isError
+        ? undefined
+        : snapshot(queryData(userQuery))
+    )
   )
   createEffect(
     () => ({
@@ -153,14 +160,102 @@ const WebBillingTabContent: Component<{
   }
   const planStatusResolving = () =>
     !personalBilling.snapshot() && !personalBilling.query.isError
+  const autoTopUpSummaryQuery = useQuery(() => ({
+    queryKey: ["autoTopUp", authUser()?.uid, "personal"],
+    queryFn: () => getAutoTopUp(),
+    retry: false,
+    staleTime: 15_000,
+    enabled: !!authUser()?.uid && !import.meta.env.VITE_SIMULATOR,
+  }))
+  const user = () => {
+    if (userQuery.isError) return undefined
+    if (userQuery.isPending)
+      return retainedUserID === authUser()?.uid ? retainedUser() : undefined
+    // Keep refreshes reactive without subscribing the Settings boundary to
+    // Solid Query's resource, which can suspend the whole surface on reset.
+    void userQuery.dataUpdatedAt
+    return untrack(() => queryData(userQuery))
+  }
+  const isUserReady = (): boolean =>
+    !userQuery.isPending && !userQuery.isError && !!user()
+
   const statusLabel = () => {
     const versioned = versionedPlan()
-    if (!versioned) return formatSubscriptionStatus(user()?.subscriptionStatus)
-    if (versioned.planKey === "free") return t(msg("Free plan"))
+    if (!versioned) {
+      const legacyStatus = user()?.subscriptionStatus
+      if (!legacyStatus || legacyStatus === "free")
+        return t(msg("Pay as you go"))
+      return formatSubscriptionStatus(legacyStatus)
+    }
+    if (versioned.status === "unavailable") return t(msg("Unavailable"))
+    if (versioned.planKey === "free" || versioned.planKey === "payg")
+      return t(msg("Pay as you go"))
     return versioned.status === "active"
       ? t(msg("{{tier}} · Active"), { tier: versioned.planName })
       : t(msg("{{tier}} · Payment needed"), { tier: versioned.planName })
   }
+  const summaryBalanceLabel = createMemo(() => {
+    if (userQuery.isPending)
+      return userQuery.fetchStatus === "idle" ? "—" : null
+    if (userQuery.isError) return t(msg("Unavailable"))
+    const amount = user()?.balance
+    return amount == null ? "—" : formatCredits(amount, t)
+  })
+  const summaryAllowanceSub = () => {
+    if (userQuery.isPending || userQuery.isError) return undefined
+    const topUp = user()?.balance
+    if (topUp == null) return undefined
+    const current = personalBilling.snapshot()
+    const allowance = current?.flexibleAllowance
+    if (!allowance || !allowance.granted) return undefined
+    return t(msg("{{plan}} plan + {{topUp}} top-up"), {
+      plan: formatCreditAmount(allowance.remaining),
+      topUp: formatCreditAmount(topUp),
+    })
+  }
+  const summaryAutoRefillLabel = () => {
+    if (import.meta.env.VITE_SIMULATOR) return t(msg("Off"))
+    const cfg = queryData(autoTopUpSummaryQuery)
+    if (!cfg) {
+      if (autoTopUpSummaryQuery.isError) return t(msg("Unavailable"))
+      if (autoTopUpSummaryQuery.isPending) return "—"
+      return t(msg("Off"))
+    }
+    if (!cfg.enabled) return t(msg("Off"))
+    const cap = new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: "USD",
+      minimumFractionDigits: cfg.monthlyBudgetCents % 100 === 0 ? 0 : 2,
+      maximumFractionDigits: 2,
+    }).format(cfg.monthlyBudgetCents / 100)
+    return t(msg("On · {{cap}}/mo cap"), { cap })
+  }
+  const [creditMode, setCreditMode] = createSignal<"onetime" | "auto">(
+    "onetime"
+  )
+  // Returning from Stripe card setup for auto-refill must mount/reveal
+  // AutoTopUpCard so it consumes the handoff marker and reopens setup.
+  // Only reset to "onetime" when switching to a different account.
+  let creditModeUserID = untrack(() => authUser()?.uid)
+  createEffect(
+    () => authUser()?.uid,
+    (uid) => {
+      if (uid && peekAutoTopUpSetupHandoff(`${uid}:personal`)) {
+        creditModeUserID = uid
+        setCreditMode("auto")
+        return
+      }
+      if (uid !== creditModeUserID) {
+        creditModeUserID = uid
+        setCreditMode("onetime")
+      }
+    }
+  )
+  const [usageDetailsOpen, setUsageDetailsOpen] = createSignal(false)
+  const hasUsageDetails = () =>
+    personalBilling.query.isError ||
+    (!!personalBilling.snapshot() &&
+      personalBilling.snapshot()?.status !== "unavailable")
   const [selectedPlanTier, setSelectedPlanTier] = createSignal<number | null>(
     null
   )
@@ -200,23 +295,14 @@ const WebBillingTabContent: Component<{
   const portalDescriptionID = createUniqueId()
   const [autoTopUpOpenRequest, setAutoTopUpOpenRequest] = createSignal(0)
   const openAutoTopUpSetup = () => {
+    setCreditMode("auto")
     setAutoTopUpOpenRequest((request) => request + 1)
-    const target = document.getElementById("personal-auto-top-up")
-    target?.scrollIntoView?.({ behavior: "smooth", block: "start" })
-    target?.focus({ preventScroll: true })
+    queueMicrotask(() => {
+      const target = document.getElementById("personal-auto-top-up")
+      target?.scrollIntoView?.({ behavior: "smooth", block: "start" })
+      target?.focus({ preventScroll: true })
+    })
   }
-
-  const user = () => {
-    if (userQuery.isError) return undefined
-    if (userQuery.isPending)
-      return retainedUserID === authUser()?.uid ? retainedUser() : undefined
-    // Keep refreshes reactive without subscribing the Settings boundary to
-    // Solid Query's resource, which can suspend the whole surface on reset.
-    void userQuery.dataUpdatedAt
-    return untrack(() => queryData(userQuery))
-  }
-  const isUserReady = (): boolean =>
-    !userQuery.isPending && !userQuery.isError && !!user()
 
   onSettled(() => {
     void loadBillingStoreEnvironment().then(setBillingEnvironment)
@@ -281,7 +367,7 @@ const WebBillingTabContent: Component<{
     (hasPaidSubscription() && user()?.billingProvider === "revenuecat")
   // Retained like the profile above: a query reset or refetch must not hide
   // and re-show the billing group (it moved the Usage scroll position).
-  let retainedPlanUserID = authUser()?.uid
+  let retainedPlanUserID = untrack(() => authUser()?.uid)
   const [retainedStripePlan, setRetainedStripePlan] = createSignal(false)
   createEffect(
     () => ({
@@ -407,48 +493,185 @@ const WebBillingTabContent: Component<{
     <div
       class={
         props.embedded
-          ? "billing-settings flex min-w-0 w-full flex-col"
+          ? "billing-settings flex min-w-0 w-full flex-col gap-2"
           : "billing-settings mx-auto flex min-w-0 w-full max-w-5xl flex-col gap-4 p-4 md:p-6"
       }
     >
-      {/* Subscribe first, then offer auto-top-up as its own opt-in step. */}
+      {/* Band 1: Calm 4-cell summary strip (Plan · Credits · Auto-refill · Invoices). */}
+      <div
+        class="billing-summary-strip"
+        role="region"
+        aria-label={t(msg("Billing summary"))}
+      >
+        <div class="billing-summary-cell">
+          <span class="billing-summary-label">
+            <T>Current plan</T>
+          </span>
+          <span class="billing-summary-value">
+            <Show
+              when={!userQuery.isPending && !planStatusResolving()}
+              fallback={<Skeleton class="h-5 w-24 rounded" />}
+            >
+              {userQuery.isError ? t(msg("Unavailable")) : statusLabel()}
+            </Show>
+          </span>
+        </div>
+        <div class="billing-summary-cell">
+          <span class="billing-summary-label">
+            <T>Available credits</T>
+          </span>
+          <span
+            class="billing-summary-value"
+            data-testid="billing-credit-balance"
+          >
+            <Show
+              when={summaryBalanceLabel() !== null}
+              fallback={<Skeleton class="h-5 w-20 rounded" />}
+            >
+              {summaryBalanceLabel()}
+            </Show>
+          </span>
+          <Show when={summaryAllowanceSub()}>
+            {(sub) => <span class="billing-summary-sub">{sub()}</span>}
+          </Show>
+        </div>
+        <div class="billing-summary-cell">
+          <span class="billing-summary-label">
+            <T>Auto-refill</T>
+          </span>
+          <span class="billing-summary-value">{summaryAutoRefillLabel()}</span>
+        </div>
+        <div class="billing-summary-cell">
+          <span class="billing-summary-label">
+            <T>Billing &amp; invoices</T>
+          </span>
+          <div class="mt-0.5">
+            <Show
+              when={canManageStripeSubscription()}
+              fallback={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => requestSettings("receipts")}
+                >
+                  <T>View receipts</T>
+                </Button>
+              }
+            >
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={billingAction() !== null || !isUserReady()}
+                onClick={() =>
+                  portalURL()
+                    ? handleOpenPortalAgain()
+                    : void handleManageSubscription()
+                }
+              >
+                <ExternalLink class="h-3.5 w-3.5" />
+                <T>Stripe portal</T>
+              </Button>
+            </Show>
+          </div>
+        </div>
+      </div>
+
+      {/* Contextual banners (self-gating: at most one applies at a time). */}
       <AutoTopUpOffer onSetUp={openAutoTopUpSetup} />
       <NewsletterOfferCard />
       <ReferralInviteNote />
+
+      {/* Band 2: Plans (Pay as you go · Plus · Pro). */}
       <ResourcePlanCard
         onCatalogReady={(enabled) => setHasResourceCatalog(enabled)}
       />
-      <details class="border-t">
-        <summary class="billing-disclosure">
-          {/* The alternative to a plan only reads right before someone has one. */}
+
+      {/* Band 3: Unified Add credits & auto-refill (+ tucked Pay with TAO). */}
+      <SettingsGroup
+        title={<T>Add credits &amp; auto-refill</T>}
+        description={
+          <T>
+            Buy one-time credit packs anytime or turn on auto-refill with a
+            monthly cap you control.
+          </T>
+        }
+      >
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
+          <div
+            class="billing-segmented"
+            role="group"
+            aria-label={t(msg("Credit funding mode"))}
+          >
+            <button
+              type="button"
+              class="billing-segmented-btn"
+              aria-pressed={creditMode() === "onetime" ? "true" : "false"}
+              onClick={() => setCreditMode("onetime")}
+            >
+              <T>One-time pack</T>
+            </button>
+            <button
+              type="button"
+              class="billing-segmented-btn"
+              aria-pressed={creditMode() === "auto" ? "true" : "false"}
+              onClick={() => setCreditMode("auto")}
+            >
+              <T>Auto-refill</T>
+            </button>
+          </div>
+        </div>
+        {/* Keep both funding panels mounted so switching modes preserves
+            unsaved amounts, cap edits, and consent state. */}
+        <div hidden={creditMode() !== "onetime"}>
+          <CreditTopUpCard embedded showBalance={false} />
+        </div>
+        <div
+          id="personal-auto-top-up"
+          tabindex={-1}
+          hidden={creditMode() !== "auto"}
+        >
           <Show
-            when={hasStripeResourceSubscription()}
+            when={!import.meta.env.VITE_SIMULATOR}
             fallback={
+              <p class="p-4 text-sm text-muted-foreground">
+                <T>
+                  Auto-refill lets Ditto automatically add credits when your
+                  balance runs low, up to a monthly cap you choose. Sign in on a
+                  live account to configure your card and limits.
+                </T>
+              </p>
+            }
+          >
+            <AutoTopUpCard embedded openRequest={autoTopUpOpenRequest()} />
+          </Show>
+        </div>
+        {/* Pay with TAO (DITTO-2803): web, PWA and desktop, behind its flag,
+            tucked inside a collapsed disclosure. */}
+        <PayWithTaoSection collapsible />
+      </SettingsGroup>
+
+      {/* Secondary disclosure: Usage & resource limits (only shown when
+          resource billing data or an error exists — never an empty box). */}
+      <Show when={hasUsageDetails()}>
+        <SettingsGroup>
+          <SettingsDisclosure
+            open={usageDetailsOpen()}
+            onOpenChange={setUsageDetailsOpen}
+            label={t(msg("Usage & resource limits"))}
+            title={<T>Usage &amp; resource limits</T>}
+            description={
               <T>
-                Or buy one-time credits (from $<Var>{MIN_TOKEN_TOPUP_USD}</Var>)
+                Monthly included credits, projected pace, and resource
+                capacities.
               </T>
             }
           >
-            <T>
-              Buy more credits (from $<Var>{MIN_TOKEN_TOPUP_USD}</Var>)
-            </T>
-          </Show>
-        </summary>
-        <CreditTopUpCard showBalance={props.showBalance} />
-      </details>
-      {/* This surface is personal; organization billing lives in the Admin
-          console. */}
-      <div id="personal-auto-top-up" tabindex={-1}>
-        <AutoTopUpCard openRequest={autoTopUpOpenRequest()} />
-      </div>
-      {/* Pay with TAO (DITTO-2803): web, PWA and desktop, behind its flag. */}
-      <PayWithTaoSection />
-      <details class="border-t">
-        <summary class="billing-disclosure">
-          <T>Usage details and spending controls</T>
-        </summary>
-        <ResourceUsageCard />
-      </details>
+            <ResourceUsageCard embedded />
+          </SettingsDisclosure>
+        </SettingsGroup>
+      </Show>
       <Show
         when={
           legacyAcquisition() ||
@@ -463,6 +686,7 @@ const WebBillingTabContent: Component<{
         }
       >
         <SettingsGroup
+          class="mt-4"
           title={
             <span class="flex items-center gap-2">
               <CreditCard class="h-4 w-4 text-muted-foreground" />
@@ -523,10 +747,10 @@ const WebBillingTabContent: Component<{
                   when={!userQuery.isPending}
                   fallback={<Skeleton class="h-4 w-16 rounded" />}
                 >
-                  <span class="text-sm font-medium">
+                  <span class="text-sm font-medium tabular-nums">
                     {userQuery.isError
                       ? t(msg("Unavailable"))
-                      : formatDollarBalance(user()?.balance)}
+                      : formatCredits(user()?.balance, t)}
                   </span>
                 </Show>
               }
@@ -764,10 +988,20 @@ const WebBillingTabContent: Component<{
                     <SettingsRow
                       description={
                         <span id={portalDescriptionID}>
-                          <T>
-                            Plan selections here are for comparison. Choose and
-                            confirm changes in the billing portal.
-                          </T>
+                          <Show
+                            when={legacyAcquisition()}
+                            fallback={
+                              <T>
+                                Update your payment method, download invoices,
+                                or cancel your subscription in Stripe.
+                              </T>
+                            }
+                          >
+                            <T>
+                              Plan selections here are for comparison. Choose
+                              and confirm changes in the billing portal.
+                            </T>
+                          </Show>
                         </span>
                       }
                       action={

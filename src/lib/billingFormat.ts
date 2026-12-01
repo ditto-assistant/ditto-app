@@ -36,6 +36,41 @@ export function formatTokenBalance(balance?: number, t?: TranslateFn) {
 }
 
 /**
+ * Compact credit count for plans, balances, and top-up packs without converting
+ * credits into dollars (e.g. 60_000_000_000 -> "60B", 2_500_000_000 -> "2.5B").
+ */
+export function formatCreditAmount(creditUnits?: number): string {
+  const units = creditUnits ?? 0
+  if (!Number.isFinite(units) || units === 0) return "0"
+  const abs = Math.abs(units)
+  let suffixIndex = TOKEN_SUFFIXES.findIndex(
+    (candidate) => abs >= candidate.threshold
+  )
+  let digits = abs >= 1_000_000_000 ? 2 : 1
+  // Promote values whose rounded display would reach 1,000 of the current unit
+  // (e.g. 999_999_999 -> "1B" rather than "1,000M").
+  while (suffixIndex > 0) {
+    const threshold = TOKEN_SUFFIXES[suffixIndex]!.threshold
+    const scale = 10 ** digits
+    if (Math.round((abs / threshold) * scale) / scale < 1000) break
+    suffixIndex -= 1
+    digits = TOKEN_SUFFIXES[suffixIndex]!.threshold >= 1_000_000_000 ? 2 : 1
+  }
+  const suffix = suffixIndex >= 0 ? TOKEN_SUFFIXES[suffixIndex]! : null
+  const value = suffix ? units / suffix.threshold : units
+  const formatted = new Intl.NumberFormat("en-US", {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: suffix ? digits : 0,
+  }).format(value)
+  return `${formatted}${suffix?.suffix ?? ""}`
+}
+
+export function formatCredits(creditUnits?: number, t?: TranslateFn): string {
+  const amount = formatCreditAmount(creditUnits)
+  return t ? t(msg("{{amount}} credits"), { amount }) : `${amount} credits`
+}
+
+/**
  * Format a single message's cost (same unit as user.balance: 1e9 credits =
  * $1). Per-message costs are usually sub-cent, so unlike formatDollarBalance
  * this keeps enough precision to be meaningful: >= $0.01 uses 2 decimals,

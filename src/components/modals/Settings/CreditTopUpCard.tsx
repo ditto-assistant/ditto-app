@@ -45,7 +45,11 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { msg, T, useT, Var } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 import { useUser } from "@/hooks/useUser"
-import { formatDollarBalance, formatTokenBalance } from "@/lib/billingFormat"
+import {
+  formatCreditAmount,
+  formatCredits,
+  formatTokenBalance,
+} from "@/lib/billingFormat"
 import { isNativeIOSPlatform, isNativePlatform } from "@/lib/platform"
 import {
   isRevenueCatOwnershipConflict,
@@ -112,7 +116,7 @@ function creditPurchaseFailureMessage(
   if (purchaseCompleted && code === REVENUECAT_TRANSACTION_PENDING_CODE) {
     return t(
       msg(
-        "Apple completed the purchase, but RevenueCat is still publishing the transaction. No Ditto credits have been added yet. Open Usage settings again in a moment."
+        "Apple completed the purchase, but RevenueCat is still publishing the transaction. No Ditto credits have been added yet. Open Billing settings again in a moment."
       )
     )
   }
@@ -128,7 +132,7 @@ function creditPurchaseFailureMessage(
   if (purchaseCompleted) {
     return t(
       msg(
-        "Apple completed the purchase, but Ditto could not confirm the credits yet. Open Usage settings again in a moment."
+        "Apple completed the purchase, but Ditto could not confirm the credits yet. Open Billing settings again in a moment."
       )
     )
   }
@@ -518,6 +522,7 @@ export const NativeCreditTopUpSection: Component<{
 const CreditTopUpCard: Component<{
   showBalance?: boolean
   companyId?: string
+  embedded?: boolean
 }> = (props) => {
   const t = useT()
   const userQuery = useUser()
@@ -571,21 +576,17 @@ const CreditTopUpCard: Component<{
       return null
     return estimateTokenTopUpTokens(amount)
   })
-  // Dollars first, as on heyditto.ai/pricing (1B credits = $1 of usage).
+  // Show credit packs in B credits (no dollar-value conversion on credits).
   const estimatedWebTopUpLabel = createMemo(() => {
-    const amount = webTopUpUsd()
     const tokens = estimatedWebTopUpTokens()
-    return amount === null || tokens === null
-      ? t(msg("Select amount"))
-      : t(msg("${{amount}} of usage · {{credits}}B credits"), {
-          amount: amount.toLocaleString("en-US"),
-          credits: (tokens / 1_000_000_000).toLocaleString("en-US"),
-        })
+    return tokens === null ? t(msg("Select amount")) : formatCredits(tokens, t)
   })
   const estimatedCheckoutSummary = createMemo(() => {
     const amount = webTopUpUsd()
+    const tokens = estimatedWebTopUpTokens()
     if (
       amount === null ||
+      tokens === null ||
       amount < MIN_TOKEN_TOPUP_USD ||
       amount > MAX_TOKEN_TOPUP_USD
     )
@@ -593,7 +594,8 @@ const CreditTopUpCard: Component<{
     const feeCents = estimateCreditProcessingFeeCents(amount)
     const totalCents = estimateCreditCheckoutTotalCents(amount)
     return {
-      creditsLabel: formatUsdCents(amount * 100),
+      creditsLabel: formatCredits(tokens, t),
+      packPriceLabel: formatUsdCents(amount * 100),
       feeLabel: formatUsdCents(feeCents),
       subtotalLabel: formatUsdCents(totalCents),
     }
@@ -675,34 +677,8 @@ const CreditTopUpCard: Component<{
     }
   }
 
-  return (
-    <SettingsGroup
-      class="credit-top-up-settings"
-      title={
-        <span class="flex items-center gap-2">
-          <Coins class="h-4 w-4 text-muted-foreground" />
-          <T>Buy credits</T>
-        </span>
-      }
-      description={
-        // App Store packs can cost less than the web minimum.
-        <Show
-          when={!isNativeIOS}
-          fallback={
-            <T>
-              A one-time purchase. It does not start a subscription or automatic
-              refills.
-            </T>
-          }
-        >
-          <T>
-            A one-time purchase from $<Var>{MIN_TOKEN_TOPUP_USD}</Var> plus a
-            Stripe processing fee. It does not start a subscription or automatic
-            refills.
-          </T>
-        </Show>
-      }
-    >
+  const content = () => (
+    <>
       <Show when={!props.companyId && props.showBalance !== false}>
         <SettingsRow
           title={<T>Current balance</T>}
@@ -711,10 +687,10 @@ const CreditTopUpCard: Component<{
               when={!userQuery.isPending}
               fallback={<Skeleton class="h-4 w-16 rounded" />}
             >
-              <span class="text-sm font-medium">
+              <span class="text-sm font-medium tabular-nums">
                 {userQuery.isError
                   ? t(msg("Unavailable"))
-                  : formatDollarBalance(balance())}
+                  : formatCredits(balance(), t)}
               </span>
             </Show>
           }
@@ -754,7 +730,7 @@ const CreditTopUpCard: Component<{
                 <div class="flex flex-col gap-3 sm:flex-row sm:items-end">
                   <div class="min-w-0 flex-1">
                     <Label for="credit-top-up-usd">
-                      <T>Amount</T>
+                      <T>Pack price (USD)</T>
                     </Label>
                     <div class="relative mt-2">
                       <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">
@@ -780,15 +756,15 @@ const CreditTopUpCard: Component<{
                     </div>
                   </div>
                   <div class="shrink-0 sm:min-w-32 sm:text-right">
-                    <div class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    <div class="text-xs font-medium text-muted-foreground">
                       <T>You get</T>
                     </div>
-                    <div class="mt-1 text-sm font-medium">
+                    <div class="mt-1 text-sm font-semibold tabular-nums">
                       {estimatedWebTopUpLabel()}
                     </div>
                   </div>
                 </div>
-                <div class="grid grid-cols-3 gap-2 sm:grid-cols-5">
+                <div class="grid grid-cols-2 gap-2 sm:grid-cols-5">
                   <For each={WEB_TOP_UP_AMOUNTS_USD}>
                     {(amount) => (
                       <Button
@@ -797,9 +773,10 @@ const CreditTopUpCard: Component<{
                         variant={
                           webTopUpUsd() === amount ? "secondary" : "outline"
                         }
-                        class="px-2"
+                        class="px-2 tabular-nums"
                         onClick={() => setWebTopUpUsdInput(String(amount))}
                       >
+                        {formatCreditAmount(estimateTokenTopUpTokens(amount))} ·
                         ${amount}
                       </Button>
                     )}
@@ -809,6 +786,7 @@ const CreditTopUpCard: Component<{
                   {(error) => (
                     <div
                       id="credit-top-up-error"
+                      role="alert"
                       class="text-xs text-destructive"
                     >
                       {error()}
@@ -819,14 +797,22 @@ const CreditTopUpCard: Component<{
                   {(summary) => (
                     <div
                       data-testid="credit-top-up-fee-summary"
-                      class="space-y-1 rounded-lg border bg-muted/30 p-3 text-xs"
+                      class="space-y-1 rounded-lg border bg-muted/30 p-3 text-xs tabular-nums"
                     >
                       <div class="flex items-center justify-between text-muted-foreground">
                         <span>
-                          <T>Credits</T>
+                          <T>You receive</T>
+                        </span>
+                        <span class="font-semibold text-foreground">
+                          {summary().creditsLabel}
+                        </span>
+                      </div>
+                      <div class="flex items-center justify-between text-muted-foreground">
+                        <span>
+                          <T>Pack price</T>
                         </span>
                         <span class="font-medium text-foreground">
-                          {summary().creditsLabel}
+                          {summary().packPriceLabel}
                         </span>
                       </div>
                       <div class="flex items-center justify-between text-muted-foreground">
@@ -843,10 +829,10 @@ const CreditTopUpCard: Component<{
                         </span>
                         <span>{summary().subtotalLabel}</span>
                       </div>
-                      <p class="pt-0.5 text-[11px] text-muted-foreground">
+                      <p class="pt-0.5 text-pretty text-[11px] text-muted-foreground">
                         <T>
-                          Covers Stripe card and tax processing fees. Processing
-                          fees and sales tax do not add credits.
+                          One-time charge only — does not enable auto-refill.
+                          Processing fees and sales tax do not add credits.
                         </T>
                       </p>
                     </div>
@@ -858,7 +844,7 @@ const CreditTopUpCard: Component<{
                   <T>
                     Save your billing address and supported payment method with
                     Stripe, then return to buy credits. This does not enable
-                    automatic top-ups.
+                    auto-refill.
                   </T>
                 </p>
                 <Button
@@ -931,7 +917,44 @@ const CreditTopUpCard: Component<{
           </Match>
         </Switch>
       </div>
-    </SettingsGroup>
+    </>
+  )
+
+  return (
+    <Show
+      when={!props.embedded}
+      fallback={<div class="credit-top-up-settings">{content()}</div>}
+    >
+      <SettingsGroup
+        class="credit-top-up-settings"
+        title={
+          <span class="flex items-center gap-2">
+            <Coins class="h-4 w-4 text-muted-foreground" />
+            <T>Buy credits</T>
+          </span>
+        }
+        description={
+          // App Store packs can cost less than the web minimum.
+          <Show
+            when={!isNativeIOS}
+            fallback={
+              <T>
+                A one-time purchase. It does not start a subscription or
+                auto-refill.
+              </T>
+            }
+          >
+            <T>
+              A one-time credit pack from $<Var>{MIN_TOKEN_TOPUP_USD}</Var> plus
+              a Stripe processing fee. It does not start a subscription or
+              auto-refill.
+            </T>
+          </Show>
+        }
+      >
+        {content()}
+      </SettingsGroup>
+    </Show>
   )
 }
 

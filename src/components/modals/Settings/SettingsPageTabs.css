@@ -62,7 +62,7 @@
 
 @media (pointer: coarse) {
   .settings-page-tab {
-    min-height: 40px;
+    min-height: 44px;
   }
 }
 
@@ -111,6 +111,6 @@
 }
 @media (pointer: coarse) {
   .studio-shell .studio-settings-layout .settings-page-tab {
-    min-height: 40px;
+    min-height: 44px;
   }
 }

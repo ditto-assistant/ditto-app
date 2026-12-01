@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button"
 import { SettingsGroup } from "@/components/shell/SettingsPrimitives"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { msg, T, useT, Var } from "@/i18n"
+import { formatCredits } from "@/lib/billingFormat"
 import UsageForecastSection from "./UsageForecast"
 
 export function resourceBillingLabel(
@@ -52,221 +53,210 @@ const includedAllowance = (current: BillingResources) => {
 const ResourceUsageCard: Component<{
   companyId?: string
   canManage?: boolean
+  embedded?: boolean
 }> = (props) => {
   const t = useT()
   const billing = useResourceBilling(() => props.companyId)
-  const money = (current: BillingResources, value: number) =>
-    `$${((Math.sign(value) * Math.round(Math.abs(value) / (current.creditUnitsPerUSD / 100))) / 100).toFixed(2)}`
+  const credits = (value: number) => formatCredits(value, t)
   const ready = () =>
     !!billing.snapshot() && billing.snapshot()?.status !== "unavailable"
+  const body = () => (
+    <div class="space-y-4 p-4">
+      <Show when={billing.query.isError}>
+        <p role="alert">
+          <T>
+            Resource usage could not be refreshed. Financial changes remain
+            disabled.
+          </T>
+        </p>
+        <Button variant="outline" onClick={() => void billing.query.refetch()}>
+          <T>Try again</T>
+        </Button>
+      </Show>
+      <Show when={billing.snapshot()}>
+        {(current) => (
+          <>
+            <p class="text-sm font-medium">{current().planName}</p>
+            <Show
+              when={
+                current().status === "payment_required" ||
+                current().status === "unfunded"
+              }
+            >
+              <p role="alert" class="text-sm">
+                <T>
+                  A paid plan is required before new funded work can run.
+                  Existing data remains available for reading, export and
+                  deletion.
+                </T>
+              </p>
+            </Show>
+            <Show when={current().status === "legacy"}>
+              <p class="text-sm">
+                <T>
+                  Your legacy flexible credits and existing contract continue.
+                  New pricing applies only after a voluntary plan change.
+                </T>
+              </p>
+            </Show>
+            <Show when={current().wallet.paymentHold}>
+              <p role="alert">
+                <T>
+                  A refunded or disputed payment needs reconciliation before new
+                  funded work. Existing data remains available for reading,
+                  export and deletion.
+                </T>
+              </p>
+            </Show>
+            <Show
+              when={
+                current().periodEnd &&
+                current().purchaseType !== "free" &&
+                current().purchaseType !== "deposit"
+              }
+            >
+              <p class="text-xs text-muted-foreground">
+                <T>
+                  This usage allowance period ends:{" "}
+                  <Var>{new Date(current().periodEnd).toLocaleString()}</Var>.
+                </T>
+              </p>
+            </Show>
+            <Show when={includedAllowance(current())}>
+              {(allowance) => (
+                <div class="space-y-2 text-sm">
+                  <h4 class="font-medium">
+                    <T>Monthly included credits</T>
+                  </h4>
+                  <p class="tabular-nums">
+                    <T>
+                      <Var>{credits(allowance().used)}</Var> used of{" "}
+                      <Var>{credits(allowance().granted)}</Var>. Reserved:{" "}
+                      <Var>{credits(allowance().reserved)}</Var>. Remaining:{" "}
+                      <Var>{credits(allowance().remaining)}</Var>.
+                    </T>
+                  </p>
+                  <progress
+                    class="billing-progress h-2 w-full"
+                    aria-label={t(msg("Monthly included credits"))}
+                    max={allowance().granted || 1}
+                    value={Math.min(
+                      allowance().granted || 1,
+                      allowance().used + allowance().reserved
+                    )}
+                  />
+                  <p class="text-xs text-muted-foreground">
+                    <T>
+                      Included credits are shared across inference, memory,
+                      voice, tools and workflow execution. Memory embeddings are
+                      part of the parent operation's charge.
+                    </T>
+                  </p>
+                </div>
+              )}
+            </Show>
+            <Show when={!props.companyId}>
+              <UsageForecastSection />
+            </Show>
+            <For
+              each={current().capacities.filter((capacity) =>
+                displayedCapacity(capacity.resource)
+              )}
+            >
+              {(capacity) => (
+                <div class="space-y-1">
+                  <div class="flex flex-wrap justify-between gap-2 text-sm tabular-nums">
+                    <span>{resourceBillingLabel(capacity.resource, t)}</span>
+                    <span>
+                      {capacity.used.toLocaleString()} /{" "}
+                      {capacity.limit < 0
+                        ? t(msg("Unlimited"))
+                        : capacity.limit.toLocaleString()}
+                    </span>
+                  </div>
+                  <Show when={capacity.limit > 0}>
+                    <progress
+                      class="billing-progress h-2 w-full"
+                      aria-label={resourceBillingLabel(capacity.resource, t)}
+                      max={capacity.limit || 1}
+                      value={Math.min(
+                        capacity.limit || 1,
+                        capacity.used + capacity.reserved
+                      )}
+                    />
+                  </Show>
+                  <Show when={capacity.graceUntil}>
+                    <p class="text-xs text-muted-foreground">
+                      <T>
+                        Capacity grace ends{" "}
+                        <Var>
+                          {new Date(capacity.graceUntil!).toLocaleString()}
+                        </Var>
+                        . Reads, exports and deletion stay available.
+                      </T>
+                    </p>
+                  </Show>
+                </div>
+              )}
+            </For>
+            <Show when={!props.companyId || !current().ownerFunded}>
+              <dl class="grid grid-cols-2 gap-2 text-sm tabular-nums">
+                <dt>
+                  <T>Credit balance</T>
+                </dt>
+                <dd>{credits(current().wallet.balance)}</dd>
+                <dt>
+                  <T>Reserved for running work</T>
+                </dt>
+                <dd>{credits(current().wallet.reserved)}</dd>
+                <dt>
+                  <T>Available for new work</T>
+                </dt>
+                <dd>{credits(current().wallet.available)}</dd>
+                <Show when={current().wallet.debt > 0}>
+                  <dt>
+                    <T>Outstanding usage debt</T>
+                  </dt>
+                  <dd>{credits(current().wallet.debt)}</dd>
+                </Show>
+              </dl>
+              <p class="text-xs text-muted-foreground">
+                <T>
+                  Monthly plan credits are used first, then your credit balance.
+                  Purchase limits apply only to automatic refills.
+                </T>
+              </p>
+            </Show>
+          </>
+        )}
+      </Show>
+    </div>
+  )
   return (
     <Show when={ready() || billing.query.isError}>
-      <SettingsGroup
-        title={<T>Flexible usage and spending</T>}
-        description={
-          <Show
-            when={
-              billing.snapshot()?.purchaseType === "free" ||
-              billing.snapshot()?.purchaseType === "deposit"
-            }
-            fallback={
-              <T>One shared credit allowance funds usage across resources.</T>
-            }
-          >
-            <T>
-              Your credit balance pays for usage. Free and Flex do not include
-              monthly credits.
-            </T>
-          </Show>
-        }
-      >
-        <div class="space-y-4 p-4">
-          <Show when={billing.query.isError}>
-            <p role="alert">
-              <T>
-                Resource usage could not be refreshed. Financial changes remain
-                disabled.
-              </T>
-            </p>
-            <Button
-              variant="outline"
-              onClick={() => void billing.query.refetch()}
+      <Show when={!props.embedded} fallback={body()}>
+        <SettingsGroup
+          title={<T>Usage &amp; resource limits</T>}
+          description={
+            <Show
+              when={
+                billing.snapshot()?.purchaseType === "free" ||
+                billing.snapshot()?.purchaseType === "deposit"
+              }
+              fallback={
+                <T>One shared credit allowance funds usage across resources.</T>
+              }
             >
-              <T>Try again</T>
-            </Button>
-          </Show>
-          <Show when={billing.snapshot()}>
-            {(current) => (
-              <>
-                <p class="text-sm font-medium">{current().planName}</p>
-                <Show
-                  when={
-                    current().status === "payment_required" ||
-                    current().status === "unfunded"
-                  }
-                >
-                  <p role="alert" class="text-sm">
-                    <T>
-                      A paid plan is required before new funded work can run.
-                      Existing data remains available for reading, export and
-                      deletion.
-                    </T>
-                  </p>
-                </Show>
-                <Show when={current().status === "legacy"}>
-                  <p class="text-sm">
-                    <T>
-                      Your legacy flexible credits and existing contract
-                      continue. New pricing applies only after a voluntary plan
-                      change.
-                    </T>
-                  </p>
-                </Show>
-                <Show when={current().wallet.paymentHold}>
-                  <p role="alert">
-                    <T>
-                      A refunded or disputed payment needs reconciliation before
-                      new funded work. Existing data remains available for
-                      reading, export and deletion.
-                    </T>
-                  </p>
-                </Show>
-                <Show
-                  when={
-                    current().periodEnd &&
-                    current().purchaseType !== "free" &&
-                    current().purchaseType !== "deposit"
-                  }
-                >
-                  <p class="text-xs text-muted-foreground">
-                    <T>
-                      This usage allowance period ends:{" "}
-                      <Var>
-                        {new Date(current().periodEnd).toLocaleString()}
-                      </Var>
-                      .
-                    </T>
-                  </p>
-                </Show>
-                <Show when={includedAllowance(current())}>
-                  {(allowance) => (
-                    <div class="space-y-2 text-sm">
-                      <h4 class="font-medium">
-                        <T>Flexible usage allowance</T>
-                      </h4>
-                      <p>
-                        <T>
-                          <Var>{money(current(), allowance().used)}</Var> used
-                          of <Var>{money(current(), allowance().granted)}</Var>.
-                          Reserved:{" "}
-                          <Var>{money(current(), allowance().reserved)}</Var>.
-                          Remaining:{" "}
-                          <Var>{money(current(), allowance().remaining)}</Var>.
-                        </T>
-                      </p>
-                      <progress
-                        class="h-2 w-full"
-                        aria-label={t(msg("Flexible usage allowance"))}
-                        max={allowance().granted || 1}
-                        value={Math.min(
-                          allowance().granted || 1,
-                          allowance().used + allowance().reserved
-                        )}
-                      />
-                      <p class="text-xs text-muted-foreground">
-                        <T>
-                          Included credits are shared across inference, memory,
-                          voice, tools and workflow execution. Memory embeddings
-                          are part of the parent operation's charge.
-                        </T>
-                      </p>
-                    </div>
-                  )}
-                </Show>
-                <Show when={!props.companyId}>
-                  <UsageForecastSection />
-                </Show>
-                <For
-                  each={current().capacities.filter((capacity) =>
-                    displayedCapacity(capacity.resource)
-                  )}
-                >
-                  {(capacity) => (
-                    <div class="space-y-1">
-                      <div class="flex flex-wrap justify-between gap-2 text-sm">
-                        <span>
-                          {resourceBillingLabel(capacity.resource, t)}
-                        </span>
-                        <span>
-                          {capacity.used.toLocaleString()} /{" "}
-                          {capacity.limit < 0
-                            ? t(msg("Unlimited"))
-                            : capacity.limit.toLocaleString()}
-                        </span>
-                      </div>
-                      <Show when={capacity.limit > 0}>
-                        <progress
-                          class="h-2 w-full"
-                          aria-label={resourceBillingLabel(
-                            capacity.resource,
-                            t
-                          )}
-                          max={capacity.limit || 1}
-                          value={Math.min(
-                            capacity.limit || 1,
-                            capacity.used + capacity.reserved
-                          )}
-                        />
-                      </Show>
-                      <Show when={capacity.graceUntil}>
-                        <p class="text-xs text-muted-foreground">
-                          <T>
-                            Capacity grace ends{" "}
-                            <Var>
-                              {new Date(capacity.graceUntil!).toLocaleString()}
-                            </Var>
-                            . Reads, exports and deletion stay available.
-                          </T>
-                        </p>
-                      </Show>
-                    </div>
-                  )}
-                </For>
-                <Show when={!props.companyId || !current().ownerFunded}>
-                  <dl class="grid grid-cols-2 gap-2 text-sm">
-                    <dt>
-                      <T>Credit balance</T>
-                    </dt>
-                    <dd>{money(current(), current().wallet.balance)}</dd>
-                    <dt>
-                      <T>Reserved for running work</T>
-                    </dt>
-                    <dd>{money(current(), current().wallet.reserved)}</dd>
-                    <dt>
-                      <T>Available for new work</T>
-                    </dt>
-                    <dd>{money(current(), current().wallet.available)}</dd>
-                    <Show when={current().wallet.debt > 0}>
-                      <dt>
-                        <T>Outstanding usage debt</T>
-                      </dt>
-                      <dd>{money(current(), current().wallet.debt)}</dd>
-                    </Show>
-                  </dl>
-                  <p class="text-xs text-muted-foreground">
-                    <T>
-                      Monthly plan credits are used first, then your credit
-                      balance. Use your existing credits without setting a spend
-                      limit or enabling auto-top-up. Purchase limits apply only
-                      to buying more credits.
-                    </T>
-                  </p>
-                </Show>
-              </>
-            )}
-          </Show>
-        </div>
-      </SettingsGroup>
+              <T>
+                Your credit balance pays for usage on Pay as you go. Add credit
+                packs anytime or turn on auto-refill.
+              </T>
+            </Show>
+          }
+        >
+          {body()}
+        </SettingsGroup>
+      </Show>
     </Show>
   )
 }

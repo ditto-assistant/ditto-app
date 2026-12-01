@@ -215,30 +215,29 @@ describe("CreditTopUpCard", () => {
     ).not.toBeNull()
     expect(
       screen.getByText(
-        /A one-time purchase from \$5 plus a Stripe processing fee\./
+        /A one-time credit pack from \$5 plus a Stripe processing fee\./
       )
-    ).toHaveTextContent(
-      "It does not start a subscription or automatic refills."
-    )
+    ).toHaveTextContent("It does not start a subscription or auto-refill.")
     expect(screen.queryByText(/Top up/)).toBeNull()
-    expect(screen.getByText("$2.50")).toBeInTheDocument()
-    expect(screen.getByLabelText("Amount")).toHaveValue(5)
+    expect(screen.getByText("2.5B credits")).toBeInTheDocument()
+    expect(screen.getByLabelText("Pack price (USD)")).toHaveValue(5)
     expect(screen.getByText("You get")).toBeInTheDocument()
-    expect(screen.getByText("$5 of usage · 5B credits")).toBeInTheDocument()
+    expect(screen.getAllByText("5B credits").length).toBeGreaterThanOrEqual(1)
     const feeSummary = screen.getByTestId("credit-top-up-fee-summary")
-    expect(feeSummary).toHaveTextContent("Credits$5.00")
+    expect(feeSummary).toHaveTextContent("You receive5B credits")
+    expect(feeSummary).toHaveTextContent("Pack price$5.00")
     expect(feeSummary).toHaveTextContent("Payment processing fee (Stripe)$0.98")
     expect(feeSummary).toHaveTextContent("Checkout total (before tax)$5.98")
     expect(feeSummary).toHaveTextContent(
       "Processing fees and sales tax do not add credits."
     )
 
-    fireEvent.click(screen.getByRole("button", { name: "$100" }))
+    fireEvent.click(screen.getByRole("button", { name: "100B · $100" }))
     flush()
     await waitFor(() => {
-      expect(
-        screen.getByText("$100 of usage · 100B credits")
-      ).toBeInTheDocument()
+      expect(screen.getAllByText("100B credits").length).toBeGreaterThanOrEqual(
+        1
+      )
       expect(screen.getByTestId("credit-top-up-fee-summary")).toHaveTextContent(
         "$3.82"
       )
@@ -246,10 +245,10 @@ describe("CreditTopUpCard", () => {
         "$103.82"
       )
     })
-    fireEvent.click(screen.getByRole("button", { name: "$5" }))
+    fireEvent.click(screen.getByRole("button", { name: "5B · $5" }))
     flush()
     await waitFor(() => {
-      expect(screen.getByText("$5 of usage · 5B credits")).toBeInTheDocument()
+      expect(screen.getAllByText("5B credits").length).toBeGreaterThanOrEqual(1)
     })
 
     fireEvent.click(screen.getByRole("button", { name: /Buy credits/i }))
@@ -329,7 +328,7 @@ describe("CreditTopUpCard", () => {
     render(() => <CreditTopUpCard showBalance={false} />)
 
     expect(screen.queryByText("Current balance")).toBeNull()
-    expect(screen.getByLabelText("Amount")).toHaveValue(5)
+    expect(screen.getByLabelText("Pack price (USD)")).toHaveValue(5)
     expect(screen.getByRole("button", { name: /Buy credits/i })).toBeEnabled()
   })
   it("keeps org checkout available when the personal profile query fails", () => {
@@ -359,7 +358,7 @@ describe("CreditTopUpCard", () => {
   it("blocks web checkout below the $5 minimum top-up amount", () => {
     render(() => <CreditTopUpCard />)
 
-    fireEvent.input(screen.getByLabelText("Amount"), {
+    fireEvent.input(screen.getByLabelText("Pack price (USD)"), {
       target: { value: "4" },
     })
     flush()
@@ -375,7 +374,7 @@ describe("CreditTopUpCard", () => {
   it("blocks web checkout above the $999,999 maximum before cent precision overflows", () => {
     render(() => <CreditTopUpCard />)
 
-    fireEvent.input(screen.getByLabelText("Amount"), {
+    fireEvent.input(screen.getByLabelText("Pack price (USD)"), {
       target: { value: String(Number.MAX_SAFE_INTEGER) },
     })
     flush()
@@ -540,7 +539,7 @@ describe("CreditTopUpCard", () => {
 
     await waitFor(() => {
       expect(mocks.toast.error).toHaveBeenCalledWith(
-        "Apple completed the purchase, but Ditto could not confirm the credits yet. Open Usage settings again in a moment."
+        "Apple completed the purchase, but Ditto could not confirm the credits yet. Open Billing settings again in a moment."
       )
     })
     expect(mocks.toast.info).toHaveBeenCalledWith(
@@ -611,7 +610,7 @@ describe("CreditTopUpCard", () => {
 
     await waitFor(() => {
       expect(mocks.toast.error).toHaveBeenCalledWith(
-        "Apple completed the purchase, but Ditto could not confirm the credits yet. Open Usage settings again in a moment."
+        "Apple completed the purchase, but Ditto could not confirm the credits yet. Open Billing settings again in a moment."
       )
     })
     expect(mocks.toast.success).not.toHaveBeenCalled()

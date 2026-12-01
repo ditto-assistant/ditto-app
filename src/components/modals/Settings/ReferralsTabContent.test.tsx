@@ -171,7 +171,7 @@ describe("ReferralsTabContent", () => {
     const row = screen.getByRole("row", { name: /Pro.*\$97\/mo/ })
     expect(row).toHaveTextContent("$12.50")
     expect(row).toHaveTextContent("$18.75")
-    expect(screen.getAllByText("Legacy or native plan").length).toBe(2)
+    expect(screen.getAllByText("Other plan").length).toBe(2)
     expect(screen.getByRole("list", { name: "Referrals" })).toHaveTextContent(
       "Pro"
     )

@@ -71,7 +71,7 @@ const enableButton = () =>
     name: "Enable auto-top-up",
   }) as HTMLButtonElement
 const budgetInput = () =>
-  screen.getByLabelText("Monthly budget (USD)") as HTMLInputElement
+  screen.getByLabelText("Monthly refill cap (USD)") as HTMLInputElement
 
 describe("automatic credit top-up controls", () => {
   beforeEach(() => {
@@ -97,7 +97,7 @@ describe("automatic credit top-up controls", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "false")
     expect(toggle).not.toHaveAttribute("aria-controls")
     expect(screen.getByText("Auto-top-up is off.")).toBeTruthy()
-    expect(screen.queryByLabelText("Monthly budget (USD)")).toBeNull()
+    expect(screen.queryByLabelText("Monthly refill cap (USD)")).toBeNull()
     fireEvent.click(toggle)
     flush()
     expect(
@@ -303,7 +303,7 @@ describe("automatic credit top-up controls", () => {
     expect(mocks.setup).toHaveBeenCalledWith(undefined)
     expect(mocks.patch).not.toHaveBeenCalled()
   })
-  it("rejects an insufficient budget and a threshold greater than the refill", async () => {
+  it("rejects an insufficient budget and a threshold greater than the refill with inline errors", async () => {
     renderCard()
     await loaded()
     fireEvent.click(screen.getByRole("checkbox"))
@@ -311,13 +311,22 @@ describe("automatic credit top-up controls", () => {
     fireEvent.input(budgetInput(), { target: { value: "24.99" } })
     flush()
     expect(enableButton().disabled).toBe(true)
+    expect(budgetInput()).toHaveAttribute("aria-invalid", "true")
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /Monthly refill cap must be at least the refill amount/
+    )
     fireEvent.input(budgetInput(), { target: { value: "50" } })
     flush()
-    fireEvent.input(screen.getByLabelText("Balance threshold (USD)"), {
+    const threshold = screen.getByLabelText("Balance threshold (USD)")
+    fireEvent.input(threshold, {
       target: { value: "26" },
     })
     flush()
     expect(enableButton().disabled).toBe(true)
+    expect(threshold).toHaveAttribute("aria-invalid", "true")
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /cannot exceed refill amount/
+    )
     expect(mocks.patch).not.toHaveBeenCalled()
   })
   it("disables future charges even while a company payment is pending", async () => {
@@ -414,7 +423,7 @@ describe("automatic credit top-up controls", () => {
     setCurrentUser({ uid: "other-user" })
     flush()
     await waitFor(() =>
-      expect(screen.queryByLabelText("Monthly budget (USD)")).toBeNull()
+      expect(screen.queryByLabelText("Monthly refill cap (USD)")).toBeNull()
     )
     await loaded()
     expect(budgetInput().value).toBe("100")
