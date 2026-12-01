@@ -145,7 +145,9 @@ export function isAbortError(error: unknown): boolean {
  * type, signed out) is not, and retrying it would only delay the error.
  */
 export function isTransientUploadError(error: unknown): boolean {
-  if (isAbortError(error)) return false
+  if (isAbortError(error)) {
+    return false
+  }
   const status = errorStatus(error)
   if (status !== undefined) {
     return status === 408 || status === 425 || status === 429 || status >= 500
@@ -169,7 +171,7 @@ export function backoffDelayMs(
     options.baseDelayMs * 2 ** Math.max(0, retryNumber - 1)
   )
   // Full jitter on the upper half so simultaneous files do not retry in step.
-  return Math.round(exponential / 2 + (options.random() * exponential) / 2)
+  return Math.round((exponential * (1 + options.random())) / 2)
 }
 
 function defaultSleep(ms: number, signal: AbortSignal): Promise<void> {
@@ -213,7 +215,7 @@ function defaultWaitForOnline(signal: AbortSignal): Promise<void> {
 }
 
 function sameScope(a: AttachmentUploadScope, b: AttachmentUploadScope) {
-  return a.uid === b.uid
+  return a.sessionId === b.sessionId
 }
 
 export class AttachmentUploadQueue<R> {
@@ -324,7 +326,6 @@ export class AttachmentUploadQueue<R> {
       }
       if (entry.pins > 0) {
         entry.discardWhenUnpinned = true
-        continue
       }
       entry.controller.abort()
       this.entries.delete(item)
@@ -360,7 +361,7 @@ export class AttachmentUploadQueue<R> {
       !sameScope(entry.scope, scope) ||
       entry.status === "failed" ||
       (entry.status === "ready" &&
-        this.now() - (entry.readyAt ?? 0) > this.maxResultAgeMs)
+        this.now() - (entry.readyAt ?? this.now()) > this.maxResultAgeMs * 1000)
     ) {
       entry = this.launch(item, kind, scope)
     }
