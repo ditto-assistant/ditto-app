@@ -132,6 +132,12 @@ describe("web push service worker", () => {
     const fallback = "Open Ditto to see the details."
     expect(await pushBody('{"failed": 0, "created": 2, "outc')).toBe(fallback)
     expect(await pushBody('[{"a": 1}, {"b"')).toBe(fallback)
+    expect(await pushBody('{\\"failed\\": 0, \\"outc')).toBe(fallback)
+    expect(await pushBody("[1, 2")).toBe(fallback)
+    expect(await pushBody("[ ] review the report")).toBe(
+      "[ ] review the report"
+    )
+    expect(await pushBody("[1] see the note")).toBe("[1] see the note")
     expect(await pushBody('"{\\"failed\\": 0, \\"li')).toBe(fallback)
     expect(
       await pushBody(

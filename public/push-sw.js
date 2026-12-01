@@ -65,10 +65,13 @@ function isJsonDocument(text) {
 }
 
 // Text that opens like a JSON object or array, valid or not: `{"…`, `[{…`,
-// `[]`, `"{\"…`. Prose such as "{not json} at all" does not match.
+// `{\"…`, `"{\"…`, `[1, 2…`. Prose such as "{not json} at all" or a
+// "[ ] task" checkbox does not match.
+const JSONISH =
+  /^"?(?:[[{]\s*(?:\\?"|[[{]|$)|\[\s*(?:-?\d[\d.eE+-]*|true|false|null)\s*,)/
 function isJsonish(text) {
   const trimmed = typeof text === "string" ? text.trim() : ""
-  return /^"?[[{]\s*(\\?"|[[\]{}]|$)/.test(trimmed)
+  return JSONISH.test(trimmed)
 }
 
 function humanizeKey(key) {
