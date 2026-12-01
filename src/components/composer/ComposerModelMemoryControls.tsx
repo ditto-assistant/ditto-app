@@ -748,15 +748,12 @@ export function ComposerMobileControlsSheet(
   const handleReasoningKeyDown = (event: KeyboardEvent): void => {
     const options = reasoningOptions()
     if (options.length === 0) return
-    const currentIndex = options.indexOf(props.currentReasoningEffort())
+    const currentIndex = Math.max(0, options.indexOf(rovingReasoningOption()))
     let nextIndex: number | undefined
     if (event.key === "ArrowRight" || event.key === "ArrowDown") {
-      nextIndex = currentIndex === -1 ? 0 : (currentIndex + 1) % options.length
+      nextIndex = (currentIndex + 1) % options.length
     } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
-      nextIndex =
-        currentIndex === -1
-          ? options.length - 1
-          : (currentIndex - 1 + options.length) % options.length
+      nextIndex = (currentIndex - 1 + options.length) % options.length
     } else if (event.key === "Home") {
       nextIndex = 0
     } else if (event.key === "End") {

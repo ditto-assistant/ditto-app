@@ -590,7 +590,8 @@ describe("ComposerMobilePrimaryControls + ComposerMobileControlsSheet", () => {
     expect(getByTestId("composer-mobile-controls-dot")).toBeInTheDocument()
 
     // Unavailable stored effort leaves no radio checked while keeping Automatic
-    // tabbable (WAI-ARIA radio-group pattern) so keyboard users can still reach it.
+    // tabbable (WAI-ARIA radio-group pattern) so keyboard users can still reach it,
+    // and arrow navigation advances from that focused Automatic radio.
     setReasoning("xhigh")
     flush()
     expect(autoRadio).toHaveAttribute("aria-checked", "false")
@@ -598,6 +599,15 @@ describe("ComposerMobilePrimaryControls + ComposerMobileControlsSheet", () => {
     expect(highRadio).toHaveAttribute("aria-checked", "false")
     expect(highRadio).toHaveAttribute("tabindex", "-1")
 
+    autoRadio.focus()
+    fireEvent.keyDown(autoRadio, { key: "ArrowDown" })
+    flush()
+    expect(reasoning()).toBe("low")
+    expect(lowRadio).toHaveFocus()
+    expect(lowRadio).toHaveAttribute("aria-checked", "true")
+
+    setReasoning("xhigh")
+    flush()
     fireEvent.click(autoRadio)
     flush()
     expect(reasoning()).toBe("")
