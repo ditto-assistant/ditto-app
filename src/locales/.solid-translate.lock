@@ -60441,6 +60441,18 @@
     "Get clearer sign-in and rate-limit guidance": {
       "hash": "0da842837d2be13e",
       "source": "Get clearer sign-in and rate-limit guidance"
+    },
+    "Commands and saved drafts now reach the shared agent you selected, even while its details are still loading.": {
+      "hash": "bc68af339d85402c",
+      "source": "Commands and saved drafts now reach the shared agent you selected, even while its details are still loading."
+    },
+    "Keep shared-agent commands and drafts on track": {
+      "hash": "0f6f118051824d45",
+      "source": "Keep shared-agent commands and drafts on track"
+    },
+    "Send commands and drafts to the selected agent": {
+      "hash": "4e3b8c7b8cf0d2db",
+      "source": "Send commands and drafts to the selected agent"
     }
   }
 }
