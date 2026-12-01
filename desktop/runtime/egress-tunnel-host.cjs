@@ -117,6 +117,7 @@ function createEgressTunnelHost({
   })
 
   let hostSeq = 0
+  let connectGen = 0
 
   function status() {
     const base = client.status()
@@ -147,6 +148,7 @@ function createEgressTunnelHost({
   }
 
   async function connectIfEnabled() {
+    const gen = connectGen
     if (closed || !settings.enabled || !lastCreds) return status()
     if (!deviceIdPersisted) {
       try {
@@ -154,6 +156,9 @@ function createEgressTunnelHost({
       } catch (error) {
         logError("Residential egress deviceId could not be saved", error)
       }
+    }
+    if (gen !== connectGen || closed || !settings.enabled || !lastCreds) {
+      return status()
     }
     try {
       await client.link(lastCreds.uid, lastCreds.token, lastCreds.apiBase)
@@ -174,7 +179,10 @@ function createEgressTunnelHost({
     if (operation === "set-enabled") {
       if (typeof args[0] !== "boolean") return INVALID
       const enabled = args[0]
-      if (!enabled) client.stop()
+      if (!enabled) {
+        connectGen += 1
+        client.stop()
+      }
       await saveSettings({ enabled })
       if (!enabled) {
         publish()
@@ -203,6 +211,7 @@ function createEgressTunnelHost({
     }
 
     if (operation === "unlink") {
+      connectGen += 1
       lastCreds = null
       client.stop()
       publish()
@@ -221,6 +230,7 @@ function createEgressTunnelHost({
     handle,
     status,
     stopForSuspend() {
+      connectGen += 1
       const current = client.status()
       client.stop({
         replaced: Boolean(current.replaced),
@@ -251,6 +261,7 @@ function createEgressTunnelHost({
     async close() {
       if (closed) return
       closed = true
+      connectGen += 1
       lastCreds = null
       client.stop()
       await saving

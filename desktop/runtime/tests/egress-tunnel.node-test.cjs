@@ -603,3 +603,66 @@ test("egress tunnel persists stable deviceId, handles CloseCodeReplaced (4409), 
   assert.equal(quantizeDeviceMemoryGB(16 * 1024 ** 3), 8)
   assert.equal(quantizeDeviceMemoryGB(4 * 1024 ** 3), 4)
 })
+
+test("stopForSuspend cancels an in-flight resume waiting on settings save", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-egress-suspend-gen-"))
+  const wss = new WebSocketServer({ port: 0, host: "127.0.0.1" })
+  await new Promise((r) => wss.once("listening", r))
+  let connections = 0
+  wss.on("connection", (ws) => {
+    connections += 1
+    ws.send(JSON.stringify({ type: "ready", leaseId: randomUUID(), maxStreams: 64 }))
+  })
+
+  let writeCount = 0
+  let releaseDeferredSave = null
+  let deferredSaveStarted = null
+  const deferredSaveReady = new Promise((r) => {
+    deferredSaveStarted = r
+  })
+  const host = createEgressTunnelHost({
+    userDataDir: dir,
+    allowLocal: true,
+    skipJwtClaimCheck: true,
+    envRefreshIntervalMs: 0,
+    writeSettings: async () => {
+      writeCount += 1
+      if (writeCount <= 2) {
+        throw new Error("transient disk error")
+      }
+      if (writeCount === 3) {
+        deferredSaveStarted()
+        await new Promise((r) => {
+          releaseDeferredSave = r
+        })
+      }
+    },
+  })
+
+  try {
+    await host.handle("link", "u1", "tok", `http://127.0.0.1:${wss.address().port}`)
+    assert.equal(host.status().connected, true)
+    assert.equal(connections, 1)
+
+    host.stopForSuspend()
+    assert.equal(host.status().connected, false)
+
+    const resumePromise = host.resumeAfterSuspend()
+    await deferredSaveReady
+    // Suspend again while resumeAfterSuspend is paused on the deferred saveSettings().
+    host.stopForSuspend()
+    releaseDeferredSave()
+    await resumePromise
+    assert.equal(host.status().connected, false)
+    assert.equal(connections, 1, "superseded resume must not dial after stopForSuspend")
+
+    // A subsequent resume reconnects cleanly.
+    await host.resumeAfterSuspend()
+    assert.equal(host.status().connected, true)
+    assert.equal(connections, 2)
+  } finally {
+    await host.close()
+    wss.close()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
