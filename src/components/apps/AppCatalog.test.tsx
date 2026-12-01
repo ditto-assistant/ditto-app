@@ -102,7 +102,11 @@ const mocks = vi.hoisted(() => ({
   catalogUpdatedAt: 0,
   issuesUpdatedAt: 0,
   catalogHasNextPage: true,
+  catalogFetchingNextPage: false,
+  catalogFetchNextPageError: false,
   issuesHaveNextPage: true,
+  issuesFetchingNextPage: false,
+  issuesFetchNextPageError: false,
   attentionPending: false,
   attentionError: false,
   fetchNextAttentionPage: vi.fn(),
@@ -293,7 +297,20 @@ vi.mock("@/hooks/useComposioApps", () => ({
             ? mocks.issuesHaveNextPage
             : mocks.catalogHasNextPage
       },
-      isFetchingNextPage: false,
+      get isFetchingNextPage() {
+        return globalAttention
+          ? false
+          : auxiliary
+            ? mocks.issuesFetchingNextPage
+            : mocks.catalogFetchingNextPage
+      },
+      get isFetchNextPageError() {
+        return globalAttention
+          ? false
+          : auxiliary
+            ? mocks.issuesFetchNextPageError
+            : mocks.catalogFetchNextPageError
+      },
       refetch: mocks.refetch,
       fetchNextPage: auxiliary
         ? mocks.fetchNextAttentionPage
@@ -379,7 +396,11 @@ describe("AppCatalog", () => {
     mocks.catalogUpdatedAt = 0
     mocks.issuesUpdatedAt = 0
     mocks.catalogHasNextPage = false
+    mocks.catalogFetchingNextPage = false
+    mocks.catalogFetchNextPageError = false
     mocks.issuesHaveNextPage = false
+    mocks.issuesFetchingNextPage = false
+    mocks.issuesFetchNextPageError = false
     mocks.attentionPending = false
     mocks.attentionError = false
     mocks.fetchNextAttentionPage.mockReset()
@@ -485,7 +506,7 @@ describe("AppCatalog", () => {
     ).toBeInTheDocument()
     expect(screen.getByText("1 app")).toBeInTheDocument()
     expect(
-      screen.queryByRole("button", { name: "Load more" })
+      screen.queryByRole("button", { name: "Load more apps" })
     ).not.toBeInTheDocument()
     expect(mocks.connect).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole("button", { name: "Connect Notion" }))
@@ -1651,10 +1672,87 @@ describe("AppCatalog", () => {
     expect(screen.getByText("Gmail", { exact: true })).toBeVisible()
   })
 
-  it("loads the next server page on demand", () => {
+  it("loads the next server page automatically on scroll and stays keyboard-operable", async () => {
+    const callbacks = new Set<IntersectionObserverCallback>()
+    const seenOptions: Array<IntersectionObserverInit | undefined> = []
+    class StubObserver {
+      constructor(
+        private readonly cb: IntersectionObserverCallback,
+        options?: IntersectionObserverInit
+      ) {
+        callbacks.add(cb)
+        seenOptions.push(options)
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {
+        callbacks.delete(this.cb)
+      }
+      takeRecords(): IntersectionObserverEntry[] {
+        return []
+      }
+    }
+    vi.stubGlobal("IntersectionObserver", StubObserver)
+    try {
+      mocks.catalogHasNextPage = true
+      render(() => (
+        <div
+          data-testid="settings-scroller"
+          style={{ "overflow-y": "auto", height: "400px" }}
+        >
+          <AppCatalog connectionDirectory />
+        </div>
+      ))
+
+      // Never auto-loads before the user scrolls.
+      expect(callbacks.size).toBe(0)
+      expect(mocks.fetchNextPage).not.toHaveBeenCalled()
+
+      // Fallback button is visually hidden while auto-scroll is active, yet accessible.
+      const fallbackButton = screen.getByRole("button", {
+        name: "Load more apps",
+      })
+      expect(fallbackButton.closest(".sr-only")).not.toBeNull()
+
+      const scroller = screen.getByTestId("settings-scroller")
+      Object.defineProperty(scroller, "scrollHeight", {
+        value: 2400,
+        configurable: true,
+      })
+      Object.defineProperty(scroller, "clientHeight", {
+        value: 400,
+        configurable: true,
+      })
+      fireEvent.scroll(scroller)
+      await waitFor(() => expect(callbacks.size).toBe(1))
+      expect(seenOptions.at(-1)).toEqual({
+        root: scroller,
+        rootMargin: "1400px 0px",
+      })
+
+      for (const cb of [...callbacks]) {
+        cb(
+          [{ isIntersecting: true } as IntersectionObserverEntry],
+          undefined as unknown as IntersectionObserver
+        )
+      }
+      expect(mocks.fetchNextPage).toHaveBeenCalledOnce()
+
+      // Keyboard fallback remains clickable.
+      fireEvent.click(fallbackButton)
+      flush()
+      expect(mocks.fetchNextPage).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it("shows a retry control without auto-retrying when loading the next page fails", () => {
     mocks.catalogHasNextPage = true
-    render(() => <AppCatalog />)
-    fireEvent.click(screen.getByRole("button", { name: "Load more" }))
+    mocks.catalogFetchNextPageError = true
+    render(() => <AppCatalog connectionDirectory />)
+    const retry = screen.getByRole("button", { name: "Retry loading apps" })
+    fireEvent.click(retry)
     flush()
     expect(mocks.fetchNextPage).toHaveBeenCalledOnce()
   })
@@ -3169,11 +3267,11 @@ describe("AppCatalog", () => {
       flush()
       if (!healthyMore && !issuesMore) {
         expect(
-          screen.queryByRole("button", { name: "Load more" })
+          screen.queryByRole("button", { name: "Load more apps" })
         ).not.toBeInTheDocument()
         return
       }
-      fireEvent.click(screen.getByRole("button", { name: "Load more" }))
+      fireEvent.click(screen.getByRole("button", { name: "Load more apps" }))
       flush()
       expect(mocks.fetchNextPage).toHaveBeenCalledTimes(healthyMore ? 1 : 0)
       expect(mocks.fetchNextAttentionPage).toHaveBeenCalledTimes(
