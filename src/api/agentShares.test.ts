@@ -1,3 +1,4 @@
+import { createMemo, createRoot, flush } from "solid-js"
 import { afterEach, describe, expect, it } from "vitest"
 import {
   beginSharedAgentsLoading,
@@ -8,7 +9,10 @@ import {
   SharedAgentSummarySchema,
   waitForSharedAgentsRegistry,
 } from "@/api/agentShares"
-import { activeThreadChatTopic } from "@/lib/chatSocketBridge"
+import {
+  activeThreadChatTopic,
+  activeThreadChatTopicForGraph,
+} from "@/lib/chatSocketBridge"
 
 describe("agentShares registry and topic routing", () => {
   afterEach(() => {
@@ -59,5 +63,25 @@ describe("agentShares registry and topic routing", () => {
     const stuckRelease = beginSharedAgentsLoading()
     await waitForSharedAgentsRegistry(10)
     stuckRelease()
+  })
+
+  it("notifies reactive topic consumers when finishSharedAgentsLoading clears via cleanup without setSharedAgentsRegistry (r4749334736)", () => {
+    createRoot((dispose) => {
+      const release = beginSharedAgentsLoading()
+      const topic = createMemo(() =>
+        activeThreadChatTopicForGraph(
+          { kgID: "", ready: true },
+          "self-uid",
+          "thread-1"
+        )
+      )
+      expect(topic()).toBeNull()
+      // Unmount cleanup releases loading directly without calling setSharedAgentsRegistry.
+      release()
+      flush()
+      expect(isSharedAgentsLoading()).toBe(false)
+      expect(topic()).toBe("thread:self-uid\0thread-1")
+      dispose()
+    })
   })
 })

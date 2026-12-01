@@ -135,12 +135,15 @@ export async function deleteAgentShare(
 // Backed by a plain Map plus a reactive version signal so both synchronous API
 // calls (before Solid 2 flush) and reactive memos see updates immediately.
 let sharedAgentsMap: ReadonlyMap<string, SharedAgentSummary> = new Map()
-const [sharedAgentsVersion, setSharedAgentsVersion] = createSignal(0)
+const [sharedAgentsVersion, setSharedAgentsVersion] = createSignal(0, {
+  ownedWrite: true,
+})
 let sharedAgentsPending: Promise<void> | null = null
 let resolveSharedAgentsPending: (() => void) | null = null
 let sharedAgentsLoaders = 0
 
 export function isSharedAgentsLoading(): boolean {
+  sharedAgentsVersion()
   return sharedAgentsPending !== null
 }
 
@@ -149,6 +152,7 @@ export function markSharedAgentsLoading(): void {
     sharedAgentsPending = new Promise<void>((resolve) => {
       resolveSharedAgentsPending = resolve
     })
+    setSharedAgentsVersion((v) => v + 1)
   }
 }
 
@@ -168,9 +172,13 @@ export function beginSharedAgentsLoading(): () => void {
 
 export function finishSharedAgentsLoading(): void {
   sharedAgentsLoaders = 0
+  const hadPending = sharedAgentsPending !== null
   const resolve = resolveSharedAgentsPending
   resolveSharedAgentsPending = null
   sharedAgentsPending = null
+  if (hadPending) {
+    setSharedAgentsVersion((v) => v + 1)
+  }
   resolve?.()
 }
 

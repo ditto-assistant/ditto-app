@@ -500,6 +500,29 @@ export function isMainThreadTarget(
   return !!kgID && threadId === `main:${kgID}`
 }
 
+/**
+ * Waits for an in-flight shared-agent registry load on personal non-main
+ * threads, then confirms the caller's scope/account is still active.
+ * Returns false if the scope or account changed while waiting.
+ */
+export async function awaitSharedRegistryForPersonalThread(
+  kgID: string,
+  threadId: string | null | undefined,
+  stillCurrent: () => boolean
+): Promise<boolean> {
+  if (
+    !kgID &&
+    threadId &&
+    threadId !== MAIN_SESSION_ID &&
+    !getSharedAgentForThread(threadId) &&
+    isSharedAgentsLoading()
+  ) {
+    await waitForSharedAgentsRegistry()
+    return stillCurrent()
+  }
+  return true
+}
+
 declare global {
   interface Window {
     __dittoDesktopInitialComposerAutofocusDone?: boolean
@@ -4670,13 +4693,13 @@ export default function SendMessage(props: SendMessageProps) {
     const agentID = scope.agentID || activeAgentId()
     const graphID = scope.graphID ?? activeKgID()
     if (
-      !graphID &&
-      agentID &&
-      agentID !== MAIN_SESSION_ID &&
-      !getSharedAgentForThread(agentID) &&
-      isSharedAgentsLoading()
+      !(await awaitSharedRegistryForPersonalThread(
+        graphID,
+        agentID,
+        () => uid === authUser()?.uid && version === accountScopedStateVersion()
+      ))
     ) {
-      await waitForSharedAgentsRegistry()
+      return
     }
     // The turn's own chat: the active topic only when both its thread and
     // graph are the ones on screen, else the tombstone's graph and thread.
@@ -6878,13 +6901,15 @@ export default function SendMessage(props: SendMessageProps) {
         if (commandDrivenSubmit) {
           const graphForSubmit = activeGraph()
           if (
-            !graphForSubmit.kgID &&
-            targetThreadId &&
-            targetThreadId !== MAIN_SESSION_ID &&
-            !getSharedAgentForThread(targetThreadId) &&
-            isSharedAgentsLoading()
+            !(await awaitSharedRegistryForPersonalThread(
+              graphForSubmit.kgID,
+              targetThreadId,
+              () =>
+                sameSubmissionScope() &&
+                chatableActiveGraphTargetMatches(target, activeGraph())
+            ))
           ) {
-            await waitForSharedAgentsRegistry()
+            throw new WorkspaceChangedDuringSubmitError()
           }
           const targetTopic = activeThreadChatTopicForGraph(
             activeGraph(),
