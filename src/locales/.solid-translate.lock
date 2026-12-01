@@ -59889,6 +59889,18 @@
     "See readable text instead of raw JSON": {
       "hash": "cab5cc8bcb2accb4",
       "source": "See readable text instead of raw JSON"
+    },
+    "Ditto Desktop keeps your Discord session current when Discord updates your sign-in token. If a CAPTCHA or rate limit interrupts QR sign-in, clearer messages explain how to continue and when to retry.": {
+      "hash": "b74ead7b256fcfdc",
+      "source": "Ditto Desktop keeps your Discord session current when Discord updates your sign-in token. If a CAPTCHA or rate limit interrupts QR sign-in, clearer messages explain how to continue and when to retry."
+    },
+    "Keep Discord sign-in moving on desktop": {
+      "hash": "0d30cc2525ebf255",
+      "source": "Keep Discord sign-in moving on desktop"
+    },
+    "Recover from Discord sign-in interruptions": {
+      "hash": "b6e99b145dcc3d36",
+      "source": "Recover from Discord sign-in interruptions"
     }
   }
 }
