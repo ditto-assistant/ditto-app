@@ -40,8 +40,13 @@ even when the app inside is notarized (DITTO-2435). Check a DMG with
 
 ## Release
 
+The Fast Gate runs `bun run test:desktop-release` when a PR changes the Desktop
+release workflows, packaging, release tests, root package manifest, or lockfile.
+
 1. Run **Actions → Desktop Release** with the ref to ship. `signed` defaults to
-   true.
+   true. Stable and prerelease builds share a queue because they can target the
+   same draft tag. GitHub can hold up to 100 pending dispatches per group and
+   runs the builds one at a time.
 2. The workflow builds, signs, notarizes, staples and verifies the app and the
    DMG that contains it. It then runs the packaged default-deny smoke and creates a **draft** release named
    `desktop-v<version>-<sha>` on the public

@@ -106,6 +106,14 @@ check(
     "${{ inputs.signed_update_qa && 'desktop-signed-update-qa' || 'desktop-release' }}",
   "isolated signed update QA must not share the production release queue"
 )
+check(
+  workflow.concurrency?.queue === "max",
+  "a new desktop dispatch must wait behind running and pending releases"
+)
+check(
+  workflow.concurrency?.["cancel-in-progress"] === false,
+  "a new desktop dispatch must leave the running release in progress"
+)
 const steps = workflow.jobs.build.steps.map((step) => step.run ?? "").join("\n")
 for (const [snippet, reason] of [
   ["bun install --frozen-lockfile", "install from the lockfile"],
