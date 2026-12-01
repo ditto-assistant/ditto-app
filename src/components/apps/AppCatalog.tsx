@@ -2152,7 +2152,8 @@ export const AppCatalog: Component<{
         loadAriaLabel={t(msg("Load more apps"))}
         loadingLabel={t(msg("Loading apps…"))}
         retryAriaLabel={t(msg("Retry loading apps"))}
-        maxAutoPages={50}
+        maxAutoPages={30}
+        maxAutoPagesPerScroll={2}
         rootMargin="1400px 0px"
         resetKey={() => `${directoryView()}:${requestKey()}`}
         hideButtonWhileAuto

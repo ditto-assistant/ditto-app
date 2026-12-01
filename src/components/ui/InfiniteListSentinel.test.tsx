@@ -460,4 +460,71 @@ describe("InfiniteListSentinel", () => {
     scrollBottomIntoView()
     expect(fetchNext).toHaveBeenCalledTimes(2)
   })
+
+  it("pauses auto-fetching after maxAutoPagesPerScroll until the user scrolls again, revealing the manual fallback", async () => {
+    const fetchNext = vi.fn()
+    render(() => (
+      <div
+        data-testid="scroller"
+        style={{ "overflow-y": "auto", height: "300px" }}
+      >
+        <InfiniteListSentinel
+          hasMore={() => true}
+          isFetching={() => false}
+          fetchNext={fetchNext}
+          label="apps"
+          loadLabel="Load more"
+          loadAriaLabel="Load more apps"
+          maxAutoPages={30}
+          maxAutoPagesPerScroll={2}
+          hideButtonWhileAuto
+        />
+      </div>
+    ))
+
+    const scroller = screen.getByTestId("scroller")
+    let top = 200
+    Object.defineProperty(scroller, "scrollHeight", {
+      value: 2000,
+      configurable: true,
+    })
+    Object.defineProperty(scroller, "clientHeight", {
+      value: 300,
+      configurable: true,
+    })
+    Object.defineProperty(scroller, "scrollTop", {
+      get: () => top,
+      set: (v: number) => {
+        top = v
+      },
+      configurable: true,
+    })
+
+    fireEvent.scroll(scroller)
+    await waitFor(() => expect(observers.size).toBe(1))
+
+    // Two consecutive intersections without further scrolling hit the per-scroll cap.
+    scrollBottomIntoView()
+    await waitFor(() => expect(observers.size).toBe(1))
+    scrollBottomIntoView()
+    expect(fetchNext).toHaveBeenCalledTimes(2)
+
+    // Observer disarms and fallback button becomes visible instead of cascading.
+    await waitFor(() => expect(observers.size).toBe(0))
+    const button = screen.getByRole("button", { name: "Load more apps" })
+    expect(button.closest(".sr-only")).toBeNull()
+
+    // A tiny (<16px) layout scroll event does not re-arm.
+    top = 205
+    fireEvent.scroll(scroller)
+    await waitFor(() => expect(observers.size).toBe(0))
+
+    // Scrolling further (>=16px) re-arms smooth auto-paging and hides the button again.
+    top = 400
+    fireEvent.scroll(scroller)
+    await waitFor(() => expect(observers.size).toBe(1))
+    expect(button.closest(".sr-only")).not.toBeNull()
+    scrollBottomIntoView()
+    expect(fetchNext).toHaveBeenCalledTimes(3)
+  })
 })

@@ -43,6 +43,11 @@ function scrollerFor(element: HTMLElement): HTMLElement | Document {
   return document
 }
 
+function scrollOffsetOf(root: HTMLElement | Document): number {
+  if (root instanceof HTMLElement) return root.scrollTop
+  return document.scrollingElement?.scrollTop ?? window.scrollY ?? 0
+}
+
 /**
  * The bottom of a paged list: loads the next page as the user scrolls to it,
  * and stays operable without scrolling.
@@ -93,6 +98,12 @@ export function InfiniteListSentinel(props: {
   retryAriaLabel?: string
   /** Consecutive automatic pages before requiring an explicit action. */
   maxAutoPages?: number
+  /**
+   * Optional cap on consecutive automatic pages without further user scrolling
+   * (at least 16px). Prevents client-filtered or sparse pages from cascading
+   * requests while keeping continuous scrolling uninterrupted.
+   */
+  maxAutoPagesPerScroll?: number
   /** How early to start the next page, in px of scroll distance. */
   rootMargin?: string
   /**
@@ -119,18 +130,24 @@ export function InfiniteListSentinel(props: {
   const t = useT()
   const hasIntersectionObserver = typeof IntersectionObserver !== "undefined"
   const [autoPages, setAutoPages] = createSignal(0)
+  const [pagesSinceScroll, setPagesSinceScroll] = createSignal(0)
   const [scrollRoot, setScrollRoot] = createSignal<HTMLElement | Document>()
   const [sentinel, setSentinel] = createSignal<HTMLDivElement>()
   const [canScroll, setCanScroll] = createSignal(true)
   const [buttonFocused, setButtonFocused] = createSignal(false)
+  let lastAutoScrollTop = 0
 
   const scrolled = () => scrollRoot() !== undefined
   const maxAutoPages = () => props.maxAutoPages ?? 5
   const autoExhausted = () => autoPages() >= maxAutoPages()
+  const scrollGatePaused = () =>
+    props.maxAutoPagesPerScroll !== undefined &&
+    pagesSinceScroll() >= props.maxAutoPagesPerScroll
   const failed = () => !!props.isError?.()
   const showManualButton = () =>
     !props.hideButtonWhileAuto ||
     autoExhausted() ||
+    scrollGatePaused() ||
     !hasIntersectionObserver ||
     !canScroll()
   const showAutoSpinner = () =>
@@ -143,8 +160,17 @@ export function InfiniteListSentinel(props: {
     if (!props.hasMore() || props.isFetching() || failed()) return
     // An explicit action is the user asking to keep going, so it also re-arms
     // the automatic budget.
-    if (automatic) setAutoPages((n) => n + 1)
-    else setAutoPages(0)
+    if (automatic) {
+      setAutoPages((n) => n + 1)
+      if (props.maxAutoPagesPerScroll !== undefined) {
+        const root = scrollRoot()
+        if (root) lastAutoScrollTop = scrollOffsetOf(root)
+        setPagesSinceScroll((n) => n + 1)
+      }
+    } else {
+      setAutoPages(0)
+      setPagesSinceScroll(0)
+    }
     props.fetchNext()
   }
 
@@ -159,6 +185,7 @@ export function InfiniteListSentinel(props: {
       if (nextKey === lastResetKey) return
       lastResetKey = nextKey
       setAutoPages(0)
+      setPagesSinceScroll(0)
       setScrollRoot(undefined)
       setCanScroll(true)
       setButtonFocused(false)
@@ -251,6 +278,26 @@ export function InfiniteListSentinel(props: {
     }
   )
 
+  // Reset the per-scroll counter once the user scrolls at least 16px again so
+  // continuous scrolling stays seamless while sparse/filtered pages cannot
+  // cascade dozens of fetches without further scrolling.
+  createEffect(
+    () =>
+      props.maxAutoPagesPerScroll !== undefined && pagesSinceScroll() > 0
+        ? scrollRoot()
+        : undefined,
+    (root) => {
+      if (!root) return
+      const onScroll = () => {
+        if (Math.abs(scrollOffsetOf(root) - lastAutoScrollTop) >= 16) {
+          setPagesSinceScroll(0)
+        }
+      }
+      root.addEventListener("scroll", onScroll, { passive: true })
+      return () => root.removeEventListener("scroll", onScroll)
+    }
+  )
+
   createEffect(
     () => {
       const element = sentinel()
@@ -263,7 +310,8 @@ export function InfiniteListSentinel(props: {
         props.hasMore() &&
         !props.isFetching() &&
         !failed() &&
-        !autoExhausted()
+        !autoExhausted() &&
+        !scrollGatePaused()
       if (!armed) return undefined
       // Pass the actual scroll container as IntersectionObserver's `root`.
       // With `root: null` (viewport), an inner `overflow: auto` ancestor clips
@@ -321,7 +369,11 @@ export function InfiniteListSentinel(props: {
           props.class
         )}
         data-infinite-sentinel={props.label}
-        data-auto-armed={scrolled() && !autoExhausted() ? "true" : undefined}
+        data-auto-armed={
+          scrolled() && !autoExhausted() && !scrollGatePaused()
+            ? "true"
+            : undefined
+        }
         data-auto-exhausted={autoExhausted() ? "true" : undefined}
       >
         {/* Announces progress without stealing focus. Assertive would
