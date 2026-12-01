@@ -15,13 +15,20 @@
  * `--shell` swaps in another aura-shell.js (e.g. the pre-fix one) for a
  * negative control. Exits 1 when the pill cannot be reached.
  */
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { extname, join, normalize, resolve } from "node:path"
 import { chromium } from "playwright"
 
 const liveDir = resolve(import.meta.dir, "../../desktop/runtime/src/live")
 const shellIndex = process.argv.indexOf("--shell")
 const shellOverride = shellIndex > 0 ? process.argv[shellIndex + 1] : undefined
+// A negative control that silently probes the current shell would pass.
+if (shellIndex > 0 && (!shellOverride || !existsSync(shellOverride))) {
+  console.error(
+    `--shell needs an existing file, got: ${shellOverride ?? "(none)"}`
+  )
+  process.exit(2)
+}
 
 const types: Record<string, string> = {
   ".html": "text/html",
