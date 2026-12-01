@@ -7,7 +7,10 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { StandingApprovalGrant } from "@/api/standingApprovals"
+import {
+  type StandingApprovalGrant,
+  standingApprovalsQueryKey,
+} from "@/api/standingApprovals"
 
 const api = vi.hoisted(() => ({
   list: vi.fn(),
@@ -40,15 +43,18 @@ vi.mock("@/lib/toast", () => ({
 
 import StandingApprovalsTabContent from "./StandingApprovalsTabContent"
 
-function renderTab() {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  })
-  return render(() => (
-    <QueryClientProvider client={queryClient}>
+function renderTab(queryClient?: QueryClient) {
+  const client =
+    queryClient ??
+    new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+  const view = render(() => (
+    <QueryClientProvider client={client}>
       <StandingApprovalsTabContent />
     </QueryClientProvider>
   ))
+  return { ...view, queryClient: client }
 }
 
 describe("StandingApprovalsTabContent", () => {
@@ -129,5 +135,63 @@ describe("StandingApprovalsTabContent", () => {
     expect(
       await screen.findByText("No standing approvals yet")
     ).toBeInTheDocument()
+  })
+
+  it("reconciles the initiating user's cache even if the user signs out while revoke is in flight", async () => {
+    api.list.mockResolvedValue({ ok: grants, err: undefined })
+    let resolveRevoke!: (value: {
+      ok: { revoked: boolean; id: string }
+      err: undefined
+    }) => void
+    api.revoke.mockReturnValue(
+      new Promise((resolve) => {
+        resolveRevoke = resolve
+      })
+    )
+
+    const { queryClient } = renderTab()
+    expect(
+      await screen.findByText("Send an email via Gmail")
+    ).toBeInTheDocument()
+
+    const revokeButtons = screen.getAllByRole("button", { name: /revoke/i })
+    fireEvent.click(revokeButtons[0])
+
+    // User signs out before the revoke HTTP response arrives.
+    api.user = () => null
+    resolveRevoke({ ok: { revoked: true, id: "grant-gmail" }, err: undefined })
+
+    await waitFor(() => {
+      const cached = queryClient.getQueryData<StandingApprovalGrant[]>(
+        standingApprovalsQueryKey("user-1")
+      )
+      expect(cached?.map((g) => g.id)).toEqual(["grant-slack"])
+    })
+  })
+
+  it("invalidates and refetches when revoke returns an error so server-revoked grants do not linger", async () => {
+    api.list
+      .mockResolvedValueOnce({ ok: grants, err: undefined })
+      .mockResolvedValueOnce({ ok: [grants[1]], err: undefined })
+    api.revoke.mockResolvedValue({
+      ok: undefined,
+      err: new Error("Network response lost"),
+    })
+
+    renderTab()
+    expect(
+      await screen.findByText("Send an email via Gmail")
+    ).toBeInTheDocument()
+
+    const revokeButtons = screen.getAllByRole("button", { name: /revoke/i })
+    fireEvent.click(revokeButtons[0])
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Network response lost"
+    )
+    await waitFor(() =>
+      expect(screen.queryByText("Send an email via Gmail")).toBeNull()
+    )
+    expect(screen.getByText("Send Message")).toBeInTheDocument()
   })
 })
