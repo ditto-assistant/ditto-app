@@ -78,9 +78,10 @@ export const OAUTH_GRANTS_QUERY_KEY = "oauthGrants"
 /** Prefix shared by the outgoing (`[.., agentId]`) and incoming inbox queries. */
 export const AGENT_TRANSFERS_QUERY_KEY = "agentTransfers"
 
-function agentsUrl(kgID: string | undefined): string {
+function agentsUrl(kgID: string | undefined, dittoAgentsOnly = false): string {
   const params = new URLSearchParams()
   if (kgID) params.set("kg", kgID)
+  if (dittoAgentsOnly) params.set("ditto_agents_only", "true")
   const qs = params.toString()
   return `/api/v5/chat-agents${qs ? `?${qs}` : ""}`
 }
@@ -89,11 +90,17 @@ function agentsUrl(kgID: string | undefined): string {
  * The active graph's agents. Disabled until the graph scope resolves, so a
  * cold read never suspends the sidebar (guard `.data` behind isPending).
  */
-export function useChatAgents(options: { enabled?: Accessor<boolean> } = {}) {
+export function useChatAgents(
+  options: { enabled?: Accessor<boolean>; dittoAgentsOnly?: boolean } = {}
+) {
   const activeKgID = useActiveGraphKgID()
+  const dittoOnly = options.dittoAgentsOnly === true
   return useDittoQuery({
-    queryKey: () => [CHAT_AGENTS_QUERY_KEY, activeKgID() ?? ""],
-    url: () => agentsUrl(activeKgID()),
+    queryKey: () =>
+      dittoOnly
+        ? [CHAT_AGENTS_QUERY_KEY, activeKgID() ?? "", "ditto"]
+        : [CHAT_AGENTS_QUERY_KEY, activeKgID() ?? ""],
+    url: () => agentsUrl(activeKgID(), dittoOnly),
     schema: ChatAgentsResponseSchema,
     enabled: () =>
       activeKgID() !== undefined &&

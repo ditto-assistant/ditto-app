@@ -4753,6 +4753,81 @@ describe("SendMessage", () => {
       })
     })
 
+    it("supports spaces in @ search and closes @ search with Escape without re-opening on subsequent typing", () => {
+      mockUseComposioApps.mockReturnValue({
+        data: {
+          pages: [
+            {
+              apps: [
+                {
+                  slug: "google-drive",
+                  name: "Google Drive",
+                  description: "Cloud storage",
+                  categories: ["productivity"],
+                  toolCount: 10,
+                  triggerCount: 0,
+                  authSchemes: ["oauth2"],
+                  noAuth: false,
+                  iconUrl: "https://example.com/drive.png",
+                  source: "composio",
+                  connections: [],
+                  connectionStatus: "connected",
+                  maxConnections: 10,
+                },
+              ],
+              total: 1,
+              categories: ["productivity"],
+            },
+          ],
+        },
+        isPending: false,
+        status: "success",
+        isSuccess: true,
+      })
+      renderSendMessage()
+      const textarea = screen.getByTestId(
+        "chat-composer-textarea"
+      ) as HTMLTextAreaElement
+
+      // Multi-word @ search with space stays open and matches "Google Drive".
+      fireEvent.input(textarea, {
+        target: { value: "talk to @google dr", selectionStart: 18 },
+      })
+      flush()
+      let picker = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      expect(picker?.visible).toBe(true)
+      expect(picker?.items.some((item) => item.label === "Google Drive")).toBe(
+        true
+      )
+
+      // Pressing Escape closes the @ search and keeps it closed while typing after that @.
+      fireEvent.keyDown(textarea, { key: "Escape" })
+      flush()
+      picker = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      expect(picker?.visible).toBe(false)
+
+      fireEvent.input(textarea, {
+        target: { value: "talk to @google drive tomorrow", selectionStart: 30 },
+      })
+      flush()
+      picker = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      expect(picker?.visible).toBe(false)
+
+      // A new @ later in the message opens the search again.
+      fireEvent.input(textarea, {
+        target: {
+          value: "talk to @google drive tomorrow @google dr",
+          selectionStart: 41,
+        },
+      })
+      flush()
+      picker = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      expect(picker?.visible).toBe(true)
+      expect(picker?.items.some((item) => item.label === "Google Drive")).toBe(
+        true
+      )
+    })
+
     it("proactively schedules non-blocking idle warming on scope changes and composer focus without enabling lazy observers", () => {
       const scheduled = new Map<number, IdleRequestCallback>()
       let nextHandle = 1

@@ -87,6 +87,13 @@ import {
   turnStateFor,
 } from "@/lib/chat/composerMachines"
 import { createComposerField } from "@/lib/chat/composerField"
+import {
+  detectComposerMentionTrigger,
+  mentionMatchesQuery,
+  mentionMatchScore,
+  mergeMentionableDittoAgents,
+} from "@/lib/chat/mentionSearch"
+import { dittoCodeAgentIds } from "@/components/shell/dittoCodeFilter"
 import { registerAccountTransitionParticipant } from "@/lib/accountTransition"
 import {
   actionDraftRecoveryRevision,
@@ -2593,6 +2600,7 @@ export default function SendMessage(props: SendMessageProps) {
     (contextPickerActive() || hasMentionTriggerToken(composerText()))
   const mentionAgents = useChatAgents({
     enabled: agentMentionCatalogEnabled,
+    dittoAgentsOnly: true,
   })
   const mentionPeople = useMentionableParticipants(agentMentionCatalogEnabled)
   const skillTarget = () =>
@@ -2620,6 +2628,9 @@ export default function SendMessage(props: SendMessageProps) {
   const [mentionQuery, setMentionQuery] = createSignal("")
   const [mentionIndex, setMentionIndex] = createSignal(0)
   const [mentionStartPos, setMentionStartPos] = createSignal(0)
+  const [dismissedMentionAtPos, setDismissedMentionAtPos] = createSignal<
+    number | null
+  >(null)
   const [mentionOpenedFromMenu, setMentionOpenedFromMenu] = createSignal(false)
   const [mentionAppsExpanded, setMentionAppsExpanded] = createSignal(false)
   createEffect(
@@ -2744,6 +2755,7 @@ export default function SendMessage(props: SendMessageProps) {
       if (previous === undefined) return
       setMentionActive(false)
       setSkillPickerActive(false)
+      setDismissedMentionAtPos(null)
     }
   )
   // Proactively warm @ mention tools/sources in browser idle time when the
@@ -2884,6 +2896,9 @@ export default function SendMessage(props: SendMessageProps) {
             : undefined
         )
   )
+  const mentionCodeAgentIds = createMemo(() =>
+    dittoCodeAgentIds(threadSessions())
+  )
   const addressableMentionOptions = createMemo<MentionOption[]>(() => {
     if (
       !agentMentionsEnabled() ||
@@ -2895,64 +2910,79 @@ export default function SendMessage(props: SendMessageProps) {
     void mentionAgents.dataUpdatedAt
     const currentAgentThreadId =
       pendingAgentThread()?.agentId ?? activeThreadId() ?? MAIN_SESSION_ID
-    const addressableAgents: MentionOption[] =
-      mentionAgents.status !== "success"
-        ? []
-        : (() => {
-            const allRows = untrackedQueryData(mentionAgents)?.agents ?? []
-            const hasMain = allRows.some(
-              (a) => a.kind === "main" || a.id === MAIN_SESSION_ID
-            )
-            const activeRows = allRows.filter(
-              (agent) => agent.status === "active"
-            )
-            const list = hasMain
-              ? activeRows
-              : [
-                  {
-                    id: MAIN_SESSION_ID,
-                    name: t(msg("Main Agent")),
-                    kind: "main",
-                    mainThreadId: MAIN_SESSION_ID,
-                    status: "active",
-                  },
-                  ...activeRows,
-                ]
-            return list
-              .sort((a, b) => {
-                const aCurrent =
-                  a.id === currentAgentThreadId ||
-                  a.mainThreadId === currentAgentThreadId
-                const bCurrent =
-                  b.id === currentAgentThreadId ||
-                  b.mainThreadId === currentAgentThreadId
-                if (aCurrent !== bCurrent) return aCurrent ? -1 : 1
-                return a.name.localeCompare(b.name)
-              })
-              .map((agent) => {
-                const token = agentMentionToken(agent.name, agent.id)
-                const isCurrent =
-                  agent.id === currentAgentThreadId ||
-                  agent.mainThreadId === currentAgentThreadId
-                return {
-                  key: `agent:${agent.id}`,
-                  kind: "agent" as const,
-                  label: agent.name,
-                  displayLabel: agent.name,
-                  detail:
-                    agent.kind === "main"
-                      ? t(msg("Main Ditto agent"))
-                      : t(msg("Ditto agent")),
-                  trailing: isCurrent ? t(msg("Current")) : undefined,
+    const primaryRows =
+      mentionAgents.status === "success"
+        ? (untrackedQueryData(mentionAgents)?.agents ?? [])
+        : []
+    const sidebarRows = sidebarAgents?.() ?? []
+    const scopeKg = activeKgID() ?? ""
+    const mergedRows = mergeMentionableDittoAgents(
+      primaryRows,
+      sidebarRows,
+      scopeKg,
+      mentionCodeAgentIds()
+    )
+    const hasCatalog =
+      mentionAgents.status === "success" || mergedRows.length > 0
+    const addressableAgents: MentionOption[] = !hasCatalog
+      ? []
+      : (() => {
+          const hasMain = mergedRows.some(
+            (a) => a.kind === "main" || a.id === MAIN_SESSION_ID
+          )
+          const list = hasMain
+            ? mergedRows
+            : [
+                {
+                  id: MAIN_SESSION_ID,
+                  name: t(msg("Main Agent")),
+                  kind: "main",
+                  mainThreadId: MAIN_SESSION_ID,
+                  status: "active",
+                },
+                ...mergedRows,
+              ]
+          return list
+            .map((agent) => ({
+              ...agent,
+              name:
+                agent.name.trim() ||
+                (agent.kind === "main" ? t(msg("Main Agent")) : agent.id),
+            }))
+            .sort((a, b) => {
+              const aCurrent =
+                a.id === currentAgentThreadId ||
+                a.mainThreadId === currentAgentThreadId
+              const bCurrent =
+                b.id === currentAgentThreadId ||
+                b.mainThreadId === currentAgentThreadId
+              if (aCurrent !== bCurrent) return aCurrent ? -1 : 1
+              return a.name.localeCompare(b.name)
+            })
+            .map((agent) => {
+              const token = agentMentionToken(agent.name, agent.id)
+              const isCurrent =
+                agent.id === currentAgentThreadId ||
+                agent.mainThreadId === currentAgentThreadId
+              return {
+                key: `agent:${agent.id}`,
+                kind: "agent" as const,
+                label: agent.name,
+                displayLabel: agent.name,
+                detail:
+                  agent.kind === "main"
+                    ? t(msg("Main Ditto agent"))
+                    : t(msg("Ditto agent")),
+                trailing: isCurrent ? t(msg("Current")) : undefined,
+                token,
+                contextMention: {
+                  type: "agent" as const,
+                  id: agent.id,
                   token,
-                  contextMention: {
-                    type: "agent" as const,
-                    id: agent.id,
-                    token,
-                  },
-                }
-              })
-          })()
+                },
+              }
+            })
+        })()
     const addressablePeople: MentionOption[] = mentionPeople().map((person) => {
       const token = userMentionToken(person.handle, person.uid)
       return {
@@ -3215,11 +3245,7 @@ export default function SendMessage(props: SendMessageProps) {
 
   const mentionFiltered = createMemo(() => {
     const q = mentionQuery().trim().toLowerCase()
-    const matches = (item: MentionOption) =>
-      !q ||
-      item.label.toLowerCase().includes(q) ||
-      item.detail.toLowerCase().includes(q) ||
-      item.token.slice(1).toLowerCase().includes(q)
+    const matches = (item: MentionOption) => mentionMatchesQuery(item, q)
     if (skillPickerActive()) {
       if (threadPolicyPending() || skillPolicyError()) return []
       const allowed = activeAllowedTools()
@@ -3287,7 +3313,9 @@ export default function SendMessage(props: SendMessageProps) {
           kind === "artifact"
             ? fuzzyFileScore(q, `${a.label} ${a.detail}`) -
               fuzzyFileScore(q, `${b.label} ${b.detail}`)
-            : 0
+            : q
+              ? mentionMatchScore(a, q) - mentionMatchScore(b, q)
+              : 0
         )
       if (kind !== "app") return matching.slice(0, maxPerGroup)
       const expanded = mentionAppsExpanded()
@@ -3433,6 +3461,7 @@ export default function SendMessage(props: SendMessageProps) {
     setComposerText(nextMessage)
     // Apply the controlled value before placing the caret during a touch gesture.
     flush()
+    setDismissedMentionAtPos(null)
     setMentionActive(false)
     setSkillPickerActive(false)
     setMentionQuery("")
@@ -3452,6 +3481,7 @@ export default function SendMessage(props: SendMessageProps) {
 
   const openMobileMentionMenu = () => {
     setSkillPickerActive(false)
+    setDismissedMentionAtPos(null)
     const caretPosition = textAreaRef?.selectionStart ?? composerText().length
     clearComposerFocusLease()
     setMentionStartPos(caretPosition)
@@ -3462,7 +3492,14 @@ export default function SendMessage(props: SendMessageProps) {
     textAreaRef?.blur()
   }
 
-  const closeMobileMentionMenu = () => {
+  const closeMobileMentionMenu = (options?: { dismissCurrentAt?: boolean }) => {
+    if (
+      options?.dismissCurrentAt &&
+      !mentionOpenedFromMenu() &&
+      !skillPickerActive()
+    ) {
+      setDismissedMentionAtPos(mentionStartPos())
+    }
     setMentionActive(false)
     setSkillPickerActive(false)
     setMentionQuery("")
@@ -8281,10 +8318,10 @@ export default function SendMessage(props: SendMessageProps) {
       promptSuggestions.dismiss()
       return
     }
-    // Escape also dismisses an empty or loading skill picker.
+    // Escape dismisses the @ search or skill picker and keeps that @ dismissed while typing.
     if (mentionActive() && e.key === "Escape") {
       e.preventDefault()
-      closeMobileMentionMenu()
+      closeMobileMentionMenu({ dismissCurrentAt: true })
       return
     }
     // Intercept keys when the composer picker is active
@@ -8450,24 +8487,35 @@ export default function SendMessage(props: SendMessageProps) {
       return
     }
     setSkillPickerActive(false)
-    // Detect @ mention
+    // Detect @ mention (supports spaces in the search query; Escape dismisses the active @).
     const cursorPos = e.currentTarget.selectionStart ?? val.length
-    const textBeforeCursor = val.slice(0, cursorPos)
-    const lastAtIndex = textBeforeCursor.lastIndexOf("@")
-    if (lastAtIndex >= 0) {
-      const charBefore =
-        lastAtIndex > 0 ? textBeforeCursor[lastAtIndex - 1] : " "
-      if (charBefore === " " || charBefore === "\n" || lastAtIndex === 0) {
-        const query = textBeforeCursor.slice(lastAtIndex + 1)
-        if (!query.includes(" ") && !query.includes("\n")) {
-          setMentionActive(true)
-          setMentionQuery(query)
-          setMentionStartPos(lastAtIndex)
-          setMentionIndex(0)
-          setMentionOpenedFromMenu(false)
-          return
-        }
+    const dismissedAt = dismissedMentionAtPos()
+    const effectiveDismissedAt =
+      dismissedAt !== null &&
+      cursorPos > dismissedAt &&
+      val[dismissedAt] === "@"
+        ? dismissedAt
+        : null
+    if (effectiveDismissedAt === null && dismissedAt !== null) {
+      setDismissedMentionAtPos(null)
+    }
+    const mentionTrigger = detectComposerMentionTrigger(val, cursorPos, {
+      committedMentions: composerMentions(),
+      dismissedAtPos: effectiveDismissedAt,
+    })
+    if (mentionTrigger) {
+      if (
+        effectiveDismissedAt !== null &&
+        mentionTrigger.startPos !== effectiveDismissedAt
+      ) {
+        setDismissedMentionAtPos(null)
       }
+      setMentionActive(true)
+      setMentionQuery(mentionTrigger.query)
+      setMentionStartPos(mentionTrigger.startPos)
+      setMentionIndex(0)
+      setMentionOpenedFromMenu(false)
+      return
     }
     setMentionActive(false)
     setMentionOpenedFromMenu(false)
