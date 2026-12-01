@@ -60581,6 +60581,18 @@
     "Workflow completed": {
       "hash": "a5b357ae8ff562f0",
       "source": "Workflow completed"
+    },
+    "After you approve or decline an action, its card collapses to keep the conversation easier to scan. Expand it whenever you want to review the details of your decision.": {
+      "hash": "dbfb5e3235096c26",
+      "source": "After you approve or decline an action, its card collapses to keep the conversation easier to scan. Expand it whenever you want to review the details of your decision."
+    },
+    "Expand an approval to review its details": {
+      "hash": "818975af639cef2d",
+      "source": "Expand an approval to review its details"
+    },
+    "Keep decided approvals compact": {
+      "hash": "5da04ba02d64d7b1",
+      "source": "Keep decided approvals compact"
     }
   }
 }
