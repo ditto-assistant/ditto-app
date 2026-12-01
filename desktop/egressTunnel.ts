@@ -1,5 +1,6 @@
-import { app, BrowserWindow, ipcMain, powerMonitor } from "electron"
+import { app, BrowserWindow, ipcMain, powerMonitor, screen } from "electron"
 import type { IpcMainInvokeEvent, WebContents } from "electron"
+import os from "node:os"
 import { join, resolve } from "node:path"
 
 export const EGRESS_TUNNEL_CHANNEL = "desktop:egress-tunnel"
@@ -8,6 +9,8 @@ export const EGRESS_TUNNEL_EVENT_CHANNEL = "desktop:egress-tunnel-event"
 interface EgressTunnelHost {
   handle(operation: unknown, ...args: unknown[]): Promise<unknown>
   stopForSuspend(): void
+  resumeAfterSuspend(): Promise<unknown>
+  refreshEnv(): unknown
   close(): Promise<void>
 }
 
@@ -17,6 +20,25 @@ interface EgressTunnelOptions {
   trustedSender: (event: IpcMainInvokeEvent) => boolean
   isAppContents: (contents: WebContents) => boolean
   logError: (message: string, error?: unknown) => void
+}
+
+function readPrimaryDisplayMetrics(): Record<string, number> {
+  try {
+    const primary = screen.getPrimaryDisplay?.()
+    if (!primary) return {}
+    const out: Record<string, number> = {}
+    if (primary.size?.width) out.screenWidth = primary.size.width
+    if (primary.size?.height) out.screenHeight = primary.size.height
+    if (primary.workAreaSize?.width) out.availWidth = primary.workAreaSize.width
+    if (primary.workAreaSize?.height) {
+      out.availHeight = primary.workAreaSize.height
+    }
+    if (primary.scaleFactor) out.devicePixelRatio = primary.scaleFactor
+    if (primary.colorDepth) out.colorDepth = primary.colorDepth
+    return out
+  } catch {
+    return {}
+  }
 }
 
 // Residential egress tunnel for cloud computer_browser sessions. All network
@@ -62,6 +84,8 @@ export function registerEgressTunnel(options: EgressTunnelOptions): void {
           collectBrowserEnvironment({
             locale: app.getLocale?.(),
             preferredLanguages: app.getPreferredSystemLanguages?.(),
+            hardwareConcurrency: os.cpus?.()?.length,
+            ...readPrimaryDisplayMetrics(),
           }),
       })
     }
@@ -84,9 +108,20 @@ export function registerEgressTunnel(options: EgressTunnelOptions): void {
   )
 
   // Drop the tunnel immediately on system sleep so the cloud browser switches
-  // cleanly to fallback instead of waiting on a stalled home NAT socket.
+  // cleanly to fallback instead of waiting on a stalled home NAT socket, and
+  // reconnect promptly on wake so residential egress recovers right away.
   powerMonitor.on("suspend", () => {
     host?.stopForSuspend()
+  })
+  powerMonitor.on("resume", () => {
+    void host
+      ?.resumeAfterSuspend()
+      .catch((error) =>
+        options.logError(
+          "Residential egress tunnel did not resume after sleep",
+          error
+        )
+      )
   })
 
   let drained = false

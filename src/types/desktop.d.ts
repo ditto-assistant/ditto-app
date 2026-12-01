@@ -603,6 +603,8 @@ export interface DesktopEgressTunnelStatus {
   enabled: boolean
   state: "off" | "disconnected" | "connecting" | "connected"
   connected: boolean
+  replaced?: boolean
+  seq?: number
   activeStreams: number
   totalStreams: number
   bytesSent: number
@@ -623,6 +625,7 @@ export interface DittoDesktopEgressTunnelAPI {
     apiBase: string
   ): Promise<DesktopEgressTunnelResult<DesktopEgressTunnelStatus>>
   unlink(): Promise<DesktopEgressTunnelResult<DesktopEgressTunnelStatus>>
+  refreshEnv?(): Promise<DesktopEgressTunnelResult<DesktopEgressTunnelStatus>>
   onStatus(callback: (status: DesktopEgressTunnelStatus) => void): () => void
 }
 

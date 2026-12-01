@@ -11,10 +11,13 @@ const { randomUUID } = require("node:crypto")
 const {
   EgressTunnelClient,
   egressRelayURL,
+  CLOSE_CODE_REPLACED,
 } = require("../src/egress-tunnel.cjs")
 const {
   buildAcceptLanguage,
   collectBrowserEnvironment,
+  normalizeVersionTriplet,
+  quantizeDeviceMemoryGB,
 } = require("../src/egress-env.cjs")
 const { safeDial } = require("../src/egress-policy.cjs")
 const proto = require("../src/egress-protocol.cjs")
@@ -414,6 +417,249 @@ test("createEgressTunnelHost stops client on disable even when settings write fa
     assert.equal(host.status().connected, true)
     await assert.rejects(() => host.handle("set-enabled", false), /disk full/)
     assert.equal(host.status().connected, false)
+  } finally {
+    await host.close()
+    wss.close()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("egress tunnel persists stable deviceId, handles CloseCodeReplaced (4409), emits env_update, rate-limits per host, and resumes after suspend", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-egress-v2-"))
+  const wss = new WebSocketServer({ port: 0, host: "127.0.0.1" })
+  await new Promise((r) => wss.once("listening", r))
+  const wsPort = wss.address().port
+
+  const receivedMsgs = []
+  const receivedFrames = []
+  const msgWaiters = []
+  const frameWaiters = []
+  let activeServerWs = null
+
+  const waitForMsg = (predicate) => {
+    const existing = receivedMsgs.find(predicate)
+    if (existing) return Promise.resolve(existing)
+    return new Promise((resolve) => msgWaiters.push({ predicate, resolve }))
+  }
+  const waitForFrame = (predicate) => {
+    const existing = receivedFrames.find(predicate)
+    if (existing) return Promise.resolve(existing)
+    return new Promise((resolve) => frameWaiters.push({ predicate, resolve }))
+  }
+
+  wss.on("connection", (ws) => {
+    activeServerWs = ws
+    ws.send(JSON.stringify({ type: "ready", leaseId: randomUUID(), maxStreams: 64 }))
+    ws.on("message", (data, isBinary) => {
+      if (!isBinary) {
+        const msg = JSON.parse(data.toString("utf8"))
+        receivedMsgs.push(msg)
+        for (let i = msgWaiters.length - 1; i >= 0; i--) {
+          if (msgWaiters[i].predicate(msg)) {
+            const w = msgWaiters.splice(i, 1)[0]
+            w.resolve(msg)
+          }
+        }
+      } else {
+        const frame = proto.decodeFrame(Buffer.from(data))
+        receivedFrames.push(frame)
+        for (let i = frameWaiters.length - 1; i >= 0; i--) {
+          if (frameWaiters[i].predicate(frame)) {
+            const w = frameWaiters.splice(i, 1)[0]
+            w.resolve(frame)
+          }
+        }
+      }
+    })
+  })
+
+  let currentTz = "America/New_York"
+  let dialCalls = 0
+  const statusWaiters = []
+  const waitForStatus = (predicate) =>
+    new Promise((resolve) => statusWaiters.push({ predicate, resolve }))
+
+  const host1 = createEgressTunnelHost({
+    userDataDir: dir,
+    allowLocal: true,
+    skipJwtClaimCheck: true,
+    maxOpensPerHost: 2,
+    hostRateWindowMs: 10_000,
+    envRefreshIntervalMs: 0,
+    emit: (st) => {
+      for (let i = statusWaiters.length - 1; i >= 0; i--) {
+        if (statusWaiters[i].predicate(st)) {
+          const w = statusWaiters.splice(i, 1)[0]
+          w.resolve(st)
+        }
+      }
+    },
+    getEnv: () =>
+      collectBrowserEnvironment({
+        nodePlatform: "darwin",
+        release: "24.2.0",
+        arch: "arm64",
+        locale: "en-US",
+        timezone: currentTz,
+        screenWidth: 2560,
+        screenHeight: 1440,
+        availWidth: 2560,
+        availHeight: 1415,
+        devicePixelRatio: 2,
+        colorDepth: 30,
+        hardwareConcurrency: 12,
+        deviceMemory: 8,
+      }),
+    dial: async () => {
+      dialCalls++
+      const err = new Error("dial refused in test")
+      err.code = "connect_failed"
+      throw err
+    },
+  })
+
+  try {
+    const hello1Promise = waitForMsg((m) => m.type === "hello")
+    await host1.handle("link", "u1", "tok", `http://127.0.0.1:${wsPort}`)
+    const hello1 = await hello1Promise
+    assert.ok(hello1?.deviceId, "hello must include persisted deviceId")
+    assert.equal(hello1.env.screenWidth, 2560)
+    assert.equal(hello1.env.hardwareConcurrency, 12)
+    assert.match(hello1.env.webglRenderer, /Apple/)
+
+    // Desktop-side per-host rate limiter rejects 3rd burst open with rate_limited without dialing.
+    const err1Promise = waitForFrame((f) => f && f.streamId === 1 && f.type === proto.FRAME_OPEN_ERR)
+    const err2Promise = waitForFrame((f) => f && f.streamId === 2 && f.type === proto.FRAME_OPEN_ERR)
+    const err3Promise = waitForFrame((f) => f && f.streamId === 3 && f.type === proto.FRAME_OPEN_ERR)
+    for (let sid = 1; sid <= 3; sid++) {
+      activeServerWs.send(
+        proto.encodeFrame(
+          proto.FRAME_OPEN,
+          sid,
+          Buffer.from(JSON.stringify({ host: "discord.com", port: 443 }))
+        ),
+        { binary: true }
+      )
+    }
+    const [, , thirdFrame] = await Promise.all([err1Promise, err2Promise, err3Promise])
+    assert.equal(dialCalls, 2, "3rd burst open must be rate-limited before calling dial()")
+    assert.equal(JSON.parse(thirdFrame.payload.toString("utf8")).code, "rate_limited")
+
+    // Live env_update drift detection: no-op when unchanged, emits env_update when timezone changes.
+    await host1.handle("refresh-env")
+    const envUpdatePromise = waitForMsg((m) => m.type === "env_update")
+    currentTz = "America/Los_Angeles"
+    await host1.handle("refresh-env")
+    const update = await envUpdatePromise
+    assert.equal(receivedMsgs.filter((m) => m.type === "env_update").length, 1)
+    assert.equal(update.env.timezone, "America/Los_Angeles")
+
+    // Suspend & resume reconnects cleanly.
+    host1.stopForSuspend()
+    assert.equal(host1.status().connected, false)
+    await host1.resumeAfterSuspend()
+    assert.equal(host1.status().connected, true)
+
+    // CloseCodeReplaced (4409) sets status.replaced = true and survives suspend/resume without stealing the slot.
+    const replacedPromise = waitForStatus((st) => st.replaced === true)
+    activeServerWs.close(CLOSE_CODE_REPLACED, "replaced")
+    const replacedSt = await replacedPromise
+    assert.equal(replacedSt.connected, false)
+    assert.equal(replacedSt.replaced, true)
+
+    host1.stopForSuspend()
+    assert.equal(host1.status().replaced, true)
+    const afterWake = await host1.resumeAfterSuspend()
+    assert.equal(afterWake.connected, false)
+    assert.equal(afterWake.replaced, true)
+
+    await host1.close()
+
+    // Restarting host on the same userDataDir reuses the exact same persisted deviceId.
+    const helloCountBefore = receivedMsgs.filter((m) => m.type === "hello").length
+    const nextHelloPromise = waitForMsg(
+      (m) => m.type === "hello" && receivedMsgs.filter((x) => x.type === "hello").length > helloCountBefore
+    )
+    const host2 = createEgressTunnelHost({
+      userDataDir: dir,
+      allowLocal: true,
+      skipJwtClaimCheck: true,
+      envRefreshIntervalMs: 0,
+    })
+    try {
+      await host2.handle("link", "u1", "tok", `http://127.0.0.1:${wsPort}`)
+      const hello2 = await nextHelloPromise
+      assert.equal(hello2.deviceId, hello1.deviceId)
+    } finally {
+      await host2.close()
+    }
+  } finally {
+    wss.close()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+
+  assert.equal(normalizeVersionTriplet("15.4"), "15.4.0")
+  assert.equal(normalizeVersionTriplet("15.4.1"), "15.4.1")
+  assert.equal(quantizeDeviceMemoryGB(16 * 1024 ** 3), 8)
+  assert.equal(quantizeDeviceMemoryGB(4 * 1024 ** 3), 4)
+})
+
+test("stopForSuspend cancels an in-flight resume waiting on settings save", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-egress-suspend-gen-"))
+  const wss = new WebSocketServer({ port: 0, host: "127.0.0.1" })
+  await new Promise((r) => wss.once("listening", r))
+  let connections = 0
+  wss.on("connection", (ws) => {
+    connections += 1
+    ws.send(JSON.stringify({ type: "ready", leaseId: randomUUID(), maxStreams: 64 }))
+  })
+
+  let writeCount = 0
+  let releaseDeferredSave = null
+  let deferredSaveStarted = null
+  const deferredSaveReady = new Promise((r) => {
+    deferredSaveStarted = r
+  })
+  const host = createEgressTunnelHost({
+    userDataDir: dir,
+    allowLocal: true,
+    skipJwtClaimCheck: true,
+    envRefreshIntervalMs: 0,
+    writeSettings: async () => {
+      writeCount += 1
+      if (writeCount <= 2) {
+        throw new Error("transient disk error")
+      }
+      if (writeCount === 3) {
+        deferredSaveStarted()
+        await new Promise((r) => {
+          releaseDeferredSave = r
+        })
+      }
+    },
+  })
+
+  try {
+    await host.handle("link", "u1", "tok", `http://127.0.0.1:${wss.address().port}`)
+    assert.equal(host.status().connected, true)
+    assert.equal(connections, 1)
+
+    host.stopForSuspend()
+    assert.equal(host.status().connected, false)
+
+    const resumePromise = host.resumeAfterSuspend()
+    await deferredSaveReady
+    // Suspend again while resumeAfterSuspend is paused on the deferred saveSettings().
+    host.stopForSuspend()
+    releaseDeferredSave()
+    await resumePromise
+    assert.equal(host.status().connected, false)
+    assert.equal(connections, 1, "superseded resume must not dial after stopForSuspend")
+
+    // A subsequent resume reconnects cleanly.
+    await host.resumeAfterSuspend()
+    assert.equal(host.status().connected, true)
+    assert.equal(connections, 2)
   } finally {
     await host.close()
     wss.close()
