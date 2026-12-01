@@ -585,10 +585,10 @@ function toggleListShortcut(
   const blockEnd = lastBounds.end
   const lines = value.slice(blockStart, blockEnd).split("\n")
 
-  const allAlreadyKind = lines.every((line) => {
-    const parsed = parseListLineText(line)
-    return parsed?.kind === kind
-  })
+  const nonBlankLines = lines.filter((line) => line.trim().length > 0)
+  const allAlreadyKind =
+    nonBlankLines.length > 0 &&
+    nonBlankLines.every((line) => parseListLineText(line)?.kind === kind)
 
   let startDelta = 0
   let endDelta = 0
@@ -599,6 +599,9 @@ function toggleListShortcut(
     const lineStart = lineOffset
     const lineEnd = lineStart + line.length
     lineOffset = lineEnd + 1
+    if (lines.length > 1 && line.trim().length === 0) {
+      return line
+    }
     const parsed = parseListLineText(line)
     let nextLine: string
     if (allAlreadyKind && parsed) {

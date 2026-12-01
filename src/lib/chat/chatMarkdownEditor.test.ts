@@ -445,6 +445,18 @@ describe("chatMarkdownEditor", () => {
         altKey: false,
       })
       expect(numbered?.value).toBe("1. Alpha\n2. Beta")
+
+      // Blank lines inside a selected list stay untouched and do not block toggling off
+      const strippedWithBlank = handleMarkdownFormatShortcut({
+        value: "- a\n\n- b",
+        selectionStart: 0,
+        selectionEnd: 8,
+        key: "8",
+        modKey: true,
+        shiftKey: true,
+        altKey: false,
+      })
+      expect(strippedWithBlank?.value).toBe("a\n\nb")
     })
   })
 
