@@ -36,6 +36,29 @@ export function formatTokenBalance(balance?: number, t?: TranslateFn) {
 }
 
 /**
+ * Compact credit count for plans, balances, and top-up packs without converting
+ * credits into dollars (e.g. 60_000_000_000 -> "60B", 2_500_000_000 -> "2.5B").
+ */
+export function formatCreditAmount(creditUnits?: number): string {
+  const units = creditUnits ?? 0
+  if (!Number.isFinite(units) || units === 0) return "0"
+  const abs = Math.abs(units)
+  const suffix =
+    TOKEN_SUFFIXES.find((candidate) => abs >= candidate.threshold) ?? null
+  const value = suffix ? units / suffix.threshold : units
+  const formatted = new Intl.NumberFormat("en-US", {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: abs >= 1_000_000_000 ? 2 : 1,
+  }).format(value)
+  return `${formatted}${suffix?.suffix ?? ""}`
+}
+
+export function formatCredits(creditUnits?: number, t?: TranslateFn): string {
+  const amount = formatCreditAmount(creditUnits)
+  return t ? t(msg("{{amount}} credits"), { amount }) : `${amount} credits`
+}
+
+/**
  * Format a single message's cost (same unit as user.balance: 1e9 credits =
  * $1). Per-message costs are usually sub-cent, so unlike formatDollarBalance
  * this keeps enough precision to be meaningful: >= $0.01 uses 2 decimals,

@@ -21,7 +21,7 @@ describe("monthly seat-credit pricing", () => {
       name: "Flex pricing summary",
     })
     expect(summary).toHaveTextContent("No monthly fee")
-    expect(summary).toHaveTextContent("Initial credit purchase$5.00")
+    expect(summary).toHaveTextContent("Starter credit pack5B credits ($5.00)")
     expect(summary).not.toHaveTextContent("$99.99")
   })
   it.each([false, true])(
@@ -65,6 +65,6 @@ describe("monthly seat-credit pricing", () => {
     ))
     expect(
       screen.getByRole("region", { name: "Pro pricing summary" })
-    ).toHaveTextContent("$60.00 of credits")
+    ).toHaveTextContent("60B credits")
   })
 })

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
+  formatCreditAmount,
+  formatCredits,
   formatDollarBalance,
   formatSubscriptionStatus,
   formatTokenBalance,
@@ -13,6 +15,22 @@ describe("formatTokenBalance", () => {
     expect(formatTokenBalance(2_500_000)).toBe("2.500M credits")
     expect(formatTokenBalance(5_000_000_000)).toBe("5.000B credits")
     expect(formatTokenBalance(1_250_000_000_000)).toBe("1.250T credits")
+  })
+})
+
+describe("formatCredits", () => {
+  it("formats credit amounts without trailing zeros or dollar conversion", () => {
+    expect(formatCreditAmount(0)).toBe("0")
+    expect(formatCreditAmount(undefined)).toBe("0")
+    expect(formatCreditAmount(Number.NaN)).toBe("0")
+    expect(formatCreditAmount(500_000_000)).toBe("500M")
+    expect(formatCreditAmount(2_500_000_000)).toBe("2.5B")
+    expect(formatCreditAmount(5_000_000_000)).toBe("5B")
+    expect(formatCreditAmount(60_000_000_000)).toBe("60B")
+    expect(formatCreditAmount(1_250_000_000_000)).toBe("1.25T")
+    expect(formatCredits(0)).toBe("0 credits")
+    expect(formatCredits(60_000_000_000)).toBe("60B credits")
+    expect(formatCredits(3_860_000_000)).toBe("3.86B credits")
   })
 })
 

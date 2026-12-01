@@ -39,16 +39,16 @@ describe("resource credit usage", () => {
       }
       render(() => <ResourceUsageCard />)
       expect(screen.getByText("Credit balance")).toBeTruthy()
-      expect(screen.getByText("$25.00")).toBeTruthy()
-      expect(screen.getByText("$5.00")).toBeTruthy()
-      expect(screen.getByText("$20.00")).toBeTruthy()
+      expect(screen.getByText("25B credits")).toBeTruthy()
+      expect(screen.getByText("5B credits")).toBeTruthy()
+      expect(screen.getByText("20B credits")).toBeTruthy()
       expect(
         screen.getByText(
-          /Use your existing credits without setting a spend limit/
+          /Monthly plan credits are used first, then your credit balance\./
         )
       ).toBeTruthy()
       expect(
-        screen.getByText(/Purchase limits apply only to buying more credits/)
+        screen.getByText(/Purchase limits apply only to automatic refills\./)
       ).toBeTruthy()
       expect(screen.queryByRole("checkbox")).toBeNull()
       expect(
@@ -89,9 +89,9 @@ describe("resource credit usage", () => {
       },
     })
     render(() => <ResourceUsageCard />)
-    expect(screen.getByText(/\$2.00 used of \$10.00/)).toBeTruthy()
+    expect(screen.getByText(/2B credits used of 10B credits/)).toBeTruthy()
     expect(
-      screen.getByRole("progressbar", { name: "Flexible usage allowance" })
+      screen.getByRole("progressbar", { name: "Monthly included credits" })
     ).toBeTruthy()
     expect(screen.queryByText("Standard memory saves")).toBeNull()
     expect(screen.queryByText("Voice minutes")).toBeNull()
@@ -105,7 +105,7 @@ describe("resource credit usage", () => {
     })
     render(() => <ResourceUsageCard companyId="org" canManage />)
     expect(screen.queryByText("Credit balance")).toBeNull()
-    expect(screen.queryByText(/Use your existing credits/)).toBeNull()
+    expect(screen.queryByText(/Monthly plan credits are used first/)).toBeNull()
   })
 
   it.each(["free", "deposit"] as const)(
@@ -119,11 +119,13 @@ describe("resource credit usage", () => {
       })
       render(() => <ResourceUsageCard />)
       expect(
-        screen.getByText(/Free and Flex do not include monthly credits\./)
+        screen.getByText(
+          /Your credit balance pays for usage on Pay as you go\./
+        )
       ).toBeTruthy()
       expect(screen.queryByText(/Monthly allowances reset/)).toBeNull()
       expect(
-        screen.queryByRole("progressbar", { name: "Flexible usage allowance" })
+        screen.queryByRole("progressbar", { name: "Monthly included credits" })
       ).toBeNull()
     }
   )
@@ -148,11 +150,11 @@ describe("resource credit usage", () => {
         },
       }
       render(() => <ResourceUsageCard />)
-      expect(screen.queryByText("Flexible usage allowance")).toBeNull()
+      expect(screen.queryByText("Monthly included credits")).toBeNull()
       expect(screen.queryByText(/used of/)).toBeNull()
       expect(
         screen.getByText("Credit balance").nextElementSibling
-      ).toHaveTextContent("$1.00")
+      ).toHaveTextContent("1B credits")
     }
   )
 
@@ -167,7 +169,7 @@ describe("resource credit usage", () => {
       },
     })
     render(() => <ResourceUsageCard />)
-    expect(screen.getByText(/\$10.00 used of \$10.00/)).toBeTruthy()
+    expect(screen.getByText(/10B credits used of 10B credits/)).toBeTruthy()
   })
 
   it("shows a payment reconciliation hold while keeping stored data accessible", () => {
@@ -233,6 +235,6 @@ describe("resource credit usage", () => {
       capacities: [],
     })
     render(() => <ResourceUsageCard />)
-    expect(screen.queryByText("Resource allowances and overage")).toBeNull()
+    expect(screen.queryByText("Usage & resource limits")).toBeNull()
   })
 })

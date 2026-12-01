@@ -36,6 +36,10 @@ const mocks = vi.hoisted(() => ({
   }>,
   createCheckout: vi.fn(),
   createPortal: vi.fn(),
+  requestSettings: vi.fn(),
+  autoTopUpSummary: undefined as
+    | { enabled: boolean; monthlyBudgetCents: number }
+    | undefined,
   assign: vi.fn(),
   notifyError: vi.fn(),
   readUserID: undefined as (() => string) | undefined,
@@ -175,49 +179,68 @@ vi.mock("@/api/resourceSubscriptions", () => ({
   getResourceSubscription: vi.fn(),
 }))
 
-vi.mock("@tanstack/solid-query", () => ({
-  useQuery: (options: () => { queryKey: unknown[] }) =>
-    options().queryKey[0] === "resourceSubscription"
-      ? {
-          data: mocks.resourceSubscription,
-          isSuccess: true,
-          isLoading: false,
-          isPending: false,
+vi.mock("@/api/autoTopUp", () => ({
+  getAutoTopUp: vi.fn(),
+}))
 
-          isRefetchError: false,
-          status: "success",
-        }
-      : {
-          data: {
-            tiers: [
+vi.mock("@/hooks/useHomeScreen", () => ({
+  requestSettings: mocks.requestSettings,
+}))
+
+vi.mock("@tanstack/solid-query", () => ({
+  useQuery: (options: () => { queryKey: unknown[] }) => {
+    const key = options().queryKey[0]
+    if (key === "resourceSubscription")
+      return {
+        data: mocks.resourceSubscription,
+        isSuccess: true,
+        isLoading: false,
+        isPending: false,
+        isRefetchError: false,
+        status: "success",
+      }
+    if (key === "autoTopUp")
+      return {
+        data: mocks.autoTopUpSummary,
+        isSuccess: true,
+        isLoading: false,
+        isPending: false,
+        isRefetchError: false,
+        status: "success",
+      }
+    return {
+      data: {
+        tiers: [
+          {
+            description: "Monthly Ditto access",
+            mostPopular: true,
+            name: "Spark",
+            planTier: 1,
+            prices: [
               {
-                description: "Monthly Ditto access",
-                mostPopular: true,
-                name: "Spark",
-                planTier: 1,
-                prices: [
-                  {
-                    amount: mocks.monthlyAmount,
-                    currency: "usd",
-                    interval: "month",
-                    lookupKey: "pro_monthly",
-                  },
-                ],
+                amount: mocks.monthlyAmount,
+                currency: "usd",
+                interval: "month",
+                lookupKey: "pro_monthly",
               },
-              ...mocks.additionalTiers,
             ],
           },
-          isLoading: false,
-          isPending: false,
-          isSuccess: true,
-          isRefetchError: false,
-          status: "success",
-        },
+          ...mocks.additionalTiers,
+        ],
+      },
+      isLoading: false,
+      isPending: false,
+      isSuccess: true,
+      isRefetchError: false,
+      status: "success",
+    }
+  },
 }))
 
 describe("BillingTabContent", () => {
   beforeEach(() => {
     vi.unstubAllEnvs()
+    sessionStorage.clear()
     mocks.isPWA = true
     mocks.isDesktop = false
     delete window.dittoDesktop
@@ -226,6 +249,7 @@ describe("BillingTabContent", () => {
     mocks.monthlyAmount = 10
     mocks.resourceCatalogEnabled = false
     mocks.resourceSubscription = undefined
+    mocks.autoTopUpSummary = undefined
     mocks.billingSnapshot = { status: "legacy" }
     mocks.billingSnapshotError = false
     mocks.readPending = undefined
@@ -283,7 +307,7 @@ describe("BillingTabContent", () => {
     expect(screen.getByText("Balance")).toBeTruthy()
   })
 
-  it("renders web Stripe billing outside native builds", () => {
+  it("renders web Stripe billing outside native builds with unified credit funding tabs", () => {
     render(() => <BillingTabContent />)
     flush()
 
@@ -292,6 +316,10 @@ describe("BillingTabContent", () => {
     expect(screen.getByText("Referral invite note")).toBeInTheDocument()
     expect(screen.queryByText("RevenueCat billing")).toBeNull()
     expect(screen.queryByText("Browser handoff billing")).toBeNull()
+    expect(screen.queryByText("Automatic credit top-ups")).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: "Auto-refill" }))
+    flush()
     expect(screen.getByText("Automatic credit top-ups")).toBeInTheDocument()
   })
 
@@ -300,48 +328,85 @@ describe("BillingTabContent", () => {
     flush()
     const offer = screen.getByRole("button", { name: "Offer set up" })
     const plans = screen.getByText("Resource plans")
-    const card = screen.getByText("Automatic credit top-ups")
     expect(
       offer.compareDocumentPosition(plans) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy()
-    expect(card).toHaveAttribute("data-open-request", "0")
     fireEvent.click(offer)
     flush()
-    // The offer only opens the form; it never calls a billing API itself.
+    // The offer switches to Auto-refill and opens the form; it never calls a billing API itself.
+    const card = screen.getByText("Automatic credit top-ups")
     expect(card).toHaveAttribute("data-open-request", "1")
     expect(mocks.createCheckout).not.toHaveBeenCalled()
     expect(mocks.createPortal).not.toHaveBeenCalled()
   })
-  it("drops the no-subscription alternative from the credits disclosure once a plan is active", () => {
-    mocks.resourceSubscription = {
-      available: true,
-      legacy: false,
-      planKey: "solo",
-      status: "active",
-      paidSeats: 1,
-      price: { amountCents: 2000, currency: "usd", interval: "month" },
+
+  it("reopens the Auto-refill tab when returning from Stripe card setup", () => {
+    sessionStorage.setItem(
+      "ditto.autoTopUpSetupHandoff:user-1:personal",
+      String(Date.now())
+    )
+    render(() => <BillingTabContent />)
+    flush()
+    expect(screen.getByText("Automatic credit top-ups")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Auto-refill" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+  })
+
+  it("shows summary strip credits, auto-refill status, and routes View receipts or Stripe portal", () => {
+    mocks.userData.balance = 2_500_000_000
+    mocks.autoTopUpSummary = { enabled: true, monthlyBudgetCents: 10_000 }
+    render(() => <BillingTabContent />)
+    flush()
+    const summary = screen.getByRole("region", { name: "Billing summary" })
+    expect(within(summary).getByText("Pay as you go")).toBeInTheDocument()
+    expect(
+      within(summary).getByTestId("billing-credit-balance")
+    ).toHaveTextContent("2.5B credits")
+    expect(within(summary).getByText("On · $100/mo cap")).toBeInTheDocument()
+    fireEvent.click(
+      within(summary).getByRole("button", { name: "View receipts" })
+    )
+    expect(mocks.requestSettings).toHaveBeenCalledWith("receipts")
+  })
+
+  it("does not present an unavailable credit balance as zero in the summary strip", () => {
+    mocks.userData = {
+      ...mocks.userData,
+      balance: undefined as unknown as number,
     }
     render(() => <BillingTabContent />)
     flush()
-    expect(screen.getByText("Buy more credits (from $5)")).toBeVisible()
-    expect(screen.queryByText("Or buy one-time credits (from $5)")).toBeNull()
+    const balance = screen.getByTestId("billing-credit-balance")
+    expect(balance).toHaveTextContent("—")
+    expect(balance).not.toHaveTextContent("0 credits")
   })
-  it("puts plan selection before optional credit purchases and usage controls", () => {
-    render(() => <BillingTabContent />)
+
+  it("puts plan selection before credit funding and collapsed usage controls, hiding empty usage", () => {
+    const view = render(() => <BillingTabContent />)
     flush()
     const plans = screen.getByText("Resource plans")
     const topup = screen.getByText("Credit top-up")
-    const usage = screen.getByText("Resource usage")
     expect(
       plans.compareDocumentPosition(topup) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy()
-    expect(topup.closest("details")).not.toHaveAttribute("open")
-    expect(usage.closest("details")).not.toHaveAttribute("open")
-    expect(screen.getByText("Or buy one-time credits (from $5)")).toBeVisible()
-    expect(screen.queryByText("Buy more credits (from $5)")).toBeNull()
+    const usageDisclosure = screen.getByRole("button", {
+      name: /Usage & resource limits/,
+    })
+    expect(usageDisclosure).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByText("Resource usage")).toBeNull()
+    fireEvent.click(usageDisclosure)
+    flush()
+    expect(screen.getByText("Resource usage")).toBeInTheDocument()
+    view.unmount()
+
+    mocks.billingSnapshot = { status: "unavailable" }
+    render(() => <BillingTabContent />)
+    flush()
     expect(
-      screen.getByText("Usage details and spending controls")
-    ).toBeVisible()
+      screen.queryByRole("button", { name: /Usage & resource limits/ })
+    ).toBeNull()
   })
   it("preserves legacy plan selection and checkout when the resource rollout is disabled", () => {
     mocks.resourceCatalogEnabled = false
@@ -449,6 +514,10 @@ describe("BillingTabContent", () => {
     flush()
     expect(screen.getByText("Resource plans")).toBeInTheDocument()
     expect(screen.getByText("Credit top-up")).toBeInTheDocument()
+    fireEvent.click(
+      screen.getByRole("button", { name: /Usage & resource limits/ })
+    )
+    flush()
     expect(screen.getByText("Resource usage")).toBeInTheDocument()
     expect(screen.queryByText("Status")).toBeNull()
     expect(screen.queryByText("Free")).toBeNull()
@@ -1022,7 +1091,11 @@ describe("BillingTabContent", () => {
     mocks.userPending = true
     setRevision(1)
     flush()
-    expect(screen.getByText("Current plan")).toBeInTheDocument()
+    expect(
+      within(screen.getByRole("region", { name: "Ditto billing" })).getByText(
+        "Current plan"
+      )
+    ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Manage subscription" })).toBe(
       manage
     )
@@ -1050,7 +1123,7 @@ describe("BillingTabContent", () => {
     flush()
 
     expect(screen.getByText("Balance")).toBeInTheDocument()
-    expect(screen.getByText("$5.00")).toBeInTheDocument()
+    expect(screen.getAllByText("5B credits").length).toBeGreaterThanOrEqual(1)
     expect(screen.getByText("Managed through Apple")).toBeInTheDocument()
     expect(
       screen.getByText(
@@ -1078,9 +1151,11 @@ describe("BillingTabContent", () => {
     render(() => <BillingTabContent />)
     flush()
 
-    expect(screen.getByText("Free")).toBeInTheDocument()
+    expect(screen.getAllByText("Pay as you go").length).toBeGreaterThanOrEqual(
+      1
+    )
     expect(screen.getByText("Balance")).toBeInTheDocument()
-    expect(screen.getByText("$0.00")).toBeInTheDocument()
+    expect(screen.getAllByText("0 credits").length).toBeGreaterThanOrEqual(1)
     expect(screen.getByText("Status - TestFlight")).toBeInTheDocument()
     expect(screen.getByText("Plus - TestFlight")).toBeInTheDocument()
     expect(screen.getByText("Test Balance")).toBeInTheDocument()
@@ -1176,9 +1251,11 @@ describe("BillingTabContent", () => {
     render(() => <BillingTabContent />)
     flush()
 
-    expect(screen.getByText("Free")).toBeInTheDocument()
+    expect(screen.getAllByText("Pay as you go").length).toBeGreaterThanOrEqual(
+      1
+    )
     expect(screen.getByText("Balance")).toBeInTheDocument()
-    expect(screen.getByText("$0.00")).toBeInTheDocument()
+    expect(screen.getAllByText("0 credits").length).toBeGreaterThanOrEqual(1)
     expect(screen.getByText("Flex")).toBeInTheDocument()
     expect(screen.getByText(/Set up Ditto billing/)).toBeInTheDocument()
     expect(screen.queryByText("Managed through Apple")).toBeNull()

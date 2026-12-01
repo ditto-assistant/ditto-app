@@ -41,6 +41,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { useCompanyMembers } from "@/hooks/useCompanies"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { msg, T, useT, Var } from "@/i18n"
+import { formatCreditAmount, formatCredits } from "@/lib/billingFormat"
 import { notifyError } from "@/lib/errors"
 import { isNativePlatform } from "@/lib/platform"
 import { getErrorCode, hasErrorStatus } from "@/types/errors"
@@ -51,13 +52,11 @@ const money = (cents: number) => `$${(cents / 100).toFixed(2)}`
 // Whole dollars where exact, as heyditto.ai/pricing writes them ($19, not $19.00).
 const planPrice = (cents: number) =>
   cents % 100 === 0 ? `$${cents / 100}` : money(cents)
-// 1_000_000_000 → "1B", the way heyditto.ai/pricing names credits.
-const compactCredits = (units: number) =>
-  new Intl.NumberFormat("en-US", { notation: "compact" }).format(units)
 // The refill terms a Flex deposit authorizes. Checkout sends exactly these, so
 // the consent text must read them rather than repeat the numbers.
 const PAYG_REFILL_CENTS = 2500
 const PAYG_REFILL_BELOW_CENTS = 200
+const PAYG_LIMIT_MAX_CENTS = 1_000_000
 const date = (value: string) => (value ? new Date(value).toLocaleString() : "")
 // The org owner's Pro plan, with its included and extra seats, funds an org.
 const planChoices = (companyId?: string) =>
@@ -99,15 +98,35 @@ const WebResourcePlanCard: Component<{
   const [consent, setConsent] = createSignal(false)
   const [paygConsent, setPaygConsent] = createSignal(false)
   const [paygMonthlyLimit, setPaygMonthlyLimit] = createSignal("100")
-  const paygLimitCents = () => {
-    const limit = Number(paygMonthlyLimit())
+  const paygLimitValidationID = createUniqueId()
+  const paygLimitMinCents = () =>
+    paygQuote()?.minimumAutoTopupBudgetCents ?? 3250
+  const paygLimitError = () => {
+    const raw = paygMonthlyLimit().trim()
+    const limit = Number(raw)
     const cents = Math.round(limit * 100)
-    return Number.isFinite(limit) &&
-      Math.abs(limit * 100 - cents) < 0.000001 &&
-      cents >= (paygQuote()?.minimumAutoTopupBudgetCents ?? 3250) &&
-      cents <= 1000000
-      ? cents
-      : 0
+    if (
+      !raw ||
+      !Number.isFinite(limit) ||
+      Math.abs(limit * 100 - cents) >= 0.000001
+    ) {
+      return t(msg("Enter a valid dollar amount (up to 2 decimal places)."))
+    }
+    if (cents < paygLimitMinCents()) {
+      return t(msg("Monthly refill cap must be at least {{min}}."), {
+        min: money(paygLimitMinCents()),
+      })
+    }
+    if (cents > PAYG_LIMIT_MAX_CENTS) {
+      return t(msg("Monthly refill cap must be {{max}} or less."), {
+        max: money(PAYG_LIMIT_MAX_CENTS),
+      })
+    }
+    return null
+  }
+  const paygLimitCents = () => {
+    if (paygLimitError()) return 0
+    return Math.round(Number(paygMonthlyLimit().trim()) * 100)
   }
   const [paygQuote, setPaygQuote] = createSignal<PaygQuote>()
   const [quoteError, setQuoteError] = createSignal("")
@@ -269,12 +288,9 @@ const WebResourcePlanCard: Component<{
   )
   const paygPlan = () =>
     catalog()?.plans.find((plan) => plan.purchaseType === "deposit")
-  // Free and Flex are one choice, as on heyditto.ai/pricing: Free becomes Flex
-  // pay as you go after the first deposit (the server moves the payer from
-  // free to payg). Plan keys stay separate in the API; the card says Free and
-  // its review says Flex, the website's names for the two.
-  const freeTierName = () => t(msg("Free"))
-  const flexName = () => t(msg("Flex pay as you go"))
+  // Pay as you go is the $0/month starter plan (Free + Flex unified into one
+  // honest choice, leaving exactly three plans: Pay as you go, Plus, and Pro).
+  const paygTierName = () => t(msg("Pay as you go"))
   const paygQuery = useQuery(() => ({
     queryKey: ["paygBilling", user()?.uid],
     queryFn: getPayg,
@@ -836,11 +852,11 @@ const WebResourcePlanCard: Component<{
   }
   return (
     <SettingsGroup
-      title={<T>Plans and licenses</T>}
+      title={props.companyId ? <T>Plans and seats</T> : <T>Plans</T>}
       description={
         <T>
-          Start free, then pay as you go with Flex or choose a monthly plan. You
-          review the price before paying.
+          Start on Pay as you go or pick a monthly plan for included credits and
+          unlocked connectors.
         </T>
       }
     >
@@ -1079,11 +1095,11 @@ const WebResourcePlanCard: Component<{
                   </p>
                 </Show>
                 <Show when={guidedSelection()}>
-                  <h4 class="font-medium">
+                  <h4 class="mt-5 mb-2 font-medium">
                     <T>Choose a plan</T>
                   </h4>
                   <div
-                    class="grid grid-cols-3 gap-2 sm:gap-3"
+                    class="grid grid-cols-1 gap-3 sm:grid-cols-3"
                     role="radiogroup"
                     aria-label={t(msg("Choose a Ditto plan"))}
                   >
@@ -1096,8 +1112,34 @@ const WebResourcePlanCard: Component<{
                     >
                       {(plan, index) => {
                         const deposit = () => plan.purchaseType === "deposit"
+                        const displayName = () =>
+                          deposit() ? paygTierName() : plan.name
+                        const includedUnits = () =>
+                          plan.resources.find(
+                            (resource) =>
+                              resource.resource === "inference" &&
+                              resource.quantityUnit === "credit_unit"
+                          )?.included ?? 0
+                        const depositCreditUnits = () =>
+                          plan.depositAmountCents === undefined
+                            ? undefined
+                            : Math.round(
+                                (plan.depositAmountCents / 100) *
+                                  plans().creditUnitsPerUSD
+                              )
+                        const isCurrent = () => {
+                          const currentKey =
+                            resources.snapshot()?.planKey ||
+                            subscription()?.planKey
+                          if (deposit())
+                            return (
+                              currentKey === "free" || currentKey === "payg"
+                            )
+                          return currentKey === plan.planKey
+                        }
                         const lastReviewed = () =>
                           hasReviewedPlan() &&
+                          reviewingPlan() &&
                           (deposit()
                             ? flexSelected()
                             : !flexSelected() && planKey() === plan.planKey)
@@ -1106,13 +1148,14 @@ const WebResourcePlanCard: Component<{
                             type="button"
                             disabled={busy()}
                             aria-label={t(msg("Choose {{plan}}"), {
-                              plan: deposit() ? freeTierName() : plan.name,
+                              plan: displayName(),
                             })}
                             role="radio"
                             aria-checked={lastReviewed() ? "true" : "false"}
                             tabindex={
                               lastReviewed() ||
-                              (!hasReviewedPlan() && index() === 0)
+                              ((!hasReviewedPlan() || !reviewingPlan()) &&
+                                index() === 0)
                                 ? 0
                                 : -1
                             }
@@ -1156,14 +1199,15 @@ const WebResourcePlanCard: Component<{
                               option.click()
                             }}
                             class={[
-                              "flex cursor-pointer min-h-32 min-w-0 flex-col items-start gap-2 rounded-xl border border-foreground/50 bg-secondary p-1.5 text-left transition-colors hover:border-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-4",
+                              "flex min-h-32 min-w-0 cursor-pointer flex-col items-start gap-2 rounded-xl border border-border bg-secondary/40 p-3.5 text-left transition-colors hover:border-foreground/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-4",
                               {
-                                "border-foreground bg-muted/30": lastReviewed(),
+                                "border-foreground bg-muted/45 ring-1 ring-foreground":
+                                  lastReviewed(),
                               },
                             ]}
                             onClick={() => {
-                              const changingPlan = planKey() !== plan.planKey
                               if (lastReviewed()) return
+                              const changingPlan = planKey() !== plan.planKey
                               resetPlanReview()
                               try {
                                 sessionStorage.removeItem(
@@ -1184,69 +1228,80 @@ const WebResourcePlanCard: Component<{
                               setHasReviewedPlan(true)
                             }}
                           >
-                            <strong class="text-base">
-                              {deposit() ? freeTierName() : plan.name}
-                            </strong>
-                            <span class="text-base font-semibold tracking-tight sm:text-xl">
+                            <div class="flex w-full items-center justify-between gap-2">
+                              <strong class="text-base">{displayName()}</strong>
+                              <Show when={isCurrent()}>
+                                <span class="rounded-full border border-border px-2 py-0.5 text-[11px] font-medium text-foreground">
+                                  <T>Current</T>
+                                </span>
+                              </Show>
+                            </div>
+                            <span class="text-lg font-semibold tracking-tight tabular-nums sm:text-xl">
                               {planPrice(
                                 deposit() ? 0 : plan.monthlyAmountCents
                               )}
-                              <span class="block whitespace-nowrap text-xs font-normal text-muted-foreground">
-                                {deposit()
-                                  ? t(msg("to start"))
-                                  : t(msg("/ month"))}
+                              <span class="ml-1 text-xs font-normal text-muted-foreground">
+                                <T>/ month</T>
                               </span>
                             </span>
-                            <span class="hidden text-xs text-muted-foreground sm:block">
+                            <span class="text-xs font-semibold text-foreground tabular-nums">
                               {deposit()
                                 ? plan.depositAmountCents === undefined
-                                  ? t(msg("Optional Flex: pay as you go"))
+                                  ? t(msg("Start free · add credits anytime"))
                                   : t(
                                       msg(
-                                        "Optional Flex: pay as you go after a {{amount}} deposit"
+                                        "Start free · {{credits}} starter pack ({{amount}})"
                                       ),
                                       {
+                                        credits:
+                                          formatCreditAmount(
+                                            depositCreditUnits()
+                                          ),
                                         amount: planPrice(
                                           plan.depositAmountCents
                                         ),
                                       }
                                     )
-                                : t(
-                                    msg(
-                                      "Includes {{amount}} of usage each month"
-                                    ),
-                                    {
-                                      amount: planPrice(
-                                        (plan.resources.find(
-                                          (resource) =>
-                                            resource.resource === "inference" &&
-                                            resource.quantityUnit ===
-                                              "credit_unit"
-                                        )?.included ?? 0) /
-                                          (plans().creditUnitsPerUSD / 100)
-                                      ),
-                                    }
-                                  )}
+                                : t(msg("{{credits}} / month"), {
+                                    credits: formatCredits(includedUnits(), t),
+                                  })}
                             </span>
-                            <Show when={(plan.includedSeats ?? 1) > 1}>
-                              <span class="hidden text-xs text-muted-foreground sm:block">
-                                {t(
-                                  msg(
-                                    "{{seats}} seats included, extra seats {{price}} / month"
-                                  ),
-                                  {
-                                    seats: plan.includedSeats ?? 1,
-                                    price: planPrice(
-                                      plan.additionalSeatAmountCents ?? 0
-                                    ),
-                                  }
-                                )}
-                              </span>
-                            </Show>
-                            <span class="mt-auto whitespace-nowrap text-xs font-medium">
+                            <span class="text-xs text-muted-foreground">
+                              {deposit()
+                                ? t(
+                                    msg(
+                                      "Unlimited spaces, workflows & BYOK. Starter pack unlocks Slack, Telegram & Review."
+                                    )
+                                  )
+                                : plan.planKey === "pro"
+                                  ? t(
+                                      msg(
+                                        "{{seats}} seats included (+{{extraCredits}}/mo per extra seat at {{price}}/mo). Custom domains & manual models."
+                                      ),
+                                      {
+                                        seats: plan.includedSeats ?? 4,
+                                        extraCredits: formatCreditAmount(
+                                          plan.additionalSeatCreditUnits ?? 0
+                                        ),
+                                        price: planPrice(
+                                          plan.additionalSeatAmountCents ?? 0
+                                        ),
+                                      }
+                                    )
+                                  : t(
+                                      msg(
+                                        "All chat connectors, Ditto Review, Remote Control & higher limits."
+                                      )
+                                    )}
+                            </span>
+                            <span class="mt-auto pt-1 whitespace-nowrap text-xs font-medium">
                               <Show
                                 when={lastReviewed()}
-                                fallback={t(msg("Choose"))}
+                                fallback={
+                                  isCurrent()
+                                    ? t(msg("Manage"))
+                                    : t(msg("Choose"))
+                                }
                               >
                                 <T>Selected</T>
                               </Show>
@@ -1256,30 +1311,38 @@ const WebResourcePlanCard: Component<{
                       }}
                     </For>
                   </div>
-                  <p class="text-xs text-muted-foreground">
-                    <T>
-                      Usage is paid with credits:{" "}
-                      <Var>{compactCredits(plans().creditUnitsPerUSD)}</Var>{" "}
-                      credits = $1 of usage, so amounts here are shown in
-                      dollars.
-                    </T>
-                  </p>
                 </Show>
                 <span class="sr-only" role="status">
                   <Show when={guidedSelection() && reviewingPlan()}>
                     {t(msg("Review {{plan}}"), {
                       plan:
-                        (flexSelected() ? flexName() : target()?.name) ?? "",
+                        (flexSelected() ? paygTierName() : target()?.name) ??
+                        "",
                     })}
                   </Show>
                 </span>
                 <Show when={guidedSelection() && reviewingPlan()}>
-                  <h4 class="border-t pt-4 text-sm font-medium">
-                    <T>
-                      Review{" "}
-                      <Var>{flexSelected() ? flexName() : target()?.name}</Var>
-                    </T>
-                  </h4>
+                  <div class="flex items-center justify-between gap-2 border-t pt-4">
+                    <h4 class="text-sm font-semibold">
+                      <T>
+                        Review{" "}
+                        <Var>
+                          {flexSelected() ? paygTierName() : target()?.name}
+                        </Var>
+                      </T>
+                    </h4>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setReviewingPlan(false)
+                        resetPlanReview()
+                      }}
+                    >
+                      <T>Close</T>
+                    </Button>
+                  </div>
                 </Show>
                 <Show
                   when={guidedSelection() && reviewingPlan() && flexSelected()}
@@ -1287,20 +1350,24 @@ const WebResourcePlanCard: Component<{
                   <section class="space-y-3">
                     <BillingPriceSummary
                       compact
+                      hidePricingLink
                       plan={paygPlan()!}
-                      // Flex is an account deposit; its quote has no licensed-seat quantity.
+                      // Pay as you go is an account starter pack; its quote has no seat quantity.
                       seats={1}
                       creditUnitsPerUSD={plans().creditUnitsPerUSD}
                     />
                     <Show when={paygQuery.isError}>
                       <p role="alert">
-                        <T>Flex payment eligibility could not be verified.</T>
+                        <T>
+                          Pay-as-you-go payment eligibility could not be
+                          verified.
+                        </T>
                       </p>
                       <Button
                         variant="outline"
                         onClick={() => void paygQuery.refetch()}
                       >
-                        <T>Refresh Flex eligibility</T>
+                        <T>Refresh eligibility</T>
                       </Button>
                     </Show>
                     <Show
@@ -1310,8 +1377,9 @@ const WebResourcePlanCard: Component<{
                     >
                       <p role="status">
                         <T>
-                          Flex is active on your account. Your credits stay in
-                          your balance if you later choose Plus or Pro.
+                          Pay as you go is active on your account. Your credits
+                          stay in your balance if you later switch to Plus or
+                          Pro.
                         </T>
                       </p>
                     </Show>
@@ -1330,14 +1398,14 @@ const WebResourcePlanCard: Component<{
                         }
                       >
                         <p role="status">
-                          <T>Flex payments are being prepared.</T>
+                          <T>Pay-as-you-go payments are being prepared.</T>
                         </p>
                       </Show>
                       <Show when={paygQuoteExpired()}>
                         <p role="status">
                           <T>
-                            The deposit preview expired. Preview the deposit
-                            again.
+                            The starter pack preview expired. Preview again to
+                            continue.
                           </T>
                         </p>
                       </Show>
@@ -1351,7 +1419,7 @@ const WebResourcePlanCard: Component<{
                       >
                         <Show
                           when={busy()}
-                          fallback={<T>Preview Flex deposit</T>}
+                          fallback={<T>Preview starter pack</T>}
                         >
                           <T>Preparing payment…</T>
                         </Show>
@@ -1361,7 +1429,7 @@ const WebResourcePlanCard: Component<{
                           <>
                             <p role="status" class="text-sm">
                               <T>
-                                Deposit:{" "}
+                                Starter pack:{" "}
                                 <Var>{money(payment().depositAmountCents)}</Var>
                                 .
                               </T>{" "}
@@ -1387,72 +1455,103 @@ const WebResourcePlanCard: Component<{
                               <T>
                                 You get{" "}
                                 <Var>
-                                  {money(
-                                    payment().creditUnits /
-                                      (plans().creditUnitsPerUSD / 100)
-                                  )}
-                                </Var>{" "}
-                                of usage credits. This preview is valid until{" "}
+                                  {formatCredits(payment().creditUnits, t)}
+                                </Var>
+                                . This preview is valid until{" "}
                                 <Var>{date(payment().expiresAt)}</Var>.
                               </T>
                             </p>
                             <label class="flex flex-col gap-1 text-sm">
-                              <T>Monthly limit for automatic refills (USD)</T>
-                              <input
+                              <T>Monthly refill cap (USD)</T>
+                              <Input
                                 type="number"
-                                min={
-                                  (paygQuote()?.minimumAutoTopupBudgetCents ??
-                                    3250) / 100
-                                }
+                                min={paygLimitMinCents() / 100}
                                 max="10000"
                                 step="0.01"
                                 required
                                 value={paygMonthlyLimit()}
+                                aria-invalid={
+                                  paygLimitError() ? "true" : "false"
+                                }
+                                aria-describedby={
+                                  paygLimitError()
+                                    ? paygLimitValidationID
+                                    : undefined
+                                }
                                 onInput={(event) => {
                                   setPaygMonthlyLimit(event.currentTarget.value)
                                   setPaygConsent(false)
                                 }}
-                                class="h-11 rounded-md border bg-background px-3"
                               />
                             </label>
-                            <p class="text-sm text-muted-foreground">
+                            <Show when={paygLimitError()}>
+                              {(error) => (
+                                <p
+                                  id={paygLimitValidationID}
+                                  role="alert"
+                                  class="text-sm text-destructive"
+                                >
+                                  {error()}
+                                </p>
+                              )}
+                            </Show>
+                            <p class="text-xs text-muted-foreground">
                               <T>
-                                The limit must be at least{" "}
+                                Must be at least{" "}
+                                <Var>{money(paygLimitMinCents())}</Var> to cover
+                                one{" "}
                                 <Var>
-                                  {money(
-                                    payment().minimumAutoTopupBudgetCents ??
-                                      3250
+                                  {formatCredits(
+                                    (PAYG_REFILL_CENTS / 100) *
+                                      plans().creditUnitsPerUSD,
+                                    t
                                   )}
-                                </Var>
-                                , enough for one{" "}
-                                <Var>{planPrice(PAYG_REFILL_CENTS)}</Var> refill
-                                plus tax.
-                              </T>
-                            </p>
-                            <p class="text-sm">
-                              <T>
-                                After the{" "}
-                                <Var>
-                                  {planPrice(payment().depositAmountCents)}
                                 </Var>{" "}
-                                deposit, Ditto refills your credits
-                                automatically: when your balance drops below{" "}
-                                <Var>{planPrice(PAYG_REFILL_BELOW_CENTS)}</Var>,
-                                it charges your card{" "}
-                                <Var>{planPrice(PAYG_REFILL_CENTS)}</Var> plus
-                                any tax and adds{" "}
-                                <Var>{planPrice(PAYG_REFILL_CENTS)}</Var> of
-                                credits. Tax never adds credits but counts
-                                toward your monthly limit: a refill runs only if
-                                its full charge fits in what is left of the
-                                limit for this calendar month (UTC). You can
-                                change the limit or turn refills off in Plans &
-                                usage.
+                                (<Var>{planPrice(PAYG_REFILL_CENTS)}</Var>)
+                                refill plus tax.
                               </T>
                             </p>
-                            <label class="flex items-start gap-2 text-sm">
+                            <ul class="space-y-1 text-xs text-muted-foreground">
+                              <li>
+                                <T>
+                                  Trigger: refills automatically when your
+                                  balance drops below{" "}
+                                  <Var>
+                                    {formatCredits(
+                                      (PAYG_REFILL_BELOW_CENTS / 100) *
+                                        plans().creditUnitsPerUSD,
+                                      t
+                                    )}
+                                  </Var>
+                                  .
+                                </T>
+                              </li>
+                              <li>
+                                <T>
+                                  Refill size:{" "}
+                                  <Var>
+                                    {formatCredits(
+                                      (PAYG_REFILL_CENTS / 100) *
+                                        plans().creditUnitsPerUSD,
+                                      t
+                                    )}
+                                  </Var>{" "}
+                                  (<Var>{planPrice(PAYG_REFILL_CENTS)}</Var>{" "}
+                                  plus tax).
+                                </T>
+                              </li>
+                              <li>
+                                <T>
+                                  Monthly cap: includes tax and resets on the
+                                  1st of each month (UTC). Change or turn off
+                                  anytime below.
+                                </T>
+                              </li>
+                            </ul>
+                            <label class="flex min-h-11 cursor-pointer items-start gap-2 text-sm">
                               <input
                                 type="checkbox"
+                                class="mt-1"
                                 checked={paygConsent()}
                                 onChange={(event) =>
                                   setPaygConsent(event.currentTarget.checked)
@@ -1464,13 +1563,17 @@ const WebResourcePlanCard: Component<{
                                   <Var>
                                     {planPrice(payment().depositAmountCents)}
                                   </Var>{" "}
-                                  deposit and let Ditto save my card for{" "}
+                                  starter pack and let Ditto save my card for{" "}
                                   <Var>{planPrice(PAYG_REFILL_CENTS)}</Var>{" "}
-                                  automatic refills when my balance drops below{" "}
+                                  auto-refills when my balance drops below{" "}
                                   <Var>
-                                    {planPrice(PAYG_REFILL_BELOW_CENTS)}
+                                    {formatCredits(
+                                      (PAYG_REFILL_BELOW_CENTS / 100) *
+                                        plans().creditUnitsPerUSD,
+                                      t
+                                    )}
                                   </Var>
-                                  , up to my monthly limit including tax.
+                                  , up to my monthly refill cap including tax.
                                 </T>
                               </span>
                             </label>
@@ -1484,7 +1587,7 @@ const WebResourcePlanCard: Component<{
                                 !queryData(paygQuery)?.available
                               }
                             >
-                              <T>Continue to Flex Checkout</T>
+                              <T>Continue to Checkout</T>
                             </Button>
                           </>
                         )}
@@ -1575,14 +1678,13 @@ const WebResourcePlanCard: Component<{
                           </Var>{" "}
                           per month and adds{" "}
                           <Var>
-                            {money(
-                              ((target()?.additionalSeatCreditUnits ?? 0) /
-                                (catalog()?.creditUnitsPerUSD ?? 1)) *
-                                100
+                            {formatCredits(
+                              target()?.additionalSeatCreditUnits ?? 0,
+                              t
                             )}
                           </Var>{" "}
-                          of shared usage. Replacing a member does not replenish
-                          credits.
+                          of shared monthly allowance. Replacing a member does
+                          not replenish credits.
                         </T>
                       </p>
                     </Show>
@@ -1590,6 +1692,7 @@ const WebResourcePlanCard: Component<{
                       {(next) => (
                         <BillingPriceSummary
                           compact
+                          hidePricingLink
                           plan={target()!}
                           seats={next().paidSeats}
                           creditUnitsPerUSD={plans().creditUnitsPerUSD}
@@ -1648,9 +1751,10 @@ const WebResourcePlanCard: Component<{
                     <Show
                       when={!hostedSubscriptions() && (!paid() || !!quote())}
                     >
-                      <label class="flex items-start gap-2 text-sm">
+                      <label class="flex min-h-11 cursor-pointer items-start gap-2 text-sm">
                         <input
                           type="checkbox"
+                          class="mt-1"
                           checked={consent()}
                           onChange={(e) => setConsent(e.currentTarget.checked)}
                         />
@@ -1658,7 +1762,7 @@ const WebResourcePlanCard: Component<{
                           <T>
                             I have reviewed the price and timing, and authorize
                             this subscription. This change does not enable
-                            auto-top-up.
+                            auto-refill.
                           </T>
                         </span>
                       </label>

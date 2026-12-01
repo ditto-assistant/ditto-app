@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -554,5 +555,20 @@ describe("PayWithTaoCard", () => {
     await new Promise<void>((resolve) => queueMicrotask(resolve))
     expect(deps.refresh).not.toHaveBeenCalled()
     expect(chain.spend).not.toHaveBeenCalled()
+  })
+
+  it("starts collapsed in a disclosure when collapsible is true and expands on click", async () => {
+    api.fetchChainGammaStatus.mockResolvedValue(status())
+    const { deps } = fakeDeps()
+    renderCard({ deps, desktop: false, collapsible: true })
+    const trigger = await screen.findByRole("button", {
+      name: /Pay with crypto \(TAO \/ \$DITTO\)/,
+    })
+    expect(trigger).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByLabelText("Amount in TAO")).toBeNull()
+    fireEvent.click(trigger)
+    flush()
+    expect(trigger).toHaveAttribute("aria-expanded", "true")
+    expect(await screen.findByLabelText("Amount in TAO")).toBeInTheDocument()
   })
 })
