@@ -52,6 +52,7 @@ jobs:
           if [[ -z "$changed_files" ]] || grep -Eq \
             -e '^\.github/workflows/(ci-fast|desktop-release|desktop-publish|firebase-hosting-merge)\.yml$' \
             -e '^(desktop/entitlements\.mac\.plist|electron-builder\.yml)$' \
+            -e '^(package\.json|bun\.lock)$' \
             -e '^scripts/(stage-desktop-package\.mjs|desktop-publish-verified\.sh)$' \
             -e '^scripts/desktop/(notarize-dmg\.mjs|verify-dmg\.sh)$' \
             -e '^scripts/tests/desktop-release-[^/]+\.mjs$' <<< "$changed_files"; then

@@ -41,7 +41,7 @@ even when the app inside is notarized (DITTO-2435). Check a DMG with
 ## Release
 
 The Fast Gate runs `bun run test:desktop-release` when a PR changes the Desktop
-release workflows, packaging, or release tests.
+release workflows, packaging, release tests, root package manifest, or lockfile.
 
 1. Run **Actions → Desktop Release** with the ref to ship. `signed` defaults to
    true. Stable and prerelease builds share a queue because they can target the
