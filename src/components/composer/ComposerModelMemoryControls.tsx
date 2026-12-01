@@ -430,7 +430,9 @@ export function ComposerDesktopContextControls(
             class="composer-context-chip composer-options-chip"
             aria-label={optionsAriaLabel()}
             title={t(msg("Model and memory options"))}
-            data-has-overrides={optionsSummary() ? "true" : undefined}
+            data-has-overrides={
+              hasActiveControlOverrides(summaryInput()) ? "true" : undefined
+            }
             tabindex={props.isContextPanelVisible() ? 0 : -1}
             disabled={!props.isContextPanelVisible()}
             onPointerDown={(event) => {

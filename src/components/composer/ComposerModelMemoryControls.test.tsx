@@ -366,11 +366,13 @@ describe("ComposerDesktopContextControls layout and interactions", () => {
     `)
 
     // 1-click inline Memory toggle works directly without opening a menu
+    // and marks the desktop options trigger as having active overrides.
     fireEvent.click(memoryBtn)
     flush()
     expect(memoryOn()).toBe(false)
     expect(memoryBtn).toHaveAttribute("aria-pressed", "false")
     expect(memoryBtn).toHaveTextContent("Memory off")
+    expect(optionsBtn).toHaveAttribute("data-has-overrides", "true")
 
     // 1-click inline Model button opens the picker directly
     fireEvent.click(modelBtn)
