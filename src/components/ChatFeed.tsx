@@ -427,6 +427,14 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     sidebarAgents,
     registerThreadMetadata,
   } = useThreads()
+  // Navigating directly to any regular thread (e.g. Quick Search, NewChat,
+  // notifications, sidebar) must always dismiss an active group chat surface.
+  createEffect(
+    () => activeThreadId(),
+    (tid) => {
+      if (tid && activeGroupChatId()) clearActiveGroupChat()
+    }
+  )
   // A Ditto Code task is a chat thread: it opens here, and the shell frames it
   // as Code (rail, task list) while it is on screen. The task list knows a
   // task's thread before the session list does; the thread's metadata covers

@@ -4536,7 +4536,8 @@ const handleSimulatorRequest = (
         ""
       ).trim()
       if (
-        (body.participantType === "human" || (!body.agent && !!humanIdent)) &&
+        body.participantType !== "agent" &&
+        (body.participantType === "human" || !body.agent) &&
         humanIdent
       ) {
         const clean = humanIdent.replace(/^@/, "")

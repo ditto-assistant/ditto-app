@@ -33,7 +33,7 @@ export function useGroupChats(options: { enabled?: Accessor<boolean> } = {}) {
     const uid = auth.user()?.uid ?? ""
     return {
       queryKey: [GROUP_CHATS_QUERY_KEY, uid] as const,
-      queryFn: () => listAllGroupChats(50, Number.POSITIVE_INFINITY),
+      queryFn: () => listAllGroupChats(50, 20),
       enabled:
         featureEnabled() &&
         !!uid &&

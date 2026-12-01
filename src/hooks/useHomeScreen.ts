@@ -11,6 +11,7 @@ import { rememberChatSurfaceDeparture } from "@/lib/chat/scrollController"
 import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { studioPreviewEnabled } from "@/lib/studioPreview"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
+import { clearActiveGroupChat } from "@/lib/groupChatState"
 import { DEFAULT_SETTINGS_TAB, isSettingsTab } from "@/lib/navigationSpaces"
 import { softKeyboardOpen } from "@/lib/chat/jumpLatestPress"
 
@@ -366,6 +367,7 @@ const requestMemoriesRaw = () => {
   setMainSurface("memories")
 }
 const requestThreadView = (): void => {
+  clearActiveGroupChat()
   requestMainAgent()
 }
 

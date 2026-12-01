@@ -67,10 +67,16 @@ export default function GroupChatParticipantsPanel(props: {
   const handleAddHuman = async (event: Event) => {
     event.preventDefault()
     if (invitingHumans()) return
-    const identifiers = humanInput()
-      .split(/[\s,]+/)
-      .map((s) => s.trim())
-      .filter(Boolean)
+    const seen = new Set<string>()
+    const identifiers: string[] = []
+    for (const raw of humanInput().split(/[\s,]+/)) {
+      const trimmed = raw.trim()
+      if (!trimmed) continue
+      const key = trimmed.toLowerCase()
+      if (seen.has(key)) continue
+      seen.add(key)
+      identifiers.push(trimmed)
+    }
     if (identifiers.length === 0) return
     setInvitingHumans(true)
     try {

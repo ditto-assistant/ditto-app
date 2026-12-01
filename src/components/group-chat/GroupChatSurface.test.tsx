@@ -4,13 +4,16 @@ import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { GroupChatMessage, GroupChatSummary } from "@/api/groupChats"
 import {
+  activeGroupChatId,
   applyGroupChatRealtimeEvent,
   clearActiveGroupChat,
   clearGroupChatStreams,
   GROUP_CHAT_MESSAGES_QUERY_KEY,
   GROUP_CHAT_QUERY_KEY,
   groupChatStreamsFor,
+  selectGroupChat,
 } from "@/lib/groupChatState"
+import { requestThreadView } from "@/hooks/useHomeScreen"
 import { setTestFlags } from "@/test/featureFlags"
 
 const mockPostMessage = vi.fn()
@@ -26,6 +29,7 @@ vi.mock(
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     user: () => ({ uid: "user-alice", email: "alice@omniaura.ai" }),
+    accountScopedStateVersion: () => 0,
   }),
 }))
 
@@ -539,5 +543,14 @@ describe("GroupChatSurface", () => {
     flush()
     expect(scroller.scrollTop).toBe(200)
     window.localStorage.clear()
+  })
+
+  it("clears active group chat when navigating to a regular thread via requestThreadView", () => {
+    selectGroupChat("group:gc-1")
+    flush()
+    expect(activeGroupChatId()).toBe("group:gc-1")
+    requestThreadView()
+    flush()
+    expect(activeGroupChatId()).toBeNull()
   })
 })

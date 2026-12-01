@@ -322,7 +322,7 @@
 @media (max-width: 760px) {
   .group-chat-panel {
     position: absolute;
-    inset: 56px 0 0 auto;
+    inset: 0 0 0 auto;
     z-index: 20;
     width: min(300px, 86vw);
     box-shadow: -8px 0 24px oklch(0 0 0 / 0.25);

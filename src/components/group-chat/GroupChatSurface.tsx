@@ -71,7 +71,7 @@ export default function GroupChatSurface(props: {
   threadId: string
   onClose?: () => void
 }) {
-  const { user } = useAuth()
+  const { user, accountScopedStateVersion } = useAuth()
   const chatSocket = useChatSocket()
   const threadId = () => props.threadId
   const groupChatQuery = useGroupChat(threadId)
@@ -89,7 +89,7 @@ export default function GroupChatSurface(props: {
     const tid = threadId()
     if (!uid || !tid) return null
     return {
-      accountVersion: 0,
+      accountVersion: accountScopedStateVersion(),
       uid,
       agentID: `group-chat:${tid}`,
       kgID: null,
