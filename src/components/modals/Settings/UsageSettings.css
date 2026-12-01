@@ -72,6 +72,11 @@
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
+@media (pointer: coarse) {
+  .billing-segmented-btn {
+    min-height: 44px;
+  }
+}
 
 .billing-progress {
   appearance: none;
@@ -95,16 +100,6 @@
 .usage-provider-pointer button {
   min-height: auto !important;
   vertical-align: baseline;
-}
-
-.usage-balance {
-  color: var(--app-ink);
-  font-size: 1.5rem;
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.025em;
-  line-height: 1.2;
-  white-space: nowrap;
 }
 
 .api-keys-settings {

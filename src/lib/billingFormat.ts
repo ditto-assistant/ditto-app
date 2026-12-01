@@ -43,12 +43,24 @@ export function formatCreditAmount(creditUnits?: number): string {
   const units = creditUnits ?? 0
   if (!Number.isFinite(units) || units === 0) return "0"
   const abs = Math.abs(units)
-  const suffix =
-    TOKEN_SUFFIXES.find((candidate) => abs >= candidate.threshold) ?? null
+  let suffixIndex = TOKEN_SUFFIXES.findIndex(
+    (candidate) => abs >= candidate.threshold
+  )
+  let digits = abs >= 1_000_000_000 ? 2 : 1
+  // Promote values whose rounded display would reach 1,000 of the current unit
+  // (e.g. 999_999_999 -> "1B" rather than "1,000M").
+  while (suffixIndex > 0) {
+    const threshold = TOKEN_SUFFIXES[suffixIndex]!.threshold
+    const scale = 10 ** digits
+    if (Math.round((abs / threshold) * scale) / scale < 1000) break
+    suffixIndex -= 1
+    digits = TOKEN_SUFFIXES[suffixIndex]!.threshold >= 1_000_000_000 ? 2 : 1
+  }
+  const suffix = suffixIndex >= 0 ? TOKEN_SUFFIXES[suffixIndex]! : null
   const value = suffix ? units / suffix.threshold : units
   const formatted = new Intl.NumberFormat("en-US", {
     minimumFractionDigits: 0,
-    maximumFractionDigits: abs >= 1_000_000_000 ? 2 : 1,
+    maximumFractionDigits: suffix ? digits : 0,
   }).format(value)
   return `${formatted}${suffix?.suffix ?? ""}`
 }

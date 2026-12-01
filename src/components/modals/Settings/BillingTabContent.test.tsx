@@ -40,6 +40,7 @@ const mocks = vi.hoisted(() => ({
   autoTopUpSummary: undefined as
     | { enabled: boolean; monthlyBudgetCents: number }
     | undefined,
+  autoTopUpSummaryError: false,
   assign: vi.fn(),
   notifyError: vi.fn(),
   readUserID: undefined as (() => string) | undefined,
@@ -201,12 +202,13 @@ vi.mock("@tanstack/solid-query", () => ({
       }
     if (key === "autoTopUp")
       return {
-        data: mocks.autoTopUpSummary,
-        isSuccess: true,
+        data: mocks.autoTopUpSummaryError ? undefined : mocks.autoTopUpSummary,
+        isError: mocks.autoTopUpSummaryError,
+        isSuccess: !mocks.autoTopUpSummaryError,
         isLoading: false,
         isPending: false,
         isRefetchError: false,
-        status: "success",
+        status: mocks.autoTopUpSummaryError ? "error" : "success",
       }
     return {
       data: {
@@ -250,6 +252,7 @@ describe("BillingTabContent", () => {
     mocks.resourceCatalogEnabled = false
     mocks.resourceSubscription = undefined
     mocks.autoTopUpSummary = undefined
+    mocks.autoTopUpSummaryError = false
     mocks.billingSnapshot = { status: "legacy" }
     mocks.billingSnapshotError = false
     mocks.readPending = undefined
@@ -307,20 +310,31 @@ describe("BillingTabContent", () => {
     expect(screen.getByText("Balance")).toBeTruthy()
   })
 
-  it("renders web Stripe billing outside native builds with unified credit funding tabs", () => {
+  it("renders web Stripe billing outside native builds and preserves both funding panels across mode switches", () => {
     render(() => <BillingTabContent />)
     flush()
 
     expect(screen.getByText("Ditto billing")).toBeInTheDocument()
-    expect(screen.getByText("Credit top-up")).toBeInTheDocument()
+    const topUp = screen.getByText("Credit top-up")
+    const autoTopUp = screen.getByText("Automatic credit top-ups")
+    expect(topUp).toBeVisible()
+    expect(autoTopUp).not.toBeVisible()
     expect(screen.getByText("Referral invite note")).toBeInTheDocument()
     expect(screen.queryByText("RevenueCat billing")).toBeNull()
     expect(screen.queryByText("Browser handoff billing")).toBeNull()
-    expect(screen.queryByText("Automatic credit top-ups")).toBeNull()
 
     fireEvent.click(screen.getByRole("button", { name: "Auto-refill" }))
     flush()
-    expect(screen.getByText("Automatic credit top-ups")).toBeInTheDocument()
+    expect(screen.getByText("Automatic credit top-ups")).toBe(autoTopUp)
+    expect(autoTopUp).toBeVisible()
+    expect(topUp).not.toBeVisible()
+
+    fireEvent.click(screen.getByRole("button", { name: "One-time pack" }))
+    flush()
+    // Same DOM nodes remain mounted so unsaved form drafts are not discarded.
+    expect(screen.getByText("Credit top-up")).toBe(topUp)
+    expect(topUp).toBeVisible()
+    expect(autoTopUp).not.toBeVisible()
   })
 
   it("puts the post-subscribe offer first and routes it to the auto-top-up form", () => {
@@ -369,6 +383,26 @@ describe("BillingTabContent", () => {
       within(summary).getByRole("button", { name: "View receipts" })
     )
     expect(mocks.requestSettings).toHaveBeenCalledWith("receipts")
+  })
+
+  it("formats cent-level auto-refill caps exactly and shows Unavailable on query error", () => {
+    mocks.autoTopUpSummary = { enabled: true, monthlyBudgetCents: 10_999 }
+    const first = render(() => <BillingTabContent />)
+    flush()
+    expect(
+      within(screen.getByRole("region", { name: "Billing summary" })).getByText(
+        "On · $109.99/mo cap"
+      )
+    ).toBeInTheDocument()
+    first.unmount()
+
+    mocks.autoTopUpSummary = undefined
+    mocks.autoTopUpSummaryError = true
+    render(() => <BillingTabContent />)
+    flush()
+    const summary = screen.getByRole("region", { name: "Billing summary" })
+    expect(within(summary).getByText("Unavailable")).toBeInTheDocument()
+    expect(within(summary).queryByText("Off")).toBeNull()
   })
 
   it("does not present an unavailable credit balance as zero in the summary strip", () => {

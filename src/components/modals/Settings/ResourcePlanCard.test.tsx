@@ -95,7 +95,9 @@ async function choosePlan(name: "Flex" | "Plus" | "Pro") {
     name: "Choose a Ditto plan",
   })
   fireEvent.click(
-    within(choices).getByRole("radio", { name: `Choose ${label}` })
+    within(choices).getByRole("radio", {
+      name: new RegExp(`^(?:Choose|Manage) ${label}$`),
+    })
   )
   flush()
   await screen.findByRole("heading", {
@@ -263,6 +265,14 @@ describe("resource plans and voluntary migrations", () => {
           : `$${(plan.monthlyAmountCents / 100).toFixed(2)}`
       )
       expect(screen.queryByText("Current legacy subscription")).toBeNull()
+      const choices = screen.getByRole("radiogroup", {
+        name: "Choose a Ditto plan",
+      })
+      const currentLabel =
+        key === "free" ? FREE_TIER : key === "solo" ? "Plus" : "Pro"
+      expect(
+        within(choices).getByRole("radio", { name: `Manage ${currentLabel}` })
+      ).toHaveTextContent("Manage")
     }
   )
   it("keeps retired legacy checkout unavailable on catalog failure and offers an explicit retry", async () => {
@@ -382,6 +392,13 @@ describe("resource plans and voluntary migrations", () => {
     mocks.subscription.mockResolvedValue(
       subscriptionFixture({ legacy: false, status: "none", planKey: "free" })
     )
+    mocks.resources.mockResolvedValue(
+      resourcesFixture({
+        planKey: "free",
+        purchaseType: "free",
+        status: "active",
+      })
+    )
     renderCard()
     const choices = await screen.findByRole("radiogroup", {
       name: "Choose a Ditto plan",
@@ -390,7 +407,9 @@ describe("resource plans and voluntary migrations", () => {
     expect(within(choices).getByText(FREE_TIER)).toBeTruthy()
     expect(within(choices).getByText("Plus")).toBeTruthy()
     const [payg, plus, pro] = within(choices).getAllByRole("radio")
-    expect(payg).toHaveAccessibleName("Choose Pay as you go")
+    expect(payg).toHaveAccessibleName("Manage Pay as you go")
+    expect(plus).toHaveAccessibleName("Choose Plus")
+    expect(pro).toHaveAccessibleName("Choose Pro")
     expect(payg).toHaveTextContent("$0/ month")
     expect(payg).toHaveTextContent("Start free · 5B starter pack ($5)")
     expect(plus).toHaveTextContent("$19/ month10B credits / month")
@@ -422,7 +441,9 @@ describe("resource plans and voluntary migrations", () => {
       name: "Choose a Ditto plan",
     })
     fireEvent.click(
-      within(choices).getByRole("radio", { name: `Choose ${FREE_TIER}` })
+      within(choices).getByRole("radio", {
+        name: new RegExp(`^(?:Choose|Manage) ${FREE_TIER}$`),
+      })
     )
     flush()
     expect(screen.queryByLabelText("New plan")).not.toBeInTheDocument()
@@ -462,7 +483,7 @@ describe("resource plans and voluntary migrations", () => {
       [FREE_TIER, FLEX_REVIEW],
     ]) {
       const button = within(choices).getByRole("radio", {
-        name: `Choose ${name}`,
+        name: new RegExp(`^(?:Choose|Manage) ${name}$`),
       })
       button.focus()
       fireEvent.click(button)
@@ -771,7 +792,7 @@ describe("resource plans and voluntary migrations", () => {
       name: "Choose a Ditto plan",
     })
     const flex = within(choices).getByRole("radio", {
-      name: `Choose ${FREE_TIER}`,
+      name: new RegExp(`^(?:Choose|Manage) ${FREE_TIER}$`),
     })
     expect(flex).toHaveTextContent("Start free · add credits anytime")
     expect(flex).not.toHaveTextContent(/top-up|deposit/)

@@ -28,6 +28,10 @@ describe("formatCredits", () => {
     expect(formatCreditAmount(5_000_000_000)).toBe("5B")
     expect(formatCreditAmount(60_000_000_000)).toBe("60B")
     expect(formatCreditAmount(1_250_000_000_000)).toBe("1.25T")
+    // Values just below a suffix boundary promote cleanly instead of "1,000K"/"1,000M"/"1,000B".
+    expect(formatCreditAmount(999_999)).toBe("1M")
+    expect(formatCreditAmount(999_999_999)).toBe("1B")
+    expect(formatCreditAmount(999_999_999_999)).toBe("1T")
     expect(formatCredits(0)).toBe("0 credits")
     expect(formatCredits(60_000_000_000)).toBe("60B credits")
     expect(formatCredits(3_860_000_000)).toBe("3.86B credits")

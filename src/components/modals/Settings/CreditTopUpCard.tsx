@@ -45,7 +45,11 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { msg, T, useT, Var } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 import { useUser } from "@/hooks/useUser"
-import { formatCredits, formatTokenBalance } from "@/lib/billingFormat"
+import {
+  formatCreditAmount,
+  formatCredits,
+  formatTokenBalance,
+} from "@/lib/billingFormat"
 import { isNativeIOSPlatform, isNativePlatform } from "@/lib/platform"
 import {
   isRevenueCatOwnershipConflict,
@@ -772,7 +776,8 @@ const CreditTopUpCard: Component<{
                         class="px-2 tabular-nums"
                         onClick={() => setWebTopUpUsdInput(String(amount))}
                       >
-                        {amount}B · ${amount}
+                        {formatCreditAmount(estimateTokenTopUpTokens(amount))} ·
+                        ${amount}
                       </Button>
                     )}
                   </For>

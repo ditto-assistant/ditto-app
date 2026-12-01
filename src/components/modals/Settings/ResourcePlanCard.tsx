@@ -1128,6 +1128,11 @@ const WebResourcePlanCard: Component<{
                                   plans().creditUnitsPerUSD
                               )
                         const isCurrent = () => {
+                          if (
+                            subscription()?.legacy ||
+                            resources.snapshot()?.status === "legacy"
+                          )
+                            return false
                           const currentKey =
                             resources.snapshot()?.planKey ||
                             subscription()?.planKey
@@ -1147,9 +1152,15 @@ const WebResourcePlanCard: Component<{
                           <button
                             type="button"
                             disabled={busy()}
-                            aria-label={t(msg("Choose {{plan}}"), {
-                              plan: displayName(),
-                            })}
+                            aria-label={
+                              isCurrent()
+                                ? t(msg("Manage {{plan}}"), {
+                                    plan: displayName(),
+                                  })
+                                : t(msg("Choose {{plan}}"), {
+                                    plan: displayName(),
+                                  })
+                            }
                             role="radio"
                             aria-checked={lastReviewed() ? "true" : "false"}
                             tabindex={

@@ -212,10 +212,16 @@ const WebBillingTabContent: Component<{
   }
   const summaryAutoRefillLabel = () => {
     if (import.meta.env.VITE_SIMULATOR) return t(msg("Off"))
+    if (autoTopUpSummaryQuery.isError) return t(msg("Unavailable"))
     if (autoTopUpSummaryQuery.isPending) return "—"
     const cfg = queryData(autoTopUpSummaryQuery)
     if (!cfg || !cfg.enabled) return t(msg("Off"))
-    const cap = `$${Math.round(cfg.monthlyBudgetCents / 100)}`
+    const cap = new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: "USD",
+      minimumFractionDigits: cfg.monthlyBudgetCents % 100 === 0 ? 0 : 2,
+      maximumFractionDigits: 2,
+    }).format(cfg.monthlyBudgetCents / 100)
     return t(msg("On · {{cap}}/mo cap"), { cap })
   }
   const [creditMode, setCreditMode] = createSignal<"onetime" | "auto">(
@@ -602,29 +608,31 @@ const WebBillingTabContent: Component<{
             </button>
           </div>
         </div>
-        <Show
-          when={creditMode() === "onetime"}
-          fallback={
-            <div id="personal-auto-top-up" tabindex={-1}>
-              <Show
-                when={!import.meta.env.VITE_SIMULATOR}
-                fallback={
-                  <p class="p-4 text-sm text-muted-foreground">
-                    <T>
-                      Auto-refill lets Ditto automatically add credits when your
-                      balance runs low, up to a monthly cap you choose. Sign in
-                      on a live account to configure your card and limits.
-                    </T>
-                  </p>
-                }
-              >
-                <AutoTopUpCard embedded openRequest={autoTopUpOpenRequest()} />
-              </Show>
-            </div>
-          }
-        >
+        {/* Keep both funding panels mounted so switching modes preserves
+            unsaved amounts, cap edits, and consent state. */}
+        <div hidden={creditMode() !== "onetime"}>
           <CreditTopUpCard embedded showBalance={false} />
-        </Show>
+        </div>
+        <div
+          id="personal-auto-top-up"
+          tabindex={-1}
+          hidden={creditMode() !== "auto"}
+        >
+          <Show
+            when={!import.meta.env.VITE_SIMULATOR}
+            fallback={
+              <p class="p-4 text-sm text-muted-foreground">
+                <T>
+                  Auto-refill lets Ditto automatically add credits when your
+                  balance runs low, up to a monthly cap you choose. Sign in on a
+                  live account to configure your card and limits.
+                </T>
+              </p>
+            }
+          >
+            <AutoTopUpCard embedded openRequest={autoTopUpOpenRequest()} />
+          </Show>
+        </div>
         {/* Pay with TAO (DITTO-2803): web, PWA and desktop, behind its flag,
             tucked inside a collapsed disclosure. */}
         <PayWithTaoSection collapsible />
