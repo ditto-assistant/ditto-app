@@ -437,6 +437,7 @@ describe("ComposerMobilePrimaryControls + ComposerMobileControlsSheet", () => {
             modelIcon={() => <span data-testid="model-icon" />}
             modelDisplayLabel={() => "Claude Sonnet 4"}
             modelAriaLabel={() => "Claude Sonnet 4, reasoning Auto"}
+            switchModelKeyShortcuts={() => "Alt+M"}
             fusionActive={() => false}
             availableReasoningLevels={() => SAMPLE_REASONING_LEVELS}
             currentReasoningEffort={reasoning}
@@ -489,6 +490,7 @@ describe("ComposerMobilePrimaryControls + ComposerMobileControlsSheet", () => {
           testId: modelBtn.getAttribute("data-testid"),
           text: modelBtn.textContent,
           ariaControls: modelBtn.getAttribute("aria-controls"),
+          ariaKeyShortcuts: modelBtn.getAttribute("aria-keyshortcuts"),
         },
         {
           testId: controlsBtn.getAttribute("data-testid"),
@@ -503,6 +505,7 @@ describe("ComposerMobilePrimaryControls + ComposerMobileControlsSheet", () => {
         "primaryRow": [
           {
             "ariaControls": "v2-composer-model-picker",
+            "ariaKeyShortcuts": "Alt+M",
             "testId": "composer-mobile-model-trigger",
             "text": "Claude Sonnet 4",
           },

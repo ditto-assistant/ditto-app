@@ -10446,6 +10446,12 @@ export default function SendMessage(props: SendMessageProps) {
                               modelAriaLabel={() =>
                                 `${currentModelLabel()}, reasoning ${currentReasoningLabel()}`
                               }
+                              switchModelKeyShortcuts={() =>
+                                shortcutAriaKeyShortcuts(
+                                  keyboardShortcut("switch-model"),
+                                  isMac
+                                )
+                              }
                               fusionActive={fusionActive}
                               availableReasoningLevels={
                                 availableReasoningLevels

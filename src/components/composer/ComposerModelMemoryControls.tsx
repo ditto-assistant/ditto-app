@@ -540,6 +540,7 @@ export interface ComposerMobilePrimaryControlsProps {
   modelIcon: () => JSX.Element
   modelDisplayLabel: () => string
   modelAriaLabel: () => string
+  switchModelKeyShortcuts: () => string
   fusionActive: () => boolean
   availableReasoningLevels: () => readonly ComposerReasoningLevel[]
   currentReasoningEffort: () => ReasoningEffort
@@ -597,6 +598,7 @@ export function ComposerMobilePrimaryControls(
         data-testid="composer-mobile-model-trigger"
         class="composer-context-chip composer-model-chip"
         aria-label={props.modelAriaLabel()}
+        aria-keyshortcuts={props.switchModelKeyShortcuts()}
         aria-expanded={props.isMobileModelPickerOpen() ? "true" : "false"}
         aria-controls="v2-composer-model-picker"
         tabindex={props.isContextPanelVisible() ? 0 : -1}
