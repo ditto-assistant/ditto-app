@@ -251,17 +251,114 @@ function parseSimulatorPixelAvatar(
   }
 }
 
+type MockAgentSharesBucket = {
+  shares: Array<{
+    id: string
+    userUid: string
+    username: string
+    displayName: string
+    role: string
+    createdAt: string
+  }>
+  invites: Array<{
+    id: string
+    email: string
+    role: string
+    status: string
+    createdAt: string
+  }>
+}
+
+const mockAgentSharesByAgent = new Map<string, MockAgentSharesBucket>()
+
+function getMockAgentSharesBucket(agentId: string): MockAgentSharesBucket {
+  let bucket = mockAgentSharesByAgent.get(agentId)
+  if (!bucket) {
+    bucket = { shares: [], invites: [] }
+    mockAgentSharesByAgent.set(agentId, bucket)
+  }
+  return bucket
+}
+
 export function handleMockChatAgents(
   path: string,
   options: { method?: string; body?: unknown } = {}
 ): MockChatSidebarResult | null {
   hydrateSimulatorChatEdits()
   const url = new URL(path, "https://simulator.local")
+  const method = options.method ?? "GET"
+  if (
+    url.pathname === "/api/v5/chat-agents/shared-with-me" &&
+    method === "GET"
+  ) {
+    return { handled: true, status: 200, body: { agents: [] } }
+  }
+  const shareMatch = url.pathname.match(
+    /^\/api\/v5\/chat-agents\/([^/]+)\/shares(?:\/([^/]+))?$/
+  )
+  if (shareMatch) {
+    const agentId = decodeURIComponent(shareMatch[1] ?? "")
+    const shareId = shareMatch[2] ? decodeURIComponent(shareMatch[2]) : ""
+    const bucket = getMockAgentSharesBucket(agentId)
+    if (method === "GET") {
+      return {
+        handled: true,
+        status: 200,
+        body: { shares: [...bucket.shares], invites: [...bucket.invites] },
+      }
+    }
+    if (method === "POST") {
+      const reqBody = (options.body ?? {}) as Record<string, unknown>
+      const target = String(
+        reqBody.target ?? reqBody.email ?? reqBody.username ?? ""
+      ).trim()
+      if (!target) {
+        return {
+          handled: true,
+          status: 400,
+          body: { error: "target is required" },
+        }
+      }
+      const nowIso = new Date().toISOString()
+      if (target.includes("@") && !target.startsWith("@")) {
+        const invite = {
+          id: `sim-invite-${crypto.randomUUID()}`,
+          email: target.toLowerCase(),
+          role: "editor",
+          status: "pending",
+          createdAt: nowIso,
+        }
+        bucket.invites.push(invite)
+        return { handled: true, status: 201, body: { invite } }
+      }
+      const handle = target.replace(/^@/, "")
+      const share = {
+        id: `sim-share-${crypto.randomUUID()}`,
+        userUid: `sim-user-${handle}`,
+        username: handle,
+        displayName: `@${handle}`,
+        role: "editor",
+        createdAt: nowIso,
+      }
+      bucket.shares.push(share)
+      return { handled: true, status: 201, body: { share } }
+    }
+    if (method === "DELETE") {
+      bucket.shares = bucket.shares.filter((s) => s.id !== shareId)
+      bucket.invites = bucket.invites.filter((i) => i.id !== shareId)
+      return { handled: true, status: 200, body: { revoked: true } }
+    }
+  }
+  if (
+    /^\/api\/v5\/chat-agents\/[^/]+\/participants$/.test(url.pathname) &&
+    method === "GET"
+  ) {
+    return { handled: true, status: 200, body: { participants: [] } }
+  }
   const match = url.pathname.match(
     /^\/api\/v5\/chat-agents(?:\/([^/]+)(?:\/(threads|connections|sessions|placement)(?:\/([^/]+)\/(title|move|move-back))?)?)?$/
   )
   if (!match) return null
-  const method = options.method ?? "GET"
   const body = (options.body ?? {}) as Record<string, unknown>
   const kg = url.searchParams.get("kg") ?? String(body.kg ?? "")
   let id = match[1] ? decodeURIComponent(match[1]) : ""

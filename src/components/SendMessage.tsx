@@ -4,6 +4,11 @@ import { useChatQueueSnapshot } from "@/lib/chatQueueSnapshot"
 import { registerComposerLiveEntry } from "@/lib/liveDockObstacles"
 import { readTrajectoryControl } from "@/lib/trajectoryControl"
 import { AgentSkillsSchema, agentSkillsUrl } from "@/api/agentSkills"
+import {
+  getSharedAgentForThread,
+  isSharedAgentsLoading,
+  waitForSharedAgentsRegistry,
+} from "@/api/agentShares"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { createHotkey } from "@/lib/hotkeys"
 import {
@@ -502,6 +507,29 @@ export function isMainThreadTarget(
   if (!threadId) return false
   if (threadId === MAIN_SESSION_ID) return true
   return !!kgID && threadId === `main:${kgID}`
+}
+
+/**
+ * Waits for an in-flight shared-agent registry load on personal non-main
+ * threads, then confirms the caller's scope/account is still active.
+ * Returns false if the scope or account changed while waiting.
+ */
+export async function awaitSharedRegistryForPersonalThread(
+  kgID: string,
+  threadId: string | null | undefined,
+  stillCurrent: () => boolean
+): Promise<boolean> {
+  if (
+    !kgID &&
+    threadId &&
+    threadId !== MAIN_SESSION_ID &&
+    !getSharedAgentForThread(threadId) &&
+    isSharedAgentsLoading()
+  ) {
+    await waitForSharedAgentsRegistry()
+    return stillCurrent()
+  }
+  return true
 }
 
 declare global {
@@ -4690,11 +4718,25 @@ export default function SendMessage(props: SendMessageProps) {
     const version = accountScopedStateVersion()
     const agentID = scope.agentID || activeAgentId()
     const graphID = scope.graphID ?? activeKgID()
+    if (
+      !(await awaitSharedRegistryForPersonalThread(
+        graphID,
+        agentID,
+        () => uid === authUser()?.uid && version === accountScopedStateVersion()
+      ))
+    ) {
+      return
+    }
     // The turn's own chat: the active topic only when both its thread and
     // graph are the ones on screen, else the tombstone's graph and thread.
     const topic =
       agentID === activeAgentId() && graphID === activeKgID()
-        ? activeThreadTopic()
+        ? (activeThreadTopic() ??
+          activeThreadChatTopicForGraph(
+            activeGraph(),
+            uid ?? "",
+            agentID === MAIN_SESSION_ID ? null : agentID
+          ))
         : activeThreadChatTopicForGraph(
             { kgID: graphID, ready: true },
             uid ?? "",
@@ -6928,6 +6970,18 @@ export default function SendMessage(props: SendMessageProps) {
         }
 
         if (commandDrivenSubmit) {
+          const graphForSubmit = activeGraph()
+          if (
+            !(await awaitSharedRegistryForPersonalThread(
+              graphForSubmit.kgID,
+              targetThreadId,
+              () =>
+                sameSubmissionScope() &&
+                chatableActiveGraphTargetMatches(target, activeGraph())
+            ))
+          ) {
+            throw new WorkspaceChangedDuringSubmitError()
+          }
           const targetTopic = activeThreadChatTopicForGraph(
             activeGraph(),
             userID,

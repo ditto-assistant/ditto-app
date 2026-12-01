@@ -15,6 +15,12 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "self" }) }),
 }))
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({ activeThreadId: () => null, sessions: () => [] }),
+}))
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: () => () => false,
+}))
 const [alias, setAlias] = createSignal("acme")
 vi.mock("@/hooks/activeGraphParam", () => ({
   activeGraphAlias: () => alias(),

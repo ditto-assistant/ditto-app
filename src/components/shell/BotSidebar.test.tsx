@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { SharedAgentSummary } from "@/api/agentShares"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import BotSidebar from "./BotSidebar"
@@ -68,6 +69,9 @@ const mocks = vi.hoisted(() => ({
   openMainChat: vi.fn(),
   openNewChat: vi.fn(),
   register: vi.fn(),
+  unregister: vi.fn(),
+  sharedAgents: (() => []) as () => SharedAgentSummary[],
+  sharedLoading: false,
   openModal: vi.fn(),
   fetchNextPage: vi.fn(),
   refetch: vi.fn(),
@@ -167,7 +171,14 @@ vi.mock("@/hooks/useThreads", () => ({
     isThreadUnread: () => false,
     sidebarCounts: () => mocks.counts,
     registerThreadMetadata: mocks.register,
+    unregisterThreadMetadata: mocks.unregister,
     setEditingSession: vi.fn(),
+  }),
+}))
+vi.mock("@/hooks/useAgentShares", () => ({
+  useSharedAgentsWithMe: () => ({
+    agents: () => mocks.sharedAgents(),
+    isLoading: () => mocks.sharedLoading,
   }),
 }))
 vi.mock("@/hooks/useConnectorMessages", () => ({
@@ -333,6 +344,9 @@ describe("BotSidebar", () => {
     mocks.laneOptions = []
     mocks.laneRows = []
     mocks.foldThreads = false
+    mocks.sharedAgents = () => []
+    mocks.sharedLoading = false
+    mocks.unregister.mockReset()
     mocks.graphAlias = "main"
     mocks.graphState = null
     mocks.rowMenuAgents = []
@@ -2178,5 +2192,89 @@ describe("BotSidebar", () => {
       mocks.connectorConnectionsSuccess = false
       delete (window as { dittoDesktop?: unknown }).dittoDesktop
     }
+  })
+
+  it("does not register or open a shared agent with an empty mainThreadId", () => {
+    mocks.sharedAgents = () => [
+      {
+        id: "shared-empty",
+        name: "Broken Shared Agent",
+        status: "active",
+        mainThreadId: "",
+        shareId: "share-empty",
+        ownerUid: "owner-1",
+        ownerName: "Owner One",
+        ownerHandle: "ownerone",
+        role: "editor",
+        lastActivityAt: null,
+        sharedAt: "2026-10-01T00:00:00Z",
+        createdAt: "2026-10-01T00:00:00Z",
+        updatedAt: "2026-10-01T00:00:00Z",
+        metadata: {},
+      },
+    ]
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <ContextMenuProvider>
+          <BotSidebar />
+        </ContextMenuProvider>
+      </QueryClientProvider>
+    ))
+    flush()
+    const rowButton = screen.getByRole("button", {
+      name: /Broken Shared Agent/i,
+    })
+    fireEvent.click(rowButton)
+    flush()
+    expect(mocks.register).not.toHaveBeenCalled()
+    expect(mocks.openThread).not.toHaveBeenCalled()
+  })
+
+  it("unregisters locally registered shared thread metadata when a share is revoked", () => {
+    const [sharedList, setSharedList] = createSignal<SharedAgentSummary[]>([
+      {
+        id: "shared-agent-1",
+        name: "Shared Ops",
+        status: "active",
+        mainThreadId: "shared-thread-1",
+        shareId: "share-1",
+        ownerUid: "owner-1",
+        ownerName: "Owner One",
+        ownerHandle: "ownerone",
+        role: "editor",
+        lastActivityAt: null,
+        sharedAt: "2026-10-01T00:00:00Z",
+        createdAt: "2026-10-01T00:00:00Z",
+        updatedAt: "2026-10-01T00:00:00Z",
+        metadata: {},
+      },
+    ])
+    mocks.sharedAgents = sharedList
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <ContextMenuProvider>
+          <BotSidebar />
+        </ContextMenuProvider>
+      </QueryClientProvider>
+    ))
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: /Shared Ops/i }))
+    flush()
+    expect(mocks.register).toHaveBeenCalledTimes(1)
+    expect(mocks.openThread).toHaveBeenCalledWith("shared-thread-1")
+    expect(mocks.unregister).not.toHaveBeenCalled()
+
+    setSharedList([])
+    flush()
+    expect(mocks.unregister).toHaveBeenCalledWith(
+      "shared-thread-1",
+      "shared-agent-1"
+    )
   })
 })

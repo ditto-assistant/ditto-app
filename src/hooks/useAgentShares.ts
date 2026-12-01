@@ -1,0 +1,187 @@
+import { useMutation, useQueryClient } from "@tanstack/solid-query"
+import {
+  type Accessor,
+  createEffect,
+  createMemo,
+  onCleanup,
+  snapshot,
+} from "solid-js"
+import {
+  type AgentParticipant,
+  AgentParticipantsResponseSchema,
+  agentParticipantsUrl,
+  AgentSharesResponseSchema,
+  agentSharesUrl,
+  beginSharedAgentsLoading,
+  createAgentShare,
+  deleteAgentShare,
+  setSharedAgentsRegistry,
+  SharedAgentsListResponseSchema,
+  type SharedAgentSummary,
+  sharedAgentsWithMeUrl,
+} from "@/api/agentShares"
+import { FLAG_SHARED_AGENTS } from "@/api/features"
+import { useAuth } from "@/hooks/useAuth"
+import { useFeature } from "@/hooks/useFeatures"
+import { queryData } from "@/lib/queryData"
+import { useDittoQuery } from "@/lib/useDittoQuery"
+
+export const SHARED_AGENTS_QUERY_KEY = "sharedAgentsWithMe"
+export const AGENT_SHARES_QUERY_KEY = "agentShares"
+export const AGENT_PARTICIPANTS_QUERY_KEY = "agentParticipants"
+
+export function useSharedAgentsWithMe() {
+  const { user } = useAuth()
+  const sharedFlag = useFeature(FLAG_SHARED_AGENTS)
+  const uid = createMemo(() => user()?.uid ?? "")
+  const enabled = createMemo(() => !!uid() && sharedFlag())
+
+  const query = useDittoQuery({
+    queryKey: () => [SHARED_AGENTS_QUERY_KEY, uid()],
+    url: () => sharedAgentsWithMeUrl(),
+    schema: SharedAgentsListResponseSchema,
+    enabled,
+    staleTime: 15_000,
+    retry: false,
+  })
+
+  const agents = createMemo<SharedAgentSummary[]>(() => {
+    if (!enabled()) return []
+    const data = queryData(query)
+    if (!data?.agents?.length) return []
+    return snapshot(data.agents) as SharedAgentSummary[]
+  })
+
+  let releaseLoading: (() => void) | null = null
+  const releasePendingLoad = () => {
+    if (!releaseLoading) return
+    const release = releaseLoading
+    releaseLoading = null
+    release()
+  }
+  onCleanup(releasePendingLoad)
+
+  createEffect(
+    () => ({
+      active: enabled(),
+      pending: query.isPending,
+      status: query.status,
+      list: agents(),
+    }),
+    ({ active, pending, status, list }) => {
+      if (!active) {
+        setSharedAgentsRegistry([])
+        releasePendingLoad()
+        return
+      }
+      if (pending) {
+        setSharedAgentsRegistry([])
+        if (!releaseLoading) {
+          releaseLoading = beginSharedAgentsLoading()
+        }
+        return
+      }
+      if (status === "error") {
+        setSharedAgentsRegistry([])
+        releasePendingLoad()
+        return
+      }
+      setSharedAgentsRegistry(list)
+      releasePendingLoad()
+    }
+  )
+
+  return {
+    query,
+    agents,
+    isLoading: () => query.isPending,
+  }
+}
+
+export function useAgentShares(
+  agentId: Accessor<string>,
+  enabled?: Accessor<boolean>
+) {
+  const sharedFlag = useFeature(FLAG_SHARED_AGENTS)
+  const queryEnabled = createMemo(() => {
+    const id = agentId()
+    if (!id || id === "main") return false
+    if (!sharedFlag()) return false
+    return enabled ? enabled() : true
+  })
+
+  return useDittoQuery({
+    queryKey: () => [AGENT_SHARES_QUERY_KEY, agentId()],
+    url: () => agentSharesUrl(agentId()),
+    schema: AgentSharesResponseSchema,
+    enabled: queryEnabled,
+    staleTime: 15_000,
+    retry: false,
+  })
+}
+
+export function useAgentParticipants(
+  agentId: Accessor<string>,
+  ownerUid: Accessor<string>,
+  enabled?: Accessor<boolean>
+) {
+  const sharedFlag = useFeature(FLAG_SHARED_AGENTS)
+  const queryEnabled = createMemo(() => {
+    const id = agentId()
+    if (!id || id === "main") return false
+    if (!sharedFlag()) return false
+    return enabled ? enabled() : true
+  })
+
+  const query = useDittoQuery({
+    queryKey: () => [AGENT_PARTICIPANTS_QUERY_KEY, agentId(), ownerUid()],
+    url: () => agentParticipantsUrl(agentId(), ownerUid() || undefined),
+    schema: AgentParticipantsResponseSchema,
+    enabled: queryEnabled,
+    staleTime: 30_000,
+    retry: false,
+  })
+
+  const participants = createMemo<AgentParticipant[]>(() => {
+    if (!queryEnabled()) return []
+    const data = queryData(query)
+    if (!data?.participants?.length) return []
+    return snapshot(data.participants) as AgentParticipant[]
+  })
+
+  return { query, participants }
+}
+
+export function useShareAgentMutation() {
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (vars: { agentId: string; target: string }) => {
+      return createAgentShare(vars.agentId, vars.target)
+    },
+    onSuccess: (_data, vars) => {
+      void queryClient.invalidateQueries({
+        queryKey: [AGENT_SHARES_QUERY_KEY, vars.agentId],
+      })
+      void queryClient.invalidateQueries({
+        queryKey: [AGENT_PARTICIPANTS_QUERY_KEY, vars.agentId],
+      })
+    },
+  }))
+}
+
+export function useUnshareAgentMutation() {
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (vars: { agentId: string; shareId: string }) => {
+      return deleteAgentShare(vars.agentId, vars.shareId)
+    },
+    onSuccess: (_data, vars) => {
+      void queryClient.invalidateQueries({
+        queryKey: [AGENT_SHARES_QUERY_KEY, vars.agentId],
+      })
+      void queryClient.invalidateQueries({
+        queryKey: [AGENT_PARTICIPANTS_QUERY_KEY, vars.agentId],
+      })
+    },
+  }))
+}

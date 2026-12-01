@@ -4707,4 +4707,54 @@ describe("ThreadProvider Agents home counts snapshot", () => {
     expect(snapshotCounts?.providers[0]?.unread).toBe(1)
     expect(snapshotCounts?.providers[0]?.unreadMessages).toBe(4)
   })
+
+  it("unregisterThreadMetadata removes registered shared session and agent metadata without deleting server rows", () => {
+    const threads = renderThreadProvider()
+    const sharedSession = makeSession("shared-main-1")
+    const sharedAgent = {
+      id: "shared-agent-1",
+      kind: "chat" as const,
+      name: "Shared Agent",
+      mainThreadId: "shared-main-1",
+      kgId: "",
+      status: "active" as const,
+      pinned: false,
+      threadCount: 1,
+      lastActivityAt: null,
+      metadata: {},
+      connections: [],
+      createdAt: new Date("2026-10-01T00:00:00Z"),
+      updatedAt: new Date("2026-10-01T00:00:00Z"),
+    }
+    threads().registerThreadMetadata(sharedSession, [sharedAgent])
+    threads().setActiveThreadId("shared-main-1")
+    flush()
+
+    expect(
+      threads()
+        .sessions()
+        .some((s) => s.id === "shared-main-1")
+    ).toBe(true)
+    expect(
+      threads()
+        .sidebarAgents()
+        .some((a) => a.id === "shared-agent-1")
+    ).toBe(true)
+    expect(threads().activeThreadId()).toBe("shared-main-1")
+
+    threads().unregisterThreadMetadata("shared-main-1", "shared-agent-1")
+    flush()
+
+    expect(
+      threads()
+        .sessions()
+        .some((s) => s.id === "shared-main-1")
+    ).toBe(false)
+    expect(
+      threads()
+        .sidebarAgents()
+        .some((a) => a.id === "shared-agent-1")
+    ).toBe(false)
+    expect(threads().activeThreadId()).toBeNull()
+  })
 })
