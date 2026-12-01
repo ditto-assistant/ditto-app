@@ -8258,10 +8258,14 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const applyMarkdownEdit = (
+    event: KeyboardEvent,
     textarea: HTMLTextAreaElement,
     edit: MarkdownEditResult
-  ) => {
-    if (!composerFieldBelongsToActiveAccount()) return
+  ): boolean => {
+    // Verify composer ownership BEFORE preventing default so masked account
+    // transitions never swallow Tab, Enter, or shortcut input.
+    if (!composerFieldBelongsToActiveAccount()) return false
+    event.preventDefault()
     if (shouldAutoFocusTextarea()) {
       renewComposerFocusLease()
     }
@@ -8283,6 +8287,7 @@ export default function SendMessage(props: SendMessageProps) {
       textarea.scrollTop = textarea.scrollHeight
     }
     setComposerScrollTop(textarea.scrollTop)
+    return true
   }
 
   const handleKeyDown = (e: KeyboardEvent) => {
@@ -8304,9 +8309,7 @@ export default function SendMessage(props: SendMessageProps) {
         selectionEnd: textarea.selectionEnd ?? textarea.value.length,
         shiftKey: e.shiftKey,
       })
-      if (tabEdit) {
-        e.preventDefault()
-        applyMarkdownEdit(textarea, tabEdit)
+      if (tabEdit && applyMarkdownEdit(e, textarea, tabEdit)) {
         return
       }
     }
@@ -8380,9 +8383,7 @@ export default function SendMessage(props: SendMessageProps) {
           shiftKey: e.shiftKey,
           altKey: e.altKey,
         })
-        if (formatEdit) {
-          e.preventDefault()
-          applyMarkdownEdit(textarea, formatEdit)
+        if (formatEdit && applyMarkdownEdit(e, textarea, formatEdit)) {
           return
         }
       }
@@ -8396,9 +8397,7 @@ export default function SendMessage(props: SendMessageProps) {
           enterKeyBehavior: enterKeyBehavior(),
           isMobile: isMobile && !isTablet,
         })
-        if (enterEdit) {
-          e.preventDefault()
-          applyMarkdownEdit(textarea, enterEdit)
+        if (enterEdit && applyMarkdownEdit(e, textarea, enterEdit)) {
           return
         }
       }

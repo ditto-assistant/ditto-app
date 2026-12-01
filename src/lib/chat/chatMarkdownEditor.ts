@@ -218,15 +218,15 @@ export function handleMarkdownEnter(
   const wantsNewline = shiftKey || enterKeyBehavior === "newline" || isMobile
 
   // Empty bullet / numbered item: exit the list (never submit an empty bullet),
-  // even when the collapsed caret sits inside the marker prefix.
+  // even when the collapsed caret sits inside the marker prefix. Clearing the
+  // marker leaves the caret on an empty plain-text line so the user is truly
+  // outside the list (removing the preceding newline would return the caret to
+  // the previous list item). Because that empty line separates any following
+  // ordered items into a new Markdown list, renumber them from 1.
   if (line.isEmpty && collapsed) {
     const suffix =
       line.kind === "ordered"
-        ? renumberOrderedSiblings(
-            value.slice(line.lineEnd),
-            line.indent,
-            line.orderNumber ?? 1
-          )
+        ? renumberOrderedSiblings(value.slice(line.lineEnd), line.indent, 1)
         : value.slice(line.lineEnd)
     const nextValue = value.slice(0, line.lineStart) + suffix
     return {
@@ -413,10 +413,11 @@ function hasOuterDelimiter(
 
 function hasInnerDelimiter(selected: string, delimiter: string): boolean {
   const len = delimiter.length
-  if (selected.length < len * 2) return false
+  if (selected.length <= len * 2) return false
   if (!selected.startsWith(delimiter) || !selected.endsWith(delimiter)) {
     return false
   }
+  const inner = selected.slice(len, selected.length - len)
   if (delimiter === "*") {
     let leftStars = 0
     while (leftStars < selected.length && selected[leftStars] === "*")
@@ -427,9 +428,15 @@ function hasInnerDelimiter(selected: string, delimiter: string): boolean {
       selected[selected.length - 1 - rightStars] === "*"
     )
       rightStars += 1
-    return leftStars % 2 === 1 && rightStars % 2 === 1
+    if (leftStars % 2 !== 1 || rightStars % 2 !== 1) return false
+    // Strip any symmetric outer bold stars (e.g. ***word***) before verifying
+    // no internal `*` spans exist inside the selected body.
+    const core = selected.slice(leftStars, selected.length - rightStars)
+    return core.length > 0 && !core.includes("*")
   }
-  return true
+  // Reject multi-span selections like "`a` and `b`" or "**a** x **b**" so
+  // toggling never strips only the outer delimiters and corrupts the interior.
+  return !inner.includes(delimiter)
 }
 
 function toggleInlineDelimiter(

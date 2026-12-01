@@ -166,8 +166,10 @@ describe("chatMarkdownEditor", () => {
         enterKeyBehavior: "send",
         isMobile: false,
       })
+      // Exiting leaves a blank plain-text line at caret; the following ordered
+      // list after the blank line restarts cleanly at 1.
       expect(withTrailing).toEqual({
-        value: "1. a\n\n2. b",
+        value: "1. a\n\n1. b",
         selectionStart: 5,
         selectionEnd: 5,
         action: "exit-list",
@@ -363,6 +365,29 @@ describe("chatMarkdownEditor", () => {
         selectionEnd: 1,
         action: "format-italic",
       })
+
+      // Multi-span selections must not strip only the outer delimiters and corrupt the interior
+      const multiCode = handleMarkdownFormatShortcut({
+        value: "`a` and `b`",
+        selectionStart: 0,
+        selectionEnd: 11,
+        key: "e",
+        modKey: true,
+        shiftKey: false,
+        altKey: false,
+      })
+      expect(multiCode?.value).toBe("``a` and `b``")
+
+      const multiBold = handleMarkdownFormatShortcut({
+        value: "**a** x **b**",
+        selectionStart: 0,
+        selectionEnd: 13,
+        key: "b",
+        modKey: true,
+        shiftKey: false,
+        altKey: false,
+      })
+      expect(multiBold?.value).toBe("****a** x **b****")
     })
 
     it("toggles bullet and numbered list shortcuts", () => {
