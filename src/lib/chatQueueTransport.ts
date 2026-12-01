@@ -1,4 +1,8 @@
-import { getSharedAgentForThread } from "@/api/agentShares"
+import {
+  getSharedAgentForThread,
+  isSharedAgentsLoading,
+  waitForSharedAgentsRegistry,
+} from "@/api/agentShares"
 import {
   cancelChatMessageREST,
   CHAT_COMMAND_CAPABILITY,
@@ -67,6 +71,14 @@ async function executeQueueCommand(
 ): Promise<ChatQueueCommandResult> {
   const transport = client.status() === "open" ? "socket" : "rest"
   const threadID = options.agentID || "main"
+  if (
+    !options.graphID &&
+    threadID !== "main" &&
+    !getSharedAgentForThread(threadID) &&
+    isSharedAgentsLoading()
+  ) {
+    await waitForSharedAgentsRegistry()
+  }
   const sharedOwner = !options.graphID
     ? getSharedAgentForThread(threadID)?.ownerUid
     : undefined

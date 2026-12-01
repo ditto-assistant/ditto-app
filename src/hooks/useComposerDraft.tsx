@@ -11,6 +11,10 @@ import {
   untrack,
 } from "solid-js"
 import {
+  getSharedAgentForThread,
+  isSharedAgentsLoading,
+} from "@/api/agentShares"
+import {
   type AgentDraft,
   agentDraftPath,
   AgentDraftSchema,
@@ -248,8 +252,22 @@ export function useComposerDraft(
     },
     schema: AgentDraftSchema,
     fallback: { agentID: "main", kgID: "", prompt: "", updatedAt: 0 },
-    // A local-only composer has no server row to read.
-    enabled: () => enabled() && scope() !== null && !localOnly(),
+    // A local-only composer has no server row to read. While the shared-agents
+    // registry is still loading on cold reload, hold personal non-main draft
+    // GETs so shared personal agents resolve `?agentOwner=` instead of `?kg=`.
+    enabled: () => {
+      const current = scope()
+      if (!enabled() || current === null || localOnly()) return false
+      if (
+        current.kgID === "" &&
+        current.agentID !== "main" &&
+        !getSharedAgentForThread(current.agentID) &&
+        isSharedAgentsLoading()
+      ) {
+        return false
+      }
+      return true
+    },
     staleTime: 60 * 1000, // 60s — prevent a refetch while the user is typing
     refetchOnMount: false, // only fetch on initial load per composer
   })
