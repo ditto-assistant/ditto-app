@@ -941,7 +941,7 @@ const WorkflowsSurface: Component = () => {
 
   const automationUsage = (a: Automation): string => {
     const parts: string[] = []
-    const left = runsLeftLabel(a)
+    const left = runsLeftLabel(a, t)
     if (left) parts.push(left)
     else if (a.runCount === 1) parts.push(t(msg("1 run")))
     else if (a.runCount > 1)
@@ -1631,7 +1631,7 @@ const AutomationRow: Component<{
               </p>
               <Show when={completedByLimit()}>
                 <p class="mt-0.5 text-xs text-emerald-700 dark:text-emerald-300">
-                  {completionSummaryText(a())}
+                  {completionSummaryText(a(), t)}
                 </p>
               </Show>
               <Show when={runState().status}>

@@ -1309,15 +1309,22 @@ export const WorkflowEditor: Component<{
     })
   }
 
+  const normalizedCronLimits = () => ({
+    maxRuns:
+      f.runMode === "cron"
+        ? Math.max(0, Math.floor(Number(f.maxRuns) || 0))
+        : 0,
+    expiresAt:
+      f.runMode === "cron" && f.expiresAt
+        ? new Date(f.expiresAt).toISOString()
+        : null,
+  })
+
   const scheduleSpec = (
     recipeId: string,
     recipeKgId?: string
   ): AutomationWriteSpec => {
-    const parsedMaxRuns = Math.max(0, Math.floor(Number(f.maxRuns) || 0))
-    const parsedExpiresAt =
-      f.runMode === "cron" && f.expiresAt
-        ? new Date(f.expiresAt).toISOString()
-        : null
+    const limits = normalizedCronLimits()
     return {
       // Preserve the existing schedule row's advanced settings, then override
       // the fields this editor owns.
@@ -1339,18 +1346,27 @@ export const WorkflowEditor: Component<{
           ? new Date(f.runAt).toISOString()
           : null,
       timezone: f.timezone,
-      maxRuns: f.runMode === "cron" ? parsedMaxRuns : 0,
-      expiresAt: parsedExpiresAt,
+      ...(f.runMode === "cron"
+        ? { maxRuns: limits.maxRuns, expiresAt: limits.expiresAt }
+        : {}),
     }
   }
 
   // The schedule's own key: the review's key plus what was asked for, so the
   // same schedule sent twice is one, and a changed one is a new request.
-  const scheduleKey = (key: string) =>
-    `${key}:${f.runMode}:${f.runMode === "cron" ? f.cronExpr : f.runAt}:${f.timezone}`
+  const scheduleKey = (key: string) => {
+    const limits = normalizedCronLimits()
+    return `${key}:${f.runMode}:${f.runMode === "cron" ? f.cronExpr : f.runAt}:${f.timezone}:${limits.maxRuns}:${limits.expiresAt ?? ""}`
+  }
 
   const validationError = (): string | null => {
     if (!f.name.trim()) return t(msg("Give your workflow a name."))
+    if (
+      f.runMode === "cron" &&
+      f.maxRuns.trim() !== "" &&
+      (!Number.isFinite(Number(f.maxRuns)) || Number(f.maxRuns) < 0)
+    )
+      return t(msg("Stop after N runs must be a non-negative number."))
     if (f.runMode === "once" && !f.runAt) return t(msg("Pick a time to run."))
     if (advanced()) return advHandle()?.validationError() ?? null
     const problem = inputIssues()[0]

@@ -105,8 +105,15 @@ export const AutomationDetail: Component<{
   // Delete be the way to cancel a not-yet-fired one-shot.
   const isOnce = () => a().triggerType === "once"
   const completedByLimit = () => isCompletedByLimit(a())
-  const budgetLabel = () => runsLeftLabel(a())
-  const finalRunId = () => a().finalRunId || sortedRuns()[0]?.id || ""
+  const budgetLabel = () => runsLeftLabel(a(), t)
+  const finalRunId = () =>
+    a().finalRunId ||
+    sortRuns(
+      runs.isPending ? [] : (queryData(runs)?.runs ?? []),
+      "newest",
+      (r) => r.createdAt
+    )[0]?.id ||
+    ""
 
   const schedule = () =>
     isOnce()
@@ -118,7 +125,7 @@ export const AutomationDetail: Component<{
   // Config rows shown in the definition grid. Conditional rows are filtered out.
   const rows = (): Array<[string, string]> => {
     const x = a()
-    const left = runsLeftLabel(x)
+    const left = runsLeftLabel(x, t)
     const out: Array<[string, string | undefined]> = [
       [t(msg("Schedule")), schedule()],
       [t(msg("Run limit")), left ?? undefined],
@@ -337,7 +344,7 @@ export const AutomationDetail: Component<{
                 <T>Workflow completed</T>
               </p>
               <p class="mt-0.5 text-sm text-foreground">
-                {completionSummaryText(a())}
+                {completionSummaryText(a(), t)}
               </p>
               <Show when={a().completedAt}>
                 {(at) => (
@@ -394,7 +401,7 @@ export const AutomationDetail: Component<{
               )}
             </For>
           </dl>
-          <Show when={budgetLabel() || a().expiresAt}>
+          <Show when={budgetLabel()}>
             <p class="mt-2 text-xs text-muted-foreground">
               <T>
                 Failed scheduled runs count toward the run limit. Manual Run now

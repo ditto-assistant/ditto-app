@@ -338,7 +338,9 @@ export const AutomationForm: Component<{
   // autosave stays on and submit promotes it. A blank/proposal form is a new
   // draft. isEdit (= editingActive) gates create-time helpers + the no-autosave rule.
   const editingActive = () =>
-    !!props.automation && props.automation.status === "active"
+    !!props.automation &&
+    (props.automation.status === "active" ||
+      props.automation.status === "completed_by_limit")
   const resuming = () =>
     !!props.automation && props.automation.status === "draft"
   const isEdit = editingActive

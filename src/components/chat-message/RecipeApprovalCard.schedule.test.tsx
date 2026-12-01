@@ -454,4 +454,99 @@ describe("RecipeApprovalCard scheduling", () => {
     })
     expect(screen.getByText("Not saved")).toBeInTheDocument()
   })
+
+  it("omits maxRuns and expiresAt when absent from the proposal", async () => {
+    mocks.createRecipe.mockResolvedValueOnce({ id: "recipe-omit-1" })
+    mocks.createAutomation.mockResolvedValueOnce({ id: "auto-omit-1" })
+
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={scheduled}
+          idempotencyKey="call-omit-budget"
+        />
+      ))
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: /^save workflow$/i }))
+    await waitFor(() => expect(mocks.createAutomation).toHaveBeenCalledTimes(1))
+
+    const sent = mocks.createAutomation.mock.calls[0][0] as Record<
+      string,
+      unknown
+    >
+    expect(sent).not.toHaveProperty("maxRuns")
+    expect(sent).not.toHaveProperty("expiresAt")
+    expect(sent).not.toHaveProperty("clearRunBudget")
+  })
+
+  it("sanitizes fractional and negative maxRuns proposals before saving", async () => {
+    mocks.createRecipe
+      .mockResolvedValueOnce({ id: "recipe-frac" })
+      .mockResolvedValueOnce({ id: "recipe-neg" })
+    mocks.createAutomation
+      .mockResolvedValueOnce({ id: "auto-frac" })
+      .mockResolvedValueOnce({ id: "auto-neg" })
+
+    const view = render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={{
+            ...scheduled,
+            schedule: { ...scheduled.schedule, maxRuns: 2.8 },
+          }}
+          idempotencyKey="call-frac-budget"
+        />
+      ))
+    )
+    fireEvent.click(screen.getByRole("button", { name: /^save workflow$/i }))
+    await waitFor(() => expect(mocks.createAutomation).toHaveBeenCalledTimes(1))
+    expect(mocks.createAutomation).toHaveBeenLastCalledWith(
+      expect.objectContaining({ maxRuns: 2 })
+    )
+    view.unmount()
+
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={{
+            ...scheduled,
+            schedule: { ...scheduled.schedule, maxRuns: -4 },
+          }}
+          idempotencyKey="call-neg-budget"
+        />
+      ))
+    )
+    fireEvent.click(screen.getByRole("button", { name: /^save workflow$/i }))
+    await waitFor(() => expect(mocks.createAutomation).toHaveBeenCalledTimes(2))
+    expect(mocks.createAutomation).toHaveBeenLastCalledWith(
+      expect.objectContaining({ maxRuns: 0 })
+    )
+  })
+
+  it("sends explicit clearRunBudget when clearLimit is set", async () => {
+    mocks.createRecipe.mockResolvedValueOnce({ id: "recipe-clear" })
+    mocks.createAutomation.mockResolvedValueOnce({ id: "auto-clear" })
+
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={{
+            ...scheduled,
+            schedule: { ...scheduled.schedule, clearLimit: true },
+          }}
+          idempotencyKey="call-clear-budget"
+        />
+      ))
+    )
+    fireEvent.click(screen.getByRole("button", { name: /^save workflow$/i }))
+    await waitFor(() => expect(mocks.createAutomation).toHaveBeenCalledTimes(1))
+    expect(mocks.createAutomation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        maxRuns: 0,
+        expiresAt: null,
+        clearRunBudget: true,
+      })
+    )
+  })
 })

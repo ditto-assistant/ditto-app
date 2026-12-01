@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { flush } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AutomationSchema } from "@/api/automations"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
@@ -9,7 +10,14 @@ const mocks = vi.hoisted(() => ({ runs: [] as unknown[] }))
 
 vi.mock("@/i18n", () => ({
   msg: (text: string) => text,
-  useT: () => (text: string) => text,
+  useT:
+    () =>
+    (text: string, params?: Record<string, string | number>): string => {
+      if (!params) return text
+      return text.replace(/\{\{(\w+)\}\}/g, (match, name: string) =>
+        name in params ? String(params[name]) : match
+      )
+    },
   T: (props: { children: JSX.Element }) => props.children,
   Var: (props: { children: JSX.Element }) => props.children,
   Plural: () => null,
@@ -79,6 +87,43 @@ describe("AutomationDetail bounded run budget UI", () => {
     ).toBeTruthy()
   })
 
+  it("hides the run-limit note when only expiresAt is set without a run limit", () => {
+    const expiresOnly = AutomationSchema.parse({
+      id: "auto-exp-only",
+      userId: "u1",
+      name: "Expiry only workflow",
+      enabled: true,
+      status: "active",
+      triggerType: "cron",
+      cronExpr: "0 8 * * *",
+      timezone: "UTC",
+      executionMode: "agentic",
+      allowedTools: [],
+      autoApproveTools: [],
+      maxRuns: 0,
+      runCount: 1,
+      expiresAt: "2026-12-20T08:00:00Z",
+      createdAt: "2026-12-01T00:00:00Z",
+      updatedAt: "2026-12-02T08:00:00Z",
+    })
+
+    render(() => (
+      <ConfirmationDialogProvider>
+        <AutomationDetail
+          automation={expiresOnly}
+          onBack={() => {}}
+          onSelectRun={() => {}}
+          onDeleted={() => {}}
+          writable
+        />
+      </ConfirmationDialogProvider>
+    ))
+
+    expect(
+      screen.queryByText(/Failed scheduled runs count toward the run limit/)
+    ).toBeNull()
+  })
+
   it("shows completed state banner with final run link and hides pause/resume", () => {
     const onSelectRun = vi.fn()
     const completed = AutomationSchema.parse({
@@ -124,5 +169,68 @@ describe("AutomationDetail bounded run budget UI", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "View final run" }))
     expect(onSelectRun).toHaveBeenCalledWith("run-final-3")
+  })
+
+  it("opens the newest run when finalRunId is empty even after sorting oldest-first", () => {
+    const onSelectRun = vi.fn()
+    mocks.runs = [
+      {
+        id: "run-old",
+        automationId: "auto-done-fallback",
+        userId: "u1",
+        status: "completed",
+        trigger: "scheduled",
+        createdAt: "2026-12-01T08:00:00Z",
+      },
+      {
+        id: "run-newest",
+        automationId: "auto-done-fallback",
+        userId: "u1",
+        status: "completed",
+        trigger: "scheduled",
+        createdAt: "2026-12-03T08:00:00Z",
+      },
+    ]
+    const completed = AutomationSchema.parse({
+      id: "auto-done-fallback",
+      userId: "u1",
+      name: "Fallback final run",
+      enabled: false,
+      status: "completed_by_limit",
+      triggerType: "cron",
+      cronExpr: "0 8 * * *",
+      timezone: "UTC",
+      executionMode: "agentic",
+      allowedTools: [],
+      autoApproveTools: [],
+      maxRuns: 2,
+      runCount: 2,
+      runsCompleted: 2,
+      runsReserved: 2,
+      runsRemaining: 0,
+      completionReason: "max_runs_reached",
+      finalRunId: "",
+      createdAt: "2026-12-01T00:00:00Z",
+      updatedAt: "2026-12-03T08:00:10Z",
+    })
+
+    render(() => (
+      <ConfirmationDialogProvider>
+        <AutomationDetail
+          automation={completed}
+          onBack={() => {}}
+          onSelectRun={onSelectRun}
+          onDeleted={() => {}}
+          writable
+        />
+      </ConfirmationDialogProvider>
+    ))
+
+    const sortSelect = screen.getByTestId("run-history-sort")
+    fireEvent.change(sortSelect, { target: { value: "oldest" } })
+    flush()
+
+    fireEvent.click(screen.getByRole("button", { name: "View final run" }))
+    expect(onSelectRun).toHaveBeenCalledWith("run-newest")
   })
 })
