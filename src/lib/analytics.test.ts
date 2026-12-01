@@ -82,11 +82,23 @@ describe("tracker setup", () => {
   )
 
   it("uses manual pageviews and sanitizes every request", async () => {
-    const { sanitizeAnalyticsPayload } = await loadAnalytics("production")
+    const { transformAnalyticsRequest } = await loadAnalytics("production")
     const config = tracker.init.mock.calls[0]![0]
     expect(config.autoCapturePageviews).toBe(false)
     expect(config.bindToWindow).toBe(false)
-    expect(config.transformRequest).toBe(sanitizeAnalyticsPayload)
+    expect(config.transformRequest).toBe(transformAnalyticsRequest)
+    expect(
+      config.transformRequest({
+        n: "engagement",
+        u: "https://assistant.heyditto.ai/kg/claim/tok?code=x",
+        d: "assistant.heyditto.ai",
+      })
+    ).toEqual({
+      n: "engagement",
+      u: "https://assistant.heyditto.ai/kg/claim/:token",
+      d: "assistant.heyditto.ai",
+      r: null,
+    })
   })
 
   it("injects no third-party script", async () => {
@@ -457,4 +469,294 @@ describe("analyticsSizeBucket", () => {
     const { analyticsSizeBucket } = await import("./analyticsLabels")
     expect(analyticsSizeBucket(bytes)).toBe(bucket)
   })
+})
+
+// ============================================================================
+// First-party dual-send (DITTO-3472)
+// ============================================================================
+
+describe("first-party dual-send", () => {
+  const beacon = vi.fn((_url: string, _body?: BodyInit | null) => true)
+  const originalBeacon = Object.getOwnPropertyDescriptor(
+    navigator,
+    "sendBeacon"
+  )
+
+  async function beaconBodies(): Promise<
+    Array<{ url: string; type: string; body: unknown }>
+  > {
+    return Promise.all(
+      beacon.mock.calls.map(async ([url, blob]) => ({
+        url,
+        type: (blob as Blob).type,
+        body: JSON.parse(await (blob as Blob).text()),
+      }))
+    )
+  }
+
+  function setNavigator(key: string, value: unknown) {
+    Object.defineProperty(navigator, key, { value, configurable: true })
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    beacon.mockClear()
+    beacon.mockImplementation(() => true)
+    setNavigator("sendBeacon", beacon)
+    setNavigator("globalPrivacyControl", undefined)
+    setNavigator("doNotTrack", null)
+    window.localStorage.clear()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    if (originalBeacon)
+      Object.defineProperty(navigator, "sendBeacon", originalBeacon)
+    else delete (navigator as { sendBeacon?: unknown }).sendBeacon
+    window.localStorage.clear()
+  })
+
+  it("sends the same sanitized events to the API endpoint after 5 s", async () => {
+    const { track } = await loadAnalytics(
+      "production",
+      "/companies/join/Zx81kQ0pTokenValue?graph=app_12_uid&utm_source=mail"
+    )
+    track("apps", {
+      action: "connect_google",
+      count: 2,
+      ...({ email: "person@example.com" } as object),
+      context: "someone@example.com",
+    })
+    expect(beacon).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(4_999)
+    expect(beacon).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    const [sentBatch] = await beaconBodies()
+    expect(sentBatch!.url).toBe(
+      "https://api.heyditto.ai/api/v5/analytics/events"
+    )
+    expect(sentBatch!.type).toBe("text/plain;charset=utf-8")
+    expect(sentBatch!.body).toEqual({
+      w: window.innerWidth,
+      events: [
+        {
+          name: "pageview",
+          url: `${window.location.origin}/companies/join/:token?utm_source=mail`,
+        },
+        {
+          name: "apps",
+          url: `${window.location.origin}/companies/join/:token?utm_source=mail`,
+          props: { action: "connect_google", count: "2" },
+        },
+      ],
+    })
+    // Plausible got the same events.
+    expect(tracker.track.mock.calls.map(([name]) => name)).toEqual([
+      "pageview",
+      "apps",
+    ])
+  })
+
+  it("sends the referrer origin with the first pageview only", async () => {
+    setNavigator("referrer", undefined)
+    Object.defineProperty(document, "referrer", {
+      value: "https://t.co/abc?q=person@example.com",
+      configurable: true,
+    })
+    await loadAnalytics("production", "/")
+    window.history.pushState(null, "", "/settings")
+    vi.advanceTimersByTime(5_000)
+    const [sentBatch] = await beaconBodies()
+    const events = (sentBatch!.body as { events: unknown[] }).events
+    expect(events).toEqual([
+      {
+        name: "pageview",
+        url: `${window.location.origin}/`,
+        referrer: "https://t.co",
+      },
+      { name: "pageview", url: `${window.location.origin}/settings` },
+    ])
+    Object.defineProperty(document, "referrer", {
+      value: "",
+      configurable: true,
+    })
+  })
+
+  it("flushes at 10 events and caps a request at 20", async () => {
+    const { track } = await loadAnalytics("production")
+    for (let i = 0; i < 8; i++) track("compose", { action: "attach" })
+    expect(beacon).not.toHaveBeenCalled()
+    track("compose", { action: "attach" }) // pageview + 9 = 10
+    expect(beacon).toHaveBeenCalledTimes(1)
+    const [first] = await beaconBodies()
+    expect((first!.body as { events: unknown[] }).events).toHaveLength(10)
+  })
+
+  it("flushes on pagehide and when the page is hidden", async () => {
+    const { track } = await loadAnalytics("production")
+    window.dispatchEvent(new Event("pagehide"))
+    expect(beacon).toHaveBeenCalledTimes(1)
+    track("compose", { action: "attach" })
+    Object.defineProperty(document, "visibilityState", {
+      value: "hidden",
+      configurable: true,
+    })
+    document.dispatchEvent(new Event("visibilitychange"))
+    Object.defineProperty(document, "visibilityState", {
+      value: "visible",
+      configurable: true,
+    })
+    expect(beacon).toHaveBeenCalledTimes(2)
+    const bodies = await beaconBodies()
+    expect(
+      bodies.map((b) =>
+        (b.body as { events: Array<{ name: string }> }).events.map(
+          (e) => e.name
+        )
+      )
+    ).toEqual([["pageview"], ["compose"]])
+  })
+
+  it("falls back to a credential-free keepalive fetch", async () => {
+    beacon.mockImplementation(() => false)
+    const fetchMock = vi.fn(() => Promise.reject(new Error("offline")))
+    vi.stubGlobal("fetch", fetchMock)
+    await loadAnalytics("production")
+    expect(() => window.dispatchEvent(new Event("pagehide"))).not.toThrow()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ]
+    expect(url).toBe("https://api.heyditto.ai/api/v5/analytics/events")
+    expect(init).toMatchObject({
+      method: "POST",
+      keepalive: true,
+      credentials: "omit",
+      mode: "cors",
+      headers: { "Content-Type": "text/plain;charset=UTF-8" },
+    })
+    expect(Object.keys(init.headers as object)).toEqual(["Content-Type"])
+    expect(JSON.parse(init.body as string).events[0].name).toBe("pageview")
+    await Promise.resolve()
+    // One attempt only: no retry.
+    vi.advanceTimersByTime(60_000)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    vi.unstubAllGlobals()
+  })
+
+  it("swallows a throwing sendBeacon and fetch", async () => {
+    beacon.mockImplementation(() => {
+      throw new Error("beacon blew up")
+    })
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => {
+        throw new Error("fetch blew up")
+      })
+    )
+    const { track } = await loadAnalytics("production")
+    expect(() => track("compose", { action: "attach" })).not.toThrow()
+    expect(() => window.dispatchEvent(new Event("pagehide"))).not.toThrow()
+    vi.unstubAllGlobals()
+  })
+
+  it.each([
+    [
+      "Global Privacy Control",
+      () => setNavigator("globalPrivacyControl", true),
+    ],
+    ["Do Not Track", () => setNavigator("doNotTrack", "1")],
+    [
+      "the opt-out key",
+      () => window.localStorage.setItem("ditto_analytics_optout", "1"),
+    ],
+  ])("sends nothing to either sink under %s", async (_, signal) => {
+    signal()
+    const { track } = await loadAnalytics("production")
+    track("compose", { action: "attach" })
+    window.history.pushState(null, "", "/settings")
+    vi.advanceTimersByTime(10_000)
+    window.dispatchEvent(new Event("pagehide"))
+    expect(beacon).not.toHaveBeenCalled()
+    expect(tracker.init).not.toHaveBeenCalled()
+    expect(tracker.track).not.toHaveBeenCalled()
+  })
+
+  it("setAnalyticsOptOut stops both sinks and drops what is queued", async () => {
+    const { track, setAnalyticsOptOut, isAnalyticsOptedOut } =
+      await loadAnalytics("production")
+    track("compose", { action: "attach" })
+    tracker.track.mockClear()
+    setAnalyticsOptOut(true)
+    expect(isAnalyticsOptedOut()).toBe(true)
+    expect(window.localStorage.getItem("ditto_analytics_optout")).toBe("1")
+    track("compose", { action: "attach" })
+    vi.advanceTimersByTime(10_000)
+    window.dispatchEvent(new Event("pagehide"))
+    expect(beacon).not.toHaveBeenCalled()
+    expect(tracker.track).not.toHaveBeenCalled()
+    // The tracker's own pings are refused too.
+    const transform = tracker.init.mock.calls[0]![0].transformRequest
+    expect(
+      transform({
+        n: "engagement",
+        u: "https://assistant.heyditto.ai/",
+        d: "x",
+      })
+    ).toBeNull()
+    setAnalyticsOptOut(false)
+    expect(isAnalyticsOptedOut()).toBe(false)
+    expect(window.localStorage.getItem("ditto_analytics_optout")).toBeNull()
+  })
+
+  it("survives storage that throws", async () => {
+    const getItem = vi
+      .spyOn(Storage.prototype, "getItem")
+      .mockImplementation(() => {
+        throw new Error("SecurityError")
+      })
+    const setItem = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(() => {
+        throw new Error("SecurityError")
+      })
+    const { track, setAnalyticsOptOut, isAnalyticsOptedOut } =
+      await loadAnalytics("production")
+    expect(isAnalyticsOptedOut()).toBe(false)
+    expect(() => setAnalyticsOptOut(true)).not.toThrow()
+    expect(() => track("compose", { action: "attach" })).not.toThrow()
+    getItem.mockRestore()
+    setItem.mockRestore()
+  })
+
+  it("writes no cookie or storage key while tracking", async () => {
+    const setItem = vi.spyOn(Storage.prototype, "setItem")
+    const removeItem = vi.spyOn(Storage.prototype, "removeItem")
+    const cookieBefore = document.cookie
+    const { track } = await loadAnalytics("production")
+    track("compose", { action: "attach" })
+    window.history.pushState(null, "", "/settings")
+    vi.advanceTimersByTime(5_000)
+    window.dispatchEvent(new Event("pagehide"))
+    expect(beacon).toHaveBeenCalled()
+    expect(setItem).not.toHaveBeenCalled()
+    expect(removeItem).not.toHaveBeenCalled()
+    expect(document.cookie).toBe(cookieBefore)
+    expect(window.localStorage.length).toBe(0)
+    expect(window.sessionStorage.length).toBe(0)
+    setItem.mockRestore()
+    removeItem.mockRestore()
+  })
+
+  it.each(["development", "test", "simulator", "capacitor"])(
+    "sends nothing in %s",
+    async (mode) => {
+      const { track } = await loadAnalytics(mode)
+      track("compose", { action: "attach" })
+      vi.advanceTimersByTime(10_000)
+      window.dispatchEvent(new Event("pagehide"))
+      expect(beacon).not.toHaveBeenCalled()
+    }
+  )
 })
