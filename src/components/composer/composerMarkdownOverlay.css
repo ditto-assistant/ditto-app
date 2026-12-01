@@ -1,6 +1,8 @@
 /* Live Obsidian-style markdown overlay styling for the main chat composer.
- * Every inline style preserves exact glyph advance width so the transparent
- * native textarea caret stays pixel-aligned on single and wrapped lines. */
+ * Every inline style preserves exact upright glyph advance widths so the
+ * transparent native textarea caret stays pixel-aligned on single and wrapped
+ * lines. Colors resolve through shell ink tokens first (--app-ink) to stay
+ * consistent across Studio and Product shells. */
 
 .composer-md-line {
   display: block;
@@ -10,7 +12,11 @@
 }
 
 .composer-md-syntax {
-  color: color-mix(in oklch, var(--muted-foreground) 68%, transparent);
+  color: color-mix(
+    in oklch,
+    var(--app-muted, var(--muted-foreground)) 68%,
+    transparent
+  );
 }
 
 /* Faux-bold without altering horizontal glyph advance width so the textarea
@@ -21,20 +27,43 @@
     -0.012em 0 0 currentColor;
 }
 
+/* Italic emphasis kept upright so glyph advances match the native textarea
+   exactly on every font and wrapped line (no horizontal caret drift). */
 .composer-md-italic {
-  font-style: italic;
+  color: color-mix(
+    in oklch,
+    var(--app-ink, var(--foreground)) 82%,
+    var(--primary)
+  );
+  text-decoration-line: underline;
+  text-decoration-style: dotted;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(
+    in oklch,
+    var(--app-ink, var(--foreground)) 35%,
+    transparent
+  );
+  text-underline-offset: 0.22em;
 }
 
 .composer-md-strike {
   text-decoration: line-through;
-  color: color-mix(in oklch, var(--foreground) 72%, transparent);
+  color: color-mix(
+    in oklch,
+    var(--app-ink, var(--foreground)) 72%,
+    transparent
+  );
 }
 
 .composer-md-code {
   border-radius: 4px;
-  background: color-mix(in oklch, var(--foreground) 9%, transparent);
+  background: color-mix(
+    in oklch,
+    var(--app-ink, var(--foreground)) 9%,
+    transparent
+  );
   box-shadow: inset 0 0 0 1px
-    color-mix(in oklch, var(--foreground) 14%, transparent);
+    color-mix(in oklch, var(--app-ink, var(--foreground)) 14%, transparent);
   color: var(--primary);
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
@@ -56,7 +85,11 @@
 }
 
 .composer-md-blockquote-line {
-  color: color-mix(in oklch, var(--foreground) 78%, transparent);
+  color: color-mix(
+    in oklch,
+    var(--app-ink, var(--foreground)) 78%,
+    transparent
+  );
 }
 
 .composer-md-bullet-dot {

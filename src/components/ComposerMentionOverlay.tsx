@@ -131,7 +131,11 @@ function MentionLayer(props: ComposerMentionOverlayProps) {
           ? undefined
           : new ResizeObserver(update)
       observer?.observe(textarea)
-      return () => observer?.disconnect()
+      window.addEventListener("resize", update, { passive: true })
+      return () => {
+        observer?.disconnect()
+        window.removeEventListener("resize", update)
+      }
     }
   )
 

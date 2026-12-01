@@ -168,7 +168,9 @@ export function hasMarkdownSyntax(text: string): boolean {
 
 /**
  * Renumbers contiguous sibling ordered-list items at `indent` starting at
- * `startLineIndex` so inserting a new item keeps subsequent numbering tidy.
+ * `nextExpectedNumber` so inserting or removing an item keeps subsequent
+ * numbering tidy. Deeper-indented nested list items between siblings are
+ * skipped over rather than terminating the list.
  */
 function renumberOrderedSiblings(
   textAfterInsert: string,
@@ -176,12 +178,15 @@ function renumberOrderedSiblings(
   nextExpectedNumber: number
 ): string {
   if (!textAfterInsert.startsWith("\n")) return textAfterInsert
+  const targetIndentLevel = indentLevelOf(indent)
   const lines = textAfterInsert.slice(1).split("\n")
   let expected = nextExpectedNumber
   let changed = false
   for (let i = 0; i < lines.length; i += 1) {
     const parsed = parseListLineText(lines[i]!)
-    if (!parsed || parsed.kind !== "ordered" || parsed.indent !== indent) break
+    if (!parsed) break
+    if (parsed.indentLevel > targetIndentLevel) continue
+    if (parsed.kind !== "ordered" || parsed.indent !== indent) break
     if (parsed.orderNumber !== expected) {
       lines[i] = `${indent}${expected}. ${parsed.content}`
       changed = true
@@ -214,7 +219,15 @@ export function handleMarkdownEnter(
 
   // Empty bullet / numbered item: exit the list (never submit an empty bullet).
   if (line.isEmpty && collapsed && start >= line.contentStart) {
-    const nextValue = value.slice(0, line.lineStart) + value.slice(line.lineEnd)
+    const suffix =
+      line.kind === "ordered"
+        ? renumberOrderedSiblings(
+            value.slice(line.lineEnd),
+            line.indent,
+            line.orderNumber ?? 1
+          )
+        : value.slice(line.lineEnd)
+    const nextValue = value.slice(0, line.lineStart) + suffix
     return {
       value: nextValue,
       selectionStart: line.lineStart,
@@ -227,15 +240,14 @@ export function handleMarkdownEnter(
   if (!wantsNewline) return null
 
   // Caret is before the list content (inside leading indent or marker): insert a
-  // clean newline before the list item rather than duplicating a broken marker.
+  // clean newline before the entire line so the marker is never split across lines.
   if (collapsed && start < line.contentStart) {
-    const before = value.slice(0, start)
-    const after = value.slice(end)
-    const nextValue = `${before}\n${after}`
+    const nextValue =
+      value.slice(0, line.lineStart) + "\n" + value.slice(line.lineStart)
     return {
       value: nextValue,
-      selectionStart: start + 1,
-      selectionEnd: start + 1,
+      selectionStart: line.lineStart + 1,
+      selectionEnd: line.lineStart + 1,
       action: "continue-list",
     }
   }
@@ -466,8 +478,23 @@ function toggleInlineDelimiter(
     }
   }
 
-  // Collapsed caret right inside empty delimiters (e.g. **|**): remove them.
-  if (hasOuterDelimiter(value, start, start, delimiter)) {
+  // Collapsed caret right inside empty delimiters (e.g. **|** or *|*): remove
+  // the delimiter pair instead of nesting extra markers. For `*` between equal
+  // non-empty star runs (e.g. **|** + Cmd+I), peel one `*` from each side rather
+  // than inserting extra stars.
+  const isEqualEmptyStarPair = (() => {
+    if (delimiter !== "*") return false
+    let leftStars = 0
+    for (let i = start - 1; i >= 0 && value[i] === "*"; i -= 1) leftStars += 1
+    let rightStars = 0
+    for (let i = start; i < value.length && value[i] === "*"; i += 1)
+      rightStars += 1
+    return leftStars > 0 && leftStars === rightStars
+  })()
+  if (
+    hasOuterDelimiter(value, start, start, delimiter) ||
+    isEqualEmptyStarPair
+  ) {
     const nextValue = value.slice(0, start - len) + value.slice(start + len)
     return {
       value: nextValue,

@@ -16626,4 +16626,20 @@ describe("Markdown editor in main chat composer", () => {
       "- @Research @Notion @spec.md @Weekly Digest \n- "
     )
   })
+
+  it("closes an open mention picker after a programmatic markdown shortcut edit", () => {
+    renderSendMessage()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+
+    fireEvent.input(textarea, { target: { value: "hello @nomatch" } })
+    textarea.setSelectionRange(14, 14)
+    expect(mockRepoMentionPopover.mock.calls.at(-1)?.[0]?.visible).toBe(true)
+
+    textarea.setSelectionRange(0, 5)
+    fireEvent.keyDown(textarea, { key: "b", metaKey: true })
+    expect(textarea.value).toBe("**hello** @nomatch")
+    expect(mockRepoMentionPopover.mock.calls.at(-1)?.[0]?.visible).toBe(false)
+  })
 })

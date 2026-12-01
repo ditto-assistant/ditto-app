@@ -3392,7 +3392,10 @@ export default function SendMessage(props: SendMessageProps) {
     visibleComposerMentions(composerText())
   )
   const hasComposerMarkdown = createMemo(
-    () => !accountTransitionMasked() && hasMarkdownSyntax(composerText())
+    () =>
+      !!composerText() &&
+      !accountTransitionMasked() &&
+      hasMarkdownSyntax(composerText())
   )
   const hasComposerRichOverlay = () =>
     visibleMentions().length > 0 || hasComposerMarkdown()
@@ -8261,6 +8264,9 @@ export default function SendMessage(props: SendMessageProps) {
     if (!composerFieldBelongsToActiveAccount()) return
     if (shouldAutoFocusTextarea()) {
       renewComposerFocusLease()
+    }
+    if (mentionActive()) {
+      closeMobileMentionMenu()
     }
     composerField.write(edit.value, { replace: true })
     setComposerText(edit.value)

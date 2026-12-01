@@ -140,7 +140,7 @@ describe("chatMarkdownEditor", () => {
       })
     })
 
-    it("exits an empty numbered list item on Enter", () => {
+    it("exits an empty numbered list item on Enter and renumbers following siblings", () => {
       const res = handleMarkdownEnter({
         value: "1. First\n2. ",
         selectionStart: 12,
@@ -154,6 +154,55 @@ describe("chatMarkdownEditor", () => {
         selectionStart: 9,
         selectionEnd: 9,
         action: "exit-list",
+      })
+
+      const withTrailing = handleMarkdownEnter({
+        value: "1. a\n2. \n3. b",
+        selectionStart: 8,
+        selectionEnd: 8,
+        shiftKey: false,
+        enterKeyBehavior: "send",
+        isMobile: false,
+      })
+      expect(withTrailing).toEqual({
+        value: "1. a\n\n2. b",
+        selectionStart: 5,
+        selectionEnd: 5,
+        action: "exit-list",
+      })
+    })
+
+    it("keeps list markers intact when Shift+Enter is pressed inside the marker", () => {
+      const res = handleMarkdownEnter({
+        value: "1. a",
+        selectionStart: 1,
+        selectionEnd: 1,
+        shiftKey: true,
+        enterKeyBehavior: "send",
+        isMobile: false,
+      })
+      expect(res).toEqual({
+        value: "\n1. a",
+        selectionStart: 1,
+        selectionEnd: 1,
+        action: "continue-list",
+      })
+    })
+
+    it("renumbers same-level ordered siblings across nested sub-items", () => {
+      const res = handleMarkdownEnter({
+        value: "1. a\n2. b\n  1. c\n3. d",
+        selectionStart: 9,
+        selectionEnd: 9,
+        shiftKey: true,
+        enterKeyBehavior: "send",
+        isMobile: false,
+      })
+      expect(res).toEqual({
+        value: "1. a\n2. b\n3. \n  1. c\n4. d",
+        selectionStart: 13,
+        selectionEnd: 13,
+        action: "continue-list",
       })
     })
   })
@@ -287,6 +336,23 @@ describe("chatMarkdownEditor", () => {
         altKey: false,
       })
       expect(uncodeTick?.value).toBe("run ls")
+
+      // Collapsed caret inside empty bold delimiters (**|**) + Cmd+I peels a star pair instead of inserting extra stars
+      const italicFromEmptyBold = handleMarkdownFormatShortcut({
+        value: "****",
+        selectionStart: 2,
+        selectionEnd: 2,
+        key: "i",
+        modKey: true,
+        shiftKey: false,
+        altKey: false,
+      })
+      expect(italicFromEmptyBold).toEqual({
+        value: "**",
+        selectionStart: 1,
+        selectionEnd: 1,
+        action: "format-italic",
+      })
     })
 
     it("toggles bullet and numbered list shortcuts", () => {
