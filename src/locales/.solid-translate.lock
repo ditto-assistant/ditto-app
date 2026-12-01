@@ -59853,6 +59853,18 @@
     "When you share feedback from Live Mode, it now includes your device, app version, and platform so the team has more context to investigate an issue.": {
       "hash": "92f9d06a76ced55d",
       "source": "When you share feedback from Live Mode, it now includes your device, app version, and platform so the team has more context to investigate an issue."
+    },
+    "Keep Ditto opening on newer iOS versions": {
+      "hash": "12d9848bc3dd76f8",
+      "source": "Keep Ditto opening on newer iOS versions"
+    },
+    "Launch reliably with the latest iOS tools": {
+      "hash": "dd2b3041a08e534e",
+      "source": "Launch reliably with the latest iOS tools"
+    },
+    "Updated the iOS app's launch handling so it continues to open when built with the latest iOS SDK. Links that open Ditto, including sign-in and shared links, continue to work during launch.": {
+      "hash": "88cbb946c8a20622",
+      "source": "Updated the iOS app's launch handling so it continues to open when built with the latest iOS SDK. Links that open Ditto, including sign-in and shared links, continue to work during launch."
     }
   }
 }
