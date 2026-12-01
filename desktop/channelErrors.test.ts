@@ -50,7 +50,7 @@ describe("classifyChannelError", () => {
     ).toEqual({
       code: "rate_limited",
       message:
-        "Discord is temporarily rate-limiting this network (HTTP 429). Wait or switch networks (for example, turn off shared Wi-Fi on your phone) and try again.",
+        "Discord is temporarily rate-limiting this network (HTTP 429). Wait or switch this computer to a different network (for example, a mobile hotspot or VPN — and keep your phone off the same Wi-Fi) and try again.",
     })
     const coded = Object.assign(new Error("raw"), { code: "rate_limited" })
     expect(classifyChannelError(coded).code).toBe("rate_limited")

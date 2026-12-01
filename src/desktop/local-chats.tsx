@@ -1265,6 +1265,7 @@ function LocalChatSurfaceInner(props: {
   const [packetBusy, setPacketBusy] = createSignal(false)
   const [qr, setQR] = createSignal("")
   const [pairingEmoji, setPairingEmoji] = createSignal("")
+  const [qrRateLimitWarning, setQRRateLimitWarning] = createSignal("")
   const [activePanel, setActivePanel] = createSignal<
     null | "pins" | "members" | "threads"
   >(null)
@@ -1334,6 +1335,7 @@ function LocalChatSurfaceInner(props: {
       setAddingAccount(false)
       setQR("")
       setPairingEmoji("")
+      setQRRateLimitWarning("")
       return
     }
     const statusError = channel?.statusError
@@ -1343,6 +1345,7 @@ function LocalChatSurfaceInner(props: {
       setAddingAccount(false)
       setQR("")
       setPairingEmoji("")
+      setQRRateLimitWarning("")
       setError(statusError)
       return
     }
@@ -1351,6 +1354,7 @@ function LocalChatSurfaceInner(props: {
       status?.pairingEmoji,
       status?.qrExpiresAt
     )
+    setQRRateLimitWarning(status?.rateLimitWarning || "")
     const statusExpiry = status?.qrExpiresAt
       ? Date.parse(status.qrExpiresAt)
       : Number.NaN
@@ -1398,6 +1402,7 @@ function LocalChatSurfaceInner(props: {
     setAddingAccount(false)
     setQR("")
     setPairingEmoji("")
+    setQRRateLimitWarning("")
     // Account events and explicit Refresh update the directory. Merely opening
     // another conversation must not refetch every Discord server/channel.
     const knownStatus = untrack(() => channels()[provider]?.status)
@@ -1454,6 +1459,7 @@ function LocalChatSurfaceInner(props: {
     setAddingAccount(addAccount)
     setQR("")
     setPairingEmoji("")
+    setQRRateLimitWarning("")
     setError("")
     try {
       const loginOptions =
@@ -1474,6 +1480,7 @@ function LocalChatSurfaceInner(props: {
         result.pairingEmoji,
         result.qrExpiresAt
       )
+      setQRRateLimitWarning(result.rateLimitWarning || "")
       const expiresMs = result.qrExpiresAt
         ? Date.parse(result.qrExpiresAt)
         : Number.NaN
@@ -1532,6 +1539,7 @@ function LocalChatSurfaceInner(props: {
     clearTimeout(qrExpiryTimer)
     setQR("")
     setPairingEmoji("")
+    setQRRateLimitWarning("")
     setError("")
     try {
       await bridge().channelCancelLogin(provider)
@@ -2298,7 +2306,7 @@ function LocalChatSurfaceInner(props: {
                   )
                 ) {
                   if (/retry after/i.test(rawDetail)) return rawDetail
-                  return "Discord is temporarily rate-limiting this network (HTTP 429). Wait or switch networks (for example, turn off shared Wi-Fi on your phone) and try again."
+                  return "Discord is temporarily rate-limiting this network (HTTP 429). Wait or switch this computer to a different network (for example, a mobile hotspot or VPN — and keep your phone off the same Wi-Fi) and try again."
                 }
                 if (
                   service() === "discord" &&
@@ -2654,6 +2662,23 @@ function LocalChatSurfaceInner(props: {
             </Show>
             <Show when={qr()}>
               <div class="ditto-local-qr-card">
+                <Show
+                  when={
+                    service() === "discord" &&
+                    (qrRateLimitWarning() || state()?.status?.rateLimitWarning)
+                  }
+                >
+                  {(warning) => (
+                    <div
+                      class="ditto-local-update-callout"
+                      role="alert"
+                      data-testid="local-qr-rate-limit-warning"
+                    >
+                      <strong>Network rate-limited by Discord</strong>
+                      <p>{warning()}</p>
+                    </div>
+                  )}
+                </Show>
                 <Show when={addingAccount() && service() === "discord"}>
                   <strong>Scan to add another Discord account</strong>
                 </Show>

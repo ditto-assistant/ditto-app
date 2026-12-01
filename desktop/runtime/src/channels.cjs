@@ -15,6 +15,42 @@ const {
 
 const execFileAsync = promisify(execFile);
 
+const SAFE_DIAGNOSTIC_CODES = new Set([
+  "rate_limited",
+  "captcha_required",
+  "authentication_failed",
+  "permission_denied",
+  "payload_too_large",
+  "not_found",
+  "invalid_request",
+  "account_required",
+  "account_not_found",
+  "timeout",
+  "network_error",
+  "login_cancelled",
+  "qr_expired",
+]);
+
+function classifyDiagnosticError(code, rawMessage) {
+  const cleanCode = typeof code === "string" ? code.trim().toLowerCase() : "";
+  if (SAFE_DIAGNOSTIC_CODES.has(cleanCode)) return cleanCode;
+  const raw = typeof rawMessage === "string" ? rawMessage : "";
+  if (!raw) return "";
+  if (/HTTP 429|Cloudflare 1015|error code:\s*1015|rate-limiting this network|rate_limited/i.test(raw))
+    return "rate_limited";
+  if (/captcha[_ -]?required|CAPTCHA to finish QR sign-in/i.test(raw)) return "captcha_required";
+  if (/HTTP 401|401:\s*Unauthorized|authentication_failed|session expired or was signed out/i.test(raw))
+    return "authentication_failed";
+  if (/HTTP 403|Missing Permissions|permission_denied/i.test(raw)) return "permission_denied";
+  if (/HTTP 413|Request Entity Too Large|payload_too_large/i.test(raw)) return "payload_too_large";
+  if (/QR code expired/i.test(raw)) return "qr_expired";
+  if (/cancelled in Discord/i.test(raw)) return "login_cancelled";
+  if (/timed out|deadline exceeded|i\/o timeout/i.test(raw)) return "timeout";
+  if (/EOF|connection reset|no such host|dial tcp|network is unreachable/i.test(raw))
+    return "network_error";
+  return "";
+}
+
 class Sidecar {
   constructor(binary, stateDir, { onEvent = () => {}, onDiagnostic = () => {} } = {}) {
     this.binary = binary;
@@ -53,11 +89,19 @@ class Sidecar {
       if (!request) return;
       this.pending.delete(message.id);
       clearTimeout(request.timer);
+      const detailCode =
+        !message.error && typeof message.result?.detail === "string"
+          ? classifyDiagnosticError("", message.result.detail)
+          : "";
+      const errorCode = message.error
+        ? classifyDiagnosticError(message.error.code, message.error.message) || message.error.code
+        : "";
       this.onDiagnostic({
         method: request.method,
         durationMs: Date.now() - request.started,
         outcome: message.error ? "error" : "ok",
-        code: message.error?.code,
+        ...(errorCode ? { code: errorCode } : {}),
+        ...(detailCode ? { detailCode } : {}),
         ...(typeof message.result?.connected === "boolean"
           ? { connected: message.result.connected }
           : {}),
@@ -147,8 +191,53 @@ async function sqliteRows(database, sql) {
 class LocalChannels {
   constructor(binaryDir, stateDir, onEvent = () => {}, options = {}) {
     this.mux = new ChatAccountMultiplexer();
+    const writeDiagnostic = (service, diagnostic) => {
+      try {
+        const file = path.join(stateDir, "channel-health.jsonl");
+        if (fs.existsSync(file) && fs.statSync(file).size > 512 * 1024)
+          fs.renameSync(file, `${file}.previous`);
+        fs.appendFileSync(
+          file,
+          `${JSON.stringify({ at: new Date().toISOString(), service, ...diagnostic })}\n`,
+          { mode: 0o600 },
+        );
+      } catch {
+        /* Diagnostics must not interrupt a chat connection. */
+      }
+    };
     const hooks = (service) => ({
       onEvent: (message) => {
+        if (
+          [
+            "connection.error",
+            "login.failed",
+            "login.completed",
+            "login.scanned",
+          ].includes(message.event)
+        ) {
+          const isErrEvent =
+            message.event === "connection.error" || message.event === "login.failed";
+          const data =
+            message.data && typeof message.data === "object" ? message.data : {};
+          const errorCode = classifyDiagnosticError(
+            data.code,
+            data.message || data.detail || "",
+          );
+          writeDiagnostic(service, {
+            event: message.event,
+            outcome: isErrEvent ? "error" : "ok",
+            ...(errorCode ? { code: errorCode } : {}),
+            ...(typeof data.connected === "boolean"
+              ? { connected: data.connected }
+              : {}),
+            ...(typeof data.loginPending === "boolean"
+              ? { loginPending: data.loginPending }
+              : {}),
+            ...(Array.isArray(data.accounts)
+              ? { accountCount: data.accounts.length }
+              : {}),
+          });
+        }
         if (
           [
             "login.completed",
@@ -192,20 +281,7 @@ class LocalChannels {
         )
           onEvent({ service, ...message });
       },
-      onDiagnostic: (diagnostic) => {
-        try {
-          const file = path.join(stateDir, "channel-health.jsonl");
-          if (fs.existsSync(file) && fs.statSync(file).size > 512 * 1024)
-            fs.renameSync(file, `${file}.previous`);
-          fs.appendFileSync(
-            file,
-            `${JSON.stringify({ at: new Date().toISOString(), service, ...diagnostic })}\n`,
-            { mode: 0o600 },
-          );
-        } catch {
-          /* Diagnostics must not interrupt a chat connection. */
-        }
-      },
+      onDiagnostic: (diagnostic) => writeDiagnostic(service, diagnostic),
     });
     this.clients = {
       discord: new Sidecar(
@@ -266,6 +342,9 @@ class LocalChannels {
             qrUrl: code.qrUrl,
             qrExpiresAt: new Date(code.expiresAt).toISOString(),
             ...(code.addAccount ? { addAccountPending: true } : {}),
+            ...(!result.rateLimitWarning && code.rateLimitWarning
+              ? { rateLimitWarning: code.rateLimitWarning }
+              : {}),
           };
         }
       } else this.loginCodes.delete(service);
@@ -388,6 +467,9 @@ class LocalChannels {
         qrUrl: result.qrUrl,
         expiresAt: Date.now() + (result.expiresInSeconds || 180) * 1000,
         addAccount,
+        ...(typeof result.rateLimitWarning === "string" && result.rateLimitWarning
+          ? { rateLimitWarning: result.rateLimitWarning }
+          : {}),
       });
       result.qrDataUrl = await QRCode.toDataURL(result.qrUrl, { width: 220, margin: 1 });
     }

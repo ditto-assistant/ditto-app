@@ -50,11 +50,14 @@ type remoteAuthResult struct {
 type ticketExchanger func(ctx context.Context, ticket string) (string, error)
 
 type remoteAuthClient struct {
-	key       *rsa.PrivateKey
-	gateway   string
-	header    http.Header
-	exchange  ticketExchanger
-	onScanned func(remoteAuthUser)
+	key         *rsa.PrivateKey
+	gateway     string
+	header      http.Header
+	dialer      *websocket.Dialer
+	exchange    ticketExchanger
+	onScanned   func(remoteAuthUser)
+	onRateLimit func(*discordRateLimitError)
+	onSuccess   func()
 }
 
 func newRemoteAuthClient() (*remoteAuthClient, error) {
@@ -66,17 +69,30 @@ func newRemoteAuthClient() (*remoteAuthClient, error) {
 	for name, value := range discordgo.DroidWSHeaders {
 		header.Set(name, value)
 	}
-	return &remoteAuthClient{key: key, gateway: remoteAuthGateway, header: header, exchange: exchangeRemoteAuthTicket}, nil
+	client := &remoteAuthClient{
+		key:     key,
+		gateway: remoteAuthGateway,
+		header:  header,
+		dialer:  newChromeWebSocketDialer(),
+	}
+	client.exchange = func(ctx context.Context, ticket string) (string, error) {
+		return exchangeRemoteAuthTicketWithCallbacks(ctx, discordgo.EndpointRemoteAuthLogin, nil, ticket, client.onRateLimit, client.onSuccess)
+	}
+	return client, nil
 }
 
 // exchangeRemoteAuthTicket redeems a QR login ticket using Discord web-client
 // browser headers (never the default DiscordBot User-Agent), fails fast on
 // Cloudflare 429 / 1015 rate limits, and surfaces CAPTCHA challenges cleanly.
 func exchangeRemoteAuthTicket(ctx context.Context, ticket string) (string, error) {
-	return exchangeRemoteAuthTicketAt(ctx, discordgo.EndpointRemoteAuthLogin, nil, ticket)
+	return exchangeRemoteAuthTicketWithCallbacks(ctx, discordgo.EndpointRemoteAuthLogin, nil, ticket, nil, nil)
 }
 
 func exchangeRemoteAuthTicketAt(ctx context.Context, endpoint string, httpClient *http.Client, ticket string) (string, error) {
+	return exchangeRemoteAuthTicketWithCallbacks(ctx, endpoint, httpClient, ticket, nil, nil)
+}
+
+func exchangeRemoteAuthTicketWithCallbacks(ctx context.Context, endpoint string, httpClient *http.Client, ticket string, onRateLimit func(*discordRateLimitError), onSuccess func()) (string, error) {
 	session, err := discordgo.New("")
 	if err != nil {
 		return "", err
@@ -88,9 +104,9 @@ func exchangeRemoteAuthTicketAt(ctx context.Context, endpoint string, httpClient
 	session.ShouldRetryOnRateLimit = true
 	session.MaxRestRetries = 1
 	if httpClient != nil {
-		session.Client = guardLongRateLimits(httpClient)
+		session.Client = guardLongRateLimitsWithCallbacks(httpClient, onRateLimit, onSuccess)
 	} else {
-		session.Client = guardLongRateLimits(session.Client)
+		session.Client = guardLongRateLimitsWithCallbacks(newChromeHTTPClient(20*time.Second), onRateLimit, onSuccess)
 	}
 
 	opts := []discordgo.RequestOption{
@@ -137,7 +153,11 @@ func exchangeRemoteAuthTicketAt(ctx context.Context, endpoint string, httpClient
 // yields the approval URL; the result channel yields at most one outcome and
 // is closed when the attempt ends.
 func (c *remoteAuthClient) start(ctx context.Context) (<-chan string, <-chan remoteAuthResult, error) {
-	conn, _, err := websocket.DefaultDialer.DialContext(ctx, c.gateway, c.header)
+	dialer := c.dialer
+	if dialer == nil {
+		dialer = websocket.DefaultDialer
+	}
+	conn, _, err := dialer.DialContext(ctx, c.gateway, c.header)
 	if err != nil {
 		return nil, nil, fmt.Errorf("connect remote auth: %w", err)
 	}
