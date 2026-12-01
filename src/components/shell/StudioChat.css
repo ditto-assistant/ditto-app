@@ -273,6 +273,19 @@ html:is(.dark, :not(.dark))
   line-height: 22px !important;
 }
 
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  .composer-message-box-row
+  textarea:is(
+    [data-has-composer-mentions="true"],
+    [data-has-composer-markdown="true"]
+  ) {
+  color: transparent !important;
+  -webkit-text-fill-color: transparent !important;
+  caret-color: var(--composer-agent-bg, var(--app-ink)) !important;
+}
+
 /* Keep empty compact pill single-line on narrow viewports (e.g. 320px) so a
    long agent placeholder never wraps to two lines and inflates scrollHeight. */
 html:is(.dark, :not(.dark))

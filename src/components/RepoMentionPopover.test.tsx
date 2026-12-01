@@ -411,4 +411,102 @@ describe("RepoMentionPopover", () => {
       vi.unstubAllGlobals()
     }
   })
+
+  it("positions the desktop popover above the composer without overlapping input text or Tab/Esc hint chips", async () => {
+    vi.stubGlobal("innerWidth", 1280)
+    vi.stubGlobal("innerHeight", 800)
+    const composer = document.createElement("div")
+    composer.className = "composer-form-body"
+    const row = document.createElement("div")
+    row.className = "composer-message-box-row relative"
+    const textarea = document.createElement("textarea")
+    const tabChip = document.createElement("kbd")
+    tabChip.setAttribute("data-testid", "prompt-suggestion-key")
+    tabChip.textContent = "Tab"
+    const escChip = document.createElement("kbd")
+    escChip.setAttribute("data-testid", "prompt-suggestion-dismiss-key")
+    escChip.textContent = "Esc"
+    row.append(textarea, tabChip, escChip)
+    composer.append(row)
+    document.body.append(composer)
+
+    composer.getBoundingClientRect = () => new DOMRect(120, 620, 640, 96)
+    row.getBoundingClientRect = () => new DOMRect(164, 660, 520, 44)
+    textarea.getBoundingClientRect = () => new DOMRect(164, 660, 520, 44)
+    tabChip.getBoundingClientRect = () => new DOMRect(300, 668, 34, 18)
+    escChip.getBoundingClientRect = () => new DOMRect(340, 668, 32, 18)
+
+    try {
+      render(
+        () => (
+          <RepoMentionPopover
+            items={[app, server, repo]}
+            isLoading={false}
+            visible
+            selectedIndex={0}
+            onSelect={vi.fn()}
+          />
+        ),
+        { container: row }
+      )
+
+      const popover = row.querySelector<HTMLElement>(
+        "[data-repo-mention-popover]"
+      )!
+      await waitFor(() => expect(popover.style.width).toBe("640px"))
+      expect(popover).toHaveAttribute("data-popover-placement", "above")
+      expect(popover.style.left).toBe("-44px")
+      // Row bottom (704) - (composer top 620 - 8px gap) = 92px above row bottom
+      expect(popover.style.bottom).toBe("92px")
+      expect(popover.style.maxHeight).toBe("320px")
+    } finally {
+      composer.remove()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it("flips the desktop popover below the composer when space above is too small", async () => {
+    vi.stubGlobal("innerWidth", 1280)
+    vi.stubGlobal("innerHeight", 800)
+    const composer = document.createElement("div")
+    composer.className = "composer-form-body"
+    const row = document.createElement("div")
+    row.className = "composer-message-box-row relative"
+    const textarea = document.createElement("textarea")
+    row.append(textarea)
+    composer.append(row)
+    document.body.append(composer)
+
+    composer.getBoundingClientRect = () => new DOMRect(120, 72, 640, 88)
+    row.getBoundingClientRect = () => new DOMRect(132, 84, 616, 44)
+    textarea.getBoundingClientRect = () => new DOMRect(132, 84, 616, 44)
+
+    try {
+      render(
+        () => (
+          <RepoMentionPopover
+            items={[app, repo]}
+            isLoading={false}
+            visible
+            selectedIndex={0}
+            onSelect={vi.fn()}
+          />
+        ),
+        { container: row }
+      )
+
+      const popover = row.querySelector<HTMLElement>(
+        "[data-repo-mention-popover]"
+      )!
+      await waitFor(() =>
+        expect(popover).toHaveAttribute("data-popover-placement", "below")
+      )
+      // Composer bottom (160) + 8px gap - row top (84) = 84px
+      expect(popover.style.top).toBe("84px")
+      expect(popover.style.bottom).toBe("auto")
+    } finally {
+      composer.remove()
+      vi.unstubAllGlobals()
+    }
+  })
 })

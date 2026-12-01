@@ -13102,6 +13102,18 @@ html:not(.dark) .portal-scope .message-dialog button {
   caret-color: var(--app-ink) !important;
 }
 
+.product-shell
+  .composer-message-box-row
+  textarea[data-has-composer-markdown="true"] {
+  color: transparent !important;
+  -webkit-text-fill-color: transparent !important;
+  caret-color: var(--app-ink) !important;
+}
+
+.product-shell .composer-message-box-row:has([data-repo-mention-popover]) {
+  z-index: 40;
+}
+
 .product-shell .composer-action-row,
 .product-shell [data-testid="composer-leading-actions"],
 .product-shell [data-testid="composer-trailing-actions"] {
@@ -13960,8 +13972,21 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
     line-height: 20px !important;
   }
 
+  .product-shell
+    .composer-message-box-row
+    textarea:is(
+      [data-has-composer-mentions="true"],
+      [data-has-composer-markdown="true"]
+    ) {
+    background: transparent !important;
+  }
+
   .product-shell .composer-message-box-row .composer-mention-overlay {
+    border: 1px solid transparent;
+    border-radius: calc(var(--app-composer-control) / 2);
     padding: 13px 15px;
+    background: var(--app-surface);
+    font-size: 16px;
     line-height: 20px;
   }
 
@@ -14849,8 +14874,21 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
     line-height: 20px !important;
   }
 
+  .product-shell
+    .composer-message-box-row
+    textarea:is(
+      [data-has-composer-mentions="true"],
+      [data-has-composer-markdown="true"]
+    ) {
+    background: transparent !important;
+  }
+
   .product-shell .composer-message-box-row .composer-mention-overlay {
+    border: 1px solid transparent;
+    border-radius: calc(var(--app-composer-control) / 2);
     padding: 13px 15px;
+    background: var(--app-surface);
+    font-size: 16px;
     line-height: 20px;
   }
 
