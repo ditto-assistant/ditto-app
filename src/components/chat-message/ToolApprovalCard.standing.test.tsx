@@ -53,7 +53,7 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   requestSettings: vi.fn(),
 }))
 
-vi.mock("@/lib/agentDirectoryCache", () => ({
+vi.mock("@/hooks/useChatAgentDirectory", () => ({
   refreshAgentDirectoryHeads: vi.fn(),
 }))
 

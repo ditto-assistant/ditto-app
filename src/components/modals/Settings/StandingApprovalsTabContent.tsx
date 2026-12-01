@@ -55,18 +55,39 @@ export default function StandingApprovalsTabContent() {
 
   const handleRevoke = async (grant: StandingApprovalGrant) => {
     if (revokingId()) return
+    const uid = auth.user()?.uid
     setRevokingId(grant.id)
     setActionError("")
-    const res = await revokeStandingApproval(grant.id)
-    setRevokingId(null)
+    let res: Awaited<ReturnType<typeof revokeStandingApproval>>
+    try {
+      res = await revokeStandingApproval(grant.id)
+    } catch (err) {
+      setActionError(
+        err instanceof Error && err.message
+          ? err.message
+          : t(msg("Couldn't revoke this standing approval. Try again."))
+      )
+      if (uid) {
+        void queryClient
+          .invalidateQueries({ queryKey: standingApprovalsQueryKey(uid) })
+          .catch(() => {})
+      }
+      return
+    } finally {
+      setRevokingId(null)
+    }
     if (res.err) {
       setActionError(
         res.err.message ||
           t(msg("Couldn't revoke this standing approval. Try again."))
       )
+      if (uid) {
+        void queryClient
+          .invalidateQueries({ queryKey: standingApprovalsQueryKey(uid) })
+          .catch(() => {})
+      }
       return
     }
-    const uid = auth.user()?.uid
     if (uid) {
       queryClient.setQueryData<StandingApprovalGrant[]>(
         standingApprovalsQueryKey(uid),

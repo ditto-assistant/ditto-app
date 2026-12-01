@@ -1,6 +1,12 @@
 import { useQueryClient } from "@tanstack/solid-query"
 import { Check, Loader2, ShieldCheck } from "lucide-solid"
-import { type Accessor, type Component, createSignal, Show } from "solid-js"
+import {
+  type Accessor,
+  type Component,
+  createEffect,
+  createSignal,
+  Show,
+} from "solid-js"
 import {
   revokeStandingApproval,
   type StandingApprovalGrant,
@@ -31,16 +37,37 @@ export const StandingApprovalBar: Component<{
   const queryClient = useQueryClient()
   const [busy, setBusy] = createSignal<"grant" | "revoke" | null>(null)
   const [error, setError] = createSignal("")
-  const [localGrantId, setLocalGrantId] = createSignal<
-    string | null | undefined
+  const [localOverride, setLocalOverride] = createSignal<
+    | {
+        grantId: string | null
+        baseline: StandingApprovalStatus | undefined
+      }
+    | undefined
   >(undefined)
   const [justRevoked, setJustRevoked] = createSignal(false)
 
+  // Clear the optimistic override as soon as refreshed server status arrives
+  // (including when the grant was revoked from Settings or another device).
+  createEffect(
+    () => props.standing(),
+    (serverStanding) => {
+      const current = localOverride()
+      if (current && serverStanding !== current.baseline) {
+        setLocalOverride(undefined)
+        if (serverStanding?.active) {
+          setJustRevoked(false)
+        }
+      }
+    }
+  )
+
   const activeGrantId = () => {
-    const local = localGrantId()
-    if (local !== undefined) return local
-    const s = props.standing()
-    return s?.active ? (s.grantId ?? null) : null
+    const serverStanding = props.standing()
+    const override = localOverride()
+    if (override && serverStanding === override.baseline) {
+      return override.grantId
+    }
+    return serverStanding?.active ? (serverStanding.grantId ?? null) : null
   }
 
   const isActive = () => Boolean(activeGrantId())
@@ -89,8 +116,19 @@ export const StandingApprovalBar: Component<{
     setBusy("grant")
     setError("")
     setJustRevoked(false)
-    const res = await props.onGrant()
-    setBusy(null)
+    let res: Result<StandingApprovalGrant>
+    try {
+      res = await props.onGrant()
+    } catch (err) {
+      setError(
+        err instanceof Error && err.message
+          ? err.message
+          : t(msg("Couldn't save this standing approval. Try again."))
+      )
+      return
+    } finally {
+      setBusy(null)
+    }
     if (res.err) {
       setError(
         res.err.message ||
@@ -98,7 +136,7 @@ export const StandingApprovalBar: Component<{
       )
       return
     }
-    setLocalGrantId(res.ok.id)
+    setLocalOverride({ grantId: res.ok.id, baseline: props.standing() })
     invalidate()
   }
 
@@ -107,8 +145,19 @@ export const StandingApprovalBar: Component<{
     if (!grantId || busy()) return
     setBusy("revoke")
     setError("")
-    const res = await revokeStandingApproval(grantId)
-    setBusy(null)
+    let res: Result<{ revoked: boolean; id: string }>
+    try {
+      res = await revokeStandingApproval(grantId)
+    } catch (err) {
+      setError(
+        err instanceof Error && err.message
+          ? err.message
+          : t(msg("Couldn't revoke this standing approval. Try again."))
+      )
+      return
+    } finally {
+      setBusy(null)
+    }
     if (res.err) {
       setError(
         res.err.message ||
@@ -116,7 +165,7 @@ export const StandingApprovalBar: Component<{
       )
       return
     }
-    setLocalGrantId(null)
+    setLocalOverride({ grantId: null, baseline: props.standing() })
     setJustRevoked(true)
     invalidate()
   }

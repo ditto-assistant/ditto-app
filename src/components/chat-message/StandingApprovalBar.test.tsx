@@ -1,3 +1,4 @@
+import { createSignal } from "solid-js"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import {
   cleanup,
@@ -131,5 +132,99 @@ describe("StandingApprovalBar", () => {
     renderBar(undefined, vi.fn())
     expect(screen.queryByRole("button", { name: /always approve/i })).toBeNull()
     expect(screen.queryByRole("button", { name: /revoke/i })).toBeNull()
+  })
+
+  it("clears the optimistic grant override when refreshed status reports revocation", async () => {
+    const onGrant = vi.fn().mockResolvedValue({
+      ok: {
+        id: "grant-remote-1",
+        kgId: "user_memories_user-1",
+        source: "chat_tool",
+        toolKey: "gmail_send@recipient:to=alice@example.com",
+        actionKey: "gmail_send",
+        actionLabel: "Send email",
+        appName: "Gmail",
+        targetKind: "recipient",
+        targetValue: "to=alice@example.com",
+        targetLabel: "alice@example.com",
+        useCount: 0,
+        outbound: true,
+        createdAt: "2026-12-01T12:00:00Z",
+      } satisfies StandingApprovalGrant,
+      err: undefined,
+    })
+
+    const initialStatus: StandingApprovalStatus = {
+      eligible: true,
+      active: false,
+      actionLabel: "Send email",
+      appName: "Gmail",
+      targetKind: "recipient",
+      targetLabel: "alice@example.com",
+      outbound: true,
+    }
+    const [standing, setStanding] = createSignal<
+      StandingApprovalStatus | undefined
+    >(initialStatus)
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <StandingApprovalBar standing={standing} onGrant={onGrant} />
+      </QueryClientProvider>
+    ))
+
+    fireEvent.click(screen.getByRole("button", { name: /always approve/i }))
+    await waitFor(() =>
+      expect(
+        screen.getByText("Always approved · alice@example.com")
+      ).toBeInTheDocument()
+    )
+
+    // Simulate a refresh after revocation in Settings or on another device.
+    setStanding({
+      ...initialStatus,
+      active: false,
+      grantId: undefined,
+    })
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: /always approve/i })
+      ).toBeInTheDocument()
+    )
+    expect(screen.queryByRole("button", { name: /revoke/i })).toBeNull()
+  })
+
+  it("resets busy state and displays an error when onGrant rejects", async () => {
+    const onGrant = vi
+      .fn()
+      .mockRejectedValue(new Error("Unexpected empty body"))
+
+    renderBar(
+      {
+        eligible: true,
+        active: false,
+        actionLabel: "Send email",
+        appName: "Gmail",
+        targetKind: "recipient",
+        targetLabel: "alice@example.com",
+        outbound: true,
+      },
+      onGrant
+    )
+
+    const button = screen.getByRole("button", { name: /always approve/i })
+    fireEvent.click(button)
+
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Unexpected empty body"
+      )
+    )
+    expect(
+      screen.getByRole("button", { name: /always approve/i })
+    ).toBeEnabled()
   })
 })
