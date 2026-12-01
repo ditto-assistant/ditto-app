@@ -74,10 +74,12 @@ function isJsonish(text) {
   return JSONISH.test(trimmed) && !closesThenProse(trimmed)
 }
 
-// Whether the bracket that opens text closes (ignoring brackets inside
-// strings) and words follow, as in `["standup notes"] and links`. A truncated
-// blob never closes its opening bracket, so it stays JSON.
+// Whether a list that opens text closes (ignoring brackets inside strings)
+// and words follow, as in `["standup notes"] and links`. A truncated blob
+// never closes its opening bracket, so it stays JSON. An object never leads
+// prose: `{"failed": 0} done` would still put JSON on the lock screen.
 function closesThenProse(text) {
+  if (!text.startsWith("[")) return false
   let depth = 0
   let inString = false
   for (let i = 0; i < text.length; i++) {

@@ -147,8 +147,8 @@ describe("web push service worker", () => {
     // A bracket inside a string value does not close the blob.
     expect(await pushBody('{"note": "see [1] here and')).toBe(fallback)
     expect(await pushBody('[1, "un]finished')).toBe(fallback)
-    expect(await pushBody('{"count": 3} 3 issues still open')).toBe(
-      '{"count": 3} 3 issues still open'
+    expect(await pushBody('{"failed": 0, "created": 2} summary here')).toBe(
+      fallback
     )
     expect(await pushBody('{"a": 1} {"b"')).toBe(fallback)
     expect(
