@@ -204,7 +204,11 @@ function createEgressTunnelHost({
     handle,
     status,
     stopForSuspend() {
-      client.stop()
+      const current = client.status()
+      client.stop({
+        replaced: Boolean(current.replaced),
+        closeCode: current.lastCloseCode || 0,
+      })
       publish()
     },
     async resumeAfterSuspend() {

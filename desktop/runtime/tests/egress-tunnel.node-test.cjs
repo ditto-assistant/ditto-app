@@ -560,12 +560,18 @@ test("egress tunnel persists stable deviceId, handles CloseCodeReplaced (4409), 
     await host1.resumeAfterSuspend()
     assert.equal(host1.status().connected, true)
 
-    // CloseCodeReplaced (4409) sets status.replaced = true.
+    // CloseCodeReplaced (4409) sets status.replaced = true and survives suspend/resume without stealing the slot.
     const replacedPromise = waitForStatus((st) => st.replaced === true)
     activeServerWs.close(CLOSE_CODE_REPLACED, "replaced")
     const replacedSt = await replacedPromise
     assert.equal(replacedSt.connected, false)
     assert.equal(replacedSt.replaced, true)
+
+    host1.stopForSuspend()
+    assert.equal(host1.status().replaced, true)
+    const afterWake = await host1.resumeAfterSuspend()
+    assert.equal(afterWake.connected, false)
+    assert.equal(afterWake.replaced, true)
 
     await host1.close()
 
