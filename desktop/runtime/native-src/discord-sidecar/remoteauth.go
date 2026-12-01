@@ -82,8 +82,9 @@ func exchangeRemoteAuthTicketAt(ctx context.Context, endpoint string, httpClient
 		return "", err
 	}
 	session.UserAgent = discordgo.DroidBrowserUserAgent
-	// Allow one bounded retry for short JSON 429s; Cloudflare 1015 / non-JSON
-	// 429s and Retry-After > 15s fail fast inside guardLongRateLimits.
+	// Let discordgo retry short JSON 429s (<= 15s, honoring retry_after until
+	// ctx is cancelled) and bound transient 5xx retries to 1; Cloudflare 1015,
+	// non-JSON 429s, and Retry-After > 15s fail fast inside guardLongRateLimits.
 	session.ShouldRetryOnRateLimit = true
 	session.MaxRestRetries = 1
 	if httpClient != nil {

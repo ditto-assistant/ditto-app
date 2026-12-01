@@ -245,6 +245,9 @@ func (s *sidecar) recordReadyStateForAccount(acct *discordAccount, ready *discor
 	if refreshed := strings.TrimSpace(ready.AuthToken); refreshed != "" {
 		if acctID := acct.accountID(); acctID != "" {
 			acct.token = refreshed
+			if acct.legacy {
+				s.legacyToken = refreshed
+			}
 			persistAccountID = acctID
 			persistToken = refreshed
 		}
@@ -259,7 +262,11 @@ func (s *sidecar) recordReadyStateForAccount(acct *discordAccount, ready *discor
 		// retries on the next READY.
 		s.credMu.Lock()
 		s.mu.RLock()
-		stillCurrent := s.isAccountGenerationCurrentLocked(acct, expectedGen) && acct.token == persistToken
+		currentToken := acct.token
+		if isLegacy {
+			currentToken = s.legacyToken
+		}
+		stillCurrent := s.isAccountGenerationCurrentLocked(acct, expectedGen) && currentToken == persistToken
 		s.mu.RUnlock()
 		var saveErr error
 		if stillCurrent {
