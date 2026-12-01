@@ -183,38 +183,32 @@ export function ComposerMemorySubmenuItems(props: ComposerMemorySubmenuProps) {
           <DropdownMenuLabel class="composer-context-menu-label">
             <T>Chats in other Spaces</T>
           </DropdownMenuLabel>
-          <DropdownMenuItem
-            class="composer-context-menu-item min-h-11"
-            data-active={
-              props.chatAppRecall().mode === "all" ? "true" : undefined
+          <DropdownMenuRadioGroup
+            value={
+              props.chatAppRecall().mode === "all" ||
+              props.chatAppRecall().mode === "none"
+                ? props.chatAppRecall().mode
+                : ""
             }
-            onSelect={() =>
-              props.onChatAppRecallChange({ mode: "all", providers: [] })
-            }
+            onChange={(value) => {
+              if (value === "all" || value === "none") {
+                props.onChatAppRecallChange({ mode: value, providers: [] })
+              }
+            }}
           >
-            <span>
+            <DropdownMenuRadioItem
+              class="composer-context-menu-item min-h-11"
+              value="all"
+            >
               <T>Use all connected chats</T>
-            </span>
-            <Show when={props.chatAppRecall().mode === "all"}>
-              <Check class="ml-auto size-4" aria-hidden="true" />
-            </Show>
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            class="composer-context-menu-item min-h-11"
-            data-active={
-              props.chatAppRecall().mode === "none" ? "true" : undefined
-            }
-            onSelect={() =>
-              props.onChatAppRecallChange({ mode: "none", providers: [] })
-            }
-          >
-            <span>
+            </DropdownMenuRadioItem>
+            <DropdownMenuRadioItem
+              class="composer-context-menu-item min-h-11"
+              value="none"
+            >
               <T>Don't use chats elsewhere</T>
-            </span>
-            <Show when={props.chatAppRecall().mode === "none"}>
-              <Check class="ml-auto size-4" aria-hidden="true" />
-            </Show>
-          </DropdownMenuItem>
+            </DropdownMenuRadioItem>
+          </DropdownMenuRadioGroup>
           <Show
             when={props.chatApps().length > 0}
             fallback={
@@ -430,7 +424,9 @@ export function ComposerDesktopContextControls(
             disabled={!props.isContextPanelVisible()}
             onPointerDown={(event) => {
               event.stopPropagation()
-              props.onVibrateLight()
+              if (event.button === 0) {
+                props.onVibrateLight()
+              }
             }}
           >
             <SlidersHorizontal class="size-4 shrink-0" aria-hidden="true" />
@@ -723,6 +719,40 @@ export function ComposerMobileControlsSheet(
     () => !props.fusionActive() && props.availableReasoningLevels().length > 0
   )
 
+  const reasoningOptions = createMemo<readonly ReasoningEffort[]>(() => [
+    "",
+    ...props.availableReasoningLevels().map((level) => level.value),
+  ])
+
+  const activeReasoningOption = createMemo<ReasoningEffort>(() => {
+    const current = props.currentReasoningEffort()
+    return reasoningOptions().includes(current) ? current : ""
+  })
+
+  const handleReasoningKeyDown = (event: KeyboardEvent): void => {
+    const options = reasoningOptions()
+    if (options.length === 0) return
+    const currentIndex = Math.max(0, options.indexOf(activeReasoningOption()))
+    let nextIndex: number | undefined
+    if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+      nextIndex = (currentIndex + 1) % options.length
+    } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+      nextIndex = (currentIndex - 1 + options.length) % options.length
+    } else if (event.key === "Home") {
+      nextIndex = 0
+    } else if (event.key === "End") {
+      nextIndex = options.length - 1
+    }
+    if (nextIndex === undefined) return
+    event.preventDefault()
+    const nextValue = options[nextIndex]
+    if (nextValue === undefined) return
+    props.onReasoningEffortChange(nextValue)
+    const group = event.currentTarget as HTMLElement | null
+    const radios = group?.querySelectorAll<HTMLButtonElement>('[role="radio"]')
+    radios?.[nextIndex]?.focus({ preventScroll: true })
+  }
+
   return (
     <div
       id="v2-composer-controls-sheet"
@@ -793,6 +823,7 @@ export function ComposerMobileControlsSheet(
               class="composer-reasoning-options"
               role="radiogroup"
               aria-label={t(msg("Reasoning effort"))}
+              onKeyDown={handleReasoningKeyDown}
             >
               <button
                 type="button"
@@ -801,7 +832,9 @@ export function ComposerMobileControlsSheet(
                 aria-checked={
                   props.currentReasoningEffort() === "" ? "true" : "false"
                 }
-                tabindex={props.isOpen() ? 0 : -1}
+                tabindex={
+                  props.isOpen() && activeReasoningOption() === "" ? 0 : -1
+                }
                 onClick={() => props.onReasoningEffortChange("")}
               >
                 <span>
@@ -822,7 +855,11 @@ export function ComposerMobileControlsSheet(
                         ? "true"
                         : "false"
                     }
-                    tabindex={props.isOpen() ? 0 : -1}
+                    tabindex={
+                      props.isOpen() && activeReasoningOption() === level.value
+                        ? 0
+                        : -1
+                    }
                     onClick={() => props.onReasoningEffortChange(level.value)}
                   >
                     <span>{level.label}</span>

@@ -385,15 +385,18 @@ describe("ComposerDesktopContextControls layout and interactions", () => {
     expect(optionsBtn).toHaveAttribute("data-has-overrides", "true")
     expect(optionsBtn).toHaveTextContent("High")
 
-    // Re-enabling memory and choosing all connected chats reflects in summary
+    // Re-enabling memory and choosing all connected chats via radio item reflects in summary
     fireEvent.click(memoryBtn)
-    fireEvent.click(
-      within(optionsMenu).getByRole("menuitem", {
-        name: "Use all connected chats",
-      })
-    )
+    const allChatsRadio = within(optionsMenu).getByRole("menuitemradio", {
+      name: "Use all connected chats",
+    })
+    fireEvent.click(allChatsRadio)
     flush()
     expect(chatAppRecall()).toEqual({ mode: "all", providers: [] })
+    expect(allChatsRadio.closest('[role="radiogroup"]')).toHaveAttribute(
+      "data-radio-value",
+      "all"
+    )
     expect(optionsBtn).toHaveTextContent("High · All chats")
     expect(container.querySelector(".composer-model-drawer-panel")).toBeNull()
   })
@@ -523,8 +526,30 @@ describe("ComposerMobilePrimaryControls + ComposerMobileControlsSheet", () => {
     expect(disclosure).toHaveAttribute("aria-expanded", "false")
     expect(queryByTestId("composer-sheet-spaces-panel")).toBeNull()
 
-    // Toggle reasoning effort inside the sheet
-    fireEvent.click(within(sheet).getByRole("radio", { name: "High" }))
+    // Reasoning radios expose a roving tab stop and support arrow-key navigation with wraparound
+    const autoRadio = within(sheet).getByRole("radio", { name: "Automatic" })
+    const lowRadio = within(sheet).getByRole("radio", { name: "Low" })
+    const highRadio = within(sheet).getByRole("radio", { name: "High" })
+    expect(autoRadio).toHaveAttribute("tabindex", "0")
+    expect(lowRadio).toHaveAttribute("tabindex", "-1")
+    expect(highRadio).toHaveAttribute("tabindex", "-1")
+
+    autoRadio.focus()
+    fireEvent.keyDown(autoRadio, { key: "ArrowUp" })
+    flush()
+    expect(reasoning()).toBe("high")
+    expect(highRadio).toHaveFocus()
+    expect(highRadio).toHaveAttribute("tabindex", "0")
+    expect(autoRadio).toHaveAttribute("tabindex", "-1")
+    expect(getByTestId("composer-mobile-controls-dot")).toBeInTheDocument()
+
+    fireEvent.keyDown(highRadio, { key: "ArrowDown" })
+    flush()
+    expect(reasoning()).toBe("")
+    expect(autoRadio).toHaveFocus()
+
+    // Click selection still works too
+    fireEvent.click(highRadio)
     flush()
     expect(reasoning()).toBe("high")
     expect(getByTestId("composer-mobile-controls-dot")).toBeInTheDocument()
