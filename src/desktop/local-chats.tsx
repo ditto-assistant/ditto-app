@@ -2297,6 +2297,7 @@ function LocalChatSurfaceInner(props: {
                     rawDetail
                   )
                 ) {
+                  if (/retry after/i.test(rawDetail)) return rawDetail
                   return "Discord is temporarily rate-limiting this network (HTTP 429). Wait or switch networks (for example, turn off shared Wi-Fi on your phone) and try again."
                 }
                 if (

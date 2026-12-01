@@ -1677,6 +1677,18 @@ describe("Local Discord organized directory UI", () => {
       ).toBeTruthy()
     })
 
+    const richRateLimit =
+      "Discord is temporarily rate-limiting this network (HTTP 429 / Cloudflare 1015 (retry after ~23h)). Wait or switch to a different network (for example, turn off shared Wi-Fi on your phone) and try again."
+    channelStatus.mockResolvedValueOnce({
+      connected: false,
+      configured: true,
+      detail: richRateLimit,
+    })
+    await refreshChannel("discord")
+    await waitFor(() => {
+      expect(surface.getByText(richRateLimit)).toBeTruthy()
+    })
+
     channelStatus.mockResolvedValueOnce({
       connected: false,
       configured: true,

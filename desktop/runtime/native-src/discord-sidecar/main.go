@@ -1086,13 +1086,16 @@ func (s *sidecar) logout(accountID string, all bool) (map[string]any, error) {
 }
 
 func (s *sidecar) failLogin(generation uint64, message string) {
+	s.loginEmitMu.Lock()
+	defer s.loginEmitMu.Unlock()
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.authGeneration != generation {
+		s.mu.Unlock()
 		return
 	}
-	// Keep the failure event ordered before a newer attempt can replace this state.
+	// Keep the failure event ordered with scanned-status emissions and cancellations.
 	s.connectionErr = message
+	s.mu.Unlock()
 	s.emit(event{Event: "login.failed", Data: map[string]string{"message": message}})
 }
 
