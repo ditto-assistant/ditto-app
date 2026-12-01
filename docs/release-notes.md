@@ -103,8 +103,9 @@ incomplete catalogs are ineligible.
 It never checks out PR code. Other PRs and edits to existing notes require the
 normal manual workflow.
 
-The controller requires the current head's successful title check, Depot
-preview route/change/build checks, published preview and Ditto Review check.
+The controller requires a successful title check, GitHub Actions preview
+route/change/build checks, a published preview and Ditto Review on the current
+head.
 It verifies the check Apps as well as their names, requires the trusted
 Ditto bot's APPROVE verdict for the same SHA, and blocks on unresolved review
 threads, other pending/failed checks, legacy statuses or an unclean merge.
