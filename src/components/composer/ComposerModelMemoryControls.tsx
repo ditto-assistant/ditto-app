@@ -339,6 +339,17 @@ export function ComposerDesktopContextControls(
     () => !props.fusionActive() && props.availableReasoningLevels().length > 0
   )
 
+  const desktopReasoningValue = createMemo<string>(() => {
+    const current = props.currentReasoningEffort()
+    if (
+      current !== "" &&
+      props.availableReasoningLevels().some((level) => level.value === current)
+    ) {
+      return current
+    }
+    return "auto"
+  })
+
   return (
     <>
       <button
@@ -446,7 +457,7 @@ export function ComposerDesktopContextControls(
                   <T>Reasoning effort</T>
                 </DropdownMenuLabel>
                 <DropdownMenuRadioGroup
-                  value={props.currentReasoningEffort() || "auto"}
+                  value={desktopReasoningValue()}
                   onChange={(value) =>
                     props.onReasoningEffortChange(
                       (value === "auto" ? "" : value) as ReasoningEffort
@@ -829,9 +840,7 @@ export function ComposerMobileControlsSheet(
                 type="button"
                 role="radio"
                 class="composer-context-menu-item"
-                aria-checked={
-                  props.currentReasoningEffort() === "" ? "true" : "false"
-                }
+                aria-checked={activeReasoningOption() === "" ? "true" : "false"}
                 tabindex={
                   props.isOpen() && activeReasoningOption() === "" ? 0 : -1
                 }
@@ -840,7 +849,7 @@ export function ComposerMobileControlsSheet(
                 <span>
                   <T>Automatic</T>
                 </span>
-                <Show when={props.currentReasoningEffort() === ""}>
+                <Show when={activeReasoningOption() === ""}>
                   <BrandIcon name="check" />
                 </Show>
               </button>
@@ -851,9 +860,7 @@ export function ComposerMobileControlsSheet(
                     role="radio"
                     class="composer-context-menu-item"
                     aria-checked={
-                      props.currentReasoningEffort() === level.value
-                        ? "true"
-                        : "false"
+                      activeReasoningOption() === level.value ? "true" : "false"
                     }
                     tabindex={
                       props.isOpen() && activeReasoningOption() === level.value
@@ -863,7 +870,7 @@ export function ComposerMobileControlsSheet(
                     onClick={() => props.onReasoningEffortChange(level.value)}
                   >
                     <span>{level.label}</span>
-                    <Show when={props.currentReasoningEffort() === level.value}>
+                    <Show when={activeReasoningOption() === level.value}>
                       <BrandIcon name="check" />
                     </Show>
                   </button>

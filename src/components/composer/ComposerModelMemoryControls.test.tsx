@@ -554,6 +554,18 @@ describe("ComposerMobilePrimaryControls + ComposerMobileControlsSheet", () => {
     expect(reasoning()).toBe("high")
     expect(getByTestId("composer-mobile-controls-dot")).toBeInTheDocument()
 
+    // Unavailable stored effort falls back to marking Automatic checked & tabbable
+    setReasoning("xhigh")
+    flush()
+    expect(autoRadio).toHaveAttribute("aria-checked", "true")
+    expect(autoRadio).toHaveAttribute("tabindex", "0")
+    expect(highRadio).toHaveAttribute("aria-checked", "false")
+    expect(highRadio).toHaveAttribute("tabindex", "-1")
+
+    fireEvent.click(highRadio)
+    flush()
+    expect(reasoning()).toBe("high")
+
     // Toggle Automatic recall switch inside the sheet
     const memorySwitch = getByTestId("composer-sheet-memory-toggle")
     fireEvent.click(memorySwitch)
