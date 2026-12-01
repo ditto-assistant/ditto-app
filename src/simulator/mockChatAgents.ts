@@ -366,12 +366,28 @@ export function handleMockChatAgents(
   const threadIdInPath = match[3] ? decodeURIComponent(match[3]) : ""
   const threadAction = match[4] ?? ""
   if (!id) {
-    if (method === "GET")
+    if (method === "GET") {
+      const dittoOnlyParam = (
+        url.searchParams.get("ditto_agents_only") ?? ""
+      ).trim()
+      const dittoOnly =
+        dittoOnlyParam.toLowerCase() === "true" || dittoOnlyParam === "1"
+      const allAgents = simulatorChatAgentsForGraph(kg)
+      const agents = dittoOnly
+        ? allAgents.filter(
+            (agent) =>
+              (agent.kind === "main" || agent.kind === "chat") &&
+              !/^external:inference-[0-9a-f]{12}$/.test(agent.id) &&
+              agent.id !== "ditto-instruction-sync" &&
+              agent.metadata?.mcpAutoCreated !== true
+          )
+        : allAgents
       return {
         handled: true,
         status: 200,
-        body: { agents: simulatorChatAgentsForGraph(kg) },
+        body: { agents },
       }
+    }
     if (method === "POST") {
       const name = String(body.name ?? "").trim()
       if (!name)
