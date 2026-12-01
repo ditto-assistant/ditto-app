@@ -59901,6 +59901,338 @@
     "Recover from Discord sign-in interruptions": {
       "hash": "b6e99b145dcc3d36",
       "source": "Recover from Discord sign-in interruptions"
+    },
+    "{{credits}} / month": {
+      "source": "{{credits}} / month",
+      "hash": "15c78a42d6aae2c4"
+    },
+    "{{plan}} plan + {{topUp}} top-up": {
+      "source": "{{plan}} plan + {{topUp}} top-up",
+      "hash": "35a42a4b1776738d"
+    },
+    "{{seats}} seats included (+{{extraCredits}}/mo per extra seat at {{price}}/mo). Custom domains & manual models.": {
+      "source": "{{seats}} seats included (+{{extraCredits}}/mo per extra seat at {{price}}/mo). Custom domains & manual models.",
+      "hash": "0062a55b2cb515be"
+    },
+    "{0} each month · {1} seat": {
+      "source": "{0} each month · {1} seat",
+      "hash": "73de995c307da509"
+    },
+    "{0} each month · {1} seats": {
+      "source": "{0} each month · {1} seats",
+      "hash": "bdd106d4f48d9047"
+    },
+    "{0} seats are included. Each additional seat costs {1} per month and adds {2} of shared monthly allowance. Replacing a member does not replenish credits.": {
+      "source": "{0} seats are included. Each additional seat costs {1} per month and adds {2} of shared monthly allowance. Replacing a member does not replenish credits.",
+      "hash": "711b7477692dac10"
+    },
+    "A clearer view of plans, credits, and payments": {
+      "source": "A clearer view of plans, credits, and payments",
+      "hash": "78b4d2c4980e7b3c"
+    },
+    "A one-time credit pack from ${0} plus a Stripe processing fee. It does not start a subscription or auto-refill.": {
+      "source": "A one-time credit pack from ${0} plus a Stripe processing fee. It does not start a subscription or auto-refill.",
+      "hash": "c6e489dea9e7559b"
+    },
+    "A one-time purchase. It does not start a subscription or auto-refill.": {
+      "source": "A one-time purchase. It does not start a subscription or auto-refill.",
+      "hash": "61d6a3de41efb954"
+    },
+    "Activating pay as you go sets up auto-refill with a monthly refill cap you control, and you can change or turn it off anytime.": {
+      "source": "Activating pay as you go sets up auto-refill with a monthly refill cap you control, and you can change or turn it off anytime.",
+      "hash": "2a94630e5e38cc8b"
+    },
+    "Add credits & auto-refill": {
+      "source": "Add credits & auto-refill",
+      "hash": "05e4666eb200ba4d"
+    },
+    "All chat connectors, Ditto Review, Remote Control & higher limits.": {
+      "source": "All chat connectors, Ditto Review, Remote Control & higher limits.",
+      "hash": "d791d5c86a7ec873"
+    },
+    "Apple completed the purchase, but Ditto could not confirm the credits yet. Open Billing settings again in a moment.": {
+      "source": "Apple completed the purchase, but Ditto could not confirm the credits yet. Open Billing settings again in a moment.",
+      "hash": "4884a4ef76c20f47"
+    },
+    "Apple completed the purchase, but RevenueCat is still publishing the transaction. No Ditto credits have been added yet. Open Billing settings again in a moment.": {
+      "source": "Apple completed the purchase, but RevenueCat is still publishing the transaction. No Ditto credits have been added yet. Open Billing settings again in a moment.",
+      "hash": "08f14ea7520d707f"
+    },
+    "Auto-refill": {
+      "source": "Auto-refill",
+      "hash": "1c95c96fa9b973c6"
+    },
+    "Auto-refill lets Ditto automatically add credits when your balance runs low, up to a monthly cap you choose. Sign in on a live account to configure your card and limits.": {
+      "source": "Auto-refill lets Ditto automatically add credits when your balance runs low, up to a monthly cap you choose. Sign in on a live account to configure your card and limits.",
+      "hash": "3cd4ff94e33f3a30"
+    },
+    "Auto-refill requires your consent.": {
+      "source": "Auto-refill requires your consent.",
+      "hash": "f53319fb4786a927"
+    },
+    "Available credits": {
+      "source": "Available credits",
+      "hash": "418b97b6778f5a53"
+    },
+    "Billing & invoices": {
+      "source": "Billing & invoices",
+      "hash": "c5fc366092edfc68"
+    },
+    "Billing settings now bring your plan, available credits, auto-refill status, and billing links together in a quick summary. You'll find plans and usage details in their own sections, alongside a separate credit-purchases area where you can choose a one-time pack or review auto-refill options.": {
+      "source": "Billing settings now bring your plan, available credits, auto-refill status, and billing links together in a quick summary. You'll find plans and usage details in their own sections, alongside a separate credit-purchases area where you can choose a one-time pack or review auto-refill options.",
+      "hash": "553f47db659cf3ce"
+    },
+    "Billing summary": {
+      "source": "Billing summary",
+      "hash": "07758d3e37f3dd0e"
+    },
+    "Buy credit packs manually or opt in to auto-refill. This purchase does not enable auto-refill.": {
+      "source": "Buy credit packs manually or opt in to auto-refill. This purchase does not enable auto-refill.",
+      "hash": "e667d5b831d3dd85"
+    },
+    "Buy one-time credit packs anytime or turn on auto-refill with a monthly cap you control.": {
+      "source": "Buy one-time credit packs anytime or turn on auto-refill with a monthly cap you control.",
+      "hash": "00b0a4c79595a868"
+    },
+    "Continue to Checkout": {
+      "source": "Continue to Checkout",
+      "hash": "eccdb8aad24b1c76"
+    },
+    "Credit funding mode": {
+      "source": "Credit funding mode",
+      "hash": "830f52b160537469"
+    },
+    "Custom domains, manual models & team seat options.": {
+      "source": "Custom domains, manual models & team seat options.",
+      "hash": "a380e4a90edef3f1"
+    },
+    "Ditto-billed spend comes out of your credits and shows dollar cost equivalents for accounting; your own keys are billed by that provider, not Ditto; covered calls cost you nothing. For card payment invoices, open the Stripe portal from Plans & usage.": {
+      "source": "Ditto-billed spend comes out of your credits and shows dollar cost equivalents for accounting; your own keys are billed by that provider, not Ditto; covered calls cost you nothing. For card payment invoices, open the Stripe portal from Plans & usage.",
+      "hash": "4f374c35bb3d7f3a"
+    },
+    "Enter a balance threshold of $0 or more.": {
+      "source": "Enter a balance threshold of $0 or more.",
+      "hash": "8ae4c20d47ff23fd"
+    },
+    "Enter a valid dollar amount (up to 2 decimal places).": {
+      "source": "Enter a valid dollar amount (up to 2 decimal places).",
+      "hash": "9a45e2035699d2ab"
+    },
+    "Enter a valid monthly refill cap (up to $10,000).": {
+      "source": "Enter a valid monthly refill cap (up to $10,000).",
+      "hash": "e679bd9f3324b65a"
+    },
+    "Find billing details more easily": {
+      "source": "Find billing details more easily",
+      "hash": "9c490d4b2b5b2188"
+    },
+    "Fund your balance from a Bittensor wallet or btcli.": {
+      "source": "Fund your balance from a Bittensor wallet or btcli.",
+      "hash": "66c442396da63afe"
+    },
+    "I authorize the {0} starter pack and let Ditto save my card for {1} auto-refills when my balance drops below {2}, up to my monthly refill cap including tax.": {
+      "source": "I authorize the {0} starter pack and let Ditto save my card for {1} auto-refills when my balance drops below {2}, up to my monthly refill cap including tax.",
+      "hash": "055c55080c7d4043"
+    },
+    "I have reviewed the price and timing, and authorize this subscription. This change does not enable auto-refill.": {
+      "source": "I have reviewed the price and timing, and authorize this subscription. This change does not enable auto-refill.",
+      "hash": "14d1b2e31cda7815"
+    },
+    "Included credits each month": {
+      "source": "Included credits each month",
+      "hash": "868bf54260852449"
+    },
+    "Manage {{plan}}": {
+      "source": "Manage {{plan}}",
+      "hash": "3c6ba6d6b5c2883f"
+    },
+    "Monthly cap: includes tax and resets on the 1st of each month (UTC). Change or turn off anytime below.": {
+      "source": "Monthly cap: includes tax and resets on the 1st of each month (UTC). Change or turn off anytime below.",
+      "hash": "ca6b6d74f6a6c546"
+    },
+    "Monthly included credits": {
+      "source": "Monthly included credits",
+      "hash": "37bb23398fe1136e"
+    },
+    "Monthly included credits, projected pace, and resource capacities.": {
+      "source": "Monthly included credits, projected pace, and resource capacities.",
+      "hash": "5cc6db39ab87207c"
+    },
+    "Monthly plan credits are used first, then your credit balance. Purchase limits apply only to automatic refills.": {
+      "source": "Monthly plan credits are used first, then your credit balance. Purchase limits apply only to automatic refills.",
+      "hash": "a8d20c45b0fefd4a"
+    },
+    "Monthly refill cap (USD)": {
+      "source": "Monthly refill cap (USD)",
+      "hash": "8c5a6ffa473a6837"
+    },
+    "Monthly refill cap must be {{max}} or less.": {
+      "source": "Monthly refill cap must be {{max}} or less.",
+      "hash": "10d0bae0541c29f8"
+    },
+    "Monthly refill cap must be $10,000 or less.": {
+      "source": "Monthly refill cap must be $10,000 or less.",
+      "hash": "4c44376ed6a24a92"
+    },
+    "Monthly refill cap must be at least {{min}}.": {
+      "source": "Monthly refill cap must be at least {{min}}.",
+      "hash": "34e9142e719a44dd"
+    },
+    "Monthly refill cap must be at least the refill amount ({{amount}}).": {
+      "source": "Monthly refill cap must be at least the refill amount ({{amount}}).",
+      "hash": "25c39df9b343f917"
+    },
+    "Must be at least {0} to cover one {1} ({2}) refill plus tax.": {
+      "source": "Must be at least {0} to cover one {1} ({2}) refill plus tax.",
+      "hash": "91149535d02f239e"
+    },
+    "No subscription or monthly fee. Your {0} starter pack adds {1} to your balance.": {
+      "source": "No subscription or monthly fee. Your {0} starter pack adds {1} to your balance.",
+      "hash": "31d6bf4c0f237a37"
+    },
+    "On · {{cap}}/mo cap": {
+      "source": "On · {{cap}}/mo cap",
+      "hash": "998e52fc92639113"
+    },
+    "One-time charge only — does not enable auto-refill. Processing fees and sales tax do not add credits.": {
+      "source": "One-time charge only — does not enable auto-refill. Processing fees and sales tax do not add credits.",
+      "hash": "d87bef7653c973f5"
+    },
+    "One-time pack": {
+      "source": "One-time pack",
+      "hash": "11b75ac5f66a8702"
+    },
+    "Other plan": {
+      "source": "Other plan",
+      "hash": "eea31e5ddfdcbaf5"
+    },
+    "Pack price": {
+      "source": "Pack price",
+      "hash": "d2ea0c7d15328ab9"
+    },
+    "Pack price (USD)": {
+      "source": "Pack price (USD)",
+      "hash": "07206e67dc1b7475"
+    },
+    "Pay as you go is active on your account. Your credits stay in your balance if you later switch to Plus or Pro.": {
+      "source": "Pay as you go is active on your account. Your credits stay in your balance if you later switch to Plus or Pro.",
+      "hash": "c60a6938e279eab2"
+    },
+    "Pay with crypto (TAO / $DITTO)": {
+      "source": "Pay with crypto (TAO / $DITTO)",
+      "hash": "2dcb9297a9e61ab9"
+    },
+    "Pay-as-you-go payment eligibility could not be verified.": {
+      "source": "Pay-as-you-go payment eligibility could not be verified.",
+      "hash": "941b5ed30bdb652b"
+    },
+    "Pay-as-you-go payments are being prepared.": {
+      "source": "Pay-as-you-go payments are being prepared.",
+      "hash": "5e7d7b9f3b049f7b"
+    },
+    "Payment needs attention": {
+      "source": "Payment needs attention",
+      "hash": "ec2edbef5f1f193d"
+    },
+    "Plans and seats": {
+      "source": "Plans and seats",
+      "hash": "b580dfd68574d090"
+    },
+    "Preview starter pack": {
+      "source": "Preview starter pack",
+      "hash": "0c686a8bbcd223c7"
+    },
+    "Refill amount must be between $25 and $1,000.": {
+      "source": "Refill amount must be between $25 and $1,000.",
+      "hash": "bd414d36aa6c27b1"
+    },
+    "Refill size: {0} ({1} plus tax).": {
+      "source": "Refill size: {0} ({1} plus tax).",
+      "hash": "aa9b4cf63edb60c7"
+    },
+    "Refresh eligibility": {
+      "source": "Refresh eligibility",
+      "hash": "17edb89b8104d7c4"
+    },
+    "Save your billing address and supported payment method with Stripe, then return to buy credits. This does not enable auto-refill.": {
+      "source": "Save your billing address and supported payment method with Stripe, then return to buy credits. This does not enable auto-refill.",
+      "hash": "8a66633258503fae"
+    },
+    "Slack, Telegram and other paid chat connections unlock once activated.": {
+      "source": "Slack, Telegram and other paid chat connections unlock once activated.",
+      "hash": "77a71a6cd326f30b"
+    },
+    "Start free · {{credits}} starter pack ({{amount}})": {
+      "source": "Start free · {{credits}} starter pack ({{amount}})",
+      "hash": "5c9ec463dbacfd59"
+    },
+    "Start free · add credits anytime": {
+      "source": "Start free · add credits anytime",
+      "hash": "94a04b3aea85ab97"
+    },
+    "Start on Pay as you go or pick a monthly plan for included credits and unlocked connectors.": {
+      "source": "Start on Pay as you go or pick a monthly plan for included credits and unlocked connectors.",
+      "hash": "ac20e62a9869d983"
+    },
+    "Starter credit pack": {
+      "source": "Starter credit pack",
+      "hash": "29306cea13ff6d7e"
+    },
+    "starter pack": {
+      "source": "starter pack",
+      "hash": "3f80e65ee20f12b0"
+    },
+    "Starter pack: {0}.": {
+      "source": "Starter pack: {0}.",
+      "hash": "12e7669bdba9d974"
+    },
+    "Stripe portal": {
+      "source": "Stripe portal",
+      "hash": "3a5fc7b66f0dcef4"
+    },
+    "The starter pack preview expired. Preview again to continue.": {
+      "source": "The starter pack preview expired. Preview again to continue.",
+      "hash": "d63ad99f8fe17710"
+    },
+    "Threshold ({{threshold}}) cannot exceed refill amount ({{amount}}).": {
+      "source": "Threshold ({{threshold}}) cannot exceed refill amount ({{amount}}).",
+      "hash": "7f2bca91f9a7223b"
+    },
+    "Trigger: refills automatically when your balance drops below {0}.": {
+      "source": "Trigger: refills automatically when your balance drops below {0}.",
+      "hash": "77d659cc84c084a7"
+    },
+    "Unlimited spaces, workflows & BYOK. Starter pack unlocks Slack, Telegram & Review.": {
+      "source": "Unlimited spaces, workflows & BYOK. Starter pack unlocks Slack, Telegram & Review.",
+      "hash": "e0629a6586b7c845"
+    },
+    "Update your payment method, download invoices, or cancel your subscription in Stripe.": {
+      "source": "Update your payment method, download invoices, or cancel your subscription in Stripe.",
+      "hash": "b039e2655003be22"
+    },
+    "Usage & resource limits": {
+      "source": "Usage & resource limits",
+      "hash": "f0515233d12c068e"
+    },
+    "Usage beyond your monthly allowance uses your credit balance. Auto-refill stays off unless you turn it on.": {
+      "source": "Usage beyond your monthly allowance uses your credit balance. Auto-refill stays off unless you turn it on.",
+      "hash": "5c09c4680f01de8a"
+    },
+    "Usage consumes credits at the quoted resource rate. Overages use your existing purchased credits. Auto-refill is optional.": {
+      "source": "Usage consumes credits at the quoted resource rate. Overages use your existing purchased credits. Auto-refill is optional.",
+      "hash": "9e7b9effeeeb6381"
+    },
+    "You get {0}. This preview is valid until {1}.": {
+      "source": "You get {0}. This preview is valid until {1}.",
+      "hash": "071db4883b887c51"
+    },
+    "You receive": {
+      "source": "You receive",
+      "hash": "edba66381115b24b"
+    },
+    "Your credit balance pays for usage on Pay as you go. Add credit packs anytime or turn on auto-refill.": {
+      "source": "Your credit balance pays for usage on Pay as you go. Add credit packs anytime or turn on auto-refill.",
+      "hash": "6c77016eba35f6e8"
     }
   }
 }
