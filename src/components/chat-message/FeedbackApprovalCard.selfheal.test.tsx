@@ -244,6 +244,14 @@ describe("FeedbackApprovalCard", () => {
     expect(mocks.discard).toHaveBeenCalledWith({ reportId: "draft-1" })
     expect(mocks.submitAsync).not.toHaveBeenCalled()
     expect(mocks.mutate).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole("button", { name: /show details/i }))
+    flush()
+    expect(
+      screen.getByRole("button", {
+        name: "Review feedback draft: Settings crash",
+      })
+    ).toBeTruthy()
   })
 
   it("tells the agent about a dismissal even when the draft cannot be deleted", async () => {

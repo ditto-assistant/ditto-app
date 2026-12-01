@@ -8,6 +8,10 @@ import {
 } from "@/hooks/useAgentArtifacts"
 import { msg, T, useT } from "@/i18n"
 import { useCardOutcome } from "./cardOutcome"
+import {
+  createApprovalCollapse,
+  DecidedApprovalShell,
+} from "./CollapsibleApprovalCard"
 
 /**
  * ArtifactDeleteProposalSchema mirrors the backend artifactDeleteProposal
@@ -114,106 +118,172 @@ export const ArtifactDeleteApprovalCard: Component<{
     }
   }
 
+  const canCollapse = createMemo(
+    () => state() === "deleted" || state() === "cancelled"
+  )
+  const collapse = createApprovalCollapse(
+    canCollapse,
+    () => `${spec().agentId}:${spec().artifactId}`
+  )
+
+  const decidedView = () => (
+    <DecidedApprovalShell
+      expanded={collapse.expanded}
+      onToggle={collapse.toggle}
+      icon={
+        <Show
+          when={state() === "deleted"}
+          fallback={
+            <X size={16} class="text-muted-foreground" aria-hidden="true" />
+          }
+        >
+          <Check size={16} class="text-muted-foreground" aria-hidden="true" />
+        </Show>
+      }
+      title={spec().title || spec().path}
+      outcome={
+        <Show
+          when={state() === "deleted"}
+          fallback={<T>Dismissed — nothing was deleted</T>}
+        >
+          <T>Deleted from your workspace</T>
+        </Show>
+      }
+    >
+      <p class="font-mono text-sm text-muted-foreground wrap-break-word">
+        {spec().path}
+      </p>
+      <dl class="mt-2 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+        <Show when={spec().fileType}>
+          <div class="flex gap-1">
+            <dt>
+              <T>Type:</T>
+            </dt>
+            <dd class="uppercase">{spec().fileType}</dd>
+          </div>
+        </Show>
+        <Show when={spec().revision}>
+          <div class="flex gap-1">
+            <dt>
+              <T>Revision:</T>
+            </dt>
+            <dd>{spec().revision}</dd>
+          </div>
+        </Show>
+        <Show when={spec().sizeBytes}>
+          <div class="flex gap-1">
+            <dt>
+              <T>Size:</T>
+            </dt>
+            <dd>{formatSize(spec().sizeBytes ?? 0)}</dd>
+          </div>
+        </Show>
+      </dl>
+    </DecidedApprovalShell>
+  )
+
   return (
-    <div class="my-2 rounded-lg border border-border bg-card p-4">
-      <div class="flex items-start gap-3">
-        <Trash2 size={18} class="mt-0.5 text-muted-foreground" />
-        <div class="min-w-0 flex-1">
-          <p class="text-xs text-muted-foreground">
-            <T>Delete artifact</T>
-          </p>
-          <h3 class="font-medium wrap-break-word">
-            {spec().title || spec().path}
-          </h3>
-          <p class="mt-1 font-mono text-sm text-muted-foreground wrap-break-word">
-            {spec().path}
-          </p>
-
-          <dl class="mt-2 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
-            <Show when={spec().fileType}>
-              <div class="flex gap-1">
-                <dt>
-                  <T>Type:</T>
-                </dt>
-                <dd class="uppercase">{spec().fileType}</dd>
-              </div>
-            </Show>
-            <Show when={spec().revision}>
-              <div class="flex gap-1">
-                <dt>
-                  <T>Revision:</T>
-                </dt>
-                <dd>{spec().revision}</dd>
-              </div>
-            </Show>
-            <Show when={spec().sizeBytes}>
-              <div class="flex gap-1">
-                <dt>
-                  <T>Size:</T>
-                </dt>
-                <dd>{formatSize(spec().sizeBytes ?? 0)}</dd>
-              </div>
-            </Show>
-          </dl>
-
-          <p class="mt-2 text-xs text-muted-foreground">
-            <T>
-              Only tapping Delete removes this artifact from your workspace.
-            </T>
-          </p>
-
-          <Show when={state() === "error"}>
-            <p class="mt-2 text-xs text-destructive" role="alert">
-              {errorMsg()}
+    <Show when={!collapse.collapsible()} fallback={decidedView()}>
+      <div class="my-2 rounded-lg border border-border bg-card p-4">
+        <div class="flex items-start gap-3">
+          <Trash2 size={18} class="mt-0.5 text-muted-foreground" />
+          <div class="min-w-0 flex-1">
+            <p class="text-xs text-muted-foreground">
+              <T>Delete artifact</T>
             </p>
-          </Show>
+            <h3 class="font-medium wrap-break-word">
+              {spec().title || spec().path}
+            </h3>
+            <p class="mt-1 font-mono text-sm text-muted-foreground wrap-break-word">
+              {spec().path}
+            </p>
 
-          <div class="mt-3 flex gap-2" aria-live="polite">
-            <Show
-              when={state() !== "deleted" && state() !== "cancelled"}
-              fallback={
-                <span class="flex items-center gap-1 text-sm text-muted-foreground">
-                  <Check size={14} />
-                  {state() === "deleted" ? (
-                    <T>Deleted from your workspace</T>
-                  ) : (
-                    <T>Dismissed — nothing was deleted</T>
-                  )}
-                </span>
-              }
-            >
-              <Button
-                size="sm"
-                variant="destructive"
-                onClick={onDelete}
-                disabled={state() === "deleting"}
-              >
-                <Show
-                  when={state() === "deleting"}
-                  fallback={
-                    <>
-                      <Trash2 size={14} /> <T>Delete</T>
-                    </>
-                  }
-                >
-                  <Loader2 size={14} class="animate-spin" /> <T>Deleting…</T>
-                </Show>
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  setOverride("cancelled")
-                  reportOutcome("dismissed", spec().title || spec().path)
-                }}
-                disabled={state() === "deleting"}
-              >
-                <X size={14} /> <T>Keep</T>
-              </Button>
+            <dl class="mt-2 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+              <Show when={spec().fileType}>
+                <div class="flex gap-1">
+                  <dt>
+                    <T>Type:</T>
+                  </dt>
+                  <dd class="uppercase">{spec().fileType}</dd>
+                </div>
+              </Show>
+              <Show when={spec().revision}>
+                <div class="flex gap-1">
+                  <dt>
+                    <T>Revision:</T>
+                  </dt>
+                  <dd>{spec().revision}</dd>
+                </div>
+              </Show>
+              <Show when={spec().sizeBytes}>
+                <div class="flex gap-1">
+                  <dt>
+                    <T>Size:</T>
+                  </dt>
+                  <dd>{formatSize(spec().sizeBytes ?? 0)}</dd>
+                </div>
+              </Show>
+            </dl>
+
+            <p class="mt-2 text-xs text-muted-foreground">
+              <T>
+                Only tapping Delete removes this artifact from your workspace.
+              </T>
+            </p>
+
+            <Show when={state() === "error"}>
+              <p class="mt-2 text-xs text-destructive" role="alert">
+                {errorMsg()}
+              </p>
             </Show>
+
+            <div class="mt-3 flex gap-2" aria-live="polite">
+              <Show
+                when={state() !== "deleted" && state() !== "cancelled"}
+                fallback={
+                  <span class="flex items-center gap-1 text-sm text-muted-foreground">
+                    <Check size={14} />
+                    {state() === "deleted" ? (
+                      <T>Deleted from your workspace</T>
+                    ) : (
+                      <T>Dismissed — nothing was deleted</T>
+                    )}
+                  </span>
+                }
+              >
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  onClick={onDelete}
+                  disabled={state() === "deleting"}
+                >
+                  <Show
+                    when={state() === "deleting"}
+                    fallback={
+                      <>
+                        <Trash2 size={14} /> <T>Delete</T>
+                      </>
+                    }
+                  >
+                    <Loader2 size={14} class="animate-spin" /> <T>Deleting…</T>
+                  </Show>
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setOverride("cancelled")
+                    reportOutcome("dismissed", spec().title || spec().path)
+                  }}
+                  disabled={state() === "deleting"}
+                >
+                  <X size={14} /> <T>Keep</T>
+                </Button>
+              </Show>
+            </div>
           </div>
         </div>
       </div>
-    </div>
+    </Show>
   )
 }

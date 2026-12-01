@@ -34,6 +34,10 @@ import {
 import { getErrorCode } from "@/types/errors"
 import { useCardOutcome } from "./cardOutcome"
 import {
+  createApprovalCollapse,
+  DecidedApprovalShell,
+} from "./CollapsibleApprovalCard"
+import {
   type EmailOutcome,
   EmailSendApproval,
   emailSendConfirmed,
@@ -531,18 +535,19 @@ export const ComposioActionApprovalCard: Component<{
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let statusRef!: HTMLElement
   createEffect(
-    // Both are tracked: a recovered decision can set decidedHere after
+    // All are tracked: a recovered decision can set decidedHere after
     // the state already turned terminal, or before (review f_ca4798b9425b).
-    () => [sendState(), decidedHere()] as const,
-    ([current, decided]) => {
-      if (
-        decided &&
-        describedSend() &&
-        (current === "applied" ||
-          current === "rejected" ||
-          current === "failed")
-      )
+    () => [sendState(), state(), decidedHere(), describedSend()] as const,
+    ([currentSend, currentState, decided, isDescribed]) => {
+      if (!decided) return
+      const settled = isDescribed
+        ? currentSend === "applied" ||
+          currentSend === "rejected" ||
+          currentSend === "failed"
+        : currentState === "approved" || currentState === "denied"
+      if (settled) {
         queueMicrotask(() => statusRef?.focus({ preventScroll: true }))
+      }
     }
   )
 
@@ -558,6 +563,14 @@ export const ComposioActionApprovalCard: Component<{
 
   const argumentsJSON = createMemo(() =>
     JSON.stringify(spec().arguments, null, 2)
+  )
+
+  const canCollapse = createMemo(
+    () => state() === "approved" || state() === "denied"
+  )
+  const collapse = createApprovalCollapse(
+    canCollapse,
+    () => `${auth.user()?.uid ?? ""}:${spec().proposalId}`
   )
 
   const describedCard = () => (
@@ -619,173 +632,268 @@ export const ComposioActionApprovalCard: Component<{
   )
 
   function genericCard() {
-    return (
-      <div
-        class="my-2 rounded-lg border border-destructive/30 bg-card p-4"
-        data-composio-action-proposal={spec().proposalId}
+    const decidedView = () => (
+      <DecidedApprovalShell
+        expanded={collapse.expanded}
+        onToggle={collapse.toggle}
+        statusRef={(el) => (statusRef = el)}
+        dataComposioActionProposal={spec().proposalId}
+        icon={
+          <Show
+            when={state() === "approved"}
+            fallback={
+              <X size={16} class="text-muted-foreground" aria-hidden="true" />
+            }
+          >
+            <Check size={16} class="text-muted-foreground" aria-hidden="true" />
+          </Show>
+        }
+        title={spec().actionName}
+        subtitle={
+          <>
+            {spec().appName}
+            <Show when={spec().account}> · {spec().account}</Show>
+          </>
+        }
+        outcome={
+          <Show
+            when={state() === "approved"}
+            fallback={<T>Rejected — nothing was changed</T>}
+          >
+            <T>Approved and completed</T>
+          </Show>
+        }
       >
-        <div class="flex items-start gap-3">
-          <ShieldAlert size={18} class="mt-0.5 shrink-0 text-destructive" />
-          <div class="min-w-0 flex-1">
-            <p class="text-xs font-medium text-destructive">
-              <T>Confirmation required</T>
-            </p>
-            <h3 class="mt-0.5 font-medium">{spec().actionName}</h3>
-            <p class="mt-1 text-sm text-muted-foreground">
-              <T>Review this action before Ditto runs it in</T> {spec().appName}
-              <Show when={spec().account}> · {spec().account}</Show>.
-            </p>
-
-            <Show when={spec().target}>
-              {(target) => (
-                <div class="mt-3 rounded-md border border-border bg-muted/40 px-3 py-2">
-                  <div class="flex items-center justify-between gap-3 text-xs text-muted-foreground">
-                    <span>
-                      <T>Target</T>
-                    </span>
-                    <span>
+        <Show when={spec().target}>
+          {(target) => (
+            <div class="mb-3 rounded-md border border-border bg-muted/40 px-3 py-2">
+              <div class="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+                <span>
+                  <T>Target</T>
+                </span>
+                <span>
+                  <Show
+                    when={target().kind === "folder"}
+                    fallback={
                       <Show
-                        when={target().kind === "folder"}
-                        fallback={
-                          <Show
-                            when={target().kind === "file"}
-                            fallback={<T>File or folder</T>}
-                          >
-                            <T>File</T>
-                          </Show>
-                        }
+                        when={target().kind === "file"}
+                        fallback={<T>File or folder</T>}
                       >
-                        <T>Folder</T>
+                        <T>File</T>
                       </Show>
-                    </span>
-                  </div>
-                  <p class="mt-0.5 truncate text-sm font-medium">
-                    {target().name || target().id}
-                  </p>
-                  <Show when={target().name}>
-                    <p class="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
-                      {target().id}
-                    </p>
+                    }
+                  >
+                    <T>Folder</T>
                   </Show>
-                </div>
-              )}
-            </Show>
-
-            <details class="mt-3 rounded-md border border-border px-3 py-2">
-              <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
-                <T>Review exact arguments</T>
-              </summary>
-              <pre class="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all text-xs text-muted-foreground">
-                {argumentsJSON()}
-              </pre>
-            </details>
-
-            <p class="mt-2 text-xs text-muted-foreground">
-              <T>The action will run only if you tap Approve.</T>
-            </p>
-
-            <Show when={state() === "failed" || state() === "error"}>
-              <p class="mt-2 text-xs text-destructive" role="alert">
-                {errorMessage() || serverState()?.error}
+                </span>
+              </div>
+              <p class="mt-0.5 truncate text-sm font-medium">
+                {target().name || target().id}
               </p>
-            </Show>
-
-            <div class="mt-3 flex gap-2" aria-live="polite">
-              <Show
-                when={
-                  state() === "pending" ||
-                  state() === "approving" ||
-                  state() === "denying" ||
-                  state() === "error"
-                }
-                fallback={
-                  <Show
-                    when={state() !== "unconfirmed"}
-                    fallback={
-                      <div class="flex flex-col items-start gap-2">
-                        <p class="text-sm text-muted-foreground" role="status">
-                          {t(
-                            msg(
-                              "Approved, but Ditto couldn't check whether it finished. It will not run again."
-                            )
-                          )}
-                        </p>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => void serverQuery.refetch()}
-                        >
-                          <T>Check again</T>
-                        </Button>
-                      </div>
-                    }
-                  >
-                    <span class="flex items-center gap-1 text-sm text-muted-foreground">
-                      <Check size={14} />
-                      <Show
-                        when={state() === "approved"}
-                        fallback={
-                          state() === "denied" ? (
-                            <T>Rejected — nothing was changed</T>
-                          ) : state() === "expired" ? (
-                            <T>Expired — nothing was changed</T>
-                          ) : (
-                            <T>Action failed and was not retried</T>
-                          )
-                        }
-                      >
-                        <T>Approved and completed</T>
-                      </Show>
-                    </span>
-                  </Show>
-                }
-              >
-                <Button
-                  size="sm"
-                  variant="destructive"
-                  onClick={() => void runDecision("approve")}
-                  disabled={state() === "approving" || state() === "denying"}
-                >
-                  <Show
-                    when={state() === "approving"}
-                    fallback={<T>Approve</T>}
-                  >
-                    <Loader2 size={14} class="animate-spin" /> <T>Running…</T>
-                  </Show>
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => void runDecision("deny")}
-                  disabled={state() === "approving" || state() === "denying"}
-                >
-                  <Show
-                    when={state() === "denying"}
-                    fallback={
-                      <>
-                        <X size={14} /> <T>Reject</T>
-                      </>
-                    }
-                  >
-                    <Loader2 size={14} class="animate-spin" />
-                  </Show>
-                </Button>
+              <Show when={target().name}>
+                <p class="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
+                  {target().id}
+                </p>
               </Show>
             </div>
+          )}
+        </Show>
 
-            <Show when={state() === "approved" && resultJSON()}>
+        <details class="rounded-md border border-border px-3 py-2">
+          <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
+            <T>Review exact arguments</T>
+          </summary>
+          <pre class="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all text-xs text-muted-foreground">
+            {argumentsJSON()}
+          </pre>
+        </details>
+
+        <Show when={state() === "approved" && resultJSON()}>
+          <details class="mt-3 rounded-md border border-border px-3 py-2">
+            <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
+              <T>Result</T>
+            </summary>
+            <pre class="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all text-xs text-muted-foreground">
+              {resultJSON()}
+            </pre>
+          </details>
+        </Show>
+      </DecidedApprovalShell>
+    )
+
+    return (
+      <Show when={!collapse.collapsible()} fallback={decidedView()}>
+        <div
+          class="my-2 rounded-lg border border-destructive/30 bg-card p-4"
+          data-composio-action-proposal={spec().proposalId}
+        >
+          <div class="flex items-start gap-3">
+            <ShieldAlert size={18} class="mt-0.5 shrink-0 text-destructive" />
+            <div class="min-w-0 flex-1">
+              <p class="text-xs font-medium text-destructive">
+                <T>Confirmation required</T>
+              </p>
+              <h3 class="mt-0.5 font-medium">{spec().actionName}</h3>
+              <p class="mt-1 text-sm text-muted-foreground">
+                <T>Review this action before Ditto runs it in</T>{" "}
+                {spec().appName}
+                <Show when={spec().account}> · {spec().account}</Show>.
+              </p>
+
+              <Show when={spec().target}>
+                {(target) => (
+                  <div class="mt-3 rounded-md border border-border bg-muted/40 px-3 py-2">
+                    <div class="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+                      <span>
+                        <T>Target</T>
+                      </span>
+                      <span>
+                        <Show
+                          when={target().kind === "folder"}
+                          fallback={
+                            <Show
+                              when={target().kind === "file"}
+                              fallback={<T>File or folder</T>}
+                            >
+                              <T>File</T>
+                            </Show>
+                          }
+                        >
+                          <T>Folder</T>
+                        </Show>
+                      </span>
+                    </div>
+                    <p class="mt-0.5 truncate text-sm font-medium">
+                      {target().name || target().id}
+                    </p>
+                    <Show when={target().name}>
+                      <p class="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
+                        {target().id}
+                      </p>
+                    </Show>
+                  </div>
+                )}
+              </Show>
+
               <details class="mt-3 rounded-md border border-border px-3 py-2">
                 <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
-                  <T>Result</T>
+                  <T>Review exact arguments</T>
                 </summary>
                 <pre class="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all text-xs text-muted-foreground">
-                  {resultJSON()}
+                  {argumentsJSON()}
                 </pre>
               </details>
-            </Show>
+
+              <p class="mt-2 text-xs text-muted-foreground">
+                <T>The action will run only if you tap Approve.</T>
+              </p>
+
+              <Show when={state() === "failed" || state() === "error"}>
+                <p class="mt-2 text-xs text-destructive" role="alert">
+                  {errorMessage() || serverState()?.error}
+                </p>
+              </Show>
+
+              <div class="mt-3 flex gap-2" aria-live="polite">
+                <Show
+                  when={
+                    state() === "pending" ||
+                    state() === "approving" ||
+                    state() === "denying" ||
+                    state() === "error"
+                  }
+                  fallback={
+                    <Show
+                      when={state() !== "unconfirmed"}
+                      fallback={
+                        <div class="flex flex-col items-start gap-2">
+                          <p
+                            class="text-sm text-muted-foreground"
+                            role="status"
+                          >
+                            {t(
+                              msg(
+                                "Approved, but Ditto couldn't check whether it finished. It will not run again."
+                              )
+                            )}
+                          </p>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => void serverQuery.refetch()}
+                          >
+                            <T>Check again</T>
+                          </Button>
+                        </div>
+                      }
+                    >
+                      <span class="flex items-center gap-1 text-sm text-muted-foreground">
+                        <Check size={14} />
+                        <Show
+                          when={state() === "approved"}
+                          fallback={
+                            state() === "denied" ? (
+                              <T>Rejected — nothing was changed</T>
+                            ) : state() === "expired" ? (
+                              <T>Expired — nothing was changed</T>
+                            ) : (
+                              <T>Action failed and was not retried</T>
+                            )
+                          }
+                        >
+                          <T>Approved and completed</T>
+                        </Show>
+                      </span>
+                    </Show>
+                  }
+                >
+                  <Button
+                    size="sm"
+                    variant="destructive"
+                    onClick={() => void runDecision("approve")}
+                    disabled={state() === "approving" || state() === "denying"}
+                  >
+                    <Show
+                      when={state() === "approving"}
+                      fallback={<T>Approve</T>}
+                    >
+                      <Loader2 size={14} class="animate-spin" /> <T>Running…</T>
+                    </Show>
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void runDecision("deny")}
+                    disabled={state() === "approving" || state() === "denying"}
+                  >
+                    <Show
+                      when={state() === "denying"}
+                      fallback={
+                        <>
+                          <X size={14} /> <T>Reject</T>
+                        </>
+                      }
+                    >
+                      <Loader2 size={14} class="animate-spin" />
+                    </Show>
+                  </Button>
+                </Show>
+              </div>
+
+              <Show when={state() === "approved" && resultJSON()}>
+                <details class="mt-3 rounded-md border border-border px-3 py-2">
+                  <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
+                    <T>Result</T>
+                  </summary>
+                  <pre class="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all text-xs text-muted-foreground">
+                    {resultJSON()}
+                  </pre>
+                </details>
+              </Show>
+            </div>
           </div>
         </div>
-      </div>
+      </Show>
     )
   }
 }
