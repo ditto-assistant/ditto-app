@@ -100,6 +100,100 @@ describe("web push service worker", () => {
     expect(worker.navigator.setAppBadge).toHaveBeenCalledWith(3)
   })
 
+  // Chrome on Android flagged app.heyditto.ai as possible spam after a push
+  // whose body was a workflow's raw result object (2026-11-30).
+  it("never shows a JSON document as the notification text", async () => {
+    const { worker, dispatch } = loadWorker(CHROME)
+    const show = worker.registration.showNotification
+    const pushBody = async (body: string) => {
+      show.mockClear()
+      await dispatch(
+        "push",
+        fcmPush({
+          notification: { title: "Feedback triage finished", body },
+          data: { notificationId: "n-json" },
+        })
+      )
+      return (show.mock.calls[0] as unknown as [string, { body: string }])[1]
+        .body
+    }
+
+    expect(
+      await pushBody(
+        '{"failed": 0, "linked": 0, "created": 2, "decided": 3, "pending": 3, "outcomes": [{"action": "create_issue", "issueUrl": "https://github.com/x/y/issues/1"}]}'
+      )
+    ).toBe("Created: 2 · Decided: 3 · Pending: 3 · Outcomes: 1")
+    expect(await pushBody('{"count": 3, "summary": "Three new issues"}')).toBe(
+      "Three new issues"
+    )
+    expect(await pushBody('"{\\"digest\\":\\"inside\\"}"')).toBe("inside")
+    expect(await pushBody('["one", "two"]')).toBe("one; two")
+    expect(await pushBody("{}")).toBe("Open Ditto to see the details.")
+    const fallback = "Open Ditto to see the details."
+    expect(await pushBody('{"failed": 0, "created": 2, "outc')).toBe(fallback)
+    expect(await pushBody('[{"a": 1}, {"b"')).toBe(fallback)
+    expect(await pushBody('{\\"failed\\": 0, \\"outc')).toBe(fallback)
+    expect(await pushBody("[1, 2")).toBe(fallback)
+    expect(await pushBody("[ ] review the report")).toBe(
+      "[ ] review the report"
+    )
+    expect(await pushBody("[1] see the note")).toBe("[1] see the note")
+    expect(await pushBody("[1, 2, 3] tasks still open")).toBe(
+      "[1, 2, 3] tasks still open"
+    )
+    expect(await pushBody('["standup notes"] and links')).toBe(
+      '["standup notes"] and links'
+    )
+    // A bracket inside a string value does not close the blob.
+    expect(await pushBody('{"note": "see [1] here and')).toBe(fallback)
+    expect(await pushBody('[1, "un]finished')).toBe(fallback)
+    expect(await pushBody('{"failed": 0, "created": 2} summary here')).toBe(
+      fallback
+    )
+    expect(await pushBody('{"a": 1} {"b"')).toBe(fallback)
+    expect(
+      await pushBody(
+        JSON.stringify({ result: { summary: "Workflow finished" }, ok: true })
+      )
+    ).toBe("Result: Workflow finished · Ok: yes")
+    expect(await pushBody('"{\\"failed\\": 0, \\"li')).toBe(fallback)
+    expect(
+      await pushBody(
+        JSON.stringify({ detail: '{"failed": 0, "li', status: "done" })
+      )
+    ).toBe("Status: done")
+    expect(await pushBody(JSON.stringify(['{"failed":0}', "Done"]))).toBe(
+      "Failed: 0; Done"
+    )
+    expect(
+      await pushBody(
+        JSON.stringify({ summary: "{}", detail: "Build finished" })
+      )
+    ).toBe("Detail: Build finished")
+    expect(await pushBody(JSON.stringify({ "": [1, 2], ok: true }))).toBe(
+      "Ok: yes"
+    )
+    expect(
+      await pushBody('{"detail": "{\\"failed\\":0,\\"created\\":2}"}')
+    ).toBe("Detail: Created: 2")
+    expect(
+      await pushBody(
+        JSON.stringify({
+          result: JSON.stringify(JSON.stringify(JSON.stringify({ x: 1 }))),
+        })
+      )
+    ).toBe("X: 1")
+    // Nested past the depth cap: the fallback, never a RangeError.
+    expect(await pushBody("[".repeat(40) + '"deep"' + "]".repeat(40))).toBe(
+      "Open Ditto to see the details."
+    )
+    expect(await pushBody({ created: 2 } as unknown as string)).toBe(
+      "Created: 2"
+    )
+    expect(await pushBody("{not json} at all")).toBe("{not json} at all")
+    expect(await pushBody("Plain words stay.")).toBe("Plain words stay.")
+  })
+
   it("leaves the alert to the focused window outside WebKit", async () => {
     const focused = { focused: true, visibilityState: "visible" }
     const { worker, dispatch } = loadWorker(CHROME, [focused])
