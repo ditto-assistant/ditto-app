@@ -13,7 +13,7 @@ import {
   groupChatStreamsFor,
   selectGroupChat,
 } from "@/lib/groupChatState"
-import { requestThreadView } from "@/hooks/useHomeScreen"
+import { requestMainAgent, requestThreadView } from "@/hooks/useHomeScreen"
 import { setTestFlags } from "@/test/featureFlags"
 
 const mockPostMessage = vi.fn()
@@ -545,12 +545,111 @@ describe("GroupChatSurface", () => {
     window.localStorage.clear()
   })
 
-  it("clears active group chat when navigating to a regular thread via requestThreadView", () => {
+  it("clears active group chat when navigating to a regular thread via requestThreadView or requestMainAgent", () => {
     selectGroupChat("group:gc-1")
     flush()
     expect(activeGroupChatId()).toBe("group:gc-1")
     requestThreadView()
     flush()
     expect(activeGroupChatId()).toBeNull()
+
+    selectGroupChat("group:gc-1")
+    flush()
+    expect(activeGroupChatId()).toBe("group:gc-1")
+    requestMainAgent()
+    flush()
+    expect(activeGroupChatId()).toBeNull()
+  })
+
+  it("preserves both the failed message and newer typing when a send fails", async () => {
+    let rejectSend!: (err: Error) => void
+    mockPostMessage.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectSend = reject
+        })
+    )
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    queryClient.setQueryData(
+      [GROUP_CHAT_QUERY_KEY, "group:gc-1", "user-alice"],
+      sampleGroupChat
+    )
+    queryClient.setQueryData(
+      [GROUP_CHAT_MESSAGES_QUERY_KEY, "group:gc-1", 200, "user-alice"],
+      { items: sampleMessages }
+    )
+
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <GroupChatSurface threadId="group:gc-1" />
+      </QueryClientProvider>
+    ))
+    const input = screen.getByTestId(
+      "group-chat-composer-input"
+    ) as HTMLTextAreaElement
+    fireEvent.input(input, { target: { value: "first message" } })
+    flush()
+    fireEvent.submit(input.closest("form")!)
+    await waitFor(() => {
+      expect(mockPostMessage).toHaveBeenCalledTimes(1)
+    })
+
+    fireEvent.input(input, { target: { value: "second thought" } })
+    flush()
+
+    rejectSend(new Error("send failed"))
+    await waitFor(() => {
+      expect(input.value).toBe("first message\nsecond thought")
+    })
+  })
+
+  it("clears a lone anonymous placeholder stream when a durable agent message arrives without streamID", () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    queryClient.setQueryData(
+      [GROUP_CHAT_MESSAGES_QUERY_KEY, "group:gc-1", 200, "user-alice"],
+      { items: sampleMessages }
+    )
+    applyGroupChatRealtimeEvent(
+      {
+        type: "group.stream.delta",
+        topic: "thread:user-alice\x00group:gc-1",
+        eventID: "10",
+        id: "",
+        clientMessageID: "",
+        threadID: "group:gc-1",
+        agentID: "group:gc-1",
+        streamID: "anon-stream-1",
+        content: "Streaming...",
+      } as never,
+      queryClient
+    )
+    flush()
+    expect(groupChatStreamsFor("group:gc-1")).toHaveLength(1)
+
+    const durableMsg: GroupChatMessage = {
+      ...sampleMessages[1]!,
+      id: "m-anon-done",
+      content: "Streaming... done!",
+      createdAt: "2026-11-29T12:03:00Z",
+    }
+    applyGroupChatRealtimeEvent(
+      {
+        type: "group.message",
+        topic: "thread:user-alice\x00group:gc-1",
+        eventID: "11",
+        id: "m-anon-done",
+        clientMessageID: "",
+        threadID: "group:gc-1",
+        agentID: "group:gc-1",
+        data: durableMsg,
+      } as never,
+      queryClient
+    )
+    flush()
+    expect(groupChatStreamsFor("group:gc-1")).toHaveLength(0)
   })
 })

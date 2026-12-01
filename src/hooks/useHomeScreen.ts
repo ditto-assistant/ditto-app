@@ -195,7 +195,10 @@ const [filesMemoryView, setFilesMemoryView] =
 const isHomeVisible = () => mainSurface() === "new-chat"
 
 const requestNewChatRaw = () => setMainSurface("new-chat")
-const requestMainAgentRaw = () => setMainSurface("chat")
+const requestMainAgentRaw = () => {
+  clearActiveGroupChat()
+  setMainSurface("chat")
+}
 const requestFriendsRaw = () => setMainSurface("friends")
 const requestStudioRaw = () =>
   studioPreviewEnabled ? setMainSurface("studio") : mainSurface()

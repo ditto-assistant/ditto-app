@@ -87,6 +87,7 @@ export default function CreateGroupChatDialog(props: {
         openingMessage: openingMessage().trim() || undefined,
         clientRequestId: requestId,
       })
+      if (!props.open) return
       setTitle("")
       setSelectedIds([])
       setHumansInput("")

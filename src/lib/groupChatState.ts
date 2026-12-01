@@ -217,13 +217,19 @@ export function applyGroupChatRealtimeEvent(
           const remaining: Record<string, GroupChatActiveStream> = {}
           let changed = false
           const targetStreamId = event.streamID || ""
-          for (const [sid, stream] of Object.entries(threadStreams)) {
+          const entries = Object.entries(threadStreams)
+          for (const [sid, stream] of entries) {
+            const isSoleAnonymousStream =
+              entries.length === 1 &&
+              !stream.agentId &&
+              stream.agentName === "Agent"
             const matches = targetStreamId
               ? sid === targetStreamId
               : (!!msg.authorAgentId && stream.agentId === msg.authorAgentId) ||
                 (!stream.agentId &&
                   !!msg.authorName &&
-                  stream.agentName === msg.authorName)
+                  stream.agentName === msg.authorName) ||
+                isSoleAnonymousStream
             if (matches) {
               clearStreamExpiryTimer(msg.threadId, sid)
               changed = true

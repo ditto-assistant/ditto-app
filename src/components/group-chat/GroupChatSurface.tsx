@@ -216,10 +216,10 @@ export default function GroupChatSurface(props: {
         clientMessageId,
       })
     } catch (err) {
-      if (!draft().trim()) {
-        setDraft(content)
-        if (scope) saveDraft(scope, { prompt: content, updatedAt: Date.now() })
-      }
+      const current = draft()
+      const restored = current.trim() ? `${content}\n${current}` : content
+      setDraft(restored)
+      if (scope) saveDraft(scope, { prompt: restored, updatedAt: Date.now() })
       if (selectedAgentIds().length === 0) setSelectedAgentIds(mentioned)
       toast.error(
         err instanceof Error ? err.message : "Could not send group chat message"
