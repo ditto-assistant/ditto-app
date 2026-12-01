@@ -60453,6 +60453,18 @@
     "Send commands and drafts to the selected agent": {
       "hash": "4e3b8c7b8cf0d2db",
       "source": "Send commands and drafts to the selected agent"
+    },
+    "Ditto Desktop now handles connection interruptions more reliably, with automatic retries and recovery when your computer wakes or reconnects to the internet.": {
+      "hash": "80f4b7ee303a2d8f",
+      "source": "Ditto Desktop now handles connection interruptions more reliably, with automatic retries and recovery when your computer wakes or reconnects to the internet."
+    },
+    "Keep Desktop connections resilient": {
+      "hash": "214d66e7335d3948",
+      "source": "Keep Desktop connections resilient"
+    },
+    "Recover residential connections more smoothly": {
+      "hash": "75dd7345fc3baa32",
+      "source": "Recover residential connections more smoothly"
     }
   }
 }
