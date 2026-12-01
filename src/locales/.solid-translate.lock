@@ -60233,6 +60233,18 @@
     "Your credit balance pays for usage on Pay as you go. Add credit packs anytime or turn on auto-refill.": {
       "source": "Your credit balance pays for usage on Pay as you go. Add credit packs anytime or turn on auto-refill.",
       "hash": "6c77016eba35f6e8"
+    },
+    "Keep music controls connected to your desktop": {
+      "hash": "3cd6b6865cc0b7ce",
+      "source": "Keep music controls connected to your desktop"
+    },
+    "Use desktop music controls in chat": {
+      "hash": "4ece496a3353a640",
+      "source": "Use desktop music controls in chat"
+    },
+    "When you're signed in to Ditto Desktop, chats can now use the active desktop music connection. The connection follows the account you're using and reconnects as needed, so music controls stay linked to the right session.": {
+      "hash": "b20b13db05b19947",
+      "source": "When you're signed in to Ditto Desktop, chats can now use the active desktop music connection. The connection follows the account you're using and reconnects as needed, so music controls stay linked to the right session."
     }
   }
 }

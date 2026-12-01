@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Use desktop music controls in chat",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep music controls connected to your desktop",
+          "description": "When you're signed in to Ditto Desktop, chats can now use the active desktop music connection. The connection follows the account you're using and reconnects as needed, so music controls stay linked to the right session."
+        }
+      ]
+    }
+  ]
+}
