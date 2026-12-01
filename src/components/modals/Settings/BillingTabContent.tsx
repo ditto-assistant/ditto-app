@@ -187,6 +187,7 @@ const WebBillingTabContent: Component<{
         return t(msg("Pay as you go"))
       return formatSubscriptionStatus(legacyStatus)
     }
+    if (versioned.status === "unavailable") return t(msg("Unavailable"))
     if (versioned.planKey === "free" || versioned.planKey === "payg")
       return t(msg("Pay as you go"))
     return versioned.status === "active"
@@ -214,10 +215,13 @@ const WebBillingTabContent: Component<{
   }
   const summaryAutoRefillLabel = () => {
     if (import.meta.env.VITE_SIMULATOR) return t(msg("Off"))
-    if (autoTopUpSummaryQuery.isError) return t(msg("Unavailable"))
-    if (autoTopUpSummaryQuery.isPending) return "—"
     const cfg = queryData(autoTopUpSummaryQuery)
-    if (!cfg || !cfg.enabled) return t(msg("Off"))
+    if (!cfg) {
+      if (autoTopUpSummaryQuery.isError) return t(msg("Unavailable"))
+      if (autoTopUpSummaryQuery.isPending) return "—"
+      return t(msg("Off"))
+    }
+    if (!cfg.enabled) return t(msg("Off"))
     const cap = new Intl.NumberFormat("en-US", {
       style: "currency",
       currency: "USD",
@@ -229,14 +233,22 @@ const WebBillingTabContent: Component<{
   const [creditMode, setCreditMode] = createSignal<"onetime" | "auto">(
     "onetime"
   )
-  // Returning from Stripe card setup for auto-refill must mount AutoTopUpCard
-  // so it consumes the handoff marker and reopens setup at the limits step.
+  // Returning from Stripe card setup for auto-refill must mount/reveal
+  // AutoTopUpCard so it consumes the handoff marker and reopens setup.
+  // Only reset to "onetime" when switching to a different account.
+  let creditModeUserID = untrack(() => authUser()?.uid)
   createEffect(
     () => authUser()?.uid,
     (uid) => {
-      setCreditMode(
-        uid && peekAutoTopUpSetupHandoff(`${uid}:personal`) ? "auto" : "onetime"
-      )
+      if (uid && peekAutoTopUpSetupHandoff(`${uid}:personal`)) {
+        creditModeUserID = uid
+        setCreditMode("auto")
+        return
+      }
+      if (uid !== creditModeUserID) {
+        creditModeUserID = uid
+        setCreditMode("onetime")
+      }
     }
   )
   const [usageDetailsOpen, setUsageDetailsOpen] = createSignal(false)

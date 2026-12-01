@@ -202,12 +202,13 @@ vi.mock("@tanstack/solid-query", () => ({
       }
     if (key === "autoTopUp")
       return {
-        data: mocks.autoTopUpSummaryError ? undefined : mocks.autoTopUpSummary,
+        data: mocks.autoTopUpSummary,
         isError: mocks.autoTopUpSummaryError,
         isSuccess: !mocks.autoTopUpSummaryError,
         isLoading: false,
         isPending: false,
-        isRefetchError: false,
+        isRefetchError:
+          mocks.autoTopUpSummaryError && mocks.autoTopUpSummary !== undefined,
         status: mocks.autoTopUpSummaryError ? "error" : "success",
       }
     return {
@@ -385,7 +386,7 @@ describe("BillingTabContent", () => {
     expect(mocks.requestSettings).toHaveBeenCalledWith("receipts")
   })
 
-  it("formats cent-level auto-refill caps exactly and shows Unavailable on query error", () => {
+  it("formats cent-level auto-refill caps, keeps cached status on refetch error, and shows Unavailable on initial failure", () => {
     mocks.autoTopUpSummary = { enabled: true, monthlyBudgetCents: 10_999 }
     const first = render(() => <BillingTabContent />)
     flush()
@@ -396,6 +397,19 @@ describe("BillingTabContent", () => {
     ).toBeInTheDocument()
     first.unmount()
 
+    // Refetch error with cached data retains the last settled status.
+    mocks.autoTopUpSummary = { enabled: true, monthlyBudgetCents: 10_999 }
+    mocks.autoTopUpSummaryError = true
+    const cached = render(() => <BillingTabContent />)
+    flush()
+    expect(
+      within(screen.getByRole("region", { name: "Billing summary" })).getByText(
+        "On · $109.99/mo cap"
+      )
+    ).toBeInTheDocument()
+    cached.unmount()
+
+    // Initial load error with no data shows Unavailable, never Off.
     mocks.autoTopUpSummary = undefined
     mocks.autoTopUpSummaryError = true
     render(() => <BillingTabContent />)
@@ -403,6 +417,21 @@ describe("BillingTabContent", () => {
     const summary = screen.getByRole("region", { name: "Billing summary" })
     expect(within(summary).getByText("Unavailable")).toBeInTheDocument()
     expect(within(summary).queryByText("Off")).toBeNull()
+  })
+
+  it("shows Unavailable instead of Payment needed when a versioned billing snapshot is unavailable", () => {
+    mocks.billingSnapshot = {
+      billingModel: "flexible_credits",
+      planKey: "pro",
+      planName: "Pro",
+      status: "unavailable",
+    }
+    render(() => <BillingTabContent />)
+    flush()
+    const summary = screen.getByRole("region", { name: "Billing summary" })
+    expect(within(summary).getByText("Unavailable")).toBeInTheDocument()
+    expect(within(summary).queryByText(/Payment needed/)).toBeNull()
+    expect(within(summary).queryByText("Pay as you go")).toBeNull()
   })
 
   it("does not present an unavailable credit balance as zero in the summary strip", () => {
