@@ -200,8 +200,22 @@ try {
         .waitFor({ state: "visible", timeout: 5000 })
       const sent = await card(page).innerText()
       assert(sent.includes("Sent to Saved Messages"), "confirmed receipt")
-      assert(sent.includes(edited), "the sent text is the edited text")
+      assert.equal(
+        await card(page).getAttribute("data-approval-collapsed"),
+        "true",
+        "sent card collapses automatically"
+      )
       assert.equal(await card(page).locator("textarea").count(), 0)
+      await card(page).locator("[data-approval-toggle]").click()
+      assert.equal(
+        await card(page).getAttribute("data-approval-collapsed"),
+        "false",
+        "sent card expands on click"
+      )
+      assert(
+        (await card(page).innerText()).includes(edited),
+        "the sent text is the edited text"
+      )
       await shot("self-sent")
 
       // A named contact, and a reply that carries a file.

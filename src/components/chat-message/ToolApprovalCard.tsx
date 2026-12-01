@@ -1,4 +1,4 @@
-import { queryData } from "@/lib/queryData"
+import { latestQueryData } from "@/lib/queryData"
 import { type QueryClient, useQueryClient } from "@tanstack/solid-query"
 import { Check, Copy, Loader2, RotateCcw, ShieldAlert, X } from "lucide-solid"
 import {
@@ -47,6 +47,10 @@ import {
 import { invalidateSpaceQueries, isSpaceMutationTool } from "@/lib/spaceTools"
 import { toast } from "@/lib/toast"
 import { getErrorCode, getErrorStatus } from "@/types/errors"
+import {
+  createApprovalCollapse,
+  DecidedApprovalShell,
+} from "./CollapsibleApprovalCard"
 import {
   type EmailOutcome,
   EmailSendApproval,
@@ -339,10 +343,12 @@ export const ToolApprovalCard: Component<{
   onCleanup(() => clearInterval(clock))
 
   // Guarded read: a pending query never suspends the message list, and a
-  // failed background refetch keeps the last row on screen.
+  // background refetch (such as invalidateQueries right after a decision)
+  // never holds local card interactions like expanding a decided card.
   const row = (): ToolApproval | undefined => {
     const local = confirmed()
-    const current = queryData(query)
+    if (local && local.status !== "applying") return local
+    const current = latestQueryData(query)
     // Approval can return before execution finishes; adopt later poll outcomes.
     if (local?.status === "applying" && current?.status !== "pending")
       return current ?? local
@@ -813,6 +819,22 @@ export const ToolApprovalCard: Component<{
     state() === "approving" ||
     state() === "rejecting"
 
+  const canCollapse = createMemo(() => {
+    const current = state()
+    if (current === "rejected") return true
+    if (current !== "applied") return false
+    // Keep unconfirmed WhatsApp sends and pending/failed GroupMe deliveries
+    // expanded so warnings, reference numbers, and retry/check actions stay visible.
+    if (isWhatsAppSend() && !whatsAppSendConfirmed()) return false
+    const outcome = delivery()
+    if (outcome && outcome.status !== "delivered") return false
+    return true
+  })
+  const collapse = createApprovalCollapse(
+    canCollapse,
+    () => `${auth.user()?.uid ?? ""}:${approvalId()}`
+  )
+
   return (
     <Show
       when={isChatSend()}
@@ -862,415 +884,503 @@ export const ToolApprovalCard: Component<{
   )
 
   function genericCard() {
-    return (
-      <div
-        class={`my-2 rounded-lg border bg-card p-4 ${whatsAppApproved() ? "border-border" : "border-destructive/30"}`}
-        data-tool-approval={approvalId()}
-      >
-        <div class="flex items-start gap-3">
+    const decidedView = () => (
+      <DecidedApprovalShell
+        expanded={collapse.expanded}
+        onToggle={collapse.toggle}
+        dataToolApproval={approvalId()}
+        dataDelivery={delivery()?.status}
+        titleDataAttr
+        icon={
           <Show
-            when={
-              whatsAppApproved() &&
-              (whatsAppSendConfirmed() || delivery()?.status === "delivered")
-            }
+            when={state() === "applied"}
             fallback={
-              <ShieldAlert
-                size={18}
-                class={`mt-0.5 shrink-0 ${whatsAppApproved() ? "text-muted-foreground" : "text-destructive"}`}
-                aria-hidden="true"
-              />
+              <X size={16} class="text-muted-foreground" aria-hidden="true" />
             }
           >
-            <Check
-              size={18}
-              class="mt-0.5 shrink-0 text-muted-foreground"
-              aria-hidden="true"
-            />
+            <Check size={16} class="text-muted-foreground" aria-hidden="true" />
           </Show>
-          <div class="min-w-0 flex-1">
-            <p
-              class={`text-xs font-medium ${whatsAppApproved() ? "text-muted-foreground" : "text-destructive"}`}
-            >
+        }
+        title={title()}
+        subtitle={appName()}
+        statusRef={(el: HTMLElement) => (statusRef = el)}
+        outcome={
+          <Show
+            when={delivery()?.status === "delivered"}
+            fallback={
               <Show
-                when={whatsAppApproved()}
-                fallback={<T>Approval required</T>}
+                when={state() === "applied"}
+                fallback={<T>Rejected. Nothing was sent or changed.</T>}
               >
-                <T>Approved</T>
-              </Show>
-            </p>
-            <h3 class="mt-0.5 font-medium" data-tool-approval-title>
-              {title()}
-            </h3>
-            <p class="mt-1 text-sm text-muted-foreground">
-              <Show
-                when={whatsAppApproved()}
-                fallback={
-                  <>
-                    <Show when={appName()}>
-                      {(app) => <span class="font-medium">{app()} · </span>}
-                    </Show>
+                <Show
+                  when={isWhatsAppSend()}
+                  fallback={
                     <Show
-                      when={isSend()}
+                      when={alwaysAllowed()}
                       fallback={
-                        <T>
-                          Ditto is waiting for your answer and continues once
-                          you decide.
-                        </T>
+                        <T>Approved. Ditto is picking it up from here.</T>
                       }
                     >
-                      <T>Ready for you to review and send.</T>
+                      <T>Always allowed. Ditto is picking it up from here.</T>
                     </Show>
-                  </>
-                }
-              >
-                <T>Approved for this message.</T>
+                  }
+                >
+                  <T>WhatsApp message sent</T>
+                </Show>
               </Show>
-            </p>
+            }
+          >
+            <T>GroupMe message delivered</T>
+          </Show>
+        }
+      >
+        <Show when={rows().length > 0}>
+          <dl class="space-y-1.5 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm">
+            <For each={rows()}>
+              {(item) => (
+                <div class="grid grid-cols-[5.5rem_1fr] gap-2">
+                  <dt class="text-xs text-muted-foreground">{item.label}</dt>
+                  <dd class="min-w-0 whitespace-pre-wrap break-words">
+                    {item.value}
+                  </dd>
+                </div>
+              )}
+            </For>
+          </dl>
+        </Show>
 
-            <Show when={rows().length > 0}>
-              <dl class="mt-3 space-y-1.5 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm">
-                <For each={rows()}>
-                  {(item) => (
-                    <div class="grid grid-cols-[5.5rem_1fr] gap-2">
-                      <dt class="text-xs text-muted-foreground">
-                        {item.label}
-                      </dt>
-                      <dd class="min-w-0 whitespace-pre-wrap break-words">
-                        {item.value}
-                      </dd>
-                    </div>
-                  )}
-                </For>
-              </dl>
+        <details
+          class={
+            rows().length > 0
+              ? "mt-3 rounded-md border border-border px-3 py-2"
+              : "rounded-md border border-border px-3 py-2"
+          }
+        >
+          <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
+            <T>Review exact arguments</T>
+          </summary>
+          <pre class="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all text-xs text-muted-foreground">
+            {argumentsJSON()}
+          </pre>
+        </details>
+      </DecidedApprovalShell>
+    )
+
+    return (
+      <Show when={!collapse.collapsible()} fallback={decidedView()}>
+        <div
+          class={`my-2 rounded-lg border bg-card p-4 ${whatsAppApproved() ? "border-border" : "border-destructive/30"}`}
+          data-tool-approval={approvalId()}
+        >
+          <div class="flex items-start gap-3">
+            <Show
+              when={
+                whatsAppApproved() &&
+                (whatsAppSendConfirmed() || delivery()?.status === "delivered")
+              }
+              fallback={
+                <ShieldAlert
+                  size={18}
+                  class={`mt-0.5 shrink-0 ${whatsAppApproved() ? "text-muted-foreground" : "text-destructive"}`}
+                  aria-hidden="true"
+                />
+              }
+            >
+              <Check
+                size={18}
+                class="mt-0.5 shrink-0 text-muted-foreground"
+                aria-hidden="true"
+              />
             </Show>
-
-            <details class="mt-3 rounded-md border border-border px-3 py-2">
-              <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
-                <T>Review exact arguments</T>
-              </summary>
-              <pre class="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all text-xs text-muted-foreground">
-                {argumentsJSON()}
-              </pre>
-            </details>
-
-            <Show when={state() === "pending" || state() === "loading"}>
-              <Show
-                when={row()?.requiresPasskey && isNativePlatform()}
-                fallback={
-                  <p class="mt-2 text-xs text-muted-foreground">
-                    <T>Nothing happens unless you tap Approve.</T>
-                  </p>
-                }
+            <div class="min-w-0 flex-1">
+              <p
+                class={`text-xs font-medium ${whatsAppApproved() ? "text-muted-foreground" : "text-destructive"}`}
               >
-                <p class="mt-2 text-xs text-muted-foreground">
-                  <T>
-                    Passkey required. Approve this purchase on{" "}
-                    <a
-                      href="https://assistant.heyditto.ai"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="underline underline-offset-2 hover:text-foreground"
-                    >
-                      heyditto.ai
-                    </a>{" "}
-                    or in Ditto Desktop.
-                  </T>
+                <Show
+                  when={whatsAppApproved()}
+                  fallback={<T>Approval required</T>}
+                >
+                  <T>Approved</T>
+                </Show>
+              </p>
+              <h3 class="mt-0.5 font-medium" data-tool-approval-title>
+                {title()}
+              </h3>
+              <p class="mt-1 text-sm text-muted-foreground">
+                <Show
+                  when={whatsAppApproved()}
+                  fallback={
+                    <>
+                      <Show when={appName()}>
+                        {(app) => <span class="font-medium">{app()} · </span>}
+                      </Show>
+                      <Show
+                        when={isSend()}
+                        fallback={
+                          <T>
+                            Ditto is waiting for your answer and continues once
+                            you decide.
+                          </T>
+                        }
+                      >
+                        <T>Ready for you to review and send.</T>
+                      </Show>
+                    </>
+                  }
+                >
+                  <T>Approved for this message.</T>
+                </Show>
+              </p>
+
+              <Show when={rows().length > 0}>
+                <dl class="mt-3 space-y-1.5 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm">
+                  <For each={rows()}>
+                    {(item) => (
+                      <div class="grid grid-cols-[5.5rem_1fr] gap-2">
+                        <dt class="text-xs text-muted-foreground">
+                          {item.label}
+                        </dt>
+                        <dd class="min-w-0 whitespace-pre-wrap break-words">
+                          {item.value}
+                        </dd>
+                      </div>
+                    )}
+                  </For>
+                </dl>
+              </Show>
+
+              <details class="mt-3 rounded-md border border-border px-3 py-2">
+                <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
+                  <T>Review exact arguments</T>
+                </summary>
+                <pre class="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all text-xs text-muted-foreground">
+                  {argumentsJSON()}
+                </pre>
+              </details>
+
+              <Show when={state() === "pending" || state() === "loading"}>
+                <Show
+                  when={row()?.requiresPasskey && isNativePlatform()}
+                  fallback={
+                    <p class="mt-2 text-xs text-muted-foreground">
+                      <T>Nothing happens unless you tap Approve.</T>
+                    </p>
+                  }
+                >
+                  <p class="mt-2 text-xs text-muted-foreground">
+                    <T>
+                      Passkey required. Approve this purchase on{" "}
+                      <a
+                        href="https://assistant.heyditto.ai"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="underline underline-offset-2 hover:text-foreground"
+                      >
+                        heyditto.ai
+                      </a>{" "}
+                      or in Ditto Desktop.
+                    </T>
+                  </p>
+                </Show>
+              </Show>
+
+              <Show when={decisionError() && state() === "pending"}>
+                <p class="mt-2 text-xs text-destructive" role="alert">
+                  {decisionError()}
                 </p>
               </Show>
-            </Show>
 
-            <Show when={decisionError() && state() === "pending"}>
-              <p class="mt-2 text-xs text-destructive" role="alert">
-                {decisionError()}
-              </p>
-            </Show>
-
-            <Show when={state() === "failed" && !delivery()}>
-              <p class="mt-2 text-xs text-destructive" role="alert">
-                <T>The approved action could not be completed.</T>
-              </p>
-              <Show when={row()?.error}>
-                {(detail) => (
-                  <p class="mt-1 break-words text-xs text-muted-foreground">
-                    {detail()}
-                  </p>
-                )}
+              <Show when={state() === "failed" && !delivery()}>
+                <p class="mt-2 text-xs text-destructive" role="alert">
+                  <T>The approved action could not be completed.</T>
+                </p>
+                <Show when={row()?.error}>
+                  {(detail) => (
+                    <p class="mt-1 break-words text-xs text-muted-foreground">
+                      {detail()}
+                    </p>
+                  )}
+                </Show>
               </Show>
-            </Show>
 
-            <div class="mt-3 flex flex-wrap gap-2" aria-live="polite">
-              <Show when={showButtons()}>
-                <Button
-                  size="sm"
-                  variant="destructive"
-                  class="min-h-11 sm:min-h-9"
-                  onClick={() => void decide("approve")}
-                  disabled={state() !== "pending"}
-                >
-                  <Show
-                    when={state() === "approving" && deciding() !== "always"}
-                    fallback={
-                      <Show when={isSend()} fallback={<T>Approve</T>}>
-                        <T>Send</T>
-                      </Show>
-                    }
-                  >
-                    <Loader2
-                      size={14}
-                      class="animate-spin"
-                      aria-hidden="true"
-                    />{" "}
-                    <Show
-                      when={isWhatsAppSend()}
-                      fallback={
-                        <Show when={isGroupMeSend()} fallback={<T>Running…</T>}>
-                          <T>Sending GroupMe message…</T>
-                        </Show>
-                      }
-                    >
-                      <T>Sending WhatsApp message…</T>
-                    </Show>
-                  </Show>
-                </Button>
-                <Show when={offersAlwaysAllow()}>
+              <div class="mt-3 flex flex-wrap gap-2" aria-live="polite">
+                <Show when={showButtons()}>
                   <Button
                     size="sm"
-                    variant="outline"
+                    variant="destructive"
                     class="min-h-11 sm:min-h-9"
-                    onClick={() => void decide("always")}
+                    onClick={() => void decide("approve")}
                     disabled={state() !== "pending"}
-                    data-tool-approval-always
                   >
                     <Show
-                      when={deciding() === "always"}
-                      fallback={<T>Always allow</T>}
+                      when={state() === "approving" && deciding() !== "always"}
+                      fallback={
+                        <Show when={isSend()} fallback={<T>Approve</T>}>
+                          <T>Send</T>
+                        </Show>
+                      }
                     >
                       <Loader2
                         size={14}
                         class="animate-spin"
                         aria-hidden="true"
                       />{" "}
-                      <T>Running…</T>
+                      <Show
+                        when={isWhatsAppSend()}
+                        fallback={
+                          <Show
+                            when={isGroupMeSend()}
+                            fallback={<T>Running…</T>}
+                          >
+                            <T>Sending GroupMe message…</T>
+                          </Show>
+                        }
+                      >
+                        <T>Sending WhatsApp message…</T>
+                      </Show>
+                    </Show>
+                  </Button>
+                  <Show when={offersAlwaysAllow()}>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      class="min-h-11 sm:min-h-9"
+                      onClick={() => void decide("always")}
+                      disabled={state() !== "pending"}
+                      data-tool-approval-always
+                    >
+                      <Show
+                        when={deciding() === "always"}
+                        fallback={<T>Always allow</T>}
+                      >
+                        <Loader2
+                          size={14}
+                          class="animate-spin"
+                          aria-hidden="true"
+                        />{" "}
+                        <T>Running…</T>
+                      </Show>
+                    </Button>
+                  </Show>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    class="min-h-11 sm:min-h-9"
+                    onClick={() => void decide("reject")}
+                    disabled={state() !== "pending"}
+                  >
+                    <Show
+                      when={state() === "rejecting"}
+                      fallback={
+                        <>
+                          <X size={14} aria-hidden="true" /> <T>Reject</T>
+                        </>
+                      }
+                    >
+                      <Loader2
+                        size={14}
+                        class="animate-spin"
+                        aria-hidden="true"
+                      />
+                      <span class="sr-only">
+                        <T>Rejecting…</T>
+                      </span>
                     </Show>
                   </Button>
                 </Show>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  class="min-h-11 sm:min-h-9"
-                  onClick={() => void decide("reject")}
-                  disabled={state() !== "pending"}
-                >
-                  <Show
-                    when={state() === "rejecting"}
-                    fallback={
-                      <>
-                        <X size={14} aria-hidden="true" /> <T>Reject</T>
-                      </>
-                    }
+
+                <Show when={state() === "load-error"}>
+                  <span class="text-sm text-muted-foreground">
+                    <T>Couldn't load this request.</T>
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    class="min-h-11 sm:min-h-9"
+                    onClick={() => void query.refetch()}
                   >
-                    <Loader2
-                      size={14}
-                      class="animate-spin"
-                      aria-hidden="true"
-                    />
-                    <span class="sr-only">
-                      <T>Rejecting…</T>
-                    </span>
-                  </Show>
-                </Button>
-              </Show>
+                    <T>Try again</T>
+                  </Button>
+                </Show>
 
-              <Show when={state() === "load-error"}>
-                <span class="text-sm text-muted-foreground">
-                  <T>Couldn't load this request.</T>
-                </span>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  class="min-h-11 sm:min-h-9"
-                  onClick={() => void query.refetch()}
-                >
-                  <T>Try again</T>
-                </Button>
-              </Show>
+                <Show when={state() === "unavailable"}>
+                  <span class="text-sm text-muted-foreground">
+                    <T>Only the account owner can approve this request.</T>
+                  </span>
+                </Show>
 
-              <Show when={state() === "unavailable"}>
-                <span class="text-sm text-muted-foreground">
-                  <T>Only the account owner can approve this request.</T>
-                </span>
-              </Show>
+                <Show when={TERMINAL_STATES.has(state()) && delivery()}>
+                  {(outcome) => (
+                    <div
+                      ref={(el: HTMLElement) => (statusRef = el)}
+                      tabindex="-1"
+                      data-delivery={outcome().status}
+                      class="flex w-full flex-col gap-2 rounded-sm text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <Show when={outcome().status === "delivered"}>
+                        <span class="flex items-center gap-1 text-muted-foreground">
+                          <Check size={14} aria-hidden="true" />
+                          <T>GroupMe message delivered</T>
+                        </span>
+                      </Show>
+                      <Show when={outcome().status === "pending"}>
+                        <span class="flex items-start gap-1 text-muted-foreground">
+                          <ShieldAlert
+                            size={14}
+                            class="mt-0.5 shrink-0"
+                            aria-hidden="true"
+                          />
+                          <T>
+                            Delivery not confirmed yet. Check the GroupMe
+                            conversation before sending again.
+                          </T>
+                        </span>
+                        <div>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            class="min-h-11 sm:min-h-9"
+                            disabled={query.isFetching}
+                            onClick={() => void query.refetch()}
+                          >
+                            <Show
+                              when={query.isFetching}
+                              fallback={<T>Check again</T>}
+                            >
+                              <Loader2
+                                size={14}
+                                class="animate-spin"
+                                aria-hidden="true"
+                              />{" "}
+                              <T>Checking…</T>
+                            </Show>
+                          </Button>
+                        </div>
+                      </Show>
+                      <Show when={outcome().status === "failed"}>
+                        <span
+                          class="flex items-start gap-1 text-destructive"
+                          role="alert"
+                        >
+                          <X
+                            size={14}
+                            class="mt-0.5 shrink-0"
+                            aria-hidden="true"
+                          />
+                          <T>
+                            GroupMe didn't deliver this message. Nothing was
+                            sent.
+                          </T>
+                        </span>
+                        <Show when={deliveryRef()}>
+                          {(ref) => (
+                            <span class="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+                              <T>Reference</T>{" "}
+                              <code class="break-all font-mono">{ref()}</code>
+                              <button
+                                type="button"
+                                class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-sm hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-6 sm:min-w-6"
+                                aria-label={t(msg("Copy reference"))}
+                                onClick={() => void copyReference()}
+                              >
+                                <Copy size={12} aria-hidden="true" />
+                              </button>
+                            </span>
+                          )}
+                        </Show>
+                        <div>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            class="min-h-11 sm:min-h-9"
+                            disabled={retrying()}
+                            onClick={() => void retryDelivery()}
+                          >
+                            <Show
+                              when={retrying()}
+                              fallback={
+                                <>
+                                  <RotateCcw size={14} aria-hidden="true" />{" "}
+                                  <T>Try again</T>
+                                </>
+                              }
+                            >
+                              <Loader2
+                                size={14}
+                                class="animate-spin"
+                                aria-hidden="true"
+                              />{" "}
+                              <T>Asking Ditto…</T>
+                            </Show>
+                          </Button>
+                        </div>
+                      </Show>
+                    </div>
+                  )}
+                </Show>
 
-              <Show when={TERMINAL_STATES.has(state()) && delivery()}>
-                {(outcome) => (
-                  <div
+                <Show when={TERMINAL_STATES.has(state()) && !delivery()}>
+                  <span
                     ref={(el: HTMLElement) => (statusRef = el)}
                     tabindex="-1"
-                    data-delivery={outcome().status}
-                    class="flex w-full flex-col gap-2 rounded-sm text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <Show when={outcome().status === "delivered"}>
-                      <span class="flex items-center gap-1 text-muted-foreground">
-                        <Check size={14} aria-hidden="true" />
-                        <T>GroupMe message delivered</T>
-                      </span>
-                    </Show>
-                    <Show when={outcome().status === "pending"}>
-                      <span class="flex items-start gap-1 text-muted-foreground">
-                        <ShieldAlert
-                          size={14}
-                          class="mt-0.5 shrink-0"
-                          aria-hidden="true"
-                        />
-                        <T>
-                          Delivery not confirmed yet. Check the GroupMe
-                          conversation before sending again.
-                        </T>
-                      </span>
-                      <div>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          class="min-h-11 sm:min-h-9"
-                          disabled={query.isFetching}
-                          onClick={() => void query.refetch()}
-                        >
-                          <Show
-                            when={query.isFetching}
-                            fallback={<T>Check again</T>}
-                          >
-                            <Loader2
-                              size={14}
-                              class="animate-spin"
-                              aria-hidden="true"
-                            />{" "}
-                            <T>Checking…</T>
-                          </Show>
-                        </Button>
-                      </div>
-                    </Show>
-                    <Show when={outcome().status === "failed"}>
-                      <span
-                        class="flex items-start gap-1 text-destructive"
-                        role="alert"
-                      >
-                        <X
-                          size={14}
-                          class="mt-0.5 shrink-0"
-                          aria-hidden="true"
-                        />
-                        <T>
-                          GroupMe didn't deliver this message. Nothing was sent.
-                        </T>
-                      </span>
-                      <Show when={deliveryRef()}>
-                        {(ref) => (
-                          <span class="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
-                            <T>Reference</T>{" "}
-                            <code class="break-all font-mono">{ref()}</code>
-                            <button
-                              type="button"
-                              class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-sm hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-6 sm:min-w-6"
-                              aria-label={t(msg("Copy reference"))}
-                              onClick={() => void copyReference()}
-                            >
-                              <Copy size={12} aria-hidden="true" />
-                            </button>
-                          </span>
-                        )}
-                      </Show>
-                      <div>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          class="min-h-11 sm:min-h-9"
-                          disabled={retrying()}
-                          onClick={() => void retryDelivery()}
-                        >
-                          <Show
-                            when={retrying()}
-                            fallback={
-                              <>
-                                <RotateCcw size={14} aria-hidden="true" />{" "}
-                                <T>Try again</T>
-                              </>
-                            }
-                          >
-                            <Loader2
-                              size={14}
-                              class="animate-spin"
-                              aria-hidden="true"
-                            />{" "}
-                            <T>Asking Ditto…</T>
-                          </Show>
-                        </Button>
-                      </div>
-                    </Show>
-                  </div>
-                )}
-              </Show>
-
-              <Show when={TERMINAL_STATES.has(state()) && !delivery()}>
-                <span
-                  ref={(el: HTMLElement) => (statusRef = el)}
-                  tabindex="-1"
-                  class="flex items-center gap-1 rounded-sm text-sm text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <Show
-                    when={state() === "applied"}
-                    fallback={
-                      <>
-                        <X size={14} aria-hidden="true" />
-                        {state() === "rejected" ? (
-                          <T>Rejected. Nothing was sent or changed.</T>
-                        ) : state() === "expired" ? (
-                          <T>Expired — nothing was sent or changed</T>
-                        ) : (
-                          <T>The action failed and was not retried</T>
-                        )}
-                      </>
-                    }
+                    class="flex items-center gap-1 rounded-sm text-sm text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <Show
-                      when={!isWhatsAppSend() || whatsAppSendConfirmed()}
-                      fallback={<ShieldAlert size={14} aria-hidden="true" />}
-                    >
-                      <Check size={14} aria-hidden="true" />
-                    </Show>
-                    <Show
-                      when={isWhatsAppSend()}
+                      when={state() === "applied"}
                       fallback={
-                        <Show
-                          when={alwaysAllowed()}
-                          fallback={
-                            <T>Approved. Ditto is picking it up from here.</T>
-                          }
-                        >
-                          <T>
-                            Always allowed. Ditto is picking it up from here.
-                          </T>
-                        </Show>
+                        <>
+                          <X size={14} aria-hidden="true" />
+                          {state() === "rejected" ? (
+                            <T>Rejected. Nothing was sent or changed.</T>
+                          ) : state() === "expired" ? (
+                            <T>Expired — nothing was sent or changed</T>
+                          ) : (
+                            <T>The action failed and was not retried</T>
+                          )}
+                        </>
                       }
                     >
                       <Show
-                        when={whatsAppSendConfirmed()}
+                        when={!isWhatsAppSend() || whatsAppSendConfirmed()}
+                        fallback={<ShieldAlert size={14} aria-hidden="true" />}
+                      >
+                        <Check size={14} aria-hidden="true" />
+                      </Show>
+                      <Show
+                        when={isWhatsAppSend()}
                         fallback={
-                          <T>
-                            Delivery not confirmed. Check the conversation
-                            before sending again.
-                          </T>
+                          <Show
+                            when={alwaysAllowed()}
+                            fallback={
+                              <T>Approved. Ditto is picking it up from here.</T>
+                            }
+                          >
+                            <T>
+                              Always allowed. Ditto is picking it up from here.
+                            </T>
+                          </Show>
                         }
                       >
-                        <T>WhatsApp message sent</T>
+                        <Show
+                          when={whatsAppSendConfirmed()}
+                          fallback={
+                            <T>
+                              Delivery not confirmed. Check the conversation
+                              before sending again.
+                            </T>
+                          }
+                        >
+                          <T>WhatsApp message sent</T>
+                        </Show>
                       </Show>
                     </Show>
-                  </Show>
-                </span>
-              </Show>
+                  </span>
+                </Show>
+              </div>
             </div>
           </div>
         </div>
-      </div>
+      </Show>
     )
   }
 }

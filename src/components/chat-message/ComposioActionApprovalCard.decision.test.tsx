@@ -175,7 +175,10 @@ describe("ComposioActionApprovalCard decision durability", () => {
         composioActionProposalQueryKey("u1", PROPOSAL_ID)
       )?.status
     ).toBe("approved")
-    // The result the app returned is visible without a reload.
+    // Decided cards collapse automatically; expanding reveals the returned result without a reload.
+    expect(screen.queryByText(/"updated": 1/)).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: /show details/i }))
+    flush()
     expect(screen.getByText(/"updated": 1/)).toBeTruthy()
 
     first.unmount()

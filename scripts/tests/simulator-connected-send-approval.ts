@@ -261,6 +261,12 @@ try {
       await card(page)
         .locator('[data-email-outcome="applied"]')
         .waitFor({ state: "visible", timeout: 5000 })
+      assert.equal(
+        await card(page).getAttribute("data-approval-collapsed"),
+        "true",
+        `${tag}: sent email card collapses automatically`
+      )
+      await card(page).locator("[data-approval-toggle]").click()
       const sentCompose = await card(page).innerText()
       assert(
         sentCompose.includes("Updated Thursday plan") &&

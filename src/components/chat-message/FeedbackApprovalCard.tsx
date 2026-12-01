@@ -31,6 +31,10 @@ import {
   useSubmitFeedbackDraft,
 } from "@/hooks/useFeedbackReports"
 import { useCardOutcome } from "./cardOutcome"
+import {
+  createApprovalCollapse,
+  DecidedApprovalShell,
+} from "./CollapsibleApprovalCard"
 import { FeedbackReportDialog } from "./FeedbackReportDialog"
 
 /**
@@ -317,58 +321,137 @@ export const FeedbackApprovalCard: Component<{
     </div>
   )
 
-  return (
-    <div class="my-2 rounded-lg border border-border bg-card p-3">
-      <div class="flex items-start gap-2.5">
-        <Megaphone size={16} class="mt-0.5 shrink-0 text-muted-foreground" />
-        <div class="min-w-0 flex-1">
-          <p class="text-xs text-muted-foreground">
-            <T>
-              <Var>{t(categoryLabel())}</Var> for the Ditto team
-            </T>
-            <Show when={state() === "pending"}>
-              {" · "}
-              <T>draft</T>
+  const canCollapse = createMemo(
+    () =>
+      state() === "sent" || state() === "cancelled" || state() === "superseded"
+  )
+  const collapse = createApprovalCollapse(
+    canCollapse,
+    () => draftId() || idempotencyKey() || report().title
+  )
+
+  const decidedView = () => (
+    <>
+      <DecidedApprovalShell
+        expanded={collapse.expanded}
+        onToggle={collapse.toggle}
+        icon={
+          <Show
+            when={state() !== "cancelled"}
+            fallback={
+              <X size={16} class="text-muted-foreground" aria-hidden="true" />
+            }
+          >
+            <Check size={16} class="text-muted-foreground" aria-hidden="true" />
+          </Show>
+        }
+        title={report().title}
+        outcome={
+          <>
+            <Show when={state() === "sent"}>
+              <T>Sent to the Ditto team</T>
+              <Show when={ticketLabel(report())}>
+                {" "}
+                <span class="font-mono">{ticketLabel(report())}</span>
+              </Show>
             </Show>
-          </p>
+            <Show when={state() === "cancelled"}>
+              <T>Dismissed — nothing was sent</T>
+            </Show>
+            <Show when={state() === "superseded"}>
+              <T>Updated — see the newer draft below</T>
+            </Show>
+          </>
+        }
+      >
+        <p class="text-xs text-muted-foreground">
+          <T>
+            <Var>{t(categoryLabel())}</Var> for the Ditto team
+          </T>
+        </p>
+        <p class="mt-1 text-sm text-muted-foreground">{report().summary}</p>
+        <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+          <Show when={report().attachments.length > 0}>
+            <span class="inline-flex items-center gap-1">
+              <Paperclip size={12} />
+              <T>
+                <Var>{includedCount()}</Var> of{" "}
+                <Var>{report().attachments.length}</Var> attachments
+              </T>
+            </span>
+          </Show>
           <button
             type="button"
-            class="mt-0.5 block w-full text-left"
+            class="underline-offset-2 underline hover:decoration-2"
             onClick={() => setOpen(true)}
-            aria-label={t(msg("Review feedback draft"))}
           >
-            <h3 class="truncate font-medium">{report().title}</h3>
-            <p class="line-clamp-2 text-sm text-muted-foreground">
-              {report().summary}
-            </p>
+            <T>Review</T>
           </button>
-          <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-            <Show when={report().attachments.length > 0}>
-              <span class="inline-flex items-center gap-1">
-                <Paperclip size={12} />
-                <T>
-                  <Var>{includedCount()}</Var> of{" "}
-                  <Var>{report().attachments.length}</Var> attachments
-                </T>
-              </span>
-            </Show>
-            <button
-              type="button"
-              class="underline-offset-2 underline hover:decoration-2"
-              onClick={() => setOpen(true)}
-            >
-              <T>Review</T>
-            </button>
-          </div>
-          <div class="mt-2">{actions()}</div>
         </div>
-      </div>
+      </DecidedApprovalShell>
       <FeedbackReportDialog
         report={report()}
         open={open()}
         onOpenChange={setOpen}
         actions={actions}
       />
-    </div>
+    </>
+  )
+
+  return (
+    <Show when={!collapse.collapsible()} fallback={decidedView()}>
+      <div class="my-2 rounded-lg border border-border bg-card p-3">
+        <div class="flex items-start gap-2.5">
+          <Megaphone size={16} class="mt-0.5 shrink-0 text-muted-foreground" />
+          <div class="min-w-0 flex-1">
+            <p class="text-xs text-muted-foreground">
+              <T>
+                <Var>{t(categoryLabel())}</Var> for the Ditto team
+              </T>
+              <Show when={state() === "pending"}>
+                {" · "}
+                <T>draft</T>
+              </Show>
+            </p>
+            <button
+              type="button"
+              class="mt-0.5 block w-full text-left"
+              onClick={() => setOpen(true)}
+              aria-label={t(msg("Review feedback draft"))}
+            >
+              <h3 class="truncate font-medium">{report().title}</h3>
+              <p class="line-clamp-2 text-sm text-muted-foreground">
+                {report().summary}
+              </p>
+            </button>
+            <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+              <Show when={report().attachments.length > 0}>
+                <span class="inline-flex items-center gap-1">
+                  <Paperclip size={12} />
+                  <T>
+                    <Var>{includedCount()}</Var> of{" "}
+                    <Var>{report().attachments.length}</Var> attachments
+                  </T>
+                </span>
+              </Show>
+              <button
+                type="button"
+                class="underline-offset-2 underline hover:decoration-2"
+                onClick={() => setOpen(true)}
+              >
+                <T>Review</T>
+              </button>
+            </div>
+            <div class="mt-2">{actions()}</div>
+          </div>
+        </div>
+        <FeedbackReportDialog
+          report={report()}
+          open={open()}
+          onOpenChange={setOpen}
+          actions={actions}
+        />
+      </div>
+    </Show>
   )
 }

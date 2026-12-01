@@ -1317,6 +1317,10 @@ describe("ToolApprovalCard for a Telegram message", () => {
       expectedSender: undefined,
     })
     expect(screen.queryByRole("textbox")).toBeNull()
+    // Sent cards collapse automatically; expanding reveals the sent wording.
+    expect(screen.queryByText(edited)).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: /show details/i }))
+    flush()
     expect(screen.getByText(edited)).toBeInTheDocument()
   })
 
