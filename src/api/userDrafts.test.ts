@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { setSharedAgentsRegistry } from "@/api/agentShares"
 import {
   agentDraftPath,
   AgentDraftSchema,
@@ -85,6 +86,37 @@ describe("agentDraftPath", () => {
       "/api/v5/agents/external%3Atelegram-sim-1/draft"
     )
     expect(agentDraftPath("main", "")).toContain("?kg=")
+  })
+
+  it("uses agentOwner instead of kg for shared personal agents", () => {
+    setSharedAgentsRegistry([
+      {
+        id: "shared-agent-draft",
+        ownerUid: "owner-uid-9",
+        ownerHandle: "alice",
+        ownerName: "Alice",
+        name: "Shared",
+        status: "active",
+        mainThreadId: "shared-agent-draft",
+        shareId: "share-9",
+        role: "editor",
+        metadata: {},
+        sharedAt: "",
+        createdAt: "",
+        updatedAt: "",
+      },
+    ])
+    try {
+      expect(agentDraftPath("shared-agent-draft", "")).toBe(
+        "/api/v5/agents/shared-agent-draft/draft?agentOwner=owner-uid-9"
+      )
+      // Never combine agentOwner with an explicit workspace kg.
+      expect(agentDraftPath("shared-agent-draft", "app_space_owner")).toBe(
+        "/api/v5/agents/shared-agent-draft/draft?kg=app_space_owner"
+      )
+    } finally {
+      setSharedAgentsRegistry([])
+    }
   })
 })
 

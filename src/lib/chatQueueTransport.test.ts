@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { setSharedAgentsRegistry } from "@/api/agentShares"
 import {
   cancelChatQueueMessage,
   type ChatQueueSocketAck,
@@ -228,6 +229,94 @@ describe("chatQueueTransport", () => {
         name: "turn.retry",
         target: { graphID: "graph-1", threadID: "main" },
         payload: { turnID: "row-failed" },
+      })
+    )
+  })
+
+  afterEach(() => {
+    setSharedAgentsRegistry([])
+  })
+
+  it("includes agentOwner on v2 chat commands for shared personal agents without kg", async () => {
+    setSharedAgentsRegistry([
+      {
+        id: "shared-agent-1",
+        ownerUid: "owner-uid-1",
+        ownerHandle: "alice",
+        ownerName: "Alice",
+        name: "Helper",
+        status: "active",
+        mainThreadId: "shared-agent-1",
+        shareId: "share-1",
+        role: "editor",
+        metadata: {},
+        sharedAt: "",
+        createdAt: "",
+        updatedAt: "",
+      },
+    ])
+    const client = makeClient("open")
+    client.supports.mockImplementation(
+      (capability) =>
+        capability === "chat_commands_v2" ||
+        capability === "failed_turn_retry_v1"
+    )
+    client.executeCommand.mockResolvedValue({
+      type: "command.ack",
+      data: {
+        turnID: "turn-shared-1",
+        messageID: "turn-shared-1",
+        disposition: "starting",
+        message: {
+          type: "message",
+          id: "turn-shared-1",
+          messageID: "turn-shared-1",
+          status: "queued",
+          agentID: "shared-agent-1",
+          role: "user",
+          content: "hi shared",
+        },
+      },
+    })
+
+    await enqueueChatQueueMessage({
+      client,
+      topic: "thread:owner-uid-1\u0000shared-agent-1",
+      agentID: "shared-agent-1",
+      graphID: "",
+      allowRestFallback: false,
+      waitForSocketAck: vi.fn(() => makeAck()),
+      input: { clientMessageID: "cm-shared-1", content: "hi shared" },
+    })
+
+    expect(client.executeCommand).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "turn.submit",
+        target: {
+          graphID: "",
+          threadID: "shared-agent-1",
+          agentOwner: "owner-uid-1",
+        },
+      })
+    )
+
+    // Never attach agentOwner when a workspace graphID is active.
+    client.executeCommand.mockClear()
+    await enqueueChatQueueMessage({
+      client,
+      topic: "thread:storage\u0000shared-agent-1",
+      agentID: "shared-agent-1",
+      graphID: "app_space_owner",
+      allowRestFallback: false,
+      waitForSocketAck: vi.fn(() => makeAck()),
+      input: { clientMessageID: "cm-space-1", content: "hi space" },
+    })
+    expect(client.executeCommand).toHaveBeenCalledWith(
+      expect.objectContaining({
+        target: {
+          graphID: "app_space_owner",
+          threadID: "shared-agent-1",
+        },
       })
     )
   })

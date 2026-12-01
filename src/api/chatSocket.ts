@@ -264,6 +264,7 @@ export type ChatCommandName = (typeof CHAT_COMMAND_NAMES)[number]
 export interface ChatCommandTarget {
   graphID?: string
   threadID: string
+  agentOwner?: string
 }
 
 export interface ChatCommandInput {

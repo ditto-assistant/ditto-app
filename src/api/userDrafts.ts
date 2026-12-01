@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { getSharedAgentForThread } from "@/api/agentShares"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 
 /**
@@ -104,10 +105,17 @@ export type AgentDraftMetadata = z.infer<typeof DraftMetadataSchema>
  * connection's graph rather than whatever graph the app has active, so they
  * must omit it.
  */
-export const agentDraftPath = (agentID: string, kgID: string | null) =>
-  kgID === null
-    ? `/api/v5/agents/${encodeURIComponent(agentID)}/draft`
-    : `/api/v5/agents/${encodeURIComponent(agentID)}/draft?kg=${encodeURIComponent(kgID)}`
+export const agentDraftPath = (agentID: string, kgID: string | null) => {
+  const base = `/api/v5/agents/${encodeURIComponent(agentID)}/draft`
+  if (kgID === null) return base
+  if (!kgID) {
+    const sharedOwner = getSharedAgentForThread(agentID)?.ownerUid
+    if (sharedOwner) {
+      return `${base}?agentOwner=${encodeURIComponent(sharedOwner)}`
+    }
+  }
+  return `${base}?kg=${encodeURIComponent(kgID)}`
+}
 
 /** Persist a composer's draft (PATCH). */
 export function saveAgentDraft(
