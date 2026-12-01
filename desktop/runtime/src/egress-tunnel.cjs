@@ -9,6 +9,11 @@ const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/
 const DEFAULT_IDLE_TIMEOUT_MS = 120_000
 const HEARTBEAT_INTERVAL_MS = 20_000
 const PONG_STALE_MS = 60_000
+const ENV_REFRESH_INTERVAL_MS = 60_000
+const CLOSE_CODE_REPLACED = 4409
+const DEFAULT_MAX_OPENS_PER_HOST = 30
+const DEFAULT_HOST_RATE_WINDOW_MS = 10_000
+const MAX_HOST_RATE_KEYS = 256
 
 function egressRelayURL(base, allowLocal = false) {
   const url = new URL(base)
@@ -51,6 +56,7 @@ function validateJwtClaimsForUid(token, uid) {
 
 class EgressTunnelClient {
   constructor({
+    deviceId = "",
     getEnv = () => collectBrowserEnvironment(),
     onChange = () => {},
     WebSocketImpl = WebSocket,
@@ -61,7 +67,12 @@ class EgressTunnelClient {
     maxStreams = proto.MAX_CONCURRENT_STREAMS,
     connectTimeoutMs = policy.DEFAULT_CONNECT_TIMEOUT_MS,
     idleTimeoutMs = DEFAULT_IDLE_TIMEOUT_MS,
+    maxOpensPerHost = DEFAULT_MAX_OPENS_PER_HOST,
+    hostRateWindowMs = DEFAULT_HOST_RATE_WINDOW_MS,
+    envRefreshIntervalMs = ENV_REFRESH_INTERVAL_MS,
+    now = () => Date.now(),
   } = {}) {
+    this.deviceId = typeof deviceId === "string" ? deviceId.trim().slice(0, 64) : ""
     this.getEnv = getEnv
     this.onChange = onChange
     this.WebSocket = WebSocketImpl
@@ -73,9 +84,14 @@ class EgressTunnelClient {
     this.maxStreams = maxStreams
     this.connectTimeoutMs = connectTimeoutMs
     this.idleTimeoutMs = idleTimeoutMs
+    this.maxOpensPerHost = maxOpensPerHost
+    this.hostRateWindowMs = hostRateWindowMs
+    this.envRefreshIntervalMs = envRefreshIntervalMs
+    this.now = now
 
     this.socket = null
     this.heartbeat = null
+    this.envRefreshTimer = null
     this._connectPromise = null
     this._connectingKey = ""
     this.leaseID = ""
@@ -83,17 +99,23 @@ class EgressTunnelClient {
     this.token = ""
     this.base = ""
     this.state = "disconnected" // "disconnected" | "connecting" | "connected"
+    this.replaced = false
+    this.lastCloseCode = 0
     this.streams = new Map() // streamId -> { sock, sendWindow, unackedRx, opening, pendingWrites, pendingBytes, pendingEof, idleTimer, closed }
+    this.hostRateBuckets = new Map() // host -> number[] timestamps
     this.totalStreams = 0
     this.bytesSent = 0
     this.bytesReceived = 0
     this.env = this.getEnv()
+    this._lastSentEnvJSON = ""
   }
 
   status() {
     return {
       connected: Boolean(this.leaseID && this.socket?.readyState === this.WebSocket.OPEN),
       state: this.state,
+      replaced: this.replaced,
+      closeCode: this.lastCloseCode,
       leaseID: this.leaseID,
       activeStreams: this.streams.size,
       totalStreams: this.totalStreams,
@@ -107,8 +129,60 @@ class EgressTunnelClient {
     }
   }
 
-  stop() {
-    const hadState = Boolean(this.socket || this.leaseID || this.state !== "disconnected")
+  refreshEnv() {
+    const next = this.getEnv()
+    const nextJSON = JSON.stringify(next || {})
+    this.env = next
+    if (
+      this.socket?.readyState === this.WebSocket.OPEN &&
+      this.leaseID &&
+      nextJSON !== this._lastSentEnvJSON
+    ) {
+      this._lastSentEnvJSON = nextJSON
+      this._sendText(this.socket, { type: "env_update", env: next })
+      this.onChange(this.status())
+      return true
+    }
+    return false
+  }
+
+  _allowHostDial(rawHost) {
+    if (this.maxOpensPerHost <= 0 || this.hostRateWindowMs <= 0) return true
+    const host = String(rawHost || "").trim().toLowerCase()
+    if (!host) return true
+    const now = this.now()
+    const cutoff = now - this.hostRateWindowMs
+    if (!this.hostRateBuckets.has(host) && this.hostRateBuckets.size >= MAX_HOST_RATE_KEYS) {
+      for (const [k, list] of this.hostRateBuckets.entries()) {
+        if (list.length === 0 || list[list.length - 1] <= cutoff) {
+          this.hostRateBuckets.delete(k)
+        }
+      }
+      if (this.hostRateBuckets.size >= MAX_HOST_RATE_KEYS) {
+        const firstKey = this.hostRateBuckets.keys().next().value
+        if (firstKey !== undefined) this.hostRateBuckets.delete(firstKey)
+      }
+    }
+    const prev = this.hostRateBuckets.get(host) || []
+    const kept = prev.filter((ts) => ts > cutoff)
+    if (kept.length >= this.maxOpensPerHost) {
+      this.hostRateBuckets.set(host, kept)
+      return false
+    }
+    kept.push(now)
+    this.hostRateBuckets.set(host, kept)
+    return true
+  }
+
+  stop(options = {}) {
+    const replaced = Boolean(options.replaced)
+    const closeCode = Number.isFinite(options.closeCode) ? options.closeCode : 0
+    const hadState = Boolean(
+      this.socket ||
+        this.leaseID ||
+        this.state !== "disconnected" ||
+        this.replaced !== replaced
+    )
     const socket = this.socket
     this.socket = null
     this._connectPromise = null
@@ -119,9 +193,16 @@ class EgressTunnelClient {
     this.token = ""
     this.base = ""
     this.state = "disconnected"
+    this.replaced = replaced
+    this.lastCloseCode = closeCode
+    this._lastSentEnvJSON = ""
     if (this.heartbeat) {
       clearInterval(this.heartbeat)
       this.heartbeat = null
+    }
+    if (this.envRefreshTimer) {
+      clearInterval(this.envRefreshTimer)
+      this.envRefreshTimer = null
     }
     for (const sid of [...this.streams.keys()]) {
       this._closeStream(sid, false)
@@ -203,15 +284,19 @@ class EgressTunnelClient {
         }
       }
 
-      const disconnected = () => {
+      const disconnected = (code) => {
         clearTimeout(timer)
         clearPending()
-        if (this.socket === socket) this.stop()
+        const numericCode = typeof code === "number" ? code : 0
+        const wasReplaced = numericCode === CLOSE_CODE_REPLACED
+        if (this.socket === socket) {
+          this.stop({ replaced: wasReplaced, closeCode: numericCode })
+        }
         if (!ready) reject(new Error("Residential egress tunnel disconnected."))
       }
 
-      socket.on("error", disconnected)
-      socket.on("close", disconnected)
+      socket.on("error", () => disconnected(0))
+      socket.on("close", (code) => disconnected(code))
       socket.on("message", (data, isBinary) => {
         if (this.socket !== socket) return
         if (!isBinary) {
@@ -232,12 +317,25 @@ class EgressTunnelClient {
             clearPending()
             this.leaseID = msg.leaseId
             this.state = "connected"
+            this.replaced = false
+            this.lastCloseCode = 0
             this.maxStreams =
               typeof msg.maxStreams === "number" && msg.maxStreams > 0
                 ? Math.min(this.configuredMaxStreams, msg.maxStreams)
                 : this.configuredMaxStreams
             this.env = this.getEnv()
-            this._sendText(socket, { type: "hello", env: this.env })
+            this._lastSentEnvJSON = JSON.stringify(this.env || {})
+            this._sendText(socket, {
+              type: "hello",
+              ...(this.deviceId ? { deviceId: this.deviceId } : {}),
+              env: this.env,
+            })
+            if (this.envRefreshIntervalMs > 0) {
+              this.envRefreshTimer = setInterval(() => {
+                if (this.socket === socket) this.refreshEnv()
+              }, this.envRefreshIntervalMs)
+              this.envRefreshTimer.unref?.()
+            }
             this.onChange(this.status())
             resolve(this.status())
             return
@@ -393,6 +491,13 @@ class EgressTunnelClient {
       this._sendBinary(socket, proto.encodeOpenErr(streamId, "invalid", "malformed open frame"))
       return
     }
+    if (!this._allowHostDial(req?.host)) {
+      this._sendBinary(
+        socket,
+        proto.encodeOpenErr(streamId, "rate_limited", "too many connections to destination host")
+      )
+      return
+    }
 
     const entry = {
       sock: null,
@@ -486,4 +591,5 @@ module.exports = {
   EgressTunnelClient,
   egressRelayURL,
   validateJwtClaimsForUid,
+  CLOSE_CODE_REPLACED,
 }
