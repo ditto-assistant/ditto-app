@@ -83,7 +83,7 @@ describe("V2 mobile composer drawer styles", () => {
       /\.composer-form-body:is\(\s*\[data-v2-composer-layout="model"\],\s*\[data-v2-composer-layout="picker"\](?:,\s*\[data-v2-composer-layout="summary"\])?\s*\) \{\s*min-height/
     )
     expect(styles).toMatch(
-      /:is\(\s*\.composer-model-drawer-panel,\s*\.composer-model-picker-panel\s*\) \{\s*position: absolute;[\s\S]*?bottom: calc\(100% \+ 8px\);/
+      /:is\(\s*\.composer-controls-sheet-panel,\s*\.composer-model-picker-panel\s*\) \{\s*position: absolute;[\s\S]*?bottom: calc\(100% \+ 8px\);/
     )
     // No layout grows the composer by an overlay's height any more.
     expect(styles).not.toMatch(

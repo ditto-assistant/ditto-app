@@ -201,7 +201,7 @@ describe("V2 material style contract", () => {
     expect(desktopComposer).not.toContain("v2-composer-temporary-slot")
     expect(desktopComposer).toMatch(/\.composer-send-slot \{\s*grid-column: 3;/)
     expect(desktopComposer).toMatch(
-      /\.composer-form-body:is\([\s\S]*?data-v2-composer-layout="model"[\s\S]*?\) \{[\s\S]*?border-top-color: transparent;[\s\S]*?border-radius: 0 0 28px 28px;/
+      /\.composer-form-body\[data-v2-composer-layout="context"\]\s*\{[\s\S]*?border-top-color: transparent;[\s\S]*?border-radius: 0 0 28px 28px;/
     )
     expect(desktopComposer).toMatch(
       /\.composer-form-body,[\s\S]*?box-shadow: none !important;/

@@ -1882,7 +1882,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
           // Only reserve the context deck when it actually has content. The idle
           // deck is invisible and must not leave a blank shelf above the input.
           const deck = region.querySelector<HTMLElement>(
-            '.composer-context-deck[data-layout="context"], .composer-context-deck[data-layout="model"]'
+            '.composer-context-deck[data-layout="context"]'
           )
           const deckSpace =
             isDesktop() &&
