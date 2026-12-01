@@ -1,0 +1,80 @@
+/* Live Obsidian-style markdown overlay styling for the main chat composer.
+ * Every inline style preserves exact glyph advance width so the transparent
+ * native textarea caret stays pixel-aligned on single and wrapped lines. */
+
+.composer-md-line {
+  display: block;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.composer-md-syntax {
+  color: color-mix(in oklch, var(--muted-foreground) 68%, transparent);
+}
+
+/* Faux-bold without altering horizontal glyph advance width so the textarea
+   caret stays locked to the painted text across proportional fonts. */
+.composer-md-bold {
+  text-shadow:
+    0.018em 0 0 currentColor,
+    -0.012em 0 0 currentColor;
+}
+
+.composer-md-italic {
+  font-style: italic;
+}
+
+.composer-md-strike {
+  text-decoration: line-through;
+  color: color-mix(in oklch, var(--foreground) 72%, transparent);
+}
+
+.composer-md-code {
+  border-radius: 4px;
+  background: color-mix(in oklch, var(--foreground) 9%, transparent);
+  box-shadow: inset 0 0 0 1px
+    color-mix(in oklch, var(--foreground) 14%, transparent);
+  color: var(--primary);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.composer-md-ordered-marker {
+  color: var(--primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.composer-md-heading-line {
+  text-shadow:
+    0.02em 0 0 currentColor,
+    -0.014em 0 0 currentColor;
+}
+
+.composer-md-blockquote-marker {
+  color: var(--primary);
+}
+
+.composer-md-blockquote-line {
+  color: color-mix(in oklch, var(--foreground) 78%, transparent);
+}
+
+.composer-md-bullet-dot {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: 9999px;
+  background: var(--primary);
+}
+
+.composer-md-bullet-dot[data-depth="1"] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.25px var(--primary);
+}
+
+.composer-md-bullet-dot[data-depth="2"] {
+  border-radius: 1px;
+  width: 4.5px;
+  height: 4.5px;
+  background: color-mix(in oklch, var(--primary) 80%, transparent);
+}

@@ -1471,6 +1471,8 @@ vi.mock("@/components/ui/textarea", () => ({
     "aria-busy"?: "true" | undefined
     "aria-keyshortcuts"?: string
     "data-has-composer-mentions"?: string
+    "data-has-composer-markdown"?: string
+    "data-has-prompt-suggestion"?: string
     class?: string
     style?: Record<string, string | number | undefined>
   }) => {
@@ -1501,6 +1503,8 @@ vi.mock("@/components/ui/textarea", () => ({
         aria-busy={props["aria-busy"]}
         aria-keyshortcuts={props["aria-keyshortcuts"]}
         data-has-composer-mentions={props["data-has-composer-mentions"]}
+        data-has-composer-markdown={props["data-has-composer-markdown"]}
+        data-has-prompt-suggestion={props["data-has-prompt-suggestion"]}
         class={props.class}
       />
     )
@@ -16472,5 +16476,154 @@ describe("sending from Home without a draft", () => {
     expect(mockPrompt.mock.calls[0]![0].voiceAgent).toBeFalsy()
     expect(mainSurface()).toBe("chat")
     expect(document.querySelector("[data-failed-submission]")).toBeNull()
+  })
+})
+
+describe("Markdown editor in main chat composer", () => {
+  it("continues bullets on Shift+Enter, exits on Enter when empty without sending, and indents/outdents with Tab/Shift+Tab", () => {
+    renderSendMessage()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+
+    // Typing "- " starts a bullet item and enables live markdown overlay
+    fireEvent.input(textarea, { target: { value: "- First item" } })
+    expect(textarea).toHaveAttribute("data-has-composer-markdown", "true")
+
+    // Shift+Enter continues the bullet
+    textarea.setSelectionRange(12, 12)
+    fireEvent.keyDown(textarea, { key: "Enter", shiftKey: true })
+    expect(textarea.value).toBe("- First item\n- ")
+    expect(textarea.selectionStart).toBe(15)
+
+    // Tab indents the new bullet; Shift+Tab outdents it back
+    fireEvent.keyDown(textarea, { key: "Tab" })
+    expect(textarea.value).toBe("- First item\n  - ")
+    expect(textarea.selectionStart).toBe(17)
+
+    fireEvent.keyDown(textarea, { key: "Tab", shiftKey: true })
+    expect(textarea.value).toBe("- First item\n- ")
+    expect(textarea.selectionStart).toBe(15)
+
+    // Pressing Enter on an empty bullet exits the list instead of submitting
+    fireEvent.keyDown(textarea, { key: "Enter" })
+    expect(textarea.value).toBe("- First item\n")
+    expect(textarea.selectionStart).toBe(13)
+    expect(mockPrompt).not.toHaveBeenCalled()
+  })
+
+  it("applies bold, italic, and inline code shortcuts and continues numbered lists", () => {
+    renderSendMessage()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+
+    fireEvent.input(textarea, { target: { value: "1. Plan release" } })
+    textarea.setSelectionRange(3, 7)
+    fireEvent.keyDown(textarea, { key: "b", metaKey: true })
+    expect(textarea.value).toBe("1. **Plan** release")
+
+    textarea.setSelectionRange(12, 19)
+    fireEvent.keyDown(textarea, { key: "e", metaKey: true })
+    expect(textarea.value).toBe("1. **Plan** `release`")
+
+    textarea.setSelectionRange(textarea.value.length, textarea.value.length)
+    fireEvent.keyDown(textarea, { key: "Enter", shiftKey: true })
+    expect(textarea.value).toBe("1. **Plan** `release`\n2. ")
+  })
+
+  it("inserts agent, app, file, and workflow @ mentions inside a bullet list and suppresses Tab/Esc ghost hints while open", () => {
+    mockPromptAutocomplete[1](true)
+    mockPromptSuggestionStream.mockImplementation(
+      async (
+        _user: unknown,
+        _req: unknown,
+        _signal: AbortSignal,
+        onDelta: (delta: string) => void
+      ) => {
+        onDelta(" with details")
+        return true
+      }
+    )
+
+    renderSendMessage()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+
+    const mentionSamples: MentionOption[] = [
+      {
+        key: "agent:research",
+        kind: "agent",
+        label: "Research",
+        detail: "Agent",
+        token: "@agent:research--agent-1",
+        contextMention: {
+          type: "agent",
+          id: "agent-1",
+          token: "@agent:research--agent-1",
+        },
+      },
+      {
+        key: "app:notion",
+        kind: "app",
+        label: "Notion",
+        detail: "12 tools",
+        token: "@app:notion",
+        contextMention: { type: "app", id: "notion", token: "@app:notion" },
+      },
+      {
+        key: "artifact:spec",
+        kind: "artifact",
+        label: "spec.md",
+        detail: "Markdown file",
+        token: "@file:spec.md--00000000-0000-4000-8000-000000000001",
+        contextMention: {
+          type: "artifact",
+          id: "00000000-0000-4000-8000-000000000001",
+          token: "@file:spec.md--00000000-0000-4000-8000-000000000001",
+        },
+      },
+      {
+        key: "workflow:weekly",
+        kind: "workflow",
+        label: "Weekly Digest",
+        detail: "Saved workflow",
+        token: "@workflow:weekly-digest-12345678",
+        contextMention: {
+          type: "workflow",
+          id: "12345678-0000-4000-8000-000000000000",
+          token: "@workflow:weekly-digest-12345678",
+        },
+      },
+    ]
+
+    let current = "- "
+    for (const option of mentionSamples) {
+      const nextDraft = `${current}@`
+      textarea.value = nextDraft
+      textarea.setSelectionRange(nextDraft.length, nextDraft.length)
+      fireEvent.input(textarea, { target: { value: nextDraft } })
+
+      const pickerProps = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      expect(pickerProps?.visible).toBe(true)
+      // Prompt suggestion Tab/Esc hints are synchronously suppressed while @ picker is open
+      expect(textarea).toHaveAttribute("data-has-prompt-suggestion", "false")
+
+      pickerProps!.onSelect(option)
+      flush()
+      current = textarea.value
+    }
+
+    expect(textarea.value).toBe("- @Research @Notion @spec.md @Weekly Digest ")
+    expect(textarea).toHaveAttribute("data-has-composer-mentions", "true")
+    expect(textarea).toHaveAttribute("data-has-composer-markdown", "true")
+
+    // Shift+Enter right after the mentions still continues the bullet list
+    textarea.setSelectionRange(textarea.value.length, textarea.value.length)
+    fireEvent.keyDown(textarea, { key: "Enter", shiftKey: true })
+    expect(textarea.value).toBe(
+      "- @Research @Notion @spec.md @Weekly Digest \n- "
+    )
   })
 })

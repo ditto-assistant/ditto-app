@@ -1,4 +1,4 @@
-import { createEffect, For, Show } from "solid-js"
+import { createEffect, createSignal, For, Show } from "solid-js"
 import {
   Bot,
   ChevronDown,
@@ -17,6 +17,10 @@ import AppIcon from "@/components/apps/AppIcon"
 import { Skeleton } from "@/components/ui/skeleton"
 import { msg, T, useT } from "@/i18n"
 import { SiGithub, SiGoogle } from "@/lib/brand-icons"
+import {
+  computeMentionPopoverPosition,
+  type RectLike,
+} from "@/lib/chat/mentionPopoverPosition"
 
 export type MentionOptionKind =
   | "agent"
@@ -76,8 +80,130 @@ const groupLabel = (kind: MentionOptionKind) => {
  */
 export function RepoMentionPopover(props: RepoMentionPopoverProps) {
   const t = useT()
+  let popoverEl: HTMLDivElement | undefined
   let listbox: HTMLDivElement | undefined
   let searchInput: HTMLInputElement | undefined
+  const [popoverPlacement, setPopoverPlacement] = createSignal<
+    "above" | "below"
+  >("above")
+
+  const collectHintRects = (container: HTMLElement): RectLike[] => {
+    const rects: RectLike[] = []
+    const candidates = container.querySelectorAll<HTMLElement>(
+      [
+        '[data-testid="prompt-suggestion-key"]',
+        '[data-testid="prompt-suggestion-dismiss-key"]',
+        "[data-prompt-suggestion-actions]:not([data-prompt-suggestion-idle])",
+        ".composer-artifact-mentions",
+        ".composer-attachments-tray",
+        '[data-testid="composer-reply-banner"]',
+      ].join(",")
+    )
+    for (const el of candidates) {
+      if (el.closest("[data-prompt-suggestion-idle]")) continue
+      const rect = el.getBoundingClientRect()
+      if (rect.width > 0 && rect.height > 0) rects.push(rect)
+    }
+    return rects
+  }
+
+  createEffect(
+    () =>
+      [
+        props.visible && props.mode !== "sheet",
+        props.items.length,
+        props.query ?? "",
+      ] as const,
+    ([open]) => {
+      if (!open) return
+      let disposed = false
+
+      const updatePosition = () => {
+        if (disposed || !popoverEl?.isConnected) return
+        const row =
+          popoverEl.offsetParent instanceof HTMLElement
+            ? popoverEl.offsetParent
+            : popoverEl.parentElement
+        if (!row) return
+        const rowRect = row.getBoundingClientRect()
+        if (rowRect.width <= 0 && rowRect.height <= 0) return
+
+        const composer = row.closest<HTMLElement>(".composer-form-body") ?? row
+        const composerRect = composer.getBoundingClientRect()
+        const input = row.querySelector<HTMLElement>("textarea")
+        const inputRect = input?.getBoundingClientRect() ?? null
+        const hintRects = collectHintRects(composer)
+
+        const header = document.querySelector<HTMLElement>(".shell-header")
+        const headerRect = header?.getBoundingClientRect()
+        const safeTop =
+          headerRect && headerRect.height > 0 && headerRect.bottom < rowRect.top
+            ? Math.max(8, Math.ceil(headerRect.bottom) + 8)
+            : 8
+
+        const viewportHeight =
+          window.visualViewport?.height ?? window.innerHeight
+        const viewportWidth = window.visualViewport?.width ?? window.innerWidth
+
+        const pos = computeMentionPopoverPosition({
+          rowRect,
+          composerRect,
+          inputRect,
+          hintRects,
+          viewportWidth,
+          viewportHeight,
+          safeTop,
+        })
+
+        setPopoverPlacement(pos.placement)
+        popoverEl.style.left = `${pos.leftPx}px`
+        popoverEl.style.right = "auto"
+        popoverEl.style.width = `${pos.widthPx}px`
+        popoverEl.style.maxHeight = `${pos.maxHeightPx}px`
+        popoverEl.style.marginTop = "0px"
+        popoverEl.style.marginBottom = "0px"
+        if (pos.placement === "above" && pos.bottomPx !== undefined) {
+          popoverEl.style.bottom = `${pos.bottomPx}px`
+          popoverEl.style.top = "auto"
+        } else if (pos.topPx !== undefined) {
+          popoverEl.style.top = `${pos.topPx}px`
+          popoverEl.style.bottom = "auto"
+        }
+      }
+
+      queueMicrotask(updatePosition)
+      const observer =
+        typeof ResizeObserver === "undefined"
+          ? undefined
+          : new ResizeObserver(updatePosition)
+      queueMicrotask(() => {
+        if (disposed || !popoverEl?.isConnected || !observer) return
+        const row =
+          popoverEl.offsetParent instanceof HTMLElement
+            ? popoverEl.offsetParent
+            : popoverEl.parentElement
+        const composer = row?.closest<HTMLElement>(".composer-form-body")
+        if (row) observer.observe(row)
+        if (composer && composer !== row) observer.observe(composer)
+      })
+      window.addEventListener("resize", updatePosition, { passive: true })
+      window.visualViewport?.addEventListener("resize", updatePosition, {
+        passive: true,
+      })
+      window.addEventListener("scroll", updatePosition, {
+        passive: true,
+        capture: true,
+      })
+
+      return () => {
+        disposed = true
+        observer?.disconnect()
+        window.removeEventListener("resize", updatePosition)
+        window.visualViewport?.removeEventListener("resize", updatePosition)
+        window.removeEventListener("scroll", updatePosition, true)
+      }
+    }
+  )
   createEffect(
     () => (props.visible ? props.items[props.selectedIndex]?.key : undefined),
     (key) => {
@@ -331,8 +457,12 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
         when={props.mode === "sheet"}
         fallback={
           <div
+            ref={(element) => {
+              popoverEl = element
+            }}
             data-repo-mention-popover
-            class="absolute bottom-full left-0 right-0 z-50 mb-1 flex max-h-[320px] flex-col overflow-hidden rounded-xl border border-border bg-popover shadow-lg"
+            data-popover-placement={popoverPlacement()}
+            class="absolute bottom-full left-0 right-0 z-50 mb-2 flex max-h-[320px] flex-col overflow-hidden rounded-xl border border-border bg-popover shadow-lg"
           >
             <div
               id="composer-mention-listbox"

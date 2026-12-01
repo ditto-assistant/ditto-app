@@ -87,6 +87,13 @@ import {
   turnStateFor,
 } from "@/lib/chat/composerMachines"
 import { createComposerField } from "@/lib/chat/composerField"
+import {
+  handleMarkdownEnter,
+  handleMarkdownFormatShortcut,
+  handleMarkdownTab,
+  hasMarkdownSyntax,
+  type MarkdownEditResult,
+} from "@/lib/chat/chatMarkdownEditor"
 import { registerAccountTransitionParticipant } from "@/lib/accountTransition"
 import {
   actionDraftRecoveryRevision,
@@ -3384,6 +3391,11 @@ export default function SendMessage(props: SendMessageProps) {
   const visibleMentions = createMemo(() =>
     visibleComposerMentions(composerText())
   )
+  const hasComposerMarkdown = createMemo(
+    () => !accountTransitionMasked() && hasMarkdownSyntax(composerText())
+  )
+  const hasComposerRichOverlay = () =>
+    visibleMentions().length > 0 || hasComposerMarkdown()
 
   const transportMessage = (value: string) =>
     serializeComposerMentions(value, composerMentions())
@@ -8242,6 +8254,31 @@ export default function SendMessage(props: SendMessageProps) {
     resetFileInput("image-upload")
   }
 
+  const applyMarkdownEdit = (
+    textarea: HTMLTextAreaElement,
+    edit: MarkdownEditResult
+  ) => {
+    if (!composerFieldBelongsToActiveAccount()) return
+    if (shouldAutoFocusTextarea()) {
+      renewComposerFocusLease()
+    }
+    composerField.write(edit.value, { replace: true })
+    setComposerText(edit.value)
+    setComposerMentions((current) => {
+      const active = activeComposerContextMentions(edit.value, current)
+      return active.length === current.length ? current : active
+    })
+    textarea.setSelectionRange(edit.selectionStart, edit.selectionEnd)
+    updatePromptSelection(textarea)
+    if (
+      edit.selectionEnd === edit.value.length &&
+      textarea.scrollHeight > textarea.clientHeight
+    ) {
+      textarea.scrollTop = textarea.scrollHeight
+    }
+    setComposerScrollTop(textarea.scrollTop)
+  }
+
   const handleKeyDown = (e: KeyboardEvent) => {
     if (e.isComposing || promptComposing()) return
     if (
@@ -8293,6 +8330,61 @@ export default function SendMessage(props: SendMessageProps) {
         e.preventDefault()
         closeMobileMentionMenu()
         return
+      }
+    }
+
+    // Markdown formatting shortcuts (Cmd/Ctrl+B, I, E/`, Shift+7/8), list
+    // indentation (Tab / Shift+Tab), and list continuation / empty-bullet exit.
+    if (e.currentTarget instanceof HTMLTextAreaElement) {
+      const textarea = e.currentTarget
+      const selectionStart = textarea.selectionStart ?? textarea.value.length
+      const selectionEnd = textarea.selectionEnd ?? textarea.value.length
+
+      if (e.metaKey || e.ctrlKey) {
+        const formatEdit = handleMarkdownFormatShortcut({
+          value: textarea.value,
+          selectionStart,
+          selectionEnd,
+          key: e.key,
+          modKey: e.metaKey || e.ctrlKey,
+          shiftKey: e.shiftKey,
+          altKey: e.altKey,
+        })
+        if (formatEdit) {
+          e.preventDefault()
+          applyMarkdownEdit(textarea, formatEdit)
+          return
+        }
+      }
+
+      if (e.key === "Tab" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const tabEdit = handleMarkdownTab({
+          value: textarea.value,
+          selectionStart,
+          selectionEnd,
+          shiftKey: e.shiftKey,
+        })
+        if (tabEdit) {
+          e.preventDefault()
+          applyMarkdownEdit(textarea, tabEdit)
+          return
+        }
+      }
+
+      if (e.key === "Enter" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const enterEdit = handleMarkdownEnter({
+          value: textarea.value,
+          selectionStart,
+          selectionEnd,
+          shiftKey: e.shiftKey,
+          enterKeyBehavior: enterKeyBehavior(),
+          isMobile: isMobile && !isTablet,
+        })
+        if (enterEdit) {
+          e.preventDefault()
+          applyMarkdownEdit(textarea, enterEdit)
+          return
+        }
       }
     }
 
@@ -10169,7 +10261,9 @@ export default function SendMessage(props: SendMessageProps) {
               <div
                 class="composer-message-box-row relative w-full mb-2"
                 data-has-prompt-suggestion={
-                  !accountTransitionMasked() && promptSuggestions.suggestion()
+                  !accountTransitionMasked() &&
+                  !mentionActive() &&
+                  promptSuggestions.suggestion()
                     ? "true"
                     : undefined
                 }
@@ -10285,8 +10379,13 @@ export default function SendMessage(props: SendMessageProps) {
                       ? "true"
                       : "false"
                   }
+                  data-has-composer-markdown={
+                    hasComposerMarkdown() ? "true" : "false"
+                  }
                   data-has-prompt-suggestion={
-                    !accountTransitionMasked() && promptSuggestions.suggestion()
+                    !accountTransitionMasked() &&
+                    !mentionActive() &&
+                    promptSuggestions.suggestion()
                       ? "true"
                       : "false"
                   }
@@ -10353,7 +10452,9 @@ export default function SendMessage(props: SendMessageProps) {
                     scheduleMentionTextareaFocus({ force: true })
                   }}
                   placeholder={
-                    !accountTransitionMasked() && promptSuggestions.suggestion()
+                    !accountTransitionMasked() &&
+                    !mentionActive() &&
+                    promptSuggestions.suggestion()
                       ? ""
                       : isVisibleAgentStreaming() && !composerHasText()
                         ? typingPlaceholder()
@@ -10362,7 +10463,7 @@ export default function SendMessage(props: SendMessageProps) {
                   disabled={isUploading()}
                   class={cn(
                     textareaClass(),
-                    visibleMentions().length > 0 &&
+                    hasComposerRichOverlay() &&
                       "relative z-10 bg-transparent text-transparent caret-primary selection:bg-primary/25"
                   )}
                   style={{
@@ -10372,12 +10473,11 @@ export default function SendMessage(props: SendMessageProps) {
                     "min-height": promptGhostHeight()
                       ? `${promptGhostHeight()}px`
                       : undefined,
-                    "background-color":
-                      visibleMentions().length > 0
-                        ? "transparent"
-                        : effectiveTheme() === "light"
-                          ? "var(--card)"
-                          : undefined,
+                    "background-color": hasComposerRichOverlay()
+                      ? "transparent"
+                      : effectiveTheme() === "light"
+                        ? "var(--card)"
+                        : undefined,
                     opacity: isUploading()
                       ? 0.6
                       : isVisibleAgentStreaming() && !composerHasText()
@@ -10388,7 +10488,7 @@ export default function SendMessage(props: SendMessageProps) {
                 />
                 <PromptSuggestionGhost
                   suggestion={
-                    accountTransitionMasked()
+                    accountTransitionMasked() || mentionActive()
                       ? null
                       : promptSuggestions.suggestion()
                   }
