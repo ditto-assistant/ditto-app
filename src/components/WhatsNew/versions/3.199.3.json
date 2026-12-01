@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Use Live mode controls in the floating Pixel window",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Reach controls and keep one Pixel in view",
+          "description": "The floating Pixel window's controls are now easier to reach with your pointer. While the window is open, it is the only Pixel shown in Live mode, avoiding a duplicate in the composer."
+        }
+      ]
+    }
+  ]
+}
