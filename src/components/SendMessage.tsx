@@ -5853,16 +5853,34 @@ export default function SendMessage(props: SendMessageProps) {
     // If a restored draft containing an `@mention` is submitted before the
     // lazy agent catalog has finished loading on a cold cache, wait briefly
     // for it so rehydration resolves structured mention IDs instead of sending
-    // literal `@Name` text.
+    // literal `@Name` text. Acquire `submitInFlight` before awaiting so a
+    // second Enter press during the wait cannot queue a duplicate billed turn.
     if (
       agentMentionsEnabled() &&
       hasMentionTriggerToken(submittedMessageText) &&
       (mentionAgents.status === "pending" || mentionAgents.status === "error")
     ) {
-      await Promise.race([
-        mentionAgents.refetch().catch(() => undefined),
-        new Promise<void>((resolve) => setTimeout(resolve, 1500)),
-      ])
+      submitInFlight = true
+      try {
+        await Promise.race([
+          mentionAgents.refetch().catch(() => undefined),
+          new Promise<void>((resolve) => setTimeout(resolve, 1500)),
+        ])
+      } catch (err) {
+        submitInFlight = false
+        throw err
+      }
+      if (
+        composerDisposed ||
+        !isCurrentPrincipal() ||
+        authUser()?.uid !== userID
+      ) {
+        submitInFlight = false
+        return {
+          status: "blocked",
+          reason: "Workspace state changed before the message could be sent.",
+        }
+      }
     }
     const liveAddressableCatalog = addressableMentionOptions()
     const seenCatalogKeys = new Set(liveAddressableCatalog.map((i) => i.key))
