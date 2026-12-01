@@ -71,7 +71,30 @@ const JSONISH =
   /^"?(?:[[{]\s*(?:\\?"|[[{]|$)|\[\s*(?:-?\d[\d.eE+-]*|true|false|null)\s*,[^\]]*$)/
 function isJsonish(text) {
   const trimmed = typeof text === "string" ? text.trim() : ""
-  return JSONISH.test(trimmed)
+  return JSONISH.test(trimmed) && !closesThenProse(trimmed)
+}
+
+// Whether the bracket that opens text closes (ignoring brackets inside
+// strings) and words follow, as in `["standup notes"] and links`. A truncated
+// blob never closes its opening bracket, so it stays JSON.
+function closesThenProse(text) {
+  let depth = 0
+  let inString = false
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (inString) {
+      if (c === "\\") i++
+      else if (c === '"') inString = false
+    } else if (c === '"') {
+      inString = true
+    } else if (c === "[" || c === "{") {
+      depth++
+    } else if (c === "]" || c === "}") {
+      depth--
+      if (depth === 0) return /^\s+\p{L}{2,}/u.test(text.slice(i + 1))
+    }
+  }
+  return false
 }
 
 function humanizeKey(key) {
