@@ -75,20 +75,26 @@ describe("useAutoModel", () => {
   it("projects known Auto-only access without rewriting a saved manual preference", () => {
     createRoot((dispose) => {
       const auto = useAutoModel(undefined, () => true)
-      expect(auto.level()).toBe("quick")
+      expect(auto.level()).toBe("balanced")
       expect(mocks.update).not.toHaveBeenCalled()
       auto.setLevel(undefined)
       expect(mocks.update).not.toHaveBeenCalled()
-      auto.setLevel("balanced")
+      auto.setLevel("quick")
       expect(mocks.update).toHaveBeenCalledExactlyOnceWith({
-        mainModel: "ditto/auto-balanced",
+        mainModel: "ditto/auto",
         reasoningEffort: "",
       })
       dispose()
     })
   })
-  it("reads the level from the stored model, and none for a picked model", () => {
+  it("reads the level from the stored model, preserving explicit quick and thorough choices", () => {
     expect(withHook((auto) => auto.level())).toBeUndefined()
+
+    mocks.mainModel = "ditto/auto"
+    expect(withHook((auto) => auto.level())).toBe("quick")
+
+    mocks.mainModel = "ditto/auto-balanced"
+    expect(withHook((auto) => auto.level())).toBe("balanced")
 
     mocks.mainModel = "ditto/auto-thorough"
     expect(withHook((auto) => auto.level())).toBe("thorough")

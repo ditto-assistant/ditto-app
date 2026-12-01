@@ -20,7 +20,7 @@ export const AUTO_LEVELS: readonly AutoLevel[] = [
   "thorough",
 ]
 
-export const DEFAULT_AUTO_LEVEL: AutoLevel = "quick"
+export const DEFAULT_AUTO_LEVEL: AutoLevel = "balanced"
 
 const AUTO_MODEL_IDS: Record<AutoLevel, string> = {
   quick: "ditto/auto",

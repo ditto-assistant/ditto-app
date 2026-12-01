@@ -826,13 +826,13 @@ describe("Models settings controls", () => {
     fireEvent.click(screen.getByRole("switch", { name: "Auto" }))
     flush()
     expect(mocks.updatePreferences).toHaveBeenLastCalledWith({
-      mainModel: "ditto/auto",
+      mainModel: "ditto/auto-balanced",
       reasoningEffort: "",
     })
-    fireEvent.click(screen.getByRole("radio", { name: "Balanced" }))
+    fireEvent.click(screen.getByRole("radio", { name: "Quick" }))
     flush()
     expect(mocks.updatePreferences).toHaveBeenLastCalledWith({
-      mainModel: "ditto/auto-balanced",
+      mainModel: "ditto/auto",
       reasoningEffort: "",
     })
     fireEvent.click(screen.getByRole("radio", { name: "Thorough" }))
@@ -1540,7 +1540,7 @@ describe("Models settings controls", () => {
 
     expect(mocks.updatePreferences).toHaveBeenCalledWith({
       teeOnly: true,
-      mainModel: "ditto/auto",
+      mainModel: "ditto/auto-balanced",
       reasoningEffort: "",
     })
     expect(screen.getByTestId("tee-only-active-banner")).toBeVisible()
