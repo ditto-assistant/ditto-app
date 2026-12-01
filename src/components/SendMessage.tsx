@@ -4,6 +4,11 @@ import { useChatQueueSnapshot } from "@/lib/chatQueueSnapshot"
 import { registerComposerLiveEntry } from "@/lib/liveDockObstacles"
 import { readTrajectoryControl } from "@/lib/trajectoryControl"
 import { AgentSkillsSchema, agentSkillsUrl } from "@/api/agentSkills"
+import {
+  getSharedAgentForThread,
+  isSharedAgentsLoading,
+  waitForSharedAgentsRegistry,
+} from "@/api/agentShares"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { createHotkey } from "@/lib/hotkeys"
 import {
@@ -4664,11 +4669,25 @@ export default function SendMessage(props: SendMessageProps) {
     const version = accountScopedStateVersion()
     const agentID = scope.agentID || activeAgentId()
     const graphID = scope.graphID ?? activeKgID()
+    if (
+      !graphID &&
+      agentID &&
+      agentID !== MAIN_SESSION_ID &&
+      !getSharedAgentForThread(agentID) &&
+      isSharedAgentsLoading()
+    ) {
+      await waitForSharedAgentsRegistry()
+    }
     // The turn's own chat: the active topic only when both its thread and
     // graph are the ones on screen, else the tombstone's graph and thread.
     const topic =
       agentID === activeAgentId() && graphID === activeKgID()
-        ? activeThreadTopic()
+        ? (activeThreadTopic() ??
+          activeThreadChatTopicForGraph(
+            activeGraph(),
+            uid ?? "",
+            agentID === MAIN_SESSION_ID ? null : agentID
+          ))
         : activeThreadChatTopicForGraph(
             { kgID: graphID, ready: true },
             uid ?? "",
@@ -6857,6 +6876,16 @@ export default function SendMessage(props: SendMessageProps) {
         }
 
         if (commandDrivenSubmit) {
+          const graphForSubmit = activeGraph()
+          if (
+            !graphForSubmit.kgID &&
+            targetThreadId &&
+            targetThreadId !== MAIN_SESSION_ID &&
+            !getSharedAgentForThread(targetThreadId) &&
+            isSharedAgentsLoading()
+          ) {
+            await waitForSharedAgentsRegistry()
+          }
           const targetTopic = activeThreadChatTopicForGraph(
             activeGraph(),
             userID,

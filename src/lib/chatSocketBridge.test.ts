@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest"
 import {
+  beginSharedAgentsLoading,
+  setSharedAgentsRegistry,
+} from "@/api/agentShares"
+import {
   type ChatSocketEvent,
   ChatSocketEventSchema,
   threadTopic,
@@ -127,6 +131,51 @@ describe("activeThreadChatTopicForGraph", () => {
     expect(
       activeThreadChatTopicForGraph({ kgID: "", ready: true }, SELF, null)
     ).toBe(mainThreadTopic)
+  })
+
+  it("defers personal non-main topic derivation while the shared-agent registry is loading, then resolves the shared owner", () => {
+    setSharedAgentsRegistry([])
+    const release = beginSharedAgentsLoading()
+    try {
+      expect(
+        activeThreadChatTopicForGraph(
+          { kgID: "", ready: true },
+          SELF,
+          "shared-thread-1"
+        )
+      ).toBeNull()
+
+      setSharedAgentsRegistry([
+        {
+          id: "shared-agent-1",
+          ownerUid: OWNER,
+          ownerHandle: "owner",
+          ownerName: "Owner",
+          name: "Shared Ops",
+          status: "active",
+          mainThreadId: "shared-thread-1",
+          shareId: "share-1",
+          role: "editor",
+          metadata: {},
+          lastActivityAt: null,
+          sharedAt: "2026-10-01T00:00:00Z",
+          createdAt: "2026-10-01T00:00:00Z",
+          updatedAt: "2026-10-01T00:00:00Z",
+        },
+      ])
+      release()
+
+      expect(
+        activeThreadChatTopicForGraph(
+          { kgID: "", ready: true },
+          SELF,
+          "shared-thread-1"
+        )
+      ).toBe(threadTopic(OWNER, "shared-thread-1"))
+    } finally {
+      release()
+      setSharedAgentsRegistry([])
+    }
   })
 
   it("uses self for a ready shared graph with no concrete thread", () => {

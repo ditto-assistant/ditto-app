@@ -17,7 +17,10 @@ import type { MessageContext } from "@/types/messageContext"
  */
 
 import type { QueryClient, QueryKey } from "@tanstack/solid-query"
-import { getSharedAgentForThread } from "@/api/agentShares"
+import {
+  getSharedAgentForThread,
+  isSharedAgentsLoading,
+} from "@/api/agentShares"
 import type { PromptV2Content, TokenUsage } from "@/api/LLM"
 import {
   type ConnectorMessage,
@@ -102,13 +105,23 @@ export interface ActiveThreadTopicGraph {
   ready: boolean
 }
 
-/** Null while a non-main graph alias is still resolving. */
+/** Null while a non-main graph alias or shared-agent registry is still resolving. */
 export function activeThreadChatTopicForGraph(
   graph: ActiveThreadTopicGraph,
   selfUid: string,
   activeThreadId: string | null
 ): string | null {
   if (!graph.ready) return null
+  if (
+    !graph.kgID &&
+    !graph.threadOwnerUID &&
+    activeThreadId &&
+    activeThreadId !== MAIN_SESSION_ID &&
+    !getSharedAgentForThread(activeThreadId) &&
+    isSharedAgentsLoading()
+  ) {
+    return null
+  }
   return activeThreadChatTopic(
     graph.kgID,
     selfUid,
