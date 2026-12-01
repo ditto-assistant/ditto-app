@@ -49,10 +49,11 @@ env:
   DESKTOP_TEAM_ID: HS4W876DT9
 
 concurrency:
-  # Pending runs replace each other within a group. A test dispatch must not
-  # replace a production release waiting behind the current build.
+  # Stable and prerelease builds can address the same draft tag, so serialize
+  # them and keep queued dispatches. Signed updater QA does not write drafts.
   group: ${{ inputs.signed_update_qa && 'desktop-signed-update-qa' || 'desktop-release' }}
   cancel-in-progress: false
+  queue: max
 
 jobs:
   build:
