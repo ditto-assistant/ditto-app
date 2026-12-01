@@ -181,7 +181,7 @@ func TestMultiAccountQRLoginRoutingNoDefaultAndEncryptedStorage(t *testing.T) {
 				gateway: wsURL,
 				header:  http.Header{},
 				// Fake server places the RSA-encrypted token directly in the ticket field.
-				exchange: func(ticket string) (string, error) { return ticket, nil },
+				exchange: func(_ context.Context, ticket string) (string, error) { return ticket, nil },
 			}, nil
 		},
 		sessionOpener: func(token string) (*discordgo.Session, *discordgo.User, error) {
@@ -474,7 +474,7 @@ func TestRestorePrunesRevoked401TokenAndAllowsQRReconnect(t *testing.T) {
 				key:      key,
 				gateway:  "ws" + strings.TrimPrefix(srvFresh.URL, "http"),
 				header:   http.Header{},
-				exchange: func(ticket string) (string, error) { return ticket, nil },
+				exchange: func(_ context.Context, ticket string) (string, error) { return ticket, nil },
 			}, nil
 		},
 	}
@@ -767,7 +767,7 @@ func TestStale401DoesNotCloseOrDeleteReplacementAccount(t *testing.T) {
 		Response: &http.Response{StatusCode: http.StatusUnauthorized, Status: "401 Unauthorized"},
 		Message:  &discordgo.APIErrorMessage{Message: "401: Unauthorized"},
 	}
-	app.handleUnauthorizedAccount(oldAcct, stale401)
+	app.handleUnauthorizedAccount(oldAcct, oldTok, stale401)
 
 	st := app.status()
 	if !st.Connected || len(st.Accounts) != 1 || st.Accounts[0].AccountID != "111111" {
@@ -787,9 +787,76 @@ func TestStale401DoesNotCloseOrDeleteReplacementAccount(t *testing.T) {
 	// Even if oldAcct was still mapped when closed while the vault already
 	// contains a newer replacement token, the newer vault token must be kept.
 	app.accounts["111111"] = oldAcct
-	app.handleUnauthorizedAccount(oldAcct, stale401)
+	app.handleUnauthorizedAccount(oldAcct, oldTok, stale401)
 	savedAfter, _, loadErr := vault.LoadAll()
 	if loadErr != nil || savedAfter["111111"] != newTok {
 		t.Fatalf("expected newer vault token preserved when closing mismatched token, got saved=%v err=%v", savedAfter, loadErr)
+	}
+}
+
+func TestReadyAuthTokenRotationPersistsToVault(t *testing.T) {
+	keys := newMemoryKeyStore()
+	vault := newSessionVault(t.TempDir(), keys)
+	const initialTok = "synthetic-initial-token"
+	const rotatedTok = "synthetic-rotated-token-from-ready"
+	const staleTok = "synthetic-stale-generation-token"
+	if err := vault.Save("111111", initialTok); err != nil {
+		t.Fatalf("save initial token: %v", err)
+	}
+
+	sess, err := discordgo.New(initialTok)
+	if err != nil {
+		t.Fatal(err)
+	}
+	acct := &discordAccount{
+		id:             "111111",
+		session:        sess,
+		self:           &discordgo.User{ID: "111111", Username: "alice"},
+		token:          initialTok,
+		authGeneration: 2,
+	}
+	var wireOut syncBuffer
+	app := &sidecar{
+		ctx:      context.Background(),
+		out:      &output{encoder: json.NewEncoder(&wireOut)},
+		accounts: map[string]*discordAccount{"111111": acct},
+		receipts: make(map[string]sendReceipt),
+		vault:    vault,
+	}
+
+	// Stale generation READY must be ignored.
+	app.recordReadyStateForAccount(acct, &discordgo.Ready{AuthToken: staleTok}, 1)
+	saved, _, loadErr := vault.LoadAll()
+	if loadErr != nil || saved["111111"] != initialTok {
+		t.Fatalf("stale READY should not rotate vault token, got %v err=%v", saved, loadErr)
+	}
+
+	// Snapshot token before an in-flight REST call, then READY rotates the token.
+	preRotationReqToken := app.accountTokenSnapshot(acct)
+	app.recordReadyStateForAccount(acct, &discordgo.Ready{AuthToken: rotatedTok}, 2)
+	if app.accountTokenSnapshot(acct) != rotatedTok {
+		t.Fatalf("acct.token = %q, want %q", app.accountTokenSnapshot(acct), rotatedTok)
+	}
+	saved, _, loadErr = vault.LoadAll()
+	if loadErr != nil || saved["111111"] != rotatedTok {
+		t.Fatalf("expected rotated READY token persisted in vault, got %v err=%v", saved, loadErr)
+	}
+
+	// A late 401 from the pre-rotation request must NOT close the rotated session
+	// or delete the rotated token from the vault.
+	late401 := &discordgo.RESTError{
+		Response: &http.Response{StatusCode: http.StatusUnauthorized, Status: "401 Unauthorized"},
+		Message:  &discordgo.APIErrorMessage{Message: "401: Unauthorized"},
+	}
+	app.handleUnauthorizedAccount(acct, preRotationReqToken, late401)
+	if !app.status().Connected || app.accounts["111111"] != acct {
+		t.Fatalf("expected rotated session to stay connected after pre-rotation 401, got %+v", app.status())
+	}
+	saved, _, loadErr = vault.LoadAll()
+	if loadErr != nil || saved["111111"] != rotatedTok {
+		t.Fatalf("expected rotated vault token preserved after late pre-rotation 401, got %v err=%v", saved, loadErr)
+	}
+	if wireOut.String() != "" {
+		t.Fatalf("expected no disconnected status event after late pre-rotation 401, got %s", wireOut.String())
 	}
 }

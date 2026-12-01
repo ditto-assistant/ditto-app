@@ -113,7 +113,10 @@ type sidecar struct {
 	// setup in unit tests when accounts is empty.
 	session        *discordgo.Session
 	self           *discordgo.User
+	legacyToken    string
+	loginEmitMu    sync.Mutex
 	loginStop      context.CancelFunc
+	loginDetail    string
 	connectionErr  string
 	authGeneration uint64
 	sendMu         sync.Mutex
@@ -326,13 +329,16 @@ func (s *sidecar) dispatch(method string, params json.RawMessage) (any, error) {
 		}
 		return s.startLogin(input.AddAccount)
 	case "login.cancel":
+		s.loginEmitMu.Lock()
 		s.mu.Lock()
 		s.authGeneration++
 		if s.loginStop != nil {
 			s.loginStop()
 			s.loginStop = nil
 		}
+		s.loginDetail = ""
 		s.mu.Unlock()
+		s.loginEmitMu.Unlock()
 		return map[string]bool{"cancelled": true}, nil
 	case "logout":
 		var input struct {
@@ -635,7 +641,11 @@ func (s *sidecar) statusLocked() statusResult {
 	} else if result.Connected {
 		result.Detail = "Connected directly to Discord on this device."
 	} else if result.LoginPending {
-		result.Detail = "Waiting for Discord login approval."
+		if s.loginDetail != "" {
+			result.Detail = s.loginDetail
+		} else {
+			result.Detail = "Waiting for Discord login approval."
+		}
 	} else if s.connectionErr != "" {
 		result.Detail = s.connectionErr
 	} else {
@@ -696,6 +706,7 @@ func (s *sidecar) resolveAccount(accountID string) (*discordAccount, error) {
 			id:      legacyID,
 			session: s.session,
 			self:    s.self,
+			token:   s.legacyToken,
 			legacy:  true,
 		}, nil
 	}
@@ -731,21 +742,26 @@ func (s *sidecar) pruneRevokedCredential(accountID, token string, expectedGen ui
 	_ = s.sessionVault().Delete(accountID, token)
 }
 
-func (s *sidecar) handleUnauthorizedAccount(acct *discordAccount, err error) {
+func (s *sidecar) accountTokenSnapshot(acct *discordAccount) string {
+	if acct == nil {
+		return ""
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if acct.legacy {
+		return s.legacyToken
+	}
+	return acct.token
+}
+
+func (s *sidecar) handleUnauthorizedAccount(acct *discordAccount, requestToken string, err error) {
 	if acct == nil || acct.id == "" || !isUnauthorizedError(err) {
 		return
 	}
 	acctID := acct.id
-	revokedToken := acct.token
-	if revokedToken == "" && acct.session != nil {
-		revokedToken = acct.session.Token
-	}
-	closedToken, existed := s.closeMatchingAccountSession(acct)
+	revokedToken, existed := s.closeMatchingAccountSession(acct, requestToken)
 	if !existed {
 		return
-	}
-	if closedToken != "" {
-		revokedToken = closedToken
 	}
 	s.credMu.Lock()
 	saved, legacyTok, loadErr := s.sessionVault().LoadAll()
@@ -902,6 +918,7 @@ func (s *sidecar) startLogin(addAccount bool) (any, error) {
 	s.authGeneration++
 	generation := s.authGeneration
 	s.loginStop = cancel
+	s.loginDetail = ""
 	s.connectionErr = ""
 	factory := s.remoteAuthFactory
 	s.mu.Unlock()
@@ -914,6 +931,26 @@ func (s *sidecar) startLogin(addAccount bool) (any, error) {
 		cancel()
 		s.clearPendingLogin(generation)
 		return nil, err
+	}
+	if client.onScanned == nil {
+		client.onScanned = func(user remoteAuthUser) {
+			label := strings.TrimSpace(user.Username)
+			detail := "QR code scanned. Tap \"Yes, log me in\" on your phone to finish."
+			if label != "" {
+				detail = fmt.Sprintf("QR code scanned for @%s. Tap \"Yes, log me in\" on your phone to finish.", label)
+			}
+			s.loginEmitMu.Lock()
+			defer s.loginEmitMu.Unlock()
+			s.mu.Lock()
+			if s.authGeneration != generation || s.loginStop == nil {
+				s.mu.Unlock()
+				return
+			}
+			s.loginDetail = detail
+			status := s.statusLocked()
+			s.mu.Unlock()
+			s.emit(event{Event: "connection.status", Data: status})
+		}
 	}
 	qr, result, err := client.start(ctx)
 	if err != nil {
@@ -1060,13 +1097,16 @@ func (s *sidecar) logout(accountID string, all bool) (map[string]any, error) {
 }
 
 func (s *sidecar) failLogin(generation uint64, message string) {
+	s.loginEmitMu.Lock()
+	defer s.loginEmitMu.Unlock()
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.authGeneration != generation {
+		s.mu.Unlock()
 		return
 	}
-	// Keep the failure event ordered before a newer attempt can replace this state.
+	// Keep the failure event ordered with scanned-status emissions and cancellations.
 	s.connectionErr = message
+	s.mu.Unlock()
 	s.emit(event{Event: "login.failed", Data: map[string]string{"message": message}})
 }
 
@@ -1080,6 +1120,7 @@ func (s *sidecar) clearPendingLogin(generation uint64) {
 	s.mu.Lock()
 	if s.authGeneration == generation {
 		s.loginStop = nil
+		s.loginDetail = ""
 	}
 	s.mu.Unlock()
 }
@@ -1093,7 +1134,7 @@ func (s *sidecar) prepareDiscordSession(token string) (*discordgo.Session, *disc
 	if err != nil {
 		return nil, nil, false, fmt.Errorf("create Discord session: %w", err)
 	}
-	session.Client = guardWrites(session.Client)
+	session.Client = guardWrites(guardLongRateLimits(session.Client))
 	baseCtx := s.ctx
 	if baseCtx == nil {
 		baseCtx = context.Background()
@@ -1364,6 +1405,7 @@ func (s *sidecar) syncLegacyFieldsLocked() {
 	}
 	s.session = nil
 	s.self = nil
+	s.legacyToken = ""
 	s.readStates = nil
 	s.guildOrder = nil
 	s.relationships = nil
@@ -1387,7 +1429,7 @@ func (s *sidecar) closeAccountSession(accountID string) string {
 	return token
 }
 
-func (s *sidecar) closeMatchingAccountSession(acct *discordAccount) (string, bool) {
+func (s *sidecar) closeMatchingAccountSession(acct *discordAccount, expectedToken string) (string, bool) {
 	if acct == nil {
 		return "", false
 	}
@@ -1396,18 +1438,20 @@ func (s *sidecar) closeMatchingAccountSession(acct *discordAccount) (string, boo
 	var token string
 	var existed bool
 	if acct.legacy {
-		if len(s.accounts) == 0 && s.session != nil && s.session == acct.session {
+		if len(s.accounts) == 0 && s.session != nil && s.session == acct.session && s.legacyToken == expectedToken {
 			existed = true
 			s.authGeneration++
 			session = s.session
+			token = s.legacyToken
 			s.session = nil
 			s.self = nil
+			s.legacyToken = ""
 			s.readStates = nil
 			s.guildOrder = nil
 			s.relationships = nil
 			s.readyUsers = nil
 		}
-	} else if current, ok := s.accounts[acct.id]; ok && current == acct {
+	} else if current, ok := s.accounts[acct.id]; ok && current == acct && current.token == expectedToken {
 		existed = true
 		acct.authGeneration++
 		session = acct.session
@@ -1438,8 +1482,10 @@ func (s *sidecar) closeAccountSessionWithStatus(accountID string) (string, bool)
 		existed = true
 		s.authGeneration++
 		session = s.session
+		token = s.legacyToken
 		s.session = nil
 		s.self = nil
+		s.legacyToken = ""
 		s.readStates = nil
 		s.guildOrder = nil
 		s.relationships = nil
@@ -1479,6 +1525,7 @@ func (s *sidecar) closeAllSessions() {
 	}
 	s.session = nil
 	s.self = nil
+	s.legacyToken = ""
 	s.readStates = nil
 	s.guildOrder = nil
 	s.relationships = nil
@@ -1487,6 +1534,7 @@ func (s *sidecar) closeAllSessions() {
 		s.loginStop()
 		s.loginStop = nil
 	}
+	s.loginDetail = ""
 	s.mu.Unlock()
 	for _, sess := range sessions {
 		_ = sess.Close()
@@ -1506,9 +1554,10 @@ func (s *sidecar) listConversationsForAccount(accountID string) ([]wireConversat
 	applyState := func(conv *wireConversation) {
 		s.applyReadStateForAccount(acct, conv)
 	}
+	reqToken := s.accountTokenSnapshot(acct)
 	privateChannels, err := session.UserChannels()
 	if err != nil {
-		s.handleUnauthorizedAccount(acct, err)
+		s.handleUnauthorizedAccount(acct, reqToken, err)
 		return nil, fmt.Errorf("list Discord direct messages: %w", err)
 	}
 	seenPrivate := make(map[string]bool, len(privateChannels))
@@ -1539,9 +1588,10 @@ func (s *sidecar) listConversationsForAccount(accountID string) ([]wireConversat
 	var guilds []*discordgo.UserGuild
 	afterID := ""
 	for page := 0; page < 5; page++ {
+		guildReqToken := s.accountTokenSnapshot(acct)
 		batch, guildErr := session.UserGuilds(200, "", afterID, true)
 		if guildErr != nil {
-			s.handleUnauthorizedAccount(acct, guildErr)
+			s.handleUnauthorizedAccount(acct, guildReqToken, guildErr)
 			return nil, fmt.Errorf("list Discord servers: %w", guildErr)
 		}
 		guilds = append(guilds, batch...)
@@ -1677,9 +1727,10 @@ func (s *sidecar) listMessagesForAccount(accountID, channelID string, limit int,
 	} else if limit > 100 {
 		limit = 100
 	}
+	reqToken := s.accountTokenSnapshot(acct)
 	messages, err := acct.session.ChannelMessages(channelID, limit, beforeID, "", "")
 	if err != nil {
-		s.handleUnauthorizedAccount(acct, err)
+		s.handleUnauthorizedAccount(acct, reqToken, err)
 		return nil, fmt.Errorf("list Discord messages: %w", err)
 	}
 	result := make([]wireMessage, 0, len(messages))
@@ -1748,6 +1799,7 @@ func (s *sidecar) sendMessageWithAttachmentsForAccount(accountID, channelID, gui
 	}
 	resolvedID := acct.accountID()
 	if receipt, ok := s.lookupReceiptLocked(resolvedID, nonce); ok {
+		receiptReqToken := s.accountTokenSnapshot(acct)
 		message, fetchErr := acct.session.ChannelMessage(receipt.ChannelID, receipt.MessageID)
 		if fetchErr == nil {
 			if receipt.AccountID == "" && resolvedID != "" {
@@ -1771,7 +1823,7 @@ func (s *sidecar) sendMessageWithAttachmentsForAccount(accountID, channelID, gui
 				return wire, nil
 			}
 		} else {
-			s.handleUnauthorizedAccount(acct, fetchErr)
+			s.handleUnauthorizedAccount(acct, receiptReqToken, fetchErr)
 			return wireMessage{}, fmt.Errorf("verify previous Discord send receipt: %w", fetchErr)
 		}
 	}
@@ -1779,9 +1831,10 @@ func (s *sidecar) sendMessageWithAttachmentsForAccount(accountID, channelID, gui
 	// write_guard.go. Read paths never carry it.
 	intent := withSendIntent(s.ctx)
 	options := []discordgo.RequestOption{sendReferer(acct.session, channelID, guildID), discordgo.WithContext(intent)}
+	uploadReqToken := s.accountTokenSnapshot(acct)
 	attachments, err := uploadAttachmentsWithMeta(intent, acct.session, channelID, inputs, options)
 	if err != nil {
-		s.handleUnauthorizedAccount(acct, err)
+		s.handleUnauthorizedAccount(acct, uploadReqToken, err)
 		return wireMessage{}, err
 	}
 	transportNonce := s.recordTransportNonce(nonce)
@@ -1790,9 +1843,10 @@ func (s *sidecar) sendMessageWithAttachmentsForAccount(accountID, channelID, gui
 		keepIfMissing := false
 		payload.Reference = &discordgo.MessageReference{MessageID: replyToID, ChannelID: channelID, GuildID: guildID, FailIfNotExists: &keepIfMissing}
 	}
+	sendReqToken := s.accountTokenSnapshot(acct)
 	message, err := acct.session.ChannelMessageSendComplex(channelID, payload, options...)
 	if err != nil {
-		s.handleUnauthorizedAccount(acct, err)
+		s.handleUnauthorizedAccount(acct, sendReqToken, err)
 		return wireMessage{}, fmt.Errorf("send Discord message: %w", err)
 	}
 	if s.receipts == nil {
@@ -2276,6 +2330,13 @@ func errorCode(err error) string {
 	if errors.Is(err, errAccountNotFound) {
 		return "account_not_found"
 	}
+	var rlErr *discordRateLimitError
+	if errors.As(err, &rlErr) {
+		return "rate_limited"
+	}
+	if errors.Is(err, errDiscordCaptchaRequired) {
+		return "captcha_required"
+	}
 	var apiError *discordgo.RESTError
 	if errors.As(err, &apiError) && apiError.Response != nil {
 		switch apiError.Response.StatusCode {
@@ -2285,6 +2346,8 @@ func errorCode(err error) string {
 			return "not_found"
 		case http.StatusUnauthorized:
 			return "authentication_failed"
+		case http.StatusTooManyRequests:
+			return "rate_limited"
 		case http.StatusBadRequest:
 			return "invalid_request"
 		case http.StatusRequestEntityTooLarge:

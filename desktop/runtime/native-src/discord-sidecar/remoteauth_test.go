@@ -122,6 +122,7 @@ func waitResult(t *testing.T, results <-chan remoteAuthResult) (remoteAuthResult
 
 func TestRemoteAuthApprovedLoginYieldsUserAndToken(t *testing.T) {
 	tickets := make(chan string, 1)
+	scanned := make(chan remoteAuthUser, 1)
 	client, _, origin := startFakeGateway(t, func(t *testing.T, conn *websocket.Conn) {
 		key := handshake(t, conn, 20)
 		readOp(t, conn, "heartbeat")
@@ -131,7 +132,10 @@ func TestRemoteAuthApprovedLoginYieldsUserAndToken(t *testing.T) {
 		_ = conn.WriteJSON(map[string]string{"op": "pending_login", "ticket": "fixture-ticket"})
 		_, _, _ = conn.ReadMessage()
 	})
-	client.exchange = func(ticket string) (string, error) {
+	client.onScanned = func(user remoteAuthUser) {
+		scanned <- user
+	}
+	client.exchange = func(_ context.Context, ticket string) (string, error) {
 		tickets <- ticket
 		return encryptTo(t, &client.key.PublicKey, "fixture-token"), nil
 	}
@@ -143,7 +147,7 @@ func TestRemoteAuthApprovedLoginYieldsUserAndToken(t *testing.T) {
 	if got := <-origin; got != "https://discord.com" {
 		t.Errorf("Origin = %q", got)
 	}
-	if url := <-qr; url != "https://discordapp.com/ra/fixture-fingerprint" {
+	if url := <-qr; url != "https://discord.com/ra/fixture-fingerprint" {
 		t.Errorf("qr = %q", url)
 	}
 	result, ok := waitResult(t, results)
@@ -152,6 +156,14 @@ func TestRemoteAuthApprovedLoginYieldsUserAndToken(t *testing.T) {
 	}
 	if got := <-tickets; got != "fixture-ticket" {
 		t.Errorf("ticket = %q", got)
+	}
+	select {
+	case scannedUser := <-scanned:
+		if scannedUser.ID != "1234" || scannedUser.Username != "name:with:colons" {
+			t.Errorf("scanned user = %+v", scannedUser)
+		}
+	case <-time.After(time.Second):
+		t.Error("expected onScanned callback on pending_ticket")
 	}
 	want := remoteAuthUser{ID: "1234", Discriminator: "0001", AvatarHash: "avatarhash", Username: "name:with:colons", Token: "fixture-token"}
 	if result.user != want {
@@ -268,5 +280,118 @@ func TestRemoteAuthDialFailureIsSynchronousTransportError(t *testing.T) {
 	}
 	if code := errorCode(err); code != "transport_failed" {
 		t.Errorf("errorCode = %q", code)
+	}
+}
+
+func TestExchangeRemoteAuthTicketUsesBrowserHeadersAndParsesToken(t *testing.T) {
+	var gotUA, gotOrigin, gotReferer, gotSecChUA string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotUA = r.Header.Get("User-Agent")
+		gotOrigin = r.Header.Get("Origin")
+		gotReferer = r.Header.Get("Referer")
+		gotSecChUA = r.Header.Get("Sec-Ch-Ua")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"encrypted_token":"synthetic-enc-token"}`))
+	}))
+	defer srv.Close()
+
+	tok, err := exchangeRemoteAuthTicketAt(context.Background(), srv.URL, srv.Client(), "fixture-ticket")
+	if err != nil {
+		t.Fatalf("exchangeRemoteAuthTicketAt: %v", err)
+	}
+	if tok != "synthetic-enc-token" {
+		t.Fatalf("token = %q", tok)
+	}
+	if strings.Contains(gotUA, "DiscordBot") || !strings.Contains(gotUA, "Chrome/") {
+		t.Errorf("expected Chrome browser User-Agent, got %q", gotUA)
+	}
+	if gotOrigin != "https://discord.com" {
+		t.Errorf("Origin = %q", gotOrigin)
+	}
+	if gotReferer != "https://discord.com/login" {
+		t.Errorf("Referer = %q", gotReferer)
+	}
+	if gotSecChUA == "" {
+		t.Error("expected Sec-Ch-Ua header")
+	}
+}
+
+func TestExchangeRemoteAuthTicketFailsFastOnCloudflare429(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Server", "cloudflare")
+		w.Header().Set("Retry-After", "81705")
+		w.Header().Set("Content-Type", "text/plain; charset=UTF-8")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte("error code: 1015"))
+	}))
+	defer srv.Close()
+
+	start := time.Now()
+	_, err := exchangeRemoteAuthTicketAt(context.Background(), srv.URL, srv.Client(), "fixture-ticket")
+	elapsed := time.Since(start)
+	if err == nil {
+		t.Fatal("expected Cloudflare 429 error")
+	}
+	if elapsed > 2*time.Second {
+		t.Fatalf("expected fail-fast on Cloudflare 429, took %v", elapsed)
+	}
+	if code := errorCode(err); code != "rate_limited" {
+		t.Errorf("errorCode = %q, want rate_limited (err=%v)", code, err)
+	}
+	if !strings.Contains(err.Error(), "Cloudflare 1015") || !strings.Contains(err.Error(), "~23h") {
+		t.Errorf("unexpected error message: %v", err)
+	}
+}
+
+func TestExchangeRemoteAuthTicketSurfacesCaptchaError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"captcha_key":["captcha-required"],"captcha_sitekey":"site-123","captcha_service":"hcaptcha"}`))
+	}))
+	defer srv.Close()
+
+	_, err := exchangeRemoteAuthTicketAt(context.Background(), srv.URL, srv.Client(), "fixture-ticket")
+	if !errors.Is(err, errDiscordCaptchaRequired) {
+		t.Fatalf("expected errDiscordCaptchaRequired, got %v", err)
+	}
+	if code := errorCode(err); code != "captcha_required" {
+		t.Errorf("errorCode = %q, want captcha_required", code)
+	}
+}
+
+func TestLongRateLimitGuardAllowsShortJSON429AndBlocksLongRetryAfter(t *testing.T) {
+	shortSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Server", "cloudflare")
+		w.Header().Set("Retry-After", "1")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(`{"message":"You are being rate limited via cloudflare.","retry_after":1.0,"global":false}`))
+	}))
+	defer shortSrv.Close()
+
+	client := guardLongRateLimits(shortSrv.Client())
+	resp, err := client.Get(shortSrv.URL)
+	if err != nil {
+		t.Fatalf("expected short JSON 429 to pass through, got err=%v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("status = %d, want 429", resp.StatusCode)
+	}
+
+	longSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Retry-After", "3600")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(`{"message":"You are being rate limited.","retry_after":3600,"global":true}`))
+	}))
+	defer longSrv.Close()
+
+	longClient := guardLongRateLimits(longSrv.Client())
+	_, err = longClient.Get(longSrv.URL)
+	var rlErr *discordRateLimitError
+	if !errors.As(err, &rlErr) {
+		t.Fatalf("expected discordRateLimitError for 3600s Retry-After, got %v", err)
 	}
 }
