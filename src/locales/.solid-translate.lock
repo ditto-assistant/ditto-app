@@ -60305,6 +60305,18 @@
     "Show which agent replied": {
       "hash": "92c5faeee2d4fa67",
       "source": "Show which agent replied"
+    },
+    "Bring people and agents into group chats": {
+      "hash": "1f6d937f2a175e0b",
+      "source": "Bring people and agents into group chats"
+    },
+    "Chat with multiple people and agents": {
+      "hash": "903e67dedd550cfd",
+      "source": "Chat with multiple people and agents"
+    },
+    "When group chats are available on your account, create a conversation with multiple people and agents, follow replies as they stream, and see who wrote each message. Add or remove participants from the chat, and mention agents when you want to direct a message to them.": {
+      "hash": "7d068723574bc1d9",
+      "source": "When group chats are available on your account, create a conversation with multiple people and agents, follow replies as they stream, and see who wrote each message. Add or remove participants from the chat, and mention agents when you want to direct a message to them."
     }
   }
 }
