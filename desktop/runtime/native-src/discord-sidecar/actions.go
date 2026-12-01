@@ -204,62 +204,70 @@ func (s *sidecar) recordReadyStateForAccount(acct *discordAccount, ready *discor
 				}
 			}
 		}
-		s.mu.Unlock()
-		return
-	}
-	if acct.readStates == nil {
-		acct.readStates = make(map[string]readStateEntry)
-	}
-	if ready.ReadState != nil {
-		for _, entry := range ready.ReadState.Entries {
-			if entry == nil || entry.ID == "" {
-				continue
+	} else {
+		if acct.readStates == nil {
+			acct.readStates = make(map[string]readStateEntry)
+		}
+		if ready.ReadState != nil {
+			for _, entry := range ready.ReadState.Entries {
+				if entry == nil || entry.ID == "" {
+					continue
+				}
+				acct.readStates[entry.ID] = readStateEntry{
+					LastMessageID: string(entry.LastMessageID),
+					MentionCount:  entry.MentionCount,
+				}
 			}
-			acct.readStates[entry.ID] = readStateEntry{
-				LastMessageID: string(entry.LastMessageID),
-				MentionCount:  entry.MentionCount,
+		}
+		if ready.Settings != nil && len(ready.Settings.GuildPositions) > 0 {
+			acct.guildOrder = make(map[string]int, len(ready.Settings.GuildPositions))
+			for idx, guildID := range ready.Settings.GuildPositions {
+				acct.guildOrder[guildID] = idx + 1
+			}
+		}
+		if len(ready.Relationships) > 0 {
+			acct.relationships = make(map[string]*discordgo.Relationship, len(ready.Relationships))
+			for _, rel := range ready.Relationships {
+				if rel != nil && rel.ID != "" {
+					acct.relationships[rel.ID] = rel
+				}
+			}
+		}
+		if len(ready.Users) > 0 {
+			acct.readyUsers = make(map[string]*discordgo.User, len(ready.Users))
+			for _, u := range ready.Users {
+				if u != nil && u.ID != "" {
+					acct.readyUsers[u.ID] = u
+				}
 			}
 		}
 	}
-	if ready.Settings != nil && len(ready.Settings.GuildPositions) > 0 {
-		acct.guildOrder = make(map[string]int, len(ready.Settings.GuildPositions))
-		for idx, guildID := range ready.Settings.GuildPositions {
-			acct.guildOrder[guildID] = idx + 1
+	if refreshed := strings.TrimSpace(ready.AuthToken); refreshed != "" {
+		if acctID := acct.accountID(); acctID != "" {
+			acct.token = refreshed
+			persistAccountID = acctID
+			persistToken = refreshed
 		}
 	}
-	if len(ready.Relationships) > 0 {
-		acct.relationships = make(map[string]*discordgo.Relationship, len(ready.Relationships))
-		for _, rel := range ready.Relationships {
-			if rel != nil && rel.ID != "" {
-				acct.relationships[rel.ID] = rel
-			}
-		}
-	}
-	if len(ready.Users) > 0 {
-		acct.readyUsers = make(map[string]*discordgo.User, len(ready.Users))
-		for _, u := range ready.Users {
-			if u != nil && u.ID != "" {
-				acct.readyUsers[u.ID] = u
-			}
-		}
-	}
-	if refreshed := strings.TrimSpace(ready.AuthToken); refreshed != "" && acct.id != "" && refreshed != acct.token {
-		acct.token = refreshed
-		persistAccountID = acct.id
-		persistToken = refreshed
-	}
+	isLegacy := acct.legacy
 	s.mu.Unlock()
 
 	if persistAccountID != "" && persistToken != "" {
 		// Persist rotated auth_token from READY so restarts do not attempt the
-		// invalidated pre-rotation token (lock ordering: credMu -> mu).
+		// invalidated pre-rotation token (lock ordering: credMu -> mu). Always
+		// attempt Save on a non-empty READY auth_token so a transient save error
+		// retries on the next READY.
 		s.credMu.Lock()
 		s.mu.RLock()
 		stillCurrent := s.isAccountGenerationCurrentLocked(acct, expectedGen) && acct.token == persistToken
 		s.mu.RUnlock()
 		var saveErr error
 		if stillCurrent {
-			saveErr = s.sessionVault().Save(persistAccountID, persistToken)
+			if isLegacy {
+				saveErr = s.sessionVault().SaveMigratedLegacy(persistAccountID, persistToken)
+			} else {
+				saveErr = s.sessionVault().Save(persistAccountID, persistToken)
+			}
 		}
 		s.credMu.Unlock()
 		if saveErr != nil {

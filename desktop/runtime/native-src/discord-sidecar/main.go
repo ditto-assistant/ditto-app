@@ -113,6 +113,7 @@ type sidecar struct {
 	// setup in unit tests when accounts is empty.
 	session        *discordgo.Session
 	self           *discordgo.User
+	loginEmitMu    sync.Mutex
 	loginStop      context.CancelFunc
 	loginDetail    string
 	connectionErr  string
@@ -327,6 +328,7 @@ func (s *sidecar) dispatch(method string, params json.RawMessage) (any, error) {
 		}
 		return s.startLogin(input.AddAccount)
 	case "login.cancel":
+		s.loginEmitMu.Lock()
 		s.mu.Lock()
 		s.authGeneration++
 		if s.loginStop != nil {
@@ -335,6 +337,7 @@ func (s *sidecar) dispatch(method string, params json.RawMessage) (any, error) {
 		}
 		s.loginDetail = ""
 		s.mu.Unlock()
+		s.loginEmitMu.Unlock()
 		return map[string]bool{"cancelled": true}, nil
 	case "logout":
 		var input struct {
@@ -925,6 +928,8 @@ func (s *sidecar) startLogin(addAccount bool) (any, error) {
 			if label != "" {
 				detail = fmt.Sprintf("QR code scanned for @%s. Tap \"Yes, log me in\" on your phone to finish.", label)
 			}
+			s.loginEmitMu.Lock()
+			defer s.loginEmitMu.Unlock()
 			s.mu.Lock()
 			if s.authGeneration != generation || s.loginStop == nil {
 				s.mu.Unlock()
@@ -932,10 +937,8 @@ func (s *sidecar) startLogin(addAccount bool) (any, error) {
 			}
 			s.loginDetail = detail
 			status := s.statusLocked()
-			// Emit while holding s.mu so login.cancel cannot finish before this
-			// snapshot is written to stdout.
-			s.emit(event{Event: "connection.status", Data: status})
 			s.mu.Unlock()
+			s.emit(event{Event: "connection.status", Data: status})
 		}
 	}
 	qr, result, err := client.start(ctx)
