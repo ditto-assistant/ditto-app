@@ -59865,6 +59865,18 @@
     "Updated the iOS app's launch handling so it continues to open when built with the latest iOS SDK. Links that open Ditto, including sign-in and shared links, continue to work during launch.": {
       "hash": "88cbb946c8a20622",
       "source": "Updated the iOS app's launch handling so it continues to open when built with the latest iOS SDK. Links that open Ditto, including sign-in and shared links, continue to work during launch."
+    },
+    "Reach controls and keep one Pixel in view": {
+      "hash": "276f2476b1837689",
+      "source": "Reach controls and keep one Pixel in view"
+    },
+    "The floating Pixel window's controls are now easier to reach with your pointer. While the window is open, it is the only Pixel shown in Live mode, avoiding a duplicate in the composer.": {
+      "hash": "8c8834152d5f4acd",
+      "source": "The floating Pixel window's controls are now easier to reach with your pointer. While the window is open, it is the only Pixel shown in Live mode, avoiding a duplicate in the composer."
+    },
+    "Use Live mode controls in the floating Pixel window": {
+      "hash": "3ef6c8b871c8b893",
+      "source": "Use Live mode controls in the floating Pixel window"
     }
   }
 }
