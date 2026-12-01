@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -51,6 +52,7 @@ type rateLimitTracker struct {
 	mu         sync.RWMutex
 	until      time.Time
 	cloudflare bool
+	gen        uint64
 	nowFn      func() time.Time
 }
 
@@ -59,6 +61,16 @@ func (r *rateLimitTracker) now() time.Time {
 		return r.nowFn()
 	}
 	return time.Now()
+}
+
+func (r *rateLimitTracker) generation() uint64 {
+	if r == nil {
+		return 0
+	}
+	r.mu.RLock()
+	g := r.gen
+	r.mu.RUnlock()
+	return g
 }
 
 func (r *rateLimitTracker) record(err *discordRateLimitError) {
@@ -74,6 +86,7 @@ func (r *rateLimitTracker) record(err *discordRateLimitError) {
 	}
 	until := r.now().Add(d)
 	r.mu.Lock()
+	r.gen++
 	if until.After(r.until) {
 		r.until = until
 	}
@@ -88,8 +101,24 @@ func (r *rateLimitTracker) clear() {
 		return
 	}
 	r.mu.Lock()
+	r.gen++
 	r.until = time.Time{}
 	r.cloudflare = false
+	r.mu.Unlock()
+}
+
+// clearIfUnchanged clears an active cooldown only if no newer rate-limit event
+// was recorded after expectedGen was captured before the request started.
+func (r *rateLimitTracker) clearIfUnchanged(expectedGen uint64) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	if r.gen == expectedGen && !r.until.IsZero() {
+		r.gen++
+		r.until = time.Time{}
+		r.cloudflare = false
+	}
 	r.mu.Unlock()
 }
 
@@ -154,10 +183,32 @@ type restorableBody struct {
 	io.Closer
 }
 
+// isDiscordAPIHost returns true for Discord API hosts (and loopback test
+// servers), excluding third-party attachment storage and CDN hosts so uploads
+// or downloads cannot clear or poison the Discord API rate-limit tracker.
+func isDiscordAPIHost(u *url.URL) bool {
+	if u == nil {
+		return false
+	}
+	host := strings.ToLower(strings.TrimSpace(u.Hostname()))
+	if host == "" {
+		return false
+	}
+	if isLoopbackHost(host) {
+		return true
+	}
+	switch host {
+	case "discord.com", "canary.discord.com", "ptb.discord.com",
+		"discordapp.com", "canary.discordapp.com", "ptb.discordapp.com":
+		return true
+	default:
+		return false
+	}
+}
+
 type longRateLimitGuard struct {
-	next        http.RoundTripper
-	onRateLimit func(*discordRateLimitError)
-	onSuccess   func()
+	next    http.RoundTripper
+	tracker *rateLimitTracker
 }
 
 func (t longRateLimitGuard) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -165,13 +216,18 @@ func (t longRateLimitGuard) RoundTrip(req *http.Request) (*http.Response, error)
 	if next == nil {
 		next = http.DefaultTransport
 	}
+	isDiscord := req != nil && isDiscordAPIHost(req.URL)
+	var startGen uint64
+	if isDiscord && t.tracker != nil {
+		startGen = t.tracker.generation()
+	}
 	resp, err := next.RoundTrip(req)
-	if err != nil || resp == nil {
+	if err != nil || resp == nil || !isDiscord {
 		return resp, err
 	}
 	if resp.StatusCode != http.StatusTooManyRequests {
-		if resp.StatusCode >= 200 && resp.StatusCode < 300 && t.onSuccess != nil {
-			t.onSuccess()
+		if resp.StatusCode >= 200 && resp.StatusCode < 300 && t.tracker != nil {
+			t.tracker.clearIfUnchanged(startGen)
 		}
 		return resp, nil
 	}
@@ -191,8 +247,8 @@ func (t longRateLimitGuard) RoundTrip(req *http.Request) (*http.Response, error)
 			RetryAfter: retryAfter,
 			Cloudflare: isCloudflare,
 		}
-		if t.onRateLimit != nil {
-			t.onRateLimit(rlErr)
+		if t.tracker != nil {
+			t.tracker.record(rlErr)
 		}
 		return nil, rlErr
 	}
@@ -209,18 +265,17 @@ func (t longRateLimitGuard) RoundTrip(req *http.Request) (*http.Response, error)
 // guardLongRateLimits returns a copy of client whose transport fails fast on
 // Cloudflare 1015 / non-JSON 429s and long Retry-After windows (> 15s).
 func guardLongRateLimits(client *http.Client) *http.Client {
-	return guardLongRateLimitsWithCallbacks(client, nil, nil)
+	return guardLongRateLimitsWithTracker(client, nil)
 }
 
-func guardLongRateLimitsWithCallbacks(client *http.Client, onRateLimit func(*discordRateLimitError), onSuccess func()) *http.Client {
+func guardLongRateLimitsWithTracker(client *http.Client, tracker *rateLimitTracker) *http.Client {
 	if client == nil {
 		client = &http.Client{Timeout: 20 * time.Second}
 	}
 	if existing, ok := client.Transport.(longRateLimitGuard); ok {
-		if existing.onRateLimit == nil && existing.onSuccess == nil && (onRateLimit != nil || onSuccess != nil) {
+		if existing.tracker == nil && tracker != nil {
 			guarded := *client
-			existing.onRateLimit = onRateLimit
-			existing.onSuccess = onSuccess
+			existing.tracker = tracker
 			guarded.Transport = existing
 			return &guarded
 		}
@@ -228,9 +283,8 @@ func guardLongRateLimitsWithCallbacks(client *http.Client, onRateLimit func(*dis
 	}
 	guarded := *client
 	guarded.Transport = longRateLimitGuard{
-		next:        client.Transport,
-		onRateLimit: onRateLimit,
-		onSuccess:   onSuccess,
+		next:    client.Transport,
+		tracker: tracker,
 	}
 	return &guarded
 }

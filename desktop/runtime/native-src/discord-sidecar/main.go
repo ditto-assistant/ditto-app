@@ -114,13 +114,12 @@ type sidecar struct {
 	session        *discordgo.Session
 	self           *discordgo.User
 	legacyToken    string
-	loginEmitMu           sync.Mutex
-	loginStop             context.CancelFunc
-	loginDetail           string
-	loginRateLimitWarning string
-	connectionErr         string
-	rateLimits            rateLimitTracker
-	authGeneration        uint64
+	loginEmitMu    sync.Mutex
+	loginStop      context.CancelFunc
+	loginDetail    string
+	connectionErr  string
+	rateLimits     rateLimitTracker
+	authGeneration uint64
 	sendMu         sync.Mutex
 	receipts       map[string]sendReceipt
 	nonceMu        sync.RWMutex
@@ -340,7 +339,6 @@ func (s *sidecar) dispatch(method string, params json.RawMessage) (any, error) {
 			s.loginStop = nil
 		}
 		s.loginDetail = ""
-		s.loginRateLimitWarning = ""
 		s.mu.Unlock()
 		s.loginEmitMu.Unlock()
 		return map[string]bool{"cancelled": true}, nil
@@ -655,8 +653,10 @@ func (s *sidecar) statusLocked() statusResult {
 	} else {
 		result.Detail = "Connect Discord to enable live messages and replies."
 	}
-	if result.LoginPending && s.loginRateLimitWarning != "" {
-		result.RateLimitWarning = s.loginRateLimitWarning
+	if result.LoginPending {
+		if rl := s.rateLimits.active(); rl != nil {
+			result.RateLimitWarning = rl.Error()
+		}
 	}
 	return result
 }
@@ -817,9 +817,6 @@ func (s *sidecar) recordRateLimit(err *discordRateLimitError) {
 
 func (s *sidecar) clearRateLimit() {
 	s.rateLimits.clear()
-	s.mu.Lock()
-	s.loginRateLimitWarning = ""
-	s.mu.Unlock()
 }
 
 func (s *sidecar) restoreWithEvent(emitEvent bool) statusResult {
@@ -951,7 +948,6 @@ func (s *sidecar) startLogin(addAccount bool) (any, error) {
 	generation := s.authGeneration
 	s.loginStop = cancel
 	s.loginDetail = ""
-	s.loginRateLimitWarning = rlWarning
 	s.connectionErr = ""
 	factory := s.remoteAuthFactory
 	s.mu.Unlock()
@@ -965,11 +961,8 @@ func (s *sidecar) startLogin(addAccount bool) (any, error) {
 		s.clearPendingLogin(generation)
 		return nil, err
 	}
-	if client.onRateLimit == nil {
-		client.onRateLimit = s.recordRateLimit
-	}
-	if client.onSuccess == nil {
-		client.onSuccess = s.clearRateLimit
+	if client.rateLimits == nil {
+		client.rateLimits = &s.rateLimits
 	}
 	if client.onScanned == nil {
 		client.onScanned = func(user remoteAuthUser) {
@@ -1164,7 +1157,6 @@ func (s *sidecar) clearPendingLogin(generation uint64) {
 	if s.authGeneration == generation {
 		s.loginStop = nil
 		s.loginDetail = ""
-		s.loginRateLimitWarning = ""
 	}
 	s.mu.Unlock()
 }
@@ -1178,7 +1170,7 @@ func (s *sidecar) prepareDiscordSession(token string) (*discordgo.Session, *disc
 	if err != nil {
 		return nil, nil, false, fmt.Errorf("create Discord session: %w", err)
 	}
-	session.Client = guardWrites(guardLongRateLimitsWithCallbacks(newChromeHTTPClient(20*time.Second), s.recordRateLimit, s.clearRateLimit))
+	session.Client = guardWrites(guardLongRateLimitsWithTracker(newChromeHTTPClient(20*time.Second), &s.rateLimits))
 	baseCtx := s.ctx
 	if baseCtx == nil {
 		baseCtx = context.Background()

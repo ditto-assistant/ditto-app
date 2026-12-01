@@ -49,11 +49,7 @@ func dialChromeUTLS(ctx context.Context, network, addr string, forceHTTP1 bool) 
 		return nil, "", err
 	}
 
-	uConn := utls.UClient(rawConn, &utls.Config{
-		ServerName: host,
-		MinVersion: tls.VersionTLS12,
-	}, utls.HelloChrome_Auto)
-
+	var uConn *utls.UConn
 	if forceHTTP1 {
 		// WebSocket upgrades require HTTP/1.1 while retaining Chrome's TLS
 		// ClientHello cipher suites, curves, GREASE, and extensions.
@@ -75,6 +71,11 @@ func dialChromeUTLS(ctx context.Context, network, addr string, forceHTTP1 bool) 
 			_ = rawConn.Close()
 			return nil, "", fmt.Errorf("apply chrome HTTP/1.1 uTLS preset: %w", applyErr)
 		}
+	} else {
+		uConn = utls.UClient(rawConn, &utls.Config{
+			ServerName: host,
+			MinVersion: tls.VersionTLS12,
+		}, utls.HelloChrome_Auto)
 	}
 
 	if err := uConn.HandshakeContext(ctx); err != nil {
@@ -143,19 +144,11 @@ func (t *chromeRoundTripper) RoundTrip(req *http.Request) (*http.Response, error
 			return resp, nil
 		}
 		t.evictH2(authority, cc)
-		// Only retry automatically when the request has no body (safe GET/HEAD)
-		// or the connection couldn't accept new requests.
-		if req.Body != nil && req.GetBody == nil {
+		// A RoundTrip error does not prove the server never processed the
+		// request. Retry only bodyless GET/HEAD requests to avoid duplicating
+		// side effects (e.g. sending a message twice).
+		if !isSafeRetryableRequest(req) {
 			return nil, err
-		}
-		if req.Body != nil && req.GetBody != nil {
-			body, berr := req.GetBody()
-			if berr != nil {
-				return nil, err
-			}
-			clone := req.Clone(req.Context())
-			clone.Body = body
-			req = clone
 		}
 	}
 
@@ -170,10 +163,10 @@ func (t *chromeRoundTripper) RoundTrip(req *http.Request) (*http.Response, error
 			_ = uConn.Close()
 			return nil, h2Err
 		}
-		t.setCachedH2(authority, cc)
-		resp, rtErr := cc.RoundTrip(req)
+		active := t.cacheOrReuseH2(authority, cc)
+		resp, rtErr := active.RoundTrip(req)
 		if rtErr != nil {
-			t.evictH2(authority, cc)
+			t.evictH2(authority, active)
 		}
 		return resp, rtErr
 	}
@@ -193,6 +186,16 @@ func (t *chromeRoundTripper) RoundTrip(req *http.Request) (*http.Response, error
 	return resp, rtErr
 }
 
+func isSafeRetryableRequest(req *http.Request) bool {
+	if req == nil {
+		return false
+	}
+	if req.Method != http.MethodGet && req.Method != http.MethodHead {
+		return false
+	}
+	return req.Body == nil || req.Body == http.NoBody
+}
+
 func (t *chromeRoundTripper) getCachedH2(authority string) *http2.ClientConn {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -202,29 +205,52 @@ func (t *chromeRoundTripper) getCachedH2(authority string) *http2.ClientConn {
 	}
 	if !cc.CanTakeNewRequest() {
 		delete(t.h2Conns, authority)
-		go func(old *http2.ClientConn) { _ = old.Close() }(cc)
+		go shutdownH2Gracefully(cc)
 		return nil
 	}
 	return cc
 }
 
-func (t *chromeRoundTripper) setCachedH2(authority string, cc *http2.ClientConn) {
+// cacheOrReuseH2 stores cc if no live connection is cached for authority. If a
+// concurrent dial already installed a live connection, keep the incumbent so
+// its in-flight streams are never aborted, and close the redundant new one.
+func (t *chromeRoundTripper) cacheOrReuseH2(authority string, cc *http2.ClientConn) *http2.ClientConn {
 	t.mu.Lock()
 	old := t.h2Conns[authority]
+	if old != nil && old != cc && old.CanTakeNewRequest() {
+		t.mu.Unlock()
+		go func(redundant *http2.ClientConn) { _ = redundant.Close() }(cc)
+		return old
+	}
 	t.h2Conns[authority] = cc
 	t.mu.Unlock()
 	if old != nil && old != cc {
-		go func(c *http2.ClientConn) { _ = c.Close() }(old)
+		go shutdownH2Gracefully(old)
 	}
+	return cc
 }
 
+// evictH2 removes an unusable HTTP/2 connection from the cache without
+// aborting sibling streams that may still be in flight on a healthy connection.
 func (t *chromeRoundTripper) evictH2(authority string, cc *http2.ClientConn) {
+	if cc == nil || cc.CanTakeNewRequest() {
+		return
+	}
 	t.mu.Lock()
 	if t.h2Conns[authority] == cc {
 		delete(t.h2Conns, authority)
 	}
 	t.mu.Unlock()
-	go func(c *http2.ClientConn) { _ = c.Close() }(cc)
+	go shutdownH2Gracefully(cc)
+}
+
+func shutdownH2Gracefully(cc *http2.ClientConn) {
+	if cc == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = cc.Shutdown(ctx)
 }
 
 func newChromeHTTPClient(timeout time.Duration) *http.Client {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -154,5 +155,131 @@ func TestStartLoginSurfacesActiveRateLimitWarningWithoutBlocking(t *testing.T) {
 	s.clearRateLimit()
 	if st2 := s.status(); st2.RateLimitWarning != "" {
 		t.Fatalf("expected clearRateLimit to clear warning, got %q", st2.RateLimitWarning)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
+
+func TestLateSuccessDoesNotEraseNewerRateLimitCooldown(t *testing.T) {
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	tracker := &rateLimitTracker{nowFn: func() time.Time { return now }}
+	tracker.record(&discordRateLimitError{RetryAfter: time.Hour, Cloudflare: true})
+
+	// Simulate an in-flight request that began at gen=1, during which a newer
+	// 429 was recorded (bumping gen=2), and then the first request completes 200.
+	client := guardLongRateLimitsWithTracker(&http.Client{
+		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			tracker.record(&discordRateLimitError{RetryAfter: 2 * time.Hour, Cloudflare: true})
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(`{"ok":true}`)),
+				Header:     make(http.Header),
+				Request:    req,
+			}, nil
+		}),
+	}, tracker)
+
+	req, err := http.NewRequest(http.MethodGet, "https://discord.com/api/v9/users/@me", nil)
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("request failed: %v", err)
+	}
+	_ = resp.Body.Close()
+
+	if active := tracker.active(); active == nil || active.RetryAfter < 2*time.Hour {
+		t.Fatalf("expected newer 2h cooldown to survive late 200, got %+v", active)
+	}
+
+	// A subsequent clean 200 with no intervening 429 clears the cooldown.
+	cleanClient := guardLongRateLimitsWithTracker(&http.Client{
+		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(`{"ok":true}`)),
+				Header:     make(http.Header),
+				Request:    req,
+			}, nil
+		}),
+	}, tracker)
+	resp2, err := cleanClient.Do(req)
+	if err != nil {
+		t.Fatalf("clean request failed: %v", err)
+	}
+	_ = resp2.Body.Close()
+	if tracker.active() != nil {
+		t.Fatalf("expected subsequent clean 200 to clear cooldown")
+	}
+}
+
+func TestRateLimitGuardIgnoresNonDiscordHosts(t *testing.T) {
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	tracker := &rateLimitTracker{nowFn: func() time.Time { return now }}
+	tracker.record(&discordRateLimitError{RetryAfter: 3 * time.Hour, Cloudflare: true})
+
+	client := guardLongRateLimitsWithTracker(&http.Client{
+		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			if req.URL.Hostname() == "storage.googleapis.com" {
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Body:       io.NopCloser(strings.NewReader("uploaded")),
+					Header:     make(http.Header),
+					Request:    req,
+				}, nil
+			}
+			return &http.Response{
+				StatusCode: http.StatusTooManyRequests,
+				Body:       io.NopCloser(strings.NewReader("error code: 1015")),
+				Header:     http.Header{"Retry-After": []string{"3600"}},
+				Request:    req,
+			}, nil
+		}),
+	}, tracker)
+
+	// A 200 to attachment storage must NOT clear Discord's cooldown.
+	reqOK, _ := http.NewRequest(http.MethodPut, "https://storage.googleapis.com/bucket/file.png", strings.NewReader("x"))
+	respOK, err := client.Do(reqOK)
+	if err != nil {
+		t.Fatalf("storage upload failed: %v", err)
+	}
+	_ = respOK.Body.Close()
+	if tracker.active() == nil {
+		t.Fatal("non-Discord 200 must not clear Discord rate-limit cooldown")
+	}
+
+	// A 429 from a CDN/third-party host must NOT record a Discord cooldown.
+	tracker.clear()
+	reqCDN, _ := http.NewRequest(http.MethodGet, "https://cdn.discordapp.com/attachments/1/2/a.png", nil)
+	respCDN, err := client.Do(reqCDN)
+	if err != nil {
+		t.Fatalf("CDN 429 should pass through untouched, got err: %v", err)
+	}
+	_ = respCDN.Body.Close()
+	if respCDN.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("status = %d, want 429", respCDN.StatusCode)
+	}
+	if tracker.active() != nil {
+		t.Fatal("non-Discord API host 429 must not poison Discord rate-limit tracker")
+	}
+}
+
+func TestIsSafeRetryableRequest(t *testing.T) {
+	getReq, _ := http.NewRequest(http.MethodGet, "https://discord.com/api/v9/users/@me", nil)
+	headReq, _ := http.NewRequest(http.MethodHead, "https://discord.com/api/v9/users/@me", nil)
+	postEmpty, _ := http.NewRequest(http.MethodPost, "https://discord.com/api/v9/channels/1/messages", nil)
+	postBody, _ := http.NewRequest(http.MethodPost, "https://discord.com/api/v9/channels/1/messages", strings.NewReader(`{"content":"hi"}`))
+	getBody, _ := http.NewRequest(http.MethodGet, "https://discord.com/api/v9/users/@me", strings.NewReader("x"))
+
+	if !isSafeRetryableRequest(getReq) || !isSafeRetryableRequest(headReq) {
+		t.Fatal("expected bodyless GET and HEAD to be safely retryable")
+	}
+	if isSafeRetryableRequest(postEmpty) || isSafeRetryableRequest(postBody) || isSafeRetryableRequest(getBody) {
+		t.Fatal("expected POST or requests with bodies not to be retried automatically")
 	}
 }

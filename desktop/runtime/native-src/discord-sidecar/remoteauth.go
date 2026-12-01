@@ -50,14 +50,13 @@ type remoteAuthResult struct {
 type ticketExchanger func(ctx context.Context, ticket string) (string, error)
 
 type remoteAuthClient struct {
-	key         *rsa.PrivateKey
-	gateway     string
-	header      http.Header
-	dialer      *websocket.Dialer
-	exchange    ticketExchanger
-	onScanned   func(remoteAuthUser)
-	onRateLimit func(*discordRateLimitError)
-	onSuccess   func()
+	key        *rsa.PrivateKey
+	gateway    string
+	header     http.Header
+	dialer     *websocket.Dialer
+	exchange   ticketExchanger
+	onScanned  func(remoteAuthUser)
+	rateLimits *rateLimitTracker
 }
 
 func newRemoteAuthClient() (*remoteAuthClient, error) {
@@ -76,7 +75,7 @@ func newRemoteAuthClient() (*remoteAuthClient, error) {
 		dialer:  newChromeWebSocketDialer(),
 	}
 	client.exchange = func(ctx context.Context, ticket string) (string, error) {
-		return exchangeRemoteAuthTicketWithCallbacks(ctx, discordgo.EndpointRemoteAuthLogin, nil, ticket, client.onRateLimit, client.onSuccess)
+		return exchangeRemoteAuthTicketWithTracker(ctx, discordgo.EndpointRemoteAuthLogin, nil, ticket, client.rateLimits)
 	}
 	return client, nil
 }
@@ -85,14 +84,14 @@ func newRemoteAuthClient() (*remoteAuthClient, error) {
 // browser headers (never the default DiscordBot User-Agent), fails fast on
 // Cloudflare 429 / 1015 rate limits, and surfaces CAPTCHA challenges cleanly.
 func exchangeRemoteAuthTicket(ctx context.Context, ticket string) (string, error) {
-	return exchangeRemoteAuthTicketWithCallbacks(ctx, discordgo.EndpointRemoteAuthLogin, nil, ticket, nil, nil)
+	return exchangeRemoteAuthTicketWithTracker(ctx, discordgo.EndpointRemoteAuthLogin, nil, ticket, nil)
 }
 
 func exchangeRemoteAuthTicketAt(ctx context.Context, endpoint string, httpClient *http.Client, ticket string) (string, error) {
-	return exchangeRemoteAuthTicketWithCallbacks(ctx, endpoint, httpClient, ticket, nil, nil)
+	return exchangeRemoteAuthTicketWithTracker(ctx, endpoint, httpClient, ticket, nil)
 }
 
-func exchangeRemoteAuthTicketWithCallbacks(ctx context.Context, endpoint string, httpClient *http.Client, ticket string, onRateLimit func(*discordRateLimitError), onSuccess func()) (string, error) {
+func exchangeRemoteAuthTicketWithTracker(ctx context.Context, endpoint string, httpClient *http.Client, ticket string, tracker *rateLimitTracker) (string, error) {
 	session, err := discordgo.New("")
 	if err != nil {
 		return "", err
@@ -104,9 +103,9 @@ func exchangeRemoteAuthTicketWithCallbacks(ctx context.Context, endpoint string,
 	session.ShouldRetryOnRateLimit = true
 	session.MaxRestRetries = 1
 	if httpClient != nil {
-		session.Client = guardLongRateLimitsWithCallbacks(httpClient, onRateLimit, onSuccess)
+		session.Client = guardLongRateLimitsWithTracker(httpClient, tracker)
 	} else {
-		session.Client = guardLongRateLimitsWithCallbacks(newChromeHTTPClient(20*time.Second), onRateLimit, onSuccess)
+		session.Client = guardLongRateLimitsWithTracker(newChromeHTTPClient(20*time.Second), tracker)
 	}
 
 	opts := []discordgo.RequestOption{

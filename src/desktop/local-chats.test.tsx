@@ -1711,10 +1711,13 @@ describe("Local Discord organized directory UI", () => {
     channelStatus.mockResolvedValue({
       connected: false,
       configured: true,
+    })
+    channelLogin.mockResolvedValueOnce({
+      connected: false,
       loginPending: true,
       qrDataUrl: "data:image/png;base64,RATEWARNQR",
+      expiresInSeconds: 120,
       rateLimitWarning: warning,
-      detail: "Waiting for Discord login approval.",
     })
     await refreshChannel("discord")
     setLocalSelection({ service: "discord" })
@@ -1722,6 +1725,11 @@ describe("Local Discord organized directory UI", () => {
       typeof LocalChatSurface
     >[0]["surface"]
     const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+    fireEvent.click(
+      surface.getByRole("button", {
+        name: /Connect Discord/i,
+      })
+    )
     await waitFor(() => {
       const alert = surface.getByTestId("local-qr-rate-limit-warning")
       expect(alert.textContent).toContain("Network rate-limited by Discord")

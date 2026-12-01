@@ -25,6 +25,9 @@ const SAFE_DIAGNOSTIC_CODES = new Set([
   "invalid_request",
   "account_required",
   "account_not_found",
+  "not_connected",
+  "login_failed",
+  "transport_failed",
   "timeout",
   "network_error",
   "login_cancelled",
@@ -94,7 +97,7 @@ class Sidecar {
           ? classifyDiagnosticError("", message.result.detail)
           : "";
       const errorCode = message.error
-        ? classifyDiagnosticError(message.error.code, message.error.message) || message.error.code
+        ? classifyDiagnosticError(message.error.code, message.error.message)
         : "";
       this.onDiagnostic({
         method: request.method,
@@ -194,8 +197,15 @@ class LocalChannels {
     const writeDiagnostic = (service, diagnostic) => {
       try {
         const file = path.join(stateDir, "channel-health.jsonl");
-        if (fs.existsSync(file) && fs.statSync(file).size > 512 * 1024)
-          fs.renameSync(file, `${file}.previous`);
+        if (fs.existsSync(file) && fs.statSync(file).size > 512 * 1024) {
+          const previous = `${file}.previous`;
+          try {
+            fs.unlinkSync(previous);
+          } catch {
+            /* No previous rotated file yet. */
+          }
+          fs.renameSync(file, previous);
+        }
         fs.appendFileSync(
           file,
           `${JSON.stringify({ at: new Date().toISOString(), service, ...diagnostic })}\n`,
@@ -342,9 +352,6 @@ class LocalChannels {
             qrUrl: code.qrUrl,
             qrExpiresAt: new Date(code.expiresAt).toISOString(),
             ...(code.addAccount ? { addAccountPending: true } : {}),
-            ...(!result.rateLimitWarning && code.rateLimitWarning
-              ? { rateLimitWarning: code.rateLimitWarning }
-              : {}),
           };
         }
       } else this.loginCodes.delete(service);
@@ -467,9 +474,6 @@ class LocalChannels {
         qrUrl: result.qrUrl,
         expiresAt: Date.now() + (result.expiresInSeconds || 180) * 1000,
         addAccount,
-        ...(typeof result.rateLimitWarning === "string" && result.rateLimitWarning
-          ? { rateLimitWarning: result.rateLimitWarning }
-          : {}),
       });
       result.qrDataUrl = await QRCode.toDataURL(result.qrUrl, { width: 220, margin: 1 });
     }
