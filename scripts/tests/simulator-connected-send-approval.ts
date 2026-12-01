@@ -542,6 +542,12 @@ try {
       await card(page)
         .locator('[data-telegram-outcome="applied"]')
         .waitFor({ state: "visible", timeout: 5000 })
+      assert.equal(
+        await card(page).getAttribute("data-approval-collapsed"),
+        "true",
+        `${tag}: sent Slack card collapses automatically`
+      )
+      await card(page).locator("[data-approval-toggle]").click()
       const slack = await card(page).innerText()
       assert(slack.includes("Sent to #launch-room") && slack.includes("11am"))
 

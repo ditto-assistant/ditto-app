@@ -260,12 +260,16 @@ describe("approval card collapse behavior", () => {
 
     const toggle = screen.getByRole("button", { name: /show details/i })
     expect(toggle).toHaveAttribute("aria-expanded", "false")
+    expect(toggle).not.toHaveAttribute("aria-controls")
 
     fireEvent.click(toggle)
     flush()
 
     expect(root).toHaveAttribute("data-approval-collapsed", "false")
     expect(toggle).toHaveAttribute("aria-expanded", "true")
+    const detailsPanel = root?.querySelector("[data-approval-details]")
+    expect(detailsPanel?.id).toBeTruthy()
+    expect(toggle).toHaveAttribute("aria-controls", detailsPanel?.id ?? "")
     expect(screen.getByText("Daily Standup")).toBeInTheDocument()
     expect(screen.getByText("Conference Room B")).toBeInTheDocument()
     expect(screen.getByText("Review exact arguments")).toBeInTheDocument()
@@ -460,12 +464,74 @@ describe("approval card collapse behavior", () => {
     )
     expect(root).toHaveAttribute("data-approval-collapsed", "true")
     expect(screen.queryByText(/pg-999/)).toBeNull()
+    await waitFor(() =>
+      expect(document.activeElement).toHaveTextContent(
+        /rejected — nothing was changed/i
+      )
+    )
 
     fireEvent.click(screen.getByRole("button", { name: /show details/i }))
     flush()
 
     expect(root).toHaveAttribute("data-approval-collapsed", "false")
     expect(screen.getByText(/pg-999/)).toBeInTheDocument()
+  })
+
+  it("focuses the decided outcome when a generic ComposioActionApprovalCard is approved", async () => {
+    const proposal: ComposioActionProposal = {
+      kind: "composio_action_proposal",
+      proposalId: "comp-2",
+      status: "awaiting_confirmation",
+      message: "",
+      spec: {
+        proposalId: "comp-2",
+        appName: "Notion",
+        toolkitSlug: "notion",
+        actionName: "Archive Page",
+        toolSlug: "NOTION_ARCHIVE_PAGE",
+        arguments: { page_id: "pg-1000" },
+        expiresAt: future(),
+      },
+    }
+    const row = (
+      status: ComposioActionProposalResponse["status"],
+      result?: unknown
+    ): ComposioActionProposalResponse => ({
+      proposalId: "comp-2",
+      status,
+      toolkitSlug: "notion",
+      appName: "Notion",
+      toolSlug: "NOTION_ARCHIVE_PAGE",
+      actionName: "Archive Page",
+      arguments: { page_id: "pg-1000" },
+      expiresAt: future(),
+      createdAt: "2026-12-01T00:00:00Z",
+      result,
+    })
+
+    mocks.getComposio.mockResolvedValue({ ok: row("pending") })
+    mocks.approveComposio.mockResolvedValue({
+      ok: row("approved", { archived: true }),
+    })
+
+    const { container } = mountWithQuery(() => (
+      <ComposioActionApprovalCard proposal={proposal} />
+    ))
+
+    await screen.findByRole("button", { name: /^approve$/i })
+    fireEvent.click(screen.getByRole("button", { name: /^approve$/i }))
+    flush()
+
+    await screen.findByText(/approved and completed/i)
+    const root = container.querySelector(
+      '[data-composio-action-proposal="comp-2"]'
+    )
+    expect(root).toHaveAttribute("data-approval-collapsed", "true")
+    await waitFor(() =>
+      expect(document.activeElement).toHaveTextContent(
+        /approved and completed/i
+      )
+    )
   })
 
   it("collapses BrowserActionApprovalCard after confirm or cancel and stays expandable", async () => {

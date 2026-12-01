@@ -384,6 +384,11 @@ export const FeedbackApprovalCard: Component<{
             type="button"
             class="underline-offset-2 underline hover:decoration-2"
             onClick={() => setOpen(true)}
+            aria-label={
+              report().title
+                ? `${t(msg("Review feedback draft"))}: ${report().title}`
+                : t(msg("Review feedback draft"))
+            }
           >
             <T>Review</T>
           </button>

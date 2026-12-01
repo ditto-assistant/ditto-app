@@ -133,7 +133,7 @@ export const DecidedApprovalShell: Component<DecidedApprovalShellProps> = (
           type="button"
           class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring after:absolute after:inset-0 sm:min-h-8 sm:min-w-8"
           aria-expanded={props.expanded() ? "true" : "false"}
-          aria-controls={detailsId}
+          aria-controls={props.expanded() ? detailsId : undefined}
           aria-label={
             props.expanded() ? t(msg("Hide details")) : t(msg("Show details"))
           }

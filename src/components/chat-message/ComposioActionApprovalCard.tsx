@@ -535,18 +535,19 @@ export const ComposioActionApprovalCard: Component<{
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let statusRef!: HTMLElement
   createEffect(
-    // Both are tracked: a recovered decision can set decidedHere after
+    // All are tracked: a recovered decision can set decidedHere after
     // the state already turned terminal, or before (review f_ca4798b9425b).
-    () => [sendState(), decidedHere()] as const,
-    ([current, decided]) => {
-      if (
-        decided &&
-        describedSend() &&
-        (current === "applied" ||
-          current === "rejected" ||
-          current === "failed")
-      )
+    () => [sendState(), state(), decidedHere(), describedSend()] as const,
+    ([currentSend, currentState, decided, isDescribed]) => {
+      if (!decided) return
+      const settled = isDescribed
+        ? currentSend === "applied" ||
+          currentSend === "rejected" ||
+          currentSend === "failed"
+        : currentState === "approved" || currentState === "denied"
+      if (settled) {
         queueMicrotask(() => statusRef?.focus({ preventScroll: true }))
+      }
     }
   )
 
@@ -635,6 +636,7 @@ export const ComposioActionApprovalCard: Component<{
       <DecidedApprovalShell
         expanded={collapse.expanded}
         onToggle={collapse.toggle}
+        statusRef={(el) => (statusRef = el)}
         dataComposioActionProposal={spec().proposalId}
         icon={
           <Show

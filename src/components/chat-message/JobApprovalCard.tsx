@@ -423,12 +423,45 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
             </span>
           </span>
         </Show>
+        <Show when={!isDocx() && multiHarness()}>
+          <span>
+            <T>harness:</T>{" "}
+            <span class="font-mono text-foreground">
+              {harnessOption(effectiveHarness()).label}
+            </span>
+          </span>
+        </Show>
+        <Show when={isDocx()}>
+          <span>
+            <T>pipeline:</T>{" "}
+            <span class="font-mono text-foreground">{agentLabel()}</span>
+          </span>
+        </Show>
+        <Show
+          when={
+            props.proposal.model &&
+            (isDocx() || effectiveHarness() === HARNESS_DITTO_CODE)
+          }
+        >
+          <span>
+            <T>model:</T>{" "}
+            <span class="font-mono text-foreground">
+              {props.proposal.model}
+            </span>
+          </span>
+        </Show>
         <span>
           <T>timeout:</T>{" "}
           <span class="font-mono text-foreground">
             {formatTimeout(props.proposal.timeoutSeconds)}
           </span>
         </span>
+        <Show when={billingText()}>
+          <span>
+            <T>billing:</T>{" "}
+            <span class="font-mono text-foreground">{billingText()}</span>
+          </span>
+        </Show>
       </div>
     </DecidedApprovalShell>
   )
