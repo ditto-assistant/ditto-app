@@ -3,6 +3,7 @@ import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import type { Result } from "@/types/common"
 import { type SendEdits, SendPresentationSchema } from "./sendPresentation"
+import { StandingApprovalStatusSchema } from "./standingApprovals"
 
 const resolveComposioAssetURL = (url: string): string =>
   url.startsWith("/") ? `${getAPIBaseURL()}${url}` : url
@@ -146,6 +147,8 @@ export const ComposioActionProposalResponseSchema = z.object({
   createdAt: z.string(),
   /** A held Gmail, Outlook or Slack send, described in words (DITTO-2469). */
   presentation: SendPresentationSchema.nullish().catch(undefined),
+  /** Narrow standing approval eligibility or active grant metadata. */
+  standingApproval: StandingApprovalStatusSchema.nullish().catch(undefined),
 })
 
 export type ComposioActionProposalResponse = z.infer<

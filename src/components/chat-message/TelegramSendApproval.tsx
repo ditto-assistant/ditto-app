@@ -1,6 +1,7 @@
 import { Check, CornerUpLeft, Info, Loader2, Paperclip, X } from "lucide-solid"
 import { createEffect, createMemo, createUniqueId, Show } from "solid-js"
 import type { Accessor, Component } from "solid-js"
+import type { JSX } from "@solidjs/web"
 import type { SendPresentation } from "@/api/sendPresentation"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { Button } from "@/components/ui/button"
@@ -85,6 +86,7 @@ export const TelegramSendApproval: Component<{
   onReload: () => void
   setStatusRef: (el: HTMLElement) => void
   approvalId: string
+  footer?: JSX.Element
 }> = (props) => {
   const t = useT()
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
@@ -272,6 +274,7 @@ export const TelegramSendApproval: Component<{
       dataTelegramOutcome={props.state()}
       titleDataAttr
       statusRef={props.setStatusRef}
+      footer={props.footer}
       icon={<ConnectorLogo provider={provider()} size={24} class="shrink-0" />}
       title={recipient()}
       outcome={
@@ -704,6 +707,7 @@ export const TelegramSendApproval: Component<{
             </span>
           </Show>
         </div>
+        {props.footer}
       </div>
     </Show>
   )

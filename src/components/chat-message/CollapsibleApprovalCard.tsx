@@ -70,6 +70,7 @@ export interface DecidedApprovalShellProps {
   dataEmailOutcome?: string
   dataTelegramOutcome?: string
   dataDelivery?: string
+  footer?: JSX.Element
   children: JSX.Element
 }
 
@@ -157,6 +158,9 @@ export const DecidedApprovalShell: Component<DecidedApprovalShellProps> = (
         >
           {props.children}
         </div>
+      </Show>
+      <Show when={props.footer}>
+        <div class="border-t border-border px-3 py-2">{props.footer}</div>
       </Show>
     </div>
   )
