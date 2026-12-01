@@ -69,6 +69,8 @@ import AppAvatar from "./AppAvatar"
 import { BrandIcon } from "./Brand"
 import AgentRowMenu from "./AgentRowMenu"
 import ChatAppsSection from "./ChatAppsSection"
+import GroupChatsSection from "@/components/group-chat/GroupChatsSection"
+import { activeGroupChatId } from "@/lib/groupChatState"
 import { useSidebarContextMenus } from "./contextMenus/useSidebarContextMenus"
 import RemoteSessions from "./RemoteSessions"
 import ThreadRowMenu from "./ThreadRowMenu"
@@ -572,6 +574,7 @@ export default function BotSidebar(props: {
     return pending !== null ? pending === agent.id : isActive(agent)
   }
   const isActive = (agent: ChatAgent): boolean => {
+    if (activeGroupChatId()) return false
     // A Main draft (launch, or Ditto before Main exists) is Ditto's too.
     if (
       agent.kind === "main" &&
@@ -1039,6 +1042,10 @@ export default function BotSidebar(props: {
           </Show>
           <ChatAppsSection
             apps={pane.apps}
+            mobile={props.mobile}
+            onNavigate={props.onNavigate}
+          />
+          <GroupChatsSection
             mobile={props.mobile}
             onNavigate={props.onNavigate}
           />

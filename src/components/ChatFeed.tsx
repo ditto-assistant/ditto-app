@@ -45,6 +45,9 @@ const MemoriesSurface = lazy(() => import("@/components/MemoriesSurface"))
 const ConnectorChatSurface = lazy(
   () => import("@/components/shell/ConnectorChatSurface")
 )
+const GroupChatSurface = lazy(
+  () => import("@/components/group-chat/GroupChatSurface")
+)
 const CodeSurface = lazy(() =>
   import("@/components/code/CodeSurface").then((module) => ({
     default: module.CodeSurface,
@@ -53,6 +56,11 @@ const CodeSurface = lazy(() =>
 import { createHotkey } from "@/lib/hotkeys"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { latestQueryData, queryData } from "@/lib/queryData"
+import {
+  activeGroupChatId,
+  clearActiveGroupChat,
+  clearGroupChatStreams,
+} from "@/lib/groupChatState"
 import "./ChatFeed.css"
 import {
   ArrowLeft,
@@ -75,6 +83,7 @@ import {
 import {} from "@/api/sessions"
 import type { ContentV2 } from "@/types/memory"
 import {
+  FLAG_AGENT_GROUP_CHATS,
   FLAG_CHAT_CONNECTORS,
   FLAG_FOLD_THREADS,
   FLAG_GEN_UI,
@@ -368,6 +377,33 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   const userAvatarSource = useUserAvatarSource()
   const featuresQuery = useFeatures()
   const genUIEnabled = useFeature(FLAG_GEN_UI)
+  const groupChatsEnabled = useFeature(FLAG_AGENT_GROUP_CHATS)
+  createEffect(
+    () => groupChatsEnabled(),
+    (enabled) => {
+      if (!enabled && activeGroupChatId()) clearActiveGroupChat()
+    }
+  )
+  // Scope active group-chat selection and ephemeral streams to the signed-in user.
+  let lastGroupChatUid: string | undefined
+  createEffect(
+    () => authUser()?.uid ?? "",
+    (uid) => {
+      if (lastGroupChatUid !== undefined && lastGroupChatUid !== uid) {
+        clearActiveGroupChat()
+        clearGroupChatStreams()
+      }
+      lastGroupChatUid = uid
+    }
+  )
+  // Mirror mountedConnectorSession so a non-keyed <Match> teardown never
+  // reads null when clearActiveGroupChat() closes the surface.
+  let lastGroupChatId: string | null = null
+  const mountedGroupChatId = createMemo(() => {
+    const id = activeGroupChatId()
+    if (id) lastGroupChatId = id
+    return lastGroupChatId ?? ""
+  })
   // Conversation → workflow ships behind flags; with one off, its part of the
   // chat is simply not there (useFeature reads the cache and fails closed, so
   // it can never suspend the shell).
@@ -391,6 +427,14 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     sidebarAgents,
     registerThreadMetadata,
   } = useThreads()
+  // Navigating directly to any regular thread (e.g. Quick Search, NewChat,
+  // notifications, sidebar) must always dismiss an active group chat surface.
+  createEffect(
+    () => activeThreadId(),
+    (tid) => {
+      if (tid && activeGroupChatId()) clearActiveGroupChat()
+    }
+  )
   // A Ditto Code task is a chat thread: it opens here, and the shell frames it
   // as Code (rail, task list) while it is on screen. The task list knows a
   // task's thread before the session list does; the thread's metadata covers
@@ -529,6 +573,8 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       !!pendingAgentThread(),
       codeStartViewActive(authUser()?.uid ?? "", activeGraph().kgID)
     ) &&
+    // Group chats bring their own attributed multi-agent composer.
+    !(activeGroupChatId() && groupChatsEnabled()) &&
     // The native connector chat surface brings its own platform composer;
     // the Ditto composer would send to the Ditto agent, not the platform.
     (!connectorChatSession() || !!connectorDittoSession()) &&
@@ -1876,6 +1922,15 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
           <Match when={showMemories()}>
             <Loading fallback={<MemoriesSkeleton />}>
               <MemoriesSurface />
+            </Loading>
+          </Match>
+
+          <Match when={activeGroupChatId() && groupChatsEnabled()}>
+            <Loading fallback={<ConnectorChatSkeleton />}>
+              <GroupChatSurface
+                threadId={mountedGroupChatId()}
+                onClose={clearActiveGroupChat}
+              />
             </Loading>
           </Match>
 

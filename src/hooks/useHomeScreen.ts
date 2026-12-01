@@ -11,6 +11,7 @@ import { rememberChatSurfaceDeparture } from "@/lib/chat/scrollController"
 import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { studioPreviewEnabled } from "@/lib/studioPreview"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
+import { clearActiveGroupChat } from "@/lib/groupChatState"
 import { DEFAULT_SETTINGS_TAB, isSettingsTab } from "@/lib/navigationSpaces"
 import { softKeyboardOpen } from "@/lib/chat/jumpLatestPress"
 
@@ -151,6 +152,7 @@ const setMainSurface = (next: MainSurface): MainSurface => {
   if (next !== "chat" && mainSurface() === "chat") {
     rememberChatSurfaceDeparture()
   }
+  if (next !== "chat") clearActiveGroupChat()
   if (mainSurface() === "new-chat" && next !== "new-chat")
     clearPendingAgentThread()
   if (mainSurface() === "settings" && next !== "settings")
@@ -193,8 +195,14 @@ const [filesMemoryView, setFilesMemoryView] =
   createSignal<FilesMemoryView>("closed")
 const isHomeVisible = () => mainSurface() === "new-chat"
 
-const requestNewChatRaw = () => setMainSurface("new-chat")
-const requestMainAgentRaw = () => setMainSurface("chat")
+const requestNewChatRaw = () => {
+  clearActiveGroupChat()
+  setMainSurface("new-chat")
+}
+const requestMainAgentRaw = () => {
+  clearActiveGroupChat()
+  setMainSurface("chat")
+}
 const requestFriendsRaw = () => setMainSurface("friends")
 const requestStudioRaw = () =>
   studioPreviewEnabled ? setMainSurface("studio") : mainSurface()
@@ -366,6 +374,7 @@ const requestMemoriesRaw = () => {
   setMainSurface("memories")
 }
 const requestThreadView = (): void => {
+  clearActiveGroupChat()
   requestMainAgent()
 }
 

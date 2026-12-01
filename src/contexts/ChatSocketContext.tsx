@@ -40,6 +40,13 @@ import {
 } from "solid-js"
 import { toast } from "@/lib/toast"
 import {
+  applyGroupChatRealtimeEvent,
+  clearGroupChatStreams,
+  GROUP_CHAT_MESSAGES_QUERY_KEY,
+  GROUP_CHAT_QUERY_KEY,
+  GROUP_CHATS_QUERY_KEY,
+} from "@/lib/groupChatState"
+import {
   type ChatSocketClient,
   type ChatSocketEvent,
   type ChatSocketStatus,
@@ -402,6 +409,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
   let currentUid = ""
   let currentThreadTopic = ""
   let connectorUserTopicHydrated = false
+  let groupChatsHydratedOnOpen = false
   let disposeStatus: (() => void) | null = null
   let disposeEvents: (() => void) | null = null
   let disposeCapabilities: (() => void) | null = null
@@ -589,8 +597,10 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     setCapabilities([])
     publishChatSocketCapabilities([])
     failedMessageToasts.clear()
+    clearGroupChatStreams()
     currentThreadTopic = ""
     connectorUserTopicHydrated = false
+    groupChatsHydratedOnOpen = false
     const closing = currentClient
     currentClient = null
     setClient(null)
@@ -616,7 +626,26 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
       })
       disposeStatus = next.onStatus((nextStatus) => {
         setStatus(nextStatus)
-        if (nextStatus !== "open") connectorUserTopicHydrated = false
+        if (nextStatus !== "open") {
+          connectorUserTopicHydrated = false
+          groupChatsHydratedOnOpen = false
+        } else if (!groupChatsHydratedOnOpen) {
+          groupChatsHydratedOnOpen = true
+          // Catch up any group-chat activity that landed while disconnected,
+          // independently of the user-topic subscription acknowledgement.
+          void queryClient.invalidateQueries({
+            queryKey: [GROUP_CHATS_QUERY_KEY],
+            refetchType: "active",
+          })
+          void queryClient.invalidateQueries({
+            queryKey: [GROUP_CHAT_QUERY_KEY],
+            refetchType: "active",
+          })
+          void queryClient.invalidateQueries({
+            queryKey: [GROUP_CHAT_MESSAGES_QUERY_KEY],
+            refetchType: "active",
+          })
+        }
         // Mirror open/closed health to the module-level signal so background
         // pollers can back off while the socket delivers realtime updates.
         publishChatSocketConnected(nextStatus === "open")
@@ -670,6 +699,10 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           return
         }
 
+        if (applyGroupChatRealtimeEvent(event, queryClient)) {
+          return
+        }
+
         // Normal connector events carry committed canonical rows; merge them
         // directly into already-hydrated message caches so live traffic needs no
         // REST GET. Initial history, an old-server event, an oversized payload,
@@ -682,7 +715,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         if (ownUserSubscriptionReady && connectorUserTopicHydrated) return
         if (ownUserSubscriptionReady) {
           connectorUserTopicHydrated = true
-          // Catch up any merge request created or updated while disconnected.
+          // Catch up any merge request activity that landed while disconnected.
           void queryClient.invalidateQueries({
             queryKey: [ACCOUNT_MERGE_REQUESTS_KEY],
             refetchType: "active",

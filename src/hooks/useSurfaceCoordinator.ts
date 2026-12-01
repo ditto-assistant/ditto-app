@@ -3,6 +3,7 @@ import {
   isLocalSessionID,
   openLocalSession,
 } from "@/desktop/local-chat-state"
+import { clearActiveGroupChat } from "@/lib/groupChatState"
 import { activeCodeThreadId } from "@/lib/codeThreads"
 import { type Accessor, createSignal } from "solid-js"
 import { cardSurfaceView, showChat } from "@/components/files/cardSurfaceState"
@@ -169,6 +170,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     setFriendSearchOpen(false)
   }
   const leaveCardSurface = (): void => {
+    clearActiveGroupChat()
     closeFriendSearch()
     clearPendingAgentThread()
     if (cardSurfaceView() !== "cards") return
@@ -184,6 +186,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     // query or render-time dependency is needed to label a Main draft.
     const main = agent ? undefined : mainIdentity()
     {
+      clearActiveGroupChat()
       closeFriendSearch()
       showChat()
       setActiveThreadId(null)
@@ -227,6 +230,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
   const openMainAgentWithVirtualFallback = (
     createDraftIfVirtual: boolean
   ): void => {
+    clearActiveGroupChat()
     closeFriendSearch()
     const main = mainIdentity()
     if (main.virtual) {
@@ -252,6 +256,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
   }
 
   const openChatDirectory = (): void => {
+    clearActiveGroupChat()
     closeFriendSearch()
     showChat()
     setActiveThreadId(null)
@@ -260,6 +265,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
   }
 
   const openThread = (threadId: string): void => {
+    clearActiveGroupChat()
     if (isLocalSessionID(threadId)) {
       openChatDirectory()
       openLocalSession(threadId)

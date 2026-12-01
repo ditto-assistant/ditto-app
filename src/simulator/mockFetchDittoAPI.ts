@@ -783,6 +783,8 @@ const simulatorFeatureFlagSeedKeys = [
   // Settings → Spaces & sharing → Templates and the switcher's "From a
   // template" row, answered by routes/workspaceSpaceTemplateRoutes.ts.
   "space_templates",
+  // Track 3: Multi-agent + multi-human group chats.
+  "agent_group_chats",
   // Conversation → workflow: "Save as workflow" and trying a workflow, the
   // end-of-turn chip, and suggested workflows. Turn one off for a tab with
   // `__dittoSimulator.setFlags` (see simulatorFlags.ts).
@@ -904,6 +906,65 @@ function simulatorAwayDigestMode(): "speak" | "quiet" | null {
 }
 
 let simulatorAwayDigestSpoken = false
+
+interface SimulatorGroupChatParticipant {
+  id: string
+  participantType: "human" | "agent"
+  participantId: string
+  agentUserId: string
+  agentKgId: string
+  role: string
+  name: string
+  username: string
+  email: string
+  addedByUid: string
+  createdAt: string
+}
+
+interface SimulatorGroupChatMessage {
+  id: string
+  threadId: string
+  threadUserId: string
+  authorType: "human" | "agent" | "system"
+  authorUid: string
+  authorAgentId: string
+  authorAgentKgId: string
+  authorName: string
+  authorUsername: string
+  content: string
+  replyToMessageId: string
+  turnRootMessageId: string
+  hop: number
+  mentionedAgentIds: string[]
+  status: string
+  clientMessageId: string
+  createdAt: string
+}
+
+interface SimulatorGroupChatSummary {
+  id: string
+  threadUserId: string
+  title: string
+  status: string
+  kgId: string
+  creatorUid: string
+  canManageParticipants: boolean
+  turnPolicy: {
+    mode: "addressed_or_lead" | "lead_only" | "all_on_human"
+    maxAgentHops: number
+    maxRepliesPerTurn: number
+    allowAgentToAgent: boolean
+  }
+  participants: SimulatorGroupChatParticipant[]
+  lastMessage?: SimulatorGroupChatMessage | null
+  createdAt: string
+  updatedAt: string
+}
+
+let simulatorGroupChatCounter = 0
+let simulatorGroupMessageCounter = 0
+const simulatorGroupChats: SimulatorGroupChatSummary[] = []
+const simulatorGroupMessages = new Map<string, SimulatorGroupChatMessage[]>()
 
 const cloneSimulatorFeatureFlags = () =>
   simulatorFeatureFlags.map((flag) => ({
@@ -4199,6 +4260,356 @@ const handleSimulatorRequest = (
       handled: true,
       status: 200,
       body: { features: resolvedSimulatorFeatures() },
+    }
+  }
+  const groupChatPath = path.split("?")[0] ?? path
+  if (
+    groupChatPath === "/api/v5/group-chats" ||
+    groupChatPath.startsWith("/api/v5/group-chats/")
+  ) {
+    if (method === "GET" && groupChatPath === "/api/v5/group-chats") {
+      const qs = path.includes("?") ? path.slice(path.indexOf("?") + 1) : ""
+      const params = new URLSearchParams(qs)
+      const parsedLimit = Number.parseInt(params.get("limit") ?? "50", 10)
+      const limit =
+        Number.isFinite(parsedLimit) && parsedLimit > 0
+          ? Math.min(parsedLimit, 100)
+          : 50
+      const cursor = params.get("cursor") ?? ""
+      let start = 0
+      if (cursor) {
+        const idx = simulatorGroupChats.findIndex((gc) => gc.id === cursor)
+        start = idx >= 0 ? idx + 1 : simulatorGroupChats.length
+      }
+      const slice = simulatorGroupChats.slice(start, start + limit)
+      const hasMore = start + limit < simulatorGroupChats.length
+      const nextCursor = hasMore ? (slice[slice.length - 1]?.id ?? "") : ""
+      return {
+        handled: true,
+        status: 200,
+        body: { items: slice, nextCursor },
+      }
+    }
+    if (method === "POST" && groupChatPath === "/api/v5/group-chats") {
+      const body = (options.body ?? {}) as {
+        title?: string
+        spaceKgId?: string
+        kgId?: string
+        agents?: Array<{ agent?: string; spaceKgId?: string; role?: string }>
+        humans?: Array<{
+          ref?: string
+          uid?: string
+          email?: string
+          username?: string
+        }>
+        openingMessage?: string
+        turnPolicy?: {
+          mode?: "addressed_or_lead" | "lead_only" | "all_on_human"
+          maxAgentHops?: number
+          maxRepliesPerTurn?: number
+          allowAgentToAgent?: boolean
+        }
+      }
+      const resolvedSpaceKgId = (body.spaceKgId ?? body.kgId ?? "").trim()
+      const now = new Date().toISOString()
+      const id = `group:sim-${++simulatorGroupChatCounter}`
+      const participants: SimulatorGroupChatParticipant[] = [
+        {
+          id: `${id}:human:${SIMULATOR_USER_ID}`,
+          participantType: "human",
+          participantId: SIMULATOR_USER_ID,
+          agentUserId: "",
+          agentKgId: "",
+          role: "creator",
+          name: `${simulatorUser.firstName} ${simulatorUser.lastName}`,
+          username: simulatorUser.username,
+          email: SIMULATOR_EMAIL,
+          addedByUid: SIMULATOR_USER_ID,
+          createdAt: now,
+        },
+      ]
+      for (const h of body.humans ?? []) {
+        const ref = (h.ref ?? h.uid ?? h.email ?? h.username ?? "").trim()
+        if (!ref) continue
+        const clean = ref.replace(/^@/, "")
+        participants.push({
+          id: `${id}:human:${clean}`,
+          participantType: "human",
+          participantId: h.uid?.trim() || `sim-user-${clean}`,
+          agentUserId: "",
+          agentKgId: "",
+          role: "member",
+          name: clean,
+          username: clean,
+          email: "",
+          addedByUid: SIMULATOR_USER_ID,
+          createdAt: now,
+        })
+      }
+      ;(body.agents ?? []).forEach((a, idx) => {
+        const agentId = (a.agent ?? "").trim()
+        if (!agentId) return
+        participants.push({
+          id: `${id}:agent:${agentId}`,
+          participantType: "agent",
+          participantId: agentId,
+          agentUserId: SIMULATOR_USER_ID,
+          agentKgId: (a.spaceKgId ?? "").trim() || resolvedSpaceKgId,
+          role: a.role || (idx === 0 ? "lead" : "member"),
+          name: agentId,
+          username: "",
+          email: "",
+          addedByUid: SIMULATOR_USER_ID,
+          createdAt: now,
+        })
+      })
+      const messages: SimulatorGroupChatMessage[] = []
+      let openingMessage: SimulatorGroupChatMessage | null = null
+      if (body.openingMessage?.trim()) {
+        const msgId = `sim-gm-${++simulatorGroupMessageCounter}`
+        openingMessage = {
+          id: msgId,
+          threadId: id,
+          threadUserId: SIMULATOR_USER_ID,
+          authorType: "human",
+          authorUid: SIMULATOR_USER_ID,
+          authorAgentId: "",
+          authorAgentKgId: "",
+          authorName: `${simulatorUser.firstName} ${simulatorUser.lastName}`,
+          authorUsername: simulatorUser.username,
+          content: body.openingMessage.trim(),
+          replyToMessageId: "",
+          turnRootMessageId: msgId,
+          hop: 0,
+          mentionedAgentIds: [],
+          status: "sent",
+          clientMessageId: "",
+          createdAt: now,
+        }
+        messages.push(openingMessage)
+      }
+      const groupChat: SimulatorGroupChatSummary = {
+        id,
+        threadUserId: SIMULATOR_USER_ID,
+        title: (body.title ?? "").trim() || "Group chat",
+        status: "active",
+        kgId: resolvedSpaceKgId,
+        creatorUid: SIMULATOR_USER_ID,
+        canManageParticipants: true,
+        turnPolicy: {
+          mode: body.turnPolicy?.mode ?? "addressed_or_lead",
+          maxAgentHops: body.turnPolicy?.maxAgentHops ?? 2,
+          maxRepliesPerTurn: body.turnPolicy?.maxRepliesPerTurn ?? 4,
+          allowAgentToAgent: body.turnPolicy?.allowAgentToAgent ?? true,
+        },
+        participants,
+        lastMessage: openingMessage,
+        createdAt: now,
+        updatedAt: now,
+      }
+      simulatorGroupChats.unshift(groupChat)
+      simulatorGroupMessages.set(id, messages)
+      return {
+        handled: true,
+        status: 201,
+        body: { groupChat, openingMessage },
+      }
+    }
+
+    const segments = groupChatPath
+      .slice("/api/v5/group-chats/".length)
+      .split("/")
+    const threadId = decodeURIComponent(segments[0] ?? "")
+    const chat = simulatorGroupChats.find((gc) => gc.id === threadId)
+    if (!chat) {
+      return {
+        handled: true,
+        status: 404,
+        body: { error: "Group chat not found." },
+      }
+    }
+    if (segments.length === 1 && method === "GET") {
+      return { handled: true, status: 200, body: chat }
+    }
+    if (segments.length === 2 && segments[1] === "messages") {
+      const list = simulatorGroupMessages.get(threadId) ?? []
+      if (method === "GET") {
+        return { handled: true, status: 200, body: { items: list } }
+      }
+      if (method === "POST") {
+        const body = (options.body ?? {}) as {
+          content?: string
+          mentionedAgentIds?: string[]
+          clientMessageId?: string
+        }
+        const content = (body.content ?? "").trim()
+        if (!content) {
+          return {
+            handled: true,
+            status: 400,
+            body: { error: "Message content is required." },
+          }
+        }
+        const now = new Date().toISOString()
+        const msgId = `sim-gm-${++simulatorGroupMessageCounter}`
+        const humanMsg: SimulatorGroupChatMessage = {
+          id: msgId,
+          threadId,
+          threadUserId: chat.threadUserId,
+          authorType: "human",
+          authorUid: SIMULATOR_USER_ID,
+          authorAgentId: "",
+          authorAgentKgId: "",
+          authorName: `${simulatorUser.firstName} ${simulatorUser.lastName}`,
+          authorUsername: simulatorUser.username,
+          content,
+          replyToMessageId: "",
+          turnRootMessageId: msgId,
+          hop: 0,
+          mentionedAgentIds: body.mentionedAgentIds ?? [],
+          status: "sent",
+          clientMessageId: body.clientMessageId ?? "",
+          createdAt: now,
+        }
+        list.push(humanMsg)
+        const agents = chat.participants.filter(
+          (p) => p.participantType === "agent"
+        )
+        const responder =
+          agents.find((a) =>
+            (body.mentionedAgentIds ?? []).includes(a.participantId)
+          ) ??
+          agents.find((a) => a.role === "lead") ??
+          agents[0]
+        if (responder) {
+          const replyId = `sim-gm-${++simulatorGroupMessageCounter}`
+          const replyMsg: SimulatorGroupChatMessage = {
+            id: replyId,
+            threadId,
+            threadUserId: chat.threadUserId,
+            authorType: "agent",
+            authorUid: "",
+            authorAgentId: responder.participantId,
+            authorAgentKgId: responder.agentKgId,
+            authorName: responder.name,
+            authorUsername: "",
+            content: `[Simulator ${responder.name}] Got it: "${content}"`,
+            replyToMessageId: msgId,
+            turnRootMessageId: msgId,
+            hop: 1,
+            mentionedAgentIds: [],
+            status: "sent",
+            clientMessageId: "",
+            createdAt: new Date().toISOString(),
+          }
+          list.push(replyMsg)
+          chat.lastMessage = replyMsg
+        } else {
+          chat.lastMessage = humanMsg
+        }
+        chat.updatedAt = new Date().toISOString()
+        simulatorGroupMessages.set(threadId, list)
+        return { handled: true, status: 201, body: { message: humanMsg } }
+      }
+    }
+    if (
+      segments.length === 2 &&
+      segments[1] === "participants" &&
+      method === "POST"
+    ) {
+      const body = (options.body ?? {}) as {
+        participantType?: "human" | "agent"
+        human?: string
+        uid?: string
+        email?: string
+        username?: string
+        agent?: string
+        spaceKgId?: string
+        role?: string
+      }
+      const now = new Date().toISOString()
+      const humanIdent = (
+        body.human ??
+        body.uid ??
+        body.email ??
+        body.username ??
+        ""
+      ).trim()
+      if (
+        body.participantType !== "agent" &&
+        (body.participantType === "human" || !body.agent) &&
+        humanIdent
+      ) {
+        const clean = humanIdent.replace(/^@/, "")
+        const participantId = body.uid?.trim() || `sim-user-${clean}`
+        if (
+          !chat.participants.some(
+            (p) =>
+              p.participantType === "human" && p.participantId === participantId
+          )
+        ) {
+          chat.participants.push({
+            id: `${threadId}:human:${clean}`,
+            participantType: "human",
+            participantId,
+            agentUserId: "",
+            agentKgId: "",
+            role: "member",
+            name: clean,
+            username: clean,
+            email: "",
+            addedByUid: SIMULATOR_USER_ID,
+            createdAt: now,
+          })
+        }
+      } else if (body.agent?.trim()) {
+        const agentId = body.agent.trim()
+        if (
+          !chat.participants.some(
+            (p) => p.participantType === "agent" && p.participantId === agentId
+          )
+        ) {
+          chat.participants.push({
+            id: `${threadId}:agent:${agentId}`,
+            participantType: "agent",
+            participantId: agentId,
+            agentUserId: SIMULATOR_USER_ID,
+            agentKgId: body.spaceKgId ?? chat.kgId,
+            role: body.role || "member",
+            name: agentId,
+            username: "",
+            email: "",
+            addedByUid: SIMULATOR_USER_ID,
+            createdAt: now,
+          })
+        }
+      } else {
+        return {
+          handled: true,
+          status: 400,
+          body: { error: "Participant identifier is required." },
+        }
+      }
+      chat.updatedAt = now
+      return { handled: true, status: 200, body: chat }
+    }
+    if (
+      segments.length === 4 &&
+      segments[1] === "participants" &&
+      method === "DELETE"
+    ) {
+      const pType = decodeURIComponent(segments[2] ?? "")
+      const pId = decodeURIComponent(segments[3] ?? "")
+      chat.participants = chat.participants.filter(
+        (p) => !(p.participantType === pType && p.participantId === pId)
+      )
+      chat.updatedAt = new Date().toISOString()
+      return { handled: true, status: 200, body: chat }
+    }
+    return {
+      handled: true,
+      status: 404,
+      body: { error: "Group chat route not found." },
     }
   }
   // Sign in with Bittensor (DITTO-2803). The simulator is always signed in
