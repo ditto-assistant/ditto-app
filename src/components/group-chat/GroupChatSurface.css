@@ -327,6 +327,11 @@
     width: min(300px, 86vw);
     box-shadow: -8px 0 24px oklch(0 0 0 / 0.25);
   }
+
+  .group-chat-header {
+    position: relative;
+    z-index: 21;
+  }
 }
 
 .group-chat-panel__section {

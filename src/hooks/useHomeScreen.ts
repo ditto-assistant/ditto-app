@@ -152,6 +152,7 @@ const setMainSurface = (next: MainSurface): MainSurface => {
   if (next !== "chat" && mainSurface() === "chat") {
     rememberChatSurfaceDeparture()
   }
+  if (next !== "chat") clearActiveGroupChat()
   if (mainSurface() === "new-chat" && next !== "new-chat")
     clearPendingAgentThread()
   if (mainSurface() === "settings" && next !== "settings")
@@ -194,7 +195,10 @@ const [filesMemoryView, setFilesMemoryView] =
   createSignal<FilesMemoryView>("closed")
 const isHomeVisible = () => mainSurface() === "new-chat"
 
-const requestNewChatRaw = () => setMainSurface("new-chat")
+const requestNewChatRaw = () => {
+  clearActiveGroupChat()
+  setMainSurface("new-chat")
+}
 const requestMainAgentRaw = () => {
   clearActiveGroupChat()
   setMainSurface("chat")

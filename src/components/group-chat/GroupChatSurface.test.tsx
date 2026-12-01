@@ -13,7 +13,11 @@ import {
   groupChatStreamsFor,
   selectGroupChat,
 } from "@/lib/groupChatState"
-import { requestMainAgent, requestThreadView } from "@/hooks/useHomeScreen"
+import {
+  requestMainAgent,
+  requestNewChat,
+  requestThreadView,
+} from "@/hooks/useHomeScreen"
 import { setTestFlags } from "@/test/featureFlags"
 
 const mockPostMessage = vi.fn()
@@ -545,7 +549,7 @@ describe("GroupChatSurface", () => {
     window.localStorage.clear()
   })
 
-  it("clears active group chat when navigating to a regular thread via requestThreadView or requestMainAgent", () => {
+  it("clears active group chat when navigating to a regular thread via requestThreadView, requestMainAgent, or requestNewChat", () => {
     selectGroupChat("group:gc-1")
     flush()
     expect(activeGroupChatId()).toBe("group:gc-1")
@@ -557,6 +561,13 @@ describe("GroupChatSurface", () => {
     flush()
     expect(activeGroupChatId()).toBe("group:gc-1")
     requestMainAgent()
+    flush()
+    expect(activeGroupChatId()).toBeNull()
+
+    selectGroupChat("group:gc-1")
+    flush()
+    expect(activeGroupChatId()).toBe("group:gc-1")
+    requestNewChat()
     flush()
     expect(activeGroupChatId()).toBeNull()
   })
