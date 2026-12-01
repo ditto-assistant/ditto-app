@@ -60489,6 +60489,98 @@
     "Start with Auto Balanced": {
       "hash": "869d4d70757a1397",
       "source": "Start with Auto Balanced"
+    },
+    "{{remaining}} of {{total}} runs left": {
+      "hash": "d7079fcede097951",
+      "source": "{{remaining}} of {{total}} runs left"
+    },
+    "0 = unlimited. Failed scheduled runs count toward the limit; manual runs do not.": {
+      "hash": "0d044dc320bf9600",
+      "source": "0 = unlimited. Failed scheduled runs count toward the limit; manual runs do not."
+    },
+    "Choose when a scheduled workflow stops": {
+      "hash": "1eb731d2ee9bc387",
+      "source": "Choose when a scheduled workflow stops"
+    },
+    "Clear limit": {
+      "hash": "8233736ba47cd9f1",
+      "source": "Clear limit"
+    },
+    "End time (optional)": {
+      "hash": "4de8064beea42a16",
+      "source": "End time (optional)"
+    },
+    "ends {{date}}": {
+      "hash": "f55b2f4095a818b8",
+      "source": "ends {{date}}"
+    },
+    "Failed scheduled runs count toward the run limit. Manual Run now runs do not.": {
+      "hash": "a6fdc0d7d44045a3",
+      "source": "Failed scheduled runs count toward the run limit. Manual Run now runs do not."
+    },
+    "Final run": {
+      "hash": "2211acd12922cf6d",
+      "source": "Final run"
+    },
+    "Finished {0}": {
+      "hash": "154bb8ef89aff34d",
+      "source": "Finished {0}"
+    },
+    "Finished all {{count}} scheduled runs and turned off its schedule.": {
+      "hash": "a941eaeb6a7794ea",
+      "source": "Finished all {{count}} scheduled runs and turned off its schedule."
+    },
+    "Finished because the end time passed after {{count}} scheduled runs. Schedule is turned off.": {
+      "hash": "5358cbd3b3f1059c",
+      "source": "Finished because the end time passed after {{count}} scheduled runs. Schedule is turned off."
+    },
+    "Finished because the end time passed after 1 scheduled run. Schedule is turned off.": {
+      "hash": "db6893e74f68c5fd",
+      "source": "Finished because the end time passed after 1 scheduled run. Schedule is turned off."
+    },
+    "Finished because the end time passed. Schedule is turned off.": {
+      "hash": "dd0dcb2ef0a21cd1",
+      "source": "Finished because the end time passed. Schedule is turned off."
+    },
+    "Finished its 1 scheduled run and turned off its schedule.": {
+      "hash": "546adc28f0363629",
+      "source": "Finished its 1 scheduled run and turned off its schedule."
+    },
+    "Finished its run limit and turned off its schedule.": {
+      "hash": "a6f9f16c03b017fc",
+      "source": "Finished its run limit and turned off its schedule."
+    },
+    "Leave blank to run indefinitely. Failed scheduled runs count toward the limit; manual Run now runs do not.": {
+      "hash": "d7c319d4ff58fae4",
+      "source": "Leave blank to run indefinitely. Failed scheduled runs count toward the limit; manual Run now runs do not."
+    },
+    "Run limit": {
+      "hash": "6c499424d7fefbe9",
+      "source": "Run limit"
+    },
+    "Set a maximum number of scheduled runs or an end time for a recurring workflow. See how many runs remain, and when the workflow reaches its limit, its completed state makes clear that its schedule has turned off.": {
+      "hash": "79a3532832476553",
+      "source": "Set a maximum number of scheduled runs or an end time for a recurring workflow. See how many runs remain, and when the workflow reaches its limit, its completed state makes clear that its schedule has turned off."
+    },
+    "Set limits for scheduled workflows": {
+      "hash": "ac1f4a3e031f2e38",
+      "source": "Set limits for scheduled workflows"
+    },
+    "Stop after N runs (optional)": {
+      "hash": "603ac09159317bb7",
+      "source": "Stop after N runs (optional)"
+    },
+    "Stop after N runs must be a non-negative number.": {
+      "hash": "5d27c02fe7e2ee38",
+      "source": "Stop after N runs must be a non-negative number."
+    },
+    "View final run": {
+      "hash": "a5a182dd27f94d3b",
+      "source": "View final run"
+    },
+    "Workflow completed": {
+      "hash": "a5b357ae8ff562f0",
+      "source": "Workflow completed"
     }
   }
 }
