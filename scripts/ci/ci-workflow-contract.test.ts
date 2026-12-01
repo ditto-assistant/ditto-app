@@ -32,6 +32,7 @@ const parseWorkflow = (source: string) =>
         outputs?: Record<string, string>
         needs?: string | string[]
         if?: string
+        "runs-on": string
         steps: Array<{
           uses?: string
           if?: string
@@ -51,6 +52,26 @@ test("native mobile regressions stay manual-only during the CI cost pause", () =
   assert.deepEqual(Object.keys(native.on), ["workflow_dispatch"])
   assert.ok(native.jobs["ios-native"])
   assert.ok(native.jobs["android-native"])
+})
+
+test("paused validation uses standard runners and installs browser dependencies", () => {
+  const config = parseWorkflow(workflow)
+  for (const [name, job] of Object.entries(config.jobs)) {
+    assert.equal(job["runs-on"], "ubuntu-24.04", name)
+  }
+  for (const name of [
+    "friend-search-layout",
+    "simulator-scroll",
+    "simulator-stability",
+    "simulator-ios-keyboard",
+  ]) {
+    assert.ok(
+      config.jobs[name].steps.some((step) =>
+        step.run?.includes("playwright install --with-deps chromium")
+      ),
+      name
+    )
+  }
 })
 
 test("every required job uses exact source and cannot honor optimizer skips", () => {
@@ -125,7 +146,7 @@ test("every required job uses exact source and cannot honor optimizer skips", ()
   for (const jobName of ["simulator-stability", "simulator-ios-keyboard"])
     assert.ok(
       config.jobs[jobName].steps.some((step) =>
-        step.run?.includes("playwright install --with-deps webkit")
+        step.run?.includes("playwright install --with-deps chromium webkit")
       ),
       `WebKit is available in ${jobName}`
     )

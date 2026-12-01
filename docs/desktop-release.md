@@ -90,6 +90,12 @@ visibility of the app source repository.
 
 ## Desktop updates
 
+To exercise the signed updater without publishing anything, run **Actions →
+Desktop Release** from `main` with `signed_update_qa=true` and a reviewed
+`ref`. The workflow signs two isolated builds and uses a loopback feed to
+verify update consent, archive and signing checks, installation on quit,
+and reopening with the same test profile.
+
 Signed Apple-silicon macOS builds check the public repository's latest stable
 release and require a strictly newer version and the exact arm64 ZIP and
 metadata. Ditto asks before downloading; a verified update is staged for the

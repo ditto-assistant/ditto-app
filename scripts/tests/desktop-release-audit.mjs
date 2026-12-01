@@ -101,6 +101,11 @@ check(
   workflow.on.workflow_dispatch.inputs.signed.default === true,
   "releases must require signing by default"
 )
+check(
+  workflow.concurrency?.group ===
+    "${{ inputs.signed_update_qa && 'desktop-signed-update-qa' || 'desktop-release' }}",
+  "isolated signed update QA must not share the production release queue"
+)
 const steps = workflow.jobs.build.steps.map((step) => step.run ?? "").join("\n")
 for (const [snippet, reason] of [
   ["bun install --frozen-lockfile", "install from the lockfile"],
