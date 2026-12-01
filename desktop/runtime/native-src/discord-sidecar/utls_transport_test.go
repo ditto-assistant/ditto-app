@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -281,5 +284,53 @@ func TestIsSafeRetryableRequest(t *testing.T) {
 	}
 	if isSafeRetryableRequest(postEmpty) || isSafeRetryableRequest(postBody) || isSafeRetryableRequest(getBody) {
 		t.Fatal("expected POST or requests with bodies not to be retried automatically")
+	}
+}
+
+func TestDialTCPMaybeProxyConnectAndSharedTransport(t *testing.T) {
+	if newChromeHTTPClient(5*time.Second).Transport != newChromeHTTPClient(10*time.Second).Transport {
+		t.Fatal("expected newChromeHTTPClient to share the underlying chromeRoundTripper")
+	}
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer ln.Close()
+
+	gotConnect := make(chan string, 1)
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		req, err := http.ReadRequest(bufio.NewReader(conn))
+		if err != nil {
+			return
+		}
+		gotConnect <- req.Method + " " + req.Host + " " + req.Header.Get("Proxy-Authorization")
+		_, _ = io.WriteString(conn, "HTTP/1.1 200 Connection Established\r\n\r\nPING")
+	}()
+
+	proxyURL, _ := url.Parse("http://user:pass@" + ln.Addr().String())
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	tun, err := dialTCPMaybeProxy(ctx, "tcp", "discord.com:443", proxyURL)
+	if err != nil {
+		t.Fatalf("dialTCPMaybeProxy failed: %v", err)
+	}
+	defer tun.Close()
+
+	buf := make([]byte, 4)
+	if _, err := io.ReadFull(tun, buf); err != nil {
+		t.Fatalf("read tunnel payload: %v", err)
+	}
+	if string(buf) != "PING" {
+		t.Fatalf("got %q, want PING", string(buf))
+	}
+	seen := <-gotConnect
+	if !strings.HasPrefix(seen, "CONNECT discord.com:443 Basic ") {
+		t.Fatalf("unexpected proxy CONNECT request: %q", seen)
 	}
 }

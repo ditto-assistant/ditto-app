@@ -2660,28 +2660,27 @@ function LocalChatSurfaceInner(props: {
                 </p>
               </div>
             </Show>
+            <Show
+              when={
+                service() === "discord" &&
+                Boolean(
+                  qrRateLimitWarning() || state()?.status?.rateLimitWarning
+                )
+              }
+            >
+              <div
+                class="ditto-local-update-callout"
+                role="alert"
+                data-testid="local-qr-rate-limit-warning"
+              >
+                <strong>Network rate-limited by Discord</strong>
+                <p>
+                  {qrRateLimitWarning() || state()?.status?.rateLimitWarning}
+                </p>
+              </div>
+            </Show>
             <Show when={qr()}>
               <div class="ditto-local-qr-card">
-                <Show
-                  when={
-                    service() === "discord" &&
-                    Boolean(
-                      qrRateLimitWarning() || state()?.status?.rateLimitWarning
-                    )
-                  }
-                >
-                  <div
-                    class="ditto-local-update-callout"
-                    role="alert"
-                    data-testid="local-qr-rate-limit-warning"
-                  >
-                    <strong>Network rate-limited by Discord</strong>
-                    <p>
-                      {qrRateLimitWarning() ||
-                        state()?.status?.rateLimitWarning}
-                    </p>
-                  </div>
-                </Show>
                 <Show when={addingAccount() && service() === "discord"}>
                   <strong>Scan to add another Discord account</strong>
                 </Show>
