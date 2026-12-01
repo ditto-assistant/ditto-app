@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Read push notifications at a glance",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See readable text instead of raw JSON",
+          "description": "Push notifications now turn JSON content into a readable summary, so workflow updates are easier to understand from your notification."
+        }
+      ]
+    }
+  ]
+}
