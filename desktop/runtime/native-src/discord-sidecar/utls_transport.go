@@ -376,8 +376,8 @@ func shutdownH2Gracefully(cc *http2.ClientConn) {
 var sharedChromeTransport = newChromeRoundTripper()
 
 func newChromeHTTPClient(timeout time.Duration) *http.Client {
-	if timeout <= 0 {
-		timeout = 20 * time.Second
+	if timeout < 0 {
+		timeout = 0
 	}
 	return &http.Client{
 		Timeout:   timeout,

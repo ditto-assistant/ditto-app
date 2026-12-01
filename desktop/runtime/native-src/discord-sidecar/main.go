@@ -1170,7 +1170,9 @@ func (s *sidecar) prepareDiscordSession(token string) (*discordgo.Session, *disc
 	if err != nil {
 		return nil, nil, false, fmt.Errorf("create Discord session: %w", err)
 	}
-	session.Client = guardWrites(guardLongRateLimitsWithTracker(newChromeHTTPClient(20*time.Second), &s.rateLimits))
+	// Preserve zero client-wide Timeout so large attachment uploads rely on
+	// per-request contexts rather than getting aborted at 20s.
+	session.Client = guardWrites(guardLongRateLimitsWithTracker(newChromeHTTPClient(0), &s.rateLimits))
 	baseCtx := s.ctx
 	if baseCtx == nil {
 		baseCtx = context.Background()

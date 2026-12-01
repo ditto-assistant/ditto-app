@@ -226,7 +226,13 @@ func (t longRateLimitGuard) RoundTrip(req *http.Request) (*http.Response, error)
 		return resp, err
 	}
 	if resp.StatusCode != http.StatusTooManyRequests {
-		if resp.StatusCode >= 200 && resp.StatusCode < 300 && t.tracker != nil {
+		isAuthoritativeDiscordResponse := (resp.StatusCode >= 200 && resp.StatusCode < 300) ||
+			(resp.StatusCode >= 400 && resp.StatusCode < 500 &&
+				(resp.StatusCode == http.StatusUnauthorized ||
+					resp.StatusCode == http.StatusBadRequest ||
+					resp.StatusCode == http.StatusNotFound ||
+					strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "application/json")))
+		if isAuthoritativeDiscordResponse && t.tracker != nil {
 			t.tracker.clearIfUnchanged(startGen)
 		}
 		return resp, nil

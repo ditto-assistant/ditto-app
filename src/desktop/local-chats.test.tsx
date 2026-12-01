@@ -1708,9 +1708,16 @@ describe("Local Discord organized directory UI", () => {
   it("shows an active Cloudflare 1015 rate-limit warning inside the Discord QR card", async () => {
     const warning =
       "Discord is temporarily rate-limiting this network (HTTP 429 / Cloudflare 1015 (retry after ~19h)). Wait or switch this computer to a different network (for example, a mobile hotspot or VPN — and keep your phone off the same Wi-Fi) and try again."
+    channelStatus.mockResolvedValueOnce({
+      connected: false,
+      configured: true,
+    })
     channelStatus.mockResolvedValue({
       connected: false,
       configured: true,
+      loginPending: true,
+      qrDataUrl: "data:image/png;base64,RATEWARNQR",
+      rateLimitWarning: warning,
     })
     channelLogin.mockResolvedValueOnce({
       connected: false,

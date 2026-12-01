@@ -219,6 +219,28 @@ func TestLateSuccessDoesNotEraseNewerRateLimitCooldown(t *testing.T) {
 	if tracker.active() != nil {
 		t.Fatalf("expected subsequent clean 200 to clear cooldown")
 	}
+
+	// An authoritative Discord 401 (e.g. revoked token check after switching
+	// networks) also proves the IP is no longer blocked and clears the cooldown.
+	tracker.record(&discordRateLimitError{RetryAfter: time.Hour, Cloudflare: true})
+	unauthClient := guardLongRateLimitsWithTracker(&http.Client{
+		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusUnauthorized,
+				Body:       io.NopCloser(strings.NewReader(`{"message":"401: Unauthorized","code":0}`)),
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Request:    req,
+			}, nil
+		}),
+	}, tracker)
+	resp401, err := unauthClient.Do(req)
+	if err != nil {
+		t.Fatalf("401 request failed: %v", err)
+	}
+	_ = resp401.Body.Close()
+	if tracker.active() != nil {
+		t.Fatalf("expected authoritative Discord 401 to clear stale cooldown")
+	}
 }
 
 func TestRateLimitGuardIgnoresNonDiscordHosts(t *testing.T) {

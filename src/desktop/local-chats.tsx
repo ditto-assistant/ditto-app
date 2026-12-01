@@ -1380,6 +1380,7 @@ function LocalChatSurfaceInner(props: {
         setAddingAccount(false)
         setQR("")
         setPairingEmoji("")
+        setQRRateLimitWarning("")
         setError("Sign-in expired. Connect again to retry.")
       }
     } else {
@@ -1388,6 +1389,7 @@ function LocalChatSurfaceInner(props: {
       setAddingAccount(false)
       setQR("")
       setPairingEmoji("")
+      setQRRateLimitWarning("")
       if (isAddAccount) {
         setError(status?.detail || "Sign-in ended before an account was added.")
       }
