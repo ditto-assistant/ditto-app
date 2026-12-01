@@ -71,7 +71,6 @@
 
 .composer-md-ordered-marker {
   color: var(--primary);
-  font-variant-numeric: tabular-nums;
 }
 
 .composer-md-heading-line {

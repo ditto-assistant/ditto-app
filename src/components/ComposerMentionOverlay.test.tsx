@@ -192,6 +192,24 @@ describe("ComposerMentionOverlay", () => {
       afterNodes[120]!.querySelector('[data-md-inline="code"]')
     ).toHaveTextContent("`code`")
   })
+
+  it("skips markdown formatting when markdown={false} even when mentions are present", () => {
+    render(() => (
+      <ComposerMentionOverlay
+        message="- Ask @GitHub about **bold**"
+        mentions={[app]}
+        scrollTop={0}
+        textarea={undefined}
+        markdown={false}
+      />
+    ))
+    expect(document.querySelector("[data-composer-mention]")).toHaveAttribute(
+      "data-mention-token",
+      "@GitHub"
+    )
+    expect(document.querySelector('[data-md-list-marker="bullet"]')).toBeNull()
+    expect(document.querySelector('[data-md-inline="bold"]')).toBeNull()
+  })
 })
 
 describe("syncTextareaOverlay", () => {

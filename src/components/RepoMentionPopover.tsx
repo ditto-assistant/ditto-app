@@ -108,17 +108,14 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
   }
 
   createEffect(
-    () =>
-      [
-        props.visible && props.mode !== "sheet",
-        props.items.length,
-        props.query ?? "",
-      ] as const,
-    ([open]) => {
+    () => props.visible && props.mode !== "sheet",
+    (open) => {
       if (!open) return
       let disposed = false
+      let scheduled = false
 
       const updatePosition = () => {
+        scheduled = false
         if (disposed || !popoverEl?.isConnected) return
         const row =
           popoverEl.offsetParent instanceof HTMLElement
@@ -171,36 +168,68 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
         }
       }
 
-      queueMicrotask(updatePosition)
-      const observer =
+      const schedulePosition = () => {
+        if (scheduled || disposed) return
+        scheduled = true
+        queueMicrotask(updatePosition)
+      }
+
+      schedulePosition()
+      const resizeObserver =
         typeof ResizeObserver === "undefined"
           ? undefined
-          : new ResizeObserver(updatePosition)
+          : new ResizeObserver(schedulePosition)
+      const mutationObserver =
+        typeof MutationObserver === "undefined"
+          ? undefined
+          : new MutationObserver((records) => {
+              const affectsAnchor = records.some(
+                (record) => !popoverEl?.contains(record.target)
+              )
+              if (affectsAnchor) schedulePosition()
+            })
+
       queueMicrotask(() => {
-        if (disposed || !popoverEl?.isConnected || !observer) return
+        if (disposed || !popoverEl?.isConnected) return
         const row =
           popoverEl.offsetParent instanceof HTMLElement
             ? popoverEl.offsetParent
             : popoverEl.parentElement
-        const composer = row?.closest<HTMLElement>(".composer-form-body")
-        if (row) observer.observe(row)
-        if (composer && composer !== row) observer.observe(composer)
+        const composer = row?.closest<HTMLElement>(".composer-form-body") ?? row
+        if (resizeObserver) {
+          if (row) resizeObserver.observe(row)
+          if (composer && composer !== row) resizeObserver.observe(composer)
+        }
+        if (mutationObserver && composer) {
+          mutationObserver.observe(composer, {
+            childList: true,
+            subtree: true,
+            attributes: true,
+            attributeFilter: [
+              "data-prompt-suggestion-idle",
+              "hidden",
+              "class",
+              "style",
+            ],
+          })
+        }
       })
-      window.addEventListener("resize", updatePosition, { passive: true })
-      window.visualViewport?.addEventListener("resize", updatePosition, {
+      window.addEventListener("resize", schedulePosition, { passive: true })
+      window.visualViewport?.addEventListener("resize", schedulePosition, {
         passive: true,
       })
-      window.addEventListener("scroll", updatePosition, {
+      window.addEventListener("scroll", schedulePosition, {
         passive: true,
         capture: true,
       })
 
       return () => {
         disposed = true
-        observer?.disconnect()
-        window.removeEventListener("resize", updatePosition)
-        window.visualViewport?.removeEventListener("resize", updatePosition)
-        window.removeEventListener("scroll", updatePosition, true)
+        resizeObserver?.disconnect()
+        mutationObserver?.disconnect()
+        window.removeEventListener("resize", schedulePosition)
+        window.visualViewport?.removeEventListener("resize", schedulePosition)
+        window.removeEventListener("scroll", schedulePosition, true)
       }
     }
   )

@@ -94,21 +94,23 @@ describe("chatMarkdownEditor", () => {
       }
     })
 
-    it("exits a single empty bullet at the start of the composer", () => {
-      const res = handleMarkdownEnter({
-        value: "- ",
-        selectionStart: 2,
-        selectionEnd: 2,
-        shiftKey: false,
-        enterKeyBehavior: "send",
-        isMobile: false,
-      })
-      expect(res).toEqual({
-        value: "",
-        selectionStart: 0,
-        selectionEnd: 0,
-        action: "exit-list",
-      })
+    it("exits a single empty bullet at the start of the composer even if caret is inside the marker", () => {
+      for (const pos of [0, 1, 2]) {
+        const res = handleMarkdownEnter({
+          value: "- ",
+          selectionStart: pos,
+          selectionEnd: pos,
+          shiftKey: false,
+          enterKeyBehavior: "send",
+          isMobile: false,
+        })
+        expect(res).toEqual({
+          value: "",
+          selectionStart: 0,
+          selectionEnd: 0,
+          action: "exit-list",
+        })
+      }
     })
 
     it("allows plain Enter on a non-empty bullet in send mode to submit", () => {
@@ -258,13 +260,21 @@ describe("chatMarkdownEditor", () => {
       expect(outdented?.selectionEnd).toBe(11)
     })
 
-    it("returns null on non-list lines so Tab focus navigation is not trapped", () => {
+    it("returns null on non-list lines or no-op outdents so Tab focus navigation is not trapped", () => {
       expect(
         handleMarkdownTab({
           value: "Just plain text",
           selectionStart: 5,
           selectionEnd: 5,
           shiftKey: false,
+        })
+      ).toBeNull()
+      expect(
+        handleMarkdownTab({
+          value: "- Top-level bullet",
+          selectionStart: 5,
+          selectionEnd: 5,
+          shiftKey: true,
         })
       ).toBeNull()
     })

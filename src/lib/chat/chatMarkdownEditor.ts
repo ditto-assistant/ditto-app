@@ -217,8 +217,9 @@ export function handleMarkdownEnter(
   const collapsed = start === end
   const wantsNewline = shiftKey || enterKeyBehavior === "newline" || isMobile
 
-  // Empty bullet / numbered item: exit the list (never submit an empty bullet).
-  if (line.isEmpty && collapsed && start >= line.contentStart) {
+  // Empty bullet / numbered item: exit the list (never submit an empty bullet),
+  // even when the collapsed caret sits inside the marker prefix.
+  if (line.isEmpty && collapsed) {
     const suffix =
       line.kind === "ordered"
         ? renumberOrderedSiblings(
@@ -360,6 +361,7 @@ export function handleMarkdownTab(
 
   const nextValue =
     value.slice(0, blockStart) + updatedLines.join("\n") + value.slice(blockEnd)
+  if (nextValue === value) return null
   const nextStart = clamp(start + startDelta, 0, nextValue.length)
   const nextEnd = clamp(
     Math.max(nextStart, end + endDelta),
@@ -898,69 +900,72 @@ function tokenizeInlineMarkdownSlice(
 export function tokenizeMarkdownLine(
   line: string,
   byToken: ReadonlyMap<string, ComposerContextMention>,
-  mentionMatcher: RegExp | null
+  mentionMatcher: RegExp | null,
+  enableMarkdown = true
 ): { blockKind: MarkdownBlockKind; tokens: ComposerInlineToken[] } {
   const tokens: ComposerInlineToken[] = []
   let body = line
   let blockKind: MarkdownBlockKind = "normal"
 
-  const bullet = BULLET_LINE_RE.exec(line)
-  if (bullet) {
-    blockKind = "bullet"
-    const indent = bullet[1]!
-    const marker = bullet[2]!
-    body = bullet[3]!
-    tokens.push({
-      kind: "bullet-marker",
-      key: "prefix:bullet",
-      indent,
-      marker,
-      space: " ",
-      depth: indentLevelOf(indent),
-    })
-  } else {
-    const ordered = ORDERED_LINE_RE.exec(line)
-    if (ordered) {
-      blockKind = "ordered"
-      const indent = ordered[1]!
-      const marker = `${ordered[2]!}.`
-      body = ordered[3]!
+  if (enableMarkdown) {
+    const bullet = BULLET_LINE_RE.exec(line)
+    if (bullet) {
+      blockKind = "bullet"
+      const indent = bullet[1]!
+      const marker = bullet[2]!
+      body = bullet[3]!
       tokens.push({
-        kind: "ordered-marker",
-        key: "prefix:ordered",
+        kind: "bullet-marker",
+        key: "prefix:bullet",
         indent,
         marker,
         space: " ",
+        depth: indentLevelOf(indent),
       })
     } else {
-      const heading = HEADING_LINE_RE.exec(line)
-      if (heading) {
-        blockKind = "heading"
-        const indent = heading[1]!
-        const marker = heading[2]!
-        body = heading[3]!
+      const ordered = ORDERED_LINE_RE.exec(line)
+      if (ordered) {
+        blockKind = "ordered"
+        const indent = ordered[1]!
+        const marker = `${ordered[2]!}.`
+        body = ordered[3]!
         tokens.push({
-          kind: "heading-marker",
-          key: "prefix:heading",
+          kind: "ordered-marker",
+          key: "prefix:ordered",
           indent,
           marker,
           space: " ",
-          level: marker.length,
         })
       } else {
-        const quote = BLOCKQUOTE_LINE_RE.exec(line)
-        if (quote) {
-          blockKind = "blockquote"
-          const indent = quote[1]!
-          const marker = quote[2]!
-          body = quote[3]!
+        const heading = HEADING_LINE_RE.exec(line)
+        if (heading) {
+          blockKind = "heading"
+          const indent = heading[1]!
+          const marker = heading[2]!
+          body = heading[3]!
           tokens.push({
-            kind: "blockquote-marker",
-            key: "prefix:blockquote",
+            kind: "heading-marker",
+            key: "prefix:heading",
             indent,
             marker,
             space: " ",
+            level: marker.length,
           })
+        } else {
+          const quote = BLOCKQUOTE_LINE_RE.exec(line)
+          if (quote) {
+            blockKind = "blockquote"
+            const indent = quote[1]!
+            const marker = quote[2]!
+            body = quote[3]!
+            tokens.push({
+              kind: "blockquote-marker",
+              key: "prefix:blockquote",
+              indent,
+              marker,
+              space: " ",
+            })
+          }
         }
       }
     }
@@ -970,9 +975,18 @@ export function tokenizeMarkdownLine(
     return { blockKind, tokens }
   }
 
+  const pushSlice = (slice: string, slotStart: number): number => {
+    if (!slice) return slotStart
+    if (!enableMarkdown) {
+      tokens.push({ kind: "text", key: `text:${slotStart}`, text: slice })
+      return slotStart + 1
+    }
+    return tokenizeInlineMarkdownSlice(slice, tokens, slotStart)
+  }
+
   let slot = 0
   if (!mentionMatcher || byToken.size === 0) {
-    tokenizeInlineMarkdownSlice(body, tokens, slot)
+    pushSlice(body, slot)
     return { blockKind, tokens }
   }
 
@@ -983,11 +997,7 @@ export function tokenizeMarkdownLine(
   while ((match = mentionMatcher.exec(body)) !== null) {
     const index = match.index
     if (index > cursor) {
-      slot = tokenizeInlineMarkdownSlice(
-        body.slice(cursor, index),
-        tokens,
-        slot
-      )
+      slot = pushSlice(body.slice(cursor, index), slot)
     }
     const mention = byToken.get(match[0])!
     const identity = `${mention.mention.type}:${mention.mention.id}`
@@ -1003,7 +1013,7 @@ export function tokenizeMarkdownLine(
     cursor = index + match[0].length
   }
   if (cursor < body.length) {
-    tokenizeInlineMarkdownSlice(body.slice(cursor), tokens, slot)
+    pushSlice(body.slice(cursor), slot)
   }
   return { blockKind, tokens }
 }
@@ -1017,9 +1027,15 @@ export function tokenizeMarkdownLine(
 export function reconcileMarkdownDocument(
   prev: IncrementalMarkdownDocument | null,
   message: string,
-  mentions: readonly ComposerContextMention[]
+  mentions: readonly ComposerContextMention[],
+  enableMarkdown = true
 ): IncrementalMarkdownDocument {
-  const { byToken, matcher, signature } = buildMentionMatcher(mentions)
+  const {
+    byToken,
+    matcher,
+    signature: rawSignature,
+  } = buildMentionMatcher(mentions)
+  const signature = `${enableMarkdown ? "md:1" : "md:0"}\u0002${rawSignature}`
   const nextTexts = message.split("\n")
 
   if (!prev || prev.mentionSignature !== signature) {
@@ -1027,7 +1043,12 @@ export function reconcileMarkdownDocument(
     const lines: ComposerDocumentLine[] = nextTexts.map((text, index) => {
       const existing = prev?.lines[index]
       const id = existing ? existing.id : nextId++
-      const { blockKind, tokens } = tokenizeMarkdownLine(text, byToken, matcher)
+      const { blockKind, tokens } = tokenizeMarkdownLine(
+        text,
+        byToken,
+        matcher,
+        enableMarkdown
+      )
       return { id, text, blockKind, tokens }
     })
     return {
@@ -1082,7 +1103,12 @@ export function reconcileMarkdownDocument(
     // Reuse the existing line's ID for in-place edits so the DOM node and any
     // mention chips/avatars on that line stay mounted.
     const id = i < prevMiddleCount ? prevLines[prefix + i]!.id : nextId++
-    const { blockKind, tokens } = tokenizeMarkdownLine(text, byToken, matcher)
+    const { blockKind, tokens } = tokenizeMarkdownLine(
+      text,
+      byToken,
+      matcher,
+      enableMarkdown
+    )
     result[prefix + i] = { id, text, blockKind, tokens }
   }
 

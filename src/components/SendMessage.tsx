@@ -8287,6 +8287,29 @@ export default function SendMessage(props: SendMessageProps) {
 
   const handleKeyDown = (e: KeyboardEvent) => {
     if (e.isComposing || promptComposing()) return
+    // When on a list line and the mention picker is closed, Tab/Shift+Tab
+    // indents or outdents before prompt-suggestion acceptance consumes Tab.
+    if (
+      !mentionActive() &&
+      e.key === "Tab" &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey &&
+      e.currentTarget instanceof HTMLTextAreaElement
+    ) {
+      const textarea = e.currentTarget
+      const tabEdit = handleMarkdownTab({
+        value: textarea.value,
+        selectionStart: textarea.selectionStart ?? textarea.value.length,
+        selectionEnd: textarea.selectionEnd ?? textarea.value.length,
+        shiftKey: e.shiftKey,
+      })
+      if (tabEdit) {
+        e.preventDefault()
+        applyMarkdownEdit(textarea, tabEdit)
+        return
+      }
+    }
     if (
       !mentionActive() &&
       e.key === "Tab" &&
@@ -8339,9 +8362,10 @@ export default function SendMessage(props: SendMessageProps) {
       }
     }
 
-    // Markdown formatting shortcuts (Cmd/Ctrl+B, I, E/`, Shift+7/8), list
-    // indentation (Tab / Shift+Tab), and list continuation / empty-bullet exit.
-    if (e.currentTarget instanceof HTMLTextAreaElement) {
+    // Markdown formatting shortcuts (Cmd/Ctrl+B, I, E/`, Shift+7/8) and list
+    // continuation / empty-bullet exit. Skipped while the mention picker owns
+    // keyboard input so an empty picker cannot trap focus or leave stale state.
+    if (!mentionActive() && e.currentTarget instanceof HTMLTextAreaElement) {
       const textarea = e.currentTarget
       const selectionStart = textarea.selectionStart ?? textarea.value.length
       const selectionEnd = textarea.selectionEnd ?? textarea.value.length
@@ -8359,20 +8383,6 @@ export default function SendMessage(props: SendMessageProps) {
         if (formatEdit) {
           e.preventDefault()
           applyMarkdownEdit(textarea, formatEdit)
-          return
-        }
-      }
-
-      if (e.key === "Tab" && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        const tabEdit = handleMarkdownTab({
-          value: textarea.value,
-          selectionStart,
-          selectionEnd,
-          shiftKey: e.shiftKey,
-        })
-        if (tabEdit) {
-          e.preventDefault()
-          applyMarkdownEdit(textarea, tabEdit)
           return
         }
       }

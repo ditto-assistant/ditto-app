@@ -111,7 +111,8 @@ function MentionLayer(props: ComposerMentionOverlayProps) {
     const next = reconcileMarkdownDocument(
       prevDoc,
       props.message,
-      props.mentions
+      props.mentions,
+      props.markdown !== false
     )
     prevDoc = next
     return next

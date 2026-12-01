@@ -16627,19 +16627,36 @@ describe("Markdown editor in main chat composer", () => {
     )
   })
 
-  it("closes an open mention picker after a programmatic markdown shortcut edit", () => {
+  it("does not run markdown shortcuts or trap Tab while the mention picker is open", () => {
     renderSendMessage()
     const textarea = screen.getByTestId(
       "chat-composer-textarea"
     ) as HTMLTextAreaElement
 
-    fireEvent.input(textarea, { target: { value: "hello @nomatch" } })
-    textarea.setSelectionRange(14, 14)
+    fireEvent.input(textarea, { target: { value: "- @nomatch" } })
+    textarea.setSelectionRange(10, 10)
     expect(mockRepoMentionPopover.mock.calls.at(-1)?.[0]?.visible).toBe(true)
 
-    textarea.setSelectionRange(0, 5)
-    fireEvent.keyDown(textarea, { key: "b", metaKey: true })
-    expect(textarea.value).toBe("**hello** @nomatch")
+    // With an empty mention picker open, Tab must not indent or trap focus
+    const tabEvent = new KeyboardEvent("keydown", {
+      key: "Tab",
+      bubbles: true,
+      cancelable: true,
+    })
+    textarea.dispatchEvent(tabEvent)
+    expect(tabEvent.defaultPrevented).toBe(false)
+    expect(textarea.value).toBe("- @nomatch")
+
+    // Pressing Shift+Tab at column 0 of a top-level bullet also falls through
+    fireEvent.keyDown(textarea, { key: "Escape" })
     expect(mockRepoMentionPopover.mock.calls.at(-1)?.[0]?.visible).toBe(false)
+    const shiftTabEvent = new KeyboardEvent("keydown", {
+      key: "Tab",
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    })
+    textarea.dispatchEvent(shiftTabEvent)
+    expect(shiftTabEvent.defaultPrevented).toBe(false)
   })
 })
