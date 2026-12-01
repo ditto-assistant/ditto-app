@@ -1025,13 +1025,16 @@ func (s *sidecar) finishLogin(generation uint64, cancel context.CancelFunc, resu
 	cancel()
 	s.clearPendingLogin(generation)
 	if !ok || result.err != nil {
+		code := ""
 		message := "Discord login ended before approval."
 		if errors.Is(result.err, context.DeadlineExceeded) {
+			code = "qr_expired"
 			message = "QR code expired. Connect again for a new code."
 		} else if result.err != nil && !errors.Is(result.err, context.Canceled) {
+			code = errorCode(result.err)
 			message = result.err.Error()
 		}
-		s.failLogin(generation, message)
+		s.failLoginWithCode(generation, code, message)
 		return
 	}
 
@@ -1133,6 +1136,10 @@ func (s *sidecar) logout(accountID string, all bool) (map[string]any, error) {
 }
 
 func (s *sidecar) failLogin(generation uint64, message string) {
+	s.failLoginWithCode(generation, "", message)
+}
+
+func (s *sidecar) failLoginWithCode(generation uint64, code, message string) {
 	s.loginEmitMu.Lock()
 	defer s.loginEmitMu.Unlock()
 	s.mu.Lock()
@@ -1143,7 +1150,11 @@ func (s *sidecar) failLogin(generation uint64, message string) {
 	// Keep the failure event ordered with scanned-status emissions and cancellations.
 	s.connectionErr = message
 	s.mu.Unlock()
-	s.emit(event{Event: "login.failed", Data: map[string]string{"message": message}})
+	data := map[string]string{"message": message}
+	if code != "" {
+		data["code"] = code
+	}
+	s.emit(event{Event: "login.failed", Data: data})
 }
 
 func (s *sidecar) setConnectionError(message string) {

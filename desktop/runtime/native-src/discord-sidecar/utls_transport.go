@@ -19,9 +19,10 @@ import (
 	"golang.org/x/net/http2"
 )
 
-const (
-	chromeDialTimeout       = 15 * time.Second
-	chromeKeepAliveInterval = 30 * time.Second
+var (
+	chromeDialTimeout           = 15 * time.Second
+	chromeKeepAliveInterval     = 30 * time.Second
+	chromeResponseHeaderTimeout = 30 * time.Second
 )
 
 func isLoopbackHost(host string) bool {
@@ -162,7 +163,13 @@ func dialChromeUTLS(ctx context.Context, network, addr string, forceHTTP1 bool, 
 		}, utls.HelloChrome_Auto)
 	}
 
-	if err := uConn.HandshakeContext(ctx); err != nil {
+	hsCtx := ctx
+	if _, ok := hsCtx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		hsCtx, cancel = context.WithTimeout(hsCtx, chromeDialTimeout)
+		defer cancel()
+	}
+	if err := uConn.HandshakeContext(hsCtx); err != nil {
 		_ = rawConn.Close()
 		return nil, "", err
 	}
@@ -190,9 +197,10 @@ func newChromeRoundTripper() *chromeRoundTripper {
 		Proxy:               nil,
 		MaxIdleConns:        32,
 		MaxIdleConnsPerHost: 8,
-		IdleConnTimeout:     90 * time.Second,
-		TLSHandshakeTimeout: chromeDialTimeout,
-		ForceAttemptHTTP2:   false,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   chromeDialTimeout,
+		ResponseHeaderTimeout: chromeResponseHeaderTimeout,
+		ForceAttemptHTTP2:     false,
 		DialTLSContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			proxyURL, _ := http.ProxyFromEnvironment(&http.Request{URL: &url.URL{Scheme: "https", Host: addr}})
 			conn, _, err := dialChromeUTLS(ctx, network, addr, true, proxyURL)
@@ -279,7 +287,8 @@ func (t *chromeRoundTripper) RoundTrip(req *http.Request) (*http.Response, error
 	// request over the already-established uTLS connection.
 	t.markH1Preferred(cacheKey)
 	oneShot := &http.Transport{
-		DisableKeepAlives: true,
+		DisableKeepAlives:     true,
+		ResponseHeaderTimeout: chromeResponseHeaderTimeout,
 		DialTLSContext: func(context.Context, string, string) (net.Conn, error) {
 			return uConn, nil
 		},

@@ -356,3 +356,91 @@ func TestDialTCPMaybeProxyConnectAndSharedTransport(t *testing.T) {
 		t.Fatalf("unexpected proxy CONNECT request: %q", seen)
 	}
 }
+
+func TestDialChromeUTLSBoundsSilentPeerHandshakeWithoutDeadline(t *testing.T) {
+	origTimeout := chromeDialTimeout
+	chromeDialTimeout = 150 * time.Millisecond
+	t.Cleanup(func() { chromeDialTimeout = origTimeout })
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer ln.Close()
+
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		accepted <- conn
+	}()
+
+	start := time.Now()
+	_, _, err = dialChromeUTLS(context.Background(), "tcp", ln.Addr().String(), false, nil)
+	elapsed := time.Since(start)
+	if err == nil {
+		t.Fatal("expected silent TLS peer handshake to fail with timeout")
+	}
+	if elapsed > 2*time.Second {
+		t.Fatalf("expected bounded handshake timeout, took %v", elapsed)
+	}
+	select {
+	case c := <-accepted:
+		_ = c.Close()
+	default:
+	}
+}
+
+func TestChromeRoundTripperResponseHeaderTimeoutAllowsSlowUpload(t *testing.T) {
+	origRespTimeout := chromeResponseHeaderTimeout
+	chromeResponseHeaderTimeout = 120 * time.Millisecond
+	t.Cleanup(func() { chromeResponseHeaderTimeout = origRespTimeout })
+
+	rt := newChromeRoundTripper()
+	if rt.h1.ResponseHeaderTimeout != 120*time.Millisecond {
+		t.Fatalf("h1 ResponseHeaderTimeout = %v, want 120ms", rt.h1.ResponseHeaderTimeout)
+	}
+
+	// Verify ResponseHeaderTimeout fires when the server stalls before headers,
+	// while a slow-streaming upload body that takes > ResponseHeaderTimeout
+	// succeeds as long as headers arrive promptly after upload finishes.
+	stalled := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-time.After(500 * time.Millisecond):
+		case <-r.Context().Done():
+		}
+	}))
+	defer stalled.Close()
+
+	h1 := &http.Transport{ResponseHeaderTimeout: chromeResponseHeaderTimeout}
+	client := &http.Client{Timeout: 0, Transport: h1}
+	_, err := client.Get(stalled.URL)
+	if err == nil {
+		t.Fatal("expected stalled HTTP/1.1 response to time out waiting for headers")
+	}
+
+	uploadSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer uploadSrv.Close()
+
+	pr, pw := io.Pipe()
+	go func() {
+		_, _ = pw.Write([]byte("chunk-1"))
+		time.Sleep(180 * time.Millisecond) // longer than ResponseHeaderTimeout
+		_, _ = pw.Write([]byte("chunk-2"))
+		_ = pw.Close()
+	}()
+	req, _ := http.NewRequest(http.MethodPost, uploadSrv.URL, pr)
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("slow upload should not be aborted by ResponseHeaderTimeout: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+}

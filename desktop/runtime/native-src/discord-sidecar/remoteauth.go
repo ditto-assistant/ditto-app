@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
@@ -173,6 +174,7 @@ type remoteAuthAttempt struct {
 	results  chan remoteAuthResult
 	stop     chan struct{}
 	stopOnce sync.Once
+	expired  atomic.Bool
 	user     remoteAuthUser
 }
 
@@ -233,6 +235,9 @@ func (a *remoteAuthAttempt) next(ctx context.Context) (remoteAuthUser, error) {
 	if err != nil {
 		if ctx.Err() != nil {
 			return remoteAuthUser{}, ctx.Err()
+		}
+		if a.expired.Load() {
+			return remoteAuthUser{}, fmt.Errorf("read remote auth: %w", context.DeadlineExceeded)
 		}
 		return remoteAuthUser{}, fmt.Errorf("read remote auth: %w", err)
 	}
@@ -352,14 +357,15 @@ func (a *remoteAuthAttempt) heartbeat(interval time.Duration) {
 	}
 }
 
-// expireAfter enforces Discord's advertised session lifetime by closing the
-// socket, which surfaces to the reader as a read failure.
+// expireAfter enforces Discord's advertised session lifetime by marking the
+// attempt expired and closing the socket so the reader returns a deadline error.
 func (a *remoteAuthAttempt) expireAfter(timeout time.Duration) {
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	select {
 	case <-a.stop:
 	case <-timer.C:
+		a.expired.Store(true)
 		a.halt()
 	}
 }

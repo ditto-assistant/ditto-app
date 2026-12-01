@@ -197,15 +197,8 @@ class LocalChannels {
     const writeDiagnostic = (service, diagnostic) => {
       try {
         const file = path.join(stateDir, "channel-health.jsonl");
-        if (fs.existsSync(file) && fs.statSync(file).size > 512 * 1024) {
-          const previous = `${file}.previous`;
-          try {
-            fs.unlinkSync(previous);
-          } catch {
-            /* No previous rotated file yet. */
-          }
-          fs.renameSync(file, previous);
-        }
+        if (fs.existsSync(file) && fs.statSync(file).size > 512 * 1024)
+          fs.renameSync(file, `${file}.previous`);
         fs.appendFileSync(
           file,
           `${JSON.stringify({ at: new Date().toISOString(), service, ...diagnostic })}\n`,
