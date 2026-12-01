@@ -65,6 +65,15 @@ test("paused validation uses standard runners and installs browser dependencies"
     "simulator-stability",
     "simulator-ios-keyboard",
   ]) {
+    const cache = config.jobs[name].steps.find((step) =>
+      step.uses?.startsWith("actions/cache@")
+    )
+    assert.equal(cache?.with?.path, "~/.cache/ms-playwright", name)
+    assert.match(
+      String(cache?.with?.key),
+      /hashFiles\('node_modules\/playwright-core\/browsers\.json'\)/,
+      name
+    )
     assert.ok(
       config.jobs[name].steps.some((step) =>
         step.run?.includes("playwright install --with-deps chromium")

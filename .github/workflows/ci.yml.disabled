@@ -290,6 +290,13 @@ jobs:
           mkdir -p .tmp .bun-cache
           TMPDIR="$PWD/.tmp" bun install --frozen-lockfile --cache-dir "${BUN_INSTALL_CACHE_DIR:-$PWD/.bun-cache}"
 
+      - &chromium-cache
+        name: Cache Playwright Chromium
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-ubuntu-24.04-${{ runner.arch }}-chromium-${{ hashFiles('node_modules/playwright-core/browsers.json') }}
+
       - name: Install Chromium and its system dependencies
         run: bunx playwright install --with-deps chromium
 
@@ -323,6 +330,8 @@ jobs:
           mkdir -p .tmp .bun-cache
           TMPDIR="$PWD/.tmp" bun install --frozen-lockfile --cache-dir "${BUN_INSTALL_CACHE_DIR:-$PWD/.bun-cache}"
 
+      - *chromium-cache
+
       - name: Install Chromium and its system dependencies
         run: bunx playwright install --with-deps chromium
 
@@ -353,7 +362,6 @@ jobs:
         # nondeterministic; use direct runs for HMR investigations.
         simulator_mode: [production]
     env:
-      PLAYWRIGHT_BROWSERS_PATH: /tmp/ditto-playwright-browsers
       SIMULATOR_BUILD_MODE: ${{ matrix.simulator_mode }}
 
     steps:
@@ -378,6 +386,13 @@ jobs:
           mkdir -p .tmp .bun-cache
           TMPDIR="$PWD/.tmp" bun install --frozen-lockfile --cache-dir "${BUN_INSTALL_CACHE_DIR:-$PWD/.bun-cache}"
 
+      - &chromium-webkit-cache
+        name: Cache Playwright Chromium and WebKit
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-ubuntu-24.04-${{ runner.arch }}-chromium-webkit-${{ hashFiles('node_modules/playwright-core/browsers.json') }}
+
       - name: Install Chromium, WebKit, and their system dependencies
         run: bunx playwright install --with-deps chromium webkit
 
@@ -400,9 +415,6 @@ jobs:
     if: ${{ needs.changes.outputs.keyboard == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    env:
-      PLAYWRIGHT_BROWSERS_PATH: /tmp/ditto-playwright-browsers
-
     steps:
       - name: Checkout
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
@@ -424,6 +436,8 @@ jobs:
         run: |
           mkdir -p .tmp .bun-cache
           TMPDIR="$PWD/.tmp" bun install --frozen-lockfile --cache-dir "${BUN_INSTALL_CACHE_DIR:-$PWD/.bun-cache}"
+
+      - *chromium-webkit-cache
 
       - name: Install Chromium, WebKit, and their system dependencies
         run: bunx playwright install --with-deps chromium webkit
