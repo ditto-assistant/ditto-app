@@ -60465,6 +60465,18 @@
     "Recover residential connections more smoothly": {
       "hash": "75dd7345fc3baa32",
       "source": "Recover residential connections more smoothly"
+    },
+    "A clearer composer": {
+      "hash": "98f4213148767b31",
+      "source": "A clearer composer"
+    },
+    "Clearer suggestion shortcuts and upload status": {
+      "hash": "903f3f56f8686aa2",
+      "source": "Clearer suggestion shortcuts and upload status"
+    },
+    "Prompt suggestions make the Tab-to-accept and Esc-to-dismiss shortcuts easier to understand. Attachment upload status also stays in sync with your draft, preventing stray upload indicators.": {
+      "hash": "ec18795c90c32650",
+      "source": "Prompt suggestions make the Tab-to-accept and Esc-to-dismiss shortcuts easier to understand. Attachment upload status also stays in sync with your draft, preventing stray upload indicators."
     }
   }
 }
