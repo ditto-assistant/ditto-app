@@ -571,4 +571,25 @@ describe("PayWithTaoCard", () => {
     expect(trigger).toHaveAttribute("aria-expanded", "true")
     expect(await screen.findByLabelText("Amount in TAO")).toBeInTheDocument()
   })
+
+  it.each(["pending", "stranded"] as const)(
+    "surfaces a recovery indicator on the collapsed trigger for %s payments",
+    async (kind) => {
+      api.fetchChainGammaStatus.mockResolvedValue(
+        status({ keys: [pendingKey] })
+      )
+      const { deps } = fakeDeps()
+      if (kind === "stranded") deps.loadKey = vi.fn(async () => null)
+      renderCard({ deps, desktop: false, collapsible: true })
+      const trigger = await screen.findByRole("button", {
+        name: /Pay with crypto \(TAO \/ \$DITTO\)/,
+      })
+      expect(trigger).toHaveAttribute("aria-expanded", "false")
+      expect(
+        await screen.findByText("Payment needs attention")
+      ).toBeInTheDocument()
+      expect(screen.queryByTestId("pay-with-tao-pending")).toBeNull()
+      expect(screen.queryByTestId("pay-with-tao-stranded")).toBeNull()
+    }
+  )
 })

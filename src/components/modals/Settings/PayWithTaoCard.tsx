@@ -450,6 +450,8 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
   }
 
   const [taoOpen, setTaoOpen] = createSignal(false)
+  const needsRecoveryAttention = () =>
+    (!block() && !!pending()) || stranded().length > 0
   const cardBody = () => (
     <div class="space-y-4 px-4 py-3" data-testid="pay-with-tao">
       <Show
@@ -878,10 +880,18 @@ export const PayWithTaoCard: Component<CardProps> = (props) => {
             <SettingsDisclosure
               open={taoOpen()}
               onOpenChange={setTaoOpen}
+              tone={needsRecoveryAttention() ? "warning" : "neutral"}
               label={t(msg("Pay with crypto (TAO / $DITTO)"))}
               title={<T>Pay with crypto (TAO / $DITTO)</T>}
               description={
                 <T>Fund your balance from a Bittensor wallet or btcli.</T>
+              }
+              action={
+                <Show when={needsRecoveryAttention()}>
+                  <span class="text-xs font-medium text-warning">
+                    <T>Payment needs attention</T>
+                  </span>
+                </Show>
               }
             >
               {cardBody()}
