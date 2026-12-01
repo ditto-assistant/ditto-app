@@ -351,6 +351,19 @@ describe("InfiniteListSentinel", () => {
       })
       expect(visibleButton.closest(".sr-only")).toBeNull()
     })
+
+    // While the manual fallback button is visible (e.g. exhausted budget or
+    // non-overflowing list), starting a fetch must keep that button mounted
+    // instead of unmounting it for the auto-scroll spinner.
+    const manualButton = screen.getByRole("button", { name: "Load more apps" })
+    manualButton.focus()
+    setFetching(true)
+    await waitFor(() => {
+      const loadingButton = screen.getByRole("button", {
+        name: "Loading apps…",
+      })
+      expect(loadingButton).toBe(manualButton)
+    })
   })
 
   it("resets automatic paging and scroll latch when resetKey changes", async () => {

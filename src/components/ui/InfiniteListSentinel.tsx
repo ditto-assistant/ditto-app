@@ -332,7 +332,13 @@ export function InfiniteListSentinel(props: {
           }
         >
           <Show
-            when={!(props.hideButtonWhileAuto && props.isFetching())}
+            when={
+              !(
+                props.hideButtonWhileAuto &&
+                props.isFetching() &&
+                !showManualButton()
+              )
+            }
             fallback={
               <div class="flex h-11 w-full items-center justify-center gap-2 text-xs text-muted-foreground">
                 <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
