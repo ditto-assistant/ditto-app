@@ -5850,85 +5850,90 @@ export default function SendMessage(props: SendMessageProps) {
       audios: [...audios()],
     }
     const submittedMentions = [...composerMentions()]
-    // If a restored draft containing an `@mention` is submitted before the
-    // lazy agent catalog has finished loading on a cold cache, wait briefly
-    // for it so rehydration resolves structured mention IDs instead of sending
-    // literal `@Name` text. Acquire `submitInFlight` before awaiting so a
-    // second Enter press during the wait cannot queue a duplicate billed turn.
-    if (
-      agentMentionsEnabled() &&
-      hasMentionTriggerToken(submittedMessageText) &&
-      (mentionAgents.status === "pending" || mentionAgents.status === "error")
-    ) {
-      submitInFlight = true
-      try {
+    let submittedSerializedMessageText = submittedMessageText
+    let submittedContextMentions: PromptContextMention[] = []
+    let submittedStructuredMentions: MessageMention[] = []
+    let mentionPrepCompleted = false
+    try {
+      // If a restored draft containing an `@mention` is submitted before the
+      // lazy agent catalog has finished loading on a cold cache, wait briefly
+      // for it so rehydration resolves structured mention IDs instead of sending
+      // literal `@Name` text. Acquire `submitInFlight` before awaiting so a
+      // second Enter press during the wait cannot queue a duplicate billed turn.
+      if (
+        agentMentionsEnabled() &&
+        hasMentionTriggerToken(submittedMessageText) &&
+        (mentionAgents.status === "pending" || mentionAgents.status === "error")
+      ) {
+        submitInFlight = true
         await Promise.race([
           mentionAgents.refetch().catch(() => undefined),
           new Promise<void>((resolve) => setTimeout(resolve, 1500)),
         ])
-      } catch (err) {
-        submitInFlight = false
-        throw err
-      }
-      if (
-        composerDisposed ||
-        !isCurrentPrincipal() ||
-        authUser()?.uid !== userID
-      ) {
-        submitInFlight = false
-        return {
-          status: "blocked",
-          reason: "Workspace state changed before the message could be sent.",
+        if (
+          composerDisposed ||
+          !isCurrentPrincipal() ||
+          authUser()?.uid !== userID
+        ) {
+          return {
+            status: "blocked",
+            reason: "Workspace state changed before the message could be sent.",
+          }
         }
       }
-    }
-    const liveAddressableCatalog = addressableMentionOptions()
-    const seenCatalogKeys = new Set(liveAddressableCatalog.map((i) => i.key))
-    const submittedMentionCatalog = [
-      ...liveAddressableCatalog,
-      ...mentionItems().filter((i) => !seenCatalogKeys.has(i.key)),
-    ]
-    // If a draft containing `@AgentName` was restored across a reload,
-    // rehydrate display-token mentions from the live agent/member catalog so
-    // the turn still sends structured mention IDs and serialized tokens even
-    // when the `@` picker was never opened after reload.
-    const rehydratedDisplayMentions = agentMentionsEnabled()
-      ? rehydrateDisplayMentions(
-          submittedMessageText,
-          liveAddressableCatalog.flatMap((item) =>
-            item.contextMention &&
-            (item.contextMention.type === "agent" ||
-              item.contextMention.type === "user")
-              ? [
-                  {
-                    displayToken: composerMentionDisplayToken(
-                      item.displayLabel ?? item.label
-                    ),
-                    mention: item.contextMention,
-                  },
-                ]
-              : []
+      const liveAddressableCatalog = addressableMentionOptions()
+      const seenCatalogKeys = new Set(liveAddressableCatalog.map((i) => i.key))
+      const submittedMentionCatalog = [
+        ...liveAddressableCatalog,
+        ...mentionItems().filter((i) => !seenCatalogKeys.has(i.key)),
+      ]
+      // If a draft containing `@AgentName` was restored across a reload,
+      // rehydrate display-token mentions from the live agent/member catalog so
+      // the turn still sends structured mention IDs and serialized tokens even
+      // when the `@` picker was never opened after reload.
+      const rehydratedDisplayMentions = agentMentionsEnabled()
+        ? rehydrateDisplayMentions(
+            submittedMessageText,
+            liveAddressableCatalog.flatMap((item) =>
+              item.contextMention &&
+              (item.contextMention.type === "agent" ||
+                item.contextMention.type === "user")
+                ? [
+                    {
+                      displayToken: composerMentionDisplayToken(
+                        item.displayLabel ?? item.label
+                      ),
+                      mention: item.contextMention,
+                    },
+                  ]
+                : []
+            )
           )
-        )
-      : []
-    const effectiveSubmittedMentions = rehydratedDisplayMentions.reduce(
-      (acc, added) => addComposerMention(acc, added),
-      submittedMentions
-    )
-    // Consent can stay open while the user edits another draft. Resolve this
-    // turn's display tokens and trusted context from its original snapshot.
-    const submittedSerializedMessageText = serializeComposerMentions(
-      submittedMessageText,
-      effectiveSubmittedMentions
-    )
-    const submittedContextMentions = contextMentionsForMessage(
-      submittedMessageText,
-      effectiveSubmittedMentions,
-      submittedMentionCatalog
-    )
-    const submittedStructuredMentions = extractStructuredMentions(
-      submittedContextMentions
-    )
+        : []
+      const effectiveSubmittedMentions = rehydratedDisplayMentions.reduce(
+        (acc, added) => addComposerMention(acc, added),
+        submittedMentions
+      )
+      // Consent can stay open while the user edits another draft. Resolve this
+      // turn's display tokens and trusted context from its original snapshot.
+      submittedSerializedMessageText = serializeComposerMentions(
+        submittedMessageText,
+        effectiveSubmittedMentions
+      )
+      submittedContextMentions = contextMentionsForMessage(
+        submittedMessageText,
+        effectiveSubmittedMentions,
+        submittedMentionCatalog
+      )
+      submittedStructuredMentions = extractStructuredMentions(
+        submittedContextMentions
+      )
+      mentionPrepCompleted = true
+    } finally {
+      if (!mentionPrepCompleted) {
+        submitInFlight = false
+      }
+    }
     const submissionAccountVersion = accountScopedStateVersion()
     const sameSubmissionAccount = () =>
       !composerDisposed &&
