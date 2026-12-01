@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep shared-agent commands and drafts on track",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Send commands and drafts to the selected agent",
+          "description": "Commands and saved drafts now reach the shared agent you selected, even while its details are still loading."
+        }
+      ]
+    }
+  ]
+}
