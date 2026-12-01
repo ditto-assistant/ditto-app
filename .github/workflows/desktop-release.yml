@@ -4,8 +4,8 @@ name: Desktop Release
 # package snapshot the local smokes use, signs, notarizes and staples both the
 # app and the DMG that wraps it (the downloaded file), and uploads it
 # as a DRAFT release to the public ditto-assistant/ditto-desktop-releases repo
-# (ditto-app is private, so its own release assets are not anonymously
-# downloadable). Stable builds may dispatch the independent verifier and
+# (the permanent download and update feed for installed clients).
+# Stable builds may dispatch the independent verifier and
 # publisher when desktop release automation is enabled on main.
 #
 # Required secrets (owner setup, see docs/desktop-release.md):
@@ -49,7 +49,9 @@ env:
   DESKTOP_TEAM_ID: HS4W876DT9
 
 concurrency:
-  group: desktop-release
+  # Pending runs replace each other within a group. A test dispatch must not
+  # replace a production release waiting behind the current build.
+  group: ${{ inputs.signed_update_qa && 'desktop-signed-update-qa' || 'desktop-release' }}
   cancel-in-progress: false
 
 jobs:
