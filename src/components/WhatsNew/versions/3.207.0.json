@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Start with Auto Balanced",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Let Ditto choose a model by default",
+          "description": "New accounts and accounts without a saved model preference now start with Auto Balanced. Ditto chooses a model for each message, balancing everyday capability with speed and cost."
+        }
+      ]
+    }
+  ]
+}

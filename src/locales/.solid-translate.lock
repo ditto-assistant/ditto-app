@@ -60477,6 +60477,18 @@
     "Prompt suggestions make the Tab-to-accept and Esc-to-dismiss shortcuts easier to understand. Attachment upload status also stays in sync with your draft, preventing stray upload indicators.": {
       "hash": "ec18795c90c32650",
       "source": "Prompt suggestions make the Tab-to-accept and Esc-to-dismiss shortcuts easier to understand. Attachment upload status also stays in sync with your draft, preventing stray upload indicators."
+    },
+    "Let Ditto choose a model by default": {
+      "hash": "c9d33f8d83d51ffd",
+      "source": "Let Ditto choose a model by default"
+    },
+    "New accounts and accounts without a saved model preference now start with Auto Balanced. Ditto chooses a model for each message, balancing everyday capability with speed and cost.": {
+      "hash": "1a8481715ed3462d",
+      "source": "New accounts and accounts without a saved model preference now start with Auto Balanced. Ditto chooses a model for each message, balancing everyday capability with speed and cost."
+    },
+    "Start with Auto Balanced": {
+      "hash": "869d4d70757a1397",
+      "source": "Start with Auto Balanced"
     }
   }
 }
