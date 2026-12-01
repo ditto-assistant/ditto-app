@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Reconnect Discord more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Get clearer sign-in and rate-limit guidance",
+          "description": "Discord sign-in now gives clearer feedback when a QR code expires or the service temporarily limits requests. If you hit a rate limit, Ditto explains that you may need to wait or try a different network before reconnecting."
+        }
+      ]
+    }
+  ]
+}

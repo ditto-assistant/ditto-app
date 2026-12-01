@@ -60433,6 +60433,14 @@
     "When agent sharing is available on your account, share a personal agent with others and find agents shared with you in the sidebar. Shared conversations also show who sent each message.": {
       "hash": "a805a2fb83e895bd",
       "source": "When agent sharing is available on your account, share a personal agent with others and find agents shared with you in the sidebar. Shared conversations also show who sent each message."
+    },
+    "Discord sign-in now gives clearer feedback when a QR code expires or the service temporarily limits requests. If you hit a rate limit, Ditto explains that you may need to wait or try a different network before reconnecting.": {
+      "hash": "eea40759ebd4c611",
+      "source": "Discord sign-in now gives clearer feedback when a QR code expires or the service temporarily limits requests. If you hit a rate limit, Ditto explains that you may need to wait or try a different network before reconnecting."
+    },
+    "Get clearer sign-in and rate-limit guidance": {
+      "hash": "0da842837d2be13e",
+      "source": "Get clearer sign-in and rate-limit guidance"
     }
   }
 }
