@@ -82,6 +82,30 @@ export interface PromptV2Content {
   safety?: ContentSafety
 }
 
+export interface MessageMention {
+  type: "agent" | "user"
+  id: string
+  name?: string
+  token?: string
+}
+
+export interface RespondingAgent {
+  id: string
+  name: string
+}
+
+export interface MentionChain {
+  originAgentID?: string
+  originPairID?: string
+  triggeredByAgentID?: string
+  triggeredByAgentName?: string
+  path?: string[]
+  blockedAgentIDs?: string[]
+  hop: number
+  maxHops: number
+  stoppedByHopCap?: boolean
+}
+
 export interface PromptContextMention {
   // "workflow" is one of the user's saved workflows, picked to run now: the
   // pick is the go-ahead, so the turn starts it (backend chatv2-workflow-run).
@@ -92,6 +116,8 @@ export interface PromptContextMention {
     | "artifact"
     | "memory"
     | "workflow"
+    | "agent"
+    | "user"
   id: string
   token: string
 }
@@ -586,6 +612,8 @@ export async function prompt(opts: {
   // The backend resolves these IDs against live, policy-filtered connections
   // before adding per-turn routing context.
   contextMentions?: PromptContextMention[]
+  // Structured @agent / @user mentions validated server-side.
+  mentions?: MessageMention[]
   // When provided, the backend persists this instead of the raw input.
   inputSummary?: PromptV2Content[]
   // When provided, the backend persists this instead of the raw LLM output.
@@ -670,6 +698,9 @@ export async function prompt(opts: {
     }
     if (opts.contextMentions?.length) {
       body.contextMentions = opts.contextMentions
+    }
+    if (opts.mentions?.length) {
+      body.mentions = opts.mentions
     }
     if (opts.inputSummary) {
       body.inputSummary = opts.inputSummary

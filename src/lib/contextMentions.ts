@@ -1,12 +1,95 @@
-import type { PromptContextMention } from "@/api/LLM"
+import type { MessageMention, PromptContextMention } from "@/api/LLM"
 
-const tokenSlug = (value: string) =>
+export const mentionTokenSlug = (value: string) =>
   value
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9._-]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 48)
+
+const tokenSlug = mentionTokenSlug
+
+export const agentMentionToken = (name: string, id: string) =>
+  `@agent:${tokenSlug(name) || "agent"}--${id.trim()}`
+
+export const userMentionToken = (handle: string, uid: string) =>
+  `@user:${tokenSlug(handle.replace(/^@/, "")) || "user"}--${uid.trim()}`
+
+export const extractStructuredMentions = (
+  mentions: readonly PromptContextMention[]
+): MessageMention[] => {
+  const seen = new Set<string>()
+  const out: MessageMention[] = []
+  for (const m of mentions) {
+    if (m.type !== "agent" && m.type !== "user") continue
+    const key = `${m.type}\0${m.id}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push({ type: m.type, id: m.id, token: m.token })
+  }
+  return out
+}
+
+/**
+ * Resolves visible `@AgentName` / `@handle` display tokens in a message back
+ * to structured mentions when a composer draft was restored across a reload
+ * (where plain text survives in storage, while in-memory `composerMentions`
+ * resets). Longest display token matches first so `@Research Assistant` beats
+ * `@Research`.
+ */
+export const rehydrateDisplayMentions = (
+  message: string,
+  candidates: ReadonlyArray<{
+    displayToken: string
+    mention: PromptContextMention
+  }>
+): ComposerContextMention[] => {
+  if (!message.includes("@") || candidates.length === 0) return []
+  const sorted = [...candidates]
+    .filter((c) => c.displayToken.startsWith("@") && c.displayToken.length > 1)
+    .sort((a, b) => b.displayToken.length - a.displayToken.length)
+  const found: ComposerContextMention[] = []
+  const seen = new Set<string>()
+  const occupied: Array<[number, number]> = []
+  const overlapsOccupied = (start: number, end: number) =>
+    occupied.some(([s, e]) => start < e && end > s)
+
+  for (const item of sorted) {
+    const key = `${item.mention.type}\0${item.mention.id}`
+    if (seen.has(key)) continue
+    let searchFrom = 0
+    while (searchFrom < message.length) {
+      const idx = message.indexOf(item.displayToken, searchFrom)
+      if (idx < 0) break
+      const end = idx + item.displayToken.length
+      searchFrom = idx + 1
+      if (overlapsOccupied(idx, end)) continue
+      const before = idx > 0 ? message[idx - 1] : ""
+      const after = message[end] ?? ""
+      const afterNext = message[end + 1] ?? ""
+      const validBefore = !before || !/[\p{L}\p{N}_.-]/u.test(before)
+      // Reject slug-continuation characters (letters, digits, `_`, `-`, `/`, or
+      // mid-token `.`) so `@alice` does not match inside `@alice-2` or
+      // `@alice.smith`, while accepting ASCII and Unicode/CJK punctuation
+      // (`，`, `。`, `—`) and sentence-ending `.`.
+      const validAfter =
+        !after ||
+        (!/[\p{L}\p{N}_/.-]/u.test(after) && after !== "+") ||
+        (after === "." && (!afterNext || !/[\p{L}\p{N}_.-]/u.test(afterNext)))
+      if (validBefore && validAfter) {
+        seen.add(key)
+        occupied.push([idx, end])
+        found.push({
+          mention: item.mention,
+          displayToken: item.displayToken,
+        })
+        break
+      }
+    }
+  }
+  return found
+}
 
 export const appMentionToken = (slug: string) => `@app:${tokenSlug(slug)}`
 
@@ -46,15 +129,27 @@ export const composerMentionDisplayToken = (label: string) =>
 export const addComposerMention = (
   current: readonly ComposerContextMention[],
   added: ComposerContextMention
-): ComposerContextMention[] => [
-  ...current.filter(
-    ({ mention, displayToken }) =>
-      mention.type !== added.mention.type ||
-      (mention.id !== added.mention.id &&
-        !(mention.type === "workflow" && displayToken === added.displayToken))
-  ),
-  added,
-]
+): ComposerContextMention[] => {
+  const isEntity = (type: PromptContextMention["type"]) =>
+    type === "agent" || type === "user"
+  return [
+    ...current.filter(({ mention, displayToken }) => {
+      if (
+        isEntity(mention.type) &&
+        isEntity(added.mention.type) &&
+        displayToken === added.displayToken
+      ) {
+        return false
+      }
+      return (
+        mention.type !== added.mention.type ||
+        (mention.id !== added.mention.id &&
+          !(mention.type === "workflow" && displayToken === added.displayToken))
+      )
+    }),
+    added,
+  ]
+}
 
 export const activeComposerContextMentions = (
   message: string,
@@ -69,15 +164,30 @@ export const activeComposerContextMentions = (
   })
 }
 
+const escapeRegExp = (value: string) =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+
 export const serializeComposerMentions = (
   message: string,
   mentions: readonly ComposerContextMention[]
-): string =>
-  activeComposerContextMentions(message, mentions).reduce(
-    (value, { mention, displayToken }) =>
-      value.replaceAll(displayToken, mention.token),
-    message
+): string => {
+  const active = activeComposerContextMentions(message, mentions).sort(
+    (a, b) => b.displayToken.length - a.displayToken.length
   )
+  if (active.length === 0) return message
+  const byDisplay = new Map<string, string>()
+  for (const { mention, displayToken } of active) {
+    if (!byDisplay.has(displayToken)) byDisplay.set(displayToken, mention.token)
+  }
+  const pattern = new RegExp(
+    [...byDisplay.keys()].map(escapeRegExp).join("|"),
+    "g"
+  )
+  return message.replace(
+    pattern,
+    (matched) => byDisplay.get(matched) ?? matched
+  )
+}
 
 export const removeComposerMentionBeforeCaret = (
   message: string,

@@ -87,6 +87,7 @@ import {
 } from "@/lib/draftSessionRetention"
 import { AgentArtifactSchema } from "@/api/agentArtifacts"
 import {
+  FLAG_AGENT_MENTIONS,
   FLAG_CHAT_PLACEMENT,
   FLAG_CODE_TASK_FOLLOWUPS,
   FLAG_DOCX_ARTIFACTS,
@@ -123,6 +124,7 @@ import {
   cancelPrompt,
   getPromptRequestContext,
   getStreamStatus,
+  type MessageMention,
   prompt,
   type PromptContextMention,
   type PromptV2Content,
@@ -422,7 +424,8 @@ import {
 } from "@/components/RepoMentionPopover"
 import { useAgentTools } from "@/hooks/useAgentTools"
 import { useThreadToolPolicy } from "@/hooks/useThreadToolPolicy"
-import { useArtifactOwnerAgents } from "@/hooks/useChatAgents"
+import { useArtifactOwnerAgents, useChatAgents } from "@/hooks/useChatAgents"
+import { useMentionableParticipants } from "@/hooks/useMentionableParticipants"
 import { useComposioApps } from "@/hooks/useComposioApps"
 import { useRecipesList } from "@/hooks/useRecipes"
 import { useGitHubRepos, useGitHubStatus } from "@/hooks/useGitHub"
@@ -434,14 +437,18 @@ import {
   activeComposerContextMentions,
   activeContextMentions,
   addComposerMention,
+  agentMentionToken,
   appMentionToken,
   artifactMentionToken,
   type ComposerContextMention,
   composerMentionDisplayToken,
+  extractStructuredMentions,
   fuzzyFileScore,
   githubRepoMentionToken,
+  rehydrateDisplayMentions,
   removeComposerMentionBeforeCaret,
   serializeComposerMentions,
+  userMentionToken,
   workflowMentionToken,
 } from "@/lib/contextMentions"
 import {
@@ -545,7 +552,8 @@ export const queuedPromptMetadata = (
   conversationStart?: ConversationStart,
   orchestrationUserID?: string,
   voiceAgent = false,
-  omitLegacyToolStream = false
+  omitLegacyToolStream = false,
+  mentions: MessageMention[] = []
 ) => ({
   input,
   // Explicitly persist the active workspace, including the empty Personal Main
@@ -557,6 +565,7 @@ export const queuedPromptMetadata = (
   ...(omitLegacyToolStream ? { omitLegacyToolStream: true } : {}),
   ...(memorySourceProviders.length > 0 ? { memorySourceProviders } : {}),
   ...(contextMentions.length > 0 ? { contextMentions } : {}),
+  ...(mentions.length > 0 ? { mentions } : {}),
   ...(a2uiAction ? { a2uiAction } : {}),
   ...(surfaceContext ? { surfaceContext } : {}),
   // Where the user began this turn when that was not inside its thread. The
@@ -906,6 +915,7 @@ export default function SendMessage(props: SendMessageProps) {
   const genUIEnabled = useFeature(FLAG_GEN_UI)
   const chatPlacementEnabled = useFeature(FLAG_CHAT_PLACEMENT)
   const foldThreadsEnabled = useFeature(FLAG_FOLD_THREADS)
+  const agentMentionsEnabled = useFeature(FLAG_AGENT_MENTIONS)
   useTaskCards()
   const queryClient = useQueryClient()
   const activeGraph = useActiveGraphState()
@@ -2532,6 +2542,16 @@ export default function SendMessage(props: SendMessageProps) {
   const [mentionActive, setMentionActive] = createSignal(false)
   const [skillPickerActive, setSkillPickerActive] = createSignal(false)
   const contextPickerActive = () => mentionActive() && !skillPickerActive()
+  const hasMentionTriggerToken = (text: string) => /(?:^|[^\w.-])@/.test(text)
+  const agentMentionCatalogEnabled = () =>
+    agentMentionsEnabled() &&
+    !codeChromeActive() &&
+    !temporaryComposerActive() &&
+    (contextPickerActive() || hasMentionTriggerToken(composerText()))
+  const mentionAgents = useChatAgents({
+    enabled: agentMentionCatalogEnabled,
+  })
+  const mentionPeople = useMentionableParticipants(agentMentionCatalogEnabled)
   const skillTarget = () =>
     pendingAgentThread()?.agentId ?? activeThreadId() ?? MAIN_SESSION_ID
   const skillCatalog = useDittoQuery({
@@ -2821,6 +2841,94 @@ export default function SendMessage(props: SendMessageProps) {
             : undefined
         )
   )
+  const addressableMentionOptions = createMemo<MentionOption[]>(() => {
+    if (
+      !agentMentionsEnabled() ||
+      codeChromeActive() ||
+      temporaryComposerActive()
+    ) {
+      return []
+    }
+    void mentionAgents.dataUpdatedAt
+    const currentAgentThreadId =
+      pendingAgentThread()?.agentId ?? activeThreadId() ?? MAIN_SESSION_ID
+    const addressableAgents: MentionOption[] =
+      mentionAgents.status !== "success"
+        ? []
+        : (() => {
+            const allRows = untrackedQueryData(mentionAgents)?.agents ?? []
+            const hasMain = allRows.some(
+              (a) => a.kind === "main" || a.id === MAIN_SESSION_ID
+            )
+            const activeRows = allRows.filter(
+              (agent) => agent.status === "active"
+            )
+            const list = hasMain
+              ? activeRows
+              : [
+                  {
+                    id: MAIN_SESSION_ID,
+                    name: t(msg("Main Agent")),
+                    kind: "main",
+                    mainThreadId: MAIN_SESSION_ID,
+                    status: "active",
+                  },
+                  ...activeRows,
+                ]
+            return list
+              .sort((a, b) => {
+                const aCurrent =
+                  a.id === currentAgentThreadId ||
+                  a.mainThreadId === currentAgentThreadId
+                const bCurrent =
+                  b.id === currentAgentThreadId ||
+                  b.mainThreadId === currentAgentThreadId
+                if (aCurrent !== bCurrent) return aCurrent ? -1 : 1
+                return a.name.localeCompare(b.name)
+              })
+              .map((agent) => {
+                const token = agentMentionToken(agent.name, agent.id)
+                const isCurrent =
+                  agent.id === currentAgentThreadId ||
+                  agent.mainThreadId === currentAgentThreadId
+                return {
+                  key: `agent:${agent.id}`,
+                  kind: "agent" as const,
+                  label: agent.name,
+                  displayLabel: agent.name,
+                  detail:
+                    agent.kind === "main"
+                      ? t(msg("Main Ditto agent"))
+                      : t(msg("Ditto agent")),
+                  trailing: isCurrent ? t(msg("Current")) : undefined,
+                  token,
+                  contextMention: {
+                    type: "agent" as const,
+                    id: agent.id,
+                    token,
+                  },
+                }
+              })
+          })()
+    const addressablePeople: MentionOption[] = mentionPeople().map((person) => {
+      const token = userMentionToken(person.handle, person.uid)
+      return {
+        key: `user:${person.uid}`,
+        kind: "user" as const,
+        label: person.displayName,
+        displayLabel: person.handle.replace(/^@/, ""),
+        detail: person.detail || t(msg("Workspace member")),
+        token,
+        contextMention: {
+          type: "user" as const,
+          id: person.uid,
+          token,
+        },
+      }
+    })
+    return [...addressableAgents, ...addressablePeople]
+  })
+
   // `enabled: mentionActive` keeps this query in status:"pending" /
   // fetchStatus:"idle" until the user types "@" (isLoading FALSE, .data
   // undefined). This memo is eager and runs during the composer's setup on
@@ -3050,6 +3158,7 @@ export default function SendMessage(props: SendMessageProps) {
               }
             })
     retainedMentionItems = [
+      ...addressableMentionOptions(),
       ...workflows,
       ...files,
       ...apps,
@@ -3111,6 +3220,8 @@ export default function SendMessage(props: SendMessageProps) {
     }
     const maxPerGroup = q ? 6 : 4
     const kinds: MentionOption["kind"][] = [
+      // Addressable agents and workspace people lead when @agent mentions are enabled.
+      ...(agentMentionsEnabled() ? (["agent", "user"] as const) : []),
       // Connected apps come first, including when files or workflows also match.
       "app",
       "workflow",
@@ -5739,17 +5850,84 @@ export default function SendMessage(props: SendMessageProps) {
       audios: [...audios()],
     }
     const submittedMentions = [...composerMentions()]
-    const submittedMentionCatalog = [...mentionItems()]
+    // If a restored draft containing an `@mention` is submitted before the
+    // lazy agent catalog has finished loading on a cold cache, wait briefly
+    // for it so rehydration resolves structured mention IDs instead of sending
+    // literal `@Name` text. Acquire `submitInFlight` before awaiting so a
+    // second Enter press during the wait cannot queue a duplicate billed turn.
+    if (
+      agentMentionsEnabled() &&
+      hasMentionTriggerToken(submittedMessageText) &&
+      (mentionAgents.status === "pending" || mentionAgents.status === "error")
+    ) {
+      submitInFlight = true
+      try {
+        await Promise.race([
+          mentionAgents.refetch().catch(() => undefined),
+          new Promise<void>((resolve) => setTimeout(resolve, 1500)),
+        ])
+      } catch (err) {
+        submitInFlight = false
+        throw err
+      }
+      if (
+        composerDisposed ||
+        !isCurrentPrincipal() ||
+        authUser()?.uid !== userID
+      ) {
+        submitInFlight = false
+        return {
+          status: "blocked",
+          reason: "Workspace state changed before the message could be sent.",
+        }
+      }
+    }
+    const liveAddressableCatalog = addressableMentionOptions()
+    const seenCatalogKeys = new Set(liveAddressableCatalog.map((i) => i.key))
+    const submittedMentionCatalog = [
+      ...liveAddressableCatalog,
+      ...mentionItems().filter((i) => !seenCatalogKeys.has(i.key)),
+    ]
+    // If a draft containing `@AgentName` was restored across a reload,
+    // rehydrate display-token mentions from the live agent/member catalog so
+    // the turn still sends structured mention IDs and serialized tokens even
+    // when the `@` picker was never opened after reload.
+    const rehydratedDisplayMentions = agentMentionsEnabled()
+      ? rehydrateDisplayMentions(
+          submittedMessageText,
+          liveAddressableCatalog.flatMap((item) =>
+            item.contextMention &&
+            (item.contextMention.type === "agent" ||
+              item.contextMention.type === "user")
+              ? [
+                  {
+                    displayToken: composerMentionDisplayToken(
+                      item.displayLabel ?? item.label
+                    ),
+                    mention: item.contextMention,
+                  },
+                ]
+              : []
+          )
+        )
+      : []
+    const effectiveSubmittedMentions = rehydratedDisplayMentions.reduce(
+      (acc, added) => addComposerMention(acc, added),
+      submittedMentions
+    )
     // Consent can stay open while the user edits another draft. Resolve this
     // turn's display tokens and trusted context from its original snapshot.
     const submittedSerializedMessageText = serializeComposerMentions(
       submittedMessageText,
-      submittedMentions
+      effectiveSubmittedMentions
     )
     const submittedContextMentions = contextMentionsForMessage(
       submittedMessageText,
-      submittedMentions,
+      effectiveSubmittedMentions,
       submittedMentionCatalog
+    )
+    const submittedStructuredMentions = extractStructuredMentions(
+      submittedContextMentions
     )
     const submissionAccountVersion = accountScopedStateVersion()
     const sameSubmissionAccount = () =>
@@ -6717,6 +6895,9 @@ export default function SendMessage(props: SendMessageProps) {
             input: {
               clientMessageID: interactiveClientMessageID,
               content,
+              ...(submittedStructuredMentions.length > 0
+                ? { mentions: submittedStructuredMentions }
+                : {}),
               metadata: queuedPromptMetadata(
                 input,
                 target.kgID,
@@ -6729,7 +6910,8 @@ export default function SendMessage(props: SendMessageProps) {
                 userID,
                 voiceAgent,
                 !submittedCodeThreadID &&
-                  chatSocketCapabilities().includes(CHAT_PROGRESS_CAPABILITY)
+                  chatSocketCapabilities().includes(CHAT_PROGRESS_CAPABILITY),
+                submittedStructuredMentions
               ),
             },
           })
@@ -6823,6 +7005,7 @@ export default function SendMessage(props: SendMessageProps) {
               chatSocketCapabilities().includes(CHAT_PROGRESS_CAPABILITY),
             memorySourceProviders: memorySourceProviders(),
             contextMentions,
+            mentions: submittedStructuredMentions,
             a2uiAction: submittedGenUIAction,
             surfaceContext,
             conversationStart,

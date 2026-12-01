@@ -1,11 +1,13 @@
 import { createEffect, For, Show } from "solid-js"
 import {
+  Bot,
   ChevronDown,
   ChevronUp,
   FileText,
   Lock,
   Search,
   Server,
+  User,
   Workflow,
   X,
 } from "lucide-solid"
@@ -17,6 +19,8 @@ import { msg, T, useT } from "@/i18n"
 import { SiGithub, SiGoogle } from "@/lib/brand-icons"
 
 export type MentionOptionKind =
+  | "agent"
+  | "user"
   | "skill"
   | "app"
   | "mcp_server"
@@ -56,6 +60,8 @@ interface RepoMentionPopoverProps {
 }
 
 const groupLabel = (kind: MentionOptionKind) => {
+  if (kind === "agent") return <T>Agents</T>
+  if (kind === "user") return <T>People</T>
   if (kind === "skill") return <T>Use a skill</T>
   if (kind === "workflow") return <T>Run a workflow</T>
   if (kind === "artifact") return <T>Files</T>
@@ -201,6 +207,16 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
                     ) : item.action ? (
                       <ChevronDown
                         class="h-4 w-4 shrink-0"
+                        aria-hidden="true"
+                      />
+                    ) : item.kind === "agent" ? (
+                      <Bot
+                        class="h-5 w-5 shrink-0 text-primary"
+                        aria-hidden="true"
+                      />
+                    ) : item.kind === "user" ? (
+                      <User
+                        class="h-5 w-5 shrink-0 text-muted-foreground"
                         aria-hidden="true"
                       />
                     ) : item.kind === "app" ? (
