@@ -133,7 +133,8 @@ describe("ComposeContext message reply draft durability", () => {
       author: "Ditto",
     })
 
-    // Unmount and remount to simulate reload: both text and reply target return.
+    // Unmount and remount to simulate reload: both text and reply pointer return
+    // without storing plaintext preview in draft metadata.
     first.unmount()
     const reloaded = mountComposer()
     flush()
@@ -141,8 +142,7 @@ describe("ComposeContext message reply draft durability", () => {
     expect(reloaded.compose.replyingTo()).toEqual({
       pairID: "pair-1",
       role: "assistant",
-      preview: "MARIGOLD-73",
-      author: "Ditto",
+      preview: "",
     })
 
     // Switching threads clears the active reply target and restores it on return.

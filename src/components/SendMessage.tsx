@@ -9863,7 +9863,7 @@ export default function SendMessage(props: SendMessageProps) {
                     role="status"
                     class={cn(
                       "composer-reply-banner mb-2 flex items-start justify-between gap-2.5 rounded-lg border px-3 py-2",
-                      replyTargetError()
+                      replyTargetError() || target().available === false
                         ? "border-destructive/50 bg-destructive/5"
                         : "border-primary/25 bg-muted/60"
                     )}
@@ -9875,23 +9875,30 @@ export default function SendMessage(props: SendMessageProps) {
                           aria-hidden="true"
                         />
                         <span class="truncate">
-                          <T>
-                            Replying to{" "}
-                            <Var>
-                              {target().author ||
-                                (target().role === "assistant"
-                                  ? activeBotName() || t(msg("Ditto"))
-                                  : t(msg("You")))}
-                            </Var>
-                          </T>
+                          <Show
+                            when={target().available !== false}
+                            fallback={<T>Original message unavailable</T>}
+                          >
+                            <T>
+                              Replying to{" "}
+                              <Var>
+                                {target().author ||
+                                  (target().role === "assistant"
+                                    ? activeBotName() || t(msg("Ditto"))
+                                    : t(msg("You")))}
+                              </Var>
+                            </T>
+                          </Show>
                         </span>
                       </div>
-                      <p
-                        class="mt-0.5 truncate text-xs text-muted-foreground"
-                        data-testid="composer-reply-preview"
-                      >
-                        {target().preview}
-                      </p>
+                      <Show when={target().available !== false}>
+                        <p
+                          class="mt-0.5 truncate text-xs text-muted-foreground"
+                          data-testid="composer-reply-preview"
+                        >
+                          {target().preview || t(msg("Quoted message"))}
+                        </p>
+                      </Show>
                       <Show when={replyTargetError()}>
                         {(reason) => (
                           <p

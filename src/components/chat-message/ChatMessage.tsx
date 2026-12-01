@@ -649,7 +649,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     (props.outputParts?.length ?? 0) > 0
   const canReply = createMemo(
     () =>
-      props.canReplyToMessage !== false &&
+      props.canReplyToMessage === true &&
       isWritable() &&
       !props.isOptimistic &&
       !isStreaming() &&
@@ -672,7 +672,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       if (!preview) return
       const author = props.isUser
         ? senderIdentity()?.label || t(msg("You"))
-        : assistantDisplayName()
+        : props.respondingAgent?.name || assistantDisplayName()
       compose.beginMessageReply?.({
         pairID: props.menuProps.id,
         role: props.isUser ? "user" : "assistant",

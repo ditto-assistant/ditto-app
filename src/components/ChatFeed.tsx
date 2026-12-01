@@ -2795,7 +2795,8 @@ function resolveReplySpeakerLabel(
   assistantDisplayName: string,
   actorUID: string | undefined,
   resolveSender: SenderResolver,
-  t: ReturnType<typeof useT>
+  t: ReturnType<typeof useT>,
+  isSharedGraph = false
 ): string | undefined {
   const reply = parseReplyMetadata(metadata)
   if (!reply || !reply.available) return undefined
@@ -2803,9 +2804,10 @@ function resolveReplySpeakerLabel(
   if (reply.authorUID && actorUID && reply.authorUID === actorUID) {
     return t(msg("You"))
   }
-  return reply.authorUID
-    ? resolveSender(reply.authorUID)?.label || t(msg("Member"))
-    : t(msg("Member"))
+  if (reply.authorUID) {
+    return resolveSender(reply.authorUID)?.label || t(msg("Member"))
+  }
+  return isSharedGraph ? t(msg("Member")) : t(msg("You"))
 }
 
 const MessageRow: Component<MessageRowProps> = (props) => {
@@ -2817,7 +2819,8 @@ const MessageRow: Component<MessageRowProps> = (props) => {
       assistantDisplayName(),
       props.actorUID,
       props.resolveSender,
-      t
+      t,
+      Boolean(props.kgID)
     )
   )
   // Reactive check: is this specific message currently streaming?
@@ -3179,6 +3182,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           genUIEnabled={props.genUIEnabled}
           isLatestMessagePair={isLatestEditablePair()}
           canForwardToAgent
+          canReplyToMessage
           replySpeakerLabel={replySpeakerLabel()}
           onJumpToReplyTarget={props.onJumpToReplyTarget}
           feed={props.message.feed}
@@ -3217,6 +3221,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           genUIEnabled={props.genUIEnabled}
           saveAsWorkflow={isPending() ? undefined : detailsSaveAsWorkflow()}
           canForwardToAgent
+          canReplyToMessage
           feed={isPending() ? undefined : props.message.feed}
           respondingAgent={props.message.respondingAgent ?? null}
           afterReply={
@@ -3562,7 +3567,8 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
                         assistantDisplayName(),
                         props.actorUID,
                         props.resolveSender,
-                        t
+                        t,
+                        Boolean(props.kgID)
                       )}
                       onJumpToReplyTarget={props.onJumpToReplyTarget}
                       onRetry={() => props.onRetryFailed(message())}

@@ -11,6 +11,8 @@ export interface MessageReplyRef {
 export interface MessageReplyDraft extends MessageReplyRef {
   preview: string
   author?: string
+  authorUID?: string
+  available?: boolean
 }
 
 export interface ResolvedMessageReply extends MessageReplyRef {
@@ -55,11 +57,19 @@ export function replyDraftToRef(
 export function replyDraftToResolved(
   draft: MessageReplyDraft
 ): ResolvedMessageReply {
+  if (draft.available === false) {
+    return {
+      pairID: draft.pairID,
+      role: draft.role,
+      available: false,
+    }
+  }
   return {
     pairID: draft.pairID,
     role: draft.role,
     available: true,
     preview: draft.preview,
+    ...(draft.authorUID ? { authorUID: draft.authorUID } : {}),
   }
 }
 
@@ -69,11 +79,13 @@ export function replyDraftToDraftMeta(
   if (!draft || !draft.pairID.trim() || !isMessageReplyRole(draft.role)) {
     return undefined
   }
+  // Persist only the canonical pointer in user_drafts.metadata (stored as
+  // plaintext JSON on the server). Previews are resolved dynamically on read
+  // so encrypted or deleted message text is never copied into draft storage.
   return {
     messageId: draft.pairID.trim(),
     role: draft.role,
-    preview: draft.preview,
-    ...(draft.author ? { author: draft.author } : {}),
+    preview: "",
   }
 }
 
@@ -84,11 +96,15 @@ export function replyDraftFromDraftMeta(
   if (!raw || !raw.messageId?.trim() || !isMessageReplyRole(raw.role)) {
     return null
   }
+  const available =
+    typeof raw.available === "boolean" ? raw.available : undefined
   return {
     pairID: raw.messageId.trim(),
     role: raw.role,
-    preview: raw.preview ?? "",
+    preview: available === false ? "" : (raw.preview ?? ""),
+    ...(available !== undefined ? { available } : {}),
     ...(raw.author ? { author: raw.author } : {}),
+    ...(raw.authorUID ? { authorUID: raw.authorUID } : {}),
   }
 }
 
@@ -124,7 +140,8 @@ export function parseReplyMetadata(
 export function isReplyablePairId(pairID: string | undefined): boolean {
   const trimmed = pairID?.trim() ?? ""
   if (!trimmed) return false
-  if (trimmed.startsWith("sending-")) return false
+  if (trimmed.startsWith("sending-") || trimmed.startsWith("temp-"))
+    return false
   return !isClientPlaceholderPairId(trimmed)
 }
 

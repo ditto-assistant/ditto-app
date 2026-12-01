@@ -306,7 +306,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
       if (!resolved) return
       const restoredReply = replyDraftFromDraftMeta(resolved.meta)
       const replyIdentity = restoredReply
-        ? `${restoredReply.pairID}\u0001${restoredReply.role}\u0001${restoredReply.preview}\u0001${restoredReply.author ?? ""}`
+        ? `${restoredReply.pairID}\u0001${restoredReply.role}\u0001${String(restoredReply.available ?? "")}\u0001${restoredReply.preview}\u0001${restoredReply.author ?? ""}\u0001${restoredReply.authorUID ?? ""}`
         : ""
       const identity = `${draftScope}\u0000${resolved.updatedAt}\u0000${resolved.prompt}\u0000${replyIdentity}`
       if (identity === lastAppliedHydration) return
@@ -334,7 +334,25 @@ export function ComposeProvider(props: { children: JSX.Element }) {
               promptStorage.agentId()
             )
           : ""
-        if (typed || editing) return
+        if (typed || editing) {
+          // If the user started typing before the server draft GET finished
+          // hydrating an already-restored pointer-only reply target, fill in
+          // the server-resolved preview/availability without touching text.
+          if (!editing && restoredReply) {
+            const currentReply = replyingTo()
+            if (
+              currentReply &&
+              currentReply.pairID === restoredReply.pairID &&
+              currentReply.role === restoredReply.role &&
+              !currentReply.preview &&
+              currentReply.available === undefined &&
+              (restoredReply.preview || restoredReply.available !== undefined)
+            ) {
+              setReplyingToSignal(restoredReply)
+            }
+          }
+          return
+        }
         setReplyingToSignal(restoredReply)
         const replyMeta = restoredReply
           ? { replyTo: replyDraftToDraftMeta(restoredReply) }

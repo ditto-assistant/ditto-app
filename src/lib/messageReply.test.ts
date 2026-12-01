@@ -25,7 +25,7 @@ describe("messageReply", () => {
     expect(preview.endsWith("…")).toBe(true)
   })
 
-  it("round-trips draft metadata with role preserved", () => {
+  it("persists only canonical reply pointer in draft metadata and parses hydrated server reply", () => {
     const draft = {
       pairID: "pair-123",
       role: "assistant" as const,
@@ -36,10 +36,43 @@ describe("messageReply", () => {
     expect(meta).toEqual({
       messageId: "pair-123",
       role: "assistant",
-      preview: "MARIGOLD-73",
-      author: "Ditto",
+      preview: "",
     })
-    expect(replyDraftFromDraftMeta({ replyTo: meta })).toEqual(draft)
+    expect(replyDraftFromDraftMeta({ replyTo: meta })).toEqual({
+      pairID: "pair-123",
+      role: "assistant",
+      preview: "",
+    })
+    expect(
+      replyDraftFromDraftMeta({
+        replyTo: {
+          messageId: "pair-123",
+          role: "assistant",
+          available: true,
+          preview: "MARIGOLD-73",
+        },
+      })
+    ).toEqual({
+      pairID: "pair-123",
+      role: "assistant",
+      available: true,
+      preview: "MARIGOLD-73",
+    })
+    expect(
+      replyDraftFromDraftMeta({
+        replyTo: {
+          messageId: "pair-123",
+          role: "user",
+          available: false,
+          preview: "should-be-dropped",
+        },
+      })
+    ).toEqual({
+      pairID: "pair-123",
+      role: "user",
+      available: false,
+      preview: "",
+    })
     expect(
       replyDraftFromDraftMeta({
         replyTo: { messageId: "connector-msg-1", preview: "no role" },
@@ -92,6 +125,7 @@ describe("messageReply", () => {
     expect(isReplyablePairId("pending-123")).toBe(false)
     expect(isReplyablePairId("remote-123")).toBe(false)
     expect(isReplyablePairId("sending-123")).toBe(false)
+    expect(isReplyablePairId("temp-123")).toBe(false)
     expect(isReplyablePairId("")).toBe(false)
 
     expect(replyDraftKey({ pairID: "p1", role: "user" })).toBe("p1:user")
