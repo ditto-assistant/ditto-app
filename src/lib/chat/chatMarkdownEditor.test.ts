@@ -349,7 +349,7 @@ describe("chatMarkdownEditor", () => {
       })
       expect(uncodeTick?.value).toBe("run ls")
 
-      // Collapsed caret inside empty bold delimiters (**|**) + Cmd+I peels a star pair instead of inserting extra stars
+      // Collapsed caret inside empty bold delimiters (**|**) + Cmd+I switches to empty italic (*|*)
       const italicFromEmptyBold = handleMarkdownFormatShortcut({
         value: "****",
         selectionStart: 2,
@@ -364,6 +364,39 @@ describe("chatMarkdownEditor", () => {
         selectionStart: 1,
         selectionEnd: 1,
         action: "format-italic",
+      })
+
+      // Collapsed caret inside empty italic (*|*) or code (`|`) + Cmd+B replaces instead of nesting
+      const boldFromEmptyItalic = handleMarkdownFormatShortcut({
+        value: "a ** b",
+        selectionStart: 3,
+        selectionEnd: 3,
+        key: "b",
+        modKey: true,
+        shiftKey: false,
+        altKey: false,
+      })
+      expect(boldFromEmptyItalic).toEqual({
+        value: "a **** b",
+        selectionStart: 4,
+        selectionEnd: 4,
+        action: "format-bold",
+      })
+
+      const boldFromEmptyCode = handleMarkdownFormatShortcut({
+        value: "a `` b",
+        selectionStart: 3,
+        selectionEnd: 3,
+        key: "b",
+        modKey: true,
+        shiftKey: false,
+        altKey: false,
+      })
+      expect(boldFromEmptyCode).toEqual({
+        value: "a **** b",
+        selectionStart: 4,
+        selectionEnd: 4,
+        action: "format-bold",
       })
 
       // Multi-span selections must not strip only the outer delimiters and corrupt the interior

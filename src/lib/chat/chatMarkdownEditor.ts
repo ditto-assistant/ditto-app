@@ -318,7 +318,9 @@ export function handleMarkdownTab(
 
   const updatedLines = lines.map((line, index) => {
     const lineStart = lineOffset
-    lineOffset += line.length + 1
+    const lineEnd = lineStart + line.length
+    lineOffset = lineEnd + 1
+    const affectsEnd = lineStart <= effectiveEndPos
 
     if (!shiftKey) {
       const parsed = parseListLineText(line)
@@ -330,7 +332,9 @@ export function handleMarkdownTab(
       if (index === 0) {
         startDelta += added
       }
-      endDelta += added
+      if (affectsEnd) {
+        endDelta += added
+      }
       return nextLine
     }
 
@@ -347,14 +351,13 @@ export function handleMarkdownTab(
     if (removed === 0) return line
 
     if (index === 0) {
-      const distFromLineStart = start - lineStart
-      startDelta -= Math.min(removed, distFromLineStart)
+      startDelta -= Math.min(removed, Math.max(0, start - lineStart))
     }
-    const distEndFromLineStart = end - lineStart
-    if (index === lines.length - 1) {
-      endDelta -= Math.min(removed, Math.max(0, distEndFromLineStart))
-    } else {
-      endDelta -= removed
+    if (affectsEnd) {
+      const endInsideThisLine = end <= lineEnd
+      endDelta -= endInsideThisLine
+        ? Math.min(removed, Math.max(0, end - lineStart))
+        : removed
     }
     return line.slice(removed)
   })
@@ -487,28 +490,34 @@ function toggleInlineDelimiter(
     }
   }
 
-  // Collapsed caret right inside empty delimiters (e.g. **|** or *|*): remove
-  // the delimiter pair instead of nesting extra markers. For `*` between equal
-  // non-empty star runs (e.g. **|** + Cmd+I), peel one `*` from each side rather
-  // than inserting extra stars.
-  const isEqualEmptyStarPair = (() => {
-    if (delimiter !== "*") return false
-    let leftStars = 0
-    for (let i = start - 1; i >= 0 && value[i] === "*"; i -= 1) leftStars += 1
-    let rightStars = 0
-    for (let i = start; i < value.length && value[i] === "*"; i += 1)
-      rightStars += 1
-    return leftStars > 0 && leftStars === rightStars
-  })()
-  if (
-    hasOuterDelimiter(value, start, start, delimiter) ||
-    isEqualEmptyStarPair
-  ) {
-    const nextValue = value.slice(0, start - len) + value.slice(start + len)
+  // Collapsed caret right inside any empty inline delimiter pair (e.g. **|**,
+  // *|*, `|`, ***|***): toggle it off when matching `delimiter`, or replace the
+  // empty pair with `delimiter` instead of nesting/merging extra markers.
+  const adjacentEmptyDelimiter = (["***", "**", "*", "`"] as const).find(
+    (candidate) =>
+      start >= candidate.length &&
+      start + candidate.length <= value.length &&
+      value.slice(start - candidate.length, start) === candidate &&
+      value.slice(start, start + candidate.length) === candidate
+  )
+  if (adjacentEmptyDelimiter) {
+    const existingLen = adjacentEmptyDelimiter.length
+    const base = start - existingLen
+    const stripped = value.slice(0, base) + value.slice(start + existingLen)
+    if (adjacentEmptyDelimiter === delimiter) {
+      return {
+        value: stripped,
+        selectionStart: base,
+        selectionEnd: base,
+        action,
+      }
+    }
+    const nextValue =
+      stripped.slice(0, base) + delimiter + delimiter + stripped.slice(base)
     return {
       value: nextValue,
-      selectionStart: start - len,
-      selectionEnd: start - len,
+      selectionStart: base + len,
+      selectionEnd: base + len,
       action,
     }
   }
@@ -584,8 +593,12 @@ function toggleListShortcut(
   let startDelta = 0
   let endDelta = 0
   let order = 1
+  let lineOffset = blockStart
 
   const updated = lines.map((line, idx) => {
+    const lineStart = lineOffset
+    const lineEnd = lineStart + line.length
+    lineOffset = lineEnd + 1
     const parsed = parseListLineText(line)
     let nextLine: string
     if (allAlreadyKind && parsed) {
@@ -602,8 +615,17 @@ function toggleListShortcut(
       nextLine = leading + marker + rest
     }
     const diff = nextLine.length - line.length
-    if (idx === 0) startDelta += diff
-    endDelta += diff
+    if (idx === 0) {
+      startDelta +=
+        diff < 0 ? -Math.min(-diff, Math.max(0, start - lineStart)) : diff
+    }
+    if (lineStart <= effectiveEnd) {
+      const endInsideThisLine = end <= lineEnd
+      endDelta +=
+        diff < 0 && endInsideThisLine
+          ? -Math.min(-diff, Math.max(0, end - lineStart))
+          : diff
+    }
     return nextLine
   })
 
