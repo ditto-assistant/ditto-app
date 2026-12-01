@@ -83,8 +83,7 @@ export default function DesktopEgressController() {
         } else if (
           !disposed &&
           !replacedByPeer &&
-          res?.ok &&
-          res.value?.enabled
+          (!res || !res.ok || res.value?.enabled)
         ) {
           scheduleReconnect(false)
         }
@@ -124,6 +123,9 @@ export default function DesktopEgressController() {
       }
       tunnelConnected = !status.enabled
       clearStableResetTimer()
+      if (status.enabled && !status.replaced) {
+        replacedByPeer = false
+      }
       if (status.enabled && status.state === "disconnected") {
         scheduleReconnect(false)
       }

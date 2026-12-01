@@ -1,9 +1,10 @@
 "use strict"
 
-const { execFileSync } = require("node:child_process")
+const { execFile } = require("node:child_process")
 const os = require("node:os")
 
 let cachedMacOSVersion = null
+let macOSVersionProbeStarted = false
 
 function macOSVersionFromDarwin(release) {
   const major = Number.parseInt(String(release || "").split(".")[0], 10)
@@ -22,24 +23,31 @@ function normalizeVersionTriplet(raw) {
 }
 
 function detectMacOSVersion(release) {
-  if (cachedMacOSVersion !== null) {
-    return cachedMacOSVersion || macOSVersionFromDarwin(release)
+  if (cachedMacOSVersion) {
+    return cachedMacOSVersion
   }
-  if (process.platform !== "darwin") {
-    cachedMacOSVersion = ""
-    return macOSVersionFromDarwin(release)
+  if (process.platform === "darwin" && !macOSVersionProbeStarted) {
+    macOSVersionProbeStarted = true
+    // Probe asynchronously so the Electron main process is never blocked;
+    // return the Darwin-derived fallback immediately and pick up the exact
+    // sw_vers triplet on subsequent refreshes/reconnects.
+    try {
+      execFile(
+        "/usr/bin/sw_vers",
+        ["-productVersion"],
+        { encoding: "utf8", timeout: 1500 },
+        (error, out) => {
+          if (!error) {
+            const parsed = normalizeVersionTriplet(out)
+            if (parsed) cachedMacOSVersion = parsed
+          }
+        }
+      )
+    } catch {
+      // Ignore probe launch errors and keep Darwin-derived fallback.
+    }
   }
-  try {
-    const out = execFileSync("/usr/bin/sw_vers", ["-productVersion"], {
-      encoding: "utf8",
-      timeout: 1500,
-      stdio: ["ignore", "pipe", "ignore"],
-    })
-    cachedMacOSVersion = normalizeVersionTriplet(out)
-  } catch {
-    cachedMacOSVersion = ""
-  }
-  return cachedMacOSVersion || macOSVersionFromDarwin(release)
+  return macOSVersionFromDarwin(release)
 }
 
 function buildAcceptLanguage(locale, preferredLanguages) {

@@ -209,8 +209,12 @@ function createEgressTunnelHost({
     },
     async resumeAfterSuspend() {
       if (closed || !settings.enabled) return status()
-      if (client.status().connected) {
+      const current = client.status()
+      if (current.connected) {
         client.refreshEnv()
+        return status()
+      }
+      if (current.replaced) {
         return status()
       }
       // Wake from sleep: reconnect promptly if credentials are still valid, or
