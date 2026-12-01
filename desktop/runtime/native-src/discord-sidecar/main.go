@@ -118,6 +118,7 @@ type sidecar struct {
 	loginStop      context.CancelFunc
 	loginDetail    string
 	connectionErr  string
+	rateLimits     rateLimitTracker
 	authGeneration uint64
 	sendMu         sync.Mutex
 	receipts       map[string]sendReceipt
@@ -148,12 +149,13 @@ type accountStatus struct {
 }
 
 type statusResult struct {
-	ProtocolVersion int              `json:"protocolVersion"`
-	Connected       bool             `json:"connected"`
-	LoginPending    bool             `json:"loginPending"`
-	User            *wireParticipant `json:"user,omitempty"`
-	Accounts        []accountStatus  `json:"accounts"`
-	Detail          string           `json:"detail"`
+	ProtocolVersion  int              `json:"protocolVersion"`
+	Connected        bool             `json:"connected"`
+	LoginPending     bool             `json:"loginPending"`
+	User             *wireParticipant `json:"user,omitempty"`
+	Accounts         []accountStatus  `json:"accounts"`
+	Detail           string           `json:"detail"`
+	RateLimitWarning string           `json:"rateLimitWarning,omitempty"`
 }
 
 type wireParticipant struct {
@@ -651,6 +653,11 @@ func (s *sidecar) statusLocked() statusResult {
 	} else {
 		result.Detail = "Connect Discord to enable live messages and replies."
 	}
+	if result.LoginPending {
+		if rl := s.rateLimits.active(); rl != nil {
+			result.RateLimitWarning = rl.Error()
+		}
+	}
 	return result
 }
 
@@ -801,7 +808,25 @@ func (s *sidecar) restore() statusResult {
 	return s.restoreWithEvent(true)
 }
 
+func (s *sidecar) recordRateLimit(err *discordRateLimitError) {
+	if err == nil {
+		return
+	}
+	s.rateLimits.record(err)
+}
+
+func (s *sidecar) clearRateLimit() {
+	s.rateLimits.clear()
+}
+
 func (s *sidecar) restoreWithEvent(emitEvent bool) statusResult {
+	if rl := s.rateLimits.active(); rl != nil && !s.status().Connected {
+		s.setConnectionError(rl.Error())
+		if emitEvent {
+			s.emit(event{Event: "connection.error", Data: map[string]string{"message": rl.Error()}})
+		}
+		return s.status()
+	}
 	s.credMu.Lock()
 	s.mu.RLock()
 	generation := s.authGeneration
@@ -914,6 +939,10 @@ func (s *sidecar) startLogin(addAccount bool) (any, error) {
 	if baseCtx == nil {
 		baseCtx = context.Background()
 	}
+	rlWarning := ""
+	if rl := s.rateLimits.active(); rl != nil {
+		rlWarning = rl.Error()
+	}
 	ctx, cancel := context.WithTimeout(baseCtx, 3*time.Minute)
 	s.authGeneration++
 	generation := s.authGeneration
@@ -931,6 +960,9 @@ func (s *sidecar) startLogin(addAccount bool) (any, error) {
 		cancel()
 		s.clearPendingLogin(generation)
 		return nil, err
+	}
+	if client.rateLimits == nil {
+		client.rateLimits = &s.rateLimits
 	}
 	if client.onScanned == nil {
 		client.onScanned = func(user remoteAuthUser) {
@@ -967,12 +999,16 @@ func (s *sidecar) startLogin(addAccount bool) (any, error) {
 			return nil, errors.New("Discord did not return a login QR code")
 		}
 		go s.finishLogin(generation, cancel, result)
-		return map[string]any{
+		resp := map[string]any{
 			"connected":        false,
 			"qrUrl":            qrURL,
 			"expiresInSeconds": 180,
 			"addAccount":       addAccount,
-		}, nil
+		}
+		if rlWarning != "" {
+			resp["rateLimitWarning"] = rlWarning
+		}
+		return resp, nil
 	case <-time.After(15 * time.Second):
 		cancel()
 		s.clearPendingLogin(generation)
@@ -989,13 +1025,19 @@ func (s *sidecar) finishLogin(generation uint64, cancel context.CancelFunc, resu
 	cancel()
 	s.clearPendingLogin(generation)
 	if !ok || result.err != nil {
+		code := ""
 		message := "Discord login ended before approval."
 		if errors.Is(result.err, context.DeadlineExceeded) {
+			code = "qr_expired"
 			message = "QR code expired. Connect again for a new code."
 		} else if result.err != nil && !errors.Is(result.err, context.Canceled) {
+			code = errorCode(result.err)
+			if code == "transport_failed" || code == "login_failed" {
+				code = ""
+			}
 			message = result.err.Error()
 		}
-		s.failLogin(generation, message)
+		s.failLoginWithCode(generation, code, message)
 		return
 	}
 
@@ -1097,6 +1139,10 @@ func (s *sidecar) logout(accountID string, all bool) (map[string]any, error) {
 }
 
 func (s *sidecar) failLogin(generation uint64, message string) {
+	s.failLoginWithCode(generation, "", message)
+}
+
+func (s *sidecar) failLoginWithCode(generation uint64, code, message string) {
 	s.loginEmitMu.Lock()
 	defer s.loginEmitMu.Unlock()
 	s.mu.Lock()
@@ -1107,7 +1153,11 @@ func (s *sidecar) failLogin(generation uint64, message string) {
 	// Keep the failure event ordered with scanned-status emissions and cancellations.
 	s.connectionErr = message
 	s.mu.Unlock()
-	s.emit(event{Event: "login.failed", Data: map[string]string{"message": message}})
+	data := map[string]string{"message": message}
+	if code != "" {
+		data["code"] = code
+	}
+	s.emit(event{Event: "login.failed", Data: data})
 }
 
 func (s *sidecar) setConnectionError(message string) {
@@ -1134,7 +1184,9 @@ func (s *sidecar) prepareDiscordSession(token string) (*discordgo.Session, *disc
 	if err != nil {
 		return nil, nil, false, fmt.Errorf("create Discord session: %w", err)
 	}
-	session.Client = guardWrites(guardLongRateLimits(session.Client))
+	// Preserve zero client-wide Timeout so large attachment uploads rely on
+	// per-request contexts rather than getting aborted at 20s.
+	session.Client = guardWrites(guardLongRateLimitsWithTracker(newChromeHTTPClient(0), &s.rateLimits))
 	baseCtx := s.ctx
 	if baseCtx == nil {
 		baseCtx = context.Background()

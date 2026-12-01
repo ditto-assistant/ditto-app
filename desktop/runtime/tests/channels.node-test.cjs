@@ -232,3 +232,72 @@ test("Discord only attempts connection.restore once per sidecar process after a 
   assert.equal(third.connected, false);
   assert.deepEqual(calls, ["status", "connection.restore", "status", "status"]);
 });
+
+test("channel-health.jsonl logs classified error codes for sidecar push events and status details without raw secrets", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-channel-health-"));
+  const binary = path.join(root, "ditto-discord-sidecar");
+  fs.writeFileSync(
+    binary,
+    `#!/usr/bin/env node
+const readline = require("node:readline");
+const input = readline.createInterface({ input: process.stdin });
+input.on("line", (line) => {
+  const { id, method } = JSON.parse(line);
+  if (method === "status") {
+    process.stdout.write(JSON.stringify({
+      event: "connection.error",
+      data: { message: "load Discord identity: HTTP 429 / Cloudflare 1015 SECRET_TOKEN_MUST_NOT_LOG" }
+    }) + "\\n");
+    process.stdout.write(JSON.stringify({
+      id,
+      result: {
+        connected: false,
+        loginPending: false,
+        detail: "Discord is temporarily rate-limiting this network (HTTP 429 / Cloudflare 1015). SECRET_DETAIL"
+      }
+    }) + "\\n");
+  } else if (method === "connection.restore") {
+    process.stdout.write(JSON.stringify({
+      id,
+      result: { connected: false, detail: "HTTP 429 / Cloudflare 1015" }
+    }) + "\\n");
+  } else if (method === "login.start") {
+    process.stdout.write(JSON.stringify({
+      id,
+      result: {
+        connected: false,
+        qrUrl: "https://discord.com/ra/test",
+        expiresInSeconds: 180,
+        rateLimitWarning: "Cloudflare 1015 active"
+      }
+    }) + "\\n");
+  }
+});
+input.on("close", () => process.exit(0));
+`,
+    { mode: 0o700 },
+  );
+  const channels = new LocalChannels(root, root);
+  t.after(async () => {
+    const child = channels.clients.discord.child;
+    const exited = child && child.exitCode === null ? once(child, "exit") : Promise.resolve();
+    channels.close();
+    await exited;
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  await channels.status("discord");
+  const started = await channels.startLogin("discord");
+  assert.equal(started.rateLimitWarning, "Cloudflare 1015 active");
+
+  const rawLog = fs.readFileSync(path.join(root, "channel-health.jsonl"), "utf8");
+  assert.equal(rawLog.includes("SECRET_TOKEN_MUST_NOT_LOG"), false);
+  assert.equal(rawLog.includes("SECRET_DETAIL"), false);
+  const entries = rawLog.trim().split("\n").map((line) => JSON.parse(line));
+  const errEvent = entries.find((e) => e.event === "connection.error");
+  assert.ok(errEvent, "expected connection.error entry in channel-health.jsonl");
+  assert.equal(errEvent.outcome, "error");
+  assert.equal(errEvent.code, "rate_limited");
+  const statusEntry = entries.find((e) => e.method === "status");
+  assert.equal(statusEntry?.detailCode, "rate_limited");
+});

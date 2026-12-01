@@ -16,9 +16,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
@@ -50,11 +52,13 @@ type remoteAuthResult struct {
 type ticketExchanger func(ctx context.Context, ticket string) (string, error)
 
 type remoteAuthClient struct {
-	key       *rsa.PrivateKey
-	gateway   string
-	header    http.Header
-	exchange  ticketExchanger
-	onScanned func(remoteAuthUser)
+	key        *rsa.PrivateKey
+	gateway    string
+	header     http.Header
+	dialer     *websocket.Dialer
+	exchange   ticketExchanger
+	onScanned  func(remoteAuthUser)
+	rateLimits *rateLimitTracker
 }
 
 func newRemoteAuthClient() (*remoteAuthClient, error) {
@@ -66,17 +70,30 @@ func newRemoteAuthClient() (*remoteAuthClient, error) {
 	for name, value := range discordgo.DroidWSHeaders {
 		header.Set(name, value)
 	}
-	return &remoteAuthClient{key: key, gateway: remoteAuthGateway, header: header, exchange: exchangeRemoteAuthTicket}, nil
+	client := &remoteAuthClient{
+		key:     key,
+		gateway: remoteAuthGateway,
+		header:  header,
+		dialer:  newChromeWebSocketDialer(),
+	}
+	client.exchange = func(ctx context.Context, ticket string) (string, error) {
+		return exchangeRemoteAuthTicketWithTracker(ctx, discordgo.EndpointRemoteAuthLogin, nil, ticket, client.rateLimits)
+	}
+	return client, nil
 }
 
 // exchangeRemoteAuthTicket redeems a QR login ticket using Discord web-client
 // browser headers (never the default DiscordBot User-Agent), fails fast on
 // Cloudflare 429 / 1015 rate limits, and surfaces CAPTCHA challenges cleanly.
 func exchangeRemoteAuthTicket(ctx context.Context, ticket string) (string, error) {
-	return exchangeRemoteAuthTicketAt(ctx, discordgo.EndpointRemoteAuthLogin, nil, ticket)
+	return exchangeRemoteAuthTicketWithTracker(ctx, discordgo.EndpointRemoteAuthLogin, nil, ticket, nil)
 }
 
 func exchangeRemoteAuthTicketAt(ctx context.Context, endpoint string, httpClient *http.Client, ticket string) (string, error) {
+	return exchangeRemoteAuthTicketWithTracker(ctx, endpoint, httpClient, ticket, nil)
+}
+
+func exchangeRemoteAuthTicketWithTracker(ctx context.Context, endpoint string, httpClient *http.Client, ticket string, tracker *rateLimitTracker) (string, error) {
 	session, err := discordgo.New("")
 	if err != nil {
 		return "", err
@@ -88,9 +105,9 @@ func exchangeRemoteAuthTicketAt(ctx context.Context, endpoint string, httpClient
 	session.ShouldRetryOnRateLimit = true
 	session.MaxRestRetries = 1
 	if httpClient != nil {
-		session.Client = guardLongRateLimits(httpClient)
+		session.Client = guardLongRateLimitsWithTracker(httpClient, tracker)
 	} else {
-		session.Client = guardLongRateLimits(session.Client)
+		session.Client = guardLongRateLimitsWithTracker(newChromeHTTPClient(20*time.Second), tracker)
 	}
 
 	opts := []discordgo.RequestOption{
@@ -137,7 +154,11 @@ func exchangeRemoteAuthTicketAt(ctx context.Context, endpoint string, httpClient
 // yields the approval URL; the result channel yields at most one outcome and
 // is closed when the attempt ends.
 func (c *remoteAuthClient) start(ctx context.Context) (<-chan string, <-chan remoteAuthResult, error) {
-	conn, _, err := websocket.DefaultDialer.DialContext(ctx, c.gateway, c.header)
+	dialer := c.dialer
+	if dialer == nil {
+		dialer = websocket.DefaultDialer
+	}
+	conn, _, err := dialer.DialContext(ctx, c.gateway, c.header)
 	if err != nil {
 		return nil, nil, fmt.Errorf("connect remote auth: %w", err)
 	}
@@ -154,6 +175,7 @@ type remoteAuthAttempt struct {
 	results  chan remoteAuthResult
 	stop     chan struct{}
 	stopOnce sync.Once
+	expired  atomic.Bool
 	user     remoteAuthUser
 }
 
@@ -200,7 +222,14 @@ func (a *remoteAuthAttempt) run(ctx context.Context) {
 }
 
 func (a *remoteAuthAttempt) halt() {
+	a.haltWithReason(false)
+}
+
+func (a *remoteAuthAttempt) haltWithReason(expired bool) {
 	a.stopOnce.Do(func() {
+		if expired {
+			a.expired.Store(true)
+		}
 		close(a.stop)
 		_ = a.conn.Close()
 	})
@@ -214,6 +243,11 @@ func (a *remoteAuthAttempt) next(ctx context.Context) (remoteAuthUser, error) {
 	if err != nil {
 		if ctx.Err() != nil {
 			return remoteAuthUser{}, ctx.Err()
+		}
+		// Only classify as QR expiry when expireAfter itself closed the local
+		// socket; a peer transport error racing expiry keeps its real error.
+		if a.expired.Load() && errors.Is(err, net.ErrClosed) {
+			return remoteAuthUser{}, fmt.Errorf("read remote auth: %w", context.DeadlineExceeded)
 		}
 		return remoteAuthUser{}, fmt.Errorf("read remote auth: %w", err)
 	}
@@ -333,14 +367,14 @@ func (a *remoteAuthAttempt) heartbeat(interval time.Duration) {
 	}
 }
 
-// expireAfter enforces Discord's advertised session lifetime by closing the
-// socket, which surfaces to the reader as a read failure.
+// expireAfter enforces Discord's advertised session lifetime by marking the
+// attempt expired and closing the socket so the reader returns a deadline error.
 func (a *remoteAuthAttempt) expireAfter(timeout time.Duration) {
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	select {
 	case <-a.stop:
 	case <-timer.C:
-		a.halt()
+		a.haltWithReason(true)
 	}
 }

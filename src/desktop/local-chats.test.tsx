@@ -1672,13 +1672,13 @@ describe("Local Discord organized directory UI", () => {
     await waitFor(() => {
       expect(
         surface.getByText(
-          "Discord is temporarily rate-limiting this network (HTTP 429). Wait or switch networks (for example, turn off shared Wi-Fi on your phone) and try again."
+          "Discord is temporarily rate-limiting this network (HTTP 429). Wait or switch this computer to a different network (for example, a mobile hotspot or VPN — and keep your phone off the same Wi-Fi) and try again."
         )
       ).toBeTruthy()
     })
 
     const richRateLimit =
-      "Discord is temporarily rate-limiting this network (HTTP 429 / Cloudflare 1015 (retry after ~23h)). Wait or switch to a different network (for example, turn off shared Wi-Fi on your phone) and try again."
+      "Discord is temporarily rate-limiting this network (HTTP 429 / Cloudflare 1015 (retry after ~23h)). Wait or switch this computer to a different network (for example, a mobile hotspot or VPN — and keep your phone off the same Wi-Fi) and try again."
     channelStatus.mockResolvedValueOnce({
       connected: false,
       configured: true,
@@ -1702,6 +1702,45 @@ describe("Local Discord organized directory UI", () => {
           "Discord asked for a CAPTCHA to finish QR sign-in. Sign in on discord.com in your browser on this network, then retry QR sign-in."
         )
       ).toBeTruthy()
+    })
+  })
+
+  it("shows an active Cloudflare 1015 rate-limit warning inside the Discord QR card", async () => {
+    const warning =
+      "Discord is temporarily rate-limiting this network (HTTP 429 / Cloudflare 1015 (retry after ~19h)). Wait or switch this computer to a different network (for example, a mobile hotspot or VPN — and keep your phone off the same Wi-Fi) and try again."
+    channelStatus.mockResolvedValueOnce({
+      connected: false,
+      configured: true,
+    })
+    channelStatus.mockResolvedValue({
+      connected: false,
+      configured: true,
+      loginPending: true,
+      qrDataUrl: "data:image/png;base64,RATEWARNQR",
+      rateLimitWarning: warning,
+    })
+    channelLogin.mockResolvedValueOnce({
+      connected: false,
+      loginPending: true,
+      qrDataUrl: "data:image/png;base64,RATEWARNQR",
+      expiresInSeconds: 120,
+      rateLimitWarning: warning,
+    })
+    await refreshChannel("discord")
+    setLocalSelection({ service: "discord" })
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+    fireEvent.click(
+      surface.getByRole("button", {
+        name: /Connect Discord/i,
+      })
+    )
+    await waitFor(() => {
+      const alert = surface.getByTestId("local-qr-rate-limit-warning")
+      expect(alert.textContent).toContain("Network rate-limited by Discord")
+      expect(alert.textContent).toContain("retry after ~19h")
     })
   })
 })

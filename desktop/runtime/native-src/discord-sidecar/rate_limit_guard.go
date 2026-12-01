@@ -7,14 +7,20 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
 )
 
-const maxAutoRetryAfter = 15 * time.Second
+const (
+	maxAutoRetryAfter       = 15 * time.Second
+	minRateLimitCooldown    = 60 * time.Second
+	maxRateLimitCooldown    = 48 * time.Hour
+)
 
 // errDiscordCaptchaRequired is returned when Discord challenges the QR login
 // ticket exchange with an interactive CAPTCHA.
@@ -33,9 +39,105 @@ func (e *discordRateLimitError) Error() string {
 		hint = fmt.Sprintf(" (retry after %s)", formatRetryAfterDuration(e.RetryAfter))
 	}
 	if e.Cloudflare {
-		return fmt.Sprintf("Discord is temporarily rate-limiting this network (HTTP 429 / Cloudflare 1015%s). Wait or switch to a different network (for example, turn off shared Wi-Fi on your phone) and try again.", hint)
+		return fmt.Sprintf("Discord is temporarily rate-limiting this network (HTTP 429 / Cloudflare 1015%s). Wait or switch this computer to a different network (for example, a mobile hotspot or VPN — and keep your phone off the same Wi-Fi) and try again.", hint)
 	}
-	return fmt.Sprintf("Discord is temporarily rate-limiting requests (HTTP 429%s). Wait a moment or switch networks and try again.", hint)
+	return fmt.Sprintf("Discord is temporarily rate-limiting requests (HTTP 429%s). Wait a moment or switch this computer to a different network and try again.", hint)
+}
+
+// rateLimitTracker records an active Cloudflare 1015 / long-429 network block
+// in memory so background restores never re-hammer a blocked IP, while
+// automatically clearing the moment any Discord REST call succeeds (e.g. after
+// switching to a hotspot or VPN).
+type rateLimitTracker struct {
+	mu         sync.RWMutex
+	until      time.Time
+	cloudflare bool
+	gen        uint64
+	nowFn      func() time.Time
+}
+
+func (r *rateLimitTracker) now() time.Time {
+	if r != nil && r.nowFn != nil {
+		return r.nowFn()
+	}
+	return time.Now()
+}
+
+func (r *rateLimitTracker) generation() uint64 {
+	if r == nil {
+		return 0
+	}
+	r.mu.RLock()
+	g := r.gen
+	r.mu.RUnlock()
+	return g
+}
+
+func (r *rateLimitTracker) record(err *discordRateLimitError) {
+	if r == nil || err == nil {
+		return
+	}
+	d := err.RetryAfter
+	if d < minRateLimitCooldown {
+		d = minRateLimitCooldown
+	}
+	if d > maxRateLimitCooldown {
+		d = maxRateLimitCooldown
+	}
+	until := r.now().Add(d)
+	r.mu.Lock()
+	r.gen++
+	if until.After(r.until) {
+		r.until = until
+	}
+	if err.Cloudflare {
+		r.cloudflare = true
+	}
+	r.mu.Unlock()
+}
+
+func (r *rateLimitTracker) clear() {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	r.gen++
+	r.until = time.Time{}
+	r.cloudflare = false
+	r.mu.Unlock()
+}
+
+// clearIfUnchanged clears an active cooldown only if no newer rate-limit event
+// was recorded after expectedGen was captured before the request started.
+func (r *rateLimitTracker) clearIfUnchanged(expectedGen uint64) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	if r.gen == expectedGen && !r.until.IsZero() {
+		r.gen++
+		r.until = time.Time{}
+		r.cloudflare = false
+	}
+	r.mu.Unlock()
+}
+
+func (r *rateLimitTracker) active() *discordRateLimitError {
+	if r == nil {
+		return nil
+	}
+	now := r.now()
+	r.mu.RLock()
+	until := r.until
+	cf := r.cloudflare
+	r.mu.RUnlock()
+	if until.IsZero() || !now.Before(until) {
+		return nil
+	}
+	return &discordRateLimitError{
+		RetryAfter: until.Sub(now),
+		Cloudflare: cf,
+	}
 }
 
 func formatRetryAfterDuration(d time.Duration) string {
@@ -81,8 +183,32 @@ type restorableBody struct {
 	io.Closer
 }
 
+// isDiscordAPIHost returns true for Discord API hosts (and loopback test
+// servers), excluding third-party attachment storage and CDN hosts so uploads
+// or downloads cannot clear or poison the Discord API rate-limit tracker.
+func isDiscordAPIHost(u *url.URL) bool {
+	if u == nil {
+		return false
+	}
+	host := strings.ToLower(strings.TrimSpace(u.Hostname()))
+	if host == "" {
+		return false
+	}
+	if isLoopbackHost(host) {
+		return true
+	}
+	switch host {
+	case "discord.com", "canary.discord.com", "ptb.discord.com",
+		"discordapp.com", "canary.discordapp.com", "ptb.discordapp.com":
+		return true
+	default:
+		return false
+	}
+}
+
 type longRateLimitGuard struct {
-	next http.RoundTripper
+	next    http.RoundTripper
+	tracker *rateLimitTracker
 }
 
 func (t longRateLimitGuard) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -90,9 +216,26 @@ func (t longRateLimitGuard) RoundTrip(req *http.Request) (*http.Response, error)
 	if next == nil {
 		next = http.DefaultTransport
 	}
+	isDiscord := req != nil && isDiscordAPIHost(req.URL)
+	var startGen uint64
+	if isDiscord && t.tracker != nil {
+		startGen = t.tracker.generation()
+	}
 	resp, err := next.RoundTrip(req)
-	if err != nil || resp == nil || resp.StatusCode != http.StatusTooManyRequests {
+	if err != nil || resp == nil || !isDiscord {
 		return resp, err
+	}
+	if resp.StatusCode != http.StatusTooManyRequests {
+		isAuthoritativeDiscordResponse := (resp.StatusCode >= 200 && resp.StatusCode < 300) ||
+			(resp.StatusCode >= 400 && resp.StatusCode < 500 &&
+				(resp.StatusCode == http.StatusUnauthorized ||
+					resp.StatusCode == http.StatusBadRequest ||
+					resp.StatusCode == http.StatusNotFound ||
+					strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "application/json")))
+		if isAuthoritativeDiscordResponse && t.tracker != nil {
+			t.tracker.clearIfUnchanged(startGen)
+		}
+		return resp, nil
 	}
 
 	retryAfter := parseRetryAfterHeader(resp.Header.Get("Retry-After"))
@@ -106,10 +249,14 @@ func (t longRateLimitGuard) RoundTrip(req *http.Request) (*http.Response, error)
 
 	if retryAfter > maxAutoRetryAfter || isCloudflare || isNonJSON {
 		_ = resp.Body.Close()
-		return nil, &discordRateLimitError{
+		rlErr := &discordRateLimitError{
 			RetryAfter: retryAfter,
 			Cloudflare: isCloudflare,
 		}
+		if t.tracker != nil {
+			t.tracker.record(rlErr)
+		}
+		return nil, rlErr
 	}
 
 	// Short Discord JSON rate limit (<= 15s): restore the response body so
@@ -124,14 +271,27 @@ func (t longRateLimitGuard) RoundTrip(req *http.Request) (*http.Response, error)
 // guardLongRateLimits returns a copy of client whose transport fails fast on
 // Cloudflare 1015 / non-JSON 429s and long Retry-After windows (> 15s).
 func guardLongRateLimits(client *http.Client) *http.Client {
+	return guardLongRateLimitsWithTracker(client, nil)
+}
+
+func guardLongRateLimitsWithTracker(client *http.Client, tracker *rateLimitTracker) *http.Client {
 	if client == nil {
 		client = &http.Client{Timeout: 20 * time.Second}
 	}
-	if _, ok := client.Transport.(longRateLimitGuard); ok {
+	if existing, ok := client.Transport.(longRateLimitGuard); ok {
+		if existing.tracker == nil && tracker != nil {
+			guarded := *client
+			existing.tracker = tracker
+			guarded.Transport = existing
+			return &guarded
+		}
 		return client
 	}
 	guarded := *client
-	guarded.Transport = longRateLimitGuard{next: client.Transport}
+	guarded.Transport = longRateLimitGuard{
+		next:    client.Transport,
+		tracker: tracker,
+	}
 	return &guarded
 }
 
