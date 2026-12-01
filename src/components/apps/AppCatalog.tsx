@@ -116,6 +116,7 @@ import {
   presentComposioApp,
 } from "./catalogPresentation"
 import { Button } from "../ui/button"
+import { InfiniteListSentinel } from "../ui/InfiniteListSentinel"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -677,16 +678,24 @@ export const AppCatalog: Component<{
     void attentionCatalog.refetch()
     if (showingConnectedIssues()) void connectedIssues.refetch()
   }
+  const catalogHasNextPage = () => !catalogPending() && catalog.hasNextPage
+  const issuesHaveNextPage = () =>
+    showingConnectedIssues() && connectedIssues.hasNextPage
   const hasNextPage = () =>
-    !suggested() &&
-    (catalog.hasNextPage ||
-      (showingConnectedIssues() && connectedIssues.hasNextPage))
+    !suggested() && (catalogHasNextPage() || issuesHaveNextPage())
   const fetchingNextPage = () =>
-    catalog.isFetchingNextPage ||
-    (showingConnectedIssues() && connectedIssues.isFetchingNextPage)
+    !suggested() &&
+    ((!catalogPending() && catalog.isFetchingNextPage) ||
+      (showingConnectedIssues() && connectedIssues.isFetchingNextPage))
+  const nextPageError = () =>
+    !suggested() &&
+    ((catalogHasNextPage() && !!catalog.isFetchNextPageError) ||
+      (issuesHaveNextPage() && !!connectedIssues.isFetchNextPageError))
   const loadMore = () => {
-    if (catalog.hasNextPage) void catalog.fetchNextPage()
-    if (showingConnectedIssues() && connectedIssues.hasNextPage)
+    if (suggested()) return
+    if (catalogHasNextPage() && !catalog.isFetchingNextPage)
+      void catalog.fetchNextPage()
+    if (issuesHaveNextPage() && !connectedIssues.isFetchingNextPage)
       void connectedIssues.fetchNextPage()
   }
   createEffect(
@@ -2127,21 +2136,28 @@ export const AppCatalog: Component<{
         </Show>
       </Show>
 
-      <Show when={hasNextPage()}>
-        <div class="flex justify-center">
-          <Button
-            variant="outline"
-            class="min-h-11 min-w-32"
-            disabled={fetchingNextPage()}
-            onClick={loadMore}
-          >
-            <Show when={fetchingNextPage()}>
-              <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
-            </Show>
-            {fetchingNextPage() ? <T>Loading…</T> : <T>Load more</T>}
-          </Button>
-        </div>
-      </Show>
+      {/*
+        Prefetch 1400px ahead of the sentinel so the next 50-row (~3600px)
+        Composio page starts loading before the user scrolls past the last
+        Composio row into trailing native entries, while remaining well below
+        one page height so pages never cascade.
+      */}
+      <InfiniteListSentinel
+        hasMore={hasNextPage}
+        isFetching={fetchingNextPage}
+        isError={nextPageError}
+        fetchNext={loadMore}
+        label="apps"
+        loadLabel={t(msg("Load more"))}
+        loadAriaLabel={t(msg("Load more apps"))}
+        loadingLabel={t(msg("Loading apps…"))}
+        retryAriaLabel={t(msg("Retry loading apps"))}
+        maxAutoPages={30}
+        maxAutoPagesPerScroll={2}
+        rootMargin="1400px 0px"
+        resetKey={() => `${directoryView()}:${requestKey()}`}
+        hideButtonWhileAuto
+      />
 
       <Show when={managedApp()} keyed>
         {(app) => (

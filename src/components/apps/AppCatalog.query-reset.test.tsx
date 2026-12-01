@@ -167,38 +167,78 @@ describe("AppCatalog query resets", () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
-    const { container } = render(() => (
-      <QueryClientProvider client={client}>
-        <AppCatalog
-          connectionDirectory
-          nativeApps={[
-            {
-              slug: "telegram",
-              name: "Telegram",
-              description: "Personal chats",
-              categories: ["Communication"],
-              connected: true,
-              onManage: vi.fn(),
-            },
-          ]}
-        />
-      </QueryClientProvider>
-    ))
-    await screen.findByRole("button", { name: "Connect Zoom" })
-    const names = () =>
-      [...container.querySelectorAll(".settings-row-title")].map(
-        (node) => node.textContent
+    const callbacks = new Set<IntersectionObserverCallback>()
+    class StubObserver {
+      constructor(private readonly cb: IntersectionObserverCallback) {
+        callbacks.add(cb)
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {
+        callbacks.delete(this.cb)
+      }
+      takeRecords(): IntersectionObserverEntry[] {
+        return []
+      }
+    }
+    vi.stubGlobal("IntersectionObserver", StubObserver)
+    try {
+      const { container } = render(() => (
+        <QueryClientProvider client={client}>
+          <div
+            data-testid="directory-scroller"
+            style={{ "overflow-y": "auto", height: "400px" }}
+          >
+            <AppCatalog
+              connectionDirectory
+              nativeApps={[
+                {
+                  slug: "telegram",
+                  name: "Telegram",
+                  description: "Personal chats",
+                  categories: ["Communication"],
+                  connected: true,
+                  onManage: vi.fn(),
+                },
+              ]}
+            />
+          </div>
+        </QueryClientProvider>
+      ))
+      await screen.findByRole("button", { name: "Connect Zoom" })
+      const names = () =>
+        [...container.querySelectorAll(".settings-row-title")].map(
+          (node) => node.textContent
+        )
+      expect(names()).toEqual(["Zoom", "Airtable", "Telegram"])
+      expect(state.requests.find((request) => !request.status)).toMatchObject({
+        sort: "popular",
+      })
+      const scroller = screen.getByTestId("directory-scroller")
+      Object.defineProperty(scroller, "scrollHeight", {
+        value: 2000,
+        configurable: true,
+      })
+      Object.defineProperty(scroller, "clientHeight", {
+        value: 400,
+        configurable: true,
+      })
+      fireEvent.scroll(scroller)
+      await waitFor(() => expect(callbacks.size).toBe(1))
+      for (const cb of [...callbacks]) {
+        cb(
+          [{ isIntersecting: true } as IntersectionObserverEntry],
+          undefined as unknown as IntersectionObserver
+        )
+      }
+      await screen.findByRole("button", { name: "Connect Notion" })
+      expect(names()).toEqual(["Zoom", "Airtable", "Notion", "Telegram"])
+      expect(state.requests).toContainEqual(
+        expect.objectContaining({ sort: "popular", cursor: "page-two" })
       )
-    expect(names()).toEqual(["Zoom", "Airtable", "Telegram"])
-    expect(state.requests.find((request) => !request.status)).toMatchObject({
-      sort: "popular",
-    })
-    fireEvent.click(screen.getByRole("button", { name: "Load more" }))
-    await screen.findByRole("button", { name: "Connect Notion" })
-    expect(names()).toEqual(["Zoom", "Airtable", "Notion", "Telegram"])
-    expect(state.requests).toContainEqual(
-      expect.objectContaining({ sort: "popular", cursor: "page-two" })
-    )
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it("retains the filtered row and account-label editor through reset and refetch", async () => {
