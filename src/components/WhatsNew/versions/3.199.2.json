@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep Ditto opening on newer iOS versions",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Launch reliably with the latest iOS tools",
+          "description": "Updated the iOS app's launch handling so it continues to open when built with the latest iOS SDK. Links that open Ditto, including sign-in and shared links, continue to work during launch."
+        }
+      ]
+    }
+  ]
+}
