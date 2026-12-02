@@ -1653,7 +1653,10 @@ function UnifiedDiscordPane(props: {
     props.onNavigate?.()
   }
   return (
-    <section class="bot-threads" aria-label={APP_LABELS.discord}>
+    <section
+      class="bot-threads bot-threads--discord"
+      aria-label={APP_LABELS.discord}
+    >
       <header class="bot-threads__head">
         <button
           type="button"

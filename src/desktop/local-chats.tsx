@@ -18,7 +18,6 @@ import {
   setDiscordAccountFilter,
   setLocalSelection,
 } from "./local-chat-state"
-import { MoreHorizontal, Pin, PinOff } from "lucide-solid"
 import { useCloudDiscordBot } from "./useCloudDiscordBot"
 import {
   MAX_DISCORD_PINNED_CHANNELS_PER_SERVER,
@@ -30,6 +29,23 @@ import {
 } from "./DiscordServerPinnedSection"
 import "./local-chats.css"
 import { useContextMenu } from "@/components/ui/context-menu"
+import {
+  ChevronDown,
+  ChevronRight,
+  CornerDownRight,
+  Hash,
+  Megaphone,
+  MessageCircle,
+  MoreHorizontal,
+  Pin,
+  PinOff,
+  Plus,
+  RefreshCw,
+  Search,
+  Settings2,
+  Users,
+  X,
+} from "lucide-solid"
 import {
   type Accessor,
   createEffect,
@@ -87,10 +103,19 @@ function useMultiAccountChatEnabled(): Accessor<boolean> {
 }
 
 const DISCORD_EXPANDED_GUILDS_KEY = "ditto.desktop.discord.expandedGuilds"
+const DISCORD_DM_COLLAPSED_KEY = "ditto.desktop.discord.dmSectionCollapsed"
+const DISCORD_SERVERS_COLLAPSED_KEY =
+  "ditto.desktop.discord.serversSectionCollapsed"
+const DISCORD_COLLAPSED_CATEGORIES_KEY =
+  "ditto.desktop.discord.collapsedCategories"
+export const DISCORD_DM_INITIAL_CAP = 6
+const DISCORD_DM_STEP = 12
+const DISCORD_DM_SEARCH_CAP = 50
+const DISCORD_SERVER_INITIAL_CAP = 25
 
-function readExpandedGuilds(): Set<string> {
+function readStringSetPref(key: string): Set<string> {
   try {
-    const raw = localStorage.getItem(DISCORD_EXPANDED_GUILDS_KEY)
+    const raw = localStorage.getItem(key)
     const parsed: unknown = raw ? JSON.parse(raw) : []
     return new Set(
       Array.isArray(parsed)
@@ -102,9 +127,28 @@ function readExpandedGuilds(): Set<string> {
   }
 }
 
-function writeExpandedGuilds(ids: ReadonlySet<string>): void {
+function writeStringSetPref(key: string, ids: ReadonlySet<string>): void {
   try {
-    localStorage.setItem(DISCORD_EXPANDED_GUILDS_KEY, JSON.stringify([...ids]))
+    localStorage.setItem(key, JSON.stringify([...ids]))
+  } catch {
+    // Ignore storage errors in restricted contexts.
+  }
+}
+
+function readBooleanPref(key: string, fallback: boolean): boolean {
+  try {
+    const raw = localStorage.getItem(key)
+    if (raw === "true") return true
+    if (raw === "false") return false
+    return fallback
+  } catch {
+    return fallback
+  }
+}
+
+function writeBooleanPref(key: string, value: boolean): void {
+  try {
+    localStorage.setItem(key, value ? "true" : "false")
   } catch {
     // Ignore storage errors in restricted contexts.
   }
@@ -145,10 +189,66 @@ function formatLocalStatusDetail(
   return rawDetail
 }
 
-function channelPrefix(kind: string): string {
-  if (kind === "announcement") return "📢"
-  if (kind === "thread") return "↳"
-  return "#"
+function DiscordChannelIcon(props: { kind?: string; size?: number }) {
+  const size = () => props.size ?? 15
+  return (
+    <Show
+      when={props.kind === "announcement"}
+      fallback={
+        <Show
+          when={props.kind === "thread"}
+          fallback={<Hash size={size()} aria-hidden="true" />}
+        >
+          <CornerDownRight size={Math.max(12, size() - 2)} aria-hidden="true" />
+        </Show>
+      }
+    >
+      <Megaphone size={Math.max(13, size() - 1)} aria-hidden="true" />
+    </Show>
+  )
+}
+
+function DiscordSidebarSkeleton() {
+  return (
+    <div
+      class="ditto-discord-skeleton"
+      role="status"
+      aria-label="Loading Discord servers and direct messages"
+      data-testid="discord-sidebar-loading"
+    >
+      <span class="sr-only">Loading Discord servers and direct messages…</span>
+      <div class="ditto-discord-skeleton-group" aria-hidden="true">
+        <div class="ditto-discord-skeleton-heading" />
+        <div class="ditto-discord-skeleton-row">
+          <span class="ditto-discord-skeleton-avatar ditto-discord-skeleton-avatar--circle" />
+          <span class="ditto-discord-skeleton-label" style={{ width: "58%" }} />
+        </div>
+        <div class="ditto-discord-skeleton-row">
+          <span class="ditto-discord-skeleton-avatar ditto-discord-skeleton-avatar--circle" />
+          <span class="ditto-discord-skeleton-label" style={{ width: "72%" }} />
+        </div>
+        <div class="ditto-discord-skeleton-row">
+          <span class="ditto-discord-skeleton-avatar ditto-discord-skeleton-avatar--circle" />
+          <span class="ditto-discord-skeleton-label" style={{ width: "46%" }} />
+        </div>
+      </div>
+      <div class="ditto-discord-skeleton-group" aria-hidden="true">
+        <div class="ditto-discord-skeleton-heading" style={{ width: "36%" }} />
+        <div class="ditto-discord-skeleton-row">
+          <span class="ditto-discord-skeleton-avatar ditto-discord-skeleton-avatar--squircle" />
+          <span class="ditto-discord-skeleton-label" style={{ width: "64%" }} />
+        </div>
+        <div class="ditto-discord-skeleton-row">
+          <span class="ditto-discord-skeleton-avatar ditto-discord-skeleton-avatar--squircle" />
+          <span class="ditto-discord-skeleton-label" style={{ width: "52%" }} />
+        </div>
+        <div class="ditto-discord-skeleton-row">
+          <span class="ditto-discord-skeleton-avatar ditto-discord-skeleton-avatar--squircle" />
+          <span class="ditto-discord-skeleton-label" style={{ width: "60%" }} />
+        </div>
+      </div>
+    </div>
+  )
 }
 
 export function LocalChatRow(props: {
@@ -175,20 +275,26 @@ export function LocalChatRow(props: {
     )
   }
   const conv = () => props.conversation
-  const isDiscordGuildChannel = () =>
-    props.session.metadata?.provider === "discord" && !!conv()?.guildId
+  const isDiscord = () => props.session.metadata?.provider === "discord"
+  const isDiscordGuildChannel = () => isDiscord() && !!conv()?.guildId
+  const isDiscordDm = () => isDiscord() && !conv()?.guildId
   const labelText = () =>
     isDiscordGuildChannel()
       ? conv()?.title || props.session.title || "Untitled channel"
       : props.session.title || "Untitled chat"
   const hasRowActions = () => Boolean(props.onOpenMenu || props.onUnpin)
+  const hasMentions = () => (conv()?.mentionCount ?? 0) > 0
+  const hasUnread = () => conv()?.hasUnread === true
   return (
     <div
       class={[
         "studio-recent-row",
         {
           "is-selected": selected(),
-          "ditto-discord-row--unread": conv()?.hasUnread === true,
+          "ditto-discord-row": isDiscord(),
+          "ditto-discord-row--dm": isDiscordDm(),
+          "ditto-discord-row--channel": isDiscordGuildChannel(),
+          "ditto-discord-row--unread": hasUnread() || hasMentions(),
           "ditto-discord-row--thread": conv()?.kind === "thread",
           "ditto-discord-row--pinned": Boolean(props.pinned),
           "ditto-discord-row--has-actions": hasRowActions(),
@@ -213,10 +319,27 @@ export function LocalChatRow(props: {
             <Show
               when={conv()?.avatarUrl}
               fallback={
-                <ConnectorLogo
-                  provider={props.session.metadata?.provider}
-                  size={17}
-                />
+                <Show
+                  when={isDiscordDm()}
+                  fallback={
+                    <ConnectorLogo
+                      provider={props.session.metadata?.provider}
+                      size={17}
+                    />
+                  }
+                >
+                  <span
+                    class="ditto-discord-avatar-fallback"
+                    aria-hidden="true"
+                  >
+                    <Show
+                      when={conv()?.kind === "group"}
+                      fallback={serverInitials(labelText())}
+                    >
+                      <Users size={13} />
+                    </Show>
+                  </span>
+                </Show>
               }
             >
               {(url) => (
@@ -231,7 +354,7 @@ export function LocalChatRow(props: {
           }
         >
           <span class="ditto-discord-channel-prefix" aria-hidden="true">
-            {channelPrefix(conv()?.kind || "channel")}
+            <DiscordChannelIcon kind={conv()?.kind || "channel"} size={15} />
           </span>
         </Show>
         <span class="ditto-discord-row-title">{labelText()}</span>
@@ -248,7 +371,7 @@ export function LocalChatRow(props: {
             {props.accountBadge}
           </span>
         </Show>
-        <Show when={(conv()?.mentionCount ?? 0) > 0}>
+        <Show when={hasMentions()}>
           <span
             class="ditto-discord-mention-badge"
             aria-label={`${conv()!.mentionCount} unread mentions`}
@@ -256,12 +379,7 @@ export function LocalChatRow(props: {
             {conv()!.mentionCount! > 99 ? "99+" : conv()!.mentionCount}
           </span>
         </Show>
-        <Show
-          when={
-            conv()?.hasUnread &&
-            !(conv()?.mentionCount && conv()!.mentionCount! > 0)
-          }
-        >
+        <Show when={hasUnread() && !hasMentions()}>
           <span class="ditto-discord-unread-dot" aria-label="Unread" />
         </Show>
         <Show when={!props.compact}>
@@ -343,9 +461,12 @@ function DiscordOrganizedDirectory(props: {
   rows: LocalConversation[]
   accounts: LocalAccountStatus[]
   localConnected?: boolean
+  loading?: boolean
   activeAccountFilter: string
   onSelectAccountFilter: (accountId: string) => void
   search: string
+  onClearSearch?: () => void
+  onRefresh?: () => void
   onNavigate?: () => void
   botSessions?: Session[]
   hasCloudBot?: boolean
@@ -359,16 +480,27 @@ function DiscordOrganizedDirectory(props: {
   const surfaces = useSurfaceCoordinator()
   const contextMenu = useContextMenu()
   const pinnedChannels = useDiscordPinnedChannels()
-  const [expandedGuilds, setExpandedGuilds] =
-    createSignal<ReadonlySet<string>>(readExpandedGuilds())
+  const [expandedGuilds, setExpandedGuilds] = createSignal<ReadonlySet<string>>(
+    readStringSetPref(DISCORD_EXPANDED_GUILDS_KEY)
+  )
+  const [dmCollapsed, setDmCollapsed] = createSignal(
+    readBooleanPref(DISCORD_DM_COLLAPSED_KEY, false)
+  )
+  const [serversCollapsed, setServersCollapsed] = createSignal(
+    readBooleanPref(DISCORD_SERVERS_COLLAPSED_KEY, false)
+  )
+  const [collapsedCategories, setCollapsedCategories] = createSignal<
+    ReadonlySet<string>
+  >(readStringSetPref(DISCORD_COLLAPSED_CATEGORIES_KEY))
   const [dmPickerOpen, setDmPickerOpen] = createSignal(false)
   const [dmAccountId, setDmAccountId] = createSignal("")
   const [dmFriends, setDmFriends] = createSignal<LocalParticipant[]>([])
   const [dmLoading, setDmLoading] = createSignal(false)
   const [dmQuery, setDmQuery] = createSignal("")
   const [dmBusyId, setDmBusyId] = createSignal("")
-  const [dmLimit, setDmLimit] = createSignal(50)
-  const [serverLimit, setServerLimit] = createSignal(25)
+  const [dmLimit, setDmLimit] = createSignal(DISCORD_DM_INITIAL_CAP)
+  const [searchDmLimit, setSearchDmLimit] = createSignal(DISCORD_DM_SEARCH_CAP)
+  const [serverLimit, setServerLimit] = createSignal(DISCORD_SERVER_INITIAL_CAP)
 
   createEffect(
     () => props.activeAccountFilter,
@@ -379,6 +511,15 @@ function DiscordOrganizedDirectory(props: {
       setDmAccountId("")
       setDmFriends([])
       setDmQuery("")
+      setDmLimit(DISCORD_DM_INITIAL_CAP)
+      setSearchDmLimit(DISCORD_DM_SEARCH_CAP)
+    }
+  )
+
+  createEffect(
+    () => props.search,
+    () => {
+      setSearchDmLimit(DISCORD_DM_SEARCH_CAP)
     }
   )
 
@@ -397,6 +538,7 @@ function DiscordOrganizedDirectory(props: {
     (props.localConnected !== false || props.rows.length > 0)
   const showingBot = () =>
     hasBotAccount() && (effectiveFilter() === "all" || showingBotOnly())
+  const isSearching = () => props.search.trim().length > 0
 
   const accountBadgeMap = createMemo(() => {
     const map = new Map<string, string>()
@@ -571,25 +713,90 @@ function DiscordOrganizedDirectory(props: {
       },
     }
 
+  const dmSectionOpen = () => isSearching() || dmPickerOpen() || !dmCollapsed()
+  const serversSectionOpen = () => isSearching() || !serversCollapsed()
+
+  const dmUnreadStats = createMemo(() => {
+    let unreadCount = 0
+    let mentionCount = 0
+    for (const dm of directory().directMessages) {
+      if (dm.hasUnread) unreadCount += 1
+      mentionCount += dm.mentionCount ?? 0
+    }
+    return { unreadCount, mentionCount }
+  })
+
+  const serversUnreadStats = createMemo(() => {
+    let unreadCount = 0
+    let mentionCount = 0
+    for (const server of directory().servers) {
+      unreadCount += server.unreadCount
+      mentionCount += server.mentionCount
+    }
+    return { unreadCount, mentionCount }
+  })
+
+  const visibleDirectMessages = createMemo(() => {
+    const all = directory().directMessages
+    const cap = isSearching() ? searchDmLimit() : dmLimit()
+    const sliced = all.slice(0, cap)
+    const active = localSelection()?.conversation
+    if (
+      active &&
+      !active.guildId &&
+      !sliced.some(
+        (row) =>
+          row.id === active.id &&
+          (!active.accountId ||
+            !row.accountId ||
+            row.accountId === active.accountId)
+      )
+    ) {
+      const activeMatch = all.find(
+        (row) =>
+          row.id === active.id &&
+          (!active.accountId ||
+            !row.accountId ||
+            row.accountId === active.accountId)
+      )
+      if (activeMatch) return [...sliced, activeMatch]
+    }
+    return sliced
+  })
+
+  const hiddenDmCount = () =>
+    Math.max(
+      0,
+      directory().directMessages.length - visibleDirectMessages().length
+    )
+
+  const canCollapseDmCap = () =>
+    !isSearching() &&
+    dmLimit() > DISCORD_DM_INITIAL_CAP &&
+    directory().directMessages.length > DISCORD_DM_INITIAL_CAP
+
   const serverKey = (server: DiscordServerGroup) =>
     server.accountId ? `${server.accountId}::${server.guildId}` : server.guildId
 
+  const isServerActive = (server: DiscordServerGroup): boolean => {
+    const active = localSelection()?.conversation
+    return (
+      active?.guildId === server.guildId &&
+      (!server.accountId || active?.accountId === server.accountId)
+    )
+  }
+
   const isServerExpanded = (server: DiscordServerGroup): boolean => {
-    if (props.search.trim().length > 0) return true
+    if (isSearching()) return true
     const key = serverKey(server)
     if (expandedGuilds().has(`!${key}`)) return false
     if (expandedGuilds().has(key)) return true
-    if (
-      localSelection()?.conversation?.guildId === server.guildId &&
-      (!server.accountId ||
-        localSelection()?.conversation?.accountId === server.accountId)
-    )
-      return true
+    if (isServerActive(server)) return true
     return directory().servers.length <= 2
   }
 
   const toggleServer = (server: DiscordServerGroup) => {
-    if (props.search.trim().length > 0) return
+    if (isSearching()) return
     const key = serverKey(server)
     const current = expandedGuilds()
     const next = new Set(current)
@@ -597,10 +804,7 @@ function DiscordOrganizedDirectory(props: {
     const currentlyExpanded =
       current.has(key) ||
       (!current.has(collapsedId) &&
-        ((localSelection()?.conversation?.guildId === server.guildId &&
-          (!server.accountId ||
-            localSelection()?.conversation?.accountId === server.accountId)) ||
-          directory().servers.length <= 2))
+        (isServerActive(server) || directory().servers.length <= 2))
     if (currentlyExpanded) {
       next.delete(key)
       next.add(collapsedId)
@@ -609,7 +813,48 @@ function DiscordOrganizedDirectory(props: {
       next.add(key)
     }
     setExpandedGuilds(next)
-    writeExpandedGuilds(next)
+    writeStringSetPref(DISCORD_EXPANDED_GUILDS_KEY, next)
+  }
+
+  const categoryStorageKey = (
+    server: DiscordServerGroup,
+    categoryId: string,
+    categoryName: string
+  ) => `${serverKey(server)}::${categoryId || categoryName.toLowerCase()}`
+
+  const isCategoryCollapsed = (
+    server: DiscordServerGroup,
+    categoryId: string,
+    categoryName: string
+  ): boolean => {
+    if (isSearching() || !categoryName) return false
+    return collapsedCategories().has(
+      categoryStorageKey(server, categoryId, categoryName)
+    )
+  }
+
+  const toggleCategory = (
+    server: DiscordServerGroup,
+    categoryId: string,
+    categoryName: string
+  ) => {
+    if (isSearching() || !categoryName) return
+    const key = categoryStorageKey(server, categoryId, categoryName)
+    const next = new Set(collapsedCategories())
+    if (next.has(key)) next.delete(key)
+    else next.add(key)
+    setCollapsedCategories(next)
+    writeStringSetPref(DISCORD_COLLAPSED_CATEGORIES_KEY, next)
+  }
+
+  const isConversationSelected = (row: LocalConversation): boolean => {
+    const active = localSelection()?.conversation
+    return (
+      active?.id === row.id &&
+      (!row.accountId ||
+        !active?.accountId ||
+        active.accountId === row.accountId)
+    )
   }
 
   let dmFriendsReqSeq = 0
@@ -704,6 +949,15 @@ function DiscordOrganizedDirectory(props: {
     }
   }
 
+  const isConnectedEmpty = () =>
+    showingLocal() &&
+    !props.loading &&
+    !isSearching() &&
+    !dmPickerOpen() &&
+    directory().directMessages.length === 0 &&
+    directory().servers.length === 0 &&
+    (!showingBot() || (!props.botLoading && filteredBotSessions().length === 0))
+
   return (
     <div class="ditto-discord-directory" data-testid="discord-directory">
       <Show when={showAccountSwitcher()}>
@@ -739,7 +993,17 @@ function DiscordOrganizedDirectory(props: {
                 title={localAccountLabel(acct)}
                 onClick={() => props.onSelectAccountFilter(acct.accountId)}
               >
-                {localAccountShortLabel(acct)}
+                <Show when={acct.user?.avatarUrl}>
+                  {(url) => (
+                    <img
+                      class="ditto-discord-chip-avatar"
+                      src={url()}
+                      alt=""
+                      loading="lazy"
+                    />
+                  )}
+                </Show>
+                <span>{localAccountShortLabel(acct)}</span>
               </button>
             )}
           </For>
@@ -769,506 +1033,871 @@ function DiscordOrganizedDirectory(props: {
           </Show>
         </div>
       </Show>
-      <Show when={showingLocal()}>
-        <section
-          class="ditto-discord-section"
-          aria-label="Discord Direct Messages"
-        >
-          <div class="ditto-discord-section-head">
-            <span class="ditto-discord-section-title">
-              Direct Messages
-              <Show when={directory().directMessages.length > 0}>
-                {" "}
-                ({directory().directMessages.length})
+
+      <Show when={showingLocal() && props.loading && props.rows.length === 0}>
+        <DiscordSidebarSkeleton />
+      </Show>
+      <Show
+        when={!isConnectedEmpty()}
+        fallback={
+          <div
+            class="ditto-discord-empty"
+            role="status"
+            data-testid="discord-sidebar-empty"
+          >
+            <div class="ditto-discord-empty-icon" aria-hidden="true">
+              <MessageCircle size={18} />
+            </div>
+            <p class="ditto-discord-empty-title">No servers or DMs yet</p>
+            <p class="ditto-discord-empty-copy">
+              Start a direct message or refresh to sync your Discord directory.
+            </p>
+            <div class="ditto-discord-empty-actions">
+              <Show when={bridge()?.channelOpenDm}>
+                <button
+                  type="button"
+                  class="ditto-discord-empty-btn ditto-discord-empty-btn--primary"
+                  aria-label="Start a Discord direct message"
+                  onClick={() => void openDmPicker()}
+                >
+                  <Plus size={13} aria-hidden="true" />
+                  <span>New DM</span>
+                </button>
               </Show>
-            </span>
-            <Show when={bridge()?.channelOpenDm}>
+              <Show when={props.onRefresh}>
+                <button
+                  type="button"
+                  class="ditto-discord-empty-btn"
+                  onClick={() => props.onRefresh?.()}
+                >
+                  <RefreshCw size={13} aria-hidden="true" />
+                  <span>Refresh</span>
+                </button>
+              </Show>
+            </div>
+          </div>
+        }
+      >
+        <Show
+          when={showingLocal() && !(props.loading && props.rows.length === 0)}
+        >
+          <section
+            class="ditto-discord-section ditto-discord-section--dms"
+            aria-label="Discord Direct Messages"
+            data-testid="discord-dm-section"
+          >
+            <div class="ditto-discord-section-head">
               <button
                 type="button"
-                class="ditto-discord-mini-btn"
-                onClick={() => void openDmPicker()}
-                aria-expanded={dmPickerOpen() ? "true" : "false"}
-                aria-label="Start a Discord direct message"
+                class="ditto-discord-section-toggle"
+                data-testid="discord-dm-section-toggle"
+                aria-expanded={dmSectionOpen() ? "true" : "false"}
+                aria-controls={
+                  dmSectionOpen() ? "ditto-discord-dm-body" : undefined
+                }
+                onClick={() => {
+                  if (isSearching()) return
+                  const next = dmSectionOpen()
+                  if (dmPickerOpen()) setDmPickerOpen(false)
+                  setDmCollapsed(next)
+                  writeBooleanPref(DISCORD_DM_COLLAPSED_KEY, next)
+                }}
               >
-                {dmPickerOpen() ? "Close" : "+ New DM"}
+                <Show
+                  when={dmSectionOpen()}
+                  fallback={
+                    <ChevronRight
+                      size={13}
+                      class="ditto-discord-chevron-icon"
+                      aria-hidden="true"
+                    />
+                  }
+                >
+                  <ChevronDown
+                    size={13}
+                    class="ditto-discord-chevron-icon"
+                    aria-hidden="true"
+                  />
+                </Show>
+                <span class="ditto-discord-section-title">Direct Messages</span>
+                <Show when={directory().directMessages.length > 0}>
+                  <span class="ditto-discord-section-count">
+                    {directory().directMessages.length}
+                  </span>
+                </Show>
+                <Show
+                  when={!dmSectionOpen() && dmUnreadStats().mentionCount > 0}
+                >
+                  <span
+                    class="ditto-discord-mention-badge"
+                    aria-label={`${dmUnreadStats().mentionCount} unread DM mentions`}
+                  >
+                    {dmUnreadStats().mentionCount > 99
+                      ? "99+"
+                      : dmUnreadStats().mentionCount}
+                  </span>
+                </Show>
+                <Show
+                  when={
+                    !dmSectionOpen() &&
+                    dmUnreadStats().mentionCount === 0 &&
+                    dmUnreadStats().unreadCount > 0
+                  }
+                >
+                  <span
+                    class="ditto-discord-unread-dot"
+                    aria-label="Unread direct messages"
+                  />
+                </Show>
+              </button>
+              <Show when={bridge()?.channelOpenDm}>
+                <button
+                  type="button"
+                  class={[
+                    "ditto-discord-icon-action",
+                    { "is-active": dmPickerOpen() },
+                  ]}
+                  onClick={() => void openDmPicker()}
+                  aria-expanded={dmPickerOpen() ? "true" : "false"}
+                  aria-label="Start a Discord direct message"
+                  title={dmPickerOpen() ? "Close New DM" : "New DM"}
+                >
+                  <Show
+                    when={dmPickerOpen()}
+                    fallback={<Plus size={14} aria-hidden="true" />}
+                  >
+                    <X size={14} aria-hidden="true" />
+                  </Show>
+                </button>
+              </Show>
+            </div>
+
+            <Show when={dmSectionOpen()}>
+              <div
+                id="ditto-discord-dm-body"
+                class="ditto-discord-section-body"
+              >
+                <Show when={dmPickerOpen()}>
+                  <div class="ditto-discord-dm-picker">
+                    <Show when={hasMultipleLocalAccounts()}>
+                      <label class="ditto-discord-dm-account-picker">
+                        <span>From:</span>
+                        <select
+                          aria-label="Choose Discord account for new DM"
+                          value={dmAccountId()}
+                          onChange={(e) => {
+                            const nextId = e.currentTarget.value
+                            setDmAccountId(nextId)
+                            setDmFriends([])
+                            if (nextId) void loadFriendsForAccount(nextId)
+                          }}
+                        >
+                          <option value="">Choose an account…</option>
+                          <For each={props.accounts}>
+                            {(acct) => (
+                              <option value={acct.accountId}>
+                                {localAccountLabel(acct)}
+                              </option>
+                            )}
+                          </For>
+                        </select>
+                      </label>
+                    </Show>
+                    <Show
+                      when={!hasMultipleLocalAccounts() || dmAccountId()}
+                      fallback={
+                        <p class="studio-sidebar-status">
+                          Select which Discord account to message from.
+                        </p>
+                      }
+                    >
+                      <div class="ditto-discord-search ditto-discord-search--compact">
+                        <Search
+                          size={13}
+                          class="ditto-discord-search-icon"
+                          aria-hidden="true"
+                        />
+                        <input
+                          type="search"
+                          class="ditto-discord-search-input"
+                          placeholder="Find a Discord contact…"
+                          aria-label="Find a Discord contact"
+                          value={dmQuery()}
+                          onInput={(e) => setDmQuery(e.currentTarget.value)}
+                        />
+                        <Show when={dmQuery().length > 0}>
+                          <button
+                            type="button"
+                            class="ditto-discord-search-clear"
+                            aria-label="Clear contact search"
+                            onClick={() => setDmQuery("")}
+                          >
+                            <X size={12} aria-hidden="true" />
+                          </button>
+                        </Show>
+                      </div>
+                      <Show when={dmLoading()}>
+                        <p class="studio-sidebar-status" role="status">
+                          Loading contacts…
+                        </p>
+                      </Show>
+                      <Show
+                        when={!dmLoading() && filteredFriends().length === 0}
+                      >
+                        <p class="studio-sidebar-status">
+                          No Discord contacts found. Open a server channel to
+                          message its members.
+                        </p>
+                      </Show>
+                      <div class="ditto-discord-dm-candidates">
+                        <For each={filteredFriends().slice(0, 20)}>
+                          {(friend) => (
+                            <button
+                              type="button"
+                              class="ditto-discord-dm-candidate"
+                              disabled={dmBusyId() === friend.id}
+                              onClick={() => void startDm(friend)}
+                            >
+                              <Show
+                                when={friend.avatarUrl}
+                                fallback={
+                                  <span class="ditto-discord-avatar-fallback">
+                                    {serverInitials(
+                                      friend.displayName || friend.handle || "?"
+                                    )}
+                                  </span>
+                                }
+                              >
+                                {(url) => (
+                                  <img
+                                    class="ditto-discord-avatar"
+                                    src={url()}
+                                    alt=""
+                                    loading="lazy"
+                                  />
+                                )}
+                              </Show>
+                              <span class="ditto-discord-dm-name">
+                                <span>
+                                  {friend.displayName || friend.handle}
+                                </span>
+                                <Show
+                                  when={
+                                    friend.handle &&
+                                    friend.handle !== friend.displayName
+                                  }
+                                >
+                                  <small>@{friend.handle}</small>
+                                </Show>
+                              </span>
+                            </button>
+                          )}
+                        </For>
+                      </div>
+                    </Show>
+                  </div>
+                </Show>
+
+                <Show
+                  when={directory().directMessages.length > 0}
+                  fallback={
+                    <Show when={!isSearching() && !dmPickerOpen()}>
+                      <p class="ditto-discord-section-empty">
+                        No direct messages yet.
+                      </p>
+                    </Show>
+                  }
+                >
+                  <div
+                    class="ditto-discord-dm-list"
+                    data-testid="discord-dm-list"
+                  >
+                    <For each={visibleDirectMessages()}>
+                      {(row) => (
+                        <LocalChatRow
+                          session={sessionFor(row)}
+                          conversation={row}
+                          accountBadge={badgeFor(row.accountId)}
+                          onNavigate={props.onNavigate}
+                          compact
+                        />
+                      )}
+                    </For>
+                  </div>
+                  <Show when={hiddenDmCount() > 0 || canCollapseDmCap()}>
+                    <div class="ditto-discord-list-footer">
+                      <Show when={hiddenDmCount() > 0}>
+                        <button
+                          type="button"
+                          class="ditto-discord-more-btn"
+                          data-testid="discord-dm-show-more"
+                          onClick={() => {
+                            if (isSearching()) {
+                              setSearchDmLimit(
+                                (value) => value + DISCORD_DM_SEARCH_CAP
+                              )
+                            } else {
+                              setDmLimit((value) => value + DISCORD_DM_STEP)
+                            }
+                          }}
+                        >
+                          Show more DMs ({hiddenDmCount()} more)
+                        </button>
+                      </Show>
+                      <Show when={canCollapseDmCap()}>
+                        <button
+                          type="button"
+                          class="ditto-discord-more-btn ditto-discord-more-btn--quiet"
+                          data-testid="discord-dm-show-less"
+                          onClick={() => setDmLimit(DISCORD_DM_INITIAL_CAP)}
+                        >
+                          Show fewer
+                        </button>
+                      </Show>
+                    </div>
+                  </Show>
+                </Show>
+              </div>
+            </Show>
+          </section>
+
+          <Show when={directory().servers.length > 0}>
+            <section
+              class="ditto-discord-section ditto-discord-section--servers"
+              aria-label="Discord Servers"
+              data-testid="discord-servers-section"
+            >
+              <div class="ditto-discord-section-head">
+                <button
+                  type="button"
+                  class="ditto-discord-section-toggle"
+                  data-testid="discord-servers-section-toggle"
+                  aria-expanded={serversSectionOpen() ? "true" : "false"}
+                  aria-controls={
+                    serversSectionOpen()
+                      ? "ditto-discord-servers-body"
+                      : undefined
+                  }
+                  onClick={() => {
+                    if (isSearching()) return
+                    const next = !serversCollapsed()
+                    setServersCollapsed(next)
+                    writeBooleanPref(DISCORD_SERVERS_COLLAPSED_KEY, next)
+                  }}
+                >
+                  <Show
+                    when={serversSectionOpen()}
+                    fallback={
+                      <ChevronRight
+                        size={13}
+                        class="ditto-discord-chevron-icon"
+                        aria-hidden="true"
+                      />
+                    }
+                  >
+                    <ChevronDown
+                      size={13}
+                      class="ditto-discord-chevron-icon"
+                      aria-hidden="true"
+                    />
+                  </Show>
+                  <span class="ditto-discord-section-title">Servers</span>
+                  <span class="ditto-discord-section-count">
+                    {directory().servers.length}
+                  </span>
+                  <Show
+                    when={
+                      !serversSectionOpen() &&
+                      serversUnreadStats().mentionCount > 0
+                    }
+                  >
+                    <span
+                      class="ditto-discord-mention-badge"
+                      aria-label={`${serversUnreadStats().mentionCount} unread server mentions`}
+                    >
+                      {serversUnreadStats().mentionCount > 99
+                        ? "99+"
+                        : serversUnreadStats().mentionCount}
+                    </span>
+                  </Show>
+                  <Show
+                    when={
+                      !serversSectionOpen() &&
+                      serversUnreadStats().mentionCount === 0 &&
+                      serversUnreadStats().unreadCount > 0
+                    }
+                  >
+                    <span
+                      class="ditto-discord-unread-dot"
+                      aria-label="Unread server channels"
+                    />
+                  </Show>
+                </button>
+              </div>
+
+              <Show when={serversSectionOpen()}>
+                <div
+                  id="ditto-discord-servers-body"
+                  class="ditto-discord-servers"
+                >
+                  <For each={directory().servers.slice(0, serverLimit())}>
+                    {(server) => {
+                      const expanded = () => isServerExpanded(server)
+                      const active = () => isServerActive(server)
+                      const hasServerUnread = () =>
+                        server.unreadCount > 0 || server.mentionCount > 0
+                      return (
+                        <div
+                          class={[
+                            "ditto-discord-server",
+                            {
+                              "is-expanded": expanded(),
+                              "is-active": active(),
+                              "has-unread": hasServerUnread(),
+                            },
+                          ]}
+                          data-discord-guild-id={server.guildId}
+                        >
+                          <button
+                            type="button"
+                            class={[
+                              "ditto-discord-server-header",
+                              {
+                                "is-expanded": expanded(),
+                                "is-active": active(),
+                                "has-unread": hasServerUnread(),
+                              },
+                            ]}
+                            aria-expanded={expanded() ? "true" : "false"}
+                            onClick={() => toggleServer(server)}
+                          >
+                            <Show
+                              when={server.guildAvatarUrl}
+                              fallback={
+                                <span
+                                  class="ditto-discord-server-icon ditto-discord-server-initials"
+                                  aria-hidden="true"
+                                >
+                                  {serverInitials(server.guildName)}
+                                </span>
+                              }
+                            >
+                              {(url) => (
+                                <img
+                                  class="ditto-discord-server-icon"
+                                  src={url()}
+                                  alt=""
+                                  loading="lazy"
+                                />
+                              )}
+                            </Show>
+                            <span class="ditto-discord-server-name">
+                              {server.guildName}
+                            </span>
+                            <Show when={badgeFor(server.accountId)}>
+                              <span class="ditto-discord-account-pill">
+                                {badgeFor(server.accountId)}
+                              </span>
+                            </Show>
+                            <Show when={server.mentionCount > 0}>
+                              <span
+                                class="ditto-discord-mention-badge"
+                                aria-label={`${server.mentionCount} unread mentions`}
+                              >
+                                {server.mentionCount > 99
+                                  ? "99+"
+                                  : server.mentionCount}
+                              </span>
+                            </Show>
+                            <Show
+                              when={
+                                server.unreadCount > 0 &&
+                                server.mentionCount === 0
+                              }
+                            >
+                              <span
+                                class="ditto-discord-unread-dot"
+                                aria-label="Unread channels"
+                              />
+                            </Show>
+                            <span
+                              class="ditto-discord-chevron"
+                              aria-hidden="true"
+                            >
+                              <Show
+                                when={expanded()}
+                                fallback={<ChevronRight size={13} />}
+                              >
+                                <ChevronDown size={13} />
+                              </Show>
+                            </span>
+                          </button>
+
+                          <Show when={expanded()}>
+                            <div class="ditto-discord-server-channels">
+                              <DiscordServerPinnedSection
+                                server={server}
+                                serverKey={serverKey(server)}
+                                onReorder={(channelId, toIndex) =>
+                                  pinnedChannels.reorderPinnedChannel(
+                                    server.guildId,
+                                    channelId,
+                                    toIndex,
+                                    {
+                                      accountId: pinAccountFor(
+                                        server.accountId
+                                      ),
+                                      allowUnscopedFallback:
+                                        allowUnscopedPinFallback(),
+                                      visibleChannelIds:
+                                        server.pinnedChannels.map(
+                                          (n) => n.channel.id
+                                        ),
+                                    }
+                                  )
+                                }
+                                renderChannelNode={(node) => (
+                                  <>
+                                    <LocalChatRow
+                                      session={sessionFor(node.channel)}
+                                      conversation={node.channel}
+                                      onNavigate={props.onNavigate}
+                                      compact
+                                      pinned
+                                      onContextMenu={(event) =>
+                                        openChannelContextMenu(
+                                          server,
+                                          node.channel,
+                                          event
+                                        )
+                                      }
+                                      onOpenMenu={(anchor) =>
+                                        openChannelContextMenu(
+                                          server,
+                                          node.channel,
+                                          anchor
+                                        )
+                                      }
+                                      onUnpin={() => {
+                                        pinnedChannels.unpinChannel(
+                                          node.channel.guildId ||
+                                            server.guildId,
+                                          node.channel.id,
+                                          pinAccountFor(
+                                            node.channel.accountId ||
+                                              server.accountId
+                                          ),
+                                          allowUnscopedPinFallback()
+                                        )
+                                        toast.success(
+                                          `Unpinned #${node.channel.title || "channel"}`
+                                        )
+                                      }}
+                                    />
+                                    <Show when={node.threads.length > 0}>
+                                      <div class="ditto-discord-thread-children">
+                                        <For each={node.threads}>
+                                          {(thread) => (
+                                            <LocalChatRow
+                                              session={sessionFor(thread)}
+                                              conversation={thread}
+                                              onNavigate={props.onNavigate}
+                                              compact
+                                              onContextMenu={(event) =>
+                                                openChannelContextMenu(
+                                                  server,
+                                                  thread,
+                                                  event
+                                                )
+                                              }
+                                              onOpenMenu={(anchor) =>
+                                                openChannelContextMenu(
+                                                  server,
+                                                  thread,
+                                                  anchor
+                                                )
+                                              }
+                                            />
+                                          )}
+                                        </For>
+                                      </div>
+                                    </Show>
+                                  </>
+                                )}
+                              />
+                              <For each={server.categories}>
+                                {(category) => {
+                                  const catCollapsed = () =>
+                                    isCategoryCollapsed(
+                                      server,
+                                      category.categoryId,
+                                      category.categoryName
+                                    )
+                                  const visibleNodes = createMemo(() => {
+                                    if (!catCollapsed())
+                                      return category.channels
+                                    // Mirror Discord desktop: collapsed categories keep unread or selected channels visible.
+                                    return category.channels.filter(
+                                      (node) =>
+                                        node.channel.hasUnread ||
+                                        (node.channel.mentionCount ?? 0) > 0 ||
+                                        isConversationSelected(node.channel) ||
+                                        node.threads.some(
+                                          (th) =>
+                                            th.hasUnread ||
+                                            (th.mentionCount ?? 0) > 0 ||
+                                            isConversationSelected(th)
+                                        )
+                                    )
+                                  })
+                                  return (
+                                    <div class="ditto-discord-category">
+                                      <Show when={category.categoryName}>
+                                        <button
+                                          type="button"
+                                          class="ditto-discord-category-toggle"
+                                          aria-expanded={
+                                            catCollapsed() ? "false" : "true"
+                                          }
+                                          onClick={() =>
+                                            toggleCategory(
+                                              server,
+                                              category.categoryId,
+                                              category.categoryName
+                                            )
+                                          }
+                                        >
+                                          <Show
+                                            when={!catCollapsed()}
+                                            fallback={
+                                              <ChevronRight
+                                                size={11}
+                                                aria-hidden="true"
+                                              />
+                                            }
+                                          >
+                                            <ChevronDown
+                                              size={11}
+                                              aria-hidden="true"
+                                            />
+                                          </Show>
+                                          <span class="ditto-discord-category-label">
+                                            {category.categoryName}
+                                          </span>
+                                        </button>
+                                      </Show>
+                                      <For each={visibleNodes()}>
+                                        {(node) => (
+                                          <>
+                                            <LocalChatRow
+                                              session={sessionFor(node.channel)}
+                                              conversation={node.channel}
+                                              onNavigate={props.onNavigate}
+                                              compact
+                                              onContextMenu={(event) =>
+                                                openChannelContextMenu(
+                                                  server,
+                                                  node.channel,
+                                                  event
+                                                )
+                                              }
+                                              onOpenMenu={(anchor) =>
+                                                openChannelContextMenu(
+                                                  server,
+                                                  node.channel,
+                                                  anchor
+                                                )
+                                              }
+                                            />
+                                            <Show
+                                              when={node.threads.length > 0}
+                                            >
+                                              <div class="ditto-discord-thread-children">
+                                                <For each={node.threads}>
+                                                  {(thread) => (
+                                                    <LocalChatRow
+                                                      session={sessionFor(
+                                                        thread
+                                                      )}
+                                                      conversation={thread}
+                                                      onNavigate={
+                                                        props.onNavigate
+                                                      }
+                                                      compact
+                                                      onContextMenu={(event) =>
+                                                        openChannelContextMenu(
+                                                          server,
+                                                          thread,
+                                                          event
+                                                        )
+                                                      }
+                                                      onOpenMenu={(anchor) =>
+                                                        openChannelContextMenu(
+                                                          server,
+                                                          thread,
+                                                          anchor
+                                                        )
+                                                      }
+                                                    />
+                                                  )}
+                                                </For>
+                                              </div>
+                                            </Show>
+                                          </>
+                                        )}
+                                      </For>
+                                    </div>
+                                  )
+                                }}
+                              </For>
+                            </div>
+                          </Show>
+                        </div>
+                      )
+                    }}
+                  </For>
+                  <Show when={directory().servers.length > serverLimit()}>
+                    <div class="ditto-discord-list-footer">
+                      <button
+                        type="button"
+                        class="ditto-discord-more-btn"
+                        onClick={() =>
+                          setServerLimit(
+                            (value) => value + DISCORD_SERVER_INITIAL_CAP
+                          )
+                        }
+                      >
+                        Show more servers (
+                        {directory().servers.length - serverLimit()} more)
+                      </button>
+                    </div>
+                  </Show>
+                </div>
+              </Show>
+            </section>
+          </Show>
+        </Show>
+
+        <Show when={showingBot()}>
+          <section
+            class="ditto-discord-section ditto-discord-section--bot"
+            data-testid="discord-bot-section"
+            aria-label="Ditto Bot chats"
+          >
+            <div class="ditto-discord-section-head">
+              <div class="ditto-discord-section-static-head">
+                <span class="ditto-discord-section-title">Ditto Bot</span>
+                <Show when={filteredBotSessions().length > 0}>
+                  <span class="ditto-discord-section-count">
+                    {filteredBotSessions().length}
+                  </span>
+                </Show>
+              </div>
+              <span class="ditto-discord-bot-badge">Bot</span>
+            </div>
+            <Show when={showingBotOnly() || !props.localConnected}>
+              <p class="ditto-discord-bot-subtitle">
+                Cloud bot · limited channel access
+              </p>
+            </Show>
+            <Show when={props.botLoading && filteredBotSessions().length === 0}>
+              <p class="studio-sidebar-status" role="status">
+                Loading Ditto Bot chats…
+              </p>
+            </Show>
+            <Show
+              when={
+                !props.botLoading &&
+                filteredBotSessions().length === 0 &&
+                !isSearching()
+              }
+            >
+              <p class="studio-sidebar-status" role="status">
+                No Ditto Bot chats yet.
+              </p>
+            </Show>
+            <Show when={filteredBotSessions().length > 0}>
+              <div class="ditto-discord-bot-list">
+                <For each={filteredBotSessions()}>
+                  {(session) => {
+                    const isSelected = () =>
+                      !localSelection() &&
+                      props.activeBotThreadId === session.id
+                    return (
+                      <div
+                        class={[
+                          "studio-recent-row",
+                          "ditto-discord-row",
+                          { "is-selected": isSelected() },
+                        ]}
+                      >
+                        <button
+                          type="button"
+                          class="studio-recent ditto-discord-row-btn"
+                          data-chat-thread-id={session.id}
+                          aria-current={isSelected() ? "page" : undefined}
+                          aria-label={`${session.title || "Untitled chat"}, Ditto Bot`}
+                          onClick={() => {
+                            clearLocalSelection()
+                            props.onOpenBotSession?.(session)
+                          }}
+                        >
+                          <ConnectorLogo provider="discord" size={16} />
+                          <span class="ditto-discord-row-title">
+                            {session.title || "Untitled chat"}
+                          </span>
+                          <Show when={effectiveFilter() === "all"}>
+                            <span class="ditto-discord-bot-badge">Bot</span>
+                          </Show>
+                        </button>
+                      </div>
+                    )
+                  }}
+                </For>
+                <Show when={props.botHasMore && props.onLoadMoreBotSessions}>
+                  <div class="ditto-discord-list-footer">
+                    <button
+                      type="button"
+                      class="ditto-discord-more-btn"
+                      disabled={props.botLoadingMore}
+                      onClick={() => props.onLoadMoreBotSessions?.()}
+                    >
+                      {props.botLoadingMore
+                        ? "Loading more…"
+                        : "Show more Ditto Bot chats"}
+                    </button>
+                  </div>
+                </Show>
+              </div>
+            </Show>
+          </section>
+        </Show>
+
+        <Show
+          when={
+            isSearching() &&
+            (!showingLocal() || directory().totalCount === 0) &&
+            (!showingBot() || filteredBotSessions().length === 0)
+          }
+        >
+          <div
+            class="ditto-discord-empty ditto-discord-empty--compact"
+            role="status"
+          >
+            <p class="ditto-discord-empty-copy">
+              No Discord channels or DMs match "{props.search.trim()}".
+            </p>
+            <Show when={props.onClearSearch}>
+              <button
+                type="button"
+                class="ditto-discord-empty-btn"
+                onClick={() => props.onClearSearch?.()}
+              >
+                Clear search
               </button>
             </Show>
           </div>
-
-          <Show when={dmPickerOpen()}>
-            <div class="ditto-discord-dm-picker">
-              <Show when={hasMultipleLocalAccounts()}>
-                <label class="ditto-discord-dm-account-picker">
-                  <span>From:</span>
-                  <select
-                    aria-label="Choose Discord account for new DM"
-                    value={dmAccountId()}
-                    onChange={(e) => {
-                      const nextId = e.currentTarget.value
-                      setDmAccountId(nextId)
-                      setDmFriends([])
-                      if (nextId) void loadFriendsForAccount(nextId)
-                    }}
-                  >
-                    <option value="">Choose an account…</option>
-                    <For each={props.accounts}>
-                      {(acct) => (
-                        <option value={acct.accountId}>
-                          {localAccountLabel(acct)}
-                        </option>
-                      )}
-                    </For>
-                  </select>
-                </label>
-              </Show>
-              <Show
-                when={!hasMultipleLocalAccounts() || dmAccountId()}
-                fallback={
-                  <p class="studio-sidebar-status">
-                    Select which Discord account to message from.
-                  </p>
-                }
-              >
-                <input
-                  type="search"
-                  class="ditto-chat-search ditto-discord-dm-search"
-                  placeholder="Find a Discord contact…"
-                  aria-label="Find a Discord contact"
-                  value={dmQuery()}
-                  onInput={(e) => setDmQuery(e.currentTarget.value)}
-                />
-                <Show when={dmLoading()}>
-                  <p class="studio-sidebar-status">Loading contacts…</p>
-                </Show>
-                <Show when={!dmLoading() && filteredFriends().length === 0}>
-                  <p class="studio-sidebar-status">
-                    No Discord contacts found. Open a server channel to message
-                    its members.
-                  </p>
-                </Show>
-                <div class="ditto-discord-dm-candidates">
-                  <For each={filteredFriends().slice(0, 20)}>
-                    {(friend) => (
-                      <button
-                        type="button"
-                        class="ditto-discord-dm-candidate"
-                        disabled={dmBusyId() === friend.id}
-                        onClick={() => void startDm(friend)}
-                      >
-                        <Show
-                          when={friend.avatarUrl}
-                          fallback={
-                            <span class="ditto-discord-avatar-fallback">
-                              {serverInitials(
-                                friend.displayName || friend.handle || "?"
-                              )}
-                            </span>
-                          }
-                        >
-                          {(url) => (
-                            <img
-                              class="ditto-discord-avatar"
-                              src={url()}
-                              alt=""
-                              loading="lazy"
-                            />
-                          )}
-                        </Show>
-                        <span class="ditto-discord-dm-name">
-                          {friend.displayName || friend.handle}
-                          <Show
-                            when={
-                              friend.handle &&
-                              friend.handle !== friend.displayName
-                            }
-                          >
-                            <small>@{friend.handle}</small>
-                          </Show>
-                        </span>
-                      </button>
-                    )}
-                  </For>
-                </div>
-              </Show>
-            </div>
-          </Show>
-
-          <Show when={directory().directMessages.length > 0}>
-            <div class="ditto-discord-dm-list">
-              <For each={directory().directMessages.slice(0, dmLimit())}>
-                {(row) => (
-                  <LocalChatRow
-                    session={sessionFor(row)}
-                    conversation={row}
-                    accountBadge={badgeFor(row.accountId)}
-                    onNavigate={props.onNavigate}
-                    compact
-                  />
-                )}
-              </For>
-              <Show when={directory().directMessages.length > dmLimit()}>
-                <button
-                  type="button"
-                  class="studio-sidebar-retry"
-                  onClick={() => setDmLimit((value) => value + 50)}
-                >
-                  Show more DMs ({directory().directMessages.length - dmLimit()}{" "}
-                  more)
-                </button>
-              </Show>
-            </div>
-          </Show>
-        </section>
-
-        <Show when={directory().servers.length > 0}>
-          <section class="ditto-discord-section" aria-label="Discord Servers">
-            <div class="ditto-discord-section-head">
-              <span class="ditto-discord-section-title">
-                Servers ({directory().servers.length})
-              </span>
-            </div>
-            <div class="ditto-discord-servers">
-              <For each={directory().servers.slice(0, serverLimit())}>
-                {(server) => {
-                  const expanded = () => isServerExpanded(server)
-                  return (
-                    <div
-                      class="ditto-discord-server"
-                      data-discord-guild-id={server.guildId}
-                    >
-                      <button
-                        type="button"
-                        class={[
-                          "ditto-discord-server-header",
-                          { "is-expanded": expanded() },
-                        ]}
-                        aria-expanded={expanded() ? "true" : "false"}
-                        onClick={() => toggleServer(server)}
-                      >
-                        <Show
-                          when={server.guildAvatarUrl}
-                          fallback={
-                            <span
-                              class="ditto-discord-server-icon ditto-discord-server-initials"
-                              aria-hidden="true"
-                            >
-                              {serverInitials(server.guildName)}
-                            </span>
-                          }
-                        >
-                          {(url) => (
-                            <img
-                              class="ditto-discord-server-icon"
-                              src={url()}
-                              alt=""
-                              loading="lazy"
-                            />
-                          )}
-                        </Show>
-                        <span class="ditto-discord-server-name">
-                          {server.guildName}
-                        </span>
-                        <Show when={badgeFor(server.accountId)}>
-                          <span class="ditto-discord-account-pill">
-                            {badgeFor(server.accountId)}
-                          </span>
-                        </Show>
-                        <Show when={server.mentionCount > 0}>
-                          <span class="ditto-discord-mention-badge">
-                            {server.mentionCount > 99
-                              ? "99+"
-                              : server.mentionCount}
-                          </span>
-                        </Show>
-                        <Show
-                          when={
-                            server.unreadCount > 0 && server.mentionCount === 0
-                          }
-                        >
-                          <span
-                            class="ditto-discord-unread-dot"
-                            aria-label="Unread channels"
-                          />
-                        </Show>
-                        <span class="ditto-discord-chevron" aria-hidden="true">
-                          {expanded() ? "▾" : "▸"}
-                        </span>
-                      </button>
-
-                      <Show when={expanded()}>
-                        <div class="ditto-discord-server-channels">
-                          <DiscordServerPinnedSection
-                            server={server}
-                            serverKey={serverKey(server)}
-                            onReorder={(channelId, toIndex) =>
-                              pinnedChannels.reorderPinnedChannel(
-                                server.guildId,
-                                channelId,
-                                toIndex,
-                                {
-                                  accountId: pinAccountFor(server.accountId),
-                                  allowUnscopedFallback:
-                                    allowUnscopedPinFallback(),
-                                  visibleChannelIds: server.pinnedChannels.map(
-                                    (n) => n.channel.id
-                                  ),
-                                }
-                              )
-                            }
-                            renderChannelNode={(node) => (
-                              <>
-                                <LocalChatRow
-                                  session={sessionFor(node.channel)}
-                                  conversation={node.channel}
-                                  onNavigate={props.onNavigate}
-                                  compact
-                                  pinned
-                                  onContextMenu={(event) =>
-                                    openChannelContextMenu(
-                                      server,
-                                      node.channel,
-                                      event
-                                    )
-                                  }
-                                  onOpenMenu={(anchor) =>
-                                    openChannelContextMenu(
-                                      server,
-                                      node.channel,
-                                      anchor
-                                    )
-                                  }
-                                  onUnpin={() => {
-                                    pinnedChannels.unpinChannel(
-                                      node.channel.guildId || server.guildId,
-                                      node.channel.id,
-                                      pinAccountFor(
-                                        node.channel.accountId ||
-                                          server.accountId
-                                      ),
-                                      allowUnscopedPinFallback()
-                                    )
-                                    toast.success(
-                                      `Unpinned #${node.channel.title || "channel"}`
-                                    )
-                                  }}
-                                />
-                                <Show when={node.threads.length > 0}>
-                                  <div class="ditto-discord-thread-children">
-                                    <For each={node.threads}>
-                                      {(thread) => (
-                                        <LocalChatRow
-                                          session={sessionFor(thread)}
-                                          conversation={thread}
-                                          onNavigate={props.onNavigate}
-                                          compact
-                                          onContextMenu={(event) =>
-                                            openChannelContextMenu(
-                                              server,
-                                              thread,
-                                              event
-                                            )
-                                          }
-                                          onOpenMenu={(anchor) =>
-                                            openChannelContextMenu(
-                                              server,
-                                              thread,
-                                              anchor
-                                            )
-                                          }
-                                        />
-                                      )}
-                                    </For>
-                                  </div>
-                                </Show>
-                              </>
-                            )}
-                          />
-                          <For each={server.categories}>
-                            {(category) => (
-                              <div class="ditto-discord-category">
-                                <Show when={category.categoryName}>
-                                  <div class="ditto-discord-category-label">
-                                    {category.categoryName}
-                                  </div>
-                                </Show>
-                                <For each={category.channels}>
-                                  {(node) => (
-                                    <>
-                                      <LocalChatRow
-                                        session={sessionFor(node.channel)}
-                                        conversation={node.channel}
-                                        onNavigate={props.onNavigate}
-                                        compact
-                                        onContextMenu={(event) =>
-                                          openChannelContextMenu(
-                                            server,
-                                            node.channel,
-                                            event
-                                          )
-                                        }
-                                        onOpenMenu={(anchor) =>
-                                          openChannelContextMenu(
-                                            server,
-                                            node.channel,
-                                            anchor
-                                          )
-                                        }
-                                      />
-                                      <Show when={node.threads.length > 0}>
-                                        <div class="ditto-discord-thread-children">
-                                          <For each={node.threads}>
-                                            {(thread) => (
-                                              <LocalChatRow
-                                                session={sessionFor(thread)}
-                                                conversation={thread}
-                                                onNavigate={props.onNavigate}
-                                                compact
-                                                onContextMenu={(event) =>
-                                                  openChannelContextMenu(
-                                                    server,
-                                                    thread,
-                                                    event
-                                                  )
-                                                }
-                                                onOpenMenu={(anchor) =>
-                                                  openChannelContextMenu(
-                                                    server,
-                                                    thread,
-                                                    anchor
-                                                  )
-                                                }
-                                              />
-                                            )}
-                                          </For>
-                                        </div>
-                                      </Show>
-                                    </>
-                                  )}
-                                </For>
-                              </div>
-                            )}
-                          </For>
-                        </div>
-                      </Show>
-                    </div>
-                  )
-                }}
-              </For>
-              <Show when={directory().servers.length > serverLimit()}>
-                <button
-                  type="button"
-                  class="studio-sidebar-retry"
-                  onClick={() => setServerLimit((value) => value + 25)}
-                >
-                  Show more servers (
-                  {directory().servers.length - serverLimit()} more)
-                </button>
-              </Show>
-            </div>
-          </section>
         </Show>
-      </Show>
-
-      <Show when={showingBot()}>
-        <section
-          class="ditto-discord-section"
-          data-testid="discord-bot-section"
-          aria-label="Ditto Bot chats"
-        >
-          <div class="ditto-discord-section-head">
-            <span class="ditto-discord-section-title">
-              Ditto Bot
-              <Show when={filteredBotSessions().length > 0}>
-                {" "}
-                ({filteredBotSessions().length})
-              </Show>
-            </span>
-            <span class="ditto-discord-bot-badge">Bot</span>
-          </div>
-          <Show when={showingBotOnly() || !props.localConnected}>
-            <p class="ditto-discord-bot-subtitle">
-              Cloud bot · limited channel access
-            </p>
-          </Show>
-          <Show when={props.botLoading && filteredBotSessions().length === 0}>
-            <p class="studio-sidebar-status" role="status">
-              Loading Ditto Bot chats…
-            </p>
-          </Show>
-          <Show
-            when={
-              !props.botLoading &&
-              filteredBotSessions().length === 0 &&
-              !props.search.trim()
-            }
-          >
-            <p class="studio-sidebar-status" role="status">
-              No Ditto Bot chats yet.
-            </p>
-          </Show>
-          <Show when={filteredBotSessions().length > 0}>
-            <div class="ditto-discord-bot-list">
-              <For each={filteredBotSessions()}>
-                {(session) => {
-                  const isSelected = () =>
-                    !localSelection() && props.activeBotThreadId === session.id
-                  return (
-                    <div
-                      class={[
-                        "studio-recent-row",
-                        { "is-selected": isSelected() },
-                      ]}
-                    >
-                      <button
-                        type="button"
-                        class="studio-recent ditto-discord-row-btn"
-                        data-chat-thread-id={session.id}
-                        aria-current={isSelected() ? "page" : undefined}
-                        aria-label={`${session.title || "Untitled chat"}, Ditto Bot`}
-                        onClick={() => {
-                          clearLocalSelection()
-                          props.onOpenBotSession?.(session)
-                        }}
-                      >
-                        <ConnectorLogo provider="discord" size={16} />
-                        <span class="ditto-discord-row-title">
-                          {session.title || "Untitled chat"}
-                        </span>
-                        <Show when={effectiveFilter() === "all"}>
-                          <span class="ditto-discord-bot-badge">Bot</span>
-                        </Show>
-                      </button>
-                    </div>
-                  )
-                }}
-              </For>
-              <Show when={props.botHasMore && props.onLoadMoreBotSessions}>
-                <button
-                  type="button"
-                  class="studio-sidebar-retry"
-                  disabled={props.botLoadingMore}
-                  onClick={() => props.onLoadMoreBotSessions?.()}
-                >
-                  {props.botLoadingMore
-                    ? "Loading more…"
-                    : "Show more Ditto Bot chats"}
-                </button>
-              </Show>
-            </div>
-          </Show>
-        </section>
-      </Show>
-
-      <Show
-        when={
-          props.search.trim() &&
-          (!showingLocal() || directory().totalCount === 0) &&
-          (!showingBot() || filteredBotSessions().length === 0)
-        }
-      >
-        <p class="studio-sidebar-status" role="status">
-          No Discord channels or DMs match "{props.search.trim()}".
-        </p>
       </Show>
     </div>
   )
@@ -1364,64 +1993,112 @@ export function LocalChatRows(props: {
   return (
     <Show when={service()}>
       <Show when={props.showSetup !== false}>
-        <div class="ditto-local-setup-bar">
-          <button
-            type="button"
-            class="studio-recent ditto-local-connection"
-            onClick={() => open()}
-            aria-label={
-              service() === "discord"
-                ? "Manage Discord accounts"
-                : service() === "googlemessages"
-                  ? "Manage Google Messages locally"
-                  : `Manage ${localServiceName(service()!)} on this Mac`
-            }
-          >
-            <span>{connectionLabel()}</span>
-            <span class="ditto-local-badge">
-              {service() === "discord" ? "Accounts" : "Local"}
-            </span>
-          </button>
-          <Show when={state()?.status?.connected}>
-            <button
-              type="button"
-              class="ditto-discord-mini-btn"
-              disabled={state()?.loading}
-              onClick={() => void refreshChannel(service()!)}
-              aria-label={`Refresh ${localServiceName(service()!)}`}
-              title="Refresh servers and chats"
-            >
-              ↻
-            </button>
-          </Show>
-        </div>
         <Show
-          when={
-            service() === "discord" &&
-            state()?.status?.connected &&
-            multiAccountFlag()
+          when={service() === "discord"}
+          fallback={
+            <div class="ditto-local-setup-bar">
+              <button
+                type="button"
+                class="studio-recent ditto-local-connection"
+                onClick={() => open()}
+                aria-label={
+                  service() === "googlemessages"
+                    ? "Manage Google Messages locally"
+                    : `Manage ${localServiceName(service()!)} on this Mac`
+                }
+              >
+                <span>{connectionLabel()}</span>
+                <span class="ditto-local-badge">Local</span>
+              </button>
+              <Show when={state()?.status?.connected}>
+                <button
+                  type="button"
+                  class="ditto-discord-mini-btn"
+                  disabled={state()?.loading}
+                  onClick={() => void refreshChannel(service()!)}
+                  aria-label={`Refresh ${localServiceName(service()!)}`}
+                  title="Refresh servers and chats"
+                >
+                  <RefreshCw size={13} aria-hidden="true" />
+                </button>
+              </Show>
+            </div>
           }
         >
-          <button
-            type="button"
-            class="ditto-local-add-account-sidebar-btn"
-            data-testid="sidebar-add-discord-account"
-            aria-label={
-              connectedAccounts().length > 1
-                ? "Add Discord account"
-                : "Add another Discord account"
-            }
-            onClick={openAddDiscordAccount}
+          <div
+            class="ditto-discord-header"
+            data-testid="discord-sidebar-header"
           >
-            <span class="ditto-local-add-account-plus" aria-hidden="true">
-              +
-            </span>
-            <span>
-              {connectedAccounts().length > 1
-                ? "Add Discord account"
-                : "Add another Discord account"}
-            </span>
-          </button>
+            <button
+              type="button"
+              class="ditto-discord-account-trigger"
+              onClick={() => open()}
+              aria-label="Manage Discord accounts"
+              title={connectionLabel()}
+            >
+              <span
+                class={[
+                  "ditto-discord-status-dot",
+                  { "is-connected": Boolean(state()?.status?.connected) },
+                ]}
+                aria-hidden="true"
+              />
+              <span class="ditto-discord-account-label">
+                {connectionLabel()}
+              </span>
+              <Settings2
+                size={13}
+                class="ditto-discord-account-manage-icon"
+                aria-hidden="true"
+              />
+            </button>
+            <Show when={state()?.status?.connected}>
+              <div class="ditto-discord-header-actions">
+                <Show when={multiAccountFlag()}>
+                  <button
+                    type="button"
+                    class="ditto-discord-header-btn ditto-discord-header-btn--add"
+                    data-testid="sidebar-add-discord-account"
+                    aria-label={
+                      connectedAccounts().length > 1
+                        ? "Add Discord account"
+                        : "Add another Discord account"
+                    }
+                    title={
+                      connectedAccounts().length > 1
+                        ? "Add Discord account"
+                        : "Add another Discord account"
+                    }
+                    onClick={openAddDiscordAccount}
+                  >
+                    <Plus size={13} aria-hidden="true" />
+                    <span>
+                      Add
+                      <span class="sr-only">
+                        {connectedAccounts().length > 1
+                          ? " Discord account"
+                          : " another Discord account"}
+                      </span>
+                    </span>
+                  </button>
+                </Show>
+                <button
+                  type="button"
+                  class="ditto-discord-header-btn ditto-discord-header-btn--icon"
+                  disabled={state()?.loading}
+                  onClick={() => void refreshChannel(service()!)}
+                  aria-label="Refresh Discord"
+                  title="Refresh servers and chats"
+                >
+                  <RefreshCw
+                    size={13}
+                    class={state()?.loading ? "is-spinning" : undefined}
+                    aria-hidden="true"
+                  />
+                </button>
+              </div>
+            </Show>
+          </div>
         </Show>
       </Show>
       <Show
@@ -1429,42 +2106,115 @@ export function LocalChatRows(props: {
           service() === "discord" &&
           props.showConversations !== false &&
           (props.search === undefined || props.onSearchChange !== undefined) &&
-          ((state()?.status?.connected && (state()?.rows?.length ?? 0) > 0) ||
+          (state()?.status?.connected ||
+            (state()?.rows?.length ?? 0) > 0 ||
             hasCloudBot())
         }
       >
-        <input
-          type="search"
-          class="ditto-chat-search"
-          placeholder={
-            state()?.status?.connected
-              ? "Search servers, channels, and DMs…"
-              : "Search Discord chats…"
-          }
-          aria-label={
-            state()?.status?.connected
-              ? "Search Discord servers, channels, and DMs"
-              : "Search Discord chats"
-          }
-          value={effectiveSearch()}
-          onInput={(e) => updateSearch(e.currentTarget.value)}
-        />
+        <div class="ditto-discord-search">
+          <Search
+            size={14}
+            class="ditto-discord-search-icon"
+            aria-hidden="true"
+          />
+          <input
+            type="search"
+            class="ditto-discord-search-input"
+            placeholder={
+              state()?.status?.connected
+                ? "Search servers, channels, and DMs…"
+                : "Search Discord chats…"
+            }
+            aria-label={
+              state()?.status?.connected
+                ? "Search Discord servers, channels, and DMs"
+                : "Search Discord chats"
+            }
+            value={effectiveSearch()}
+            onInput={(e) => updateSearch(e.currentTarget.value)}
+          />
+          <Show when={effectiveSearch().length > 0}>
+            <button
+              type="button"
+              class="ditto-discord-search-clear"
+              aria-label="Clear Discord search"
+              onClick={() => updateSearch("")}
+            >
+              <X size={13} aria-hidden="true" />
+            </button>
+          </Show>
+        </div>
       </Show>
       <Show when={state()?.loading && !(state()?.rows?.length ?? 0)}>
-        <p class="studio-sidebar-status" role="status">
-          Checking local chats…
-        </p>
+        <Show
+          when={service() === "discord"}
+          fallback={
+            <p class="studio-sidebar-status" role="status">
+              Checking local chats…
+            </p>
+          }
+        >
+          <Show when={!state()?.status?.connected && !hasCloudBot()}>
+            <DiscordSidebarSkeleton />
+          </Show>
+        </Show>
       </Show>
       <Show when={state()?.error}>
-        <p class="studio-sidebar-status" role="status">
-          {state()?.error}
-        </p>
+        <Show
+          when={service() === "discord"}
+          fallback={
+            <p class="studio-sidebar-status" role="status">
+              {state()?.error}
+            </p>
+          }
+        >
+          <div class="ditto-discord-error" role="status">
+            <span class="ditto-discord-error-copy">{state()?.error}</span>
+            <button
+              type="button"
+              class="ditto-discord-mini-btn"
+              onClick={() => void refreshChannel("discord")}
+            >
+              Retry
+            </button>
+          </div>
+        </Show>
+      </Show>
+      <Show
+        when={
+          service() === "discord" &&
+          props.showSetup !== false &&
+          !state()?.status?.connected &&
+          !state()?.loading &&
+          !state()?.error &&
+          !hasCloudBot() &&
+          (state()?.rows?.length ?? 0) === 0
+        }
+      >
+        <div
+          class="ditto-discord-empty ditto-discord-empty--compact"
+          data-testid="discord-sidebar-disconnected"
+        >
+          <p class="ditto-discord-empty-copy">
+            Connect Discord to browse your servers, channels, and direct
+            messages here.
+          </p>
+          <button
+            type="button"
+            class="ditto-discord-empty-btn ditto-discord-empty-btn--primary"
+            onClick={() => open()}
+          >
+            Connect Discord
+          </button>
+        </div>
       </Show>
       <Show when={props.showConversations !== false}>
         <Show
           when={
             service() === "discord" &&
-            ((state()?.rows?.length ?? 0) > 0 || hasCloudBot())
+            (Boolean(state()?.status?.connected) ||
+              (state()?.rows?.length ?? 0) > 0 ||
+              hasCloudBot())
           }
           fallback={
             <>
@@ -1499,9 +2249,16 @@ export function LocalChatRows(props: {
             rows={state()?.rows ?? []}
             accounts={connectedAccounts()}
             localConnected={Boolean(state()?.status?.connected)}
+            loading={Boolean(state()?.loading)}
             activeAccountFilter={discordAccountFilter()}
             onSelectAccountFilter={setDiscordAccountFilter}
             search={effectiveSearch()}
+            onClearSearch={
+              props.search === undefined || props.onSearchChange !== undefined
+                ? () => updateSearch("")
+                : undefined
+            }
+            onRefresh={() => void refreshChannel("discord")}
             onNavigate={props.onNavigate}
             botSessions={props.botSessions}
             hasCloudBot={hasCloudBot()}
@@ -2238,7 +2995,7 @@ function LocalChatSurfaceInner(props: {
                   }
                 >
                   <span class="ditto-discord-channel-hash" aria-hidden="true">
-                    {channelPrefix(conv().kind)}
+                    <DiscordChannelIcon kind={conv().kind} size={16} />
                   </span>
                 </Show>
                 <div class="ditto-discord-channel-titles">
