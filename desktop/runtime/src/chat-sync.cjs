@@ -27,7 +27,84 @@ const ACTIVE_CHAT_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
 const CATALOG_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 const CHAT_COOLDOWN_MS = 5 * 60 * 1000;
 const PRIORITY_CHAT_COOLDOWN_MS = 15 * 1000;
+const BLOCKED_STATUS_BACKOFF_MS = 5 * 60 * 1000;
+const MIN_RATE_LIMIT_BACKOFF_MS = 2 * 60 * 1000;
+const MAX_RATE_LIMIT_BACKOFF_MS = 30 * 60 * 1000;
+const INITIAL_ERROR_BACKOFF_MS = 30 * 1000;
+const MAX_ERROR_BACKOFF_MS = 5 * 60 * 1000;
 const SUPPORTED_THREAD_KINDS = new Set(["dm", "group", "group-dm", "channel", "supergroup"]);
+
+function classifyProviderFailure(errorOrDetail) {
+  const raw =
+    errorOrDetail instanceof Error
+      ? errorOrDetail.message
+      : typeof errorOrDetail === "string"
+        ? errorOrDetail
+        : "";
+  const httpStatus =
+    errorOrDetail && typeof errorOrDetail === "object" && typeof errorOrDetail.httpStatus === "number"
+      ? errorOrDetail.httpStatus
+      : 0;
+  const code =
+    errorOrDetail && typeof errorOrDetail === "object" && typeof errorOrDetail.code === "string"
+      ? errorOrDetail.code.toLowerCase()
+      : "";
+  if (
+    httpStatus === 429 ||
+    code === "rate_limited" ||
+    /HTTP 429|Cloudflare 1015|error code:\s*1015|rate[- ]limit|too many requests/i.test(raw)
+  ) {
+    return "rate_limited";
+  }
+  if (
+    code === "captcha_required" ||
+    /captcha[_ -]?required|CAPTCHA to finish/i.test(raw)
+  ) {
+    return "captcha_required";
+  }
+  if (
+    httpStatus === 401 ||
+    code === "authentication_failed" ||
+    /HTTP 401|401:\s*Unauthorized|authentication_failed|session expired/i.test(raw)
+  ) {
+    return "authentication_failed";
+  }
+  return "";
+}
+
+function parseProviderRetryAfterMs(errorOrDetail) {
+  if (
+    errorOrDetail &&
+    typeof errorOrDetail === "object" &&
+    typeof errorOrDetail.retryAfterSeconds === "number" &&
+    Number.isFinite(errorOrDetail.retryAfterSeconds) &&
+    errorOrDetail.retryAfterSeconds > 0
+  ) {
+    return Math.max(
+      MIN_RATE_LIMIT_BACKOFF_MS,
+      Math.min(MAX_RATE_LIMIT_BACKOFF_MS, errorOrDetail.retryAfterSeconds * 1000),
+    );
+  }
+  const raw =
+    errorOrDetail instanceof Error
+      ? errorOrDetail.message
+      : typeof errorOrDetail === "string"
+        ? errorOrDetail
+        : "";
+  const match = raw.match(/retry after\s*~?(\d+)\s*([hms])/i);
+  if (match) {
+    const amount = Number(match[1]);
+    const unit = match[2].toLowerCase();
+    const mult = unit === "h" ? 3600_000 : unit === "m" ? 60_000 : 1000;
+    if (Number.isFinite(amount) && amount > 0) {
+      return Math.max(
+        MIN_RATE_LIMIT_BACKOFF_MS,
+        Math.min(MAX_RATE_LIMIT_BACKOFF_MS, amount * mult),
+      );
+    }
+  }
+  return MIN_RATE_LIMIT_BACKOFF_MS;
+}
 
 const digest = (value) => crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const allowed = (provider) => provider === "discord" || provider === "googlemessages";
@@ -276,6 +353,7 @@ class DesktopChatSync {
     this.channels = channels;
     this.now = typeof options.now === "function" ? options.now : () => Date.now();
     this.preparing = null;
+    this.discordStatusBackoffUntil = 0;
   }
 
   all(uid) {
@@ -338,14 +416,37 @@ class DesktopChatSync {
   }
 
   async ensureDiscordSources(uid) {
+    const nowMs = this.now();
+    if (this.discordStatusBackoffUntil > nowMs) {
+      return { accounts: [], status: null };
+    }
     let status;
     try {
       status = await this.channels.status("discord");
-    } catch {
-      return [];
+    } catch (error) {
+      const kind = classifyProviderFailure(error);
+      if (kind === "rate_limited") {
+        this.discordStatusBackoffUntil = nowMs + parseProviderRetryAfterMs(error);
+      } else {
+        this.discordStatusBackoffUntil = nowMs + INITIAL_ERROR_BACKOFF_MS;
+      }
+      return { accounts: [], status: null };
     }
     const connectedAccounts = normalizeAccounts("discord", status).filter((a) => a.connected);
-    if (!status?.connected || connectedAccounts.length === 0) return [];
+    if (!status?.connected || connectedAccounts.length === 0) {
+      const detailKind = classifyProviderFailure(status?.detail || "");
+      if (detailKind === "rate_limited") {
+        this.discordStatusBackoffUntil = nowMs + parseProviderRetryAfterMs(status?.detail || "");
+      } else if (
+        detailKind === "captcha_required" ||
+        detailKind === "authentication_failed" ||
+        status?.loginPending
+      ) {
+        this.discordStatusBackoffUntil = nowMs + BLOCKED_STATUS_BACKOFF_MS;
+      }
+      return { accounts: [], status };
+    }
+    this.discordStatusBackoffUntil = 0;
     const existing = this.all(uid);
     for (const acct of connectedAccounts) {
       const key = digest([uid, "discord", acct.accountId]);
@@ -387,7 +488,7 @@ class DesktopChatSync {
         if (dirty) this.save(found);
       }
     }
-    return connectedAccounts;
+    return { accounts: connectedAccounts, status };
   }
 
   async setAccountSync(uid, provider, accountId, enabled) {
@@ -436,6 +537,9 @@ class DesktopChatSync {
     source.syncMode = "account";
     source.accountEnabled = enabled;
     source.error = "";
+    source.backoffUntil = 0;
+    source.consecutiveFailures = 0;
+    this.discordStatusBackoffUntil = 0;
     if (!enabled) {
       if (source.pending) source.pending.cancelled = true;
       source.catalogQueue = [];
@@ -449,27 +553,42 @@ class DesktopChatSync {
   }
 
   touchChat(uid, provider, conversationId, accountId = "", opts = {}) {
-    if (provider !== "discord" || typeof conversationId !== "string" || !conversationId.trim())
+    if (!allowed(provider) || typeof conversationId !== "string" || !conversationId.trim())
       return;
     const trimmedChatId = conversationId.trim();
-    const sources = this.all(uid).filter((s) => s.provider === "discord");
+    if (provider === "discord") {
+      this.discordStatusBackoffUntil = 0;
+    }
+    const sources = this.all(uid).filter((s) => s.provider === provider);
     const source = accountId
       ? sources.find((s) => s.accountId === accountId)
       : sources.length === 1
         ? sources[0]
         : undefined;
-    if (!source || source.syncMode !== "account" || source.accountEnabled !== true) return;
-    if ((source.excludedChatIds || []).includes(trimmedChatId)) return;
-    const priority = (source.priorityChatIds || []).filter((id) => id !== trimmedChatId);
-    priority.unshift(trimmedChatId);
-    source.priorityChatIds = priority.slice(0, MAX_PRIORITY_CHATS);
-    const existingChat = source.chats.find((c) => c.id === trimmedChatId);
-    if (existingChat && opts && opts.force) {
-      existingChat.lastFetchedAt = 0;
+    if (!source) return;
+    if (provider === "discord") {
+      if (source.syncMode !== "account" || source.accountEnabled !== true) return;
+      if ((source.excludedChatIds || []).includes(trimmedChatId)) return;
+      const priority = (source.priorityChatIds || []).filter((id) => id !== trimmedChatId);
+      priority.unshift(trimmedChatId);
+      source.priorityChatIds = priority.slice(0, MAX_PRIORITY_CHATS);
+      const existingChat = source.chats.find((c) => c.id === trimmedChatId);
+      if (existingChat && opts && opts.force) {
+        existingChat.lastFetchedAt = 0;
+      }
+      if (opts && opts.refreshCatalog) {
+        source.catalogDirty = true;
+      }
+      this.save(source);
+      return;
     }
-    if (opts && opts.refreshCatalog) {
-      source.catalogDirty = true;
-    }
+    // For per-chat providers (Google Messages), move the tapped enabled chat to the front.
+    const idx = source.chats.findIndex((c) => c.id === trimmedChatId && c.enabled);
+    if (idx < 0) return;
+    source.priorityChatIds = [
+      trimmedChatId,
+      ...(source.priorityChatIds || []).filter((id) => id !== trimmedChatId),
+    ].slice(0, MAX_PRIORITY_CHATS);
     this.save(source);
   }
 
@@ -575,7 +694,8 @@ class DesktopChatSync {
   }
 
   async prepareOne(uid) {
-    await this.ensureDiscordSources(uid);
+    const discordProbe = await this.ensureDiscordSources(uid);
+    const nowMs = this.now();
     const sources = this.all(uid).sort((a, b) => (a.lastAttempt || 0) - (b.lastAttempt || 0));
     for (let source of sources) {
       try {
@@ -591,7 +711,16 @@ class DesktopChatSync {
           }
           continue;
         }
-        const status = await this.channels.status(source.provider);
+        if (source.backoffUntil && source.backoffUntil > nowMs) {
+          continue;
+        }
+        if (source.provider === "discord" && this.discordStatusBackoffUntil > nowMs) {
+          continue;
+        }
+        const status =
+          source.provider === "discord" && discordProbe.status
+            ? discordProbe.status
+            : await this.channels.status(source.provider);
         const connectedAccounts = normalizeAccounts(source.provider, status).filter(
           (acct) => acct.connected,
         );
@@ -635,10 +764,60 @@ class DesktopChatSync {
 
         const work = await this.preparePerChatSyncWork(uid, source);
         if (work) return work;
-      } catch {
-        // A disconnected or malformed local source must not starve other
-        // selected accounts. Persist safe status, never provider diagnostics.
-        this.failed(uid, source.key);
+      } catch (error) {
+        // A disconnected or rate-limited local source must not starve other
+        // selected accounts or re-hammer a rate-limited provider every tick.
+        const failureKind = classifyProviderFailure(error);
+        const fresh = this.get(uid, source.key);
+        if (fresh) {
+          const failNow = this.now();
+          const failures = (fresh.consecutiveFailures || 0) + 1;
+          fresh.consecutiveFailures = failures;
+          if (failureKind === "rate_limited") {
+            const baseWait = parseProviderRetryAfterMs(error);
+            const waitMs = Math.min(
+              MAX_RATE_LIMIT_BACKOFF_MS,
+              baseWait * Math.pow(2, Math.min(failures - 1, 3)),
+            );
+            fresh.backoffUntil = failNow + waitMs;
+            if (source.provider === "discord") {
+              this.discordStatusBackoffUntil = Math.max(
+                this.discordStatusBackoffUntil,
+                fresh.backoffUntil,
+              );
+            }
+            fresh.error =
+              "Rate limited by provider; pausing background sync automatically.";
+          } else if (
+            failureKind === "captcha_required" ||
+            failureKind === "authentication_failed"
+          ) {
+            fresh.backoffUntil = failNow + BLOCKED_STATUS_BACKOFF_MS;
+            if (source.provider === "discord") {
+              this.discordStatusBackoffUntil = Math.max(
+                this.discordStatusBackoffUntil,
+                fresh.backoffUntil,
+              );
+            }
+            fresh.error = DEFAULT_SYNC_ERROR;
+          } else {
+            // Only back off the whole source after repeated consecutive non-rate-limit
+            // failures so a single broken priority chat still lets the next tick
+            // advance to healthy chats without starving.
+            if (failures >= 3) {
+              const waitMs = Math.min(
+                MAX_ERROR_BACKOFF_MS,
+                INITIAL_ERROR_BACKOFF_MS * Math.pow(2, Math.min(failures - 3, 4)),
+              );
+              fresh.backoffUntil = failNow + waitMs;
+            }
+            fresh.error = DEFAULT_SYNC_ERROR;
+          }
+          fresh.lastAttempt = failNow;
+          this.save(fresh);
+        } else {
+          this.failed(uid, source.key);
+        }
       }
     }
     return null;
@@ -905,7 +1084,19 @@ class DesktopChatSync {
 
   async preparePerChatSyncWork(uid, source) {
     const currentEnabled = source.chats.filter((c) => c.enabled);
-    const conversation = currentEnabled[(source.next || 0) % currentEnabled.length];
+    let conversation = null;
+    let usedPriority = false;
+    for (const chatId of source.priorityChatIds || []) {
+      const match = currentEnabled.find((c) => c.id === chatId);
+      if (match) {
+        conversation = match;
+        usedPriority = true;
+        break;
+      }
+    }
+    if (!conversation) {
+      conversation = currentEnabled[(source.next || 0) % currentEnabled.length];
+    }
     const pageSize =
       source.provider === "discord" ? DISCORD_SYNC_PAGE_SIZE : GOOGLE_MESSAGES_SYNC_PAGE_SIZE;
     const rows = await this.channels.messages(
@@ -968,6 +1159,11 @@ class DesktopChatSync {
     };
     current.lastAttempt = this.now();
     current.next = (source.next || 0) + 1;
+    current.consecutiveFailures = 0;
+    current.backoffUntil = 0;
+    if (usedPriority) {
+      current.priorityChatIds = (current.priorityChatIds || []).filter((id) => id !== conversation.id);
+    }
     if (!changed.length) {
       Object.assign(currentChat, progress);
       this.save(current);
@@ -1020,6 +1216,8 @@ class DesktopChatSync {
     fresh.sourceId = receipt.sourceId;
     fresh.needsRegistration = !sourceIsActive(fresh);
     fresh.error = "";
+    fresh.backoffUntil = 0;
+    fresh.consecutiveFailures = 0;
     fresh.lastAttempt = this.now();
     this.save(fresh);
   }
@@ -1044,6 +1242,8 @@ class DesktopChatSync {
       source.lastSynced = new Date(this.now()).toISOString();
     }
     source.error = "";
+    source.backoffUntil = 0;
+    source.consecutiveFailures = 0;
     source.lastAttempt = this.now();
     this.save(source);
   }
@@ -1070,6 +1270,8 @@ class DesktopChatSync {
       source.pending = null;
       source.lastSynced = new Date(this.now()).toISOString();
       source.error = "";
+      source.backoffUntil = 0;
+      source.consecutiveFailures = 0;
       this.save(source);
       this.db.exec("COMMIT");
     } catch (error) {

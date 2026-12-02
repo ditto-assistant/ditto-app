@@ -1,5 +1,12 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { describe, expect, it } from "vitest"
-import { formatDesktopLogDetail, sanitizeDesktopLogValue } from "./logging"
+import {
+  DesktopFileLogger,
+  formatDesktopLogDetail,
+  sanitizeDesktopLogValue,
+} from "./logging"
 
 describe("desktop logging", () => {
   it("redacts query strings and fragments from URLs", () => {
@@ -63,5 +70,52 @@ describe("desktop logging", () => {
 
   it("formats unknown values through the same sanitizer", () => {
     expect(formatDesktopLogDetail("state=oauth-state")).toBe("state=[redacted]")
+  })
+
+  it("deduplicates identical bursts within the window and rotates oversized logs", () => {
+    const dir = mkdtempSync(join(tmpdir(), "ditto-desktop-log-"))
+    try {
+      const logPath = join(dir, "desktop.log")
+      let nowMs = Date.parse("2026-12-02T10:00:00.000Z")
+      const logger = new DesktopFileLogger({
+        getLogPath: () => logPath,
+        maxBytes: 400,
+        dedupeWindowMs: 60_000,
+        now: () => nowMs,
+      })
+
+      for (let i = 0; i < 100; i += 1) {
+        logger.log(
+          "Residential egress link failed",
+          new Error("Residential egress tunnel disconnected.")
+        )
+        nowMs += 100
+      }
+
+      const firstPass = readFileSync(logPath, "utf8")
+      expect(
+        firstPass.match(/Residential egress link failed/g)?.length ?? 0
+      ).toBe(1)
+
+      // Advancing past dedupeWindowMs emits the suppressed count once.
+      nowMs += 60_000
+      logger.log(
+        "Residential egress link failed",
+        new Error("Residential egress tunnel disconnected.")
+      )
+      const secondPass = readFileSync(logPath, "utf8")
+      expect(secondPass).toContain("suppressed 99 identical repeats")
+
+      // Distinct entries exceeding maxBytes trigger rotation to desktop.log.1.
+      for (let i = 0; i < 6; i += 1) {
+        logger.log(
+          `Distinct error ${i}`,
+          new Error(`Detail payload ${i} `.repeat(8))
+        )
+      }
+      expect(existsSync(`${logPath}.1`)).toBe(true)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

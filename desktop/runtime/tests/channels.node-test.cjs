@@ -624,3 +624,68 @@ input.on("close", () => process.exit(0));
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(solveCalls, 0);
 });
+
+test("channel-health.jsonl throttles repeated identical unchanged status polls while recording transitions", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-channel-health-throttle-"));
+  const binary = path.join(root, "ditto-discord-sidecar");
+  fs.writeFileSync(
+    binary,
+    `#!/usr/bin/env node
+const readline = require("node:readline");
+const input = readline.createInterface({ input: process.stdin });
+let connected = false;
+input.on("line", (line) => {
+  const { id, method } = JSON.parse(line);
+  if (method === "status") {
+    process.stdout.write(JSON.stringify({
+      id,
+      result: {
+        connected,
+        loginPending: false,
+        detail: connected ? "Connected." : "Discord asked for a CAPTCHA to finish QR sign-in."
+      }
+    }) + "\\n");
+  } else if (method === "connection.restore") {
+    process.stdout.write(JSON.stringify({ id, result: { connected: false } }) + "\\n");
+  } else if (method === "login.start") {
+    connected = true;
+    process.stdout.write(JSON.stringify({ id, result: { connected: true } }) + "\\n");
+  }
+});
+input.on("close", () => process.exit(0));
+`,
+    { mode: 0o700 },
+  );
+  const channels = new LocalChannels(root, root);
+  t.after(async () => {
+    const child = channels.clients.discord.child;
+    const exited = child && child.exitCode === null ? once(child, "exit") : Promise.resolve();
+    channels.close();
+    await exited;
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  // 5 identical status polls should write only 1 status line to channel-health.jsonl.
+  for (let i = 0; i < 5; i += 1) {
+    await channels.status("discord");
+  }
+  const entriesBefore = fs
+    .readFileSync(path.join(root, "channel-health.jsonl"), "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line))
+    .filter((entry) => entry.method === "status");
+  assert.equal(entriesBefore.length, 1);
+
+  // State change (now connected) writes a new status entry immediately.
+  await channels.startLogin("discord");
+  await channels.status("discord");
+  const entriesAfter = fs
+    .readFileSync(path.join(root, "channel-health.jsonl"), "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line))
+    .filter((entry) => entry.method === "status");
+  assert.equal(entriesAfter.length, 2);
+  assert.equal(entriesAfter[1].connected, true);
+});

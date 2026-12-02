@@ -200,8 +200,28 @@ async function sqliteRows(database, sql) {
 class LocalChannels {
   constructor(binaryDir, stateDir, onEvent = () => {}, options = {}) {
     this.mux = new ChatAccountMultiplexer();
+    const lastStatusDiag = new Map();
+    const STATUS_DIAG_THROTTLE_MS = 5 * 60 * 1000;
     const writeDiagnostic = (service, diagnostic) => {
       try {
+        if (diagnostic && diagnostic.method === "status" && diagnostic.outcome === "ok") {
+          const sig = JSON.stringify({
+            connected: diagnostic.connected,
+            configured: diagnostic.configured,
+            loginPending: diagnostic.loginPending,
+            accountCount: diagnostic.accountCount,
+            detailCode: diagnostic.detailCode || "",
+          });
+          const prev = lastStatusDiag.get(service);
+          const nowMs = Date.now();
+          if (prev && prev.sig === sig && nowMs - prev.at < STATUS_DIAG_THROTTLE_MS) {
+            return;
+          }
+          lastStatusDiag.set(service, { sig, at: nowMs });
+        } else if (diagnostic && diagnostic.event) {
+          // Any push lifecycle event resets the throttle so the next status snapshot records cleanly.
+          lastStatusDiag.delete(service);
+        }
         const file = path.join(stateDir, "channel-health.jsonl");
         if (fs.existsSync(file) && fs.statSync(file).size > 512 * 1024)
           fs.renameSync(file, `${file}.previous`);

@@ -8,8 +8,14 @@ const QRCode = require("qrcode")
 
 const DEFAULT_POLL_INTERVAL_MS = 1800
 const DEFAULT_SYNC_MIN_INTERVAL_MS = 5000
+const DEFAULT_THREAD_FETCH_MIN_INTERVAL_MS = 5000
+const DEFAULT_BACKGROUND_SYNC_INTERVAL_MS = 20_000
+const MAX_SYNC_BACKOFF_MS = 5 * 60 * 1000
+const MIN_RATE_LIMIT_COOLDOWN_MS = 15_000
+const MAX_RATE_LIMIT_COOLDOWN_MS = 60 * 60 * 1000
 const PAIRING_TTL_MS = 5 * 60 * 1000
 const SYNC_BATCH_LIMIT = 500
+const DEFAULT_THREAD_PAGE_LIMIT = 50
 
 function deriveAccountId(displayName, session) {
   const cleaned = String(displayName || "")
@@ -85,6 +91,8 @@ class GoogleMessagesChannel {
     onEvent = () => {},
     pollIntervalMs = DEFAULT_POLL_INTERVAL_MS,
     syncMinIntervalMs = DEFAULT_SYNC_MIN_INTERVAL_MS,
+    threadFetchMinIntervalMs = DEFAULT_THREAD_FETCH_MIN_INTERVAL_MS,
+    backgroundSyncIntervalMs = DEFAULT_BACKGROUND_SYNC_INTERVAL_MS,
     now = () => Date.now(),
   }) {
     fs.mkdirSync(stateDir, { recursive: true, mode: 0o700 })
@@ -118,6 +126,12 @@ class GoogleMessagesChannel {
         attachments_json TEXT NOT NULL,
         client_action_id TEXT
       );
+      CREATE TABLE IF NOT EXISTS thread_sync(
+        conversation_id TEXT PRIMARY KEY,
+        older_cursor TEXT NOT NULL DEFAULT '',
+        exhausted INTEGER NOT NULL DEFAULT 0,
+        last_fetched_at INTEGER NOT NULL DEFAULT 0
+      );
       CREATE INDEX IF NOT EXISTS idx_gm_messages_conv_ts
         ON messages(conversation_id, timestamp DESC, id DESC);
       CREATE INDEX IF NOT EXISTS idx_gm_messages_action
@@ -138,14 +152,21 @@ class GoogleMessagesChannel {
     this.onEvent = onEvent
     this.pollIntervalMs = pollIntervalMs
     this.syncMinIntervalMs = syncMinIntervalMs
+    this.threadFetchMinIntervalMs = threadFetchMinIntervalMs
+    this.backgroundSyncIntervalMs = backgroundSyncIntervalMs
     this.now = now
 
     this.pendingLogin = null
     this.pollTimer = null
+    this.bgSyncTimer = null
     this.loginGeneration = 0
     this.sessionGeneration = 0
     this.syncFlight = null
+    this.threadFlights = new Map()
     this.lastSyncAt = 0
+    this.rateLimitedUntil = 0
+    this.syncBackoffMs = 0
+    this.lastSyncError = ""
     this.closed = false
   }
 
@@ -163,8 +184,103 @@ class GoogleMessagesChannel {
   }
 
   clearCache() {
-    this.db.exec("DELETE FROM messages; DELETE FROM conversations; DELETE FROM meta;")
+    this.db.exec(
+      "DELETE FROM messages; DELETE FROM conversations; DELETE FROM thread_sync; DELETE FROM meta;",
+    )
     this.lastSyncAt = 0
+    this.rateLimitedUntil = 0
+    this.syncBackoffMs = 0
+    this.lastSyncError = ""
+  }
+
+  recordSyncError(error) {
+    const httpStatus =
+      error && typeof error === "object" && typeof error.httpStatus === "number"
+        ? error.httpStatus
+        : 0
+    const retryAfterSeconds =
+      error &&
+      typeof error === "object" &&
+      typeof error.retryAfterSeconds === "number" &&
+      Number.isFinite(error.retryAfterSeconds) &&
+      error.retryAfterSeconds > 0
+        ? error.retryAfterSeconds
+        : 0
+    const msg = error instanceof Error ? error.message : String(error || "")
+    const isRateLimit =
+      httpStatus === 429 ||
+      retryAfterSeconds > 0 ||
+      /rate[- ]limit|too many requests|HTTP 429/i.test(msg)
+    if (isRateLimit) {
+      const cooldownMs = Math.max(
+        MIN_RATE_LIMIT_COOLDOWN_MS,
+        Math.min(MAX_RATE_LIMIT_COOLDOWN_MS, (retryAfterSeconds || 60) * 1000),
+      )
+      this.rateLimitedUntil = Math.max(this.rateLimitedUntil, this.now() + cooldownMs)
+      this.syncBackoffMs = Math.min(
+        MAX_SYNC_BACKOFF_MS,
+        Math.max(cooldownMs, this.syncBackoffMs || cooldownMs),
+      )
+      this.lastSyncError =
+        "Google Messages is temporarily rate-limiting requests; retrying shortly."
+      return
+    }
+    this.syncBackoffMs = Math.min(
+      MAX_SYNC_BACKOFF_MS,
+      Math.max(15_000, (this.syncBackoffMs || 10_000) * 2),
+    )
+    this.lastSyncError = msg.slice(0, 200)
+  }
+
+  clearSyncError() {
+    this.rateLimitedUntil = 0
+    this.syncBackoffMs = 0
+    this.lastSyncError = ""
+  }
+
+  stopBackgroundSync() {
+    if (this.bgSyncTimer) {
+      clearTimeout(this.bgSyncTimer)
+      this.bgSyncTimer = null
+    }
+  }
+
+  ensureBackgroundSyncScheduled() {
+    if (
+      this.closed ||
+      this.bgSyncTimer ||
+      !this.backgroundSyncIntervalMs ||
+      this.backgroundSyncIntervalMs <= 0
+    ) {
+      return
+    }
+    const saved = this.vault?.read?.()
+    if (!saved) return
+    const rateLimitDelay = Math.max(0, this.rateLimitedUntil - this.now())
+    const delay = Math.max(
+      this.backgroundSyncIntervalMs,
+      this.syncBackoffMs || 0,
+      rateLimitDelay,
+    )
+    const sessionGen = this.sessionGeneration
+    this.bgSyncTimer = setTimeout(() => {
+      this.bgSyncTimer = null
+      if (this.closed || sessionGen !== this.sessionGeneration) return
+      if (!this.vault?.read?.()) return
+      // Yield to any active P0 tap-to-fetch request so user-opened threads win bandwidth.
+      if (this.threadFlights.size > 0) {
+        this.ensureBackgroundSyncScheduled()
+        return
+      }
+      void this.syncNow({ mode: "live" })
+        .catch(() => {})
+        .finally(() => {
+          if (!this.closed && sessionGen === this.sessionGeneration) {
+            this.ensureBackgroundSyncScheduled()
+          }
+        })
+    }, delay)
+    if (typeof this.bgSyncTimer.unref === "function") this.bgSyncTimer.unref()
   }
 
   isConfigured() {
@@ -194,6 +310,7 @@ class GoogleMessagesChannel {
 
     const saved = this.vault?.read?.() || null
     if (saved) {
+      const rateLimited = this.rateLimitedUntil > this.now()
       return {
         connected: true,
         configured: true,
@@ -202,7 +319,9 @@ class GoogleMessagesChannel {
           id: saved.accountId,
           displayName: saved.displayName,
         },
-        detail: "Connected locally on this computer.",
+        detail: rateLimited
+          ? "Connected locally (temporarily rate-limited; retrying shortly)."
+          : "Connected locally on this computer.",
       }
     }
 
@@ -501,17 +620,20 @@ class GoogleMessagesChannel {
       session,
     })
     ++this.sessionGeneration
+    this.stopBackgroundSync()
     this.syncFlight = null
+    this.threadFlights.clear()
     this.clearCache()
     this.setMeta("account_id", accountId)
     this.pendingLogin = null
     clearTimeout(this.pollTimer)
     this.pollTimer = null
     try {
-      await this.syncNow({ force: true })
+      await this.syncNow({ force: true, mode: "catalog" })
     } catch {
       // Initial sync may be retried on conversation list load if phone is temporarily asleep.
     }
+    this.ensureBackgroundSyncScheduled()
     this.onEvent({
       event: "login.completed",
       accountId,
@@ -542,8 +664,10 @@ class GoogleMessagesChannel {
 
   async logout() {
     this.abortPendingLogin()
+    this.stopBackgroundSync()
     ++this.sessionGeneration
     this.syncFlight = null
+    this.threadFlights.clear()
     this.vault?.clear?.()
     this.clearCache()
     await this.sidecar?.stop?.()
@@ -554,11 +678,14 @@ class GoogleMessagesChannel {
     return { connected: false }
   }
 
-  async syncNow({ force = false } = {}) {
+  async syncNow({ force = false, mode = "" } = {}) {
     if (this.closed) throw new Error("Local chats are closing.")
     const saved = this.vault?.read?.()
     if (!saved) {
       throw new Error("No connected Google Messages account. Sign in first.")
+    }
+    if (!force && this.rateLimitedUntil > this.now()) {
+      return { synced: false, rateLimited: true }
     }
     const elapsed = this.now() - this.lastSyncAt
     if (!force && this.lastSyncAt > 0 && elapsed < this.syncMinIntervalMs) {
@@ -570,11 +697,31 @@ class GoogleMessagesChannel {
     const accountId = saved.accountId
     const run = (async () => {
       const cursor = this.getMeta("sync_cursor")
-      const response = await this.sidecar.request("/v1/sync", {
-        credentials: { session: saved.session },
-        cursor,
-        limit: SYNC_BATCH_LIMIT,
-      })
+      let response
+      try {
+        try {
+          response = await this.sidecar.request("/v1/sync", {
+            credentials: { session: saved.session },
+            cursor,
+            limit: SYNC_BATCH_LIMIT,
+            ...(mode ? { mode } : {}),
+          })
+        } catch (firstError) {
+          // Fall back cleanly if talking to a v0.1.0 bridge that rejects unknown `mode`.
+          if (mode && firstError?.httpStatus === 400) {
+            response = await this.sidecar.request("/v1/sync", {
+              credentials: { session: saved.session },
+              cursor,
+              limit: SYNC_BATCH_LIMIT,
+            })
+          } else {
+            throw firstError
+          }
+        }
+      } catch (error) {
+        this.recordSyncError(error)
+        throw error
+      }
       // If logout, re-pairing, or close happened while /v1/sync was in flight,
       // discard the stale payload so signed-out data never repopulates SQLite.
       if (
@@ -694,6 +841,7 @@ class GoogleMessagesChannel {
       }
 
       this.lastSyncAt = this.now()
+      this.clearSyncError()
       if (threadsChanged) {
         this.onEvent({
           event: "directory.changed",
@@ -724,6 +872,250 @@ class GoogleMessagesChannel {
     }
   }
 
+  async fetchThreadMessages(
+    conversationId,
+    { cursor = "", limit = DEFAULT_THREAD_PAGE_LIMIT, force = false } = {},
+  ) {
+    if (this.closed) throw new Error("Local chats are closing.")
+    const saved = this.vault?.read?.()
+    if (!saved) {
+      throw new Error("No connected Google Messages account. Sign in first.")
+    }
+    if (!force && this.rateLimitedUntil > this.now()) {
+      return { fetched: false, rateLimited: true }
+    }
+    const existingSync = this.db
+      .prepare(
+        "SELECT older_cursor, exhausted, last_fetched_at FROM thread_sync WHERE conversation_id = ?",
+      )
+      .get(conversationId)
+    if (
+      !cursor &&
+      !force &&
+      existingSync &&
+      existingSync.last_fetched_at > 0 &&
+      this.now() - existingSync.last_fetched_at < this.threadFetchMinIntervalMs
+    ) {
+      return { fetched: false }
+    }
+
+    const flightKey = `${conversationId}\0${cursor}`
+    if (this.threadFlights.has(flightKey)) {
+      return this.threadFlights.get(flightKey)
+    }
+
+    const sessionGen = this.sessionGeneration
+    const accountId = saved.accountId
+    const safeLimit = Math.max(1, Math.min(100, Math.trunc(limit)))
+    const run = (async () => {
+      let response
+      try {
+        response = await this.sidecar.request("/v1/thread-messages", {
+          credentials: { session: saved.session },
+          threadId: conversationId,
+          ...(cursor ? { cursor } : {}),
+          limit: safeLimit,
+        })
+      } catch (error) {
+        // Older v0.1.0 sidecar or test stub without /v1/thread-messages: fall back cleanly.
+        if (error?.httpStatus === 404) {
+          if (!cursor) {
+            return this.syncNow({ force })
+          }
+          return { fetched: false, unsupported: true }
+        }
+        this.recordSyncError(error)
+        throw error
+      }
+
+      if (
+        this.closed ||
+        sessionGen !== this.sessionGeneration ||
+        this.vault?.read?.()?.accountId !== accountId
+      ) {
+        return { fetched: false }
+      }
+
+      const rawMessages = Array.isArray(response?.messages)
+        ? response.messages
+        : []
+      const thread =
+        response?.thread && typeof response.thread === "object"
+          ? response.thread
+          : null
+      const nextCursor =
+        typeof response?.nextCursor === "string" ? response.nextCursor : ""
+      const hasMore = response?.hasMore === true && Boolean(nextCursor)
+
+      const insertedMessages = []
+      let threadsChanged = false
+
+      const getConv = this.db.prepare(
+        "SELECT title, kind, latest_message_at FROM conversations WHERE id = ?",
+      )
+      const upsertConv = this.db.prepare(`
+        INSERT INTO conversations(id, title, kind, latest_message_at)
+        VALUES(?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          title = CASE WHEN excluded.title <> '' THEN excluded.title ELSE conversations.title END,
+          kind = excluded.kind,
+          latest_message_at = CASE
+            WHEN excluded.latest_message_at > conversations.latest_message_at
+            THEN excluded.latest_message_at
+            ELSE conversations.latest_message_at
+          END
+      `)
+      const checkMsg = this.db.prepare("SELECT 1 FROM messages WHERE id = ?")
+      const upsertMsg = this.db.prepare(`
+        INSERT INTO messages(
+          id, conversation_id, content, timestamp, sender_id, sender_name,
+          is_from_self, attachments_json, client_action_id
+        )
+        VALUES(?, ?, ?, ?, ?, ?, ?, ?, NULL)
+        ON CONFLICT(id) DO UPDATE SET
+          content = excluded.content,
+          timestamp = excluded.timestamp,
+          sender_id = excluded.sender_id,
+          sender_name = excluded.sender_name,
+          is_from_self = excluded.is_from_self,
+          attachments_json = excluded.attachments_json
+      `)
+      const getThreadSync = this.db.prepare(
+        "SELECT older_cursor, exhausted, last_fetched_at FROM thread_sync WHERE conversation_id = ?",
+      )
+      const upsertThreadSync = this.db.prepare(`
+        INSERT INTO thread_sync(conversation_id, older_cursor, exhausted, last_fetched_at)
+        VALUES(?, ?, ?, ?)
+        ON CONFLICT(conversation_id) DO UPDATE SET
+          older_cursor = excluded.older_cursor,
+          exhausted = excluded.exhausted,
+          last_fetched_at = excluded.last_fetched_at
+      `)
+
+      this.db.exec("BEGIN IMMEDIATE")
+      try {
+        if (thread) {
+          const tid = String(thread.threadId || conversationId).trim()
+          const title = String(thread.threadName || "").trim()
+          const kind = thread.threadKind === "group" ? "group" : "direct"
+          const latestAt = normalizeTimestamp(thread.lastMessageAt)
+          const existing = getConv.get(tid)
+          upsertConv.run(tid, title, kind, latestAt)
+          const effectiveTitle = title || existing?.title || ""
+          const effectiveLatest =
+            existing && existing.latest_message_at > latestAt
+              ? existing.latest_message_at
+              : latestAt
+          if (
+            !existing ||
+            existing.title !== effectiveTitle ||
+            existing.kind !== kind ||
+            existing.latest_message_at !== effectiveLatest
+          ) {
+            threadsChanged = true
+          }
+        }
+
+        for (const raw of rawMessages) {
+          const normalized = normalizeBridgeMessage(raw, conversationId)
+          if (!normalized) {
+            throw new Error(
+              "Bridge returned a message without an id, thread, or readable timestamp.",
+            )
+          }
+          const existed = Boolean(checkMsg.get(normalized.id))
+          upsertMsg.run(
+            normalized.id,
+            normalized.channelId,
+            normalized.content,
+            normalized.timestamp,
+            normalized.author.id || "",
+            normalized.author.displayName || "Unknown",
+            normalized.author.isSelf ? 1 : 0,
+            JSON.stringify(normalized.attachments),
+          )
+          const fallbackTitle = String(raw?.threadName || "").trim()
+          const fallbackKind = raw?.threadKind === "group" ? "group" : "direct"
+          const existingConv = getConv.get(normalized.channelId)
+          upsertConv.run(
+            normalized.channelId,
+            fallbackTitle,
+            fallbackKind,
+            normalized.timestamp,
+          )
+          if (!existingConv) threadsChanged = true
+          if (!existed) insertedMessages.push(normalized)
+        }
+
+        const nowMs = this.now()
+        const priorSync = getThreadSync.get(conversationId)
+        if (cursor) {
+          // Explicit older-page fetch advances the stored pagination cursor.
+          upsertThreadSync.run(
+            conversationId,
+            hasMore ? nextCursor : "",
+            hasMore ? 0 : 1,
+            nowMs,
+          )
+        } else if (!priorSync || (!priorSync.older_cursor && !priorSync.exhausted)) {
+          // First latest-page fetch initializes the pagination cursor without
+          // clobbering an already-advanced scroll-up cursor on later refreshes.
+          upsertThreadSync.run(
+            conversationId,
+            hasMore ? nextCursor : "",
+            hasMore ? 0 : 1,
+            nowMs,
+          )
+        } else {
+          upsertThreadSync.run(
+            conversationId,
+            priorSync.older_cursor,
+            priorSync.exhausted,
+            nowMs,
+          )
+        }
+
+        this.db.exec("COMMIT")
+      } catch (error) {
+        this.db.exec("ROLLBACK")
+        throw error
+      }
+
+      this.clearSyncError()
+      if (threadsChanged) {
+        this.onEvent({
+          event: "directory.changed",
+          accountId: saved.accountId,
+          data: { accountId: saved.accountId },
+        })
+      }
+      if (!cursor) {
+        for (const msg of insertedMessages.slice(-20)) {
+          this.onEvent({
+            event: "message.created",
+            accountId: saved.accountId,
+            data: { ...msg, accountId: saved.accountId },
+          })
+        }
+      }
+      return {
+        fetched: true,
+        messageCount: rawMessages.length,
+        hasMore,
+        nextCursor,
+      }
+    })()
+
+    this.threadFlights.set(flightKey, run)
+    try {
+      return await run
+    } finally {
+      if (this.threadFlights.get(flightKey) === run) {
+        this.threadFlights.delete(flightKey)
+      }
+    }
+  }
+
   async conversations(expectedAccountId = "") {
     const saved = this.vault?.read?.()
     if (!saved) {
@@ -739,11 +1131,15 @@ class GoogleMessagesChannel {
         "This local account changed or is not connected. Refresh before continuing.",
       )
     }
+    this.ensureBackgroundSyncScheduled()
     const existingCount = this.db
       .prepare("SELECT COUNT(*) AS count FROM conversations")
       .get().count
     try {
-      await this.syncNow({ force: existingCount === 0 })
+      await this.syncNow({
+        force: existingCount === 0,
+        mode: existingCount === 0 ? "catalog" : "live",
+      })
     } catch (error) {
       if (existingCount === 0) throw error
     }
@@ -777,13 +1173,17 @@ class GoogleMessagesChannel {
         "This local account changed or is not connected. Refresh before continuing.",
       )
     }
+    this.ensureBackgroundSyncScheduled()
     const safeLimit = Math.max(1, Math.min(200, Math.trunc(limit)))
     if (!beforeId) {
       const existingCount = this.db
         .prepare("SELECT COUNT(*) AS count FROM messages WHERE conversation_id = ?")
         .get(conversationId).count
       try {
-        await this.syncNow({ force: existingCount === 0 })
+        await this.fetchThreadMessages(conversationId, {
+          limit: Math.max(DEFAULT_THREAD_PAGE_LIMIT, Math.min(100, safeLimit)),
+          force: existingCount === 0,
+        })
       } catch (error) {
         if (existingCount === 0) throw error
       }
@@ -795,15 +1195,8 @@ class GoogleMessagesChannel {
       )
     }
 
-    let rows
-    if (beforeId) {
-      const anchor = this.db
-        .prepare(
-          "SELECT timestamp, id FROM messages WHERE conversation_id = ? AND id = ?",
-        )
-        .get(conversationId, beforeId)
-      if (!anchor) return []
-      rows = this.db
+    const queryOlder = (anchor) =>
+      this.db
         .prepare(
           `SELECT id, conversation_id, content, timestamp, sender_id, sender_name,
                   is_from_self, attachments_json, client_action_id
@@ -814,6 +1207,48 @@ class GoogleMessagesChannel {
            LIMIT ?`,
         )
         .all(conversationId, anchor.timestamp, anchor.timestamp, anchor.id, safeLimit)
+
+    let rows
+    if (beforeId) {
+      const anchor = this.db
+        .prepare(
+          "SELECT timestamp, id FROM messages WHERE conversation_id = ? AND id = ?",
+        )
+        .get(conversationId, beforeId)
+      if (!anchor) return []
+      rows = queryOlder(anchor)
+      if (rows.length < safeLimit) {
+        const threadSync = this.db
+          .prepare(
+            "SELECT older_cursor, exhausted FROM thread_sync WHERE conversation_id = ?",
+          )
+          .get(conversationId)
+        if (threadSync && !threadSync.exhausted && threadSync.older_cursor) {
+          try {
+            await this.fetchThreadMessages(conversationId, {
+              cursor: threadSync.older_cursor,
+              limit: Math.min(100, safeLimit),
+              force: true,
+            })
+            const after = this.vault?.read?.()
+            if (!after || after.accountId !== saved.accountId) {
+              throw new Error(
+                "This local account changed or is not connected. Refresh before continuing.",
+              )
+            }
+            rows = queryOlder(anchor)
+          } catch (error) {
+            if (rows.length === 0) {
+              if (
+                error instanceof Error &&
+                error.message.includes("local account changed")
+              ) {
+                throw error
+              }
+            }
+          }
+        }
+      }
     } else {
       rows = this.db
         .prepare(
@@ -972,8 +1407,10 @@ class GoogleMessagesChannel {
   async close() {
     if (this.closed) return
     this.closed = true
+    this.stopBackgroundSync()
     ++this.sessionGeneration
     this.syncFlight = null
+    this.threadFlights.clear()
     this.abortPendingLogin()
     try {
       await this.sidecar?.close?.()

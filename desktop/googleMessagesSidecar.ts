@@ -1057,7 +1057,11 @@ export class GoogleMessagesSidecarManager {
    * Sends an authenticated POST request strictly to the loopback bridge.
    */
   async request<T>(
-    endpointPath: "/v1/connect" | "/v1/sync" | "/v1/send",
+    endpointPath:
+      | "/v1/connect"
+      | "/v1/sync"
+      | "/v1/thread-messages"
+      | "/v1/send",
     body: unknown,
     options: SidecarRequestOptions = {}
   ): Promise<T> {
@@ -1096,17 +1100,35 @@ export class GoogleMessagesSidecarManager {
         }
       )
       const parsed = (await response.json().catch(() => null)) as
-        | (T & { error?: string })
+        | (T & { error?: string; retryAfterSeconds?: number })
         | null
       if (!response.ok) {
         const message =
           parsed && typeof parsed.error === "string" && parsed.error.trim()
             ? parsed.error.trim().slice(0, 280)
             : `Local Google Messages bridge returned HTTP ${response.status}.`
-        const err = new GoogleMessagesSidecarError("request_failed", message)
-        ;(
-          err as GoogleMessagesSidecarError & { httpStatus?: number }
-        ).httpStatus = response.status
+        const err = new GoogleMessagesSidecarError(
+          "request_failed",
+          message
+        ) as GoogleMessagesSidecarError & {
+          httpStatus?: number
+          retryAfterSeconds?: number
+        }
+        err.httpStatus = response.status
+        const headerRetry = Number(response.headers.get("retry-after") || "")
+        const bodyRetry =
+          parsed && typeof parsed.retryAfterSeconds === "number"
+            ? parsed.retryAfterSeconds
+            : Number.NaN
+        const retrySecs =
+          Number.isFinite(bodyRetry) && bodyRetry > 0
+            ? bodyRetry
+            : Number.isFinite(headerRetry) && headerRetry > 0
+              ? headerRetry
+              : 0
+        if (retrySecs > 0) {
+          err.retryAfterSeconds = Math.ceil(retrySecs)
+        }
         throw err
       }
       if (!parsed || typeof parsed !== "object") {

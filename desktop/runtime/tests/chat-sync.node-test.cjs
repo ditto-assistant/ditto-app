@@ -436,3 +436,50 @@ test("failing priority chat is cleared from priority queue so other chats are no
   assert.equal(second.kind, "ingest");
   assert.equal(second.batch.messages[0].threadId, "healthy-chat");
 });
+
+test("DesktopChatSync backs off status polling on Discord rate_limited and captcha_required instead of hammering", async (t) => {
+  let nowMs = Date.parse("2026-12-02T12:00:00.000Z");
+  let statusCalls = 0;
+  let detail = "Discord asked for a CAPTCHA to finish QR sign-in.";
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-chat-sync-backoff-"));
+  const queue = new DesktopChatSync(
+    directory,
+    {
+      status: async () => {
+        statusCalls += 1;
+        return { connected: false, loginPending: false, detail, accounts: [] };
+      },
+      conversations: async () => [],
+      messages: async () => [],
+    },
+    { now: () => nowMs },
+  );
+  t.after(() => {
+    queue.close();
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+
+  // First prepare sees captcha_required and records a 5m status backoff.
+  assert.equal(await queue.prepare("owner"), null);
+  assert.equal(statusCalls, 1);
+
+  // Subsequent ticks within 5m do not re-poll Discord status.
+  nowMs += 60_000;
+  assert.equal(await queue.prepare("owner"), null);
+  assert.equal(statusCalls, 1);
+
+  // After 5m, polls again; if rate_limited with retry hint, backs off accordingly.
+  nowMs += 5 * 60 * 1000;
+  detail = "Discord is temporarily rate-limiting this network (HTTP 429 / Cloudflare 1015 (retry after ~10m)).";
+  assert.equal(await queue.prepare("owner"), null);
+  assert.equal(statusCalls, 2);
+
+  nowMs += 5 * 60 * 1000;
+  assert.equal(await queue.prepare("owner"), null);
+  assert.equal(statusCalls, 2);
+
+  // After 10m retry hint expires, polls again.
+  nowMs += 6 * 60 * 1000;
+  assert.equal(await queue.prepare("owner"), null);
+  assert.equal(statusCalls, 3);
+});

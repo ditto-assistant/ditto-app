@@ -578,3 +578,146 @@ test("ChannelRuntime forwards resolved googlemessages accountId and rejects read
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("GoogleMessagesChannel uses catalog-first sync, on-demand thread fetch with scroll-up pagination, and respects 429 rate-limit backoff", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-gm-strategic-"));
+  const vault = createInMemoryVault(true);
+  vault.save({
+    accountId: "gm-acct-1",
+    displayName: "Pixel 9",
+    session: "session-1",
+  });
+
+  const { GoogleMessagesChannel } = require("../src/google-messages-channel.cjs");
+  let nowMs = Date.parse("2026-12-02T12:00:00.000Z");
+  const calls = [];
+  let rateLimitNext = false;
+
+  const channel = new GoogleMessagesChannel({
+    stateDir: home,
+    vault,
+    now: () => nowMs,
+    syncMinIntervalMs: 0,
+    threadFetchMinIntervalMs: 5000,
+    backgroundSyncIntervalMs: 0,
+    sidecar: {
+      isConfigured: () => true,
+      ensureRunning: async () => ({ port: 12345, token: "t" }),
+      stop: async () => {},
+      close: async () => {},
+      request: async (endpoint, body) => {
+        calls.push({ endpoint, body });
+        if (rateLimitNext) {
+          rateLimitNext = false;
+          const err = new Error("Google Messages is temporarily rate-limiting requests");
+          err.httpStatus = 429;
+          err.retryAfterSeconds = 45;
+          throw err;
+        }
+        if (endpoint === "/v1/sync") {
+          return {
+            threads: [
+              {
+                threadId: "conv-1",
+                threadName: "Alex",
+                threadKind: "dm",
+                lastMessageAt: "2026-12-02T11:55:00.000Z",
+              },
+              {
+                threadId: "conv-old",
+                threadName: "Old Contact",
+                threadKind: "dm",
+                lastMessageAt: "2025-05-01T10:00:00.000Z",
+              },
+            ],
+            messages: [],
+            nextCursor: "cur-live-1",
+          };
+        }
+        if (endpoint === "/v1/thread-messages") {
+          if (body.threadId === "conv-old" && !body.cursor) {
+            return {
+              thread: {
+                threadId: "conv-old",
+                threadName: "Old Contact",
+                threadKind: "dm",
+                lastMessageAt: "2025-05-01T10:00:00.000Z",
+              },
+              messages: [
+                {
+                  threadId: "conv-old",
+                  messageId: "m-2",
+                  timestamp: "2025-05-01T10:00:00.000Z",
+                  text: "Page 1 msg",
+                  senderName: "Old Contact",
+                  isFromSelf: false,
+                },
+              ],
+              nextCursor: "page-2-cursor",
+              hasMore: true,
+            };
+          }
+          if (body.threadId === "conv-old" && body.cursor === "page-2-cursor") {
+            return {
+              messages: [
+                {
+                  threadId: "conv-old",
+                  messageId: "m-1",
+                  timestamp: "2025-04-30T10:00:00.000Z",
+                  text: "Page 2 older msg",
+                  senderName: "Old Contact",
+                  isFromSelf: false,
+                },
+              ],
+              nextCursor: "",
+              hasMore: false,
+            };
+          }
+        }
+        throw new Error(`unexpected request ${endpoint}`);
+      },
+    },
+  });
+
+  try {
+    // 1. Initial conversations() uses catalog mode to load contacts without crawling messages.
+    const convs = await channel.conversations("gm-acct-1");
+    assert.equal(convs.length, 2);
+    assert.equal(calls[0].endpoint, "/v1/sync");
+    assert.equal(calls[0].body.mode, "catalog");
+
+    // 2. Tapping an old contact calls /v1/thread-messages directly.
+    const firstPage = await channel.messages("conv-old", 50, "", "gm-acct-1");
+    assert.equal(firstPage.length, 1);
+    assert.equal(firstPage[0].id, "m-2");
+    assert.equal(calls[1].endpoint, "/v1/thread-messages");
+    assert.equal(calls[1].body.threadId, "conv-old");
+
+    // 3. Scrolling up (beforeId) fetches the next older page using stored thread_sync cursor.
+    const olderPage = await channel.messages("conv-old", 50, "m-2", "gm-acct-1");
+    assert.equal(olderPage.length, 1);
+    assert.equal(olderPage[0].id, "m-1");
+    assert.equal(calls[2].endpoint, "/v1/thread-messages");
+    assert.equal(calls[2].body.cursor, "page-2-cursor");
+
+    // 4. A 429 rate-limit response sets cooldown so non-forced syncs back off instead of hammering.
+    rateLimitNext = true;
+    await assert.rejects(channel.syncNow({ force: true, mode: "live" }), /rate-limiting/i);
+    const statusDuringLimit = await channel.status();
+    assert.equal(statusDuringLimit.connected, true);
+    assert.match(statusDuringLimit.detail, /rate-limited/i);
+
+    const callsBeforeBackoff = calls.length;
+    const skipped = await channel.syncNow({ mode: "live" });
+    assert.equal(skipped.rateLimited, true);
+    assert.equal(calls.length, callsBeforeBackoff);
+
+    // After 45s cooldown elapses, sync resumes cleanly.
+    nowMs += 46_000;
+    const resumed = await channel.syncNow({ mode: "live" });
+    assert.equal(resumed.synced, true);
+  } finally {
+    await channel.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});

@@ -2,6 +2,10 @@ import { createEffect } from "solid-js"
 import { useAuth } from "@/hooks/useAuth"
 import { getAPIBaseURL } from "@/firebaseConfig"
 
+const INITIAL_BACKOFF_MS = 2_000
+const MAX_BACKOFF_MS = 60_000
+const HEARTBEAT_RECONCILE_MS = 60_000
+
 /**
  * Keeps Ditto Desktop's authenticated outbound local channel relay (Discord
  * as-yourself) linked for the currently signed-in account so Main Ditto and
@@ -18,14 +22,50 @@ export default function DesktopChannelRelayController() {
     let disposed = false
     let connecting = false
     let reconnect = false
+    let backoffMs = INITIAL_BACKOFF_MS
+    let retryTimer: ReturnType<typeof setTimeout> | undefined
+
+    function isOffline(): boolean {
+      return typeof navigator !== "undefined" && navigator.onLine === false
+    }
+
+    function clearRetryTimer() {
+      if (retryTimer !== undefined) {
+        clearTimeout(retryTimer)
+        retryTimer = undefined
+      }
+    }
+
+    function scheduleReconnect(immediate = false) {
+      if (disposed || isOffline()) return
+      if (immediate) {
+        clearRetryTimer()
+        void connect()
+        return
+      }
+      if (retryTimer !== undefined) return
+      const jitter = Math.floor(
+        Math.random() * Math.min(1_000, backoffMs * 0.25)
+      )
+      const delay = backoffMs + jitter
+      backoffMs = Math.min(backoffMs * 2, MAX_BACKOFF_MS)
+      retryTimer = setTimeout(() => {
+        retryTimer = undefined
+        if (!disposed && !isOffline()) {
+          void connect()
+        }
+      }, delay)
+    }
 
     async function connect() {
-      if (disposed) return
+      if (disposed || isOffline()) return
       if (connecting) {
         reconnect = true
         return
       }
+      clearRetryTimer()
       connecting = true
+      let succeeded = false
       try {
         const base = getAPIBaseURL()
         const token = await user!.getIdToken()
@@ -33,13 +73,17 @@ export default function DesktopChannelRelayController() {
         // link a previous account's relay.
         if (disposed || auth.user()?.uid !== user!.uid) return
         await api!.channelRelayLink!(user!.uid, token, base)
+        succeeded = true
+        backoffMs = INITIAL_BACKOFF_MS
       } catch {
-        // Retry timer reconnects automatically while Ditto Desktop is open.
+        if (!disposed) {
+          scheduleReconnect(false)
+        }
       } finally {
         connecting = false
         if (reconnect && !disposed) {
           reconnect = false
-          void connect()
+          scheduleReconnect(succeeded)
         }
       }
     }
@@ -51,19 +95,34 @@ export default function DesktopChannelRelayController() {
         event.event === "connection.ready" ||
         event.event === "connection.status"
       ) {
-        void connect()
+        backoffMs = INITIAL_BACKOFF_MS
+        scheduleReconnect(true)
       }
     })
-    const onOnline = () => void connect()
+    const onOnline = () => {
+      if (disposed) return
+      backoffMs = INITIAL_BACKOFF_MS
+      scheduleReconnect(true)
+    }
+    const onOffline = () => {
+      clearRetryTimer()
+    }
     window.addEventListener("online", onOnline)
+    window.addEventListener("offline", onOffline)
 
     void connect()
-    const timer = setInterval(() => void connect(), 30_000)
+    const timer = setInterval(() => {
+      if (!isOffline() && retryTimer === undefined) {
+        void connect()
+      }
+    }, HEARTBEAT_RECONCILE_MS)
 
     return () => {
       disposed = true
       clearInterval(timer)
+      clearRetryTimer()
       window.removeEventListener("online", onOnline)
+      window.removeEventListener("offline", onOffline)
       offChannelEvent?.()
       void api!.channelRelayUnlink?.()?.catch(() => {})
     }

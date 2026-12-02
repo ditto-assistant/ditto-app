@@ -332,8 +332,18 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
         running = false
         if (current()) {
           await refresh()
+          const offline =
+            typeof navigator !== "undefined" && navigator.onLine === false
           const delay =
-            pendingKick || cancelled ? 0 : failed ? 60000 : work ? 1500 : 15000
+            pendingKick || cancelled
+              ? 0
+              : failed
+                ? 60000
+                : work
+                  ? 1500
+                  : offline
+                    ? 60000
+                    : 30000
           pendingKick = false
           timer = setTimeout(() => void run(), delay)
         }

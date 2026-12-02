@@ -114,8 +114,10 @@ function createSecurityKeyHost({
     ) {
       return
     }
-    const delays = [2_000, 5_000, 15_000, 30_000]
-    const delay = delays[Math.min(reconnectAttempts, delays.length - 1)]
+    const delays = [2_000, 5_000, 15_000, 30_000, 60_000]
+    const baseDelay = delays[Math.min(reconnectAttempts, delays.length - 1)]
+    const jitter = Math.floor(Math.random() * Math.min(1_000, baseDelay * 0.2))
+    const delay = baseDelay + jitter
     reconnectAttempts += 1
     reconnectTimer = setTimeout(() => {
       reconnectTimer = null
@@ -420,9 +422,16 @@ function createSecurityKeyHost({
       ) {
         return INVALID
       }
+      const credsChanged =
+        !lastCreds ||
+        lastCreds.uid !== uid ||
+        lastCreds.token !== token ||
+        lastCreds.apiBase !== apiBase
       lastCreds = { uid, token, apiBase }
       suspended = false
-      reconnectAttempts = 0
+      if (credsChanged) {
+        reconnectAttempts = 0
+      }
       clearReconnectTimer()
       if (!supported || !settings.enabled) {
         return { ok: true, value: status() }
