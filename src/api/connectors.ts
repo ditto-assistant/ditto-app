@@ -475,6 +475,46 @@ export function hydrateDesktopThread(
   )
 }
 
+export const DesktopRefreshAttachmentsResultSchema = z.object({
+  refreshedUrls: z
+    .array(
+      z.object({
+        original: z.string(),
+        refreshed: z.string(),
+      })
+    )
+    .nullable()
+    .optional()
+    .transform((v) => v ?? []),
+  desktopOnline: z.boolean().optional().default(false),
+})
+export type DesktopRefreshAttachmentsResult = z.infer<
+  typeof DesktopRefreshAttachmentsResultSchema
+>
+
+/**
+ * Asks the user's live Ditto Desktop relay to re-sign expired Discord CDN
+ * attachment URLs for one Desktop-synced Discord thread.
+ */
+export function refreshDesktopDiscordAttachments(
+  sessionID: string,
+  urls: string[],
+  messageId = ""
+): Promise<Result<DesktopRefreshAttachmentsResult>> {
+  return fetchDittoAPI(
+    (uid) =>
+      `/api/v5/users/${encodeURIComponent(uid)}/connector-threads/${encodeURIComponent(sessionID)}/refresh-attachments`,
+    DesktopRefreshAttachmentsResultSchema,
+    {
+      method: "POST",
+      body: {
+        urls,
+        ...(messageId ? { messageId } : {}),
+      },
+    }
+  )
+}
+
 export const ConnectorMessagesPageSchema = z.object({
   groupMePage: GroupMePageStateSchema.optional(),
   messages: z

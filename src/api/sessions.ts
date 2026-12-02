@@ -34,6 +34,24 @@ export const SessionMetadataSchema = z
     // keys, so omitting them here would silently drop them from every session.
     threadKind: z.string().optional(),
     threadId: z.string().optional(),
+    // Discord Desktop catalog & channel structure metadata so Cloud Web and
+    // Mobile render DMs, servers, categories, channels, threads, topics, and
+    // server icons consistently with Ditto Desktop.
+    desktopAccountId: z.string().optional(),
+    desktopChannelId: z.string().optional(),
+    desktopAccountLabel: z.string().optional(),
+    accountId: z.string().optional(),
+    guildId: z.string().optional(),
+    guildName: z.string().optional(),
+    guildAvatarUrl: z.string().optional(),
+    guildPosition: z.string().optional(),
+    categoryId: z.string().optional(),
+    categoryName: z.string().optional(),
+    categoryPosition: z.string().optional(),
+    parentId: z.string().optional(),
+    parentName: z.string().optional(),
+    position: z.string().optional(),
+    topic: z.string().optional(),
     // Newer agent-backed sessions can identify the account that owns their
     // resources. Keep both spellings while older backends roll forward; absent
     // ids deliberately remain absent rather than being inferred from titles.

@@ -31,6 +31,10 @@ import {
 } from "@/components/notifications/notificationList"
 import { AppMark, BrandIcon } from "@/components/shell/Brand"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import {
+  ExternalChatAvatar,
+  externalChatAvatarSource,
+} from "./ExternalChatAvatar"
 import { GroupMeAvatar } from "./GroupMeAvatar"
 import MobileAgentMenu from "@/components/shell/MobileAgentMenu"
 import MobileAppMenu from "@/components/shell/MobileAppMenu"
@@ -1812,23 +1816,39 @@ function ShellHeader(props: {
             </Show>
           }
         >
-          {(session) => (
-            <Show
-              when={session().metadata?.provider?.toLowerCase() === "groupme"}
-              fallback={
-                <ConnectorLogo
-                  logoKey={session().metadata?.logoKey}
-                  provider={session().metadata?.provider}
-                  size={24}
+          {(session) => {
+            const provider = session().metadata?.provider?.toLowerCase()
+            const discordAvatar =
+              provider === "discord"
+                ? externalChatAvatarSource(session())
+                : undefined
+            return (
+              <Show
+                when={provider === "groupme"}
+                fallback={
+                  <Show
+                    when={discordAvatar?.photo ? discordAvatar : undefined}
+                    fallback={
+                      <ConnectorLogo
+                        logoKey={session().metadata?.logoKey}
+                        provider={session().metadata?.provider}
+                        size={24}
+                      />
+                    }
+                  >
+                    {(source) => (
+                      <ExternalChatAvatar source={source()} size={24} />
+                    )}
+                  </Show>
+                }
+              >
+                <GroupMeAvatar
+                  source={session().metadata?.avatarUrl}
+                  title={session().title ?? "GroupMe"}
                 />
-              }
-            >
-              <GroupMeAvatar
-                source={session().metadata?.avatarUrl}
-                title={session().title ?? "GroupMe"}
-              />
-            </Show>
-          )}
+              </Show>
+            )
+          }}
         </Show>
       </span>
     </Show>

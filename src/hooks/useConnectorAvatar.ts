@@ -5,6 +5,7 @@ import {
   fetchConnectorAvatar,
 } from "@/api/connectors"
 import { useAuth } from "@/hooks/useAuth"
+import { isSafeDiscordCDNURL } from "@/lib/discordMedia"
 
 type AvatarEntry = {
   src: string | null
@@ -199,7 +200,17 @@ export function useConnectorAvatar(
       return avatarUrl
     },
     (avatarUrl) => {
-      if (!avatarUrl || !avatarUrl.startsWith("/api/")) {
+      if (!avatarUrl) {
+        setBlob(null)
+        return
+      }
+      if (isSafeDiscordCDNURL(avatarUrl)) {
+        // Discord CDN avatars are public HTTPS assets and must not receive
+        // Ditto auth headers; render them directly as <img> URLs.
+        setBlob(avatarUrl.trim())
+        return
+      }
+      if (!avatarUrl.startsWith("/api/")) {
         setBlob(null)
         return
       }
