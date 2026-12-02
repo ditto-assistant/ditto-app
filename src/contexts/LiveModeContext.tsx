@@ -1864,6 +1864,16 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
           name: current?.name ?? (data.name as string) ?? "tool",
           args: current?.args ?? {},
           ...(current?.delegated ? { delegated: true } : {}),
+          ...(current?.tapOnly ? { tapOnly: true } : {}),
+          ...(current?.tapOnlyReason
+            ? { tapOnlyReason: current.tapOnlyReason }
+            : {}),
+          ...(current?.approvalAction
+            ? { approvalAction: current.approvalAction }
+            : {}),
+          ...(current?.approvalTarget
+            ? { approvalTarget: current.approvalTarget }
+            : {}),
           status,
         })
         break
