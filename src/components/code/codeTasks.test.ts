@@ -544,5 +544,18 @@ describe("filterCodeTasks & codeTaskNeedsAttention", () => {
       filterCodeTasks(tasks, "ditto-app", "attention").map((t) => t.id)
     ).toEqual(["fail-1"])
     expect(filterCodeTasks(tasks, "nonexistent", "all")).toEqual([])
+    const multiRepo = job({
+      id: "multi-1",
+      status: "running",
+      title: "Cross-repo refactor",
+      repoUrl: "https://github.com/ditto-assistant/backend",
+      repoUrls: [
+        "https://github.com/ditto-assistant/backend",
+        "https://github.com/ditto-assistant/landing-astro",
+      ],
+    })
+    expect(
+      filterCodeTasks([multiRepo], "landing-astro", "all").map((t) => t.id)
+    ).toEqual(["multi-1"])
   })
 })

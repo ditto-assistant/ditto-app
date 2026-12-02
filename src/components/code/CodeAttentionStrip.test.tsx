@@ -140,4 +140,17 @@ describe("CodeAttentionStrip", () => {
     expect(screen.getAllByTestId("code-attention-item")).toHaveLength(4)
     expect(screen.getByTestId("code-attention-count")).toHaveTextContent("6")
   })
+
+  it("excludes non-code DOCX jobs from the Code attention strip", () => {
+    mocks.jobs = [
+      makeJob({
+        id: "j-docx",
+        title: "Quarterly report.docx",
+        executionKind: "docx",
+        status: "awaiting_approval",
+      }),
+    ]
+    render(() => <CodeAttentionStrip />)
+    expect(screen.queryByTestId("code-attention-strip")).toBeNull()
+  })
 })

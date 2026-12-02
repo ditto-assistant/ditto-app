@@ -183,7 +183,10 @@ export function filterCodeTasks(
     if (!q) return true
     const title = codeTaskTitle(job, "").toLowerCase()
     const prompt = (job.prompt ?? "").toLowerCase()
-    const repo = repoRefFromUrl(job.repoUrl).fullName.toLowerCase()
+    const repo = [...(job.repoUrls ?? []), job.repoUrl]
+      .filter((url): url is string => Boolean(url))
+      .map((url) => repoRefFromUrl(url).fullName.toLowerCase())
+      .join(" ")
     const project =
       (job.projectId
         ? projects?.get(job.projectId)?.name

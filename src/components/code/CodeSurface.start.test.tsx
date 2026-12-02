@@ -303,4 +303,45 @@ describe("Code task start progress", () => {
       expect.anything()
     )
   })
+
+  it("drops a disabled saved model override once the lazy model catalog finishes loading", async () => {
+    mocks.models = [
+      {
+        name: "openai/gpt-5.5",
+        displayName: "GPT-5.5",
+        catalogProvider: "openrouter",
+        supportsTools: true,
+        isDisabled: false,
+      } as LLMModel,
+      {
+        name: "legacy/disabled-model",
+        displayName: "Disabled",
+        catalogProvider: "openrouter",
+        supportsTools: true,
+        isDisabled: true,
+      } as LLMModel,
+    ]
+    setCodeRuntime("code-user", {
+      harness: "ditto-code",
+      model: "openrouter::legacy/disabled-model",
+    })
+    mocks.createAgentJob.mockResolvedValue({
+      id: "job-4",
+      kgId: "kg-a",
+      status: "pending",
+      prompt: "Ship it",
+      model: "openai/gpt-6-sol",
+    })
+    renderSurface()
+
+    // Allow CodeModelCatalogSync's Solid 2 createEffect(compute, effect) to flush.
+    await Promise.resolve()
+    const result = await startCodeTaskFromComposer(input("Ship it"))
+    expect(result.status).toBe("started")
+    const [, payload] = mocks.createAgentJob.mock.calls.at(-1) as [
+      string,
+      Record<string, unknown>,
+    ]
+    expect(payload.model).toBeUndefined()
+  })
 })

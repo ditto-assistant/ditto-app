@@ -15,6 +15,7 @@ import { openCodeTask } from "./codeModeState"
 import {
   codeTaskNeedsAttention,
   codeTaskTitle,
+  isCodeTask,
   latestRunPerTask,
   NO_REPO_KEY,
   repoRefFromUrl,
@@ -43,7 +44,9 @@ export function CodeAttentionStrip(): JSX.Element {
 
   const allItems = createMemo(() => {
     const latest = latestRunPerTask(list.jobs())
-    return sortCodeTasks(latest.filter(codeTaskNeedsAttention))
+    return sortCodeTasks(
+      latest.filter((job) => isCodeTask(job) && codeTaskNeedsAttention(job))
+    )
   })
   const items = createMemo(() => allItems().slice(0, MAX_ATTENTION_ITEMS))
 
