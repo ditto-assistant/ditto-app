@@ -12,7 +12,9 @@ import { TextSelect } from "lucide-solid"
 import { Check, Copy, Reply } from "@/components/shell/AppIcons"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { msg, T, useT } from "@/i18n"
+import { track } from "@/lib/analytics"
 import { useOptionalQueryClient } from "@/lib/autoDecision"
+import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { getTopDrawerPortalRoot } from "@/lib/topDrawer"
 import MarkdownRenderer from "../MarkdownRenderer"
 import "./MessageActionSheet.css"
@@ -223,6 +225,11 @@ export default function MessageActionSheet(props: MessageActionSheetProps) {
                         }}
                         data-testid="message-action-sheet-reply"
                         onClick={() => {
+                          triggerHaptic(HapticPattern.Light)
+                          track("conversation", {
+                            action: "reply",
+                            entry: "action_sheet",
+                          })
                           close()
                           requestAnimationFrame(() => props.onReply?.())
                         }}

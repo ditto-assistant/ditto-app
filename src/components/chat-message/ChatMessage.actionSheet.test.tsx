@@ -3,13 +3,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { JSX } from "@solidjs/web"
 
 const gestureHaptic = vi.fn()
+const triggerHapticMock = vi.fn()
+const trackMock = vi.fn()
 const beginMessageReply = vi.fn()
 const focusMainInput = vi.fn()
 
 vi.mock("@/lib/haptics", () => ({
   HapticPattern: { Light: "light" },
-  triggerHaptic: vi.fn(),
+  triggerHaptic: (...args: unknown[]) => triggerHapticMock(...args),
   triggerGestureHaptic: (...args: unknown[]) => gestureHaptic(...args),
+}))
+vi.mock("@/lib/analytics", () => ({
+  track: (...args: unknown[]) => trackMock(...args),
 }))
 vi.mock("@/hooks/useFontSize", () => ({
   useFontSize: () => ({ fontSize: () => "medium" }),
@@ -121,6 +126,8 @@ describe("ChatMessage phone action sheet (DITTO-2635)", () => {
   beforeEach(() => {
     vi.useFakeTimers()
     gestureHaptic.mockClear()
+    triggerHapticMock.mockClear()
+    trackMock.mockClear()
     beginMessageReply.mockClear()
     focusMainInput.mockClear()
   })
@@ -168,6 +175,11 @@ describe("ChatMessage phone action sheet (DITTO-2635)", () => {
     screen.getByTestId("message-action-sheet-reply").click()
     await settle()
     await vi.advanceTimersByTimeAsync(50)
+    expect(triggerHapticMock).toHaveBeenCalledWith("light")
+    expect(trackMock).toHaveBeenCalledWith("conversation", {
+      action: "reply",
+      entry: "action_sheet",
+    })
     expect(beginMessageReply).toHaveBeenCalledTimes(1)
     expect(focusMainInput).toHaveBeenCalledTimes(1)
   })

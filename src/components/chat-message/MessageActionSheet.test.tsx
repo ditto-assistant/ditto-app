@@ -11,14 +11,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const beginMessageReply = vi.fn()
 const focusMainInput = vi.fn()
+const triggerHapticMock = vi.fn()
+const trackMock = vi.fn()
 
 vi.mock("@/lib/haptics", () => ({
   HapticPattern: { Light: "light" },
-  triggerHaptic: vi.fn(),
+  triggerHaptic: (...args: unknown[]) => triggerHapticMock(...args),
   triggerGestureHaptic: vi.fn(),
 }))
 vi.mock("@/lib/analytics", () => ({
-  track: vi.fn(),
+  track: (...args: unknown[]) => trackMock(...args),
 }))
 vi.mock("@/lib/engagement", () => ({
   engagement: {
@@ -168,6 +170,8 @@ describe("MessageActionSheet menu items with real MessageActions", () => {
     vi.useFakeTimers()
     beginMessageReply.mockClear()
     focusMainInput.mockClear()
+    triggerHapticMock.mockClear()
+    trackMock.mockClear()
   })
 
   afterEach(() => {
@@ -231,6 +235,11 @@ describe("MessageActionSheet menu items with real MessageActions", () => {
     await settle()
     await vi.advanceTimersByTimeAsync(50)
     expect(screen.queryByTestId("message-action-sheet")).toBeNull()
+    expect(triggerHapticMock).toHaveBeenCalledWith("light")
+    expect(trackMock).toHaveBeenCalledWith("conversation", {
+      action: "reply",
+      entry: "action_sheet",
+    })
     expect(beginMessageReply).toHaveBeenCalledWith(
       expect.objectContaining({
         pairID: "pair-1",
