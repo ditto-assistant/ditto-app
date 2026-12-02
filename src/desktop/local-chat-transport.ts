@@ -32,7 +32,10 @@ import {
 } from "./local-chat-model"
 
 const DISCORD_PAGE_SIZE = 50
+const GOOGLE_MESSAGES_PAGE_SIZE = 50
 const DEFAULT_PAGE_SIZE = 200
+const INITIAL_RECOVERY_MS = 30_000
+const MAX_RECOVERY_MS = 300_000
 
 const DISCORD_COMMON_REACTIONS: { emoji: string; title: string }[] = [
   ...CONNECTOR_QUICK_REACTIONS.map((emoji) => ({ emoji, title: emoji })),
@@ -155,11 +158,17 @@ export function useLocalConnectorMessages(
     conversation: { ...selection.conversation },
   }
   const isDiscord = destination.service === "discord"
+  const isGoogleMessages = destination.service === "googlemessages"
+  const supportsPagination = isDiscord || isGoogleMessages
   const explicitConvAccountId = destination.conversation.accountId || ""
   const convAccountId =
     explicitConvAccountId ||
     resolveConversationAccountId(destination.service, destination.conversation)
-  const pageSize = isDiscord ? DISCORD_PAGE_SIZE : DEFAULT_PAGE_SIZE
+  const pageSize = isDiscord
+    ? DISCORD_PAGE_SIZE
+    : isGoogleMessages
+      ? GOOGLE_MESSAGES_PAGE_SIZE
+      : DEFAULT_PAGE_SIZE
   const id = localSessionID(
     destination.service,
     destination.conversation.id,
@@ -177,6 +186,7 @@ export function useLocalConnectorMessages(
   let oldestRawId = ""
   let disposed = false
   let inFlight: Promise<void> | null = null
+  let recoveryBackoffMs = INITIAL_RECOVERY_MS
 
   const accountId = () =>
     resolveConversationAccountId(destination.service, destination.conversation)
@@ -208,6 +218,14 @@ export function useLocalConnectorMessages(
         acct
       )
       .catch(() => {})
+  }
+
+  const computeHasMore = (rows: readonly LocalMessage[]): boolean => {
+    if (!supportsPagination) return false
+    if (rows.length > 0 && typeof rows[0].hasMoreOlder === "boolean") {
+      return rows[0].hasMoreOlder
+    }
+    return rows.length >= pageSize
   }
 
   const refresh = async (preserveOlder = true) => {
@@ -256,14 +274,18 @@ export function useLocalConnectorMessages(
               dedupeAndSortMessages([...latestPage, ...pendingOptimistic])
             )
             if (rows.length > 0) oldestRawId = rows[0].id
-            setHasMore(isDiscord && rows.length >= pageSize)
+            setHasMore(computeHasMore(rows))
           }
           if (!oldestRawId && rows.length > 0) oldestRawId = rows[0].id
           setFailed(false)
+          recoveryBackoffMs = INITIAL_RECOVERY_MS
           ackLatest(rows)
         }
       } catch {
-        if (!disposed) setFailed(true)
+        if (!disposed) {
+          setFailed(true)
+          recoveryBackoffMs = Math.min(recoveryBackoffMs * 2, MAX_RECOVERY_MS)
+        }
       } finally {
         if (!disposed) setPending(false)
       }
@@ -277,7 +299,8 @@ export function useLocalConnectorMessages(
   }
 
   const fetchOlder = async () => {
-    if (!isDiscord || fetchingOlder() || !hasMore() || !oldestRawId) return
+    if (!supportsPagination || fetchingOlder() || !hasMore() || !oldestRawId)
+      return
     setFetchingOlder(true)
     try {
       const acct = convAccountId || undefined
@@ -303,7 +326,7 @@ export function useLocalConnectorMessages(
             dedupeAndSortMessages([...older, ...current])
           )
         }
-        setHasMore(rows.length >= pageSize)
+        setHasMore(computeHasMore(rows))
       }
     } catch (error) {
       if (!disposed) toast.error(localError(error))
@@ -495,13 +518,40 @@ export function useLocalConnectorMessages(
         })
         .catch(() => {})
     }
-    const recovery = setInterval(() => {
-      if (!document.hidden) void refresh(true)
-    }, 30_000)
+    let recoveryTimer: ReturnType<typeof setTimeout> | undefined
+    const scheduleRecovery = () => {
+      if (disposed) return
+      clearTimeout(recoveryTimer)
+      recoveryTimer = setTimeout(() => {
+        recoveryTimer = undefined
+        if (disposed) return
+        const offline =
+          typeof navigator !== "undefined" && navigator.onLine === false
+        if (!document.hidden && !offline) {
+          void refresh(true).finally(scheduleRecovery)
+        } else {
+          scheduleRecovery()
+        }
+      }, recoveryBackoffMs)
+    }
+    const onOnline = () => {
+      if (disposed) return
+      recoveryBackoffMs = INITIAL_RECOVERY_MS
+      if (!document.hidden) {
+        clearTimeout(recoveryTimer)
+        recoveryTimer = undefined
+        void refresh(true).finally(scheduleRecovery)
+      } else {
+        scheduleRecovery()
+      }
+    }
+    window.addEventListener("online", onOnline)
+    scheduleRecovery()
     return () => {
       disposed = true
       unsubscribe()
-      clearInterval(recovery)
+      window.removeEventListener("online", onOnline)
+      clearTimeout(recoveryTimer)
       clearTimeout(eventTimer)
     }
   })

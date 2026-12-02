@@ -947,8 +947,10 @@ class ChannelRuntime {
           args[2]
         )
       case "touch":
-        if (args[0] !== "discord")
-          throw new Error("On-demand sync touch is supported only for Discord.")
+        if (!["discord", "googlemessages"].includes(args[0]))
+          throw new Error(
+            "On-demand sync touch is supported only for Discord and Google Messages."
+          )
         return this.sync.touchChat(
           uid,
           args[0],

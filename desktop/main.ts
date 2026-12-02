@@ -60,7 +60,7 @@ import {
   CLIPBOARD_READ_PROMPT_COPY,
   createClipboardReadConsent,
 } from "./clipboardReadConsent"
-import { formatDesktopLogDetail, sanitizeDesktopLogValue } from "./logging"
+import { DesktopFileLogger, sanitizeDesktopLogValue } from "./logging"
 import { type DesktopUpdaterHandle, installDesktopUpdater } from "./update"
 import {
   buildDesktopContextMenuTemplate,
@@ -676,16 +676,10 @@ function getLogPath(): string {
   return join(logsPath, "desktop.log")
 }
 
+const desktopLogger = new DesktopFileLogger({ getLogPath })
+
 function logDesktopError(message: string, error?: unknown): void {
-  try {
-    const detail = formatDesktopLogDetail(error)
-    appendFileSync(
-      getLogPath(),
-      `[${new Date().toISOString()}] ${sanitizeDesktopLogValue(message)}${detail ? `\n${detail}` : ""}\n`
-    )
-  } catch {
-    // Logging must not throw back into app lifecycle or navigation handling.
-  }
+  desktopLogger.log(message, error)
 }
 
 function installCrashLogging(): void {
@@ -1332,6 +1326,10 @@ app.whenReady().then(async () => {
       createMainWindow()
     }
   })
+})
+
+app.on("will-quit", () => {
+  desktopLogger.flush()
 })
 
 app.on("window-all-closed", () => {

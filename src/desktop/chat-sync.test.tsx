@@ -313,7 +313,7 @@ describe("DesktopChatSync, account controls, and LocalChatCloudSync", () => {
     await vi.advanceTimersByTimeAsync(10)
     expect(bridge.chatSyncPrepare).toHaveBeenCalledTimes(1)
 
-    await vi.advanceTimersByTimeAsync(15_000)
+    await vi.advanceTimersByTimeAsync(30_000)
     expect(bridge.chatSyncPrepare).toHaveBeenCalledTimes(2)
     warnSpy.mockRestore()
   })

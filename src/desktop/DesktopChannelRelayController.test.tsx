@@ -94,4 +94,101 @@ describe("DesktopChannelRelayController", () => {
     expect(unlink).toHaveBeenCalledTimes(1)
     view.unmount()
   })
+
+  it("backs off on failures and pauses retries while offline", async () => {
+    vi.useFakeTimers()
+    const origOnLine = Object.getOwnPropertyDescriptor(navigator, "onLine")
+    let online = true
+    Object.defineProperty(navigator, "onLine", {
+      get: () => online,
+      configurable: true,
+    })
+    try {
+      const link = vi.fn().mockRejectedValue(new Error("relay disconnected"))
+      const unlink = vi
+        .fn()
+        .mockResolvedValue({ connected: false, leaseID: "" })
+      ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+        channels: {
+          channelRelayLink: link,
+          channelRelayUnlink: unlink,
+        },
+      }
+      setUser({ uid: "owner-backoff", getIdToken: async () => "token-1" })
+      const view = render(() => <DesktopChannelRelayController />)
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(link).toHaveBeenCalledTimes(1)
+
+      // First retry after ~2s backoff.
+      await vi.advanceTimersByTimeAsync(2_600)
+      expect(link).toHaveBeenCalledTimes(2)
+
+      // Going offline halts retries even across multiple minutes.
+      online = false
+      window.dispatchEvent(new Event("offline"))
+      await vi.advanceTimersByTimeAsync(180_000)
+      expect(link).toHaveBeenCalledTimes(2)
+
+      // Coming back online reconnects promptly.
+      online = true
+      window.dispatchEvent(new Event("online"))
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(link).toHaveBeenCalledTimes(3)
+      view.unmount()
+    } finally {
+      if (origOnLine) {
+        Object.defineProperty(navigator, "onLine", origOnLine)
+      } else {
+        delete (navigator as { onLine?: boolean }).onLine
+      }
+      vi.useRealTimers()
+    }
+  })
+
+  it("ignores disconnected connection.status events and backs off on resolved ok=false results", async () => {
+    vi.useFakeTimers()
+    let listener: ((event: ChannelEvent) => void) | undefined
+    try {
+      const link = vi.fn().mockResolvedValue({ ok: false })
+      const unlink = vi
+        .fn()
+        .mockResolvedValue({ connected: false, leaseID: "" })
+      ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+        channels: {
+          channelRelayLink: link,
+          channelRelayUnlink: unlink,
+          onChannelEvent: (cb: (event: ChannelEvent) => void) => {
+            listener = cb
+            return () => {
+              listener = undefined
+            }
+          },
+        },
+      }
+      setUser({ uid: "owner-ok-false", getIdToken: async () => "token-1" })
+      const view = render(() => <DesktopChannelRelayController />)
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(link).toHaveBeenCalledTimes(1)
+
+      // Disconnected connection.status must not bypass exponential backoff.
+      listener?.({
+        service: "discord",
+        event: "connection.status",
+        data: { connected: false } as unknown as ChannelEvent["data"],
+      })
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(link).toHaveBeenCalledTimes(1)
+
+      // Backoff timer fires after ~2s.
+      await vi.advanceTimersByTimeAsync(2_600)
+      expect(link).toHaveBeenCalledTimes(2)
+      view.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

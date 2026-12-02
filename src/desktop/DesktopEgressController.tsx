@@ -44,8 +44,12 @@ export default function DesktopEgressController() {
       }
     }
 
+    function isOffline(): boolean {
+      return typeof navigator !== "undefined" && navigator.onLine === false
+    }
+
     function scheduleReconnect(immediate = false) {
-      if (disposed || replacedByPeer) return
+      if (disposed || replacedByPeer || isOffline()) return
       if (immediate) {
         clearRetryTimer()
       } else if (retryTimer !== undefined) {
@@ -62,14 +66,14 @@ export default function DesktopEgressController() {
       backoffMs = Math.min(backoffMs * 2, MAX_BACKOFF_MS)
       retryTimer = setTimeout(() => {
         retryTimer = undefined
-        if (!disposed && !replacedByPeer && !tunnelConnected) {
+        if (!disposed && !replacedByPeer && !tunnelConnected && !isOffline()) {
           void connect()
         }
       }, delay)
     }
 
     async function connect() {
-      if (disposed || replacedByPeer) return
+      if (disposed || replacedByPeer || isOffline()) return
       if (connecting) {
         reconnect = true
         return
@@ -162,13 +166,22 @@ export default function DesktopEgressController() {
         scheduleReconnect(true)
       }
     }
+    const onOffline = () => {
+      clearRetryTimer()
+    }
     window.addEventListener("online", onOnline)
+    window.addEventListener("offline", onOffline)
 
     void connect()
     // Refresh the token periodically if still disconnected, without interrupting
     // an active tunnel or fighting a newer same-device connection.
     const timer = setInterval(() => {
-      if (!tunnelConnected && !replacedByPeer && retryTimer === undefined) {
+      if (
+        !tunnelConnected &&
+        !replacedByPeer &&
+        !isOffline() &&
+        retryTimer === undefined
+      ) {
         void connect()
       }
     }, 30_000)
@@ -179,6 +192,7 @@ export default function DesktopEgressController() {
       clearRetryTimer()
       clearStableResetTimer()
       window.removeEventListener("online", onOnline)
+      window.removeEventListener("offline", onOffline)
       off()
       void api!.unlink?.()?.catch(() => {})
     }

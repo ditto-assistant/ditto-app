@@ -267,6 +267,7 @@ export interface LocalMessage {
   threadName?: string
   pinned?: boolean
   nonce?: string
+  hasMoreOlder?: boolean
   author?: LocalParticipant
   attachments?: LocalAttachment[]
   stickers?: LocalSticker[]

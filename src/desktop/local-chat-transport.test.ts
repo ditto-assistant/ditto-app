@@ -643,4 +643,162 @@ describe("useLocalConnectorMessages multi-account attachment delivery", () => {
       dispose()
     }
   })
+
+  it("enables scroll-up pagination (hasMore and fetchOlder) for local Google Messages", async () => {
+    setChannels({
+      googlemessages: {
+        status: {
+          connected: true,
+          accounts: [
+            {
+              accountId: "gm-pixel-1",
+              connected: true,
+              user: { id: "gm-pixel-1", displayName: "Pixel 9" },
+            },
+          ],
+        },
+        rows: [],
+      },
+    })
+    setLocalSelection({
+      service: "googlemessages",
+      conversation: {
+        id: "conv-sms-hist",
+        accountId: "gm-pixel-1",
+        title: "Alex",
+        kind: "direct",
+      },
+    })
+    flush()
+    const sessionId = localSessionID(
+      "googlemessages",
+      "conv-sms-hist",
+      "gm-pixel-1"
+    )
+    const firstPage = Array.from({ length: 50 }, (_, idx) => ({
+      id: `gm-new-${idx}`,
+      channelId: "conv-sms-hist",
+      content: `Msg ${idx}`,
+      timestamp: new Date(
+        Date.parse("2026-12-02T10:00:00.000Z") + idx * 1000
+      ).toISOString(),
+      author: { id: "+1555", displayName: "Alex", isSelf: false },
+      attachments: [],
+    }))
+    const olderPage = [
+      {
+        id: "gm-old-1",
+        channelId: "conv-sms-hist",
+        content: "Earlier message",
+        timestamp: "2026-12-02T09:00:00.000Z",
+        author: { id: "+1555", displayName: "Alex", isSelf: false },
+        attachments: [],
+      },
+    ]
+    mocks.channelMessages
+      .mockResolvedValueOnce(firstPage)
+      .mockResolvedValueOnce(olderPage)
+
+    let dispose!: () => void
+    let thread!: ReturnType<typeof useLocalConnectorMessages>
+    createRoot((d) => {
+      dispose = d
+      thread = useLocalConnectorMessages(() => sessionId)
+    })
+
+    try {
+      await flushMicrotasks(6)
+      flush()
+      expect(thread.hasMore()).toBe(true)
+      await thread.fetchOlder()
+      flush()
+      expect(mocks.channelMessages).toHaveBeenLastCalledWith(
+        "googlemessages",
+        "conv-sms-hist",
+        50,
+        "gm-new-0",
+        "gm-pixel-1"
+      )
+      expect(thread.messages()).toHaveLength(51)
+      expect(thread.messages()[0].text).toBe("Earlier message")
+      expect(thread.hasMore()).toBe(false)
+    } finally {
+      dispose()
+    }
+  })
+
+  it("keeps hasMore true on short Google Messages pages when oldest row reports hasMoreOlder=true", async () => {
+    setChannels({
+      googlemessages: {
+        status: {
+          connected: true,
+          accounts: [
+            {
+              accountId: "gm-pixel-1",
+              connected: true,
+              user: { id: "gm-pixel-1", displayName: "Pixel 9" },
+            },
+          ],
+        },
+        rows: [],
+      },
+    })
+    setLocalSelection({
+      service: "googlemessages",
+      conversation: {
+        id: "conv-sms-short",
+        accountId: "gm-pixel-1",
+        title: "Sam",
+        kind: "direct",
+      },
+    })
+    flush()
+    const sessionId = localSessionID(
+      "googlemessages",
+      "conv-sms-short",
+      "gm-pixel-1"
+    )
+    mocks.channelMessages
+      .mockResolvedValueOnce([
+        {
+          id: "gm-short-2",
+          channelId: "conv-sms-short",
+          content: "Recent",
+          timestamp: "2026-12-02T10:00:00.000Z",
+          hasMoreOlder: true,
+          author: { id: "+1555", displayName: "Sam", isSelf: false },
+          attachments: [],
+        },
+      ])
+      .mockResolvedValueOnce([
+        {
+          id: "gm-short-1",
+          channelId: "conv-sms-short",
+          content: "Older",
+          timestamp: "2026-12-02T09:00:00.000Z",
+          hasMoreOlder: false,
+          author: { id: "+1555", displayName: "Sam", isSelf: false },
+          attachments: [],
+        },
+      ])
+
+    let dispose!: () => void
+    let thread!: ReturnType<typeof useLocalConnectorMessages>
+    createRoot((d) => {
+      dispose = d
+      thread = useLocalConnectorMessages(() => sessionId)
+    })
+
+    try {
+      await flushMicrotasks(6)
+      flush()
+      expect(thread.hasMore()).toBe(true)
+      await thread.fetchOlder()
+      flush()
+      expect(thread.messages()).toHaveLength(2)
+      expect(thread.hasMore()).toBe(false)
+    } finally {
+      dispose()
+    }
+  })
 })

@@ -44,6 +44,21 @@ import {
 import { createServer } from "node:net"
 import { dirname, join, resolve } from "node:path"
 
+export function parseRetryAfterHeaderSeconds(
+  value: string | null,
+  nowMs: number = Date.now()
+): number {
+  if (!value) return Number.NaN
+  const trimmed = value.trim()
+  if (!trimmed) return Number.NaN
+  const numeric = Number(trimmed)
+  if (Number.isFinite(numeric)) return numeric
+  const parsedMs = Date.parse(trimmed)
+  if (!Number.isFinite(parsedMs)) return Number.NaN
+  const remaining = (parsedMs - nowMs) / 1000
+  return remaining > 0 ? remaining : 0
+}
+
 export type SidecarPlatformKey =
   | "darwin-arm64"
   | "darwin-x64"
@@ -66,32 +81,32 @@ export interface GoogleMessagesSidecarManifest {
 /**
  * Pinned release manifest for `ditto-assistant/google-messages-bridge`.
  *
- * The SHA-256 digests below were verified against the public `v0.1.0` release,
+ * The SHA-256 digests below were verified against the public `v0.2.0` release,
  * which includes Developer ID-signed and notarized macOS binaries.
  */
 export const GOOGLE_MESSAGES_BRIDGE_MANIFEST: GoogleMessagesSidecarManifest = {
-  version: "v0.1.0",
+  version: "v0.2.0",
   repo: "ditto-assistant/google-messages-bridge",
   assets: {
     "darwin-arm64": {
       filename: "google-messages-bridge-darwin-arm64",
       sha256:
-        "ab287febd33c9b0da1465e87d1a890d7ebc6c7da141d24533005df4a1399fbc7",
+        "79991dbe4fed253673b12679d6acda38ddca287c369b475cda1770a63a7ad4c2",
     },
     "darwin-x64": {
       filename: "google-messages-bridge-darwin-x64",
       sha256:
-        "d49b9fbc01938bfc3f4da395cbb861827221ba2230574844ab14c7e27d59010d",
+        "4b457fe5d104107dc878ddeade3e5afb65cc433808233162db417766a3e7b9b7",
     },
     "linux-x64": {
       filename: "google-messages-bridge-linux-x64",
       sha256:
-        "3593997df53de0417b8fcc7700a34710c3cdae67ce88c68c4a1b79e79f2e119f",
+        "53e5aada338fa6dcf8836f713edce34f7961b90ecf227fa586da3d522d836a35",
     },
     "win32-x64": {
       filename: "google-messages-bridge-win-x64.exe",
       sha256:
-        "b7700842998c166f7765784c2bbe1ac7f0a70b4deb2578b0996ba76b401ec849",
+        "77c89f26a74a53541c2252e655496d86376d8e33a5dfdf86972d573e84bd2b73",
     },
   },
 }
@@ -1057,7 +1072,11 @@ export class GoogleMessagesSidecarManager {
    * Sends an authenticated POST request strictly to the loopback bridge.
    */
   async request<T>(
-    endpointPath: "/v1/connect" | "/v1/sync" | "/v1/send",
+    endpointPath:
+      | "/v1/connect"
+      | "/v1/sync"
+      | "/v1/thread-messages"
+      | "/v1/send",
     body: unknown,
     options: SidecarRequestOptions = {}
   ): Promise<T> {
@@ -1096,17 +1115,37 @@ export class GoogleMessagesSidecarManager {
         }
       )
       const parsed = (await response.json().catch(() => null)) as
-        | (T & { error?: string })
+        | (T & { error?: string; retryAfterSeconds?: number })
         | null
       if (!response.ok) {
         const message =
           parsed && typeof parsed.error === "string" && parsed.error.trim()
             ? parsed.error.trim().slice(0, 280)
             : `Local Google Messages bridge returned HTTP ${response.status}.`
-        const err = new GoogleMessagesSidecarError("request_failed", message)
-        ;(
-          err as GoogleMessagesSidecarError & { httpStatus?: number }
-        ).httpStatus = response.status
+        const err = new GoogleMessagesSidecarError(
+          "request_failed",
+          message
+        ) as GoogleMessagesSidecarError & {
+          httpStatus?: number
+          retryAfterSeconds?: number
+        }
+        err.httpStatus = response.status
+        const headerRetry = parseRetryAfterHeaderSeconds(
+          response.headers.get("retry-after")
+        )
+        const bodyRetry =
+          parsed && typeof parsed.retryAfterSeconds === "number"
+            ? parsed.retryAfterSeconds
+            : Number.NaN
+        const retrySecs =
+          Number.isFinite(bodyRetry) && bodyRetry > 0
+            ? bodyRetry
+            : Number.isFinite(headerRetry) && headerRetry > 0
+              ? headerRetry
+              : 0
+        if (retrySecs > 0) {
+          err.retryAfterSeconds = Math.ceil(retrySecs)
+        }
         throw err
       }
       if (!parsed || typeof parsed !== "object") {

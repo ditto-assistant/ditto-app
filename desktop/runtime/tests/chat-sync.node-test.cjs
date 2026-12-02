@@ -436,3 +436,116 @@ test("failing priority chat is cleared from priority queue so other chats are no
   assert.equal(second.kind, "ingest");
   assert.equal(second.batch.messages[0].threadId, "healthy-chat");
 });
+
+test("DesktopChatSync backs off status polling on Discord rate_limited and captcha_required instead of hammering", async (t) => {
+  let nowMs = Date.parse("2026-12-02T12:00:00.000Z");
+  let statusCalls = 0;
+  let detail = "Discord asked for a CAPTCHA to finish QR sign-in.";
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-chat-sync-backoff-"));
+  const queue = new DesktopChatSync(
+    directory,
+    {
+      status: async () => {
+        statusCalls += 1;
+        return { connected: false, loginPending: false, detail, accounts: [] };
+      },
+      conversations: async () => [],
+      messages: async () => [],
+    },
+    { now: () => nowMs },
+  );
+  t.after(() => {
+    queue.close();
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+
+  // First prepare sees captcha_required and records a 5m status backoff.
+  assert.equal(await queue.prepare("owner"), null);
+  assert.equal(statusCalls, 1);
+
+  // Subsequent ticks within 5m do not re-poll Discord status.
+  nowMs += 60_000;
+  assert.equal(await queue.prepare("owner"), null);
+  assert.equal(statusCalls, 1);
+
+  // After 5m, polls again; if rate_limited with retry hint, backs off accordingly.
+  nowMs += 5 * 60 * 1000;
+  detail = "Discord is temporarily rate-limiting this network (HTTP 429 / Cloudflare 1015 (retry after ~10m)).";
+  assert.equal(await queue.prepare("owner"), null);
+  assert.equal(statusCalls, 2);
+
+  nowMs += 5 * 60 * 1000;
+  assert.equal(await queue.prepare("owner"), null);
+  assert.equal(statusCalls, 2);
+
+  // After 10m retry hint expires, polls again.
+  nowMs += 6 * 60 * 1000;
+  assert.equal(await queue.prepare("owner"), null);
+  assert.equal(statusCalls, 3);
+});
+
+test("per-chat failing priority chat is evicted and touchChat clears source backoff", async (t) => {
+  let nowMs = Date.parse("2026-12-02T12:00:00.000Z");
+  let failBroken = true;
+  let rateLimitOnce = true;
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-chat-sync-gm-"));
+  const queue = new DesktopChatSync(
+    directory,
+    {
+      status: async () => ({
+        connected: true,
+        user: { id: "gm-acct", displayName: "Pixel" },
+      }),
+      conversations: async () => [
+        { id: "gm-broken", title: "Broken", kind: "direct" },
+        { id: "gm-healthy", title: "Healthy", kind: "direct" },
+      ],
+      messages: async (_service, chatId) => {
+        if (rateLimitOnce) {
+          rateLimitOnce = false;
+          const err = new Error("Google Messages rate limited (HTTP 429)");
+          err.httpStatus = 429;
+          err.retryAfterSeconds = 120;
+          throw err;
+        }
+        if (chatId === "gm-broken" && failBroken) {
+          throw new Error("thread fetch failed");
+        }
+        return [
+          {
+            id: `${chatId}-m1`,
+            content: "hello",
+            timestamp: new Date(nowMs).toISOString(),
+            author: { id: "u1", displayName: "Friend" },
+          },
+        ];
+      },
+    },
+    { now: () => nowMs },
+  );
+  t.after(() => {
+    queue.close();
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+
+  await queue.select("owner", "googlemessages", "gm-broken", true);
+  await queue.select("owner", "googlemessages", "gm-healthy", true);
+  const reg = await queue.prepare("owner");
+  queue.registered("owner", reg.key, { sourceId: "src-gm-1", cursor: "" });
+
+  // First prepare hits 429 and sets source backoffUntil.
+  assert.equal(await queue.prepare("owner"), null);
+  // While backed off, prepare skips the source.
+  assert.equal(await queue.prepare("owner"), null);
+
+  // Explicit user tap clears source backoff and prioritizes gm-broken.
+  queue.touchChat("owner", "googlemessages", "gm-broken", "gm-acct");
+  // gm-broken fails once, gets evicted from priorityChatIds, and advances next.
+  assert.equal(await queue.prepare("owner"), null);
+
+  // Next tick reaches gm-healthy without starving on gm-broken.
+  const work = await queue.prepare("owner");
+  assert.equal(work.kind, "ingest");
+  assert.equal(work.batch.messages[0].threadId, "gm-healthy");
+  failBroken = false;
+});
