@@ -16,7 +16,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { useDittoCodeSettings } from "@/hooks/useDittoCodeSettings"
 import { useFeature } from "@/hooks/useFeatures"
 import { requestSettings } from "@/hooks/useHomeScreen"
-import { useUserKeyStorage } from "@/hooks/useKeyStorage"
+import { useSavedKeys } from "@/hooks/useKeyStorage"
 import { msg, T, useT } from "@/i18n"
 import {
   HARNESS_DITTO_CODE,
@@ -25,7 +25,6 @@ import {
   harnessOption,
 } from "@/lib/harness"
 import { openProviderKeys } from "@/lib/providerKeys"
-import { latestQueryData } from "@/lib/queryData"
 import { codeRuntime, setCodeRuntime } from "./codeModeState"
 import type { JSX } from "@solidjs/web"
 
@@ -185,23 +184,17 @@ export function CodeComposerHarness(props: {
   const { user } = useAuth()
   const uid = () => user()?.uid ?? ""
   const dittoCode = useDittoCodeSettings()
-  const services = useAllServices()
-  const keyStorage = useUserKeyStorage()
+  const savedKeys = useSavedKeys()
   const multiHarness = useFeature(FLAG_MULTI_HARNESS)
 
   const [open, setOpen] = createSignal(false)
-  const [search, setSearch] = createSignal("")
   const sheetId = createUniqueId()
-  const titleId = `${sheetId}-title`
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let triggerRef: HTMLButtonElement | undefined
-  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
-  let panelRef: HTMLElement | undefined
 
   const enabledKeyProviders = createMemo(() => {
     const set = new Set<string>()
-    const data = latestQueryData(keyStorage)
-    for (const k of data?.keys ?? []) {
+    for (const k of savedKeys() ?? []) {
       if (k.configured && k.enabled) set.add(k.provider)
     }
     return set
@@ -224,41 +217,11 @@ export function CodeComposerHarness(props: {
   const effectiveHarness = () => harnessOption(effectiveHarnessId())
   const isPlatformHarness = () => !harnessNeedsKey(effectiveHarnessId())
 
-  const compatibleModels = createMemo(() => {
-    const list = services.promptModels().filter(isCodeCompatibleModel)
-    return [...list].sort(
-      (a, b) =>
-        modelRank(a) - modelRank(b) ||
-        a.displayName.localeCompare(b.displayName)
-    )
+  const activeModelValue = () => runtime().model || dittoCode.model || ""
+  const activeModelLabel = createMemo(() => {
+    if (runtime().model && runtime().modelLabel) return runtime().modelLabel
+    return shortModelName(activeModelValue(), [])
   })
-
-  const filteredModels = createMemo(() => {
-    const q = search().trim().toLowerCase()
-    const base = compatibleModels()
-    if (!q) return base.slice(0, MAX_VISIBLE_MODELS)
-    return base
-      .filter(
-        (m) =>
-          m.displayName.toLowerCase().includes(q) ||
-          m.name.toLowerCase().includes(q) ||
-          (m.catalogLabel || m.catalogProvider || "").toLowerCase().includes(q)
-      )
-      .slice(0, MAX_VISIBLE_MODELS)
-  })
-
-  const usableRuntimeModel = createMemo(() =>
-    resolveUsableCodeModel(runtime().model, services.promptModels())
-  )
-  const activeModelValue = () => usableRuntimeModel() || dittoCode.model || ""
-  const activeModelLabel = createMemo(() =>
-    shortModelName(activeModelValue(), compatibleModels())
-  )
-  const defaultModelLabel = createMemo(
-    () => shortModelName(dittoCode.model, compatibleModels()) ?? "GPT-6 Sol"
-  )
-
-  const hasOverride = () => Boolean(runtime().harness || runtime().model)
 
   const triggerLabel = createMemo(() => {
     const harness = effectiveHarness()
@@ -269,28 +232,7 @@ export function CodeComposerHarness(props: {
 
   const close = () => {
     setOpen(false)
-    setSearch("")
     triggerRef?.focus({ preventScroll: true })
-  }
-
-  const pickHarness = (id: string) => {
-    const isDefault = id === defaultHarnessId()
-    setCodeRuntime(uid(), {
-      harness: isDefault ? undefined : id,
-      ...(harnessNeedsKey(id) ? { model: undefined } : {}),
-    })
-    if (harnessNeedsKey(id)) close()
-  }
-
-  const pickModel = (ref: string | undefined) => {
-    const isDefault = !ref || ref === dittoCode.model
-    setCodeRuntime(uid(), { model: isDefault ? undefined : ref })
-    close()
-  }
-
-  const resetDefaults = () => {
-    setCodeRuntime(uid(), { harness: undefined, model: undefined })
-    close()
   }
 
   const harnessLogo = () => HARNESS_LOGOS[effectiveHarnessId()] ?? ""
@@ -327,257 +269,348 @@ export function CodeComposerHarness(props: {
       </button>
 
       <Show when={open()}>
-        <Dialog
-          open
-          onOpenChange={(next) => {
-            if (!next) close()
-          }}
-        >
-          <DialogContent
-            hideCloseButton
-            onOpenAutoFocus={(event) => {
-              event.preventDefault()
-              panelRef
-                ?.querySelector<HTMLElement>("input, button[role='option']")
-                ?.focus({ preventScroll: true })
-            }}
-            ref={panelRef}
-            id={sheetId}
-            class="code-repo-sheet top-drawer-dialog code-harness-sheet"
-            aria-labelledby={titleId}
-            tabindex="-1"
-          >
-            <header class="code-repo-sheet-header">
-              <h2 id={titleId}>
-                <T>Coding agent &amp; model</T>
-              </h2>
-              <button
-                type="button"
-                class="code-repo-sheet-close"
-                aria-label={t(msg("Close coding agent selector"))}
-                onClick={close}
-              >
-                <BrandIcon name="close" size={18} />
-              </button>
-            </header>
-
-            <div class="code-repo-sheet-body code-harness-sheet-body">
-              <Show when={multiHarness()}>
-                <div class="code-repo-section" aria-hidden="true">
-                  <T>Execution harness</T>
-                </div>
-                <div
-                  class="code-harness-list"
-                  role="listbox"
-                  aria-label={t(msg("Execution harness"))}
-                  onKeyDown={handleListboxKeyDown}
-                >
-                  <For each={HARNESSES}>
-                    {(option) => {
-                      const connected = () =>
-                        option.keyProvider === null ||
-                        enabledKeyProviders().has(option.keyProvider)
-                      const selected = () => effectiveHarnessId() === option.id
-                      const isDefault = () => defaultHarnessId() === option.id
-                      const logo = HARNESS_LOGOS[option.id] ?? ""
-                      return (
-                        <div
-                          role="group"
-                          class={[
-                            "code-harness-row",
-                            {
-                              "is-current": selected(),
-                              "is-locked": !connected(),
-                            },
-                          ]}
-                        >
-                          <button
-                            type="button"
-                            role="option"
-                            aria-selected={selected() ? "true" : "false"}
-                            disabled={!connected()}
-                            class="code-repo-option code-harness-option"
-                            data-testid={`code-harness-option-${option.id}`}
-                            onClick={() => pickHarness(option.id)}
-                          >
-                            <span class="code-repo-check" aria-hidden="true">
-                              <Show when={selected()}>
-                                <Check class="h-3.5 w-3.5" />
-                              </Show>
-                            </span>
-                            <Show
-                              when={logo}
-                              fallback={
-                                <Terminal
-                                  class="h-3.5 w-3.5 shrink-0"
-                                  aria-hidden="true"
-                                />
-                              }
-                            >
-                              <ConnectorLogo
-                                logoKey={logo}
-                                size={15}
-                                decorative
-                              />
-                            </Show>
-                            <span class="code-harness-option-text">
-                              <span class="code-harness-option-title">
-                                {option.label}
-                                <Show when={isDefault()}>
-                                  <span class="code-harness-badge">
-                                    <T>Default</T>
-                                  </span>
-                                </Show>
-                              </span>
-                              <span class="code-harness-option-desc">
-                                {option.description}
-                              </span>
-                            </span>
-                          </button>
-                          <Show when={option.keyProvider && !connected()}>
-                            <button
-                              type="button"
-                              class="code-harness-connect"
-                              onClick={() => {
-                                close()
-                                openProviderKeys()
-                              }}
-                            >
-                              <KeyRound class="h-3 w-3" aria-hidden="true" />
-                              <span>
-                                <T>Connect</T>
-                              </span>
-                            </button>
-                          </Show>
-                        </div>
-                      )
-                    }}
-                  </For>
-                </div>
-              </Show>
-
-              <Show when={isPlatformHarness()}>
-                <div class="code-repo-section" aria-hidden="true">
-                  <T>Coding model</T>
-                </div>
-                <div class="code-repo-search">
-                  <Search class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <input
-                    type="search"
-                    value={search()}
-                    placeholder={t(msg("Search coding models…"))}
-                    aria-label={t(msg("Search coding models"))}
-                    onInput={(e) => setSearch(e.currentTarget.value)}
-                  />
-                </div>
-                <div
-                  class="code-repo-list code-harness-models"
-                  role="listbox"
-                  aria-label={t(msg("Coding model"))}
-                  onKeyDown={handleListboxKeyDown}
-                >
-                  <button
-                    type="button"
-                    role="option"
-                    aria-selected={!runtime().model ? "true" : "false"}
-                    class={[
-                      "code-repo-option",
-                      { "is-current": !runtime().model },
-                    ]}
-                    data-testid="code-model-option-default"
-                    onClick={() => pickModel(undefined)}
-                  >
-                    <span class="code-repo-check" aria-hidden="true">
-                      <Show when={!runtime().model}>
-                        <Check class="h-3.5 w-3.5" />
-                      </Show>
-                    </span>
-                    <span class="code-repo-option-name">
-                      <T>Account default</T>
-                    </span>
-                    <span class="code-repo-option-meta">
-                      {defaultModelLabel()}
-                    </span>
-                  </button>
-
-                  <For each={filteredModels()}>
-                    {(model) => {
-                      const ref = modelRef(model)
-                      const selected = () =>
-                        Boolean(runtime().model) &&
-                        matchesSelectedModel(model, runtime().model!)
-                      const recommended = modelRank(model) < 1000
-                      return (
-                        <button
-                          type="button"
-                          role="option"
-                          aria-selected={selected() ? "true" : "false"}
-                          class={[
-                            "code-repo-option",
-                            { "is-current": selected() },
-                          ]}
-                          data-testid="code-model-option"
-                          data-model-ref={ref}
-                          onClick={() => pickModel(ref)}
-                        >
-                          <span class="code-repo-check" aria-hidden="true">
-                            <Show when={selected()}>
-                              <Check class="h-3.5 w-3.5" />
-                            </Show>
-                          </span>
-                          <span class="code-repo-option-name">
-                            {model.displayName}
-                          </span>
-                          <Show when={recommended}>
-                            <Star
-                              role="img"
-                              class="h-3 w-3 shrink-0 code-harness-star"
-                              aria-label={t(msg("Recommended"))}
-                            />
-                          </Show>
-                          <span class="code-repo-option-meta">
-                            {model.catalogLabel ||
-                              model.catalogProvider ||
-                              "OpenRouter"}
-                          </span>
-                        </button>
-                      )
-                    }}
-                  </For>
-                </div>
-                <Show when={search().trim() && filteredModels().length === 0}>
-                  <p class="code-repo-note" role="status">
-                    <T>No matching coding models.</T>
-                  </p>
-                </Show>
-              </Show>
-
-              <footer class="code-harness-footer">
-                <button
-                  type="button"
-                  class="code-link"
-                  onClick={() => {
-                    close()
-                    requestSettings("ditto-code")
-                  }}
-                >
-                  <T>Code settings…</T>
-                </button>
-                <Show when={hasOverride()}>
-                  <button
-                    type="button"
-                    class="code-link"
-                    data-testid="code-harness-reset"
-                    onClick={resetDefaults}
-                  >
-                    <T>Reset to default</T>
-                  </button>
-                </Show>
-              </footer>
-            </div>
-          </DialogContent>
-        </Dialog>
+        <CodeComposerHarnessSheet
+          sheetId={sheetId}
+          uid={uid()}
+          multiHarness={multiHarness()}
+          defaultHarnessId={defaultHarnessId()}
+          effectiveHarnessId={effectiveHarnessId()}
+          isPlatformHarness={isPlatformHarness()}
+          defaultModel={dittoCode.model}
+          enabledKeyProviders={enabledKeyProviders()}
+          onClose={close}
+        />
       </Show>
     </>
+  )
+}
+
+/**
+ * Lazy sheet body for `CodeComposerHarness`. Mounting `useAllServices()` only
+ * while the picker is open keeps the Code composer deck free of catalog
+ * queries and Suspense subscriptions when closed.
+ */
+function CodeComposerHarnessSheet(props: {
+  sheetId: string
+  uid: string
+  multiHarness: boolean
+  defaultHarnessId: string
+  effectiveHarnessId: string
+  isPlatformHarness: boolean
+  defaultModel: string
+  enabledKeyProviders: ReadonlySet<string>
+  onClose: () => void
+}): JSX.Element {
+  const t = useT()
+  const services = useAllServices()
+  const [search, setSearch] = createSignal("")
+  const titleId = `${props.sheetId}-title`
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let panelRef: HTMLElement | undefined
+
+  const runtime = () => codeRuntime(props.uid)
+
+  const compatibleModels = createMemo(() => {
+    const list = services.promptModels().filter(isCodeCompatibleModel)
+    return [...list].sort(
+      (a, b) =>
+        modelRank(a) - modelRank(b) ||
+        a.displayName.localeCompare(b.displayName)
+    )
+  })
+
+  const filteredModels = createMemo(() => {
+    const q = search().trim().toLowerCase()
+    const base = compatibleModels()
+    if (!q) return base.slice(0, MAX_VISIBLE_MODELS)
+    return base
+      .filter(
+        (m) =>
+          m.displayName.toLowerCase().includes(q) ||
+          m.name.toLowerCase().includes(q) ||
+          (m.catalogLabel || m.catalogProvider || "").toLowerCase().includes(q)
+      )
+      .slice(0, MAX_VISIBLE_MODELS)
+  })
+
+  const usableRuntimeModel = createMemo(() =>
+    resolveUsableCodeModel(runtime().model, services.promptModels())
+  )
+  const defaultModelLabel = createMemo(
+    () => shortModelName(props.defaultModel, compatibleModels()) ?? "GPT-6 Sol"
+  )
+  const hasOverride = () => Boolean(runtime().harness || runtime().model)
+
+  const pickHarness = (id: string) => {
+    const isDefault = id === props.defaultHarnessId
+    setCodeRuntime(props.uid, {
+      harness: isDefault ? undefined : id,
+      ...(harnessNeedsKey(id)
+        ? { model: undefined, modelLabel: undefined }
+        : {}),
+    })
+    if (harnessNeedsKey(id)) props.onClose()
+  }
+
+  const pickModel = (ref: string | undefined, label?: string) => {
+    const isDefault = !ref || ref === props.defaultModel
+    setCodeRuntime(props.uid, {
+      model: isDefault ? undefined : ref,
+      modelLabel: isDefault ? undefined : label,
+    })
+    props.onClose()
+  }
+
+  const resetDefaults = () => {
+    setCodeRuntime(props.uid, {
+      harness: undefined,
+      model: undefined,
+      modelLabel: undefined,
+    })
+    props.onClose()
+  }
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(next) => {
+        if (!next) props.onClose()
+      }}
+    >
+      <DialogContent
+        hideCloseButton
+        onOpenAutoFocus={(event) => {
+          event.preventDefault()
+          panelRef
+            ?.querySelector<HTMLElement>("input, button[role='option']")
+            ?.focus({ preventScroll: true })
+        }}
+        ref={panelRef}
+        id={props.sheetId}
+        class="code-repo-sheet top-drawer-dialog code-harness-sheet"
+        aria-labelledby={titleId}
+        tabindex="-1"
+      >
+        <header class="code-repo-sheet-header">
+          <h2 id={titleId}>
+            <T>Coding agent &amp; model</T>
+          </h2>
+          <button
+            type="button"
+            class="code-repo-sheet-close"
+            aria-label={t(msg("Close coding agent selector"))}
+            onClick={() => props.onClose()}
+          >
+            <BrandIcon name="close" size={18} />
+          </button>
+        </header>
+
+        <div class="code-repo-sheet-body code-harness-sheet-body">
+          <Show when={props.multiHarness}>
+            <div class="code-repo-section" aria-hidden="true">
+              <T>Execution harness</T>
+            </div>
+            <div
+              class="code-harness-list"
+              role="listbox"
+              aria-label={t(msg("Execution harness"))}
+              onKeyDown={handleListboxKeyDown}
+            >
+              <For each={HARNESSES}>
+                {(option) => {
+                  const connected = () =>
+                    option.keyProvider === null ||
+                    props.enabledKeyProviders.has(option.keyProvider)
+                  const selected = () => props.effectiveHarnessId === option.id
+                  const isDefault = () => props.defaultHarnessId === option.id
+                  const logo = HARNESS_LOGOS[option.id] ?? ""
+                  return (
+                    <div
+                      role="group"
+                      class={[
+                        "code-harness-row",
+                        {
+                          "is-current": selected(),
+                          "is-locked": !connected(),
+                        },
+                      ]}
+                    >
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={selected() ? "true" : "false"}
+                        disabled={!connected()}
+                        class="code-repo-option code-harness-option"
+                        data-testid={`code-harness-option-${option.id}`}
+                        onClick={() => pickHarness(option.id)}
+                      >
+                        <span class="code-repo-check" aria-hidden="true">
+                          <Show when={selected()}>
+                            <Check class="h-3.5 w-3.5" />
+                          </Show>
+                        </span>
+                        <Show
+                          when={logo}
+                          fallback={
+                            <Terminal
+                              class="h-3.5 w-3.5 shrink-0"
+                              aria-hidden="true"
+                            />
+                          }
+                        >
+                          <ConnectorLogo logoKey={logo} size={15} decorative />
+                        </Show>
+                        <span class="code-harness-option-text">
+                          <span class="code-harness-option-title">
+                            {option.label}
+                            <Show when={isDefault()}>
+                              <span class="code-harness-badge">
+                                <T>Default</T>
+                              </span>
+                            </Show>
+                          </span>
+                          <span class="code-harness-option-desc">
+                            {option.description}
+                          </span>
+                        </span>
+                      </button>
+                      <Show when={option.keyProvider && !connected()}>
+                        <button
+                          type="button"
+                          class="code-harness-connect"
+                          onClick={() => {
+                            props.onClose()
+                            openProviderKeys()
+                          }}
+                        >
+                          <KeyRound class="h-3 w-3" aria-hidden="true" />
+                          <span>
+                            <T>Connect</T>
+                          </span>
+                        </button>
+                      </Show>
+                    </div>
+                  )
+                }}
+              </For>
+            </div>
+          </Show>
+
+          <Show when={props.isPlatformHarness}>
+            <div class="code-repo-section" aria-hidden="true">
+              <T>Coding model</T>
+            </div>
+            <div class="code-repo-search">
+              <Search class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <input
+                type="search"
+                value={search()}
+                placeholder={t(msg("Search coding models…"))}
+                aria-label={t(msg("Search coding models"))}
+                onInput={(e) => setSearch(e.currentTarget.value)}
+              />
+            </div>
+            <div
+              class="code-repo-list code-harness-models"
+              role="listbox"
+              aria-label={t(msg("Coding model"))}
+              onKeyDown={handleListboxKeyDown}
+            >
+              <button
+                type="button"
+                role="option"
+                aria-selected={!usableRuntimeModel() ? "true" : "false"}
+                class={[
+                  "code-repo-option",
+                  { "is-current": !usableRuntimeModel() },
+                ]}
+                data-testid="code-model-option-default"
+                onClick={() => pickModel(undefined)}
+              >
+                <span class="code-repo-check" aria-hidden="true">
+                  <Show when={!usableRuntimeModel()}>
+                    <Check class="h-3.5 w-3.5" />
+                  </Show>
+                </span>
+                <span class="code-repo-option-name">
+                  <T>Account default</T>
+                </span>
+                <span class="code-repo-option-meta">{defaultModelLabel()}</span>
+              </button>
+
+              <For each={filteredModels()}>
+                {(model) => {
+                  const ref = modelRef(model)
+                  const selected = () =>
+                    Boolean(usableRuntimeModel()) &&
+                    matchesSelectedModel(model, usableRuntimeModel()!)
+                  const recommended = modelRank(model) < 1000
+                  return (
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={selected() ? "true" : "false"}
+                      class={["code-repo-option", { "is-current": selected() }]}
+                      data-testid="code-model-option"
+                      data-model-ref={ref}
+                      onClick={() => pickModel(ref, model.displayName)}
+                    >
+                      <span class="code-repo-check" aria-hidden="true">
+                        <Show when={selected()}>
+                          <Check class="h-3.5 w-3.5" />
+                        </Show>
+                      </span>
+                      <span class="code-repo-option-name">
+                        {model.displayName}
+                      </span>
+                      <Show when={recommended}>
+                        <Star
+                          role="img"
+                          class="h-3 w-3 shrink-0 code-harness-star"
+                          aria-label={t(msg("Recommended"))}
+                        />
+                      </Show>
+                      <span class="code-repo-option-meta">
+                        {model.catalogLabel ||
+                          model.catalogProvider ||
+                          "OpenRouter"}
+                      </span>
+                    </button>
+                  )
+                }}
+              </For>
+            </div>
+            <Show when={search().trim() && filteredModels().length === 0}>
+              <p class="code-repo-note" role="status">
+                <T>No matching coding models.</T>
+              </p>
+            </Show>
+          </Show>
+
+          <footer class="code-harness-footer">
+            <button
+              type="button"
+              class="code-link"
+              onClick={() => {
+                props.onClose()
+                requestSettings("ditto-code")
+              }}
+            >
+              <T>Code settings…</T>
+            </button>
+            <Show when={hasOverride()}>
+              <button
+                type="button"
+                class="code-link"
+                data-testid="code-harness-reset"
+                onClick={resetDefaults}
+              >
+                <T>Reset to default</T>
+              </button>
+            </Show>
+          </footer>
+        </div>
+      </DialogContent>
+    </Dialog>
   )
 }

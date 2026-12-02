@@ -270,6 +270,7 @@ export function updateCodeTaskPrefs(
 export interface CodeRuntimeSelection {
   harness?: string
   model?: string
+  modelLabel?: string
 }
 
 const VALID_HARNESS_IDS = new Set<string>(HARNESSES.map((h) => h.id))
@@ -286,9 +287,15 @@ function normalizeCodeRuntime(
     rawHarness && VALID_HARNESS_IDS.has(rawHarness) ? rawHarness : undefined
   const rawModel = typeof input?.model === "string" ? input.model.trim() : ""
   const model = rawModel || undefined
+  const rawModelLabel =
+    model && typeof input?.modelLabel === "string"
+      ? input.modelLabel.trim()
+      : ""
+  const modelLabel = rawModelLabel || undefined
   return {
     ...(harness ? { harness } : {}),
     ...(model ? { model } : {}),
+    ...(modelLabel ? { modelLabel } : {}),
   }
 }
 

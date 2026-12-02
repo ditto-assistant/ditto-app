@@ -711,6 +711,7 @@ vi.mock("@/hooks/useAIDataConsent", () => ({
 }))
 
 vi.mock("@/hooks/useUser", () => ({
+  userQueryKey: (userId: string | undefined) => ["user", userId] as const,
   useUser: () =>
     realComposerHooks.get("user")?.() ?? {
       get data() {

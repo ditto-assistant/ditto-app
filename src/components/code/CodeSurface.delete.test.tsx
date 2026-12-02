@@ -58,11 +58,7 @@ vi.mock("@/hooks/useAllServices", () => ({
   }),
 }))
 vi.mock("@/hooks/useKeyStorage", () => ({
-  useUserKeyStorage: () => ({
-    data: { keys: [] },
-    isSuccess: true,
-    isRefetchError: false,
-  }),
+  useSavedKeys: () => () => [],
 }))
 vi.mock("@/hooks/useFeatures", () => ({ useFeature: () => () => false }))
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({

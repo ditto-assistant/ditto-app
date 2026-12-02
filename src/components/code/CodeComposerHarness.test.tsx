@@ -33,15 +33,7 @@ vi.mock("@/hooks/useDittoCodeSettings", () => ({
   }),
 }))
 vi.mock("@/hooks/useKeyStorage", () => ({
-  useUserKeyStorage: () => ({
-    get data() {
-      return { keys: mocks.keys }
-    },
-    isSuccess: true,
-    isRefetchError: false,
-    isPending: false,
-    isError: false,
-  }),
+  useSavedKeys: () => () => mocks.keys,
 }))
 vi.mock("@/hooks/useAllServices", () => ({
   useAllServices: () => ({
@@ -129,6 +121,7 @@ describe("CodeComposerHarness", () => {
 
     expect(codeRuntime("user-1")).toEqual({
       model: "openrouter::moonshotai/kimi-k2.7-code",
+      modelLabel: "Kimi K2.7 Code",
     })
     expect(trigger).toHaveTextContent("Ditto Code · Kimi K2.7 Code")
 

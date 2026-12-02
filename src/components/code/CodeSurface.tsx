@@ -23,7 +23,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useDittoCodeSettings } from "@/hooks/useDittoCodeSettings"
 import { useFeature } from "@/hooks/useFeatures"
-import { useUserKeyStorage } from "@/hooks/useKeyStorage"
+import { useSavedKeys } from "@/hooks/useKeyStorage"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { msg, T, useT } from "@/i18n"
@@ -33,7 +33,6 @@ import {
   harnessNeedsKey,
   harnessOption,
 } from "@/lib/harness"
-import { latestQueryData } from "@/lib/queryData"
 import { addRecentRepo } from "@/lib/recentRepos"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import { DittoHTTPError } from "@/types/errors"
@@ -102,7 +101,7 @@ export function CodeSurface(props: {
   const multiHarnessEnabled = useFeature(FLAG_MULTI_HARNESS)
   const dittoCode = useDittoCodeSettings()
   const services = useAllServices()
-  const keyStorage = useUserKeyStorage()
+  const savedKeys = useSavedKeys()
   const graph = useActiveGraphState()
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
   const gate = useCodeGate()
@@ -242,7 +241,7 @@ export function CodeSurface(props: {
     try {
       const runtime = codeRuntime(account.uid)
       const enabledProviders = new Set(
-        (latestQueryData(keyStorage)?.keys ?? [])
+        (savedKeys() ?? [])
           .filter((k) => k.configured && k.enabled)
           .map((k) => k.provider)
       )

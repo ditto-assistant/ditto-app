@@ -79,13 +79,7 @@ vi.mock("@/hooks/useAllServices", () => ({
   }),
 }))
 vi.mock("@/hooks/useKeyStorage", () => ({
-  useUserKeyStorage: () => ({
-    get data() {
-      return { keys: mocks.keys }
-    },
-    isSuccess: true,
-    isRefetchError: false,
-  }),
+  useSavedKeys: () => () => mocks.keys,
 }))
 vi.mock("@/hooks/useFeatures", () => ({
   useFeature: (flag: string) => () =>
