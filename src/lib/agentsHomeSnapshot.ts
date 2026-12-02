@@ -514,7 +514,7 @@ export function writeAgentsHomeDirectorySnapshot(
   const agents = dedupeAgentsPreserveMain(page.agents, kgID)
   const firstPartyApps = Array.isArray(page.firstPartyApps)
     ? dedupeAgentsPreserveMain(page.firstPartyApps, kgID)
-    : undefined
+    : existing?.firstPartyApps
   const uniqueIds = new Set<string>()
   for (const agent of page.agents) {
     if (agent && typeof agent.id === "string" && agent.id) {
