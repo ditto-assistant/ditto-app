@@ -256,6 +256,20 @@ describe("createScreenVisibilityMonitor", () => {
     })
     expect(reports.at(-1)?.visible).toBe(true)
 
+    // Advancing one heartbeat interval with unchanged native poll result emits
+    // only the single heartbeat report (no duplicate emission from poll).
+    const beforeHeartbeat = reports.length
+    vi.mocked(plugin.getState).mockResolvedValueOnce({
+      visible: true,
+      source: "ios_application_state",
+      observedAtMs: 500,
+    })
+    vi.advanceTimersByTime(SCREEN_VISIBILITY_HEARTBEAT_MS)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(reports.length - beforeHeartbeat).toBe(1)
+    expect(reports.at(-1)?.visible).toBe(true)
+
     // WebView hidden -> false
     doc.visibilityState = "hidden"
     doc.dispatch("visibilitychange")

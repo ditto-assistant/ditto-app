@@ -256,7 +256,7 @@ export function createDesktopScreenVisibilityTracker(
 }
 
 export function registerScreenVisibility(options: {
-  ipcMain: Pick<IpcMain, "handle">
+  ipcMain: Pick<IpcMain, "handle"> & Partial<Pick<IpcMain, "removeHandler">>
   powerMonitor: PowerMonitorLike
   systemPreferences?: SystemPreferencesLike
   trustedSender: (event: IpcMainInvokeEvent) => boolean
@@ -269,6 +269,7 @@ export function registerScreenVisibility(options: {
     now: options.now,
     resumeSettleMs: options.resumeSettleMs,
   })
+  let disposed = false
 
   tracker.subscribe((next) => {
     const targets = Array.from(options.getWebContents())
@@ -282,6 +283,9 @@ export function registerScreenVisibility(options: {
   options.ipcMain.handle(
     SCREEN_VISIBILITY_CHANNEL,
     (event, method: unknown) => {
+      if (disposed) {
+        return { ok: false, code: "disposed" }
+      }
       if (!options.trustedSender(event)) {
         return { ok: false, code: "untrusted_sender" }
       }
@@ -292,5 +296,14 @@ export function registerScreenVisibility(options: {
     }
   )
 
-  return tracker
+  return {
+    snapshot: () => tracker.snapshot(),
+    subscribe: (listener) => tracker.subscribe(listener),
+    dispose() {
+      if (disposed) return
+      disposed = true
+      options.ipcMain.removeHandler?.(SCREEN_VISIBILITY_CHANNEL)
+      tracker.dispose()
+    },
+  }
 }

@@ -293,13 +293,24 @@ export function createScreenVisibilityMonitor(
       if (observedAtMs !== null) {
         lastDesktopObservedAtMs = observedAtMs
       }
+      let nextVisible: boolean | null
+      let nextSource: string
       if (typeof snap?.visible === "boolean") {
-        desktopVisible = snap.visible
-        desktopSource = snap.source || "electron_power_monitor"
+        nextVisible = snap.visible
+        nextSource = snap.source || "electron_power_monitor"
       } else {
-        desktopVisible = null
-        desktopSource = "electron_bridge_invalid"
+        nextVisible = null
+        nextSource = "electron_bridge_invalid"
       }
+      if (
+        !fromEvent &&
+        desktopVisible === nextVisible &&
+        desktopSource === nextSource
+      ) {
+        return
+      }
+      desktopVisible = nextVisible
+      desktopSource = nextSource
       emit()
     }
     try {
@@ -390,15 +401,26 @@ export function createScreenVisibilityMonitor(
       if (observedAtMs !== null) {
         lastNativeObservedAtMs = observedAtMs
       }
+      let nextVisible: boolean | null
+      let nextSource: string
       if (typeof state?.visible === "boolean") {
-        nativeVisible = state.visible
-        nativeSource =
+        nextVisible = state.visible
+        nextSource =
           state.source ||
           (isIOS ? "ios_application_state" : "android_power_manager")
       } else {
-        nativeVisible = null
-        nativeSource = isIOS ? "ios_plugin_invalid" : "android_plugin_invalid"
+        nextVisible = null
+        nextSource = isIOS ? "ios_plugin_invalid" : "android_plugin_invalid"
       }
+      if (
+        !fromEvent &&
+        nativeVisible === nextVisible &&
+        nativeSource === nextSource
+      ) {
+        return
+      }
+      nativeVisible = nextVisible
+      nativeSource = nextSource
       emit()
     }
 

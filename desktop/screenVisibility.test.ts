@@ -174,11 +174,16 @@ describe("desktop screenVisibility tracker", () => {
       string,
       (event: unknown, method: unknown) => unknown
     >()
+    const removedChannels: string[] = []
     const send = vi.fn()
     const tracker = registerScreenVisibility({
       ipcMain: {
         handle: (channel, handler) => {
           handlers.set(channel, handler as (e: unknown, m: unknown) => unknown)
+        },
+        removeHandler: (channel) => {
+          removedChannels.push(channel)
+          handlers.delete(channel)
         },
       },
       powerMonitor: monitor,
@@ -223,5 +228,11 @@ describe("desktop screenVisibility tracker", () => {
     })
 
     tracker.dispose()
+    expect(removedChannels).toEqual([SCREEN_VISIBILITY_CHANNEL])
+    expect(handlers.has(SCREEN_VISIBILITY_CHANNEL)).toBe(false)
+    expect(handler!({ trusted: true }, "status")).toEqual({
+      ok: false,
+      code: "disposed",
+    })
   })
 })
