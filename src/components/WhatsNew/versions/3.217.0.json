@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Organize Discord channels on desktop",
+      "features": [
+        {
+          "type": "new",
+          "title": "Pin and reorder channels in each server",
+          "description": "In Ditto Desktop, pin the Discord channels you want close at hand and arrange them in your preferred order. Your pinned channels stay associated with your account and the right Discord server."
+        }
+      ]
+    }
+  ]
+}

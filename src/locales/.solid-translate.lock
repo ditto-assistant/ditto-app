@@ -60957,6 +60957,42 @@
     "Tap Approve to run this. Sends, payments, deletions, and merges are tap-only and cannot be approved by voice.": {
       "hash": "aff152676b9e2472",
       "source": "Tap Approve to run this. Sends, payments, deletions, and merges are tap-only and cannot be approved by voice."
+    },
+    "Follow agent mentions in chat": {
+      "source": "Follow agent mentions in chat",
+      "hash": "ee3a9e26e75f60e3"
+    },
+    "Keep card actions connected to chat": {
+      "source": "Keep card actions connected to chat",
+      "hash": "47f14a67fc623da7"
+    },
+    "Record choices on interactive cards": {
+      "source": "Record choices on interactive cards",
+      "hash": "4473d9ef0e78061f"
+    },
+    "Replies triggered by an agent mention now show the responding agent’s name and attribution in the conversation, including while the reply is streaming.": {
+      "source": "Replies triggered by an agent mention now show the responding agent’s name and attribution in the conversation, including while the reply is streaming.",
+      "hash": "6af23969e492e525"
+    },
+    "See which agent replied": {
+      "source": "See which agent replied",
+      "hash": "205233da8d1ac072"
+    },
+    "When you approve or dismiss a generative card in chat, Ditto now records that choice with the conversation so its outcome stays connected to the right chat.": {
+      "source": "When you approve or dismiss a generative card in chat, Ditto now records that choice with the conversation so its outcome stays connected to the right chat.",
+      "hash": "e4ebdd2f3982df41"
+    },
+    "In Ditto Desktop, pin the Discord channels you want close at hand and arrange them in your preferred order. Your pinned channels stay associated with your account and the right Discord server.": {
+      "hash": "6b2e8b5935d72b79",
+      "source": "In Ditto Desktop, pin the Discord channels you want close at hand and arrange them in your preferred order. Your pinned channels stay associated with your account and the right Discord server."
+    },
+    "Organize Discord channels on desktop": {
+      "hash": "a6d25781c5a2d027",
+      "source": "Organize Discord channels on desktop"
+    },
+    "Pin and reorder channels in each server": {
+      "hash": "5b1a1283b1acde45",
+      "source": "Pin and reorder channels in each server"
     }
   }
 }
