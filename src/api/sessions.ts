@@ -44,13 +44,17 @@ export const SessionMetadataSchema = z
     guildId: z.string().optional(),
     guildName: z.string().optional(),
     guildAvatarUrl: z.string().optional(),
-    guildPosition: z.string().optional(),
+    guildPosition: z
+      .union([z.string(), z.number().transform(String)])
+      .optional(),
     categoryId: z.string().optional(),
     categoryName: z.string().optional(),
-    categoryPosition: z.string().optional(),
+    categoryPosition: z
+      .union([z.string(), z.number().transform(String)])
+      .optional(),
     parentId: z.string().optional(),
     parentName: z.string().optional(),
-    position: z.string().optional(),
+    position: z.union([z.string(), z.number().transform(String)]).optional(),
     topic: z.string().optional(),
     // Newer agent-backed sessions can identify the account that owns their
     // resources. Keep both spellings while older backends roll forward; absent

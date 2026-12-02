@@ -220,7 +220,7 @@ test("ChannelRelay read_messages formats Discord mentions/embeds/attachments and
           },
         ];
       }
-      if (method === "refreshAttachments") {
+      if (method === "refresh-attachments") {
         return {
           refreshedUrls: [
             {
@@ -256,5 +256,5 @@ test("ChannelRelay read_messages formats Discord mentions/embeds/attachments and
     refreshRes.refreshedUrls[0].refreshed,
     "https://cdn.discordapp.com/attachments/1/2/old.png?ex=2",
   );
-  assert.ok(calls.some((c) => c.method === "refreshAttachments"));
+  assert.ok(calls.some((c) => c.method === "refresh-attachments"));
 });

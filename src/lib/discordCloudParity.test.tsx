@@ -1,4 +1,4 @@
-import { render, screen } from "@solidjs/testing-library"
+import { render } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Session } from "@/api/sessions"
 import {
@@ -134,12 +134,13 @@ describe("Discord cloud/desktop/mobile parity helpers", () => {
     expect(parsed.topic).toBe("Daily ship log")
     expect(parsed.isDirect).toBe(false)
 
-    // Fallback parsing for older synced sessions that lack metadata.guildName.
+    // Fallback parsing for older synced guild sessions that have guildId but lack metadata.guildName.
     const legacy = parseDiscordSessionDisplay(
       makeSession("external:discord-legacy", "random · Legacy Server", {
         provider: "discord",
         source: "desktop-local",
         threadKind: "channel",
+        guildId: "guild-legacy",
       })
     )
     expect(legacy.title).toBe("random")
@@ -226,6 +227,68 @@ describe("Discord cloud/desktop/mobile parity helpers", () => {
       model.servers[0].categories[0].channels[0].threads[0].display.title
     ).toBe("release-thread")
     expect(model.botSessions).toHaveLength(1)
-    expect(screen.queryByText("never")).toBeNull()
+  })
+
+  it("replaces a raw account-ID fallback with a later label and sorts omitted zero positions first", () => {
+    const sessions = [
+      makeSession("external:discord-second", "beta · Second Server", {
+        provider: "discord",
+        source: "desktop-local",
+        threadKind: "channel",
+        desktopAccountId: "acct-9",
+        desktopChannelId: "ch-2",
+        guildId: "guild-2",
+        guildName: "Second Server",
+        guildPosition: "2",
+        position: "2",
+      }),
+      makeSession("external:discord-first", "alpha · First Server", {
+        provider: "discord",
+        source: "desktop-local",
+        threadKind: "channel",
+        desktopAccountId: "acct-9",
+        desktopAccountLabel: "Main (@main)",
+        desktopChannelId: "ch-0",
+        guildId: "guild-0",
+        guildName: "First Server",
+        // Omitted guildPosition & position represent 0 from Go omitempty.
+      }),
+      makeSession("external:discord-ch1", "second-chan · First Server", {
+        provider: "discord",
+        source: "desktop-local",
+        threadKind: "channel",
+        desktopAccountId: "acct-9",
+        desktopChannelId: "ch-1",
+        guildId: "guild-0",
+        guildName: "First Server",
+        position: "1",
+      }),
+    ]
+
+    const model = organizeCloudDiscordSessions(sessions)
+    expect(model.accounts).toEqual([
+      { accountId: "acct-9", label: "Main (@main)" },
+    ])
+    expect(model.servers.map((s) => s.guildName)).toEqual([
+      "First Server",
+      "Second Server",
+    ])
+    expect(
+      model.servers[0].categories[0].channels.map(
+        (node) => node.channel.display.title
+      )
+    ).toEqual(["alpha", "second-chan"])
+  })
+
+  it("does not infer a guild suffix from middle dots when guild metadata is absent", () => {
+    const display = parseDiscordSessionDisplay(
+      makeSession("external:discord-legacy-dm", "work · chat", {
+        provider: "discord",
+        source: "desktop-local",
+        desktopChannelId: "dm-77",
+      })
+    )
+    expect(display.title).toBe("work · chat")
+    expect(display.guildName).toBe("")
   })
 })

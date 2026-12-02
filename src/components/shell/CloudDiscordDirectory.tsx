@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { ChevronLeft } from "lucide-solid"
 import type { Session } from "@/api/sessions"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
@@ -13,7 +13,11 @@ import {
   type CloudDiscordServerGroup,
   organizeCloudDiscordSessions,
 } from "@/lib/cloudDiscordDirectory"
-import { discordChannelPrefix, discordServerInitials } from "@/lib/discordMedia"
+import {
+  discordChannelPrefix,
+  discordServerInitials,
+  parseDiscordSessionDisplay,
+} from "@/lib/discordMedia"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import { msg, T, useT } from "@/i18n"
 import { isDittoCodeSession } from "./dittoCodeFilter"
@@ -41,6 +45,15 @@ function writeExpandedGuilds(set: Set<string>): void {
   } catch {
     /* ignore storage errors */
   }
+}
+
+function UnreadIndicator(props: { label: string }) {
+  return (
+    <>
+      <span class="ditto-discord-unread-dot" aria-hidden="true" />
+      <span class="sr-only">, {props.label}</span>
+    </>
+  )
 }
 
 export function CloudDiscordPane(props: {
@@ -79,15 +92,50 @@ export function CloudDiscordPane(props: {
       )
   )
 
+  const hasBotSessions = createMemo(() =>
+    rows().some((s) => s.metadata?.source !== "desktop-local")
+  )
+
+  const availableAccountIds = createMemo(() => {
+    const ids = new Set<string>()
+    for (const session of rows()) {
+      const display = parseDiscordSessionDisplay(session)
+      if (display.isDesktopSynced && display.accountId) {
+        ids.add(display.accountId)
+      }
+    }
+    return ids
+  })
+
+  const effectiveAccountFilter = createMemo(() => {
+    const current = accountFilter()
+    if (current === "all") return "all"
+    if (current === "__bot__") {
+      return hasBotSessions() ? "__bot__" : "all"
+    }
+    return availableAccountIds().has(current) ? current : "all"
+  })
+
+  createEffect(
+    () =>
+      effectiveAccountFilter() !== accountFilter()
+        ? effectiveAccountFilter()
+        : null,
+    (next) => {
+      if (next !== null) {
+        setAccountFilter(next)
+      }
+    }
+  )
+
   const directory = createMemo(() =>
-    organizeCloudDiscordSessions(rows(), search(), accountFilter())
+    organizeCloudDiscordSessions(rows(), search(), effectiveAccountFilter())
   )
 
   const showAccountSwitcher = createMemo(() => {
-    const hasBot = rows().some((s) => s.metadata?.source !== "desktop-local")
     return (
       directory().accounts.length > 1 ||
-      (directory().accounts.length >= 1 && hasBot)
+      (directory().accounts.length >= 1 && hasBotSessions())
     )
   })
 
@@ -204,10 +252,7 @@ export function CloudDiscordPane(props: {
         </Show>
         <span class="ditto-discord-row-title">{entry.display.title}</span>
         <Show when={unread()}>
-          <span
-            class="ditto-discord-unread-dot"
-            aria-label={t(msg("Unread"))}
-          />
+          <UnreadIndicator label={t(msg("Unread"))} />
         </Show>
       </button>
     )
@@ -279,9 +324,9 @@ export function CloudDiscordPane(props: {
             type="button"
             class={[
               "ditto-discord-account-chip",
-              { "is-active": accountFilter() === "all" },
+              { "is-active": effectiveAccountFilter() === "all" },
             ]}
-            aria-pressed={accountFilter() === "all" ? "true" : "false"}
+            aria-pressed={effectiveAccountFilter() === "all" ? "true" : "false"}
             onClick={() => setAccountFilter("all")}
           >
             <T>All</T>
@@ -292,10 +337,10 @@ export function CloudDiscordPane(props: {
                 type="button"
                 class={[
                   "ditto-discord-account-chip",
-                  { "is-active": accountFilter() === acct.accountId },
+                  { "is-active": effectiveAccountFilter() === acct.accountId },
                 ]}
                 aria-pressed={
-                  accountFilter() === acct.accountId ? "true" : "false"
+                  effectiveAccountFilter() === acct.accountId ? "true" : "false"
                 }
                 onClick={() => setAccountFilter(acct.accountId)}
               >
@@ -303,16 +348,16 @@ export function CloudDiscordPane(props: {
               </button>
             )}
           </For>
-          <Show
-            when={rows().some((s) => s.metadata?.source !== "desktop-local")}
-          >
+          <Show when={hasBotSessions()}>
             <button
               type="button"
               class={[
                 "ditto-discord-account-chip",
-                { "is-active": accountFilter() === "__bot__" },
+                { "is-active": effectiveAccountFilter() === "__bot__" },
               ]}
-              aria-pressed={accountFilter() === "__bot__" ? "true" : "false"}
+              aria-pressed={
+                effectiveAccountFilter() === "__bot__" ? "true" : "false"
+              }
               onClick={() => setAccountFilter("__bot__")}
             >
               <span>Ditto Bot</span>
@@ -414,9 +459,8 @@ export function CloudDiscordPane(props: {
                             {server.guildName}
                           </span>
                           <Show when={serverHasUnread()}>
-                            <span
-                              class="ditto-discord-unread-dot"
-                              aria-label={t(msg("Unread channels"))}
+                            <UnreadIndicator
+                              label={t(msg("Unread channels"))}
                             />
                           </Show>
                           <span
@@ -502,10 +546,7 @@ export function CloudDiscordPane(props: {
                           {session.title || t(msg("Untitled chat"))}
                         </span>
                         <Show when={unread()}>
-                          <span
-                            class="ditto-discord-unread-dot"
-                            aria-label={t(msg("Unread"))}
-                          />
+                          <UnreadIndicator label={t(msg("Unread"))} />
                         </Show>
                       </button>
                     )

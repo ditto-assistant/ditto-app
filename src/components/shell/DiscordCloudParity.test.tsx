@@ -1,3 +1,4 @@
+import { createSignal } from "solid-js"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -129,9 +130,14 @@ vi.mock("@/hooks/useConnectorMessages", async (importOriginal) => ({
   useConnectorAutoSync: () => () => false,
 }))
 
+const [scopedSessionsSig, setScopedSessionsSig] = createSignal<Session[]>([])
+
 vi.mock("@/hooks/useAppScopedThreads", () => ({
   useAppScopedThreads: () => ({
-    sessions: () => mocks.scopedSessions,
+    sessions: () =>
+      scopedSessionsSig().length > 0
+        ? scopedSessionsSig()
+        : mocks.scopedSessions,
     isPending: () => false,
     isFetching: () => false,
     isError: () => false,
@@ -526,5 +532,98 @@ describe("Discord cloud/desktop/mobile rendering parity", () => {
     fireEvent.click(chBtn)
     expect(mocks.openThread).toHaveBeenCalledWith("external:discord-ch1")
     expect(onNavigate).toHaveBeenCalled()
+  })
+
+  it("exposes unread state in accessible button names and resets account filter when its chip disappears", async () => {
+    const acct1Channel = makeDiscordSession({
+      id: "external:discord-acct1",
+      title: "general · Alpha Server",
+      metadata: {
+        threadKind: "channel",
+        desktopAccountId: "acct-1",
+        desktopAccountLabel: "Alpha (@alpha)",
+        desktopChannelId: "chan-a1",
+        guildId: "guild-a",
+        guildName: "Alpha Server",
+      },
+    })
+    const acct2Channel = makeDiscordSession({
+      id: "external:discord-acct2",
+      title: "ops · Beta Server",
+      metadata: {
+        threadKind: "channel",
+        desktopAccountId: "acct-2",
+        desktopAccountLabel: "Beta (@beta)",
+        desktopChannelId: "chan-b1",
+        guildId: "guild-b",
+        guildName: "Beta Server",
+      },
+    })
+    const botSession = makeDiscordSession({
+      id: "external:discord-bot1",
+      title: "#bot-alerts",
+      metadata: {
+        source: "discord",
+        threadKind: "channel",
+        desktopAccountId: "",
+        desktopAccountLabel: "",
+        guildId: "",
+        guildName: "",
+      },
+    })
+    mocks.unreadIds = new Set([
+      "external:discord-acct1",
+      "external:discord-bot1",
+    ])
+    setScopedSessionsSig([acct1Channel, acct2Channel, botSession])
+
+    const { container, unmount } = render(() => (
+      <CloudDiscordPane mobile onBack={vi.fn()} onNavigate={vi.fn()} />
+    ))
+
+    // All three unread indicators must contribute accessible text inside their buttons.
+    const rowBtn = container.querySelector(
+      '[data-chat-thread-id="external:discord-acct1"]'
+    ) as HTMLButtonElement
+    expect(rowBtn.textContent).toContain("Unread")
+    const serverHeader = container.querySelector(
+      '[data-discord-guild-id="guild-a"] button.ditto-discord-server-header'
+    ) as HTMLButtonElement
+    expect(serverHeader.textContent).toContain("Unread channels")
+    const botBtn = container.querySelector(
+      '[data-chat-thread-id="external:discord-bot1"]'
+    ) as HTMLButtonElement
+    expect(botBtn.textContent).toContain("Unread")
+
+    // Select Beta account chip, then remove Beta + Bot so the switcher disappears.
+    fireEvent.click(screen.getByRole("button", { name: "Beta (@beta)" }))
+    await waitFor(() => {
+      expect(container.textContent).toContain("Beta Server")
+      expect(container.textContent).not.toContain("Alpha Server")
+    })
+
+    setScopedSessionsSig([acct1Channel])
+    await waitFor(() => {
+      expect(container.textContent).toContain("Alpha Server")
+    })
+
+    // Also test selecting Ditto Bot chip and removing all Bot sessions.
+    setScopedSessionsSig([acct1Channel, botSession])
+    const botChip = await waitFor(() =>
+      screen.getByRole("button", { name: /Ditto Bot/i })
+    )
+    fireEvent.click(botChip)
+    await waitFor(() => {
+      expect(container.textContent).toContain("#bot-alerts")
+      expect(container.textContent).not.toContain("Alpha Server")
+    })
+
+    setScopedSessionsSig([acct1Channel])
+    await waitFor(() => {
+      expect(container.textContent).toContain("Alpha Server")
+    })
+
+    setScopedSessionsSig([])
+    unmount()
   })
 })

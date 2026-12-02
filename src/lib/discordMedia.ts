@@ -112,7 +112,7 @@ export function parseDiscordSessionDisplay(
     if (title.endsWith(suffix)) {
       title = title.slice(0, -suffix.length).trim()
     }
-  } else if (!isDiscordDirectKind(rawKind)) {
+  } else if (!isDiscordDirectKind(rawKind) && metaString(meta?.guildId)) {
     const sep = title.lastIndexOf(" · ")
     if (sep > 0 && sep + 3 < title.length) {
       guildName = title.slice(sep + 3).trim()

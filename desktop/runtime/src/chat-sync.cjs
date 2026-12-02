@@ -658,6 +658,7 @@ class DesktopChatSync {
         batch: {
           ...(source.displayName ? { accountDisplayName: source.displayName } : {}),
           ...(source.handle ? { accountHandle: source.handle } : {}),
+          richMetadataComplete: true,
           conversations: nextChunk.items,
         },
       };
@@ -710,6 +711,7 @@ class DesktopChatSync {
           batch: {
             ...(current.displayName ? { accountDisplayName: current.displayName } : {}),
             ...(current.handle ? { accountHandle: current.handle } : {}),
+            richMetadataComplete: true,
             conversations: chunks[0].items,
           },
         };

@@ -97,9 +97,12 @@ export function organizeCloudDiscordSessions(
     }
     if (display.accountId) {
       const existing = accountMap.get(display.accountId)
-      if (!existing && display.accountLabel) {
+      if (
+        display.accountLabel &&
+        (!existing || existing === display.accountId)
+      ) {
         accountMap.set(display.accountId, display.accountLabel)
-      } else if (!accountMap.has(display.accountId)) {
+      } else if (!existing) {
         accountMap.set(display.accountId, display.accountId)
       }
     }
@@ -138,8 +141,8 @@ export function organizeCloudDiscordSessions(
       categoryName:
         typeof meta?.categoryName === "string" ? meta.categoryName.trim() : "",
       categoryPosition: parseIntMeta(meta?.categoryPosition, 0),
-      guildPosition: parseIntMeta(meta?.guildPosition, Number.MAX_SAFE_INTEGER),
-      position: parseIntMeta(meta?.position, Number.MAX_SAFE_INTEGER),
+      guildPosition: parseIntMeta(meta?.guildPosition, 0),
+      position: parseIntMeta(meta?.position, 0),
       activityMs: activityMillis(session),
     })
   }

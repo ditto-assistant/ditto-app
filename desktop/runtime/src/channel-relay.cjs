@@ -630,7 +630,7 @@ class ChannelRelay {
         const status = await this.channelRuntime.call("status", service)
         const target = resolveTargetAccount(service, params.accountId, status)
         const refreshed = await this.channelRuntime.call(
-          "refreshAttachments",
+          "refresh-attachments",
           service,
           urls,
           target.accountId,
