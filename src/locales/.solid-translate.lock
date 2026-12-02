@@ -60781,6 +60781,66 @@
     "See a receipt after sending email": {
       "hash": "2bbc8e81304f33a9",
       "source": "See a receipt after sending email"
+    },
+    "Choose a connected coding agent or a coding model right from the Code composer, without leaving your task. Ditto remembers your selection for future tasks, and you can return to your account defaults at any time.": {
+      "source": "Choose a connected coding agent or a coding model right from the Code composer, without leaving your task. Ditto remembers your selection for future tasks, and you can return to your account defaults at any time.",
+      "hash": "83a590373b1c412e"
+    },
+    "Choose coding agent and model": {
+      "source": "Choose coding agent and model",
+      "hash": "d3a0ab4d735ed4e2"
+    },
+    "Choose how each coding task runs": {
+      "source": "Choose how each coding task runs",
+      "hash": "e38fde7cbc576cab"
+    },
+    "Close coding agent selector": {
+      "source": "Close coding agent selector",
+      "hash": "fb46b160db544ff1"
+    },
+    "Code settings…": {
+      "source": "Code settings…",
+      "hash": "b329d528b280c2aa"
+    },
+    "Coding agent & model": {
+      "source": "Coding agent & model",
+      "hash": "6a4f9356beb92f45"
+    },
+    "Coding agent and model: {{label}}": {
+      "source": "Coding agent and model: {{label}}",
+      "hash": "525e045e7c000746"
+    },
+    "Coding model": {
+      "source": "Coding model",
+      "hash": "af2a2351ef3dadef"
+    },
+    "No matching coding models.": {
+      "source": "No matching coding models.",
+      "hash": "09d2c10dd438d108"
+    },
+    "Pick a coding agent and model for a task": {
+      "source": "Pick a coding agent and model for a task",
+      "hash": "205c47dcaf9b0e25"
+    },
+    "Search coding models": {
+      "source": "Search coding models",
+      "hash": "08ed53d026610c78"
+    },
+    "Search coding models…": {
+      "source": "Search coding models…",
+      "hash": "82eed69e7d64d642"
+    },
+    "A smoother chat experience": {
+      "hash": "91d5a559f0716e2e",
+      "source": "A smoother chat experience"
+    },
+    "Email and connected-app approval cards now update more smoothly, and typing in the composer stays responsive as suggestions and drafts change.": {
+      "hash": "8ce53c0eed2b57af",
+      "source": "Email and connected-app approval cards now update more smoothly, and typing in the composer stays responsive as suggestions and drafts change."
+    },
+    "Keep typing while approval cards update": {
+      "hash": "d723a43402c7f0df",
+      "source": "Keep typing while approval cards update"
     }
   }
 }
