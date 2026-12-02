@@ -510,24 +510,97 @@ describe("connected sends after review R2", () => {
   })
 
   it.each([
-    ["while it loads", () => new Promise(() => {})],
+    ["while it loads", () => new Promise(() => {}), /Loading the draft/],
     [
       "when it fails to load",
       () =>
         Promise.resolve({ ok: undefined, err: new DittoHTTPError(500, "x") }),
+      /Couldn't load this draft/,
     ],
   ])(
-    "keeps an Outlook email generic %s, never labelled Gmail (F4)",
-    async (_label, answer) => {
+    "renders an Outlook email card %s with Outlook branding, never generic or Gmail (F4)",
+    async (_label, answer, expectedBody) => {
       mocks.get.mockImplementation(answer)
       const view = mount(envelope("outlook", "OUTLOOK_SEND_EMAIL"))
-      await screen.findByRole("button", { name: /approve/i })
+      const card = view.container.querySelector(
+        '[data-tool-approval-kind="email"]'
+      )
+      expect(card).not.toBeNull()
+      expect(card).toHaveAttribute("data-email-provider", "outlook")
+      expect(screen.queryByRole("button", { name: /^approve$/i })).toBeNull()
+      expect(screen.queryByText(/Confirmation required/)).toBeNull()
+      expect(view.container.textContent).toMatch(/Draft · Outlook email/)
       expect(view.container.textContent).not.toMatch(/Gmail/)
-      expect(
-        view.container.querySelector('[data-tool-approval-kind="email"]')
-      ).toBeNull()
+      await screen.findByText(expectedBody)
+      expect(view.container.textContent).not.toMatch(/Gmail/)
+      expect(screen.queryByRole("button", { name: /^approve$/i })).toBeNull()
     }
   )
+
+  it.each([
+    ["gmail", "GMAIL_REPLY_TO_THREAD", "gmail", "Draft · Gmail reply"],
+    ["gmail", "GMAIL_SEND_EMAIL", "gmail", "Draft · Gmail email"],
+    ["outlook", "OUTLOOK_REPLY_EMAIL", "outlook", "Draft · Outlook reply"],
+    ["outlook", "OUTLOOK_SEND_DRAFT", "outlook", "Draft · Outlook email"],
+  ] as const)(
+    "renders %s (%s) as an email card from the first frame with no generic fallback flash",
+    async (toolkit, toolSlug, provider, expectedStatus) => {
+      let resolveRow!: (value: {
+        ok: ComposioActionProposalResponse
+        err: undefined
+      }) => void
+      mocks.get.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            resolveRow = resolve
+          })
+      )
+      const view = mount(envelope(toolkit, toolSlug))
+      // First frame while the server row is still in flight: email card is
+      // already rendered, Send is disabled, and the generic fallback never flashes.
+      const firstFrameCard = view.container.querySelector(
+        '[data-tool-approval-kind="email"]'
+      )
+      expect(firstFrameCard).not.toBeNull()
+      expect(firstFrameCard).toHaveAttribute("data-email-provider", provider)
+      expect(view.container.textContent).toContain(expectedStatus)
+      expect(screen.getByText(/Loading the draft/)).toBeInTheDocument()
+      expect(sendButton()).toBeDisabled()
+      expect(screen.queryByText(/Confirmation required/)).toBeNull()
+      expect(screen.queryByRole("button", { name: /^approve$/i })).toBeNull()
+
+      resolveRow({
+        ok: outlook("pending", {
+          provider,
+          isReply: toolSlug.includes("REPLY"),
+        }),
+        err: undefined,
+      })
+      await screen.findByRole("heading", { name: "Plans" })
+      expect(
+        view.container.querySelector('[data-tool-approval-kind="email"]')
+      ).toHaveAttribute("data-email-provider", provider)
+      expect(sendButton()).toBeEnabled()
+      expect(screen.queryByText(/Confirmation required/)).toBeNull()
+    }
+  )
+
+  it("falls back to the generic card once the server resolves without a supported email presentation", async () => {
+    mocks.get.mockResolvedValue({
+      ok: { ...outlook("pending"), presentation: undefined },
+      err: undefined,
+    })
+    const view = mount(envelope("gmail", "GMAIL_REPLY_TO_THREAD"))
+    // Starts on the typed email card while loading, then settles to generic
+    // only after the server confirms no presentation is available.
+    expect(
+      view.container.querySelector('[data-tool-approval-kind="email"]')
+    ).not.toBeNull()
+    await screen.findByRole("button", { name: /^approve$/i })
+    expect(
+      view.container.querySelector('[data-tool-approval-kind="email"]')
+    ).toBeNull()
+  })
 
   it("still preloads a Slack send as a message", async () => {
     mocks.get.mockImplementation(() => new Promise(() => {}))

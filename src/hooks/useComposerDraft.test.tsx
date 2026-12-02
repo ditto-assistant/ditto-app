@@ -798,6 +798,55 @@ describe("useComposerDraft persistence", () => {
     expect(api.save).not.toHaveBeenCalled()
     expect(draft().hydration()?.prompt).toBe("a temporary question")
   })
+
+  it("avoids firing QueryCache writes on every mirrored keystroke while syncing on debounce", async () => {
+    vi.useFakeTimers()
+    const principal = { uid: "user-a" }
+    currentUser = () => principal
+    const draft = mount({ agentID: () => "main" })
+    const cacheEvents: string[] = []
+    const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
+      if (event.type === "added" || event.type === "updated") {
+        cacheEvents.push(String(event.query.queryKey[0]))
+      }
+    })
+    try {
+      for (const next of ["H", "He", "Hel", "Hell", "Hello"]) {
+        draft().save(next)
+        flush()
+      }
+      expect(draft().hydration()?.prompt).toBe("Hello")
+      expect(cacheEvents).toEqual([])
+      await vi.advanceTimersByTimeAsync(350)
+      expect(api.save).toHaveBeenCalledWith("main", "", "Hello", undefined)
+      expect(
+        cacheEvents.filter((root) => root === "agentDraft").length
+      ).toBeGreaterThanOrEqual(1)
+    } finally {
+      unsubscribe()
+    }
+  })
+
+  it("reads an external local mirror update when returning to a previously saved scope", () => {
+    const [agentID, setAgentID] = createSignal("thread-a")
+    const draft = mount({ agentID })
+    const scopeA = { ...draft().scope()! }
+    draft().save("original draft in A")
+    flush()
+    expect(draft().hydration()?.prompt).toBe("original draft in A")
+
+    setAgentID("thread-b")
+    flush()
+    writeLocalDraft(scopeA, {
+      prompt: "updated externally while away",
+      updatedAt: Date.now() + 10,
+      dirty: true,
+    })
+
+    setAgentID("thread-a")
+    flush()
+    expect(draft().hydration()?.prompt).toBe("updated externally while away")
+  })
 })
 
 /**

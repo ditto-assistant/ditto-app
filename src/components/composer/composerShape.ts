@@ -110,6 +110,7 @@ export function resolveComposerExpanded(
 }
 
 let cachedMeasureContext: CanvasRenderingContext2D | null | undefined
+let lastMeasureFont = ""
 
 function getMeasureContext(): CanvasRenderingContext2D | null {
   if (cachedMeasureContext !== undefined) return cachedMeasureContext
@@ -126,29 +127,54 @@ function getMeasureContext(): CanvasRenderingContext2D | null {
   return cachedMeasureContext
 }
 
+export interface ComposerFontMetrics {
+  font: string
+  letterSpacing: number
+}
+
+/**
+ * Snapshot a textarea's computed font and letter-spacing once (e.g. on mount
+ * or resize) so per-keystroke width measurements avoid `getComputedStyle`.
+ */
+export function readComposerFontMetrics(
+  textarea?: HTMLTextAreaElement | null
+): ComposerFontMetrics | null {
+  if (!textarea || typeof getComputedStyle !== "function") return null
+  const style = getComputedStyle(textarea)
+  const font =
+    style.font && style.font.trim().length > 0
+      ? style.font
+      : `${style.fontWeight || "400"} ${style.fontSize || "16px"} ${style.fontFamily || "sans-serif"}`
+  const parsedSpacing = Number.parseFloat(style.letterSpacing)
+  return {
+    font,
+    letterSpacing: Number.isFinite(parsedSpacing) ? parsedSpacing : 0,
+  }
+}
+
 /**
  * Measures the rendered width of a single line of draft text without forcing
  * DOM layout/reflow. Falls back cleanly in non-canvas environments (jsdom).
  */
 export function measureComposerTextWidth(
   text: string,
-  textarea?: HTMLTextAreaElement | null
+  textarea?: HTMLTextAreaElement | null,
+  fontMetrics?: ComposerFontMetrics | null
 ): number {
   if (!text) return 0
-  const firstLine = text.split("\n")[0] ?? ""
+  const nl = text.indexOf("\n")
+  const firstLine = nl === -1 ? text : text.slice(0, nl)
   const ctx = getMeasureContext()
-  if (ctx && textarea && typeof getComputedStyle === "function") {
-    const style = getComputedStyle(textarea)
-    const font =
-      style.font && style.font.trim().length > 0
-        ? style.font
-        : `${style.fontWeight || "400"} ${style.fontSize || "16px"} ${style.fontFamily || "sans-serif"}`
-    ctx.font = font
+  const resolved = fontMetrics ?? readComposerFontMetrics(textarea)
+  if (ctx && resolved) {
+    if (lastMeasureFont !== resolved.font) {
+      ctx.font = resolved.font
+      lastMeasureFont = resolved.font
+    }
     const metrics = ctx.measureText(firstLine)
-    const letterSpacing = Number.parseFloat(style.letterSpacing)
     const extraSpacing =
-      Number.isFinite(letterSpacing) && firstLine.length > 1
-        ? letterSpacing * (firstLine.length - 1)
+      resolved.letterSpacing !== 0 && firstLine.length > 1
+        ? resolved.letterSpacing * (firstLine.length - 1)
         : 0
     return Math.max(0, metrics.width + extraSpacing)
   }

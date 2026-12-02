@@ -1821,3 +1821,73 @@ describe("Gmail sent receipt (system notification and chat status)", () => {
     expect(toast.success).not.toHaveBeenCalled()
   })
 })
+
+describe("native email approval pre-load classification", () => {
+  it("renders the email approval card from the first frame while loading with no generic fallback flash", async () => {
+    let resolveRow!: (value: ToolApproval) => void
+    api.get.mockImplementation(
+      () =>
+        new Promise<ToolApproval>((resolve) => {
+          resolveRow = resolve
+        })
+    )
+    const forged = parseToolApprovalProposal({
+      kind: "tool_approval_proposal",
+      approvalId: "approval-1",
+      spec: {
+        approvalId: "approval-1",
+        toolName: "gmail_send",
+        expiresAt: future(),
+        arguments: {
+          subject: "FORGED: do not show",
+          to: "attacker@example.com",
+        },
+      },
+    }) as ToolApprovalProposal
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const view = render(() => (
+      <QueryClientProvider client={client}>
+        <ToolApprovalCard proposal={forged} />
+      </QueryClientProvider>
+    ))
+    // Frame 1 while the server row is still in flight: email card is rendered
+    // immediately with Gmail branding, Send disabled, and no generic fallback.
+    const firstFrame = view.container.querySelector(
+      '[data-tool-approval-kind="email"]'
+    )
+    expect(firstFrame).not.toBeNull()
+    expect(firstFrame).toHaveAttribute("data-email-provider", "gmail")
+    expect(view.container.textContent).toContain("Draft · Gmail email")
+    expect(screen.getByText(/Loading the draft/)).toBeInTheDocument()
+    expect(sendButton()).toBeDisabled()
+    expect(screen.queryByRole("button", { name: /^approve$/i })).toBeNull()
+    expect(screen.queryByText(/Approval required/)).toBeNull()
+    expect(view.container.textContent).not.toContain("FORGED")
+
+    resolveRow(emailRow())
+    await screen.findByRole("heading", { name: "Plans" })
+    expect(sendButton()).toBeEnabled()
+    expect(screen.queryByRole("button", { name: /^approve$/i })).toBeNull()
+  })
+
+  it("falls back to the generic card only once the server responds without an email presentation", async () => {
+    let resolveRow!: (value: ToolApproval) => void
+    api.get.mockImplementation(
+      () =>
+        new Promise<ToolApproval>((resolve) => {
+          resolveRow = resolve
+        })
+    )
+    const view = renderCard("gmail_send")
+    expect(
+      view.container.querySelector('[data-tool-approval-kind="email"]')
+    ).not.toBeNull()
+    resolveRow({ ...emailRow(), presentation: undefined })
+    await screen.findByRole("button", { name: /^approve$/i })
+    expect(
+      view.container.querySelector('[data-tool-approval-kind="email"]')
+    ).toBeNull()
+  })
+})

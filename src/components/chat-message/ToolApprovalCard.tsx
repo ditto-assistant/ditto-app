@@ -68,6 +68,13 @@ const CHAT_SEND_TOOLS: Readonly<Record<string, string>> = {
   google_messages_send_message: "googlemessages",
 }
 
+/** Native email sends a card draws as an email, by tool name. */
+const EMAIL_SEND_TOOLS: Readonly<
+  Record<string, { provider: "gmail"; isReply?: boolean }>
+> = {
+  gmail_send: { provider: "gmail" },
+}
+
 /**
  * Applied Space approvals already invalidated for a QueryClient session, keyed
  * by `${uid}:${approvalId}` so multiple cards or remounts for the same
@@ -794,11 +801,16 @@ export const ToolApprovalCard: Component<{
       GROUPME_SENDS.has(tool)
     )
   }
+  const preloadEmail = () => EMAIL_SEND_TOOLS[envelopeTool()]
   const isChatSend = () =>
     !!chatPresentation() || (!row() && !!CHAT_SEND_TOOLS[envelopeTool()])
-  // An email needs the server's description for everything it shows (who
-  // it is from above all), so it keeps the generic card until that loads.
-  const isEmailSend = () => !!emailPresentation()
+  // Before the row loads, known email tools draw the calm email card rather
+  // than flashing the generic fallback card; once the row loads (or if the
+  // proposal is already expired/unavailable without a row), a missing email
+  // presentation falls back to the generic card so its outcome copy stays visible.
+  const isEmailSend = () =>
+    !!emailPresentation() ||
+    (state() === "loading" && !row() && !!preloadEmail())
   const envelopeText = () => {
     const text = props.proposal.spec.arguments?.text
     return typeof text === "string" ? text.trim() : ""
@@ -902,6 +914,8 @@ export const ToolApprovalCard: Component<{
             approvalId={approvalId()}
             state={state}
             presentation={emailPresentation}
+            provider={() => preloadEmail()?.provider}
+            isReply={() => preloadEmail()?.isReply}
             draft={emailDraft}
             setDraft={setEmailDraft}
             decisionError={decisionError}

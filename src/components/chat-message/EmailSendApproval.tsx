@@ -86,6 +86,10 @@ export const EmailSendApproval: Component<{
   approvalId: string
   state: Accessor<SendCardState>
   presentation: Accessor<SendPresentation | undefined>
+  /** Mail provider known from the tool before the server's presentation loads. */
+  provider?: Accessor<string | undefined> | string
+  /** Reply intent known from the tool before the server's presentation loads. */
+  isReply?: Accessor<boolean | undefined> | boolean
   draft: Accessor<EmailDraft>
   setDraft: (next: EmailDraft) => void
   decisionError: Accessor<string>
@@ -112,7 +116,13 @@ export const EmailSendApproval: Component<{
     hint: `email-hint-${instance}`,
   }
   const p = () => props.presentation()
-  const app = () => appName(p()?.provider)
+  const resolvedProvider = () =>
+    p()?.provider ??
+    (typeof props.provider === "function" ? props.provider() : props.provider)
+  const resolvedIsReply = () =>
+    p()?.isReply ??
+    (typeof props.isReply === "function" ? props.isReply() : props.isReply)
+  const app = () => appName(resolvedProvider())
   const editable = (field: string) =>
     props.state() === "pending" &&
     !!p()?.editable &&
@@ -344,7 +354,7 @@ export const EmailSendApproval: Component<{
       case "expired":
         return t(msg("Expired"))
       default:
-        return p()?.isReply
+        return resolvedIsReply()
           ? t(msg("Draft · {{app}} reply"), { app: app() })
           : t(msg("Draft · {{app}} email"), { app: app() })
     }
@@ -689,7 +699,7 @@ export const EmailSendApproval: Component<{
         class="my-2 rounded-lg border border-border bg-card p-4"
         data-tool-approval={props.approvalId}
         data-tool-approval-kind="email"
-        data-email-provider={p()?.provider}
+        data-email-provider={resolvedProvider()}
         onKeyDown={sendKeys}
       >
         <div class="flex items-center gap-3">
@@ -720,10 +730,10 @@ export const EmailSendApproval: Component<{
           fallback={
             <p class="mt-3 text-sm text-muted-foreground">
               <Show
-                when={props.state() === "load-error"}
-                fallback={<T>Loading the draft…</T>}
+                when={props.state() === "loading"}
+                fallback={<T>Couldn't load this draft.</T>}
               >
-                <T>Couldn't load this draft.</T>
+                <T>Loading the draft…</T>
               </Show>
             </p>
           }

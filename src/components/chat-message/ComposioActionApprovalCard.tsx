@@ -160,23 +160,30 @@ const inFlightKey = (userId: string, proposalId: string) =>
   `${userId}\u0000${proposalId}`
 
 /**
- * Connected-app sends the server can describe as a message (DITTO-2469).
- * While the proposal loads, these draw the calm send card rather than the
- * generic one; a proposal the server does not describe (a Slack channel it
- * could not name, say) still falls back to the generic card.
+ * Connected-app sends the server can describe as a message or email (DITTO-2469).
+ * While the proposal loads, known email and chat tools draw their calm send
+ * card from the first frame using the tool's own provider and reply intent,
+ * rather than flashing the generic fallback card; once the server responds,
+ * a proposal without a supported presentation still falls back to the generic
+ * card.
  */
 /** Mail providers the email card draws. */
 const EMAIL_PROVIDERS: ReadonlySet<string> = new Set(["gmail", "outlook"])
 
-const DESCRIBED_SENDS: ReadonlySet<string> = new Set([
-  "GMAIL_SEND_EMAIL",
-  "GMAIL_REPLY_TO_THREAD",
-  "OUTLOOK_SEND_EMAIL",
-  "OUTLOOK_REPLY_EMAIL",
-  "OUTLOOK_SEND_DRAFT",
-  "SLACK_SEND_MESSAGE",
-  "SLACK_CHAT_POST_MESSAGE",
-])
+const COMPOSIO_EMAIL_TOOLS: Readonly<
+  Record<string, { provider: "gmail" | "outlook"; isReply?: boolean }>
+> = {
+  GMAIL_SEND_EMAIL: { provider: "gmail" },
+  GMAIL_REPLY_TO_THREAD: { provider: "gmail", isReply: true },
+  OUTLOOK_SEND_EMAIL: { provider: "outlook" },
+  OUTLOOK_REPLY_EMAIL: { provider: "outlook", isReply: true },
+  OUTLOOK_SEND_DRAFT: { provider: "outlook" },
+}
+
+const COMPOSIO_CHAT_TOOLS: Readonly<Record<string, string>> = {
+  SLACK_SEND_MESSAGE: "slack",
+  SLACK_CHAT_POST_MESSAGE: "slack",
+}
 
 /** Slack answers a posted message with ok and its timestamp. */
 function slackSendConfirmed(result: unknown): boolean {
@@ -462,16 +469,9 @@ export const ComposioActionApprovalCard: Component<{
   // A held send the server describes (DITTO-2469): drawn as the message
   // or email it is, edited in place, never as raw arguments.
   const presentation = () => serverState()?.presentation ?? undefined
-  // Only a presentation this card can draw: an unknown chat app or mail
-  // provider keeps the generic card rather than an empty or mislabelled one.
-  const describedSend = () =>
-    !!chatPresentation() ||
-    !!emailPresentation() ||
-    // Before the row loads only a Slack send draws the calm card: an email
-    // waits for the server to name its provider (review f_c08714020302).
-    (!serverState() &&
-      spec().toolSlug.startsWith("SLACK_") &&
-      DESCRIBED_SENDS.has(spec().toolSlug))
+  const toolSlugUpper = () => spec().toolSlug.toUpperCase()
+  const preloadEmail = () => COMPOSIO_EMAIL_TOOLS[toolSlugUpper()]
+  const preloadChatProvider = () => COMPOSIO_CHAT_TOOLS[toolSlugUpper()]
   const chatPresentation = () => {
     const p = presentation()
     return p?.kind === "connected_send" && CHAT_SEND_APPS[p.provider]
@@ -484,7 +484,15 @@ export const ComposioActionApprovalCard: Component<{
       ? p
       : undefined
   }
-  const isEmail = () => !!emailPresentation()
+  // Only a presentation this card can draw: before the row loads, known email
+  // and chat tools render their typed card immediately (no generic fallback
+  // flash), with provider and reply intent from the tool slug. Once the row
+  // loads, an unknown provider or missing presentation falls back to generic.
+  const isEmail = () =>
+    !!emailPresentation() || (!serverState() && !!preloadEmail())
+  const isChat = () =>
+    !!chatPresentation() || (!serverState() && !!preloadChatProvider())
+  const describedSend = () => isEmail() || isChat()
 
   const sendState = createMemo<SendCardState>(() => {
     switch (state()) {
@@ -659,7 +667,7 @@ export const ComposioActionApprovalCard: Component<{
             approvalId={spec().proposalId}
             state={sendState}
             presentation={chatPresentation}
-            provider="slack"
+            provider={preloadChatProvider() ?? "slack"}
             placeholderText={() => ""}
             result={() => serverState()?.result}
             confirmed={() =>
@@ -681,6 +689,8 @@ export const ComposioActionApprovalCard: Component<{
           approvalId={spec().proposalId}
           state={sendState}
           presentation={emailPresentation}
+          provider={() => preloadEmail()?.provider}
+          isReply={() => preloadEmail()?.isReply}
           draft={emailDraft}
           setDraft={setEmailDraft}
           decisionError={sendError}

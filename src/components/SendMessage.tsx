@@ -423,9 +423,11 @@ import { ComposerAttachMenu } from "@/components/composer/ComposerAttachMenu"
 import {
   captureComposerMorph,
   composerAgentActionColors,
+  type ComposerFontMetrics,
   estimateCompactInlineSlotWidth,
   measureComposerTextWidth,
   playComposerMorph,
+  readComposerFontMetrics,
   resolveComposerExpanded,
 } from "@/components/composer/composerShape"
 import {
@@ -2086,6 +2088,9 @@ export default function SendMessage(props: SendMessageProps) {
   )
   // Only assign ownership once the provider has applied that account and
   // its text has reached the field. Composition can postpone that write.
+  const transitionInputScopeKey = createMemo(() =>
+    JSON.stringify(transitionInputScope())
+  )
   createEffect(
     () =>
       [
@@ -2097,6 +2102,7 @@ export default function SendMessage(props: SendMessageProps) {
         composerSurfaceBelongsToActiveAccount(),
         accountTransitionMasked(),
         transitionInputScope(),
+        transitionInputScopeKey(),
         transitionInputRevision(),
       ] as const,
     ([
@@ -2108,6 +2114,7 @@ export default function SendMessage(props: SendMessageProps) {
       surfaceReady,
       masked,
       inputScope,
+      inputKey,
     ]) => {
       if (!element || !scope || scope !== activeScope || !surfaceReady) return
       if (masked && scope === transitionSourceScope) return
@@ -2117,7 +2124,6 @@ export default function SendMessage(props: SendMessageProps) {
         : undefined
       const nextText = pending ?? text
       if (pending !== undefined) setComposerText(pending)
-      const inputKey = JSON.stringify(inputScope)
       composerField.write(nextText, {
         replace:
           (composerFieldAccountScope !== null &&
@@ -2298,21 +2304,8 @@ export default function SendMessage(props: SendMessageProps) {
     }
   )
   createEffect(
-    () => [
-      pendingAgentThread(),
-      composerText(),
-      activeKgID(),
-      activeThreadId(),
-      chatPlacementEnabled(),
-      foldThreadsEnabled(),
-      aiDataConsentAccepted(),
-      temporaryComposerActive(),
-      codeComposerActive(),
-    ],
     () => {
       const pending = pendingAgentThread()
-      const draft = composerText()
-      const kgID = activeKgID()
       if (
         !pending?.main ||
         pending.continueMain ||
@@ -2323,12 +2316,17 @@ export default function SendMessage(props: SendMessageProps) {
         temporaryComposerActive() ||
         codeComposerActive()
       ) {
-        return
+        return null
       }
+      return [pending.agentId, composerText(), activeKgID()] as const
+    },
+    (params) => {
+      if (!params) return
+      const [agentId, draft, kgID] = params
       const timer = setTimeout(
         () =>
           homePlacementPrefetch.warm({
-            agentId: pending.agentId,
+            agentId,
             message: draft,
             kgID,
           }),
@@ -2598,11 +2596,13 @@ export default function SendMessage(props: SendMessageProps) {
   const [skillPickerActive, setSkillPickerActive] = createSignal(false)
   const contextPickerActive = () => mentionActive() && !skillPickerActive()
   const hasMentionTriggerToken = (text: string) => /(?:^|[^\w.-])@/.test(text)
-  const agentMentionCatalogEnabled = () =>
-    agentMentionsEnabled() &&
-    !codeChromeActive() &&
-    !temporaryComposerActive() &&
-    (contextPickerActive() || hasMentionTriggerToken(composerText()))
+  const agentMentionCatalogEnabled = createMemo(
+    () =>
+      agentMentionsEnabled() &&
+      !codeChromeActive() &&
+      !temporaryComposerActive() &&
+      (contextPickerActive() || hasMentionTriggerToken(composerText()))
+  )
   const mentionAgents = useChatAgents({
     enabled: agentMentionCatalogEnabled,
     dittoAgentsOnly: true,
@@ -3414,13 +3414,25 @@ export default function SendMessage(props: SendMessageProps) {
     })
   }
 
+  const EMPTY_VISIBLE_MENTIONS: ComposerContextMention[] = []
   /** Mentions the composer shows as chips, including text-derived memory refs. */
-  const visibleComposerMentions = (value: string) => [
-    ...activeComposerContextMentions(value, composerMentions()),
-    ...(memoryReferencesEnabled() ? memoryComposerMentions(value) : []),
-  ]
+  const visibleComposerMentions = (value: string) => {
+    const committed = composerMentions()
+    const hasMemoryCandidate =
+      memoryReferencesEnabled() && value.includes("@memory:")
+    if (committed.length === 0 && !hasMemoryCandidate) {
+      return EMPTY_VISIBLE_MENTIONS
+    }
+    const active = activeComposerContextMentions(value, committed)
+    const memories = hasMemoryCandidate ? memoryComposerMentions(value) : []
+    if (active.length === 0 && memories.length === 0) {
+      return EMPTY_VISIBLE_MENTIONS
+    }
+    return [...active, ...memories]
+  }
   // The chips in the field right now. Read on every keystroke by the overlay,
-  // the textarea's styling and prompt suggestions, so it is parsed once.
+  // the textarea's styling and prompt suggestions, so it is parsed once and
+  // keeps a stable empty array reference when no mentions are present.
   const visibleMentions = createMemo(() =>
     visibleComposerMentions(composerText())
   )
@@ -3856,12 +3868,14 @@ export default function SendMessage(props: SendMessageProps) {
         isLocalStreamActive() ||
         isAnySessionStreaming())
   )
-  const composerHasText = () => composerText().trim().length > 0
-  const composerHasContent = () =>
-    composerHasText() ||
-    (!temporaryComposerActive() &&
-      !codeComposerActive() &&
-      (images().length > 0 || documents().length > 0 || audios().length > 0))
+  const composerHasText = createMemo(() => composerText().trim().length > 0)
+  const composerHasContent = createMemo(
+    () =>
+      composerHasText() ||
+      (!temporaryComposerActive() &&
+        !codeComposerActive() &&
+        (images().length > 0 || documents().length > 0 || audios().length > 0))
+  )
 
   // ---- The turn machine's Submitting state (DITTO-2108) ----
   //
@@ -5463,18 +5477,48 @@ export default function SendMessage(props: SendMessageProps) {
   const [promptSuggestionCardLatch, setPromptSuggestionCardLatch] =
     createSignal(false)
   let measuredCompactSlotWidth: number | null = null
+  let measuredComposerFont: ComposerFontMetrics | null = null
+  let expandedPrefix: { text: string; slotWidth: number } | null = null
   let measuredCompactFormHeight: number | null = null
+  const [composerFontRevision, setComposerFontRevision] = createSignal(0)
+  onSettled(() => {
+    if (typeof document === "undefined") return
+    const bump = () => setComposerFontRevision((value) => value + 1)
+    const observer =
+      typeof MutationObserver === "function"
+        ? new MutationObserver(bump)
+        : undefined
+    observer?.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: [
+        "style",
+        "class",
+        "data-theme",
+        "data-text-spacing",
+        "data-density",
+        "data-font-size",
+      ],
+    })
+    const fonts = document.fonts
+    fonts?.addEventListener?.("loadingdone", bump)
+    return () => {
+      observer?.disconnect()
+      fonts?.removeEventListener?.("loadingdone", bump)
+    }
+  })
   const hasComposerAttachments = () =>
     !accountTransitionMasked() &&
     (images().length > 0 || documents().length > 0 || audios().length > 0)
-  const visibleArtifactMentions = createMemo(() =>
-    accountTransitionMasked()
-      ? []
-      : activeComposerContextMentions(
-          composerText(),
-          composerMentions()
-        ).filter(({ mention }) => mention.type === "artifact")
-  )
+  const visibleArtifactMentions = createMemo(() => {
+    if (accountTransitionMasked()) return EMPTY_VISIBLE_MENTIONS
+    const committed = composerMentions()
+    if (committed.length === 0) return EMPTY_VISIBLE_MENTIONS
+    const artifacts = activeComposerContextMentions(
+      composerText(),
+      committed
+    ).filter(({ mention }) => mention.type === "artifact")
+    return artifacts.length > 0 ? artifacts : EMPTY_VISIBLE_MENTIONS
+  })
   const composerForceExpanded = createMemo(() => {
     if (isVoiceRecording() || showUsageLimitCard()) return false
     return (
@@ -5518,10 +5562,18 @@ export default function SendMessage(props: SendMessageProps) {
     if (inner > 40) measuredCompactSlotWidth = inner
   }
   createEffect(
-    () => [composerWidth(), showDictationButton()] as const,
-    () => {
+    () =>
+      [
+        composerWidth(),
+        showDictationButton(),
+        composerFieldElement(),
+        composerFontRevision(),
+      ] as const,
+    ([, , textarea]) => {
       measuredCompactSlotWidth = null
-      sampleCompactSlotWidth(untrack(composerFieldElement))
+      expandedPrefix = null
+      measuredComposerFont = readComposerFontMetrics(textarea)
+      sampleCompactSlotWidth(textarea)
     }
   )
   createEffect(
@@ -5535,6 +5587,7 @@ export default function SendMessage(props: SendMessageProps) {
         isVoiceRecording(),
         promptGhostDraft(),
         promptSuggestionForcesCard(),
+        composerFontRevision(),
       ] as const,
     ([
       draft,
@@ -5548,24 +5601,58 @@ export default function SendMessage(props: SendMessageProps) {
     ]) => {
       const text = ghost || draft
       if (recording) {
+        expandedPrefix = null
         if (untrack(composerExpanded)) setComposerExpanded(false)
         return
       }
-      if (!untrack(composerExpanded)) {
+      const prev = untrack(composerExpanded)
+      if (!prev && measuredCompactSlotWidth === null) {
         sampleCompactSlotWidth(textarea)
       }
       const compactSlotWidth =
         measuredCompactSlotWidth ??
         estimateCompactInlineSlotWidth(width ?? 358, hasMic)
-      const measuredTextWidth = measureComposerTextWidth(text, textarea)
-      const prev = untrack(composerExpanded)
+      const isForced = forced || suggestionForced
+      const staysExpandedByPrefix =
+        prev &&
+        !isForced &&
+        !text.includes("\n") &&
+        expandedPrefix !== null &&
+        expandedPrefix.slotWidth === compactSlotWidth &&
+        text.length >= expandedPrefix.text.length &&
+        text.startsWith(expandedPrefix.text)
+      if (staysExpandedByPrefix) return
+      const needsWidthMeasure = (value: string, force: boolean) =>
+        !force && value.length > 0 && !value.includes("\n")
+      if (
+        measuredComposerFont === null &&
+        textarea &&
+        (needsWidthMeasure(text, isForced) ||
+          ((ghost || suggestionForced) && needsWidthMeasure(draft, forced)))
+      ) {
+        measuredComposerFont = readComposerFontMetrics(textarea)
+      }
+      const measuredTextWidth = needsWidthMeasure(text, isForced)
+        ? measureComposerTextWidth(text, textarea, measuredComposerFont)
+        : 0
       const next = resolveComposerExpanded({
         text,
         measuredTextWidth,
         compactSlotWidth,
         wasExpanded: prev,
-        forceExpanded: forced || suggestionForced,
+        forceExpanded: isForced,
       })
+      if (!next) {
+        expandedPrefix = null
+      } else if (
+        !isForced &&
+        !text.includes("\n") &&
+        (expandedPrefix === null ||
+          expandedPrefix.slotWidth !== compactSlotWidth ||
+          text.length < expandedPrefix.text.length)
+      ) {
+        expandedPrefix = { text, slotWidth: compactSlotWidth }
+      }
       // Latch only when the suggestion is what opened the card: the draft and
       // every other force alone would have left the pill compact.
       if (
@@ -5575,7 +5662,9 @@ export default function SendMessage(props: SendMessageProps) {
         !untrack(promptSuggestionCardLatch) &&
         !resolveComposerExpanded({
           text: draft,
-          measuredTextWidth: measureComposerTextWidth(draft, textarea),
+          measuredTextWidth: needsWidthMeasure(draft, forced)
+            ? measureComposerTextWidth(draft, textarea, measuredComposerFont)
+            : 0,
           compactSlotWidth,
           wasExpanded: prev,
           forceExpanded: forced,
@@ -8480,10 +8569,12 @@ export default function SendMessage(props: SendMessageProps) {
     updatePromptSelection(e.currentTarget)
     // Keep the same list while every mention is still in the text: a new
     // array on each keystroke re-notifies everything that reads mentions.
-    setComposerMentions((current) => {
-      const active = activeComposerContextMentions(val, current)
-      return active.length === current.length ? current : active
-    })
+    if (composerMentions().length > 0) {
+      setComposerMentions((current) => {
+        const active = activeComposerContextMentions(val, current)
+        return active.length === current.length ? current : active
+      })
+    }
 
     // A temporary chat sends plain text. Typing "@" here must not open the
     // chat-only repository mention palette or mutate chat draft state.

@@ -241,11 +241,25 @@ const NON_PERSISTED_QUERY_ROOTS: ReadonlySet<string> = new Set([
   "memory-search",
   "memory-graph",
   "memory-facts",
+  // Composer drafts already have a synchronous localStorage mirror
+  // (composerDrafts.ts); keeping them out of IndexedDB stops draft updates
+  // from triggering full-cache re-serialization while typing.
+  "agentDraft",
 ])
 
 export function shouldPersistQuery(query: Query): boolean {
   const root = query.queryKey[0]
   if (typeof root === "string" && NON_PERSISTED_QUERY_ROOTS.has(root)) {
+    if (root === "agentDraft") {
+      try {
+        if (typeof localStorage === "undefined") {
+          return defaultShouldDehydrateQuery(query)
+        }
+        void localStorage
+      } catch {
+        return defaultShouldDehydrateQuery(query)
+      }
+    }
     return false
   }
   return defaultShouldDehydrateQuery(query)

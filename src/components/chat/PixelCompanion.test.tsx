@@ -479,4 +479,41 @@ describe("PixelCompanion", () => {
       "celebrate"
     )
   })
+
+  it("does not re-query matchMedia or rewrite SVG face paths on every typed character", () => {
+    const matchMediaSpy = vi.spyOn(window, "matchMedia")
+    const [draftText, setDraftText] = createSignal("")
+    const { container } = render(() => (
+      <PixelCompanion
+        graphId=""
+        sessionId="main"
+        composerFocused={true}
+        draftText={draftText()}
+        isStreaming={false}
+        hasMessages={true}
+      />
+    ))
+    // First non-empty character transitions into curious typing gaze once.
+    setDraftText("H")
+    flush()
+    expect(screen.getByTestId("pixel-companion")).toHaveAttribute(
+      "data-pixel-mood",
+      "curious"
+    )
+    const callsAfterFirstChar = matchMediaSpy.mock.calls.length
+    const snapshotPaths = () =>
+      Array.from(container.querySelectorAll("svg path")).map((el) =>
+        el.getAttribute("d")
+      )
+    const pathsAfterFirstChar = snapshotPaths()
+
+    // Subsequent keystrokes keep the same 3D projection without touching matchMedia.
+    for (const next of ["He", "Hel", "Hell", "Hello", "Hello world typing"]) {
+      setDraftText(next)
+      flush()
+    }
+    expect(matchMediaSpy.mock.calls.length).toBe(callsAfterFirstChar)
+    expect(snapshotPaths()).toEqual(pathsAfterFirstChar)
+    matchMediaSpy.mockRestore()
+  })
 })
