@@ -119,4 +119,35 @@ describe("patchSatisfiedBy", () => {
       )
     ).toBe(false)
   })
+
+  it("compares unset promptAutocomplete and GitHub tool flags against effective defaults", () => {
+    const unsetDefaults: User["preferences"] = {
+      ...basePrefs,
+      promptAutocomplete: undefined,
+      tools: {
+        imageGeneration: true,
+        googleSearch: true,
+        readLinks: true,
+        codeMode: true,
+      },
+    }
+    expect(patchSatisfiedBy({ promptAutocomplete: true }, unsetDefaults)).toBe(
+      true
+    )
+    expect(patchSatisfiedBy({ promptAutocomplete: false }, unsetDefaults)).toBe(
+      false
+    )
+    expect(
+      patchSatisfiedBy({ tools: { githubTools: true } }, unsetDefaults)
+    ).toBe(true)
+    expect(
+      patchSatisfiedBy({ tools: { githubTools: false } }, unsetDefaults)
+    ).toBe(false)
+    expect(
+      patchSatisfiedBy({ tools: { githubReadOnly: false } }, unsetDefaults)
+    ).toBe(true)
+    expect(
+      patchSatisfiedBy({ tools: { githubReadOnly: true } }, unsetDefaults)
+    ).toBe(false)
+  })
 })

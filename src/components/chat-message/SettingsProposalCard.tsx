@@ -89,6 +89,11 @@ export function patchSatisfiedBy(
   )
     return false
   if (patch.tools) {
+    const effectiveTools = {
+      ...prefs.tools,
+      githubTools: prefs.tools.githubTools ?? true,
+      githubReadOnly: prefs.tools.githubReadOnly ?? false,
+    }
     const keys = [
       "imageGeneration",
       "googleSearch",
@@ -98,7 +103,7 @@ export function patchSatisfiedBy(
       "codeMode",
     ] as const
     for (const k of keys) {
-      if (patch.tools[k] !== undefined && patch.tools[k] !== prefs.tools[k])
+      if (patch.tools[k] !== undefined && patch.tools[k] !== effectiveTools[k])
         return false
     }
   }
@@ -127,7 +132,7 @@ export function patchSatisfiedBy(
     return false
   if (
     patch.promptAutocomplete !== undefined &&
-    patch.promptAutocomplete !== prefs.promptAutocomplete
+    patch.promptAutocomplete !== (prefs.promptAutocomplete ?? true)
   )
     return false
   if (patch.teeOnly !== undefined && patch.teeOnly !== prefs.teeOnly)
