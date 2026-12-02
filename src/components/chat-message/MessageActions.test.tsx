@@ -869,6 +869,51 @@ describe("compact assistant actions", () => {
     expect(within(menu).queryByTestId("message-reply-menu-item")).toBeNull()
     expect(within(menu).queryByRole("menuitem", { name: "Reply" })).toBeNull()
   })
+
+  it("keeps composer focus after clicking inline Reply or overflow menu Reply on desktop", async () => {
+    const composer = document.createElement("textarea")
+    document.body.appendChild(composer)
+    const onReply = vi.fn(() => {
+      composer.focus({ preventScroll: true })
+    })
+
+    try {
+      render(() => (
+        <MessageActions
+          {...baseProps}
+          isUser={false}
+          compact
+          canReply
+          onReply={onReply}
+        />
+      ))
+
+      const inlineReply = screen.getByTestId("message-reply-action")
+      inlineReply.focus()
+      fireEvent.click(inlineReply)
+      expect(onReply).toHaveBeenCalledTimes(1)
+      expect(document.activeElement).toBe(composer)
+
+      composer.blur()
+      fireEvent.pointerDown(
+        screen.getByRole("button", { name: "More actions" }),
+        { button: 0, pointerType: "mouse" }
+      )
+      flush()
+      const menu = await screen.findByRole("menu")
+      const replyMenuItem = within(menu).getByTestId("message-reply-menu-item")
+      replyMenuItem.focus()
+      fireEvent.keyDown(replyMenuItem, { key: "Enter" })
+      flush()
+
+      await waitFor(() => {
+        expect(onReply).toHaveBeenCalledTimes(2)
+        expect(document.activeElement).toBe(composer)
+      })
+    } finally {
+      composer.remove()
+    }
+  })
 })
 
 describe("response document menu", () => {

@@ -1470,10 +1470,12 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
   },
 }))
 
+const mockDeferRichEditorRef = vi.hoisted(() => ({ value: false }))
+
 vi.mock("@/components/composer/ComposerRichEditor", async () => {
   const { ComposerMentionOverlay } =
     await import("@/components/ComposerMentionOverlay")
-  const { createSignal } = await import("solid-js")
+  const { createSignal, onSettled } = await import("solid-js")
   return {
     ComposerRichEditor: (props: {
       ref?: (el: HTMLTextAreaElement) => void
@@ -1508,7 +1510,18 @@ vi.mock("@/components/composer/ComposerRichEditor", async () => {
       )
       const [text, setText] = createSignal("")
       const [scrollTop, setScrollTop] = createSignal(0)
+      let mountedEl: HTMLTextAreaElement | undefined
+      onSettled(() => {
+        if (
+          mockDeferRichEditorRef.value &&
+          mountedEl &&
+          typeof props.ref === "function"
+        ) {
+          props.ref(mountedEl)
+        }
+      })
       const setRef = (el: HTMLTextAreaElement) => {
+        mountedEl = el
         const desc = Object.getOwnPropertyDescriptor(
           HTMLTextAreaElement.prototype,
           "value"
@@ -1526,7 +1539,7 @@ vi.mock("@/components/composer/ComposerRichEditor", async () => {
           })
         }
         setTaEl(el)
-        if (typeof props.ref === "function") {
+        if (typeof props.ref === "function" && !mockDeferRichEditorRef.value) {
           props.ref(el)
         }
         setText(el.value)
@@ -1890,6 +1903,7 @@ beforeEach(() => {
   delete window.__dittoDesktopInitialComposerAutofocusDone
   delete window.__dittoInitialComposerFocusRequest
   delete window.__dittoComposerFocusLeaseUntil
+  mockDeferRichEditorRef.value = false
   localStorage.removeItem("ditto-memory-recall")
   localStorage.removeItem("ditto-memory-chat-apps")
 
@@ -5971,6 +5985,111 @@ describe("SendMessage", () => {
         vi.useRealTimers()
       }
     })
+
+    it("moves desktop focus from a focused Reply button to the composer and respects later focus changes", () => {
+      vi.useFakeTimers()
+      const replyButton = document.createElement("button")
+      replyButton.type = "button"
+      replyButton.textContent = "Reply"
+      const otherButton = document.createElement("button")
+      otherButton.type = "button"
+      otherButton.textContent = "Other"
+      document.body.append(replyButton, otherButton)
+
+      try {
+        renderSendMessage()
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        const callback = mockRegisterReturnFocusCallback.mock.calls.at(-1)?.[0]
+        expect(callback).toBeTypeOf("function")
+
+        // Clicking Reply focuses the button before ChatMessage invokes focusMainInput().
+        replyButton.focus()
+        expect(document.activeElement).toBe(replyButton)
+
+        callback?.()
+        expect(document.activeElement).toBe(textarea)
+
+        // After focus lands, moving focus elsewhere (including back to the button)
+        // must not be overridden by the retry burst.
+        otherButton.focus()
+        vi.advanceTimersByTime(400)
+        expect(document.activeElement).toBe(otherButton)
+
+        replyButton.focus()
+        callback?.()
+        expect(document.activeElement).toBe(textarea)
+        replyButton.focus()
+        vi.advanceTimersByTime(400)
+        expect(document.activeElement).toBe(replyButton)
+      } finally {
+        replyButton.remove()
+        otherButton.remove()
+        vi.useRealTimers()
+      }
+    })
+
+    it("registers and runs desktop return-focus even when ComposerRichEditor attaches in a child onSettled", () => {
+      vi.useFakeTimers()
+      mockDeferRichEditorRef.value = true
+      const replyButton = document.createElement("button")
+      replyButton.type = "button"
+      replyButton.textContent = "Reply"
+      document.body.appendChild(replyButton)
+
+      try {
+        renderSendMessage()
+        flush()
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        const callback = mockRegisterReturnFocusCallback.mock.calls.at(-1)?.[0]
+        expect(callback).toBeTypeOf("function")
+
+        replyButton.focus()
+        expect(document.activeElement).toBe(replyButton)
+
+        callback?.()
+        expect(document.activeElement).toBe(textarea)
+      } finally {
+        replyButton.remove()
+        vi.useRealTimers()
+      }
+    })
+
+    it.each([
+      {
+        label: "mobile web browser",
+        platform: {
+          isMobile: true,
+          isTablet: false,
+          isIOS: false,
+          isAndroid: true,
+          isPWA: false,
+        },
+        native: false,
+      },
+      {
+        label: "native iOS",
+        platform: {
+          isMobile: true,
+          isTablet: false,
+          isIOS: true,
+          isAndroid: false,
+          isPWA: false,
+        },
+        native: true,
+      },
+    ])(
+      "keeps $label reply focus behavior unchanged without registering return-focus",
+      ({ platform, native }) => {
+        Object.assign(mockPlatformInfo, platform)
+        mockIsNativePlatform = native
+        mockRegisterReturnFocusCallback.mockClear()
+
+        renderSendMessage()
+        flush()
+
+        expect(mockRegisterReturnFocusCallback).not.toHaveBeenCalled()
+      }
+    )
 
     it("does not run stale return-focus callbacks against a detached textarea", () => {
       vi.useFakeTimers()
