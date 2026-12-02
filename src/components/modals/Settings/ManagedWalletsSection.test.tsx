@@ -149,6 +149,7 @@ describe("ManagedWalletsSection", () => {
         idempotencyKey: "k-1",
         serviceId: "lium-sn51",
         payeeAddress: "5FTVrwEpjvpNeKwczFtYjs62GHKKLHLCdqCThtj2unZouKg1",
+        netuid: 51,
         asset: "gamma",
         actionKind: "gamma_mint_spend",
         amountUnits: 1_500_000_000,
@@ -169,6 +170,12 @@ describe("ManagedWalletsSection", () => {
       ).toBeTruthy()
       expect(screen.getByText(/SN51 · lium-sn51/i)).toBeTruthy()
       expect(screen.getByText(/Pending Payment Approvals/i)).toBeTruthy()
+      // Approver ALWAYS sees full payee SS58, exact on-chain amount + netuid, and labelled agent note.
+      expect(
+        screen.getByText("5FTVrwEpjvpNeKwczFtYjs62GHKKLHLCdqCThtj2unZouKg1")
+      ).toBeTruthy()
+      expect(screen.getByText("1.500000000 gamma on SN51")).toBeTruthy()
+      expect(screen.getByText(/GPU pod rental/i)).toBeTruthy()
     })
 
     // Never exposes private key or mnemonic export UI.

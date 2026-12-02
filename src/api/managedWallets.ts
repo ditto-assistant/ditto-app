@@ -162,9 +162,36 @@ export function formatMicroUSD(micros: number): string {
   return `$${dollars.toFixed(2)}`
 }
 
+const BASE_UNITS_PER_WHOLE = 1_000_000_000
+
+/**
+ * Formats integer 9-decimal Bittensor base units (rao for TAO, gamma units for
+ * per-subnet gamma) with exact 9 fractional digits so approvers always see the
+ * true on-chain transfer quantity alongside USD estimates.
+ */
+export function formatAssetAmount(
+  amountUnits: number,
+  asset: string,
+  netuid?: number | null
+): string {
+  const safe =
+    Number.isFinite(amountUnits) && amountUnits > 0
+      ? Math.trunc(amountUnits)
+      : 0
+  const whole = Math.floor(safe / BASE_UNITS_PER_WHOLE)
+  const frac = String(safe % BASE_UNITS_PER_WHOLE).padStart(9, "0")
+  const normalizedAsset = asset.trim().toLowerCase()
+  const unitLabel = normalizedAsset === "gamma" ? "gamma" : asset.toUpperCase()
+  const subnetSuffix =
+    normalizedAsset === "gamma" && netuid && netuid > 0 ? ` on SN${netuid}` : ""
+  return `${whole}.${frac} ${unitLabel}${subnetSuffix}`
+}
+
+const STRICT_USD_PATTERN = /^\d+(\.\d{1,6})?$/
+
 export function usdStringToMicros(raw: string): number | null {
   const cleaned = raw.trim().replace(/^\$/, "")
-  if (!cleaned) return null
+  if (!STRICT_USD_PATTERN.test(cleaned)) return null
   const n = Number(cleaned)
   if (!Number.isFinite(n) || n <= 0) return null
   const micros = Math.round(n * MICRO_USD_PER_DOLLAR)

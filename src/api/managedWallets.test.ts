@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import {
+  formatAssetAmount,
   formatMicroUSD,
   listManagedWallets,
   ManagedWalletSchema,
@@ -15,14 +16,20 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
 import { fetchDittoAPI, fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
 describe("managedWallets API client", () => {
-  it("formats and parses micro-USD amounts accurately", () => {
+  it("formats and parses micro-USD and 9-decimal asset amounts accurately", () => {
     expect(formatMicroUSD(1_000_000)).toBe("$1.00")
     expect(formatMicroUSD(150_000)).toBe("$0.15")
     expect(formatMicroUSD(50_000_000)).toBe("$50.00")
+    expect(formatAssetAmount(1_500_000_000, "gamma", 51)).toBe(
+      "1.500000000 gamma on SN51"
+    )
+    expect(formatAssetAmount(12_345_678, "tao", null)).toBe("0.012345678 TAO")
     expect(usdStringToMicros("1.50")).toBe(1_500_000)
     expect(usdStringToMicros("$5")).toBe(5_000_000)
     expect(usdStringToMicros("0")).toBeNull()
     expect(usdStringToMicros("0.0000004")).toBeNull()
+    expect(usdStringToMicros("1e3")).toBeNull()
+    expect(usdStringToMicros("0x10")).toBeNull()
     expect(usdStringToMicros("-3")).toBeNull()
     expect(usdStringToMicros("abc")).toBeNull()
   })

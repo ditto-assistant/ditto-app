@@ -18,6 +18,7 @@ import {
   archiveManagedWallet,
   createManagedWallet,
   denyManagedWalletPayment,
+  formatAssetAmount,
   formatMicroUSD,
   getManagedWalletBalance,
   getManagedWalletLimits,
@@ -282,7 +283,6 @@ export function ManagedWalletsCard() {
         )
         toast.success(t(msg("Payment denied.")))
       }
-      refreshAll()
     } catch (err) {
       notifyError(err, t, {
         operation: t(msg("Could not update payment approval.")),
@@ -290,6 +290,7 @@ export function ManagedWalletsCard() {
       })
     } finally {
       setBusyPaymentId(null)
+      refreshAll()
     }
   }
 
@@ -483,15 +484,53 @@ export function ManagedWalletsCard() {
             </div>
             <For each={approvals()}>
               {(item) => (
-                <div class="flex flex-wrap items-center justify-between gap-2 rounded border border-border bg-background p-2.5 text-xs">
-                  <div class="space-y-0.5">
+                <div class="flex flex-wrap items-start justify-between gap-2 rounded border border-border bg-background p-2.5 text-xs">
+                  <div class="min-w-0 flex-1 space-y-1">
                     <div class="font-medium">
-                      {item.serviceId} — {formatMicroUSD(item.usdMicros)} (
-                      {item.asset.toUpperCase()})
+                      <span class="font-mono">
+                        {formatAssetAmount(
+                          item.amountUnits,
+                          item.asset,
+                          item.netuid
+                        )}
+                      </span>{" "}
+                      <span class="text-muted-foreground">
+                        (est. {formatMicroUSD(item.usdMicros)})
+                      </span>
                     </div>
-                    <div class="text-muted-foreground">
-                      {item.memo || shortAddress(item.payeeAddress)}
+                    <div class="flex flex-wrap items-center gap-1 text-[11px]">
+                      <span class="font-medium text-foreground">
+                        <T>Payee:</T>
+                      </span>
+                      <span class="font-mono break-all text-foreground">
+                        {item.payeeAddress}
+                      </span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        class="h-5 px-1"
+                        onClick={() =>
+                          void handleCopyAddress(item.payeeAddress)
+                        }
+                        aria-label={t(msg("Copy payee address"))}
+                      >
+                        <Copy class="h-3 w-3" />
+                      </Button>
                     </div>
+                    <div class="text-[11px] text-muted-foreground">
+                      <T>Agent-provided service:</T> {item.serviceId}
+                      <Show when={item.serviceUrl}>
+                        <span class="ml-1 font-mono break-all">
+                          ({item.serviceUrl})
+                        </span>
+                      </Show>
+                    </div>
+                    <Show when={item.memo}>
+                      <div class="text-[11px] text-muted-foreground">
+                        <T>Agent note:</T> {item.memo}
+                      </div>
+                    </Show>
                   </div>
                   <div class="flex items-center gap-1.5">
                     <Button
@@ -894,14 +933,32 @@ export function ManagedWalletsCard() {
             <div class="space-y-1.5">
               <For each={payments()}>
                 {(p) => (
-                  <div class="flex flex-wrap items-center justify-between gap-2 rounded border border-border p-2">
-                    <div>
+                  <div class="flex flex-wrap items-start justify-between gap-2 rounded border border-border p-2">
+                    <div class="min-w-0 flex-1 space-y-0.5">
                       <div class="font-medium">
-                        {p.serviceId} · {formatMicroUSD(p.usdMicros)} (
-                        {p.asset.toUpperCase()})
+                        <span class="font-mono">
+                          {formatAssetAmount(p.amountUnits, p.asset, p.netuid)}
+                        </span>{" "}
+                        <span class="text-muted-foreground">
+                          (est. {formatMicroUSD(p.usdMicros)})
+                        </span>
                       </div>
                       <div class="text-[11px] text-muted-foreground">
-                        {p.memo || shortAddress(p.payeeAddress)}
+                        <span class="font-medium text-foreground">
+                          <T>Payee:</T>
+                        </span>{" "}
+                        <span class="font-mono break-all">
+                          {p.payeeAddress}
+                        </span>
+                      </div>
+                      <div class="text-[11px] text-muted-foreground">
+                        <T>Agent-provided service:</T> {p.serviceId}
+                        <Show when={p.memo}>
+                          <span>
+                            {" "}
+                            · <T>Agent note:</T> {p.memo}
+                          </span>
+                        </Show>
                         <Show when={p.refusalReason}>
                           <span> — {p.refusalReason}</span>
                         </Show>
