@@ -433,5 +433,34 @@ describe("LiveMode feedback approval UI", () => {
         "Bob"
       )
     ).toBe(true)
+    expect(
+      matchesApprovalReadBack(
+        "Je vais créer un événement pour Réunion d'équipe. Dites approve pour continuer.",
+        "Créer un événement",
+        "Réunion d'équipe"
+      )
+    ).toBe(true)
+    expect(matchesApprovalReadBack("猫 を 開", "開", "猫")).toBe(true)
+  })
+
+  it("reports shown approval card on mount and clears it on unmount", () => {
+    mocks.pendingApproval = {
+      id: "apr-mount-unmount",
+      name: "calendar_create_event",
+      delegated: true,
+      approvalAction: "Create calendar event",
+      approvalTarget: "Design Sync",
+      args: { agent: "Ditto" },
+    }
+    const { unmount } = render(() => <LiveMode />)
+    expect(mocks.reportShownApprovalCard).toHaveBeenCalledWith(
+      "apr-mount-unmount",
+      true
+    )
+    unmount()
+    expect(mocks.reportShownApprovalCard).toHaveBeenCalledWith(
+      "apr-mount-unmount",
+      false
+    )
   })
 })

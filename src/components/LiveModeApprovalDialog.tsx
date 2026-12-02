@@ -1,5 +1,5 @@
 import { Megaphone } from "lucide-solid"
-import { createEffect, onCleanup, Show } from "solid-js"
+import { createEffect, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -35,9 +35,9 @@ export function LiveModeApprovalDialog(props: {
     ({ id, active }) => {
       if (!liveMode || !active || !id) return
       liveMode.reportShownApprovalCard(id, true)
-      onCleanup(() => {
+      return () => {
         liveMode.reportShownApprovalCard(id, false)
-      })
+      }
     }
   )
   const argument = (key: string): string | undefined => {

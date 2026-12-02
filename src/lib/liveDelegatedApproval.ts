@@ -50,12 +50,12 @@ function readBackTokens(text: string): string[] {
   return text
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
     .toLowerCase()
-    .split(/[^a-z0-9]+/)
+    .split(/[^\p{L}\p{N}]+/u)
     .filter(
       (tok) =>
         tok.length > 0 &&
         !READ_BACK_STOP_WORDS.has(tok) &&
-        (tok.length >= 2 || /^\d+$/.test(tok))
+        (tok.length >= 2 || /^\d+$/.test(tok) || !/^[a-z0-9]+$/.test(tok))
     )
 }
 

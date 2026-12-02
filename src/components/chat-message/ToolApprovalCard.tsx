@@ -398,9 +398,9 @@ export const ToolApprovalCard: Component<{
     ({ id, pending, active }) => {
       if (!liveMode || !id || !active || !pending) return
       liveMode.reportShownApprovalCard(id, true)
-      onCleanup(() => {
+      return () => {
         liveMode.reportShownApprovalCard(id, false)
-      })
+      }
     }
   )
 
