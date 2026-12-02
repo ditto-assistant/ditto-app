@@ -3095,6 +3095,11 @@ const MessageRow: Component<MessageRowProps> = (props) => {
     (props.message.feed?.seedMemoryCount ?? 0) > 0 ||
     (props.message.feed?.outputStats.total ?? 0) > 0
   const live = () => (isPending() ? props.streamingAssistant : null)
+  const respondingAgent = () =>
+    live()?.respondingAgent ?? props.message.respondingAgent ?? null
+  const mentionChain = () =>
+    live()?.mentionChain ?? props.message.mentionChain ?? null
+  const isMentionFollowUp = () => !!mentionChain()?.triggeredByAgentName
 
   // DITTO-2089: an exchange an agent sent over MCP, or a memory an agent
   // saved, is machine-to-machine traffic. It rests as a one-line note and the
@@ -3213,6 +3218,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           !workflowAuthoring() &&
           systemNotification() === null &&
           !backgroundTaskReport() &&
+          !isMentionFollowUp() &&
           props.message.input &&
           props.message.input.length > 0
         }
@@ -3278,16 +3284,37 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           canForwardToAgent
           canReplyToMessage
           feed={isPending() ? undefined : props.message.feed}
-          respondingAgent={props.message.respondingAgent ?? null}
+          respondingAgent={respondingAgent()}
+          mentionChain={mentionChain()}
           afterReply={
-            <Show when={!isPending() && workflowSuggestion()}>
-              {(offer) => (
-                <WorkflowSuggestionChip
-                  source={offer().source}
-                  suggestion={offer().suggestion}
-                />
-              )}
-            </Show>
+            <>
+              <Show when={!isPending() && mentionChain()?.stoppedByHopCap}>
+                <div
+                  class="mt-1.5 inline-flex items-center rounded-md bg-muted/60 px-2 py-0.5 text-[11px] text-muted-foreground"
+                  data-testid="mention-hop-cap-notice"
+                >
+                  {(mentionChain()?.hop ?? 0) > 0
+                    ? t(
+                        msg(
+                          "Mention chain paused at hop limit ({{hop}}/{{maxHops}})"
+                        ),
+                        {
+                          hop: mentionChain()?.hop ?? 0,
+                          maxHops: mentionChain()?.maxHops ?? 3,
+                        }
+                      )
+                    : t(msg("Mention chain paused at hop limit"))}
+                </div>
+              </Show>
+              <Show when={!isPending() && workflowSuggestion()}>
+                {(offer) => (
+                  <WorkflowSuggestionChip
+                    source={offer().source}
+                    suggestion={offer().suggestion}
+                  />
+                )}
+              </Show>
+            </>
           }
           menuProps={{
             id: props.message.id,

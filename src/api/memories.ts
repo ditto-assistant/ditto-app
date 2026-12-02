@@ -6,6 +6,7 @@ import { formatTimestamp } from "@/lib/time"
 import type { ContentV2, Memory } from "@/types/memory"
 import type { StoredContentType } from "@/types/content"
 import {
+  MentionChainSchema,
   MessageMentionSchema,
   PairMetadataSchema,
   RespondingAgentSchema,
@@ -284,6 +285,7 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
   metadata: PairMetadataSchema.optional().catch(undefined),
   mentions: z.array(MessageMentionSchema).optional().catch(undefined),
   respondingAgent: RespondingAgentSchema.optional().catch(undefined),
+  mentionChain: MentionChainSchema.optional().catch(undefined),
   feedbackType: z.enum(["like", "dislike"]).optional(),
   feedbackComment: z.string().optional(),
   hasImages: z.boolean().optional(),

@@ -1,7 +1,9 @@
 import { render } from "@solidjs/testing-library"
 import { describe, expect, it, vi } from "vitest"
+import { feedItemToMemory } from "@/api/conversationFeed"
 import { RepoMentionPopover } from "@/components/RepoMentionPopover"
 import { ContextMentionText } from "@/components/ContextMentionText"
+import { feedTurn } from "@/simulator/conversationFeed"
 
 vi.mock("@/hooks/useArtifactViewer", () => ({
   useArtifactViewer: () => ({ viewArtifact: vi.fn() }),
@@ -68,5 +70,34 @@ describe("agent mention UI components", () => {
     expect(agentChip.textContent).toContain("@Researcher")
     const userChip = getByLabelText("Person: @alice")
     expect(userChip.textContent).toContain("@alice")
+  })
+
+  it("preserves server respondingAgent and mentionChain through the v5 conversation feed", () => {
+    const turn = feedTurn({
+      id: "pair-mention-1",
+      timestamp: new Date("2026-12-02T15:05:10Z"),
+      input: [
+        { type: "text", content: "[Search mentioned @Main Agent]: file T3" },
+      ],
+      output: [{ type: "text", content: "Filed DITTO-3506." }],
+      score: 0,
+      vector_distance: 0,
+      depth: 0,
+      respondingAgent: { id: "main", name: "Main Agent" },
+      mentionChain: {
+        triggeredByAgentID: "search-1",
+        triggeredByAgentName: "Search",
+        hop: 1,
+        maxHops: 3,
+      },
+    })
+    const memory = feedItemToMemory(turn, { graph: "", session: "search-1" })
+    expect(memory.respondingAgent).toEqual({ id: "main", name: "Main Agent" })
+    expect(memory.mentionChain).toEqual({
+      triggeredByAgentID: "search-1",
+      triggeredByAgentName: "Search",
+      hop: 1,
+      maxHops: 3,
+    })
   })
 })

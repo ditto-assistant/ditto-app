@@ -926,7 +926,9 @@ function streamIdentityPlan(event: ChatSocketEvent): StreamIdentityPlan {
     turnID ||
     sourceContext ||
     event.messageOrigin ||
-    event.messageContext
+    event.messageContext ||
+    event.respondingAgent ||
+    event.mentionChain
     ? {
         identity: {
           streamID,
@@ -937,6 +939,10 @@ function streamIdentityPlan(event: ChatSocketEvent): StreamIdentityPlan {
           ...(event.messageOrigin
             ? { messageOrigin: event.messageOrigin }
             : {}),
+          ...(event.respondingAgent
+            ? { respondingAgent: event.respondingAgent }
+            : {}),
+          ...(event.mentionChain ? { mentionChain: event.mentionChain } : {}),
           ...(sourceContext ? { sourceContext } : {}),
         },
       }

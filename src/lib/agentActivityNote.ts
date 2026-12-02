@@ -93,6 +93,10 @@ export const agentActivityNoteKind = (
   live: { pending: boolean; output?: readonly ContentV2[] }
 ): AgentActivityNoteKind | null => {
   if (message.messageOrigin === AGENT_EXCHANGE_ORIGIN) {
+    // Server-projected mention follow-ups (including historical turns saved
+    // before MentionDelivery cleared message_origin) belong inline in the
+    // conversation, never folded into an "Agent message via MCP" audit pill.
+    if (message.mentionChain?.triggeredByAgentName) return null
     if (!message.input?.length) return null
     if (message.interrupted && !live.pending) return null
     const output = live.pending ? live.output : message.output
