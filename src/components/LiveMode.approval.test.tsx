@@ -5,6 +5,7 @@ import type {
   ApprovalResolution,
   PendingApproval,
 } from "@/contexts/LiveModeContext"
+import { matchesApprovalReadBack } from "@/lib/liveDelegatedApproval"
 
 const mocks = vi.hoisted(() => ({
   mode: "live" as "live" | "meeting",
@@ -415,5 +416,22 @@ describe("LiveMode feedback approval UI", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "End meeting" }))
     expect(mocks.stopLiveMode).toHaveBeenCalledOnce()
+  })
+
+  it("requires contiguous action and target phrases for verbal read-back", () => {
+    expect(
+      matchesApprovalReadBack(
+        "I won't email him; I'll send a text to Alice—Bob said the email was ready.",
+        "send email",
+        "Bob"
+      )
+    ).toBe(false)
+    expect(
+      matchesApprovalReadBack(
+        "I'm ready to send an email to Bob. Say approve to continue.",
+        "send email",
+        "Bob"
+      )
+    ).toBe(true)
   })
 })

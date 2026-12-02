@@ -1663,6 +1663,12 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
             ...prev,
             { role, text, timestamp: Date.now() },
           ])
+          if (role === "user") {
+            // Reset the read-back accumulator on each user turn so read-back
+            // must come from a single assistant read-back response rather than
+            // words pieced together across unrelated earlier turns.
+            approvalReadBackBuffer = ""
+          }
           if (role === "assistant" && typeof text === "string") {
             const currentApproval = pendingApproval()
             if (
@@ -1680,6 +1686,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
                   currentApproval.approvalTarget
                 )
               ) {
+                approvalReadBackBuffer = ""
                 approvalReadBackReportedId = currentApproval.id
                 reportApprovalReadBack(
                   currentApproval.id,
@@ -1808,6 +1815,14 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
       case "user_approval_resolved": {
         const id = (data.id as string) ?? ""
+        approvalReadBackBuffer = ""
+        if (
+          id &&
+          data.status !== "not_recorded" &&
+          approvalReadBackReportedId === id
+        ) {
+          approvalReadBackReportedId = ""
+        }
         if (id && data.status === "not_recorded") {
           // The answer did not land; nothing changed and the card is still
           // open on the server. Show it again rather than a final failure.

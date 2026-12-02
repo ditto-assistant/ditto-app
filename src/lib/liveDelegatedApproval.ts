@@ -18,18 +18,6 @@ export function isDelegatedApproval(approval: {
 }
 
 /**
- * True when the action must remain strictly tap-only (sends, payments,
- * deletions, merges, or any non-delegated parked voice tool).
- */
-export function isTapOnlyApproval(approval: {
-  delegated?: boolean
-  tapOnly?: boolean
-}): boolean {
-  if (approval.tapOnly === true) return true
-  return !isDelegatedApproval(approval)
-}
-
-/**
  * True when the card may be approved verbally once the app has read back its
  * exact action and target and the user explicitly says "approve".
  */
@@ -71,9 +59,25 @@ function readBackTokens(text: string): string[] {
     )
 }
 
+function containsTokenSequence(haystack: string[], needle: string[]): boolean {
+  if (needle.length === 0 || needle.length > haystack.length) return false
+  for (let i = 0; i <= haystack.length - needle.length; i++) {
+    let matched = true
+    for (let j = 0; j < needle.length; j++) {
+      if (haystack[i + j] !== needle[j]) {
+        matched = false
+        break
+      }
+    }
+    if (matched) return true
+  }
+  return false
+}
+
 /**
- * Verifies that assistant speech read back every significant token of both the
- * server-derived action and target. Mirrors backend `readBackVerifiedForCard`.
+ * Verifies that assistant speech read back both the server-derived action and
+ * target as coherent contiguous phrases (ignoring minor stop words and
+ * punctuation). Mirrors backend `readBackVerifiedForCard`.
  */
 export function matchesApprovalReadBack(
   spokenText: string,
@@ -84,9 +88,9 @@ export function matchesApprovalReadBack(
   const actionTokens = readBackTokens(action)
   const targetTokens = readBackTokens(target)
   if (actionTokens.length === 0 || targetTokens.length === 0) return false
-  const spoken = new Set(readBackTokens(spokenText))
+  const spoken = readBackTokens(spokenText)
   return (
-    actionTokens.every((tok) => spoken.has(tok)) &&
-    targetTokens.every((tok) => spoken.has(tok))
+    containsTokenSequence(spoken, actionTokens) &&
+    containsTokenSequence(spoken, targetTokens)
   )
 }
