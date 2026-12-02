@@ -42,6 +42,7 @@ import {
   EmailSendApproval,
   emailSendConfirmed,
 } from "./EmailSendApproval"
+import { emitGmailSentReceipt } from "./gmailSentReceipt"
 import { sendEditRefusalText, TERMINAL_EDIT_REFUSALS } from "./sendEditErrors"
 import {
   CHAT_SEND_APPS,
@@ -213,6 +214,7 @@ export const ComposioActionApprovalCard: Component<{
   // This card instance's own decision landed: only then does the outcome
   // take focus, never for a proposal already decided when it mounted.
   const [decidedHere, setDecidedHere] = createSignal(false)
+  const [approvedHere, setApprovedHere] = createSignal(false)
   // A different proposal (or account) in this card starts clean.
   createEffect(
     () => `${auth.user()?.uid ?? ""}:${spec().proposalId}`,
@@ -222,6 +224,7 @@ export const ComposioActionApprovalCard: Component<{
       // Drafts stay keyed by account and proposal; in-flight fences are
       // shared and keyed the same way.
       setDecidedHere(false)
+      setApprovedHere(false)
       setRefused(false)
       setOverride(null)
       setErrorMessage("")
@@ -334,8 +337,10 @@ export const ComposioActionApprovalCard: Component<{
       setErrorMessage(t(msg("Sign in again to review this action.")))
       return
     }
-    const key = composioActionProposalQueryKey(userId, spec().proposalId)
-    const flightKey = inFlightKey(userId, spec().proposalId)
+    const proposalId = spec().proposalId
+    const prePresentation = emailPresentation()
+    const key = composioActionProposalQueryKey(userId, proposalId)
+    const flightKey = inFlightKey(userId, proposalId)
     // Another copy of this card already sent a decision; wait for it.
     if (inFlightDecisions()[flightKey]) return
     setOverride(null)
@@ -346,8 +351,8 @@ export const ComposioActionApprovalCard: Component<{
     let response: Awaited<ReturnType<typeof approveComposioActionProposal>>
     try {
       response = await (decision === "approve"
-        ? approveComposioActionProposal(userId, spec().proposalId, edits)
-        : denyComposioActionProposal(userId, spec().proposalId))
+        ? approveComposioActionProposal(userId, proposalId, edits)
+        : denyComposioActionProposal(userId, proposalId))
       if (!response.err) {
         // Before the in-flight marker is released, so no copy of the card
         // can see `pending` in between.
@@ -373,6 +378,13 @@ export const ComposioActionApprovalCard: Component<{
       } else if (refreshed.data?.status === "executing") {
         // This card's decision is running: its outcome takes focus later.
         setDecidedHere(true)
+        if (
+          decision === "approve" &&
+          spec().proposalId === proposalId &&
+          auth.user()?.uid === userId
+        ) {
+          setApprovedHere(true)
+        }
         setAwaitingRun(true)
       } else if (refreshed.data?.status === "pending") {
         // Refused before anything ran (an edit the server would not
@@ -390,11 +402,45 @@ export const ComposioActionApprovalCard: Component<{
         }
       } else {
         setDecidedHere(true)
+        if (
+          decision === "approve" &&
+          spec().proposalId === proposalId &&
+          auth.user()?.uid === userId
+        ) {
+          setApprovedHere(true)
+          if (
+            refreshed.data?.status === "approved" &&
+            emailSendConfirmed(refreshed.data.result)
+          ) {
+            emitGmailSentReceipt({
+              scope: userId,
+              source: "composio",
+              id: proposalId,
+              presentation: refreshed.data.presentation ?? prePresentation,
+              t,
+            })
+          }
+        }
         reportLanded(refreshed.data?.status)
       }
       return
     }
     setDecidedHere(true)
+    if (decision === "approve" && auth.user()?.uid === userId) {
+      if (spec().proposalId === proposalId) setApprovedHere(true)
+      if (
+        response.ok.status === "approved" &&
+        emailSendConfirmed(response.ok.result)
+      ) {
+        emitGmailSentReceipt({
+          scope: userId,
+          source: "composio",
+          id: proposalId,
+          presentation: response.ok.presentation ?? prePresentation,
+          t,
+        })
+      }
+    }
     // The decision was written above to the shared (and persisted) query
     // cache, not only this instance: the card remounts when its message
     // re-renders with the rewritten envelope, and a copy of the same proposal
@@ -532,6 +578,37 @@ export const ComposioActionApprovalCard: Component<{
     if (spec().toolkitSlug === "outlook") return "accepted"
     return emailSendConfirmed(serverState()?.result) ? "sent" : "uncertain"
   }
+
+  // Emit a sent-receipt system notification once an approval decided here
+  // settles as a confirmed Gmail send (including executing -> approved polling).
+  createEffect(
+    () =>
+      [
+        approvedHere(),
+        sendState(),
+        emailOutcome(),
+        emailPresentation(),
+        spec().proposalId,
+        auth.user()?.uid ?? "",
+      ] as const,
+    ([approved, currentState, outcome, presentation, id, uid]) => {
+      if (
+        !approved ||
+        currentState !== "applied" ||
+        outcome !== "sent" ||
+        !presentation ||
+        !id
+      )
+        return
+      emitGmailSentReceipt({
+        scope: uid,
+        source: "composio",
+        id,
+        presentation,
+        t,
+      })
+    }
+  )
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let statusRef!: HTMLElement
   createEffect(

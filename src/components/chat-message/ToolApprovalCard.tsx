@@ -56,6 +56,7 @@ import {
   EmailSendApproval,
   emailSendConfirmed,
 } from "./EmailSendApproval"
+import { emitGmailSentReceipt } from "./gmailSentReceipt"
 import { sendEditRefusalText, TERMINAL_EDIT_REFUSALS } from "./sendEditErrors"
 import { CHAT_SEND_APPS, TelegramSendApproval } from "./TelegramSendApproval"
 
@@ -259,6 +260,7 @@ export const ToolApprovalCard: Component<{
   // Set by a refusal no retry of this draft can fix (TERMINAL_EDIT_REFUSALS).
   const [refused, setRefused] = createSignal(false)
   const [decidedHere, setDecidedHere] = createSignal(false)
+  const [approvedHere, setApprovedHere] = createSignal(false)
   // The reference the approve call answered with, until the row carries one.
   const [responseRef, setResponseRef] = createSignal<string | undefined>()
   const [retrying, setRetrying] = createSignal(false)
@@ -325,6 +327,7 @@ export const ToolApprovalCard: Component<{
       setDecisionError("")
       setRefused(false)
       setDecidedHere(false)
+      setApprovedHere(false)
       setResponseRef(undefined)
       setRetrying(false)
       setAlwaysAllowed(false)
@@ -572,6 +575,7 @@ export const ToolApprovalCard: Component<{
       passkeyProof = proofRes.ok
     }
 
+    const prePresentation = emailPresentation()
     let response = await (decision === "reject"
       ? rejectToolApproval(id)
       : approveToolApproval(id, {
@@ -625,6 +629,21 @@ export const ToolApprovalCard: Component<{
     // the agent pane's "needs you" badge is re-read.
     void refreshAgentDirectoryHeads(queryClient)
     if (
+      !response.err &&
+      decision !== "reject" &&
+      auth.user()?.uid === uid &&
+      response.ok.status === "applied" &&
+      emailSendConfirmed(response.ok.result)
+    ) {
+      emitGmailSentReceipt({
+        scope: uid,
+        source: "tool",
+        id,
+        presentation: response.ok.presentation ?? prePresentation,
+        t,
+      })
+    }
+    if (
       generation !== decisionGeneration ||
       approvalId() !== id ||
       auth.user()?.uid !== uid
@@ -649,6 +668,7 @@ export const ToolApprovalCard: Component<{
       // The response already contains the authoritative outcome. Settling it
       // must not wait for a second request on a slow or offline connection.
       setDecidedHere(true)
+      if (decision !== "reject") setApprovedHere(true)
       setDeciding(null)
       // Publish the confirmed outcome before the refresh opens a transition.
       flush()
@@ -692,6 +712,12 @@ export const ToolApprovalCard: Component<{
       .catch(() => {})
     if (generation !== decisionGeneration) return
     setDecidedHere(true)
+    if (decision !== "reject") {
+      const refreshedStatus = row()?.status
+      if (refreshedStatus && refreshedStatus !== "pending") {
+        setApprovedHere(true)
+      }
+    }
     setDeciding(null)
   }
 
@@ -812,6 +838,38 @@ export const ToolApprovalCard: Component<{
   }
   const emailOutcome = (): EmailOutcome =>
     emailSendConfirmed(row()?.result) ? "sent" : "uncertain"
+
+  // Emit a sent-receipt system notification once an approval decided here
+  // settles as a confirmed Gmail send (including applying -> applied polling
+  // and recovered responses after a lost network reply).
+  createEffect(
+    () =>
+      [
+        approvedHere(),
+        state(),
+        emailOutcome(),
+        emailPresentation(),
+        approvalId(),
+        auth.user()?.uid ?? "",
+      ] as const,
+    ([approved, currentState, outcome, presentation, id, uid]) => {
+      if (
+        !approved ||
+        currentState !== "applied" ||
+        outcome !== "sent" ||
+        !presentation ||
+        !id
+      )
+        return
+      emitGmailSentReceipt({
+        scope: uid,
+        source: "tool",
+        id,
+        presentation,
+        t,
+      })
+    }
+  )
 
   const showButtons = () =>
     state() === "pending" ||
