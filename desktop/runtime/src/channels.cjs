@@ -55,7 +55,7 @@ function classifyDiagnosticError(code, rawMessage) {
 }
 
 class Sidecar {
-  constructor(binary, stateDir, { onEvent = () => {}, onDiagnostic = () => {} } = {}) {
+  constructor(binary, stateDir, { onEvent = () => {}, onDiagnostic = () => {}, onExit = () => {} } = {}) {
     this.binary = binary;
     this.stateDir = stateDir;
     this.child = null;
@@ -63,6 +63,7 @@ class Sidecar {
     this.sequence = 0;
     this.onEvent = onEvent;
     this.onDiagnostic = onDiagnostic;
+    this.onExit = onExit;
   }
 
   ensureStarted() {
@@ -137,6 +138,11 @@ class Sidecar {
         request.reject(error);
       }
       this.pending.clear();
+      try {
+        this.onExit(error);
+      } catch {
+        /* Ignore cleanup errors on sidecar exit. */
+      }
       if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
     };
     child.stdin.on("error", fail);
@@ -211,18 +217,19 @@ class LocalChannels {
     const hooks = (service) => ({
       onEvent: (message) => {
         if (service === "discord" && message.event === "login.captcha") {
+          const sidecarExpiresAt =
+            typeof message.data?.expiresAt === "string"
+              ? Date.parse(message.data.expiresAt)
+              : Number.NaN;
           const existingCode = this.loginCodes.get(service);
-          if (existingCode) {
-            existingCode.expiresAt = Math.max(
-              existingCode.expiresAt,
-              Date.now() + 3 * 60 * 1000,
-            );
+          if (existingCode && Number.isFinite(sidecarExpiresAt)) {
+            existingCode.expiresAt = sidecarExpiresAt;
           }
           writeDiagnostic(service, {
             event: "login.captcha",
             outcome: "pending",
           });
-          this.handleDiscordCaptcha(message.data);
+          this.handleDiscordCaptcha(message.data, sidecarExpiresAt);
           // Forward only a sanitized pending indicator; never send raw rqdata/rqtoken to renderer.
           onEvent({ service, event: "login.captcha", data: { pending: true } });
           return;
@@ -313,6 +320,16 @@ class LocalChannels {
           onEvent({ service, ...message });
       },
       onDiagnostic: (diagnostic) => writeDiagnostic(service, diagnostic),
+      onExit: () => {
+        if (service === "discord") {
+          this.discordCaptchaGen += 1;
+          try {
+            this.discordDeps?.cancelCaptcha?.();
+          } catch {
+            /* Ignore cleanup errors. */
+          }
+        }
+      },
     });
     this.discordDeps = options?.discordDeps || null;
     this.discordCaptchaGen = 0;
@@ -353,7 +370,7 @@ class LocalChannels {
     this.loginCodes = new Map();
   }
 
-  handleDiscordCaptcha(rawChallenge) {
+  handleDiscordCaptcha(rawChallenge, sidecarExpiresAt = Number.NaN) {
     const challenge =
       rawChallenge && typeof rawChallenge === "object" ? rawChallenge : {};
     const challengeId =
@@ -371,21 +388,33 @@ class LocalChannels {
       submit({ cancelled: true, reason: "unsupported" });
       return;
     }
+    let timeoutMs;
+    if (Number.isFinite(sidecarExpiresAt)) {
+      const remaining = sidecarExpiresAt - Date.now();
+      if (remaining <= 0) {
+        submit({ cancelled: true, reason: "timeout" });
+        return;
+      }
+      timeoutMs = remaining;
+    }
     void Promise.resolve()
       .then(() =>
-        solveCaptcha({
-          service: typeof challenge.service === "string" ? challenge.service : "hcaptcha",
-          sitekey: typeof challenge.sitekey === "string" ? challenge.sitekey : "",
-          ...(typeof challenge.rqdata === "string" && challenge.rqdata
-            ? { rqdata: challenge.rqdata }
-            : {}),
-          ...(typeof challenge.rqtoken === "string" && challenge.rqtoken
-            ? { rqtoken: challenge.rqtoken }
-            : {}),
-          ...(typeof challenge.sessionId === "string" && challenge.sessionId
-            ? { sessionId: challenge.sessionId }
-            : {}),
-        }),
+        solveCaptcha(
+          {
+            service: typeof challenge.service === "string" ? challenge.service : "hcaptcha",
+            sitekey: typeof challenge.sitekey === "string" ? challenge.sitekey : "",
+            ...(typeof challenge.rqdata === "string" && challenge.rqdata
+              ? { rqdata: challenge.rqdata }
+              : {}),
+            ...(typeof challenge.rqtoken === "string" && challenge.rqtoken
+              ? { rqtoken: challenge.rqtoken }
+              : {}),
+            ...(typeof challenge.sessionId === "string" && challenge.sessionId
+              ? { sessionId: challenge.sessionId }
+              : {}),
+          },
+          timeoutMs ? { timeoutMs } : undefined,
+        ),
       )
       .then(
         (result) => {

@@ -188,6 +188,7 @@ import {
 } from "./local-chat-state"
 import { LocalChatRows, LocalChatSurface } from "./local-chats"
 import type { Session } from "@/api/sessions"
+import { toast } from "@/lib/toast"
 
 describe("Local Discord organized directory UI", () => {
   afterEach(() => {
@@ -1783,5 +1784,43 @@ describe("Local Discord organized directory UI", () => {
         surface.queryByAltText("Scan with Discord on your phone")
       ).toBeNull()
     })
+  })
+
+  it("formats and toasts status-poll errors when pending Discord login fails mid-poll", async () => {
+    const toastErrorSpy = vi.spyOn(toast, "error")
+    channelStatus.mockResolvedValueOnce({
+      connected: false,
+      configured: true,
+    })
+    channelLogin.mockResolvedValueOnce({
+      connected: false,
+      loginPending: true,
+      qrDataUrl: "data:image/png;base64,POLLERRQR",
+      expiresInSeconds: 120,
+    })
+    channelStatus.mockRejectedValueOnce(
+      new Error("exchange remote-auth ticket: HTTP 429 error code: 1015")
+    )
+    await refreshChannel("discord")
+    setLocalSelection({ service: "discord" })
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+    fireEvent.click(
+      surface.getByRole("button", {
+        name: /Connect Discord/i,
+      })
+    )
+    const expectedFriendly =
+      "Discord is temporarily rate-limiting this network (HTTP 429). Wait or switch this computer to a different network (for example, a mobile hotspot or VPN — and keep your phone off the same Wi-Fi) and try again."
+    await waitFor(() => {
+      expect(surface.getByText(expectedFriendly)).toBeTruthy()
+      expect(toastErrorSpy).toHaveBeenCalledWith(expectedFriendly)
+      expect(
+        surface.queryByAltText("Scan with Discord on your phone")
+      ).toBeNull()
+    })
+    toastErrorSpy.mockRestore()
   })
 })

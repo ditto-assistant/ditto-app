@@ -10,7 +10,7 @@
  * is immediately closed and wiped.
  */
 import { randomUUID } from "node:crypto"
-import { app, BrowserWindow, net, session as electronSession } from "electron"
+import { app, BrowserWindow, session as electronSession } from "electron"
 import type { WebContents } from "electron"
 import { createSecureWebPreferences } from "./security"
 
@@ -358,7 +358,9 @@ export async function solveDiscordCaptcha(
       return new Response("", { status: 204 })
     }
     if (isDiscordCaptchaResourceURL(request.url)) {
-      return net.fetch(request, { bypassCustomProtocolHandlers: true })
+      return browserSession.fetch(request, {
+        bypassCustomProtocolHandlers: true,
+      })
     }
     return new Response("Blocked", { status: 403 })
   })

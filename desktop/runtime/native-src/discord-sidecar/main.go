@@ -981,7 +981,13 @@ func (s *sidecar) startLogin(addAccount bool) (any, error) {
 	if rl := s.rateLimits.active(); rl != nil {
 		rlWarning = rl.Error()
 	}
-	ctx, cancel := context.WithTimeout(baseCtx, 5*time.Minute)
+	// QR expiry is enforced by Discord's frame.TimeoutMS via expireAfter, and
+	// each interactive CAPTCHA round enforces its own 3-minute deadline. A
+	// 10-minute parent ceiling ensures a QR scanned near expiry still receives
+	// the full 3-minute solving window across up to maxInteractiveCaptchaRounds
+	// rounds plus ticket-exchange retries, while explicit cancellation still
+	// aborts immediately.
+	ctx, cancel := context.WithTimeout(baseCtx, 10*time.Minute)
 	s.authGeneration++
 	generation := s.authGeneration
 	s.loginStop = cancel
@@ -1228,7 +1234,12 @@ func (s *sidecar) requestInteractiveCaptcha(ctx context.Context, generation uint
 		return discordCaptchaSolution{}, err
 	}
 	challengeID := hex.EncodeToString(idBytes)
+	deadline := time.Now().Add(3 * time.Minute)
+	if parentDeadline, ok := ctx.Deadline(); ok && parentDeadline.Before(deadline) {
+		deadline = parentDeadline
+	}
 	challenge.ChallengeID = challengeID
+	challenge.ExpiresAt = deadline.UTC().Format(time.RFC3339)
 
 	pending := &pendingCaptchaChallenge{
 		id:         challengeID,
@@ -1262,7 +1273,7 @@ func (s *sidecar) requestInteractiveCaptcha(ctx context.Context, generation uint
 		s.mu.Unlock()
 	}()
 
-	waitCtx, cancelWait := context.WithTimeout(ctx, 3*time.Minute)
+	waitCtx, cancelWait := context.WithDeadline(ctx, deadline)
 	defer cancelWait()
 	select {
 	case reply := <-pending.replyCh:

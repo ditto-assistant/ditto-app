@@ -53,7 +53,9 @@ const { FakeBrowserWindow, state } = vi.hoisted(() => {
     unhandleProtocol: vi.fn(),
     clearStorageData: vi.fn().mockResolvedValue(undefined),
     clearCache: vi.fn().mockResolvedValue(undefined),
-    netFetch: vi.fn().mockResolvedValue(new Response("ok", { status: 200 })),
+    sessionFetch: vi
+      .fn()
+      .mockResolvedValue(new Response("ok", { status: 200 })),
     permissionCheck: null as null | (() => boolean),
     permissionRequest: null as
       | null
@@ -91,9 +93,6 @@ vi.mock("electron", () => ({
     isPackaged: false,
   },
   BrowserWindow: FakeBrowserWindow,
-  net: {
-    fetch: state.netFetch,
-  },
   session: {
     fromPartition: vi.fn((partition: string) => {
       state.partitions.push(partition)
@@ -119,6 +118,7 @@ vi.mock("electron", () => ({
           ),
           unhandle: state.unhandleProtocol,
         },
+        fetch: state.sessionFetch,
         clearStorageData: state.clearStorageData,
         clearCache: state.clearCache,
       }
@@ -155,7 +155,7 @@ describe("desktop Discord interactive CAPTCHA window", () => {
     state.unhandleProtocol.mockClear()
     state.clearStorageData.mockClear()
     state.clearCache.mockClear()
-    state.netFetch.mockClear()
+    state.sessionFetch.mockClear()
   })
 
   afterEach(() => {
@@ -298,7 +298,7 @@ describe("desktop Discord interactive CAPTCHA window", () => {
     const hcaptchaReq = new Request("https://js.hcaptcha.com/1/api.js")
     const proxyResp = await state.protocolHandler!(hcaptchaReq)
     expect(proxyResp.status).toBe(200)
-    expect(state.netFetch).toHaveBeenCalledWith(hcaptchaReq, {
+    expect(state.sessionFetch).toHaveBeenCalledWith(hcaptchaReq, {
       bypassCustomProtocolHandlers: true,
     })
 

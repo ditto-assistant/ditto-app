@@ -1374,7 +1374,9 @@ function LocalChatSurfaceInner(props: {
       setQR("")
       setPairingEmoji("")
       setQRRateLimitWarning("")
-      setError(statusError)
+      const friendlyStatusError = formatLocalStatusDetail(provider, statusError)
+      setError(friendlyStatusError)
+      toast.error(friendlyStatusError)
       return
     }
     applyPairingVisuals(

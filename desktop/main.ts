@@ -179,7 +179,10 @@ function getChannelRuntime() {
       binaryDir,
       allowLocal: !app.isPackaged,
       discordDeps: {
-        solveCaptcha: async (challenge: DiscordCaptchaChallenge) => {
+        solveCaptcha: async (
+          challenge: DiscordCaptchaChallenge,
+          captchaOptions?: { timeoutMs?: number }
+        ) => {
           const focused = BrowserWindow.getFocusedWindow()
           const parent =
             focused &&
@@ -194,6 +197,11 @@ function getChannelRuntime() {
           const result = await solveDiscordCaptcha(challenge, {
             parent,
             logError: logDesktopError,
+            ...(typeof captchaOptions?.timeoutMs === "number" &&
+            Number.isFinite(captchaOptions.timeoutMs) &&
+            captchaOptions.timeoutMs > 0
+              ? { timeoutMs: captchaOptions.timeoutMs }
+              : {}),
             registerWebContents: (contents) => {
               discordCaptchaWebContents.add(contents)
             },

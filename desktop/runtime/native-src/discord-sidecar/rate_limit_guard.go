@@ -302,6 +302,7 @@ type discordCaptchaChallenge struct {
 	RQData      string `json:"rqdata,omitempty"`
 	RQToken     string `json:"rqtoken,omitempty"`
 	SessionID   string `json:"sessionId,omitempty"`
+	ExpiresAt   string `json:"expiresAt,omitempty"`
 }
 
 type discordCaptchaError struct {

@@ -633,6 +633,14 @@ func TestRemoteAuthInteractiveCaptchaRetrySucceedsViaSidecarRPC(t *testing.T) {
 	if data["service"] != "hcaptcha" || data["sitekey"] != "a9b5fb07-92ff-493f-86fe-352a2803b3df" || data["rqdata"] != "rq-secret" {
 		t.Fatalf("unexpected captcha payload: %+v", data)
 	}
+	expiresAtRaw, _ := data["expiresAt"].(string)
+	expiresAt, err := time.Parse(time.RFC3339, expiresAtRaw)
+	if err != nil {
+		t.Fatalf("invalid login.captcha expiresAt %q: %v", expiresAtRaw, err)
+	}
+	if remaining := time.Until(expiresAt); remaining < 2*time.Minute || remaining > 4*time.Minute {
+		t.Fatalf("login.captcha expiresAt remaining = %v, want ~3m", remaining)
+	}
 
 	submitParams, _ := json.Marshal(map[string]any{
 		"challengeId": challengeID,
