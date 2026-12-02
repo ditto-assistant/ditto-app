@@ -414,6 +414,10 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
             }
           })
         : undefined
+    const onOnline = () => {
+      if (current()) trigger()
+    }
+    window.addEventListener("online", onOnline)
     kick = trigger
     cancelCurrent = () => {
       ++consentGeneration
@@ -426,6 +430,7 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
       if (activeSyncUid === uid) activeSyncUid = ""
       clearTimeout(timer)
       clearTimeout(eventKickTimer)
+      window.removeEventListener("online", onOnline)
       pendingTouches.clear()
       unsubscribeEvents?.()
       request?.abort()

@@ -1074,9 +1074,9 @@ class GoogleMessagesChannel {
             hasMore ? 0 : 1,
             nowMs,
           )
-        } else if (!priorSync || (!priorSync.older_cursor && !priorSync.exhausted)) {
-          // First latest-page fetch initializes the pagination cursor without
-          // clobbering an already-advanced scroll-up cursor on later refreshes.
+        } else if (!priorSync || !priorSync.older_cursor) {
+          // Initialize or recover pagination cursor when no scroll-up cursor is stored,
+          // without clobbering an already-advanced scroll-up cursor on later refreshes.
           upsertThreadSync.run(
             conversationId,
             hasMore ? nextCursor : "",
@@ -1240,7 +1240,19 @@ class GoogleMessagesChannel {
           "SELECT timestamp, id FROM messages WHERE conversation_id = ? AND id = ?",
         )
         .get(conversationId, beforeId)
-      if (!anchor) return []
+      if (!anchor) {
+        const missingSync = this.db
+          .prepare(
+            "SELECT older_cursor, exhausted FROM thread_sync WHERE conversation_id = ?",
+          )
+          .get(conversationId)
+        if (missingSync && !missingSync.exhausted && missingSync.older_cursor) {
+          throw new Error(
+            "Could not locate message anchor for pagination; refresh and try again.",
+          )
+        }
+        return []
+      }
       rows = queryOlder(anchor)
       const maxPagesWithRows = 4
       const maxEmptyPages = 10
@@ -1321,16 +1333,73 @@ class GoogleMessagesChannel {
         }
       }
     } else {
-      rows = this.db
-        .prepare(
-          `SELECT id, conversation_id, content, timestamp, sender_id, sender_name,
-                  is_from_self, attachments_json, client_action_id
-           FROM messages
-           WHERE conversation_id = ?
-           ORDER BY timestamp DESC, id DESC
-           LIMIT ?`,
-        )
-        .all(conversationId, safeLimit)
+      const queryLatest = () =>
+        this.db
+          .prepare(
+            `SELECT id, conversation_id, content, timestamp, sender_id, sender_name,
+                    is_from_self, attachments_json, client_action_id
+             FROM messages
+             WHERE conversation_id = ?
+             ORDER BY timestamp DESC, id DESC
+             LIMIT ?`,
+          )
+          .all(conversationId, safeLimit)
+      rows = queryLatest()
+      if (safeLimit > 100 && rows.length < safeLimit) {
+        const maxExtraPages = 2
+        for (let page = 0; page < maxExtraPages && rows.length < safeLimit; page += 1) {
+          const threadSync = this.db
+            .prepare(
+              "SELECT older_cursor, exhausted FROM thread_sync WHERE conversation_id = ?",
+            )
+            .get(conversationId)
+          if (!threadSync || threadSync.exhausted || !threadSync.older_cursor) {
+            break
+          }
+          const cursorBefore = threadSync.older_cursor
+          try {
+            const res = await this.fetchThreadMessages(conversationId, {
+              cursor: cursorBefore,
+              limit: Math.min(100, safeLimit - rows.length),
+              force: true,
+            })
+            const after = this.vault?.read?.()
+            if (!after || after.accountId !== saved.accountId) {
+              throw new Error(
+                "This local account changed or is not connected. Refresh before continuing.",
+              )
+            }
+            rows = queryLatest()
+            if (!res?.fetched) break
+            const updatedSync = this.db
+              .prepare(
+                "SELECT older_cursor, exhausted FROM thread_sync WHERE conversation_id = ?",
+              )
+              .get(conversationId)
+            if (
+              !updatedSync ||
+              updatedSync.exhausted ||
+              !updatedSync.older_cursor ||
+              updatedSync.older_cursor === cursorBefore
+            ) {
+              break
+            }
+          } catch (error) {
+            const after = this.vault?.read?.()
+            if (
+              !after ||
+              after.accountId !== saved.accountId ||
+              (error instanceof Error &&
+                error.message.includes("local account changed"))
+            ) {
+              throw new Error(
+                "This local account changed or is not connected. Refresh before continuing.",
+              )
+            }
+            break
+          }
+        }
+      }
     }
 
     const mapped = rows

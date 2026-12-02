@@ -109,8 +109,8 @@ export default function DesktopChannelRelayController() {
         event.event === "login.completed" ||
         event.event === "connection.ready" ||
         (event.event === "connection.status" &&
-          (event.data as { connected?: boolean } | undefined)?.connected !==
-            false)
+          (event.data as { connected?: boolean } | undefined)?.connected ===
+            true)
       ) {
         backoffMs = INITIAL_BACKOFF_MS
         scheduleReconnect(true)

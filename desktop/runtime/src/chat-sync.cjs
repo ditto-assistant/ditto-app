@@ -1115,15 +1115,22 @@ class DesktopChatSync {
     } catch (error) {
       const latest = this.get(uid, source.key);
       if (latest) {
-        if (usedPriority && (latest.priorityChatIds || []).includes(conversation.id)) {
+        const failureKind = classifyProviderFailure(error);
+        if (
+          failureKind !== "rate_limited" &&
+          usedPriority &&
+          (latest.priorityChatIds || []).includes(conversation.id)
+        ) {
           latest.priorityChatIds = latest.priorityChatIds.filter((id) => id !== conversation.id);
         }
-        const latestEnabled = latest.chats.filter((c) => c.enabled);
-        const failedIdx = latestEnabled.findIndex((c) => c.id === conversation.id);
-        latest.next =
-          failedIdx >= 0 && latestEnabled.length > 0
-            ? (failedIdx + 1) % latestEnabled.length
-            : (latest.next || 0) + 1;
+        if (failureKind !== "rate_limited") {
+          const latestEnabled = latest.chats.filter((c) => c.enabled);
+          const failedIdx = latestEnabled.findIndex((c) => c.id === conversation.id);
+          latest.next =
+            failedIdx >= 0 && latestEnabled.length > 0
+              ? (failedIdx + 1) % latestEnabled.length
+              : (latest.next || 0) + 1;
+        }
         this.save(latest);
       }
       throw error;

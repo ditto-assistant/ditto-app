@@ -534,10 +534,23 @@ export function useLocalConnectorMessages(
         }
       }, recoveryBackoffMs)
     }
+    const onOnline = () => {
+      if (disposed) return
+      recoveryBackoffMs = INITIAL_RECOVERY_MS
+      if (!document.hidden) {
+        clearTimeout(recoveryTimer)
+        recoveryTimer = undefined
+        void refresh(true).finally(scheduleRecovery)
+      } else {
+        scheduleRecovery()
+      }
+    }
+    window.addEventListener("online", onOnline)
     scheduleRecovery()
     return () => {
       disposed = true
       unsubscribe()
+      window.removeEventListener("online", onOnline)
       clearTimeout(recoveryTimer)
       clearTimeout(eventTimer)
     }

@@ -174,16 +174,16 @@ export class DesktopFileLogger {
   }
 
   flush(): void {
-    try {
-      const nowMs = this.now()
-      for (const [key, entry] of this.tracked) {
-        if (entry.suppressed > 0) {
+    const nowMs = this.now()
+    for (const [key, entry] of this.tracked) {
+      if (entry.suppressed > 0) {
+        try {
           this.writeRaw(this.formatSuppressedLine(nowMs, entry))
+        } catch {
+          // Best-effort flush on shutdown: continue attempting remaining entries.
         }
-        this.tracked.delete(key)
       }
-    } catch {
-      // Best-effort flush on shutdown.
+      this.tracked.delete(key)
     }
   }
 }
