@@ -3,6 +3,10 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const { DatabaseSync } = require("node:sqlite");
 const { normalizeAccounts, resolveTargetAccount } = require("./account-mux.cjs");
+const {
+  formatDiscordMessageForCloud,
+  hasPersistableDiscordContent,
+} = require("./discord-format.cjs");
 
 const CONSENT_VERSION = "2026-10-desktop-chat-v1";
 const ACCOUNT_CONSENT_VERSION = "2026-11-desktop-chat-account-v1";
@@ -81,30 +85,53 @@ function inferSyncAttachmentType(contentType, filename) {
   return "file";
 }
 
-function normalizedMessage(conversation, message) {
+function normalizedMessage(conversation, message, provider = "") {
   if (!message.id || !Number.isFinite(Date.parse(message.timestamp)))
     throw new Error("A local message has no stable identity or timestamp.");
-  const text = typeof message.content === "string" ? message.content : "";
+  let text = typeof message.content === "string" ? message.content : "";
+  let attachments;
+  if (provider === "discord") {
+    const formatted = formatDiscordMessageForCloud(message, { strictAttachmentUrls: true });
+    text = formatted.text;
+    attachments = formatted.attachments;
+  } else {
+    const rawAttachments = Array.isArray(message.attachments) ? message.attachments : [];
+    if (rawAttachments.length > MAX_ATTACHMENTS)
+      throw new Error("This conversation has a message with more attachments than cloud sync supports.");
+    attachments = rawAttachments.map((a) => {
+      const url = isSafeHttpsUrl(a.url)
+        ? a.url
+        : isSafeHttpsUrl(a.proxyUrl)
+          ? a.proxyUrl
+          : a.url || a.proxyUrl || "";
+      const contentType = typeof a.contentType === "string" ? a.contentType.trim().slice(0, 128) : "";
+      const proxyUrl = isSafeHttpsUrl(a.proxyUrl) ? a.proxyUrl : "";
+      return {
+        type: inferSyncAttachmentType(contentType, a.filename),
+        name: utf8Truncate(a.filename || "Attachment", MAX_ATTACHMENT_NAME_BYTES) || "Attachment",
+        url,
+        ...(typeof a.id === "string" && a.id ? { sourceId: utf8Truncate(a.id, 256) } : {}),
+        ...(contentType ? { contentType } : {}),
+        ...(proxyUrl ? { proxyUrl } : {}),
+        ...(typeof a.size === "number" && Number.isFinite(a.size) && a.size > 0
+          ? { size: Math.trunc(a.size) }
+          : {}),
+        ...(typeof a.width === "number" && Number.isFinite(a.width) && a.width > 0
+          ? { width: Math.trunc(a.width) }
+          : {}),
+        ...(typeof a.height === "number" && Number.isFinite(a.height) && a.height > 0
+          ? { height: Math.trunc(a.height) }
+          : {}),
+        ...(typeof a.durationSecs === "number" && Number.isFinite(a.durationSecs) && a.durationSecs > 0
+          ? { durationSecs: a.durationSecs }
+          : {}),
+      };
+    });
+    if (attachments.some((a) => !isSafeHttpsUrl(a.url)))
+      throw new Error("This conversation has an attachment that cannot yet sync securely.");
+  }
   if (Buffer.byteLength(text, "utf8") > MAX_TEXT_BYTES)
     throw new Error("This conversation has a message that exceeds the cloud sync size limit.");
-  const rawAttachments = Array.isArray(message.attachments) ? message.attachments : [];
-  if (rawAttachments.length > MAX_ATTACHMENTS)
-    throw new Error("This conversation has a message with more attachments than cloud sync supports.");
-  const attachments = rawAttachments.map((a) => {
-    const url = isSafeHttpsUrl(a.url)
-      ? a.url
-      : isSafeHttpsUrl(a.proxyUrl)
-        ? a.proxyUrl
-        : a.url || a.proxyUrl || "";
-    return {
-      type: inferSyncAttachmentType(a.contentType, a.filename),
-      name: utf8Truncate(a.filename || "Attachment", MAX_ATTACHMENT_NAME_BYTES) || "Attachment",
-      url,
-      ...(typeof a.id === "string" && a.id ? { sourceId: utf8Truncate(a.id, 256) } : {}),
-    };
-  });
-  if (attachments.some((a) => !isSafeHttpsUrl(a.url)))
-    throw new Error("This conversation has an attachment that cannot yet sync securely.");
   const editedMs = message.editedAt ? Date.parse(message.editedAt) : Number.NaN;
   const handle = typeof message.author?.handle === "string" ? message.author.handle : "";
   const handleRunes = handle ? [...handle].length : 0;
@@ -151,10 +178,35 @@ function normalizedCatalogItem(conv) {
     threadName: utf8Truncate(conv.title || "", MAX_THREAD_NAME_BYTES),
     threadKind: normalizeThreadKind(conv.kind),
     ...(typeof conv.guildId === "string" && conv.guildId.trim()
-      ? { guildId: utf8Truncate(conv.guildId.trim(), 256) }
+      ? { guildId: utf8Truncate(conv.guildId.trim(), 128) }
       : {}),
     ...(typeof conv.guildName === "string" && conv.guildName.trim()
       ? { guildName: utf8Truncate(conv.guildName.trim(), 256) }
+      : {}),
+    ...(isSafeHttpsUrl(conv.guildAvatarUrl) ? { guildAvatarUrl: conv.guildAvatarUrl } : {}),
+    ...(typeof conv.guildPosition === "number" && Number.isFinite(conv.guildPosition)
+      ? { guildPosition: Math.trunc(conv.guildPosition) }
+      : {}),
+    ...(typeof conv.categoryId === "string" && conv.categoryId.trim()
+      ? { categoryId: utf8Truncate(conv.categoryId.trim(), 128) }
+      : {}),
+    ...(typeof conv.categoryName === "string" && conv.categoryName.trim()
+      ? { categoryName: utf8Truncate(conv.categoryName.trim(), 256) }
+      : {}),
+    ...(typeof conv.categoryPosition === "number" && Number.isFinite(conv.categoryPosition)
+      ? { categoryPosition: Math.trunc(conv.categoryPosition) }
+      : {}),
+    ...(typeof conv.parentId === "string" && conv.parentId.trim()
+      ? { parentId: utf8Truncate(conv.parentId.trim(), 128) }
+      : {}),
+    ...(typeof conv.parentName === "string" && conv.parentName.trim()
+      ? { parentName: utf8Truncate(conv.parentName.trim(), 256) }
+      : {}),
+    ...(typeof conv.position === "number" && Number.isFinite(conv.position)
+      ? { position: Math.trunc(conv.position) }
+      : {}),
+    ...(typeof conv.topic === "string" && conv.topic.trim()
+      ? { topic: utf8Truncate(conv.topic.trim(), 1024) }
       : {}),
     ...(handleRunes > 0 && handleRunes <= 64 ? { handle } : {}),
     ...(isSafeHttpsUrl(conv.avatarUrl) ? { avatarUrl: conv.avatarUrl } : {}),
@@ -606,6 +658,7 @@ class DesktopChatSync {
         batch: {
           ...(source.displayName ? { accountDisplayName: source.displayName } : {}),
           ...(source.handle ? { accountHandle: source.handle } : {}),
+          richMetadataComplete: true,
           conversations: nextChunk.items,
         },
       };
@@ -658,6 +711,7 @@ class DesktopChatSync {
           batch: {
             ...(current.displayName ? { accountDisplayName: current.displayName } : {}),
             ...(current.handle ? { accountHandle: current.handle } : {}),
+            richMetadataComplete: true,
             conversations: chunks[0].items,
           },
         };
@@ -796,8 +850,13 @@ class DesktopChatSync {
     let messages;
     try {
       messages = validRows
-        .filter((m) => m.content?.trim() || m.attachments?.length)
-        .map((m) => normalizedMessage(targetConv, m));
+        .filter((m) =>
+          fresh.provider === "discord"
+            ? hasPersistableDiscordContent(m)
+            : m.content?.trim() || m.attachments?.length,
+        )
+        .map((m) => normalizedMessage(targetConv, m, fresh.provider))
+        .filter((m) => m.text?.trim() || m.attachments?.length);
     } catch (error) {
       fresh.lastAttempt = this.now();
       fresh.next = (fresh.next || 0) + 1;
@@ -871,8 +930,13 @@ class DesktopChatSync {
     let messages;
     try {
       messages = rows
-        .filter((m) => m.content?.trim() || m.attachments?.length)
-        .map((m) => normalizedMessage(conversation, m));
+        .filter((m) =>
+          source.provider === "discord"
+            ? hasPersistableDiscordContent(m)
+            : m.content?.trim() || m.attachments?.length,
+        )
+        .map((m) => normalizedMessage(conversation, m, source.provider))
+        .filter((m) => m.text?.trim() || m.attachments?.length);
     } catch (error) {
       current.lastAttempt = this.now();
       current.next = (source.next || 0) + 1;

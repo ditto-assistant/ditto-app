@@ -60,8 +60,15 @@ import {
   type ConnectorReaction,
   fetchConnectorAttachment,
   hydrateDesktopThread,
+  refreshDesktopDiscordAttachments,
   setConnectorTyping,
 } from "@/api/connectors"
+import {
+  discordChannelPrefix,
+  discordServerInitials,
+  parseDiscordSessionDisplay,
+} from "@/lib/discordMedia"
+import "./DiscordDirectory.css"
 import type { Session } from "@/api/sessions"
 import type { Memory } from "@/api/memories"
 import { withConnectorTitleQualifier } from "@/lib/connectorThreadTitles"
@@ -524,6 +531,7 @@ async function fetchLocalDiscordAttachmentBlob(
 export const ConnectorAttachmentView: Component<{
   attachment: ConnectorAttachment
   localDiscord?: LocalDiscordAttachmentContext
+  refreshDiscordUrl?: (url: string) => Promise<string | null>
   onImageClick?: (url: string) => void
   onImageReady?: (url: string) => void
   imageLabel?: string
@@ -649,29 +657,34 @@ export const ConnectorAttachmentView: Component<{
     if (!current || url !== new URL(current, window.location.href).href) return
     const ctx = props.localDiscord
     const refresher = localBridge()?.channelRefreshAttachments
-    if (
-      ctx?.accountId &&
-      !refreshedOnce &&
-      isDiscordCDNURL(current) &&
-      refresher
-    ) {
+    const refreshViaBridge =
+      ctx?.accountId && refresher
+        ? () =>
+            refresher(
+              "discord",
+              [current],
+              ctx.accountId,
+              ctx.channelId,
+              ctx.messageId
+            ).then(
+              (result) =>
+                result?.refreshedUrls?.find(
+                  (entry) => entry.original === current && entry.refreshed
+                )?.refreshed ||
+                result?.refreshedUrls?.[0]?.refreshed ||
+                null
+            )
+        : props.refreshDiscordUrl
+          ? () => props.refreshDiscordUrl!(current)
+          : undefined
+    if (!refreshedOnce && isDiscordCDNURL(current) && refreshViaBridge) {
       refreshedOnce = true
       const token = ++refreshToken
       setState("loading")
       setError("")
-      void refresher(
-        "discord",
-        [current],
-        ctx.accountId,
-        ctx.channelId,
-        ctx.messageId
-      ).then(
-        (result) => {
+      void refreshViaBridge().then(
+        (refreshed) => {
           if (token !== refreshToken || !root()?.isConnected) return
-          const refreshed =
-            result?.refreshedUrls?.find(
-              (entry) => entry.original === current && entry.refreshed
-            )?.refreshed || result?.refreshedUrls?.[0]?.refreshed
           if (
             refreshed &&
             refreshed !== current &&
@@ -1021,6 +1034,7 @@ const ConnectorImageCollage: Component<{
   images: ConnectorAttachment[]
   messageId: string
   localDiscord?: LocalDiscordAttachmentContext
+  refreshDiscordUrl?: (url: string) => Promise<string | null>
 }> = (props) => {
   const t = useT()
   const modal = useModal()
@@ -1102,28 +1116,38 @@ const ConnectorImageCollage: Component<{
                 retry: () =>
                   fetchGalleryImage(props.images[position], position),
               }
-            : ctx?.accountId &&
-                isDiscordCDNURL(downloadUrl) &&
-                localBridge()?.channelRefreshAttachments
+            : isDiscordCDNURL(downloadUrl) &&
+                ((ctx?.accountId && localBridge()?.channelRefreshAttachments) ||
+                  props.refreshDiscordUrl)
               ? {
                   retry: () => {
-                    const refresh = localBridge()?.channelRefreshAttachments
-                    if (!refresh || !ctx || disposed) return
+                    if (disposed) return
                     const currentUrl = urls()[position] || image.url
-                    void refresh(
-                      "discord",
-                      [currentUrl],
-                      ctx.accountId,
-                      ctx.channelId,
-                      ctx.messageId
-                    )
-                      .then((result) => {
+                    const refresh = localBridge()?.channelRefreshAttachments
+                    const run =
+                      ctx?.accountId && refresh
+                        ? refresh(
+                            "discord",
+                            [currentUrl],
+                            ctx.accountId,
+                            ctx.channelId,
+                            ctx.messageId
+                          ).then(
+                            (result) =>
+                              result?.refreshedUrls?.find(
+                                (entry) =>
+                                  entry.original === currentUrl &&
+                                  entry.refreshed
+                              )?.refreshed ||
+                              result?.refreshedUrls?.[0]?.refreshed ||
+                              null
+                          )
+                        : props.refreshDiscordUrl
+                          ? props.refreshDiscordUrl(currentUrl)
+                          : Promise.resolve(null)
+                    void run
+                      .then((refreshed) => {
                         if (disposed) return
-                        const refreshed =
-                          result?.refreshedUrls?.find(
-                            (entry) =>
-                              entry.original === currentUrl && entry.refreshed
-                          )?.refreshed || result?.refreshedUrls?.[0]?.refreshed
                         if (
                           refreshed &&
                           refreshed !== currentUrl &&
@@ -1164,6 +1188,7 @@ const ConnectorImageCollage: Component<{
         <ConnectorAttachmentView
           attachment={props.images[0]}
           localDiscord={props.localDiscord}
+          refreshDiscordUrl={props.refreshDiscordUrl}
           onImageReady={(url) => imageReady(0, url)}
           onImageClick={() => openGallery(0)}
           imageLabel={t(msg("Open {{name}}, image {{index}} of {{count}}"), {
@@ -1183,6 +1208,7 @@ const ConnectorImageCollage: Component<{
               <ConnectorAttachmentView
                 attachment={props.images[position()]}
                 localDiscord={props.localDiscord}
+                refreshDiscordUrl={props.refreshDiscordUrl}
                 onImageReady={(url) => imageReady(position(), url)}
                 onImageClick={() => openGallery(position())}
                 imageLabel={t(
@@ -1289,6 +1315,7 @@ const ReactionPills: Component<{
   message: ConnectorMessage
   onReact: (emoji: string) => void
   reactionOptions: MessageRowActions["reactionOptions"]
+  platform?: ConnectorPlatform
 }> = (props) => {
   const t = useT()
   const pills = createMemo(() =>
@@ -1336,11 +1363,12 @@ const ReactionPills: Component<{
                 const messageId = props.message.messageId ?? ""
                 if (!messageId) return
                 if (reaction.byMe || connectorReactionCanAdd(reaction)) {
-                  const isLocalDiscord =
-                    isLocalSessionID(messageId) &&
-                    messageId.startsWith(localSessionID("discord", ""))
+                  const isDiscord =
+                    props.platform === "discord" ||
+                    (isLocalSessionID(messageId) &&
+                      messageId.startsWith(localSessionID("discord", "")))
                   props.onReact(
-                    reaction.byMe && !isLocalDiscord
+                    reaction.byMe && !isDiscord
                       ? ""
                       : connectorReactionIdentity(reaction)
                   )
@@ -1925,7 +1953,7 @@ const MessageActions: Component<{
               when={
                 fullPickerOpen() &&
                 props.actions.reactionOptions().customAllowed &&
-                !isGroupMe()
+                props.actions.provider?.()?.trim().toLowerCase() === "telegram"
               }
             >
               <span class="connector-reaction-note">
@@ -2149,6 +2177,7 @@ const PlatformMessageRow: Component<{
   onJumpToParent: (messageID: string) => void
   scopeKey: string
   localDiscord?: LocalDiscordAttachmentContext
+  refreshDiscordUrl?: (url: string) => Promise<string | null>
 }> = (props) => {
   const t = useT()
   const item = () => props.item
@@ -2648,6 +2677,7 @@ const PlatformMessageRow: Component<{
                 <ConnectorAttachmentView
                   attachment={attachment()}
                   localDiscord={props.localDiscord}
+                  refreshDiscordUrl={props.refreshDiscordUrl}
                 />
               }
             >
@@ -2668,12 +2698,14 @@ const PlatformMessageRow: Component<{
           <ConnectorAttachmentView
             attachment={images()[0]}
             localDiscord={props.localDiscord}
+            refreshDiscordUrl={props.refreshDiscordUrl}
           />
         ) : (
           <ConnectorImageCollage
             images={images()}
             messageId={`${item().message.id}-${current.start}`}
             localDiscord={props.localDiscord}
+            refreshDiscordUrl={props.refreshDiscordUrl}
           />
         )
       }}
@@ -2884,6 +2916,7 @@ const PlatformMessageRow: Component<{
             {/* Telegram keeps reactions inside the bubble they belong to. */}
             <ReactionPills
               message={item().message}
+              platform={props.platform}
               reactionOptions={props.actions.reactionOptions}
               onReact={(emoji) => props.actions.onReact(item().message, emoji)}
             />
@@ -2897,6 +2930,7 @@ const PlatformMessageRow: Component<{
         >
           <ReactionPills
             message={item().message}
+            platform={props.platform}
             reactionOptions={props.actions.reactionOptions}
             onReact={(emoji) => props.actions.onReact(item().message, emoji)}
           />
@@ -2963,9 +2997,16 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       metadata?.threadKind?.trim() ||
       ""
     ).toLowerCase()
-    // Only declared multi-person kinds use channel rows. Provider identity
-    // cannot distinguish a channel from a DM; unknown kinds keep bubbles.
-    return ["group", "supergroup", "channel", "group-dm"].includes(kind)
+    // Only declared multi-person kinds use channel rows (including Discord
+    // threads and announcement channels). DMs and unknown kinds keep bubbles.
+    return [
+      "group",
+      "supergroup",
+      "channel",
+      "group-dm",
+      "thread",
+      "announcement",
+    ].includes(kind)
   }
   const chatLabel = () =>
     withConnectorTitleQualifier(
@@ -4137,20 +4178,10 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     Boolean(thread.messages()[0]?.messageId?.trim()) &&
     !thread.hasMore() &&
     desktopDiscordHasMore()
-  createEffect(
-    () => ({
-      key: `${user()?.uid ?? ""}:${props.session.id}`,
-      eligible:
-        isDesktopSyncedDiscord() &&
-        !thread.isPending() &&
-        !thread.isError() &&
-        thread.messages().length === 0,
-    }),
-    ({ key, eligible }) => {
-      if (!eligible || attemptedDesktopDiscordThread === key) return
-      attemptedDesktopDiscordThread = key
-      void requestDesktopDiscordHistory("")
-    }
+  const cloudDiscordDisplay = createMemo(() =>
+    !local() && platform() === "discord"
+      ? parseDiscordSessionDisplay(props.session)
+      : null
   )
 
   // `.data` read untracked: a tracked read here registered this surface's
@@ -4198,6 +4229,49 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       },
     }
   })
+  const cloudDiscordOnline = createMemo(() => {
+    const conn = connection()
+    if (!conn || !isDesktopSyncedDiscord()) return false
+    const acctId = cloudDiscordDisplay()?.accountId ?? ""
+    const onlineAccounts = conn.desktopAccounts ?? []
+    return acctId
+      ? onlineAccounts.includes(acctId)
+      : Boolean(conn.desktopOnline)
+  })
+  const cloudDiscordSyncTone = createMemo(() => {
+    if (!isDesktopSyncedDiscord()) return null
+    if (desktopDiscordHydrate() === "loading") {
+      return {
+        tone: "online" as const,
+        label: t(msg("Syncing with Ditto Desktop…")),
+      }
+    }
+    if (connection()?.syncPaused) {
+      return { tone: "offline" as const, label: t(msg("Sync paused")) }
+    }
+    if (cloudDiscordOnline() && desktopDiscordHydrate() !== "offline") {
+      return {
+        tone: "online" as const,
+        label: t(msg("Live via Ditto Desktop")),
+      }
+    }
+    return { tone: "offline" as const, label: t(msg("Ditto Desktop offline")) }
+  })
+  createEffect(
+    () => ({
+      key: `${user()?.uid ?? ""}:${props.session.id}`,
+      eligible:
+        isDesktopSyncedDiscord() &&
+        !thread.isPending() &&
+        !thread.isError() &&
+        (thread.messages().length === 0 || cloudDiscordOnline()),
+    }),
+    ({ key, eligible }) => {
+      if (!eligible || attemptedDesktopDiscordThread === key) return
+      attemptedDesktopDiscordThread = key
+      void requestDesktopDiscordHistory("")
+    }
+  )
   const composer = createMemo(() =>
     connectorComposerState({
       connectorsEnabled: local() || connectorsEnabled(),
@@ -5870,6 +5944,111 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       data-testid="connector-chat"
       data-conversation-layout={compactConversation() ? "channel" : "bubble"}
     >
+      <Show when={cloudDiscordDisplay()}>
+        {(display) => (
+          <header
+            class="ditto-discord-channel-bar"
+            data-testid="cloud-discord-channel-bar"
+          >
+            <div class="ditto-discord-channel-meta">
+              <Show
+                when={display().isDirect}
+                fallback={
+                  <span class="ditto-discord-channel-hash" aria-hidden="true">
+                    {discordChannelPrefix(display().threadKind) || "#"}
+                  </span>
+                }
+              >
+                <Show
+                  when={display().avatarUrl}
+                  fallback={
+                    <span
+                      class="ditto-discord-avatar-fallback"
+                      aria-hidden="true"
+                    >
+                      {discordServerInitials(display().title)}
+                    </span>
+                  }
+                >
+                  {(url) => (
+                    <img
+                      class="ditto-discord-avatar"
+                      src={url()}
+                      alt=""
+                      loading="lazy"
+                    />
+                  )}
+                </Show>
+              </Show>
+              <div class="ditto-discord-channel-titles">
+                <div class="ditto-discord-channel-name-row">
+                  <strong>{display().title}</strong>
+                  <Show when={display().guildName}>
+                    <span class="ditto-discord-guild-pill">
+                      <Show when={display().guildAvatarUrl}>
+                        {(url) => (
+                          <img
+                            class="ditto-discord-guild-pill-icon"
+                            src={url()}
+                            alt=""
+                          />
+                        )}
+                      </Show>
+                      <span>{display().guildName}</span>
+                    </span>
+                  </Show>
+                  <Show when={display().parentName}>
+                    <span class="ditto-discord-guild-pill">
+                      in #{display().parentName}
+                    </span>
+                  </Show>
+                  <Show when={display().accountLabel}>
+                    <span class="ditto-discord-account-pill">
+                      {display().accountLabel}
+                    </span>
+                  </Show>
+                </div>
+                <Show when={display().topic}>
+                  <p class="ditto-discord-topic" title={display().topic}>
+                    {display().topic}
+                  </p>
+                </Show>
+              </div>
+            </div>
+            <Show when={cloudDiscordSyncTone()}>
+              {(sync) => (
+                <div class="ditto-discord-channel-actions">
+                  <span
+                    class="ditto-discord-sync-pill"
+                    role="status"
+                    data-testid="cloud-discord-sync-pill"
+                    data-sync-tone={sync().tone}
+                  >
+                    <span
+                      class={[
+                        "ditto-discord-sync-dot",
+                        sync().tone === "online" ? "is-online" : "is-offline",
+                      ]}
+                      aria-hidden="true"
+                    />
+                    <span>{sync().label}</span>
+                  </span>
+                  <button
+                    type="button"
+                    disabled={desktopDiscordHydrate() === "loading"}
+                    onClick={() => void requestDesktopDiscordHistory("")}
+                    aria-label={t(msg("Refresh Discord messages"))}
+                  >
+                    {desktopDiscordHydrate() === "loading"
+                      ? t(msg("Refreshing…"))
+                      : t(msg("Refresh"))}
+                  </button>
+                </div>
+              )}
+            </Show>
+          </header>
+        )}
+      </Show>
       <Show when={groupMeToolsAvailable()}>
         <GroupMeConversationTools
           sessionId={props.session.id}
@@ -6160,6 +6339,29 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
                                   item().message.messageId,
                                   localSelection()!.conversation!.accountId
                                 ),
+                              }
+                            : undefined
+                        }
+                        refreshDiscordUrl={
+                          isDesktopSyncedDiscord()
+                            ? async (expiredUrl: string) => {
+                                const res =
+                                  await refreshDesktopDiscordAttachments(
+                                    props.session.id,
+                                    [expiredUrl],
+                                    item().message.messageId
+                                  )
+                                if (res.err || !res.ok.desktopOnline)
+                                  return null
+                                return (
+                                  res.ok.refreshedUrls.find(
+                                    (entry) =>
+                                      entry.original === expiredUrl &&
+                                      entry.refreshed
+                                  )?.refreshed ||
+                                  res.ok.refreshedUrls[0]?.refreshed ||
+                                  null
+                                )
                               }
                             : undefined
                         }

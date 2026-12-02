@@ -2,6 +2,10 @@
 
 const WebSocket = require("ws")
 const { normalizeAccounts, resolveTargetAccount } = require("./account-mux.cjs")
+const {
+  formatDiscordMessageForCloud,
+  safeHttpsUrl,
+} = require("./discord-format.cjs")
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
 const SUPPORTED_SERVICES = new Set(["discord"])
@@ -412,75 +416,44 @@ class ChannelRelay {
           beforeId,
           target.accountId,
         )
-        const safeHttps = (raw) => {
-          if (typeof raw !== "string" || !raw || raw.length > 2048) return ""
-          try {
-            const parsed = new URL(raw)
-            return parsed.protocol === "https:" &&
-              parsed.hostname &&
-              !parsed.username &&
-              !parsed.password
-              ? raw
-              : ""
-          } catch {
-            return ""
-          }
-        }
         return {
           service,
           accountId: target.accountId,
           channelId,
-          messages: (Array.isArray(messages) ? messages : []).map((msg) => ({
-            id: msg.id,
-            channelId: msg.channelId || channelId,
-            content: msg.content || "",
-            timestamp: msg.timestamp || "",
-            ...(msg.editedAt ? { editedAt: msg.editedAt } : {}),
-            replyToId: msg.replyToId || "",
-            author: msg.author
-              ? {
-                  id: msg.author.id || "",
-                  displayName: msg.author.displayName || "",
-                  handle: msg.author.handle || "",
-                  ...(safeHttps(msg.author.avatarUrl)
-                    ? { avatarUrl: safeHttps(msg.author.avatarUrl) }
+          messages: (Array.isArray(messages) ? messages : []).map((msg) => {
+            const formatted = formatDiscordMessageForCloud(msg)
+            return {
+              id: msg.id,
+              channelId: msg.channelId || channelId,
+              content: formatted.text,
+              timestamp: msg.timestamp || "",
+              ...(msg.editedAt ? { editedAt: msg.editedAt } : {}),
+              replyToId: msg.replyToId || "",
+              author: msg.author
+                ? {
+                    id: msg.author.id || "",
+                    displayName: msg.author.displayName || "",
+                    handle: msg.author.handle || "",
+                    ...(safeHttpsUrl(msg.author.avatarUrl)
+                      ? { avatarUrl: safeHttpsUrl(msg.author.avatarUrl) }
+                      : {}),
+                    isSelf: Boolean(msg.author.isSelf),
+                  }
+                : null,
+              attachments: formatted.attachments,
+              reactions: (Array.isArray(msg.reactions) ? msg.reactions : [])
+                .filter((r) => r && Number.isFinite(Number(r.count)) && Number(r.count) > 0)
+                .slice(0, 30)
+                .map((r) => ({
+                  emoji: typeof r.emoji === "string" ? r.emoji.slice(0, 64) : "",
+                  ...(typeof r.customEmojiId === "string" && r.customEmojiId
+                    ? { customEmojiId: r.customEmojiId.slice(0, 128) }
                     : {}),
-                  isSelf: Boolean(msg.author.isSelf),
-                }
-              : null,
-            attachments: (Array.isArray(msg.attachments) ? msg.attachments : [])
-              .slice(0, 10)
-              .map((a) => {
-                const url = safeHttps(a?.url) || safeHttps(a?.proxyUrl)
-                if (!url) return null
-                const major =
-                  typeof a?.contentType === "string"
-                    ? a.contentType.split(";")[0].trim().toLowerCase().split("/")[0]
-                    : ""
-                const type =
-                  major === "image" || major === "audio" || major === "video"
-                    ? major
-                    : "file"
-                return {
-                  type,
-                  name: typeof a?.filename === "string" && a.filename ? a.filename.slice(0, 256) : "Attachment",
-                  url,
-                  ...(typeof a?.id === "string" && a.id ? { sourceId: a.id.slice(0, 256) } : {}),
-                }
-              })
-              .filter(Boolean),
-            reactions: (Array.isArray(msg.reactions) ? msg.reactions : [])
-              .filter((r) => r && Number.isFinite(Number(r.count)) && Number(r.count) > 0)
-              .slice(0, 30)
-              .map((r) => ({
-                emoji: typeof r.emoji === "string" ? r.emoji.slice(0, 64) : "",
-                ...(typeof r.customEmojiId === "string" && r.customEmojiId
-                  ? { customEmojiId: r.customEmojiId.slice(0, 128) }
-                  : {}),
-                count: Math.trunc(Number(r.count)),
-                byMe: Boolean(r.byMe),
-              })),
-          })),
+                  count: Math.trunc(Number(r.count)),
+                  byMe: Boolean(r.byMe),
+                })),
+            }
+          }),
         }
       }
       case "send_message": {
@@ -639,6 +612,48 @@ class ChannelRelay {
           service,
           accountId: target.accountId,
           channelId,
+        }
+      }
+      case "refresh_attachments": {
+        const urls = Array.isArray(params.urls)
+          ? params.urls
+              .filter((u) => typeof u === "string" && safeHttpsUrl(u))
+              .slice(0, 10)
+          : []
+        if (urls.length === 0) {
+          throw new Error("At least one attachment URL is required.")
+        }
+        const channelId =
+          typeof params.channelId === "string" ? params.channelId.trim() : ""
+        const messageId =
+          typeof params.messageId === "string" ? params.messageId.trim() : ""
+        const status = await this.channelRuntime.call("status", service)
+        const target = resolveTargetAccount(service, params.accountId, status)
+        const refreshed = await this.channelRuntime.call(
+          "refresh-attachments",
+          service,
+          urls,
+          target.accountId,
+          channelId,
+          messageId,
+        )
+        const entries = Array.isArray(refreshed?.refreshedUrls)
+          ? refreshed.refreshedUrls
+              .filter(
+                (entry) =>
+                  entry &&
+                  typeof entry.original === "string" &&
+                  safeHttpsUrl(entry.refreshed),
+              )
+              .map((entry) => ({
+                original: entry.original,
+                refreshed: entry.refreshed,
+              }))
+          : []
+        return {
+          service,
+          accountId: target.accountId,
+          refreshedUrls: entries,
         }
       }
       default:

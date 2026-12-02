@@ -76,6 +76,7 @@ import { useSidebarContextMenus } from "./contextMenus/useSidebarContextMenus"
 import RemoteSessions from "./RemoteSessions"
 import ThreadRowMenu from "./ThreadRowMenu"
 import { ThreadTitle } from "./ThreadTitle"
+import { CloudDiscordPane } from "./CloudDiscordDirectory"
 import {
   APP_LABELS,
   isMainAgentActiveThread,
@@ -925,6 +926,23 @@ export default function BotSidebar(props: {
           })()}
         >
           <UnifiedDiscordPane
+            mobile={props.mobile}
+            onBack={() => setSidebarDrill(null)}
+            onBeforeOpen={dropPendingOpen}
+            onNavigate={props.onNavigate}
+          />
+        </Match>
+        <Match
+          when={(() => {
+            const current = sidebarDrill()
+            return (
+              !window.dittoDesktop?.channels &&
+              current?.kind === "app" &&
+              current.provider === "discord"
+            )
+          })()}
+        >
+          <CloudDiscordPane
             mobile={props.mobile}
             onBack={() => setSidebarDrill(null)}
             onBeforeOpen={dropPendingOpen}

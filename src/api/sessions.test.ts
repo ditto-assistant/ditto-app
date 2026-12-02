@@ -127,4 +127,31 @@ describe("inferenceSessionDisplayTitle", () => {
       "Weekend · trip",
     ])
   })
+
+  it("accepts numeric Discord position fields and normalizes them to strings", () => {
+    const parsed = SessionListSchema.parse({
+      items: [
+        {
+          ...base,
+          id: "external:discord-chan-1",
+          title: "general · Ditto HQ",
+          metadata: {
+            provider: "discord",
+            source: "desktop-local",
+            guildId: "guild-1",
+            guildName: "Ditto HQ",
+            guildPosition: 0,
+            categoryId: "cat-1",
+            categoryName: "Product",
+            categoryPosition: 2,
+            position: 5,
+          },
+        },
+      ],
+    })
+    expect(parsed.items).toHaveLength(1)
+    expect(parsed.items[0].metadata?.guildPosition).toBe("0")
+    expect(parsed.items[0].metadata?.categoryPosition).toBe("2")
+    expect(parsed.items[0].metadata?.position).toBe("5")
+  })
 })
