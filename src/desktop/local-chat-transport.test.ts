@@ -801,4 +801,129 @@ describe("useLocalConnectorMessages multi-account attachment delivery", () => {
       dispose()
     }
   })
+
+  it("immediately displays cross-device echoed messages with attachments and deduplicates gateway repeats", async () => {
+    setLocalSelection({
+      service: "discord",
+      conversation: {
+        id: "chan-sync-1",
+        accountId: "acct-a",
+        title: "Alex",
+        kind: "direct",
+      },
+    })
+    flush()
+    const sessionId = localSessionID("discord", "chan-sync-1", "acct-a")
+    mocks.channelMessages.mockResolvedValue([])
+
+    let dispose!: () => void
+    let thread!: ReturnType<typeof useLocalConnectorMessages>
+    createRoot((d) => {
+      dispose = d
+      thread = useLocalConnectorMessages(() => sessionId)
+    })
+
+    try {
+      await flushMicrotasks()
+      expect(thread.messages()).toHaveLength(0)
+
+      const relayedEvent: ChannelEvent = {
+        service: "discord",
+        event: "message.created",
+        accountId: "acct-a",
+        data: {
+          id: "msg-from-mobile-1",
+          accountId: "acct-a",
+          channelId: "chan-sync-1",
+          content: "sent from mobile",
+          timestamp: "2026-12-02T12:15:00Z",
+          author: { id: "acct-a", displayName: "Alpha", isSelf: true },
+          attachments: [
+            {
+              id: "att-mobile-1",
+              filename: "pic.png",
+              contentType: "image/png",
+              size: 1234,
+              url: "https://cdn.discordapp.com/attachments/chan-sync-1/att-mobile-1/pic.png",
+            },
+          ],
+        },
+      }
+      // First arrival from ChannelRelay immediate echo.
+      for (const listener of mocks.listeners) listener(relayedEvent)
+      flush()
+      expect(thread.messages()).toHaveLength(1)
+      expect(thread.messages()[0].text).toBe("sent from mobile")
+      expect(thread.messages()[0].isFromSelf).toBe(true)
+      expect(thread.messages()[0].attachments).toHaveLength(1)
+      expect(thread.messages()[0].attachments[0].type).toBe("image")
+      expect(thread.messages()[0].attachments[0].name).toBe("pic.png")
+
+      // Duplicate arrival later from Discord Gateway must not duplicate the row.
+      for (const listener of mocks.listeners) listener(relayedEvent)
+      flush()
+      expect(thread.messages()).toHaveLength(1)
+
+      // Duplicate self reaction removal must not double-decrement reaction counts.
+      for (const listener of mocks.listeners) {
+        listener({
+          service: "discord",
+          event: "message.reaction.added",
+          accountId: "acct-a",
+          data: {
+            accountId: "acct-a",
+            channelId: "chan-sync-1",
+            messageId: "msg-from-mobile-1",
+            emoji: "🔥",
+            isSelf: false,
+          },
+        })
+        listener({
+          service: "discord",
+          event: "message.reaction.added",
+          accountId: "acct-a",
+          data: {
+            accountId: "acct-a",
+            channelId: "chan-sync-1",
+            messageId: "msg-from-mobile-1",
+            emoji: "🔥",
+            isSelf: true,
+          },
+        })
+      }
+      flush()
+      expect(thread.messages()[0].reactions).toEqual([
+        { emoji: "🔥", customEmojiId: "", count: 2, byMe: true },
+      ])
+
+      const removeEvent: ChannelEvent = {
+        service: "discord",
+        event: "message.reaction.removed",
+        accountId: "acct-a",
+        data: {
+          accountId: "acct-a",
+          channelId: "chan-sync-1",
+          messageId: "msg-from-mobile-1",
+          emoji: "🔥",
+          isSelf: true,
+        },
+      }
+      for (const listener of mocks.listeners) listener(removeEvent)
+      for (const listener of mocks.listeners) listener(removeEvent)
+      flush()
+      expect(thread.messages()[0].reactions).toEqual([
+        { emoji: "🔥", customEmojiId: "", count: 1, byMe: false },
+      ])
+
+      // Returning focus to Ditto Desktop triggers a catch-up refresh.
+      const callsBeforeFocus = mocks.channelMessages.mock.calls.length
+      window.dispatchEvent(new Event("focus"))
+      await flushMicrotasks()
+      expect(mocks.channelMessages.mock.calls.length).toBeGreaterThan(
+        callsBeforeFocus
+      )
+    } finally {
+      dispose()
+    }
+  })
 })
