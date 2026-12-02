@@ -212,12 +212,18 @@ export function DiscordServerPinnedSection(props: {
                 }}
                 onDragOver={(event) => {
                   const payload = readPayload(event)
-                  if (
-                    !payload ||
-                    payload.serverKey !== props.serverKey ||
-                    payload.channelId === channelId()
-                  ) {
-                    return
+                  if (payload) {
+                    if (
+                      payload.serverKey !== props.serverKey ||
+                      payload.channelId === channelId()
+                    ) {
+                      return
+                    }
+                  } else {
+                    const types = Array.from(event.dataTransfer?.types ?? [])
+                    if (!types.includes(PINNED_DRAG_MIME)) {
+                      return
+                    }
                   }
                   event.preventDefault()
                   if (event.dataTransfer) {

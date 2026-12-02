@@ -266,4 +266,87 @@ describe("useDiscordPinnedChannels persistence and per-account sync", () => {
       "ch-1",
     ])
   })
+
+  it("retries failed PUT on focus, handles empty 204 PUT bodies, keeps newer local pins over older server timestamps, and reports false at pin limit", async () => {
+    // Pin limit: toggleDiscordChannelPin reports pinned=false when 200 channels are already pinned.
+    const fullIds = Array.from({ length: 200 }, (_, i) => `ch-${i}`)
+    const limitResult = toggleDiscordChannelPin(
+      { "acct-1::g1": fullIds },
+      "g1",
+      "ch-overflow",
+      "acct-1"
+    )
+    expect(limitResult.pinned).toBe(false)
+    expect(limitResult.map["acct-1::g1"]).toHaveLength(200)
+
+    const user = { uid: "uid-retry" } as FirebaseUser
+    const newerLocalMs = Date.parse("2026-12-02T18:00:00Z")
+    writeStoredDiscordPinnedEnvelope("uid-retry", {
+      version: 1,
+      servers: { "acct-1::g1": ["ch-local"] },
+      updatedAtMs: newerLocalMs,
+      pendingSync: false,
+    })
+
+    let putAttempts = 0
+    mockFetchDittoAPIOrThrow.mockImplementation(
+      async (_path: unknown, _schema: unknown, opts?: { method?: string }) => {
+        if (opts?.method === "GET") {
+          // Server returns an older timestamp than local: must not clobber local pins.
+          return {
+            servers: { "acct-1::g1": ["ch-stale-remote"] },
+            updatedAt: "2026-12-02T17:00:00Z",
+          }
+        }
+        putAttempts += 1
+        if (putAttempts === 1) {
+          throw new Error("transient network error")
+        }
+        // Second PUT succeeds with empty 204 body (`undefined`).
+        return undefined
+      }
+    )
+
+    setMockAuthUser(user)
+    let controller!: ReturnType<typeof useDiscordPinnedChannels>
+    function Harness() {
+      controller = useDiscordPinnedChannels()
+      return null
+    }
+    render(Harness)
+
+    await waitFor(() => {
+      expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledTimes(1)
+    })
+    // Local pins survived the older server response.
+    expect(controller.getServerPinnedIds("g1", "acct-1")).toEqual(["ch-local"])
+
+    // Edit triggers PUT #1 which fails and keeps pendingSync=true.
+    controller.pinChannel("g1", "ch-next", "acct-1")
+    await waitFor(
+      () => {
+        expect(putAttempts).toBe(1)
+      },
+      { timeout: 2000 }
+    )
+    await waitFor(() => {
+      expect(readStoredDiscordPinnedEnvelope("uid-retry").pendingSync).toBe(
+        true
+      )
+    })
+
+    // Regaining window focus retries PUT #2, which returns undefined (204) and clears pendingSync.
+    window.dispatchEvent(new Event("focus"))
+    await waitFor(
+      () => {
+        expect(putAttempts).toBe(2)
+      },
+      { timeout: 2000 }
+    )
+    await waitFor(() => {
+      const env = readStoredDiscordPinnedEnvelope("uid-retry")
+      expect(env.pendingSync).toBe(false)
+      expect(env.servers).toEqual({ "acct-1::g1": ["ch-local", "ch-next"] })
+    })
+  })
 })

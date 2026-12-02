@@ -15,7 +15,8 @@ export interface DiscordPinnedChannelsEnvelope {
 }
 
 const MAX_PINNED_SERVERS = 500
-const MAX_PINNED_CHANNELS_PER_SERVER = 200
+export const MAX_DISCORD_PINNED_CHANNELS_PER_SERVER = 200
+const MAX_PINNED_CHANNELS_PER_SERVER = MAX_DISCORD_PINNED_CHANNELS_PER_SERVER
 const MAX_PINNED_KEY_LEN = 128
 const SYNC_DEBOUNCE_MS = 250
 
@@ -213,26 +214,40 @@ export function toggleDiscordChannelPin(
       allowUnscopedFallback
     )
   ) {
-    return {
-      map: unpinDiscordChannel(
-        map,
-        guildId,
-        channelId,
-        accountId,
-        allowUnscopedFallback
-      ),
-      pinned: false,
-    }
-  }
-  return {
-    map: pinDiscordChannel(
+    const next = unpinDiscordChannel(
       map,
       guildId,
       channelId,
       accountId,
       allowUnscopedFallback
+    )
+    return {
+      map: next,
+      pinned: isDiscordChannelPinned(
+        next,
+        guildId,
+        channelId,
+        accountId,
+        allowUnscopedFallback
+      ),
+    }
+  }
+  const next = pinDiscordChannel(
+    map,
+    guildId,
+    channelId,
+    accountId,
+    allowUnscopedFallback
+  )
+  return {
+    map: next,
+    pinned: isDiscordChannelPinned(
+      next,
+      guildId,
+      channelId,
+      accountId,
+      allowUnscopedFallback
     ),
-    pinned: true,
   }
 }
 
@@ -438,13 +453,13 @@ async function pushPinnedChannelsToServer(
       }
     )
     if (generation !== syncGeneration || activeScopeUid !== uid) return
-    const remoteMs = parseTimestampMs(response.updatedAt) || Date.now()
+    const remoteMs = parseTimestampMs(response?.updatedAt) || Date.now()
     if (localRevision === revision) {
       hasPendingSync = false
       lastUpdatedAtMs = Math.max(lastUpdatedAtMs, remoteMs)
       writeStoredDiscordPinnedEnvelope(uid, {
         version: 1,
-        servers: normalizePinnedChannelsMap(response.servers),
+        servers: normalizePinnedChannelsMap(response?.servers ?? servers),
         updatedAtMs: lastUpdatedAtMs,
         pendingSync: false,
       })
@@ -502,6 +517,7 @@ async function hydratePinnedChannelsFromServer(
       }
     )
     if (generation !== syncGeneration || activeScopeUid !== uid) return
+    if (!response) return
     if (localRevision !== revisionAtStart) {
       // Local edits happened while GET was in flight; push them instead.
       scheduleServerSync()
@@ -541,8 +557,9 @@ async function hydratePinnedChannelsFromServer(
     }
 
     if (
-      remoteUpdatedAtMs >= lastUpdatedAtMs ||
-      !samePinnedChannelsMap(localServers, remoteServers)
+      remoteUpdatedAtMs >= lastUpdatedAtMs &&
+      (remoteUpdatedAtMs > lastUpdatedAtMs ||
+        !samePinnedChannelsMap(localServers, remoteServers))
     ) {
       applyLocalMap(remoteServers, {
         updatedAtMs: remoteUpdatedAtMs || Date.now(),
@@ -561,6 +578,17 @@ async function hydratePinnedChannelsFromServer(
 function handleCrossWindowStorage(event: StorageEvent): void {
   if (event.key !== discordPinnedStorageKey(activeScopeUid)) return
   const stored = readStoredDiscordPinnedEnvelope(activeScopeUid)
+  if (
+    hasPendingSync &&
+    stored.updatedAtMs <= lastUpdatedAtMs &&
+    !samePinnedChannelsMap(currentPinnedMap, stored.servers)
+  ) {
+    scheduleServerSync()
+    return
+  }
+  clearTimeout(syncTimer)
+  syncTimer = undefined
+  localRevision += 1
   lastUpdatedAtMs = stored.updatedAtMs
   hasPendingSync = stored.pendingSync
   setPinnedMapSync(stored.servers)
@@ -638,7 +666,11 @@ export function useDiscordPinnedChannels() {
     const onFocus = () => {
       const uid = activeScopeUid
       const principal = activePrincipal
-      if (!uid || !principal || hasPendingSync) return
+      if (!uid || !principal) return
+      if (hasPendingSync) {
+        scheduleServerSync()
+        return
+      }
       void hydratePinnedChannelsFromServer(uid, principal, syncGeneration)
     }
     window.addEventListener("focus", onFocus)

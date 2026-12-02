@@ -20,7 +20,10 @@ import {
 } from "./local-chat-state"
 import { MoreHorizontal, Pin, PinOff } from "lucide-solid"
 import { useCloudDiscordBot } from "./useCloudDiscordBot"
-import { useDiscordPinnedChannels } from "./discord-channel-pins"
+import {
+  MAX_DISCORD_PINNED_CHANNELS_PER_SERVER,
+  useDiscordPinnedChannels,
+} from "./discord-channel-pins"
 import {
   buildDiscordChannelContextMenuEntries,
   DiscordServerPinnedSection,
@@ -304,6 +307,38 @@ export function LocalChatRow(props: {
   )
 }
 
+function toggleDiscordChannelPinWithToast(
+  pinnedChannels: ReturnType<typeof useDiscordPinnedChannels>,
+  guildId: string,
+  channelId: string,
+  channelTitle: string | undefined,
+  accountId: string | undefined,
+  allowFallback: boolean
+): void {
+  const wasPinned = pinnedChannels.isPinned(
+    guildId,
+    channelId,
+    accountId,
+    allowFallback
+  )
+  const nowPinned = pinnedChannels.togglePin(
+    guildId,
+    channelId,
+    accountId,
+    allowFallback
+  )
+  const label = `#${channelTitle || "channel"}`
+  if (nowPinned === wasPinned) {
+    if (!wasPinned) {
+      toast.error(
+        `Could not pin ${label} — limit of ${MAX_DISCORD_PINNED_CHANNELS_PER_SERVER} pinned channels reached for this server.`
+      )
+    }
+    return
+  }
+  toast.success(nowPinned ? `Pinned ${label}` : `Unpinned ${label}`)
+}
+
 function DiscordOrganizedDirectory(props: {
   rows: LocalConversation[]
   accounts: LocalAccountStatus[]
@@ -433,16 +468,13 @@ function DiscordOrganizedDirectory(props: {
       pinnedIndex,
       pinnedCount: visiblePinnedIds.length,
       onTogglePin: () => {
-        const nowPinned = pinnedChannels.togglePin(
+        toggleDiscordChannelPinWithToast(
+          pinnedChannels,
           guildId,
           conv.id,
+          conv.title,
           accountId,
           fallback
-        )
-        toast.success(
-          nowPinned
-            ? `Pinned #${conv.title || "channel"}`
-            : `Unpinned #${conv.title || "channel"}`
         )
       },
       onMoveUp: () => {
@@ -2294,16 +2326,13 @@ function LocalChatSurfaceInner(props: {
                             : "Pin channel to top of server"
                         }
                         onClick={() => {
-                          const nowPinned = pinnedChannels.togglePin(
+                          toggleDiscordChannelPinWithToast(
+                            pinnedChannels,
                             conv().guildId!,
                             conv().id,
+                            conv().title,
                             pinAccountId(),
                             allowFallback()
-                          )
-                          toast.success(
-                            nowPinned
-                              ? `Pinned #${conv().title || "channel"}`
-                              : `Unpinned #${conv().title || "channel"}`
                           )
                         }}
                       >
