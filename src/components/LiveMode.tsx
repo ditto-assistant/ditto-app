@@ -237,6 +237,7 @@ export default function LiveMode() {
           <LiveModeApprovalDialog
             approval={approval()}
             onDecision={liveMode.respondToApproval}
+            screenVisible={liveMode.screenVisible?.()}
           />
         )}
       </Show>

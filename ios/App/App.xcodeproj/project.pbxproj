@@ -25,6 +25,7 @@
 		D8B4A00B2C00000000000001 /* DittoLiveActivityPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8B4A00C2C00000000000001 /* DittoLiveActivityPlugin.swift */; };
 		D8B4A00D2C00000000000001 /* DittoJobActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8B4A00E2C00000000000001 /* DittoJobActivityAttributes.swift */; };
 		D8B4A00F2C00000000000001 /* DittoLiveAudioSessionPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8B4A0102C00000000000001 /* DittoLiveAudioSessionPlugin.swift */; };
+		D8B4A0112C00000000000001 /* DittoScreenVisibilityPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8B4A0122C00000000000001 /* DittoScreenVisibilityPlugin.swift */; };
 		A11000022D00000000000001 /* DittoLiveActivities.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A11000012D00000000000001 /* DittoLiveActivities.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		A11000062D00000000000001 /* DittoJobActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11000032D00000000000001 /* DittoJobActivityAttributes.swift */; };
 		A11000072D00000000000001 /* DittoLiveActivities.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11000042D00000000000001 /* DittoLiveActivities.swift */; };
@@ -76,6 +77,7 @@
 		D8B4A00C2C00000000000001 /* DittoLiveActivityPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DittoLiveActivityPlugin.swift; sourceTree = "<group>"; };
 		D8B4A00E2C00000000000001 /* DittoJobActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DittoJobActivityAttributes.swift; sourceTree = "<group>"; };
 		D8B4A0102C00000000000001 /* DittoLiveAudioSessionPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DittoLiveAudioSessionPlugin.swift; sourceTree = "<group>"; };
+		D8B4A0122C00000000000001 /* DittoScreenVisibilityPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DittoScreenVisibilityPlugin.swift; sourceTree = "<group>"; };
 		A11000012D00000000000001 /* DittoLiveActivities.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = DittoLiveActivities.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		A11000032D00000000000001 /* DittoJobActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DittoJobActivityAttributes.swift; sourceTree = "<group>"; };
 		A11000042D00000000000001 /* DittoLiveActivities.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DittoLiveActivities.swift; sourceTree = "<group>"; };
@@ -136,6 +138,7 @@
 				D8B4A00C2C00000000000001 /* DittoLiveActivityPlugin.swift */,
 				D8B4A00E2C00000000000001 /* DittoJobActivityAttributes.swift */,
 				D8B4A0102C00000000000001 /* DittoLiveAudioSessionPlugin.swift */,
+				D8B4A0122C00000000000001 /* DittoScreenVisibilityPlugin.swift */,
 				504EC30B1FED79650016851F /* Main.storyboard */,
 				504EC30E1FED79650016851F /* Assets.xcassets */,
 				504EC3101FED79650016851F /* LaunchScreen.storyboard */,
@@ -336,6 +339,7 @@
 				D8B4A00B2C00000000000001 /* DittoLiveActivityPlugin.swift in Sources */,
 				D8B4A00D2C00000000000001 /* DittoJobActivityAttributes.swift in Sources */,
 				D8B4A00F2C00000000000001 /* DittoLiveAudioSessionPlugin.swift in Sources */,
+				D8B4A0112C00000000000001 /* DittoScreenVisibilityPlugin.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

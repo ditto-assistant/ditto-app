@@ -20,6 +20,7 @@ import { registerComputerLive } from "./computerLive"
 import { registerEdgeNode } from "./edgeNode"
 import { registerEgressTunnel } from "./egressTunnel"
 import { registerSecurityKeyBridge } from "./securityKeyBridge"
+import { registerScreenVisibility } from "./screenVisibility"
 import { btcliAvailable } from "./btcli"
 import {
   cancelDiscordCaptcha,
@@ -513,6 +514,13 @@ registerSecurityKeyBridge({
   trustedSender,
   isAppContents: (contents) => desktopAppWebContents.has(contents),
   logError: logDesktopError,
+})
+
+registerScreenVisibility({
+  ipcMain,
+  powerMonitor,
+  trustedSender,
+  getWebContents: () => desktopAppWebContents,
 })
 
 // Desktop instant start (DITTO-3077). Registered before any window loads, so

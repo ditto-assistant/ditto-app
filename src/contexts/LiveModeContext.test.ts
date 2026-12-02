@@ -1364,7 +1364,13 @@ describe("LiveModeProvider websocket setup", () => {
     )
 
     flush()
-    expect(previous.send).toHaveBeenCalledTimes(1)
+    expect(
+      previous.send.mock.calls.filter(
+        (args: unknown[]) =>
+          (JSON.parse(String(args[0])) as { type?: string }).type !==
+          "screen_visibility"
+      )
+    ).toHaveLength(1)
     const stops = mocks.audio.stopCapture.mock.calls.length
 
     receiveMessage(previous, { type: "session_ended" })
@@ -2474,12 +2480,20 @@ describe("LiveModeProvider websocket setup", () => {
       flush()
 
       flush()
-      expect(resumed.send).toHaveBeenCalledExactlyOnceWith(
+      expect(
+        resumed.send.mock.calls
+          .map((args: unknown[]) => String(args[0]))
+          .filter(
+            (raw) =>
+              (JSON.parse(raw) as { type?: string }).type !==
+              "screen_visibility"
+          )
+      ).toEqual([
         JSON.stringify({
           type: "text",
           text: "A new question queued while disconnected",
-        })
-      )
+        }),
+      ])
 
       receiveMessage(resumed, {
         type: "transcript",
@@ -2583,12 +2597,20 @@ describe("LiveModeProvider websocket setup", () => {
       expect(live().recoveryNeedsUnmute()).toBe(false)
 
       flush()
-      expect(resumed.send).toHaveBeenCalledExactlyOnceWith(
+      expect(
+        resumed.send.mock.calls
+          .map((args: unknown[]) => String(args[0]))
+          .filter(
+            (raw) =>
+              (JSON.parse(raw) as { type?: string }).type !==
+              "screen_visibility"
+          )
+      ).toEqual([
         JSON.stringify({
           type: "text",
           text: "A new question queued during recovery",
-        })
-      )
+        }),
+      ])
 
       receiveMessage(resumed, {
         type: "transcript",
@@ -2783,7 +2805,13 @@ describe("LiveModeProvider websocket setup", () => {
         expect(muted).toBe(true)
 
         flush()
-        expect(socket.send).not.toHaveBeenCalled()
+        expect(
+          socket.send.mock.calls.filter(
+            (args: unknown[]) =>
+              (JSON.parse(String(args[0])) as { type?: string }).type !==
+              "screen_visibility"
+          )
+        ).toEqual([])
       }
       recovery(socket, "input_required")
 
@@ -2833,16 +2861,30 @@ describe("LiveModeProvider websocket setup", () => {
       expect(live().state()).toBe("reconnecting")
 
       flush()
-      expect(restored.send).not.toHaveBeenCalled()
+      expect(
+        restored.send.mock.calls.filter(
+          (args: unknown[]) =>
+            (JSON.parse(String(args[0])) as { type?: string }).type !==
+            "screen_visibility"
+        )
+      ).toEqual([])
       recovery(restored, "input_required")
 
       flush()
-      expect(restored.send).toHaveBeenCalledExactlyOnceWith(
+      expect(
+        restored.send.mock.calls
+          .map((args: unknown[]) => String(args[0]))
+          .filter(
+            (raw) =>
+              (JSON.parse(raw) as { type?: string }).type !==
+              "screen_visibility"
+          )
+      ).toEqual([
         JSON.stringify({
           type: "text",
           text: "An explicit question while the provider recovers",
-        })
-      )
+        }),
+      ])
 
       receiveMessage(restored, {
         type: "transcript",
@@ -4831,6 +4873,88 @@ describe("live session lifecycle", () => {
       setDesktopComputerEnabled(false)
       window.dittoDesktop = prevDesktop
       flush()
+    }
+  })
+
+  it("reports screen_visibility on session_started and transitions, and invalidates approval queries on user_approval_resolved", async () => {
+    const prevVisibility = Object.getOwnPropertyDescriptor(
+      document,
+      "visibilityState"
+    )
+    let visibilityState: DocumentVisibilityState = "visible"
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => visibilityState,
+    })
+
+    const invalidateSpy = vi.spyOn(QueryClient.prototype, "invalidateQueries")
+    try {
+      const live = renderLiveModeProvider()
+      expect(live().screenVisible()).toBe(false)
+
+      await live().startLiveMode()
+      openSession()
+      flush()
+
+      expect(live().screenVisible()).toBe(true)
+      const sentMessages = (): Record<string, unknown>[] =>
+        webSockets[0].send.mock.calls.map(
+          (args: unknown[]) =>
+            JSON.parse(String(args[0])) as Record<string, unknown>
+        )
+
+      const initialVisibility = sentMessages().find(
+        (m) => m.type === "screen_visibility"
+      )
+      expect(initialVisibility).toMatchObject({
+        type: "screen_visibility",
+        visible: true,
+        platform: "web",
+        source: "document_visibility",
+      })
+      expect(typeof initialVisibility?.clientTimestampMs).toBe("number")
+
+      // Screen turns off -> immediately reports visible=false and flips screenVisible()
+      visibilityState = "hidden"
+      document.dispatchEvent(new Event("visibilitychange"))
+      flush()
+      expect(live().screenVisible()).toBe(false)
+      const visibilityFrames = sentMessages().filter(
+        (m) => m.type === "screen_visibility"
+      )
+      expect(visibilityFrames.at(-1)?.visible).toBe(false)
+
+      // Verbal approval resolution refreshes chat/Composio approval cards
+      invalidateSpy.mockClear()
+      webSockets[0].onmessage?.({
+        data: JSON.stringify({
+          type: "user_approval_resolved",
+          id: "apr-chat-99",
+          name: "gmail_send_email",
+          status: "sent",
+        }),
+      } as MessageEvent)
+      flush()
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: ["tool-approval", "apr-chat-99"],
+      })
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: ["tool-approvals"],
+      })
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: ["composio-action-proposal"],
+      })
+
+      live().stopLiveMode()
+      flush()
+      expect(live().screenVisible()).toBe(false)
+    } finally {
+      invalidateSpy.mockRestore()
+      if (prevVisibility) {
+        Object.defineProperty(document, "visibilityState", prevVisibility)
+      } else {
+        delete (document as { visibilityState?: unknown }).visibilityState
+      }
     }
   })
 })

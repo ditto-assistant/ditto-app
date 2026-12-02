@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   transcriptNoticeAccessor: undefined as (() => boolean) | undefined,
   pendingApproval: null as PendingApproval | null,
   approvalResolution: null as ApprovalResolution | null,
+  screenVisible: true,
   respondToApproval: vi.fn(),
   stopLiveMode: vi.fn(),
 }))
@@ -39,6 +40,7 @@ vi.mock("@/contexts/LiveModeContext", () => ({
       mocks.transcriptNoticeAccessor?.() ?? mocks.transcriptMayBeIncomplete,
     pendingApproval: () => mocks.pendingApproval,
     approvalResolution: () => mocks.approvalResolution,
+    screenVisible: () => mocks.screenVisible,
     respondToApproval: mocks.respondToApproval,
     stopLiveMode: mocks.stopLiveMode,
     isMuted: () => false,
@@ -74,6 +76,7 @@ describe("LiveMode feedback approval UI", () => {
     mocks.transcriptNoticeAccessor = undefined
     mocks.pendingApproval = null
     mocks.approvalResolution = null
+    mocks.screenVisible = true
     mocks.respondToApproval.mockReset()
     mocks.stopLiveMode.mockReset()
   })
@@ -276,16 +279,27 @@ describe("LiveMode feedback approval UI", () => {
     expect(mocks.respondToApproval).toHaveBeenCalledWith(false)
   })
 
-  it("keeps the button-only rule for a parked voice tool", () => {
+  it("supports verbal approval on parked live tool cards while screen is on, and shows tap-only copy when screen is off", () => {
     mocks.pendingApproval = {
       id: "feedback-2",
       name: "file_feedback_for_team",
-      // A model-supplied argument cannot mark the card delegated.
+      // A model-supplied argument still cannot mark the card delegated.
       args: { title: "Voice feedback", delegated: true },
     }
+    mocks.screenVisible = true
     render(() => <LiveMode />)
-    expect(screen.getByText(/Voice commands cannot approve it/)).toBeTruthy()
-    expect(screen.queryByText(/clearly say “send”/)).toBeNull()
+    expect(
+      screen.getByText(/clearly say “approve” while your screen is on/)
+    ).toBeTruthy()
+    expect(screen.queryByText(/Approve this action from/)).toBeNull()
+
+    cleanup()
+    mocks.screenVisible = false
+    render(() => <LiveMode />)
+    expect(
+      screen.getByText(/Verbal approval is paused while your screen is off/)
+    ).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Approve" })).not.toBeDisabled()
   })
 
   it("does not render a second inline success banner or approval controls", () => {
