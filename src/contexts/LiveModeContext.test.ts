@@ -4833,4 +4833,156 @@ describe("live session lifecycle", () => {
       flush()
     }
   })
+
+  it("tracks call context snapshots, refresh requests, shown approval cards, and read-back acks", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSession()
+
+    const snapshot = {
+      generatedAt: "2026-12-02T10:00:00Z",
+      activeT3Threads: [
+        {
+          id: "t3-1",
+          title: "Voice coherence",
+          status: "running",
+          hostConnected: true,
+          updatedAt: "2026-12-02T09:59:00Z",
+        },
+      ],
+      pendingApprovals: [
+        {
+          id: "appr-1",
+          toolName: "CALENDAR_CREATE_EVENT",
+          action: "Create calendar event",
+          target: "Dentist",
+          status: "pending",
+          tapOnly: false,
+          createdAt: "2026-12-02T09:58:00Z",
+        },
+      ],
+      lastReceipts: [],
+    }
+    socket.onmessage?.({
+      data: JSON.stringify({ type: "call_context_snapshot", snapshot }),
+    } as MessageEvent)
+    flush()
+    expect(live().callContextSnapshot()).toEqual(snapshot)
+
+    socket.onmessage?.({
+      data: JSON.stringify({
+        type: "user_approval_request",
+        id: "appr-send-1",
+        name: "GMAIL_SEND_EMAIL",
+        delegated: true,
+        tapOnly: true,
+        tapOnlyReason: "send",
+        approvalAction: "Send an email",
+        approvalTarget: "teammate@example.com",
+        args: { title: "Send an email" },
+      }),
+    } as MessageEvent)
+    flush()
+    expect(live().pendingApproval()).toMatchObject({
+      id: "appr-send-1",
+      delegated: true,
+      tapOnly: true,
+      tapOnlyReason: "send",
+      approvalAction: "Send an email",
+      approvalTarget: "teammate@example.com",
+    })
+
+    socket.send.mockClear()
+    live().refreshCallContext()
+    live().reportShownApprovalCard("appr-1", true)
+    live().reportApprovalReadBack("appr-1", "Create calendar event", "Dentist")
+    live().reportShownApprovalCard("appr-1", false)
+
+    const sent = socket.send.mock.calls.map(([raw]) =>
+      JSON.parse(raw as string)
+    )
+    expect(sent).toEqual([
+      { type: "refresh_context" },
+      { type: "shown_approval_cards", cardIds: ["appr-1"] },
+      {
+        type: "approval_read_back",
+        id: "appr-1",
+        action: "Create calendar event",
+        target: "Dentist",
+      },
+      { type: "shown_approval_cards", cardIds: [] },
+    ])
+
+    live().stopLiveMode()
+    flush()
+    expect(live().callContextSnapshot()).toBeNull()
+  })
+
+  it("emits approval_read_back once assistant transcript reads back exact action and target", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSession()
+
+    socket.onmessage?.({
+      data: JSON.stringify({
+        type: "user_approval_request",
+        id: "appr-cal-9",
+        name: "CALENDAR_CREATE_EVENT",
+        delegated: true,
+        tapOnly: false,
+        approvalAction: "Create calendar event",
+        approvalTarget: "Dentist on Tuesday",
+        args: { title: "Create calendar event — Dentist on Tuesday" },
+      }),
+    } as MessageEvent)
+    flush()
+    socket.send.mockClear()
+
+    // Partial assistant transcript missing target must NOT emit approval_read_back.
+    socket.onmessage?.({
+      data: JSON.stringify({
+        type: "transcript",
+        role: "assistant",
+        text: "I am ready to Create calendar event.",
+      }),
+    } as MessageEvent)
+    flush()
+    expect(socket.send).not.toHaveBeenCalled()
+
+    // Completing the exact action and target emits approval_read_back exactly once.
+    socket.onmessage?.({
+      data: JSON.stringify({
+        type: "transcript",
+        role: "assistant",
+        text: "It is for Dentist on Tuesday. Say approve to continue.",
+      }),
+    } as MessageEvent)
+    flush()
+    const sent = socket.send.mock.calls.map(([raw]) =>
+      JSON.parse(raw as string)
+    )
+    expect(sent).toEqual([
+      {
+        type: "approval_read_back",
+        id: "appr-cal-9",
+        action: "Create calendar event",
+        target: "Dentist on Tuesday",
+      },
+    ])
+
+    // Subsequent assistant speech does not duplicate approval_read_back.
+    socket.send.mockClear()
+    socket.onmessage?.({
+      data: JSON.stringify({
+        type: "transcript",
+        role: "assistant",
+        text: "Create calendar event for Dentist on Tuesday.",
+      }),
+    } as MessageEvent)
+    flush()
+    expect(socket.send).not.toHaveBeenCalled()
+
+    live().stopLiveMode()
+    flush()
+  })
 })
