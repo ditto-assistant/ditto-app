@@ -73,6 +73,9 @@ vi.mock("./CodeSidebarPanel", () => ({ CodeSidebarPanel: () => null }))
 vi.mock("./CodeRemotePanel", () => ({
   CodeConnectedHostsStrip: () => null,
 }))
+vi.mock("./CodeAttentionStrip", () => ({
+  CodeAttentionStrip: () => null,
+}))
 vi.mock("./useCodeTasks", () => ({
   useCodeTaskList: () => ({ jobs: () => [mocks.job] }),
   useCodeTask: () => () => mocks.job,

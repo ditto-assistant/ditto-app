@@ -15,6 +15,7 @@ import { requestCode } from "@/hooks/useHomeScreen"
 import { useProjects } from "@/hooks/useProjects"
 import { msg, T, useT } from "@/i18n"
 import { notifyError } from "@/lib/errors"
+import { harnessOption } from "@/lib/harness"
 import { TaskRecoveryStatus } from "./TaskRecoveryStatus"
 import { clearCodeTask } from "./codeModeState"
 import { isActiveCodeTask, NO_REPO_KEY, repoRefFromUrl } from "./codeTasks"
@@ -147,6 +148,15 @@ export function TaskBarFrame(props: {
   )
 }
 
+function shortTaskModel(raw: string | undefined): string {
+  const value = (raw ?? "").trim()
+  if (!value) return ""
+  const sep = value.indexOf("::")
+  const stripped = sep >= 0 ? value.slice(sep + 2) : value
+  const slash = stripped.lastIndexOf("/")
+  return slash >= 0 ? stripped.slice(slash + 1) : stripped
+}
+
 /**
  * The strip above a Router code task's conversation: its run status, where it
  * works, and Stop while it runs. The conversation itself — the harness's
@@ -191,11 +201,34 @@ export function CodeTaskBar(props: { jobId: string }): JSX.Element {
     }
   }
 
+  const runtimeMeta = createMemo(() => {
+    const current = job()
+    if (!current) return ""
+    const parts: string[] = []
+    if (current.harness) parts.push(harnessOption(current.harness).label)
+    const model = shortTaskModel(current.model)
+    if (model) parts.push(model)
+    return parts.join(" · ")
+  })
+
   return (
     <TaskBarFrame
       job={job()}
       backLabel={t(msg("Back to Code"))}
       onBack={back}
+      meta={
+        <Show when={runtimeMeta()}>
+          {(label) => (
+            <span
+              class="code-task-bar-runtime"
+              data-testid="code-task-runtime-meta"
+            >
+              {" · "}
+              {label()}
+            </span>
+          )}
+        </Show>
+      }
       below={
         <Show when={job()}>
           {(current) => (

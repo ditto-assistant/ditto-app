@@ -38,6 +38,9 @@ vi.mock("@/hooks/useKeyStorage", () => ({
 vi.mock("@/hooks/useAllServices", () => ({
   useAllServices: () => ({
     promptModels: () => mocks.models,
+    isLoadingPromptModels: () => false,
+    hasNextPromptModels: () => false,
+    isFetchingNextPromptModels: () => false,
   }),
 }))
 vi.mock("@/hooks/useHomeScreen", () => ({

@@ -1,5 +1,11 @@
 import "./Code.css"
-import { createEffect, onCleanup, onSettled, Show } from "solid-js"
+import {
+  createEffect,
+  createSignal,
+  onCleanup,
+  onSettled,
+  Show,
+} from "solid-js"
 import { useQueryClient } from "@tanstack/solid-query"
 import { toast } from "@/lib/toast"
 import {
@@ -9,6 +15,7 @@ import {
   isAgentJobStartTimeout,
 } from "@/api/agentJobs"
 import { FLAG_CODE_TASK_REPO_URLS, FLAG_MULTI_HARNESS } from "@/api/features"
+import type { LLMModel } from "@/api/services"
 import { AgentJobDetail } from "@/components/agent-tasks/AgentJobDetail"
 import {
   useActiveGraphState,
@@ -58,6 +65,7 @@ import {
 } from "./codeModeState"
 import { buildCodeTaskPayload, codeTaskRepos } from "./codeTaskPayload"
 import { repoRefFromUrl } from "./codeTasks"
+import { CodeAttentionStrip } from "./CodeAttentionStrip"
 import { resolveUsableCodeModel } from "./CodeComposerHarness"
 import { CodeGateCard, useCodeGate } from "./CodeGateCard"
 import { CodeConnectedHostsStrip } from "./CodeRemotePanel"
@@ -100,13 +108,17 @@ export function CodeSurface(props: {
   const repoUrlsSupported = useFeature(FLAG_CODE_TASK_REPO_URLS)
   const multiHarnessEnabled = useFeature(FLAG_MULTI_HARNESS)
   const dittoCode = useDittoCodeSettings()
-  const services = useAllServices()
   const savedKeys = useSavedKeys()
   const graph = useActiveGraphState()
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
   const gate = useCodeGate()
   const list = useCodeTaskList()
   const uid = () => user()?.uid ?? ""
+  const [modelCatalog, setModelCatalog] = createSignal<{
+    models: readonly LLMModel[]
+    complete: boolean
+  }>({ models: [], complete: false })
+  const hasSavedModelOverride = () => Boolean(codeRuntime(uid()).model?.trim())
   const selectedId = () =>
     graph().ready ? selectedCodeTask(uid(), graph().kgID) : undefined
   const job = useCodeTask(selectedId, list.jobs)
@@ -240,8 +252,9 @@ export function CodeSurface(props: {
     }
     try {
       const runtime = codeRuntime(account.uid)
+      const loadedKeys = savedKeys()
       const enabledProviders = new Set(
-        (savedKeys() ?? [])
+        (loadedKeys ?? [])
           .filter((k) => k.configured && k.enabled)
           .map((k) => k.provider)
       )
@@ -251,6 +264,7 @@ export function CodeSurface(props: {
       const candidateOption = harnessOption(candidateHarness)
       const candidateUnavailable =
         Boolean(candidateOption.keyProvider) &&
+        loadedKeys !== undefined &&
         !enabledProviders.has(candidateOption.keyProvider!)
       const effectiveHarness = candidateUnavailable
         ? HARNESS_DITTO_CODE
@@ -260,8 +274,13 @@ export function CodeSurface(props: {
         if (candidateUnavailable) return HARNESS_DITTO_CODE
         return runtime.harness ? candidateOption.id : undefined
       })()
+      const catalog = modelCatalog()
       const requestedModel = !harnessNeedsKey(effectiveHarness)
-        ? resolveUsableCodeModel(runtime.model, services.promptModels())
+        ? resolveUsableCodeModel(
+            runtime.model,
+            catalog.models,
+            catalog.complete
+          )
         : undefined
       const created = await createAgentJob(
         account.uid,
@@ -396,6 +415,7 @@ export function CodeSurface(props: {
               </header>
               <CodeStartStatus />
               <CodeGateCard gate={gate} />
+              <CodeAttentionStrip />
               <CodeConnectedHostsStrip />
               <Show when={!isDesktop()}>
                 <div class="code-start-list">
@@ -417,9 +437,37 @@ export function CodeSurface(props: {
             />
           </div>
         </Show>
+        <Show when={hasSavedModelOverride()}>
+          <CodeModelCatalogSync onSnapshot={setModelCatalog} />
+        </Show>
       </div>
     </section>
   )
+}
+
+/**
+ * Lazy model-catalog subscriber mounted only when the user actually has a
+ * saved per-task model override, so `/code` does not trigger catalog queries
+ * on mount while still validating saved overrides against disabled/removed
+ * models before `createAgentJob`.
+ */
+function CodeModelCatalogSync(props: {
+  onSnapshot: (snap: { models: readonly LLMModel[]; complete: boolean }) => void
+}): JSX.Element {
+  const services = useAllServices()
+  createEffect(
+    () => ({
+      models: services.promptModels(),
+      complete:
+        !services.isLoadingPromptModels() &&
+        !services.hasNextPromptModels() &&
+        !services.isFetchingNextPromptModels(),
+    }),
+    (snap) => {
+      props.onSnapshot(snap)
+    }
+  )
+  return <></>
 }
 
 /**
