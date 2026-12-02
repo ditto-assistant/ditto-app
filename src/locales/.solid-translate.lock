@@ -60861,6 +60861,74 @@
     "Write with rich Markdown": {
       "hash": "83c4d9b04e60cbcc",
       "source": "Write with rich Markdown"
+    },
+    "A new Code overview strip brings approval requests and failed tasks you can resume into view, with a quick way to approve eligible tasks.": {
+      "hash": "a7c717677a0515d9",
+      "source": "A new Code overview strip brings approval requests and failed tasks you can resume into view, with a quick way to approve eligible tasks."
+    },
+    "Apply suggested Ditto Code settings from chat": {
+      "hash": "fbf3158cb81ed76f",
+      "source": "Apply suggested Ditto Code settings from chat"
+    },
+    "Couldn't approve the task": {
+      "hash": "4c2c100029e0e71c",
+      "source": "Couldn't approve the task"
+    },
+    "Failed · resumable": {
+      "hash": "4c6672b8d480ed1c",
+      "source": "Failed · resumable"
+    },
+    "Filter tasks by status": {
+      "hash": "6b6ebbc9c87660d8",
+      "source": "Filter tasks by status"
+    },
+    "Find and manage coding tasks": {
+      "hash": "8b0e82c8d10f8608",
+      "source": "Find and manage coding tasks"
+    },
+    "No matching code tasks.": {
+      "hash": "ca1ce835b1122eda",
+      "source": "No matching code tasks."
+    },
+    "Review suggested settings changes": {
+      "hash": "24c3c55938279c6f",
+      "source": "Review suggested settings changes"
+    },
+    "Search and filter your coding tasks": {
+      "hash": "8642d951a4b0c8f6",
+      "source": "Search and filter your coding tasks"
+    },
+    "Search code tasks": {
+      "hash": "418eceee2c780ec6",
+      "source": "Search code tasks"
+    },
+    "Search tasks across repositories and filter them by active, failed, or needs attention status. Your manual group order stays in place while you filter.": {
+      "hash": "832e33bec441bf5e",
+      "source": "Search tasks across repositories and filter them by active, failed, or needs attention status. Your manual group order stays in place while you filter."
+    },
+    "Search tasks…": {
+      "hash": "945d1c210c42783b",
+      "source": "Search tasks…"
+    },
+    "See coding tasks that need attention": {
+      "hash": "cf2ff2448616f0c2",
+      "source": "See coding tasks that need attention"
+    },
+    "See which setup a coding task is using": {
+      "hash": "c4f8cc69fd258b7d",
+      "source": "See which setup a coding task is using"
+    },
+    "Task details now show the runtime and model for the task, making it easier to understand how it is running.": {
+      "hash": "7aab455d43d27dc2",
+      "source": "Task details now show the runtime and model for the task, making it easier to understand how it is running."
+    },
+    "Tasks needing attention": {
+      "hash": "5858cda12c478950",
+      "source": "Tasks needing attention"
+    },
+    "When Ditto proposes changes to your coding preferences, review the before-and-after values and apply or dismiss them directly in the conversation.": {
+      "hash": "309e2bc7173fd733",
+      "source": "When Ditto proposes changes to your coding preferences, review the before-and-after values and apply or dismiss them directly in the conversation."
     }
   }
 }
