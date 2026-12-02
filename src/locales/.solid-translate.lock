@@ -61089,6 +61089,18 @@
     "Use Discord chats across web and mobile": {
       "hash": "7a6e5546c8481e2d",
       "source": "Use Discord chats across web and mobile"
+    },
+    "Ditto Desktop gives conversations you open priority while Google Messages syncs in the background. If Google temporarily limits requests, Ditto waits before retrying instead of repeatedly sending requests.": {
+      "hash": "7758922acb23e0a6",
+      "source": "Ditto Desktop gives conversations you open priority while Google Messages syncs in the background. If Google temporarily limits requests, Ditto waits before retrying instead of repeatedly sending requests."
+    },
+    "Keep Google Messages chats in sync": {
+      "hash": "f313e7be76c8a0d8",
+      "source": "Keep Google Messages chats in sync"
+    },
+    "Sync active conversations first": {
+      "hash": "c5ba7e9fb410726f",
+      "source": "Sync active conversations first"
     }
   }
 }
