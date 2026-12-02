@@ -184,4 +184,23 @@ describe("CodeComposerHarness", () => {
     )
     expect(mocks.requestSettings).toHaveBeenCalledWith("ditto-code")
   })
+
+  it("renders the no-matching-models status outside the model listbox", async () => {
+    const client = new QueryClient()
+    render(() => (
+      <QueryClientProvider client={client}>
+        <CodeComposerHarness />
+      </QueryClientProvider>
+    ))
+
+    await fireEvent.click(screen.getByTestId("code-harness-picker"))
+    const search = screen.getByRole("searchbox", {
+      name: "Search coding models",
+    })
+    await fireEvent.input(search, { target: { value: "nonexistent-xyz" } })
+
+    const status = screen.getByRole("status")
+    expect(status).toHaveTextContent("No matching coding models.")
+    expect(status.closest("[role='listbox']")).toBeNull()
+  })
 })

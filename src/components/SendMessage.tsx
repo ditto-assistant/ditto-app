@@ -10536,7 +10536,10 @@ export default function SendMessage(props: SendMessageProps) {
                         fallback={
                           <Show when={codeComposerActive()}>
                             <CodeComposerWorkspace triggerClass="composer-context-chip code-workspace-chip" />
-                            <CodeComposerHarness triggerClass="composer-context-chip code-harness-chip" />
+                            <CodeComposerHarness
+                              triggerClass="composer-context-chip code-harness-chip"
+                              disabled={!isContextPanelVisible()}
+                            />
                           </Show>
                         }
                       >

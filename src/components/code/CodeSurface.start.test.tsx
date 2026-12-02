@@ -11,10 +11,14 @@ import {
   setCodeTaskStarting,
   startCodeTaskFromComposer,
 } from "./codeComposer"
+import { setCodeRuntime } from "./codeModeState"
 
 const mocks = vi.hoisted(() => ({
   createAgentJob: vi.fn(),
   notifyError: vi.fn(),
+  multiHarness: false,
+  dittoCodeHarness: "",
+  keys: [] as { provider: string; configured: boolean; enabled: boolean }[],
 }))
 
 vi.mock("@/api/agentJobs", async (importOriginal) => ({
@@ -60,19 +64,26 @@ vi.mock("@/hooks/useConfirmationDialog", () => ({
 }))
 vi.mock("@/hooks/useDittoCodeSettings", () => ({
   useDittoCodeSettings: () => ({
-    harness: "",
+    get harness() {
+      return mocks.dittoCodeHarness
+    },
     model: "",
     customInstructions: "",
   }),
 }))
 vi.mock("@/hooks/useKeyStorage", () => ({
   useUserKeyStorage: () => ({
-    data: { keys: [] },
+    get data() {
+      return { keys: mocks.keys }
+    },
     isSuccess: true,
     isRefetchError: false,
   }),
 }))
-vi.mock("@/hooks/useFeatures", () => ({ useFeature: () => () => false }))
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: (flag: string) => () =>
+    flag === "multi_harness" ? mocks.multiHarness : false,
+}))
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({ openThread: vi.fn() }),
 }))
@@ -108,6 +119,10 @@ describe("Code task start progress", () => {
     setCodeTaskStarting(false)
     setCodeTaskStartFailure(null)
     setCodeTaskDraft("")
+    setCodeRuntime("code-user", { harness: undefined, model: undefined })
+    mocks.multiHarness = false
+    mocks.dittoCodeHarness = ""
+    mocks.keys = []
     mocks.createAgentJob.mockReset()
     mocks.notifyError.mockReset()
   })
@@ -203,5 +218,31 @@ describe("Code task start progress", () => {
     await screen.findByTestId("code-start-failure")
     setCodeTaskDraft("First try, reworded")
     await waitFor(() => expect(codeTaskStartFailure()).toBeNull())
+  })
+
+  it("preserves the selected coding model when an account-default BYO harness key is unavailable", async () => {
+    mocks.multiHarness = true
+    mocks.dittoCodeHarness = "claude-code"
+    mocks.keys = [{ provider: "claude", configured: false, enabled: false }]
+    setCodeRuntime("code-user", { model: "openrouter::openai/gpt-5.5" })
+    mocks.createAgentJob.mockResolvedValue({
+      id: "job-1",
+      kgId: "kg-a",
+      status: "pending",
+      prompt: "Ship it",
+      model: "openrouter::openai/gpt-5.5",
+    })
+    renderSurface()
+
+    const result = await startCodeTaskFromComposer(input("Ship it"))
+    expect(result.status).toBe("started")
+    expect(mocks.createAgentJob).toHaveBeenCalledWith(
+      "code-user",
+      expect.objectContaining({
+        harness: "ditto-code",
+        model: "openrouter::openai/gpt-5.5",
+      }),
+      expect.anything()
+    )
   })
 })

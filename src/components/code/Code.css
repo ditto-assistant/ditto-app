@@ -1143,9 +1143,7 @@
 @media (pointer: coarse) {
   .code-remote-strip-manage,
   .code-remote-card,
-  .code-remote-row .studio-recent,
-  .code-harness-option,
-  .code-harness-connect {
+  .code-remote-row .studio-recent {
     min-height: 44px;
   }
 }
@@ -1250,4 +1248,10 @@
   padding-top: 8px;
   border-top: 1px solid var(--app-line);
   font-size: 12px;
+}
+@media (pointer: coarse) {
+  .code-harness-option,
+  .code-harness-connect {
+    min-height: 44px;
+  }
 }

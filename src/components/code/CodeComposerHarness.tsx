@@ -476,13 +476,12 @@ export function CodeComposerHarness(props: {
                       )
                     }}
                   </For>
-
-                  <Show when={search().trim() && filteredModels().length === 0}>
-                    <p class="code-repo-note" role="status">
-                      <T>No matching coding models.</T>
-                    </p>
-                  </Show>
                 </div>
+                <Show when={search().trim() && filteredModels().length === 0}>
+                  <p class="code-repo-note" role="status">
+                    <T>No matching coding models.</T>
+                  </p>
+                </Show>
               </Show>
 
               <footer class="code-harness-footer">

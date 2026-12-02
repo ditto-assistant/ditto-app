@@ -243,17 +243,21 @@ export function CodeSurface(props: {
           .filter((k) => k.configured && k.enabled)
           .map((k) => k.provider)
       )
-      const requestedHarness = (() => {
-        if (!multiHarnessEnabled() || !runtime.harness) return undefined
-        const option = harnessOption(runtime.harness)
-        if (option.keyProvider && !enabledProviders.has(option.keyProvider)) {
-          return undefined
-        }
-        return option.id
-      })()
-      const effectiveHarness = multiHarnessEnabled()
-        ? requestedHarness || dittoCode.harness || HARNESS_DITTO_CODE
+      const candidateHarness = multiHarnessEnabled()
+        ? runtime.harness || dittoCode.harness || HARNESS_DITTO_CODE
         : HARNESS_DITTO_CODE
+      const candidateOption = harnessOption(candidateHarness)
+      const candidateUnavailable =
+        Boolean(candidateOption.keyProvider) &&
+        !enabledProviders.has(candidateOption.keyProvider!)
+      const effectiveHarness = candidateUnavailable
+        ? HARNESS_DITTO_CODE
+        : candidateOption.id
+      const requestedHarness = (() => {
+        if (!multiHarnessEnabled()) return undefined
+        if (candidateUnavailable) return HARNESS_DITTO_CODE
+        return runtime.harness ? candidateOption.id : undefined
+      })()
       const requestedModel = !harnessNeedsKey(effectiveHarness)
         ? runtime.model
         : undefined
