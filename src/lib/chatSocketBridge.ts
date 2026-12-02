@@ -21,7 +21,12 @@ import {
   getSharedAgentForThread,
   isSharedAgentsLoading,
 } from "@/api/agentShares"
-import type { PromptV2Content, TokenUsage } from "@/api/LLM"
+import type {
+  MentionChain,
+  PromptV2Content,
+  RespondingAgent,
+  TokenUsage,
+} from "@/api/LLM"
 import {
   type ConnectorMessage,
   ConnectorMessageSchema,
@@ -765,6 +770,8 @@ export interface StreamEventIdentity {
   streamID?: string
   turnID?: string
   sourceContext?: string
+  respondingAgent?: RespondingAgent
+  mentionChain?: MentionChain
 }
 
 type StreamIdentityPlan = { identity?: StreamEventIdentity }

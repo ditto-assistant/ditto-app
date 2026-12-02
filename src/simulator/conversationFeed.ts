@@ -947,12 +947,9 @@ export function feedTurn(memory: Memory): FeedTurn {
   }
   for (const [name, value] of [
     ["metadata", memory.metadata],
-    ["mentions", memory.mentions ?? memory.metadata?.mentions],
-    [
-      "respondingAgent",
-      memory.respondingAgent ?? memory.metadata?.respondingAgent,
-    ],
-    ["mentionChain", memory.mentionChain ?? memory.metadata?.mentionChain],
+    ["mentions", memory.mentions],
+    ["respondingAgent", memory.respondingAgent],
+    ["mentionChain", memory.mentionChain],
     ["tokenUsage", memory.tokenUsage],
     ["messageContext", memory.messageContext],
   ] as const) {

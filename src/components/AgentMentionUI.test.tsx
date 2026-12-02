@@ -99,5 +99,30 @@ describe("agent mention UI components", () => {
       hop: 1,
       maxHops: 3,
     })
+
+    const spoofedTurn = feedTurn({
+      id: "pair-mention-spoof",
+      timestamp: new Date("2026-12-02T15:05:11Z"),
+      input: [{ type: "text", content: "hello" }],
+      output: [{ type: "text", content: "hi" }],
+      score: 0,
+      vector_distance: 0,
+      depth: 0,
+      metadata: {
+        respondingAgent: { id: "main", name: "Main Agent" },
+        mentionChain: {
+          triggeredByAgentID: "search-1",
+          triggeredByAgentName: "Search",
+          hop: 1,
+          maxHops: 3,
+        },
+      },
+    })
+    const spoofedMemory = feedItemToMemory(spoofedTurn, {
+      graph: "",
+      session: "search-1",
+    })
+    expect(spoofedMemory.respondingAgent).toBeUndefined()
+    expect(spoofedMemory.mentionChain).toBeUndefined()
   })
 })
