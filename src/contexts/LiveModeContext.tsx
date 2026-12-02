@@ -587,7 +587,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     createSignal<ApprovalResolution | null>(null)
   const [callContextSnapshot, setCallContextSnapshot] =
     createSignal<CallContextSnapshot | null>(null)
-  const shownApprovalCardIds = new Set<string>()
+  const shownApprovalCardCounts = new Map<string, number>()
   let lastSentShownCardKey = ""
   const [isSummarizing, setIsSummarizing] = createSignal(false)
   const [desktopComputerActive, setDesktopComputerActive] = createSignal(false)
@@ -1512,7 +1512,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         reconnectAttempts = 0
         contextSocket = socket
         clientActions.sessionStarted()
-        if (shownApprovalCardIds.size > 0) {
+        if (shownApprovalCardCounts.size > 0) {
           syncShownApprovalCards(true)
         }
         desktopExt?.start()
@@ -2458,6 +2458,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     setPendingApproval(null)
     setApprovalResolution(null)
     setCallContextSnapshot(null)
+    shownApprovalCardCounts.clear()
     lastSentShownCardKey = ""
     setDelegatedTasks([])
     delegatedTaskText.clear()
@@ -2582,7 +2583,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
   function syncShownApprovalCards(force = false) {
     if (!isActive() || mode() !== "live") return
-    const ids = Array.from(shownApprovalCardIds).sort()
+    const ids = Array.from(shownApprovalCardCounts.keys()).sort()
     const key = ids.join(",")
     if (!force && key === lastSentShownCardKey) return
     lastSentShownCardKey = key
@@ -2595,10 +2596,13 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   function reportShownApprovalCard(cardId: string, shown: boolean) {
     const id = cardId.trim()
     if (!id) return
+    const current = shownApprovalCardCounts.get(id) ?? 0
     if (shown) {
-      shownApprovalCardIds.add(id)
+      shownApprovalCardCounts.set(id, current + 1)
+    } else if (current <= 1) {
+      shownApprovalCardCounts.delete(id)
     } else {
-      shownApprovalCardIds.delete(id)
+      shownApprovalCardCounts.set(id, current - 1)
     }
     syncShownApprovalCards(false)
   }

@@ -316,12 +316,19 @@ describe("LiveMode feedback approval UI", () => {
     mocks.pendingApproval = {
       id: "feedback-2",
       name: "file_feedback_for_team",
-      // A model-supplied argument cannot mark the card delegated.
-      args: { title: "Voice feedback", delegated: true },
+      // A model-supplied argument cannot mark the card delegated or forge exact read-back labels.
+      args: {
+        title: "Voice feedback",
+        delegated: true,
+        action: "Spoofed action",
+        target: "Spoofed target",
+      },
     }
     render(() => <LiveMode />)
     expect(screen.getByText(/Voice commands cannot approve it/)).toBeTruthy()
     expect(screen.queryByText(/say “approve”/)).toBeNull()
+    expect(screen.queryByText("Spoofed action")).toBeNull()
+    expect(screen.queryByText("Spoofed target")).toBeNull()
   })
 
   it("does not render a second inline success banner or approval controls", () => {

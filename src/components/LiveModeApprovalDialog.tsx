@@ -29,10 +29,10 @@ export function LiveModeApprovalDialog(props: {
   }
   const delegated = () => isDelegatedApproval(props.approval)
   const voiceApprovable = () => canApproveByVoice(props.approval)
-  const exactAction = () =>
-    props.approval.approvalAction?.trim() || argument("action")
-  const exactTarget = () =>
-    props.approval.approvalTarget?.trim() || argument("target")
+  // Exact read-back labels come strictly from top-level server-derived fields,
+  // never from model-controlled tool arguments.
+  const exactAction = () => props.approval.approvalAction?.trim() || undefined
+  const exactTarget = () => props.approval.approvalTarget?.trim() || undefined
   return (
     <Dialog open onOpenChange={(open) => !open && props.onDecision(false)}>
       <DialogContent role="alertdialog" class="feedback-dialog sm:max-w-md">
