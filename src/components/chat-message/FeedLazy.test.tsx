@@ -302,6 +302,54 @@ describe("nothing loads until it is opened or seen", () => {
     expect(lazyReadStats.inFlight).toBe(0)
   })
 
+  it("renders failed feed activity rows collapsed with distinct status styling and expands to full details", async () => {
+    const turn = await feedTurn([
+      call("ok-1", "search_web"),
+      result("ok-1", JSON.stringify({ results: [] })),
+      call("fail-1", "search_web"),
+      result(
+        "fail-1",
+        JSON.stringify({
+          error: "Upstream timeout while querying search index",
+        })
+      ),
+      text("Finished with one error."),
+    ])
+    renderTurn(turn)
+    const detailsTrigger = (
+      await screen.findByTestId("feed-details")
+    ).querySelector("button")!
+    fireEvent.click(detailsTrigger)
+    await waitFor(() =>
+      expect(screen.getAllByTestId("feed-activity-row")).toHaveLength(2)
+    )
+    const rows = screen.getAllByTestId("feed-activity-row")
+    const okRow = rows[0]!
+    const failRow = rows[1]!
+
+    expect(okRow).toHaveAttribute("data-tool-status", "done")
+    expect(failRow).toHaveAttribute("data-tool-status", "error")
+    const okBtn = okRow.querySelector("button")!
+    const failBtn = failRow.querySelector("button")!
+    expect(okBtn).toHaveAttribute("aria-expanded", "false")
+    expect(failBtn).toHaveAttribute("aria-expanded", "false")
+    expect(failBtn.textContent).toContain("Failed")
+    expect(
+      failBtn.querySelector("[data-tool-error-summary]")?.className
+    ).toContain("truncate")
+    expect(
+      screen.queryByText(/Upstream timeout while querying search index/)
+    ).not.toBeInTheDocument()
+
+    fireEvent.click(failBtn)
+    await waitFor(() =>
+      expect(screen.getByTestId("feed-part-detail").textContent).toContain(
+        "Upstream timeout while querying search index"
+      )
+    )
+    expect(failBtn).toHaveAttribute("aria-expanded", "true")
+  })
+
   it("closing Details while its page is loading aborts the read", async () => {
     const turn = await feedTurn([...work(30), text("Done")])
     let release!: () => void

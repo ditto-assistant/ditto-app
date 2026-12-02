@@ -2557,6 +2557,278 @@ describe("MessagePartsRenderer tool call statuses", () => {
     expect(screen.getByLabelText("Completed")).toBeInTheDocument()
     expect(screen.queryByLabelText("Running")).not.toBeInTheDocument()
   })
+
+  it("collapses failed standalone tool calls by default and expands to full error details", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "mc-fail-collapse",
+          name: "github__pull_request_read",
+          args: `{"pullNumber":99}`,
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "mc-fail-collapse",
+          output: JSON.stringify({
+            error: {
+              code: "rate_limited",
+              message: "API rate limit exceeded for installation token",
+              hint: "Wait 60 seconds and retry the request.",
+            },
+          }),
+        },
+      },
+    ]
+
+    const { container } = render(() => (
+      <MessagePartsRenderer
+        parts={parts}
+        keyPrefix="failed-standalone-collapse"
+        compactAssistant
+        hideToolDetails
+      />
+    ))
+
+    const card = container.querySelector('[data-tool-status="error"]')
+    expect(card).not.toBeNull()
+    expect(card?.className).toContain("border-red-200")
+    expect(card?.className).toContain("bg-red-50")
+
+    const trigger = screen.getByRole("button", {
+      name: /Github: Pull Request Read error/i,
+    })
+    expect(trigger).toHaveAttribute("aria-expanded", "false")
+    expect(screen.getByLabelText("Failed")).toBeInTheDocument()
+
+    const summary = container.querySelector("[data-tool-error-summary]")
+    expect(summary).not.toBeNull()
+    expect(summary?.className).toContain("truncate")
+    expect(summary?.textContent).toBe(
+      "rate_limited: API rate limit exceeded for installation token"
+    )
+    // Full error details (hint and Error body section) are hidden while collapsed.
+    expect(
+      screen.queryByText("Wait 60 seconds and retry the request.")
+    ).not.toBeInTheDocument()
+
+    fireEvent.click(trigger)
+    flush()
+
+    expect(trigger).toHaveAttribute("aria-expanded", "true")
+    expect(
+      screen.getByText("API rate limit exceeded for installation token")
+    ).toBeInTheDocument()
+    expect(screen.getByText("rate_limited")).toBeInTheDocument()
+    expect(
+      screen.getByText("Wait 60 seconds and retry the request.")
+    ).toBeInTheDocument()
+
+    // Collapsing again hides the full error body.
+    fireEvent.click(trigger)
+    flush()
+    expect(trigger).toHaveAttribute("aria-expanded", "false")
+    expect(
+      screen.queryByText("Wait 60 seconds and retry the request.")
+    ).not.toBeInTheDocument()
+  })
+
+  it("collapses orphan failed tool results with originToolName by default and expands cleanly", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "orphan-err-1",
+          originToolName: "google_calendar__list_events",
+          output: JSON.stringify({
+            error: {
+              code: "upstream_unavailable",
+              message: "Calendar API returned 503 Service Unavailable",
+            },
+            hint: "Try again in a minute.",
+          }),
+        },
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="orphan-err-collapse" />
+    ))
+    openActivity()
+
+    const trigger = screen.getByRole("button", {
+      name: /Google Calendar: List Events error/i,
+    })
+    expect(trigger).toHaveAttribute("aria-expanded", "false")
+    expect(screen.getByLabelText("Failed")).toBeInTheDocument()
+    expect(screen.queryByText("Try again in a minute.")).not.toBeInTheDocument()
+
+    fireEvent.click(trigger)
+    flush()
+
+    expect(trigger).toHaveAttribute("aria-expanded", "true")
+    expect(
+      screen.getByText("Calendar API returned 503 Service Unavailable")
+    ).toBeInTheDocument()
+    expect(screen.getByText("Try again in a minute.")).toBeInTheDocument()
+  })
+
+  it("truncates long and multi-line error text in the collapsed row and reveals full text on expand", () => {
+    const longSingleLine =
+      "Upstream connector timed out while enumerating repository pull requests across all configured organizations after 30000ms without receiving response headers (request-tail-marker-991)"
+    const multilineError = [
+      "Database query failed: permission denied for schema analytics",
+      "Detail: role readonly_agent lacks USAGE privilege",
+      "Stack: at executeQuery (/srv/db.ts:142:9)",
+    ].join("\n")
+
+    const parts: ContentV2[] = [
+      mcpCall("call-long-err"),
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-long-err",
+          output: JSON.stringify({ error: longSingleLine }),
+        },
+      },
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "call-multi-err",
+          name: "search_web",
+          args: `{"query":"status"}`,
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-multi-err",
+          output: JSON.stringify({ error: multilineError }),
+        },
+      },
+    ]
+
+    const { container } = render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="failed-long-truncate" />
+    ))
+    openActivity()
+
+    const triggers = [
+      screen.getByRole("button", { name: /Github: Pull Request Read error/i }),
+      screen.getByRole("button", { name: /Search Web error/i }),
+    ]
+    for (const trigger of triggers) {
+      expect(trigger).toHaveAttribute("aria-expanded", "false")
+    }
+
+    const summaries = container.querySelectorAll("[data-tool-error-summary]")
+    expect(summaries).toHaveLength(2)
+    expect(summaries[0]?.className).toContain("truncate")
+    expect(summaries[0]?.textContent?.endsWith("…")).toBe(true)
+    expect(summaries[0]?.textContent?.length).toBeLessThanOrEqual(120)
+    expect(summaries[0]?.textContent).not.toContain("request-tail-marker-991")
+
+    expect(summaries[1]?.className).toContain("truncate")
+    expect(summaries[1]?.textContent).toBe(
+      "Database query failed: permission denied for schema analytics…"
+    )
+    // Tail and subsequent lines are hidden until expanded.
+    expect(
+      screen.queryByText(/request-tail-marker-991/)
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByText(/at executeQuery \(\/srv\/db\.ts:142:9\)/)
+    ).not.toBeInTheDocument()
+
+    // Expand both cards and confirm full error text + input arguments are shown.
+    fireEvent.click(triggers[0]!)
+    fireEvent.click(triggers[1]!)
+    flush()
+
+    expect(triggers[0]).toHaveAttribute("aria-expanded", "true")
+    expect(triggers[1]).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByText(longSingleLine)).toBeInTheDocument()
+    expect(
+      screen.getByText(/at executeQuery \(\/srv\/db\.ts:142:9\)/)
+    ).toBeInTheDocument()
+    expect(
+      container.querySelector('[data-tool-call-arguments="call-long-err"]')
+        ?.textContent
+    ).toContain('"pullNumber":42')
+  })
+
+  it("keeps successful and failed tool call rows distinctly styled while both collapse by default", () => {
+    const parts: ContentV2[] = [
+      mcpCall("call-ok"),
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-ok",
+          output: JSON.stringify({ result: { merged: true } }),
+        },
+      },
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "call-bad",
+          name: "search_web",
+          args: `{"query":"outage"}`,
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-bad",
+          output: JSON.stringify({ error: "Gateway timeout" }),
+        },
+      },
+    ]
+
+    const { container } = render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="ok-vs-failed-styling" />
+    ))
+    openActivity()
+
+    const doneCard = container.querySelector('[data-tool-status="done"]')
+    const errorCard = container.querySelector('[data-tool-status="error"]')
+    expect(doneCard).not.toBeNull()
+    expect(errorCard).not.toBeNull()
+
+    expect(doneCard?.className).toContain("bg-muted/30")
+    expect(doneCard?.className).not.toContain("bg-red-50")
+    expect(errorCard?.className).toContain("bg-red-50")
+    expect(errorCard?.className).toContain("border-red-200")
+
+    const okTrigger = within(doneCard as HTMLElement).getByRole("button")
+    const errTrigger = within(errorCard as HTMLElement).getByRole("button")
+    expect(okTrigger).toHaveAttribute("aria-expanded", "false")
+    expect(errTrigger).toHaveAttribute("aria-expanded", "false")
+    expect(
+      within(doneCard as HTMLElement).getByLabelText("Completed")
+    ).toBeInTheDocument()
+    expect(
+      within(errorCard as HTMLElement).getByLabelText("Failed")
+    ).toBeInTheDocument()
+
+    // Expanding the successful card still reveals its input and result unchanged.
+    fireEvent.click(okTrigger)
+    flush()
+    expect(okTrigger).toHaveAttribute("aria-expanded", "true")
+    expect(
+      within(doneCard as HTMLElement).getByText(/"merged": true/)
+    ).toBeInTheDocument()
+  })
 })
 
 describe("MessagePartsRenderer attachments", () => {
@@ -3205,11 +3477,14 @@ describe("MessagePartsRenderer run_code rendering", () => {
 
       // The ordinary run_code path: the failure stays reachable, not just a
       // "browser ready" card.
-      fireEvent.click(screen.getByRole("button", { name: "Output" }))
+      const outputToggle = screen.getByRole("button", { name: /^Output/i })
+      expect(outputToggle).toHaveAttribute("aria-expanded", "false")
+      fireEvent.click(outputToggle)
       flush()
+      expect(outputToggle).toHaveAttribute("aria-expanded", "true")
       expect(
-        screen.getByText("TypeError: element not found")
-      ).toBeInTheDocument()
+        screen.getAllByText("TypeError: element not found").length
+      ).toBeGreaterThan(0)
     })
   }
 
@@ -3253,9 +3528,13 @@ describe("MessagePartsRenderer run_code rendering", () => {
         hideToolDetails
       />
     ))
-    fireEvent.click(screen.getByRole("button", { name: "Output" }))
+    const outputToggle = screen.getByRole("button", { name: /^Output/i })
+    expect(outputToggle).toHaveAttribute("aria-expanded", "false")
+    fireEvent.click(outputToggle)
     flush()
-    expect(screen.getByText("TypeError: element not found")).toBeInTheDocument()
+    expect(
+      screen.getAllByText("TypeError: element not found").length
+    ).toBeGreaterThan(0)
     const text = container.textContent ?? ""
     expect(text).not.toContain("/results/debug.log")
     expect(text).not.toContain("secret-err-ticket")
@@ -3731,14 +4010,14 @@ describe("MessagePartsRenderer run_code rendering", () => {
       <MessagePartsRenderer parts={parts} keyPrefix="run-code-obj-err" />
     ))
     openActivity()
-    const output = screen.queryByRole("button", { name: "Output" })
+    const output = screen.queryByRole("button", { name: /^Output/i })
     if (output) {
       fireEvent.click(output)
       flush()
     }
     expect(
-      screen.getByText("The script failed without details.")
-    ).toBeInTheDocument()
+      screen.getAllByText("The script failed without details.").length
+    ).toBeGreaterThan(0)
     expect(container.textContent ?? "").not.toContain("ticket=abc")
   })
 
@@ -3775,8 +4054,12 @@ describe("MessagePartsRenderer run_code rendering", () => {
     expect(
       screen.queryByText(/partial log before timeout/)
     ).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole("button", { name: "Output" }))
+    const outputToggle = screen.getByRole("button", { name: /^Output/i })
+    expect(outputToggle).toHaveAttribute("aria-expanded", "false")
+    expect(screen.getByLabelText("Failed")).toBeInTheDocument()
+    fireEvent.click(outputToggle)
     flush()
+    expect(outputToggle).toHaveAttribute("aria-expanded", "true")
     // run_code owns its error rendering, so the console output of a failed run
     // is preserved (the generic error box would have dropped it).
     expect(

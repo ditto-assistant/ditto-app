@@ -37,6 +37,7 @@ import { msg, useT } from "@/i18n"
 import { createLazyRead, createSeen } from "@/lib/lazyRead"
 import { cn } from "@/lib/utils"
 import { useFeedChanged } from "./feedChanged"
+import { formatCollapsedErrorSummary } from "./toolErrorSummary"
 import { TraceText } from "./TraceNavigator"
 
 type FeedPart = ContentV2 & { index?: number }
@@ -356,19 +357,37 @@ function ActivityRow(props: {
       : props.entry.type === "reasoning"
         ? t(msg("Thought process"))
         : props.entry.label
+  const failedSummary = () =>
+    props.entry.failed && props.entry.preview
+      ? formatCollapsedErrorSummary(props.entry.preview)
+      : ""
   const status = () =>
     props.entry.type !== "tool_call"
       ? props.entry.preview
       : props.entry.failed
-        ? t(msg("Failed"))
+        ? failedSummary()
+          ? `${t(msg("Failed"))} · ${failedSummary()}`
+          : t(msg("Failed"))
         : props.entry.resultCount > 0
           ? t(msg("Done"))
           : t(msg("No result recorded"))
   return (
-    <div data-testid="feed-activity-row">
+    <div
+      data-testid="feed-activity-row"
+      data-tool-status={
+        props.entry.type === "tool_call"
+          ? props.entry.failed
+            ? "error"
+            : "done"
+          : undefined
+      }
+    >
       <button
         type="button"
-        class="flex min-h-10 w-full items-center gap-2 rounded-md px-1 text-left text-xs hover:bg-muted/40 focus-visible:outline focus-visible:outline-2"
+        class={cn(
+          "flex min-h-10 w-full items-center gap-2 rounded-md px-1 text-left text-xs focus-visible:outline focus-visible:outline-2",
+          props.entry.failed ? "hover:bg-red-500/10" : "hover:bg-muted/40"
+        )}
         aria-expanded={props.open ? "true" : "false"}
         onClick={() => props.onToggle()}
       >
@@ -379,8 +398,25 @@ function ActivityRow(props: {
           )}
           aria-hidden="true"
         />
-        <span class="shrink-0 font-medium text-foreground">{label()}</span>
-        <span class="min-w-0 flex-1 truncate text-muted-foreground">
+        <span
+          class={cn(
+            "shrink-0 font-medium",
+            props.entry.failed
+              ? "text-red-700 dark:text-red-300"
+              : "text-foreground"
+          )}
+        >
+          {label()}
+        </span>
+        <span
+          class={cn(
+            "min-w-0 flex-1 truncate",
+            props.entry.failed
+              ? "text-red-600/80 dark:text-red-400/80"
+              : "text-muted-foreground"
+          )}
+          data-tool-error-summary={props.entry.failed ? "" : undefined}
+        >
           {status()}
         </span>
         <Show

@@ -191,6 +191,7 @@ import {
 } from "@/lib/systemNotificationEvent"
 import { homeTurnCardRecord } from "@/lib/homeTurnCard"
 import { homeAnswerText } from "@/lib/homeAnswerText"
+import { formatCollapsedErrorSummary } from "./toolErrorSummary"
 
 // Drawn only during inbox-first setup (DITTO-2777, DITTO-2779), so they stay
 // out of the chat bundle.
@@ -760,6 +761,16 @@ const getToolResultError = (
     code: firstText(errorRecord?.code, record.code) || undefined,
     hint: firstText(errorRecord?.hint, record.hint) || undefined,
   }
+}
+
+const summarizeToolError = (error: ToolResultError): string => {
+  const messageSummary = formatCollapsedErrorSummary(error.message)
+  if (error.code) {
+    const code = formatCollapsedErrorSummary(error.code)
+    if (!messageSummary || messageSummary === code) return code
+    return formatCollapsedErrorSummary(`${code}: ${messageSummary}`)
+  }
+  return messageSummary
 }
 
 /** Format a snake_case tool name into a human-readable label.
@@ -1460,7 +1471,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 (candidate) =>
                   candidate.type === "tool_call" &&
                   candidate.toolCall?.id === part.toolCallResponse?.id
-              )?.toolCall?.name ?? part.callName)
+              )?.toolCall?.name ??
+              part.toolCallResponse?.originToolName ??
+              part.callName)
             : undefined
         // Artifact results expose an Open action. Code execution output is
         // activity detail, including when it is the only output in the turn.
@@ -2184,7 +2197,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           getToolCallLabel(part)
         const statusSubtitle = () => {
           const error = resultError()
-          if (error) return error.code || error.message
+          if (error) return summarizeToolError(error)
           if (status() === "no_result") return t(msg("No result recorded"))
           return ""
         }
@@ -2203,6 +2216,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   ? "border-red-200 bg-red-50 dark:border-red-800 dark:bg-red-950/20"
                   : "bg-muted/30 border-border"
               )}
+              data-tool-status={status()}
             >
               <CollapsibleTrigger asChild>
                 <div
@@ -2213,11 +2227,19 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                       : "hover:bg-muted/50"
                   )}
                 >
-                  <ToolIcon size={16} class="shrink-0 text-muted-foreground" />
-                  <div class="min-w-0 flex-1">
+                  <ToolIcon
+                    size={16}
+                    class={cn(
+                      "shrink-0",
+                      status() === "error"
+                        ? "text-red-600 dark:text-red-400"
+                        : "text-muted-foreground"
+                    )}
+                  />
+                  <div class="min-w-0 flex-1 text-left">
                     <span
                       class={cn(
-                        "text-sm font-medium",
+                        "block truncate text-sm font-medium",
                         status() === "error"
                           ? "text-red-700 dark:text-red-300"
                           : "text-muted-foreground"
@@ -2233,6 +2255,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                             ? "text-red-600/80 dark:text-red-400/80"
                             : "text-muted-foreground/70"
                         )}
+                        data-tool-error-summary={
+                          status() === "error" ? "" : undefined
+                        }
                       >
                         {statusSubtitle()}
                       </div>
@@ -2284,13 +2309,23 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                       fallback={
                         <ChevronRight
                           size={16}
-                          class="shrink-0 text-muted-foreground"
+                          class={cn(
+                            "shrink-0",
+                            status() === "error"
+                              ? "text-red-600 dark:text-red-400"
+                              : "text-muted-foreground"
+                          )}
                         />
                       }
                     >
                       <ChevronDown
                         size={16}
-                        class="shrink-0 text-muted-foreground"
+                        class={cn(
+                          "shrink-0",
+                          status() === "error"
+                            ? "text-red-600 dark:text-red-400"
+                            : "text-muted-foreground"
+                        )}
                       />
                     </Show>
                   </Show>
@@ -2345,6 +2380,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                         <div class="text-xs font-medium text-red-600 dark:text-red-400">
                           <T>Error</T>
                         </div>
+                        <Show when={error().code}>
+                          <div class="font-mono text-xs text-red-700 dark:text-red-300">
+                            {error().code}
+                          </div>
+                        </Show>
                         <p class="whitespace-pre-wrap wrap-break-word">
                           {error().message}
                         </p>
@@ -2630,60 +2670,93 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         )
           return null
 
-        const resultError = getToolResultError(parsedOutput, t, originToolName)
+        const resolvedErrorToolName =
+          originToolName ??
+          (part.toolCallResponse?.originToolName !== "run_code"
+            ? part.toolCallResponse?.originToolName
+            : undefined)
+        const resultError = getToolResultError(
+          parsedOutput,
+          t,
+          resolvedErrorToolName
+        )
 
         if (resultError) {
           const errorResultKey = `${toolResultKey}-error`
-          const getErrorOpen = () => collapsedStates()[errorResultKey] ?? true
+          const getErrorOpen = () => collapsedStates()[errorResultKey] ?? false
+          const ErrorToolIcon = resolvedErrorToolName
+            ? getToolMeta(resolvedErrorToolName).icon
+            : Wrench
 
           return (
             <Collapsible
               open={getErrorOpen()}
               onOpenChange={(isOpen) => setOpenState(errorResultKey, isOpen)}
             >
-              <div class="rounded-md border border-red-200 bg-red-50 dark:border-red-800 dark:bg-red-950/20">
+              <div
+                class="rounded-md border border-red-200 bg-red-50 dark:border-red-800 dark:bg-red-950/20"
+                data-tool-status="error"
+              >
                 <CollapsibleTrigger asChild>
                   <div class="flex cursor-pointer items-center gap-2 p-3 transition-colors hover:bg-red-100 dark:hover:bg-red-950/30">
-                    <AlertCircle
+                    <ErrorToolIcon
                       size={16}
-                      class="text-red-600 dark:text-red-400"
+                      class="shrink-0 text-red-600 dark:text-red-400"
                     />
                     <div class="min-w-0 flex-1 text-left">
-                      <div class="text-sm font-medium text-red-700 dark:text-red-300">
+                      <div class="truncate text-sm font-medium text-red-700 dark:text-red-300">
                         {resultError.title}
                       </div>
-                      <div class="truncate text-xs text-muted-foreground">
-                        {resultError.code || resultError.message}
+                      <div
+                        class="truncate text-xs text-red-600/80 dark:text-red-400/80"
+                        data-tool-error-summary
+                      >
+                        {summarizeToolError(resultError)}
                       </div>
                     </div>
+                    <AlertCircle
+                      size={14}
+                      class="shrink-0 text-red-600 dark:text-red-400"
+                      label={t(msg("Failed"))}
+                    />
                     <Show
                       when={getErrorOpen()}
                       fallback={
                         <ChevronRight
                           size={16}
-                          class="text-red-600 dark:text-red-400"
+                          class="shrink-0 text-red-600 dark:text-red-400"
                         />
                       }
                     >
                       <ChevronDown
                         size={16}
-                        class="text-red-600 dark:text-red-400"
+                        class="shrink-0 text-red-600 dark:text-red-400"
                       />
                     </Show>
                   </div>
                 </CollapsibleTrigger>
-                <CollapsibleContent class="px-3 pb-3">
-                  <div class="space-y-2 text-sm text-red-900 dark:text-red-100">
-                    <p class="whitespace-pre-wrap wrap-break-word">
-                      {resultError.message}
-                    </p>
-                    <Show when={resultError.hint}>
-                      <p class="rounded border border-red-200/70 bg-background/60 p-2 text-xs text-muted-foreground dark:border-red-800/70">
-                        {resultError.hint}
+                <Show when={getErrorOpen()}>
+                  <CollapsibleContent class="px-3 pb-3">
+                    <div class="space-y-2 text-sm text-red-900 dark:text-red-100">
+                      <div class="text-xs font-medium text-red-600 dark:text-red-400">
+                        <T>Error</T>
+                      </div>
+                      <Show when={resultError.code}>
+                        <div class="font-mono text-xs text-red-700 dark:text-red-300">
+                          {resultError.code}
+                        </div>
+                      </Show>
+                      <p class="whitespace-pre-wrap wrap-break-word">
+                        {resultError.message}
                       </p>
-                    </Show>
-                  </div>
-                </CollapsibleContent>
+                      <Show when={resultError.hint}>
+                        <p class="rounded border border-red-200/70 bg-background/60 p-2 text-xs text-muted-foreground dark:border-red-800/70">
+                          {resultError.hint}
+                        </p>
+                      </Show>
+                    </div>
+                  </CollapsibleContent>
+                </Show>
               </div>
             </Collapsible>
           )
@@ -3413,31 +3486,89 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 open={getRunOpen()}
                 onOpenChange={(isOpen) => setOpenState(toolResultKey, isOpen)}
               >
-                <div class="bg-muted/30 rounded-md border border-border">
+                <div
+                  class={cn(
+                    "rounded-md border",
+                    runErr
+                      ? "border-red-200 bg-red-50 dark:border-red-800 dark:bg-red-950/20"
+                      : "bg-muted/30 border-border"
+                  )}
+                  data-tool-status={runErr ? "error" : "done"}
+                >
                   <CollapsibleTrigger asChild>
-                    <div class="flex items-center gap-2 p-3 cursor-pointer hover:bg-muted/50 transition-colors">
-                      <Terminal size={16} class="text-muted-foreground" />
-                      <div class="flex-1">
-                        <span class="text-sm font-medium text-muted-foreground">
+                    <div
+                      class={cn(
+                        "flex items-center gap-2 p-3 cursor-pointer transition-colors",
+                        runErr
+                          ? "hover:bg-red-100 dark:hover:bg-red-950/30"
+                          : "hover:bg-muted/50"
+                      )}
+                    >
+                      <Terminal
+                        size={16}
+                        class={cn(
+                          "shrink-0",
+                          runErr
+                            ? "text-red-600 dark:text-red-400"
+                            : "text-muted-foreground"
+                        )}
+                      />
+                      <div class="min-w-0 flex-1 text-left">
+                        <span
+                          class={cn(
+                            "block truncate text-sm font-medium",
+                            runErr
+                              ? "text-red-700 dark:text-red-300"
+                              : "text-muted-foreground"
+                          )}
+                        >
                           <T>Output</T>
                         </span>
+                        <Show when={runErr}>
+                          <div
+                            class="truncate text-xs text-red-600/80 dark:text-red-400/80"
+                            data-tool-error-summary
+                          >
+                            {formatCollapsedErrorSummary(runErr)}
+                          </div>
+                        </Show>
                       </div>
+                      <Show when={runErr}>
+                        <AlertCircle
+                          size={14}
+                          class="shrink-0 text-red-600 dark:text-red-400"
+                          label={t(msg("Failed"))}
+                        />
+                      </Show>
                       <Show
                         when={getRunOpen()}
                         fallback={
                           <ChevronRight
                             size={16}
-                            class="text-muted-foreground"
+                            class={cn(
+                              "shrink-0",
+                              runErr
+                                ? "text-red-600 dark:text-red-400"
+                                : "text-muted-foreground"
+                            )}
                           />
                         }
                       >
-                        <ChevronDown size={16} class="text-muted-foreground" />
+                        <ChevronDown
+                          size={16}
+                          class={cn(
+                            "shrink-0",
+                            runErr
+                              ? "text-red-600 dark:text-red-400"
+                              : "text-muted-foreground"
+                          )}
+                        />
                       </Show>
                     </div>
                   </CollapsibleTrigger>
                   <CollapsibleContent class="px-3 pb-3 space-y-2">
                     <Show when={runErr}>
-                      <div class="text-xs text-destructive">
+                      <div class="whitespace-pre-wrap wrap-break-word text-xs text-destructive">
                         <span class="font-medium">
                           <T>Error:</T>{" "}
                         </span>
