@@ -2326,12 +2326,19 @@ function LocalChatSurfaceInner(props: {
                             : "Pin channel to top of server"
                         }
                         onClick={() => {
+                          const accountId = pinAccountId()
+                          if (connectedAccounts().length > 1 && !accountId) {
+                            toast.error(
+                              "Select a Discord account before pinning this channel."
+                            )
+                            return
+                          }
                           toggleDiscordChannelPinWithToast(
                             pinnedChannels,
                             conv().guildId!,
                             conv().id,
                             conv().title,
-                            pinAccountId(),
+                            accountId,
                             allowFallback()
                           )
                         }}

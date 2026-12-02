@@ -414,6 +414,8 @@ let lastUpdatedAtMs = 0
 let hasPendingSync = false
 let dirtyServerKeys = new Set<string>()
 let syncTimer: ReturnType<typeof setTimeout> | undefined
+let hydrateRetryTimer: ReturnType<typeof setTimeout> | undefined
+const HYDRATE_RETRY_DELAYS_MS = [5_000, 15_000, 30_000]
 const unsupportedSyncUids = new Set<string>()
 let storageListenerInstalled = false
 
@@ -511,15 +513,12 @@ async function pushPinnedChannelsToServer(
     if (generation !== syncGeneration || activeScopeUid !== uid) return
     const remoteMs = parseTimestampMs(response?.updatedAt) || Date.now()
     if (localRevision === revision) {
-      hasPendingSync = false
-      dirtyServerKeys.clear()
       lastUpdatedAtMs = Math.max(lastUpdatedAtMs, remoteMs)
-      writeStoredDiscordPinnedEnvelope(uid, {
-        version: 1,
-        servers: normalizePinnedChannelsMap(response?.servers ?? servers),
+      applyLocalMap(response?.servers ?? servers, {
         updatedAtMs: lastUpdatedAtMs,
         pendingSync: false,
-        dirtyKeys: [],
+        bumpRevision: false,
+        clearDirtyKeys: true,
       })
     }
   } catch (error) {
@@ -561,9 +560,12 @@ function scheduleServerSync(): void {
 async function hydratePinnedChannelsFromServer(
   uid: string,
   principal: FirebaseUser,
-  generation: number
+  generation: number,
+  attempt = 0
 ): Promise<void> {
   if (unsupportedSyncUids.has(uid)) return
+  clearTimeout(hydrateRetryTimer)
+  hydrateRetryTimer = undefined
   const revisionAtStart = localRevision
   try {
     const response = await fetchDittoAPIOrThrow(
@@ -659,6 +661,20 @@ async function hydratePinnedChannelsFromServer(
     if (generation !== syncGeneration || activeScopeUid !== uid) return
     if (isUnsupportedSyncError(error)) {
       unsupportedSyncUids.add(uid)
+      return
+    }
+    const delayMs = HYDRATE_RETRY_DELAYS_MS[attempt]
+    if (delayMs !== undefined) {
+      clearTimeout(hydrateRetryTimer)
+      hydrateRetryTimer = setTimeout(() => {
+        if (generation !== syncGeneration || activeScopeUid !== uid) return
+        void hydratePinnedChannelsFromServer(
+          uid,
+          principal,
+          generation,
+          attempt + 1
+        )
+      }, delayMs)
     }
   }
 }
@@ -666,6 +682,52 @@ async function hydratePinnedChannelsFromServer(
 function handleCrossWindowStorage(event: StorageEvent): void {
   if (event.key !== discordPinnedStorageKey(activeScopeUid)) return
   const stored = readStoredDiscordPinnedEnvelope(activeScopeUid)
+  if (hasPendingSync && dirtyServerKeys.size > 0) {
+    const storedDirty = new Set(stored.dirtyKeys ?? [])
+    const preserveKeys =
+      stored.updatedAtMs > lastUpdatedAtMs
+        ? storedDirty.size > 0
+          ? Array.from(dirtyServerKeys).filter((key) => !storedDirty.has(key))
+          : []
+        : Array.from(dirtyServerKeys)
+    if (preserveKeys.length > 0) {
+      const merged: DiscordPinnedChannelsMap = { ...stored.servers }
+      for (const key of preserveKeys) {
+        const localList = currentPinnedMap[key]
+        if (localList && localList.length > 0) {
+          merged[key] = [...localList]
+        } else {
+          delete merged[key]
+        }
+      }
+      const next = normalizePinnedChannelsMap(merged)
+      const combinedDirty = new Set<string>([...storedDirty, ...preserveKeys])
+      if (!samePinnedChannelsMap(currentPinnedMap, next)) {
+        const changed = collectChangedServerKeys(currentPinnedMap, next)
+        for (const key of changed) {
+          combinedDirty.add(key)
+        }
+        localRevision += 1
+        lastUpdatedAtMs = Math.max(
+          Date.now(),
+          lastUpdatedAtMs + 1,
+          stored.updatedAtMs + 1
+        )
+        hasPendingSync = true
+        dirtyServerKeys = combinedDirty
+        setPinnedMapSync(next)
+        writeStoredDiscordPinnedEnvelope(activeScopeUid, {
+          version: 1,
+          servers: next,
+          updatedAtMs: lastUpdatedAtMs,
+          pendingSync: true,
+          dirtyKeys: Array.from(dirtyServerKeys),
+        })
+      }
+      scheduleServerSync()
+      return
+    }
+  }
   if (
     hasPendingSync &&
     stored.updatedAtMs <= lastUpdatedAtMs &&
@@ -698,6 +760,8 @@ function activateAccountScope(
   if (!scopeChanged && (nextUid === null || !principal)) return
 
   clearTimeout(syncTimer)
+  clearTimeout(hydrateRetryTimer)
+  hydrateRetryTimer = undefined
   syncGeneration += 1
   const generation = syncGeneration
   activeScopeUid = nextUid
@@ -726,14 +790,18 @@ export function updateDiscordPinnedChannels(
   const next = normalizePinnedChannelsMap(updater(current))
   if (samePinnedChannelsMap(current, next)) return current
   const changedKeys = collectChangedServerKeys(current, next)
+  const shouldSync =
+    Boolean(activeScopeUid) && !unsupportedSyncUids.has(activeScopeUid!)
   applyLocalMap(next, {
     updatedAtMs: Date.now(),
-    pendingSync: Boolean(activeScopeUid),
+    pendingSync: shouldSync,
     bumpRevision: true,
     persist: true,
-    changedKeys,
+    changedKeys: shouldSync ? changedKeys : undefined,
   })
-  scheduleServerSync()
+  if (shouldSync) {
+    scheduleServerSync()
+  }
   return next
 }
 
@@ -884,6 +952,8 @@ export function useDiscordPinnedChannels() {
 export function resetDiscordPinnedChannelsForTests(uid?: string | null): void {
   clearTimeout(syncTimer)
   syncTimer = undefined
+  clearTimeout(hydrateRetryTimer)
+  hydrateRetryTimer = undefined
   syncGeneration += 1
   localRevision = 0
   activeScopeUid = uid?.trim() || null

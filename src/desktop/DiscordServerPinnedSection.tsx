@@ -204,6 +204,8 @@ export function DiscordServerPinnedSection(props: {
                 draggable={canDrag() ? "true" : "false"}
                 onDragStart={(event) => {
                   if (!canDrag()) return
+                  const selection = event.view?.getSelection()
+                  if (selection && !selection.isCollapsed) return
                   setDraggingId(channelId())
                   if (event.dataTransfer) {
                     event.dataTransfer.effectAllowed = "move"
