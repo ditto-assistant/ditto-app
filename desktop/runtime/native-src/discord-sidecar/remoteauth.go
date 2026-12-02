@@ -181,6 +181,13 @@ func (c *remoteAuthClient) ensureLoginBootstrap(ctx context.Context, targetEndpo
 	}
 	c.fingerprintLoaded = true
 	c.fingerprintMu.Unlock()
+	defer func() {
+		c.fingerprintMu.Lock()
+		if c.fingerprint == "" {
+			c.fingerprintLoaded = false
+		}
+		c.fingerprintMu.Unlock()
+	}()
 
 	expURL := strings.TrimSpace(c.experimentsEndpoint)
 	if expURL == "" || c.httpClient == nil {

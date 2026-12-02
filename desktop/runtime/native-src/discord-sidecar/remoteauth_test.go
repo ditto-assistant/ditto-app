@@ -785,3 +785,40 @@ func TestRemoteAuthLoginRemainsPendingDuringAccountBootstrap(t *testing.T) {
 		t.Fatalf("final status = %+v, want connected=true loginPending=false", finalStatus)
 	}
 }
+
+func TestRemoteAuthLoginBootstrapRetriesAfterTransientFailure(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v9/experiments" {
+			http.NotFound(w, r)
+			return
+		}
+		if calls.Add(1) == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"fingerprint":"retried-123.fp"}`))
+	}))
+	defer srv.Close()
+
+	client, err := newRemoteAuthClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.httpClient = srv.Client()
+	client.experimentsEndpoint = srv.URL + "/api/v9/experiments"
+
+	if fp := client.ensureLoginBootstrap(context.Background(), srv.URL+"/login"); fp != "" {
+		t.Fatalf("first bootstrap fp = %q, want empty on 503", fp)
+	}
+	if fp := client.ensureLoginBootstrap(context.Background(), srv.URL+"/login"); fp != "retried-123.fp" {
+		t.Fatalf("second bootstrap fp = %q, want retried-123.fp", fp)
+	}
+	if fp := client.ensureLoginBootstrap(context.Background(), srv.URL+"/login"); fp != "retried-123.fp" {
+		t.Fatalf("cached bootstrap fp = %q, want retried-123.fp", fp)
+	}
+	if got := calls.Load(); got != 2 {
+		t.Fatalf("experiments calls = %d, want 2 (retry once then cache)", got)
+	}
+}

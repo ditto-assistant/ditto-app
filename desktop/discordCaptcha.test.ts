@@ -370,4 +370,33 @@ describe("desktop Discord interactive CAPTCHA window", () => {
     ).resolves.toEqual({ ok: false, code: "unsupported" })
     expect(state.windows).toHaveLength(0)
   })
+
+  it("settles as failed and cleans up promptly when the CAPTCHA renderer crashes", async () => {
+    const logError = vi.fn()
+    const nextWindow = waitForNextWindow()
+    const promise = solveDiscordCaptcha(
+      {
+        service: "hcaptcha",
+        sitekey: "a9b5fb07-92ff-493f-86fe-352a2803b3df",
+      },
+      { logError }
+    )
+    const win = await nextWindow
+    win.webContents.emit(
+      "render-process-gone",
+      {},
+      {
+        reason: "crashed",
+        exitCode: 11,
+      }
+    )
+    await expect(promise).resolves.toEqual({ ok: false, code: "failed" })
+    expect(logError).toHaveBeenCalledWith(
+      "Discord verification renderer exited: crashed (11)"
+    )
+    expect(win.close).toHaveBeenCalledTimes(1)
+    expect(state.unhandleProtocol).toHaveBeenCalledWith("https")
+    expect(state.clearStorageData).toHaveBeenCalledTimes(1)
+    expect(state.clearCache).toHaveBeenCalledTimes(1)
+  })
 })

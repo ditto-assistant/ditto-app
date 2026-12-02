@@ -439,6 +439,13 @@ export async function solveDiscordCaptcha(
         finish({ ok: false, code: "failed" })
       }
     )
+    window.webContents.on("render-process-gone", (_event, details) => {
+      if (details.reason === "clean-exit") return
+      options.logError?.(
+        `Discord verification renderer exited: ${details.reason} (${details.exitCode})`
+      )
+      finish({ ok: false, code: "failed" })
+    })
 
     timeoutTimer = setTimeout(
       () => finish({ ok: false, code: "timeout" }),
