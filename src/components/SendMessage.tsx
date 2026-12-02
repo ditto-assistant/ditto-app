@@ -5481,6 +5481,11 @@ export default function SendMessage(props: SendMessageProps) {
       hasComposerAttachments() ||
       visibleArtifactMentions().length > 0 ||
       (!accountTransitionMasked() && !!editingMessage()) ||
+      (!accountTransitionMasked() &&
+        !editingMessage() &&
+        !temporaryComposerActive() &&
+        !codeChromeActive() &&
+        !!replyingTo()) ||
       (!accountTransitionMasked() && !!uploadProgress()) ||
       !!stopRequestHere() ||
       (!accountTransitionMasked() && failedSubmissionsHere().length > 0) ||
@@ -10011,7 +10016,7 @@ export default function SendMessage(props: SendMessageProps) {
                     data-testid="composer-reply-banner"
                     role="status"
                     class={cn(
-                      "composer-reply-banner mb-2 flex items-start justify-between gap-2.5 rounded-lg border px-3 py-2",
+                      "composer-reply-banner mb-2 flex items-start justify-between gap-2.5 rounded-xl border px-3 py-2",
                       replyTargetError() || target().available === false
                         ? "border-destructive/50 bg-destructive/5"
                         : "border-primary/25 bg-muted/60"
@@ -10042,7 +10047,7 @@ export default function SendMessage(props: SendMessageProps) {
                       </div>
                       <Show when={target().available !== false}>
                         <p
-                          class="mt-0.5 truncate text-xs text-muted-foreground"
+                          class="mt-0.5 line-clamp-2 break-words text-xs text-muted-foreground"
                           data-testid="composer-reply-preview"
                         >
                           {target().preview || t(msg("Quoted message"))}

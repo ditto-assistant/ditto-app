@@ -155,6 +155,13 @@ const mockEditingMessage = createSignal<{
   agentID: string
   kgID?: string
 } | null>(null)
+const mockReplyingTo = createSignal<{
+  pairID: string
+  role: "user" | "assistant"
+  author?: string
+  preview?: string
+  available?: boolean
+} | null>(null)
 const mockActiveGraph = vi.hoisted(() => ({
   state: {
     alias: "main",
@@ -190,6 +197,7 @@ const mockIsAnyThreadWaiting = vi.fn(() =>
 )
 const mockCancelMessageEdit = vi.fn(() => mockEditingMessage[1](null))
 const mockFinishMessageEdit = vi.fn(() => mockEditingMessage[1](null))
+const mockClearMessageReply = vi.fn(() => mockReplyingTo[1](null))
 
 const mockSetRollbackData = vi.fn()
 const mockAddOptimisticMessage = vi.fn()
@@ -622,6 +630,9 @@ vi.mock("@/contexts/ComposeContext", () => ({
     beginMessageEdit: vi.fn(),
     cancelMessageEdit: mockCancelMessageEdit,
     finishMessageEdit: mockFinishMessageEdit,
+    replyingTo: mockReplyingTo[0],
+    setReplyingTo: mockReplyingTo[1],
+    clearMessageReply: mockClearMessageReply,
     isWaitingForResponse: mockIsWaitingForResponse[0],
     setIsWaitingForResponse: mockSetIsWaitingForResponse,
     setThreadWaiting: mockSetThreadWaiting,
@@ -1784,6 +1795,7 @@ beforeEach(() => {
   mockIsWaitingForResponse[1](false)
   mockIsOpen[1](false)
   mockEditingMessage[1](null)
+  mockReplyingTo[1](null)
   Object.assign(mockActiveGraph.state, {
     alias: "main",
     kgID: "",
@@ -7361,6 +7373,36 @@ describe("SendMessage", () => {
         action: "transcribe",
         context: "voice_recording",
       })
+    })
+
+    it("expands the composer for a reply target and keeps the reply banner alongside the inline voice recorder", () => {
+      mockReplyingTo[1]({
+        pairID: "pair-reply-1",
+        role: "assistant",
+        author: "Ditto",
+        preview:
+          "Yes. I would frame it as a staged rollout starting with Picker and drive.file.",
+        available: true,
+      })
+      renderSendMessage()
+
+      const replyBanner = screen.getByTestId("composer-reply-banner")
+      const composerFrame = replyBanner.closest(".composer-form-body")
+      expect(composerFrame).toHaveAttribute("data-composer-expanded", "true")
+      expect(screen.getByTestId("composer-reply-preview")).toHaveTextContent(
+        "Yes. I would frame it as a staged rollout starting with Picker and drive.file."
+      )
+
+      fireEvent.click(
+        within(screen.getByTestId("composer-trailing-actions")).getByRole(
+          "button",
+          { name: "Audio message" }
+        )
+      )
+
+      expect(screen.getByTestId("inline-voice-recorder")).toBeInTheDocument()
+      expect(screen.getByTestId("composer-reply-banner")).toBeInTheDocument()
+      expect(composerFrame).toHaveAttribute("data-voice-recording", "true")
     })
 
     it("adds audio from the desktop audio-message button", () => {

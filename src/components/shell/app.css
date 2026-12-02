@@ -13054,11 +13054,11 @@ html:not(.dark) .portal-scope .message-dialog button {
   margin: 0 !important;
 }
 
-/* The edit banner is a direct child of the composer grid. Unplaced, it
-   auto-flows into the next free cell — the narrow Add-button column — and
-   collapses to a pencil with "Cancel" spilling out of it. Give it the whole
-   row under the field, above the ::before surface like the field itself. */
-.product-shell .composer-form-body > .message-edit-status {
+/* Edit and reply banners are direct children of the composer grid. Unplaced,
+   they auto-flow into the narrow Add-button column and crop their preview text.
+   Give them the whole row, above the ::before surface like the field itself. */
+.product-shell .composer-form-body > .message-edit-status,
+.product-shell .composer-form-body > .composer-reply-banner {
   position: relative;
   z-index: 2;
   grid-column: 1 / -1;
@@ -13204,7 +13204,8 @@ html:not(.dark)
 .product-shell .composer-form-body [data-testid="inline-voice-recorder"] {
   z-index: 2;
   grid-column: 1 / -1;
-  grid-row: 1;
+  grid-row: auto;
+  order: 1;
   min-height: var(--app-composer-control);
   border: 0;
   border-radius: calc(var(--app-composer-control) / 2);
@@ -14494,12 +14495,12 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
       visibility 0s linear 0ms;
   }
 
-  /* The edit banner comes before the field in the DOM, so it takes the
-     card's first line, above the draft it is editing. */
+  /* The edit and reply banners come before the field in the DOM, so they take
+     the card's first line, above the draft. */
   .product-shell
     .mobile-command-region
     .composer-form-body
-    > .message-edit-status {
+    > :is(.message-edit-status, .composer-reply-banner) {
     margin: 4px 0 2px !important;
   }
 
