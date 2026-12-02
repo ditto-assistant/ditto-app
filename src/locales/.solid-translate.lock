@@ -60993,6 +60993,18 @@
     "Pin and reorder channels in each server": {
       "hash": "5b1a1283b1acde45",
       "source": "Pin and reorder channels in each server"
+    },
+    "Keep your Discord sidebar easy to scan": {
+      "hash": "8b3eca316b38c0cc",
+      "source": "Keep your Discord sidebar easy to scan"
+    },
+    "Show the DMs you need, when you need them": {
+      "hash": "54b6c311ad97d953",
+      "source": "Show the DMs you need, when you need them"
+    },
+    "The Discord sidebar starts with a shorter list of direct messages that you can expand or trim, and you can collapse the DM section when it’s not in use. Your server directory stays available while Ditto Bot sessions load.": {
+      "hash": "4aa31b7a6b6c233f",
+      "source": "The Discord sidebar starts with a shorter list of direct messages that you can expand or trim, and you can collapse the DM section when it’s not in use. Your server directory stays available while Ditto Bot sessions load."
     }
   }
 }
