@@ -60693,6 +60693,82 @@
     "Settings is easier to find from the app launcher and sidebar, including on mobile.": {
       "hash": "83dd4647210f4b83",
       "source": "Settings is easier to find from the app launcher and sidebar, including on mobile."
+    },
+    "{{app}} reply": {
+      "hash": "4f65a9b78c63bdd3",
+      "source": "{{app}} reply"
+    },
+    "{{recipient}} +{{count}}": {
+      "hash": "ce498c5f28191156",
+      "source": "{{recipient}} +{{count}}"
+    },
+    "Choose Reply without duplicate actions": {
+      "hash": "4943f77656cfd96b",
+      "source": "Choose Reply without duplicate actions"
+    },
+    "Expand failed tool calls when you need details": {
+      "hash": "40cb637d7a474f6e",
+      "source": "Expand failed tool calls when you need details"
+    },
+    "Failed tool call cards start collapsed with a short error summary, keeping the conversation easier to scan. Expand a card to read the full error details.": {
+      "hash": "41410b189437f886",
+      "source": "Failed tool call cards start collapsed with a short error summary, keeping the conversation easier to scan. Expand a card to read the full error details."
+    },
+    "Gmail email sent": {
+      "hash": "73a33c14f3bef0e6",
+      "source": "Gmail email sent"
+    },
+    "Gmail reply sent": {
+      "hash": "cb79ddba717a1060",
+      "source": "Gmail reply sent"
+    },
+    "Keep composer controls clear": {
+      "hash": "5929c0dc37dfe323",
+      "source": "Keep composer controls clear"
+    },
+    "Recipients: {{recipient}}": {
+      "hash": "5aef9355c18b3439",
+      "source": "Recipients: {{recipient}}"
+    },
+    "Recipients: {{recipient}} · from {{sender}}": {
+      "hash": "c44ca2d253deee86",
+      "source": "Recipients: {{recipient}} · from {{sender}}"
+    },
+    "Reply from message actions": {
+      "hash": "c02e0cdcf22e4d47",
+      "source": "Reply from message actions"
+    },
+    "Reply previews now use the full composer width, and audio controls no longer overlap the message bar.": {
+      "hash": "c8b01547ba49c31a",
+      "source": "Reply previews now use the full composer width, and audio controls no longer overlap the message bar."
+    },
+    "Scan tool errors more easily": {
+      "hash": "a9418c2ed0e1686c",
+      "source": "Scan tool errors more easily"
+    },
+    "See reply previews at a glance": {
+      "hash": "e1bb2c7973b697bc",
+      "source": "See reply previews at a glance"
+    },
+    "Sent · {{app}} email": {
+      "hash": "a35f251b0d6cef4d",
+      "source": "Sent · {{app}} email"
+    },
+    "Sent · {{app}} reply": {
+      "hash": "288dc94380e55e9b",
+      "source": "Sent · {{app}} reply"
+    },
+    "The press-and-hold menu now shows a single Reply action, with a light haptic confirmation when you choose it.": {
+      "hash": "e42eaba74dcec7bb",
+      "source": "The press-and-hold menu now shows a single Reply action, with a light haptic confirmation when you choose it."
+    },
+    "To {{recipient}}": {
+      "hash": "e3cef865aa2094ee",
+      "source": "To {{recipient}}"
+    },
+    "To {{recipient}} · from {{sender}}": {
+      "hash": "cd56286519942556",
+      "source": "To {{recipient}} · from {{sender}}"
     }
   }
 }
