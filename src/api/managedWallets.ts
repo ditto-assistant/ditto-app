@@ -1,0 +1,331 @@
+import { z } from "zod"
+import { fetchDittoAPI, fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { getErrorStatus } from "@/types/errors"
+
+/**
+ * On-demand managed Bittensor spending wallets API (DITTO-3510 / DITTO-3515).
+ *
+ * Strictly separate from sign-in wallets (`src/api/bittensorAuth.ts`).
+ * Every endpoint returns 404 while `managed_bittensor_wallet` is off.
+ * Responses never include private keys, seeds, or mnemonics.
+ */
+const BASE = "/api/v5/managed-wallets"
+
+export const MICRO_USD_PER_DOLLAR = 1_000_000
+
+export const ManagedWalletSchema = z.object({
+  id: z.string().min(1),
+  walletKind: z.literal("managed"),
+  ss58Address: z.string().min(1),
+  cryptoType: z.string(),
+  ss58Prefix: z.number().int(),
+  label: z.string(),
+  isDefault: z.boolean(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  archivedAt: z.string().nullable().optional(),
+})
+export type ManagedWallet = z.infer<typeof ManagedWalletSchema>
+
+export const ManagedWalletsListResponseSchema = z.object({
+  wallets: z.array(ManagedWalletSchema),
+  notice: z.string().optional(),
+})
+
+export const CreateManagedWalletResponseSchema = z.object({
+  wallet: ManagedWalletSchema,
+  funding: z.string().optional(),
+})
+
+export const ManagedWalletMutationResponseSchema = z.object({
+  wallet: ManagedWalletSchema,
+})
+
+export const GammaDepositBalanceSchema = z.object({
+  depositId: z.string(),
+  netuid: z.number().int(),
+  serviceId: z.string(),
+  serviceHotkeySs58: z.string(),
+  depositHotkeySs58: z.string(),
+  balanceUnits: z.number(),
+  balanceGamma: z.string(),
+  spendableUnits: z.number(),
+  spendableGamma: z.string(),
+  dailySpendCapGamma: z.string().optional(),
+})
+export type GammaDepositBalance = z.infer<typeof GammaDepositBalanceSchema>
+
+export const ManagedWalletBalanceSchema = z.object({
+  walletId: z.string(),
+  ss58Address: z.string(),
+  freeTaoRao: z.number(),
+  reservedTaoRao: z.number(),
+  freeTao: z.string(),
+  taoUsdMicros: z.number(),
+  gammaDeposits: z.array(GammaDepositBalanceSchema),
+  network: z.string(),
+  balanceSource: z.string(),
+})
+export type ManagedWalletBalance = z.infer<typeof ManagedWalletBalanceSchema>
+
+export const LimitConfigSchema = z.object({
+  perPaymentThresholdMicros: z.number().int(),
+  dailyCapMicros: z.number().int(),
+  monthlyCapMicros: z.number().int(),
+  perServiceDailyCapMicros: z.number().int(),
+})
+export type LimitConfig = z.infer<typeof LimitConfigSchema>
+
+export const WalletLimitViewSchema = z.object({
+  walletId: z.string(),
+  perPaymentThresholdMicros: z.number().int().nullable().optional(),
+  dailyCapMicros: z.number().int().nullable().optional(),
+  monthlyCapMicros: z.number().int().nullable().optional(),
+  perServiceDailyCapMicros: z.number().int().nullable().optional(),
+  effective: LimitConfigSchema,
+})
+export type WalletLimitView = z.infer<typeof WalletLimitViewSchema>
+
+export const AccountLimitsViewSchema = z.object({
+  account: LimitConfigSchema,
+  defaults: LimitConfigSchema,
+  walletLimits: z.array(WalletLimitViewSchema),
+  spentTodayMicros: z.number().int(),
+  spentMonthMicros: z.number().int(),
+})
+export type AccountLimitsView = z.infer<typeof AccountLimitsViewSchema>
+
+export const ManagedWalletPaymentSchema = z.object({
+  id: z.string(),
+  walletId: z.string(),
+  depositId: z.string().nullable().optional(),
+  idempotencyKey: z.string(),
+  serviceId: z.string(),
+  serviceUrl: z.string().optional(),
+  payeeAddress: z.string(),
+  netuid: z.number().int().nullable().optional(),
+  asset: z.string(),
+  actionKind: z.string(),
+  amountUnits: z.number(),
+  usdMicros: z.number().int(),
+  status: z.string(),
+  approvalId: z.string().nullable().optional(),
+  memo: z.string().optional(),
+  txHash: z.string().optional(),
+  refusalReason: z.string().optional(),
+  createdAt: z.string(),
+  settledAt: z.string().nullable().optional(),
+})
+export type ManagedWalletPayment = z.infer<typeof ManagedWalletPaymentSchema>
+
+export const ManagedWalletPaymentsResponseSchema = z.object({
+  payments: z.array(ManagedWalletPaymentSchema),
+})
+
+export const ManagedWalletApprovalsResponseSchema = z.object({
+  approvals: z.array(ManagedWalletPaymentSchema),
+})
+
+export const ApproveManagedWalletPaymentResponseSchema = z.object({
+  payment: ManagedWalletPaymentSchema,
+  status: z.string(),
+  message: z.string().optional(),
+})
+
+export const DenyManagedWalletPaymentResponseSchema = z.object({
+  payment: ManagedWalletPaymentSchema,
+})
+
+export const UpdateAccountLimitsResponseSchema = z.object({
+  account: LimitConfigSchema,
+})
+
+export const UpdateWalletLimitsResponseSchema = z.object({
+  walletLimits: WalletLimitViewSchema,
+})
+
+export interface UpdateLimitsPatch {
+  perPaymentThresholdMicros?: number
+  dailyCapMicros?: number
+  monthlyCapMicros?: number
+  perServiceDailyCapMicros?: number
+  passkeyProof?: string
+}
+
+export function formatMicroUSD(micros: number): string {
+  const dollars = micros / MICRO_USD_PER_DOLLAR
+  return `$${dollars.toFixed(2)}`
+}
+
+export function usdStringToMicros(raw: string): number | null {
+  const cleaned = raw.trim().replace(/^\$/, "")
+  if (!cleaned) return null
+  const n = Number(cleaned)
+  if (!Number.isFinite(n) || n <= 0) return null
+  return Math.round(n * MICRO_USD_PER_DOLLAR)
+}
+
+export async function listManagedWallets(
+  includeArchived = false
+): Promise<ManagedWallet[] | null> {
+  const qs = includeArchived ? "?includeArchived=true" : ""
+  const res = await fetchDittoAPI(
+    () => `${BASE}${qs}`,
+    ManagedWalletsListResponseSchema
+  )
+  if (res.ok) return res.ok.wallets
+  if (getErrorStatus(res.err) === 404) return null
+  throw res.err
+}
+
+export async function createManagedWallet(params: {
+  label?: string
+  idempotencyKey?: string
+}): Promise<ManagedWallet> {
+  const res = await fetchDittoAPIOrThrow(
+    () => BASE,
+    CreateManagedWalletResponseSchema,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(params),
+    }
+  )
+  return res.wallet
+}
+
+export async function renameManagedWallet(
+  walletId: string,
+  label: string
+): Promise<ManagedWallet> {
+  const res = await fetchDittoAPIOrThrow(
+    () => `${BASE}/${encodeURIComponent(walletId)}`,
+    ManagedWalletMutationResponseSchema,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ label }),
+    }
+  )
+  return res.wallet
+}
+
+export async function setDefaultManagedWallet(
+  walletId: string
+): Promise<ManagedWallet> {
+  const res = await fetchDittoAPIOrThrow(
+    () => `${BASE}/${encodeURIComponent(walletId)}/default`,
+    ManagedWalletMutationResponseSchema,
+    { method: "POST" }
+  )
+  return res.wallet
+}
+
+export async function archiveManagedWallet(
+  walletId: string
+): Promise<ManagedWallet> {
+  const res = await fetchDittoAPIOrThrow(
+    () => `${BASE}/${encodeURIComponent(walletId)}/archive`,
+    ManagedWalletMutationResponseSchema,
+    { method: "POST" }
+  )
+  return res.wallet
+}
+
+export async function getManagedWalletBalance(
+  walletId: string
+): Promise<ManagedWalletBalance> {
+  return fetchDittoAPIOrThrow(
+    () => `${BASE}/${encodeURIComponent(walletId)}/balance`,
+    ManagedWalletBalanceSchema
+  )
+}
+
+export async function getManagedWalletLimits(): Promise<AccountLimitsView | null> {
+  const res = await fetchDittoAPI(
+    () => `${BASE}/limits`,
+    AccountLimitsViewSchema
+  )
+  if (res.ok) return res.ok
+  if (getErrorStatus(res.err) === 404) return null
+  throw res.err
+}
+
+export async function updateManagedWalletAccountLimits(
+  patch: UpdateLimitsPatch
+): Promise<LimitConfig> {
+  const res = await fetchDittoAPIOrThrow(
+    () => `${BASE}/limits`,
+    UpdateAccountLimitsResponseSchema,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    }
+  )
+  return res.account
+}
+
+export async function updateManagedWalletSingleLimits(
+  walletId: string,
+  patch: UpdateLimitsPatch
+): Promise<WalletLimitView> {
+  const res = await fetchDittoAPIOrThrow(
+    () => `${BASE}/${encodeURIComponent(walletId)}/limits`,
+    UpdateWalletLimitsResponseSchema,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    }
+  )
+  return res.walletLimits
+}
+
+export async function listManagedWalletPayments(
+  walletId?: string
+): Promise<ManagedWalletPayment[]> {
+  const qs = walletId ? `?walletId=${encodeURIComponent(walletId)}` : ""
+  const res = await fetchDittoAPIOrThrow(
+    () => `${BASE}/payments${qs}`,
+    ManagedWalletPaymentsResponseSchema
+  )
+  return res.payments
+}
+
+export async function listManagedWalletApprovals(): Promise<
+  ManagedWalletPayment[]
+> {
+  const res = await fetchDittoAPIOrThrow(
+    () => `${BASE}/approvals`,
+    ManagedWalletApprovalsResponseSchema
+  )
+  return res.approvals
+}
+
+export async function approveManagedWalletPayment(
+  paymentId: string
+): Promise<ManagedWalletPayment> {
+  const res = await fetchDittoAPIOrThrow(
+    () => `${BASE}/approvals/${encodeURIComponent(paymentId)}/approve`,
+    ApproveManagedWalletPaymentResponseSchema,
+    { method: "POST" }
+  )
+  return res.payment
+}
+
+export async function denyManagedWalletPayment(
+  paymentId: string,
+  reason?: string
+): Promise<ManagedWalletPayment> {
+  const res = await fetchDittoAPIOrThrow(
+    () => `${BASE}/approvals/${encodeURIComponent(paymentId)}/deny`,
+    DenyManagedWalletPaymentResponseSchema,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reason: reason ?? "" }),
+    }
+  )
+  return res.payment
+}
