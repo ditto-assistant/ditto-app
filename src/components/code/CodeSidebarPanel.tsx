@@ -60,6 +60,10 @@ import {
 } from "./codeTasks"
 import { useCodeTaskList } from "./useCodeTasks"
 import { CodeProjectEditor } from "./CodeProjectEditor"
+import {
+  CodeRemoteSessionsSection,
+  type RemoteSessionsStatus,
+} from "./CodeRemotePanel"
 import type { JSX } from "@solidjs/web"
 
 // Short enough for the rail's right-hand column; the dot's accessible name
@@ -112,6 +116,8 @@ export function CodeSidebarPanel(props: {
   const projects = useProjects()
   const surfaces = useSurfaceCoordinator()
   const [editingProject, setEditingProject] = createSignal<string | null>(null)
+  const [remoteSessionsStatus, setRemoteSessionsStatus] =
+    createSignal<RemoteSessionsStatus>("pending")
   const [workflowExpanded, setWorkflowExpanded] = createSignal<
     Record<string, boolean>
   >({})
@@ -622,6 +628,10 @@ export function CodeSidebarPanel(props: {
           </span>
         </div>
       </Show>
+      <CodeRemoteSessionsSection
+        onNavigate={props.onNavigate}
+        onStatusChange={setRemoteSessionsStatus}
+      />
       <Switch>
         <Match when={list.isError()}>
           <p class="studio-sidebar-status" role="status">
@@ -640,13 +650,16 @@ export function CodeSidebarPanel(props: {
             <T>Loading tasks…</T>
           </p>
         </Match>
-        <Match when={groups().length === 0}>
+        <Match
+          when={groups().length === 0 && remoteSessionsStatus() === "empty"}
+        >
           <p class="studio-sidebar-status">
             <T>
               No code tasks yet. Start one to see it here, grouped by project.
             </T>
           </p>
         </Match>
+        <Match when={groups().length === 0}>{null}</Match>
         <Match when={prefs().view === "list"}>
           <section class="studio-section" aria-label={t(msg("All code tasks"))}>
             <TaskEntries jobs={flat()} showRepo />
