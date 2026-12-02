@@ -60625,6 +60625,62 @@
     "If Discord asks for a CAPTCHA while you connect an account with a QR code, complete the check in Ditto Desktop to continue signing in.": {
       "hash": "66dcb66a5877bbbe",
       "source": "If Discord asks for a CAPTCHA while you connect an account with a QR code, complete the check in Ditto Desktop to continue signing in."
+    },
+    "{{count}} live": {
+      "hash": "90625b7547196b66",
+      "source": "{{count}} live"
+    },
+    "{{count}} online": {
+      "hash": "636c72ee9a54b96a",
+      "source": "{{count}} online"
+    },
+    "{{count}} sessions": {
+      "hash": "3268b0fe8c5b9d49",
+      "source": "{{count}} sessions"
+    },
+    "{{online}} of {{total}} machines online": {
+      "hash": "f569fcbf01f4a6f3",
+      "source": "{{online}} of {{total}} machines online"
+    },
+    "{{total}} machines offline": {
+      "hash": "9a42465e54877e1f",
+      "source": "{{total}} machines offline"
+    },
+    "Connected machines and remote sessions": {
+      "hash": "2f1cd29904976cda",
+      "source": "Connected machines and remote sessions"
+    },
+    "Couldn't load remote sessions.": {
+      "hash": "5cf417614eb6582a",
+      "source": "Couldn't load remote sessions."
+    },
+    "Find remote sessions in Code": {
+      "hash": "21cdaa67552241c0",
+      "source": "Find remote sessions in Code"
+    },
+    "Manage connected devices": {
+      "hash": "10c2437d6b1b5229",
+      "source": "Manage connected devices"
+    },
+    "Offline": {
+      "hash": "a1794783aab72d20",
+      "source": "Offline"
+    },
+    "Online": {
+      "hash": "0d21bd52022ca7f7",
+      "source": "Online"
+    },
+    "Refresh failed — showing last known status.": {
+      "hash": "f8f2905fdccce546",
+      "source": "Refresh failed — showing last known status."
+    },
+    "See connected machines and live sessions": {
+      "hash": "e496ed3f524ab72a",
+      "source": "See connected machines and live sessions"
+    },
+    "The Code tab shows your connected machines and remote coding sessions, with online status and a quick way to open a session. Manage your connected devices from the same place.": {
+      "hash": "417a7c12b367f4be",
+      "source": "The Code tab shows your connected machines and remote coding sessions, with online status and a quick way to open a session. Manage your connected devices from the same place."
     }
   }
 }

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find remote sessions in Code",
+      "features": [
+        {
+          "type": "new",
+          "title": "See connected machines and live sessions",
+          "description": "The Code tab shows your connected machines and remote coding sessions, with online status and a quick way to open a session. Manage your connected devices from the same place."
+        }
+      ]
+    }
+  ]
+}
