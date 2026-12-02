@@ -30,6 +30,7 @@ import { createSignal, flush, Loading, omit } from "solid-js"
 import { Dynamic } from "@solidjs/web"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { QueryClient } from "@tanstack/solid-query"
+import type { ChatAgent } from "@/api/chatAgents"
 import { ChatCommandError, type ChatSocketEvent } from "@/api/chatSocket"
 import type { GitHubRepo } from "@/api/github"
 import type { MentionOption } from "@/components/RepoMentionPopover"
@@ -100,13 +101,15 @@ const homePlacement = vi.hoisted(() => ({
   resolve: vi.fn(),
 }))
 const bittensorInference = vi.hoisted(() => ({ enabled: false }))
+const agentMentionsFeature = vi.hoisted(() => ({ enabled: false }))
 vi.mock("@/hooks/useFeatures", () => ({
   useFeature: (key: string) => () =>
     key === "code_task_followups"
       ? localCards.codeFollowups
       : (key === "gen_ui" && localCards.enabled) ||
         (key === "chat_placement" && homePlacement.enabled) ||
-        (key === "bittensor_inference" && bittensorInference.enabled),
+        (key === "bittensor_inference" && bittensorInference.enabled) ||
+        (key === "agent_mentions" && agentMentionsFeature.enabled),
 }))
 vi.mock("@/lib/homePlacement", () => ({
   resolveHomePlacement: homePlacement.resolve,
@@ -959,11 +962,13 @@ vi.mock(import("@/types/errors"), async (importOriginal) => {
   return actual
 })
 
+const mockSidebarAgents = createSignal<ChatAgent[]>([])
+
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     activeThreadId: mockActiveThreadId[0],
     sessions: mockSessions[0],
-    sidebarAgents: () => [],
+    sidebarAgents: mockSidebarAgents[0],
     setActiveThreadId: mockSetActiveThreadId,
     registerThreadMetadata: vi.fn(),
   }),
@@ -1869,6 +1874,8 @@ beforeEach(() => {
   mockIsNativePlatform = false
 
   // Reset mock implementations
+  agentMentionsFeature.enabled = false
+  mockSidebarAgents[1]([])
   mockMentionFileItems = []
   mockMentionDataAbsent = false
   mockUseGitHubRepos.mockReturnValue({
@@ -4844,6 +4851,61 @@ describe("SendMessage", () => {
       expect(picker?.items.some((item) => item.label === "Google Drive")).toBe(
         true
       )
+    })
+
+    it("passes live sidebar ChatAgent records on @ mention agent options so the menu reuses AgentAvatar", () => {
+      agentMentionsFeature.enabled = true
+      const searchAgent: ChatAgent = {
+        id: "agent-search",
+        kind: "chat",
+        name: "Search",
+        mainThreadId: "agent-search",
+        kgId: "",
+        status: "active",
+        pinned: false,
+        threadCount: 1,
+        lastActivityAt: null,
+        metadata: {
+          avatar: { color: "violet", shape: "ears" },
+        },
+        connections: [],
+      }
+      const alphaResearchAgent: ChatAgent = {
+        id: "agent-alpha-research",
+        kind: "chat",
+        name: "alpha research",
+        mainThreadId: "agent-alpha-research",
+        kgId: "",
+        status: "active",
+        pinned: false,
+        threadCount: 1,
+        lastActivityAt: null,
+        metadata: {},
+        connections: [],
+      }
+      mockSidebarAgents[1]([searchAgent, alphaResearchAgent])
+
+      renderSendMessage()
+      const textarea = screen.getByTestId(
+        "chat-composer-textarea"
+      ) as HTMLTextAreaElement
+
+      fireEvent.input(textarea, {
+        target: { value: "@sea", selectionStart: 4 },
+      })
+      flush()
+
+      const picker = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      expect(picker?.visible).toBe(true)
+      const agentItems = (picker?.items ?? []).filter(
+        (item) => item.kind === "agent"
+      )
+      expect(agentItems.map((item) => item.label)).toEqual([
+        "Search",
+        "alpha research",
+      ])
+      expect(agentItems[0]?.agent).toEqual(searchAgent)
+      expect(agentItems[1]?.agent).toEqual(alphaResearchAgent)
     })
 
     it("proactively schedules non-blocking idle warming on scope changes and composer focus without enabling lazy observers", () => {

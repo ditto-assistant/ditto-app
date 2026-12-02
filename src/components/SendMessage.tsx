@@ -268,7 +268,11 @@ import {
   type PendingAgentThread,
   pendingAgentThread,
 } from "@/hooks/usePendingAgentThread"
-import { createChatAgentThread, ensureSpaceMain } from "@/api/chatAgents"
+import {
+  type ChatAgent,
+  createChatAgentThread,
+  ensureSpaceMain,
+} from "@/api/chatAgents"
 import {
   CONVERSATION_START_HOME,
   type ConversationStart,
@@ -2931,7 +2935,7 @@ export default function SendMessage(props: SendMessageProps) {
           const hasMain = mergedRows.some(
             (a) => a.kind === "main" || a.id === MAIN_SESSION_ID
           )
-          const list = hasMain
+          const list: ChatAgent[] = hasMain
             ? mergedRows
             : [
                 {
@@ -2939,43 +2943,50 @@ export default function SendMessage(props: SendMessageProps) {
                   name: t(msg("Main Agent")),
                   kind: "main",
                   mainThreadId: MAIN_SESSION_ID,
+                  kgId: scopeKg,
                   status: "active",
+                  pinned: false,
+                  threadCount: 0,
+                  lastActivityAt: null,
+                  metadata: {},
+                  connections: [],
                 },
                 ...mergedRows,
               ]
           return list
             .map((agent) => ({
-              ...agent,
-              name:
+              agent,
+              displayName:
                 agent.name.trim() ||
                 (agent.kind === "main" ? t(msg("Main Agent")) : agent.id),
             }))
             .sort((a, b) => {
               const aCurrent =
-                a.id === currentAgentThreadId ||
-                a.mainThreadId === currentAgentThreadId
+                a.agent.id === currentAgentThreadId ||
+                a.agent.mainThreadId === currentAgentThreadId
               const bCurrent =
-                b.id === currentAgentThreadId ||
-                b.mainThreadId === currentAgentThreadId
+                b.agent.id === currentAgentThreadId ||
+                b.agent.mainThreadId === currentAgentThreadId
               if (aCurrent !== bCurrent) return aCurrent ? -1 : 1
-              return a.name.localeCompare(b.name)
+              return a.displayName.localeCompare(b.displayName)
             })
-            .map((agent) => {
-              const token = agentMentionToken(agent.name, agent.id)
+            .map(({ agent, displayName }) => {
+              const token = agentMentionToken(displayName, agent.id)
               const isCurrent =
                 agent.id === currentAgentThreadId ||
                 agent.mainThreadId === currentAgentThreadId
               return {
                 key: `agent:${agent.id}`,
                 kind: "agent" as const,
-                label: agent.name,
-                displayLabel: agent.name,
+                label: displayName,
+                displayLabel: displayName,
                 detail:
                   agent.kind === "main"
                     ? t(msg("Main Ditto agent"))
                     : t(msg("Ditto agent")),
                 trailing: isCurrent ? t(msg("Current")) : undefined,
                 token,
+                agent,
                 contextMention: {
                   type: "agent" as const,
                   id: agent.id,

@@ -97,6 +97,34 @@ describe("isMentionableDittoAgent & mergeMentionableDittoAgents", () => {
       "agent-gmail",
     ])
   })
+
+  it("merges sidebar live avatar metadata onto matching primary rows while preserving primary metadata when sidebar omits it", () => {
+    const primary = [
+      makeAgent("agent-search", "Search", { metadata: {} }),
+      makeAgent("agent-alpha", "alpha research", {
+        metadata: { avatar: { color: "amber", shape: "bean" } },
+      }),
+    ]
+    const sidebar = [
+      makeAgent("agent-search", "Search", {
+        metadata: {
+          avatar: { color: "violet", shape: "ears" },
+          description: "Web search specialist",
+        },
+      }),
+      makeAgent("agent-alpha", "alpha research", { metadata: {} }),
+    ]
+
+    const merged = mergeMentionableDittoAgents(primary, sidebar, "")
+    expect(merged).toHaveLength(2)
+    expect(merged[0]?.metadata).toEqual({
+      avatar: { color: "violet", shape: "ears" },
+      description: "Web search specialist",
+    })
+    expect(merged[1]?.metadata).toEqual({
+      avatar: { color: "amber", shape: "bean" },
+    })
+  })
 })
 
 describe("detectComposerMentionTrigger", () => {

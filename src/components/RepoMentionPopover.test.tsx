@@ -7,6 +7,7 @@ import {
 } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import type { ChatAgent } from "@/api/chatAgents"
 import {
   type MentionOption,
   RepoMentionPopover,
@@ -411,4 +412,77 @@ describe("RepoMentionPopover", () => {
       vi.unstubAllGlobals()
     }
   })
+
+  it.each(["popover", "sheet"] as const)(
+    "renders live AgentAvatar for agents with avatar data and falls back to the generic robot icon without it (%s)",
+    (mode) => {
+      const searchAgent: ChatAgent = {
+        id: "agent-search",
+        kind: "chat",
+        name: "Search",
+        mainThreadId: "agent-search",
+        kgId: "",
+        status: "active",
+        pinned: false,
+        threadCount: 1,
+        lastActivityAt: null,
+        metadata: {
+          avatar: { color: "violet", shape: "ears" },
+        },
+        connections: [],
+      }
+      const withAvatar: MentionOption = {
+        key: "agent:agent-search",
+        kind: "agent",
+        label: "Search",
+        detail: "Ditto agent",
+        token: "@agent:search--agent-search",
+        agent: searchAgent,
+        contextMention: {
+          type: "agent",
+          id: "agent-search",
+          token: "@agent:search--agent-search",
+        },
+      }
+      const withoutAvatar: MentionOption = {
+        key: "agent:agent-fallback",
+        kind: "agent",
+        label: "alpha research",
+        detail: "Ditto agent",
+        token: "@agent:alpha-research--agent-fallback",
+        contextMention: {
+          type: "agent",
+          id: "agent-fallback",
+          token: "@agent:alpha-research--agent-fallback",
+        },
+      }
+
+      render(() => (
+        <RepoMentionPopover
+          items={[withAvatar, withoutAvatar]}
+          isLoading={false}
+          visible
+          selectedIndex={0}
+          onSelect={vi.fn()}
+          mode={mode}
+        />
+      ))
+
+      const searchOption = screen.getByRole("option", { name: /Search/ })
+      const agentAvatar = searchOption.querySelector(".agent-avatar")
+      const pixelAvatar = searchOption.querySelector(".pixel-avatar")
+      expect(agentAvatar).not.toBeNull()
+      expect(pixelAvatar).not.toBeNull()
+      expect(pixelAvatar?.getAttribute("data-pixel-color")).toBe("violet")
+      expect(pixelAvatar?.getAttribute("data-pixel-shape")).toBe("ears")
+      expect(searchOption.querySelector("svg.lucide-bot")).toBeNull()
+
+      const fallbackOption = screen.getByRole("option", {
+        name: /alpha research/,
+      })
+      expect(fallbackOption.querySelector(".agent-avatar")).toBeNull()
+      expect(fallbackOption.querySelector(".pixel-avatar")).toBeNull()
+      expect(fallbackOption.querySelector("svg.lucide-bot")).not.toBeNull()
+    }
+  )
 })
