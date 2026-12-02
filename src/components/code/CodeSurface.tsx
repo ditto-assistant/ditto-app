@@ -18,7 +18,6 @@ import {
   invalidateAgentJobScope,
   useAgentJobActions,
 } from "@/hooks/useAgentJobs"
-import { useAllServices } from "@/hooks/useAllServices"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useDittoCodeSettings } from "@/hooks/useDittoCodeSettings"
@@ -58,7 +57,7 @@ import {
 } from "./codeModeState"
 import { buildCodeTaskPayload, codeTaskRepos } from "./codeTaskPayload"
 import { repoRefFromUrl } from "./codeTasks"
-import { resolveUsableCodeModel } from "./CodeComposerHarness"
+import { CodeAttentionStrip } from "./CodeAttentionStrip"
 import { CodeGateCard, useCodeGate } from "./CodeGateCard"
 import { CodeConnectedHostsStrip } from "./CodeRemotePanel"
 import { CodeSidebarPanel } from "./CodeSidebarPanel"
@@ -100,7 +99,6 @@ export function CodeSurface(props: {
   const repoUrlsSupported = useFeature(FLAG_CODE_TASK_REPO_URLS)
   const multiHarnessEnabled = useFeature(FLAG_MULTI_HARNESS)
   const dittoCode = useDittoCodeSettings()
-  const services = useAllServices()
   const savedKeys = useSavedKeys()
   const graph = useActiveGraphState()
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
@@ -240,8 +238,9 @@ export function CodeSurface(props: {
     }
     try {
       const runtime = codeRuntime(account.uid)
+      const loadedKeys = savedKeys()
       const enabledProviders = new Set(
-        (savedKeys() ?? [])
+        (loadedKeys ?? [])
           .filter((k) => k.configured && k.enabled)
           .map((k) => k.provider)
       )
@@ -251,6 +250,7 @@ export function CodeSurface(props: {
       const candidateOption = harnessOption(candidateHarness)
       const candidateUnavailable =
         Boolean(candidateOption.keyProvider) &&
+        loadedKeys !== undefined &&
         !enabledProviders.has(candidateOption.keyProvider!)
       const effectiveHarness = candidateUnavailable
         ? HARNESS_DITTO_CODE
@@ -261,7 +261,7 @@ export function CodeSurface(props: {
         return runtime.harness ? candidateOption.id : undefined
       })()
       const requestedModel = !harnessNeedsKey(effectiveHarness)
-        ? resolveUsableCodeModel(runtime.model, services.promptModels())
+        ? runtime.model?.trim() || undefined
         : undefined
       const created = await createAgentJob(
         account.uid,
@@ -396,6 +396,7 @@ export function CodeSurface(props: {
               </header>
               <CodeStartStatus />
               <CodeGateCard gate={gate} />
+              <CodeAttentionStrip />
               <CodeConnectedHostsStrip />
               <Show when={!isDesktop()}>
                 <div class="code-start-list">

@@ -95,17 +95,19 @@ function matchesSelectedModel(model: LLMModel, selected: string): boolean {
 
 /**
  * Validates a saved coding model override against the loaded catalog. When the
- * catalog has not loaded yet (`models.length === 0`), keeps the saved pick so
- * fast submits before catalog hydration are not dropped; once loaded, drops any
- * model that is disabled, removed, or tool-incompatible.
+ * catalog has not finished loading yet (`!catalogComplete` or `models.length === 0`),
+ * keeps the saved pick so overrides on later catalog pages are never dropped
+ * before pagination finishes; once complete, drops any model that is disabled,
+ * removed, or tool-incompatible.
  */
 export function resolveUsableCodeModel(
   selected: string | undefined,
-  models: readonly LLMModel[]
+  models: readonly LLMModel[],
+  catalogComplete = true
 ): string | undefined {
   const trimmed = selected?.trim()
   if (!trimmed) return undefined
-  if (models.length === 0) return trimmed
+  if (!catalogComplete || models.length === 0) return trimmed
   return models.some(
     (m) => isCodeCompatibleModel(m) && matchesSelectedModel(m, trimmed)
   )
@@ -333,8 +335,18 @@ function CodeComposerHarnessSheet(props: {
       .slice(0, MAX_VISIBLE_MODELS)
   })
 
+  const catalogComplete = createMemo(
+    () =>
+      !services.isLoadingPromptModels() &&
+      !services.hasNextPromptModels() &&
+      !services.isFetchingNextPromptModels()
+  )
   const usableRuntimeModel = createMemo(() =>
-    resolveUsableCodeModel(runtime().model, services.promptModels())
+    resolveUsableCodeModel(
+      runtime().model,
+      services.promptModels(),
+      catalogComplete()
+    )
   )
   const defaultModelLabel = createMemo(
     () => shortModelName(props.defaultModel, compatibleModels()) ?? "GPT-6 Sol"

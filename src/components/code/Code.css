@@ -1255,3 +1255,198 @@
     min-height: 44px;
   }
 }
+
+/* Sidebar task search & status filter pills */
+.code-filter-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.code-filter-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--app-line);
+  border-radius: 10px;
+  background: var(--app-raised);
+  color: var(--app-muted);
+}
+.code-filter-search:focus-within {
+  border-color: color-mix(in oklch, var(--app-ink) 28%, var(--app-line));
+}
+.code-filter-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--app-ink);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+.code-filter-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--app-muted);
+  cursor: pointer;
+}
+.code-filter-clear:hover {
+  background: var(--app-hover);
+  color: var(--app-ink);
+}
+.code-filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.code-filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--app-line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--app-muted);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.code-filter-pill:hover {
+  background: var(--app-hover);
+  color: var(--app-ink);
+}
+.code-filter-pill.is-active {
+  background: var(--app-ink);
+  border-color: var(--app-ink);
+  color: var(--app-surface, var(--app-bg));
+}
+.code-filter-pill:focus-visible,
+.code-filter-clear:focus-visible,
+.code-attention-main:focus-visible,
+.code-attention-approve:focus-visible {
+  outline: 2px solid var(--app-ink);
+  outline-offset: 2px;
+}
+.code-filter-pill-count {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+
+/* Needs attention triage strip on Code start view */
+.code-attention-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid
+    color-mix(in oklch, var(--app-warning, #d97706) 32%, var(--app-line));
+  border-radius: 14px;
+  background: color-mix(
+    in oklch,
+    var(--app-warning, #d97706) 6%,
+    var(--app-surface)
+  );
+}
+.code-attention-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--app-ink);
+}
+.code-attention-head h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.code-attention-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.code-attention-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--app-line);
+  border-radius: 10px;
+  background: var(--app-surface);
+}
+.code-attention-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  padding: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--app-ink);
+  text-align: left;
+  cursor: pointer;
+}
+.code-attention-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+.code-attention-title {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.code-attention-meta {
+  overflow: hidden;
+  color: var(--app-muted);
+  font-size: var(--app-font-meta);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.code-attention-approve {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--app-ink);
+  color: var(--app-surface, var(--app-bg));
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.code-attention-approve:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.code-task-bar-runtime {
+  color: var(--app-muted);
+  font-weight: 400;
+}
+@media (pointer: coarse) {
+  .code-filter-search {
+    min-height: 40px;
+  }
+  .code-filter-pill,
+  .code-attention-main,
+  .code-attention-approve {
+    min-height: 44px;
+  }
+}

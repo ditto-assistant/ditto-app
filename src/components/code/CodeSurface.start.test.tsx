@@ -19,7 +19,9 @@ const mocks = vi.hoisted(() => ({
   notifyError: vi.fn(),
   multiHarness: false,
   dittoCodeHarness: "",
-  keys: [] as { provider: string; configured: boolean; enabled: boolean }[],
+  keys: [] as
+    | { provider: string; configured: boolean; enabled: boolean }[]
+    | undefined,
   models: [] as LLMModel[],
 }))
 
@@ -92,6 +94,9 @@ vi.mock("@/hooks/useMediaQuery", () => ({ useMediaQuery: () => () => true }))
 vi.mock("./CodeGateCard", () => ({
   CodeGateCard: () => null,
   useCodeGate: () => ({ state: () => "ready" }),
+}))
+vi.mock("./CodeAttentionStrip", () => ({
+  CodeAttentionStrip: () => null,
 }))
 vi.mock("./CodeSidebarPanel", () => ({ CodeSidebarPanel: () => null }))
 vi.mock("./CodeRemotePanel", () => ({
@@ -272,26 +277,10 @@ describe("Code task start progress", () => {
     )
   })
 
-  it("omits a saved coding model override when it is disabled or absent from the loaded catalog", async () => {
-    mocks.models = [
-      {
-        name: "openai/gpt-5.5",
-        displayName: "GPT-5.5",
-        provider: "openrouter",
-        catalogProvider: "openrouter",
-        supportsTools: true,
-        isDisabled: true,
-      } as unknown as LLMModel,
-      {
-        name: "anthropic/claude-opus-4.8",
-        displayName: "Claude Opus 4.8",
-        provider: "openrouter",
-        catalogProvider: "openrouter",
-        supportsTools: true,
-        isDisabled: false,
-      } as unknown as LLMModel,
-    ]
-    setCodeRuntime("code-user", { model: "openrouter::openai/gpt-5.5" })
+  it("does not downgrade a saved BYO harness while saved keys have not loaded yet", async () => {
+    mocks.multiHarness = true
+    mocks.keys = undefined
+    setCodeRuntime("code-user", { harness: "codex" })
     mocks.createAgentJob.mockResolvedValue({
       id: "job-3",
       kgId: "kg-a",
@@ -303,9 +292,12 @@ describe("Code task start progress", () => {
 
     const result = await startCodeTaskFromComposer(input("Ship it"))
     expect(result.status).toBe("started")
-    const submittedPayload = mocks.createAgentJob.mock.calls[0]![1] as {
-      model?: string
-    }
-    expect(submittedPayload.model).toBeUndefined()
+    expect(mocks.createAgentJob).toHaveBeenCalledWith(
+      "code-user",
+      expect.objectContaining({
+        harness: "codex",
+      }),
+      expect.anything()
+    )
   })
 })

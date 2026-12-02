@@ -336,7 +336,7 @@ export function codeRuntime(uid: string): CodeRuntimeSelection {
   if (current && current.uid === uid) return current.runtime
   const loaded = loadCodeRuntime(uid)
   queueMicrotask(() => {
-    if (runtimeState()?.uid !== uid) {
+    if (runtimeState() === current) {
       setRuntimeState({ uid, runtime: loaded })
     }
   })

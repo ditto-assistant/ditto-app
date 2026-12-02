@@ -158,6 +158,48 @@ export function isActiveCodeTask(job: Pick<AgentJob, "status">): boolean {
   return ACTIVE_STATUSES.has(job.status)
 }
 
+export type CodeTaskFilter = "all" | "active" | "attention" | "failed"
+
+export function codeTaskNeedsAttention(
+  job: Pick<AgentJob, "status" | "canResume">
+): boolean {
+  return (
+    job.status === "awaiting_approval" ||
+    (job.status === "failed" && Boolean(job.canResume))
+  )
+}
+
+export function filterCodeTasks(
+  tasks: readonly AgentJob[],
+  query: string,
+  filter: CodeTaskFilter,
+  projects?: ReadonlyMap<string, CodeProjectRef>
+): AgentJob[] {
+  const q = query.trim().toLowerCase()
+  return tasks.filter((job) => {
+    if (filter === "active" && !isActiveCodeTask(job)) return false
+    if (filter === "attention" && !codeTaskNeedsAttention(job)) return false
+    if (filter === "failed" && job.status !== "failed") return false
+    if (!q) return true
+    const title = codeTaskTitle(job, "").toLowerCase()
+    const prompt = (job.prompt ?? "").toLowerCase()
+    const repo = repoRefFromUrl(job.repoUrl).fullName.toLowerCase()
+    const project =
+      (job.projectId
+        ? projects?.get(job.projectId)?.name
+        : ""
+      )?.toLowerCase() ?? ""
+    const harness = (job.harness ?? "").toLowerCase()
+    return (
+      title.includes(q) ||
+      prompt.includes(q) ||
+      repo.includes(q) ||
+      project.includes(q) ||
+      harness.includes(q)
+    )
+  })
+}
+
 /**
  * Code mode lists coding runs only. DOCX Studio jobs share the agent-job table
  * (and the old Tasks folder) but are document edits, not code.

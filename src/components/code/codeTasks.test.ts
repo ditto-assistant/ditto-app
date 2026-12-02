@@ -3,7 +3,9 @@ import type { AgentJob } from "@/api/agentJobs"
 import type { GitHubStatus } from "@/api/github"
 import { codeGateAllowsStart, codeGateState } from "./codeGate"
 import {
+  codeTaskNeedsAttention,
   codeTaskTitle,
+  filterCodeTasks,
   groupCodeTasksByRepo,
   groupWorkflowTasks,
   latestRunPerTask,
@@ -474,5 +476,73 @@ describe("latestRunPerTask", () => {
       job({ id: "b1", threadId: "t-b", createdAt: "2026-09-01T00:00:00.000Z" }),
     ])
     expect(rows.map((row) => row.id).sort()).toEqual(["a2", "b1", "legacy"])
+  })
+})
+
+describe("filterCodeTasks & codeTaskNeedsAttention", () => {
+  const tasks = [
+    job({
+      id: "run-1",
+      status: "running",
+      title: "Fix authz middleware",
+      repoUrl: "https://github.com/ditto-assistant/backend",
+      harness: "claude-code",
+    }),
+    job({
+      id: "appr-1",
+      status: "awaiting_approval",
+      title: "Deploy migration",
+      repoUrl: "https://github.com/ditto-assistant/backend",
+    }),
+    job({
+      id: "fail-1",
+      status: "failed",
+      title: "Lint failures on mobile",
+      repoUrl: "https://github.com/ditto-assistant/ditto-app",
+      canResume: true,
+    }),
+    job({
+      id: "done-1",
+      status: "completed",
+      title: "Add unit tests",
+      repoUrl: "https://github.com/ditto-assistant/ditto-app",
+    }),
+  ]
+
+  it("identifies awaiting_approval and resumable failed tasks as needing attention", () => {
+    expect(codeTaskNeedsAttention(tasks[0])).toBe(false)
+    expect(codeTaskNeedsAttention(tasks[1])).toBe(true)
+    expect(codeTaskNeedsAttention(tasks[2])).toBe(true)
+    expect(
+      codeTaskNeedsAttention(job({ status: "failed", canResume: false }))
+    ).toBe(false)
+    expect(codeTaskNeedsAttention(tasks[3])).toBe(false)
+  })
+
+  it("filters by status bucket and search query across title, repo, and harness", () => {
+    expect(filterCodeTasks(tasks, "", "all").map((t) => t.id)).toEqual([
+      "run-1",
+      "appr-1",
+      "fail-1",
+      "done-1",
+    ])
+    expect(filterCodeTasks(tasks, "", "active").map((t) => t.id)).toEqual([
+      "run-1",
+      "appr-1",
+    ])
+    expect(filterCodeTasks(tasks, "", "attention").map((t) => t.id)).toEqual([
+      "appr-1",
+      "fail-1",
+    ])
+    expect(filterCodeTasks(tasks, "", "failed").map((t) => t.id)).toEqual([
+      "fail-1",
+    ])
+    expect(
+      filterCodeTasks(tasks, "claude-code", "all").map((t) => t.id)
+    ).toEqual(["run-1"])
+    expect(
+      filterCodeTasks(tasks, "ditto-app", "attention").map((t) => t.id)
+    ).toEqual(["fail-1"])
+    expect(filterCodeTasks(tasks, "nonexistent", "all")).toEqual([])
   })
 })
