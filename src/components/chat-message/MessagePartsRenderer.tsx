@@ -2211,7 +2211,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           >
             <div
               class={cn(
-                "rounded-md border",
+                "overflow-hidden rounded-md border",
                 status() === "error"
                   ? "border-red-200 bg-red-50 dark:border-red-800 dark:bg-red-950/20"
                   : "bg-muted/30 border-border"
@@ -2221,7 +2221,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               <CollapsibleTrigger asChild>
                 <div
                   class={cn(
-                    "flex items-center gap-2 p-3 cursor-pointer transition-colors",
+                    "flex w-full min-w-0 items-center gap-2 p-3 cursor-pointer transition-colors",
                     status() === "error"
                       ? "hover:bg-red-100 dark:hover:bg-red-950/30"
                       : "hover:bg-muted/50"
@@ -2694,11 +2694,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               onOpenChange={(isOpen) => setOpenState(errorResultKey, isOpen)}
             >
               <div
-                class="rounded-md border border-red-200 bg-red-50 dark:border-red-800 dark:bg-red-950/20"
+                class="overflow-hidden rounded-md border border-red-200 bg-red-50 dark:border-red-800 dark:bg-red-950/20"
                 data-tool-status="error"
               >
                 <CollapsibleTrigger asChild>
-                  <div class="flex cursor-pointer items-center gap-2 p-3 transition-colors hover:bg-red-100 dark:hover:bg-red-950/30">
+                  <div class="flex w-full min-w-0 cursor-pointer items-center gap-2 p-3 transition-colors hover:bg-red-100 dark:hover:bg-red-950/30">
                     <ErrorToolIcon
                       size={16}
                       class="shrink-0 text-red-600 dark:text-red-400"
@@ -3488,7 +3488,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               >
                 <div
                   class={cn(
-                    "rounded-md border",
+                    "overflow-hidden rounded-md border",
                     runErr
                       ? "border-red-200 bg-red-50 dark:border-red-800 dark:bg-red-950/20"
                       : "bg-muted/30 border-border"
@@ -3498,7 +3498,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   <CollapsibleTrigger asChild>
                     <div
                       class={cn(
-                        "flex items-center gap-2 p-3 cursor-pointer transition-colors",
+                        "flex w-full min-w-0 items-center gap-2 p-3 cursor-pointer transition-colors",
                         runErr
                           ? "hover:bg-red-100 dark:hover:bg-red-950/30"
                           : "hover:bg-muted/50"
