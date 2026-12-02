@@ -611,18 +611,23 @@ export function ComposerRichEditor(props: ComposerRichEditorProps) {
         handlePaste: (_view, event) => {
           const clipboard = event.clipboardData
           if (!clipboard) return false
-          // Let SendMessage's form onPaste handle attached files/images or ditto://memory links.
-          if (clipboard.files && clipboard.files.length > 0) return false
+          // Delegate to SendMessage's form onPaste, preventing ProseMirror from
+          // also inserting while still allowing the event to bubble to the form.
+          const delegate = () => {
+            event.preventDefault()
+            return true
+          }
+          if (clipboard.files && clipboard.files.length > 0) return delegate()
           const plain = clipboard.getData("text/plain")
           if (!plain) return false
-          if (plain.includes("ditto://memory/")) return false
+          if (plain.includes("ditto://memory/")) return delegate()
           const maxLen = readProps().maxInlinePasteLength
           if (
             maxLen &&
             (plain.length >= maxLen ||
               readMarkdown().length + plain.length >= maxLen)
           ) {
-            return false
+            return delegate()
           }
           if (insertPastedMarkdown(plain)) {
             event.preventDefault()

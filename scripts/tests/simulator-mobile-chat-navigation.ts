@@ -5,6 +5,7 @@
  * MOBILE_CHAT_CASES=phone-320,phone-390,tablet
  */
 import { chromium, type Locator, type Page } from "playwright"
+import { readComposerValue } from "./composerLocator"
 import { version } from "../../package.json"
 import {
   closeMobileAppMenu,
@@ -328,7 +329,7 @@ async function runStudioMobileChatNavigation(page: Page) {
     )
     await closeMobileAppMenu(page)
     assert(
-      (await composer.inputValue()) === "Keep the unsent Main draft" &&
+      (await readComposerValue(composer)) === "Keep the unsent Main draft" &&
         (await main.evaluate((node) => node.isConnected)) &&
         (await originalComposer.evaluate((node) => node.isConnected)) &&
         (await page.evaluate(

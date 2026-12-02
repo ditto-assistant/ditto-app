@@ -31,7 +31,7 @@ const MOVES = list(
   process.env.TOOL_THREAD_MOVES,
   "agent,thread,new-chat,refetch,reset,stay"
 )
-const COMPOSER = "textarea[data-testid='chat-composer-textarea']"
+const COMPOSER = "[data-testid='chat-composer-textarea']"
 const ORIGIN = "main"
 const AGENT_CHAT = "sim-agent-ops-main"
 const OTHER_THREAD = "sim-history-long"

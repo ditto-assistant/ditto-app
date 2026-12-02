@@ -100,7 +100,7 @@ export function exitCodeBlockOnTrailingBlankLines(view: EditorView): boolean {
   const blankStart = $from.pos - trailing[0].length
   const transaction = view.state.tr.delete(
     blankStart,
-    blankStart + trailing[1]!.length
+    blankStart + trailing[0].length
   )
   if (!$from.parent.attrs.close) {
     transaction.setNodeAttribute(
@@ -128,7 +128,11 @@ export function exitCodeBlockOnClosingFence(
   const lineEnd = newlineAfter === -1 ? block.text.length : newlineAfter
   const line = block.text.slice(lineStart, lineEnd)
   const node = state.selection.$from.parent
-  if (caret !== lineEnd || !isClosingFence(line, String(node.attrs.fence)))
+  if (
+    (node.attrs.close && newlineAfter !== -1) ||
+    caret !== lineEnd ||
+    !isClosingFence(line, String(node.attrs.fence))
+  )
     return false
 
   if (dispatch) {

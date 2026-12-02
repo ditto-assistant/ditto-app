@@ -1482,6 +1482,7 @@ vi.mock("@/components/composer/ComposerRichEditor", async () => {
       onCompositionStart?: (e: CompositionEvent) => void
       onCompositionEnd?: (e: CompositionEvent) => void
       onInput?: (e: Event) => void
+      onScroll?: (e: Event) => void
       onFocus?: (e: FocusEvent) => void
       onBlur?: (e: FocusEvent) => void
       placeholder?: string
@@ -1505,6 +1506,7 @@ vi.mock("@/components/composer/ComposerRichEditor", async () => {
         undefined
       )
       const [text, setText] = createSignal("")
+      const [scrollTop, setScrollTop] = createSignal(0)
       const setRef = (el: HTMLTextAreaElement) => {
         const desc = Object.getOwnPropertyDescriptor(
           HTMLTextAreaElement.prototype,
@@ -1533,7 +1535,7 @@ vi.mock("@/components/composer/ComposerRichEditor", async () => {
           <ComposerMentionOverlay
             message={text()}
             mentions={props.mentions ?? []}
-            scrollTop={0}
+            scrollTop={scrollTop()}
             textarea={taEl()}
           />
           <textarea
@@ -1547,6 +1549,10 @@ vi.mock("@/components/composer/ComposerRichEditor", async () => {
             onInput={(e) => {
               setText(e.currentTarget.value)
               props.onInput?.(e)
+            }}
+            onScroll={(e) => {
+              setScrollTop(e.currentTarget.scrollTop)
+              props.onScroll?.(e)
             }}
             onFocus={props.onFocus}
             onBlur={props.onBlur}

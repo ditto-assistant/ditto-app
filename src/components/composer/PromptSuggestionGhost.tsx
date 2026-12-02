@@ -103,12 +103,29 @@ export function PromptSuggestionGhost(props: {
       textarea.clientWidth +
       parseFloat(style.borderLeftWidth || "0") +
       parseFloat(style.borderRightWidth || "0")
-    // The overlay paints over the textarea's own box, wherever the composer
-    // layout puts it: a fixed inset assumed an action bar under the field and
-    // clipped every line past the first once the row became a flex row.
-    setStyle(overlay, "top", `${textarea.offsetTop}px`)
-    setStyle(overlay, "left", `${textarea.offsetLeft}px`)
-    setStyle(overlay, "height", `${textarea.offsetHeight}px`)
+    // The overlay paints over the field's own box, measured in the overlay's
+    // containing block so nested positioned wrappers (like the rich-text
+    // editor shell) never displace the ghost.
+    const fieldRect = textarea.getBoundingClientRect()
+    const overlayParent = overlay.offsetParent
+    if (overlayParent && (fieldRect.width > 0 || fieldRect.height > 0)) {
+      const parentRect = overlayParent.getBoundingClientRect()
+      setStyle(
+        overlay,
+        "top",
+        `${fieldRect.top - parentRect.top - overlayParent.clientTop + overlayParent.scrollTop}px`
+      )
+      setStyle(
+        overlay,
+        "left",
+        `${fieldRect.left - parentRect.left - overlayParent.clientLeft + overlayParent.scrollLeft}px`
+      )
+      setStyle(overlay, "height", `${fieldRect.height}px`)
+    } else {
+      setStyle(overlay, "top", `${textarea.offsetTop}px`)
+      setStyle(overlay, "left", `${textarea.offsetLeft}px`)
+      setStyle(overlay, "height", `${textarea.offsetHeight}px`)
+    }
     for (const target of targets) {
       setStyle(target, "border-style", "solid")
       setStyle(target, "border-color", "transparent")

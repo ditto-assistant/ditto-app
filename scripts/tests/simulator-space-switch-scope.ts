@@ -45,7 +45,7 @@ const ONLY = (process.env.SWITCH_SCOPE_VARIANTS ?? "")
   .filter(Boolean)
 const LAND_MS = 20_000
 const COMPOSER =
-  "textarea[data-testid='chat-composer-textarea'], textarea#home-chat-input"
+  "[data-testid='chat-composer-textarea'], textarea#home-chat-input"
 const TOAST_TEXT = "Couldn't open that chat"
 
 type Space = { alias: string; kg: string; label: RegExp; marker?: string }

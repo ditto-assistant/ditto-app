@@ -10,6 +10,7 @@
  * Live Mode's create_agent opens too) and the composer's own submit paths.
  */
 import { type Browser, chromium, type Page } from "playwright"
+import { readComposerValue } from "./composerLocator"
 
 const url = process.env.SIMULATOR_URL
 if (!url) throw new Error("SIMULATOR_URL is required")
@@ -33,7 +34,7 @@ const settle = (page: Page) => page.waitForTimeout(400)
 const value = async (page: Page) => {
   await settle(page)
   return (await composer(page).count())
-    ? composer(page).first().inputValue()
+    ? readComposerValue(composer(page).first())
     : "<no composer>"
 }
 const active = (page: Page) =>

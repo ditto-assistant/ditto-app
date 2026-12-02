@@ -42,6 +42,7 @@
  * and build with SIMULATOR_SOLID_BUILD=production (no dev diagnostics).
  */
 import { type BrowserContext, chromium, type Page } from "playwright"
+import { readComposerValue } from "./composerLocator"
 import { writeFileSync } from "node:fs"
 
 const BASE = process.env.SIMULATOR_URL ?? "http://127.0.0.1:4173"
@@ -67,7 +68,7 @@ const SIZES: Record<string, { width: number; height: number }> = {
 // The chat composer, or Home's own input when the app opens on Home (the
 // default surface since DITTO-2332).
 const COMPOSER =
-  "textarea[data-testid='chat-composer-textarea'], textarea#home-chat-input"
+  "[data-testid='chat-composer-textarea'], textarea#home-chat-input"
 const KEY_GAP_MS = 80
 const TYPE_MS = Number(process.env.INPUT_TYPE_MS ?? "4000")
 const MAX_KEYS = 120
@@ -113,7 +114,7 @@ function installInputProbe() {
   channel.port1.onmessage = () => {
     if (probe.composerPainted === undefined) {
       const el = document.querySelector(
-        "textarea[data-testid='chat-composer-textarea'], textarea#home-chat-input"
+        "[data-testid='chat-composer-textarea'], textarea#home-chat-input"
       )
       const box = el?.getBoundingClientRect()
       if (box && box.width > 2 && box.height > 2)
@@ -209,7 +210,7 @@ async function oneRun(
     await page.waitForTimeout(KEY_GAP_MS)
   }
   await page.waitForTimeout(500)
-  const landed = (await textarea.inputValue()).length
+  const landed = (await readComposerValue(textarea)).length
   const probe = (await page.evaluate(() => window.__inputProbe))!
   await context.close()
 

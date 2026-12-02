@@ -6,6 +6,7 @@
  * AGENT_CHAT_VIEWPORTS=desktop,mobile,narrow-mobile
  */
 import { chromium, type Locator, type Page } from "playwright"
+import { readComposerValue } from "./composerLocator"
 import { version } from "../../package.json"
 import { handleMockChatSidebar } from "../../src/simulator/mockChatSidebar"
 import { SIMULATOR_USER_ID } from "../../src/simulator/simulatorConfig"
@@ -1167,7 +1168,7 @@ export async function runNewUserAgentChatCreation(page: Page) {
     await page.waitForTimeout(250)
     assert(await heading.isVisible(), "Typing changed the scoped chat target")
     assert(
-      (await composer.inputValue()) === draft,
+      (await readComposerValue(composer)) === draft,
       "Scoped draft disappeared while its target settled"
     )
     assert(
@@ -1380,7 +1381,7 @@ export async function runAgentChatCreation(page: Page) {
     )
   }
   assert(
-    (await composer.inputValue()) === draft,
+    (await readComposerValue(composer)) === draft,
     "Pending agent draft was lost before send"
   )
   await page.getByRole("button", { name: "Send message", exact: true }).click()

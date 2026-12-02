@@ -32,6 +32,7 @@
  * reach real people.
  */
 import { type Browser, chromium, type Page } from "playwright"
+import { readComposerValue } from "./composerLocator"
 import { passOnboardingIfShown } from "./onboardingFlow"
 
 const BASE = requiredEnv("PREVIEW_URL").replace(/\/$/, "")
@@ -201,7 +202,7 @@ async function run(browser: Browser): Promise<void> {
       // The reload cleared the composer's in-memory state, so retype.
       const field = composerOf(page)
       await field.click()
-      if ((await field.inputValue()) !== draft) {
+      if ((await readComposerValue(field)) !== draft) {
         await field.fill("")
         await field.pressSequentially(draft, { delay: 8 })
         await page.waitForTimeout(150)
@@ -251,7 +252,7 @@ async function run(browser: Browser): Promise<void> {
       )
       check(
         "the draft is untouched while the update waits",
-        (await composerOf(page).inputValue()) === draft ? "PASS" : "FAIL"
+        (await readComposerValue(composerOf(page))) === draft ? "PASS" : "FAIL"
       )
       const notice = page.getByText("A new version is available", {
         exact: false,
@@ -273,7 +274,9 @@ async function run(browser: Browser): Promise<void> {
         )
         check(
           "the draft survives the deferral",
-          (await composerOf(page).inputValue()) === draft ? "PASS" : "FAIL"
+          (await readComposerValue(composerOf(page))) === draft
+            ? "PASS"
+            : "FAIL"
         )
       }
     }
@@ -298,8 +301,8 @@ async function run(browser: Browser): Promise<void> {
   await page.waitForTimeout(3_500)
   check(
     "exact draft recovered after a real page reload",
-    (await reloaded.inputValue()) === draft ? "PASS" : "FAIL",
-    (await reloaded.inputValue()).slice(0, 50)
+    (await readComposerValue(reloaded)) === draft ? "PASS" : "FAIL",
+    (await readComposerValue(reloaded)).slice(0, 50)
   )
 
   // A second browser context has no local mirror, so anything it shows came
@@ -323,8 +326,8 @@ async function run(browser: Browser): Promise<void> {
     await second.waitForTimeout(4_000)
     check(
       "draft reached the server (second context, no local mirror)",
-      (await secondComposer.inputValue()) === draft ? "PASS" : "FAIL",
-      (await secondComposer.inputValue()).slice(0, 50)
+      (await readComposerValue(secondComposer)) === draft ? "PASS" : "FAIL",
+      (await readComposerValue(secondComposer)).slice(0, 50)
     )
   }
 
@@ -342,8 +345,8 @@ async function run(browser: Browser): Promise<void> {
   await page.waitForTimeout(3_000)
   check(
     "a cleared draft stays cleared across a reload",
-    (await cleared.inputValue()) === "" ? "PASS" : "FAIL",
-    (await cleared.inputValue()).slice(0, 40)
+    (await readComposerValue(cleared)) === "" ? "PASS" : "FAIL",
+    (await readComposerValue(cleared)).slice(0, 40)
   )
 }
 

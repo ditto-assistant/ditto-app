@@ -217,6 +217,35 @@ describe("composerRichTextDoc", () => {
     expect(editor2.state.selection.$from.parent.type.name).toBe("paragraph")
   })
 
+  it("does not split a closed code block on an interior fence-shaped line and strips trailing CR on blank-line exit", () => {
+    const editor = createTestEditor("```ts\nline1\n```\nline2\n```")
+    // Place caret right after the interior "```" line (before "\nline2")
+    const text = editor.state.doc.firstChild!.textContent
+    const interiorEnd = text.indexOf("```") + 3
+    editor.view.dispatch(
+      editor.state.tr.setSelection(
+        TextSelection.create(editor.state.doc, 1 + interiorEnd)
+      )
+    )
+    expect(
+      exitCodeBlockOnClosingFence(editor.state, (tr) =>
+        editor.view.dispatch(tr)
+      )
+    ).toBe(false)
+    expect(editor.state.selection.$from.parent.type.name).toBe("codeBlock")
+
+    // Trailing CRLF blank line inside code block strips the entire trailing run including \r
+    const editor2 = createTestEditor("```js\nabc\r\n\n\r")
+    const codeEnd = editor2.state.doc.content.size - 1
+    editor2.view.dispatch(
+      editor2.state.tr.setSelection(
+        TextSelection.create(editor2.state.doc, codeEnd)
+      )
+    )
+    expect(exitCodeBlockOnTrailingBlankLines(editor2.view)).toBe(true)
+    expect(editor2.state.doc.firstChild?.textContent).toBe("abc")
+  })
+
   it("reveals inline markdown markers when the caret enters styled text and collapses them when it leaves", () => {
     const editor = createTestEditor("Hello **world** end")
     // Initially caret is at start (outside **world**): rendered cleanly without ** delimiters

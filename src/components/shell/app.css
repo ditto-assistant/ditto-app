@@ -13084,7 +13084,7 @@ html:not(.dark) .portal-scope .message-dialog button {
 
 .product-shell .composer-message-box-row .composer-tiptap {
   width: 100%;
-  min-height: var(--app-composer-control) !important;
+  min-height: var(--app-composer-control);
   max-height: 220px !important;
   border: 0 !important;
   border-radius: 0 !important;
@@ -14584,7 +14584,7 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
     .mobile-command-region
     .composer-message-box-row
     .composer-tiptap {
-    min-height: var(--app-composer-control) !important;
+    min-height: var(--app-composer-control);
     max-height: 33dvh !important;
     border: 0 !important;
     border-radius: 0 !important;

@@ -67,7 +67,11 @@ function literalUnderscoreRuns(text: string): Set<number> {
       }
       start = body.indexOf("_", end)
     }
-    if (closesInside && body[0] === "_") literal.add(match.index)
+    if (
+      body[0] === "_" &&
+      (closesInside || (bodyEnd === token.length && body.includes("_", 1)))
+    )
+      literal.add(match.index)
   }
   return literal
 }
@@ -105,15 +109,26 @@ function parseInlineMarkdownPieces(
     }
     if (char === "`") {
       const run = text.slice(index).match(/^`+/)![0]
-      const close = text.indexOf(run, index + run.length)
-      if (
-        run.length === 1 &&
-        close > index + 1 &&
-        !text.slice(index, close).includes("\n") &&
-        text[close + 1] !== "`"
-      ) {
-        push(index + 1, close, ["code"])
-        index = close + 1
+      let close = -1
+      let searchFrom = index + run.length
+      while (searchFrom < text.length) {
+        const candidate = text.indexOf("`", searchFrom)
+        if (
+          candidate === -1 ||
+          text.slice(index + run.length, candidate).includes("\n")
+        )
+          break
+        let candidateEnd = candidate
+        while (text[candidateEnd] === "`") candidateEnd += 1
+        if (candidateEnd - candidate === run.length) {
+          close = candidate
+          break
+        }
+        searchFrom = candidateEnd
+      }
+      if (close > index + run.length) {
+        push(index + run.length, close, ["code"])
+        index = close + run.length
       } else {
         push(index, index + run.length)
         index += run.length
@@ -148,6 +163,7 @@ function parseInlineMarkdownPieces(
         top?.mark === "italic" &&
         end - index === 2 &&
         canOpen &&
+        !canClose &&
         (char === "*" || char === "_") &&
         !stack.some((frame) => frame.mark === "bold")
       if (

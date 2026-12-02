@@ -84,4 +84,45 @@ describe("ComposerRichEditor", () => {
     expect(chip).toHaveAttribute("data-mention-token", "@GitHub")
     expect(chip?.textContent).toBe("@GitHub")
   })
+
+  it("prevents ProseMirror insertion on delegated pastes while letting the event bubble to the form", () => {
+    let field: ComposerTextElement | undefined
+    const formPaste = vi.fn()
+
+    render(() => (
+      <form onPaste={formPaste}>
+        <ComposerRichEditor
+          ref={(el) => {
+            field = el
+          }}
+          maxInlinePasteLength={10}
+        />
+      </form>
+    ))
+
+    const dispatchPaste = (text: string) => {
+      const event = new Event("paste", {
+        bubbles: true,
+        cancelable: true,
+      }) as ClipboardEvent
+      Object.defineProperty(event, "clipboardData", {
+        value: {
+          files: [],
+          getData: (type: string) => (type === "text/plain" ? text : ""),
+        },
+      })
+      field!.dispatchEvent(event)
+      return event
+    }
+
+    const memoryPaste = dispatchPaste("ditto://memory/abc123")
+    expect(memoryPaste.defaultPrevented).toBe(true)
+    expect(formPaste).toHaveBeenCalledTimes(1)
+    expect(field!.value).toBe("")
+
+    const longPaste = dispatchPaste("0123456789abcdef")
+    expect(longPaste.defaultPrevented).toBe(true)
+    expect(formPaste).toHaveBeenCalledTimes(2)
+    expect(field!.value).toBe("")
+  })
 })

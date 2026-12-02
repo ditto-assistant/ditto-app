@@ -39,6 +39,33 @@ describe("composerRichText", () => {
     ])
   })
 
+  it("does not let an unmatched leading underscore on a filename italicize following text", () => {
+    expect(parseInlineMarkdown("_foo_bar.ts *important*")).toEqual([
+      { text: "_foo_bar.ts ", marks: [] },
+      { text: "important", marks: ["italic"] },
+    ])
+  })
+
+  it("matches exact-length backtick runs for inline code spans", () => {
+    expect(parseInlineMarkdown("`a``b`")).toEqual([
+      { text: "a``b", marks: ["code"] },
+    ])
+    expect(parseInlineMarkdown("``a`b``")).toEqual([
+      { text: "a`b", marks: ["code"] },
+    ])
+  })
+
+  it("prefers closing an open italic span before opening nested bold", () => {
+    expect(parseInlineMarkdown("*a**b*")).toEqual([
+      { text: "ab", marks: ["italic"] },
+    ])
+    expect(parseInlineMarkdown("*a **b** c*")).toEqual([
+      { text: "a ", marks: ["italic"] },
+      { text: "b", marks: ["italic", "bold"] },
+      { text: " c", marks: ["italic"] },
+    ])
+  })
+
   it("computes per-character marks with null for dropped delimiters", () => {
     const units = inlineMarkdownUnitMarks("**hi**")
     expect(units).toEqual([null, null, ["bold"], ["bold"], null, null])
