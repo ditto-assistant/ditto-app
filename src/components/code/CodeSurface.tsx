@@ -50,6 +50,7 @@ import {
 import { buildCodeTaskPayload, codeTaskRepos } from "./codeTaskPayload"
 import { repoRefFromUrl } from "./codeTasks"
 import { CodeGateCard, useCodeGate } from "./CodeGateCard"
+import { CodeConnectedHostsStrip } from "./CodeRemotePanel"
 import { CodeSidebarPanel } from "./CodeSidebarPanel"
 import { createStartTimeoutGuard } from "./startTimeoutGuard"
 import { useCodeTask, useCodeTaskList } from "./useCodeTasks"
@@ -355,6 +356,7 @@ export function CodeSurface(props: {
               </header>
               <CodeStartStatus />
               <CodeGateCard gate={gate} />
+              <CodeConnectedHostsStrip />
               <Show when={!isDesktop()}>
                 <div class="code-start-list">
                   <CodeSidebarPanel title={t(msg("Your tasks"))} />

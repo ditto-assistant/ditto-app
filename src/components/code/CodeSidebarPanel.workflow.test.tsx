@@ -35,6 +35,9 @@ vi.mock("@/hooks/useProjects", () => ({
   useProjects: () => ({ byId: () => new Map(), available: () => true }),
 }))
 vi.mock("./CodeProjectEditor", () => ({ CodeProjectEditor: () => null }))
+vi.mock("./CodeRemotePanel", () => ({
+  CodeRemoteSessionsSection: () => null,
+}))
 vi.mock("./codeModeState", () => ({
   codeTaskPrefs: () => ({
     view: "repo",
