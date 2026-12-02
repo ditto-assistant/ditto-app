@@ -61005,6 +61005,90 @@
     "The Discord sidebar starts with a shorter list of direct messages that you can expand or trim, and you can collapse the DM section when it’s not in use. Your server directory stays available while Ditto Bot sessions load.": {
       "hash": "4aa31b7a6b6c233f",
       "source": "The Discord sidebar starts with a shorter list of direct messages that you can expand or trim, and you can collapse the DM section when it’s not in use. Your server directory stays available while Ditto Bot sessions load."
+    },
+    "Browse and read cloud Discord conversations": {
+      "hash": "b1807e3640969aa3",
+      "source": "Browse and read cloud Discord conversations"
+    },
+    "Direct Messages": {
+      "hash": "c61ca1c37c274d6d",
+      "source": "Direct Messages"
+    },
+    "Discord conversations in Ditto’s web and mobile apps now render more like they do on desktop, including richer message formatting and media. Browse connected Discord servers and chats, with clearer tools to find and organize conversations.": {
+      "hash": "23323def72dd76d7",
+      "source": "Discord conversations in Ditto’s web and mobile apps now render more like they do on desktop, including richer message formatting and media. Browse connected Discord servers and chats, with clearer tools to find and organize conversations."
+    },
+    "Discord Direct Messages": {
+      "hash": "989d580f91730959",
+      "source": "Discord Direct Messages"
+    },
+    "Discord Servers": {
+      "hash": "32a8d25d094b8e96",
+      "source": "Discord Servers"
+    },
+    "Discord sync paused": {
+      "hash": "356532aa25e860a2",
+      "source": "Discord sync paused"
+    },
+    "Ditto Bot chats": {
+      "hash": "50f5b8baee32b3d8",
+      "source": "Ditto Bot chats"
+    },
+    "Ditto Desktop offline": {
+      "hash": "c20a442d5547c102",
+      "source": "Ditto Desktop offline"
+    },
+    "Filter Discord accounts": {
+      "hash": "2c31da2cd5027c65",
+      "source": "Filter Discord accounts"
+    },
+    "Live via Ditto Desktop": {
+      "hash": "5024de7d6808c5d3",
+      "source": "Live via Ditto Desktop"
+    },
+    "Loading Discord chats…": {
+      "hash": "6f7e1edf3969e69a",
+      "source": "Loading Discord chats…"
+    },
+    "No Discord channels or DMs match.": {
+      "hash": "a4c1bd421b6e64f6",
+      "source": "No Discord channels or DMs match."
+    },
+    "No Discord chats synced yet.": {
+      "hash": "708a65f63560ac6c",
+      "source": "No Discord chats synced yet."
+    },
+    "Refresh Discord messages": {
+      "hash": "1d41e90451b84555",
+      "source": "Refresh Discord messages"
+    },
+    "Search Discord servers, channels, and DMs": {
+      "hash": "f239d51395c896da",
+      "source": "Search Discord servers, channels, and DMs"
+    },
+    "Search servers, channels, and DMs…": {
+      "hash": "095536561b3dfd37",
+      "source": "Search servers, channels, and DMs…"
+    },
+    "Servers": {
+      "hash": "68d7beb6df59ee85",
+      "source": "Servers"
+    },
+    "Sync paused": {
+      "hash": "a836895b63939fee",
+      "source": "Sync paused"
+    },
+    "Syncing with Ditto Desktop…": {
+      "hash": "d8b67a1409d715a3",
+      "source": "Syncing with Ditto Desktop…"
+    },
+    "Unread channels": {
+      "hash": "99236c6bf0d6aa08",
+      "source": "Unread channels"
+    },
+    "Use Discord chats across web and mobile": {
+      "hash": "7a6e5546c8481e2d",
+      "source": "Use Discord chats across web and mobile"
     }
   }
 }
