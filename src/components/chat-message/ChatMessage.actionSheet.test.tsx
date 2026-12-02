@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { JSX } from "@solidjs/web"
 
 const gestureHaptic = vi.fn()
+const beginMessageReply = vi.fn()
+const focusMainInput = vi.fn()
 
 vi.mock("@/lib/haptics", () => ({
   HapticPattern: { Light: "light" },
@@ -18,7 +20,8 @@ vi.mock("@/hooks/useMemoryDeletion", () => ({
 vi.mock("@/contexts/ComposeContext", () => ({
   useComposeContext: () => ({
     beginMessageEdit: vi.fn(),
-    focusMainInput: vi.fn(),
+    beginMessageReply,
+    focusMainInput,
   }),
 }))
 vi.mock("../MarkdownRenderer", () => ({
@@ -27,10 +30,11 @@ vi.mock("../MarkdownRenderer", () => ({
   ),
 }))
 vi.mock("./MessageActions", () => ({
-  default: (props: { canCopy?: boolean }) => (
+  default: (props: { canCopy?: boolean; canReply?: boolean }) => (
     <div
       data-testid="message-actions"
       data-can-copy={String(props.canCopy !== false)}
+      data-can-reply={String(props.canReply === true)}
     />
   ),
 }))
@@ -101,12 +105,13 @@ async function settle() {
   await vi.advanceTimersByTimeAsync(0)
 }
 
-function renderReply() {
+function renderReply(options?: { canReplyToMessage?: boolean }) {
   return render(() => (
     <ChatMessage
       outputParts={[{ type: "text", content: "Hello from **Ditto**" }]}
       timestamp={new Date("2026-11-09T12:00:00Z")}
       isUser={false}
+      canReplyToMessage={options?.canReplyToMessage}
       menuProps={{ id: "sheet-1" }}
     />
   ))
@@ -116,6 +121,8 @@ describe("ChatMessage phone action sheet (DITTO-2635)", () => {
   beforeEach(() => {
     vi.useFakeTimers()
     gestureHaptic.mockClear()
+    beginMessageReply.mockClear()
+    focusMainInput.mockClear()
   })
   afterEach(() => {
     cleanup()
@@ -125,17 +132,20 @@ describe("ChatMessage phone action sheet (DITTO-2635)", () => {
 
   it("keeps the inline action row on desktop", async () => {
     setPhone(false)
-    const { container } = renderReply()
+    const { container } = renderReply({ canReplyToMessage: true })
     const row = container.querySelector(".chat-message-row")!
     expect(row).toHaveClass("is-assistant-bubble")
     expect(row).not.toHaveClass("has-action-sheet")
-    expect(screen.getByTestId("message-actions")).toBeInTheDocument()
+    const actions = screen.getByTestId("message-actions")
+    expect(actions).toBeInTheDocument()
+    expect(actions).toHaveAttribute("data-can-copy", "true")
+    expect(actions).toHaveAttribute("data-can-reply", "true")
     expect(screen.queryByTestId("message-action-sheet-trigger")).toBeNull()
   })
 
   it("holds only content on a phone, with an accessible way to the actions", async () => {
     setPhone(true)
-    const { container } = renderReply()
+    const { container } = renderReply({ canReplyToMessage: true })
     expect(container.querySelector(".chat-message-row")).toHaveClass(
       "has-action-sheet"
     )
@@ -144,11 +154,22 @@ describe("ChatMessage phone action sheet (DITTO-2635)", () => {
     await settle()
     const sheet = screen.getByTestId("message-action-sheet")
     expect(sheet).toHaveAttribute("role", "dialog")
+    expect(screen.getByTestId("message-action-sheet-reply")).toBeInTheDocument()
     expect(screen.getByTestId("message-action-sheet-copy")).toBeInTheDocument()
-    // The reply's own row moves into the sheet, minus its copy (the sheet has one).
+    expect(
+      screen.getByTestId("message-action-sheet-select")
+    ).toBeInTheDocument()
+    // The reply's own row moves into the sheet, minus Copy and Reply (the sheet owns both).
     const actions = screen.getByTestId("message-actions")
     expect(sheet).toContainElement(actions)
     expect(actions).toHaveAttribute("data-can-copy", "false")
+    expect(actions).toHaveAttribute("data-can-reply", "false")
+
+    screen.getByTestId("message-action-sheet-reply").click()
+    await settle()
+    await vi.advanceTimersByTimeAsync(50)
+    expect(beginMessageReply).toHaveBeenCalledTimes(1)
+    expect(focusMainInput).toHaveBeenCalledTimes(1)
   })
 
   it("opens on a held touch, with a haptic, and swallows the lift's click", async () => {

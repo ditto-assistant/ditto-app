@@ -39,9 +39,10 @@ export interface MessageActionSheetProps {
 /**
  * The phone's action sheet for one Ditto reply (DITTO-2635). On a narrow touch
  * screen the reply bubble holds only its content; a long press opens this
- * sheet, flush to the bottom edge, with Copy, Select text, and the reply's own
- * action row. "Select text" swaps the list for the reply rendered in a
- * selectable view, because the long press no longer starts native selection.
+ * sheet, flush to the bottom edge, with Reply (when replyable), Copy, Select
+ * text, and the reply's own action row. "Select text" swaps the list for the
+ * reply rendered in a selectable view, because the long press no longer starts
+ * native selection.
  *
  * Kobalte's modal dialog supplies the focus trap, Escape, aria-modal, inert
  * background and focus return to the bubble.
@@ -59,6 +60,7 @@ export default function MessageActionSheet(props: MessageActionSheetProps) {
   // should still close the sheet, so velocity is not the whole-drag average.
   let dragLast: { y: number; t: number; v: number } | null = null
   let content: HTMLElement | undefined
+  let replyAction: HTMLButtonElement | undefined
   let firstAction: HTMLButtonElement | undefined
   let doneButton: HTMLButtonElement | undefined
   let copyClose: number | undefined
@@ -67,12 +69,12 @@ export default function MessageActionSheet(props: MessageActionSheetProps) {
   // A touch user did not ask for a keyboard focus ring; focusVisible: false
   // keeps it off where the browser supports the option.
   const focusFirstAction = () => {
-    // Select text has its own first control; an empty reply has no Copy, so
-    // fall back to the first control the reply's own row offers.
+    // Select text has its own first control; an empty reply has no Reply/Copy,
+    // so fall back to the first control the reply's own row offers.
+    const candidates =
+      mode() === "select" ? [doneButton] : [replyAction, firstAction]
     const target =
-      [mode() === "select" ? doneButton : firstAction].find(
-        (element) => element?.isConnected
-      ) ??
+      candidates.find((element) => element?.isConnected) ??
       content?.querySelector<HTMLElement>("button:not([disabled])") ??
       content
     target?.focus({ preventScroll: true, focusVisible: false } as FocusOptions)
@@ -216,6 +218,9 @@ export default function MessageActionSheet(props: MessageActionSheetProps) {
                       <button
                         type="button"
                         class="message-action-sheet-item"
+                        ref={(element: HTMLButtonElement) => {
+                          replyAction = element
+                        }}
                         data-testid="message-action-sheet-reply"
                         onClick={() => {
                           close()

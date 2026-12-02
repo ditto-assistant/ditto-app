@@ -842,6 +842,33 @@ describe("compact assistant actions", () => {
       screen.getByRole("menuitem", { name: /report/i })
     ).toBeInTheDocument()
   })
+
+  it("omits both inline Reply and overflow Reply when canReply is false", async () => {
+    const onReply = vi.fn()
+    render(() => (
+      <MessageActions
+        {...baseProps}
+        isUser={false}
+        compact
+        canCopy={false}
+        canReply={false}
+        onReply={onReply}
+      />
+    ))
+    expect(
+      screen.queryByRole("button", { name: "Reply to message" })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByTestId("message-reply-action")).not.toBeInTheDocument()
+
+    fireEvent.pointerDown(
+      screen.getByRole("button", { name: "More actions" }),
+      { button: 0, pointerType: "mouse" }
+    )
+    flush()
+    const menu = await screen.findByRole("menu")
+    expect(within(menu).queryByTestId("message-reply-menu-item")).toBeNull()
+    expect(within(menu).queryByRole("menuitem", { name: "Reply" })).toBeNull()
+  })
 })
 
 describe("response document menu", () => {
