@@ -1140,6 +1140,14 @@ class DesktopChatSync {
       !currentConnected.some((a) => a.accountId === source.accountId)
     )
       return null;
+    if (rows && !Array.isArray(rows) && rows.rateLimited) {
+      const rateLimitError = new Error("Rate limited by provider");
+      rateLimitError.httpStatus = 429;
+      if (rows.retryAfterSeconds) {
+        rateLimitError.retryAfterSeconds = rows.retryAfterSeconds;
+      }
+      throw rateLimitError;
+    }
     let messages;
     try {
       messages = rows

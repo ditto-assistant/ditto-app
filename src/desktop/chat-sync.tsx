@@ -337,13 +337,11 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
           const delay =
             pendingKick || cancelled
               ? 0
-              : failed
+              : failed || offline
                 ? 60000
                 : work
                   ? 1500
-                  : offline
-                    ? 60000
-                    : 30000
+                  : 30000
           pendingKick = false
           timer = setTimeout(() => void run(), delay)
         }

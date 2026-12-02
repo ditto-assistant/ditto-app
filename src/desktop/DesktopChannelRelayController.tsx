@@ -72,7 +72,22 @@ export default function DesktopChannelRelayController() {
         // Token refresh can finish after sign-out or an account switch; never
         // link a previous account's relay.
         if (disposed || auth.user()?.uid !== user!.uid) return
-        await api!.channelRelayLink!(user!.uid, token, base)
+        const result: unknown = await api!.channelRelayLink!(
+          user!.uid,
+          token,
+          base
+        )
+        if (
+          result &&
+          typeof result === "object" &&
+          "ok" in result &&
+          (result as { ok?: boolean }).ok === false
+        ) {
+          if (!disposed) {
+            scheduleReconnect(false)
+          }
+          return
+        }
         succeeded = true
         backoffMs = INITIAL_BACKOFF_MS
       } catch {
@@ -93,7 +108,9 @@ export default function DesktopChannelRelayController() {
       if (
         event.event === "login.completed" ||
         event.event === "connection.ready" ||
-        event.event === "connection.status"
+        (event.event === "connection.status" &&
+          (event.data as { connected?: boolean } | undefined)?.connected !==
+            false)
       ) {
         backoffMs = INITIAL_BACKOFF_MS
         scheduleReconnect(true)

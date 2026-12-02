@@ -211,6 +211,10 @@ class LocalChannels {
             loginPending: diagnostic.loginPending,
             accountCount: diagnostic.accountCount,
             detailCode: diagnostic.detailCode || "",
+            detail:
+              typeof diagnostic.detail === "string"
+                ? diagnostic.detail.slice(0, 120)
+                : "",
           });
           const prev = lastStatusDiag.get(service);
           const nowMs = Date.now();

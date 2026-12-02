@@ -707,8 +707,13 @@ class GoogleMessagesChannel {
             ...(mode ? { mode } : {}),
           })
         } catch (firstError) {
-          // Fall back cleanly if talking to a v0.1.0 bridge that rejects unknown `mode`.
-          if (mode && firstError?.httpStatus === 400) {
+          // Fall back cleanly only when talking to an older bridge that rejects `mode`.
+          const errMsg = String(firstError?.message || "").toLowerCase()
+          if (
+            mode &&
+            (firstError?.httpStatus === 400 || firstError?.httpStatus === 422) &&
+            errMsg.includes("mode")
+          ) {
             response = await this.sidecar.request("/v1/sync", {
               credentials: { session: saved.session },
               cursor,
@@ -1237,9 +1242,13 @@ class GoogleMessagesChannel {
         .get(conversationId, beforeId)
       if (!anchor) return []
       rows = queryOlder(anchor)
-      const maxPagesPerCall = 4
+      const maxPagesWithRows = 4
+      const maxEmptyPages = 10
       let pagesFetched = 0
-      while (rows.length < safeLimit && pagesFetched < maxPagesPerCall) {
+      while (
+        rows.length < safeLimit &&
+        pagesFetched < (rows.length === 0 ? maxEmptyPages : maxPagesWithRows)
+      ) {
         const threadSync = this.db
           .prepare(
             "SELECT older_cursor, exhausted FROM thread_sync WHERE conversation_id = ?",
@@ -1297,6 +1306,18 @@ class GoogleMessagesChannel {
             throw error
           }
           break
+        }
+      }
+      if (rows.length === 0 && pagesFetched >= maxEmptyPages) {
+        const remainingSync = this.db
+          .prepare(
+            "SELECT older_cursor, exhausted FROM thread_sync WHERE conversation_id = ?",
+          )
+          .get(conversationId)
+        if (remainingSync && !remainingSync.exhausted && remainingSync.older_cursor) {
+          throw new Error(
+            "Still scanning older Google Messages history; scroll up again to continue.",
+          )
         }
       }
     } else {
