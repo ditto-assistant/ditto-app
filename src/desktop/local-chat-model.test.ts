@@ -191,6 +191,55 @@ describe("organizeDiscordDirectory", () => {
     expect(byDM.directMessages.map((d) => d.id)).toEqual(["dm-old"])
     expect(byDM.servers).toHaveLength(0)
   })
+
+  it("groups pinned server channels at the top in user-defined order without duplicating rows or double-counting badges", () => {
+    const dir = organizeDiscordDirectory(sampleRows, "", (guildId) =>
+      guildId === "g-alpha" ? ["ch-eng-2", "ch-top", "missing-channel"] : []
+    )
+    const alpha = dir.servers.find((s) => s.guildId === "g-alpha")!
+    expect(alpha.pinnedChannels.map((n) => n.channel.id)).toEqual([
+      "ch-eng-2",
+      "ch-top",
+    ])
+    // Server totals remain identical (no double counting).
+    expect(alpha.unreadCount).toBe(2)
+    expect(alpha.mentionCount).toBe(4)
+    expect(alpha.channelCount).toBe(5)
+
+    // Pinned channels are removed from regular categories, and empty categories disappear.
+    const remainingIds = alpha.categories.flatMap((c) =>
+      c.channels.map((n) => n.channel.id)
+    )
+    expect(remainingIds).not.toContain("ch-eng-2")
+    expect(remainingIds).not.toContain("ch-top")
+    expect(alpha.categories.map((c) => c.categoryName)).toEqual([
+      "Engineering",
+      "Showcase",
+    ])
+
+    // Pinning a channel with child threads keeps its nested threads attached.
+    const withThreadParentPinned = organizeDiscordDirectory(
+      sampleRows,
+      "",
+      (guildId) => (guildId === "g-alpha" ? ["ch-eng-1"] : [])
+    )
+    const alpha2 = withThreadParentPinned.servers.find(
+      (s) => s.guildId === "g-alpha"
+    )!
+    expect(alpha2.pinnedChannels.map((n) => n.channel.id)).toEqual(["ch-eng-1"])
+    expect(alpha2.pinnedChannels[0].threads.map((t) => t.id)).toEqual(["th-1"])
+
+    // Search filters pinned channels cleanly too.
+    const searched = organizeDiscordDirectory(
+      sampleRows,
+      "deployments",
+      (guildId) => (guildId === "g-alpha" ? ["ch-eng-2", "ch-top"] : [])
+    )
+    expect(searched.servers[0].pinnedChannels.map((n) => n.channel.id)).toEqual(
+      ["ch-eng-2"]
+    )
+    expect(searched.servers[0].categories).toHaveLength(0)
+  })
 })
 
 describe("Discord mentions, embeds, and message conversion", () => {

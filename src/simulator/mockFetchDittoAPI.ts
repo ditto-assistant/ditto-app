@@ -2523,9 +2523,14 @@ const SIMULATOR_EXHAUSTIVE_RESCORE_CAP = 10000
 const SIMULATOR_BACKFILL_STEP = 500
 
 const simulatorGraphEncryption = new Map<string, SimulatorGraphEncryption>()
+const simulatorDiscordPinnedChannels = new Map<
+  string,
+  { servers: Record<string, string[]>; updatedAt: string | null }
+>()
 
 export function resetSimulatorGraphEncryption() {
   simulatorGraphEncryption.clear()
+  simulatorDiscordPinnedChannels.clear()
 }
 
 const simulatorEncryptionState = (kgId: string): SimulatorGraphEncryption =>
@@ -7171,6 +7176,34 @@ const handleSimulatorRequest = (
       handled: true,
       status: 200,
       body: { dismissedVersions: [] },
+    }
+  }
+
+  const discordPinnedMatch = path.match(
+    /^\/api\/v3\/users\/([^/]+)\/app-preferences\/discord-pinned-channels/
+  )
+  if (discordPinnedMatch) {
+    const uid = decodeURIComponent(discordPinnedMatch[1] ?? "simulator")
+    if (method === "PUT") {
+      const body = (options.body ?? {}) as {
+        servers?: Record<string, string[]>
+      }
+      const next = {
+        servers:
+          body.servers && typeof body.servers === "object" ? body.servers : {},
+        updatedAt: new Date().toISOString(),
+      }
+      simulatorDiscordPinnedChannels.set(uid, next)
+      return { handled: true, status: 200, body: next }
+    }
+    const existing = simulatorDiscordPinnedChannels.get(uid) ?? {
+      servers: {},
+      updatedAt: null,
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: existing,
     }
   }
 
