@@ -4,7 +4,9 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -117,6 +119,7 @@ type sidecar struct {
 	loginEmitMu    sync.Mutex
 	loginStop      context.CancelFunc
 	loginDetail    string
+	pendingCaptcha *pendingCaptchaChallenge
 	connectionErr  string
 	rateLimits     rateLimitTracker
 	authGeneration uint64
@@ -133,6 +136,20 @@ type sidecar struct {
 	// Test seams (nil in production).
 	remoteAuthFactory func() (*remoteAuthClient, error)
 	sessionOpener     func(token string) (*discordgo.Session, *discordgo.User, error)
+}
+
+type pendingCaptchaReply struct {
+	solution  discordCaptchaSolution
+	cancelled bool
+	reason    string
+}
+
+type pendingCaptchaChallenge struct {
+	id         string
+	generation uint64
+	rqtoken    string
+	sessionID  string
+	replyCh    chan pendingCaptchaReply
 }
 
 type sendReceipt struct {
@@ -338,10 +355,31 @@ func (s *sidecar) dispatch(method string, params json.RawMessage) (any, error) {
 			s.loginStop()
 			s.loginStop = nil
 		}
+		s.cancelPendingCaptchaLocked("cancelled")
 		s.loginDetail = ""
 		s.mu.Unlock()
 		s.loginEmitMu.Unlock()
 		return map[string]bool{"cancelled": true}, nil
+	case "login.captcha.submit":
+		var input struct {
+			ChallengeID string `json:"challengeId"`
+			CaptchaKey  string `json:"captchaKey,omitempty"`
+			RQToken     string `json:"rqtoken,omitempty"`
+			SessionID   string `json:"sessionId,omitempty"`
+			Cancelled   bool   `json:"cancelled,omitempty"`
+			Reason      string `json:"reason,omitempty"`
+		}
+		if err := json.Unmarshal(params, &input); err != nil || strings.TrimSpace(input.ChallengeID) == "" {
+			return nil, errors.New("challengeId is required")
+		}
+		return s.submitLoginCaptcha(
+			strings.TrimSpace(input.ChallengeID),
+			strings.TrimSpace(input.CaptchaKey),
+			strings.TrimSpace(input.RQToken),
+			strings.TrimSpace(input.SessionID),
+			input.Cancelled,
+			strings.TrimSpace(input.Reason),
+		)
 	case "logout":
 		var input struct {
 			AccountID string `json:"accountId,omitempty"`
@@ -863,7 +901,7 @@ func (s *sidecar) restoreWithEvent(emitEvent bool) statusResult {
 		if s.isAccountConnected(id) {
 			continue
 		}
-		if _, _, connErr := s.connectAccount(tok, generation, true); connErr != nil && !errors.Is(connErr, context.Canceled) {
+		if _, _, connErr := s.connectAccount(s.ctx, tok, generation, true); connErr != nil && !errors.Is(connErr, context.Canceled) {
 			if isUnauthorizedError(connErr) {
 				s.pruneRevokedCredential(id, tok, generation)
 				revokedCount++
@@ -874,7 +912,7 @@ func (s *sidecar) restoreWithEvent(emitEvent bool) statusResult {
 	}
 
 	if legacyToken != "" && !seenTokens[legacyToken] {
-		acct, _, connErr := s.connectAccount(legacyToken, generation, true)
+		acct, _, connErr := s.connectAccount(s.ctx, legacyToken, generation, true)
 		if connErr != nil && !errors.Is(connErr, context.Canceled) {
 			if isUnauthorizedError(connErr) {
 				s.pruneRevokedCredential("", legacyToken, generation)
@@ -943,10 +981,17 @@ func (s *sidecar) startLogin(addAccount bool) (any, error) {
 	if rl := s.rateLimits.active(); rl != nil {
 		rlWarning = rl.Error()
 	}
-	ctx, cancel := context.WithTimeout(baseCtx, 3*time.Minute)
+	// QR expiry is enforced by Discord's frame.TimeoutMS via expireAfter, and
+	// each interactive CAPTCHA round enforces its own 3-minute deadline. A
+	// 10-minute parent ceiling ensures a QR scanned near expiry still receives
+	// the full 3-minute solving window across up to maxInteractiveCaptchaRounds
+	// rounds plus ticket-exchange retries, while explicit cancellation still
+	// aborts immediately.
+	ctx, cancel := context.WithTimeout(baseCtx, 10*time.Minute)
 	s.authGeneration++
 	generation := s.authGeneration
 	s.loginStop = cancel
+	s.cancelPendingCaptchaLocked("superseded")
 	s.loginDetail = ""
 	s.connectionErr = ""
 	factory := s.remoteAuthFactory
@@ -982,6 +1027,11 @@ func (s *sidecar) startLogin(addAccount bool) (any, error) {
 			status := s.statusLocked()
 			s.mu.Unlock()
 			s.emit(event{Event: "connection.status", Data: status})
+		}
+	}
+	if client.onCaptcha == nil {
+		client.onCaptcha = func(capCtx context.Context, challenge discordCaptchaChallenge) (discordCaptchaSolution, error) {
+			return s.requestInteractiveCaptcha(capCtx, generation, challenge)
 		}
 	}
 	qr, result, err := client.start(ctx)
@@ -1023,8 +1073,8 @@ func (s *sidecar) startLogin(addAccount bool) (any, error) {
 func (s *sidecar) finishLogin(generation uint64, cancel context.CancelFunc, results <-chan remoteAuthResult) {
 	result, ok := <-results
 	cancel()
-	s.clearPendingLogin(generation)
 	if !ok || result.err != nil {
+		s.clearPendingLogin(generation)
 		code := ""
 		message := "Discord login ended before approval."
 		if errors.Is(result.err, context.DeadlineExceeded) {
@@ -1041,8 +1091,30 @@ func (s *sidecar) finishLogin(generation uint64, cancel context.CancelFunc, resu
 		return
 	}
 
-	acct, acctGen, err := s.connectAccount(result.user.Token, generation, false)
+	// Keep loginPending true while connectAccount and vault Save complete so
+	// status polling never mistakes the post-QR bootstrap window for a failure.
+	// Bind bootstrap to a bounded context stored in s.loginStop so a stalled
+	// /users/@me call times out and login.cancel/logout can abort it promptly.
+	baseCtx := s.ctx
+	if baseCtx == nil {
+		baseCtx = context.Background()
+	}
+	bootCtx, bootCancel := context.WithTimeout(baseCtx, 45*time.Second)
+	defer bootCancel()
+
+	s.mu.Lock()
+	if s.authGeneration != generation || s.loginStop == nil {
+		s.mu.Unlock()
+		return
+	}
+	s.loginStop = bootCancel
+	s.cancelPendingCaptchaLocked("completed")
+	s.loginDetail = "Connecting your Discord account…"
+	s.mu.Unlock()
+
+	acct, acctGen, err := s.connectAccount(bootCtx, result.user.Token, generation, false)
 	if err != nil {
+		s.clearPendingLogin(generation)
 		if !errors.Is(err, context.Canceled) {
 			s.failLogin(generation, err.Error())
 		}
@@ -1060,14 +1132,17 @@ func (s *sidecar) finishLogin(generation uint64, cancel context.CancelFunc, resu
 	}
 	s.credMu.Unlock()
 	if !current {
+		s.clearPendingLogin(generation)
 		s.closeAccountSession(accountID)
 		return
 	}
 	if saveErr != nil {
 		s.closeAccountSession(accountID)
+		s.clearPendingLogin(generation)
 		s.failLogin(generation, "Could not save the Discord credential in the encrypted local store.")
 		return
 	}
+	s.clearPendingLogin(generation)
 	s.emit(event{Event: "login.completed", AccountID: accountID, Data: s.status()})
 }
 
@@ -1166,16 +1241,122 @@ func (s *sidecar) setConnectionError(message string) {
 	s.mu.Unlock()
 }
 
+func (s *sidecar) cancelPendingCaptchaLocked(reason string) {
+	if s.pendingCaptcha == nil {
+		return
+	}
+	pending := s.pendingCaptcha
+	s.pendingCaptcha = nil
+	select {
+	case pending.replyCh <- pendingCaptchaReply{cancelled: true, reason: reason}:
+	default:
+	}
+}
+
+func (s *sidecar) requestInteractiveCaptcha(ctx context.Context, generation uint64, challenge discordCaptchaChallenge) (discordCaptchaSolution, error) {
+	idBytes := make([]byte, 16)
+	if _, err := rand.Read(idBytes); err != nil {
+		return discordCaptchaSolution{}, err
+	}
+	challengeID := hex.EncodeToString(idBytes)
+	deadline := time.Now().Add(3 * time.Minute)
+	if parentDeadline, ok := ctx.Deadline(); ok && parentDeadline.Before(deadline) {
+		deadline = parentDeadline
+	}
+	challenge.ChallengeID = challengeID
+	challenge.ExpiresAt = deadline.UTC().Format(time.RFC3339)
+
+	pending := &pendingCaptchaChallenge{
+		id:         challengeID,
+		generation: generation,
+		rqtoken:    challenge.RQToken,
+		sessionID:  challenge.SessionID,
+		replyCh:    make(chan pendingCaptchaReply, 1),
+	}
+
+	s.loginEmitMu.Lock()
+	s.mu.Lock()
+	if s.authGeneration != generation || s.loginStop == nil {
+		s.mu.Unlock()
+		s.loginEmitMu.Unlock()
+		return discordCaptchaSolution{}, context.Canceled
+	}
+	s.cancelPendingCaptchaLocked("superseded")
+	s.pendingCaptcha = pending
+	s.loginDetail = "Complete the Discord verification window to finish signing in."
+	status := s.statusLocked()
+	s.mu.Unlock()
+	s.emit(event{Event: "connection.status", Data: status})
+	s.emit(event{Event: "login.captcha", Data: challenge})
+	s.loginEmitMu.Unlock()
+
+	defer func() {
+		s.mu.Lock()
+		if s.pendingCaptcha == pending {
+			s.pendingCaptcha = nil
+		}
+		s.mu.Unlock()
+	}()
+
+	waitCtx, cancelWait := context.WithDeadline(ctx, deadline)
+	defer cancelWait()
+	select {
+	case reply := <-pending.replyCh:
+		if reply.cancelled || strings.TrimSpace(reply.solution.CaptchaKey) == "" {
+			return discordCaptchaSolution{}, errDiscordCaptchaRequired
+		}
+		return reply.solution, nil
+	case <-waitCtx.Done():
+		if ctx.Err() != nil {
+			return discordCaptchaSolution{}, ctx.Err()
+		}
+		return discordCaptchaSolution{}, errDiscordCaptchaRequired
+	}
+}
+
+func (s *sidecar) submitLoginCaptcha(challengeID, captchaKey, rqtoken, sessionID string, cancelled bool, reason string) (map[string]bool, error) {
+	s.mu.Lock()
+	pending := s.pendingCaptcha
+	if pending == nil || pending.id != challengeID {
+		s.mu.Unlock()
+		return map[string]bool{"accepted": false}, nil
+	}
+	s.pendingCaptcha = nil
+	if rqtoken == "" {
+		rqtoken = pending.rqtoken
+	}
+	if sessionID == "" {
+		sessionID = pending.sessionID
+	}
+	s.mu.Unlock()
+
+	reply := pendingCaptchaReply{
+		cancelled: cancelled || captchaKey == "",
+		reason:    reason,
+		solution: discordCaptchaSolution{
+			CaptchaKey: captchaKey,
+			RQToken:    rqtoken,
+			SessionID:  sessionID,
+		},
+	}
+	select {
+	case pending.replyCh <- reply:
+	default:
+	}
+	return map[string]bool{"accepted": true}, nil
+}
+
 func (s *sidecar) clearPendingLogin(generation uint64) {
 	s.mu.Lock()
 	if s.authGeneration == generation {
 		s.loginStop = nil
+		s.cancelPendingCaptchaLocked("ended")
 		s.loginDetail = ""
 	}
 	s.mu.Unlock()
 }
 
-func (s *sidecar) prepareDiscordSession(token string) (*discordgo.Session, *discordgo.User, bool, error) {
+func (s *sidecar) prepareDiscordSession(ctx context.Context, token string) (*discordgo.Session, *discordgo.User, bool, error) {
 	if s.sessionOpener != nil {
 		session, self, err := s.sessionOpener(token)
 		return session, self, false, err
@@ -1187,21 +1368,26 @@ func (s *sidecar) prepareDiscordSession(token string) (*discordgo.Session, *disc
 	// Preserve zero client-wide Timeout so large attachment uploads rely on
 	// per-request contexts rather than getting aborted at 20s.
 	session.Client = guardWrites(guardLongRateLimitsWithTracker(newChromeHTTPClient(0), &s.rateLimits))
-	baseCtx := s.ctx
+	baseCtx := ctx
+	if baseCtx == nil {
+		baseCtx = s.ctx
+	}
 	if baseCtx == nil {
 		baseCtx = context.Background()
 	}
-	if err := session.LoadMainPage(baseCtx); err != nil {
+	bootCtx, bootCancel := context.WithTimeout(baseCtx, 45*time.Second)
+	defer bootCancel()
+	if err := session.LoadMainPage(bootCtx); err != nil {
 		return nil, nil, false, fmt.Errorf("load Discord client metadata: %w", err)
 	}
-	self, err := session.User("@me")
+	self, err := session.User("@me", discordgo.WithContext(bootCtx))
 	if err != nil {
 		return nil, nil, false, fmt.Errorf("load Discord identity: %w", err)
 	}
 	return session, self, true, nil
 }
 
-func (s *sidecar) connectAccount(token string, expectedLoginGen uint64, isRestore bool) (*discordAccount, uint64, error) {
+func (s *sidecar) connectAccount(ctx context.Context, token string, expectedLoginGen uint64, isRestore bool) (*discordAccount, uint64, error) {
 	s.connectMu.Lock()
 	defer s.connectMu.Unlock()
 
@@ -1212,7 +1398,7 @@ func (s *sidecar) connectAccount(token string, expectedLoginGen uint64, isRestor
 	}
 	s.mu.RUnlock()
 
-	session, self, needsOpen, err := s.prepareDiscordSession(token)
+	session, self, needsOpen, err := s.prepareDiscordSession(ctx, token)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -1586,6 +1772,7 @@ func (s *sidecar) closeAllSessions() {
 		s.loginStop()
 		s.loginStop = nil
 	}
+	s.cancelPendingCaptchaLocked("closed")
 	s.loginDetail = ""
 	s.mu.Unlock()
 	for _, sess := range sessions {

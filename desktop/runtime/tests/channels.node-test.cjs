@@ -301,3 +301,326 @@ input.on("close", () => process.exit(0));
   const statusEntry = entries.find((e) => e.method === "status");
   assert.equal(statusEntry?.detailCode, "rate_limited");
 });
+
+test("Discord login.captcha invokes the interactive solver, submits the token, and redacts secrets from events and logs", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-discord-captcha-"));
+  const binary = path.join(root, "ditto-discord-sidecar");
+  const submittedFile = path.join(root, "submitted.json");
+  const sidecarDeadline = new Date(Date.now() + 95_000).toISOString();
+  fs.writeFileSync(
+    binary,
+    `#!/usr/bin/env node
+const fs = require("node:fs");
+const readline = require("node:readline");
+const input = readline.createInterface({ input: process.stdin });
+input.on("line", (line) => {
+  const { id, method, params } = JSON.parse(line);
+  if (method === "login.start") {
+    process.stdout.write(JSON.stringify({
+      id,
+      result: { connected: false, qrUrl: "https://discord.com/ra/cap-test", expiresInSeconds: 10 }
+    }) + "\\n");
+    process.stdout.write(JSON.stringify({
+      event: "login.captcha",
+      data: {
+        challengeId: "ch-1",
+        service: "hcaptcha",
+        sitekey: "a9b5fb07-92ff-493f-86fe-352a2803b3df",
+        rqdata: "SECRET_RQDATA_PAYLOAD",
+        rqtoken: "SECRET_RQTOKEN_PAYLOAD",
+        sessionId: "sess-1",
+        expiresAt: ${JSON.stringify(sidecarDeadline)}
+      }
+    }) + "\\n");
+  } else if (method === "login.captcha.submit") {
+    fs.writeFileSync(${JSON.stringify(submittedFile)}, JSON.stringify(params));
+    process.stdout.write(JSON.stringify({ id, result: { accepted: true } }) + "\\n");
+    process.stdout.write(JSON.stringify({ event: "login.completed", accountId: "acct-1", data: { connected: true } }) + "\\n");
+  } else if (method === "status") {
+    process.stdout.write(JSON.stringify({ id, result: { connected: false, loginPending: false } }) + "\\n");
+  }
+});
+input.on("close", () => process.exit(0));
+`,
+    { mode: 0o700 },
+  );
+
+  const rendererEvents = [];
+  const solvedChallenges = [];
+  const solveOptions = [];
+  let cancelCalls = 0;
+  let qrExpiresAtDuringCaptcha = null;
+  let captchaExpiresAtDuringCaptcha = null;
+  const completed = Promise.withResolvers();
+  const channels = new LocalChannels(
+    root,
+    root,
+    (evt) => {
+      rendererEvents.push(evt);
+      if (evt.event === "login.completed") completed.resolve();
+    },
+    {
+      discordDeps: {
+        solveCaptcha: async (challenge, opts) => {
+          qrExpiresAtDuringCaptcha = channels.loginCodes.get("discord")?.expiresAt ?? null;
+          captchaExpiresAtDuringCaptcha = channels.discordCaptchaExpiresAt;
+          solvedChallenges.push(challenge);
+          solveOptions.push(opts);
+          return { ok: true, captchaKey: "P1_SECRET_SOLVED_TOKEN" };
+        },
+        cancelCaptcha: () => {
+          cancelCalls += 1;
+        },
+      },
+    },
+  );
+  t.after(async () => {
+    const child = channels.clients.discord.child;
+    const exited = child && child.exitCode === null ? once(child, "exit") : Promise.resolve();
+    channels.close();
+    await exited;
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  await channels.startLogin("discord");
+  await completed.promise;
+
+  assert.equal(solvedChallenges.length, 1);
+  assert.equal(solvedChallenges[0].sitekey, "a9b5fb07-92ff-493f-86fe-352a2803b3df");
+  assert.equal(solvedChallenges[0].rqdata, "SECRET_RQDATA_PAYLOAD");
+  assert.equal(captchaExpiresAtDuringCaptcha, Date.parse(sidecarDeadline));
+  assert.ok(
+    qrExpiresAtDuringCaptcha < Date.parse(sidecarDeadline),
+    "loginCodes QR expiry must not be extended to the later CAPTCHA deadline",
+  );
+  assert.ok(
+    solveOptions[0]?.timeoutMs > 0 && solveOptions[0]?.timeoutMs <= 95_000,
+    `expected timeoutMs bounded by sidecar deadline, got ${solveOptions[0]?.timeoutMs}`,
+  );
+
+  const submitted = JSON.parse(fs.readFileSync(submittedFile, "utf8"));
+  assert.deepEqual(submitted, {
+    challengeId: "ch-1",
+    captchaKey: "P1_SECRET_SOLVED_TOKEN",
+    rqtoken: "SECRET_RQTOKEN_PAYLOAD",
+    sessionId: "sess-1",
+  });
+
+  const captchaEvent = rendererEvents.find((e) => e.event === "login.captcha");
+  assert.deepEqual(captchaEvent, {
+    service: "discord",
+    event: "login.captcha",
+    data: { pending: true },
+  });
+  assert.ok(cancelCalls >= 1, "expected login.completed to cancel any lingering CAPTCHA window");
+
+  const rawLog = fs.readFileSync(path.join(root, "channel-health.jsonl"), "utf8");
+  assert.equal(rawLog.includes("SECRET_RQDATA_PAYLOAD"), false);
+  assert.equal(rawLog.includes("SECRET_RQTOKEN_PAYLOAD"), false);
+  assert.equal(rawLog.includes("P1_SECRET_SOLVED_TOKEN"), false);
+  const entries = rawLog.trim().split("\n").map((line) => JSON.parse(line));
+  assert.ok(entries.some((e) => e.event === "login.captcha" && e.outcome === "pending"));
+});
+
+test("Discord login.captcha cancels immediately when no interactive solver is wired", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-discord-captcha-nosolver-"));
+  const binary = path.join(root, "ditto-discord-sidecar");
+  const submittedFile = path.join(root, "submitted.json");
+  const done = Promise.withResolvers();
+  fs.writeFileSync(
+    binary,
+    `#!/usr/bin/env node
+const fs = require("node:fs");
+const readline = require("node:readline");
+const input = readline.createInterface({ input: process.stdin });
+input.on("line", (line) => {
+  const { id, method, params } = JSON.parse(line);
+  if (method === "login.start") {
+    process.stdout.write(JSON.stringify({
+      id,
+      result: { connected: false, qrUrl: "https://discord.com/ra/cap-nosolver", expiresInSeconds: 60 }
+    }) + "\\n");
+    process.stdout.write(JSON.stringify({
+      event: "login.captcha",
+      data: { challengeId: "ch-nosolver", service: "hcaptcha", sitekey: "a9b5fb07-92ff-493f-86fe-352a2803b3df" }
+    }) + "\\n");
+  } else if (method === "login.captcha.submit") {
+    fs.writeFileSync(${JSON.stringify(submittedFile)}, JSON.stringify(params));
+    process.stdout.write(JSON.stringify({ id, result: { ok: true } }) + "\\n");
+    process.stdout.write(JSON.stringify({ event: "login.failed", data: { code: "captcha_required", message: "captcha" } }) + "\\n");
+  } else if (method === "status") {
+    process.stdout.write(JSON.stringify({ id, result: { connected: false, loginPending: false } }) + "\\n");
+  }
+});
+input.on("close", () => process.exit(0));
+`,
+    { mode: 0o700 },
+  );
+
+  const channels = new LocalChannels(root, root, (evt) => {
+    if (evt.event === "login.failed") done.resolve();
+  });
+  t.after(async () => {
+    const child = channels.clients.discord.child;
+    const exited = child && child.exitCode === null ? once(child, "exit") : Promise.resolve();
+    channels.close();
+    await exited;
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  await channels.startLogin("discord");
+  await done.promise;
+
+  const submitted = JSON.parse(fs.readFileSync(submittedFile, "utf8"));
+  assert.deepEqual(submitted, {
+    challengeId: "ch-nosolver",
+    cancelled: true,
+    reason: "unsupported",
+  });
+});
+
+test("Discord sidecar exit cancels an active CAPTCHA window and suppresses stale submission", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-discord-captcha-exit-"));
+  const binary = path.join(root, "ditto-discord-sidecar");
+  const submittedFile = path.join(root, "submitted.json");
+  fs.writeFileSync(
+    binary,
+    `#!/usr/bin/env node
+const fs = require("node:fs");
+const readline = require("node:readline");
+const input = readline.createInterface({ input: process.stdin });
+input.on("line", (line) => {
+  const { id, method, params } = JSON.parse(line);
+  if (method === "login.start") {
+    process.stdout.write(JSON.stringify({
+      id,
+      result: { connected: false, qrUrl: "https://discord.com/ra/cap-exit", expiresInSeconds: 60 }
+    }) + "\\n");
+    process.stdout.write(JSON.stringify({
+      event: "login.captcha",
+      data: {
+        challengeId: "ch-exit",
+        service: "hcaptcha",
+        sitekey: "a9b5fb07-92ff-493f-86fe-352a2803b3df",
+        expiresAt: new Date(Date.now() + 180_000).toISOString()
+      }
+    }) + "\\n");
+  } else if (method === "login.captcha.submit") {
+    fs.writeFileSync(${JSON.stringify(submittedFile)}, JSON.stringify(params));
+    process.stdout.write(JSON.stringify({ id, result: { accepted: true } }) + "\\n");
+  } else if (method === "status") {
+    process.stdout.write(JSON.stringify({ id, result: { connected: false, loginPending: false } }) + "\\n");
+  }
+});
+input.on("close", () => process.exit(0));
+`,
+    { mode: 0o700 },
+  );
+
+  const solveStarted = Promise.withResolvers();
+  const solveFinish = Promise.withResolvers();
+  let onCancel = null;
+  let cancelCalls = 0;
+
+  const channels = new LocalChannels(root, root, () => {}, {
+    discordDeps: {
+      solveCaptcha: async () => {
+        solveStarted.resolve();
+        return solveFinish.promise;
+      },
+      cancelCaptcha: () => {
+        cancelCalls += 1;
+        onCancel?.();
+      },
+    },
+  });
+  t.after(async () => {
+    const child = channels.clients.discord.child;
+    const exited = child && child.exitCode === null ? once(child, "exit") : Promise.resolve();
+    channels.close();
+    await exited;
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  await channels.startLogin("discord");
+  await solveStarted.promise;
+
+  // Reset after startLogin's pre-flight cancel so we specifically prove sidecar exit cancels.
+  cancelCalls = 0;
+  const cancelledOnExit = Promise.withResolvers();
+  onCancel = () => cancelledOnExit.resolve();
+
+  // Simulate an unexpected sidecar crash while the CAPTCHA window is open.
+  const child = channels.clients.discord.child;
+  const exited = once(child, "exit");
+  child.kill("SIGKILL");
+  await exited;
+  await cancelledOnExit.promise;
+  assert.equal(cancelCalls, 1);
+
+  // Even if the solver resolves afterwards, it must not submit to a respawned sidecar.
+  solveFinish.resolve({ ok: true, captchaKey: "late-token" });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(fs.existsSync(submittedFile), false);
+  assert.equal(channels.clients.discord.child, null);
+});
+
+test("queued login.captcha event emitted during cancelLogin does not reopen verification", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-discord-captcha-cancelrace-"));
+  const binary = path.join(root, "ditto-discord-sidecar");
+  fs.writeFileSync(
+    binary,
+    `#!/usr/bin/env node
+const readline = require("node:readline");
+const input = readline.createInterface({ input: process.stdin });
+input.on("line", (line) => {
+  const { id, method } = JSON.parse(line);
+  if (method === "login.start") {
+    process.stdout.write(JSON.stringify({
+      id,
+      result: { connected: false, qrUrl: "https://discord.com/ra/cap-race", expiresInSeconds: 60 }
+    }) + "\\n");
+  } else if (method === "login.cancel") {
+    // Emit a stale login.captcha that was already queued on stdout before login.cancel completed.
+    process.stdout.write(JSON.stringify({
+      event: "login.captcha",
+      data: {
+        challengeId: "ch-stale",
+        service: "hcaptcha",
+        sitekey: "a9b5fb07-92ff-493f-86fe-352a2803b3df",
+        expiresAt: new Date(Date.now() + 180_000).toISOString()
+      }
+    }) + "\\n");
+    process.stdout.write(JSON.stringify({ id, result: { cancelled: true } }) + "\\n");
+  } else if (method === "status") {
+    process.stdout.write(JSON.stringify({ id, result: { connected: false, loginPending: false } }) + "\\n");
+  }
+});
+input.on("close", () => process.exit(0));
+`,
+    { mode: 0o700 },
+  );
+
+  let solveCalls = 0;
+  const channels = new LocalChannels(root, root, () => {}, {
+    discordDeps: {
+      solveCaptcha: async () => {
+        solveCalls += 1;
+        return { ok: true, captchaKey: "should-never-open" };
+      },
+      cancelCaptcha: () => {},
+    },
+  });
+  t.after(async () => {
+    const child = channels.clients.discord.child;
+    const exited = child && child.exitCode === null ? once(child, "exit") : Promise.resolve();
+    channels.close();
+    await exited;
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  await channels.startLogin("discord");
+  await channels.cancelLogin("discord");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(solveCalls, 0);
+});

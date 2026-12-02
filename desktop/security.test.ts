@@ -10,6 +10,7 @@ import {
   isAuthPopupNavigationURL,
   isAuthPopupURL,
   isConnectionPopupNavigationURL,
+  isDiscordCaptchaNavigationURL,
   isTrustedAppURL,
   resolveDesktopAppURL,
   isDesktopClipboardReadConsentRequest,
@@ -935,6 +936,47 @@ describe("desktop security policy", () => {
     expect(
       classifyNavigationURL(
         "https://connect.composio.dev/link/lk_test",
+        hostedOrigin
+      )
+    ).toBe("open-external")
+  })
+
+  it("restricts the Discord CAPTCHA verification window to its synthetic routes and CAPTCHA widget origins", () => {
+    for (const url of [
+      "https://discord.com/__ditto_captcha__",
+      "https://discord.com/__ditto_captcha_done__#P1_token",
+      "https://hcaptcha.com/1/api.js",
+      "https://js.hcaptcha.com/1/api.js",
+      "https://newassets.hcaptcha.com/captcha/v1/frame.html",
+      "https://challenges.cloudflare.com/turnstile/v0/api.js",
+    ]) {
+      expect(isDiscordCaptchaNavigationURL(url)).toBe(true)
+      expect(
+        classifyNavigationURL(url, hostedOrigin, {
+          allowDiscordCaptcha: true,
+        })
+      ).toBe("allow-in-app")
+    }
+    for (const url of [
+      "https://discord.com/login",
+      "https://discord.com/channels/@me",
+      "https://evil.example/__ditto_captcha__",
+      "http://js.hcaptcha.com/1/api.js",
+      "https://user:pass@js.hcaptcha.com/1/api.js",
+      "javascript:alert(1)",
+      "file:///etc/passwd",
+    ]) {
+      expect(isDiscordCaptchaNavigationURL(url)).toBe(false)
+      expect(
+        classifyNavigationURL(url, hostedOrigin, {
+          allowDiscordCaptcha: true,
+        })
+      ).toBe("block")
+    }
+    // Main window never allows Discord CAPTCHA routes in-app.
+    expect(
+      classifyNavigationURL(
+        "https://discord.com/__ditto_captcha__",
         hostedOrigin
       )
     ).toBe("open-external")

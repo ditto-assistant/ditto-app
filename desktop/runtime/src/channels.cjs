@@ -55,7 +55,7 @@ function classifyDiagnosticError(code, rawMessage) {
 }
 
 class Sidecar {
-  constructor(binary, stateDir, { onEvent = () => {}, onDiagnostic = () => {} } = {}) {
+  constructor(binary, stateDir, { onEvent = () => {}, onDiagnostic = () => {}, onExit = () => {} } = {}) {
     this.binary = binary;
     this.stateDir = stateDir;
     this.child = null;
@@ -63,6 +63,7 @@ class Sidecar {
     this.sequence = 0;
     this.onEvent = onEvent;
     this.onDiagnostic = onDiagnostic;
+    this.onExit = onExit;
   }
 
   ensureStarted() {
@@ -137,6 +138,11 @@ class Sidecar {
         request.reject(error);
       }
       this.pending.clear();
+      try {
+        this.onExit(error);
+      } catch {
+        /* Ignore cleanup errors on sidecar exit. */
+      }
       if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
     };
     child.stdin.on("error", fail);
@@ -210,6 +216,28 @@ class LocalChannels {
     };
     const hooks = (service) => ({
       onEvent: (message) => {
+        if (service === "discord" && message.event === "login.captcha") {
+          if (this.discordLoginCancelling > 0) {
+            // A cancel/logout/new-login preflight is in flight; drop any pre-cancel
+            // queued challenge so it cannot reopen the verification window.
+            return;
+          }
+          const sidecarExpiresAt =
+            typeof message.data?.expiresAt === "string"
+              ? Date.parse(message.data.expiresAt)
+              : Number.NaN;
+          this.discordCaptchaExpiresAt = Number.isFinite(sidecarExpiresAt)
+            ? sidecarExpiresAt
+            : null;
+          writeDiagnostic(service, {
+            event: "login.captcha",
+            outcome: "pending",
+          });
+          this.handleDiscordCaptcha(message.data, sidecarExpiresAt);
+          // Forward only a sanitized pending indicator; never send raw rqdata/rqtoken to renderer.
+          onEvent({ service, event: "login.captcha", data: { pending: true } });
+          return;
+        }
         if (
           [
             "connection.error",
@@ -218,6 +246,12 @@ class LocalChannels {
             "login.scanned",
           ].includes(message.event)
         ) {
+          if (
+            service === "discord" &&
+            (message.event === "login.completed" || message.event === "login.failed")
+          ) {
+            this.invalidateDiscordCaptcha();
+          }
           const isErrEvent =
             message.event === "connection.error" || message.event === "login.failed";
           const data =
@@ -285,7 +319,16 @@ class LocalChannels {
           onEvent({ service, ...message });
       },
       onDiagnostic: (diagnostic) => writeDiagnostic(service, diagnostic),
+      onExit: () => {
+        if (service === "discord") {
+          this.invalidateDiscordCaptcha();
+        }
+      },
     });
+    this.discordDeps = options?.discordDeps || null;
+    this.discordCaptchaGen = 0;
+    this.discordCaptchaExpiresAt = null;
+    this.discordLoginCancelling = 0;
     this.clients = {
       discord: new Sidecar(
         path.join(binaryDir, "ditto-discord-sidecar"),
@@ -323,6 +366,90 @@ class LocalChannels {
     this.loginCodes = new Map();
   }
 
+  invalidateDiscordCaptcha() {
+    this.discordCaptchaGen += 1;
+    this.discordCaptchaExpiresAt = null;
+    try {
+      this.discordDeps?.cancelCaptcha?.();
+    } catch {
+      /* Ignore cleanup errors. */
+    }
+  }
+
+  handleDiscordCaptcha(rawChallenge, sidecarExpiresAt = Number.NaN) {
+    const challenge =
+      rawChallenge && typeof rawChallenge === "object" ? rawChallenge : {};
+    const challengeId =
+      typeof challenge.challengeId === "string" ? challenge.challengeId.trim() : "";
+    if (!challengeId) return;
+    const gen = ++this.discordCaptchaGen;
+    const client = this.clients.discord;
+    const submit = (payload) => {
+      void client
+        .request("login.captcha.submit", { challengeId, ...payload }, 15000)
+        .catch(() => {});
+    };
+    const solveCaptcha = this.discordDeps?.solveCaptcha;
+    if (typeof solveCaptcha !== "function") {
+      submit({ cancelled: true, reason: "unsupported" });
+      return;
+    }
+    let timeoutMs;
+    if (Number.isFinite(sidecarExpiresAt)) {
+      const remaining = sidecarExpiresAt - Date.now();
+      if (remaining <= 0) {
+        submit({ cancelled: true, reason: "timeout" });
+        return;
+      }
+      timeoutMs = remaining;
+    }
+    void Promise.resolve()
+      .then(() =>
+        solveCaptcha(
+          {
+            service: typeof challenge.service === "string" ? challenge.service : "hcaptcha",
+            sitekey: typeof challenge.sitekey === "string" ? challenge.sitekey : "",
+            ...(typeof challenge.rqdata === "string" && challenge.rqdata
+              ? { rqdata: challenge.rqdata }
+              : {}),
+            ...(typeof challenge.rqtoken === "string" && challenge.rqtoken
+              ? { rqtoken: challenge.rqtoken }
+              : {}),
+            ...(typeof challenge.sessionId === "string" && challenge.sessionId
+              ? { sessionId: challenge.sessionId }
+              : {}),
+          },
+          timeoutMs ? { timeoutMs } : undefined,
+        ),
+      )
+      .then(
+        (result) => {
+          if (gen !== this.discordCaptchaGen) return;
+          if (result && result.ok && typeof result.captchaKey === "string" && result.captchaKey) {
+            submit({
+              captchaKey: result.captchaKey,
+              ...(typeof challenge.rqtoken === "string" && challenge.rqtoken
+                ? { rqtoken: challenge.rqtoken }
+                : {}),
+              ...(typeof challenge.sessionId === "string" && challenge.sessionId
+                ? { sessionId: challenge.sessionId }
+                : {}),
+            });
+          } else {
+            submit({
+              cancelled: true,
+              reason:
+                result && typeof result.code === "string" ? result.code : "closed",
+            });
+          }
+        },
+        () => {
+          if (gen !== this.discordCaptchaGen) return;
+          submit({ cancelled: true, reason: "failed" });
+        },
+      );
+  }
+
   sidecar(service) {
     if (!["discord", "telegram"].includes(service))
       throw new Error("Unsupported local chat service.");
@@ -347,7 +474,19 @@ class LocalChannels {
             ...(code.addAccount ? { addAccountPending: true } : {}),
           };
         }
-      } else this.loginCodes.delete(service);
+        const captchaDeadline =
+          service === "discord" ? this.discordCaptchaExpiresAt : null;
+        if (captchaDeadline && Date.now() < captchaDeadline) {
+          result = {
+            ...result,
+            captchaExpiresAt: new Date(captchaDeadline).toISOString(),
+            ...(code?.addAccount ? { addAccountPending: true } : {}),
+          };
+        }
+      } else {
+        this.loginCodes.delete(service);
+        if (service === "discord") this.discordCaptchaExpiresAt = null;
+      }
       if (result.qrUrl)
         result.qrDataUrl = await QRCode.toDataURL(result.qrUrl, { width: 220, margin: 1 });
       return result;
@@ -457,8 +596,15 @@ class LocalChannels {
         "Telegram is unavailable in this build. Ditto’s Telegram app credentials need to be added before you can sign in.",
       );
     if (service === "discord") {
-      const status = await client.request("status");
-      if (status.loginPending) await client.request("login.cancel");
+      this.discordLoginCancelling += 1;
+      this.invalidateDiscordCaptcha();
+      try {
+        const status = await client.request("status");
+        if (status.loginPending) await client.request("login.cancel");
+      } finally {
+        this.discordLoginCancelling -= 1;
+        this.invalidateDiscordCaptcha();
+      }
     }
     const params = service === "discord" && addAccount ? { addAccount: true } : undefined;
     const result = await client.request("login.start", params, 30000);
@@ -480,8 +626,15 @@ class LocalChannels {
       return this.googleMessages.cancelLogin();
     }
     if (service === "discord") {
+      this.discordLoginCancelling += 1;
+      this.invalidateDiscordCaptcha();
       this.loginCodes.delete(service);
-      return this.sidecar(service).request("login.cancel");
+      try {
+        return await this.sidecar(service).request("login.cancel");
+      } finally {
+        this.discordLoginCancelling -= 1;
+        this.invalidateDiscordCaptcha();
+      }
     }
     throw new Error("Use Disconnect to end this sign-in attempt.");
   }
@@ -494,8 +647,20 @@ class LocalChannels {
     }
     const safeAccountId = validateAccountId(accountId);
     this.invalidateConversations(service, safeAccountId);
-    if (!safeAccountId) this.loginCodes.delete(service);
     const params = safeAccountId ? { accountId: safeAccountId } : undefined;
+    if (!safeAccountId) {
+      this.loginCodes.delete(service);
+      if (service === "discord") {
+        this.discordLoginCancelling += 1;
+        this.invalidateDiscordCaptcha();
+        try {
+          return await this.sidecar(service).request("logout", params);
+        } finally {
+          this.discordLoginCancelling -= 1;
+          this.invalidateDiscordCaptcha();
+        }
+      }
+    }
     return this.sidecar(service).request("logout", params);
   }
 
@@ -946,6 +1111,7 @@ class LocalChannels {
   }
 
   close() {
+    this.invalidateDiscordCaptcha();
     for (const client of Object.values(this.clients)) client.close();
     return this.googleMessages ? this.googleMessages.close() : Promise.resolve();
   }

@@ -17,9 +17,9 @@ import (
 )
 
 const (
-	maxAutoRetryAfter       = 15 * time.Second
-	minRateLimitCooldown    = 60 * time.Second
-	maxRateLimitCooldown    = 48 * time.Hour
+	maxAutoRetryAfter    = 15 * time.Second
+	minRateLimitCooldown = 60 * time.Second
+	maxRateLimitCooldown = 48 * time.Hour
 )
 
 // errDiscordCaptchaRequired is returned when Discord challenges the QR login
@@ -295,27 +295,76 @@ func guardLongRateLimitsWithTracker(client *http.Client, tracker *rateLimitTrack
 	return &guarded
 }
 
-func isDiscordCaptchaError(err error) bool {
+type discordCaptchaChallenge struct {
+	ChallengeID string `json:"challengeId,omitempty"`
+	Service     string `json:"service"`
+	Sitekey     string `json:"sitekey"`
+	RQData      string `json:"rqdata,omitempty"`
+	RQToken     string `json:"rqtoken,omitempty"`
+	SessionID   string `json:"sessionId,omitempty"`
+	ExpiresAt   string `json:"expiresAt,omitempty"`
+}
+
+type discordCaptchaError struct {
+	challenge discordCaptchaChallenge
+}
+
+func (e *discordCaptchaError) Error() string {
+	return errDiscordCaptchaRequired.Error()
+}
+
+func (e *discordCaptchaError) Unwrap() error {
+	return errDiscordCaptchaRequired
+}
+
+func parseDiscordCaptchaChallenge(err error) (*discordCaptchaChallenge, bool) {
 	if err == nil {
-		return false
+		return nil, false
+	}
+	var capErr *discordCaptchaError
+	if errors.As(err, &capErr) {
+		ch := capErr.challenge
+		return &ch, true
 	}
 	var apiErr *discordgo.RESTError
 	if !errors.As(err, &apiErr) || apiErr.Response == nil || apiErr.Response.StatusCode != http.StatusBadRequest {
-		return false
+		return nil, false
 	}
 	if len(apiErr.ResponseBody) == 0 {
-		return false
+		return nil, false
 	}
 	var payload struct {
-		CaptchaKey     []string `json:"captcha_key"`
-		CaptchaSitekey string   `json:"captcha_sitekey"`
-		CaptchaService string   `json:"captcha_service"`
+		CaptchaKey       []string `json:"captcha_key"`
+		CaptchaSitekey   string   `json:"captcha_sitekey"`
+		CaptchaService   string   `json:"captcha_service"`
+		CaptchaRqdata    string   `json:"captcha_rqdata"`
+		CaptchaRqtoken   string   `json:"captcha_rqtoken"`
+		CaptchaSessionID string   `json:"captcha_session_id"`
 	}
 	if json.Unmarshal(apiErr.ResponseBody, &payload) == nil {
 		if len(payload.CaptchaKey) > 0 || payload.CaptchaSitekey != "" || payload.CaptchaService != "" {
-			return true
+			service := strings.ToLower(strings.TrimSpace(payload.CaptchaService))
+			sitekey := strings.TrimSpace(payload.CaptchaSitekey)
+			if service == "" && sitekey != "" {
+				service = "hcaptcha"
+			}
+			return &discordCaptchaChallenge{
+				Service:   service,
+				Sitekey:   sitekey,
+				RQData:    payload.CaptchaRqdata,
+				RQToken:   payload.CaptchaRqtoken,
+				SessionID: payload.CaptchaSessionID,
+			}, true
 		}
 	}
 	lower := strings.ToLower(string(apiErr.ResponseBody))
-	return strings.Contains(lower, "captcha-required") || strings.Contains(lower, `"captcha_key"`)
+	if strings.Contains(lower, "captcha-required") || strings.Contains(lower, `"captcha_key"`) {
+		return &discordCaptchaChallenge{}, true
+	}
+	return nil, false
+}
+
+func isDiscordCaptchaError(err error) bool {
+	_, ok := parseDiscordCaptchaChallenge(err)
+	return ok
 }
