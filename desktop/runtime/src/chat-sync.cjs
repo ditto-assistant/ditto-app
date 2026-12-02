@@ -579,6 +579,8 @@ class DesktopChatSync {
       if (opts && opts.refreshCatalog) {
         source.catalogDirty = true;
       }
+      source.backoffUntil = 0;
+      source.consecutiveFailures = 0;
       this.save(source);
       return;
     }
@@ -589,6 +591,8 @@ class DesktopChatSync {
       trimmedChatId,
       ...(source.priorityChatIds || []).filter((id) => id !== trimmedChatId),
     ].slice(0, MAX_PRIORITY_CHATS);
+    source.backoffUntil = 0;
+    source.consecutiveFailures = 0;
     this.save(source);
   }
 
@@ -1099,13 +1103,31 @@ class DesktopChatSync {
     }
     const pageSize =
       source.provider === "discord" ? DISCORD_SYNC_PAGE_SIZE : GOOGLE_MESSAGES_SYNC_PAGE_SIZE;
-    const rows = await this.channels.messages(
-      source.provider,
-      conversation.id,
-      pageSize,
-      conversation.before,
-      source.provider === "discord" ? source.accountId : undefined,
-    );
+    let rows;
+    try {
+      rows = await this.channels.messages(
+        source.provider,
+        conversation.id,
+        pageSize,
+        conversation.before,
+        source.provider === "discord" ? source.accountId : undefined,
+      );
+    } catch (error) {
+      const latest = this.get(uid, source.key);
+      if (latest) {
+        if (usedPriority && (latest.priorityChatIds || []).includes(conversation.id)) {
+          latest.priorityChatIds = latest.priorityChatIds.filter((id) => id !== conversation.id);
+        }
+        const latestEnabled = latest.chats.filter((c) => c.enabled);
+        const failedIdx = latestEnabled.findIndex((c) => c.id === conversation.id);
+        latest.next =
+          failedIdx >= 0 && latestEnabled.length > 0
+            ? (failedIdx + 1) % latestEnabled.length
+            : (latest.next || 0) + 1;
+        this.save(latest);
+      }
+      throw error;
+    }
     const currentStatus = await this.channels.status(source.provider);
     const currentConnected = normalizeAccounts(source.provider, currentStatus).filter(
       (acct) => acct.connected,

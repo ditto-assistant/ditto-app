@@ -881,8 +881,20 @@ class GoogleMessagesChannel {
     if (!saved) {
       throw new Error("No connected Google Messages account. Sign in first.")
     }
-    if (!force && this.rateLimitedUntil > this.now()) {
-      return { fetched: false, rateLimited: true }
+    if (this.rateLimitedUntil > this.now()) {
+      const retryAfterSeconds = Math.max(
+        1,
+        Math.ceil((this.rateLimitedUntil - this.now()) / 1000),
+      )
+      if (cursor) {
+        const err = new Error(
+          `Google Messages is temporarily rate-limiting requests. Retry in ${retryAfterSeconds}s.`,
+        )
+        err.httpStatus = 429
+        err.retryAfterSeconds = retryAfterSeconds
+        throw err
+      }
+      return { fetched: false, rateLimited: true, retryAfterSeconds }
     }
     const existingSync = this.db
       .prepare(
@@ -1180,10 +1192,18 @@ class GoogleMessagesChannel {
         .prepare("SELECT COUNT(*) AS count FROM messages WHERE conversation_id = ?")
         .get(conversationId).count
       try {
-        await this.fetchThreadMessages(conversationId, {
+        const fetchResult = await this.fetchThreadMessages(conversationId, {
           limit: Math.max(DEFAULT_THREAD_PAGE_LIMIT, Math.min(100, safeLimit)),
           force: existingCount === 0,
         })
+        if (fetchResult?.rateLimited && existingCount === 0) {
+          const err = new Error(
+            `Google Messages is temporarily rate-limiting requests. Retry in ${fetchResult.retryAfterSeconds || 60}s.`,
+          )
+          err.httpStatus = 429
+          err.retryAfterSeconds = fetchResult.retryAfterSeconds || 60
+          throw err
+        }
       } catch (error) {
         if (existingCount === 0) throw error
       }
@@ -1217,36 +1237,66 @@ class GoogleMessagesChannel {
         .get(conversationId, beforeId)
       if (!anchor) return []
       rows = queryOlder(anchor)
-      if (rows.length < safeLimit) {
+      const maxPagesPerCall = 4
+      let pagesFetched = 0
+      while (rows.length < safeLimit && pagesFetched < maxPagesPerCall) {
         const threadSync = this.db
           .prepare(
             "SELECT older_cursor, exhausted FROM thread_sync WHERE conversation_id = ?",
           )
           .get(conversationId)
-        if (threadSync && !threadSync.exhausted && threadSync.older_cursor) {
-          try {
-            await this.fetchThreadMessages(conversationId, {
-              cursor: threadSync.older_cursor,
-              limit: Math.min(100, safeLimit),
-              force: true,
-            })
-            const after = this.vault?.read?.()
-            if (!after || after.accountId !== saved.accountId) {
-              throw new Error(
-                "This local account changed or is not connected. Refresh before continuing.",
-              )
-            }
-            rows = queryOlder(anchor)
-          } catch (error) {
-            if (rows.length === 0) {
-              if (
-                error instanceof Error &&
-                error.message.includes("local account changed")
-              ) {
-                throw error
-              }
-            }
+        if (!threadSync || threadSync.exhausted || !threadSync.older_cursor) {
+          break
+        }
+        const cursorBefore = threadSync.older_cursor
+        try {
+          const res = await this.fetchThreadMessages(conversationId, {
+            cursor: cursorBefore,
+            limit: Math.min(100, safeLimit),
+            force: true,
+          })
+          const after = this.vault?.read?.()
+          if (!after || after.accountId !== saved.accountId) {
+            throw new Error(
+              "This local account changed or is not connected. Refresh before continuing.",
+            )
           }
+          pagesFetched += 1
+          rows = queryOlder(anchor)
+          if (!res?.fetched) {
+            break
+          }
+          const updatedSync = this.db
+            .prepare(
+              "SELECT older_cursor, exhausted FROM thread_sync WHERE conversation_id = ?",
+            )
+            .get(conversationId)
+          if (
+            !updatedSync ||
+            updatedSync.exhausted ||
+            !updatedSync.older_cursor ||
+            updatedSync.older_cursor === cursorBefore
+          ) {
+            break
+          }
+        } catch (error) {
+          const after = this.vault?.read?.()
+          if (
+            !after ||
+            after.accountId !== saved.accountId ||
+            (error instanceof Error &&
+              error.message.includes("local account changed"))
+          ) {
+            throw new Error(
+              "This local account changed or is not connected. Refresh before continuing.",
+            )
+          }
+          // Rethrow when no cached older rows exist so callers do not treat a
+          // transient failure or 429 as end-of-history.
+          if (rows.length === 0) {
+            throw error
+          }
+          break
         }
       }
     } else {
@@ -1262,7 +1312,31 @@ class GoogleMessagesChannel {
         .all(conversationId, safeLimit)
     }
 
-    return rows.reverse().map((row) => this.rowToLocalMessage(row, saved.accountId))
+    const mapped = rows
+      .reverse()
+      .map((row) => this.rowToLocalMessage(row, saved.accountId))
+    if (mapped.length > 0) {
+      const oldest = mapped[0]
+      const hasOlderCached = Boolean(
+        this.db
+          .prepare(
+            `SELECT 1 FROM messages
+             WHERE conversation_id = ?
+               AND (timestamp < ? OR (timestamp = ? AND id < ?))
+             LIMIT 1`,
+          )
+          .get(conversationId, oldest.timestamp, oldest.timestamp, oldest.id),
+      )
+      const threadSync = this.db
+        .prepare(
+          "SELECT older_cursor, exhausted FROM thread_sync WHERE conversation_id = ?",
+        )
+        .get(conversationId)
+      oldest.hasMoreOlder =
+        hasOlderCached ||
+        Boolean(threadSync && !threadSync.exhausted && threadSync.older_cursor)
+    }
+    return mapped
   }
 
   rowToLocalMessage(row, accountId) {

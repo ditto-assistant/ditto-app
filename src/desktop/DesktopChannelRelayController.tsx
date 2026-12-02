@@ -112,7 +112,7 @@ export default function DesktopChannelRelayController() {
 
     void connect()
     const timer = setInterval(() => {
-      if (!isOffline() && retryTimer === undefined) {
+      if (!isOffline() && retryTimer === undefined && !connecting) {
         void connect()
       }
     }, HEARTBEAT_RECONCILE_MS)

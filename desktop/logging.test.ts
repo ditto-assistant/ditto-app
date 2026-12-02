@@ -118,4 +118,59 @@ describe("desktop logging", () => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  it("flushes suppressed counts on eviction, avoids double summaries at capacity, and retries after failed writes", () => {
+    const dir = mkdtempSync(join(tmpdir(), "ditto-desktop-log-edge-"))
+    try {
+      const missingPath = join(dir, "missing-subdir", "desktop.log")
+      const validPath = join(dir, "desktop.log")
+      let targetPath = missingPath
+      let nowMs = Date.parse("2026-12-02T11:00:00.000Z")
+      const logger = new DesktopFileLogger({
+        getLogPath: () => targetPath,
+        maxBytes: 10 * 1024 * 1024,
+        dedupeWindowMs: 60_000,
+        now: () => nowMs,
+      })
+
+      // Failed write must not populate dedupe tracking.
+      logger.log("Transient write failure test")
+      targetPath = validPath
+      logger.log("Transient write failure test")
+      expect(readFileSync(validPath, "utf8")).toContain(
+        "Transient write failure test"
+      )
+
+      // Fill map to capacity (64 keys) with key-0 having suppressed repeats.
+      logger.log("Hot recurring key")
+      logger.log("Hot recurring key")
+      logger.log("Evicted noisy key")
+      logger.log("Evicted noisy key")
+      logger.log("Evicted noisy key")
+      for (let i = 0; i < 61; i += 1) {
+        logger.log(`Filler key ${i}`)
+      }
+      // Refresh "Hot recurring key" recency before triggering evictions past 64 keys.
+      logger.log("Hot recurring key")
+      // 65th distinct key evicts "Transient write failure test"; 66th evicts "Evicted noisy key".
+      logger.log("Key 65 evicts transient key")
+      logger.log("Key 66 evicts noisy key")
+      const afterEvict = readFileSync(validPath, "utf8")
+      // Evicted active key flushed its suppressed count instead of discarding it.
+      expect(afterEvict).toContain(
+        "Evicted noisy key (suppressed 2 identical repeats"
+      )
+
+      // Advance past window and log an expired key that had suppressed repeats while map is full.
+      nowMs += 65_000
+      logger.log("Hot recurring key")
+      const afterExpire = readFileSync(validPath, "utf8")
+      expect(
+        afterExpire.match(/Hot recurring key \(suppressed 2 identical repeats/g)
+          ?.length ?? 0
+      ).toBe(1)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })

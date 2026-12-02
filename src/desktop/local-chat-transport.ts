@@ -220,6 +220,14 @@ export function useLocalConnectorMessages(
       .catch(() => {})
   }
 
+  const computeHasMore = (rows: readonly LocalMessage[]): boolean => {
+    if (!supportsPagination) return false
+    if (rows.length > 0 && typeof rows[0].hasMoreOlder === "boolean") {
+      return rows[0].hasMoreOlder
+    }
+    return rows.length >= pageSize
+  }
+
   const refresh = async (preserveOlder = true) => {
     if (inFlight) return inFlight
     const request = (async () => {
@@ -266,7 +274,7 @@ export function useLocalConnectorMessages(
               dedupeAndSortMessages([...latestPage, ...pendingOptimistic])
             )
             if (rows.length > 0) oldestRawId = rows[0].id
-            setHasMore(supportsPagination && rows.length >= pageSize)
+            setHasMore(computeHasMore(rows))
           }
           if (!oldestRawId && rows.length > 0) oldestRawId = rows[0].id
           setFailed(false)
@@ -318,7 +326,7 @@ export function useLocalConnectorMessages(
             dedupeAndSortMessages([...older, ...current])
           )
         }
-        setHasMore(rows.length >= pageSize)
+        setHasMore(computeHasMore(rows))
       }
     } catch (error) {
       if (!disposed) toast.error(localError(error))

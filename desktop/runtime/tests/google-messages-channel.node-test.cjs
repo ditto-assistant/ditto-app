@@ -686,10 +686,11 @@ test("GoogleMessagesChannel uses catalog-first sync, on-demand thread fetch with
     assert.equal(calls[0].endpoint, "/v1/sync");
     assert.equal(calls[0].body.mode, "catalog");
 
-    // 2. Tapping an old contact calls /v1/thread-messages directly.
+    // 2. Tapping an old contact calls /v1/thread-messages directly and exposes hasMoreOlder=true.
     const firstPage = await channel.messages("conv-old", 50, "", "gm-acct-1");
     assert.equal(firstPage.length, 1);
     assert.equal(firstPage[0].id, "m-2");
+    assert.equal(firstPage[0].hasMoreOlder, true);
     assert.equal(calls[1].endpoint, "/v1/thread-messages");
     assert.equal(calls[1].body.threadId, "conv-old");
 
@@ -697,10 +698,11 @@ test("GoogleMessagesChannel uses catalog-first sync, on-demand thread fetch with
     const olderPage = await channel.messages("conv-old", 50, "m-2", "gm-acct-1");
     assert.equal(olderPage.length, 1);
     assert.equal(olderPage[0].id, "m-1");
+    assert.equal(olderPage[0].hasMoreOlder, false);
     assert.equal(calls[2].endpoint, "/v1/thread-messages");
     assert.equal(calls[2].body.cursor, "page-2-cursor");
 
-    // 4. A 429 rate-limit response sets cooldown so non-forced syncs back off instead of hammering.
+    // 4. A 429 rate-limit response sets cooldown so non-forced syncs and forced thread fetches back off instead of hammering.
     rateLimitNext = true;
     await assert.rejects(channel.syncNow({ force: true, mode: "live" }), /rate-limiting/i);
     const statusDuringLimit = await channel.status();
@@ -710,12 +712,136 @@ test("GoogleMessagesChannel uses catalog-first sync, on-demand thread fetch with
     const callsBeforeBackoff = calls.length;
     const skipped = await channel.syncNow({ mode: "live" });
     assert.equal(skipped.rateLimited, true);
+    const forcedThreadDuringLimit = await channel.fetchThreadMessages("conv-recent", {
+      force: true,
+    });
+    assert.equal(forcedThreadDuringLimit.rateLimited, true);
+    await assert.rejects(
+      channel.fetchThreadMessages("conv-recent", { cursor: "older-cursor", force: true }),
+      /rate-limiting/i,
+    );
     assert.equal(calls.length, callsBeforeBackoff);
 
     // After 45s cooldown elapses, sync resumes cleanly.
     nowMs += 46_000;
     const resumed = await channel.syncNow({ mode: "live" });
     assert.equal(resumed.synced, true);
+  } finally {
+    await channel.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("GoogleMessagesChannel keeps fetching short cursor pages and propagates errors or account switches", async () => {
+  const { GoogleMessagesChannel } = require("../src/google-messages-channel.cjs");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-gm-pagination-"));
+  let currentAccountId = "gm-acct-1";
+  let failCursor = "";
+  let switchOnCursor = "";
+  const channel = new GoogleMessagesChannel({
+    stateDir: home,
+    syncMinIntervalMs: 0,
+    threadFetchMinIntervalMs: 0,
+    backgroundSyncIntervalMs: 0,
+    vault: {
+      available: () => true,
+      read: () => ({ accountId: currentAccountId, session: "tok" }),
+      save: () => {},
+      clear: () => {},
+    },
+    sidecar: {
+      isConfigured: () => true,
+      ensureRunning: async () => ({ port: 12345, token: "t" }),
+      stop: async () => {},
+      close: async () => {},
+      request: async (endpoint, body) => {
+        assert.equal(endpoint, "/v1/thread-messages");
+        if (!body.cursor) {
+          return {
+            messages: [
+              {
+                threadId: "conv-1",
+                messageId: "m-4",
+                timestamp: "2026-12-02T10:04:00.000Z",
+                text: "Msg 4",
+                senderName: "Alex",
+                isFromSelf: false,
+              },
+            ],
+            nextCursor: "c-3",
+            hasMore: true,
+          };
+        }
+        if (body.cursor === failCursor) {
+          const err = new Error("bridge timeout");
+          err.httpStatus = 503;
+          throw err;
+        }
+        if (body.cursor === switchOnCursor) {
+          currentAccountId = "gm-acct-2";
+          return { messages: [], nextCursor: "", hasMore: false };
+        }
+        if (body.cursor === "c-3") {
+          return {
+            messages: [
+              {
+                threadId: "conv-1",
+                messageId: "m-3",
+                timestamp: "2026-12-02T10:03:00.000Z",
+                text: "Msg 3",
+                senderName: "Alex",
+                isFromSelf: false,
+              },
+            ],
+            nextCursor: "c-2",
+            hasMore: true,
+          };
+        }
+        if (body.cursor === "c-2") {
+          return {
+            messages: [
+              {
+                threadId: "conv-1",
+                messageId: "m-2",
+                timestamp: "2026-12-02T10:02:00.000Z",
+                text: "Msg 2",
+                senderName: "Alex",
+                isFromSelf: false,
+              },
+            ],
+            nextCursor: "c-1",
+            hasMore: true,
+          };
+        }
+        return { messages: [], nextCursor: "", hasMore: false };
+      },
+    },
+  });
+
+  try {
+    const latest = await channel.messages("conv-1", 2, "", "gm-acct-1");
+    assert.equal(latest.length, 1);
+    assert.equal(latest[0].hasMoreOlder, true);
+
+    // Fails when cursor fetch throws and no cached older rows exist (must not return []).
+    failCursor = "c-3";
+    await assert.rejects(channel.messages("conv-1", 2, "m-4", "gm-acct-1"), /bridge timeout/);
+    failCursor = "";
+
+    // Fetches multiple short cursor pages until limit (2) is satisfied and keeps hasMoreOlder=true.
+    const older = await channel.messages("conv-1", 2, "m-4", "gm-acct-1");
+    assert.deepEqual(
+      older.map((m) => m.id),
+      ["m-2", "m-3"],
+    );
+    assert.equal(older[0].hasMoreOlder, true);
+
+    // Account change mid-pagination must throw even if cached rows existed before the fetch.
+    switchOnCursor = "c-1";
+    await assert.rejects(
+      channel.messages("conv-1", 5, "m-4", "gm-acct-1"),
+      /local account changed/i,
+    );
   } finally {
     await channel.close();
     fs.rmSync(home, { recursive: true, force: true });

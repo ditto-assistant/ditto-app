@@ -138,7 +138,11 @@ describe("DesktopChannelRelayController", () => {
       expect(link).toHaveBeenCalledTimes(3)
       view.unmount()
     } finally {
-      if (origOnLine) Object.defineProperty(navigator, "onLine", origOnLine)
+      if (origOnLine) {
+        Object.defineProperty(navigator, "onLine", origOnLine)
+      } else {
+        delete (navigator as { onLine?: boolean }).onLine
+      }
       vi.useRealTimers()
     }
   })

@@ -17,6 +17,7 @@ import {
   GoogleMessagesSidecarError,
   GoogleMessagesSidecarManager,
   type GoogleMessagesSidecarManifest,
+  parseRetryAfterHeaderSeconds,
   resolveSidecarPlatformKey,
   validateSidecarDownloadURL,
 } from "./googleMessagesSidecar"
@@ -38,6 +39,21 @@ afterEach(() => {
 })
 
 describe("GoogleMessagesSidecarManager manifest & URL validation", () => {
+  it("parses both numeric delta-seconds and HTTP-date Retry-After headers", () => {
+    const now = Date.parse("2026-12-02T12:00:00.000Z")
+    expect(parseRetryAfterHeaderSeconds("45", now)).toBe(45)
+    expect(
+      parseRetryAfterHeaderSeconds("Wed, 02 Dec 2026 12:02:00 GMT", now)
+    ).toBe(120)
+    expect(
+      parseRetryAfterHeaderSeconds("Wed, 02 Dec 2026 11:59:00 GMT", now)
+    ).toBe(0)
+    expect(Number.isNaN(parseRetryAfterHeaderSeconds("not-a-date", now))).toBe(
+      true
+    )
+    expect(Number.isNaN(parseRetryAfterHeaderSeconds(null, now))).toBe(true)
+  })
+
   it("resolves supported platform/arch tuples and refuses unsupported ones", () => {
     expect(resolveSidecarPlatformKey("darwin", "arm64")).toBe("darwin-arm64")
     expect(resolveSidecarPlatformKey("darwin", "x64")).toBe("darwin-x64")

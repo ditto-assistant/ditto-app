@@ -44,6 +44,21 @@ import {
 import { createServer } from "node:net"
 import { dirname, join, resolve } from "node:path"
 
+export function parseRetryAfterHeaderSeconds(
+  value: string | null,
+  nowMs: number = Date.now()
+): number {
+  if (!value) return Number.NaN
+  const trimmed = value.trim()
+  if (!trimmed) return Number.NaN
+  const numeric = Number(trimmed)
+  if (Number.isFinite(numeric)) return numeric
+  const parsedMs = Date.parse(trimmed)
+  if (!Number.isFinite(parsedMs)) return Number.NaN
+  const remaining = (parsedMs - nowMs) / 1000
+  return remaining > 0 ? remaining : 0
+}
+
 export type SidecarPlatformKey =
   | "darwin-arm64"
   | "darwin-x64"
@@ -1115,7 +1130,9 @@ export class GoogleMessagesSidecarManager {
           retryAfterSeconds?: number
         }
         err.httpStatus = response.status
-        const headerRetry = Number(response.headers.get("retry-after") || "")
+        const headerRetry = parseRetryAfterHeaderSeconds(
+          response.headers.get("retry-after")
+        )
         const bodyRetry =
           parsed && typeof parsed.retryAfterSeconds === "number"
             ? parsed.retryAfterSeconds

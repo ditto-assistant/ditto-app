@@ -94,18 +94,17 @@ export class DesktopFileLogger {
     appendFileSync(logPath, line)
   }
 
+  private formatSuppressedLine(nowMs: number, entry: TrackedLogEntry): string {
+    const secs = Math.max(1, Math.round((nowMs - entry.windowStartMs) / 1000))
+    return `[${new Date(nowMs).toISOString()}] ${entry.headline} (suppressed ${entry.suppressed} identical repeats in last ${secs}s)\n`
+  }
+
   private pruneTracked(nowMs: number): void {
     if (this.tracked.size < MAX_TRACKED_LOG_KEYS) return
     for (const [key, entry] of this.tracked) {
       if (nowMs - entry.windowStartMs >= this.dedupeWindowMs) {
         if (entry.suppressed > 0) {
-          const secs = Math.max(
-            1,
-            Math.round((nowMs - entry.windowStartMs) / 1000)
-          )
-          this.writeRaw(
-            `[${new Date(nowMs).toISOString()}] ${entry.headline} (suppressed ${entry.suppressed} identical repeats in last ${secs}s)\n`
-          )
+          this.writeRaw(this.formatSuppressedLine(nowMs, entry))
         }
         this.tracked.delete(key)
       }
@@ -113,6 +112,10 @@ export class DesktopFileLogger {
     while (this.tracked.size >= MAX_TRACKED_LOG_KEYS) {
       const oldestKey = this.tracked.keys().next().value
       if (oldestKey === undefined) break
+      const oldest = this.tracked.get(oldestKey)
+      if (oldest && oldest.suppressed > 0) {
+        this.writeRaw(this.formatSuppressedLine(nowMs, oldest))
+      }
       this.tracked.delete(oldestKey)
     }
   }
@@ -132,6 +135,9 @@ export class DesktopFileLogger {
         nowMs - existing.windowStartMs < this.dedupeWindowMs
       ) {
         existing.suppressed += 1
+        // Refresh insertion order so active recurring keys are not evicted first.
+        this.tracked.delete(key)
+        this.tracked.set(key, existing)
         return
       }
 
@@ -144,16 +150,24 @@ export class DesktopFileLogger {
         suppressedSuffix = ` (suppressed ${existing.suppressed} identical repeats in last ${secs}s)`
       }
 
-      this.pruneTracked(nowMs)
-      this.tracked.set(key, {
-        windowStartMs: nowMs,
-        suppressed: 0,
-        headline: sanitizedMessage,
-      })
-
+      // Write before tracking so a failed append does not suppress retries.
       this.writeRaw(
         `[${new Date(nowMs).toISOString()}] ${sanitizedMessage}${suppressedSuffix}${detail ? `\n${detail}` : ""}\n`
       )
+
+      // Remove any expired entry for this key before pruning so its summary is
+      // never emitted a second time when the tracked map is at capacity.
+      if (existing) {
+        this.tracked.delete(key)
+      }
+      if (this.dedupeWindowMs > 0) {
+        this.pruneTracked(nowMs)
+        this.tracked.set(key, {
+          windowStartMs: nowMs,
+          suppressed: 0,
+          headline: sanitizedMessage,
+        })
+      }
     } catch {
       // Logging must not throw back into app lifecycle or navigation handling.
     }
@@ -164,13 +178,7 @@ export class DesktopFileLogger {
       const nowMs = this.now()
       for (const [key, entry] of this.tracked) {
         if (entry.suppressed > 0) {
-          const secs = Math.max(
-            1,
-            Math.round((nowMs - entry.windowStartMs) / 1000)
-          )
-          this.writeRaw(
-            `[${new Date(nowMs).toISOString()}] ${entry.headline} (suppressed ${entry.suppressed} identical repeats in last ${secs}s)\n`
-          )
+          this.writeRaw(this.formatSuppressedLine(nowMs, entry))
         }
         this.tracked.delete(key)
       }
