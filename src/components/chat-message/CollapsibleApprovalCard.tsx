@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronRight } from "lucide-solid"
 import {
   type Accessor,
+  children,
   type Component,
   createEffect,
   createSignal,
@@ -84,6 +85,11 @@ export const DecidedApprovalShell: Component<DecidedApprovalShellProps> = (
 ) => {
   const t = useT()
   const detailsId = `approval-details-${createUniqueId()}`
+  const resolvedFooter = children(() => props.footer)
+  const hasFooter = () => {
+    const value = resolvedFooter()
+    return Array.isArray(value) ? value.length > 0 : Boolean(value)
+  }
 
   return (
     <div
@@ -159,8 +165,10 @@ export const DecidedApprovalShell: Component<DecidedApprovalShellProps> = (
           {props.children}
         </div>
       </Show>
-      <Show when={props.footer}>
-        <div class="border-t border-border px-3 py-2">{props.footer}</div>
+      <Show when={hasFooter()}>
+        <div class="border-t border-border px-3 py-2" data-approval-footer>
+          {resolvedFooter()}
+        </div>
       </Show>
     </div>
   )

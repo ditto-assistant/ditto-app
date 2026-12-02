@@ -306,4 +306,27 @@ describe("StandingApprovalBar", () => {
     )
     expect(api.revoke).toHaveBeenCalledWith("grant-fb-bug")
   })
+
+  it("renders active state without a duplicate grant prompt when active is true without grantId", () => {
+    const onGrant = vi.fn()
+    renderBar(
+      {
+        eligible: true,
+        active: true,
+        actionLabel: "Send email",
+        appName: "Gmail",
+        targetKind: "recipient",
+        targetLabel: "alice@example.com",
+        outbound: true,
+      },
+      onGrant
+    )
+
+    expect(
+      screen.getByText("Always approved · alice@example.com")
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /always approve/i })).toBeNull()
+    expect(screen.queryByRole("button", { name: /revoke/i })).toBeNull()
+    expect(screen.getByRole("button", { name: /manage/i })).toBeInTheDocument()
+  })
 })

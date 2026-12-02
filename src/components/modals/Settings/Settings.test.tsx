@@ -241,6 +241,10 @@ vi.mock("@/components/modals/Settings/StorageTabContent", () => ({
   default: () => <div>Storage settings content</div>,
 }))
 
+vi.mock("@/components/modals/Settings/StandingApprovalsTabContent", () => ({
+  default: () => <div>Approvals settings content</div>,
+}))
+
 vi.mock("@/components/modals/Settings/TeleportTabContent", () => ({
   default: () => <div>Teleport settings content</div>,
 }))
@@ -938,6 +942,18 @@ describe("SettingsSurfaceContent", () => {
     expect(
       sessionStorage.getItem("settings:nestedScrollTop:apps:apps-list")
     ).toBe("512")
+  })
+
+  it("renders the Approvals standing-grants tab when activeTab is approvals", () => {
+    render(() => (
+      <SettingsSurfaceContent
+        activeTab={() => "approvals"}
+        showDesktopSidebar={false}
+      />
+    ))
+
+    expect(screen.getByText("Approvals settings content")).toBeInTheDocument()
+    expect(screen.queryByText("This page is not available.")).toBeNull()
   })
 })
 

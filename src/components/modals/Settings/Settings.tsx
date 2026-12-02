@@ -681,6 +681,9 @@ export function SettingsSurfaceContent(props: {
                     <Match when={activeTab() === "security"}>
                       {content.tabContent("security")}
                     </Match>
+                    <Match when={activeTab() === "approvals"}>
+                      {content.tabContent("approvals")}
+                    </Match>
                     <Match when={activeTab() === "security-keys"}>
                       {content.tabContent("security-keys")}
                     </Match>

@@ -93,7 +93,14 @@ export const StandingApprovalBar: Component<{
     return serverStanding?.active ? (serverStanding.grantId ?? null) : null
   }
 
-  const isActive = () => Boolean(activeGrantId())
+  const isActive = () => {
+    const serverStanding = props.standing()
+    const override = localOverride()
+    if (override && serverStanding === override.baseline) {
+      return Boolean(override.grantId)
+    }
+    return Boolean(serverStanding?.active || activeGrantId())
+  }
   const isVisible = () => {
     const s = props.standing()
     return Boolean(s && (s.eligible || s.active || isActive()))
@@ -285,19 +292,25 @@ export const StandingApprovalBar: Component<{
               </div>
             </div>
             <div class="flex shrink-0 items-center gap-2">
-              <Button
-                size="sm"
-                variant="outline"
-                class="min-h-9 sm:min-h-8"
-                disabled={busy() !== null}
-                onClick={() => void handleRevoke()}
-                data-standing-revoke-button
-              >
-                <Show when={busy() === "revoke"} fallback={<T>Revoke</T>}>
-                  <Loader2 size={14} class="animate-spin" aria-hidden="true" />{" "}
-                  <T>Revoking…</T>
-                </Show>
-              </Button>
+              <Show when={activeGrantId()}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  class="min-h-9 sm:min-h-8"
+                  disabled={busy() !== null}
+                  onClick={() => void handleRevoke()}
+                  data-standing-revoke-button
+                >
+                  <Show when={busy() === "revoke"} fallback={<T>Revoke</T>}>
+                    <Loader2
+                      size={14}
+                      class="animate-spin"
+                      aria-hidden="true"
+                    />{" "}
+                    <T>Revoking…</T>
+                  </Show>
+                </Button>
+              </Show>
               <Button
                 size="sm"
                 variant="ghost"
