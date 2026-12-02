@@ -950,6 +950,97 @@ describe("BotSidebar", () => {
     expect(document.body.textContent).not.toContain("Chat apps")
   })
 
+  it("lists backend-promoted first-party AI apps alongside Telegram and Slack and drills into their threads", () => {
+    const claude = agent("ai-claude", {
+      name: "Claude",
+      unreadMessages: 2,
+      metadata: {
+        mcpAutoCreated: true,
+        logoKey: "claude",
+        mcpHarness: { id: "claude", evidence: "session_connection" },
+        sidebarApp: {
+          placement: "apps",
+          category: "ai",
+          slug: "claude",
+          logoKey: "claude",
+        },
+      },
+    })
+    const codex = agent("ai-codex", {
+      name: "Codex",
+      metadata: {
+        mcpAutoCreated: true,
+        logoKey: "codex",
+        mcpHarness: { id: "codex", evidence: "initialize" },
+        sidebarApp: {
+          placement: "apps",
+          category: "ai",
+          slug: "codex",
+          logoKey: "codex",
+        },
+      },
+    })
+    const grok = agent("external:grok-1", {
+      kind: "mcp",
+      name: "Grok",
+      metadata: {
+        logoKey: "grok",
+        mcpHarness: { id: "grok", evidence: "connection" },
+        sidebarApp: {
+          placement: "apps",
+          category: "ai",
+          slug: "grok",
+          logoKey: "grok",
+        },
+      },
+    })
+    mocks.counts = {
+      providers: [
+        { provider: "telegram", total: 12 },
+        { provider: "slack", total: 4 },
+      ],
+    }
+    mocks.agents = () => [
+      agent("ops", { name: "Ops agent" }),
+      claude,
+      codex,
+      grok,
+    ]
+    mocks.sessions = [
+      thread("claude-t1", { agentId: "ai-claude", title: "Design review" }),
+    ]
+    mocks.activeThreadId = "claude-t1"
+
+    render(() => <BotSidebar />)
+    const apps = screen.getByRole("list", { name: "Apps" })
+    const names = [...apps.querySelectorAll(".bot-row__name")].map(
+      (el) => el.textContent
+    )
+    expect(names).toEqual(["Telegram", "Slack", "Claude", "Codex", "Grok"])
+    const claudeBtn = screen.getByRole("button", { name: /Claude/ })
+    expect(claudeBtn).toHaveAttribute("aria-current", "page")
+    expect(
+      claudeBtn.querySelector(".app-avatar[data-provider='claude']")
+    ).toHaveAttribute("data-active")
+    expect(screen.getByRole("img", { name: "2 unread messages" })).toBeVisible()
+
+    // Never listed under "Your agents".
+    const agentsList = screen.getByRole("list", { name: "Agents" })
+    expect(agentsList.textContent).toContain("Ops agent")
+    expect(agentsList.textContent).not.toContain("Claude")
+    expect(agentsList.textContent).not.toContain("Codex")
+    expect(agentsList.textContent).not.toContain("Grok")
+
+    // Clicking Claude opens its threads in place with its brand avatar header.
+    fireEvent.click(claudeBtn)
+    flush()
+    const drillRegion = screen.getByRole("region", { name: "Claude" })
+    expect(drillRegion.className).toContain("bot-threads")
+    expect(
+      drillRegion.querySelector(".app-avatar[data-provider='claude']")
+    ).not.toBeNull()
+  })
+
   // DITTO-2489: Router endpoints (their inference:<slug> session threads
   // are dev work) are listed under Code in the launcher, never as agents.
   it("never lists a Router endpoint as an agent, and titles its drill-in by name", () => {

@@ -83,6 +83,7 @@ import {
   mainThreadIdOf,
   recentThreadsByAgent,
   setSidebarDrill,
+  sidebarAppMeta,
   sidebarDrill,
   type SidebarDrill,
   useAgentPaneDirectory,
@@ -1074,6 +1075,7 @@ export default function BotSidebar(props: {
           </Show>
           <ChatAppsSection
             apps={pane.apps}
+            aiApps={pane.aiApps}
             mobile={props.mobile}
             onNavigate={props.onNavigate}
           />
@@ -1876,13 +1878,29 @@ function BotThreads(props: {
           when={agent()}
           fallback={<AppAvatar provider={provider()} size={32} />}
         >
-          {(current) => (
-            <AgentAvatar
-              agent={current()}
-              size={32}
-              working={props.isWorking(current())}
-            />
-          )}
+          {(current) => {
+            const appMeta = () => sidebarAppMeta(current())
+            return (
+              <Show
+                when={appMeta()}
+                fallback={
+                  <AgentAvatar
+                    agent={current()}
+                    size={32}
+                    working={props.isWorking(current())}
+                  />
+                }
+              >
+                {(meta) => (
+                  <AppAvatar
+                    provider={meta().logoKey || meta().slug}
+                    mcpClient
+                    size={32}
+                  />
+                )}
+              </Show>
+            )
+          }}
         </Show>
         <h3>{title()}</h3>
       </div>

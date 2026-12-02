@@ -147,6 +147,7 @@ export const ChatSidebarListSchema = z.object({
   items: z.array(ChatSidebarItemSchema).default([]),
   nextCursor: z.string().optional().default(""),
   agents: z.array(ChatSidebarAgentSchema).default([]),
+  firstPartyApps: z.array(ChatSidebarAgentSchema).optional(),
   agentsTotal: z.number().int().optional(),
   agentNextCursor: z.string().optional().default(""),
   pinned: ChatSidebarPinnedPageSchema.default({

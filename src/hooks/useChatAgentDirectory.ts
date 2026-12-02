@@ -232,9 +232,22 @@ async function refreshDirectoryHead(
       const mergedById = new Map(
         next.pages[0]!.agents.map((current) => [current.id, current])
       )
+      const mergedAppsById = new Map(
+        (next.pages[0]!.firstPartyApps ?? []).map((current) => [
+          current.id,
+          current,
+        ])
+      )
       writeAgentsHomeDirectorySnapshot(keyUid, keyKg, {
         ...page,
         agents: page.agents.map((agent) => mergedById.get(agent.id) ?? agent),
+        ...(page.firstPartyApps !== undefined
+          ? {
+              firstPartyApps: page.firstPartyApps.map(
+                (app) => mergedAppsById.get(app.id) ?? app
+              ),
+            }
+          : {}),
       })
     }
     if (query.state.fetchStatus === "idle") return
@@ -309,27 +322,33 @@ function keepLocalReads(
   if (localReadSeq === readsBefore) return merged
   const cached = new Map(
     before.pages
-      .flatMap((page) => page.agents)
+      .flatMap((page) => [...page.agents, ...(page.firstPartyApps ?? [])])
       .map((agent) => [agent.id, agent])
   )
+  const keepAgentRead = <T extends ChatSidebarList["agents"][number]>(
+    agent: T
+  ): T => {
+    const read = localReads
+      .get(localReadKey(key[1], key[2], agent.id))
+      ?.find((entry) => entry.seq > readsBefore)
+    const prior = cached.get(agent.id)
+    if (!read || !prior) return agent
+    return sameSnapshot(snapshotOf(agent), read)
+      ? {
+          ...agent,
+          unreadChats: prior.unreadChats,
+          unreadMessages: prior.unreadMessages,
+        }
+      : agent
+  }
   return {
     ...merged,
     pages: merged.pages.map((page) => ({
       ...page,
-      agents: page.agents.map((agent) => {
-        const read = localReads
-          .get(localReadKey(key[1], key[2], agent.id))
-          ?.find((entry) => entry.seq > readsBefore)
-        const prior = cached.get(agent.id)
-        if (!read || !prior) return agent
-        return sameSnapshot(snapshotOf(agent), read)
-          ? {
-              ...agent,
-              unreadChats: prior.unreadChats,
-              unreadMessages: prior.unreadMessages,
-            }
-          : agent
-      }),
+      agents: page.agents.map(keepAgentRead),
+      ...(page.firstPartyApps !== undefined
+        ? { firstPartyApps: page.firstPartyApps.map(keepAgentRead) }
+        : {}),
     })),
   }
 }
@@ -356,7 +375,7 @@ export function markAgentDirectoryChatRead(
     },
     (old) => {
       const target = old?.pages
-        .flatMap((page) => page.agents)
+        .flatMap((page) => [...page.agents, ...(page.firstPartyApps ?? [])])
         .find((agent) => agent.id === agentId && hasUnread(agent))
       if (!old || !target) return undefined
       if (headRefreshesInFlight > 0) {
@@ -372,22 +391,27 @@ export function markAgentDirectoryChatRead(
           ].slice(-LOCAL_READS_PER_AGENT)
         )
       }
+      const decrementUnread = <T extends ChatSidebarList["agents"][number]>(
+        agent: T
+      ): T =>
+        agent.id === agentId && hasUnread(agent)
+          ? {
+              ...agent,
+              unreadChats: Math.max(0, (agent.unreadChats ?? 0) - 1),
+              unreadMessages: Math.max(
+                0,
+                (agent.unreadMessages ?? 0) - unreadMessages
+              ),
+            }
+          : agent
       return {
         ...old,
         pages: old.pages.map((page) => ({
           ...page,
-          agents: page.agents.map((agent) =>
-            agent.id === agentId && hasUnread(agent)
-              ? {
-                  ...agent,
-                  unreadChats: Math.max(0, (agent.unreadChats ?? 0) - 1),
-                  unreadMessages: Math.max(
-                    0,
-                    (agent.unreadMessages ?? 0) - unreadMessages
-                  ),
-                }
-              : agent
-          ),
+          agents: page.agents.map(decrementUnread),
+          ...(page.firstPartyApps !== undefined
+            ? { firstPartyApps: page.firstPartyApps.map(decrementUnread) }
+            : {}),
         })),
       }
     }
@@ -419,14 +443,23 @@ export function clearAgentDirectoryUnread(
     },
     (old) => {
       if (
-        !old?.pages.some((page) => page.agents.some((agent) => matches(agent)))
+        !old?.pages.some(
+          (page) =>
+            page.agents.some((agent) => matches(agent)) ||
+            (page.firstPartyApps ?? []).some((agent) => matches(agent))
+        )
       ) {
         return undefined
       }
       if (headRefreshesInFlight > 0) {
+        const seen = new Set<string>()
         for (const page of old.pages) {
-          for (const agent of page.agents) {
-            if (!matches(agent)) continue
+          for (const agent of [
+            ...page.agents,
+            ...(page.firstPartyApps ?? []),
+          ]) {
+            if (!matches(agent) || seen.has(agent.id)) continue
+            seen.add(agent.id)
             localReadSeq += 1
             const readKey = localReadKey(scope.kgID, scope.uid, agent.id)
             localReads.set(
@@ -439,15 +472,18 @@ export function clearAgentDirectoryUnread(
           }
         }
       }
+      const zeroUnread = <T extends ChatSidebarList["agents"][number]>(
+        agent: T
+      ): T =>
+        matches(agent) ? { ...agent, unreadChats: 0, unreadMessages: 0 } : agent
       return {
         ...old,
         pages: old.pages.map((page) => ({
           ...page,
-          agents: page.agents.map((agent) =>
-            matches(agent)
-              ? { ...agent, unreadChats: 0, unreadMessages: 0 }
-              : agent
-          ),
+          agents: page.agents.map(zeroUnread),
+          ...(page.firstPartyApps !== undefined
+            ? { firstPartyApps: page.firstPartyApps.map(zeroUnread) }
+            : {}),
         })),
       }
     }
@@ -582,8 +618,44 @@ export function useChatAgentDirectory(
     }
     return []
   })
+  const firstPartyApps = createMemo(() => {
+    revision()
+    const key = queryKey()
+    const kg = kgID()
+    const liveUid = user()?.uid ?? ""
+    const scope = JSON.stringify(key)
+    if (retained?.scope !== scope || kg === undefined || !liveUid)
+      retained = undefined
+    if (liveUid && kg !== undefined) {
+      const data = client.getQueryData<InfiniteData<ChatSidebarList>>(key)
+      if (data) {
+        retained = { scope, data }
+        return dedupeAgents(data.pages[0]?.firstPartyApps ?? [])
+      }
+      const status = client.getQueryState(key)?.status
+      if (status === "pending" && retained?.data) {
+        return dedupeAgents(retained.data.pages[0]?.firstPartyApps ?? [])
+      }
+      if (!queryText() && status !== "error") {
+        const snapshot = readAgentsHomeSnapshot(liveUid, kg)
+        if (snapshot?.firstPartyApps)
+          return dedupeAgents(snapshot.firstPartyApps)
+      }
+      return []
+    }
+    if (!liveUid && kg !== undefined && !queryText()) {
+      const uid = bootSnapshotUid()
+      if (uid) {
+        const snapshot = readAgentsHomeSnapshot(uid, kg)
+        if (snapshot?.firstPartyApps)
+          return dedupeAgents(snapshot.firstPartyApps)
+      }
+    }
+    return []
+  })
   return {
     agents,
+    firstPartyApps,
     isPending: () => query.isPending,
     isError: () => query.isError,
     // Read fetchStatus directly so sidebar/rail chrome never subscribes to
