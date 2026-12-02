@@ -2083,4 +2083,220 @@ describe("Local Discord organized directory UI", () => {
       expect(ids).toEqual(["ch-releases", "ch-general"])
     })
   })
+
+  it("caps Direct Messages by default, supports collapsing/expanding DMs and Servers, and keeps active DMs and search results visible", async () => {
+    const manyConversations: LocalConversation[] = [
+      ...Array.from({ length: 12 }, (_, idx) => ({
+        id: `10000001${String(idx).padStart(2, "0")}`,
+        title: `DM Contact ${idx + 1}`,
+        kind: "direct",
+        lastMessageId: String(9000 - idx),
+        hasUnread: idx === 0 || idx === 1,
+        mentionCount: idx === 0 ? 3 : 0,
+      })),
+      {
+        id: "2000000101",
+        title: "announcements",
+        kind: "announcement",
+        guildId: "3000000101",
+        guildName: "Guild Alpha",
+        guildPosition: 1,
+        categoryId: "4000000101",
+        categoryName: "Information",
+        categoryPosition: 1,
+        position: 0,
+        hasUnread: true,
+      },
+      {
+        id: "2000000102",
+        title: "general",
+        kind: "channel",
+        guildId: "3000000101",
+        guildName: "Guild Alpha",
+        guildPosition: 1,
+        categoryId: "4000000101",
+        categoryName: "Information",
+        categoryPosition: 1,
+        position: 1,
+      },
+    ]
+    channelConversations.mockResolvedValue(manyConversations)
+    await refreshChannel("discord")
+
+    const view = render(() => <LocalChatRows provider="discord" />)
+
+    await waitFor(() => {
+      expect(view.getByText("DM Contact 1")).toBeTruthy()
+      expect(view.getByText("Guild Alpha")).toBeTruthy()
+    })
+
+    // Direct Messages is capped at 6 items by default so Servers stay visible.
+    expect(view.getByText("DM Contact 6")).toBeTruthy()
+    expect(view.queryByText("DM Contact 7")).toBeNull()
+    expect(view.getByTestId("discord-dm-show-more").textContent).toContain(
+      "6 more"
+    )
+
+    // Expanding shows the remaining DMs and offers a Show fewer control.
+    await fireEvent.click(view.getByTestId("discord-dm-show-more"))
+    expect(view.getByText("DM Contact 12")).toBeTruthy()
+    expect(view.getByTestId("discord-dm-show-less")).toBeTruthy()
+    await fireEvent.click(view.getByTestId("discord-dm-show-less"))
+    expect(view.queryByText("DM Contact 7")).toBeNull()
+
+    // Selecting a DM beyond the cap keeps it visible even when capped.
+    setLocalSelection({
+      service: "discord",
+      conversation: manyConversations[10],
+    })
+    await waitFor(() => {
+      expect(view.getByText("DM Contact 11")).toBeTruthy()
+    })
+    clearLocalSelection()
+
+    // Collapsing Direct Messages hides DM rows and surfaces the collapsed unread mention badge.
+    const dmToggle = view.getByTestId("discord-dm-section-toggle")
+    expect(dmToggle.getAttribute("aria-expanded")).toBe("true")
+    expect(dmToggle.getAttribute("aria-controls")).toBe("ditto-discord-dm-body")
+    await fireEvent.click(dmToggle)
+    expect(dmToggle.getAttribute("aria-expanded")).toBe("false")
+    expect(dmToggle.getAttribute("aria-controls")).toBeNull()
+    expect(view.queryByText("DM Contact 1")).toBeNull()
+    expect(view.getByLabelText("3 unread DM mentions")).toBeTruthy()
+    // Guild Alpha remains immediately visible.
+    expect(view.getByText("Guild Alpha")).toBeTruthy()
+
+    // Search temporarily expands DMs and finds items beyond the initial cap; Clear resets.
+    const search = view.getByLabelText(
+      "Search Discord servers, channels, and DMs"
+    ) as HTMLInputElement
+    await fireEvent.input(search, { target: { value: "Contact 12" } })
+    expect(view.getByText("DM Contact 12")).toBeTruthy()
+    expect(view.queryByText("Guild Alpha")).toBeNull()
+
+    await fireEvent.click(view.getByLabelText("Clear Discord search"))
+    expect(search.value).toBe("")
+    // After clearing search, DM section returns to its collapsed state.
+    expect(view.queryByText("DM Contact 1")).toBeNull()
+
+    // Re-expanding Direct Messages restores capped rows.
+    await fireEvent.click(dmToggle)
+    expect(dmToggle.getAttribute("aria-expanded")).toBe("true")
+    expect(view.getByText("DM Contact 1")).toBeTruthy()
+
+    // Clicking the DM section toggle while the New DM picker is open closes the picker and collapses immediately.
+    await fireEvent.click(view.getByLabelText("Start a Discord direct message"))
+    await waitFor(() => {
+      expect(view.getByLabelText("Find a Discord contact")).toBeTruthy()
+    })
+    await fireEvent.click(dmToggle)
+    expect(dmToggle.getAttribute("aria-expanded")).toBe("false")
+    expect(view.queryByLabelText("Find a Discord contact")).toBeNull()
+    expect(view.queryByText("DM Contact 1")).toBeNull()
+    await fireEvent.click(dmToggle)
+    expect(dmToggle.getAttribute("aria-expanded")).toBe("true")
+    expect(view.getByText("DM Contact 1")).toBeTruthy()
+
+    // Collapsing a category hides read channels while keeping unread channels visible (Discord native).
+    const categoryToggle = view.getByRole("button", { name: "Information" })
+    expect(view.getByText("general")).toBeTruthy()
+    await fireEvent.click(categoryToggle)
+    expect(view.queryByText("general")).toBeNull()
+    expect(view.getByText("announcements")).toBeTruthy()
+
+    // Collapsing Servers section hides servers and shows unread dot on the header.
+    const serversToggle = view.getByTestId("discord-servers-section-toggle")
+    expect(serversToggle.getAttribute("aria-controls")).toBe(
+      "ditto-discord-servers-body"
+    )
+    await fireEvent.click(serversToggle)
+    expect(serversToggle.getAttribute("aria-expanded")).toBe("false")
+    expect(serversToggle.getAttribute("aria-controls")).toBeNull()
+    expect(view.queryByText("Guild Alpha")).toBeNull()
+    expect(view.getByLabelText("Unread server channels")).toBeTruthy()
+
+    // Zero-match search shows a Clear search action that resets the query.
+    await fireEvent.input(search, { target: { value: "no-such-channel-xyz" } })
+    expect(
+      view.getByText('No Discord channels or DMs match "no-such-channel-xyz".')
+    ).toBeTruthy()
+    await fireEvent.click(view.getByRole("button", { name: "Clear search" }))
+    expect(search.value).toBe("")
+  })
+
+  it("renders a Discord loading skeleton while fetching and a helpful empty state when connected with zero conversations", async () => {
+    // Clear any cached rows from prior tests so the cold loading state is exercised.
+    channelConversations.mockResolvedValueOnce([])
+    await refreshChannel("discord")
+
+    let resolveRows!: (rows: LocalConversation[]) => void
+    channelConversations.mockImplementationOnce(
+      () =>
+        new Promise<LocalConversation[]>((resolve) => {
+          resolveRows = resolve
+        })
+    )
+
+    const flight = refreshChannel("discord")
+    const view = render(() => <LocalChatRows provider="discord" />)
+
+    await waitFor(() => {
+      expect(view.getByTestId("discord-sidebar-loading")).toBeTruthy()
+    })
+
+    resolveRows([])
+    await flight
+
+    await waitFor(() => {
+      expect(view.queryByTestId("discord-sidebar-loading")).toBeNull()
+      expect(view.getByTestId("discord-sidebar-empty")).toBeTruthy()
+      expect(view.getByText("No servers or DMs yet")).toBeTruthy()
+    })
+
+    // Clicking New DM from the empty state opens the DM picker.
+    await fireEvent.click(view.getByLabelText("Start a Discord direct message"))
+    await waitFor(() => {
+      expect(view.getByLabelText("Find a Discord contact")).toBeTruthy()
+    })
+  })
+
+  it("expands DM search results beyond 50 when clicking Show more DMs during search", async () => {
+    const manyDms: LocalConversation[] = Array.from({ length: 55 }, (_, i) => ({
+      id: `10000002${String(i).padStart(2, "0")}`,
+      title: `Searchable DM ${String(i + 1).padStart(2, "0")}`,
+      kind: "direct",
+      lastMessageId: String(9900 - i),
+    }))
+    channelConversations.mockResolvedValue(manyDms)
+    await refreshChannel("discord")
+
+    const view = render(() => <LocalChatRows provider="discord" />)
+    const search = (await view.findByLabelText(
+      "Search Discord servers, channels, and DMs"
+    )) as HTMLInputElement
+
+    // Keep a selected DM beyond the 50-item search cap visible while capped.
+    setLocalSelection({
+      service: "discord",
+      conversation: manyDms[53],
+    })
+
+    await fireEvent.input(search, { target: { value: "Searchable DM" } })
+    expect(view.getByText("Searchable DM 50")).toBeTruthy()
+    expect(view.getByText("Searchable DM 54")).toBeTruthy()
+    expect(view.queryByText("Searchable DM 55")).toBeNull()
+    expect(view.getByTestId("discord-dm-show-more").textContent).toContain(
+      "4 more"
+    )
+
+    await fireEvent.click(view.getByTestId("discord-dm-show-more"))
+    expect(view.getByText("Searchable DM 55")).toBeTruthy()
+    expect(view.queryByTestId("discord-dm-show-more")).toBeNull()
+
+    clearLocalSelection()
+    // Clearing search returns to the normal 6-DM cap without carrying over the search expansion.
+    await fireEvent.click(view.getByLabelText("Clear Discord search"))
+    expect(view.getByText("Searchable DM 06")).toBeTruthy()
+    expect(view.queryByText("Searchable DM 07")).toBeNull()
+  })
 })

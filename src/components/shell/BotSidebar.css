@@ -730,6 +730,19 @@
   gap: 6px;
 }
 
+.bot-threads--discord {
+  gap: 4px;
+}
+
+.bot-threads--discord > .bot-threads__head {
+  min-height: 36px;
+}
+
+.bot-threads--discord > .bot-threads__identity {
+  padding: 2px 6px 4px;
+  gap: 8px;
+}
+
 .bot-threads__head {
   display: flex;
   align-items: center;
