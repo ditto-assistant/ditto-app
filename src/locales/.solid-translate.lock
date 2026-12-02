@@ -60937,6 +60937,26 @@
     "Settings suggestions now account for the defaults used when a preference hasn’t been set explicitly. This avoids showing a change when the suggested value already matches how the setting works for you.": {
       "hash": "6f1641e1329ed5d1",
       "source": "Settings suggestions now account for the defaults used when a preference hasn’t been set explicitly. This avoids showing a change when the suggested value already matches how the setting works for you."
+    },
+    "Approve delegated actions in Live mode": {
+      "hash": "9935a07279719399",
+      "source": "Approve delegated actions in Live mode"
+    },
+    "Confirm eligible approvals by voice": {
+      "hash": "a212f4916376a2e8",
+      "source": "Confirm eligible approvals by voice"
+    },
+    "For eligible delegated actions, Live mode can read the exact action and target aloud before you say “approve.” You can still approve or decline on screen, and sensitive actions marked tap-only always require a tap.": {
+      "hash": "5505a0520f5ed9cd",
+      "source": "For eligible delegated actions, Live mode can read the exact action and target aloud before you say “approve.” You can still approve or decline on screen, and sensitive actions marked tap-only always require a tap."
+    },
+    "Nothing happens until you tap Approve, or say “approve” after Ditto reads back the exact action and target. A bare “yes” won’t approve it.": {
+      "hash": "2e3acebe52c4d9a1",
+      "source": "Nothing happens until you tap Approve, or say “approve” after Ditto reads back the exact action and target. A bare “yes” won’t approve it."
+    },
+    "Tap Approve to run this. Sends, payments, deletions, and merges are tap-only and cannot be approved by voice.": {
+      "hash": "aff152676b9e2472",
+      "source": "Tap Approve to run this. Sends, payments, deletions, and merges are tap-only and cannot be approved by voice."
     }
   }
 }
