@@ -60841,6 +60841,26 @@
     "Keep typing while approval cards update": {
       "hash": "d723a43402c7f0df",
       "source": "Keep typing while approval cards update"
+    },
+    "Apply emphasis, strike through text, add inline code, and create headings, lists, quotes, and code blocks in the chat composer. The composer preserves your formatting in the Markdown message you send.": {
+      "hash": "b06eec44f5c3b96d",
+      "source": "Apply emphasis, strike through text, add inline code, and create headings, lists, quotes, and code blocks in the chat composer. The composer preserves your formatting in the Markdown message you send."
+    },
+    "Format messages as you type": {
+      "hash": "e467b33a1ee6af9d",
+      "source": "Format messages as you type"
+    },
+    "Keep the @ mention picker clear of your composer": {
+      "hash": "3ae620b03b6b87f0",
+      "source": "Keep the @ mention picker clear of your composer"
+    },
+    "The picker now opens above or below the composer based on available space, and avoids overlapping active suggestions and attachments.": {
+      "hash": "dbbec7ae8950649c",
+      "source": "The picker now opens above or below the composer based on available space, and avoids overlapping active suggestions and attachments."
+    },
+    "Write with rich Markdown": {
+      "hash": "83c4d9b04e60cbcc",
+      "source": "Write with rich Markdown"
     }
   }
 }
