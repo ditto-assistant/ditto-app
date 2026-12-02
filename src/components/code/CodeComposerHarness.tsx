@@ -62,7 +62,7 @@ const DEMOTED_RECOMMENDED_MATCHERS: ((name: string) => boolean)[] = [
   (n) => /kimi-k2\.6/i.test(n),
 ]
 
-function isCodeCompatible(model: LLMModel): boolean {
+export function isCodeCompatibleModel(model: LLMModel): boolean {
   if (model.isDisabled) return false
   if (model.supportsTools) return true
   return DIRECT_CODE_CATALOGS.has(model.catalogProvider || "")
@@ -92,6 +92,26 @@ function modelRank(model: LLMModel): number {
 function matchesSelectedModel(model: LLMModel, selected: string): boolean {
   if (!selected) return false
   return selected === modelRef(model) || selected === model.name
+}
+
+/**
+ * Validates a saved coding model override against the loaded catalog. When the
+ * catalog has not loaded yet (`models.length === 0`), keeps the saved pick so
+ * fast submits before catalog hydration are not dropped; once loaded, drops any
+ * model that is disabled, removed, or tool-incompatible.
+ */
+export function resolveUsableCodeModel(
+  selected: string | undefined,
+  models: readonly LLMModel[]
+): string | undefined {
+  const trimmed = selected?.trim()
+  if (!trimmed) return undefined
+  if (models.length === 0) return trimmed
+  return models.some(
+    (m) => isCodeCompatibleModel(m) && matchesSelectedModel(m, trimmed)
+  )
+    ? trimmed
+    : undefined
 }
 
 function shortModelName(
@@ -205,7 +225,7 @@ export function CodeComposerHarness(props: {
   const isPlatformHarness = () => !harnessNeedsKey(effectiveHarnessId())
 
   const compatibleModels = createMemo(() => {
-    const list = services.promptModels().filter(isCodeCompatible)
+    const list = services.promptModels().filter(isCodeCompatibleModel)
     return [...list].sort(
       (a, b) =>
         modelRank(a) - modelRank(b) ||
@@ -227,7 +247,10 @@ export function CodeComposerHarness(props: {
       .slice(0, MAX_VISIBLE_MODELS)
   })
 
-  const activeModelValue = () => runtime().model || dittoCode.model || ""
+  const usableRuntimeModel = createMemo(() =>
+    resolveUsableCodeModel(runtime().model, services.promptModels())
+  )
+  const activeModelValue = () => usableRuntimeModel() || dittoCode.model || ""
   const activeModelLabel = createMemo(() =>
     shortModelName(activeModelValue(), compatibleModels())
   )
@@ -359,6 +382,7 @@ export function CodeComposerHarness(props: {
                       const logo = HARNESS_LOGOS[option.id] ?? ""
                       return (
                         <div
+                          role="group"
                           class={[
                             "code-harness-row",
                             {
@@ -506,6 +530,7 @@ export function CodeComposerHarness(props: {
                           </span>
                           <Show when={recommended}>
                             <Star
+                              role="img"
                               class="h-3 w-3 shrink-0 code-harness-star"
                               aria-label={t(msg("Recommended"))}
                             />

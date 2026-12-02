@@ -18,6 +18,7 @@ import {
   invalidateAgentJobScope,
   useAgentJobActions,
 } from "@/hooks/useAgentJobs"
+import { useAllServices } from "@/hooks/useAllServices"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useDittoCodeSettings } from "@/hooks/useDittoCodeSettings"
@@ -58,6 +59,7 @@ import {
 } from "./codeModeState"
 import { buildCodeTaskPayload, codeTaskRepos } from "./codeTaskPayload"
 import { repoRefFromUrl } from "./codeTasks"
+import { resolveUsableCodeModel } from "./CodeComposerHarness"
 import { CodeGateCard, useCodeGate } from "./CodeGateCard"
 import { CodeConnectedHostsStrip } from "./CodeRemotePanel"
 import { CodeSidebarPanel } from "./CodeSidebarPanel"
@@ -99,6 +101,7 @@ export function CodeSurface(props: {
   const repoUrlsSupported = useFeature(FLAG_CODE_TASK_REPO_URLS)
   const multiHarnessEnabled = useFeature(FLAG_MULTI_HARNESS)
   const dittoCode = useDittoCodeSettings()
+  const services = useAllServices()
   const keyStorage = useUserKeyStorage()
   const graph = useActiveGraphState()
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
@@ -259,7 +262,7 @@ export function CodeSurface(props: {
         return runtime.harness ? candidateOption.id : undefined
       })()
       const requestedModel = !harnessNeedsKey(effectiveHarness)
-        ? runtime.model
+        ? resolveUsableCodeModel(runtime.model, services.promptModels())
         : undefined
       const created = await createAgentJob(
         account.uid,

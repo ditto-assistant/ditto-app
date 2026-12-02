@@ -52,6 +52,11 @@ vi.mock("@/hooks/useDittoCodeSettings", () => ({
     customInstructions: "",
   }),
 }))
+vi.mock("@/hooks/useAllServices", () => ({
+  useAllServices: () => ({
+    promptModels: () => [],
+  }),
+}))
 vi.mock("@/hooks/useKeyStorage", () => ({
   useUserKeyStorage: () => ({
     data: { keys: [] },
