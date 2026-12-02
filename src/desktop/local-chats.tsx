@@ -499,7 +499,7 @@ function DiscordOrganizedDirectory(props: {
                 "discord",
                 conv.id,
                 conv.lastMessageId,
-                conv.accountId
+                targetAcct || undefined
               )
               if (targetAcct) {
                 void bridge()

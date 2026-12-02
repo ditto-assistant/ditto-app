@@ -349,4 +349,65 @@ describe("useDiscordPinnedChannels persistence and per-account sync", () => {
       expect(env.servers).toEqual({ "acct-1::g1": ["ch-local", "ch-next"] })
     })
   })
+
+  it("reconciles pending local server edits with remote pins for untouched servers instead of overwriting them", async () => {
+    const user = { uid: "uid-merge" } as FirebaseUser
+    writeStoredDiscordPinnedEnvelope("uid-merge", {
+      version: 1,
+      servers: { "acct-1::g1": ["ch-local-1"] },
+      updatedAtMs: Date.parse("2026-12-02T17:00:00Z"),
+      pendingSync: true,
+      dirtyKeys: ["acct-1::g1", "acct-1::g-deleted"],
+    })
+
+    let lastPutBody: Record<string, string[]> | undefined
+    mockFetchDittoAPIOrThrow.mockImplementation(
+      async (
+        _path: unknown,
+        _schema: unknown,
+        opts?: {
+          method?: string
+          body?: { servers?: Record<string, string[]> }
+        }
+      ) => {
+        if (opts?.method === "GET") {
+          return {
+            servers: {
+              "acct-1::g1": ["ch-old-1"],
+              "acct-1::g-deleted": ["ch-removed"],
+              "acct-1::g-remote": ["ch-other-device"],
+            },
+            updatedAt: "2026-12-02T17:30:00Z",
+          }
+        }
+        lastPutBody = opts?.body?.servers
+        return {
+          servers: opts?.body?.servers ?? {},
+          updatedAt: "2026-12-02T17:35:00Z",
+        }
+      }
+    )
+
+    setMockAuthUser(user)
+    let controller!: ReturnType<typeof useDiscordPinnedChannels>
+    function Harness() {
+      controller = useDiscordPinnedChannels()
+      return null
+    }
+    render(Harness)
+
+    await waitFor(
+      () => {
+        expect(lastPutBody).toEqual({
+          "acct-1::g1": ["ch-local-1"],
+          "acct-1::g-remote": ["ch-other-device"],
+        })
+      },
+      { timeout: 2000 }
+    )
+    expect(controller.getServerPinnedIds("g-remote", "acct-1")).toEqual([
+      "ch-other-device",
+    ])
+    expect(controller.getServerPinnedIds("g-deleted", "acct-1")).toEqual([])
+  })
 })

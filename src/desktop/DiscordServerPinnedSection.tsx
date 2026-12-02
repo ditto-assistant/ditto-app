@@ -102,6 +102,13 @@ export function buildDiscordChannelContextMenuEntries(
 
 const PINNED_DRAG_MIME = "application/x-ditto-discord-pinned-channel"
 
+function pinnedDragServerMime(serverKey: string): string {
+  // Browsers lowercase MIME type strings in dataTransfer.types and expose them
+  // during dragover even across windows when getData() is restricted.
+  const encoded = encodeURIComponent(serverKey).replace(/%/g, "_").toLowerCase()
+  return `application/x-ditto-discord-pinned-server-${encoded}`
+}
+
 interface PinnedDragPayload {
   serverKey: string
   channelId: string
@@ -207,6 +214,10 @@ export function DiscordServerPinnedSection(props: {
                         channelId: channelId(),
                       })
                     )
+                    event.dataTransfer.setData(
+                      pinnedDragServerMime(props.serverKey),
+                      "1"
+                    )
                     event.dataTransfer.setData("text/plain", channelId())
                   }
                 }}
@@ -221,7 +232,10 @@ export function DiscordServerPinnedSection(props: {
                     }
                   } else {
                     const types = Array.from(event.dataTransfer?.types ?? [])
-                    if (!types.includes(PINNED_DRAG_MIME)) {
+                    if (
+                      !types.includes(PINNED_DRAG_MIME) ||
+                      !types.includes(pinnedDragServerMime(props.serverKey))
+                    ) {
                       return
                     }
                   }

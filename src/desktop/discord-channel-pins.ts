@@ -12,6 +12,7 @@ export interface DiscordPinnedChannelsEnvelope {
   servers: DiscordPinnedChannelsMap
   updatedAtMs: number
   pendingSync: boolean
+  dirtyKeys?: string[]
 }
 
 const MAX_PINNED_SERVERS = 500
@@ -344,9 +345,25 @@ export function readStoredDiscordPinnedEnvelope(
         ? rec.updatedAtMs
         : 0
     const pendingSync = rec.pendingSync === true
-    return { version: 1, servers, updatedAtMs, pendingSync }
+    const dirtyKeys = Array.isArray(rec.dirtyKeys)
+      ? Array.from(
+          new Set(
+            rec.dirtyKeys
+              .filter((k): k is string => typeof k === "string")
+              .map((k) => k.trim())
+              .filter((k) => k.length > 0 && k.length <= MAX_PINNED_KEY_LEN)
+          )
+        ).slice(0, MAX_PINNED_SERVERS)
+      : []
+    return { version: 1, servers, updatedAtMs, pendingSync, dirtyKeys }
   } catch {
-    return { version: 1, servers: {}, updatedAtMs: 0, pendingSync: false }
+    return {
+      version: 1,
+      servers: {},
+      updatedAtMs: 0,
+      pendingSync: false,
+      dirtyKeys: [],
+    }
   }
 }
 
@@ -355,6 +372,10 @@ export function writeStoredDiscordPinnedEnvelope(
   envelope: DiscordPinnedChannelsEnvelope
 ): void {
   try {
+    const dirtyKeys =
+      envelope.pendingSync && envelope.dirtyKeys?.length
+        ? Array.from(new Set(envelope.dirtyKeys)).slice(0, MAX_PINNED_SERVERS)
+        : []
     localStorage.setItem(
       discordPinnedStorageKey(uid),
       JSON.stringify({
@@ -362,6 +383,7 @@ export function writeStoredDiscordPinnedEnvelope(
         servers: normalizePinnedChannelsMap(envelope.servers),
         updatedAtMs: envelope.updatedAtMs,
         pendingSync: envelope.pendingSync,
+        ...(dirtyKeys.length > 0 ? { dirtyKeys } : {}),
       })
     )
   } catch {
@@ -390,6 +412,7 @@ let localRevision = 0
 let syncGeneration = 0
 let lastUpdatedAtMs = 0
 let hasPendingSync = false
+let dirtyServerKeys = new Set<string>()
 let syncTimer: ReturnType<typeof setTimeout> | undefined
 const unsupportedSyncUids = new Set<string>()
 let storageListenerInstalled = false
@@ -405,6 +428,29 @@ function setPinnedMapSync(next: DiscordPinnedChannelsMap): void {
   setPinnedChannelsMap(next)
 }
 
+function collectChangedServerKeys(
+  prev: DiscordPinnedChannelsMap,
+  next: DiscordPinnedChannelsMap
+): string[] {
+  const keys = new Set<string>([...Object.keys(prev), ...Object.keys(next)])
+  const changed: string[] = []
+  for (const key of keys) {
+    const a = prev[key]
+    const b = next[key]
+    if (!a || !b || a.length !== b.length) {
+      changed.push(key)
+      continue
+    }
+    for (let i = 0; i < a.length; i += 1) {
+      if (a[i] !== b[i]) {
+        changed.push(key)
+        break
+      }
+    }
+  }
+  return changed
+}
+
 function applyLocalMap(
   next: DiscordPinnedChannelsMap,
   options?: {
@@ -412,6 +458,8 @@ function applyLocalMap(
     pendingSync?: boolean
     bumpRevision?: boolean
     persist?: boolean
+    changedKeys?: readonly string[]
+    clearDirtyKeys?: boolean
   }
 ): void {
   const normalized = normalizePinnedChannelsMap(next)
@@ -422,6 +470,13 @@ function applyLocalMap(
   const nextPendingSync = options?.pendingSync ?? Boolean(activeScopeUid)
   lastUpdatedAtMs = nextUpdatedAtMs
   hasPendingSync = nextPendingSync
+  if (options?.clearDirtyKeys || !nextPendingSync) {
+    dirtyServerKeys.clear()
+  } else if (options?.changedKeys) {
+    for (const key of options.changedKeys) {
+      dirtyServerKeys.add(key)
+    }
+  }
   setPinnedMapSync(normalized)
   if (options?.persist !== false) {
     writeStoredDiscordPinnedEnvelope(activeScopeUid, {
@@ -429,6 +484,7 @@ function applyLocalMap(
       servers: normalized,
       updatedAtMs: nextUpdatedAtMs,
       pendingSync: nextPendingSync,
+      dirtyKeys: nextPendingSync ? Array.from(dirtyServerKeys) : [],
     })
   }
 }
@@ -456,12 +512,14 @@ async function pushPinnedChannelsToServer(
     const remoteMs = parseTimestampMs(response?.updatedAt) || Date.now()
     if (localRevision === revision) {
       hasPendingSync = false
+      dirtyServerKeys.clear()
       lastUpdatedAtMs = Math.max(lastUpdatedAtMs, remoteMs)
       writeStoredDiscordPinnedEnvelope(uid, {
         version: 1,
         servers: normalizePinnedChannelsMap(response?.servers ?? servers),
         updatedAtMs: lastUpdatedAtMs,
         pendingSync: false,
+        dirtyKeys: [],
       })
     }
   } catch (error) {
@@ -476,6 +534,7 @@ async function pushPinnedChannelsToServer(
       servers: currentPinnedMap,
       updatedAtMs: lastUpdatedAtMs,
       pendingSync: true,
+      dirtyKeys: Array.from(dirtyServerKeys),
     })
   }
 }
@@ -528,6 +587,30 @@ async function hydratePinnedChannelsFromServer(
     const localServers = currentPinnedMap
 
     if (hasPendingSync) {
+      if (remoteUpdatedAtMs > 0 && dirtyServerKeys.size > 0) {
+        // Reconcile pending per-server local edits (including deletions) onto
+        // the latest remote map so pins added on another device for untouched
+        // servers are preserved instead of overwritten.
+        const merged: DiscordPinnedChannelsMap = { ...remoteServers }
+        for (const key of dirtyServerKeys) {
+          const localList = localServers[key]
+          if (localList && localList.length > 0) {
+            merged[key] = [...localList]
+          } else {
+            delete merged[key]
+          }
+        }
+        const normalizedMerged = normalizePinnedChannelsMap(merged)
+        if (!samePinnedChannelsMap(localServers, normalizedMerged)) {
+          applyLocalMap(normalizedMerged, {
+            updatedAtMs: Math.max(lastUpdatedAtMs, remoteUpdatedAtMs),
+            pendingSync: true,
+            bumpRevision: true,
+          })
+        }
+        scheduleServerSync()
+        return
+      }
       if (
         remoteUpdatedAtMs > lastUpdatedAtMs &&
         Object.keys(remoteServers).length > 0 &&
@@ -537,6 +620,7 @@ async function hydratePinnedChannelsFromServer(
           updatedAtMs: remoteUpdatedAtMs,
           pendingSync: false,
           bumpRevision: false,
+          clearDirtyKeys: true,
         })
         return
       }
@@ -552,6 +636,9 @@ async function hydratePinnedChannelsFromServer(
     // promote them to the server so existing pins sync instead of vanishing.
     if (!remoteHasData && remoteUpdatedAtMs === 0 && localHasData) {
       hasPendingSync = true
+      for (const key of Object.keys(localServers)) {
+        dirtyServerKeys.add(key)
+      }
       scheduleServerSync()
       return
     }
@@ -565,6 +652,7 @@ async function hydratePinnedChannelsFromServer(
         updatedAtMs: remoteUpdatedAtMs || Date.now(),
         pendingSync: false,
         bumpRevision: false,
+        clearDirtyKeys: true,
       })
     }
   } catch (error) {
@@ -591,6 +679,7 @@ function handleCrossWindowStorage(event: StorageEvent): void {
   localRevision += 1
   lastUpdatedAtMs = stored.updatedAtMs
   hasPendingSync = stored.pendingSync
+  dirtyServerKeys = new Set(stored.dirtyKeys ?? [])
   setPinnedMapSync(stored.servers)
 }
 
@@ -615,6 +704,7 @@ function activateAccountScope(
   const stored = readStoredDiscordPinnedEnvelope(nextUid)
   lastUpdatedAtMs = stored.updatedAtMs
   hasPendingSync = stored.pendingSync
+  dirtyServerKeys = new Set(stored.dirtyKeys ?? [])
   setPinnedMapSync(stored.servers)
 
   if (nextUid && principal) {
@@ -635,11 +725,13 @@ export function updateDiscordPinnedChannels(
   const current = currentPinnedMap
   const next = normalizePinnedChannelsMap(updater(current))
   if (samePinnedChannelsMap(current, next)) return current
+  const changedKeys = collectChangedServerKeys(current, next)
   applyLocalMap(next, {
     updatedAtMs: Date.now(),
     pendingSync: Boolean(activeScopeUid),
     bumpRevision: true,
     persist: true,
+    changedKeys,
   })
   scheduleServerSync()
   return next
@@ -800,5 +892,6 @@ export function resetDiscordPinnedChannelsForTests(uid?: string | null): void {
   const stored = readStoredDiscordPinnedEnvelope(activeScopeUid)
   lastUpdatedAtMs = stored.updatedAtMs
   hasPendingSync = stored.pendingSync
+  dirtyServerKeys = new Set(stored.dirtyKeys ?? [])
   setPinnedMapSync(stored.servers)
 }
