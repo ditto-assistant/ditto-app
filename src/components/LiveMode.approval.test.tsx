@@ -249,31 +249,67 @@ describe("LiveMode feedback approval UI", () => {
     expect(mocks.respondToApproval).toHaveBeenCalledWith(true)
   })
 
-  it("tells the user a delegated action can be confirmed by tap or a clear spoken send", () => {
+  it("tells the user a voice-approvable delegated action requires read-back plus explicit approve", () => {
     mocks.pendingApproval = {
       id: "delegated-1",
-      name: "GMAIL_SEND_EMAIL",
+      name: "CALENDAR_CREATE_EVENT",
       delegated: true,
+      tapOnly: false,
+      approvalAction: "Create calendar event",
+      approvalTarget: "Dentist on Tuesday",
       args: {
-        title: "Send an email — to bob@example.com: Running late",
-        agent: "Wife",
-        details: "Recipient email: bob@example.com\nBody: Running late",
+        title: "Create calendar event — Dentist on Tuesday",
+        agent: "Ditto",
+        details: "Title: Dentist on Tuesday",
       },
     }
     render(() => <LiveMode />)
 
-    expect(screen.getByText("Approve this action from Wife?")).toBeTruthy()
+    expect(screen.getByText("Approve this action from Ditto?")).toBeTruthy()
     expect(
-      screen.getByText("Send an email — to bob@example.com: Running late")
+      screen.getByText("Create calendar event — Dentist on Tuesday")
     ).toBeTruthy()
-    expect(screen.getByText(/clearly say “send”/)).toBeTruthy()
+    expect(
+      screen.getByText(
+        /say “approve” after Ditto reads back the exact action and target/
+      )
+    ).toBeTruthy()
+    expect(screen.getByText(/A bare “yes” won’t approve it/)).toBeTruthy()
     expect(screen.queryByText(/Voice commands cannot approve it/)).toBeNull()
-    expect(screen.queryByText(/GMAIL_SEND_EMAIL/)).toBeNull()
-    // The person approving can read who it goes to and what it says.
-    expect(screen.getByText(/Recipient email: bob@example.com/)).toBeTruthy()
+    expect(screen.queryByText(/CALENDAR_CREATE_EVENT/)).toBeNull()
+    expect(screen.getByText(/Title: Dentist on Tuesday/)).toBeTruthy()
 
     fireEvent.click(screen.getByRole("button", { name: "Decline" }))
     expect(mocks.respondToApproval).toHaveBeenCalledWith(false)
+  })
+
+  it("enforces tap-only copy on delegated sends, payments, deletions, and merges", () => {
+    mocks.pendingApproval = {
+      id: "delegated-send-1",
+      name: "GMAIL_SEND_EMAIL",
+      delegated: true,
+      tapOnly: true,
+      tapOnlyReason: "send",
+      approvalAction: "Send an email",
+      approvalTarget: "teammate@example.com",
+      args: {
+        title: "Send an email — to teammate@example.com: Running late",
+        agent: "Ditto",
+        details: "Recipient email: teammate@example.com\nBody: Running late",
+      },
+    }
+    render(() => <LiveMode />)
+
+    expect(screen.getByText("Approve this action from Ditto?")).toBeTruthy()
+    expect(
+      screen.getByText(
+        /Sends, payments, deletions, and merges are tap-only and cannot be approved by voice/
+      )
+    ).toBeTruthy()
+    expect(screen.queryByText(/say “approve”/)).toBeNull()
+    expect(
+      screen.getByText(/Recipient email: teammate@example.com/)
+    ).toBeTruthy()
   })
 
   it("keeps the button-only rule for a parked voice tool", () => {
@@ -285,7 +321,7 @@ describe("LiveMode feedback approval UI", () => {
     }
     render(() => <LiveMode />)
     expect(screen.getByText(/Voice commands cannot approve it/)).toBeTruthy()
-    expect(screen.queryByText(/clearly say “send”/)).toBeNull()
+    expect(screen.queryByText(/say “approve”/)).toBeNull()
   })
 
   it("does not render a second inline success banner or approval controls", () => {

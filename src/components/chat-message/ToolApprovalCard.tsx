@@ -22,6 +22,7 @@ import {
 import { formatPasskeyError, requestPasskeyApprovalProof } from "@/api/passkeys"
 import { isNativePlatform } from "@/lib/platform"
 import { Button } from "@/components/ui/button"
+import { useOptionalLiveMode } from "@/contexts/LiveModeContext"
 import { useAuth } from "@/hooks/useAuth"
 import { refreshAgentDirectoryHeads } from "@/hooks/useChatAgentDirectory"
 import {
@@ -254,6 +255,7 @@ export const ToolApprovalCard: Component<{
 }> = (props) => {
   const t = useT()
   const auth = useAuth()
+  const liveMode = useOptionalLiveMode()
   const queryClient = useQueryClient()
   const approvalId = () => props.proposal.spec.approvalId
   const query = useToolApproval(approvalId)
@@ -383,6 +385,28 @@ export const ToolApprovalCard: Component<{
     }
     return "loading"
   })
+
+  // Report currently shown pending chat approval card IDs to the active live
+  // voice session so verbal approval enforces exact single-card matching
+  // (DITTO-3497). No screen-visibility gating is performed.
+  createEffect(
+    () => ({
+      id: approvalId(),
+      pending: state() === "pending",
+      active: liveMode?.isActive() ?? false,
+    }),
+    ({ id, pending, active }) => {
+      if (!liveMode || !id) return
+      if (active && pending) {
+        liveMode.reportShownApprovalCard(id, true)
+      } else {
+        liveMode.reportShownApprovalCard(id, false)
+      }
+      onCleanup(() => {
+        liveMode.reportShownApprovalCard(id, false)
+      })
+    }
+  )
 
   // A tool that runs any operation is stored under its generic title
   // ("Execute Operation"), which says nothing about what is being approved.
