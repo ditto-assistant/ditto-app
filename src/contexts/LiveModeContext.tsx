@@ -39,6 +39,10 @@ import {
   type LiveAudioSessionState,
 } from "@/lib/liveAudioSession"
 import {
+  createScreenVisibilityMonitor,
+  type ScreenVisibilityReport,
+} from "@/lib/screenVisibility"
+import {
   createLiveClientActions,
   liveActionDriver,
 } from "@/lib/liveClientActions"
@@ -90,6 +94,13 @@ export type LiveClientMessage =
   | { type: "activity_end" }
   | { type: "recovery_input_ready"; id: string }
   | { type: "user_approval_response"; id: string; approved: boolean }
+  | {
+      type: "screen_visibility"
+      visible: boolean | null
+      platform: string
+      source: string
+      clientTimestampMs: number
+    }
 
 const MAX_CALL_CONTROL_NOTICE_IDS = 64
 
@@ -377,6 +388,8 @@ interface LiveModeContextValue {
   approvalResolution: Accessor<ApprovalResolution | null>
   delegatedTasks: Accessor<DelegatedTask[]>
   respondToApproval: (approved: boolean) => void
+  /** True only while this platform confirms the screen is visibly on. */
+  screenVisible: Accessor<boolean>
   amplitude: Accessor<number>
   speechAmplitude: Accessor<number>
   /** True while the backend is generating a session summary after voice mode ends */
@@ -520,6 +533,29 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     createSignal<PendingApproval | null>(null)
   const [approvalResolution, setApprovalResolution] =
     createSignal<ApprovalResolution | null>(null)
+  // Fail closed until the platform screen-visibility monitor reports visible=true.
+  const [screenVisible, setScreenVisible] = createSignal(false)
+  const screenVisibilityMonitor = createScreenVisibilityMonitor(
+    (report: ScreenVisibilityReport) => {
+      setScreenVisible(report.visible === true)
+      // Never queue screen_visibility across disconnects: stale snapshots must
+      // never be replayed after reconnect.
+      if (ws && ws.readyState === WebSocket.OPEN && sessionEstablished) {
+        ws.send(
+          JSON.stringify({
+            type: "screen_visibility",
+            visible: report.visible,
+            platform: report.platform,
+            source: report.source,
+            clientTimestampMs: report.clientTimestampMs,
+          })
+        )
+      }
+    }
+  )
+  onCleanup(() => {
+    screenVisibilityMonitor.stop()
+  })
   const [isSummarizing, setIsSummarizing] = createSignal(false)
   const [desktopComputerActive, setDesktopComputerActive] = createSignal(false)
   const [desktopActing, setDesktopActing] = createSignal(false)
@@ -1336,6 +1372,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     audio.stopCapture()
     audio.flushPlayback()
     void liveAudioSession.stop()
+    screenVisibilityMonitor.stop()
+    setScreenVisible(false)
     removeNativeAppStateListener()
     // A call that cannot resume must not keep the screen on: drop the held
     // lock and orphan any in-flight request (acquireWakeLock releases a lock
@@ -1444,6 +1482,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         contextSocket = socket
         clientActions.sessionStarted()
         desktopExt?.start()
+        screenVisibilityMonitor.start()
         if (isReconnect) {
           track(
             currentConnection?.mode === "meeting"
@@ -1719,6 +1758,13 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
           args: current?.args ?? {},
           ...(current?.delegated ? { delegated: true } : {}),
           status,
+        })
+        // Refresh any rendered chat/console tool-approval or Composio proposal
+        // card so verbal approval immediately reflects its settled state.
+        void queryClient.invalidateQueries({ queryKey: ["tool-approval", id] })
+        void queryClient.invalidateQueries({ queryKey: ["tool-approvals"] })
+        void queryClient.invalidateQueries({
+          queryKey: ["composio-action-proposal"],
         })
         break
       }
@@ -2308,6 +2354,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     recoveryAutoMuted = false
     audio.flushPlayback()
     void liveAudioSession.stop()
+    screenVisibilityMonitor.stop()
+    setScreenVisible(false)
     removeNativeAppStateListener()
     document.removeEventListener("visibilitychange", handleVisibilityChange)
     window.removeEventListener("pageshow", handleLifecycleResume)
@@ -2602,6 +2650,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     approvalResolution,
     delegatedTasks,
     respondToApproval,
+    screenVisible,
     amplitude: audio.amplitude,
     speechAmplitude: audio.playbackAmplitude,
     isSummarizing,

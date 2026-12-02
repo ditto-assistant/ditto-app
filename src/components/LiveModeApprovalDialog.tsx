@@ -18,6 +18,8 @@ import { msg, T, useT } from "@/i18n"
 export function LiveModeApprovalDialog(props: {
   approval: PendingApproval
   onDecision: (approved: boolean) => void
+  /** True only while this platform confirms the screen is visibly on. */
+  screenVisible?: boolean
 }) {
   const t = useT()
   const argument = (key: string): string | undefined => {
@@ -25,6 +27,7 @@ export function LiveModeApprovalDialog(props: {
     return typeof value === "string" && value.trim() ? value : undefined
   }
   const delegated = () => isDelegatedApproval(props.approval)
+  const verbalAllowed = () => props.screenVisible !== false
   return (
     <Dialog open onOpenChange={(open) => !open && props.onDecision(false)}>
       <DialogContent role="alertdialog" class="feedback-dialog sm:max-w-md">
@@ -61,18 +64,30 @@ export function LiveModeApprovalDialog(props: {
             </Show>
             <p class="mt-2 text-sm text-muted-foreground">
               <Show
-                when={delegated()}
+                when={verbalAllowed()}
                 fallback={
                   <T>
-                    Only tapping Approve sends this. Voice commands cannot
-                    approve it.
+                    Verbal approval is paused while your screen is off. Tap
+                    Approve to continue, or Decline to stop it.
                   </T>
                 }
               >
-                <T>
-                  Nothing happens until you tap Approve or clearly say “send”.
-                  Decline, or say “cancel”, to stop it.
-                </T>
+                <Show
+                  when={delegated()}
+                  fallback={
+                    <T>
+                      Nothing happens until you tap Approve or clearly say
+                      “approve” while your screen is on. Decline, or say
+                      “cancel”, to stop it.
+                    </T>
+                  }
+                >
+                  <T>
+                    Nothing happens until you tap Approve or clearly say “send”
+                    or “approve” while your screen is on. Decline, or say
+                    “cancel”, to stop it.
+                  </T>
+                </Show>
               </Show>
             </p>
           </DialogDescription>

@@ -9,6 +9,7 @@ import {
   safeStorage,
   session,
   shell,
+  systemPreferences,
 } from "electron"
 import type { WebContents } from "electron"
 import { createRequire } from "node:module"
@@ -20,6 +21,7 @@ import { registerComputerLive } from "./computerLive"
 import { registerEdgeNode } from "./edgeNode"
 import { registerEgressTunnel } from "./egressTunnel"
 import { registerSecurityKeyBridge } from "./securityKeyBridge"
+import { registerScreenVisibility } from "./screenVisibility"
 import { btcliAvailable } from "./btcli"
 import {
   cancelDiscordCaptcha,
@@ -513,6 +515,21 @@ registerSecurityKeyBridge({
   trustedSender,
   isAppContents: (contents) => desktopAppWebContents.has(contents),
   logError: logDesktopError,
+})
+
+registerScreenVisibility({
+  ipcMain,
+  powerMonitor,
+  systemPreferences:
+    process.platform === "darwin" ? systemPreferences : undefined,
+  trustedSender,
+  getWebContents: () =>
+    BrowserWindow.getAllWindows()
+      .filter(
+        (window) =>
+          !window.isDestroyed() && desktopAppWebContents.has(window.webContents)
+      )
+      .map((window) => window.webContents),
 })
 
 // Desktop instant start (DITTO-3077). Registered before any window loads, so

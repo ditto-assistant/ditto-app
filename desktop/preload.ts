@@ -7,6 +7,7 @@ import { computerLivePreload } from "./preloadComputerLive"
 import { edgeNodePreload } from "./preloadEdgeNode"
 import { egressTunnelPreload } from "./preloadEgressTunnel"
 import { securityKeyBridgePreload } from "./preloadSecurityKeyBridge"
+import { screenVisibilityPreload } from "./preloadScreenVisibility"
 import { localWalletPreload } from "./preloadLocalWallet"
 import { gammaWalletPreload } from "./preloadGammaWallet"
 
@@ -244,6 +245,7 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
       ipcRenderer.invoke("desktop:google-messages-sign-in-cancel"),
   },
   securityKeyBridge: securityKeyBridgePreload,
+  screenVisibility: screenVisibilityPreload,
   auth: {
     dittoSignIn: (options: { pairingCode: string }) =>
       ipcRenderer.invoke("desktop:ditto-sign-in", {

@@ -233,6 +233,7 @@ export interface DittoDesktopAPI {
   egressTunnel?: DittoDesktopEgressTunnelAPI
   googleMessages?: DittoDesktopGoogleMessagesAPI
   securityKeyBridge?: DittoDesktopSecurityKeyBridgeAPI
+  screenVisibility?: DittoDesktopScreenVisibilityAPI
   auth?: DittoDesktopAuthAPI
   clearAuthSession(): Promise<DittoDesktopAuthSessionClearResult>
   openExternal(url: string): Promise<DittoDesktopOpenExternalResult>
@@ -681,6 +682,25 @@ export interface DittoDesktopSecurityKeyBridgeAPI {
   ): Promise<DesktopSecurityKeyResult<DesktopSecurityKeyBridgeStatus>>
   onStatus(
     callback: (status: DesktopSecurityKeyBridgeStatus) => void
+  ): () => void
+}
+
+export interface DesktopScreenVisibilitySnapshot {
+  visible: boolean
+  source: "electron_power_monitor"
+  locked: boolean
+  suspended: boolean
+  displayAsleep?: boolean
+  observedAtMs: number
+}
+
+export interface DittoDesktopScreenVisibilityAPI {
+  status(): Promise<
+    | { ok: true; value: DesktopScreenVisibilitySnapshot }
+    | { ok: false; code: string }
+  >
+  onChange(
+    callback: (snapshot: DesktopScreenVisibilitySnapshot) => void
   ): () => void
 }
 

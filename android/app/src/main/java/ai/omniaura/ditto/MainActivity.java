@@ -52,6 +52,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(DittoAppSettingsPlugin.class);
         registerPlugin(DittoSystemBarsPlugin.class);
         registerPlugin(DittoLiveAudioSessionPlugin.class);
+        registerPlugin(DittoScreenVisibilityPlugin.class);
         super.onCreate(savedInstanceState);
         installDittoNavigationBarInsets();
         getBridge().addWebViewListener(new WebViewListener() {
@@ -93,6 +94,10 @@ public class MainActivity extends BridgeActivity {
             }
         }
         super.onDestroy();
+    }
+
+    public boolean isDittoActivityResumed() {
+        return dittoActivityResumed;
     }
 
     public void setDittoLiveAudioSessionActive(boolean active) {
