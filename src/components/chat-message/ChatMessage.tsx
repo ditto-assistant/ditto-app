@@ -819,7 +819,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       return engagement.observeReading(el, pairId)
     }
   )
-  // In the phone's action sheet the sheet has its own Copy row.
+  // In the phone's action sheet the sheet has its own Copy and Reply rows.
   const MessageUtility = (utility: { inSheet?: boolean }) => (
     <div
       class={cn(
@@ -967,8 +967,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
               canDelete={canDelete()}
               canEdit={canEdit()}
               onEdit={onEdit}
-              canReply={canReply()}
-              onReply={onReply}
+              canReply={!utility.inSheet && canReply()}
+              onReply={utility.inSheet ? undefined : onReply}
             />
           </Show>
         </Show>
