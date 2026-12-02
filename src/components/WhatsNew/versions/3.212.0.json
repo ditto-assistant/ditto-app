@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Scan tool errors more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Expand failed tool calls when you need details",
+          "description": "Failed tool call cards start collapsed with a short error summary, keeping the conversation easier to scan. Expand a card to read the full error details."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Reply from message actions",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Choose Reply without duplicate actions",
+          "description": "The press-and-hold menu now shows a single Reply action, with a light haptic confirmation when you choose it."
+        }
+      ]
+    }
+  ]
+}

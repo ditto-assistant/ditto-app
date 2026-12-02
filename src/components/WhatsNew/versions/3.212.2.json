@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Confirm Gmail sends",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See a receipt after sending email",
+          "description": "After you approve a Gmail message, Ditto shows a sent receipt and updates the chat status so you can confirm the outcome."
+        }
+      ]
+    }
+  ]
+}
