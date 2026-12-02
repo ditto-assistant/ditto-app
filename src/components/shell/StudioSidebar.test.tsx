@@ -23,6 +23,7 @@ import {
   setComputerLiveAvailable,
   setDesktopComputerEnabled,
 } from "@/desktop/liveLauncherState"
+import { setConversationalOnboarding } from "@/components/onboarding/conversationalOnboardingState"
 import { toast } from "@/lib/toast"
 import StudioSidebar from "./StudioSidebar"
 import { setSidebarDrill, sidebarDrill } from "./agentPane"
@@ -431,7 +432,7 @@ describe("Studio sidebar: the agents pane", () => {
     await openMenu(
       within(foot).getByRole("button", { name: "Account menu for Rowan Ellis" })
     )
-    await choose(await screen.findByRole("menuitem", { name: "Account" }))
+    await choose(await screen.findByRole("menuitem", { name: "Settings" }))
     expect(mocks.openSettings).toHaveBeenLastCalledWith("general")
   })
   it.each([false, true])(
@@ -469,7 +470,7 @@ describe("Studio sidebar: the agents pane", () => {
       // The rest of the menu is unchanged around it.
       for (const name of [
         "Add another account",
-        "Account",
+        "Settings",
         "Send feedback",
         "Log out",
         "Sign out of all accounts",
@@ -549,6 +550,7 @@ describe("Studio sidebar: the agents pane", () => {
       "Temporary chat",
       "Memory",
       "Archive",
+      "Settings",
     ])
       expect(within(menu).getByRole("menuitem", { name })).toBeVisible()
     // Customize's pages are Settings tabs; the launcher has no entry for it.
@@ -908,9 +910,10 @@ describe("Studio sidebar: the agents pane", () => {
       screen.getByRole("tablist", { name: "Settings sections" })
     ).toBeVisible()
   })
-  it("gives the phone home the same agents and launcher, with search docked and no New chat", async () => {
+  it("gives the phone home the same agents, launcher and Settings trigger, with search docked and no New chat", async () => {
     mocks.surface = "settings"
-    render(() => <StudioSidebar mobile />)
+    const onNavigate = vi.fn()
+    render(() => <StudioSidebar mobile onNavigate={onNavigate} />)
     expect(
       screen.queryByRole("navigation", { name: "Primary navigation" })
     ).toBeNull()
@@ -922,12 +925,18 @@ describe("Studio sidebar: the agents pane", () => {
     expect(
       screen.getByRole("button", { name: "Apps, code and tools" })
     ).toBeVisible()
+    const settingsBtn = screen.getByRole("button", { name: "Settings" })
+    expect(settingsBtn).toBeVisible()
+    expect(settingsBtn.closest(".mobile-home__bar")).not.toBeNull()
+    await fireEvent.click(settingsBtn)
+    flush()
+    expect(mocks.openSettings).toHaveBeenCalledOnce()
+    expect(onNavigate).toHaveBeenCalledOnce()
     expect(screen.queryByRole("button", { name: /^Connect apps/ })).toBeNull()
     await openMenu(screen.getByRole("button", { name: "Apps, code and tools" }))
     await choose(await screen.findByRole("menuitem", { name: "Connect apps" }))
     expect(mocks.openSettings).toHaveBeenCalledWith("apps")
-    // No footer gear on home: Settings is in the account menu, and Settings
-    // itself leaves from its header.
+    // Settings itself leaves from its own header, never an Exit settings button on home.
     expect(screen.queryByRole("button", { name: "Exit settings" })).toBeNull()
     expect(
       screen.queryByRole("tablist", { name: "Settings sections" })
@@ -1112,6 +1121,34 @@ describe("mobile pane omits deprecated Home row", () => {
       flush()
       toastError.mockRestore()
       window.dittoDesktop = prevDesktop
+    }
+  })
+
+  it("hides every Settings entry point across mobile, desktop, rail, account menu, and launcher while onboarding holds Settings", async () => {
+    setConversationalOnboarding({ uid: "sidebar-user", stage: "connect" })
+    flush()
+    try {
+      const { unmount: unmountMobile } = render(() => <StudioSidebar mobile />)
+      expect(screen.queryByRole("button", { name: "Settings" })).toBeNull()
+      await openMenu(
+        screen.getByRole("button", { name: "Account menu for Rowan Ellis" })
+      )
+      expect(screen.queryByRole("menuitem", { name: "Settings" })).toBeNull()
+      await openMenu(
+        screen.getByRole("button", { name: "Apps, code and tools" })
+      )
+      expect(screen.queryByRole("menuitem", { name: "Settings" })).toBeNull()
+      unmountMobile()
+
+      const { unmount: unmountDesktop } = render(() => <StudioSidebar />)
+      expect(screen.queryByRole("button", { name: "Settings" })).toBeNull()
+      unmountDesktop()
+
+      render(() => <StudioSidebar collapsed rail />)
+      expect(screen.queryByRole("button", { name: "Settings" })).toBeNull()
+    } finally {
+      setConversationalOnboarding(null)
+      flush()
     }
   })
 })

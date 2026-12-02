@@ -294,6 +294,13 @@ export default function Launcher(props: {
               icon={() => <BrandIcon name="folder" size={20} />}
               onSelect={() => go(() => surfaces.openArchive())}
             />
+            <Show when={chrome.shows("settings")}>
+              <Cell
+                label={t(msg("Settings"))}
+                icon={() => <BrandIcon name="sliders" size={20} />}
+                onSelect={() => go(() => surfaces.openSettings())}
+              />
+            </Show>
           </div>
         </DropdownMenuGroup>
       </DropdownMenuContent>
