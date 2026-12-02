@@ -106,6 +106,34 @@ function serverInitials(name: string): string {
   return `${words[0][0]}${words[1][0]}`.toUpperCase()
 }
 
+function formatLocalStatusDetail(
+  service: LocalService,
+  rawDetail: string
+): string {
+  if (
+    service === "discord" &&
+    /HTTP 401|401:\s*Unauthorized|authentication_failed/i.test(rawDetail)
+  ) {
+    return "Your Discord session expired or was signed out. Scan a QR code to reconnect."
+  }
+  if (
+    service === "discord" &&
+    /HTTP 429|Cloudflare 1015|error code:\s*1015|rate-limiting this network/i.test(
+      rawDetail
+    )
+  ) {
+    if (/retry after/i.test(rawDetail)) return rawDetail
+    return "Discord is temporarily rate-limiting this network (HTTP 429). Wait or switch this computer to a different network (for example, a mobile hotspot or VPN — and keep your phone off the same Wi-Fi) and try again."
+  }
+  if (
+    service === "discord" &&
+    /captcha[_ -]?required|CAPTCHA to finish QR sign-in/i.test(rawDetail)
+  ) {
+    return "Discord asked for a CAPTCHA to finish QR sign-in. Sign in on discord.com in your browser on this network, then retry QR sign-in."
+  }
+  return rawDetail
+}
+
 function channelPrefix(kind: string): string {
   if (kind === "announcement") return "📢"
   if (kind === "thread") return "↳"
@@ -1390,9 +1418,15 @@ function LocalChatSurfaceInner(props: {
       setQR("")
       setPairingEmoji("")
       setQRRateLimitWarning("")
-      if (isAddAccount) {
-        setError(status?.detail || "Sign-in ended before an account was added.")
-      }
+      const fallbackMsg = isAddAccount
+        ? "Sign-in ended before an account was added."
+        : "Sign-in ended before connecting."
+      const friendly = formatLocalStatusDetail(
+        provider,
+        status?.detail || fallbackMsg
+      )
+      setError(friendly)
+      toast.error(friendly)
     }
   }
   createEffect(service, (provider) => {
@@ -2287,39 +2321,13 @@ function LocalChatSurfaceInner(props: {
                 : `${localServiceName(service())} on this Mac`}
             </h2>
             <p role="status">
-              {(() => {
-                const rawDetail =
-                  error() ||
+              {formatLocalStatusDetail(
+                service(),
+                error() ||
                   state()?.error ||
                   state()?.status?.detail ||
                   "Checking local connection…"
-                if (
-                  service() === "discord" &&
-                  /HTTP 401|401:\s*Unauthorized|authentication_failed/i.test(
-                    rawDetail
-                  )
-                ) {
-                  return "Your Discord session expired or was signed out. Scan a QR code to reconnect."
-                }
-                if (
-                  service() === "discord" &&
-                  /HTTP 429|Cloudflare 1015|error code:\s*1015|rate-limiting this network/i.test(
-                    rawDetail
-                  )
-                ) {
-                  if (/retry after/i.test(rawDetail)) return rawDetail
-                  return "Discord is temporarily rate-limiting this network (HTTP 429). Wait or switch this computer to a different network (for example, a mobile hotspot or VPN — and keep your phone off the same Wi-Fi) and try again."
-                }
-                if (
-                  service() === "discord" &&
-                  /captcha[_ -]?required|CAPTCHA to finish QR sign-in/i.test(
-                    rawDetail
-                  )
-                ) {
-                  return "Discord asked for a CAPTCHA to finish QR sign-in. Sign in on discord.com in your browser on this network, then retry QR sign-in."
-                }
-                return rawDetail
-              })()}
+              )}
             </p>
             <Show
               when={state()?.status?.connected}

@@ -22,6 +22,11 @@ import { registerEgressTunnel } from "./egressTunnel"
 import { registerSecurityKeyBridge } from "./securityKeyBridge"
 import { btcliAvailable } from "./btcli"
 import {
+  cancelDiscordCaptcha,
+  type DiscordCaptchaChallenge,
+  solveDiscordCaptcha,
+} from "./discordCaptcha"
+import {
   cancelGoogleMessagesSignIn,
   signInToGoogleMessages,
 } from "./googleMessagesSignIn"
@@ -101,6 +106,7 @@ const desktopAppURL = resolveDesktopAppURL({
 const authNavigationWebContents = new WeakSet<WebContents>()
 const connectionPopupWebContents = new WeakSet<WebContents>()
 const googleMessagesSignInWebContents = new WeakSet<WebContents>()
+const discordCaptchaWebContents = new WeakSet<WebContents>()
 const desktopAppWebContents = new WeakSet<WebContents>()
 const guardedWebContents = new WeakSet<WebContents>()
 const nativeRequire = createRequire(import.meta.url)
@@ -172,6 +178,35 @@ function getChannelRuntime() {
       home: localChannelsHome,
       binaryDir,
       allowLocal: !app.isPackaged,
+      discordDeps: {
+        solveCaptcha: async (challenge: DiscordCaptchaChallenge) => {
+          const focused = BrowserWindow.getFocusedWindow()
+          const parent =
+            focused &&
+            !focused.isDestroyed() &&
+            desktopAppWebContents.has(focused.webContents)
+              ? focused
+              : (BrowserWindow.getAllWindows().find(
+                  (candidate) =>
+                    !candidate.isDestroyed() &&
+                    desktopAppWebContents.has(candidate.webContents)
+                ) ?? null)
+          const result = await solveDiscordCaptcha(challenge, {
+            parent,
+            logError: logDesktopError,
+            registerWebContents: (contents) => {
+              discordCaptchaWebContents.add(contents)
+            },
+          })
+          if (result.ok && parent && !parent.isDestroyed()) {
+            if (parent.isMinimized()) parent.restore()
+            parent.show()
+            app.focus({ steal: true })
+          }
+          return result
+        },
+        cancelCaptcha: () => cancelDiscordCaptcha("closed"),
+      },
       googleMessagesDeps: {
         sidecar: googleMessagesSidecar,
         vault: googleMessagesVault,
@@ -779,7 +814,10 @@ function installNavigationGuards(contents: WebContents): void {
   guardedWebContents.add(contents)
 
   contents.setWindowOpenHandler(({ url, disposition }) => {
-    if (googleMessagesSignInWebContents.has(contents)) {
+    if (
+      googleMessagesSignInWebContents.has(contents) ||
+      discordCaptchaWebContents.has(contents)
+    ) {
       return { action: "deny" as const }
     }
     return handleWindowOpen(contents, url, disposition)
@@ -807,6 +845,7 @@ function installNavigationGuards(contents: WebContents): void {
         allowConnectionNavigation: connectionPopupWebContents.has(contents),
         allowGoogleMessagesSignIn:
           googleMessagesSignInWebContents.has(contents),
+        allowDiscordCaptcha: discordCaptchaWebContents.has(contents),
       }
     )
 

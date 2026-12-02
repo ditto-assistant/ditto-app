@@ -16,8 +16,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
+	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -28,9 +32,11 @@ import (
 )
 
 const (
-	remoteAuthGateway     = "wss://remote-auth-gateway.discord.gg/?v=2"
-	remoteAuthQRPrefix    = "https://discord.com/ra/"
-	remoteAuthReadTimeout = 3 * time.Minute
+	remoteAuthGateway           = "wss://remote-auth-gateway.discord.gg/?v=2"
+	remoteAuthQRPrefix          = "https://discord.com/ra/"
+	remoteAuthExperimentsURL    = "https://discord.com/api/v9/experiments"
+	remoteAuthReadTimeout       = 3 * time.Minute
+	maxInteractiveCaptchaRounds = 2
 )
 
 // remoteAuthUser is the account Discord reports once the phone approves.
@@ -48,17 +54,88 @@ type remoteAuthResult struct {
 	err  error
 }
 
+// discordCaptchaSolution carries a human-solved CAPTCHA token returned by the
+// interactive desktop verification window.
+type discordCaptchaSolution struct {
+	CaptchaKey string
+	RQToken    string
+	SessionID  string
+}
+
 // ticketExchanger turns a pending_login ticket into Discord's encrypted token.
 type ticketExchanger func(ctx context.Context, ticket string) (string, error)
 
+// ticketExchangerWithCaptcha redeems a pending_login ticket, optionally with a
+// user-solved CAPTCHA response on retry.
+type ticketExchangerWithCaptcha func(ctx context.Context, ticket string, sol *discordCaptchaSolution) (string, error)
+
 type remoteAuthClient struct {
-	key        *rsa.PrivateKey
-	gateway    string
-	header     http.Header
-	dialer     *websocket.Dialer
-	exchange   ticketExchanger
-	onScanned  func(remoteAuthUser)
-	rateLimits *rateLimitTracker
+	key                 *rsa.PrivateKey
+	gateway             string
+	header              http.Header
+	dialer              *websocket.Dialer
+	httpClient          *http.Client
+	loginEndpoint       string
+	experimentsEndpoint string
+	fingerprintMu       sync.Mutex
+	fingerprintLoaded   bool
+	fingerprint         string
+	exchange            ticketExchanger
+	exchangeWithCaptcha ticketExchangerWithCaptcha
+	onScanned           func(remoteAuthUser)
+	onCaptcha           func(ctx context.Context, challenge discordCaptchaChallenge) (discordCaptchaSolution, error)
+	rateLimits          *rateLimitTracker
+}
+
+func isSafeIANATimezone(tz string) bool {
+	tz = strings.TrimSpace(tz)
+	if tz == "" || len(tz) > 64 || strings.HasPrefix(tz, "/") || strings.HasPrefix(tz, ":") || strings.Contains(tz, "..") {
+		return false
+	}
+	slashes := 0
+	for i := 0; i < len(tz); i++ {
+		c := tz[i]
+		if c == '/' {
+			slashes++
+			if slashes > 2 || i == len(tz)-1 || tz[i+1] == '/' {
+				return false
+			}
+			continue
+		}
+		if (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '+' || c == '-' || c == '.' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func detectLocalTimezone() string {
+	if tz := strings.TrimSpace(os.Getenv("TZ")); isSafeIANATimezone(tz) {
+		return tz
+	}
+	if link, err := os.Readlink("/etc/localtime"); err == nil {
+		if idx := strings.Index(link, "zoneinfo/"); idx >= 0 {
+			cand := strings.TrimPrefix(link[idx+len("zoneinfo/"):], "posix/")
+			if isSafeIANATimezone(cand) {
+				return cand
+			}
+		}
+	}
+	if raw, err := os.ReadFile("/etc/timezone"); err == nil {
+		if cand := strings.TrimSpace(string(raw)); isSafeIANATimezone(cand) {
+			return cand
+		}
+	}
+	return "UTC"
+}
+
+func newRemoteAuthHTTPClient() *http.Client {
+	client := newChromeHTTPClient(20 * time.Second)
+	if jar, err := cookiejar.New(nil); err == nil {
+		client.Jar = jar
+	}
+	return client
 }
 
 func newRemoteAuthClient() (*remoteAuthClient, error) {
@@ -70,30 +147,115 @@ func newRemoteAuthClient() (*remoteAuthClient, error) {
 	for name, value := range discordgo.DroidWSHeaders {
 		header.Set(name, value)
 	}
+	httpClient := newRemoteAuthHTTPClient()
 	client := &remoteAuthClient{
-		key:     key,
-		gateway: remoteAuthGateway,
-		header:  header,
-		dialer:  newChromeWebSocketDialer(),
-	}
-	client.exchange = func(ctx context.Context, ticket string) (string, error) {
-		return exchangeRemoteAuthTicketWithTracker(ctx, discordgo.EndpointRemoteAuthLogin, nil, ticket, client.rateLimits)
+		key:                 key,
+		gateway:             remoteAuthGateway,
+		header:              header,
+		dialer:              newChromeWebSocketDialer(),
+		httpClient:          httpClient,
+		loginEndpoint:       discordgo.EndpointRemoteAuthLogin,
+		experimentsEndpoint: remoteAuthExperimentsURL,
 	}
 	return client, nil
+}
+
+func (c *remoteAuthClient) defaultExchangeWithCaptcha(ctx context.Context, ticket string, sol *discordCaptchaSolution) (string, error) {
+	endpoint := strings.TrimSpace(c.loginEndpoint)
+	if endpoint == "" {
+		endpoint = discordgo.EndpointRemoteAuthLogin
+	}
+	fp := c.ensureLoginBootstrap(ctx, endpoint)
+	return exchangeRemoteAuthTicketWithSession(ctx, endpoint, c.httpClient, ticket, c.rateLimits, fp, sol)
+}
+
+// ensureLoginBootstrap performs a best-effort GET /api/v9/experiments on the
+// login client's cookie jar so Discord sets __dcfduid/__sdcfduid/_cfuvid and
+// issues an X-Fingerprint header before remote-auth/login is posted.
+func (c *remoteAuthClient) ensureLoginBootstrap(ctx context.Context, targetEndpoint string) string {
+	c.fingerprintMu.Lock()
+	if c.fingerprintLoaded {
+		fp := c.fingerprint
+		c.fingerprintMu.Unlock()
+		return fp
+	}
+	c.fingerprintLoaded = true
+	c.fingerprintMu.Unlock()
+
+	expURL := strings.TrimSpace(c.experimentsEndpoint)
+	if expURL == "" || c.httpClient == nil {
+		return ""
+	}
+	if expURL == remoteAuthExperimentsURL {
+		if parsed, err := url.Parse(targetEndpoint); err != nil || !strings.EqualFold(parsed.Hostname(), "discord.com") {
+			return ""
+		}
+	}
+
+	reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, expURL, nil)
+	if err != nil {
+		return ""
+	}
+	for name, value := range discordgo.DroidBaseHeaders {
+		req.Header.Set(name, value)
+	}
+	req.Header.Set("User-Agent", discordgo.DroidBrowserUserAgent)
+	req.Header.Set("Origin", "https://discord.com")
+	req.Header.Set("Referer", "https://discord.com/login")
+	req.Header.Set("Sec-Fetch-Dest", "empty")
+	req.Header.Set("Sec-Fetch-Mode", "cors")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	req.Header.Set("X-Debug-Options", "bugReporterEnabled")
+	req.Header.Set("X-Discord-Locale", "en-US")
+	req.Header.Set("X-Discord-Timezone", detectLocalTimezone())
+
+	guarded := guardLongRateLimitsWithTracker(c.httpClient, c.rateLimits)
+	resp, err := guarded.Do(req)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		return ""
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+	if err != nil {
+		return ""
+	}
+	var payload struct {
+		Fingerprint string `json:"fingerprint"`
+	}
+	if json.Unmarshal(raw, &payload) != nil {
+		return ""
+	}
+	fp := strings.TrimSpace(payload.Fingerprint)
+	if fp != "" {
+		c.fingerprintMu.Lock()
+		c.fingerprint = fp
+		c.fingerprintMu.Unlock()
+	}
+	return fp
 }
 
 // exchangeRemoteAuthTicket redeems a QR login ticket using Discord web-client
 // browser headers (never the default DiscordBot User-Agent), fails fast on
 // Cloudflare 429 / 1015 rate limits, and surfaces CAPTCHA challenges cleanly.
 func exchangeRemoteAuthTicket(ctx context.Context, ticket string) (string, error) {
-	return exchangeRemoteAuthTicketWithTracker(ctx, discordgo.EndpointRemoteAuthLogin, nil, ticket, nil)
+	return exchangeRemoteAuthTicketWithSession(ctx, discordgo.EndpointRemoteAuthLogin, nil, ticket, nil, "", nil)
 }
 
 func exchangeRemoteAuthTicketAt(ctx context.Context, endpoint string, httpClient *http.Client, ticket string) (string, error) {
-	return exchangeRemoteAuthTicketWithTracker(ctx, endpoint, httpClient, ticket, nil)
+	return exchangeRemoteAuthTicketWithSession(ctx, endpoint, httpClient, ticket, nil, "", nil)
 }
 
 func exchangeRemoteAuthTicketWithTracker(ctx context.Context, endpoint string, httpClient *http.Client, ticket string, tracker *rateLimitTracker) (string, error) {
+	return exchangeRemoteAuthTicketWithSession(ctx, endpoint, httpClient, ticket, tracker, "", nil)
+}
+
+func exchangeRemoteAuthTicketWithSession(ctx context.Context, endpoint string, httpClient *http.Client, ticket string, tracker *rateLimitTracker, fingerprint string, sol *discordCaptchaSolution) (string, error) {
 	session, err := discordgo.New("")
 	if err != nil {
 		return "", err
@@ -107,34 +269,54 @@ func exchangeRemoteAuthTicketWithTracker(ctx context.Context, endpoint string, h
 	if httpClient != nil {
 		session.Client = guardLongRateLimitsWithTracker(httpClient, tracker)
 	} else {
-		session.Client = guardLongRateLimitsWithTracker(newChromeHTTPClient(20*time.Second), tracker)
+		session.Client = guardLongRateLimitsWithTracker(newRemoteAuthHTTPClient(), tracker)
 	}
 
+	localTZ := detectLocalTimezone()
 	opts := []discordgo.RequestOption{
 		discordgo.WithContext(ctx),
 		func(cfg *discordgo.RequestConfig) {
 			for name, value := range discordgo.DroidBaseHeaders {
 				cfg.Request.Header.Set(name, value)
 			}
+			cfg.Request.Header.Set("Origin", "https://discord.com")
 			cfg.Request.Header.Set("Referer", "https://discord.com/login")
 			cfg.Request.Header.Set("Sec-Fetch-Dest", "empty")
 			cfg.Request.Header.Set("Sec-Fetch-Mode", "cors")
 			cfg.Request.Header.Set("Sec-Fetch-Site", "same-origin")
 			cfg.Request.Header.Set("X-Debug-Options", "bugReporterEnabled")
 			cfg.Request.Header.Set("X-Discord-Locale", "en-US")
-			cfg.Request.Header.Set("X-Discord-Timezone", "UTC")
+			cfg.Request.Header.Set("X-Discord-Timezone", localTZ)
+			if fingerprint != "" {
+				cfg.Request.Header.Set("X-Fingerprint", fingerprint)
+			}
+			if sol != nil && sol.CaptchaKey != "" {
+				cfg.Request.Header.Set("X-Captcha-Key", sol.CaptchaKey)
+				if sol.RQToken != "" {
+					cfg.Request.Header.Set("X-Captcha-Rqtoken", sol.RQToken)
+				}
+				if sol.SessionID != "" {
+					cfg.Request.Header.Set("X-Captcha-Session-Id", sol.SessionID)
+				}
+			}
 		},
 	}
 
 	body := map[string]string{"ticket": ticket}
+	if sol != nil && sol.CaptchaKey != "" {
+		body["captcha_key"] = sol.CaptchaKey
+		if sol.RQToken != "" {
+			body["captcha_rqtoken"] = sol.RQToken
+		}
+	}
 	resp, err := session.RequestWithBucketID(http.MethodPost, endpoint, body, endpoint, opts...)
 	if err != nil {
 		var rlErr *discordRateLimitError
 		if errors.As(err, &rlErr) {
 			return "", rlErr
 		}
-		if isDiscordCaptchaError(err) {
-			return "", errDiscordCaptchaRequired
+		if challenge, ok := parseDiscordCaptchaChallenge(err); ok {
+			return "", &discordCaptchaError{challenge: *challenge}
 		}
 		return "", err
 	}
@@ -302,10 +484,13 @@ func (a *remoteAuthAttempt) next(ctx context.Context) (remoteAuthUser, error) {
 		}
 		return remoteAuthUser{}, errRemoteAuthPending
 	case "pending_login":
-		encrypted, err := a.client.exchange(ctx, frame.Ticket)
+		encrypted, err := a.redeemTicket(ctx, frame.Ticket)
 		if err != nil {
 			var rlErr *discordRateLimitError
 			if errors.As(err, &rlErr) || errors.Is(err, errDiscordCaptchaRequired) {
+				return remoteAuthUser{}, err
+			}
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 				return remoteAuthUser{}, err
 			}
 			return remoteAuthUser{}, fmt.Errorf("exchange remote-auth ticket: %w", err)
@@ -324,6 +509,54 @@ func (a *remoteAuthAttempt) next(ctx context.Context) (remoteAuthUser, error) {
 	default:
 		return remoteAuthUser{}, fmt.Errorf("unsupported remote-auth operation %q", frame.Op)
 	}
+}
+
+func (a *remoteAuthAttempt) redeemTicket(ctx context.Context, ticket string) (string, error) {
+	exchange := func(sol *discordCaptchaSolution) (string, error) {
+		if a.client.exchangeWithCaptcha != nil {
+			return a.client.exchangeWithCaptcha(ctx, ticket, sol)
+		}
+		if a.client.exchange != nil && sol == nil {
+			return a.client.exchange(ctx, ticket)
+		}
+		return a.client.defaultExchangeWithCaptcha(ctx, ticket, sol)
+	}
+
+	encrypted, err := exchange(nil)
+	if err == nil {
+		return encrypted, nil
+	}
+	if a.client.onCaptcha == nil {
+		return "", err
+	}
+
+	for attempt := 0; attempt < maxInteractiveCaptchaRounds; attempt++ {
+		var capErr *discordCaptchaError
+		if !errors.As(err, &capErr) || capErr.challenge.Sitekey == "" {
+			return "", err
+		}
+		sol, capResolveErr := a.client.onCaptcha(ctx, capErr.challenge)
+		if capResolveErr != nil {
+			if ctx.Err() != nil {
+				return "", ctx.Err()
+			}
+			return "", errDiscordCaptchaRequired
+		}
+		if strings.TrimSpace(sol.CaptchaKey) == "" {
+			return "", errDiscordCaptchaRequired
+		}
+		if sol.RQToken == "" {
+			sol.RQToken = capErr.challenge.RQToken
+		}
+		if sol.SessionID == "" {
+			sol.SessionID = capErr.challenge.SessionID
+		}
+		encrypted, err = exchange(&sol)
+		if err == nil {
+			return encrypted, nil
+		}
+	}
+	return "", err
 }
 
 // parseRemoteAuthUser reads "id:discriminator:avatar:username". The username

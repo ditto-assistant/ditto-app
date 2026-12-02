@@ -301,3 +301,163 @@ input.on("close", () => process.exit(0));
   const statusEntry = entries.find((e) => e.method === "status");
   assert.equal(statusEntry?.detailCode, "rate_limited");
 });
+
+test("Discord login.captcha invokes the interactive solver, submits the token, and redacts secrets from events and logs", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-discord-captcha-"));
+  const binary = path.join(root, "ditto-discord-sidecar");
+  const submittedFile = path.join(root, "submitted.json");
+  fs.writeFileSync(
+    binary,
+    `#!/usr/bin/env node
+const fs = require("node:fs");
+const readline = require("node:readline");
+const input = readline.createInterface({ input: process.stdin });
+input.on("line", (line) => {
+  const { id, method, params } = JSON.parse(line);
+  if (method === "login.start") {
+    process.stdout.write(JSON.stringify({
+      id,
+      result: { connected: false, qrUrl: "https://discord.com/ra/cap-test", expiresInSeconds: 10 }
+    }) + "\\n");
+    process.stdout.write(JSON.stringify({
+      event: "login.captcha",
+      data: {
+        challengeId: "ch-1",
+        service: "hcaptcha",
+        sitekey: "a9b5fb07-92ff-493f-86fe-352a2803b3df",
+        rqdata: "SECRET_RQDATA_PAYLOAD",
+        rqtoken: "SECRET_RQTOKEN_PAYLOAD",
+        sessionId: "sess-1"
+      }
+    }) + "\\n");
+  } else if (method === "login.captcha.submit") {
+    fs.writeFileSync(${JSON.stringify(submittedFile)}, JSON.stringify(params));
+    process.stdout.write(JSON.stringify({ id, result: { ok: true } }) + "\\n");
+    process.stdout.write(JSON.stringify({ event: "login.completed", accountId: "acct-1", data: { connected: true } }) + "\\n");
+  } else if (method === "status") {
+    process.stdout.write(JSON.stringify({ id, result: { connected: false, loginPending: false } }) + "\\n");
+  }
+});
+input.on("close", () => process.exit(0));
+`,
+    { mode: 0o700 },
+  );
+
+  const rendererEvents = [];
+  const solvedChallenges = [];
+  let cancelCalls = 0;
+  const completed = Promise.withResolvers();
+  const channels = new LocalChannels(
+    root,
+    root,
+    (evt) => {
+      rendererEvents.push(evt);
+      if (evt.event === "login.completed") completed.resolve();
+    },
+    {
+      discordDeps: {
+        solveCaptcha: async (challenge) => {
+          solvedChallenges.push(challenge);
+          return { ok: true, captchaKey: "P1_SECRET_SOLVED_TOKEN" };
+        },
+        cancelCaptcha: () => {
+          cancelCalls += 1;
+        },
+      },
+    },
+  );
+  t.after(async () => {
+    const child = channels.clients.discord.child;
+    const exited = child && child.exitCode === null ? once(child, "exit") : Promise.resolve();
+    channels.close();
+    await exited;
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  await channels.startLogin("discord");
+  await completed.promise;
+
+  assert.equal(solvedChallenges.length, 1);
+  assert.equal(solvedChallenges[0].sitekey, "a9b5fb07-92ff-493f-86fe-352a2803b3df");
+  assert.equal(solvedChallenges[0].rqdata, "SECRET_RQDATA_PAYLOAD");
+
+  const submitted = JSON.parse(fs.readFileSync(submittedFile, "utf8"));
+  assert.deepEqual(submitted, {
+    challengeId: "ch-1",
+    captchaKey: "P1_SECRET_SOLVED_TOKEN",
+    rqtoken: "SECRET_RQTOKEN_PAYLOAD",
+    sessionId: "sess-1",
+  });
+
+  const captchaEvent = rendererEvents.find((e) => e.event === "login.captcha");
+  assert.deepEqual(captchaEvent, {
+    service: "discord",
+    event: "login.captcha",
+    data: { pending: true },
+  });
+  assert.ok(cancelCalls >= 1, "expected login.completed to cancel any lingering CAPTCHA window");
+
+  const rawLog = fs.readFileSync(path.join(root, "channel-health.jsonl"), "utf8");
+  assert.equal(rawLog.includes("SECRET_RQDATA_PAYLOAD"), false);
+  assert.equal(rawLog.includes("SECRET_RQTOKEN_PAYLOAD"), false);
+  assert.equal(rawLog.includes("P1_SECRET_SOLVED_TOKEN"), false);
+  const entries = rawLog.trim().split("\n").map((line) => JSON.parse(line));
+  assert.ok(entries.some((e) => e.event === "login.captcha" && e.outcome === "pending"));
+});
+
+test("Discord login.captcha cancels immediately when no interactive solver is wired", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-discord-captcha-nosolver-"));
+  const binary = path.join(root, "ditto-discord-sidecar");
+  const submittedFile = path.join(root, "submitted.json");
+  const done = Promise.withResolvers();
+  fs.writeFileSync(
+    binary,
+    `#!/usr/bin/env node
+const fs = require("node:fs");
+const readline = require("node:readline");
+const input = readline.createInterface({ input: process.stdin });
+input.on("line", (line) => {
+  const { id, method, params } = JSON.parse(line);
+  if (method === "login.start") {
+    process.stdout.write(JSON.stringify({
+      id,
+      result: { connected: false, qrUrl: "https://discord.com/ra/cap-nosolver", expiresInSeconds: 60 }
+    }) + "\\n");
+    process.stdout.write(JSON.stringify({
+      event: "login.captcha",
+      data: { challengeId: "ch-nosolver", service: "hcaptcha", sitekey: "a9b5fb07-92ff-493f-86fe-352a2803b3df" }
+    }) + "\\n");
+  } else if (method === "login.captcha.submit") {
+    fs.writeFileSync(${JSON.stringify(submittedFile)}, JSON.stringify(params));
+    process.stdout.write(JSON.stringify({ id, result: { ok: true } }) + "\\n");
+    process.stdout.write(JSON.stringify({ event: "login.failed", data: { code: "captcha_required", message: "captcha" } }) + "\\n");
+  } else if (method === "status") {
+    process.stdout.write(JSON.stringify({ id, result: { connected: false, loginPending: false } }) + "\\n");
+  }
+});
+input.on("close", () => process.exit(0));
+`,
+    { mode: 0o700 },
+  );
+
+  const channels = new LocalChannels(root, root, (evt) => {
+    if (evt.event === "login.failed") done.resolve();
+  });
+  t.after(async () => {
+    const child = channels.clients.discord.child;
+    const exited = child && child.exitCode === null ? once(child, "exit") : Promise.resolve();
+    channels.close();
+    await exited;
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  await channels.startLogin("discord");
+  await done.promise;
+
+  const submitted = JSON.parse(fs.readFileSync(submittedFile, "utf8"));
+  assert.deepEqual(submitted, {
+    challengeId: "ch-nosolver",
+    cancelled: true,
+    reason: "unsupported",
+  });
+});

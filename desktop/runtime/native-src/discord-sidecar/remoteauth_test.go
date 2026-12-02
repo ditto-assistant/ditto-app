@@ -7,13 +7,19 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/bwmarrin/discordgo"
 	"github.com/gorilla/websocket"
 )
 
@@ -393,5 +399,323 @@ func TestLongRateLimitGuardAllowsShortJSON429AndBlocksLongRetryAfter(t *testing.
 	var rlErr *discordRateLimitError
 	if !errors.As(err, &rlErr) {
 		t.Fatalf("expected discordRateLimitError for 3600s Retry-After, got %v", err)
+	}
+}
+
+func TestDetectLocalTimezoneValidatesEnv(t *testing.T) {
+	t.Setenv("TZ", "America/New_York")
+	if got := detectLocalTimezone(); got != "America/New_York" {
+		t.Fatalf("detectLocalTimezone() = %q, want America/New_York", got)
+	}
+	if isSafeIANATimezone("../etc/passwd") {
+		t.Error("path traversal timezone accepted")
+	}
+	if isSafeIANATimezone(":UTC") {
+		t.Error("colon-prefixed timezone accepted")
+	}
+	if !isSafeIANATimezone("America/Argentina/Buenos_Aires") {
+		t.Error("three-segment IANA timezone rejected")
+	}
+}
+
+func TestRemoteAuthLoginBootstrapSendsCookiesFingerprintAndTimezone(t *testing.T) {
+	t.Setenv("TZ", "America/New_York")
+
+	var mu sync.Mutex
+	var gotCookie, gotFingerprint, gotOrigin, gotTimezone string
+	var expCalls int
+	var clientKey *rsa.PublicKey
+
+	apiSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v9/experiments":
+			mu.Lock()
+			expCalls++
+			mu.Unlock()
+			http.SetCookie(w, &http.Cookie{Name: "__dcfduid", Value: "cookie-abc", Path: "/"})
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"fingerprint":"123456.fp-xyz"}`))
+		case "/api/v9/users/@me/remote-auth/login":
+			mu.Lock()
+			gotCookie = r.Header.Get("Cookie")
+			gotFingerprint = r.Header.Get("X-Fingerprint")
+			gotOrigin = r.Header.Get("Origin")
+			gotTimezone = r.Header.Get("X-Discord-Timezone")
+			pub := clientKey
+			mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]string{
+				"encrypted_token": encryptTo(t, pub, "bootstrapped-token"),
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer apiSrv.Close()
+
+	client, _, _ := startFakeGateway(t, func(t *testing.T, conn *websocket.Conn) {
+		key := handshake(t, conn, 60000)
+		_ = conn.WriteJSON(map[string]string{"op": "pending_remote_init", "fingerprint": "fp-bootstrap"})
+		_ = conn.WriteJSON(map[string]string{"op": "pending_ticket", "encrypted_user_payload": encryptTo(t, key, "4242:0:av:alice")})
+		_ = conn.WriteJSON(map[string]string{"op": "pending_login", "ticket": "ticket-bootstrap"})
+		_, _, _ = conn.ReadMessage()
+	})
+	mu.Lock()
+	clientKey = &client.key.PublicKey
+	mu.Unlock()
+
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	httpClient := apiSrv.Client()
+	httpClient.Jar = jar
+	client.httpClient = httpClient
+	client.experimentsEndpoint = apiSrv.URL + "/api/v9/experiments"
+	client.loginEndpoint = apiSrv.URL + "/api/v9/users/@me/remote-auth/login"
+
+	qr, results, err := client.start(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if url := <-qr; url != "https://discord.com/ra/fp-bootstrap" {
+		t.Fatalf("qr = %q", url)
+	}
+	result, ok := waitResult(t, results)
+	if !ok || result.err != nil {
+		t.Fatalf("result = %+v, %v", result, ok)
+	}
+	if result.user.Token != "bootstrapped-token" {
+		t.Fatalf("token = %q, want bootstrapped-token", result.user.Token)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if expCalls != 1 {
+		t.Errorf("experiments calls = %d, want 1", expCalls)
+	}
+	if !strings.Contains(gotCookie, "__dcfduid=cookie-abc") {
+		t.Errorf("Cookie = %q, want __dcfduid=cookie-abc", gotCookie)
+	}
+	if gotFingerprint != "123456.fp-xyz" {
+		t.Errorf("X-Fingerprint = %q, want 123456.fp-xyz", gotFingerprint)
+	}
+	if gotOrigin != "https://discord.com" {
+		t.Errorf("Origin = %q, want https://discord.com", gotOrigin)
+	}
+	if gotTimezone != "America/New_York" {
+		t.Errorf("X-Discord-Timezone = %q, want America/New_York", gotTimezone)
+	}
+}
+
+func newTestEventSink(t *testing.T) (*output, <-chan event) {
+	t.Helper()
+	pr, pw := io.Pipe()
+	t.Cleanup(func() {
+		_ = pw.Close()
+		_ = pr.Close()
+	})
+	events := make(chan event, 32)
+	go func() {
+		dec := json.NewDecoder(pr)
+		for {
+			var ev event
+			if err := dec.Decode(&ev); err != nil {
+				close(events)
+				return
+			}
+			events <- ev
+		}
+	}()
+	return &output{encoder: json.NewEncoder(pw)}, events
+}
+
+func waitEvent(t *testing.T, events <-chan event, want string) event {
+	t.Helper()
+	deadline := time.After(5 * time.Second)
+	for {
+		select {
+		case ev, ok := <-events:
+			if !ok {
+				t.Fatalf("event stream closed before %q", want)
+			}
+			if ev.Event == want {
+				return ev
+			}
+		case <-deadline:
+			t.Fatalf("timed out waiting for event %q", want)
+		}
+	}
+}
+
+func TestRemoteAuthInteractiveCaptchaRetrySucceedsViaSidecarRPC(t *testing.T) {
+	var attempts atomic.Int32
+	var mu sync.Mutex
+	var gotKeyHeader, gotRQTokenHeader, gotSessionHeader string
+	var gotBody map[string]string
+	var clientKey *rsa.PublicKey
+
+	apiSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v9/experiments" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"fingerprint":"fp-cap"}`))
+			return
+		}
+		if r.URL.Path != "/api/v9/users/@me/remote-auth/login" {
+			http.NotFound(w, r)
+			return
+		}
+		n := attempts.Add(1)
+		if n == 1 {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"captcha_key":["captcha-required"],"captcha_service":"hcaptcha","captcha_sitekey":"a9b5fb07-92ff-493f-86fe-352a2803b3df","captcha_rqdata":"rq-secret","captcha_rqtoken":"rqt-123","captcha_session_id":"sess-456"}`))
+			return
+		}
+		mu.Lock()
+		gotKeyHeader = r.Header.Get("X-Captcha-Key")
+		gotRQTokenHeader = r.Header.Get("X-Captcha-Rqtoken")
+		gotSessionHeader = r.Header.Get("X-Captcha-Session-Id")
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		pub := clientKey
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"encrypted_token": encryptTo(t, pub, "captcha-verified-token"),
+		})
+	}))
+	defer apiSrv.Close()
+
+	out, events := newTestEventSink(t)
+	s := &sidecar{
+		ctx:      context.Background(),
+		out:      out,
+		accounts: make(map[string]*discordAccount),
+		receipts: make(map[string]sendReceipt),
+		vault:    newSessionVault(t.TempDir(), newMemoryKeyStore()),
+	}
+	s.sessionOpener = func(token string) (*discordgo.Session, *discordgo.User, error) {
+		if token != "captcha-verified-token" {
+			return nil, nil, errors.New("unexpected token: " + token)
+		}
+		return &discordgo.Session{}, &discordgo.User{ID: "5555", Username: "peyton"}, nil
+	}
+	s.remoteAuthFactory = func() (*remoteAuthClient, error) {
+		client, _, _ := startFakeGateway(t, func(t *testing.T, conn *websocket.Conn) {
+			key := handshake(t, conn, 60000)
+			_ = conn.WriteJSON(map[string]string{"op": "pending_remote_init", "fingerprint": "fp-cap-qr"})
+			_ = conn.WriteJSON(map[string]string{"op": "pending_ticket", "encrypted_user_payload": encryptTo(t, key, "5555:0:av:peyton")})
+			_ = conn.WriteJSON(map[string]string{"op": "pending_login", "ticket": "ticket-cap"})
+			_, _, _ = conn.ReadMessage()
+		})
+		mu.Lock()
+		clientKey = &client.key.PublicKey
+		mu.Unlock()
+		client.httpClient = apiSrv.Client()
+		client.experimentsEndpoint = apiSrv.URL + "/api/v9/experiments"
+		client.loginEndpoint = apiSrv.URL + "/api/v9/users/@me/remote-auth/login"
+		return client, nil
+	}
+
+	if _, err := s.dispatch("login.start", nil); err != nil {
+		t.Fatalf("login.start: %v", err)
+	}
+
+	capEvent := waitEvent(t, events, "login.captcha")
+	data, ok := capEvent.Data.(map[string]any)
+	if !ok {
+		t.Fatalf("login.captcha data = %#v", capEvent.Data)
+	}
+	challengeID, _ := data["challengeId"].(string)
+	if challengeID == "" {
+		t.Fatalf("missing challengeId in %+v", data)
+	}
+	if data["service"] != "hcaptcha" || data["sitekey"] != "a9b5fb07-92ff-493f-86fe-352a2803b3df" || data["rqdata"] != "rq-secret" {
+		t.Fatalf("unexpected captcha payload: %+v", data)
+	}
+
+	submitParams, _ := json.Marshal(map[string]any{
+		"challengeId": challengeID,
+		"captchaKey":  "P1_solved_token",
+	})
+	if _, err := s.dispatch("login.captcha.submit", submitParams); err != nil {
+		t.Fatalf("login.captcha.submit: %v", err)
+	}
+
+	completed := waitEvent(t, events, "login.completed")
+	if completed.AccountID != "5555" {
+		t.Fatalf("login.completed accountId = %q, want 5555", completed.AccountID)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if gotKeyHeader != "P1_solved_token" {
+		t.Errorf("X-Captcha-Key = %q", gotKeyHeader)
+	}
+	if gotRQTokenHeader != "rqt-123" {
+		t.Errorf("X-Captcha-Rqtoken = %q", gotRQTokenHeader)
+	}
+	if gotSessionHeader != "sess-456" {
+		t.Errorf("X-Captcha-Session-Id = %q", gotSessionHeader)
+	}
+	if gotBody["ticket"] != "ticket-cap" || gotBody["captcha_key"] != "P1_solved_token" || gotBody["captcha_rqtoken"] != "rqt-123" {
+		t.Errorf("retry body = %+v", gotBody)
+	}
+}
+
+func TestRemoteAuthInteractiveCaptchaCancelFailsWithCaptchaRequired(t *testing.T) {
+	apiSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v9/experiments" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"fingerprint":"fp-cap"}`))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"captcha_key":["captcha-required"],"captcha_service":"hcaptcha","captcha_sitekey":"a9b5fb07-92ff-493f-86fe-352a2803b3df","captcha_rqdata":"rq-secret","captcha_rqtoken":"rqt-cancel"}`))
+	}))
+	defer apiSrv.Close()
+
+	out, events := newTestEventSink(t)
+	s := &sidecar{
+		ctx:      context.Background(),
+		out:      out,
+		accounts: make(map[string]*discordAccount),
+		receipts: make(map[string]sendReceipt),
+		vault:    newSessionVault(t.TempDir(), newMemoryKeyStore()),
+	}
+	s.remoteAuthFactory = func() (*remoteAuthClient, error) {
+		client, _, _ := startFakeGateway(t, func(t *testing.T, conn *websocket.Conn) {
+			key := handshake(t, conn, 60000)
+			_ = conn.WriteJSON(map[string]string{"op": "pending_remote_init", "fingerprint": "fp-cap-cancel"})
+			_ = conn.WriteJSON(map[string]string{"op": "pending_ticket", "encrypted_user_payload": encryptTo(t, key, "5555:0:av:peyton")})
+			_ = conn.WriteJSON(map[string]string{"op": "pending_login", "ticket": "ticket-cancel"})
+			_, _, _ = conn.ReadMessage()
+		})
+		client.httpClient = apiSrv.Client()
+		client.experimentsEndpoint = apiSrv.URL + "/api/v9/experiments"
+		client.loginEndpoint = apiSrv.URL + "/api/v9/users/@me/remote-auth/login"
+		return client, nil
+	}
+
+	if _, err := s.dispatch("login.start", nil); err != nil {
+		t.Fatalf("login.start: %v", err)
+	}
+
+	capEvent := waitEvent(t, events, "login.captcha")
+	data := capEvent.Data.(map[string]any)
+	submitParams, _ := json.Marshal(map[string]any{
+		"challengeId": data["challengeId"],
+		"cancelled":   true,
+		"reason":      "closed",
+	})
+	if _, err := s.dispatch("login.captcha.submit", submitParams); err != nil {
+		t.Fatalf("login.captcha.submit cancel: %v", err)
+	}
+
+	failed := waitEvent(t, events, "login.failed")
+	failData := failed.Data.(map[string]any)
+	if failData["code"] != "captcha_required" {
+		t.Fatalf("login.failed code = %v, want captcha_required", failData["code"])
 	}
 }

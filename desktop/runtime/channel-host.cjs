@@ -232,6 +232,7 @@ class ChannelRuntime {
     Relay = ChannelRelay,
     allowLocal = false,
     multiAccountEnabled = false,
+    discordDeps = undefined,
     googleMessages = undefined,
     googleMessagesDeps = undefined,
   }) {
@@ -269,6 +270,7 @@ class ChannelRuntime {
       }
     }
     this.channels = new Channels(binaryDir, this.home, forwardEmit, {
+      discordDeps,
       googleMessages,
       googleMessagesDeps,
     })

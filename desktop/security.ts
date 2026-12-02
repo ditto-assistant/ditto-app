@@ -95,6 +95,7 @@ interface NavigationPolicyOptions {
   allowAuthNavigation?: boolean
   allowConnectionNavigation?: boolean
   allowGoogleMessagesSignIn?: boolean
+  allowDiscordCaptcha?: boolean
 }
 
 interface WindowOpenPolicyOptions {
@@ -477,6 +478,24 @@ export function isGoogleMessagesSignInNavigationURL(value: string): boolean {
   return GOOGLE_MESSAGES_SIGN_IN_HOSTS.has(url.hostname)
 }
 
+export function isDiscordCaptchaNavigationURL(value: string): boolean {
+  const url = parseURL(value)
+  if (!url || url.protocol !== "https:") return false
+  if (url.username || url.password) return false
+  const host = url.hostname.toLowerCase()
+  if (host === "discord.com") {
+    return (
+      url.pathname === "/__ditto_captcha__" ||
+      url.pathname === "/__ditto_captcha_done__"
+    )
+  }
+  return (
+    host === "hcaptcha.com" ||
+    host.endsWith(".hcaptcha.com") ||
+    host === "challenges.cloudflare.com"
+  )
+}
+
 /**
  * A blank `window.open`: the connect flows (Composio apps such as Jira,
  * connector OAuth, MCP sign-in) open an empty window inside the person's click,
@@ -517,8 +536,13 @@ export function classifyNavigationURL(
     allowAuthNavigation = false,
     allowConnectionNavigation = false,
     allowGoogleMessagesSignIn = false,
+    allowDiscordCaptcha = false,
   }: NavigationPolicyOptions = {}
 ): NavigationPolicyDecision {
+  if (allowDiscordCaptcha) {
+    return isDiscordCaptchaNavigationURL(value) ? "allow-in-app" : "block"
+  }
+
   if (allowGoogleMessagesSignIn) {
     return isGoogleMessagesSignInNavigationURL(value) ? "allow-in-app" : "block"
   }

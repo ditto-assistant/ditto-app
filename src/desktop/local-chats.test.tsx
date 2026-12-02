@@ -1743,4 +1743,45 @@ describe("Local Discord organized directory UI", () => {
       expect(alert.textContent).toContain("retry after ~19h")
     })
   })
+
+  it("surfaces a prominent error banner when first-account Discord QR login ends without connecting", async () => {
+    channelStatus.mockResolvedValueOnce({
+      connected: false,
+      configured: true,
+    })
+    channelLogin.mockResolvedValueOnce({
+      connected: false,
+      loginPending: true,
+      qrDataUrl: "data:image/png;base64,FIRSTQR",
+      expiresInSeconds: 120,
+    })
+    channelStatus.mockResolvedValue({
+      connected: false,
+      configured: true,
+      loginPending: false,
+      detail:
+        'exchange remote-auth ticket: {"captcha_key":["captcha-required"]}',
+    })
+    await refreshChannel("discord")
+    setLocalSelection({ service: "discord" })
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+    fireEvent.click(
+      surface.getByRole("button", {
+        name: /Connect Discord/i,
+      })
+    )
+    await waitFor(() => {
+      expect(
+        surface.getByText(
+          "Discord asked for a CAPTCHA to finish QR sign-in. Sign in on discord.com in your browser on this network, then retry QR sign-in."
+        )
+      ).toBeTruthy()
+      expect(
+        surface.queryByAltText("Scan with Discord on your phone")
+      ).toBeNull()
+    })
+  })
 })
