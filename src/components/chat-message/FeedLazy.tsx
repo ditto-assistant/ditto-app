@@ -37,7 +37,6 @@ import { msg, useT } from "@/i18n"
 import { createLazyRead, createSeen } from "@/lib/lazyRead"
 import { cn } from "@/lib/utils"
 import { useFeedChanged } from "./feedChanged"
-import { formatCollapsedErrorSummary } from "./toolErrorSummary"
 import { TraceText } from "./TraceNavigator"
 
 type FeedPart = ContentV2 & { index?: number }
@@ -362,18 +361,13 @@ function ActivityRow(props: {
     if (props.entry.failed) return "error"
     return props.entry.resultCount > 0 ? "done" : "no_result"
   }
-  const failedSummary = () =>
-    props.entry.failed && props.entry.preview
-      ? formatCollapsedErrorSummary(props.entry.preview)
-      : ""
+  // The v5 /activity contract intentionally omits tool result bodies while a
+  // row is collapsed (DITTO-2802) and only sends `failed: true`, so failed tool
+  // rows show distinct `Failed` styling until expanded to fetch `/parts/{i}`.
   const status = () => {
     const state = toolStatus()
     if (!state) return props.entry.preview
-    if (state === "error") {
-      return failedSummary()
-        ? `${t(msg("Failed"))} · ${failedSummary()}`
-        : t(msg("Failed"))
-    }
+    if (state === "error") return t(msg("Failed"))
     return state === "done" ? t(msg("Done")) : t(msg("No result recorded"))
   }
   return (
@@ -411,7 +405,6 @@ function ActivityRow(props: {
               ? "text-red-700 dark:text-red-300"
               : "text-muted-foreground"
           )}
-          data-tool-error-summary={props.entry.failed ? "" : undefined}
         >
           {status()}
         </span>

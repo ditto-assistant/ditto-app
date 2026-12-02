@@ -2803,6 +2803,47 @@ describe("MessagePartsRenderer tool call statuses", () => {
     ).toContain('"pullNumber":42')
   })
 
+  it("keeps both code and error message visible in the collapsed summary when the error code is long", () => {
+    const longCode = `ERR_UPSTREAM_CONNECTOR_${"VERY_LONG_SUBSYSTEM_SEGMENT_".repeat(5)}TIMEOUT`
+    const message = "Permission denied for workspace repository"
+    const parts: ContentV2[] = [
+      mcpCall("call-long-code"),
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-long-code",
+          output: JSON.stringify({
+            error: {
+              code: longCode,
+              message,
+            },
+          }),
+        },
+      },
+    ]
+
+    const { container } = render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="failed-long-code" />
+    ))
+    openActivity()
+
+    const summary = container.querySelector("[data-tool-error-summary]")
+    expect(summary).not.toBeNull()
+    expect(summary?.textContent?.length).toBeLessThanOrEqual(120)
+    expect(summary?.textContent).toContain("ERR_UPSTREAM_CONNECTOR_")
+    expect(summary?.textContent).toContain(message)
+
+    // Expanding still reveals the full untruncated code and message.
+    const trigger = screen.getByRole("button", {
+      name: /Github: Pull Request Read error/i,
+    })
+    fireEvent.click(trigger)
+    flush()
+    expect(screen.getByText(longCode)).toBeInTheDocument()
+    expect(screen.getByText(message)).toBeInTheDocument()
+  })
+
   it("keeps successful and failed tool call rows distinctly styled while both collapse by default", () => {
     const parts: ContentV2[] = [
       mcpCall("call-ok"),

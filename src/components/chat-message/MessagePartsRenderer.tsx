@@ -191,7 +191,10 @@ import {
 } from "@/lib/systemNotificationEvent"
 import { homeTurnCardRecord } from "@/lib/homeTurnCard"
 import { homeAnswerText } from "@/lib/homeAnswerText"
-import { formatCollapsedErrorSummary } from "./toolErrorSummary"
+import {
+  formatCollapsedErrorSummary,
+  MAX_COLLAPSED_ERROR_SUMMARY_CHARS,
+} from "./toolErrorSummary"
 
 // Drawn only during inbox-first setup (DITTO-2777, DITTO-2779), so they stay
 // out of the chat bundle.
@@ -766,9 +769,16 @@ const getToolResultError = (
 const summarizeToolError = (error: ToolResultError): string => {
   const messageSummary = formatCollapsedErrorSummary(error.message)
   if (error.code) {
-    const code = formatCollapsedErrorSummary(error.code)
-    if (!messageSummary || messageSummary === code) return code
-    return formatCollapsedErrorSummary(`${code}: ${messageSummary}`)
+    const rawCode = formatCollapsedErrorSummary(error.code)
+    if (!rawCode) return messageSummary
+    if (!messageSummary || messageSummary === rawCode) return rawCode
+    const codeBudget = Math.floor((MAX_COLLAPSED_ERROR_SUMMARY_CHARS - 2) / 2)
+    const code = formatCollapsedErrorSummary(error.code, codeBudget)
+    const remaining = Math.max(
+      1,
+      MAX_COLLAPSED_ERROR_SUMMARY_CHARS - code.length - 2
+    )
+    return `${code}: ${formatCollapsedErrorSummary(error.message, remaining)}`
   }
   return messageSummary
 }

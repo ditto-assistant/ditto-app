@@ -337,9 +337,8 @@ describe("nothing loads until it is opened or seen", () => {
     expect(okBtn).toHaveAttribute("aria-expanded", "false")
     expect(failBtn).toHaveAttribute("aria-expanded", "false")
     expect(failBtn.textContent).toContain("Failed")
-    expect(
-      failBtn.querySelector("[data-tool-error-summary]")?.className
-    ).toContain("truncate")
+    expect(failBtn.className).toContain("hover:bg-red-500/10")
+    expect(okBtn.className).not.toContain("hover:bg-red-500/10")
     expect(
       screen.queryByText(/Upstream timeout while querying search index/)
     ).not.toBeInTheDocument()
