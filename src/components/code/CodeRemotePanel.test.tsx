@@ -232,6 +232,57 @@ describe("CodeRemotePanel", () => {
     expect(onStatusChange).toHaveBeenLastCalledWith("has-sessions")
   })
 
+  it("reports stale status with a visible retry hint when a refresh fails after loading cached sessions", async () => {
+    let attempt = 0
+    mocks.fetch.mockImplementation(() => {
+      attempt += 1
+      if (attempt === 2) {
+        return Promise.reject(new Error("refresh timeout"))
+      }
+      return Promise.resolve({
+        sessions: [
+          sessionRow({
+            threadId: "thread-cached",
+            sessionId: "s-cached",
+            title: "Cached Claude session",
+            online: true,
+          }),
+        ],
+      })
+    })
+
+    const onStatusChange = vi.fn()
+    const client = makeClient()
+    render(() => (
+      <QueryClientProvider client={client}>
+        <CodeRemoteSessionsSection onStatusChange={onStatusChange} />
+      </QueryClientProvider>
+    ))
+
+    await screen.findByTestId("code-remote-sessions-section")
+    expect(onStatusChange).toHaveBeenLastCalledWith("has-sessions")
+    expect(screen.queryByTestId("code-remote-sessions-stale")).toBeNull()
+
+    // Trigger a refetch that fails while cached rows stay mounted.
+    await client.refetchQueries({ queryKey: ["remoteSessionDirectory"] })
+
+    const staleHint = await screen.findByTestId("code-remote-sessions-stale")
+    expect(staleHint).toBeVisible()
+    expect(staleHint).toHaveTextContent(/Refresh failed/)
+    expect(onStatusChange).toHaveBeenLastCalledWith("stale")
+    // Cached session row remains visible and usable.
+    expect(
+      screen.getByRole("button", { name: /Cached Claude session/ })
+    ).toBeVisible()
+
+    // Retrying recovers back to has-sessions and clears the stale hint.
+    await fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+    await waitFor(() =>
+      expect(onStatusChange).toHaveBeenLastCalledWith("has-sessions")
+    )
+    expect(screen.queryByTestId("code-remote-sessions-stale")).toBeNull()
+  })
+
   it("renders connected machines and quick-jump session cards on the Code start view", async () => {
     mocks.fetch.mockImplementation((url: string) => {
       if (url === "/api/v5/hosts") {

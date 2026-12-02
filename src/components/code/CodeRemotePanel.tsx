@@ -33,6 +33,7 @@ export type RemoteSessionsStatus =
   | "pending"
   | "empty"
   | "has-sessions"
+  | "stale"
   | "error"
 
 /**
@@ -52,8 +53,11 @@ export function CodeRemoteSessionsSection(props: {
 
   const rows = directory.rows
   const onlineCount = directory.onlineCount
+  const isStale = () => rows().length > 0 && directory.query.isError
   const status = createMemo<RemoteSessionsStatus>(() => {
-    if (rows().length > 0) return "has-sessions"
+    if (rows().length > 0) {
+      return directory.query.isError ? "stale" : "has-sessions"
+    }
     if (directory.isPending()) return "pending"
     if (directory.query.isError) return "error"
     return "empty"
@@ -137,6 +141,22 @@ export function CodeRemoteSessionsSection(props: {
           hidden={collapsed()}
           style={{ display: collapsed() ? "none" : undefined }}
         >
+          <Show when={isStale()}>
+            <p
+              class="studio-sidebar-status code-remote-stale"
+              role="status"
+              data-testid="code-remote-sessions-stale"
+            >
+              <T>Refresh failed — showing last known status.</T>{" "}
+              <button
+                type="button"
+                class="code-link"
+                onClick={() => directory.query.refetch()}
+              >
+                <T>Retry</T>
+              </button>
+            </p>
+          </Show>
           <Key each={rows()} by="threadId">
             {(row) => {
               const display = () => remoteHarnessDisplay(row().harness)

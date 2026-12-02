@@ -8,9 +8,13 @@ const mocks = vi.hoisted(() => ({
   jobs: () => [] as AgentJob[],
   open: vi.fn(),
   onRemoteStatus: null as
-    | ((status: "pending" | "empty" | "has-sessions" | "error") => void)
+    | ((
+        status: "pending" | "empty" | "has-sessions" | "stale" | "error"
+      ) => void)
     | null,
-  emitRemoteStatus(status: "pending" | "empty" | "has-sessions" | "error") {
+  emitRemoteStatus(
+    status: "pending" | "empty" | "has-sessions" | "stale" | "error"
+  ) {
     mocks.onRemoteStatus?.(status)
   },
 }))
@@ -44,7 +48,7 @@ vi.mock("./CodeProjectEditor", () => ({ CodeProjectEditor: () => null }))
 vi.mock("./CodeRemotePanel", () => ({
   CodeRemoteSessionsSection: (props: {
     onStatusChange?: (
-      status: "pending" | "empty" | "has-sessions" | "error"
+      status: "pending" | "empty" | "has-sessions" | "stale" | "error"
     ) => void
   }) => {
     mocks.onRemoteStatus = props.onStatusChange ?? null
