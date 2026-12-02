@@ -14,6 +14,7 @@ const mockDenyPayment = vi.fn()
 const mockArchiveWallet = vi.fn()
 const mockUpdateAccountLimits = vi.fn()
 const mockPasskeyVerify = vi.fn()
+const mockPasskeyApprove = vi.fn()
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "user-1" }) }),
@@ -47,7 +48,12 @@ vi.mock("@/api/managedWallets", async (importOriginal) => {
 vi.mock("@/api/passkeys", () => ({
   requestPasskeyVerificationProof: (...args: unknown[]) =>
     mockPasskeyVerify(...args),
-  formatPasskeyError: (e: unknown) => String(e),
+  requestPasskeyApprovalProof: (...args: unknown[]) =>
+    mockPasskeyApprove(...args),
+  formatPasskeyError: (e: unknown) => ({
+    message: String(e),
+    isUnexpected: false,
+  }),
 }))
 
 vi.mock("@/lib/clipboard", () => ({
@@ -189,6 +195,52 @@ describe("ManagedWalletsSection", () => {
     await waitFor(() => {
       expect(mockApprovePayment).toHaveBeenCalledWith("pay-1", {
         expectedUserID: "user-1",
+      })
+    })
+  })
+
+  it("prompts for passkey proof and retries approval when backend returns 428 passkey_required", async () => {
+    mockFeatureEnabled.mockReturnValue(true)
+    mockListWallets.mockResolvedValue([])
+    mockListApprovals.mockResolvedValue([
+      {
+        id: "pay-2",
+        walletId: "w-1",
+        approvalId: "approval-2",
+        idempotencyKey: "k-2",
+        serviceId: "lium-sn51",
+        payeeAddress: "5FTVrwEpjvpNeKwczFtYjs62GHKKLHLCdqCThtj2unZouKg1",
+        netuid: 51,
+        asset: "gamma",
+        actionKind: "gamma_mint_spend",
+        amountUnits: 2_000_000_000,
+        usdMicros: 2_000_000,
+        status: "awaiting_approval",
+        memo: "Needs passkey",
+        createdAt: "2026-12-02T00:00:00Z",
+      },
+    ])
+    mockApprovePayment
+      .mockRejectedValueOnce(
+        new Error("Passkey required", {
+          cause: { status: 428, code: "passkey_required" },
+        })
+      )
+      .mockResolvedValueOnce({ id: "pay-2", status: "settled" })
+    mockPasskeyApprove.mockResolvedValueOnce({ ok: "pk-proof-2" })
+
+    renderSection()
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /^Approve$/i })).toBeTruthy()
+    })
+    await fireEvent.click(screen.getByRole("button", { name: /^Approve$/i }))
+
+    await waitFor(() => {
+      expect(mockPasskeyApprove).toHaveBeenCalledWith("approval-2")
+      expect(mockApprovePayment).toHaveBeenNthCalledWith(2, "pay-2", {
+        expectedUserID: "user-1",
+        passkeyProof: "pk-proof-2",
       })
     })
   })

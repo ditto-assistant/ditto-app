@@ -34,6 +34,7 @@ import {
 } from "@/api/managedWallets"
 import {
   formatPasskeyError,
+  requestPasskeyApprovalProof,
   requestPasskeyVerificationProof,
 } from "@/api/passkeys"
 import { Badge } from "@/components/ui/badge"
@@ -283,7 +284,8 @@ export function ManagedWalletsCard() {
 
   const handleDecidePayment = async (
     paymentId: string,
-    action: "approve" | "deny"
+    action: "approve" | "deny",
+    approvalTargetId?: string | null
   ) => {
     if (busyPaymentId()) return
     const expectedUserID = user()?.uid
@@ -307,10 +309,43 @@ export function ManagedWalletsCard() {
         toast.success(t(msg("Payment denied.")))
       }
     } catch (err) {
-      notifyError(err, t, {
-        operation: t(msg("Could not update payment approval.")),
-        where: WHERE,
-      })
+      if (
+        action === "approve" &&
+        (getErrorStatus(err) === 428 ||
+          getErrorCode(err) === "passkey_required")
+      ) {
+        const targetId = approvalTargetId || paymentId
+        const proof = await requestPasskeyApprovalProof(targetId)
+        if (proof.err || !proof.ok) {
+          toast.error(
+            proof.err
+              ? formatPasskeyError(proof.err, t).message
+              : t(
+                  msg(
+                    "Passkey verification is required to approve this payment."
+                  )
+                )
+          )
+          return
+        }
+        try {
+          await approveManagedWalletPayment(paymentId, {
+            expectedUserID,
+            passkeyProof: proof.ok,
+          })
+          toast.success(t(msg("Payment approved with passkey and settled.")))
+        } catch (retryErr) {
+          notifyError(retryErr, t, {
+            operation: t(msg("Could not approve payment.")),
+            where: WHERE,
+          })
+        }
+      } else {
+        notifyError(err, t, {
+          operation: t(msg("Could not update payment approval.")),
+          where: WHERE,
+        })
+      }
     } finally {
       setBusyPaymentId(null)
       refreshAll()
@@ -561,7 +596,11 @@ export function ManagedWalletsCard() {
                       size="sm"
                       disabled={busyPaymentId() !== null}
                       onClick={() =>
-                        void handleDecidePayment(item.id, "approve")
+                        void handleDecidePayment(
+                          item.id,
+                          "approve",
+                          item.approvalId
+                        )
                       }
                     >
                       <Check class="mr-1 h-3.5 w-3.5" />
