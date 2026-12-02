@@ -10,6 +10,7 @@ import {
 } from "@/components/notifications/notificationList"
 import { toastNotificationId } from "@/lib/toast"
 import {
+  emailRecipientReceiptLabel,
   emailRecipientSummary,
   emitGmailSentReceipt,
   resetGmailSentReceiptsForTest,
@@ -73,6 +74,24 @@ describe("emailRecipientSummary", () => {
       )
     ).toBe("sam@example.com +2")
   })
+
+  it("uses To copy for To-only sends and neutral Recipients copy when Cc or Bcc is present", () => {
+    expect(emailRecipientReceiptLabel({ to: ["sam@example.com"] }, t)).toBe(
+      "To sam@example.com"
+    )
+    expect(
+      emailRecipientReceiptLabel({ to: [], cc: ["cc@example.com"] }, t)
+    ).toBe("Recipients: cc@example.com")
+    expect(
+      emailRecipientReceiptLabel({ to: [], bcc: ["bcc@example.com"] }, t)
+    ).toBe("Recipients: bcc@example.com")
+    expect(
+      emailRecipientReceiptLabel(
+        { to: ["sam@example.com"], cc: ["cc@example.com"] },
+        t
+      )
+    ).toBe("Recipients: sam@example.com +1")
+  })
 })
 
 describe("emitGmailSentReceipt", () => {
@@ -87,7 +106,7 @@ describe("emitGmailSentReceipt", () => {
     flush()
 
     expect(emitted).toBe(true)
-    const expectedId = toastNotificationId("gmail-sent:composio:prop-1")
+    const expectedId = toastNotificationId("gmail-sent:user-1:composio:prop-1")
     expect(notificationPeek()).toMatchObject({
       id: expectedId,
       kind: "system",
@@ -100,6 +119,59 @@ describe("emitGmailSentReceipt", () => {
     })
     expect(notificationList()).toHaveLength(1)
     expect(notificationList()[0]?.id).toBe(expectedId)
+  })
+
+  it("uses neutral Recipients copy when Cc or Bcc contains an address", () => {
+    expect(
+      emitGmailSentReceipt({
+        scope: "user-1",
+        source: "tool",
+        id: "approval-cc",
+        presentation: gmailPresentation({
+          isReply: false,
+          to: [],
+          cc: ["cc@example.com"],
+        }),
+        t,
+      })
+    ).toBe(true)
+    expect(
+      emitGmailSentReceipt({
+        scope: "user-1",
+        source: "tool",
+        id: "approval-bcc-no-sender",
+        presentation: gmailPresentation({
+          isReply: false,
+          sender: "",
+          to: [],
+          bcc: ["bcc@example.com"],
+        }),
+        t,
+      })
+    ).toBe(true)
+    flush()
+
+    expect(
+      notificationList().find(
+        (n) =>
+          n.id === toastNotificationId("gmail-sent:user-1:tool:approval-cc")
+      )
+    ).toMatchObject({
+      kind: "system",
+      title: "Gmail email sent",
+      body: "Recipients: cc@example.com · from founder@gmail.com",
+    })
+    expect(
+      notificationList().find(
+        (n) =>
+          n.id ===
+          toastNotificationId("gmail-sent:user-1:tool:approval-bcc-no-sender")
+      )
+    ).toMatchObject({
+      kind: "system",
+      title: "Gmail email sent",
+      body: "Recipients: bcc@example.com",
+    })
   })
 
   it("uses Gmail email sent copy for non-reply emails and deduplicates repeats", () => {
@@ -132,6 +204,42 @@ describe("emitGmailSentReceipt", () => {
       title: "Gmail email sent",
       body: "To sam@example.com +1 · from founder@gmail.com",
     })
+  })
+
+  it("rejects receipts from a previous account scope after switching accounts or signing out", () => {
+    setNotificationScope("user-2")
+    flush()
+
+    const stale = emitGmailSentReceipt({
+      scope: "user-1",
+      source: "tool",
+      id: "approval-1",
+      presentation: gmailPresentation({ isReply: true }),
+      t,
+    })
+    flush()
+
+    expect(stale).toBe(false)
+    expect(notificationPeek()).toBeUndefined()
+    expect(notificationList()).toHaveLength(0)
+    expect(
+      localStorage.getItem("ditto:v2-notifications-history:user-2")
+    ).toBeNull()
+
+    setNotificationScope("")
+    flush()
+    expect(
+      emitGmailSentReceipt({
+        scope: "user-2",
+        source: "tool",
+        id: "approval-2",
+        presentation: gmailPresentation({ isReply: true }),
+        t,
+      })
+    ).toBe(false)
+    flush()
+    expect(notificationPeek()).toBeUndefined()
+    expect(notificationList()).toHaveLength(0)
   })
 
   it("resets deduplication when the notification account scope changes", () => {

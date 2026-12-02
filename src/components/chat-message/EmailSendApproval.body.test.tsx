@@ -111,12 +111,37 @@ describe("chat status sent receipt", () => {
         setStatusRef={() => {}}
       />
     ))
-    expect(
-      container.querySelector('[data-email-sent-receipt="true"]')
-    ).not.toBeNull()
+    const receipt = container.querySelector('[data-email-sent-receipt="true"]')
+    expect(receipt).not.toBeNull()
     expect(screen.getByText("Gmail reply")).toBeInTheDocument()
     expect(screen.getByText("Sent from me@example.com")).toBeInTheDocument()
     expect(screen.getByText("To sam@example.com")).toBeInTheDocument()
+    const separator = screen.getByText("·")
+    expect(separator).not.toHaveAttribute("aria-hidden", "true")
+  })
+
+  it("uses neutral Recipients copy in chat status when Cc or Bcc is present", () => {
+    render(() => (
+      <EmailSendApproval
+        approvalId="a-sent-cc"
+        state={() => "applied"}
+        presentation={() => ({
+          ...presentation("<p>Sounds good</p>"),
+          to: [],
+          cc: ["cc@example.com"],
+        })}
+        draft={() => ({})}
+        setDraft={() => {}}
+        decisionError={() => ""}
+        outcome={() => "sent"}
+        onSend={() => {}}
+        onDiscard={() => {}}
+        onReload={() => {}}
+        setStatusRef={() => {}}
+      />
+    ))
+    expect(screen.getByText("Sent from me@example.com")).toBeInTheDocument()
+    expect(screen.getByText("Recipients: cc@example.com")).toBeInTheDocument()
   })
 
   it.each([

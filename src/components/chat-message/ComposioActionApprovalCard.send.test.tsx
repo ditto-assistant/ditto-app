@@ -10,6 +10,10 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ComposioActionProposalResponse } from "@/api/composio"
+import {
+  resetNotificationsForTest,
+  setNotificationScope,
+} from "@/components/notifications/notificationList"
 import { clearAllGenUIDrafts } from "@/lib/genUIDrafts"
 import { toast } from "@/lib/toast"
 import { DittoHTTPError } from "@/types/errors"
@@ -132,6 +136,8 @@ const mount = (proposal: ComposioActionProposal) => {
 const sendButton = () => screen.getByRole("button", { name: /^send$/i })
 
 beforeEach(() => {
+  resetNotificationsForTest()
+  setNotificationScope("u1")
   resetGmailSentReceiptsForTest()
   clearAllGenUIDrafts()
   sessionStorage.clear()
@@ -144,6 +150,7 @@ afterEach(() => {
   cleanup()
   vi.clearAllMocks()
   resetGmailSentReceiptsForTest()
+  resetNotificationsForTest()
   clearAllGenUIDrafts()
 })
 
@@ -630,7 +637,7 @@ describe("Gmail sent receipt (Composio)", () => {
     ).not.toBeNull()
     expect(toast.success).toHaveBeenCalledTimes(1)
     expect(toast.success).toHaveBeenCalledWith("Gmail reply sent", {
-      id: `gmail-sent:composio:${ID}`,
+      id: `gmail-sent:u1:composio:${ID}`,
       kind: "system",
       description: "To sam@example.com · from founder@gmail.com",
       retention: "history",
@@ -660,7 +667,7 @@ describe("Gmail sent receipt (Composio)", () => {
     })
     expect(toast.success).toHaveBeenCalledTimes(1)
     expect(toast.success).toHaveBeenCalledWith("Gmail reply sent", {
-      id: `gmail-sent:composio:${ID}`,
+      id: `gmail-sent:u1:composio:${ID}`,
       kind: "system",
       description: "To sam@example.com · from founder@gmail.com",
       retention: "history",

@@ -33,7 +33,7 @@ import {
   emailHtmlText,
   sanitizeEmailHtml,
 } from "./emailHtml"
-import { emailRecipientSummary } from "./gmailSentReceipt"
+import { emailRecipientReceiptLabel } from "./gmailSentReceipt"
 import { type ContactSearch, RecipientField } from "./RecipientField"
 import type { TelegramCardState as SendCardState } from "./TelegramSendApproval"
 
@@ -353,7 +353,7 @@ export const EmailSendApproval: Component<{
   const decidedSubtitle = () =>
     p()?.isReply ? t(msg("{{app}} reply"), { app: app() }) : app()
 
-  const sentRecipientSummary = () => emailRecipientSummary(p(), t)
+  const sentRecipientLabel = () => emailRecipientReceiptLabel(p(), t)
 
   const sentByLabel = () => {
     const sender = p()?.sender?.trim()
@@ -366,13 +366,11 @@ export const EmailSendApproval: Component<{
       data-email-sent-receipt="true"
     >
       <span>{sentByLabel()}</span>
-      <Show when={sentRecipientSummary()}>
-        {(recipient) => (
+      <Show when={sentRecipientLabel()}>
+        {(recipientLabel) => (
           <>
-            <span aria-hidden="true">·</span>
-            <span>
-              {t(msg("To {{recipient}}"), { recipient: recipient() })}
-            </span>
+            <span>·</span>
+            <span>{recipientLabel()}</span>
           </>
         )}
       </Show>

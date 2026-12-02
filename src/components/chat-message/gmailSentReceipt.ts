@@ -1,5 +1,8 @@
 import type { SendPresentation } from "@/api/sendPresentation"
-import { onNotificationScopeReset } from "@/components/notifications/notificationList"
+import {
+  notificationScopeUserId,
+  onNotificationScopeReset,
+} from "@/components/notifications/notificationList"
 import { msg } from "@/i18n"
 import type { useT } from "@/i18n"
 import { toast } from "@/lib/toast"
@@ -10,6 +13,15 @@ const MAX_NOTIFIED_GMAIL_SENDS = 200
 const notifiedGmailSends = new Set<string>()
 
 onNotificationScopeReset(() => notifiedGmailSends.clear())
+
+function hasCcOrBccRecipients(
+  presentation: Pick<SendPresentation, "cc" | "bcc"> | undefined
+): boolean {
+  if (!presentation) return false
+  return [presentation.cc, presentation.bcc].some((list) =>
+    (list ?? []).some((entry) => entry.trim())
+  )
+}
 
 /**
  * Compact recipient summary across To, Cc and Bcc (deduplicated, preserving
@@ -40,6 +52,21 @@ export function emailRecipientSummary(
   })
 }
 
+/**
+ * Recipient label for sent receipts: uses "To ..." for To-only sends and
+ * neutral "Recipients: ..." whenever Cc or Bcc includes an address.
+ */
+export function emailRecipientReceiptLabel(
+  presentation: Pick<SendPresentation, "to" | "cc" | "bcc"> | undefined,
+  t: Translate
+): string | undefined {
+  const recipient = emailRecipientSummary(presentation, t)
+  if (!recipient) return undefined
+  return hasCcOrBccRecipients(presentation)
+    ? t(msg("Recipients: {{recipient}}"), { recipient })
+    : t(msg("To {{recipient}}"), { recipient })
+}
+
 export interface GmailSentReceiptParams {
   scope: string
   source: "tool" | "composio"
@@ -54,6 +81,10 @@ export interface GmailSentReceiptParams {
  * returned a sent message id); failures, uncertain deliveries, Outlook 202
  * acceptances, and "Don't send" dismissals must never call this.
  *
+ * Rejects receipts whose scope does not match the active notification account
+ * scope so a late completion from a previous account cannot leak into the
+ * current account's notification history.
+ *
  * Deduplicated per account scope + source + id so background refetches,
  * remounts, or duplicate card instances emit at most once.
  */
@@ -62,6 +93,9 @@ export function emitGmailSentReceipt(params: GmailSentReceiptParams): boolean {
   if (!id || !presentation) return false
   if (presentation.kind !== "email_send" || presentation.provider !== "gmail")
     return false
+
+  const activeScope = notificationScopeUserId()
+  if (!scope || !activeScope || scope !== activeScope) return false
 
   const dedupeKey = `${scope}\u0000${source}\u0000${id}`
   if (notifiedGmailSends.has(dedupeKey)) return false
@@ -75,18 +109,26 @@ export function emitGmailSentReceipt(params: GmailSentReceiptParams): boolean {
     ? t(msg("Gmail reply sent"))
     : t(msg("Gmail email sent"))
   const recipient = emailRecipientSummary(presentation, t)
+  const hasCcOrBcc = hasCcOrBccRecipients(presentation)
   const sender = presentation.sender?.trim()
   const description =
     recipient && sender
-      ? t(msg("To {{recipient}} · from {{sender}}"), { recipient, sender })
+      ? hasCcOrBcc
+        ? t(msg("Recipients: {{recipient}} · from {{sender}}"), {
+            recipient,
+            sender,
+          })
+        : t(msg("To {{recipient}} · from {{sender}}"), { recipient, sender })
       : recipient
-        ? t(msg("To {{recipient}}"), { recipient })
+        ? hasCcOrBcc
+          ? t(msg("Recipients: {{recipient}}"), { recipient })
+          : t(msg("To {{recipient}}"), { recipient })
         : sender
           ? t(msg("Sent from {{sender}}"), { sender })
           : undefined
 
   toast.success(title, {
-    id: `gmail-sent:${source}:${id}`,
+    id: `gmail-sent:${encodeURIComponent(scope)}:${source}:${id}`,
     kind: "system",
     description,
     retention: "history",

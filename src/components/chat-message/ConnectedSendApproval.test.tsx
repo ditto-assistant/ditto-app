@@ -11,6 +11,10 @@ import {
 import { Loading } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ToolApproval } from "@/api/chatToolApprovals"
+import {
+  resetNotificationsForTest,
+  setNotificationScope,
+} from "@/components/notifications/notificationList"
 import { clearAllGenUIDrafts, genUIDraftFor } from "@/lib/genUIDrafts"
 import { toast } from "@/lib/toast"
 import { DittoHTTPError } from "@/types/errors"
@@ -153,6 +157,8 @@ beforeEach(() => {
     ok: { status: "ok", contacts: [] },
     err: undefined,
   })
+  resetNotificationsForTest()
+  setNotificationScope("user-1")
   resetGmailSentReceiptsForTest()
   clearAllGenUIDrafts()
   sessionStorage.clear()
@@ -163,6 +169,7 @@ afterEach(() => {
   vi.clearAllMocks()
   vi.useRealTimers()
   resetGmailSentReceiptsForTest()
+  resetNotificationsForTest()
   clearAllGenUIDrafts()
   sessionStorage.clear()
 })
@@ -1686,7 +1693,7 @@ describe("Gmail sent receipt (system notification and chat status)", () => {
     ).not.toBeNull()
     expect(toast.success).toHaveBeenCalledTimes(1)
     expect(toast.success).toHaveBeenCalledWith("Gmail reply sent", {
-      id: "gmail-sent:tool:approval-1",
+      id: "gmail-sent:user-1:tool:approval-1",
       kind: "system",
       description: "To sam@example.com · from founder@gmail.com",
       retention: "history",
@@ -1716,7 +1723,7 @@ describe("Gmail sent receipt (system notification and chat status)", () => {
     })
     expect(toast.success).toHaveBeenCalledTimes(1)
     expect(toast.success).toHaveBeenCalledWith("Gmail reply sent", {
-      id: "gmail-sent:tool:approval-1",
+      id: "gmail-sent:user-1:tool:approval-1",
       kind: "system",
       description: "To sam@example.com · from founder@gmail.com",
       retention: "history",
