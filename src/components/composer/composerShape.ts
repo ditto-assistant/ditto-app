@@ -137,7 +137,7 @@ export interface ComposerFontMetrics {
  * or resize) so per-keystroke width measurements avoid `getComputedStyle`.
  */
 export function readComposerFontMetrics(
-  textarea?: HTMLTextAreaElement | null
+  textarea?: HTMLElement | null
 ): ComposerFontMetrics | null {
   if (!textarea || typeof getComputedStyle !== "function") return null
   const style = getComputedStyle(textarea)
@@ -158,7 +158,7 @@ export function readComposerFontMetrics(
  */
 export function measureComposerTextWidth(
   text: string,
-  textarea?: HTMLTextAreaElement | null,
+  textarea?: HTMLElement | null,
   fontMetrics?: ComposerFontMetrics | null
 ): number {
   if (!text) return 0

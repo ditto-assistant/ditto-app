@@ -65,12 +65,17 @@
    or two lines and clipped the suggestion. */
 .product-shell
   .composer-message-box-row
-  textarea[data-has-prompt-suggestion="true"],
+  :is(textarea, .composer-tiptap)[data-has-prompt-suggestion="true"],
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  .composer-message-box-row
+  :is(textarea, .composer-tiptap)[data-has-prompt-suggestion="true"],
 html:is(.dark, :not(.dark))
   .product-shell.product-shell
   .composer-form-body[data-composer-expanded="true"]
   .composer-message-box-row
-  textarea[data-has-prompt-suggestion="true"] {
+  :is(textarea, .composer-tiptap)[data-has-prompt-suggestion="true"] {
   min-height: var(
     --prompt-suggestion-height,
     var(--app-composer-control)
@@ -189,7 +194,7 @@ html.dark .prompt-suggestion-key--dismiss {
    clears it; animating it relaid out the composer and the chat feed above it on
    every frame for 150ms while the person typed (FB-80). A repeated property
    takes the last duration, leaving every other transition as it was. */
-textarea[data-has-prompt-suggestion] {
+:is(textarea, .composer-tiptap)[data-has-prompt-suggestion] {
   transition-property: all, padding-bottom, min-height;
   transition-duration:
     var(--tw-duration, var(--default-transition-duration, 150ms)), 0s, 0s;

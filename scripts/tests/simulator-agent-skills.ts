@@ -5,6 +5,7 @@
  * SIMULATOR_URL=http://127.0.0.1:3013 QA_OUTPUT=.tmp/skills-qa bun scripts/tests/simulator-agent-skills.ts
  */
 import { chromium } from "playwright"
+import { readComposerValue } from "./composerLocator"
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { resolve } from "node:path"
 const output = resolve(process.env.QA_OUTPUT ?? ".tmp/skills-qa")
@@ -134,9 +135,9 @@ try {
     .getByRole("textbox", { name: "Message Ditto", exact: true })
     .press("Enter")
   check(
-    (await page
-      .getByRole("textbox", { name: "Message Ditto", exact: true })
-      .inputValue()) === "/release-review ",
+    (await readComposerValue(
+      page.getByRole("textbox", { name: "Message Ditto", exact: true })
+    )) === "/release-review ",
     "Enter selects the skill without sending the chat"
   )
   await palette("/hidden")
@@ -266,9 +267,9 @@ try {
     .getByRole("textbox", { name: "Message Ditto", exact: true })
     .press("Enter")
   check(
-    (await page
-      .getByRole("textbox", { name: "Message Ditto", exact: true })
-      .inputValue()) === "/trip-packing-coach ",
+    (await readComposerValue(
+      page.getByRole("textbox", { name: "Message Ditto", exact: true })
+    )) === "/trip-packing-coach ",
     "Narrow layout selects a skill without sending"
   )
   check(errors.length === 0, `No browser runtime errors: ${errors.join("; ")}`)

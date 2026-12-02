@@ -64,6 +64,7 @@ import { execFileSync } from "node:child_process"
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { type CDPSession, chromium, type Page } from "playwright"
+import { readComposerValue } from "./composerLocator"
 
 import {
   evaluateLargeSpaceBudgets,
@@ -126,7 +127,7 @@ const gated = (phase: string) =>
 const PROFILE_DIR = process.env.LS_PROFILE_DIR
 const OUT = process.env.LS_OUT
 const COMPOSER =
-  "textarea[data-testid='chat-composer-textarea'], textarea#home-chat-input"
+  "[data-testid='chat-composer-textarea'], textarea#home-chat-input"
 
 // The busiest endpoint is the one holding the longest session.
 const busiest = SPEC.endpoints.reduce(
@@ -530,7 +531,9 @@ async function typeFor(
     .click({ timeout: Math.max(1000, ms) })
     .then(() => true)
     .catch(() => false)
-  const before = composer ? (await box.inputValue().catch(() => "")).length : 0
+  const before = composer
+    ? (await readComposerValue(box).catch(() => "")).length
+    : 0
   const until = Date.now() + ms
   while (Date.now() < until) {
     const pressed = await page.keyboard
@@ -543,7 +546,7 @@ async function typeFor(
   await page.waitForTimeout(300)
   // Pause types nothing, so no key landed anywhere: keys kept does not apply.
   if (!composer) return { typed, landed: 0, composer }
-  const after = (await box.inputValue().catch(() => "")).length
+  const after = (await readComposerValue(box).catch(() => "")).length
   await box.fill("").catch(() => {})
   return { typed, landed: Math.max(0, after - before), composer }
 }
@@ -1076,7 +1079,7 @@ async function oneRun(
             .waitFor({ state: "visible", timeout: 180_000 })
           const box = page.locator(COMPOSER).first()
           await box.fill("cold probe")
-          if ((await box.inputValue()) !== "cold probe")
+          if ((await readComposerValue(box)) !== "cold probe")
             throw new Error("Cold composer did not accept text")
           await box.fill("")
           await page
@@ -1326,7 +1329,7 @@ async function oneRun(
               .waitFor({ state: "visible", timeout: 30_000 })
             const box = page.locator(COMPOSER).first()
             await box.fill("switch probe")
-            if ((await box.inputValue()) !== "switch probe")
+            if ((await readComposerValue(box)) !== "switch probe")
               throw new Error("Composer did not accept input after switching")
             await box.fill("")
             await page

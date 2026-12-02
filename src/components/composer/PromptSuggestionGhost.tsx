@@ -2,6 +2,7 @@ import { CornerDownLeft, X } from "lucide-solid"
 import { createEffect, onCleanup } from "solid-js"
 import { msg, useT } from "@/i18n"
 import type { PromptSuggestion } from "@/hooks/usePromptSuggestions"
+import type { ComposerTextElement } from "@/lib/chat/composerField"
 import "./promptSuggestionGhost.css"
 
 // Writes only when the value differs: an identical inline-style write still
@@ -55,7 +56,7 @@ export function PromptSuggestionGhost(props: {
   onActionsFocusChange?: () => void
   /** Return focus to the draft, under the composer's own focus policy. */
   onRestoreFocus?: () => void
-  textarea: HTMLTextAreaElement | undefined
+  textarea: ComposerTextElement | undefined
   onHeight: (height: number) => void
 }) {
   const t = useT()
@@ -69,7 +70,7 @@ export function PromptSuggestionGhost(props: {
   // scroll to the end of a suggestion that does not fit (a textarea's scroll
   // range is its own text, so the ghost would otherwise sit below it, unreachable).
   let appliedTail = 0
-  let tailTarget: HTMLTextAreaElement | undefined
+  let tailTarget: ComposerTextElement | undefined
   // Where this component last scrolled the field to reveal the suggestion.
   let revealedScrollTop: number | undefined
   const clearTail = () => {
@@ -102,12 +103,29 @@ export function PromptSuggestionGhost(props: {
       textarea.clientWidth +
       parseFloat(style.borderLeftWidth || "0") +
       parseFloat(style.borderRightWidth || "0")
-    // The overlay paints over the textarea's own box, wherever the composer
-    // layout puts it: a fixed inset assumed an action bar under the field and
-    // clipped every line past the first once the row became a flex row.
-    setStyle(overlay, "top", `${textarea.offsetTop}px`)
-    setStyle(overlay, "left", `${textarea.offsetLeft}px`)
-    setStyle(overlay, "height", `${textarea.offsetHeight}px`)
+    // The overlay paints over the field's own box, measured in the overlay's
+    // containing block so nested positioned wrappers (like the rich-text
+    // editor shell) never displace the ghost.
+    const fieldRect = textarea.getBoundingClientRect()
+    const overlayParent = overlay.offsetParent
+    if (overlayParent && (fieldRect.width > 0 || fieldRect.height > 0)) {
+      const parentRect = overlayParent.getBoundingClientRect()
+      setStyle(
+        overlay,
+        "top",
+        `${fieldRect.top - parentRect.top - overlayParent.clientTop + overlayParent.scrollTop}px`
+      )
+      setStyle(
+        overlay,
+        "left",
+        `${fieldRect.left - parentRect.left - overlayParent.clientLeft + overlayParent.scrollLeft}px`
+      )
+      setStyle(overlay, "height", `${fieldRect.height}px`)
+    } else {
+      setStyle(overlay, "top", `${textarea.offsetTop}px`)
+      setStyle(overlay, "left", `${textarea.offsetLeft}px`)
+      setStyle(overlay, "height", `${textarea.offsetHeight}px`)
+    }
     for (const target of targets) {
       setStyle(target, "border-style", "solid")
       setStyle(target, "border-color", "transparent")

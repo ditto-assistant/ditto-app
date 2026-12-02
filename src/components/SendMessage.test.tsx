@@ -1470,6 +1470,115 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
   },
 }))
 
+vi.mock("@/components/composer/ComposerRichEditor", async () => {
+  const { ComposerMentionOverlay } =
+    await import("@/components/ComposerMentionOverlay")
+  const { createSignal } = await import("solid-js")
+  return {
+    ComposerRichEditor: (props: {
+      ref?: (el: HTMLTextAreaElement) => void
+      onKeyDown?: (e: KeyboardEvent) => void
+      onKeyUp?: (e: KeyboardEvent) => void
+      onSelect?: (e: Event) => void
+      onCompositionStart?: (e: CompositionEvent) => void
+      onCompositionEnd?: (e: CompositionEvent) => void
+      onInput?: (e: Event) => void
+      onScroll?: (e: Event) => void
+      onFocus?: (e: FocusEvent) => void
+      onBlur?: (e: FocusEvent) => void
+      placeholder?: string
+      disabled?: boolean
+      readonly?: boolean
+      autofocus?: boolean
+      mentions?: readonly import("@/lib/contextMentions").ComposerContextMention[]
+      "aria-busy"?: "true" | undefined
+      "aria-keyshortcuts"?: string
+      "aria-label"?: string
+      "aria-autocomplete"?: "list" | "none" | "inline" | "both"
+      "aria-controls"?: string
+      "aria-expanded"?: "true" | "false"
+      "aria-activedescendant"?: string
+      "aria-describedby"?: string
+      "data-has-composer-mentions"?: string
+      "data-has-prompt-suggestion"?: string
+      class?: string
+    }) => {
+      const [taEl, setTaEl] = createSignal<HTMLTextAreaElement | undefined>(
+        undefined
+      )
+      const [text, setText] = createSignal("")
+      const [scrollTop, setScrollTop] = createSignal(0)
+      const setRef = (el: HTMLTextAreaElement) => {
+        const desc = Object.getOwnPropertyDescriptor(
+          HTMLTextAreaElement.prototype,
+          "value"
+        )
+        if (desc?.get && desc?.set) {
+          Object.defineProperty(el, "value", {
+            configurable: true,
+            get() {
+              return desc.get!.call(this)
+            },
+            set(v: string) {
+              desc.set!.call(this, v)
+              setText(String(v ?? ""))
+            },
+          })
+        }
+        setTaEl(el)
+        if (typeof props.ref === "function") {
+          props.ref(el)
+        }
+        setText(el.value)
+      }
+      return (
+        <>
+          <ComposerMentionOverlay
+            message={text()}
+            mentions={props.mentions ?? []}
+            scrollTop={scrollTop()}
+            textarea={taEl()}
+          />
+          <textarea
+            ref={setRef}
+            data-testid="chat-composer-textarea"
+            onKeyDown={props.onKeyDown}
+            onKeyUp={props.onKeyUp}
+            onSelect={props.onSelect}
+            onCompositionStart={props.onCompositionStart}
+            onCompositionEnd={props.onCompositionEnd}
+            onInput={(e) => {
+              setText(e.currentTarget.value)
+              props.onInput?.(e)
+            }}
+            onScroll={(e) => {
+              setScrollTop(e.currentTarget.scrollTop)
+              props.onScroll?.(e)
+            }}
+            onFocus={props.onFocus}
+            onBlur={props.onBlur}
+            placeholder={props.placeholder}
+            disabled={props.disabled}
+            readonly={props.readonly}
+            autofocus={props.autofocus}
+            aria-busy={props["aria-busy"]}
+            aria-keyshortcuts={props["aria-keyshortcuts"]}
+            aria-label={props["aria-label"]}
+            aria-autocomplete={props["aria-autocomplete"]}
+            aria-controls={props["aria-controls"]}
+            aria-expanded={props["aria-expanded"]}
+            aria-activedescendant={props["aria-activedescendant"]}
+            aria-describedby={props["aria-describedby"]}
+            data-has-composer-mentions={props["data-has-composer-mentions"]}
+            data-has-prompt-suggestion={props["data-has-prompt-suggestion"]}
+            class={`${props.class ?? ""}${(props.mentions?.length ?? 0) > 0 ? " bg-transparent text-transparent" : ""}`}
+          />
+        </>
+      )
+    },
+  }
+})
+
 vi.mock("@/components/ui/textarea", () => ({
   Textarea: (props: {
     ref?: HTMLTextAreaElement

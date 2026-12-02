@@ -13082,6 +13082,30 @@ html:not(.dark) .portal-scope .message-dialog button {
   line-height: 22px !important;
 }
 
+.product-shell .composer-message-box-row .composer-tiptap {
+  width: 100%;
+  min-height: var(--app-composer-control);
+  max-height: 220px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  padding: 11px 2px !important;
+  background: transparent !important;
+  color: var(--app-ink) !important;
+  box-shadow: none !important;
+  font-size: 16px !important;
+  line-height: 22px !important;
+}
+
+.product-shell .composer-message-box-row .composer-rich-editor-placeholder {
+  padding: 11px 2px;
+  font-size: 16px;
+  line-height: 22px;
+}
+
+.product-shell .composer-message-box-row:has([data-repo-mention-popover]) {
+  z-index: 40;
+}
+
 .product-shell .composer-message-box-row textarea:focus-visible {
   outline: 0 !important;
   box-shadow: none !important;
@@ -14554,6 +14578,29 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
     background: transparent !important;
     font-size: 16px !important;
     line-height: 22px !important;
+  }
+
+  .product-shell
+    .mobile-command-region
+    .composer-message-box-row
+    .composer-tiptap {
+    min-height: var(--app-composer-control);
+    max-height: 33dvh !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    padding: 11px 10px 9px !important;
+    background: transparent !important;
+    font-size: 16px !important;
+    line-height: 22px !important;
+  }
+
+  .product-shell
+    .mobile-command-region
+    .composer-message-box-row
+    .composer-rich-editor-placeholder {
+    padding: 11px 10px 9px;
+    font-size: 16px;
+    line-height: 22px;
   }
 
   .product-shell

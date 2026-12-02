@@ -16,9 +16,37 @@
  * `commitComposition` uses.
  */
 
+/**
+ * Editable composer element surface shared by native `<textarea>` fields and
+ * the TipTap rich-text composer (`ComposerRichEditor`).
+ */
+export type ComposerTextElement = HTMLElement & {
+  value: string
+  disabled?: boolean
+  selectionStart: number | null
+  selectionEnd: number | null
+  setSelectionRange: (start: number, end: number) => void
+}
+
+export function isComposerTextElement(
+  target: unknown
+): target is ComposerTextElement {
+  if (
+    typeof HTMLTextAreaElement !== "undefined" &&
+    target instanceof HTMLTextAreaElement
+  ) {
+    return true
+  }
+  return (
+    typeof HTMLElement !== "undefined" &&
+    target instanceof HTMLElement &&
+    target.getAttribute("data-composer-rich-text") === "true"
+  )
+}
+
 export type ComposerField = {
   /** Adopt the field and show `initial` in it. */
-  attach(element: HTMLTextAreaElement, initial: string): void
+  attach(element: ComposerTextElement, initial: string): void
   /** True from compositionstart until compositionend on the attached field. */
   composing(): boolean
   /**
@@ -41,7 +69,7 @@ const COMMIT_WAIT_MS = 150
 export function createComposerField(
   options: { onComposingChange?: (composing: boolean) => void } = {}
 ): ComposerField {
-  let element: HTMLTextAreaElement | undefined
+  let element: ComposerTextElement | undefined
   let open = false
   let held: string | null = null
   // The draft as last asked for, and whether the user has typed since the

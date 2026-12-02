@@ -1,0 +1,159 @@
+import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
+import { afterEach, describe, expect, it, vi } from "vitest"
+
+import { ComposerRichEditor } from "@/components/composer/ComposerRichEditor"
+import type { ComposerTextElement } from "@/lib/chat/composerField"
+import type { ComposerContextMention } from "@/lib/contextMentions"
+
+afterEach(() => cleanup())
+
+describe("ComposerRichEditor", () => {
+  it("mounts a TipTap contenteditable textbox with textarea-compatible value/selection bridge and placeholder", async () => {
+    let field: ComposerTextElement | undefined
+    const onInput = vi.fn()
+
+    render(() => (
+      <ComposerRichEditor
+        ref={(el) => {
+          field = el
+        }}
+        placeholder="Message Ditto"
+        aria-label="Message Ditto"
+        onInput={onInput}
+      />
+    ))
+
+    const textbox = screen.getByTestId("chat-composer-textarea")
+    expect(textbox).toBe(field)
+    expect(textbox).toHaveAttribute("role", "textbox")
+    expect(textbox).toHaveAttribute("aria-multiline", "true")
+    expect(textbox).toHaveAttribute("data-composer-rich-text", "true")
+    expect(
+      screen.getByTestId("composer-rich-editor-placeholder")
+    ).toHaveTextContent("Message Ditto")
+
+    // Programmatic write parses Markdown into rich DOM nodes and hides placeholder
+    field!.value = "# Heading\n- **Bold** item\n- [ ] Task item"
+    expect(field!.value).toBe("# Heading\n- **Bold** item\n- [ ] Task item")
+    expect(textbox.querySelector("h1")?.textContent).toBe("Heading")
+    expect(textbox.querySelector("strong")?.textContent).toBe("Bold")
+    expect(textbox.querySelectorAll("li[data-checked]").length).toBe(1)
+    await waitFor(() =>
+      expect(
+        screen.queryByTestId("composer-rich-editor-placeholder")
+      ).toBeNull()
+    )
+
+    // Selection mapping works in Markdown offsets
+    field!.setSelectionRange(2, 9)
+    expect(field!.selectionStart).toBe(2)
+    expect(field!.selectionEnd).toBe(9)
+
+    // Clearing restores placeholder
+    field!.value = ""
+    expect(field!.value).toBe("")
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("composer-rich-editor-placeholder")
+      ).toBeInTheDocument()
+    )
+  })
+
+  it("decorates committed @ mentions inline inside the rich editor", () => {
+    let field: ComposerTextElement | undefined
+    const mentions: ComposerContextMention[] = [
+      {
+        displayToken: "@GitHub",
+        mention: { type: "app", id: "github", token: "@app:github" },
+      },
+    ]
+
+    render(() => (
+      <ComposerRichEditor
+        ref={(el) => {
+          field = el
+        }}
+        mentions={mentions}
+      />
+    ))
+
+    field!.value = "Check @GitHub issues"
+    const chip = field!.querySelector("[data-composer-mention]")
+    expect(chip).not.toBeNull()
+    expect(chip).toHaveAttribute("data-mention-kind", "app")
+    expect(chip).toHaveAttribute("data-mention-token", "@GitHub")
+    expect(chip?.textContent).toBe("@GitHub")
+  })
+
+  it("delegates memory-link and oversized pastes only when the form will consume them", () => {
+    const dispatchPaste = (target: ComposerTextElement, text: string) => {
+      const event = new Event("paste", {
+        bubbles: true,
+        cancelable: true,
+      }) as ClipboardEvent
+      Object.defineProperty(event, "clipboardData", {
+        value: {
+          files: [],
+          getData: (type: string) => (type === "text/plain" ? text : ""),
+        },
+      })
+      target.dispatchEvent(event)
+      return event
+    }
+
+    // 1. Enabled memory references + active long-paste threshold: both delegate
+    //    to the form without inserting into ProseMirror.
+    let field: ComposerTextElement | undefined
+    const formPaste = vi.fn()
+
+    const { unmount } = render(() => (
+      <form onPaste={formPaste}>
+        <ComposerRichEditor
+          ref={(el) => {
+            field = el
+          }}
+          maxInlinePasteLength={10}
+          memoryReferencesEnabled
+        />
+      </form>
+    ))
+
+    const memoryPaste = dispatchPaste(field!, "ditto://memory/abc123")
+    expect(memoryPaste.defaultPrevented).toBe(true)
+    expect(formPaste).toHaveBeenCalledTimes(1)
+    expect(field!.value).toBe("")
+
+    const longPaste = dispatchPaste(field!, "0123456789abcdef")
+    expect(longPaste.defaultPrevented).toBe(true)
+    expect(formPaste).toHaveBeenCalledTimes(2)
+    expect(field!.value).toBe("")
+
+    // Replacing a selection that keeps total length below maxInlinePasteLength
+    // inserts inline instead of delegating (matching SendMessage's nextTextareaValueLength).
+    field!.value = "123456789"
+    field!.setSelectionRange(0, 6)
+    const replacingPaste = dispatchPaste(field!, "abcd")
+    expect(replacingPaste.defaultPrevented).toBe(true)
+    expect(field!.value).toBe("abcd789")
+    unmount()
+
+    // 2. Disabled memory references & no long-paste threshold (e.g. temporary
+    //    chat or response in progress): pastes insert inline instead of dropping.
+    let unlockedField: ComposerTextElement | undefined
+    render(() => (
+      <ComposerRichEditor
+        ref={(el) => {
+          unlockedField = el
+        }}
+        memoryReferencesEnabled={false}
+      />
+    ))
+
+    dispatchPaste(unlockedField!, "ditto://memory/abc123")
+    expect(unlockedField!.value).toBe("ditto://memory/abc123")
+
+    unlockedField!.value = ""
+    dispatchPaste(unlockedField!, "0123456789abcdef")
+    expect(unlockedField!.value).toBe("0123456789abcdef")
+  })
+})

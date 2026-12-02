@@ -11,6 +11,7 @@
  *   bun scripts/tests/simulator-scroll-harness.ts --json > scroll-harness-report.json
  */
 import { chromium, type Locator, type Page } from "playwright"
+import { readComposerValue } from "./composerLocator"
 import { runPersonalSettingsLayout } from "./simulator-personal-settings-layout"
 import { runDesktopSettingsSidebar } from "./simulator-settings-sidebar"
 import { runSidebarCreateActions } from "./simulator-sidebar-create-actions"
@@ -987,7 +988,7 @@ function assertCompactSendBuffer(
 async function autoPageAndCheckAnchor(page: Page, divider: boolean) {
   const view = page.locator(".messages-scroll-view")
   const textarea = page.getByTestId("chat-composer-textarea")
-  const draft = await textarea.inputValue()
+  const draft = await readComposerValue(textarea)
   await page.evaluate(() => {
     const rows = Array.from({ length: 5 }, (_, i) => ({
       id: `auto-anchor-${i}`,
@@ -1043,7 +1044,7 @@ async function autoPageAndCheckAnchor(page: Page, divider: boolean) {
     .evaluate((row) => row.getBoundingClientRect().top)
   if (Math.abs(top - before.top) > 2)
     throw new Error(`Pagination moved the reader by ${top - before.top}px`)
-  if ((await textarea.inputValue()) !== draft)
+  if ((await readComposerValue(textarea)) !== draft)
     throw new Error("Pagination changed the draft")
   if (await page.getByRole("button", { name: "Load older messages" }).count())
     throw new Error("Obsolete history button remains")
@@ -3355,7 +3356,7 @@ async function main() {
                   `${destination} return changed the reading anchor`
                 )
               assertAnchorPreserved(before, after, 3)
-              if ((await textarea.inputValue()) !== draft)
+              if ((await readComposerValue(textarea)) !== draft)
                 throw new Error(`${destination} return lost the draft`)
               const restoredGroups = await appGroupState.evaluate((groups) =>
                 groups.map(({ toggle, content, row }) => ({
@@ -4409,7 +4410,7 @@ async function main() {
           const modelExpandedBefore =
             await modelContext.getAttribute("aria-expanded")
           const modelLabelBefore = await modelContext.getAttribute("aria-label")
-          const draftBefore = await textarea.inputValue()
+          const draftBefore = await readComposerValue(textarea)
           const deck = page.locator(".composer-context-deck")
           const contextBox = await deck.boundingBox()
           // DITTO-2108: the drawer is an overlay, so the feed keeps its height.
@@ -4604,7 +4605,7 @@ async function main() {
               // disabled once the composer collapses.
               () =>
                 document.activeElement?.matches(
-                  'textarea[data-testid="chat-composer-textarea"]'
+                  '[data-testid="chat-composer-textarea"]'
                 ),
               undefined,
               { timeout: 5000 }
@@ -4642,7 +4643,7 @@ async function main() {
             (await modelContext.getAttribute("aria-expanded")) !== "false" ||
             (await modelContext.getAttribute("aria-label")) !==
               modelLabelBefore ||
-            (await textarea.inputValue()) !== draftBefore
+            (await readComposerValue(textarea)) !== draftBefore
           ) {
             throw new Error(
               `model picker dismissal changed the composer or its preferences: ${JSON.stringify(afterClose)}`
@@ -7517,7 +7518,7 @@ async function main() {
             throw new Error(
               `Inspector did not preserve the usable conversation: ${JSON.stringify(continuity)}`
             )
-          if ((await composer.inputValue()) !== chatDraft)
+          if ((await readComposerValue(composer)) !== chatDraft)
             throw new Error("Inspector changed the chat draft")
           const after = await readScroll(page)
           assertNotTopReset(before, after)
@@ -7592,7 +7593,7 @@ async function main() {
             ))
           )
             throw new Error("Returning from Tasks replaced #main-content")
-          if ((await composer.inputValue()) !== draft)
+          if ((await readComposerValue(composer)) !== draft)
             throw new Error("Returning from Tasks lost the conversation draft")
           const after = await readScroll(page)
           assertNotTopReset(before, after)
@@ -12307,7 +12308,7 @@ async function main() {
             (await page
               .locator('.connector-mode-option[aria-pressed="true"]')
               .getAttribute("data-testid")) !== selectedDestination ||
-            (await field.inputValue()) !== "kept through every refetch"
+            (await readComposerValue(field)) !== "kept through every refetch"
           ) {
             throw new Error(
               "Hiding the destination toggle changed its mode or draft"
@@ -12794,8 +12795,7 @@ async function main() {
           // Watch pill and composer nodes from here on, sampling every frame
           // after paint (rAF → MessageChannel) for a visible composer.
           await page.evaluate(() => {
-            const composerSelector =
-              "textarea[data-testid='chat-composer-textarea']"
+            const composerSelector = "[data-testid='chat-composer-textarea']"
             const probe: NonNullable<Window["__dittoFoldedProbe"]> = {
               pills: Array.from(
                 document.querySelectorAll('[data-testid="folded-thread-pill"]')
@@ -12904,8 +12904,8 @@ async function main() {
           const composerAfter = await page.evaluate(() => {
             const probe = window.__dittoFoldedProbe!
             probe.sampling = false
-            const ta = document.querySelector<HTMLTextAreaElement>(
-              "textarea[data-testid='chat-composer-textarea']"
+            const ta = document.querySelector<HTMLElement & { value?: string }>(
+              "[data-testid='chat-composer-textarea']"
             )
             return {
               sameNode: !!ta && ta === probe.composer,
