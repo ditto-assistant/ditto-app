@@ -324,9 +324,10 @@ html:is(.dark, :not(.dark))
   .product-shell.product-shell
   .composer-form-body
   .composer-message-box-row
-  textarea {
+  :is(textarea, .composer-tiptap) {
   width: 100%;
   min-height: var(--composer-control-hit) !important;
+  max-height: 240px;
   border: 0 !important;
   border-radius: 0 !important;
   padding: 11px 6px !important;
@@ -336,6 +337,26 @@ html:is(.dark, :not(.dark))
   box-shadow: none !important;
   font-size: 16px !important;
   line-height: 22px !important;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  .composer-message-box-row
+  .composer-rich-editor-placeholder {
+  padding: 11px 6px;
+  font-size: 16px;
+  line-height: 22px;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body[data-composer-expanded="false"]
+  .composer-message-box-row
+  .composer-rich-editor-placeholder {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Keep empty compact pill single-line on narrow viewports (e.g. 320px) so a
@@ -364,9 +385,17 @@ html:is(.dark, :not(.dark))
   .product-shell.product-shell
   .composer-form-body[data-composer-expanded="true"]
   .composer-message-box-row
-  textarea {
+  :is(textarea, .composer-tiptap) {
   min-height: 36px !important;
   padding: 4px 10px 6px !important;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body[data-composer-expanded="true"]
+  .composer-message-box-row
+  .composer-rich-editor-placeholder {
+  padding: 4px 10px 6px;
 }
 
 html:is(.dark, :not(.dark))

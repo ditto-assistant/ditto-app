@@ -132,7 +132,7 @@ function getMeasureContext(): CanvasRenderingContext2D | null {
  */
 export function measureComposerTextWidth(
   text: string,
-  textarea?: HTMLTextAreaElement | null
+  textarea?: HTMLElement | null
 ): number {
   if (!text) return 0
   const firstLine = text.split("\n")[0] ?? ""

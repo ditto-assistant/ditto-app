@@ -2,6 +2,7 @@ import { CornerDownLeft, X } from "lucide-solid"
 import { createEffect, onCleanup } from "solid-js"
 import { msg, useT } from "@/i18n"
 import type { PromptSuggestion } from "@/hooks/usePromptSuggestions"
+import type { ComposerTextElement } from "@/lib/chat/composerField"
 import "./promptSuggestionGhost.css"
 
 // Writes only when the value differs: an identical inline-style write still
@@ -55,7 +56,7 @@ export function PromptSuggestionGhost(props: {
   onActionsFocusChange?: () => void
   /** Return focus to the draft, under the composer's own focus policy. */
   onRestoreFocus?: () => void
-  textarea: HTMLTextAreaElement | undefined
+  textarea: ComposerTextElement | undefined
   onHeight: (height: number) => void
 }) {
   const t = useT()
@@ -69,7 +70,7 @@ export function PromptSuggestionGhost(props: {
   // scroll to the end of a suggestion that does not fit (a textarea's scroll
   // range is its own text, so the ghost would otherwise sit below it, unreachable).
   let appliedTail = 0
-  let tailTarget: HTMLTextAreaElement | undefined
+  let tailTarget: ComposerTextElement | undefined
   // Where this component last scrolled the field to reveal the suggestion.
   let revealedScrollTop: number | undefined
   const clearTail = () => {

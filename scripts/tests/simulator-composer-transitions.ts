@@ -39,7 +39,7 @@ const SIZES: Record<string, { width: number; height: number }> = {
   desktop: { width: 1440, height: 900 },
   mobile: { width: 390, height: 844 },
 }
-const COMPOSER = "textarea[data-testid='chat-composer-textarea']"
+const COMPOSER = "[data-testid='chat-composer-textarea']"
 const LATENCY = process.env.SIM_LATENCY ?? "0"
 // A deck shown for less than this before the previous one returns is a flash:
 // too short to read or act on, long enough to see.

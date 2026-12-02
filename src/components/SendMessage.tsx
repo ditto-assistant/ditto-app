@@ -86,7 +86,12 @@ import {
   sendControlFor,
   turnStateFor,
 } from "@/lib/chat/composerMachines"
-import { createComposerField } from "@/lib/chat/composerField"
+import {
+  type ComposerTextElement,
+  createComposerField,
+  isComposerTextElement,
+} from "@/lib/chat/composerField"
+import { hasBlockMarkdownSyntax } from "@/lib/chat/tiptap/composerRichTextDoc"
 import {
   detectComposerMentionTrigger,
   mentionMatchesQuery,
@@ -168,7 +173,7 @@ import {
 } from "@/lib/composerAttachmentUploads"
 import { chatHeldForConsent } from "@/components/onboarding/conversationalOnboardingState"
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"
-import { ComposerMentionOverlay } from "@/components/ComposerMentionOverlay"
+import { ComposerRichEditor } from "@/components/composer/ComposerRichEditor"
 import { ArtifactMentionPreview } from "@/components/ArtifactMentionPreview"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
@@ -199,7 +204,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Textarea } from "@/components/ui/textarea"
 import {
   Tooltip,
   TooltipContent,
@@ -552,7 +556,7 @@ declare global {
       threadId: string | null
       kgID: string | undefined
       expiresAt: number | null
-      focusedTextarea?: HTMLTextAreaElement
+      focusedTextarea?: ComposerTextElement
       detached?: boolean
     }
     __dittoComposerFocusLeaseUntil?: number
@@ -677,10 +681,7 @@ function nextTextareaValueLength(
   pastedText: string,
   target: EventTarget | null
 ): number {
-  if (
-    typeof HTMLTextAreaElement === "undefined" ||
-    !(target instanceof HTMLTextAreaElement)
-  ) {
+  if (!isComposerTextElement(target)) {
     return currentValue.length + pastedText.length
   }
   const start = target.selectionStart ?? currentValue.length
@@ -1214,7 +1215,7 @@ export default function SendMessage(props: SendMessageProps) {
     "audio" | "dictation"
   >("audio")
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
-  let textAreaRef!: HTMLTextAreaElement
+  let textAreaRef!: ComposerTextElement
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let modelContextTriggerRef!: HTMLButtonElement
   const toggleModelDrawer = (): void => {
@@ -1469,7 +1470,7 @@ export default function SendMessage(props: SendMessageProps) {
   let accountIsolation: {
     scope: string
     owners: number
-    field: HTMLTextAreaElement | undefined
+    field: ComposerTextElement | undefined
     value: string
     wasMasked: boolean
     previousSourceScope: string | null
@@ -1518,7 +1519,7 @@ export default function SendMessage(props: SendMessageProps) {
   // yet is brought back to the draft if anything (the Textarea wrapper's own
   // initial value) wrote over it after the ref ran.
   const [composerFieldElement, setComposerFieldElement] = createSignal<
-    HTMLTextAreaElement | undefined
+    ComposerTextElement | undefined
   >(undefined)
   // (The effect that writes the draft into the field runs after
   // useComposeContext below: its compute reads `message` immediately.)
@@ -5478,6 +5479,7 @@ export default function SendMessage(props: SendMessageProps) {
   const composerForceExpanded = createMemo(() => {
     if (isVoiceRecording() || showUsageLimitCard()) return false
     return (
+      (!accountTransitionMasked() && hasBlockMarkdownSyntax(composerText())) ||
       hasComposerAttachments() ||
       visibleArtifactMentions().length > 0 ||
       (!accountTransitionMasked() && !!editingMessage()) ||
@@ -5505,7 +5507,7 @@ export default function SendMessage(props: SendMessageProps) {
       (promptSuggestionNeedsCard() || promptSuggestionCardLatch())
   )
   const sampleCompactSlotWidth = (
-    textarea: HTMLTextAreaElement | undefined
+    textarea: ComposerTextElement | undefined
   ) => {
     if (!textarea || untrack(composerExpanded)) return
     const rect = textarea.getBoundingClientRect()
@@ -5602,7 +5604,7 @@ export default function SendMessage(props: SendMessageProps) {
   // (DITTO-2180): the phone stylesheet lifts the command region by this much
   // and adds it to the feed's bottom reserve, so .messages-scroll-view keeps
   // its clientHeight and the latest row still ends above the composer.
-  const publishComposerGrowth = (textarea: HTMLTextAreaElement) => {
+  const publishComposerGrowth = (textarea: ComposerTextElement) => {
     const feed = textarea.closest<HTMLElement>(".chat-feed-container")
     if (!feed) return
     const form = composerBodyRef
@@ -8373,12 +8375,12 @@ export default function SendMessage(props: SendMessageProps) {
 
     if (
       e.key === "Backspace" &&
-      e.currentTarget instanceof HTMLTextAreaElement &&
+      isComposerTextElement(e.currentTarget) &&
       e.currentTarget.selectionStart === e.currentTarget.selectionEnd
     ) {
       const removal = removeComposerMentionBeforeCaret(
         e.currentTarget.value,
-        e.currentTarget.selectionStart,
+        e.currentTarget.selectionStart ?? e.currentTarget.value.length,
         visibleComposerMentions(e.currentTarget.value)
       )
       if (removal) {
@@ -8457,7 +8459,7 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const handleTextareaChange = (
-    e: Event & { currentTarget: HTMLTextAreaElement }
+    e: Event & { currentTarget: ComposerTextElement }
   ) => {
     if (!composerFieldBelongsToActiveAccount()) {
       const uid = authUser()?.uid
@@ -8545,7 +8547,7 @@ export default function SendMessage(props: SendMessageProps) {
    * into the turn's (owner-only) share; one that cannot be stays as text.
    */
   const pasteMemoryReferences = async (
-    textarea: HTMLTextAreaElement,
+    textarea: ComposerTextElement,
     pasted: string,
     links: PastedMemoryLink[]
   ) => {
@@ -8695,15 +8697,20 @@ export default function SendMessage(props: SendMessageProps) {
       }
     }
 
-    if (
-      memoryReferencesEnabled() &&
-      event.target instanceof HTMLTextAreaElement
-    ) {
+    const pasteComposerTarget = isComposerTextElement(event.target)
+      ? event.target
+      : event.target instanceof Element
+        ? event.target.closest<ComposerTextElement>(
+            '[data-composer-rich-text="true"]'
+          )
+        : null
+
+    if (memoryReferencesEnabled() && pasteComposerTarget) {
       const pasted = event.clipboardData?.getData("text/plain") ?? ""
       const links = findMemoryLinks(pasted)
       if (links.length > 0) {
         event.preventDefault()
-        void pasteMemoryReferences(event.target, pasted, links)
+        void pasteMemoryReferences(pasteComposerTarget, pasted, links)
         return
       }
     }
@@ -8714,7 +8721,7 @@ export default function SendMessage(props: SendMessageProps) {
     const nextLength = nextTextareaValueLength(
       composerText(),
       pastedText,
-      event.target
+      pasteComposerTarget ?? event.target
     )
     if (
       pastedText.length < LONG_TEXT_PASTE_MARKDOWN_THRESHOLD_CHARS &&
@@ -8911,7 +8918,7 @@ export default function SendMessage(props: SendMessageProps) {
     readonly [number, number]
   >([0, 0])
   const [promptGhostHeight, setPromptGhostHeight] = createSignal(0)
-  const updatePromptSelection = (textarea: HTMLTextAreaElement) => {
+  const updatePromptSelection = (textarea: ComposerTextElement) => {
     const start = textarea.selectionStart ?? 0
     const end = textarea.selectionEnd ?? start
     setPromptSelection((previous) =>
@@ -9115,8 +9122,8 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const canFocusTextareaNode = (
-    textarea: HTMLTextAreaElement | undefined
-  ): textarea is HTMLTextAreaElement => {
+    textarea: ComposerTextElement | undefined
+  ): textarea is ComposerTextElement => {
     if (!textarea || !textarea.isConnected || textarea.disabled) return false
     if (textarea.closest("[inert], [hidden], [aria-hidden='true']"))
       return false
@@ -9148,7 +9155,7 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const focusNativeComposerOnPointerDown = (
-    event: PointerEvent & { currentTarget: HTMLTextAreaElement }
+    event: PointerEvent & { currentTarget: ComposerTextElement }
   ) => {
     const textarea = event.currentTarget
     if (
@@ -9302,7 +9309,7 @@ export default function SendMessage(props: SendMessageProps) {
     // composer starts an animation that a DOM move immediately interrupts.
     // Wait for a short run of stable geometry, then consume the request once.
     let stableSince = Date.now()
-    let stableTextarea: HTMLTextAreaElement | undefined
+    let stableTextarea: ComposerTextElement | undefined
     let stableRect: DOMRect | undefined
     // Keep the request across a startup remount, but never grant a fresh one
     // on later navigation. Pending-agent assignment is bootstrap state, not a
@@ -9571,7 +9578,7 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
-  const attachTextarea = (textarea: HTMLTextAreaElement) => {
+  const attachTextarea = (textarea: ComposerTextElement) => {
     textAreaRef = textarea
     composerFieldAccountScope = null
     composerFieldInputKey = null
@@ -9580,9 +9587,9 @@ export default function SendMessage(props: SendMessageProps) {
     textarea.addEventListener(
       "pointerdown",
       (event) => {
-        if (event.currentTarget instanceof HTMLTextAreaElement) {
+        if (isComposerTextElement(event.currentTarget)) {
           focusNativeComposerOnPointerDown(
-            event as PointerEvent & { currentTarget: HTMLTextAreaElement }
+            event as PointerEvent & { currentTarget: ComposerTextElement }
           )
         }
       },
@@ -10318,21 +10325,12 @@ export default function SendMessage(props: SendMessageProps) {
                     onClose={closeMobileMentionMenu}
                   />
                 </Loading>
-                <ComposerMentionOverlay
-                  message={accountTransitionMasked() ? "" : composerText()}
-                  mentions={visibleMentions()}
-                  scrollTop={composerScrollTop()}
-                  textarea={composerFieldElement()}
-                />
-                <Textarea
+                <ComposerRichEditor
                   ref={attachTextarea}
                   // Stable handle for the simulator harnesses. The placeholder
                   // is state-dependent (queue, streaming, shell variant), so it
                   // cannot identify the composer.
                   data-testid="chat-composer-textarea"
-                  // One row at rest where field-sizing is missing (WebKit
-                  // before 26); the default two rows would rest taller.
-                  rows={1}
                   readonly={
                     accountTransitionMasked() &&
                     activeComposerAccountScope() === transitionSourceScope
@@ -10351,6 +10349,13 @@ export default function SendMessage(props: SendMessageProps) {
                     keyboardShortcut("focus-chat-input"),
                     isMac
                   )}
+                  mentions={accountTransitionMasked() ? [] : visibleMentions()}
+                  mentionActive={!accountTransitionMasked() && mentionActive()}
+                  enterKeyBehavior={enterKeyBehavior()}
+                  isMobile={isMobile && !isTablet}
+                  maxInlinePasteLength={
+                    LONG_TEXT_PASTE_MARKDOWN_THRESHOLD_CHARS
+                  }
                   onKeyDown={handleKeyDown}
                   onKeyUp={(event) =>
                     updatePromptSelection(event.currentTarget)
@@ -10368,7 +10373,10 @@ export default function SendMessage(props: SendMessageProps) {
                       : "false"
                   }
                   data-has-prompt-suggestion={
-                    !accountTransitionMasked() && promptSuggestions.suggestion()
+                    !accountTransitionMasked() &&
+                    !mentionActive() &&
+                    !hasBlockMarkdownSyntax(composerText()) &&
+                    promptSuggestions.suggestion()
                       ? "true"
                       : "false"
                   }
@@ -10435,18 +10443,17 @@ export default function SendMessage(props: SendMessageProps) {
                     scheduleMentionTextareaFocus({ force: true })
                   }}
                   placeholder={
-                    !accountTransitionMasked() && promptSuggestions.suggestion()
+                    !accountTransitionMasked() &&
+                    !mentionActive() &&
+                    !hasBlockMarkdownSyntax(composerText()) &&
+                    promptSuggestions.suggestion()
                       ? ""
                       : isVisibleAgentStreaming() && !composerHasText()
                         ? typingPlaceholder()
                         : defaultComposerPlaceholder()
                   }
                   disabled={isUploading()}
-                  class={cn(
-                    textareaClass(),
-                    visibleMentions().length > 0 &&
-                      "relative z-10 bg-transparent text-transparent caret-primary selection:bg-primary/25"
-                  )}
+                  class={textareaClass()}
                   style={{
                     "--prompt-suggestion-height": promptGhostHeight()
                       ? `${promptGhostHeight()}px`
@@ -10455,11 +10462,7 @@ export default function SendMessage(props: SendMessageProps) {
                       ? `${promptGhostHeight()}px`
                       : undefined,
                     "background-color":
-                      visibleMentions().length > 0
-                        ? "transparent"
-                        : effectiveTheme() === "light"
-                          ? "var(--card)"
-                          : undefined,
+                      effectiveTheme() === "light" ? "var(--card)" : undefined,
                     opacity: isUploading()
                       ? 0.6
                       : isVisibleAgentStreaming() && !composerHasText()
@@ -10470,7 +10473,9 @@ export default function SendMessage(props: SendMessageProps) {
                 />
                 <PromptSuggestionGhost
                   suggestion={
-                    accountTransitionMasked()
+                    accountTransitionMasked() ||
+                    mentionActive() ||
+                    hasBlockMarkdownSyntax(composerText())
                       ? null
                       : promptSuggestions.suggestion()
                   }

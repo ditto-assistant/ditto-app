@@ -382,7 +382,7 @@ export function installChromeProbe(control: string) {
         return document.querySelector(".studio-footer-settings-icon")
       case "composer":
         return document.querySelector(
-          "textarea#home-chat-input, textarea[data-testid='chat-composer-textarea']"
+          "textarea#home-chat-input, [data-testid='chat-composer-textarea']"
         )
       case "agent": {
         const rows = agentRows().filter(
@@ -506,9 +506,7 @@ export function installChromeProbe(control: string) {
             )
           ) &&
           !!visibleBox(
-            document.querySelector(
-              "textarea[data-testid='chat-composer-textarea']"
-            )
+            document.querySelector("[data-testid='chat-composer-textarea']")
           )
         )
     }
@@ -538,7 +536,7 @@ export function installChromeProbe(control: string) {
       ),
       composer: !!visibleBox(
         document.querySelector(
-          "textarea#home-chat-input, textarea[data-testid='chat-composer-textarea']"
+          "textarea#home-chat-input, [data-testid='chat-composer-textarea']"
         )
       ),
     }
@@ -1080,7 +1078,7 @@ async function measureContext(
       await page.goto(url, { waitUntil: "commit" })
       await page
         .locator(
-          "textarea#home-chat-input, textarea[data-testid='chat-composer-textarea']"
+          "textarea#home-chat-input, [data-testid='chat-composer-textarea']"
         )
         .first()
         .waitFor({ state: "visible", timeout: cap })
@@ -1096,7 +1094,7 @@ async function measureContext(
       const settle = async (what: string) => {
         await page
           .locator(
-            "textarea#home-chat-input, textarea[data-testid='chat-composer-textarea']"
+            "textarea#home-chat-input, [data-testid='chat-composer-textarea']"
           )
           .first()
           .waitFor({ state: "visible", timeout: cap })
