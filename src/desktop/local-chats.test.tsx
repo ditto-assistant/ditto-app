@@ -2260,6 +2260,25 @@ describe("Local Discord organized directory UI", () => {
     })
   })
 
+  it("keeps the directory visible while cloud Ditto Bot sessions are still loading with empty local rows", async () => {
+    channelConversations.mockResolvedValueOnce([])
+    await refreshChannel("discord")
+
+    const view = render(() => (
+      <LocalChatRows
+        provider="discord"
+        hasCloudBot
+        botLoading
+        botSessions={[]}
+      />
+    ))
+
+    await waitFor(() => {
+      expect(view.getByText("Loading Ditto Bot chats…")).toBeTruthy()
+    })
+    expect(view.queryByTestId("discord-sidebar-empty")).toBeNull()
+  })
+
   it("expands DM search results beyond 50 when clicking Show more DMs during search", async () => {
     const manyDms: LocalConversation[] = Array.from({ length: 55 }, (_, i) => ({
       id: `10000002${String(i).padStart(2, "0")}`,

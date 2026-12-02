@@ -956,7 +956,7 @@ function DiscordOrganizedDirectory(props: {
     !dmPickerOpen() &&
     directory().directMessages.length === 0 &&
     directory().servers.length === 0 &&
-    (!showingBot() || filteredBotSessions().length === 0)
+    (!showingBot() || (!props.botLoading && filteredBotSessions().length === 0))
 
   return (
     <div class="ditto-discord-directory" data-testid="discord-directory">
