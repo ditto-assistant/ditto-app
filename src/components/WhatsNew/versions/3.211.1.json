@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find Settings in the new app shell",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open Settings from clear entry points",
+          "description": "Settings is easier to find from the app launcher and sidebar, including on mobile."
+        }
+      ]
+    }
+  ]
+}
