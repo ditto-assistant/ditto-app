@@ -10,6 +10,7 @@ export interface DesktopScreenVisibilitySnapshot {
   source: "electron_power_monitor"
   locked: boolean
   suspended: boolean
+  displayAsleep: boolean
   observedAtMs: number
 }
 
@@ -21,6 +22,7 @@ function isSnapshot(value: unknown): value is DesktopScreenVisibilitySnapshot {
     s.source === "electron_power_monitor" &&
     typeof s.locked === "boolean" &&
     typeof s.suspended === "boolean" &&
+    typeof s.displayAsleep === "boolean" &&
     typeof s.observedAtMs === "number" &&
     Number.isFinite(s.observedAtMs)
   )

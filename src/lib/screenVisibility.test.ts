@@ -224,7 +224,36 @@ describe("createScreenVisibilityMonitor", () => {
     expect(reports.at(-1)?.visible).toBe(false)
 
     // Native reports active again -> true
-    holder.listener?.({ visible: true, source: "ios_application_state" })
+    holder.listener?.({
+      visible: true,
+      source: "ios_application_state",
+      observedAtMs: 200,
+    })
+    expect(reports.at(-1)?.visible).toBe(true)
+
+    // Delayed stale getState() snapshot must NOT overwrite a newer screen-off event
+    holder.listener?.({
+      visible: false,
+      source: "ios_application_state",
+      observedAtMs: 300,
+    })
+    expect(reports.at(-1)?.visible).toBe(false)
+    vi.mocked(plugin.getState).mockResolvedValueOnce({
+      visible: true,
+      source: "ios_application_state",
+      observedAtMs: 250,
+    })
+    vi.advanceTimersByTime(SCREEN_VISIBILITY_HEARTBEAT_MS)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(reports.at(-1)?.visible).toBe(false)
+
+    // Restore visible for document hidden check
+    holder.listener?.({
+      visible: true,
+      source: "ios_application_state",
+      observedAtMs: 400,
+    })
     expect(reports.at(-1)?.visible).toBe(true)
 
     // WebView hidden -> false

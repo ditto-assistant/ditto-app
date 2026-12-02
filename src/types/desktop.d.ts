@@ -690,6 +690,7 @@ export interface DesktopScreenVisibilitySnapshot {
   source: "electron_power_monitor"
   locked: boolean
   suspended: boolean
+  displayAsleep?: boolean
   observedAtMs: number
 }
 

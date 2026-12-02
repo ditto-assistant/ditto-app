@@ -83,11 +83,15 @@ public class DittoScreenVisibilityPlugin extends Plugin {
             }
         };
         try {
+            // ACTION_SCREEN_ON, ACTION_SCREEN_OFF, and ACTION_USER_PRESENT are
+            // protected system-only broadcasts; RECEIVER_EXPORTED avoids the
+            // Android 14 (API 34) delivery bug where RECEIVER_NOT_EXPORTED
+            // drops protected system broadcasts.
             ContextCompat.registerReceiver(
                 context,
                 receiver,
                 filter,
-                ContextCompat.RECEIVER_NOT_EXPORTED
+                ContextCompat.RECEIVER_EXPORTED
             );
             screenReceiver = receiver;
         } catch (RuntimeException ignored) {
@@ -130,7 +134,8 @@ public class DittoScreenVisibilityPlugin extends Plugin {
             if (km != null) {
                 keyguardLocked = km.isKeyguardLocked();
             } else {
-                keyguardLocked = false;
+                // Fail closed when lock state cannot be confirmed.
+                keyguardLocked = true;
             }
         }
         boolean visible = computeScreenVisible(

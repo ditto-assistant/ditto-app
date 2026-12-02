@@ -9,6 +9,7 @@ import {
   safeStorage,
   session,
   shell,
+  systemPreferences,
 } from "electron"
 import type { WebContents } from "electron"
 import { createRequire } from "node:module"
@@ -519,8 +520,16 @@ registerSecurityKeyBridge({
 registerScreenVisibility({
   ipcMain,
   powerMonitor,
+  systemPreferences:
+    process.platform === "darwin" ? systemPreferences : undefined,
   trustedSender,
-  getWebContents: () => desktopAppWebContents,
+  getWebContents: () =>
+    BrowserWindow.getAllWindows()
+      .filter(
+        (window) =>
+          !window.isDestroyed() && desktopAppWebContents.has(window.webContents)
+      )
+      .map((window) => window.webContents),
 })
 
 // Desktop instant start (DITTO-3077). Registered before any window loads, so

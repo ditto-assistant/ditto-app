@@ -124,8 +124,12 @@ export function createScreenVisibilityMonitor(
   let pageFrozen = false
   let desktopVisible: boolean | null = null
   let desktopSource = "electron_bridge_unavailable"
+  let hasReceivedDesktopEvent = false
+  let lastDesktopObservedAtMs: number | null = null
   let nativeVisible: boolean | null = null
   let nativeSource = "native_plugin_unavailable"
+  let hasReceivedNativeEvent = false
+  let lastNativeObservedAtMs: number | null = null
   let cleanups: Array<() => void> = []
 
   function isDesktopMode(): boolean {
@@ -246,22 +250,61 @@ export function createScreenVisibilityMonitor(
   function startDesktop(expectedGen: number): void {
     desktopVisible = null
     desktopSource = "electron_bridge_unavailable"
+    hasReceivedDesktopEvent = false
+    lastDesktopObservedAtMs = null
     const bridge = resolveDesktopBridge()
     if (!bridge) {
       emit()
       return
     }
+    const applyDesktopState = (
+      snap:
+        | {
+            visible: boolean
+            source?: string
+            observedAtMs?: number
+          }
+        | undefined,
+      fromEvent: boolean
+    ) => {
+      if (!running || generation !== expectedGen) return
+      const observedAtMs =
+        typeof snap?.observedAtMs === "number" &&
+        Number.isFinite(snap.observedAtMs)
+          ? snap.observedAtMs
+          : null
+      if (fromEvent) {
+        hasReceivedDesktopEvent = true
+      } else if (
+        hasReceivedDesktopEvent &&
+        (observedAtMs === null ||
+          lastDesktopObservedAtMs === null ||
+          observedAtMs <= lastDesktopObservedAtMs)
+      ) {
+        return
+      }
+      if (
+        observedAtMs !== null &&
+        lastDesktopObservedAtMs !== null &&
+        observedAtMs < lastDesktopObservedAtMs
+      ) {
+        return
+      }
+      if (observedAtMs !== null) {
+        lastDesktopObservedAtMs = observedAtMs
+      }
+      if (typeof snap?.visible === "boolean") {
+        desktopVisible = snap.visible
+        desktopSource = snap.source || "electron_power_monitor"
+      } else {
+        desktopVisible = null
+        desktopSource = "electron_bridge_invalid"
+      }
+      emit()
+    }
     try {
       const unsub = bridge.onChange((snap) => {
-        if (!running || generation !== expectedGen) return
-        if (typeof snap?.visible === "boolean") {
-          desktopVisible = snap.visible
-          desktopSource = snap.source || "electron_power_monitor"
-        } else {
-          desktopVisible = null
-          desktopSource = "electron_bridge_invalid"
-        }
-        emit()
+        applyDesktopState(snap, true)
       })
       cleanups.push(unsub)
     } catch {
@@ -271,25 +314,31 @@ export function createScreenVisibilityMonitor(
       return
     }
 
-    void bridge
-      .status()
-      .then((res) => {
-        if (!running || generation !== expectedGen) return
-        if (res?.ok === true && typeof res.value?.visible === "boolean") {
-          desktopVisible = res.value.visible
-          desktopSource = res.value.source || "electron_power_monitor"
-        } else {
+    const pollDesktopStatus = () => {
+      void bridge
+        .status()
+        .then((res) => {
+          if (!running || generation !== expectedGen) return
+          if (res?.ok === true && res.value) {
+            applyDesktopState(res.value, false)
+          } else {
+            desktopVisible = null
+            desktopSource = "electron_bridge_error"
+            emit()
+          }
+        })
+        .catch(() => {
+          if (!running || generation !== expectedGen) return
           desktopVisible = null
           desktopSource = "electron_bridge_error"
-        }
-        emit()
-      })
-      .catch(() => {
-        if (!running || generation !== expectedGen) return
-        desktopVisible = null
-        desktopSource = "electron_bridge_error"
-        emit()
-      })
+          emit()
+        })
+    }
+    pollDesktopStatus()
+    if (heartbeatMs > 0) {
+      const pollTimer = setInterval(pollDesktopStatus, heartbeatMs)
+      cleanups.push(() => clearInterval(pollTimer))
+    }
   }
 
   function startNative(expectedGen: number, isIOS: boolean): void {
@@ -297,6 +346,8 @@ export function createScreenVisibilityMonitor(
     nativeSource = isIOS
       ? "ios_plugin_unavailable"
       : "android_plugin_unavailable"
+    hasReceivedNativeEvent = false
+    lastNativeObservedAtMs = null
     attachDocumentListeners()
 
     let listenerHandle: PluginListenerHandle | null = null
@@ -310,9 +361,35 @@ export function createScreenVisibilityMonitor(
     })
 
     const applyNativeState = (
-      state: NativeScreenVisibilityState | undefined
+      state: NativeScreenVisibilityState | undefined,
+      fromEvent: boolean
     ) => {
       if (!running || generation !== expectedGen || disposed) return
+      const observedAtMs =
+        typeof state?.observedAtMs === "number" &&
+        Number.isFinite(state.observedAtMs)
+          ? state.observedAtMs
+          : null
+      if (fromEvent) {
+        hasReceivedNativeEvent = true
+      } else if (
+        hasReceivedNativeEvent &&
+        (observedAtMs === null ||
+          lastNativeObservedAtMs === null ||
+          observedAtMs <= lastNativeObservedAtMs)
+      ) {
+        return
+      }
+      if (
+        observedAtMs !== null &&
+        lastNativeObservedAtMs !== null &&
+        observedAtMs < lastNativeObservedAtMs
+      ) {
+        return
+      }
+      if (observedAtMs !== null) {
+        lastNativeObservedAtMs = observedAtMs
+      }
       if (typeof state?.visible === "boolean") {
         nativeVisible = state.visible
         nativeSource =
@@ -325,10 +402,35 @@ export function createScreenVisibilityMonitor(
       emit()
     }
 
+    const pollNativeState = () => {
+      try {
+        void nativePlugin
+          .getState()
+          .then((state) => {
+            applyNativeState(state, false)
+          })
+          .catch(() => {
+            if (!running || generation !== expectedGen || disposed) return
+            nativeVisible = null
+            nativeSource = isIOS
+              ? "ios_plugin_unavailable"
+              : "android_plugin_unavailable"
+            emit()
+          })
+      } catch {
+        if (!running || generation !== expectedGen || disposed) return
+        nativeVisible = null
+        nativeSource = isIOS
+          ? "ios_plugin_unavailable"
+          : "android_plugin_unavailable"
+        emit()
+      }
+    }
+
     try {
       void nativePlugin
         .addListener("visibilityChange", (event) => {
-          applyNativeState(event)
+          applyNativeState(event, true)
         })
         .then((handle) => {
           if (disposed || !running || generation !== expectedGen) {
@@ -346,19 +448,11 @@ export function createScreenVisibilityMonitor(
           emit()
         })
 
-      void nativePlugin
-        .getState()
-        .then((state) => {
-          applyNativeState(state)
-        })
-        .catch(() => {
-          if (!running || generation !== expectedGen || disposed) return
-          nativeVisible = null
-          nativeSource = isIOS
-            ? "ios_plugin_unavailable"
-            : "android_plugin_unavailable"
-          emit()
-        })
+      pollNativeState()
+      if (heartbeatMs > 0) {
+        const pollTimer = setInterval(pollNativeState, heartbeatMs)
+        cleanups.push(() => clearInterval(pollTimer))
+      }
     } catch {
       nativeVisible = null
       nativeSource = isIOS
