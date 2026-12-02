@@ -60957,6 +60957,30 @@
     "Tap Approve to run this. Sends, payments, deletions, and merges are tap-only and cannot be approved by voice.": {
       "hash": "aff152676b9e2472",
       "source": "Tap Approve to run this. Sends, payments, deletions, and merges are tap-only and cannot be approved by voice."
+    },
+    "Follow agent mentions in chat": {
+      "hash": "ee3a9e26e75f60e3",
+      "source": "Follow agent mentions in chat"
+    },
+    "Keep card actions connected to chat": {
+      "hash": "47f14a67fc623da7",
+      "source": "Keep card actions connected to chat"
+    },
+    "Record choices on interactive cards": {
+      "hash": "4473d9ef0e78061f",
+      "source": "Record choices on interactive cards"
+    },
+    "Replies triggered by an agent mention now show the responding agent’s name and attribution in the conversation, including while the reply is streaming.": {
+      "hash": "6af23969e492e525",
+      "source": "Replies triggered by an agent mention now show the responding agent’s name and attribution in the conversation, including while the reply is streaming."
+    },
+    "See which agent replied": {
+      "hash": "205233da8d1ac072",
+      "source": "See which agent replied"
+    },
+    "When you approve or dismiss a generative card in chat, Ditto now records that choice with the conversation so its outcome stays connected to the right chat.": {
+      "hash": "e4ebdd2f3982df41",
+      "source": "When you approve or dismiss a generative card in chat, Ditto now records that choice with the conversation so its outcome stays connected to the right chat."
     }
   }
 }
