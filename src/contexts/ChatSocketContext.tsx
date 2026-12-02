@@ -39,6 +39,7 @@ import {
   useContext,
 } from "solid-js"
 import { toast } from "@/lib/toast"
+import { applyChatCardRealtimeEvent } from "@/lib/chatCardState"
 import {
   applyGroupChatRealtimeEvent,
   clearGroupChatStreams,
@@ -624,27 +625,41 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         userID: uid,
         replayActiveStreams: true,
       })
+      let hasOpenedOnce = false
       disposeStatus = next.onStatus((nextStatus) => {
         setStatus(nextStatus)
         if (nextStatus !== "open") {
           connectorUserTopicHydrated = false
           groupChatsHydratedOnOpen = false
-        } else if (!groupChatsHydratedOnOpen) {
-          groupChatsHydratedOnOpen = true
-          // Catch up any group-chat activity that landed while disconnected,
-          // independently of the user-topic subscription acknowledgement.
-          void queryClient.invalidateQueries({
-            queryKey: [GROUP_CHATS_QUERY_KEY],
-            refetchType: "active",
-          })
-          void queryClient.invalidateQueries({
-            queryKey: [GROUP_CHAT_QUERY_KEY],
-            refetchType: "active",
-          })
-          void queryClient.invalidateQueries({
-            queryKey: [GROUP_CHAT_MESSAGES_QUERY_KEY],
-            refetchType: "active",
-          })
+        } else {
+          const isReconnect = hasOpenedOnce
+          hasOpenedOnce = true
+          if (!groupChatsHydratedOnOpen) {
+            groupChatsHydratedOnOpen = true
+            // Catch up any group-chat activity that landed while disconnected,
+            // independently of the user-topic subscription acknowledgement.
+            void queryClient.invalidateQueries({
+              queryKey: [GROUP_CHATS_QUERY_KEY],
+              refetchType: "active",
+            })
+            void queryClient.invalidateQueries({
+              queryKey: [GROUP_CHAT_QUERY_KEY],
+              refetchType: "active",
+            })
+            void queryClient.invalidateQueries({
+              queryKey: [GROUP_CHAT_MESSAGES_QUERY_KEY],
+              refetchType: "active",
+            })
+          }
+          // On WebSocket reconnect, catch up card states and missed turns using
+          // the conversation history endpoint (which carries authoritative
+          // cardStates), rather than per-card GET polling.
+          if (isReconnect && !conversation.hasActivePendingMessage()) {
+            conversation.invalidateConversation(
+              activeThreadId() ?? MAIN_SESSION_ID,
+              activeKgID()
+            )
+          }
         }
         // Mirror open/closed health to the module-level signal so background
         // pollers can back off while the socket delivers realtime updates.
@@ -696,6 +711,10 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         }
 
         if (applyAccountMergeRealtimeEvent(event, uid, queryClient)) {
+          return
+        }
+
+        if (applyChatCardRealtimeEvent(event, uid, queryClient)) {
           return
         }
 

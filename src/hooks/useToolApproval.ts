@@ -1,33 +1,38 @@
 import type { Accessor } from "solid-js"
 import { toolApprovalPath, ToolApprovalSchema } from "@/api/chatToolApprovals"
+import { useAuth } from "@/hooks/useAuth"
+import { isCardHydrated, toolApprovalCardKey } from "@/lib/chatCardState"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { hasErrorStatus } from "@/types/errors"
 
 export const toolApprovalQueryKey = (approvalId: string) =>
   ["tool-approval", approvalId] as const
 
-// While the server is running an approved call the row reads "applying". The
-// approve request can outlive a proxy timeout, so keep re-reading until the
-// row settles instead of leaving the card on "Running…".
-const APPLYING_POLL_MS = 2000
-
 /**
  * The live queue row for one held tool call. Every card showing the same id
  * shares this cache entry, so a decision made on one card, another device or
  * the console reaches all of them.
+ *
+ * State changes arrive in realtime over the chat WebSocket (`chat.card.updated`)
+ * and on history load / reconnect (`cardStates` in conversation history); this
+ * hook never polls GET endpoints.
  */
 export function useToolApproval(approvalId: Accessor<string>) {
+  const { user } = useAuth()
   return useDittoQuery({
     queryKey: () => toolApprovalQueryKey(approvalId()),
     url: () => toolApprovalPath(approvalId()),
     schema: ToolApprovalSchema,
+    enabled: () =>
+      !isCardHydrated(user()?.uid, toolApprovalCardKey(approvalId())),
+    // When hydrated via history/WS (`enabled: false`), no per-card GET is made.
+    // For unhydrated fallback mounts (older backends), revalidate once on mount
+    // without polling (`refetchInterval` is removed).
     staleTime: 0,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: false,
     // 404 means this viewer cannot decide the row (or it does not exist), and
     // any other failure gets a "Try again" button on the card.
     retry: false,
-    refetchInterval: (query) =>
-      query.state.data?.status === "applying" ? APPLYING_POLL_MS : false,
   })
 }
 

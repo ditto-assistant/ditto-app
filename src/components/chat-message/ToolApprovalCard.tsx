@@ -30,6 +30,7 @@ import {
   toolApprovalQueryKey,
   useToolApproval,
 } from "@/hooks/useToolApproval"
+import { hydratedCardState, toolApprovalCardKey } from "@/lib/chatCardState"
 import { msg, T, useT } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { toUserFacingError } from "@/lib/errors"
@@ -378,6 +379,11 @@ export const ToolApprovalCard: Component<{
         : fromRow
     }
     if (hasLapsed(props.proposal.spec.expiresAt, now())) return "expired"
+    const hydrated = hydratedCardState(
+      auth.user()?.uid,
+      toolApprovalCardKey(approvalId())
+    )
+    if (hydrated?.status === "unavailable") return "unavailable"
     if (query.isError) {
       return isToolApprovalUnavailable(query.error)
         ? "unavailable"
@@ -697,11 +703,9 @@ export const ToolApprovalCard: Component<{
       setDecidedHere(true)
       if (decision !== "reject") setApprovedHere(true)
       setDeciding(null)
-      // Publish the confirmed outcome before the refresh opens a transition.
+      // Publish the confirmed outcome; sibling clients mirror via WebSocket
+      // `chat.card.updated`, so no follow-up GET refetch is needed here.
       flush()
-      void queryClient
-        .invalidateQueries({ queryKey: [...toolApprovalQueryKey(id), uid] })
-        .catch(() => {})
       return
     }
     if (response.err) {
