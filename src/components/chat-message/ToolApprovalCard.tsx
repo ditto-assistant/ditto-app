@@ -56,6 +56,7 @@ import {
   EmailSendApproval,
   emailSendConfirmed,
 } from "./EmailSendApproval"
+import { emitGmailSentReceipt } from "./gmailSentReceipt"
 import { sendEditRefusalText, TERMINAL_EDIT_REFUSALS } from "./sendEditErrors"
 import { CHAT_SEND_APPS, TelegramSendApproval } from "./TelegramSendApproval"
 
@@ -65,6 +66,13 @@ const CHAT_SEND_TOOLS: Readonly<Record<string, string>> = {
   whatsapp_send_message: "whatsapp",
   slack_personal_send_message: "slack",
   google_messages_send_message: "googlemessages",
+}
+
+/** Native email sends a card draws as an email, by tool name. */
+const EMAIL_SEND_TOOLS: Readonly<
+  Record<string, { provider: "gmail"; isReply?: boolean }>
+> = {
+  gmail_send: { provider: "gmail" },
 }
 
 /**
@@ -259,6 +267,7 @@ export const ToolApprovalCard: Component<{
   // Set by a refusal no retry of this draft can fix (TERMINAL_EDIT_REFUSALS).
   const [refused, setRefused] = createSignal(false)
   const [decidedHere, setDecidedHere] = createSignal(false)
+  const [approvedHere, setApprovedHere] = createSignal(false)
   // The reference the approve call answered with, until the row carries one.
   const [responseRef, setResponseRef] = createSignal<string | undefined>()
   const [retrying, setRetrying] = createSignal(false)
@@ -325,6 +334,7 @@ export const ToolApprovalCard: Component<{
       setDecisionError("")
       setRefused(false)
       setDecidedHere(false)
+      setApprovedHere(false)
       setResponseRef(undefined)
       setRetrying(false)
       setAlwaysAllowed(false)
@@ -572,6 +582,7 @@ export const ToolApprovalCard: Component<{
       passkeyProof = proofRes.ok
     }
 
+    const prePresentation = emailPresentation()
     let response = await (decision === "reject"
       ? rejectToolApproval(id)
       : approveToolApproval(id, {
@@ -625,6 +636,21 @@ export const ToolApprovalCard: Component<{
     // the agent pane's "needs you" badge is re-read.
     void refreshAgentDirectoryHeads(queryClient)
     if (
+      !response.err &&
+      decision !== "reject" &&
+      auth.user()?.uid === uid &&
+      response.ok.status === "applied" &&
+      emailSendConfirmed(response.ok.result)
+    ) {
+      emitGmailSentReceipt({
+        scope: uid,
+        source: "tool",
+        id,
+        presentation: response.ok.presentation ?? prePresentation,
+        t,
+      })
+    }
+    if (
       generation !== decisionGeneration ||
       approvalId() !== id ||
       auth.user()?.uid !== uid
@@ -649,6 +675,7 @@ export const ToolApprovalCard: Component<{
       // The response already contains the authoritative outcome. Settling it
       // must not wait for a second request on a slow or offline connection.
       setDecidedHere(true)
+      if (decision !== "reject") setApprovedHere(true)
       setDeciding(null)
       // Publish the confirmed outcome before the refresh opens a transition.
       flush()
@@ -692,6 +719,12 @@ export const ToolApprovalCard: Component<{
       .catch(() => {})
     if (generation !== decisionGeneration) return
     setDecidedHere(true)
+    if (decision !== "reject") {
+      const refreshedStatus = row()?.status
+      if (refreshedStatus && refreshedStatus !== "pending") {
+        setApprovedHere(true)
+      }
+    }
     setDeciding(null)
   }
 
@@ -768,11 +801,16 @@ export const ToolApprovalCard: Component<{
       GROUPME_SENDS.has(tool)
     )
   }
+  const preloadEmail = () => EMAIL_SEND_TOOLS[envelopeTool()]
   const isChatSend = () =>
     !!chatPresentation() || (!row() && !!CHAT_SEND_TOOLS[envelopeTool()])
-  // An email needs the server's description for everything it shows (who
-  // it is from above all), so it keeps the generic card until that loads.
-  const isEmailSend = () => !!emailPresentation()
+  // Before the row loads, known email tools draw the calm email card rather
+  // than flashing the generic fallback card; once the row loads (or if the
+  // proposal is already expired/unavailable without a row), a missing email
+  // presentation falls back to the generic card so its outcome copy stays visible.
+  const isEmailSend = () =>
+    !!emailPresentation() ||
+    (state() === "loading" && !row() && !!preloadEmail())
   const envelopeText = () => {
     const text = props.proposal.spec.arguments?.text
     return typeof text === "string" ? text.trim() : ""
@@ -813,6 +851,38 @@ export const ToolApprovalCard: Component<{
   const emailOutcome = (): EmailOutcome =>
     emailSendConfirmed(row()?.result) ? "sent" : "uncertain"
 
+  // Emit a sent-receipt system notification once an approval decided here
+  // settles as a confirmed Gmail send (including applying -> applied polling
+  // and recovered responses after a lost network reply).
+  createEffect(
+    () =>
+      [
+        approvedHere(),
+        state(),
+        emailOutcome(),
+        emailPresentation(),
+        approvalId(),
+        auth.user()?.uid ?? "",
+      ] as const,
+    ([approved, currentState, outcome, presentation, id, uid]) => {
+      if (
+        !approved ||
+        currentState !== "applied" ||
+        outcome !== "sent" ||
+        !presentation ||
+        !id
+      )
+        return
+      emitGmailSentReceipt({
+        scope: uid,
+        source: "tool",
+        id,
+        presentation,
+        t,
+      })
+    }
+  )
+
   const showButtons = () =>
     state() === "pending" ||
     state() === "loading" ||
@@ -844,6 +914,8 @@ export const ToolApprovalCard: Component<{
             approvalId={approvalId()}
             state={state}
             presentation={emailPresentation}
+            provider={() => preloadEmail()?.provider}
+            isReply={() => preloadEmail()?.isReply}
             draft={emailDraft}
             setDraft={setEmailDraft}
             decisionError={decisionError}

@@ -42,6 +42,7 @@ import {
   EmailSendApproval,
   emailSendConfirmed,
 } from "./EmailSendApproval"
+import { emitGmailSentReceipt } from "./gmailSentReceipt"
 import { sendEditRefusalText, TERMINAL_EDIT_REFUSALS } from "./sendEditErrors"
 import {
   CHAT_SEND_APPS,
@@ -159,23 +160,30 @@ const inFlightKey = (userId: string, proposalId: string) =>
   `${userId}\u0000${proposalId}`
 
 /**
- * Connected-app sends the server can describe as a message (DITTO-2469).
- * While the proposal loads, these draw the calm send card rather than the
- * generic one; a proposal the server does not describe (a Slack channel it
- * could not name, say) still falls back to the generic card.
+ * Connected-app sends the server can describe as a message or email (DITTO-2469).
+ * While the proposal loads, known email and chat tools draw their calm send
+ * card from the first frame using the tool's own provider and reply intent,
+ * rather than flashing the generic fallback card; once the server responds,
+ * a proposal without a supported presentation still falls back to the generic
+ * card.
  */
 /** Mail providers the email card draws. */
 const EMAIL_PROVIDERS: ReadonlySet<string> = new Set(["gmail", "outlook"])
 
-const DESCRIBED_SENDS: ReadonlySet<string> = new Set([
-  "GMAIL_SEND_EMAIL",
-  "GMAIL_REPLY_TO_THREAD",
-  "OUTLOOK_SEND_EMAIL",
-  "OUTLOOK_REPLY_EMAIL",
-  "OUTLOOK_SEND_DRAFT",
-  "SLACK_SEND_MESSAGE",
-  "SLACK_CHAT_POST_MESSAGE",
-])
+const COMPOSIO_EMAIL_TOOLS: Readonly<
+  Record<string, { provider: "gmail" | "outlook"; isReply?: boolean }>
+> = {
+  GMAIL_SEND_EMAIL: { provider: "gmail" },
+  GMAIL_REPLY_TO_THREAD: { provider: "gmail", isReply: true },
+  OUTLOOK_SEND_EMAIL: { provider: "outlook" },
+  OUTLOOK_REPLY_EMAIL: { provider: "outlook", isReply: true },
+  OUTLOOK_SEND_DRAFT: { provider: "outlook" },
+}
+
+const COMPOSIO_CHAT_TOOLS: Readonly<Record<string, string>> = {
+  SLACK_SEND_MESSAGE: "slack",
+  SLACK_CHAT_POST_MESSAGE: "slack",
+}
 
 /** Slack answers a posted message with ok and its timestamp. */
 function slackSendConfirmed(result: unknown): boolean {
@@ -213,6 +221,7 @@ export const ComposioActionApprovalCard: Component<{
   // This card instance's own decision landed: only then does the outcome
   // take focus, never for a proposal already decided when it mounted.
   const [decidedHere, setDecidedHere] = createSignal(false)
+  const [approvedHere, setApprovedHere] = createSignal(false)
   // A different proposal (or account) in this card starts clean.
   createEffect(
     () => `${auth.user()?.uid ?? ""}:${spec().proposalId}`,
@@ -222,6 +231,7 @@ export const ComposioActionApprovalCard: Component<{
       // Drafts stay keyed by account and proposal; in-flight fences are
       // shared and keyed the same way.
       setDecidedHere(false)
+      setApprovedHere(false)
       setRefused(false)
       setOverride(null)
       setErrorMessage("")
@@ -334,8 +344,10 @@ export const ComposioActionApprovalCard: Component<{
       setErrorMessage(t(msg("Sign in again to review this action.")))
       return
     }
-    const key = composioActionProposalQueryKey(userId, spec().proposalId)
-    const flightKey = inFlightKey(userId, spec().proposalId)
+    const proposalId = spec().proposalId
+    const prePresentation = emailPresentation()
+    const key = composioActionProposalQueryKey(userId, proposalId)
+    const flightKey = inFlightKey(userId, proposalId)
     // Another copy of this card already sent a decision; wait for it.
     if (inFlightDecisions()[flightKey]) return
     setOverride(null)
@@ -346,8 +358,8 @@ export const ComposioActionApprovalCard: Component<{
     let response: Awaited<ReturnType<typeof approveComposioActionProposal>>
     try {
       response = await (decision === "approve"
-        ? approveComposioActionProposal(userId, spec().proposalId, edits)
-        : denyComposioActionProposal(userId, spec().proposalId))
+        ? approveComposioActionProposal(userId, proposalId, edits)
+        : denyComposioActionProposal(userId, proposalId))
       if (!response.err) {
         // Before the in-flight marker is released, so no copy of the card
         // can see `pending` in between.
@@ -373,6 +385,13 @@ export const ComposioActionApprovalCard: Component<{
       } else if (refreshed.data?.status === "executing") {
         // This card's decision is running: its outcome takes focus later.
         setDecidedHere(true)
+        if (
+          decision === "approve" &&
+          spec().proposalId === proposalId &&
+          auth.user()?.uid === userId
+        ) {
+          setApprovedHere(true)
+        }
         setAwaitingRun(true)
       } else if (refreshed.data?.status === "pending") {
         // Refused before anything ran (an edit the server would not
@@ -390,11 +409,45 @@ export const ComposioActionApprovalCard: Component<{
         }
       } else {
         setDecidedHere(true)
+        if (
+          decision === "approve" &&
+          spec().proposalId === proposalId &&
+          auth.user()?.uid === userId
+        ) {
+          setApprovedHere(true)
+          if (
+            refreshed.data?.status === "approved" &&
+            emailSendConfirmed(refreshed.data.result)
+          ) {
+            emitGmailSentReceipt({
+              scope: userId,
+              source: "composio",
+              id: proposalId,
+              presentation: refreshed.data.presentation ?? prePresentation,
+              t,
+            })
+          }
+        }
         reportLanded(refreshed.data?.status)
       }
       return
     }
     setDecidedHere(true)
+    if (decision === "approve" && auth.user()?.uid === userId) {
+      if (spec().proposalId === proposalId) setApprovedHere(true)
+      if (
+        response.ok.status === "approved" &&
+        emailSendConfirmed(response.ok.result)
+      ) {
+        emitGmailSentReceipt({
+          scope: userId,
+          source: "composio",
+          id: proposalId,
+          presentation: response.ok.presentation ?? prePresentation,
+          t,
+        })
+      }
+    }
     // The decision was written above to the shared (and persisted) query
     // cache, not only this instance: the card remounts when its message
     // re-renders with the rewritten envelope, and a copy of the same proposal
@@ -416,16 +469,9 @@ export const ComposioActionApprovalCard: Component<{
   // A held send the server describes (DITTO-2469): drawn as the message
   // or email it is, edited in place, never as raw arguments.
   const presentation = () => serverState()?.presentation ?? undefined
-  // Only a presentation this card can draw: an unknown chat app or mail
-  // provider keeps the generic card rather than an empty or mislabelled one.
-  const describedSend = () =>
-    !!chatPresentation() ||
-    !!emailPresentation() ||
-    // Before the row loads only a Slack send draws the calm card: an email
-    // waits for the server to name its provider (review f_c08714020302).
-    (!serverState() &&
-      spec().toolSlug.startsWith("SLACK_") &&
-      DESCRIBED_SENDS.has(spec().toolSlug))
+  const toolSlugUpper = () => spec().toolSlug.toUpperCase()
+  const preloadEmail = () => COMPOSIO_EMAIL_TOOLS[toolSlugUpper()]
+  const preloadChatProvider = () => COMPOSIO_CHAT_TOOLS[toolSlugUpper()]
   const chatPresentation = () => {
     const p = presentation()
     return p?.kind === "connected_send" && CHAT_SEND_APPS[p.provider]
@@ -438,7 +484,15 @@ export const ComposioActionApprovalCard: Component<{
       ? p
       : undefined
   }
-  const isEmail = () => !!emailPresentation()
+  // Only a presentation this card can draw: before the row loads, known email
+  // and chat tools render their typed card immediately (no generic fallback
+  // flash), with provider and reply intent from the tool slug. Once the row
+  // loads, an unknown provider or missing presentation falls back to generic.
+  const isEmail = () =>
+    !!emailPresentation() || (!serverState() && !!preloadEmail())
+  const isChat = () =>
+    !!chatPresentation() || (!serverState() && !!preloadChatProvider())
+  const describedSend = () => isEmail() || isChat()
 
   const sendState = createMemo<SendCardState>(() => {
     switch (state()) {
@@ -532,6 +586,37 @@ export const ComposioActionApprovalCard: Component<{
     if (spec().toolkitSlug === "outlook") return "accepted"
     return emailSendConfirmed(serverState()?.result) ? "sent" : "uncertain"
   }
+
+  // Emit a sent-receipt system notification once an approval decided here
+  // settles as a confirmed Gmail send (including executing -> approved polling).
+  createEffect(
+    () =>
+      [
+        approvedHere(),
+        sendState(),
+        emailOutcome(),
+        emailPresentation(),
+        spec().proposalId,
+        auth.user()?.uid ?? "",
+      ] as const,
+    ([approved, currentState, outcome, presentation, id, uid]) => {
+      if (
+        !approved ||
+        currentState !== "applied" ||
+        outcome !== "sent" ||
+        !presentation ||
+        !id
+      )
+        return
+      emitGmailSentReceipt({
+        scope: uid,
+        source: "composio",
+        id,
+        presentation,
+        t,
+      })
+    }
+  )
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let statusRef!: HTMLElement
   createEffect(
@@ -582,7 +667,7 @@ export const ComposioActionApprovalCard: Component<{
             approvalId={spec().proposalId}
             state={sendState}
             presentation={chatPresentation}
-            provider="slack"
+            provider={preloadChatProvider() ?? "slack"}
             placeholderText={() => ""}
             result={() => serverState()?.result}
             confirmed={() =>
@@ -604,6 +689,8 @@ export const ComposioActionApprovalCard: Component<{
           approvalId={spec().proposalId}
           state={sendState}
           presentation={emailPresentation}
+          provider={() => preloadEmail()?.provider}
+          isReply={() => preloadEmail()?.isReply}
           draft={emailDraft}
           setDraft={setEmailDraft}
           decisionError={sendError}

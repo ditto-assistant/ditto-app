@@ -59,6 +59,7 @@ import {
   surroundSelectionWithMark,
 } from "@/lib/chat/tiptap/composerRichTextDoc"
 import type { ComposerContextMention } from "@/lib/contextMentions"
+import { findMemoryLinks } from "@/lib/memoryLinks"
 import { cn } from "@/lib/utils"
 import "./composerRichEditor.css"
 
@@ -128,6 +129,8 @@ export interface ComposerRichEditorProps {
   isMobile?: boolean
   /** Pasted text at or above this character length falls through to SendMessage's `.md` attachment handler. */
   maxInlinePasteLength?: number
+  /** When true, pastes containing Ditto memory links are delegated to SendMessage's form `onPaste`. */
+  memoryReferencesEnabled?: boolean
   class?: string
   style?: Record<string, string | number | undefined>
   "aria-busy"?: "true" | undefined
@@ -198,6 +201,7 @@ export function ComposerRichEditor(props: ComposerRichEditorProps) {
     enterKeyBehavior: props.enterKeyBehavior ?? "send",
     isMobile: Boolean(props.isMobile),
     maxInlinePasteLength: props.maxInlinePasteLength,
+    memoryReferencesEnabled: Boolean(props.memoryReferencesEnabled),
     mentions: props.mentions ?? [],
     className: props.class,
     style: props.style,
@@ -620,14 +624,21 @@ export function ComposerRichEditor(props: ComposerRichEditorProps) {
           if (clipboard.files && clipboard.files.length > 0) return delegate()
           const plain = clipboard.getData("text/plain")
           if (!plain) return false
-          if (plain.includes("ditto://memory/")) return delegate()
-          const maxLen = readProps().maxInlinePasteLength
+          const currentProps = readProps()
           if (
-            maxLen &&
-            (plain.length >= maxLen ||
-              readMarkdown().length + plain.length >= maxLen)
+            currentProps.memoryReferencesEnabled &&
+            findMemoryLinks(plain).length > 0
           ) {
             return delegate()
+          }
+          const maxLen = currentProps.maxInlinePasteLength
+          if (maxLen && plain.trim().length > 0) {
+            const { start, end } = readSelectionOffsets()
+            const nextLength =
+              readMarkdown().length - (end - start) + plain.length
+            if (plain.length >= maxLen || nextLength >= maxLen) {
+              return delegate()
+            }
           }
           if (insertPastedMarkdown(plain)) {
             event.preventDefault()

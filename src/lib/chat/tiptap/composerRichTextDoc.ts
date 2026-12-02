@@ -1544,6 +1544,35 @@ function appendInlineRuns(
     while (index < left.length && left[index] === right[index]) index += 1
     return index
   }
+  const codeDelimiters: (string | undefined)[] = new Array(children.length)
+  for (let index = 0; index < children.length; index += 1) {
+    const marks = orderedMarks[index]!
+    const prevCommon = commonLength(marks, orderedMarks[index - 1] ?? [])
+    const opensCode = marks.slice(prevCommon).includes("code")
+    if (!opensCode) continue
+    let endIndex = index
+    let maxBacktickRun = 0
+    while (endIndex < children.length) {
+      const text = children[endIndex]!.isText ? children[endIndex]!.text! : ""
+      for (const match of text.matchAll(/`+/g)) {
+        if (match[0].length > maxBacktickRun) maxBacktickRun = match[0].length
+      }
+      const nextCommon = commonLength(
+        orderedMarks[endIndex]!,
+        orderedMarks[endIndex + 1] ?? []
+      )
+      if (!orderedMarks[endIndex]!.slice(0, nextCommon).includes("code")) break
+      endIndex += 1
+    }
+    const delimiter = "`".repeat(maxBacktickRun + 1)
+    for (let j = index; j <= endIndex; j += 1) {
+      codeDelimiters[j] = delimiter
+    }
+  }
+  const delimiterFor = (mark: RichTextMark, index: number) =>
+    mark === "code"
+      ? (codeDelimiters[index] ?? RICH_TEXT_DELIMITERS.code)
+      : RICH_TEXT_DELIMITERS[mark]
   let inlineOffset = 0
   children.forEach((child, index) => {
     const pmPos = contentStart + inlineOffset
@@ -1555,12 +1584,12 @@ function appendInlineRuns(
     const marks = orderedMarks[index]!
     const open = marks
       .slice(commonLength(marks, orderedMarks[index - 1] ?? []))
-      .map((mark) => RICH_TEXT_DELIMITERS[mark])
+      .map((mark) => delimiterFor(mark, index))
       .join("")
     const close = marks
       .slice(commonLength(marks, orderedMarks[index + 1] ?? []))
       .toReversed()
-      .map((mark) => RICH_TEXT_DELIMITERS[mark])
+      .map((mark) => delimiterFor(mark, index))
       .join("")
     const source = child.isText ? child.text! : ""
     const docLen = child.isText ? source.length : 1

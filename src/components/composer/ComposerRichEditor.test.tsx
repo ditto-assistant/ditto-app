@@ -85,22 +85,8 @@ describe("ComposerRichEditor", () => {
     expect(chip?.textContent).toBe("@GitHub")
   })
 
-  it("prevents ProseMirror insertion on delegated pastes while letting the event bubble to the form", () => {
-    let field: ComposerTextElement | undefined
-    const formPaste = vi.fn()
-
-    render(() => (
-      <form onPaste={formPaste}>
-        <ComposerRichEditor
-          ref={(el) => {
-            field = el
-          }}
-          maxInlinePasteLength={10}
-        />
-      </form>
-    ))
-
-    const dispatchPaste = (text: string) => {
+  it("delegates memory-link and oversized pastes only when the form will consume them", () => {
+    const dispatchPaste = (target: ComposerTextElement, text: string) => {
       const event = new Event("paste", {
         bubbles: true,
         cancelable: true,
@@ -111,18 +97,63 @@ describe("ComposerRichEditor", () => {
           getData: (type: string) => (type === "text/plain" ? text : ""),
         },
       })
-      field!.dispatchEvent(event)
+      target.dispatchEvent(event)
       return event
     }
 
-    const memoryPaste = dispatchPaste("ditto://memory/abc123")
+    // 1. Enabled memory references + active long-paste threshold: both delegate
+    //    to the form without inserting into ProseMirror.
+    let field: ComposerTextElement | undefined
+    const formPaste = vi.fn()
+
+    const { unmount } = render(() => (
+      <form onPaste={formPaste}>
+        <ComposerRichEditor
+          ref={(el) => {
+            field = el
+          }}
+          maxInlinePasteLength={10}
+          memoryReferencesEnabled
+        />
+      </form>
+    ))
+
+    const memoryPaste = dispatchPaste(field!, "ditto://memory/abc123")
     expect(memoryPaste.defaultPrevented).toBe(true)
     expect(formPaste).toHaveBeenCalledTimes(1)
     expect(field!.value).toBe("")
 
-    const longPaste = dispatchPaste("0123456789abcdef")
+    const longPaste = dispatchPaste(field!, "0123456789abcdef")
     expect(longPaste.defaultPrevented).toBe(true)
     expect(formPaste).toHaveBeenCalledTimes(2)
     expect(field!.value).toBe("")
+
+    // Replacing a selection that keeps total length below maxInlinePasteLength
+    // inserts inline instead of delegating (matching SendMessage's nextTextareaValueLength).
+    field!.value = "123456789"
+    field!.setSelectionRange(0, 6)
+    const replacingPaste = dispatchPaste(field!, "abcd")
+    expect(replacingPaste.defaultPrevented).toBe(true)
+    expect(field!.value).toBe("abcd789")
+    unmount()
+
+    // 2. Disabled memory references & no long-paste threshold (e.g. temporary
+    //    chat or response in progress): pastes insert inline instead of dropping.
+    let unlockedField: ComposerTextElement | undefined
+    render(() => (
+      <ComposerRichEditor
+        ref={(el) => {
+          unlockedField = el
+        }}
+        memoryReferencesEnabled={false}
+      />
+    ))
+
+    dispatchPaste(unlockedField!, "ditto://memory/abc123")
+    expect(unlockedField!.value).toBe("ditto://memory/abc123")
+
+    unlockedField!.value = ""
+    dispatchPaste(unlockedField!, "0123456789abcdef")
+    expect(unlockedField!.value).toBe("0123456789abcdef")
   })
 })

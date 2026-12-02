@@ -33,6 +33,7 @@ import {
   emailHtmlText,
   sanitizeEmailHtml,
 } from "./emailHtml"
+import { emailRecipientReceiptLabel } from "./gmailSentReceipt"
 import { type ContactSearch, RecipientField } from "./RecipientField"
 import type { TelegramCardState as SendCardState } from "./TelegramSendApproval"
 
@@ -85,6 +86,10 @@ export const EmailSendApproval: Component<{
   approvalId: string
   state: Accessor<SendCardState>
   presentation: Accessor<SendPresentation | undefined>
+  /** Mail provider known from the tool before the server's presentation loads. */
+  provider?: Accessor<string | undefined> | string
+  /** Reply intent known from the tool before the server's presentation loads. */
+  isReply?: Accessor<boolean | undefined> | boolean
   draft: Accessor<EmailDraft>
   setDraft: (next: EmailDraft) => void
   decisionError: Accessor<string>
@@ -111,7 +116,13 @@ export const EmailSendApproval: Component<{
     hint: `email-hint-${instance}`,
   }
   const p = () => props.presentation()
-  const app = () => appName(p()?.provider)
+  const resolvedProvider = () =>
+    p()?.provider ??
+    (typeof props.provider === "function" ? props.provider() : props.provider)
+  const resolvedIsReply = () =>
+    p()?.isReply ??
+    (typeof props.isReply === "function" ? props.isReply() : props.isReply)
+  const app = () => appName(resolvedProvider())
   const editable = (field: string) =>
     props.state() === "pending" &&
     !!p()?.editable &&
@@ -331,7 +342,9 @@ export const EmailSendApproval: Component<{
         return t(msg("Discarding…"))
       case "applied":
         return props.outcome() === "sent"
-          ? t(msg("Sent"))
+          ? p()?.isReply
+            ? t(msg("Sent · {{app}} reply"), { app: app() })
+            : t(msg("Sent · {{app}} email"), { app: app() })
           : t(msg("Delivery not confirmed"))
       case "rejected":
         return t(msg("Not sent"))
@@ -341,11 +354,38 @@ export const EmailSendApproval: Component<{
       case "expired":
         return t(msg("Expired"))
       default:
-        return p()?.isReply
+        return resolvedIsReply()
           ? t(msg("Draft · {{app}} reply"), { app: app() })
           : t(msg("Draft · {{app}} email"), { app: app() })
     }
   }
+
+  const decidedSubtitle = () =>
+    p()?.isReply ? t(msg("{{app}} reply"), { app: app() }) : app()
+
+  const sentRecipientLabel = () => emailRecipientReceiptLabel(p(), t)
+
+  const sentByLabel = () => {
+    const sender = p()?.sender?.trim()
+    return sender ? t(msg("Sent from {{sender}}"), { sender }) : t(msg("Sent"))
+  }
+
+  const sentReceiptCopy = () => (
+    <span
+      class="inline-flex flex-wrap items-center gap-x-1"
+      data-email-sent-receipt="true"
+    >
+      <span>{sentByLabel()}</span>
+      <Show when={sentRecipientLabel()}>
+        {(recipientLabel) => (
+          <>
+            <span>·</span>
+            <span>{recipientLabel()}</span>
+          </>
+        )}
+      </Show>
+    </span>
+  )
 
   const readOnlyReason = () => {
     const presentation = p()
@@ -503,6 +543,7 @@ export const EmailSendApproval: Component<{
         </span>
       }
       title={heading()}
+      subtitle={decidedSubtitle()}
       outcome={
         <Show
           when={props.state() === "applied" && props.outcome() === "sent"}
@@ -530,9 +571,7 @@ export const EmailSendApproval: Component<{
           }
         >
           <Check size={13} class="mt-0.5 shrink-0" aria-hidden="true" />
-          <Show when={p()?.sender} fallback={t(msg("Sent"))}>
-            {(sender) => t(msg("Sent from {{sender}}"), { sender: sender() })}
-          </Show>
+          {sentReceiptCopy()}
         </Show>
       }
     >
@@ -660,7 +699,7 @@ export const EmailSendApproval: Component<{
         class="my-2 rounded-lg border border-border bg-card p-4"
         data-tool-approval={props.approvalId}
         data-tool-approval-kind="email"
-        data-email-provider={p()?.provider}
+        data-email-provider={resolvedProvider()}
         onKeyDown={sendKeys}
       >
         <div class="flex items-center gap-3">
@@ -691,10 +730,10 @@ export const EmailSendApproval: Component<{
           fallback={
             <p class="mt-3 text-sm text-muted-foreground">
               <Show
-                when={props.state() === "load-error"}
-                fallback={<T>Loading the draft…</T>}
+                when={props.state() === "loading"}
+                fallback={<T>Couldn't load this draft.</T>}
               >
-                <T>Couldn't load this draft.</T>
+                <T>Loading the draft…</T>
               </Show>
             </p>
           }
@@ -1122,11 +1161,7 @@ export const EmailSendApproval: Component<{
                 }
               >
                 <Check size={14} class="mt-0.5 shrink-0" aria-hidden="true" />
-                <Show when={p()?.sender} fallback={t(msg("Sent"))}>
-                  {(sender) =>
-                    t(msg("Sent from {{sender}}"), { sender: sender() })
-                  }
-                </Show>
+                {sentReceiptCopy()}
               </Show>
             </span>
           </Show>

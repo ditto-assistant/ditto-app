@@ -246,6 +246,24 @@ describe("composerRichTextDoc", () => {
     expect(editor2.state.doc.firstChild?.textContent).toBe("abc")
   })
 
+  it("serializes and round-trips inline code containing backticks with a longer delimiter", () => {
+    for (const [input, expectedText] of [
+      ["``a`b``", "a`b"],
+      ["`a``b`", "a``b"],
+    ] as const) {
+      const editor = createTestEditor(input)
+      expect(editor.view.dom.querySelector("code")?.textContent).toBe(
+        expectedText
+      )
+      const serialized = serializeEditorDoc(editor.state.doc).value
+      const reparsed = createTestEditor(serialized)
+      expect(reparsed.view.dom.querySelector("code")?.textContent).toBe(
+        expectedText
+      )
+      expect(serializeEditorDoc(reparsed.state.doc).value).toBe(serialized)
+    }
+  })
+
   it("reveals inline markdown markers when the caret enters styled text and collapses them when it leaves", () => {
     const editor = createTestEditor("Hello **world** end")
     // Initially caret is at start (outside **world**): rendered cleanly without ** delimiters

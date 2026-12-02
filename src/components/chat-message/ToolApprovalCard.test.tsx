@@ -142,10 +142,15 @@ describe("ToolApprovalCard", () => {
 
   it("never suspends the conversation while the row loads", async () => {
     api.get.mockReturnValue(new Promise(() => {}))
-    renderCards()
+    renderCards(
+      envelope({
+        toolName: "calendar_create_event",
+        toolTitle: "Create a calendar event",
+      })
+    )
     expect(screen.getByText("earlier message")).toBeInTheDocument()
     expect(screen.queryByText("suspense fallback")).toBeNull()
-    expect(screen.getByText("Send an email via Gmail")).toBeInTheDocument()
+    expect(screen.getByText("Create a calendar event")).toBeInTheDocument()
     // Nothing is decidable until the server's copy of the call has loaded.
     expect(approveButtons()[0]).toBeDisabled()
   })

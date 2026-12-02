@@ -1,6 +1,7 @@
 import { createSignal, flush } from "solid-js"
 import { agentTasksView, mainSurface, requestCode } from "@/hooks/useHomeScreen"
 import { rememberCodeThread } from "@/lib/codeThreads"
+import { HARNESSES } from "@/lib/harness"
 import {
   type CodeTaskPrefs,
   loadCodeTaskPrefs,
@@ -259,4 +260,94 @@ export function updateCodeTaskPrefs(
   const next = { ...codeTaskPrefs(uid), ...patch }
   setPrefsState({ uid, prefs: next })
   persistCodeTaskPrefs(uid, next)
+}
+
+/**
+ * Per-task execution harness and coding model overrides selected directly in
+ * the Code tab composer. Omitted fields fall back to the account's Ditto Code
+ * defaults (Settings → Ditto Code).
+ */
+export interface CodeRuntimeSelection {
+  harness?: string
+  model?: string
+  modelLabel?: string
+}
+
+const VALID_HARNESS_IDS = new Set<string>(HARNESSES.map((h) => h.id))
+
+const runtimeKey = (uid: string) =>
+  `ditto:code-runtime:${encodeURIComponent(uid)}`
+
+function normalizeCodeRuntime(
+  input: Partial<CodeRuntimeSelection> | null | undefined
+): CodeRuntimeSelection {
+  const rawHarness =
+    typeof input?.harness === "string" ? input.harness.trim() : ""
+  const harness =
+    rawHarness && VALID_HARNESS_IDS.has(rawHarness) ? rawHarness : undefined
+  const rawModel = typeof input?.model === "string" ? input.model.trim() : ""
+  const model = rawModel || undefined
+  const rawModelLabel =
+    model && typeof input?.modelLabel === "string"
+      ? input.modelLabel.trim()
+      : ""
+  const modelLabel = rawModelLabel || undefined
+  return {
+    ...(harness ? { harness } : {}),
+    ...(model ? { model } : {}),
+    ...(modelLabel ? { modelLabel } : {}),
+  }
+}
+
+function loadCodeRuntime(uid: string): CodeRuntimeSelection {
+  if (!uid) return {}
+  try {
+    const raw = localStorage.getItem(runtimeKey(uid))
+    if (!raw) return {}
+    return normalizeCodeRuntime(
+      JSON.parse(raw) as Partial<CodeRuntimeSelection>
+    )
+  } catch {
+    return {}
+  }
+}
+
+function persistCodeRuntime(uid: string, runtime: CodeRuntimeSelection): void {
+  if (!uid) return
+  try {
+    if (!runtime.harness && !runtime.model) {
+      localStorage.removeItem(runtimeKey(uid))
+    } else {
+      localStorage.setItem(runtimeKey(uid), JSON.stringify(runtime))
+    }
+  } catch {
+    /* best-effort */
+  }
+}
+
+const [runtimeState, setRuntimeState] = createSignal<{
+  uid: string
+  runtime: CodeRuntimeSelection
+} | null>(null)
+
+/** The composer's per-task harness/model override for this account. */
+export function codeRuntime(uid: string): CodeRuntimeSelection {
+  const current = runtimeState()
+  if (current && current.uid === uid) return current.runtime
+  const loaded = loadCodeRuntime(uid)
+  queueMicrotask(() => {
+    if (runtimeState()?.uid !== uid) {
+      setRuntimeState({ uid, runtime: loaded })
+    }
+  })
+  return loaded
+}
+
+export function setCodeRuntime(
+  uid: string,
+  patch: Partial<CodeRuntimeSelection>
+): void {
+  const next = normalizeCodeRuntime({ ...codeRuntime(uid), ...patch })
+  setRuntimeState({ uid, runtime: next })
+  persistCodeRuntime(uid, next)
 }

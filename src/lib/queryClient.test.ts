@@ -170,6 +170,9 @@ describe("persistOptions", () => {
       client.setQueryData(["memory-search", "uid"], { big: "search" })
       client.setQueryData(["memory-graph", "uid"], { big: "graph" })
       client.setQueryData(["memory-facts", "uid"], { big: "facts" })
+      client.setQueryData(["agentDraft", 0, "uid", "main", "", "uid"], {
+        prompt: "mirrored in localStorage",
+      })
       client.setQueryData(["personality", "uid"], { kept: "personality" })
       client.setQueryData(["conversations", "uid", ""], { kept: true })
       const persisted = dehydrate(client, persistOptions.dehydrateOptions)
@@ -178,6 +181,36 @@ describe("persistOptions", () => {
         "conversations",
       ])
     } finally {
+      client.clear()
+    }
+  })
+
+  it("persists agentDraft in IndexedDB when localStorage is unavailable", async () => {
+    const { persistOptions } = await freshImport()
+    const { QueryClient, dehydrate } = await import("@tanstack/solid-query")
+    const client = new QueryClient()
+    const originalDescriptor = Object.getOwnPropertyDescriptor(
+      globalThis,
+      "localStorage"
+    )
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      get() {
+        throw new DOMException("Storage blocked", "SecurityError")
+      },
+    })
+    try {
+      client.setQueryData(["agentDraft", 0, "uid", "main", "", "uid"], {
+        prompt: "fallback when localStorage is blocked",
+      })
+      const persisted = dehydrate(client, persistOptions.dehydrateOptions)
+      expect(persisted.queries.map((q) => q.queryKey[0])).toEqual([
+        "agentDraft",
+      ])
+    } finally {
+      if (originalDescriptor) {
+        Object.defineProperty(globalThis, "localStorage", originalDescriptor)
+      }
       client.clear()
     }
   })

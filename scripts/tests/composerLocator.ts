@@ -9,7 +9,9 @@ import type { Locator } from "playwright"
 export async function readComposerValue(locator: Locator): Promise<string> {
   return locator.evaluate((el) => {
     const withValue = el as HTMLElement & { value?: unknown }
-    if (typeof withValue.value === "string") return withValue.value
-    return el.textContent ?? ""
+    if (typeof withValue.value !== "string") {
+      throw new Error("Composer element does not expose a string value")
+    }
+    return withValue.value
   })
 }

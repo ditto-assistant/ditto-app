@@ -10,8 +10,14 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ComposioActionProposalResponse } from "@/api/composio"
+import {
+  resetNotificationsForTest,
+  setNotificationScope,
+} from "@/components/notifications/notificationList"
 import { clearAllGenUIDrafts } from "@/lib/genUIDrafts"
+import { toast } from "@/lib/toast"
 import { DittoHTTPError } from "@/types/errors"
+import { resetGmailSentReceiptsForTest } from "./gmailSentReceipt"
 
 // A connected Gmail, Outlook or Slack send the server describes is drawn as
 // the email or message it is, edited in place, and approved with only the
@@ -130,6 +136,9 @@ const mount = (proposal: ComposioActionProposal) => {
 const sendButton = () => screen.getByRole("button", { name: /^send$/i })
 
 beforeEach(() => {
+  resetNotificationsForTest()
+  setNotificationScope("u1")
+  resetGmailSentReceiptsForTest()
   clearAllGenUIDrafts()
   sessionStorage.clear()
   mocks.contacts.mockResolvedValue({
@@ -140,6 +149,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+  resetGmailSentReceiptsForTest()
+  resetNotificationsForTest()
   clearAllGenUIDrafts()
 })
 
@@ -499,24 +510,97 @@ describe("connected sends after review R2", () => {
   })
 
   it.each([
-    ["while it loads", () => new Promise(() => {})],
+    ["while it loads", () => new Promise(() => {}), /Loading the draft/],
     [
       "when it fails to load",
       () =>
         Promise.resolve({ ok: undefined, err: new DittoHTTPError(500, "x") }),
+      /Couldn't load this draft/,
     ],
   ])(
-    "keeps an Outlook email generic %s, never labelled Gmail (F4)",
-    async (_label, answer) => {
+    "renders an Outlook email card %s with Outlook branding, never generic or Gmail (F4)",
+    async (_label, answer, expectedBody) => {
       mocks.get.mockImplementation(answer)
       const view = mount(envelope("outlook", "OUTLOOK_SEND_EMAIL"))
-      await screen.findByRole("button", { name: /approve/i })
+      const card = view.container.querySelector(
+        '[data-tool-approval-kind="email"]'
+      )
+      expect(card).not.toBeNull()
+      expect(card).toHaveAttribute("data-email-provider", "outlook")
+      expect(screen.queryByRole("button", { name: /^approve$/i })).toBeNull()
+      expect(screen.queryByText(/Confirmation required/)).toBeNull()
+      expect(view.container.textContent).toMatch(/Draft · Outlook email/)
       expect(view.container.textContent).not.toMatch(/Gmail/)
-      expect(
-        view.container.querySelector('[data-tool-approval-kind="email"]')
-      ).toBeNull()
+      await screen.findByText(expectedBody)
+      expect(view.container.textContent).not.toMatch(/Gmail/)
+      expect(screen.queryByRole("button", { name: /^approve$/i })).toBeNull()
     }
   )
+
+  it.each([
+    ["gmail", "GMAIL_REPLY_TO_THREAD", "gmail", "Draft · Gmail reply"],
+    ["gmail", "GMAIL_SEND_EMAIL", "gmail", "Draft · Gmail email"],
+    ["outlook", "OUTLOOK_REPLY_EMAIL", "outlook", "Draft · Outlook reply"],
+    ["outlook", "OUTLOOK_SEND_DRAFT", "outlook", "Draft · Outlook email"],
+  ] as const)(
+    "renders %s (%s) as an email card from the first frame with no generic fallback flash",
+    async (toolkit, toolSlug, provider, expectedStatus) => {
+      let resolveRow!: (value: {
+        ok: ComposioActionProposalResponse
+        err: undefined
+      }) => void
+      mocks.get.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            resolveRow = resolve
+          })
+      )
+      const view = mount(envelope(toolkit, toolSlug))
+      // First frame while the server row is still in flight: email card is
+      // already rendered, Send is disabled, and the generic fallback never flashes.
+      const firstFrameCard = view.container.querySelector(
+        '[data-tool-approval-kind="email"]'
+      )
+      expect(firstFrameCard).not.toBeNull()
+      expect(firstFrameCard).toHaveAttribute("data-email-provider", provider)
+      expect(view.container.textContent).toContain(expectedStatus)
+      expect(screen.getByText(/Loading the draft/)).toBeInTheDocument()
+      expect(sendButton()).toBeDisabled()
+      expect(screen.queryByText(/Confirmation required/)).toBeNull()
+      expect(screen.queryByRole("button", { name: /^approve$/i })).toBeNull()
+
+      resolveRow({
+        ok: outlook("pending", {
+          provider,
+          isReply: toolSlug.includes("REPLY"),
+        }),
+        err: undefined,
+      })
+      await screen.findByRole("heading", { name: "Plans" })
+      expect(
+        view.container.querySelector('[data-tool-approval-kind="email"]')
+      ).toHaveAttribute("data-email-provider", provider)
+      expect(sendButton()).toBeEnabled()
+      expect(screen.queryByText(/Confirmation required/)).toBeNull()
+    }
+  )
+
+  it("falls back to the generic card once the server resolves without a supported email presentation", async () => {
+    mocks.get.mockResolvedValue({
+      ok: { ...outlook("pending"), presentation: undefined },
+      err: undefined,
+    })
+    const view = mount(envelope("gmail", "GMAIL_REPLY_TO_THREAD"))
+    // Starts on the typed email card while loading, then settles to generic
+    // only after the server confirms no presentation is available.
+    expect(
+      view.container.querySelector('[data-tool-approval-kind="email"]')
+    ).not.toBeNull()
+    await screen.findByRole("button", { name: /^approve$/i })
+    expect(
+      view.container.querySelector('[data-tool-approval-kind="email"]')
+    ).toBeNull()
+  })
 
   it("still preloads a Slack send as a message", async () => {
     mocks.get.mockImplementation(() => new Promise(() => {}))
@@ -573,4 +657,172 @@ describe("focus after a lost decision response", () => {
       )
     }
   )
+})
+
+describe("Gmail sent receipt (Composio)", () => {
+  const gmailReply = (
+    status: ComposioActionProposalResponse["status"] = "pending",
+    presentation: Partial<
+      NonNullable<ComposioActionProposalResponse["presentation"]>
+    > = {},
+    result?: unknown
+  ): ComposioActionProposalResponse => ({
+    ...outlook(status),
+    toolkitSlug: "gmail",
+    appName: "Gmail",
+    toolSlug: "GMAIL_REPLY_TO_THREAD",
+    actionName: "Reply to thread",
+    result,
+    presentation: {
+      kind: "email_send",
+      provider: "gmail",
+      sender: "founder@gmail.com",
+      to: ["sam@example.com"],
+      subject: "",
+      hasSubject: false,
+      isReply: true,
+      reply: "thread",
+      body: "Thanks, sounds good.",
+      bodyFormat: "text",
+      editable: status === "pending",
+      editableFields: status === "pending" ? ["to", "cc", "bcc", "body"] : [],
+      ...presentation,
+    },
+  })
+
+  it("fires a system notification and renders chat status on confirmed Gmail reply send", async () => {
+    mocks.get.mockResolvedValue({ ok: gmailReply(), err: undefined })
+    mocks.approve.mockResolvedValue({
+      ok: gmailReply("approved", {}, { data: { id: "gmail-reply-1" } }),
+      err: undefined,
+    })
+
+    const view = mount(envelope("gmail", "GMAIL_REPLY_TO_THREAD"))
+    await screen.findByText("Reply in the same conversation")
+    fireEvent.click(sendButton())
+    flush()
+
+    await screen.findByText("Sent from founder@gmail.com")
+    expect(screen.getByText("Gmail reply")).toBeInTheDocument()
+    expect(screen.getByText("To sam@example.com")).toBeInTheDocument()
+    expect(
+      view.container.querySelector('[data-email-sent-receipt="true"]')
+    ).not.toBeNull()
+    expect(toast.success).toHaveBeenCalledTimes(1)
+    expect(toast.success).toHaveBeenCalledWith("Gmail reply sent", {
+      id: `gmail-sent:u1:composio:${ID}`,
+      kind: "system",
+      description: "To sam@example.com · from founder@gmail.com",
+      retention: "history",
+    })
+  })
+
+  it("fires once when an executing Gmail reply later settles as confirmed", async () => {
+    mocks.get
+      .mockResolvedValueOnce({ ok: gmailReply(), err: undefined })
+      .mockResolvedValue({
+        ok: gmailReply("approved", {}, { id: "gmail-reply-polled" }),
+        err: undefined,
+      })
+    mocks.approve.mockResolvedValue({
+      ok: gmailReply("executing"),
+      err: undefined,
+    })
+
+    mount(envelope("gmail", "GMAIL_REPLY_TO_THREAD"))
+    await screen.findByText("Reply in the same conversation")
+    fireEvent.click(sendButton())
+    flush()
+    expect(toast.success).not.toHaveBeenCalled()
+
+    await screen.findByText("Sent from founder@gmail.com", undefined, {
+      timeout: 4000,
+    })
+    expect(toast.success).toHaveBeenCalledTimes(1)
+    expect(toast.success).toHaveBeenCalledWith("Gmail reply sent", {
+      id: `gmail-sent:u1:composio:${ID}`,
+      kind: "system",
+      description: "To sam@example.com · from founder@gmail.com",
+      retention: "history",
+    })
+  })
+
+  it("does not fire on Don't send", async () => {
+    mocks.get.mockResolvedValue({ ok: gmailReply(), err: undefined })
+    mocks.deny.mockResolvedValue({
+      ok: gmailReply("denied"),
+      err: undefined,
+    })
+
+    const view = mount(envelope("gmail", "GMAIL_REPLY_TO_THREAD"))
+    await screen.findByText("Reply in the same conversation")
+    fireEvent.click(screen.getByRole("button", { name: /don't send/i }))
+    flush()
+
+    await screen.findByText("Not sent. Nothing went to Gmail.")
+    expect(
+      view.container.querySelector('[data-email-sent-receipt="true"]')
+    ).toBeNull()
+    expect(toast.success).not.toHaveBeenCalled()
+  })
+
+  it("does not fire on failure or unconfirmed Gmail send", async () => {
+    mocks.get.mockResolvedValue({ ok: gmailReply(), err: undefined })
+    mocks.approve.mockResolvedValue({
+      ok: gmailReply("failed"),
+      err: undefined,
+    })
+
+    const first = mount(envelope("gmail", "GMAIL_REPLY_TO_THREAD"))
+    await screen.findByText("Reply in the same conversation")
+    fireEvent.click(sendButton())
+    flush()
+    await screen.findByText(/Ditto couldn't confirm this email was sent/)
+    expect(
+      first.container.querySelector('[data-email-sent-receipt="true"]')
+    ).toBeNull()
+    expect(toast.success).not.toHaveBeenCalled()
+    first.unmount()
+
+    mocks.get.mockResolvedValue({ ok: gmailReply(), err: undefined })
+    mocks.approve.mockResolvedValue({
+      ok: gmailReply("approved", {}, {}),
+      err: undefined,
+    })
+    const second = mount(envelope("gmail", "GMAIL_REPLY_TO_THREAD"))
+    await screen.findByText("Reply in the same conversation")
+    fireEvent.click(sendButton())
+    flush()
+    await screen.findByText(/Gmail didn't confirm this email was sent/)
+    expect(
+      second.container.querySelector('[data-email-sent-receipt="true"]')
+    ).toBeNull()
+    expect(toast.success).not.toHaveBeenCalled()
+  })
+
+  it("does not fire on Outlook acceptance or historical already-approved Gmail reply", async () => {
+    mocks.get.mockResolvedValue({ ok: outlook(), err: undefined })
+    mocks.approve.mockResolvedValue({
+      ok: { ...outlook("approved"), result: { status_code: 202 } },
+      err: undefined,
+    })
+    const first = mount(envelope("outlook", "OUTLOOK_SEND_EMAIL"))
+    await screen.findByRole("heading", { name: "Plans" })
+    fireEvent.click(sendButton())
+    flush()
+    await screen.findByText(/Outlook accepted this email/)
+    expect(toast.success).not.toHaveBeenCalled()
+    first.unmount()
+
+    mocks.get.mockResolvedValue({
+      ok: gmailReply("approved", {}, { id: "historical-1" }),
+      err: undefined,
+    })
+    const second = mount(envelope("gmail", "GMAIL_REPLY_TO_THREAD"))
+    await screen.findByText("Sent from founder@gmail.com")
+    expect(
+      second.container.querySelector('[data-email-sent-receipt="true"]')
+    ).not.toBeNull()
+    expect(toast.success).not.toHaveBeenCalled()
+  })
 })

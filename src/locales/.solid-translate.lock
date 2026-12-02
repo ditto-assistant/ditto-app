@@ -60693,6 +60693,94 @@
     "Settings is easier to find from the app launcher and sidebar, including on mobile.": {
       "hash": "83dd4647210f4b83",
       "source": "Settings is easier to find from the app launcher and sidebar, including on mobile."
+    },
+    "{{app}} reply": {
+      "source": "{{app}} reply",
+      "hash": "4f65a9b78c63bdd3"
+    },
+    "{{recipient}} +{{count}}": {
+      "source": "{{recipient}} +{{count}}",
+      "hash": "ce498c5f28191156"
+    },
+    "Choose Reply without duplicate actions": {
+      "source": "Choose Reply without duplicate actions",
+      "hash": "4943f77656cfd96b"
+    },
+    "Expand failed tool calls when you need details": {
+      "source": "Expand failed tool calls when you need details",
+      "hash": "40cb637d7a474f6e"
+    },
+    "Failed tool call cards start collapsed with a short error summary, keeping the conversation easier to scan. Expand a card to read the full error details.": {
+      "source": "Failed tool call cards start collapsed with a short error summary, keeping the conversation easier to scan. Expand a card to read the full error details.",
+      "hash": "41410b189437f886"
+    },
+    "Gmail email sent": {
+      "source": "Gmail email sent",
+      "hash": "73a33c14f3bef0e6"
+    },
+    "Gmail reply sent": {
+      "source": "Gmail reply sent",
+      "hash": "cb79ddba717a1060"
+    },
+    "Keep composer controls clear": {
+      "source": "Keep composer controls clear",
+      "hash": "5929c0dc37dfe323"
+    },
+    "Recipients: {{recipient}}": {
+      "source": "Recipients: {{recipient}}",
+      "hash": "5aef9355c18b3439"
+    },
+    "Recipients: {{recipient}} · from {{sender}}": {
+      "source": "Recipients: {{recipient}} · from {{sender}}",
+      "hash": "c44ca2d253deee86"
+    },
+    "Reply from message actions": {
+      "source": "Reply from message actions",
+      "hash": "c02e0cdcf22e4d47"
+    },
+    "Reply previews now use the full composer width, and audio controls no longer overlap the message bar.": {
+      "source": "Reply previews now use the full composer width, and audio controls no longer overlap the message bar.",
+      "hash": "c8b01547ba49c31a"
+    },
+    "Scan tool errors more easily": {
+      "source": "Scan tool errors more easily",
+      "hash": "a9418c2ed0e1686c"
+    },
+    "See reply previews at a glance": {
+      "source": "See reply previews at a glance",
+      "hash": "e1bb2c7973b697bc"
+    },
+    "Sent · {{app}} email": {
+      "source": "Sent · {{app}} email",
+      "hash": "a35f251b0d6cef4d"
+    },
+    "Sent · {{app}} reply": {
+      "source": "Sent · {{app}} reply",
+      "hash": "288dc94380e55e9b"
+    },
+    "The press-and-hold menu now shows a single Reply action, with a light haptic confirmation when you choose it.": {
+      "source": "The press-and-hold menu now shows a single Reply action, with a light haptic confirmation when you choose it.",
+      "hash": "e42eaba74dcec7bb"
+    },
+    "To {{recipient}}": {
+      "source": "To {{recipient}}",
+      "hash": "e3cef865aa2094ee"
+    },
+    "To {{recipient}} · from {{sender}}": {
+      "source": "To {{recipient}} · from {{sender}}",
+      "hash": "cd56286519942556"
+    },
+    "After you approve a Gmail message, Ditto shows a sent receipt and updates the chat status so you can confirm the outcome.": {
+      "hash": "1a5a7327eeea7490",
+      "source": "After you approve a Gmail message, Ditto shows a sent receipt and updates the chat status so you can confirm the outcome."
+    },
+    "Confirm Gmail sends": {
+      "hash": "60571672ca3324ae",
+      "source": "Confirm Gmail sends"
+    },
+    "See a receipt after sending email": {
+      "hash": "2bbc8e81304f33a9",
+      "source": "See a receipt after sending email"
     }
   }
 }

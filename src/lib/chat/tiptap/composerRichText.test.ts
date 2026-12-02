@@ -53,6 +53,25 @@ describe("composerRichText", () => {
     expect(parseInlineMarkdown("``a`b``")).toEqual([
       { text: "a`b", marks: ["code"] },
     ])
+    const manyMismatches = "``" + "a`".repeat(2000) + "end"
+    expect(parseInlineMarkdown(manyMismatches)).toEqual(
+      [
+        { text: "``", marks: [] },
+        ...Array.from({ length: 1000 }, () => [
+          { text: "a", marks: [] },
+          { text: "a", marks: ["code"] },
+        ]).flat(),
+        { text: "end", marks: [] },
+      ].reduce<{ text: string; marks: string[] }[]>((acc, item) => {
+        const prev = acc.at(-1)
+        if (prev && prev.marks.join(",") === item.marks.join(",")) {
+          prev.text += item.text
+        } else {
+          acc.push({ text: item.text, marks: [...item.marks] })
+        }
+        return acc
+      }, [])
+    )
   })
 
   it("prefers closing an open italic span before opening nested bold", () => {

@@ -111,13 +111,11 @@ function parseInlineMarkdownPieces(
       const run = text.slice(index).match(/^`+/)![0]
       let close = -1
       let searchFrom = index + run.length
+      let checkedThrough = searchFrom
       while (searchFrom < text.length) {
         const candidate = text.indexOf("`", searchFrom)
-        if (
-          candidate === -1 ||
-          text.slice(index + run.length, candidate).includes("\n")
-        )
-          break
+        if (candidate === -1) break
+        if (text.slice(checkedThrough, candidate).includes("\n")) break
         let candidateEnd = candidate
         while (text[candidateEnd] === "`") candidateEnd += 1
         if (candidateEnd - candidate === run.length) {
@@ -125,6 +123,7 @@ function parseInlineMarkdownPieces(
           break
         }
         searchFrom = candidateEnd
+        checkedThrough = candidateEnd
       }
       if (close > index + run.length) {
         push(index + run.length, close, ["code"])
