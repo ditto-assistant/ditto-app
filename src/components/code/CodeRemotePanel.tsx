@@ -29,7 +29,11 @@ function hostPlatformLabel(platform?: string, kind?: string): string {
   return kind === "desktop" ? "Desktop" : "CLI"
 }
 
-export type RemoteSessionsStatus = "pending" | "empty" | "has-sessions"
+export type RemoteSessionsStatus =
+  | "pending"
+  | "empty"
+  | "has-sessions"
+  | "error"
 
 /**
  * Live Remote Control sessions inside the Code tab sidebar.
@@ -51,6 +55,7 @@ export function CodeRemoteSessionsSection(props: {
   const status = createMemo<RemoteSessionsStatus>(() => {
     if (rows().length > 0) return "has-sessions"
     if (directory.isPending()) return "pending"
+    if (directory.query.isError) return "error"
     return "empty"
   })
 
@@ -62,7 +67,27 @@ export function CodeRemoteSessionsSection(props: {
   const bodyId = "code-remote-sessions-list"
 
   return (
-    <Show when={rows().length > 0}>
+    <Show
+      when={rows().length > 0}
+      fallback={
+        <Show when={status() === "error"}>
+          <p
+            class="studio-sidebar-status"
+            role="status"
+            data-testid="code-remote-sessions-error"
+          >
+            <T>Couldn't load remote sessions.</T>{" "}
+            <button
+              type="button"
+              class="code-link"
+              onClick={() => directory.query.refetch()}
+            >
+              <T>Retry</T>
+            </button>
+          </p>
+        </Show>
+      }
+    >
       <section
         class="studio-section code-repo-section code-remote-section"
         aria-label={t(msg("Remote sessions"))}

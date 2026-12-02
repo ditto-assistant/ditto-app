@@ -195,6 +195,43 @@ describe("CodeRemotePanel", () => {
     expect(screen.queryByTestId("code-remote-sessions-section")).toBeNull()
   })
 
+  it("reports error with a retry action when the initial remote-sessions request fails", async () => {
+    let attempt = 0
+    mocks.fetch.mockImplementation(() => {
+      attempt += 1
+      if (attempt === 1) {
+        return Promise.reject(new Error("network down"))
+      }
+      return Promise.resolve({
+        sessions: [
+          sessionRow({
+            threadId: "thread-recovered",
+            sessionId: "s-rec",
+            title: "Recovered Claude session",
+            online: true,
+          }),
+        ],
+      })
+    })
+
+    const onStatusChange = vi.fn()
+    const client = makeClient()
+    render(() => (
+      <QueryClientProvider client={client}>
+        <CodeRemoteSessionsSection onStatusChange={onStatusChange} />
+      </QueryClientProvider>
+    ))
+
+    const errBanner = await screen.findByTestId("code-remote-sessions-error")
+    expect(errBanner).toHaveTextContent(/Couldn't load remote sessions/)
+    expect(onStatusChange).toHaveBeenLastCalledWith("error")
+
+    await fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+    const section = await screen.findByTestId("code-remote-sessions-section")
+    expect(section).toBeVisible()
+    expect(onStatusChange).toHaveBeenLastCalledWith("has-sessions")
+  })
+
   it("renders connected machines and quick-jump session cards on the Code start view", async () => {
     mocks.fetch.mockImplementation((url: string) => {
       if (url === "/api/v5/hosts") {

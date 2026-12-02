@@ -8,9 +8,9 @@ const mocks = vi.hoisted(() => ({
   jobs: () => [] as AgentJob[],
   open: vi.fn(),
   onRemoteStatus: null as
-    | ((status: "pending" | "empty" | "has-sessions") => void)
+    | ((status: "pending" | "empty" | "has-sessions" | "error") => void)
     | null,
-  emitRemoteStatus(status: "pending" | "empty" | "has-sessions") {
+  emitRemoteStatus(status: "pending" | "empty" | "has-sessions" | "error") {
     mocks.onRemoteStatus?.(status)
   },
 }))
@@ -43,7 +43,9 @@ vi.mock("@/hooks/useProjects", () => ({
 vi.mock("./CodeProjectEditor", () => ({ CodeProjectEditor: () => null }))
 vi.mock("./CodeRemotePanel", () => ({
   CodeRemoteSessionsSection: (props: {
-    onStatusChange?: (status: "pending" | "empty" | "has-sessions") => void
+    onStatusChange?: (
+      status: "pending" | "empty" | "has-sessions" | "error"
+    ) => void
   }) => {
     mocks.onRemoteStatus = props.onStatusChange ?? null
     return null
@@ -179,6 +181,11 @@ describe("workflow-created Code tasks", () => {
       />
     ))
     // Pending by default: do not flash "No code tasks yet".
+    expect(screen.queryByText(/No code tasks yet/)).toBeNull()
+
+    // Error: do not report an empty directory.
+    mocks.emitRemoteStatus("error")
+    flush()
     expect(screen.queryByText(/No code tasks yet/)).toBeNull()
 
     // Settled empty: show empty state.
