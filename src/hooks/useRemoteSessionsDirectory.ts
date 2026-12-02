@@ -106,7 +106,7 @@ export function useRemoteSessionsDirectory() {
     }
   })
 
-  const rows = createMemo(() => {
+  const scopedData = createMemo(() => {
     const uid = user()?.uid
     const kgID = kg()
     const accountVersion = accountScopedStateVersion()
@@ -119,13 +119,25 @@ export function useRemoteSessionsDirectory() {
       data.scope.kgID !== kgID ||
       data.scope.accountVersion !== accountVersion
     )
-      return []
+      return undefined
+    return { data, kgID }
+  })
+
+  const rows = createMemo(() => {
+    const scoped = scopedData()
+    if (!scoped) return []
     return (
-      data.sessions
-        .filter((row) => row.kgID === kgID)
+      scoped.data.sessions
+        .filter((row) => row.kgID === scoped.kgID)
         // Keep activity order within online vs offline groups.
         .sort((left, right) => Number(right.online) - Number(left.online))
     )
+  })
+
+  const isPending = createMemo(() => {
+    if (!user()?.uid || kg() === undefined) return false
+    if (scopedData() !== undefined) return false
+    return query.isPending || query.isFetching
   })
 
   const onlineCount = createMemo(
@@ -169,6 +181,7 @@ export function useRemoteSessionsDirectory() {
   return {
     query,
     rows,
+    isPending,
     onlineCount,
     activeThreadId: threads.activeThreadId,
     sessionForRow,

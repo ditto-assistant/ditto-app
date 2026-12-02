@@ -7,6 +7,12 @@ import type { AgentJob } from "@/api/agentJobs"
 const mocks = vi.hoisted(() => ({
   jobs: () => [] as AgentJob[],
   open: vi.fn(),
+  onRemoteStatus: null as
+    | ((status: "pending" | "empty" | "has-sessions") => void)
+    | null,
+  emitRemoteStatus(status: "pending" | "empty" | "has-sessions") {
+    mocks.onRemoteStatus?.(status)
+  },
 }))
 vi.mock("./useCodeTasks", () => ({
   useCodeTaskList: () => ({
@@ -36,7 +42,12 @@ vi.mock("@/hooks/useProjects", () => ({
 }))
 vi.mock("./CodeProjectEditor", () => ({ CodeProjectEditor: () => null }))
 vi.mock("./CodeRemotePanel", () => ({
-  CodeRemoteSessionsSection: () => null,
+  CodeRemoteSessionsSection: (props: {
+    onStatusChange?: (status: "pending" | "empty" | "has-sessions") => void
+  }) => {
+    mocks.onRemoteStatus = props.onStatusChange ?? null
+    return null
+  },
 }))
 vi.mock("./codeModeState", () => ({
   codeTaskPrefs: () => ({
@@ -156,5 +167,28 @@ describe("workflow-created Code tasks", () => {
     expect(
       screen.getByRole("button", { name: /Audit Backend\s*Workflow run/ })
     ).toBeVisible()
+  })
+
+  it("waits for remote sessions to settle empty before showing the empty-state message", () => {
+    mocks.jobs = () => []
+    mocks.onRemoteStatus = null
+    render(() => (
+      <TestRouter
+        routes={[{ path: "/", component: CodeSidebarPanel }]}
+        url="/"
+      />
+    ))
+    // Pending by default: do not flash "No code tasks yet".
+    expect(screen.queryByText(/No code tasks yet/)).toBeNull()
+
+    // Settled empty: show empty state.
+    mocks.emitRemoteStatus("empty")
+    flush()
+    expect(screen.getByText(/No code tasks yet/)).toBeVisible()
+
+    // Settled with remote sessions: suppress empty state.
+    mocks.emitRemoteStatus("has-sessions")
+    flush()
+    expect(screen.queryByText(/No code tasks yet/)).toBeNull()
   })
 })

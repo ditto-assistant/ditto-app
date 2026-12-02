@@ -126,20 +126,20 @@ describe("CodeRemotePanel", () => {
     })
 
     const onNavigate = vi.fn()
-    const onHasSessions = vi.fn()
+    const onStatusChange = vi.fn()
     const client = makeClient()
     render(() => (
       <QueryClientProvider client={client}>
         <CodeRemoteSessionsSection
           onNavigate={onNavigate}
-          onHasSessions={onHasSessions}
+          onStatusChange={onStatusChange}
         />
       </QueryClientProvider>
     ))
 
     const section = await screen.findByTestId("code-remote-sessions-section")
     expect(section).toBeVisible()
-    expect(onHasSessions).toHaveBeenLastCalledWith(true)
+    expect(onStatusChange).toHaveBeenLastCalledWith("has-sessions")
 
     // Online session appears first with live indicator.
     const buttons = screen.getAllByRole("button", {
@@ -154,11 +154,45 @@ describe("CodeRemotePanel", () => {
     expect(mocks.openThread).toHaveBeenCalledWith("thread-online")
     expect(onNavigate).toHaveBeenCalledOnce()
 
-    // Collapsing hides the list body.
+    // Collapsing hides the list body via both hidden attribute and display: none.
     const toggle = screen.getByRole("button", { name: /Remote sessions/ })
+    const listBody = document.getElementById("code-remote-sessions-list")
     expect(toggle).toHaveAttribute("aria-expanded", "true")
+    expect(listBody).toBeVisible()
     await fireEvent.click(toggle)
     expect(toggle).toHaveAttribute("aria-expanded", "false")
+    expect(listBody).toHaveAttribute("hidden")
+    expect(listBody).toHaveStyle({ display: "none" })
+    expect(listBody).not.toBeVisible()
+  })
+
+  it("reports pending while the directory request is in flight, then empty when settled with no sessions", async () => {
+    let resolveSessions!: (value: { sessions: RemoteSessionRow[] }) => void
+    mocks.fetch.mockImplementation(
+      () =>
+        new Promise<{ sessions: RemoteSessionRow[] }>((resolve) => {
+          resolveSessions = resolve
+        })
+    )
+
+    const onStatusChange = vi.fn()
+    const client = makeClient()
+    render(() => (
+      <QueryClientProvider client={client}>
+        <CodeRemoteSessionsSection onStatusChange={onStatusChange} />
+      </QueryClientProvider>
+    ))
+
+    await waitFor(() =>
+      expect(onStatusChange).toHaveBeenLastCalledWith("pending")
+    )
+    expect(screen.queryByTestId("code-remote-sessions-section")).toBeNull()
+
+    resolveSessions({ sessions: [] })
+    await waitFor(() =>
+      expect(onStatusChange).toHaveBeenLastCalledWith("empty")
+    )
+    expect(screen.queryByTestId("code-remote-sessions-section")).toBeNull()
   })
 
   it("renders connected machines and quick-jump session cards on the Code start view", async () => {

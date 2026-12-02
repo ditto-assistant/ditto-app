@@ -29,6 +29,8 @@ function hostPlatformLabel(platform?: string, kind?: string): string {
   return kind === "desktop" ? "Desktop" : "CLI"
 }
 
+export type RemoteSessionsStatus = "pending" | "empty" | "has-sessions"
+
 /**
  * Live Remote Control sessions inside the Code tab sidebar.
  *
@@ -38,7 +40,7 @@ function hostPlatformLabel(platform?: string, kind?: string): string {
  */
 export function CodeRemoteSessionsSection(props: {
   onNavigate?: () => void
-  onHasSessions?: (hasSessions: boolean) => void
+  onStatusChange?: (status: RemoteSessionsStatus) => void
 }): JSX.Element {
   const t = useT()
   const directory = useRemoteSessionsDirectory()
@@ -46,14 +48,16 @@ export function CodeRemoteSessionsSection(props: {
 
   const rows = directory.rows
   const onlineCount = directory.onlineCount
+  const status = createMemo<RemoteSessionsStatus>(() => {
+    if (rows().length > 0) return "has-sessions"
+    if (directory.isPending()) return "pending"
+    return "empty"
+  })
 
-  createEffect(
-    () => rows().length > 0,
-    (hasSessions) => {
-      props.onHasSessions?.(hasSessions)
-    }
-  )
-  onCleanup(() => props.onHasSessions?.(false))
+  createEffect(status, (next) => {
+    props.onStatusChange?.(next)
+  })
+  onCleanup(() => props.onStatusChange?.("empty"))
 
   const bodyId = "code-remote-sessions-list"
 
@@ -102,7 +106,12 @@ export function CodeRemoteSessionsSection(props: {
             </button>
           </span>
         </div>
-        <div id={bodyId} class="studio-section-body" hidden={collapsed()}>
+        <div
+          id={bodyId}
+          class="studio-section-body"
+          hidden={collapsed()}
+          style={{ display: collapsed() ? "none" : undefined }}
+        >
           <Key each={rows()} by="threadId">
             {(row) => {
               const display = () => remoteHarnessDisplay(row().harness)
