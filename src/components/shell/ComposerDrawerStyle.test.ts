@@ -3,6 +3,10 @@ import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 
 const styles = readFileSync(resolve("src/components/shell/app.css"), "utf8")
+const studioChatStyles = readFileSync(
+  resolve("src/components/shell/StudioChat.css"),
+  "utf8"
+)
 const feed = readFileSync(resolve("src/components/ChatFeed.tsx"), "utf8")
 const feedStyles = readFileSync(resolve("src/components/ChatFeed.css"), "utf8")
 const connectorSurface = readFileSync(
@@ -267,4 +271,43 @@ it("measures the idle private caption above the input without expanding the focu
   expect(feed).toContain(
     "Math.ceil(destination.getBoundingClientRect().height) + 16"
   )
+})
+
+describe("composer reply preview and audio bar layout", () => {
+  it("spans the reply banner across all composer grid columns above the textarea", () => {
+    expect(studioChatStyles).toMatch(
+      /\.composer-form-body\s*>\s*:is\([\s\S]*?\.composer-reply-banner,[\s\S]*?\)\s*\{[\s\S]*?grid-column:\s*1 \/ -1;[\s\S]*?grid-row:\s*auto;[\s\S]*?order:\s*0;/
+    )
+    expect(styles).toMatch(
+      /\.product-shell \.composer-form-body > \.composer-reply-banner\s*\{[\s\S]*?grid-column:\s*1 \/ -1;/
+    )
+  })
+
+  it("places the inline voice recorder bar on its own row so it never overlaps banners or text", () => {
+    const studioRecorder = studioChatStyles.match(
+      /\.composer-form-body\[data-voice-recording="true"\]\s+\[data-testid="inline-voice-recorder"\]\s*\{([^}]*)\}/
+    )?.[1]
+    expect(studioRecorder).toContain("grid-column: 1 / -1;")
+    expect(studioRecorder).toContain("grid-row: auto;")
+    expect(studioRecorder).toContain("order: 1;")
+    expect(studioRecorder).not.toContain("grid-row: 1;")
+
+    const appRecorder = styles.match(
+      /\.product-shell \.composer-form-body \[data-testid="inline-voice-recorder"\]\s*\{([^}]*)\}/
+    )?.[1]
+    expect(appRecorder).toContain("grid-column: 1 / -1;")
+    expect(appRecorder).toContain("grid-row: auto;")
+    expect(appRecorder).toContain("order: 1;")
+    expect(appRecorder).not.toContain("grid-row: 1;")
+
+    expect(studioChatStyles).toMatch(
+      /\.mobile-command-region\s+\.composer-form-body\[data-voice-recording="true"\]\s+\.composer-context-deck\s*\{\s*display:\s*none !important;/
+    )
+  })
+
+  it("clears the desktop context deck above the composer when the read-aloud audio bar is visible", () => {
+    expect(studioChatStyles).toMatch(
+      /\.audio-controls-overlay:has\([\s\S]*?\[data-v2-composer-layout="context"\][\s\S]*?\)\s*\{\s*margin-bottom:\s*64px;/
+    )
+  })
 })

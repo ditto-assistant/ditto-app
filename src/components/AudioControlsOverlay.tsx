@@ -56,8 +56,9 @@ const AudioControlsOverlay: Component = () => {
   return (
     <Show when={showControls()}>
       <div
+        data-testid="audio-controls-overlay"
         class={cn(
-          "w-full",
+          "audio-controls-overlay w-full",
           "bg-background/95 backdrop-blur-md border-b border-border",
           "px-4 py-3",
           // Animation for appearing

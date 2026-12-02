@@ -62,7 +62,22 @@ html:is(.dark, :not(.dark))
   .composer-form-body[data-voice-recording="true"]
   [data-testid="inline-voice-recorder"] {
   grid-column: 1 / -1;
-  grid-row: 1;
+  grid-row: auto;
+  order: 1;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body[data-voice-recording="true"]:has(
+    > .composer-reply-banner,
+    > .message-edit-status,
+    > .composer-attachments-tray,
+    > .composer-artifact-mentions,
+    > .composer-status
+  ) {
+  row-gap: 4px;
+  border-radius: 22px !important;
+  padding: 8px 6px 6px !important;
 }
 
 html:is(.dark, :not(.dark))
@@ -121,13 +136,14 @@ html:is(.dark, :not(.dark))
   }
 }
 
-/* Full-width banners, edit notice, upload progress, and in-card attachments */
+/* Full-width banners, edit notice, reply banner, upload progress, and in-card attachments */
 html:is(.dark, :not(.dark))
   .product-shell.product-shell
   .composer-form-body
   > :is(
     .composer-status,
     .message-edit-status,
+    .composer-reply-banner,
     [data-testid="send-upload-progress"],
     .composer-attachments-tray,
     .composer-artifact-mentions,
@@ -135,8 +151,57 @@ html:is(.dark, :not(.dark))
     p[role="status"]
   ) {
   grid-column: 1 / -1;
+  grid-row: auto;
   order: 0;
   min-width: 0;
+}
+
+html:is(.dark, :not(.dark))
+  .product-shell.product-shell
+  .composer-form-body
+  > .composer-reply-banner {
+  margin: 0 2px 2px !important;
+  border-radius: 14px;
+}
+
+/* Read-aloud audio bar above the composer: match the composer rail and stay
+   clear of the desktop context deck and Pixel companion. */
+html .product-shell.studio-shell .audio-controls-overlay {
+  position: relative;
+  z-index: 3;
+  max-width: var(--app-message-rail-max);
+  margin: 0 auto 8px;
+  border: 1px solid var(--app-bar-border, var(--app-line));
+  border-radius: 18px;
+}
+
+@media (min-width: 1024px) {
+  html .product-shell.studio-shell .audio-controls-overlay {
+    width: min(
+      calc(100% - 2 * var(--app-chat-gutter)),
+      var(--app-message-rail-max)
+    );
+  }
+
+  html
+    .product-shell.studio-shell
+    .audio-controls-overlay:has(
+      + .composer-form-body:is(
+          [data-v2-composer-layout="context"],
+          [data-v2-composer-layout="model"]
+        )
+    ) {
+    margin-bottom: 64px;
+  }
+}
+
+html
+  .product-shell.studio-shell
+  .audio-controls-overlay
+  + .composer-form-body
+  > :is(.pixel-companion-clip, .pixel-companion-ledge) {
+  opacity: 0 !important;
+  pointer-events: none;
 }
 
 /* In-card attachment previews */
@@ -400,7 +465,9 @@ html:is(.dark, :not(.dark))
   html:is(.dark, :not(.dark))
     .product-shell.product-shell
     .mobile-command-region
-    .composer-form-body[data-composer-expanded="true"]
+    .composer-form-body[data-composer-expanded="true"]:not(
+      [data-voice-recording="true"]
+    )
     .composer-context-deck {
     display: grid !important;
     position: static;
@@ -410,6 +477,14 @@ html:is(.dark, :not(.dark))
     min-width: 0;
     height: var(--composer-control-hit);
     min-height: var(--composer-control-hit);
+  }
+
+  html:is(.dark, :not(.dark))
+    .product-shell.product-shell
+    .mobile-command-region
+    .composer-form-body[data-voice-recording="true"]
+    .composer-context-deck {
+    display: none !important;
   }
 }
 
