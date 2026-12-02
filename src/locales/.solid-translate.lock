@@ -60781,6 +60781,54 @@
     "See a receipt after sending email": {
       "hash": "2bbc8e81304f33a9",
       "source": "See a receipt after sending email"
+    },
+    "Choose a connected coding agent or a coding model right from the Code composer, without leaving your task. Ditto remembers your selection for future tasks, and you can return to your account defaults at any time.": {
+      "hash": "83a590373b1c412e",
+      "source": "Choose a connected coding agent or a coding model right from the Code composer, without leaving your task. Ditto remembers your selection for future tasks, and you can return to your account defaults at any time."
+    },
+    "Choose coding agent and model": {
+      "hash": "d3a0ab4d735ed4e2",
+      "source": "Choose coding agent and model"
+    },
+    "Choose how each coding task runs": {
+      "hash": "e38fde7cbc576cab",
+      "source": "Choose how each coding task runs"
+    },
+    "Close coding agent selector": {
+      "hash": "fb46b160db544ff1",
+      "source": "Close coding agent selector"
+    },
+    "Code settings…": {
+      "hash": "b329d528b280c2aa",
+      "source": "Code settings…"
+    },
+    "Coding agent & model": {
+      "hash": "6a4f9356beb92f45",
+      "source": "Coding agent & model"
+    },
+    "Coding agent and model: {{label}}": {
+      "hash": "525e045e7c000746",
+      "source": "Coding agent and model: {{label}}"
+    },
+    "Coding model": {
+      "hash": "af2a2351ef3dadef",
+      "source": "Coding model"
+    },
+    "No matching coding models.": {
+      "hash": "09d2c10dd438d108",
+      "source": "No matching coding models."
+    },
+    "Pick a coding agent and model for a task": {
+      "hash": "205c47dcaf9b0e25",
+      "source": "Pick a coding agent and model for a task"
+    },
+    "Search coding models": {
+      "hash": "08ed53d026610c78",
+      "source": "Search coding models"
+    },
+    "Search coding models…": {
+      "hash": "82eed69e7d64d642",
+      "source": "Search coding models…"
     }
   }
 }
