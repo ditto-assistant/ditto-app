@@ -14,6 +14,8 @@ import type {
 } from "@/api/standingApprovals"
 
 const api = vi.hoisted(() => ({
+  list: vi.fn(),
+  grantProposal: vi.fn(),
   revoke: vi.fn(),
   requestSettings: vi.fn(),
   user: () => ({ uid: "user-1" }) as { uid: string } | null,
@@ -24,6 +26,9 @@ vi.mock("@/api/standingApprovals", async (importOriginal) => {
     await importOriginal<typeof import("@/api/standingApprovals")>()
   return {
     ...actual,
+    listStandingApprovals: (...args: unknown[]) => api.list(...args),
+    grantProposalStandingApproval: (...args: unknown[]) =>
+      api.grantProposal(...args),
     revokeStandingApproval: (...args: unknown[]) => api.revoke(...args),
   }
 })
@@ -36,7 +41,10 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   requestSettings: (...args: unknown[]) => api.requestSettings(...args),
 }))
 
-import { StandingApprovalBar } from "./StandingApprovalBar"
+import {
+  ProposalStandingApprovalBar,
+  StandingApprovalBar,
+} from "./StandingApprovalBar"
 
 function renderBar(
   standing: StandingApprovalStatus | undefined,
@@ -226,5 +234,76 @@ describe("StandingApprovalBar", () => {
     expect(
       screen.getByRole("button", { name: /always approve/i })
     ).toBeEnabled()
+  })
+
+  it("supports uniform two-click Always approve and revoke on proposal cards like feedback", async () => {
+    const feedbackGrant: StandingApprovalGrant = {
+      id: "grant-fb-bug",
+      kgId: "",
+      source: "proposal",
+      toolKey: "proposal:feedback_submit@category:bug",
+      actionKey: "proposal:feedback_submit",
+      actionLabel: "Submit feedback",
+      appName: "Ditto Feedback",
+      targetKind: "category",
+      targetValue: "bug",
+      targetLabel: "Bug report",
+      useCount: 0,
+      outbound: true,
+      createdAt: "2026-12-02T12:00:00Z",
+    }
+    api.list
+      .mockResolvedValueOnce({ ok: [], err: undefined })
+      .mockResolvedValueOnce({ ok: [feedbackGrant], err: undefined })
+      .mockResolvedValue({ ok: [], err: undefined })
+    api.grantProposal.mockResolvedValue({ ok: feedbackGrant, err: undefined })
+    api.revoke.mockResolvedValue({
+      ok: { revoked: true, id: "grant-fb-bug" },
+      err: undefined,
+    })
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <ProposalStandingApprovalBar
+          eligible={() => true}
+          kind="feedback_proposal"
+          targetKind="category"
+          targetValue={() => "bug"}
+          targetLabel={() => "Bug report"}
+          actionLabel={() => "Submit feedback"}
+          appName="Ditto Feedback"
+          proofId={() => "report-123"}
+          outbound
+        />
+      </QueryClientProvider>
+    ))
+
+    expect(
+      screen.getByText("Always approve Submit feedback for Bug report?")
+    ).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: /always approve/i }))
+    await waitFor(() =>
+      expect(
+        screen.getByText("Always approved · Bug report")
+      ).toBeInTheDocument()
+    )
+    expect(api.grantProposal).toHaveBeenCalledWith({
+      kind: "feedback_proposal",
+      kgId: "",
+      action: undefined,
+      targetValue: "bug",
+      targetLabel: "Bug report",
+      proofId: "report-123",
+    })
+
+    fireEvent.click(screen.getByRole("button", { name: /revoke/i }))
+    await waitFor(() =>
+      expect(screen.getByText(/Standing approval revoked/i)).toBeInTheDocument()
+    )
+    expect(api.revoke).toHaveBeenCalledWith("grant-fb-bug")
   })
 })

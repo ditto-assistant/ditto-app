@@ -8,6 +8,7 @@ import {
 } from "@/hooks/useAgentArtifacts"
 import { msg, T, useT } from "@/i18n"
 import { useCardOutcome } from "./cardOutcome"
+import { ProposalStandingApprovalBar } from "./StandingApprovalBar"
 import {
   createApprovalCollapse,
   DecidedApprovalShell,
@@ -141,6 +142,19 @@ export const ArtifactDeleteApprovalCard: Component<{
         </Show>
       }
       title={spec().title || spec().path}
+      footer={
+        <ProposalStandingApprovalBar
+          eligible={() => state() === "deleted"}
+          kind="artifact_delete_proposal"
+          kgId={scopedKg}
+          targetKind="agent"
+          targetValue={() => spec().agentId}
+          targetLabel={() => spec().agentId}
+          actionLabel={() => t(msg("Delete workspace files"))}
+          appName="Files"
+          destructive
+        />
+      }
       outcome={
         <Show
           when={state() === "deleted"}

@@ -16,6 +16,7 @@ import { humanizeStepSummary } from "@/components/recipes/recipeLabels"
 import { showTechnicalDetails } from "@/components/workflows/technicalDetails"
 import { msg, T, useT } from "@/i18n"
 import { useCardOutcome } from "./cardOutcome"
+import { ProposalStandingApprovalBar } from "./StandingApprovalBar"
 
 /**
  * RecipeRunProposalSchema mirrors the backend recipeRunProposal emitted by the
@@ -217,6 +218,16 @@ export const RecipeRunProposalCard: Component<{
               />
             )}
           </Show>
+          <ProposalStandingApprovalBar
+            eligible={() => state() === "started"}
+            kind="recipe_run_proposal"
+            kgId={() => props.proposal.kgId}
+            targetKind="workflow"
+            targetValue={() => props.proposal.recipeId}
+            targetLabel={() => props.proposal.recipeName}
+            actionLabel={() => t(msg("Run workflow"))}
+            appName="Workflows"
+          />
         </div>
       </div>
     </div>

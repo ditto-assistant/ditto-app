@@ -17,7 +17,9 @@ import { useAppearance } from "@/components/appearance-provider"
 import { Button } from "@/components/ui/button"
 import { useUser, useUserPreferences } from "@/hooks/useUser"
 import { msg, T, useT } from "@/i18n"
+import { settingsStandingTargetValue } from "@/api/standingApprovals"
 import { useCardOutcome } from "./cardOutcome"
+import { ProposalStandingApprovalBar } from "./StandingApprovalBar"
 
 const SettingChangeSchema = z.object({
   key: z.string(),
@@ -333,6 +335,24 @@ export const SettingsProposalCard: Component<{ proposal: SettingsProposal }> = (
           </div>
         </Show>
       </div>
+      <Show when={status() === "applied"}>
+        <div class="px-3 pb-3">
+          <ProposalStandingApprovalBar
+            eligible={() => status() === "applied"}
+            kind="settings_proposal"
+            targetKind="setting"
+            targetValue={() =>
+              settingsStandingTargetValue(
+                props.proposal.domain,
+                props.proposal.changes.map((c) => c.key)
+              )
+            }
+            targetLabel={changeTitle}
+            actionLabel={() => t(msg("Update settings"))}
+            appName="Settings"
+          />
+        </div>
+      </Show>
     </div>
   )
 }

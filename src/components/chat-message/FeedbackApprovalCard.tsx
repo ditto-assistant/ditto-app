@@ -36,6 +36,7 @@ import {
   DecidedApprovalShell,
 } from "./CollapsibleApprovalCard"
 import { FeedbackReportDialog } from "./FeedbackReportDialog"
+import { ProposalStandingApprovalBar } from "./StandingApprovalBar"
 
 /**
  * FeedbackApprovalProposalSchema mirrors the backend feedbackProposal emitted
@@ -346,6 +347,19 @@ export const FeedbackApprovalCard: Component<{
           </Show>
         }
         title={report().title}
+        footer={
+          <ProposalStandingApprovalBar
+            eligible={() => state() === "sent" && Boolean(report().id)}
+            kind="feedback_proposal"
+            targetKind="category"
+            targetValue={() => report().category}
+            targetLabel={() => t(categoryLabel())}
+            actionLabel={() => t(msg("Submit feedback"))}
+            appName="Ditto Feedback"
+            proofId={() => report().id}
+            outbound
+          />
+        }
         outcome={
           <>
             <Show when={state() === "sent"}>

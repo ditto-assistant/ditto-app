@@ -142,8 +142,10 @@ describe("ToolApprovalCard post-approval Always approve", () => {
 
     renderCard(proposal)
 
-    const sendBtn = await screen.findByRole("button", { name: /^send$/i })
-    await waitFor(() => expect(sendBtn).toBeEnabled())
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /^send$/i })).toBeEnabled()
+    )
+    const sendBtn = screen.getByRole("button", { name: /^send$/i })
     // Pending outbound card must not weaken approval with a standing button before approving once.
     expect(screen.queryByRole("button", { name: /always/i })).toBeNull()
 

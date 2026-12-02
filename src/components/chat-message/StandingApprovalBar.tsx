@@ -1,13 +1,19 @@
-import { useQueryClient } from "@tanstack/solid-query"
+import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { Check, Loader2, ShieldCheck } from "lucide-solid"
 import {
   type Accessor,
   type Component,
   createEffect,
+  createMemo,
   createSignal,
   Show,
+  untrack,
 } from "solid-js"
 import {
+  grantProposalStandingApproval,
+  listStandingApprovals,
+  type ProposalStandingKind,
+  proposalStandingToolKey,
   revokeStandingApproval,
   type StandingApprovalGrant,
   standingApprovalsQueryKey,
@@ -17,7 +23,24 @@ import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
 import { requestSettings } from "@/hooks/useHomeScreen"
 import { msg, T, useT } from "@/i18n"
+import { queryData } from "@/lib/queryData"
 import type { Result } from "@/types/common"
+
+function tryUseAuth() {
+  try {
+    return useAuth()
+  } catch {
+    return undefined
+  }
+}
+
+function tryUseQueryClient() {
+  try {
+    return useQueryClient()
+  } catch {
+    return undefined
+  }
+}
 
 /**
  * Post-approval "Always approve" control shown on settled approval cards.
@@ -33,8 +56,8 @@ export const StandingApprovalBar: Component<{
   onManage?: () => void
 }> = (props) => {
   const t = useT()
-  const auth = useAuth()
-  const queryClient = useQueryClient()
+  const auth = tryUseAuth()
+  const queryClient = tryUseQueryClient()
   const [busy, setBusy] = createSignal<"grant" | "revoke" | null>(null)
   const [error, setError] = createSignal("")
   const [localOverride, setLocalOverride] = createSignal<
@@ -51,7 +74,7 @@ export const StandingApprovalBar: Component<{
   createEffect(
     () => props.standing(),
     (serverStanding) => {
-      const current = localOverride()
+      const current = untrack(localOverride)
       if (current && serverStanding !== current.baseline) {
         setLocalOverride(undefined)
         if (serverStanding?.active) {
@@ -102,8 +125,8 @@ export const StandingApprovalBar: Component<{
   }
 
   const invalidate = () => {
-    const uid = auth.user()?.uid
-    if (uid) {
+    const uid = auth?.user()?.uid
+    if (uid && queryClient) {
       void queryClient
         .invalidateQueries({ queryKey: standingApprovalsQueryKey(uid) })
         .catch(() => {})
@@ -295,5 +318,131 @@ export const StandingApprovalBar: Component<{
         </Show>
       </div>
     </Show>
+  )
+}
+
+/**
+ * Uniform two-click standing approval bar for native chat proposal cards
+ * (feedback, feedback follow-up, settings, artifact delete, workflow run, and
+ * workflow manage). Shares the cached `standingApprovalsQueryKey` list so
+ * settled cards stay synced with Settings → Approvals without per-card fetches.
+ */
+export const ProposalStandingApprovalBar: Component<{
+  eligible: Accessor<boolean>
+  kind: ProposalStandingKind
+  kgId?: Accessor<string | undefined>
+  action?: Accessor<string | undefined>
+  targetKind: string
+  targetValue: Accessor<string>
+  targetLabel: Accessor<string>
+  actionLabel: Accessor<string>
+  appName?: string
+  proofId?: Accessor<string | undefined>
+  destructive?: boolean
+  outbound?: boolean
+  onManage?: () => void
+}> = (props) => {
+  const auth = tryUseAuth()
+  const queryClient = tryUseQueryClient()
+
+  return (
+    <Show when={Boolean(auth && queryClient && props.eligible())}>
+      <ProposalStandingApprovalBarInner {...props} />
+    </Show>
+  )
+}
+
+const ProposalStandingApprovalBarInner: Component<{
+  eligible: Accessor<boolean>
+  kind: ProposalStandingKind
+  kgId?: Accessor<string | undefined>
+  action?: Accessor<string | undefined>
+  targetKind: string
+  targetValue: Accessor<string>
+  targetLabel: Accessor<string>
+  actionLabel: Accessor<string>
+  appName?: string
+  proofId?: Accessor<string | undefined>
+  destructive?: boolean
+  outbound?: boolean
+  onManage?: () => void
+}> = (props) => {
+  const auth = useAuth()
+  const queryClient = useQueryClient()
+
+  const toolKey = () =>
+    proposalStandingToolKey({
+      kind: props.kind,
+      action: props.action?.(),
+      targetValue: props.targetValue(),
+    })
+
+  const normalizedKg = () => {
+    const raw = (props.kgId?.() ?? "").trim()
+    const uid = auth.user()?.uid
+    if (!raw || (uid && raw === `user_memories_${uid}`)) return ""
+    return raw
+  }
+
+  const grantsQuery = useQuery(() => ({
+    queryKey: standingApprovalsQueryKey(auth.user()?.uid),
+    enabled: Boolean(auth.user()?.uid && props.eligible() && toolKey()),
+    staleTime: 30_000,
+    queryFn: async () => {
+      const res = await listStandingApprovals()
+      if (res.err) throw res.err
+      return res.ok
+    },
+  }))
+
+  const matchingGrant = createMemo(() => {
+    const key = toolKey()
+    if (!key) return undefined
+    const kg = normalizedKg()
+    const list = queryData(grantsQuery) ?? []
+    return list.find(
+      (g) => g.toolKey === key && (g.kgId === kg || (!kg && !g.kgId))
+    )
+  })
+
+  const standing = createMemo<StandingApprovalStatus | undefined>(() => {
+    if (!props.eligible() || !toolKey()) return undefined
+    const active = matchingGrant()
+    return {
+      eligible: true,
+      active: Boolean(active),
+      grantId: active?.id ?? null,
+      actionLabel: props.actionLabel(),
+      appName: props.appName ?? null,
+      targetKind: props.targetKind,
+      targetLabel: props.targetLabel(),
+      destructive: Boolean(props.destructive),
+      outbound: Boolean(props.outbound),
+    }
+  })
+
+  return (
+    <StandingApprovalBar
+      standing={standing}
+      onGrant={() =>
+        grantProposalStandingApproval({
+          kind: props.kind,
+          kgId: normalizedKg(),
+          action: props.action?.(),
+          targetValue: props.targetValue(),
+          targetLabel: props.targetLabel(),
+          proofId: props.proofId?.(),
+        })
+      }
+      onChanged={() => {
+        const uid = auth.user()?.uid
+        if (uid) {
+          void queryClient
+            .invalidateQueries({ queryKey: standingApprovalsQueryKey(uid) })
+            .catch(() => {})
+        }
+      }}
+      onManage={props.onManage}
+    />
   )
 }
