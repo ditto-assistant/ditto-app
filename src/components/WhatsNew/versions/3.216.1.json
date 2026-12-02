@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep card actions connected to chat",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Record choices on interactive cards",
+          "description": "When you approve or dismiss a generative card in chat, Ditto now records that choice with the conversation so its outcome stays connected to the right chat."
+        }
+      ]
+    }
+  ]
+}
