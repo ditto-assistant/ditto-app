@@ -45,16 +45,34 @@ vi.mock("@/api/managedWallets", async (importOriginal) => {
   }
 })
 
-vi.mock("@/api/passkeys", () => ({
-  requestPasskeyVerificationProof: (...args: unknown[]) =>
-    mockPasskeyVerify(...args),
-  requestPasskeyApprovalProof: (...args: unknown[]) =>
-    mockPasskeyApprove(...args),
-  formatPasskeyError: (e: unknown) => ({
-    message: String(e),
-    isUnexpected: false,
-  }),
-}))
+vi.mock("@/api/passkeys", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/passkeys")>()
+  return {
+    ...actual,
+    requestPasskeyVerificationProof: (...args: unknown[]) =>
+      mockPasskeyVerify(...args),
+    resolveApprovalWithPasskeyRetry: async <T,>(
+      targetId: string,
+      invoke: (passkeyProof?: string) => Promise<{ ok?: T; err?: unknown }>,
+      onRetry?: () => void
+    ) => {
+      const first = await invoke()
+      if (!first.err || !actual.isPasskeyApprovalRetryableError(first.err)) {
+        return first
+      }
+      const proof = await mockPasskeyApprove(targetId)
+      if (proof.err || !proof.ok) {
+        return { err: proof.err ?? first.err }
+      }
+      onRetry?.()
+      return invoke(proof.ok)
+    },
+    formatPasskeyError: (e: unknown) => ({
+      message: String(e),
+      isUnexpected: false,
+    }),
+  }
+})
 
 vi.mock("@/lib/clipboard", () => ({
   copyTextToClipboard: vi.fn().mockResolvedValue(true),

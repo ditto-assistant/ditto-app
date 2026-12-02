@@ -34,8 +34,9 @@ import {
 } from "@/api/managedWallets"
 import {
   formatPasskeyError,
-  requestPasskeyApprovalProof,
+  isPasskeyGuidanceError,
   requestPasskeyVerificationProof,
+  resolveApprovalWithPasskeyRetry,
 } from "@/api/passkeys"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -298,8 +299,43 @@ export function ManagedWalletsCard() {
     setBusyPaymentId(paymentId)
     try {
       if (action === "approve") {
-        await approveManagedWalletPayment(paymentId, { expectedUserID })
-        toast.success(t(msg("Payment approved and settled.")))
+        let usedPasskey = false
+        const targetId = approvalTargetId || paymentId
+        const result = await resolveApprovalWithPasskeyRetry(
+          targetId,
+          async (passkeyProof) => {
+            try {
+              const payment = await approveManagedWalletPayment(paymentId, {
+                expectedUserID,
+                ...(passkeyProof ? { passkeyProof } : {}),
+              })
+              return { ok: payment }
+            } catch (err) {
+              return {
+                err: err instanceof Error ? err : new Error(String(err)),
+              }
+            }
+          },
+          () => {
+            usedPasskey = true
+          }
+        )
+        if (result.err) {
+          if (isPasskeyGuidanceError(result.err)) {
+            toast.error(formatPasskeyError(result.err, t).message)
+          } else {
+            notifyError(result.err, t, {
+              operation: t(msg("Could not approve payment.")),
+              where: WHERE,
+            })
+          }
+          return
+        }
+        toast.success(
+          usedPasskey
+            ? t(msg("Payment approved with passkey and settled."))
+            : t(msg("Payment approved and settled."))
+        )
       } else {
         await denyManagedWalletPayment(
           paymentId,
@@ -309,43 +345,10 @@ export function ManagedWalletsCard() {
         toast.success(t(msg("Payment denied.")))
       }
     } catch (err) {
-      if (
-        action === "approve" &&
-        (getErrorStatus(err) === 428 ||
-          getErrorCode(err) === "passkey_required")
-      ) {
-        const targetId = approvalTargetId || paymentId
-        const proof = await requestPasskeyApprovalProof(targetId)
-        if (proof.err || !proof.ok) {
-          toast.error(
-            proof.err
-              ? formatPasskeyError(proof.err, t).message
-              : t(
-                  msg(
-                    "Passkey verification is required to approve this payment."
-                  )
-                )
-          )
-          return
-        }
-        try {
-          await approveManagedWalletPayment(paymentId, {
-            expectedUserID,
-            passkeyProof: proof.ok,
-          })
-          toast.success(t(msg("Payment approved with passkey and settled.")))
-        } catch (retryErr) {
-          notifyError(retryErr, t, {
-            operation: t(msg("Could not approve payment.")),
-            where: WHERE,
-          })
-        }
-      } else {
-        notifyError(err, t, {
-          operation: t(msg("Could not update payment approval.")),
-          where: WHERE,
-        })
-      }
+      notifyError(err, t, {
+        operation: t(msg("Could not update payment approval.")),
+        where: WHERE,
+      })
     } finally {
       setBusyPaymentId(null)
       refreshAll()
