@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { LocalConversation } from "./local-chat-model"
@@ -187,6 +193,8 @@ import {
   upsertLocalConversation,
 } from "./local-chat-state"
 import { LocalChatRows, LocalChatSurface } from "./local-chats"
+import { resetDiscordPinnedChannelsForTests } from "./discord-channel-pins"
+import { ContextMenuProvider } from "@/components/ui/context-menu"
 import type { Session } from "@/api/sessions"
 import { toast } from "@/lib/toast"
 
@@ -194,6 +202,7 @@ describe("Local Discord organized directory UI", () => {
   afterEach(() => {
     cleanup()
     localStorage.clear()
+    resetDiscordPinnedChannelsForTests(null)
     setTestFlags({})
     clearLocalSelection()
     setDiscordAccountFilter("all")
@@ -1863,5 +1872,215 @@ describe("Local Discord organized directory UI", () => {
       )
     })
     toastErrorSpy.mockRestore()
+  })
+
+  it("pins, reorders, unpins, and persists Discord server channels via context menu, action menu, and channel header", async () => {
+    const serverChannels: LocalConversation[] = [
+      {
+        id: "dm-1",
+        title: "Maya Chen",
+        kind: "direct",
+        lastMessageId: "900",
+        hasUnread: true,
+      },
+      {
+        id: "ch-general",
+        title: "general",
+        kind: "channel",
+        guildId: "guild-hq",
+        guildName: "Ditto HQ",
+        guildPosition: 1,
+        categoryId: "cat-core",
+        categoryName: "Core",
+        categoryPosition: 1,
+        position: 0,
+      },
+      {
+        id: "ch-alerts",
+        title: "alerts",
+        kind: "channel",
+        guildId: "guild-hq",
+        guildName: "Ditto HQ",
+        guildPosition: 1,
+        categoryId: "cat-ops",
+        categoryName: "Ops",
+        categoryPosition: 2,
+        position: 1,
+        hasUnread: true,
+        mentionCount: 3,
+      },
+      {
+        id: "ch-releases",
+        title: "releases",
+        kind: "announcement",
+        guildId: "guild-hq",
+        guildName: "Ditto HQ",
+        guildPosition: 1,
+        categoryId: "cat-ops",
+        categoryName: "Ops",
+        categoryPosition: 2,
+        position: 2,
+      },
+    ]
+    channelConversations.mockResolvedValue(serverChannels)
+    await refreshChannel("discord")
+
+    const view = render(() => (
+      <ContextMenuProvider>
+        <LocalChatRows provider="discord" />
+      </ContextMenuProvider>
+    ))
+
+    await waitFor(() => {
+      expect(view.getByText("Ditto HQ")).toBeTruthy()
+      expect(view.getByText("alerts")).toBeTruthy()
+    })
+
+    // 1. Right-click #alerts to open its context menu and pin it.
+    const alertsRow = view.getByText("alerts").closest(".studio-recent-row")!
+    await fireEvent.contextMenu(alertsRow, { clientX: 80, clientY: 120 })
+    const pinMenuItem = await screen.findByRole("menuitem", {
+      name: "Pin channel",
+    })
+    await fireEvent.click(pinMenuItem)
+
+    await waitFor(() => {
+      const pinnedGroup = view.getByTestId("discord-pinned-channels")
+      expect(pinnedGroup).toBeTruthy()
+      const pinnedIds = Array.from(
+        pinnedGroup.querySelectorAll("[data-pinned-channel-id]")
+      ).map((el) => el.getAttribute("data-pinned-channel-id"))
+      expect(pinnedIds).toEqual(["ch-alerts"])
+      // Unread mention badge stays intact inside the pinned group.
+      expect(pinnedGroup.textContent).toContain("3")
+    })
+
+    // 2. Pin #releases via the row's channel actions (⋯) button.
+    const releasesActionsBtn = view.getByLabelText(
+      "Channel actions for releases"
+    )
+    await fireEvent.click(releasesActionsBtn)
+    const pinReleasesItem = await screen.findByRole("menuitem", {
+      name: "Pin channel",
+    })
+    await fireEvent.click(pinReleasesItem)
+
+    const getPinnedOrder = () =>
+      Array.from(
+        view
+          .getByTestId("discord-pinned-channels")
+          .querySelectorAll("[data-pinned-channel-id]")
+      ).map((el) => el.getAttribute("data-pinned-channel-id"))
+
+    await waitFor(() => {
+      expect(getPinnedOrder()).toEqual(["ch-alerts", "ch-releases"])
+    })
+
+    // 3. Reorder #releases above #alerts via context menu "Move up".
+    const pinnedReleasesRow = view
+      .getByTestId("discord-pinned-channels")
+      .querySelector(
+        '[data-pinned-channel-id="ch-releases"] .studio-recent-row'
+      )!
+    await fireEvent.contextMenu(pinnedReleasesRow, {
+      clientX: 90,
+      clientY: 140,
+    })
+    const moveUpItem = await screen.findByRole("menuitem", { name: "Move up" })
+    await fireEvent.click(moveUpItem)
+
+    await waitFor(() => {
+      expect(getPinnedOrder()).toEqual(["ch-releases", "ch-alerts"])
+    })
+
+    // 4. Reorder via drag-and-drop: drag #alerts back before #releases.
+    const dragData: Record<string, string> = {}
+    const dataTransfer = {
+      effectAllowed: "move",
+      dropEffect: "move",
+      setData: (type: string, val: string) => {
+        dragData[type] = val
+      },
+      getData: (type: string) => dragData[type] ?? "",
+    }
+    const pinnedAlertsItem = view
+      .getByTestId("discord-pinned-channels")
+      .querySelector('[data-pinned-channel-id="ch-alerts"]')!
+    const pinnedReleasesItem = view
+      .getByTestId("discord-pinned-channels")
+      .querySelector('[data-pinned-channel-id="ch-releases"]')!
+    vi.spyOn(pinnedReleasesItem, "getBoundingClientRect").mockReturnValue({
+      top: 100,
+      bottom: 130,
+      left: 0,
+      right: 200,
+      width: 200,
+      height: 30,
+      x: 0,
+      y: 100,
+      toJSON: () => ({}),
+    })
+    await fireEvent.dragStart(pinnedAlertsItem, { dataTransfer })
+    await fireEvent.dragOver(pinnedReleasesItem, {
+      clientY: 105,
+      dataTransfer,
+    })
+    await fireEvent.drop(pinnedReleasesItem, {
+      clientY: 105,
+      dataTransfer,
+    })
+
+    await waitFor(() => {
+      expect(getPinnedOrder()).toEqual(["ch-alerts", "ch-releases"])
+    })
+
+    // 5. Simulate restart: unmount, reset in-memory store from localStorage, remount.
+    view.unmount()
+    resetDiscordPinnedChannelsForTests(null)
+
+    const remounted = render(() => (
+      <ContextMenuProvider>
+        <LocalChatRows provider="discord" />
+      </ContextMenuProvider>
+    ))
+    await waitFor(() => {
+      const ids = Array.from(
+        remounted
+          .getByTestId("discord-pinned-channels")
+          .querySelectorAll("[data-pinned-channel-id]")
+      ).map((el) => el.getAttribute("data-pinned-channel-id"))
+      expect(ids).toEqual(["ch-alerts", "ch-releases"])
+    })
+
+    // 6. Unpin #alerts via quick unpin button on the pinned row.
+    const quickUnpinBtn = remounted.getByLabelText("Unpin alerts")
+    await fireEvent.click(quickUnpinBtn)
+    await waitFor(() => {
+      const ids = Array.from(
+        remounted
+          .getByTestId("discord-pinned-channels")
+          .querySelectorAll("[data-pinned-channel-id]")
+      ).map((el) => el.getAttribute("data-pinned-channel-id"))
+      expect(ids).toEqual(["ch-releases"])
+    })
+
+    // 7. Pin & unpin from the open channel header bar (LocalChatSurface).
+    setLocalSelection({ service: "discord", conversation: serverChannels[1] })
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+    const headerPinBtn = await surface.findByTestId("discord-channel-pin-btn")
+    expect(headerPinBtn.getAttribute("aria-pressed")).toBe("false")
+    await fireEvent.click(headerPinBtn)
+    await waitFor(() => {
+      expect(headerPinBtn.getAttribute("aria-pressed")).toBe("true")
+      const ids = Array.from(
+        remounted
+          .getByTestId("discord-pinned-channels")
+          .querySelectorAll("[data-pinned-channel-id]")
+      ).map((el) => el.getAttribute("data-pinned-channel-id"))
+      expect(ids).toEqual(["ch-releases", "ch-general"])
+    })
   })
 })

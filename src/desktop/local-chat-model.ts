@@ -145,6 +145,7 @@ export interface DiscordServerGroup {
   unreadCount: number
   mentionCount: number
   channelCount: number
+  pinnedChannels: DiscordChannelNode[]
   categories: DiscordCategoryGroup[]
 }
 
@@ -153,6 +154,11 @@ export interface DiscordDirectory {
   servers: DiscordServerGroup[]
   totalCount: number
 }
+
+export type DiscordPinnedChannelResolver = (
+  guildId: string,
+  accountId?: string
+) => readonly string[]
 
 export function discordConversationURLs(conversation: LocalConversation) {
   if (!/^\d{5,25}$/.test(conversation.id)) return undefined
@@ -361,7 +367,8 @@ function compareActivityDesc(
  */
 export function organizeDiscordDirectory(
   rows: readonly LocalConversation[],
-  search = ""
+  search = "",
+  resolvePinnedIds?: DiscordPinnedChannelResolver
 ): DiscordDirectory {
   const needle = search.trim().toLowerCase()
   const matchesQuery = (conv: LocalConversation) => {
@@ -427,13 +434,27 @@ export function organizeDiscordDirectory(
 
   const servers: DiscordServerGroup[] = []
   for (const guild of byGuild.values()) {
+    const pinnedOrder = resolvePinnedIds
+      ? resolvePinnedIds(guild.guildId, guild.accountId)
+      : []
+    const pinnedIndexById = new Map<string, number>()
+    for (let i = 0; i < pinnedOrder.length; i += 1) {
+      const id = pinnedOrder[i]
+      if (id && !pinnedIndexById.has(id)) pinnedIndexById.set(id, i)
+    }
+
     const threadsByParent = new Map<string, LocalConversation[]>()
     const orphanThreads: LocalConversation[] = []
+    const pinnedThreads: LocalConversation[] = []
     const channelIds = new Set(guild.channels.map((c) => c.id))
 
     for (const thread of guild.threads) {
       const keep = !needle || matchesQuery(thread)
       if (!keep) continue
+      if (pinnedIndexById.has(thread.id)) {
+        pinnedThreads.push(thread)
+        continue
+      }
       if (thread.parentId && channelIds.has(thread.parentId)) {
         const list = threadsByParent.get(thread.parentId) ?? []
         list.push(thread)
@@ -446,6 +467,7 @@ export function organizeDiscordDirectory(
     orphanThreads.sort(compareActivityDesc)
 
     const catMap = new Map<string, DiscordCategoryGroup>()
+    const pinnedNodes: DiscordChannelNode[] = []
     const ensureCategory = (
       categoryId: string,
       categoryName: string,
@@ -477,12 +499,17 @@ export function organizeDiscordDirectory(
       const childThreads = threadsByParent.get(channel.id) ?? []
       if (needle && !matchesQuery(channel) && childThreads.length === 0)
         continue
-      const cat = ensureCategory(
-        channel.categoryId ?? "",
-        channel.categoryName ?? "",
-        channel.categoryId ? (channel.categoryPosition ?? 0) : -1
-      )
-      cat.channels.push({ channel, threads: childThreads })
+      const node: DiscordChannelNode = { channel, threads: childThreads }
+      if (pinnedIndexById.has(channel.id)) {
+        pinnedNodes.push(node)
+      } else {
+        const cat = ensureCategory(
+          channel.categoryId ?? "",
+          channel.categoryName ?? "",
+          channel.categoryId ? (channel.categoryPosition ?? 0) : -1
+        )
+        cat.channels.push(node)
+      }
       channelCount += 1 + childThreads.length
       if (channel.hasUnread) unreadCount += 1
       mentionCount += channel.mentionCount ?? 0
@@ -490,6 +517,13 @@ export function organizeDiscordDirectory(
         if (th.hasUnread) unreadCount += 1
         mentionCount += th.mentionCount ?? 0
       }
+    }
+
+    for (const thread of pinnedThreads) {
+      pinnedNodes.push({ channel: thread, threads: [] })
+      channelCount += 1
+      if (thread.hasUnread) unreadCount += 1
+      mentionCount += thread.mentionCount ?? 0
     }
 
     for (const thread of orphanThreads) {
@@ -505,6 +539,12 @@ export function organizeDiscordDirectory(
     }
 
     if (channelCount === 0) continue
+
+    pinnedNodes.sort(
+      (a, b) =>
+        (pinnedIndexById.get(a.channel.id) ?? Number.MAX_SAFE_INTEGER) -
+        (pinnedIndexById.get(b.channel.id) ?? Number.MAX_SAFE_INTEGER)
+    )
 
     const categories = [...catMap.values()].sort((a, b) => {
       const aTop = !a.categoryId && !a.categoryName
@@ -538,6 +578,7 @@ export function organizeDiscordDirectory(
       unreadCount,
       mentionCount,
       channelCount,
+      pinnedChannels: pinnedNodes,
       categories,
     })
   }

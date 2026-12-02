@@ -8,6 +8,7 @@ import {
   initializeLocalChannels,
   localSelection,
   localSessions,
+  markLocalConversationRead,
   openLocalConversation,
   openLocalSession,
   pendingAddAccountRequest,
@@ -17,8 +18,18 @@ import {
   setDiscordAccountFilter,
   setLocalSelection,
 } from "./local-chat-state"
+import { MoreHorizontal, Pin, PinOff } from "lucide-solid"
 import { useCloudDiscordBot } from "./useCloudDiscordBot"
+import {
+  MAX_DISCORD_PINNED_CHANNELS_PER_SERVER,
+  useDiscordPinnedChannels,
+} from "./discord-channel-pins"
+import {
+  buildDiscordChannelContextMenuEntries,
+  DiscordServerPinnedSection,
+} from "./DiscordServerPinnedSection"
 import "./local-chats.css"
+import { useContextMenu } from "@/components/ui/context-menu"
 import {
   type Accessor,
   createEffect,
@@ -146,6 +157,10 @@ export function LocalChatRow(props: {
   conversation?: LocalConversation
   compact?: boolean
   accountBadge?: string
+  pinned?: boolean
+  onContextMenu?: (event: MouseEvent) => void
+  onOpenMenu?: (anchor: HTMLButtonElement) => void
+  onUnpin?: () => void
 }) {
   const surfaces = useSurfaceCoordinator()
   const selected = () => {
@@ -166,6 +181,7 @@ export function LocalChatRow(props: {
     isDiscordGuildChannel()
       ? conv()?.title || props.session.title || "Untitled channel"
       : props.session.title || "Untitled chat"
+  const hasRowActions = () => Boolean(props.onOpenMenu || props.onUnpin)
   return (
     <div
       class={[
@@ -174,8 +190,11 @@ export function LocalChatRow(props: {
           "is-selected": selected(),
           "ditto-discord-row--unread": conv()?.hasUnread === true,
           "ditto-discord-row--thread": conv()?.kind === "thread",
+          "ditto-discord-row--pinned": Boolean(props.pinned),
+          "ditto-discord-row--has-actions": hasRowActions(),
         },
       ]}
+      onContextMenu={props.onContextMenu}
     >
       <button
         type="button"
@@ -216,6 +235,11 @@ export function LocalChatRow(props: {
           </span>
         </Show>
         <span class="ditto-discord-row-title">{labelText()}</span>
+        <Show when={props.pinned}>
+          <span class="ditto-discord-row-pin-indicator" aria-hidden="true">
+            <Pin size={11} />
+          </span>
+        </Show>
         <Show when={props.accountBadge}>
           <span
             class="ditto-discord-account-pill"
@@ -244,8 +268,75 @@ export function LocalChatRow(props: {
           <span class="ditto-local-badge">Local</span>
         </Show>
       </button>
+      <Show when={hasRowActions()}>
+        <div class="ditto-discord-row-actions">
+          <Show when={props.pinned && props.onUnpin}>
+            <button
+              type="button"
+              class="ditto-discord-row-action-btn ditto-discord-row-action-btn--pinned"
+              data-testid="discord-channel-quick-unpin"
+              aria-label={`Unpin ${labelText()}`}
+              title="Unpin channel"
+              onClick={(event) => {
+                event.stopPropagation()
+                props.onUnpin?.()
+              }}
+            >
+              <PinOff size={12} aria-hidden="true" />
+            </button>
+          </Show>
+          <Show when={props.onOpenMenu}>
+            <button
+              type="button"
+              class="ditto-discord-row-action-btn"
+              data-testid="discord-channel-actions-btn"
+              aria-label={`Channel actions for ${labelText()}`}
+              aria-haspopup="menu"
+              title="Channel actions"
+              onClick={(event) => {
+                event.stopPropagation()
+                props.onOpenMenu?.(event.currentTarget)
+              }}
+            >
+              <MoreHorizontal size={13} aria-hidden="true" />
+            </button>
+          </Show>
+        </div>
+      </Show>
     </div>
   )
+}
+
+function toggleDiscordChannelPinWithToast(
+  pinnedChannels: ReturnType<typeof useDiscordPinnedChannels>,
+  guildId: string,
+  channelId: string,
+  channelTitle: string | undefined,
+  accountId: string | undefined,
+  allowFallback: boolean
+): void {
+  const wasPinned = pinnedChannels.isPinned(
+    guildId,
+    channelId,
+    accountId,
+    allowFallback
+  )
+  const nowPinned = pinnedChannels.togglePin(
+    guildId,
+    channelId,
+    accountId,
+    allowFallback
+  )
+  const label = `#${channelTitle || "channel"}`
+  if (nowPinned === wasPinned) {
+    if (!wasPinned) {
+      toast.error(
+        `Could not pin ${label} — limit of ${MAX_DISCORD_PINNED_CHANNELS_PER_SERVER} pinned channels reached for this server.`
+      )
+    }
+    return
+  }
+  toast.success(nowPinned ? `Pinned ${label}` : `Unpinned ${label}`)
 }
 
 function DiscordOrganizedDirectory(props: {
@@ -266,6 +357,8 @@ function DiscordOrganizedDirectory(props: {
   onOpenBotSession?: (session: Session) => void
 }) {
   const surfaces = useSurfaceCoordinator()
+  const contextMenu = useContextMenu()
+  const pinnedChannels = useDiscordPinnedChannels()
   const [expandedGuilds, setExpandedGuilds] =
     createSignal<ReadonlySet<string>>(readExpandedGuilds())
   const [dmPickerOpen, setDmPickerOpen] = createSignal(false)
@@ -337,9 +430,122 @@ function DiscordOrganizedDirectory(props: {
         .includes(q)
     )
   })
+  const pinAccountFor = (accountId?: string) =>
+    accountId ||
+    (!hasMultipleLocalAccounts() ? props.accounts[0]?.accountId : undefined)
+  const allowUnscopedPinFallback = () => !hasMultipleLocalAccounts()
+
   const directory = createMemo(() =>
-    organizeDiscordDirectory(filteredRows(), props.search)
+    organizeDiscordDirectory(
+      filteredRows(),
+      props.search,
+      (guildId, accountId) =>
+        pinnedChannels.getServerPinnedIds(
+          guildId,
+          pinAccountFor(accountId),
+          allowUnscopedPinFallback()
+        )
+    )
   )
+
+  const openChannelContextMenu = (
+    server: DiscordServerGroup,
+    conv: LocalConversation,
+    trigger: MouseEvent | HTMLButtonElement
+  ) => {
+    const guildId = conv.guildId || server.guildId
+    const accountId = pinAccountFor(conv.accountId || server.accountId)
+    const fallback = allowUnscopedPinFallback()
+    const visiblePinnedIds = server.pinnedChannels.map((n) => n.channel.id)
+    const pinnedIndex = visiblePinnedIds.indexOf(conv.id)
+    const isPinned =
+      pinnedIndex >= 0 ||
+      pinnedChannels.isPinned(guildId, conv.id, accountId, fallback)
+    const urls = discordConversationURLs(conv)
+    const entries = buildDiscordChannelContextMenuEntries({
+      conversation: conv,
+      isPinned,
+      pinnedIndex,
+      pinnedCount: visiblePinnedIds.length,
+      onTogglePin: () => {
+        toggleDiscordChannelPinWithToast(
+          pinnedChannels,
+          guildId,
+          conv.id,
+          conv.title,
+          accountId,
+          fallback
+        )
+      },
+      onMoveUp: () => {
+        pinnedChannels.movePinnedChannel(guildId, conv.id, -1, {
+          accountId,
+          allowUnscopedFallback: fallback,
+          visibleChannelIds: visiblePinnedIds,
+        })
+      },
+      onMoveDown: () => {
+        pinnedChannels.movePinnedChannel(guildId, conv.id, 1, {
+          accountId,
+          allowUnscopedFallback: fallback,
+          visibleChannelIds: visiblePinnedIds,
+        })
+      },
+      onMarkRead:
+        conv.hasUnread && conv.lastMessageId && bridge()?.channelAck
+          ? () => {
+              const targetAcct = resolveConversationAccountId("discord", conv)
+              markLocalConversationRead(
+                "discord",
+                conv.id,
+                conv.lastMessageId,
+                targetAcct || undefined
+              )
+              if (targetAcct) {
+                void bridge()
+                  .channelAck?.(
+                    "discord",
+                    conv.id,
+                    conv.lastMessageId!,
+                    targetAcct
+                  )
+                  .catch(() => {})
+              }
+            }
+          : undefined,
+      onOpenInDiscord: urls
+        ? () => {
+            void (async () => {
+              try {
+                const res = await window.dittoDesktop?.openExternal(urls.app)
+                if (res?.ok) return
+              } catch {
+                // Fall back to web URL below.
+              }
+              try {
+                const res = await window.dittoDesktop?.openExternal(urls.web)
+                if (!res?.ok) {
+                  toast.error("Could not open this conversation in Discord.")
+                }
+              } catch {
+                toast.error("Could not open this conversation in Discord.")
+              }
+            })()
+          }
+        : undefined,
+    })
+
+    const ariaLabel = `Channel actions for ${conv.title || "channel"}`
+    if ("preventDefault" in trigger) {
+      contextMenu.openFromEvent(trigger, entries, { ariaLabel })
+      return
+    }
+    const rect = trigger.getBoundingClientRect()
+    contextMenu.openAt({ x: rect.right, y: rect.bottom + 4 }, entries, {
+      ariaLabel,
+      returnFocusTo: trigger,
+    })
+  }
   const sessionById = createMemo(
     () => new Map(localSessions().map((s) => [s.id, s]))
   )
@@ -791,6 +997,92 @@ function DiscordOrganizedDirectory(props: {
 
                       <Show when={expanded()}>
                         <div class="ditto-discord-server-channels">
+                          <DiscordServerPinnedSection
+                            server={server}
+                            serverKey={serverKey(server)}
+                            onReorder={(channelId, toIndex) =>
+                              pinnedChannels.reorderPinnedChannel(
+                                server.guildId,
+                                channelId,
+                                toIndex,
+                                {
+                                  accountId: pinAccountFor(server.accountId),
+                                  allowUnscopedFallback:
+                                    allowUnscopedPinFallback(),
+                                  visibleChannelIds: server.pinnedChannels.map(
+                                    (n) => n.channel.id
+                                  ),
+                                }
+                              )
+                            }
+                            renderChannelNode={(node) => (
+                              <>
+                                <LocalChatRow
+                                  session={sessionFor(node.channel)}
+                                  conversation={node.channel}
+                                  onNavigate={props.onNavigate}
+                                  compact
+                                  pinned
+                                  onContextMenu={(event) =>
+                                    openChannelContextMenu(
+                                      server,
+                                      node.channel,
+                                      event
+                                    )
+                                  }
+                                  onOpenMenu={(anchor) =>
+                                    openChannelContextMenu(
+                                      server,
+                                      node.channel,
+                                      anchor
+                                    )
+                                  }
+                                  onUnpin={() => {
+                                    pinnedChannels.unpinChannel(
+                                      node.channel.guildId || server.guildId,
+                                      node.channel.id,
+                                      pinAccountFor(
+                                        node.channel.accountId ||
+                                          server.accountId
+                                      ),
+                                      allowUnscopedPinFallback()
+                                    )
+                                    toast.success(
+                                      `Unpinned #${node.channel.title || "channel"}`
+                                    )
+                                  }}
+                                />
+                                <Show when={node.threads.length > 0}>
+                                  <div class="ditto-discord-thread-children">
+                                    <For each={node.threads}>
+                                      {(thread) => (
+                                        <LocalChatRow
+                                          session={sessionFor(thread)}
+                                          conversation={thread}
+                                          onNavigate={props.onNavigate}
+                                          compact
+                                          onContextMenu={(event) =>
+                                            openChannelContextMenu(
+                                              server,
+                                              thread,
+                                              event
+                                            )
+                                          }
+                                          onOpenMenu={(anchor) =>
+                                            openChannelContextMenu(
+                                              server,
+                                              thread,
+                                              anchor
+                                            )
+                                          }
+                                        />
+                                      )}
+                                    </For>
+                                  </div>
+                                </Show>
+                              </>
+                            )}
+                          />
                           <For each={server.categories}>
                             {(category) => (
                               <div class="ditto-discord-category">
@@ -807,6 +1099,20 @@ function DiscordOrganizedDirectory(props: {
                                         conversation={node.channel}
                                         onNavigate={props.onNavigate}
                                         compact
+                                        onContextMenu={(event) =>
+                                          openChannelContextMenu(
+                                            server,
+                                            node.channel,
+                                            event
+                                          )
+                                        }
+                                        onOpenMenu={(anchor) =>
+                                          openChannelContextMenu(
+                                            server,
+                                            node.channel,
+                                            anchor
+                                          )
+                                        }
                                       />
                                       <Show when={node.threads.length > 0}>
                                         <div class="ditto-discord-thread-children">
@@ -817,6 +1123,20 @@ function DiscordOrganizedDirectory(props: {
                                                 conversation={thread}
                                                 onNavigate={props.onNavigate}
                                                 compact
+                                                onContextMenu={(event) =>
+                                                  openChannelContextMenu(
+                                                    server,
+                                                    thread,
+                                                    event
+                                                  )
+                                                }
+                                                onOpenMenu={(anchor) =>
+                                                  openChannelContextMenu(
+                                                    server,
+                                                    thread,
+                                                    anchor
+                                                  )
+                                                }
                                               />
                                             )}
                                           </For>
@@ -1221,6 +1541,7 @@ function LocalChatSurfaceInner(props: {
   const surfaces = useSurfaceCoordinator()
   const multiAccountFlag = useMultiAccountChatEnabled()
   const cloudDiscordBot = useCloudDiscordBot(() => service() === "discord")
+  const pinnedChannels = useDiscordPinnedChannels()
   type MultiAccountRuntimeState =
     | "disabled"
     | "checking"
@@ -1976,6 +2297,66 @@ function LocalChatSurfaceInner(props: {
                       setLocalSelection({ service: "discord" })
                     }
                   />
+                </Show>
+                <Show when={conv().guildId}>
+                  {(() => {
+                    const pinAccountId = () =>
+                      activeConvAccountId() || conv().accountId
+                    const allowFallback = () => connectedAccounts().length <= 1
+                    const unresolvedPinScope = () =>
+                      connectedAccounts().length > 1 && !pinAccountId()
+                    const pinned = () =>
+                      !unresolvedPinScope() &&
+                      pinnedChannels.isPinned(
+                        conv().guildId!,
+                        conv().id,
+                        pinAccountId(),
+                        allowFallback()
+                      )
+                    return (
+                      <button
+                        type="button"
+                        class={[
+                          "ditto-discord-channel-pin-btn",
+                          { "is-active": pinned() },
+                        ]}
+                        data-testid="discord-channel-pin-btn"
+                        disabled={unresolvedPinScope()}
+                        aria-pressed={pinned() ? "true" : "false"}
+                        aria-label={pinned() ? "Unpin channel" : "Pin channel"}
+                        title={
+                          pinned()
+                            ? "Unpin channel from top of server"
+                            : "Pin channel to top of server"
+                        }
+                        onClick={() => {
+                          const accountId = pinAccountId()
+                          if (connectedAccounts().length > 1 && !accountId) {
+                            toast.error(
+                              "Select a Discord account before pinning this channel."
+                            )
+                            return
+                          }
+                          toggleDiscordChannelPinWithToast(
+                            pinnedChannels,
+                            conv().guildId!,
+                            conv().id,
+                            conv().title,
+                            accountId,
+                            allowFallback()
+                          )
+                        }}
+                      >
+                        <Show
+                          when={pinned()}
+                          fallback={<Pin size={13} aria-hidden="true" />}
+                        >
+                          <PinOff size={13} aria-hidden="true" />
+                        </Show>
+                        <span>{pinned() ? "Pinned" : "Pin channel"}</span>
+                      </button>
+                    )
+                  })()}
                 </Show>
                 <Show when={bridge()?.channelPins}>
                   <button
