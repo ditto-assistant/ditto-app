@@ -62,13 +62,30 @@ export function mergeMentionableDittoAgents(
   activeKgID: string,
   codeAgentIds: ReadonlySet<string> = EMPTY_CODE_AGENT_IDS
 ): ChatAgent[] {
-  const seen = new Set<string>()
+  const indexById = new Map<string, number>()
   const out: ChatAgent[] = []
   const add = (agent: ChatAgent, requireScopeMatch: boolean) => {
-    if (seen.has(agent.id)) return
     if (requireScopeMatch && (agent.kgId || "") !== activeKgID) return
     if (!isMentionableDittoAgent(agent, codeAgentIds)) return
-    seen.add(agent.id)
+    const existingIndex = indexById.get(agent.id)
+    if (existingIndex !== undefined) {
+      // Carry the sidebar's live metadata (avatar customization, description)
+      // onto a row already seen from /api/v5/chat-agents so the mention menu
+      // renders the exact same AgentAvatar as the sidebar.
+      const existing = out[existingIndex]!
+      const mergedMetadata: Record<string, unknown> = {
+        ...(existing.metadata ?? {}),
+      }
+      for (const [key, value] of Object.entries(agent.metadata ?? {})) {
+        if (value !== undefined) mergedMetadata[key] = value
+      }
+      out[existingIndex] = {
+        ...existing,
+        metadata: mergedMetadata,
+      }
+      return
+    }
+    indexById.set(agent.id, out.length)
     out.push(agent)
   }
   for (const agent of primaryRows) add(agent, false)

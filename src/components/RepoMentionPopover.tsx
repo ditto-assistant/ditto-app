@@ -1,3 +1,4 @@
+import "@/components/shell/BotSidebar.css"
 import { createEffect, For, Show } from "solid-js"
 import {
   Bot,
@@ -12,8 +13,10 @@ import {
   X,
 } from "lucide-solid"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
+import type { ChatAgent } from "@/api/chatAgents"
 import type { PromptContextMention } from "@/api/LLM"
 import AppIcon from "@/components/apps/AppIcon"
+import AgentAvatar from "@/components/shell/AgentAvatar"
 import { Skeleton } from "@/components/ui/skeleton"
 import { msg, T, useT } from "@/i18n"
 import { SiGithub, SiGoogle } from "@/lib/brand-icons"
@@ -34,6 +37,7 @@ export interface MentionOption {
   label: string
   detail: string
   token: string
+  agent?: ChatAgent
   iconUrl?: string
   iconKind?: "github" | "google"
   displayLabel?: string
@@ -210,10 +214,17 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
                         aria-hidden="true"
                       />
                     ) : item.kind === "agent" ? (
-                      <Bot
-                        class="h-5 w-5 shrink-0 text-primary"
-                        aria-hidden="true"
-                      />
+                      <Show
+                        when={item.agent}
+                        fallback={
+                          <Bot
+                            class="h-5 w-5 shrink-0 text-primary"
+                            aria-hidden="true"
+                          />
+                        }
+                      >
+                        {(agent) => <AgentAvatar agent={agent()} size={24} />}
+                      </Show>
                     ) : item.kind === "user" ? (
                       <User
                         class="h-5 w-5 shrink-0 text-muted-foreground"
