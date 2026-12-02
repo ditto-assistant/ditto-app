@@ -58,7 +58,14 @@
   gap: 4px;
 }
 
-/* Just the avatar in the header; the menu holds the account and Settings. */
+.mobile-home__actions .studio-icon-button {
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
+}
+
+/* Just the avatar in the header; its menu also holds account switching and Settings. */
 .studio-account.is-compact {
   width: 44px;
   min-width: 44px;

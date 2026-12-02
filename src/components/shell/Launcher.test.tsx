@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
     | "googlemessages"
   )[],
   openPrimary: vi.fn(),
+  openSettings: vi.fn(),
 }))
 
 // Settings entry points read the onboarding stage, scoped to this account.
@@ -50,7 +51,7 @@ vi.mock("./agentPane", async (importOriginal) => ({
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({
     openPrimary: mocks.openPrimary,
-    openSettings: vi.fn(),
+    openSettings: mocks.openSettings,
     openTemporaryChats: vi.fn(),
     openMemories: vi.fn(),
     openArchive: vi.fn(),
@@ -138,5 +139,33 @@ describe("Launcher Code group", () => {
       .map((item) => item.textContent?.trim())
     expect(localItems).toEqual(["Telegram on this Mac", "iMessage on this Mac"])
     expect(within(menu).queryByText(/Discord on this Mac/i)).toBeNull()
+  })
+
+  it("offers Settings under Tools and calls openSettings and onNavigate", async () => {
+    mocks.openSettings.mockClear()
+    const onNavigate = vi.fn()
+    render(() => <Launcher onNavigate={onNavigate} />)
+    const menu = await openLauncher()
+    const toolsGroup = within(menu).getByText("Tools").closest("[role=group]")
+    expect(toolsGroup).not.toBeNull()
+    const settingsItem = within(toolsGroup as HTMLElement).getByRole(
+      "menuitem",
+      { name: "Settings" }
+    )
+    expect(settingsItem).toBeVisible()
+    await fireEvent.pointerDown(settingsItem, {
+      pointerType: "mouse",
+      button: 0,
+    })
+    flush()
+    await fireEvent.pointerUp(settingsItem, {
+      pointerType: "mouse",
+      button: 0,
+    })
+    flush()
+    await fireEvent.click(settingsItem)
+    flush()
+    expect(mocks.openSettings).toHaveBeenCalledOnce()
+    expect(onNavigate).toHaveBeenCalledOnce()
   })
 })

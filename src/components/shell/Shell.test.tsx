@@ -60,6 +60,12 @@ vi.mock("@/hooks/useChatAgentDirectory", () => ({
     refetch: vi.fn(),
   }),
 }))
+vi.mock("@/hooks/useAgentShares", () => ({
+  useSharedAgentsWithMe: () => ({
+    agents: () => [],
+    isLoading: () => false,
+  }),
+}))
 import {
   fireEvent,
   render,
@@ -2638,12 +2644,14 @@ describe("Shell desktop sidebar", () => {
           name: /Account menu for Alan/,
         })
       ).toBeVisible()
-      // Settings lives in the account menu now: no gear or "Exit settings"
-      // footer on the home.
+      // Settings is directly reachable in the mobile home header (no Exit settings footer).
+      const settingsButton = within(menu).getByRole("button", {
+        name: "Settings",
+      })
+      expect(settingsButton).toBeVisible()
+      expect(settingsButton.closest(".mobile-home__bar")).not.toBeNull()
       expect(
-        within(menu).queryByRole("button", {
-          name: /^(Exit settings|Settings)$/,
-        })
+        within(menu).queryByRole("button", { name: "Exit settings" })
       ).toBeNull()
       // No rail on the home either: the launcher in its header carries the
       // destinations.
@@ -2708,15 +2716,18 @@ describe("Shell desktop sidebar", () => {
     expect(
       within(drawer).getByRole("heading", { level: 1, name: "Agents" })
     ).toBeVisible()
-    // Appearance and Settings live in the account menu, not on the home.
+    // Appearance lives in the account menu; Settings is directly reachable in the header.
     expect(
       within(drawer).queryByRole("button", { name: "Switch to light theme" })
     ).toBeNull()
     expect(
-      within(drawer).queryByRole("button", {
-        name: /^(Exit settings|Settings)$/,
-      })
+      within(drawer).queryByRole("button", { name: "Exit settings" })
     ).toBeNull()
+    const settingsBtn = within(header).getByRole("button", { name: "Settings" })
+    expect(settingsBtn).toBeVisible()
+    await fireEvent.click(settingsBtn)
+    expect(mocks.openSettings).toHaveBeenCalledOnce()
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
   })
 
   it("uses the destination names and icons inside the drawer's launcher", async () => {
@@ -3221,14 +3232,13 @@ describe("Shell desktop sidebar", () => {
     render(() => <Shell chatFeed={<div>Chat canvas</div>} />)
     await fireEvent.click(screen.getByRole("button", { name: "Open app menu" }))
     const drawer = await screen.findByRole("dialog", { name: "App menu" })
-    // No gear on the phone home: Settings opens from the account menu's
-    // Account item, straight onto the full surface.
+    // Settings also opens from the account menu straight onto the full surface.
     await fireEvent.pointerDown(
       within(drawer).getByRole("button", { name: /Account menu for Alan/ }),
       { pointerType: "mouse", button: 0 }
     )
     // Kobalte selects on pointer up, not on click.
-    const item = await screen.findByRole("menuitem", { name: "Account" })
+    const item = await screen.findByRole("menuitem", { name: "Settings" })
     await fireEvent.pointerDown(item, { pointerType: "mouse", button: 0 })
     await fireEvent.pointerUp(item, { pointerType: "mouse", button: 0 })
     await fireEvent.click(item)
@@ -3463,14 +3473,14 @@ describe("Shell desktop sidebar", () => {
     }
 
     const drawer = await openDrawer()
-    // The account row opens its menu; Account is the full settings surface.
+    // The account menu's Settings item opens the full settings surface.
     await fireEvent.pointerDown(
       within(drawer).getByRole("button", { name: /Account menu for Alan/ }),
       { pointerType: "mouse", button: 0 }
     )
     {
       // Kobalte selects on pointer up, not on click.
-      const item = await screen.findByRole("menuitem", { name: "Account" })
+      const item = await screen.findByRole("menuitem", { name: "Settings" })
       await fireEvent.pointerDown(item, { pointerType: "mouse", button: 0 })
       await fireEvent.pointerUp(item, { pointerType: "mouse", button: 0 })
       await fireEvent.click(item)
