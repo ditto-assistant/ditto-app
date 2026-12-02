@@ -47,10 +47,23 @@ const READ_BACK_STOP_WORDS = new Set([
 ])
 
 function readBackTokens(text: string): string[] {
-  return text
-    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .toLowerCase()
-    .split(/[^\p{L}\p{N}]+/u)
+  const normalized = text.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase()
+  const segmenter =
+    typeof Intl.Segmenter === "function"
+      ? new Intl.Segmenter(undefined, { granularity: "word" })
+      : null
+  const segments = segmenter
+    ? Array.from(segmenter.segment(normalized), ({ segment, isWordLike }) =>
+        isWordLike ? segment : ""
+      )
+    : normalized
+        .replace(
+          /([\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}])/gu,
+          " $1 "
+        )
+        .split(/[^\p{L}\p{N}]+/u)
+  return segments
+    .flatMap((segment) => segment.split(/[^\p{L}\p{N}]+/u))
     .filter(
       (tok) =>
         tok.length > 0 &&

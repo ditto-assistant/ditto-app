@@ -441,6 +441,13 @@ describe("LiveMode feedback approval UI", () => {
       )
     ).toBe(true)
     expect(matchesApprovalReadBack("猫 を 開", "開", "猫")).toBe(true)
+    expect(
+      matchesApprovalReadBack(
+        "イベントを作成します。承認してください。",
+        "イベントを作成",
+        "イベント"
+      )
+    ).toBe(true)
   })
 
   it("reports shown approval card on mount and clears it on unmount", () => {
