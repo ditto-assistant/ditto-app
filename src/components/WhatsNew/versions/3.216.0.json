@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Approve delegated actions in Live mode",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Confirm eligible approvals by voice",
+          "description": "For eligible delegated actions, Live mode can read the exact action and target aloud before you say “approve.” You can still approve or decline on screen, and sensitive actions marked tap-only always require a tap."
+        }
+      ]
+    }
+  ]
+}
