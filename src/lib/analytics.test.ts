@@ -505,6 +505,7 @@ describe("first-party dual-send", () => {
     setNavigator("sendBeacon", beacon)
     setNavigator("globalPrivacyControl", undefined)
     setNavigator("doNotTrack", null)
+    setNavigator("webdriver", false)
     window.localStorage.clear()
   })
 
@@ -580,6 +581,27 @@ describe("first-party dual-send", () => {
       value: "",
       configurable: true,
     })
+  })
+
+  it("skips automated browsers and plausible_ignore, like the tracker", async () => {
+    setNavigator("webdriver", true)
+    const { track } = await loadAnalytics("production")
+    track("compose", { action: "attach" })
+    vi.advanceTimersByTime(5_000)
+    window.dispatchEvent(new Event("pagehide"))
+    expect(beacon).not.toHaveBeenCalled()
+    setNavigator("webdriver", false)
+
+    window.localStorage.setItem("plausible_ignore", "true")
+    track("compose", { action: "attach" })
+    vi.advanceTimersByTime(5_000)
+    window.dispatchEvent(new Event("pagehide"))
+    expect(beacon).not.toHaveBeenCalled()
+    window.localStorage.removeItem("plausible_ignore")
+
+    track("compose", { action: "attach" })
+    vi.advanceTimersByTime(5_000)
+    expect(beacon).toHaveBeenCalledTimes(1)
   })
 
   it("flushes at 10 events and caps a request at 20", async () => {

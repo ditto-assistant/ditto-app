@@ -19,13 +19,17 @@
  *   `location.href` with EVERY event, so `/companies/join/<token>`,
  *   `?graph=app_<id>_<uid>` and OAuth `?code=` went out with each click.
  * - Pageviews are manual (`autoCapturePageviews: false`), with a redacted URL,
- *   and `transformRequest` re-applies all of the above to every payload the
- *   tracker builds, engagement pings included, and cuts the referrer to its
- *   origin. This mirrors landing-astro's `sanitizeAnalyticsPayload`.
+ *   and `transformRequest` re-applies all of the above to every event payload
+ *   the tracker builds and cuts the referrer to its origin. (The tracker's
+ *   engagement pings do not pass through `transformRequest`; they reuse the
+ *   URL and props of the last, already sanitized, pageview.) This mirrors
+ *   landing-astro's `sanitizeAnalyticsPayload`.
  *
  * Dual-send (DITTO-3472): every pageview and `track()` event handed to
  * Plausible is also queued, after the same sanitization, for our own
- * cookieless endpoint (`@/lib/analyticsFirstParty`). Nothing is sent to
+ * cookieless endpoint (`@/lib/analyticsFirstParty`), behind the same
+ * automation and self-exclusion gate the tracker applies before it sends
+ * (`isTrackerIgnored`), so both sinks count the same events. Nothing is sent to
  * either when the visitor opted out (`setAnalyticsOptOut`), sends Global
  * Privacy Control, or sets Do Not Track. Analytics writes no cookie and no
  * storage key; only the explicit opt-out control writes
@@ -121,8 +125,35 @@ export function isAnalyticsSuppressed(): boolean {
 }
 
 /**
- * The tracker's last check: nothing while suppressed (it also sends its own
- * engagement pings), otherwise the usual sanitization.
+ * What the Plausible tracker drops before `transformRequest` ever runs
+ * (tracker `track.js`): automated browsers (`navigator.webdriver`, Cypress,
+ * PhantomJS, Nightmare) and a browser that set `plausible_ignore`. The
+ * first-party sink applies the same gate, so the two sinks agree during the
+ * dual-send comparison and crawlers stay out of our counts after cutover.
+ * Read only, never written.
+ */
+export function isTrackerIgnored(): boolean {
+  try {
+    const w = window as Window & {
+      Cypress?: unknown
+      _phantom?: unknown
+      __nightmare?: unknown
+    }
+    if (navigator.webdriver || w.Cypress || w._phantom || w.__nightmare)
+      return true
+  } catch {
+    // Unreadable: no signal.
+  }
+  try {
+    return window.localStorage.getItem("plausible_ignore") === "true"
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The tracker's last check on its event payloads: nothing while suppressed,
+ * otherwise the usual sanitization.
  */
 export function transformAnalyticsRequest(
   payload: PlausibleRequestPayload
@@ -167,7 +198,7 @@ function firstPartyEndpoint(): string | null {
 }
 
 function emitFirstParty(eventName: string, options: PlausibleEventOptions) {
-  if (!firstParty) return
+  if (!firstParty || isTrackerIgnored()) return
   let referrer: string | undefined
   if (eventName === "pageview" && !referrerSent) {
     referrerSent = true
