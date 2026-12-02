@@ -40,6 +40,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { useAuth } from "@/hooks/useAuth"
 import { useFeature } from "@/hooks/useFeatures"
 import { msg, T, useT } from "@/i18n"
 import { shortAddress } from "@/lib/bittensorWallet"
@@ -76,6 +77,7 @@ export function ManagedWalletsSection() {
 
 export function ManagedWalletsCard() {
   const t = useT()
+  const { user } = useAuth()
   const client = useQueryClient()
 
   const [includeArchived, setIncludeArchived] = createSignal(false)
@@ -162,12 +164,16 @@ export function ManagedWalletsCard() {
 
   const handleCreateWallet = async (e: SubmitEvent) => {
     e.preventDefault()
-    if (creating()) return
+    const expectedUserID = user()?.uid
+    if (creating() || !expectedUserID) return
     setCreating(true)
     try {
-      const created = await createManagedWallet({
-        label: newLabel().trim() || undefined,
-      })
+      const created = await createManagedWallet(
+        {
+          label: newLabel().trim() || undefined,
+        },
+        { expectedUserID }
+      )
       setNewLabel("")
       setSelectedWalletId(created.id)
       toast.success(t(msg("Managed spending wallet created.")))
@@ -183,16 +189,21 @@ export function ManagedWalletsCard() {
   }
 
   const handleCopyAddress = async (address: string) => {
-    await copyTextToClipboard(address)
-    toast.success(t(msg("Managed wallet address copied.")))
+    const copied = await copyTextToClipboard(address)
+    if (copied) {
+      toast.success(t(msg("Managed wallet address copied.")))
+    } else {
+      toast.error(t(msg("Could not copy the wallet address.")))
+    }
   }
 
   const handleRename = async (walletId: string) => {
     const label = editLabel().trim()
-    if (!label || busyWalletId()) return
+    const expectedUserID = user()?.uid
+    if (!label || busyWalletId() || !expectedUserID) return
     setBusyWalletId(walletId)
     try {
-      await renameManagedWallet(walletId, label)
+      await renameManagedWallet(walletId, label, { expectedUserID })
       setEditingWalletId(null)
       toast.success(t(msg("Wallet renamed.")))
       refreshAll()
@@ -207,10 +218,11 @@ export function ManagedWalletsCard() {
   }
 
   const handleSetDefault = async (wallet: ManagedWallet) => {
-    if (busyWalletId() || wallet.archivedAt) return
+    const expectedUserID = user()?.uid
+    if (busyWalletId() || wallet.archivedAt || !expectedUserID) return
     setBusyWalletId(wallet.id)
     try {
-      await setDefaultManagedWallet(wallet.id)
+      await setDefaultManagedWallet(wallet.id, { expectedUserID })
       setSelectedWalletId(wallet.id)
       toast.success(t(msg("Default spending wallet updated.")))
       refreshAll()
@@ -225,10 +237,14 @@ export function ManagedWalletsCard() {
   }
 
   const handleArchive = async (wallet: ManagedWallet) => {
-    if (busyWalletId() || wallet.archivedAt) return
+    const expectedUserID = user()?.uid
+    if (busyWalletId() || wallet.archivedAt || !expectedUserID) return
     setBusyWalletId(wallet.id)
     try {
-      await archiveManagedWallet(wallet.id)
+      await archiveManagedWallet(wallet.id, { expectedUserID })
+      if (selectedWalletId() === wallet.id) {
+        setSelectedWalletId(null)
+      }
       toast.success(
         t(
           msg(
@@ -251,14 +267,19 @@ export function ManagedWalletsCard() {
     paymentId: string,
     action: "approve" | "deny"
   ) => {
-    if (busyPaymentId()) return
+    const expectedUserID = user()?.uid
+    if (busyPaymentId() || !expectedUserID) return
     setBusyPaymentId(paymentId)
     try {
       if (action === "approve") {
-        await approveManagedWalletPayment(paymentId)
+        await approveManagedWalletPayment(paymentId, { expectedUserID })
         toast.success(t(msg("Payment approved and settled.")))
       } else {
-        await denyManagedWalletPayment(paymentId, "Denied by user in Settings")
+        await denyManagedWalletPayment(
+          paymentId,
+          "Denied by user in Settings",
+          { expectedUserID }
+        )
         toast.success(t(msg("Payment denied.")))
       }
       refreshAll()
@@ -274,7 +295,8 @@ export function ManagedWalletsCard() {
 
   const handleSaveAccountLimits = async (e: SubmitEvent) => {
     e.preventDefault()
-    if (savingLimits()) return
+    const expectedUserID = user()?.uid
+    if (savingLimits() || !expectedUserID) return
     const patch: Record<string, number | string> = {}
     const thr = usdStringToMicros(thresholdInput())
     const day = usdStringToMicros(dailyCapInput())
@@ -288,7 +310,7 @@ export function ManagedWalletsCard() {
 
     setSavingLimits(true)
     try {
-      await updateManagedWalletAccountLimits(patch)
+      await updateManagedWalletAccountLimits(patch, { expectedUserID })
       setThresholdInput("")
       setDailyCapInput("")
       setMonthlyCapInput("")
@@ -316,10 +338,13 @@ export function ManagedWalletsCard() {
           return
         }
         try {
-          await updateManagedWalletAccountLimits({
-            ...patch,
-            passkeyProof: proof.ok,
-          })
+          await updateManagedWalletAccountLimits(
+            {
+              ...patch,
+              passkeyProof: proof.ok,
+            },
+            { expectedUserID }
+          )
           setThresholdInput("")
           setDailyCapInput("")
           setMonthlyCapInput("")
@@ -347,10 +372,15 @@ export function ManagedWalletsCard() {
     e.preventDefault()
     const wid = activeSelectedId()
     const day = usdStringToMicros(walletDailyCapInput())
-    if (!wid || day === null || savingLimits()) return
+    const expectedUserID = user()?.uid
+    if (!wid || day === null || savingLimits() || !expectedUserID) return
     setSavingLimits(true)
     try {
-      await updateManagedWalletSingleLimits(wid, { dailyCapMicros: day })
+      await updateManagedWalletSingleLimits(
+        wid,
+        { dailyCapMicros: day },
+        { expectedUserID }
+      )
       setWalletDailyCapInput("")
       toast.success(t(msg("Per-wallet daily cap updated.")))
       refreshAll()
@@ -374,13 +404,26 @@ export function ManagedWalletsCard() {
           )
           return
         }
-        await updateManagedWalletSingleLimits(wid, {
-          dailyCapMicros: day,
-          passkeyProof: proof.ok,
-        })
-        setWalletDailyCapInput("")
-        toast.success(t(msg("Per-wallet limit raised with passkey approval.")))
-        refreshAll()
+        try {
+          await updateManagedWalletSingleLimits(
+            wid,
+            {
+              dailyCapMicros: day,
+              passkeyProof: proof.ok,
+            },
+            { expectedUserID }
+          )
+          setWalletDailyCapInput("")
+          toast.success(
+            t(msg("Per-wallet limit raised with passkey approval."))
+          )
+          refreshAll()
+        } catch (retryErr) {
+          notifyError(retryErr, t, {
+            operation: t(msg("Could not raise per-wallet limit.")),
+            where: WHERE,
+          })
+        }
       } else {
         notifyError(err, t, {
           operation: t(msg("Could not update per-wallet limit.")),
@@ -454,7 +497,7 @@ export function ManagedWalletsCard() {
                     <Button
                       type="button"
                       size="sm"
-                      disabled={busyPaymentId() === item.id}
+                      disabled={busyPaymentId() !== null}
                       onClick={() =>
                         void handleDecidePayment(item.id, "approve")
                       }
@@ -466,7 +509,7 @@ export function ManagedWalletsCard() {
                       type="button"
                       size="sm"
                       variant="outline"
-                      disabled={busyPaymentId() === item.id}
+                      disabled={busyPaymentId() !== null}
                       onClick={() => void handleDecidePayment(item.id, "deny")}
                     >
                       <X class="mr-1 h-3.5 w-3.5" />

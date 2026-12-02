@@ -15,6 +15,10 @@ const mockArchiveWallet = vi.fn()
 const mockUpdateAccountLimits = vi.fn()
 const mockPasskeyVerify = vi.fn()
 
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "user-1" }) }),
+}))
+
 vi.mock("@/hooks/useFeatures", () => ({
   useFeature: () => mockFeatureEnabled,
 }))
@@ -47,7 +51,7 @@ vi.mock("@/api/passkeys", () => ({
 }))
 
 vi.mock("@/lib/clipboard", () => ({
-  copyTextToClipboard: vi.fn().mockResolvedValue(undefined),
+  copyTextToClipboard: vi.fn().mockResolvedValue(true),
 }))
 
 vi.mock("@/lib/toast", () => ({
@@ -172,11 +176,13 @@ describe("ManagedWalletsSection", () => {
       /export private key|reveal mnemonic|show seed/i
     )
 
-    // Approve pending payment.
+    // Approve pending payment (pinned to submitting user).
     const approveBtn = screen.getByRole("button", { name: /^Approve$/i })
     await fireEvent.click(approveBtn)
     await waitFor(() => {
-      expect(mockApprovePayment).toHaveBeenCalledWith("pay-1")
+      expect(mockApprovePayment).toHaveBeenCalledWith("pay-1", {
+        expectedUserID: "user-1",
+      })
     })
   })
 })

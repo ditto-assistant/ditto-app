@@ -152,6 +152,11 @@ export interface UpdateLimitsPatch {
   passkeyProof?: string
 }
 
+export interface ManagedWalletMutationOptions {
+  /** Pin the mutation to the submitting user so an account switch drops the write. */
+  expectedUserID?: string
+}
+
 export function formatMicroUSD(micros: number): string {
   const dollars = micros / MICRO_USD_PER_DOLLAR
   return `$${dollars.toFixed(2)}`
@@ -162,7 +167,8 @@ export function usdStringToMicros(raw: string): number | null {
   if (!cleaned) return null
   const n = Number(cleaned)
   if (!Number.isFinite(n) || n <= 0) return null
-  return Math.round(n * MICRO_USD_PER_DOLLAR)
+  const micros = Math.round(n * MICRO_USD_PER_DOLLAR)
+  return micros > 0 ? micros : null
 }
 
 export async function listManagedWallets(
@@ -178,17 +184,20 @@ export async function listManagedWallets(
   throw res.err
 }
 
-export async function createManagedWallet(params: {
-  label?: string
-  idempotencyKey?: string
-}): Promise<ManagedWallet> {
+export async function createManagedWallet(
+  params: {
+    label?: string
+    idempotencyKey?: string
+  },
+  options?: ManagedWalletMutationOptions
+): Promise<ManagedWallet> {
   const res = await fetchDittoAPIOrThrow(
     () => BASE,
     CreateManagedWalletResponseSchema,
     {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(params),
+      body: params,
+      expectedUserID: options?.expectedUserID,
     }
   )
   return res.wallet
@@ -196,38 +205,41 @@ export async function createManagedWallet(params: {
 
 export async function renameManagedWallet(
   walletId: string,
-  label: string
+  label: string,
+  options?: ManagedWalletMutationOptions
 ): Promise<ManagedWallet> {
   const res = await fetchDittoAPIOrThrow(
     () => `${BASE}/${encodeURIComponent(walletId)}`,
     ManagedWalletMutationResponseSchema,
     {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ label }),
+      body: { label },
+      expectedUserID: options?.expectedUserID,
     }
   )
   return res.wallet
 }
 
 export async function setDefaultManagedWallet(
-  walletId: string
+  walletId: string,
+  options?: ManagedWalletMutationOptions
 ): Promise<ManagedWallet> {
   const res = await fetchDittoAPIOrThrow(
     () => `${BASE}/${encodeURIComponent(walletId)}/default`,
     ManagedWalletMutationResponseSchema,
-    { method: "POST" }
+    { method: "POST", expectedUserID: options?.expectedUserID }
   )
   return res.wallet
 }
 
 export async function archiveManagedWallet(
-  walletId: string
+  walletId: string,
+  options?: ManagedWalletMutationOptions
 ): Promise<ManagedWallet> {
   const res = await fetchDittoAPIOrThrow(
     () => `${BASE}/${encodeURIComponent(walletId)}/archive`,
     ManagedWalletMutationResponseSchema,
-    { method: "POST" }
+    { method: "POST", expectedUserID: options?.expectedUserID }
   )
   return res.wallet
 }
@@ -252,15 +264,16 @@ export async function getManagedWalletLimits(): Promise<AccountLimitsView | null
 }
 
 export async function updateManagedWalletAccountLimits(
-  patch: UpdateLimitsPatch
+  patch: UpdateLimitsPatch,
+  options?: ManagedWalletMutationOptions
 ): Promise<LimitConfig> {
   const res = await fetchDittoAPIOrThrow(
     () => `${BASE}/limits`,
     UpdateAccountLimitsResponseSchema,
     {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(patch),
+      body: patch,
+      expectedUserID: options?.expectedUserID,
     }
   )
   return res.account
@@ -268,15 +281,16 @@ export async function updateManagedWalletAccountLimits(
 
 export async function updateManagedWalletSingleLimits(
   walletId: string,
-  patch: UpdateLimitsPatch
+  patch: UpdateLimitsPatch,
+  options?: ManagedWalletMutationOptions
 ): Promise<WalletLimitView> {
   const res = await fetchDittoAPIOrThrow(
     () => `${BASE}/${encodeURIComponent(walletId)}/limits`,
     UpdateWalletLimitsResponseSchema,
     {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(patch),
+      body: patch,
+      expectedUserID: options?.expectedUserID,
     }
   )
   return res.walletLimits
@@ -304,27 +318,29 @@ export async function listManagedWalletApprovals(): Promise<
 }
 
 export async function approveManagedWalletPayment(
-  paymentId: string
+  paymentId: string,
+  options?: ManagedWalletMutationOptions
 ): Promise<ManagedWalletPayment> {
   const res = await fetchDittoAPIOrThrow(
     () => `${BASE}/approvals/${encodeURIComponent(paymentId)}/approve`,
     ApproveManagedWalletPaymentResponseSchema,
-    { method: "POST" }
+    { method: "POST", expectedUserID: options?.expectedUserID }
   )
   return res.payment
 }
 
 export async function denyManagedWalletPayment(
   paymentId: string,
-  reason?: string
+  reason?: string,
+  options?: ManagedWalletMutationOptions
 ): Promise<ManagedWalletPayment> {
   const res = await fetchDittoAPIOrThrow(
     () => `${BASE}/approvals/${encodeURIComponent(paymentId)}/deny`,
     DenyManagedWalletPaymentResponseSchema,
     {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ reason: reason ?? "" }),
+      body: { reason: reason ?? "" },
+      expectedUserID: options?.expectedUserID,
     }
   )
   return res.payment
