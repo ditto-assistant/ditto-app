@@ -12,6 +12,7 @@ import googleSvg from "@lobehub/icons-static-svg/icons/google.svg?raw"
 import discordSvg from "./brand-icons/discord.svg?raw"
 import githubSvg from "./brand-icons/github.svg?raw"
 import googleMessagesSvg from "./brand-icons/googlemessages.svg?raw"
+import grokbotSvg from "./brand-icons/grokbot.svg?raw"
 import messengerSvg from "./brand-icons/messenger.svg?raw"
 import signalSvg from "./brand-icons/signal.svg?raw"
 import slackSvg from "./brand-icons/slack.svg?raw"
@@ -45,6 +46,7 @@ const BRAND_SVGS: Record<string, string> = {
 
 const MCP_BRAND_SVGS: Record<string, string> = {
   grok: grokSvg,
+  grokbot: grokbotSvg,
   codex: codexSvg,
   claude: claudeSvg,
   cursor: cursorSvg,

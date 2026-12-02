@@ -83,6 +83,7 @@ import {
   mainThreadIdOf,
   recentThreadsByAgent,
   setSidebarDrill,
+  sidebarAppDisplayName,
   sidebarAppMeta,
   sidebarDrill,
   type SidebarDrill,
@@ -1774,7 +1775,7 @@ function BotThreads(props: {
     if (current)
       return current.kind === "main"
         ? mainAgentVisibleName(current.name, t(msg("Ditto")))
-        : current.name || t(msg("Ditto"))
+        : sidebarAppDisplayName(current) || current.name || t(msg("Ditto"))
     return APP_LABELS[provider()] ?? provider()
   }
   // Under fold_threads (DITTO-2110) an agent's plain chats are pills in its

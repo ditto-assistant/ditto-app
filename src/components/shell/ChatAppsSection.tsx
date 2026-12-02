@@ -4,8 +4,8 @@ import { msg, useT } from "@/i18n"
 import { createMobileLongPress } from "@/lib/mobileLongPress"
 import {
   APP_LABELS,
-  isOtherAppsContainer,
   setSidebarDrill,
+  sidebarAppDisplayName,
   sidebarAppMeta,
   useActiveAIAppId,
   useActiveAppProvider,
@@ -54,9 +54,7 @@ export default function ChatAppsSection(props: {
   }
 
   const aiAppName = (agent: ChatAgent): string =>
-    isOtherAppsContainer(agent)
-      ? t(msg("Other apps"))
-      : agent.name || sidebarAppMeta(agent)?.slug || t(msg("App"))
+    sidebarAppDisplayName(agent) || t(msg("App"))
 
   const aiAppLogoKey = (agent: ChatAgent): string => {
     const meta = sidebarAppMeta(agent)

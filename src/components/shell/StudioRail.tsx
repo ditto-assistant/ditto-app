@@ -42,9 +42,9 @@ import { useShellNavigation } from "./ShellNavigationContext"
 import {
   APP_LABELS,
   isMainAgentActiveThread,
-  isOtherAppsContainer,
   mainThreadIdOf,
   setSidebarDrill,
+  sidebarAppDisplayName,
   sidebarAppMeta,
   useActiveAIAppId,
   useActiveAppProvider,
@@ -167,9 +167,7 @@ function RailAgents(props: { scroller: () => HTMLElement | undefined }) {
     )
   }
   const aiAppName = (agent: ChatAgent): string =>
-    isOtherAppsContainer(agent)
-      ? t(msg("Other apps"))
-      : agent.name || sidebarAppMeta(agent)?.slug || t(msg("App"))
+    sidebarAppDisplayName(agent) || t(msg("App"))
   const aiAppLogoKey = (agent: ChatAgent): string => {
     const meta = sidebarAppMeta(agent)
     return meta?.logoKey || meta?.slug || ""

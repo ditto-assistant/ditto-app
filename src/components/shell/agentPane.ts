@@ -103,21 +103,23 @@ export interface SidebarAppMeta {
   placement: "apps"
   category: "ai" | "messaging"
   slug: string
+  displayName?: string
   logoKey?: string
-  inbox?: boolean
 }
 
 /**
  * Backend-driven first-party sidebar app metadata (`agent.metadata.sidebarApp`).
  * When `placement === "apps"`, the shell lists the container directly in the
  * sidebar's Apps section alongside Telegram/Slack/Discord with drill-in
- * threads rather than tucking it into the launcher menu.
+ * threads rather than tucking it into the launcher menu. The generic
+ * `mcpInbox` ("Other apps") bucket is never promoted to the sidebar Apps list.
  */
 export function sidebarAppMeta(agent: ChatAgent): SidebarAppMeta | undefined {
   const raw = agent.metadata.sidebarApp
   if (!raw || typeof raw !== "object") return undefined
   const obj = raw as Record<string, unknown>
   if (obj.placement !== "apps") return undefined
+  if (obj.inbox === true || agent.metadata.mcpInbox === true) return undefined
   const logoKey =
     typeof obj.logoKey === "string" && obj.logoKey.trim() !== ""
       ? obj.logoKey.trim()
@@ -125,13 +127,22 @@ export function sidebarAppMeta(agent: ChatAgent): SidebarAppMeta | undefined {
           agent.metadata.logoKey.trim() !== ""
         ? agent.metadata.logoKey.trim()
         : undefined
+  const displayName =
+    typeof obj.displayName === "string" && obj.displayName.trim() !== ""
+      ? obj.displayName.trim()
+      : undefined
   return {
     placement: "apps",
     category: obj.category === "messaging" ? "messaging" : "ai",
     slug: typeof obj.slug === "string" ? obj.slug : "",
+    displayName,
     logoKey,
-    inbox: obj.inbox === true || agent.metadata.mcpInbox === true,
   }
+}
+
+export function sidebarAppDisplayName(agent: ChatAgent): string {
+  const meta = sidebarAppMeta(agent)
+  return meta?.displayName || agent.name || meta?.slug || ""
 }
 
 export function isFirstPartySidebarApp(agent: ChatAgent): boolean {
@@ -371,11 +382,7 @@ export function useAgentPaneDirectory() {
       seen.add(agent.id)
       merged.push(agent)
     }
-    return merged.sort(
-      (left, right) =>
-        Number(!!sidebarAppMeta(left)?.inbox) -
-        Number(!!sidebarAppMeta(right)?.inbox)
-    )
+    return merged
   })
   const clients = createMemo(() =>
     listed().filter(

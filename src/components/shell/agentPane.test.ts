@@ -9,6 +9,7 @@ import {
   isMainAgentActiveThread,
   isMCPContainer,
   isPaneAgent,
+  sidebarAppDisplayName,
   sidebarAppMeta,
   workingAgentIds,
 } from "./agentPane"
@@ -225,10 +226,10 @@ describe("isMCPContainer and isCodingClient", () => {
     expect(isFirstPartySidebarApp(adopted)).toBe(false)
   })
 
-  it("reads backend-driven sidebarApp metadata for first-party AI apps", () => {
+  it("reads backend-driven sidebarApp metadata for first-party AI apps and excludes mcpInbox", () => {
     const claude = agent("ai-claude", {
-      kind: "chat",
-      name: "Claude",
+      kind: "mcp",
+      name: "claude-code",
       metadata: {
         mcpAutoCreated: true,
         logoKey: "claude",
@@ -236,6 +237,7 @@ describe("isMCPContainer and isCodingClient", () => {
           placement: "apps",
           category: "ai",
           slug: "claude",
+          displayName: "Claude",
           logoKey: "claude",
         },
       },
@@ -245,9 +247,10 @@ describe("isMCPContainer and isCodingClient", () => {
       placement: "apps",
       category: "ai",
       slug: "claude",
+      displayName: "Claude",
       logoKey: "claude",
-      inbox: false,
     })
+    expect(sidebarAppDisplayName(claude)).toBe("Claude")
 
     const inbox = agent("ai-inbox", {
       kind: "chat",
@@ -263,8 +266,8 @@ describe("isMCPContainer and isCodingClient", () => {
         },
       },
     })
-    expect(isFirstPartySidebarApp(inbox)).toBe(true)
-    expect(sidebarAppMeta(inbox)?.inbox).toBe(true)
+    expect(isFirstPartySidebarApp(inbox)).toBe(false)
+    expect(sidebarAppMeta(inbox)).toBeUndefined()
   })
 })
 
