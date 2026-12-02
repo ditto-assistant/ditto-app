@@ -104,8 +104,15 @@ export function patchSatisfiedBy(
   }
   if (patch.dittoCode) {
     const cur = prefs.dittoCode
-    if (patch.dittoCode.model !== (cur?.model ?? "")) return false
-    if (patch.dittoCode.customInstructions !== (cur?.customInstructions ?? ""))
+    if (
+      patch.dittoCode.model !== undefined &&
+      patch.dittoCode.model !== (cur?.model ?? "")
+    )
+      return false
+    if (
+      patch.dittoCode.customInstructions !== undefined &&
+      patch.dittoCode.customInstructions !== (cur?.customInstructions ?? "")
+    )
       return false
     if (
       patch.dittoCode.harness !== undefined &&

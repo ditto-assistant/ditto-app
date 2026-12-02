@@ -127,4 +127,17 @@ describe("CodeAttentionStrip", () => {
     expect(screen.getByTestId("code-attention-strip")).toBeInTheDocument()
     expect(screen.queryByTestId("code-attention-approve")).toBeNull()
   })
+
+  it("caps rendered rows at 4 while showing the full uncapped attention count", () => {
+    mocks.jobs = Array.from({ length: 6 }, (_, i) =>
+      makeJob({
+        id: `j-appr-${i + 1}`,
+        title: `Pending task ${i + 1}`,
+        status: "awaiting_approval",
+      })
+    )
+    render(() => <CodeAttentionStrip />)
+    expect(screen.getAllByTestId("code-attention-item")).toHaveLength(4)
+    expect(screen.getByTestId("code-attention-count")).toHaveTextContent("6")
+  })
 })

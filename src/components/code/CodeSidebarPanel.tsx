@@ -230,7 +230,13 @@ export function CodeSidebarPanel(props: {
     setPrefs({ collapsed: [...collapsed] })
   }
   const move = (key: string, direction: -1 | 1) => {
-    const visible = groups()
+    const visible = groupCodeTasksByRepo(tasks(), {
+      sort: prefs().sort,
+      pinned: prefs().pinned,
+      order: prefs().order,
+      extraRepos: pinnedRefs(),
+      projects: projects.byId(),
+    })
       .filter((group) => !group.pinned)
       .map((group) => group.repo.key)
     setPrefs({

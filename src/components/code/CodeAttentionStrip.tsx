@@ -41,13 +41,11 @@ export function CodeAttentionStrip(): JSX.Element {
   const { approveJob } = useAgentJobActions()
   const [approving, setApproving] = createSignal<ReadonlySet<string>>(new Set())
 
-  const items = createMemo(() => {
+  const allItems = createMemo(() => {
     const latest = latestRunPerTask(list.jobs())
-    return sortCodeTasks(latest.filter(codeTaskNeedsAttention)).slice(
-      0,
-      MAX_ATTENTION_ITEMS
-    )
+    return sortCodeTasks(latest.filter(codeTaskNeedsAttention))
   })
+  const items = createMemo(() => allItems().slice(0, MAX_ATTENTION_ITEMS))
 
   const canApprove = (job: AgentJob) => {
     const target = writableActiveGraphTarget(graph())
@@ -94,7 +92,9 @@ export function CodeAttentionStrip(): JSX.Element {
           <h2>
             <T>Needs attention</T>
           </h2>
-          <span class="code-active-count">{items().length}</span>
+          <span class="code-active-count" data-testid="code-attention-count">
+            {allItems().length}
+          </span>
         </div>
         <div class="code-attention-list">
           <For each={items()}>

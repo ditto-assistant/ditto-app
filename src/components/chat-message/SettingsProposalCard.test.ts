@@ -76,6 +76,17 @@ describe("patchSatisfiedBy", () => {
         basePrefs
       )
     ).toBe(false)
+    // Partial patch setting only harness should appear applied once harness matches.
+    expect(
+      patchSatisfiedBy(
+        {
+          dittoCode: {
+            harness: "ditto-code",
+          } as User["preferences"]["dittoCode"],
+        },
+        basePrefs
+      )
+    ).toBe(true)
   })
 
   it("detects remoteControlDeliveryMode, tools, sidebar, voice, timezone, and teeOnly changes", () => {

@@ -78,6 +78,9 @@ vi.mock("@/hooks/useDittoCodeSettings", () => ({
 vi.mock("@/hooks/useAllServices", () => ({
   useAllServices: () => ({
     promptModels: () => mocks.models,
+    isLoadingPromptModels: () => false,
+    hasNextPromptModels: () => false,
+    isFetchingNextPromptModels: () => false,
   }),
 }))
 vi.mock("@/hooks/useKeyStorage", () => ({
