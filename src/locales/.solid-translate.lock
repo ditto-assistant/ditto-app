@@ -60929,6 +60929,14 @@
     "When Ditto proposes changes to your coding preferences, review the before-and-after values and apply or dismiss them directly in the conversation.": {
       "hash": "309e2bc7173fd733",
       "source": "When Ditto proposes changes to your coding preferences, review the before-and-after values and apply or dismiss them directly in the conversation."
+    },
+    "Compare suggestions with your effective settings": {
+      "hash": "0bba0076a06a588d",
+      "source": "Compare suggestions with your effective settings"
+    },
+    "Settings suggestions now account for the defaults used when a preference hasn’t been set explicitly. This avoids showing a change when the suggested value already matches how the setting works for you.": {
+      "hash": "6f1641e1329ed5d1",
+      "source": "Settings suggestions now account for the defaults used when a preference hasn’t been set explicitly. This avoids showing a change when the suggested value already matches how the setting works for you."
     }
   }
 }
