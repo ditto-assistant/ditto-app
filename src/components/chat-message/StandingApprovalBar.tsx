@@ -20,6 +20,7 @@ import {
   type StandingApprovalStatus,
 } from "@/api/standingApprovals"
 import { Button } from "@/components/ui/button"
+import * as graphHooks from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { requestSettings } from "@/hooks/useHomeScreen"
 import { msg, T, useT } from "@/i18n"
@@ -39,6 +40,14 @@ function tryUseQueryClient() {
     return useQueryClient()
   } catch {
     return undefined
+  }
+}
+
+function tryUseActiveGraphKgID(): () => string | undefined {
+  try {
+    return graphHooks.useActiveGraphKgID()
+  } catch {
+    return () => undefined
   }
 }
 
@@ -382,6 +391,7 @@ const ProposalStandingApprovalBarInner: Component<{
 }> = (props) => {
   const auth = useAuth()
   const queryClient = useQueryClient()
+  const activeGraphKgID = tryUseActiveGraphKgID()
 
   const toolKey = () =>
     proposalStandingToolKey({
@@ -391,10 +401,11 @@ const ProposalStandingApprovalBarInner: Component<{
     })
 
   const normalizedKg = () => {
-    const raw = (props.kgId?.() ?? "").trim()
+    const raw = (props.kgId ? props.kgId() : activeGraphKgID()) ?? ""
+    const trimmed = raw.trim()
     const uid = auth.user()?.uid
-    if (!raw || (uid && raw === `user_memories_${uid}`)) return ""
-    return raw
+    if (!trimmed || (uid && trimmed === `user_memories_${uid}`)) return ""
+    return trimmed
   }
 
   const grantsQuery = useQuery(() => ({
@@ -412,14 +423,19 @@ const ProposalStandingApprovalBarInner: Component<{
     const key = toolKey()
     if (!key) return undefined
     const kg = normalizedKg()
+    const uid = auth.user()?.uid
     const list = queryData(grantsQuery) ?? []
-    return list.find(
-      (g) => g.toolKey === key && (g.kgId === kg || (!kg && !g.kgId))
-    )
+    return list.find((g) => {
+      if (g.toolKey !== key) return false
+      const grantKg =
+        g.kgId && uid && g.kgId === `user_memories_${uid}` ? "" : g.kgId
+      return grantKg === kg || (!kg && !grantKg)
+    })
   })
 
   const standing = createMemo<StandingApprovalStatus | undefined>(() => {
     if (!props.eligible() || !toolKey()) return undefined
+    if (!grantsQuery.isSuccess && !grantsQuery.isRefetchError) return undefined
     const active = matchingGrant()
     return {
       eligible: true,

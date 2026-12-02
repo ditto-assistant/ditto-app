@@ -281,9 +281,11 @@ describe("StandingApprovalBar", () => {
       </QueryClientProvider>
     ))
 
-    expect(
-      screen.getByText("Always approve Submit feedback for Bug report?")
-    ).toBeInTheDocument()
+    await waitFor(() =>
+      expect(
+        screen.getByText("Always approve Submit feedback for Bug report?")
+      ).toBeInTheDocument()
+    )
 
     fireEvent.click(screen.getByRole("button", { name: /always approve/i }))
     await waitFor(() =>
@@ -328,5 +330,68 @@ describe("StandingApprovalBar", () => {
     expect(screen.queryByRole("button", { name: /always approve/i })).toBeNull()
     expect(screen.queryByRole("button", { name: /revoke/i })).toBeNull()
     expect(screen.getByRole("button", { name: /manage/i })).toBeInTheDocument()
+  })
+
+  it("hides the proposal standing bar until the grants query resolves so an existing grant is never shown as inactive", async () => {
+    let resolveList!: (value: {
+      ok: StandingApprovalGrant[]
+      err: undefined
+    }) => void
+    api.list.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveList = resolve
+        })
+    )
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <ProposalStandingApprovalBar
+          eligible={() => true}
+          kind="feedback_proposal"
+          targetKind="category"
+          targetValue={() => "bug"}
+          targetLabel={() => "Bug report"}
+          actionLabel={() => "Submit feedback"}
+          appName="Ditto Feedback"
+          proofId={() => "report-123"}
+          outbound
+        />
+      </QueryClientProvider>
+    ))
+
+    // While pending, do not flash the "Always approve" prompt.
+    expect(screen.queryByRole("button", { name: /always approve/i })).toBeNull()
+
+    resolveList({
+      ok: [
+        {
+          id: "grant-existing",
+          kgId: "",
+          source: "proposal",
+          toolKey: "proposal:feedback_submit@category:bug",
+          actionKey: "proposal:feedback_submit",
+          actionLabel: "Submit feedback",
+          appName: "Ditto Feedback",
+          targetKind: "category",
+          targetValue: "bug",
+          targetLabel: "Bug report",
+          useCount: 1,
+          outbound: true,
+          createdAt: "2026-12-02T12:00:00Z",
+        },
+      ],
+      err: undefined,
+    })
+
+    await waitFor(() =>
+      expect(
+        screen.getByText("Always approved · Bug report")
+      ).toBeInTheDocument()
+    )
+    expect(screen.queryByRole("button", { name: /always approve/i })).toBeNull()
   })
 })

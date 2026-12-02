@@ -219,7 +219,9 @@ export const RecipeRunProposalCard: Component<{
             )}
           </Show>
           <ProposalStandingApprovalBar
-            eligible={() => state() === "started"}
+            eligible={() =>
+              state() === "started" && props.proposal.kgId !== undefined
+            }
             kind="recipe_run_proposal"
             kgId={() => props.proposal.kgId}
             targetKind="workflow"

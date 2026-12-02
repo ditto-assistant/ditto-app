@@ -97,8 +97,6 @@ export function grantComposioStandingApproval(
 export type ProposalStandingKind =
   | "feedback_proposal"
   | "feedback_followup_proposal"
-  | "settings_proposal"
-  | "artifact_delete_proposal"
   | "recipe_run_proposal"
   | "workflow_action_proposal"
 
@@ -111,25 +109,13 @@ export interface GrantProposalStandingInput {
   proofId?: string
 }
 
+// Mirrors Go's core.normalizeStandingSlug: lowercase, trim, keep only letters,
+// digits, '_' and '-' (dropping everything else).
 function normalizeStandingSlug(raw: string): string {
   return raw
     .trim()
     .toLowerCase()
-    .replace(/[^a-z0-9_.-]+/g, "_")
-    .replace(/^_+|_+$/g, "")
-}
-
-export function settingsStandingTargetValue(
-  domain: string,
-  keys: string[]
-): string {
-  const dom = normalizeStandingSlug(domain)
-  if (!dom) return ""
-  const clean = Array.from(
-    new Set(keys.map(normalizeStandingSlug).filter(Boolean))
-  ).sort()
-  if (clean.length === 0) return ""
-  return `${dom}:${clean.join(",")}`
+    .replace(/[^a-z0-9_-]+/g, "")
 }
 
 export function proposalStandingToolKey(input: {
@@ -146,22 +132,11 @@ export function proposalStandingToolKey(input: {
     }
     case "feedback_followup_proposal":
       return `proposal:feedback_followup@ticket:${raw}`
-    case "settings_proposal": {
-      const idx = raw.indexOf(":")
-      if (idx <= 0) return ""
-      const normalized = settingsStandingTargetValue(
-        raw.slice(0, idx),
-        raw.slice(idx + 1).split(",")
-      )
-      return normalized ? `proposal:settings@setting:${normalized}` : ""
-    }
-    case "artifact_delete_proposal":
-      return `proposal:artifact_delete@agent:${raw}`
     case "recipe_run_proposal":
       return `proposal:recipe_run@workflow:${raw}`
     case "workflow_action_proposal": {
       const act = (input.action ?? "").trim().toLowerCase()
-      if (act !== "pause" && act !== "resume" && act !== "delete") return ""
+      if (act !== "pause" && act !== "resume") return ""
       return `proposal:workflow_action:${act}@workflow:${raw}`
     }
   }

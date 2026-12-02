@@ -226,7 +226,9 @@ export const WorkflowActionProposalCard: Component<{
             </Switch>
           </div>
           <ProposalStandingApprovalBar
-            eligible={() => state() === "done"}
+            eligible={() =>
+              state() === "done" && props.proposal.action !== "delete"
+            }
             kind="workflow_action_proposal"
             action={() => props.proposal.action}
             targetKind="workflow"
@@ -234,7 +236,6 @@ export const WorkflowActionProposalCard: Component<{
             targetLabel={() => props.proposal.name}
             actionLabel={() => t(LABEL[props.proposal.action])}
             appName="Workflows"
-            destructive={props.proposal.action === "delete"}
           />
         </div>
       </div>
