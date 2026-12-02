@@ -60681,6 +60681,18 @@
     "The Code tab shows your connected machines and remote coding sessions, with online status and a quick way to open a session. Manage your connected devices from the same place.": {
       "hash": "417a7c12b367f4be",
       "source": "The Code tab shows your connected machines and remote coding sessions, with online status and a quick way to open a session. Manage your connected devices from the same place."
+    },
+    "Find Settings in the new app shell": {
+      "hash": "bcada3c9b43dc216",
+      "source": "Find Settings in the new app shell"
+    },
+    "Open Settings from clear entry points": {
+      "hash": "704ff7686e24993b",
+      "source": "Open Settings from clear entry points"
+    },
+    "Settings is easier to find from the app launcher and sidebar, including on mobile.": {
+      "hash": "83dd4647210f4b83",
+      "source": "Settings is easier to find from the app launcher and sidebar, including on mobile."
     }
   }
 }
