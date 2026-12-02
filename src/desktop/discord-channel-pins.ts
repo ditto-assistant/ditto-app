@@ -520,6 +520,8 @@ async function pushPinnedChannelsToServer(
         bumpRevision: false,
         clearDirtyKeys: true,
       })
+    } else {
+      scheduleServerSync()
     }
   } catch (error) {
     if (generation !== syncGeneration || activeScopeUid !== uid) return
@@ -756,8 +758,9 @@ function activateAccountScope(
 ): void {
   const nextUid = principal?.uid?.trim() || null
   const scopeChanged = nextUid !== activeScopeUid
+  const hadPrincipal = activePrincipal !== null
   activePrincipal = principal ?? null
-  if (!scopeChanged && (nextUid === null || !principal)) return
+  if (!scopeChanged && (nextUid === null || !principal || hadPrincipal)) return
 
   clearTimeout(syncTimer)
   clearTimeout(hydrateRetryTimer)

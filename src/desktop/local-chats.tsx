@@ -2303,7 +2303,10 @@ function LocalChatSurfaceInner(props: {
                     const pinAccountId = () =>
                       activeConvAccountId() || conv().accountId
                     const allowFallback = () => connectedAccounts().length <= 1
+                    const unresolvedPinScope = () =>
+                      connectedAccounts().length > 1 && !pinAccountId()
                     const pinned = () =>
+                      !unresolvedPinScope() &&
                       pinnedChannels.isPinned(
                         conv().guildId!,
                         conv().id,
@@ -2318,6 +2321,7 @@ function LocalChatSurfaceInner(props: {
                           { "is-active": pinned() },
                         ]}
                         data-testid="discord-channel-pin-btn"
+                        disabled={unresolvedPinScope()}
                         aria-pressed={pinned() ? "true" : "false"}
                         aria-label={pinned() ? "Unpin channel" : "Pin channel"}
                         title={

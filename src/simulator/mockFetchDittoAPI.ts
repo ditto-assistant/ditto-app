@@ -7183,7 +7183,9 @@ const handleSimulatorRequest = (
     /^\/api\/v3\/users\/([^/]+)\/app-preferences\/discord-pinned-channels/
   )
   if (discordPinnedMatch) {
-    const uid = decodeURIComponent(discordPinnedMatch[1] ?? "simulator")
+    const uid =
+      String(options.headers?.["x-simulator-uid"] ?? "").trim() ||
+      decodeURIComponent(discordPinnedMatch[1] ?? "simulator")
     if (method === "PUT") {
       const body = (options.body ?? {}) as {
         servers?: Record<string, string[]>
