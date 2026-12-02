@@ -2218,7 +2218,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               )}
               data-tool-status={status()}
             >
-              <CollapsibleTrigger asChild>
+              <CollapsibleTrigger
+                asChild
+                class="block w-full min-w-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+              >
                 <div
                   class={cn(
                     "flex w-full min-w-0 items-center gap-2 p-3 cursor-pointer transition-colors",
@@ -2697,7 +2700,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 class="overflow-hidden rounded-md border border-red-200 bg-red-50 dark:border-red-800 dark:bg-red-950/20"
                 data-tool-status="error"
               >
-                <CollapsibleTrigger asChild>
+                <CollapsibleTrigger
+                  asChild
+                  class="block w-full min-w-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+                >
                   <div class="flex w-full min-w-0 cursor-pointer items-center gap-2 p-3 transition-colors hover:bg-red-100 dark:hover:bg-red-950/30">
                     <ErrorToolIcon
                       size={16}
@@ -3495,7 +3501,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   )}
                   data-tool-status={runErr ? "error" : "done"}
                 >
-                  <CollapsibleTrigger asChild>
+                  <CollapsibleTrigger
+                    asChild
+                    class="block w-full min-w-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+                  >
                     <div
                       class={cn(
                         "flex w-full min-w-0 items-center gap-2 p-3 cursor-pointer transition-colors",
