@@ -25,7 +25,9 @@ import { chatSocketConnected } from "@/api/chatSocket"
 import { ContentV2 } from "@/api/getMemories"
 import {
   cancelPrompt,
+  type MentionChain,
   type PromptV2Content,
+  type RespondingAgent,
   TokenUsage,
   ToolCallInfo,
 } from "@/api/LLM"
@@ -337,6 +339,8 @@ interface SessionStreamState {
     | "system_notification"
     | "background_task"
   sourceContext?: string
+  respondingAgent?: RespondingAgent
+  mentionChain?: MentionChain
   pendingMessageId: string | null // temp ID of message in cache
   pendingSessionId: string | null
   pendingGraphID: string
@@ -412,6 +416,10 @@ export interface StreamingAssistant {
   streamingArgs: Accessor<Map<string, string>>
   /** Provenance of a remote turn (a Router-recorded turn's inference context). */
   sourceContext?: string
+  /** Server-resolved agent answering this turn when an @mention stepped in. */
+  respondingAgent?: RespondingAgent
+  /** Server-resolved agent-to-agent mention hop metadata. */
+  mentionChain?: MentionChain
   /** A `remote-*` slot this device's own command send started. */
   localSend?: boolean
   /** The server finished this turn; the slot only bridges until its durable
@@ -430,6 +438,8 @@ export interface RemoteStreamIdentity {
   streamID?: string
   turnID?: string
   sourceContext?: string
+  respondingAgent?: RespondingAgent
+  mentionChain?: MentionChain
 }
 
 export interface ConversationFeedScope {
@@ -1218,7 +1228,14 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       return
     setStreamingStore((state) => {
       const slot = state.bySession[key]
-      if (slot) fn(slot)
+      if (!slot) return
+      if (identity?.respondingAgent) {
+        slot.respondingAgent = identity.respondingAgent
+      }
+      if (identity?.mentionChain) {
+        slot.mentionChain = identity.mentionChain
+      }
+      fn(slot)
     })
   }
 
@@ -1416,6 +1433,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       sourceContext: slot.sourceContext,
       messageOrigin: slot.messageOrigin,
       messageContext: slot.messageContext,
+      respondingAgent: slot.respondingAgent,
+      mentionChain: slot.mentionChain,
       localSend: slot.localSend,
       output: slot.output,
       pendingModerationText: slot.pendingModerationText,
@@ -2457,6 +2476,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       sourceContext: slot.sourceContext,
       messageOrigin: slot.messageOrigin,
       messageContext: slot.messageContext,
+      respondingAgent: slot.respondingAgent,
+      mentionChain: slot.mentionChain,
       input: slot.pendingInput,
       output: [],
       timestamp: new Date(slot.startedAt),
@@ -4157,6 +4178,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         sourceContext: slot.sourceContext,
         messageOrigin: slot.messageOrigin,
         messageContext: slot.messageContext,
+        respondingAgent: slot.respondingAgent,
+        mentionChain: slot.mentionChain,
         input: slot.pendingInput,
         output: slot.output,
         timestamp: new Date(slot.startedAt),
@@ -4479,6 +4502,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         sourceContext:
           identity.sourceContext ||
           (existingRemote ? existing.sourceContext : undefined),
+        respondingAgent:
+          identity.respondingAgent ||
+          (existingRemote ? existing.respondingAgent : undefined),
+        mentionChain:
+          identity.mentionChain ||
+          (existingRemote ? existing.mentionChain : undefined),
         pendingSessionId: cacheSessionId,
         pendingGraphID: graphID,
         pendingConversationKey: existingRemote
@@ -4598,7 +4627,16 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         ...part,
       }))
       appendTextOutput(output, delta)
-      retired.snapshot = { ...retired.snapshot, output }
+      retired.snapshot = {
+        ...retired.snapshot,
+        ...(identity.respondingAgent
+          ? { respondingAgent: identity.respondingAgent }
+          : {}),
+        ...(identity.mentionChain
+          ? { mentionChain: identity.mentionChain }
+          : {}),
+        output,
+      }
       retired.contentSequence = ++conversationReadSequence
       setPendingCommandRevision((revision) => revision + 1)
       return
@@ -5331,6 +5369,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         sourceContext: slot.sourceContext,
         messageOrigin: slot.messageOrigin,
         messageContext: slot.messageContext,
+        respondingAgent: slot.respondingAgent,
+        mentionChain: slot.mentionChain,
         input: slot.pendingInput,
         output: terminalOutput,
         timestamp: new Date(slot.startedAt),
@@ -5397,6 +5437,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
             sourceContext: slot.sourceContext,
             messageOrigin: slot.messageOrigin,
             messageContext: slot.messageContext,
+            respondingAgent: slot.respondingAgent,
+            mentionChain: slot.mentionChain,
             input: slot.pendingInput,
             output: [],
             timestamp: new Date(slot.startedAt),

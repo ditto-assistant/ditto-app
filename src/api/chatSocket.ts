@@ -6,6 +6,7 @@ import {
 import { MessageContextSchema } from "@/types/messageContext"
 import type { MessageMention } from "@/api/LLM"
 import {
+  MentionChainSchema,
   MessageMentionSchema,
   RespondingAgentSchema,
 } from "@/api/workflowSuggestions"
@@ -175,6 +176,7 @@ export const ChatSocketEventSchema = z.object({
   messageContext: MessageContextSchema.optional().catch(undefined),
   mentions: z.array(MessageMentionSchema).optional().catch(undefined),
   respondingAgent: RespondingAgentSchema.optional().catch(undefined),
+  mentionChain: MentionChainSchema.optional().catch(undefined),
   // Server-owned delivery origins the live feed draws differently. Anything
   // else is dropped, never trusted as a label. approval_outcome is the turn
   // the backend starts once a card's decision lands (DITTO-2468);

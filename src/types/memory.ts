@@ -4,7 +4,12 @@ import type { MessageContext } from "@/types/messageContext"
  * Single source of truth for memory-related types used across API and components.
  */
 
-import type { MessageMention, RespondingAgent, TokenUsage } from "@/api/LLM"
+import type {
+  MentionChain,
+  MessageMention,
+  RespondingAgent,
+  TokenUsage,
+} from "@/api/LLM"
 import type { PairMetadata } from "@/api/workflowSuggestions"
 import { StoredContentType } from "@/types/content"
 import type {
@@ -175,6 +180,8 @@ export interface Memory {
   mentions?: MessageMention[]
   // Server-resolved agent that produced this turn's assistant reply.
   respondingAgent?: RespondingAgent
+  // Server-resolved agent-to-agent mention hop metadata.
+  mentionChain?: MentionChain
   // Feedback data (populated by conversations endpoint)
   feedbackType?: "like" | "dislike"
   feedbackComment?: string

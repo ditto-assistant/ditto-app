@@ -21,7 +21,12 @@ import {
   getSharedAgentForThread,
   isSharedAgentsLoading,
 } from "@/api/agentShares"
-import type { PromptV2Content, TokenUsage } from "@/api/LLM"
+import type {
+  MentionChain,
+  PromptV2Content,
+  RespondingAgent,
+  TokenUsage,
+} from "@/api/LLM"
 import {
   type ConnectorMessage,
   ConnectorMessageSchema,
@@ -765,6 +770,8 @@ export interface StreamEventIdentity {
   streamID?: string
   turnID?: string
   sourceContext?: string
+  respondingAgent?: RespondingAgent
+  mentionChain?: MentionChain
 }
 
 type StreamIdentityPlan = { identity?: StreamEventIdentity }
@@ -926,7 +933,9 @@ function streamIdentityPlan(event: ChatSocketEvent): StreamIdentityPlan {
     turnID ||
     sourceContext ||
     event.messageOrigin ||
-    event.messageContext
+    event.messageContext ||
+    event.respondingAgent ||
+    event.mentionChain
     ? {
         identity: {
           streamID,
@@ -937,6 +946,10 @@ function streamIdentityPlan(event: ChatSocketEvent): StreamIdentityPlan {
           ...(event.messageOrigin
             ? { messageOrigin: event.messageOrigin }
             : {}),
+          ...(event.respondingAgent
+            ? { respondingAgent: event.respondingAgent }
+            : {}),
+          ...(event.mentionChain ? { mentionChain: event.mentionChain } : {}),
           ...(sourceContext ? { sourceContext } : {}),
         },
       }

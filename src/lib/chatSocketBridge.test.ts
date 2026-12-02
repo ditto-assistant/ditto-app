@@ -1877,6 +1877,41 @@ describe("planStreamEvent", () => {
     })
   })
 
+  it("preserves server respondingAgent and mentionChain on remote stream frames", () => {
+    const respondingAgent = { id: "main", name: "Main Agent" }
+    const mentionChain = {
+      triggeredByAgentID: "search-1",
+      triggeredByAgentName: "Search",
+      hop: 1,
+      maxHops: 3,
+    }
+    expect(
+      planStreamEvent(
+        mainStream("chat.content", {
+          streamID: "stream-m",
+          turnID: "turn-m",
+          messageID: "turn-m",
+          content: "Working on it",
+          respondingAgent,
+          mentionChain,
+        }),
+        viewingMain
+      )
+    ).toEqual({
+      kind: "stream",
+      graphId: "",
+      sessionId: MAIN_SESSION_ID,
+      phase: "content",
+      content: "Working on it",
+      identity: {
+        streamID: "stream-m",
+        turnID: "turn-m",
+        respondingAgent,
+        mentionChain,
+      },
+    })
+  })
+
   it("records pair.created and carries the pair through terminal finalization", () => {
     expect(
       planStreamEvent(
