@@ -2678,6 +2678,44 @@ describe("MessagePartsRenderer tool call statuses", () => {
     expect(screen.getByText("Try again in a minute.")).toBeInTheDocument()
   })
 
+  it("keeps orphan run_code errors on the dedicated Output card so console logs are preserved", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "orphan-run-code-1",
+          originToolName: "run_code",
+          output: JSON.stringify({
+            return: null,
+            console: "step 1 ok before crash",
+            error: "ReferenceError: missingVar is not defined",
+          }),
+        },
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="orphan-run-code-err" />
+    ))
+    openActivity()
+
+    const outputToggle = screen.getByRole("button", { name: /^Output/i })
+    expect(outputToggle).toHaveAttribute("aria-expanded", "false")
+    expect(screen.getByLabelText("Failed")).toBeInTheDocument()
+    expect(screen.queryByText("Run Code error")).not.toBeInTheDocument()
+    expect(screen.queryByText(/step 1 ok before crash/)).not.toBeInTheDocument()
+
+    fireEvent.click(outputToggle)
+    flush()
+
+    expect(outputToggle).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByText(/step 1 ok before crash/)).toBeInTheDocument()
+    expect(
+      screen.getAllByText(/ReferenceError: missingVar is not defined/).length
+    ).toBeGreaterThan(0)
+  })
+
   it("truncates long and multi-line error text in the collapsed row and reveals full text on expand", () => {
     const longSingleLine =
       "Upstream connector timed out while enumerating repository pull requests across all configured organizations after 30000ms without receiving response headers (request-tail-marker-991)"

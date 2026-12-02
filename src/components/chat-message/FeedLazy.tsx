@@ -357,33 +357,27 @@ function ActivityRow(props: {
       : props.entry.type === "reasoning"
         ? t(msg("Thought process"))
         : props.entry.label
+  const toolStatus = () => {
+    if (props.entry.type !== "tool_call") return undefined
+    if (props.entry.failed) return "error"
+    return props.entry.resultCount > 0 ? "done" : "no_result"
+  }
   const failedSummary = () =>
     props.entry.failed && props.entry.preview
       ? formatCollapsedErrorSummary(props.entry.preview)
       : ""
-  const status = () =>
-    props.entry.type !== "tool_call"
-      ? props.entry.preview
-      : props.entry.failed
-        ? failedSummary()
-          ? `${t(msg("Failed"))} · ${failedSummary()}`
-          : t(msg("Failed"))
-        : props.entry.resultCount > 0
-          ? t(msg("Done"))
-          : t(msg("No result recorded"))
+  const status = () => {
+    const state = toolStatus()
+    if (!state) return props.entry.preview
+    if (state === "error") {
+      return failedSummary()
+        ? `${t(msg("Failed"))} · ${failedSummary()}`
+        : t(msg("Failed"))
+    }
+    return state === "done" ? t(msg("Done")) : t(msg("No result recorded"))
+  }
   return (
-    <div
-      data-testid="feed-activity-row"
-      data-tool-status={
-        props.entry.type === "tool_call"
-          ? props.entry.failed
-            ? "error"
-            : props.entry.resultCount > 0
-              ? "done"
-              : "no_result"
-          : undefined
-      }
-    >
+    <div data-testid="feed-activity-row" data-tool-status={toolStatus()}>
       <button
         type="button"
         class={cn(
@@ -414,7 +408,7 @@ function ActivityRow(props: {
           class={cn(
             "min-w-0 flex-1 truncate",
             props.entry.failed
-              ? "text-red-600/80 dark:text-red-400/80"
+              ? "text-red-700 dark:text-red-300"
               : "text-muted-foreground"
           )}
           data-tool-error-summary={props.entry.failed ? "" : undefined}

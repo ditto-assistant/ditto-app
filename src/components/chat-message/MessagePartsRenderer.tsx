@@ -2255,7 +2255,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                         class={cn(
                           "truncate text-xs",
                           status() === "error"
-                            ? "text-red-600/80 dark:text-red-400/80"
+                            ? "text-red-700 dark:text-red-300"
                             : "text-muted-foreground/70"
                         )}
                         data-tool-error-summary={
@@ -2674,10 +2674,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           return null
 
         const resolvedErrorToolName =
-          originToolName ??
-          (part.toolCallResponse?.originToolName !== "run_code"
-            ? part.toolCallResponse?.originToolName
-            : undefined)
+          originToolName ?? part.toolCallResponse?.originToolName
         const resultError = getToolResultError(
           parsedOutput,
           t,
@@ -2714,7 +2711,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                         {resultError.title}
                       </div>
                       <div
-                        class="truncate text-xs text-red-600/80 dark:text-red-400/80"
+                        class="truncate text-xs text-red-700 dark:text-red-300"
                         data-tool-error-summary
                       >
                         {summarizeToolError(resultError)}
@@ -3413,7 +3410,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         // run_code result: distinguish the produced Output (return value) from
         // the Console log, and surface errors — rather than dumping the raw
         // {return, console, ...} envelope.
-        if (originToolName === "run_code" && !isStringFallback) {
+        if (resolvedErrorToolName === "run_code" && !isStringFallback) {
           const ret = parsedOutput?.return
           const hasReturn = ret !== undefined && ret !== null
           const retText =
@@ -3535,7 +3532,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                         </span>
                         <Show when={runErr}>
                           <div
-                            class="truncate text-xs text-red-600/80 dark:text-red-400/80"
+                            class="truncate text-xs text-red-700 dark:text-red-300"
                             data-tool-error-summary
                           >
                             {formatCollapsedErrorSummary(runErr)}
