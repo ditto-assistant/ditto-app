@@ -60613,6 +60613,18 @@
     "When you type @ in chat, the suggestion list now shows each agent’s live avatar, making it easier to recognize the right agent before you mention them.": {
       "hash": "9965f584653d5d15",
       "source": "When you type @ in chat, the suggestion list now shows each agent’s live avatar, making it easier to recognize the right agent before you mention them."
+    },
+    "Complete CAPTCHA checks during QR sign-in": {
+      "hash": "1779d0ec7641739d",
+      "source": "Complete CAPTCHA checks during QR sign-in"
+    },
+    "Finish Discord sign-in on desktop": {
+      "hash": "a835b2bf1d11b468",
+      "source": "Finish Discord sign-in on desktop"
+    },
+    "If Discord asks for a CAPTCHA while you connect an account with a QR code, complete the check in Ditto Desktop to continue signing in.": {
+      "hash": "66dcb66a5877bbbe",
+      "source": "If Discord asks for a CAPTCHA while you connect an account with a QR code, complete the check in Ditto Desktop to continue signing in."
     }
   }
 }
