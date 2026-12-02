@@ -1388,9 +1388,13 @@ function LocalChatSurfaceInner(props: {
     const statusExpiry = status?.qrExpiresAt
       ? Date.parse(status.qrExpiresAt)
       : Number.NaN
-    const effectiveDeadline = Number.isFinite(statusExpiry)
-      ? statusExpiry
-      : deadline
+    const captchaExpiry = status?.captchaExpiresAt
+      ? Date.parse(status.captchaExpiresAt)
+      : Number.NaN
+    const effectiveDeadline = Math.max(
+      Number.isFinite(statusExpiry) ? statusExpiry : deadline,
+      Number.isFinite(captchaExpiry) ? captchaExpiry : 0
+    )
     if (status?.loginPending || status?.restoring) {
       if (Date.now() < effectiveDeadline)
         loginTimer = setTimeout(
@@ -1411,7 +1415,9 @@ function LocalChatSurfaceInner(props: {
         setQR("")
         setPairingEmoji("")
         setQRRateLimitWarning("")
-        setError("Sign-in expired. Connect again to retry.")
+        const expiredMsg = "Sign-in expired. Connect again to retry."
+        setError(expiredMsg)
+        toast.error(expiredMsg)
       }
     } else {
       clearTimeout(qrExpiryTimer)

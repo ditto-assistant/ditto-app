@@ -1073,8 +1073,8 @@ func (s *sidecar) startLogin(addAccount bool) (any, error) {
 func (s *sidecar) finishLogin(generation uint64, cancel context.CancelFunc, results <-chan remoteAuthResult) {
 	result, ok := <-results
 	cancel()
-	s.clearPendingLogin(generation)
 	if !ok || result.err != nil {
+		s.clearPendingLogin(generation)
 		code := ""
 		message := "Discord login ended before approval."
 		if errors.Is(result.err, context.DeadlineExceeded) {
@@ -1091,8 +1091,18 @@ func (s *sidecar) finishLogin(generation uint64, cancel context.CancelFunc, resu
 		return
 	}
 
+	// Keep loginPending true while connectAccount and vault Save complete so
+	// status polling never mistakes the post-QR bootstrap window for a failure.
+	s.mu.Lock()
+	if s.authGeneration == generation && s.loginStop != nil {
+		s.cancelPendingCaptchaLocked("completed")
+		s.loginDetail = "Connecting your Discord account…"
+	}
+	s.mu.Unlock()
+
 	acct, acctGen, err := s.connectAccount(result.user.Token, generation, false)
 	if err != nil {
+		s.clearPendingLogin(generation)
 		if !errors.Is(err, context.Canceled) {
 			s.failLogin(generation, err.Error())
 		}
@@ -1110,14 +1120,17 @@ func (s *sidecar) finishLogin(generation uint64, cancel context.CancelFunc, resu
 	}
 	s.credMu.Unlock()
 	if !current {
+		s.clearPendingLogin(generation)
 		s.closeAccountSession(accountID)
 		return
 	}
 	if saveErr != nil {
 		s.closeAccountSession(accountID)
+		s.clearPendingLogin(generation)
 		s.failLogin(generation, "Could not save the Discord credential in the encrypted local store.")
 		return
 	}
+	s.clearPendingLogin(generation)
 	s.emit(event{Event: "login.completed", AccountID: accountID, Data: s.status()})
 }
 
@@ -1416,6 +1429,11 @@ func (s *sidecar) connectAccount(token string, expectedLoginGen uint64, isRestor
 	s.accounts[acctID] = acct
 	s.syncLegacyFieldsLocked()
 	s.connectionErr = ""
+	if !isRestore && s.authGeneration == expectedLoginGen {
+		s.loginStop = nil
+		s.cancelPendingCaptchaLocked("completed")
+		s.loginDetail = ""
+	}
 	s.mu.Unlock()
 
 	if needsOpen {

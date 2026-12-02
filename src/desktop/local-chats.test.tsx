@@ -1823,4 +1823,45 @@ describe("Local Discord organized directory UI", () => {
     })
     toastErrorSpy.mockRestore()
   })
+
+  it("shows both error banner and toast when pending Discord QR login expires", async () => {
+    const toastErrorSpy = vi.spyOn(toast, "error")
+    const pastExpiry = new Date(Date.now() - 5000).toISOString()
+    channelStatus.mockResolvedValueOnce({
+      connected: false,
+      configured: true,
+    })
+    channelLogin.mockResolvedValueOnce({
+      connected: false,
+      loginPending: true,
+      qrDataUrl: "data:image/png;base64,EXPQR",
+      qrExpiresAt: pastExpiry,
+    })
+    channelStatus.mockResolvedValue({
+      connected: false,
+      configured: true,
+      loginPending: true,
+      qrExpiresAt: pastExpiry,
+    })
+    await refreshChannel("discord")
+    setLocalSelection({ service: "discord" })
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+    fireEvent.click(
+      surface.getByRole("button", {
+        name: /Connect Discord/i,
+      })
+    )
+    await waitFor(() => {
+      expect(
+        surface.getByText("Sign-in expired. Connect again to retry.")
+      ).toBeTruthy()
+      expect(toastErrorSpy).toHaveBeenCalledWith(
+        "Sign-in expired. Connect again to retry."
+      )
+    })
+    toastErrorSpy.mockRestore()
+  })
 })

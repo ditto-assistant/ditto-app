@@ -349,7 +349,8 @@ input.on("close", () => process.exit(0));
   const solvedChallenges = [];
   const solveOptions = [];
   let cancelCalls = 0;
-  let expiresAtDuringCaptcha = null;
+  let qrExpiresAtDuringCaptcha = null;
+  let captchaExpiresAtDuringCaptcha = null;
   const completed = Promise.withResolvers();
   const channels = new LocalChannels(
     root,
@@ -361,7 +362,8 @@ input.on("close", () => process.exit(0));
     {
       discordDeps: {
         solveCaptcha: async (challenge, opts) => {
-          expiresAtDuringCaptcha = channels.loginCodes.get("discord")?.expiresAt ?? null;
+          qrExpiresAtDuringCaptcha = channels.loginCodes.get("discord")?.expiresAt ?? null;
+          captchaExpiresAtDuringCaptcha = channels.discordCaptchaExpiresAt;
           solvedChallenges.push(challenge);
           solveOptions.push(opts);
           return { ok: true, captchaKey: "P1_SECRET_SOLVED_TOKEN" };
@@ -386,7 +388,11 @@ input.on("close", () => process.exit(0));
   assert.equal(solvedChallenges.length, 1);
   assert.equal(solvedChallenges[0].sitekey, "a9b5fb07-92ff-493f-86fe-352a2803b3df");
   assert.equal(solvedChallenges[0].rqdata, "SECRET_RQDATA_PAYLOAD");
-  assert.equal(expiresAtDuringCaptcha, Date.parse(sidecarDeadline));
+  assert.equal(captchaExpiresAtDuringCaptcha, Date.parse(sidecarDeadline));
+  assert.ok(
+    qrExpiresAtDuringCaptcha < Date.parse(sidecarDeadline),
+    "loginCodes QR expiry must not be extended to the later CAPTCHA deadline",
+  );
   assert.ok(
     solveOptions[0]?.timeoutMs > 0 && solveOptions[0]?.timeoutMs <= 95_000,
     `expected timeoutMs bounded by sidecar deadline, got ${solveOptions[0]?.timeoutMs}`,
@@ -557,4 +563,64 @@ input.on("close", () => process.exit(0));
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(fs.existsSync(submittedFile), false);
   assert.equal(channels.clients.discord.child, null);
+});
+
+test("queued login.captcha event emitted during cancelLogin does not reopen verification", async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-discord-captcha-cancelrace-"));
+  const binary = path.join(root, "ditto-discord-sidecar");
+  fs.writeFileSync(
+    binary,
+    `#!/usr/bin/env node
+const readline = require("node:readline");
+const input = readline.createInterface({ input: process.stdin });
+input.on("line", (line) => {
+  const { id, method } = JSON.parse(line);
+  if (method === "login.start") {
+    process.stdout.write(JSON.stringify({
+      id,
+      result: { connected: false, qrUrl: "https://discord.com/ra/cap-race", expiresInSeconds: 60 }
+    }) + "\\n");
+  } else if (method === "login.cancel") {
+    // Emit a stale login.captcha that was already queued on stdout before login.cancel completed.
+    process.stdout.write(JSON.stringify({
+      event: "login.captcha",
+      data: {
+        challengeId: "ch-stale",
+        service: "hcaptcha",
+        sitekey: "a9b5fb07-92ff-493f-86fe-352a2803b3df",
+        expiresAt: new Date(Date.now() + 180_000).toISOString()
+      }
+    }) + "\\n");
+    process.stdout.write(JSON.stringify({ id, result: { cancelled: true } }) + "\\n");
+  } else if (method === "status") {
+    process.stdout.write(JSON.stringify({ id, result: { connected: false, loginPending: false } }) + "\\n");
+  }
+});
+input.on("close", () => process.exit(0));
+`,
+    { mode: 0o700 },
+  );
+
+  let solveCalls = 0;
+  const channels = new LocalChannels(root, root, () => {}, {
+    discordDeps: {
+      solveCaptcha: async () => {
+        solveCalls += 1;
+        return { ok: true, captchaKey: "should-never-open" };
+      },
+      cancelCaptcha: () => {},
+    },
+  });
+  t.after(async () => {
+    const child = channels.clients.discord.child;
+    const exited = child && child.exitCode === null ? once(child, "exit") : Promise.resolve();
+    channels.close();
+    await exited;
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  await channels.startLogin("discord");
+  await channels.cancelLogin("discord");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(solveCalls, 0);
 });

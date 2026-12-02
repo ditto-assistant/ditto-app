@@ -187,6 +187,7 @@ export interface LocalStatus {
   pairingMethod?: "google" | "qr"
   qrDataUrl?: string
   qrExpiresAt?: string
+  captchaExpiresAt?: string
   rateLimitWarning?: string
   detail?: string
   user?: LocalAccountUser

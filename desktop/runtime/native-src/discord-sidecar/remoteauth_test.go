@@ -727,3 +727,61 @@ func TestRemoteAuthInteractiveCaptchaCancelFailsWithCaptchaRequired(t *testing.T
 		t.Fatalf("login.failed code = %v, want captcha_required", failData["code"])
 	}
 }
+
+func TestRemoteAuthLoginRemainsPendingDuringAccountBootstrap(t *testing.T) {
+	inBootstrap := make(chan struct{})
+	releaseBootstrap := make(chan struct{})
+
+	out, events := newTestEventSink(t)
+	s := &sidecar{
+		ctx:      context.Background(),
+		out:      out,
+		accounts: make(map[string]*discordAccount),
+		receipts: make(map[string]sendReceipt),
+		vault:    newSessionVault(t.TempDir(), newMemoryKeyStore()),
+	}
+	s.sessionOpener = func(token string) (*discordgo.Session, *discordgo.User, error) {
+		close(inBootstrap)
+		<-releaseBootstrap
+		return &discordgo.Session{}, &discordgo.User{ID: "7777", Username: "bootstrapper"}, nil
+	}
+	s.remoteAuthFactory = func() (*remoteAuthClient, error) {
+		client, _, _ := startFakeGateway(t, func(t *testing.T, conn *websocket.Conn) {
+			key := handshake(t, conn, 60000)
+			_ = conn.WriteJSON(map[string]string{"op": "pending_remote_init", "fingerprint": "fp-bootstrap-wait"})
+			_ = conn.WriteJSON(map[string]string{"op": "pending_ticket", "encrypted_user_payload": encryptTo(t, key, "7777:0:av:bootstrapper")})
+			_ = conn.WriteJSON(map[string]string{"op": "pending_login", "ticket": "ticket-wait"})
+			_, _, _ = conn.ReadMessage()
+		})
+		client.exchange = func(_ context.Context, _ string) (string, error) {
+			return encryptTo(t, &client.key.PublicKey, "bootstrap-token"), nil
+		}
+		return client, nil
+	}
+
+	if _, err := s.dispatch("login.start", nil); err != nil {
+		t.Fatalf("login.start: %v", err)
+	}
+	select {
+	case <-inBootstrap:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for connectAccount bootstrap")
+	}
+
+	// During post-QR connection bootstrap, loginPending must stay true so polling
+	// does not misclassify the in-flight connection as a failed login.
+	midStatus := s.status()
+	if !midStatus.LoginPending {
+		t.Fatalf("mid-bootstrap LoginPending = false, want true (status=%+v)", midStatus)
+	}
+
+	close(releaseBootstrap)
+	completed := waitEvent(t, events, "login.completed")
+	if completed.AccountID != "7777" {
+		t.Fatalf("login.completed accountId = %q, want 7777", completed.AccountID)
+	}
+	finalStatus := s.status()
+	if !finalStatus.Connected || finalStatus.LoginPending {
+		t.Fatalf("final status = %+v, want connected=true loginPending=false", finalStatus)
+	}
+}

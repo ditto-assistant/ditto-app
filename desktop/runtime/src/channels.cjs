@@ -217,14 +217,18 @@ class LocalChannels {
     const hooks = (service) => ({
       onEvent: (message) => {
         if (service === "discord" && message.event === "login.captcha") {
+          if (this.discordLoginCancelling > 0) {
+            // A cancel/logout/new-login preflight is in flight; drop any pre-cancel
+            // queued challenge so it cannot reopen the verification window.
+            return;
+          }
           const sidecarExpiresAt =
             typeof message.data?.expiresAt === "string"
               ? Date.parse(message.data.expiresAt)
               : Number.NaN;
-          const existingCode = this.loginCodes.get(service);
-          if (existingCode && Number.isFinite(sidecarExpiresAt)) {
-            existingCode.expiresAt = sidecarExpiresAt;
-          }
+          this.discordCaptchaExpiresAt = Number.isFinite(sidecarExpiresAt)
+            ? sidecarExpiresAt
+            : null;
           writeDiagnostic(service, {
             event: "login.captcha",
             outcome: "pending",
@@ -246,12 +250,7 @@ class LocalChannels {
             service === "discord" &&
             (message.event === "login.completed" || message.event === "login.failed")
           ) {
-            this.discordCaptchaGen += 1;
-            try {
-              this.discordDeps?.cancelCaptcha?.();
-            } catch {
-              /* Ignore cleanup errors. */
-            }
+            this.invalidateDiscordCaptcha();
           }
           const isErrEvent =
             message.event === "connection.error" || message.event === "login.failed";
@@ -322,17 +321,14 @@ class LocalChannels {
       onDiagnostic: (diagnostic) => writeDiagnostic(service, diagnostic),
       onExit: () => {
         if (service === "discord") {
-          this.discordCaptchaGen += 1;
-          try {
-            this.discordDeps?.cancelCaptcha?.();
-          } catch {
-            /* Ignore cleanup errors. */
-          }
+          this.invalidateDiscordCaptcha();
         }
       },
     });
     this.discordDeps = options?.discordDeps || null;
     this.discordCaptchaGen = 0;
+    this.discordCaptchaExpiresAt = null;
+    this.discordLoginCancelling = 0;
     this.clients = {
       discord: new Sidecar(
         path.join(binaryDir, "ditto-discord-sidecar"),
@@ -368,6 +364,16 @@ class LocalChannels {
     this.telegramRestoreChild = null;
     this.statusRequests = new Map();
     this.loginCodes = new Map();
+  }
+
+  invalidateDiscordCaptcha() {
+    this.discordCaptchaGen += 1;
+    this.discordCaptchaExpiresAt = null;
+    try {
+      this.discordDeps?.cancelCaptcha?.();
+    } catch {
+      /* Ignore cleanup errors. */
+    }
   }
 
   handleDiscordCaptcha(rawChallenge, sidecarExpiresAt = Number.NaN) {
@@ -468,7 +474,19 @@ class LocalChannels {
             ...(code.addAccount ? { addAccountPending: true } : {}),
           };
         }
-      } else this.loginCodes.delete(service);
+        const captchaDeadline =
+          service === "discord" ? this.discordCaptchaExpiresAt : null;
+        if (captchaDeadline && Date.now() < captchaDeadline) {
+          result = {
+            ...result,
+            captchaExpiresAt: new Date(captchaDeadline).toISOString(),
+            ...(code?.addAccount ? { addAccountPending: true } : {}),
+          };
+        }
+      } else {
+        this.loginCodes.delete(service);
+        if (service === "discord") this.discordCaptchaExpiresAt = null;
+      }
       if (result.qrUrl)
         result.qrDataUrl = await QRCode.toDataURL(result.qrUrl, { width: 220, margin: 1 });
       return result;
@@ -578,14 +596,15 @@ class LocalChannels {
         "Telegram is unavailable in this build. Ditto’s Telegram app credentials need to be added before you can sign in.",
       );
     if (service === "discord") {
-      this.discordCaptchaGen += 1;
+      this.discordLoginCancelling += 1;
+      this.invalidateDiscordCaptcha();
       try {
-        this.discordDeps?.cancelCaptcha?.();
-      } catch {
-        /* Ignore cleanup errors. */
+        const status = await client.request("status");
+        if (status.loginPending) await client.request("login.cancel");
+      } finally {
+        this.discordLoginCancelling -= 1;
+        this.invalidateDiscordCaptcha();
       }
-      const status = await client.request("status");
-      if (status.loginPending) await client.request("login.cancel");
     }
     const params = service === "discord" && addAccount ? { addAccount: true } : undefined;
     const result = await client.request("login.start", params, 30000);
@@ -607,14 +626,15 @@ class LocalChannels {
       return this.googleMessages.cancelLogin();
     }
     if (service === "discord") {
-      this.discordCaptchaGen += 1;
-      try {
-        this.discordDeps?.cancelCaptcha?.();
-      } catch {
-        /* Ignore cleanup errors. */
-      }
+      this.discordLoginCancelling += 1;
+      this.invalidateDiscordCaptcha();
       this.loginCodes.delete(service);
-      return this.sidecar(service).request("login.cancel");
+      try {
+        return await this.sidecar(service).request("login.cancel");
+      } finally {
+        this.discordLoginCancelling -= 1;
+        this.invalidateDiscordCaptcha();
+      }
     }
     throw new Error("Use Disconnect to end this sign-in attempt.");
   }
@@ -627,18 +647,20 @@ class LocalChannels {
     }
     const safeAccountId = validateAccountId(accountId);
     this.invalidateConversations(service, safeAccountId);
+    const params = safeAccountId ? { accountId: safeAccountId } : undefined;
     if (!safeAccountId) {
       this.loginCodes.delete(service);
       if (service === "discord") {
-        this.discordCaptchaGen += 1;
+        this.discordLoginCancelling += 1;
+        this.invalidateDiscordCaptcha();
         try {
-          this.discordDeps?.cancelCaptcha?.();
-        } catch {
-          /* Ignore cleanup errors. */
+          return await this.sidecar(service).request("logout", params);
+        } finally {
+          this.discordLoginCancelling -= 1;
+          this.invalidateDiscordCaptcha();
         }
       }
     }
-    const params = safeAccountId ? { accountId: safeAccountId } : undefined;
     return this.sidecar(service).request("logout", params);
   }
 
@@ -1089,12 +1111,7 @@ class LocalChannels {
   }
 
   close() {
-    this.discordCaptchaGen += 1;
-    try {
-      this.discordDeps?.cancelCaptcha?.();
-    } catch {
-      /* Ignore cleanup errors. */
-    }
+    this.invalidateDiscordCaptcha();
     for (const client of Object.values(this.clients)) client.close();
     return this.googleMessages ? this.googleMessages.close() : Promise.resolve();
   }
