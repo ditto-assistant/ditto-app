@@ -254,7 +254,7 @@ export function CodeSurface(props: {
         ? HARNESS_DITTO_CODE
         : candidateOption.id
       const requestedHarness = (() => {
-        if (!multiHarnessEnabled()) return undefined
+        if (!multiHarnessEnabled()) return HARNESS_DITTO_CODE
         if (candidateUnavailable) return HARNESS_DITTO_CODE
         return runtime.harness ? candidateOption.id : undefined
       })()

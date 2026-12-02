@@ -203,4 +203,39 @@ describe("CodeComposerHarness", () => {
     expect(status).toHaveTextContent("No matching coding models.")
     expect(status.closest("[role='listbox']")).toBeNull()
   })
+
+  it("navigates enabled options with ArrowDown/ArrowUp scoped to each listbox", async () => {
+    const client = new QueryClient()
+    render(() => (
+      <QueryClientProvider client={client}>
+        <CodeComposerHarness />
+      </QueryClientProvider>
+    ))
+
+    await fireEvent.click(screen.getByTestId("code-harness-picker"))
+
+    // Harness listbox: enabled options are ditto-code and codex (claude-code/cursor/antigravity disabled).
+    const harnessListbox = screen.getByRole("listbox", {
+      name: "Execution harness",
+    })
+    const dittoOpt = screen.getByTestId("code-harness-option-ditto-code")
+    const codexOpt = screen.getByTestId("code-harness-option-codex")
+    dittoOpt.focus()
+    expect(document.activeElement).toBe(dittoOpt)
+    await fireEvent.keyDown(harnessListbox, { key: "ArrowDown" })
+    expect(document.activeElement).toBe(codexOpt)
+    // Wraps within harness listbox without crossing into model listbox.
+    await fireEvent.keyDown(harnessListbox, { key: "ArrowDown" })
+    expect(document.activeElement).toBe(dittoOpt)
+
+    // Model listbox: ArrowDown / ArrowUp moves among model options.
+    const modelListbox = screen.getByRole("listbox", { name: "Coding model" })
+    const defaultModelOpt = screen.getByTestId("code-model-option-default")
+    const modelOptions = screen.getAllByTestId("code-model-option")
+    defaultModelOpt.focus()
+    await fireEvent.keyDown(modelListbox, { key: "ArrowDown" })
+    expect(document.activeElement).toBe(modelOptions[0])
+    await fireEvent.keyDown(modelListbox, { key: "ArrowUp" })
+    expect(document.activeElement).toBe(defaultModelOpt)
+  })
 })

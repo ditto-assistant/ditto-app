@@ -245,4 +245,28 @@ describe("Code task start progress", () => {
       expect.anything()
     )
   })
+
+  it("explicitly requests Ditto Code when multi-harness is disabled despite a saved BYO default", async () => {
+    mocks.multiHarness = false
+    mocks.dittoCodeHarness = "codex"
+    mocks.keys = [{ provider: "openai", configured: true, enabled: true }]
+    mocks.createAgentJob.mockResolvedValue({
+      id: "job-2",
+      kgId: "kg-a",
+      status: "pending",
+      prompt: "Ship it",
+      model: "openai/gpt-6-sol",
+    })
+    renderSurface()
+
+    const result = await startCodeTaskFromComposer(input("Ship it"))
+    expect(result.status).toBe("started")
+    expect(mocks.createAgentJob).toHaveBeenCalledWith(
+      "code-user",
+      expect.objectContaining({
+        harness: "ditto-code",
+      }),
+      expect.anything()
+    )
+  })
 })

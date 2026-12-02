@@ -109,6 +109,47 @@ function shortModelName(
 }
 
 /**
+ * Arrow/Home/End keyboard navigation scoped strictly to one `role="listbox"`
+ * container so focus cycles only among that listbox's enabled options.
+ */
+function handleListboxKeyDown(event: KeyboardEvent): void {
+  const key = event.key
+  if (
+    key !== "ArrowDown" &&
+    key !== "ArrowUp" &&
+    key !== "Home" &&
+    key !== "End"
+  ) {
+    return
+  }
+  const listbox = event.currentTarget as HTMLElement | null
+  if (!listbox) return
+  const options = Array.from(
+    listbox.querySelectorAll<HTMLButtonElement>(
+      "button[role='option']:not(:disabled)"
+    )
+  )
+  if (options.length === 0) return
+  event.preventDefault()
+  const active = document.activeElement as HTMLButtonElement | null
+  const currentIndex = active ? options.indexOf(active) : -1
+  let nextIndex = 0
+  if (key === "ArrowDown") {
+    nextIndex = currentIndex >= 0 ? (currentIndex + 1) % options.length : 0
+  } else if (key === "ArrowUp") {
+    nextIndex =
+      currentIndex >= 0
+        ? (currentIndex - 1 + options.length) % options.length
+        : options.length - 1
+  } else if (key === "Home") {
+    nextIndex = 0
+  } else if (key === "End") {
+    nextIndex = options.length - 1
+  }
+  options[nextIndex]?.focus()
+}
+
+/**
  * Per-task execution harness & coding model chip in the Code tab composer.
  *
  * Mirrors T3 Code's composer runtime selector across web, mobile, and desktop:
@@ -306,6 +347,7 @@ export function CodeComposerHarness(props: {
                   class="code-harness-list"
                   role="listbox"
                   aria-label={t(msg("Execution harness"))}
+                  onKeyDown={handleListboxKeyDown}
                 >
                   <For each={HARNESSES}>
                     {(option) => {
@@ -408,6 +450,7 @@ export function CodeComposerHarness(props: {
                   class="code-repo-list code-harness-models"
                   role="listbox"
                   aria-label={t(msg("Coding model"))}
+                  onKeyDown={handleListboxKeyDown}
                 >
                   <button
                     type="button"
