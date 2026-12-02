@@ -33,6 +33,7 @@ import {
   emailHtmlText,
   sanitizeEmailHtml,
 } from "./emailHtml"
+import { emailRecipientSummary } from "./gmailSentReceipt"
 import { type ContactSearch, RecipientField } from "./RecipientField"
 import type { TelegramCardState as SendCardState } from "./TelegramSendApproval"
 
@@ -331,7 +332,9 @@ export const EmailSendApproval: Component<{
         return t(msg("Discarding…"))
       case "applied":
         return props.outcome() === "sent"
-          ? t(msg("Sent"))
+          ? p()?.isReply
+            ? t(msg("Sent · {{app}} reply"), { app: app() })
+            : t(msg("Sent · {{app}} email"), { app: app() })
           : t(msg("Delivery not confirmed"))
       case "rejected":
         return t(msg("Not sent"))
@@ -346,6 +349,35 @@ export const EmailSendApproval: Component<{
           : t(msg("Draft · {{app}} email"), { app: app() })
     }
   }
+
+  const decidedSubtitle = () =>
+    p()?.isReply ? t(msg("{{app}} reply"), { app: app() }) : app()
+
+  const sentRecipientSummary = () => emailRecipientSummary(p(), t)
+
+  const sentByLabel = () => {
+    const sender = p()?.sender?.trim()
+    return sender ? t(msg("Sent from {{sender}}"), { sender }) : t(msg("Sent"))
+  }
+
+  const sentReceiptCopy = () => (
+    <span
+      class="inline-flex flex-wrap items-center gap-x-1"
+      data-email-sent-receipt="true"
+    >
+      <span>{sentByLabel()}</span>
+      <Show when={sentRecipientSummary()}>
+        {(recipient) => (
+          <>
+            <span aria-hidden="true">·</span>
+            <span>
+              {t(msg("To {{recipient}}"), { recipient: recipient() })}
+            </span>
+          </>
+        )}
+      </Show>
+    </span>
+  )
 
   const readOnlyReason = () => {
     const presentation = p()
@@ -503,6 +535,7 @@ export const EmailSendApproval: Component<{
         </span>
       }
       title={heading()}
+      subtitle={decidedSubtitle()}
       outcome={
         <Show
           when={props.state() === "applied" && props.outcome() === "sent"}
@@ -530,9 +563,7 @@ export const EmailSendApproval: Component<{
           }
         >
           <Check size={13} class="mt-0.5 shrink-0" aria-hidden="true" />
-          <Show when={p()?.sender} fallback={t(msg("Sent"))}>
-            {(sender) => t(msg("Sent from {{sender}}"), { sender: sender() })}
-          </Show>
+          {sentReceiptCopy()}
         </Show>
       }
     >
@@ -1122,11 +1153,7 @@ export const EmailSendApproval: Component<{
                 }
               >
                 <Check size={14} class="mt-0.5 shrink-0" aria-hidden="true" />
-                <Show when={p()?.sender} fallback={t(msg("Sent"))}>
-                  {(sender) =>
-                    t(msg("Sent from {{sender}}"), { sender: sender() })
-                  }
-                </Show>
+                {sentReceiptCopy()}
               </Show>
             </span>
           </Show>

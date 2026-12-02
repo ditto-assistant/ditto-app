@@ -90,3 +90,66 @@ describe("emailSendConfirmed", () => {
     expect(emailSendConfirmed({ status_code: 202 })).toBe(false)
   })
 })
+
+describe("chat status sent receipt", () => {
+  it("shows Gmail reply sent receipt status when confirmed sent", () => {
+    const { container } = render(() => (
+      <EmailSendApproval
+        approvalId="a-sent"
+        state={() => "applied"}
+        presentation={() => ({
+          ...presentation("<p>Sounds good</p>"),
+          isReply: true,
+        })}
+        draft={() => ({})}
+        setDraft={() => {}}
+        decisionError={() => ""}
+        outcome={() => "sent"}
+        onSend={() => {}}
+        onDiscard={() => {}}
+        onReload={() => {}}
+        setStatusRef={() => {}}
+      />
+    ))
+    expect(
+      container.querySelector('[data-email-sent-receipt="true"]')
+    ).not.toBeNull()
+    expect(screen.getByText("Gmail reply")).toBeInTheDocument()
+    expect(screen.getByText("Sent from me@example.com")).toBeInTheDocument()
+    expect(screen.getByText("To sam@example.com")).toBeInTheDocument()
+  })
+
+  it.each([
+    ["rejected", "sent"],
+    ["failed", "uncertain"],
+    ["expired", "uncertain"],
+    ["applied", "uncertain"],
+    ["applied", "accepted"],
+  ] as const)(
+    "omits sent receipt status for state=%s outcome=%s",
+    (cardState, cardOutcome) => {
+      const { container } = render(() => (
+        <EmailSendApproval
+          approvalId={`a-${cardState}-${cardOutcome}`}
+          state={() => cardState}
+          presentation={() => ({
+            ...presentation("<p>Sounds good</p>"),
+            provider: cardOutcome === "accepted" ? "outlook" : "gmail",
+            isReply: true,
+          })}
+          draft={() => ({})}
+          setDraft={() => {}}
+          decisionError={() => ""}
+          outcome={() => cardOutcome}
+          onSend={() => {}}
+          onDiscard={() => {}}
+          onReload={() => {}}
+          setStatusRef={() => {}}
+        />
+      ))
+      expect(
+        container.querySelector('[data-email-sent-receipt="true"]')
+      ).toBeNull()
+    }
+  )
+})
