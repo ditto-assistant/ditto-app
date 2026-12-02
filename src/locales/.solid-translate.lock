@@ -60605,6 +60605,14 @@
     "Type @ to find Ditto agents, with names that include spaces supported in search. Press Escape to dismiss the suggestions when you’re done.": {
       "hash": "b991b58174342c79",
       "source": "Type @ to find Ditto agents, with names that include spaces supported in search. Press Escape to dismiss the suggestions when you’re done."
+    },
+    "See agent avatars in mention suggestions": {
+      "hash": "de5feac23aa0b712",
+      "source": "See agent avatars in mention suggestions"
+    },
+    "When you type @ in chat, the suggestion list now shows each agent’s live avatar, making it easier to recognize the right agent before you mention them.": {
+      "hash": "9965f584653d5d15",
+      "source": "When you type @ in chat, the suggestion list now shows each agent’s live avatar, making it easier to recognize the right agent before you mention them."
     }
   }
 }

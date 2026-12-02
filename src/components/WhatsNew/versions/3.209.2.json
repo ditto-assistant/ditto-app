@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find and mention agents in chat",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See agent avatars in mention suggestions",
+          "description": "When you type @ in chat, the suggestion list now shows each agent’s live avatar, making it easier to recognize the right agent before you mention them."
+        }
+      ]
+    }
+  ]
+}
