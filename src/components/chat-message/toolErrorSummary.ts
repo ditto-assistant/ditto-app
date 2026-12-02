@@ -15,13 +15,22 @@ export function formatCollapsedErrorSummary(
     .filter((line) => line.length > 0)
   if (lines.length === 0) return ""
 
+  if (maxChars <= 0) return ""
   const firstLine = lines[0]
   const hasMoreLines = lines.length > 1
   if (firstLine.length > maxChars) {
-    return `${firstLine.slice(0, Math.max(1, maxChars - 1)).trimEnd()}…`
+    return maxChars === 1
+      ? "…"
+      : `${firstLine.slice(0, maxChars - 1).trimEnd()}…`
   }
   if (hasMoreLines) {
-    return firstLine.endsWith("…") ? firstLine : `${firstLine}…`
+    if (firstLine.endsWith("…")) return firstLine
+    if (firstLine.length === maxChars) {
+      return maxChars === 1
+        ? "…"
+        : `${firstLine.slice(0, maxChars - 1).trimEnd()}…`
+    }
+    return `${firstLine}…`
   }
   return firstLine
 }

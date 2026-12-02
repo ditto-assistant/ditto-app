@@ -42,4 +42,21 @@ describe("formatCollapsedErrorSummary", () => {
       "TypeError: Cannot read properties of undefined (reading 'id')…"
     )
   })
+
+  it("keeps exact-limit multi-line summaries within the character budget", () => {
+    const exactBoundaryLine = "a".repeat(MAX_COLLAPSED_ERROR_SUMMARY_CHARS)
+    const summary = formatCollapsedErrorSummary(
+      `${exactBoundaryLine}\nsecond line of stack trace`
+    )
+
+    expect(summary.length).toBeLessThanOrEqual(
+      MAX_COLLAPSED_ERROR_SUMMARY_CHARS
+    )
+    expect(summary.endsWith("…")).toBe(true)
+
+    const withExistingEllipsis = `${"b".repeat(MAX_COLLAPSED_ERROR_SUMMARY_CHARS - 1)}…`
+    expect(
+      formatCollapsedErrorSummary(`${withExistingEllipsis}\nmore details`)
+    ).toBe(withExistingEllipsis)
+  })
 })

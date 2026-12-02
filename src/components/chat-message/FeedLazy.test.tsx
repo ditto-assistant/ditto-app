@@ -313,6 +313,7 @@ describe("nothing loads until it is opened or seen", () => {
           error: "Upstream timeout while querying search index",
         })
       ),
+      call("orphan-1", "search_web"),
       text("Finished with one error."),
     ])
     renderTurn(turn)
@@ -321,14 +322,16 @@ describe("nothing loads until it is opened or seen", () => {
     ).querySelector("button")!
     fireEvent.click(detailsTrigger)
     await waitFor(() =>
-      expect(screen.getAllByTestId("feed-activity-row")).toHaveLength(2)
+      expect(screen.getAllByTestId("feed-activity-row")).toHaveLength(3)
     )
     const rows = screen.getAllByTestId("feed-activity-row")
     const okRow = rows[0]!
     const failRow = rows[1]!
+    const noResultRow = rows[2]!
 
     expect(okRow).toHaveAttribute("data-tool-status", "done")
     expect(failRow).toHaveAttribute("data-tool-status", "error")
+    expect(noResultRow).toHaveAttribute("data-tool-status", "no_result")
     const okBtn = okRow.querySelector("button")!
     const failBtn = failRow.querySelector("button")!
     expect(okBtn).toHaveAttribute("aria-expanded", "false")

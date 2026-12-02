@@ -378,7 +378,9 @@ function ActivityRow(props: {
         props.entry.type === "tool_call"
           ? props.entry.failed
             ? "error"
-            : "done"
+            : props.entry.resultCount > 0
+              ? "done"
+              : "no_result"
           : undefined
       }
     >
