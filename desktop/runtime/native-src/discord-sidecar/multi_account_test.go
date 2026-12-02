@@ -323,7 +323,8 @@ func waitForAccounts(t *testing.T, app *sidecar, want int) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		if len(app.listAccounts()) == want {
+		st := app.status()
+		if len(st.Accounts) == want && !st.LoginPending {
 			return
 		}
 		time.Sleep(15 * time.Millisecond)

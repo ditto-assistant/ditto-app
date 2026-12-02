@@ -235,7 +235,7 @@ export function buildDiscordCaptchaHTML(
         setStatus("Complete the challenge above to continue.");
         try {
           if (cfg.service === "turnstile" && window.turnstile) {
-            window.turnstile.render("#captcha-root", {
+            var turnstileOpts = {
               sitekey: cfg.sitekey,
               theme: "dark",
               callback: finish,
@@ -245,7 +245,9 @@ export function buildDiscordCaptchaHTML(
               "expired-callback": function () {
                 setStatus("Verification expired. Please solve the challenge again.");
               },
-            });
+            };
+            if (cfg.rqdata) turnstileOpts.cData = cfg.rqdata;
+            window.turnstile.render("#captcha-root", turnstileOpts);
             return;
           }
           if (window.hcaptcha) {

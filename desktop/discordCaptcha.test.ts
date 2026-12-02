@@ -250,10 +250,13 @@ describe("desktop Discord interactive CAPTCHA window", () => {
     const turnstileHTML = buildDiscordCaptchaHTML({
       service: "turnstile",
       sitekey: "0x4AAAAAAA_valid_key",
+      rqdata: "turnstile-cdata",
     })
     expect(turnstileHTML).toContain(
       "https://challenges.cloudflare.com/turnstile/v0/api.js"
     )
+    expect(turnstileHTML).toContain("turnstileOpts.cData = cfg.rqdata")
+    expect(turnstileHTML).toContain("turnstile-cdata")
   })
 
   it("opens an isolated window, serves the challenge on discord.com, blocks other hosts, and returns the solved token", async () => {

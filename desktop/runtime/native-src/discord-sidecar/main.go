@@ -901,7 +901,7 @@ func (s *sidecar) restoreWithEvent(emitEvent bool) statusResult {
 		if s.isAccountConnected(id) {
 			continue
 		}
-		if _, _, connErr := s.connectAccount(tok, generation, true); connErr != nil && !errors.Is(connErr, context.Canceled) {
+		if _, _, connErr := s.connectAccount(s.ctx, tok, generation, true); connErr != nil && !errors.Is(connErr, context.Canceled) {
 			if isUnauthorizedError(connErr) {
 				s.pruneRevokedCredential(id, tok, generation)
 				revokedCount++
@@ -912,7 +912,7 @@ func (s *sidecar) restoreWithEvent(emitEvent bool) statusResult {
 	}
 
 	if legacyToken != "" && !seenTokens[legacyToken] {
-		acct, _, connErr := s.connectAccount(legacyToken, generation, true)
+		acct, _, connErr := s.connectAccount(s.ctx, legacyToken, generation, true)
 		if connErr != nil && !errors.Is(connErr, context.Canceled) {
 			if isUnauthorizedError(connErr) {
 				s.pruneRevokedCredential("", legacyToken, generation)
@@ -1093,14 +1093,26 @@ func (s *sidecar) finishLogin(generation uint64, cancel context.CancelFunc, resu
 
 	// Keep loginPending true while connectAccount and vault Save complete so
 	// status polling never mistakes the post-QR bootstrap window for a failure.
-	s.mu.Lock()
-	if s.authGeneration == generation && s.loginStop != nil {
-		s.cancelPendingCaptchaLocked("completed")
-		s.loginDetail = "Connecting your Discord account…"
+	// Bind bootstrap to a bounded context stored in s.loginStop so a stalled
+	// /users/@me call times out and login.cancel/logout can abort it promptly.
+	baseCtx := s.ctx
+	if baseCtx == nil {
+		baseCtx = context.Background()
 	}
+	bootCtx, bootCancel := context.WithTimeout(baseCtx, 45*time.Second)
+	defer bootCancel()
+
+	s.mu.Lock()
+	if s.authGeneration != generation || s.loginStop == nil {
+		s.mu.Unlock()
+		return
+	}
+	s.loginStop = bootCancel
+	s.cancelPendingCaptchaLocked("completed")
+	s.loginDetail = "Connecting your Discord account…"
 	s.mu.Unlock()
 
-	acct, acctGen, err := s.connectAccount(result.user.Token, generation, false)
+	acct, acctGen, err := s.connectAccount(bootCtx, result.user.Token, generation, false)
 	if err != nil {
 		s.clearPendingLogin(generation)
 		if !errors.Is(err, context.Canceled) {
@@ -1344,7 +1356,7 @@ func (s *sidecar) clearPendingLogin(generation uint64) {
 	s.mu.Unlock()
 }
 
-func (s *sidecar) prepareDiscordSession(token string) (*discordgo.Session, *discordgo.User, bool, error) {
+func (s *sidecar) prepareDiscordSession(ctx context.Context, token string) (*discordgo.Session, *discordgo.User, bool, error) {
 	if s.sessionOpener != nil {
 		session, self, err := s.sessionOpener(token)
 		return session, self, false, err
@@ -1356,21 +1368,26 @@ func (s *sidecar) prepareDiscordSession(token string) (*discordgo.Session, *disc
 	// Preserve zero client-wide Timeout so large attachment uploads rely on
 	// per-request contexts rather than getting aborted at 20s.
 	session.Client = guardWrites(guardLongRateLimitsWithTracker(newChromeHTTPClient(0), &s.rateLimits))
-	baseCtx := s.ctx
+	baseCtx := ctx
+	if baseCtx == nil {
+		baseCtx = s.ctx
+	}
 	if baseCtx == nil {
 		baseCtx = context.Background()
 	}
-	if err := session.LoadMainPage(baseCtx); err != nil {
+	bootCtx, bootCancel := context.WithTimeout(baseCtx, 45*time.Second)
+	defer bootCancel()
+	if err := session.LoadMainPage(bootCtx); err != nil {
 		return nil, nil, false, fmt.Errorf("load Discord client metadata: %w", err)
 	}
-	self, err := session.User("@me")
+	self, err := session.User("@me", discordgo.WithContext(bootCtx))
 	if err != nil {
 		return nil, nil, false, fmt.Errorf("load Discord identity: %w", err)
 	}
 	return session, self, true, nil
 }
 
-func (s *sidecar) connectAccount(token string, expectedLoginGen uint64, isRestore bool) (*discordAccount, uint64, error) {
+func (s *sidecar) connectAccount(ctx context.Context, token string, expectedLoginGen uint64, isRestore bool) (*discordAccount, uint64, error) {
 	s.connectMu.Lock()
 	defer s.connectMu.Unlock()
 
@@ -1381,7 +1398,7 @@ func (s *sidecar) connectAccount(token string, expectedLoginGen uint64, isRestor
 	}
 	s.mu.RUnlock()
 
-	session, self, needsOpen, err := s.prepareDiscordSession(token)
+	session, self, needsOpen, err := s.prepareDiscordSession(ctx, token)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -1429,11 +1446,6 @@ func (s *sidecar) connectAccount(token string, expectedLoginGen uint64, isRestor
 	s.accounts[acctID] = acct
 	s.syncLegacyFieldsLocked()
 	s.connectionErr = ""
-	if !isRestore && s.authGeneration == expectedLoginGen {
-		s.loginStop = nil
-		s.cancelPendingCaptchaLocked("completed")
-		s.loginDetail = ""
-	}
 	s.mu.Unlock()
 
 	if needsOpen {
