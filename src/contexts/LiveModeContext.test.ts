@@ -4917,4 +4917,72 @@ describe("live session lifecycle", () => {
     flush()
     expect(live().callContextSnapshot()).toBeNull()
   })
+
+  it("emits approval_read_back once assistant transcript reads back exact action and target", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSession()
+
+    socket.onmessage?.({
+      data: JSON.stringify({
+        type: "user_approval_request",
+        id: "appr-cal-9",
+        name: "CALENDAR_CREATE_EVENT",
+        delegated: true,
+        tapOnly: false,
+        approvalAction: "Create calendar event",
+        approvalTarget: "Dentist on Tuesday",
+        args: { title: "Create calendar event — Dentist on Tuesday" },
+      }),
+    } as MessageEvent)
+    flush()
+    socket.send.mockClear()
+
+    // Partial assistant transcript missing target must NOT emit approval_read_back.
+    socket.onmessage?.({
+      data: JSON.stringify({
+        type: "transcript",
+        role: "assistant",
+        text: "I am ready to Create calendar event.",
+      }),
+    } as MessageEvent)
+    flush()
+    expect(socket.send).not.toHaveBeenCalled()
+
+    // Completing the exact action and target emits approval_read_back exactly once.
+    socket.onmessage?.({
+      data: JSON.stringify({
+        type: "transcript",
+        role: "assistant",
+        text: "It is for Dentist on Tuesday. Say approve to continue.",
+      }),
+    } as MessageEvent)
+    flush()
+    const sent = socket.send.mock.calls.map(([raw]) =>
+      JSON.parse(raw as string)
+    )
+    expect(sent).toEqual([
+      {
+        type: "approval_read_back",
+        id: "appr-cal-9",
+        action: "Create calendar event",
+        target: "Dentist on Tuesday",
+      },
+    ])
+
+    // Subsequent assistant speech does not duplicate approval_read_back.
+    socket.send.mockClear()
+    socket.onmessage?.({
+      data: JSON.stringify({
+        type: "transcript",
+        role: "assistant",
+        text: "Create calendar event for Dentist on Tuesday.",
+      }),
+    } as MessageEvent)
+    flush()
+    expect(socket.send).not.toHaveBeenCalled()
+
+    live().stopLiveMode()
+    flush()
+  })
 })

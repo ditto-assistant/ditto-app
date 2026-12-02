@@ -1,5 +1,5 @@
 import { Megaphone } from "lucide-solid"
-import { Show } from "solid-js"
+import { createEffect, onCleanup, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -9,7 +9,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import type { PendingApproval } from "@/contexts/LiveModeContext"
+import {
+  type PendingApproval,
+  useOptionalLiveMode,
+} from "@/contexts/LiveModeContext"
 import {
   canApproveByVoice,
   isDelegatedApproval,
@@ -23,16 +26,31 @@ export function LiveModeApprovalDialog(props: {
   onDecision: (approved: boolean) => void
 }) {
   const t = useT()
+  const liveMode = useOptionalLiveMode()
+  createEffect(
+    () => ({
+      id: props.approval.id,
+      active: liveMode?.isActive() ?? false,
+    }),
+    ({ id, active }) => {
+      if (!liveMode || !active || !id) return
+      liveMode.reportShownApprovalCard(id, true)
+      onCleanup(() => {
+        liveMode.reportShownApprovalCard(id, false)
+      })
+    }
+  )
   const argument = (key: string): string | undefined => {
     const value = props.approval.args[key]
     return typeof value === "string" && value.trim() ? value : undefined
   }
   const delegated = () => isDelegatedApproval(props.approval)
-  const voiceApprovable = () => canApproveByVoice(props.approval)
   // Exact read-back labels come strictly from top-level server-derived fields,
   // never from model-controlled tool arguments.
   const exactAction = () => props.approval.approvalAction?.trim() || undefined
   const exactTarget = () => props.approval.approvalTarget?.trim() || undefined
+  const voiceApprovable = () =>
+    canApproveByVoice(props.approval) && !!exactAction() && !!exactTarget()
   return (
     <Dialog open onOpenChange={(open) => !open && props.onDecision(false)}>
       <DialogContent role="alertdialog" class="feedback-dialog sm:max-w-md">

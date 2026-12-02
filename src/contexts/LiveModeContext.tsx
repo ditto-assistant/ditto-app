@@ -13,7 +13,11 @@ import {
   useContext,
 } from "solid-js"
 import { toast } from "@/lib/toast"
-import { isDelegatedApproval } from "@/lib/liveDelegatedApproval"
+import {
+  canApproveByVoice,
+  isDelegatedApproval,
+  matchesApprovalReadBack,
+} from "@/lib/liveDelegatedApproval"
 import { CameraCaptureError, classifyCameraError } from "@/lib/cameraErrors"
 import { track } from "@/lib/analytics"
 import { notifyError } from "@/lib/errors"
@@ -589,6 +593,9 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     createSignal<CallContextSnapshot | null>(null)
   const shownApprovalCardCounts = new Map<string, number>()
   let lastSentShownCardKey = ""
+  let shownCardSyncPending = false
+  let approvalReadBackBuffer = ""
+  let approvalReadBackReportedId = ""
   const [isSummarizing, setIsSummarizing] = createSignal(false)
   const [desktopComputerActive, setDesktopComputerActive] = createSignal(false)
   const [desktopActing, setDesktopActing] = createSignal(false)
@@ -1512,7 +1519,12 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         reconnectAttempts = 0
         contextSocket = socket
         clientActions.sessionStarted()
-        if (shownApprovalCardCounts.size > 0) {
+        if (
+          mode() !== "meeting" &&
+          (shownApprovalCardCounts.size > 0 ||
+            shownCardSyncPending ||
+            lastSentShownCardKey !== "")
+        ) {
           syncShownApprovalCards(true)
         }
         desktopExt?.start()
@@ -1651,6 +1663,32 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
             ...prev,
             { role, text, timestamp: Date.now() },
           ])
+          if (role === "assistant" && typeof text === "string") {
+            const currentApproval = pendingApproval()
+            if (
+              currentApproval &&
+              canApproveByVoice(currentApproval) &&
+              currentApproval.approvalAction?.trim() &&
+              currentApproval.approvalTarget?.trim() &&
+              approvalReadBackReportedId !== currentApproval.id
+            ) {
+              approvalReadBackBuffer = `${approvalReadBackBuffer} ${text}`
+              if (
+                matchesApprovalReadBack(
+                  approvalReadBackBuffer,
+                  currentApproval.approvalAction,
+                  currentApproval.approvalTarget
+                )
+              ) {
+                approvalReadBackReportedId = currentApproval.id
+                reportApprovalReadBack(
+                  currentApproval.id,
+                  currentApproval.approvalAction,
+                  currentApproval.approvalTarget
+                )
+              }
+            }
+          }
           if (state() === "tool_calling") {
             resetToolResultGraceTimer()
             setState("listening")
@@ -1690,6 +1728,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         // show the Approve/Decline card. The call stays parked server-side
         // until the user responds or it times out as a denial.
         setApprovalResolution(null)
+        approvalReadBackBuffer = ""
+        approvalReadBackReportedId = ""
         setPendingApproval({
           id: (data.id as string) ?? "",
           name: (data.name as string) ?? "tool",
@@ -2460,6 +2500,9 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     setCallContextSnapshot(null)
     shownApprovalCardCounts.clear()
     lastSentShownCardKey = ""
+    shownCardSyncPending = false
+    approvalReadBackBuffer = ""
+    approvalReadBackReportedId = ""
     setDelegatedTasks([])
     delegatedTaskText.clear()
     warnedUnknownFrames.clear()
@@ -2585,12 +2628,14 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     if (!isActive() || mode() !== "live") return
     const ids = Array.from(shownApprovalCardCounts.keys()).sort()
     const key = ids.join(",")
-    if (!force && key === lastSentShownCardKey) return
-    lastSentShownCardKey = key
-    sendLiveMessage({
-      type: "shown_approval_cards",
-      cardIds: ids,
-    })
+    if (!force && !shownCardSyncPending && key === lastSentShownCardKey) return
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: "shown_approval_cards", cardIds: ids }))
+      lastSentShownCardKey = key
+      shownCardSyncPending = false
+      return
+    }
+    shownCardSyncPending = true
   }
 
   function reportShownApprovalCard(cardId: string, shown: boolean) {

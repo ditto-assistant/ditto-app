@@ -22,11 +22,12 @@ const mocks = vi.hoisted(() => ({
   pendingApproval: null as PendingApproval | null,
   approvalResolution: null as ApprovalResolution | null,
   respondToApproval: vi.fn(),
+  reportShownApprovalCard: vi.fn(),
   stopLiveMode: vi.fn(),
 }))
 
-vi.mock("@/contexts/LiveModeContext", () => ({
-  useLiveMode: () => ({
+vi.mock("@/contexts/LiveModeContext", () => {
+  const ctx = () => ({
     isActive: () => true,
     mode: () => mocks.mode,
     state: () => "listening",
@@ -40,6 +41,7 @@ vi.mock("@/contexts/LiveModeContext", () => ({
     pendingApproval: () => mocks.pendingApproval,
     approvalResolution: () => mocks.approvalResolution,
     respondToApproval: mocks.respondToApproval,
+    reportShownApprovalCard: mocks.reportShownApprovalCard,
     stopLiveMode: mocks.stopLiveMode,
     isMuted: () => false,
     amplitude: () => 0,
@@ -50,8 +52,12 @@ vi.mock("@/contexts/LiveModeContext", () => ({
     cameras: () => [],
     selectedCameraId: () => "",
     getVideoElement: () => null,
-  }),
-}))
+  })
+  return {
+    useLiveMode: ctx,
+    useOptionalLiveMode: ctx,
+  }
+})
 
 vi.mock("@/components/live/LiveModeDock", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/live/LiveModeDock")>()),
@@ -75,6 +81,7 @@ describe("LiveMode feedback approval UI", () => {
     mocks.pendingApproval = null
     mocks.approvalResolution = null
     mocks.respondToApproval.mockReset()
+    mocks.reportShownApprovalCard.mockReset()
     mocks.stopLiveMode.mockReset()
   })
 
@@ -281,6 +288,31 @@ describe("LiveMode feedback approval UI", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Decline" }))
     expect(mocks.respondToApproval).toHaveBeenCalledWith(false)
+    expect(mocks.reportShownApprovalCard).toHaveBeenCalledWith(
+      "delegated-1",
+      true
+    )
+  })
+
+  it("falls back to tap-only copy when server read-back labels are absent on a delegated card", () => {
+    mocks.pendingApproval = {
+      id: "delegated-no-labels",
+      name: "CALENDAR_CREATE_EVENT",
+      delegated: true,
+      tapOnly: false,
+      args: {
+        title: "Create calendar event",
+        agent: "Ditto",
+        action: "Model-controlled action",
+        target: "Model-controlled target",
+      },
+    }
+    render(() => <LiveMode />)
+
+    expect(screen.getByText(/Voice commands cannot approve it/)).toBeTruthy()
+    expect(screen.queryByText(/say “approve”/)).toBeNull()
+    expect(screen.queryByText("Model-controlled action")).toBeNull()
+    expect(screen.queryByText("Model-controlled target")).toBeNull()
   })
 
   it("enforces tap-only copy on delegated sends, payments, deletions, and merges", () => {

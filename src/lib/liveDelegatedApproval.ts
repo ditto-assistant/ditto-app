@@ -39,3 +39,54 @@ export function canApproveByVoice(approval: {
 }): boolean {
   return isDelegatedApproval(approval) && approval.tapOnly !== true
 }
+
+const READ_BACK_STOP_WORDS = new Set([
+  "a",
+  "an",
+  "the",
+  "to",
+  "of",
+  "on",
+  "in",
+  "for",
+  "via",
+  "with",
+  "and",
+  "or",
+  "is",
+  "at",
+  "by",
+])
+
+function readBackTokens(text: string): string[] {
+  return text
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(
+      (tok) =>
+        tok.length > 0 &&
+        !READ_BACK_STOP_WORDS.has(tok) &&
+        (tok.length >= 2 || /^\d+$/.test(tok))
+    )
+}
+
+/**
+ * Verifies that assistant speech read back every significant token of both the
+ * server-derived action and target. Mirrors backend `readBackVerifiedForCard`.
+ */
+export function matchesApprovalReadBack(
+  spokenText: string,
+  action?: string,
+  target?: string
+): boolean {
+  if (!action?.trim() || !target?.trim() || !spokenText.trim()) return false
+  const actionTokens = readBackTokens(action)
+  const targetTokens = readBackTokens(target)
+  if (actionTokens.length === 0 || targetTokens.length === 0) return false
+  const spoken = new Set(readBackTokens(spokenText))
+  return (
+    actionTokens.every((tok) => spoken.has(tok)) &&
+    targetTokens.every((tok) => spoken.has(tok))
+  )
+}
