@@ -195,7 +195,7 @@ export function usdStringToMicros(raw: string): number | null {
   const n = Number(cleaned)
   if (!Number.isFinite(n) || n <= 0) return null
   const micros = Math.round(n * MICRO_USD_PER_DOLLAR)
-  return micros > 0 ? micros : null
+  return Number.isSafeInteger(micros) && micros > 0 ? micros : null
 }
 
 export async function listManagedWallets(
@@ -346,12 +346,18 @@ export async function listManagedWalletApprovals(): Promise<
 
 export async function approveManagedWalletPayment(
   paymentId: string,
-  options?: ManagedWalletMutationOptions
+  options?: ManagedWalletMutationOptions & { passkeyProof?: string }
 ): Promise<ManagedWalletPayment> {
   const res = await fetchDittoAPIOrThrow(
     () => `${BASE}/approvals/${encodeURIComponent(paymentId)}/approve`,
     ApproveManagedWalletPaymentResponseSchema,
-    { method: "POST", expectedUserID: options?.expectedUserID }
+    {
+      method: "POST",
+      body: options?.passkeyProof
+        ? { passkeyProof: options.passkeyProof }
+        : undefined,
+      expectedUserID: options?.expectedUserID,
+    }
   )
   return res.payment
 }

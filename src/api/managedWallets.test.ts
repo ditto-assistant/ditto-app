@@ -30,6 +30,7 @@ describe("managedWallets API client", () => {
     expect(usdStringToMicros("0.0000004")).toBeNull()
     expect(usdStringToMicros("1e3")).toBeNull()
     expect(usdStringToMicros("0x10")).toBeNull()
+    expect(usdStringToMicros("999999999999999")).toBeNull()
     expect(usdStringToMicros("-3")).toBeNull()
     expect(usdStringToMicros("abc")).toBeNull()
   })

@@ -104,32 +104,48 @@ export function ManagedWalletsCard() {
   // Per-wallet tighter daily cap draft
   const [walletDailyCapInput, setWalletDailyCapInput] = createSignal("")
 
+  const currentUid = () => user()?.uid ?? null
+
   const walletsQuery = useQuery(() => {
+    const uid = currentUid()
     const archived = includeArchived()
     return {
-      queryKey: [WALLETS_KEY, archived],
+      queryKey: [WALLETS_KEY, uid, archived],
       queryFn: () => listManagedWallets(archived),
+      enabled: Boolean(uid),
       staleTime: 15_000,
     }
   })
 
-  const limitsQuery = useQuery(() => ({
-    queryKey: [LIMITS_KEY],
-    queryFn: () => getManagedWalletLimits(),
-    staleTime: 15_000,
-  }))
+  const limitsQuery = useQuery(() => {
+    const uid = currentUid()
+    return {
+      queryKey: [LIMITS_KEY, uid],
+      queryFn: () => getManagedWalletLimits(),
+      enabled: Boolean(uid),
+      staleTime: 15_000,
+    }
+  })
 
-  const approvalsQuery = useQuery(() => ({
-    queryKey: [APPROVALS_KEY],
-    queryFn: () => listManagedWalletApprovals(),
-    staleTime: 10_000,
-  }))
+  const approvalsQuery = useQuery(() => {
+    const uid = currentUid()
+    return {
+      queryKey: [APPROVALS_KEY, uid],
+      queryFn: () => listManagedWalletApprovals(),
+      enabled: Boolean(uid),
+      staleTime: 10_000,
+    }
+  })
 
-  const paymentsQuery = useQuery(() => ({
-    queryKey: [PAYMENTS_KEY],
-    queryFn: () => listManagedWalletPayments(),
-    staleTime: 15_000,
-  }))
+  const paymentsQuery = useQuery(() => {
+    const uid = currentUid()
+    return {
+      queryKey: [PAYMENTS_KEY, uid],
+      queryFn: () => listManagedWalletPayments(),
+      enabled: Boolean(uid),
+      staleTime: 15_000,
+    }
+  })
 
   const wallets = () => queryData(walletsQuery) ?? []
   const limits = () => queryData(limitsQuery)
@@ -145,12 +161,13 @@ export function ManagedWalletsCard() {
   }
 
   const balanceQuery = useQuery(() => {
+    const uid = currentUid()
     const wid = activeSelectedId()
     return {
-      queryKey: [BALANCE_KEY, wid],
+      queryKey: [BALANCE_KEY, uid, wid],
       queryFn: () =>
         wid ? getManagedWalletBalance(wid) : Promise.resolve(null),
-      enabled: Boolean(wid),
+      enabled: Boolean(uid && wid),
       staleTime: 15_000,
     }
   })
@@ -268,8 +285,14 @@ export function ManagedWalletsCard() {
     paymentId: string,
     action: "approve" | "deny"
   ) => {
+    if (busyPaymentId()) return
     const expectedUserID = user()?.uid
-    if (busyPaymentId() || !expectedUserID) return
+    if (!expectedUserID) {
+      toast.error(
+        t(msg("Your session is refreshing. Try deciding this payment again."))
+      )
+      return
+    }
     setBusyPaymentId(paymentId)
     try {
       if (action === "approve") {
