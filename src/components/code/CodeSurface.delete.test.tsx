@@ -45,6 +45,20 @@ vi.mock("@/hooks/useAgentJobs", () => ({
 vi.mock("@/hooks/useConfirmationDialog", () => ({
   useConfirmationDialog: () => ({ showConfirmationDialog: mocks.confirm }),
 }))
+vi.mock("@/hooks/useDittoCodeSettings", () => ({
+  useDittoCodeSettings: () => ({
+    harness: "",
+    model: "",
+    customInstructions: "",
+  }),
+}))
+vi.mock("@/hooks/useKeyStorage", () => ({
+  useUserKeyStorage: () => ({
+    data: { keys: [] },
+    isSuccess: true,
+    isRefetchError: false,
+  }),
+}))
 vi.mock("@/hooks/useFeatures", () => ({ useFeature: () => () => false }))
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({}),

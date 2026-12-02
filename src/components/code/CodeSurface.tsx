@@ -8,7 +8,7 @@ import {
   createAgentJob,
   isAgentJobStartTimeout,
 } from "@/api/agentJobs"
-import { FLAG_CODE_TASK_REPO_URLS } from "@/api/features"
+import { FLAG_CODE_TASK_REPO_URLS, FLAG_MULTI_HARNESS } from "@/api/features"
 import { AgentJobDetail } from "@/components/agent-tasks/AgentJobDetail"
 import {
   useActiveGraphState,
@@ -20,11 +20,19 @@ import {
 } from "@/hooks/useAgentJobs"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { useDittoCodeSettings } from "@/hooks/useDittoCodeSettings"
 import { useFeature } from "@/hooks/useFeatures"
+import { useUserKeyStorage } from "@/hooks/useKeyStorage"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { msg, T, useT } from "@/i18n"
 import { notifyError } from "@/lib/errors"
+import {
+  HARNESS_DITTO_CODE,
+  harnessNeedsKey,
+  harnessOption,
+} from "@/lib/harness"
+import { latestQueryData } from "@/lib/queryData"
 import { addRecentRepo } from "@/lib/recentRepos"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import { DittoHTTPError } from "@/types/errors"
@@ -43,6 +51,7 @@ import {
 import {
   clearCodeTask,
   codeComposerFocusRequest,
+  codeRuntime,
   codeWorkspace,
   openCodeTask,
   selectedCodeTask,
@@ -88,6 +97,9 @@ export function CodeSurface(props: {
   const queryClient = useQueryClient()
   const surfaces = useSurfaceCoordinator()
   const repoUrlsSupported = useFeature(FLAG_CODE_TASK_REPO_URLS)
+  const multiHarnessEnabled = useFeature(FLAG_MULTI_HARNESS)
+  const dittoCode = useDittoCodeSettings()
+  const keyStorage = useUserKeyStorage()
   const graph = useActiveGraphState()
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
   const gate = useCodeGate()
@@ -225,6 +237,26 @@ export function CodeSurface(props: {
       }
     }
     try {
+      const runtime = codeRuntime(account.uid)
+      const enabledProviders = new Set(
+        (latestQueryData(keyStorage)?.keys ?? [])
+          .filter((k) => k.configured && k.enabled)
+          .map((k) => k.provider)
+      )
+      const requestedHarness = (() => {
+        if (!multiHarnessEnabled() || !runtime.harness) return undefined
+        const option = harnessOption(runtime.harness)
+        if (option.keyProvider && !enabledProviders.has(option.keyProvider)) {
+          return undefined
+        }
+        return option.id
+      })()
+      const effectiveHarness = multiHarnessEnabled()
+        ? requestedHarness || dittoCode.harness || HARNESS_DITTO_CODE
+        : HARNESS_DITTO_CODE
+      const requestedModel = !harnessNeedsKey(effectiveHarness)
+        ? runtime.model
+        : undefined
       const created = await createAgentJob(
         account.uid,
         buildCodeTaskPayload({
@@ -232,6 +264,8 @@ export function CodeSurface(props: {
           contextMentions: input.contextMentions,
           workspace,
           projectId: picked.projectId,
+          harness: requestedHarness,
+          model: requestedModel,
           kgID: target.kgID,
           repoUrlsSupported: repoUrlsSupported(),
         }),

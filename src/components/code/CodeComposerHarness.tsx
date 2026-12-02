@@ -1,0 +1,516 @@
+import {
+  Check,
+  KeyRound,
+  Search,
+  Star,
+  Terminal,
+} from "@/components/shell/AppIcons"
+import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js"
+import { FLAG_MULTI_HARNESS } from "@/api/features"
+import type { LLMModel } from "@/api/services"
+import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import { BrandIcon } from "@/components/shell/Brand"
+import { Dialog, DialogContent } from "@/components/ui/dialog"
+import { useAllServices } from "@/hooks/useAllServices"
+import { useAuth } from "@/hooks/useAuth"
+import { useDittoCodeSettings } from "@/hooks/useDittoCodeSettings"
+import { useFeature } from "@/hooks/useFeatures"
+import { requestSettings } from "@/hooks/useHomeScreen"
+import { useUserKeyStorage } from "@/hooks/useKeyStorage"
+import { msg, T, useT } from "@/i18n"
+import {
+  HARNESS_DITTO_CODE,
+  HARNESSES,
+  harnessNeedsKey,
+  harnessOption,
+} from "@/lib/harness"
+import { openProviderKeys } from "@/lib/providerKeys"
+import { latestQueryData } from "@/lib/queryData"
+import { codeRuntime, setCodeRuntime } from "./codeModeState"
+import type { JSX } from "@solidjs/web"
+
+const MODEL_REF_SEPARATOR = "::"
+const MAX_VISIBLE_MODELS = 30
+const DIRECT_CODE_CATALOGS = new Set([
+  "gm",
+  "openai",
+  "anthropic",
+  "chutes",
+  "engy",
+  "instant",
+])
+
+const HARNESS_LOGOS: Record<string, string> = {
+  "claude-code": "claude",
+  codex: "codex",
+  cursor: "cursor",
+  antigravity: "google",
+}
+
+const BIASED_MODEL_MATCHERS: ((name: string) => boolean)[] = [
+  (n) => /claude-opus-4[.-]8/i.test(n),
+  (n) => n.toLowerCase() === "openai/gpt-5.5",
+]
+
+const FORCE_RECOMMENDED_MATCHERS: ((name: string) => boolean)[] = [
+  (n) => /kimi-k2\.7-code/i.test(n),
+]
+
+const DEMOTED_RECOMMENDED_MATCHERS: ((name: string) => boolean)[] = [
+  (n) => /gpt-5\.4-mini/i.test(n),
+  (n) => /gemini[\w.-]*flash-lite/i.test(n),
+  (n) => /kimi-k2\.6/i.test(n),
+]
+
+function isCodeCompatible(model: LLMModel): boolean {
+  if (model.isDisabled) return false
+  if (model.supportsTools) return true
+  return DIRECT_CODE_CATALOGS.has(model.catalogProvider || "")
+}
+
+function modelRef(model: LLMModel): string {
+  return `${model.catalogProvider || "openrouter"}${MODEL_REF_SEPARATOR}${model.name}`
+}
+
+function modelRank(model: LLMModel): number {
+  const biasIndex = BIASED_MODEL_MATCHERS.findIndex((match) =>
+    match(model.name)
+  )
+  if (biasIndex >= 0) return biasIndex
+  if (DEMOTED_RECOMMENDED_MATCHERS.some((match) => match(model.name))) {
+    return 1000
+  }
+  if (
+    FORCE_RECOMMENDED_MATCHERS.some((match) => match(model.name)) ||
+    model.recommended
+  ) {
+    return 100
+  }
+  return 1000
+}
+
+function matchesSelectedModel(model: LLMModel, selected: string): boolean {
+  if (!selected) return false
+  return selected === modelRef(model) || selected === model.name
+}
+
+function shortModelName(
+  selected: string,
+  models: readonly LLMModel[]
+): string | undefined {
+  if (!selected) return undefined
+  const found = models.find((m) => matchesSelectedModel(m, selected))
+  if (found?.displayName) return found.displayName
+  const sep = selected.indexOf(MODEL_REF_SEPARATOR)
+  const raw =
+    sep >= 0 ? selected.slice(sep + MODEL_REF_SEPARATOR.length) : selected
+  const slash = raw.lastIndexOf("/")
+  return slash >= 0 ? raw.slice(slash + 1) : raw
+}
+
+/**
+ * Per-task execution harness & coding model chip in the Code tab composer.
+ *
+ * Mirrors T3 Code's composer runtime selector across web, mobile, and desktop:
+ * lets the user switch between Ditto Code (Pi) and connected BYO harnesses
+ * (Claude Code, Codex, Cursor, Antigravity) or pick a coding model for the
+ * next task without leaving `/code`.
+ */
+export function CodeComposerHarness(props: {
+  triggerClass?: string
+  disabled?: boolean
+}): JSX.Element {
+  const t = useT()
+  const { user } = useAuth()
+  const uid = () => user()?.uid ?? ""
+  const dittoCode = useDittoCodeSettings()
+  const services = useAllServices()
+  const keyStorage = useUserKeyStorage()
+  const multiHarness = useFeature(FLAG_MULTI_HARNESS)
+
+  const [open, setOpen] = createSignal(false)
+  const [search, setSearch] = createSignal("")
+  const sheetId = createUniqueId()
+  const titleId = `${sheetId}-title`
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let triggerRef: HTMLButtonElement | undefined
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let panelRef: HTMLElement | undefined
+
+  const enabledKeyProviders = createMemo(() => {
+    const set = new Set<string>()
+    const data = latestQueryData(keyStorage)
+    for (const k of data?.keys ?? []) {
+      if (k.configured && k.enabled) set.add(k.provider)
+    }
+    return set
+  })
+
+  const runtime = () => codeRuntime(uid())
+  const defaultHarnessId = () =>
+    multiHarness()
+      ? harnessOption(dittoCode.harness || HARNESS_DITTO_CODE).id
+      : HARNESS_DITTO_CODE
+  const effectiveHarnessId = () => {
+    if (!multiHarness()) return HARNESS_DITTO_CODE
+    const candidate = runtime().harness || defaultHarnessId()
+    const option = harnessOption(candidate)
+    if (option.keyProvider && !enabledKeyProviders().has(option.keyProvider)) {
+      return HARNESS_DITTO_CODE
+    }
+    return option.id
+  }
+  const effectiveHarness = () => harnessOption(effectiveHarnessId())
+  const isPlatformHarness = () => !harnessNeedsKey(effectiveHarnessId())
+
+  const compatibleModels = createMemo(() => {
+    const list = services.promptModels().filter(isCodeCompatible)
+    return [...list].sort(
+      (a, b) =>
+        modelRank(a) - modelRank(b) ||
+        a.displayName.localeCompare(b.displayName)
+    )
+  })
+
+  const filteredModels = createMemo(() => {
+    const q = search().trim().toLowerCase()
+    const base = compatibleModels()
+    if (!q) return base.slice(0, MAX_VISIBLE_MODELS)
+    return base
+      .filter(
+        (m) =>
+          m.displayName.toLowerCase().includes(q) ||
+          m.name.toLowerCase().includes(q) ||
+          (m.catalogLabel || m.catalogProvider || "").toLowerCase().includes(q)
+      )
+      .slice(0, MAX_VISIBLE_MODELS)
+  })
+
+  const activeModelValue = () => runtime().model || dittoCode.model || ""
+  const activeModelLabel = createMemo(() =>
+    shortModelName(activeModelValue(), compatibleModels())
+  )
+  const defaultModelLabel = createMemo(
+    () => shortModelName(dittoCode.model, compatibleModels()) ?? "GPT-6 Sol"
+  )
+
+  const hasOverride = () => Boolean(runtime().harness || runtime().model)
+
+  const triggerLabel = createMemo(() => {
+    const harness = effectiveHarness()
+    if (!isPlatformHarness()) return harness.label
+    const model = activeModelLabel()
+    return model ? `${harness.label} · ${model}` : harness.label
+  })
+
+  const close = () => {
+    setOpen(false)
+    setSearch("")
+    triggerRef?.focus({ preventScroll: true })
+  }
+
+  const pickHarness = (id: string) => {
+    const isDefault = id === defaultHarnessId()
+    setCodeRuntime(uid(), {
+      harness: isDefault ? undefined : id,
+      ...(harnessNeedsKey(id) ? { model: undefined } : {}),
+    })
+    if (harnessNeedsKey(id)) close()
+  }
+
+  const pickModel = (ref: string | undefined) => {
+    const isDefault = !ref || ref === dittoCode.model
+    setCodeRuntime(uid(), { model: isDefault ? undefined : ref })
+    close()
+  }
+
+  const resetDefaults = () => {
+    setCodeRuntime(uid(), { harness: undefined, model: undefined })
+    close()
+  }
+
+  const harnessLogo = () => HARNESS_LOGOS[effectiveHarnessId()] ?? ""
+
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        class={props.triggerClass ?? "code-repo-trigger"}
+        disabled={props.disabled}
+        aria-label={t(msg("Coding agent and model: {{label}}"), {
+          label: triggerLabel(),
+        })}
+        aria-haspopup="dialog"
+        aria-expanded={open() ? "true" : "false"}
+        aria-controls={open() ? sheetId : undefined}
+        title={t(msg("Choose coding agent and model"))}
+        data-testid="code-harness-picker"
+        data-harness={effectiveHarnessId()}
+        data-model={activeModelValue()}
+        onClick={() => setOpen((prev) => !prev)}
+      >
+        <Show
+          when={harnessLogo()}
+          fallback={
+            <Terminal class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          }
+        >
+          {(logo) => <ConnectorLogo logoKey={logo()} size={14} decorative />}
+        </Show>
+        <span class="code-repo-trigger-label">{triggerLabel()}</span>
+        <BrandIcon name="down" size={12} />
+      </button>
+
+      <Show when={open()}>
+        <Dialog
+          open
+          onOpenChange={(next) => {
+            if (!next) close()
+          }}
+        >
+          <DialogContent
+            hideCloseButton
+            onOpenAutoFocus={(event) => {
+              event.preventDefault()
+              panelRef
+                ?.querySelector<HTMLElement>("input, button[role='option']")
+                ?.focus({ preventScroll: true })
+            }}
+            ref={panelRef}
+            id={sheetId}
+            class="code-repo-sheet top-drawer-dialog code-harness-sheet"
+            aria-labelledby={titleId}
+            tabindex="-1"
+          >
+            <header class="code-repo-sheet-header">
+              <h2 id={titleId}>
+                <T>Coding agent &amp; model</T>
+              </h2>
+              <button
+                type="button"
+                class="code-repo-sheet-close"
+                aria-label={t(msg("Close coding agent selector"))}
+                onClick={close}
+              >
+                <BrandIcon name="close" size={18} />
+              </button>
+            </header>
+
+            <div class="code-repo-sheet-body code-harness-sheet-body">
+              <Show when={multiHarness()}>
+                <div class="code-repo-section" aria-hidden="true">
+                  <T>Execution harness</T>
+                </div>
+                <div
+                  class="code-harness-list"
+                  role="listbox"
+                  aria-label={t(msg("Execution harness"))}
+                >
+                  <For each={HARNESSES}>
+                    {(option) => {
+                      const connected = () =>
+                        option.keyProvider === null ||
+                        enabledKeyProviders().has(option.keyProvider)
+                      const selected = () => effectiveHarnessId() === option.id
+                      const isDefault = () => defaultHarnessId() === option.id
+                      const logo = HARNESS_LOGOS[option.id] ?? ""
+                      return (
+                        <div
+                          class={[
+                            "code-harness-row",
+                            {
+                              "is-current": selected(),
+                              "is-locked": !connected(),
+                            },
+                          ]}
+                        >
+                          <button
+                            type="button"
+                            role="option"
+                            aria-selected={selected() ? "true" : "false"}
+                            disabled={!connected()}
+                            class="code-repo-option code-harness-option"
+                            data-testid={`code-harness-option-${option.id}`}
+                            onClick={() => pickHarness(option.id)}
+                          >
+                            <span class="code-repo-check" aria-hidden="true">
+                              <Show when={selected()}>
+                                <Check class="h-3.5 w-3.5" />
+                              </Show>
+                            </span>
+                            <Show
+                              when={logo}
+                              fallback={
+                                <Terminal
+                                  class="h-3.5 w-3.5 shrink-0"
+                                  aria-hidden="true"
+                                />
+                              }
+                            >
+                              <ConnectorLogo
+                                logoKey={logo}
+                                size={15}
+                                decorative
+                              />
+                            </Show>
+                            <span class="code-harness-option-text">
+                              <span class="code-harness-option-title">
+                                {option.label}
+                                <Show when={isDefault()}>
+                                  <span class="code-harness-badge">
+                                    <T>Default</T>
+                                  </span>
+                                </Show>
+                              </span>
+                              <span class="code-harness-option-desc">
+                                {option.description}
+                              </span>
+                            </span>
+                          </button>
+                          <Show when={option.keyProvider && !connected()}>
+                            <button
+                              type="button"
+                              class="code-harness-connect"
+                              onClick={() => {
+                                close()
+                                openProviderKeys()
+                              }}
+                            >
+                              <KeyRound class="h-3 w-3" aria-hidden="true" />
+                              <span>
+                                <T>Connect</T>
+                              </span>
+                            </button>
+                          </Show>
+                        </div>
+                      )
+                    }}
+                  </For>
+                </div>
+              </Show>
+
+              <Show when={isPlatformHarness()}>
+                <div class="code-repo-section" aria-hidden="true">
+                  <T>Coding model</T>
+                </div>
+                <div class="code-repo-search">
+                  <Search class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <input
+                    type="search"
+                    value={search()}
+                    placeholder={t(msg("Search coding models…"))}
+                    aria-label={t(msg("Search coding models"))}
+                    onInput={(e) => setSearch(e.currentTarget.value)}
+                  />
+                </div>
+                <div
+                  class="code-repo-list code-harness-models"
+                  role="listbox"
+                  aria-label={t(msg("Coding model"))}
+                >
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={!runtime().model ? "true" : "false"}
+                    class={[
+                      "code-repo-option",
+                      { "is-current": !runtime().model },
+                    ]}
+                    data-testid="code-model-option-default"
+                    onClick={() => pickModel(undefined)}
+                  >
+                    <span class="code-repo-check" aria-hidden="true">
+                      <Show when={!runtime().model}>
+                        <Check class="h-3.5 w-3.5" />
+                      </Show>
+                    </span>
+                    <span class="code-repo-option-name">
+                      <T>Account default</T>
+                    </span>
+                    <span class="code-repo-option-meta">
+                      {defaultModelLabel()}
+                    </span>
+                  </button>
+
+                  <For each={filteredModels()}>
+                    {(model) => {
+                      const ref = modelRef(model)
+                      const selected = () =>
+                        Boolean(runtime().model) &&
+                        matchesSelectedModel(model, runtime().model!)
+                      const recommended = modelRank(model) < 1000
+                      return (
+                        <button
+                          type="button"
+                          role="option"
+                          aria-selected={selected() ? "true" : "false"}
+                          class={[
+                            "code-repo-option",
+                            { "is-current": selected() },
+                          ]}
+                          data-testid="code-model-option"
+                          data-model-ref={ref}
+                          onClick={() => pickModel(ref)}
+                        >
+                          <span class="code-repo-check" aria-hidden="true">
+                            <Show when={selected()}>
+                              <Check class="h-3.5 w-3.5" />
+                            </Show>
+                          </span>
+                          <span class="code-repo-option-name">
+                            {model.displayName}
+                          </span>
+                          <Show when={recommended}>
+                            <Star
+                              class="h-3 w-3 shrink-0 code-harness-star"
+                              aria-label={t(msg("Recommended"))}
+                            />
+                          </Show>
+                          <span class="code-repo-option-meta">
+                            {model.catalogLabel ||
+                              model.catalogProvider ||
+                              "OpenRouter"}
+                          </span>
+                        </button>
+                      )
+                    }}
+                  </For>
+
+                  <Show when={search().trim() && filteredModels().length === 0}>
+                    <p class="code-repo-note" role="status">
+                      <T>No matching coding models.</T>
+                    </p>
+                  </Show>
+                </div>
+              </Show>
+
+              <footer class="code-harness-footer">
+                <button
+                  type="button"
+                  class="code-link"
+                  onClick={() => {
+                    close()
+                    requestSettings("ditto-code")
+                  }}
+                >
+                  <T>Code settings…</T>
+                </button>
+                <Show when={hasOverride()}>
+                  <button
+                    type="button"
+                    class="code-link"
+                    data-testid="code-harness-reset"
+                    onClick={resetDefaults}
+                  >
+                    <T>Reset to default</T>
+                  </button>
+                </Show>
+              </footer>
+            </div>
+          </DialogContent>
+        </Dialog>
+      </Show>
+    </>
+  )
+}
