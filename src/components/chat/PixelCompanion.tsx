@@ -98,9 +98,28 @@ export function PixelCompanion(props: PixelCompanionProps) {
   const [displayRim, setDisplayRim] = createSignal("#B9F6F8")
   const [displayCore, setDisplayCore] = createSignal("#0B2236")
 
-  const reducedMotion = () =>
+  const mountAnimPhaseSeconds =
+    typeof performance !== "undefined" ? performance.now() / 1000 : 0
+  const [reducedMotion, setReducedMotion] = createSignal(
     typeof window !== "undefined" &&
-    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+      Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)
+  )
+  createEffect(
+    () => true,
+    () => {
+      if (
+        typeof window === "undefined" ||
+        typeof window.matchMedia !== "function"
+      )
+        return
+      const media = window.matchMedia("(prefers-reduced-motion: reduce)")
+      setReducedMotion(media.matches)
+      const onChange = (event: MediaQueryListEvent) =>
+        setReducedMotion(event.matches)
+      media.addEventListener?.("change", onChange)
+      return () => media.removeEventListener?.("change", onChange)
+    }
+  )
 
   let zootDelayTimer: ReturnType<typeof setTimeout> | undefined
   let zootSettleTimer: ReturnType<typeof setTimeout> | undefined
@@ -142,7 +161,7 @@ export function PixelCompanion(props: PixelCompanionProps) {
         setDisplayCore(nextCore)
       }
 
-      if (reducedMotion() || (!switchedAgent && !recentSidebarBurrow)) {
+      if (untrack(reducedMotion) || (!switchedAgent && !recentSidebarBurrow)) {
         clearZootTimers()
         applyLook()
         setStagePhase("ready")
@@ -323,25 +342,24 @@ export function PixelCompanion(props: PixelCompanionProps) {
   })
 
   // Subtle head gaze: look down-left toward text while typing, up-left toward
-  // the conversation while replying, and gently follow pointer when idle.
+  // the conversation while replying, and neutral when idle. Avoid varying yaw
+  // per character so typing does not re-project 3D SVG geometry every keystroke.
   createEffect(
     () =>
       [
         isTyping(),
-        props.draftText.length,
         props.isStreaming,
         effectiveMood(),
+        reducedMotion(),
       ] as const,
-    ([typing, len, streaming, mood]) => {
-      if (reducedMotion()) {
+    ([typing, streaming, mood, reduced]) => {
+      if (reduced) {
         setYaw(0)
         setPitch(0)
         return
       }
       if (typing) {
-        // Sweep gaze subtly along the composer line as the user types.
-        const progress = Math.min(1, (len % 60) / 60)
-        setYaw(-24 + progress * 16)
+        setYaw(-18)
         setPitch(-9)
         return
       }
@@ -369,7 +387,7 @@ export function PixelCompanion(props: PixelCompanionProps) {
       if (key === lastAnimatedKey) return
       lastAnimatedKey = key
 
-      if (reducedMotion()) return
+      if (untrack(reducedMotion)) return
       const animateSupported = typeof hostRef?.animate === "function"
       if (!animateSupported) return
 
@@ -459,8 +477,7 @@ export function PixelCompanion(props: PixelCompanionProps) {
       size: size(),
       uid,
       tint: displayTint(),
-      animPhaseSeconds:
-        typeof performance !== "undefined" ? performance.now() / 1000 : 0,
+      animPhaseSeconds: mountAnimPhaseSeconds,
     })
   )
 

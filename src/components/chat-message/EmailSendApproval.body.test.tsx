@@ -91,6 +91,29 @@ describe("emailSendConfirmed", () => {
   })
 })
 
+describe("missing presentation fallback", () => {
+  it("shows an explicit fallback message when pending with no presentation", () => {
+    render(() => (
+      <EmailSendApproval
+        approvalId="a-missing"
+        state={() => "pending"}
+        presentation={() => undefined}
+        provider="gmail"
+        draft={() => ({})}
+        setDraft={() => {}}
+        decisionError={() => ""}
+        outcome={() => "uncertain"}
+        onSend={() => {}}
+        onDiscard={() => {}}
+        onReload={() => {}}
+        setStatusRef={() => {}}
+      />
+    ))
+    expect(screen.getByText("Couldn't load this draft.")).toBeVisible()
+    expect(screen.getByRole("button", { name: /^send$/i })).toBeDisabled()
+  })
+})
+
 describe("chat status sent receipt", () => {
   it("shows Gmail reply sent receipt status when confirmed sent", () => {
     const { container } = render(() => (

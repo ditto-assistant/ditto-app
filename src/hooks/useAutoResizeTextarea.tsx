@@ -33,10 +33,11 @@ export function useAutoResizeTextarea(
     typeof CSS.supports === "function" &&
     CSS.supports("field-sizing", "content")
 
+  if (sizedByCss) return
+
   createEffect(
     () => [options.value(), textAreaRef()] as const,
     () => {
-      if (sizedByCss) return
       let rafId: number | null = null
 
       const autoResizeTextarea = () => {
