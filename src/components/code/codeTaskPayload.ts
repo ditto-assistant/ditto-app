@@ -1,5 +1,6 @@
 import type { CreateAgentJobPayload } from "@/api/agentJobs"
 import type { PromptContextMention } from "@/api/LLM"
+import { harnessNeedsKey } from "@/lib/harness"
 import { NO_REPO_KEY, repoRefFromUrl } from "./codeTasks"
 
 /**
@@ -41,6 +42,10 @@ export function buildCodeTaskPayload(input: {
   workspace: readonly string[]
   /** The project picked in the workspace chip, when one was. */
   projectId?: string
+  /** Optional per-task execution harness override (e.g. "claude-code", "codex"). */
+  harness?: string
+  /** Optional per-task coding model override (applies to the Ditto Code platform harness). */
+  model?: string
   kgID: string
   repoUrlsSupported?: boolean
 }): CreateAgentJobPayload {
@@ -55,6 +60,12 @@ export function buildCodeTaskPayload(input: {
     repos.length > 1 && !input.repoUrlsSupported
       ? `${input.prompt}\n\nRepositories: ${repos.join(", ")}`
       : input.prompt
+  const harness = input.harness?.trim() || undefined
+  // BYO harnesses run on their own provider account and ignore platform model picks.
+  const model =
+    !harness || !harnessNeedsKey(harness)
+      ? input.model?.trim() || undefined
+      : undefined
   return {
     prompt,
     billingMode: "ditto_tokens",
@@ -63,6 +74,8 @@ export function buildCodeTaskPayload(input: {
     contextMentions:
       input.contextMentions.length > 0 ? [...input.contextMentions] : undefined,
     ...(projectId ? { projectId } : {}),
+    ...(harness ? { harness } : {}),
+    ...(model ? { model } : {}),
     kgID: input.kgID,
   }
 }

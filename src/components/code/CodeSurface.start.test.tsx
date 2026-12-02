@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import type { LLMModel } from "@/api/services"
 import { DittoHTTPError } from "@/types/errors"
 import { CodeSurface } from "./CodeSurface"
 import {
@@ -11,10 +12,15 @@ import {
   setCodeTaskStarting,
   startCodeTaskFromComposer,
 } from "./codeComposer"
+import { setCodeRuntime } from "./codeModeState"
 
 const mocks = vi.hoisted(() => ({
   createAgentJob: vi.fn(),
   notifyError: vi.fn(),
+  multiHarness: false,
+  dittoCodeHarness: "",
+  keys: [] as { provider: string; configured: boolean; enabled: boolean }[],
+  models: [] as LLMModel[],
 }))
 
 vi.mock("@/api/agentJobs", async (importOriginal) => ({
@@ -58,7 +64,27 @@ vi.mock("@/hooks/useAgentJobs", () => ({
 vi.mock("@/hooks/useConfirmationDialog", () => ({
   useConfirmationDialog: () => ({ showConfirmationDialog: vi.fn() }),
 }))
-vi.mock("@/hooks/useFeatures", () => ({ useFeature: () => () => false }))
+vi.mock("@/hooks/useDittoCodeSettings", () => ({
+  useDittoCodeSettings: () => ({
+    get harness() {
+      return mocks.dittoCodeHarness
+    },
+    model: "",
+    customInstructions: "",
+  }),
+}))
+vi.mock("@/hooks/useAllServices", () => ({
+  useAllServices: () => ({
+    promptModels: () => mocks.models,
+  }),
+}))
+vi.mock("@/hooks/useKeyStorage", () => ({
+  useSavedKeys: () => () => mocks.keys,
+}))
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: (flag: string) => () =>
+    flag === "multi_harness" ? mocks.multiHarness : false,
+}))
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({ openThread: vi.fn() }),
 }))
@@ -94,6 +120,11 @@ describe("Code task start progress", () => {
     setCodeTaskStarting(false)
     setCodeTaskStartFailure(null)
     setCodeTaskDraft("")
+    setCodeRuntime("code-user", { harness: undefined, model: undefined })
+    mocks.multiHarness = false
+    mocks.dittoCodeHarness = ""
+    mocks.keys = []
+    mocks.models = []
     mocks.createAgentJob.mockReset()
     mocks.notifyError.mockReset()
   })
@@ -189,5 +220,92 @@ describe("Code task start progress", () => {
     await screen.findByTestId("code-start-failure")
     setCodeTaskDraft("First try, reworded")
     await waitFor(() => expect(codeTaskStartFailure()).toBeNull())
+  })
+
+  it("preserves the selected coding model when an account-default BYO harness key is unavailable", async () => {
+    mocks.multiHarness = true
+    mocks.dittoCodeHarness = "claude-code"
+    mocks.keys = [{ provider: "claude", configured: false, enabled: false }]
+    setCodeRuntime("code-user", { model: "openrouter::openai/gpt-5.5" })
+    mocks.createAgentJob.mockResolvedValue({
+      id: "job-1",
+      kgId: "kg-a",
+      status: "pending",
+      prompt: "Ship it",
+      model: "openrouter::openai/gpt-5.5",
+    })
+    renderSurface()
+
+    const result = await startCodeTaskFromComposer(input("Ship it"))
+    expect(result.status).toBe("started")
+    expect(mocks.createAgentJob).toHaveBeenCalledWith(
+      "code-user",
+      expect.objectContaining({
+        harness: "ditto-code",
+        model: "openrouter::openai/gpt-5.5",
+      }),
+      expect.anything()
+    )
+  })
+
+  it("explicitly requests Ditto Code when multi-harness is disabled despite a saved BYO default", async () => {
+    mocks.multiHarness = false
+    mocks.dittoCodeHarness = "codex"
+    mocks.keys = [{ provider: "openai", configured: true, enabled: true }]
+    mocks.createAgentJob.mockResolvedValue({
+      id: "job-2",
+      kgId: "kg-a",
+      status: "pending",
+      prompt: "Ship it",
+      model: "openai/gpt-6-sol",
+    })
+    renderSurface()
+
+    const result = await startCodeTaskFromComposer(input("Ship it"))
+    expect(result.status).toBe("started")
+    expect(mocks.createAgentJob).toHaveBeenCalledWith(
+      "code-user",
+      expect.objectContaining({
+        harness: "ditto-code",
+      }),
+      expect.anything()
+    )
+  })
+
+  it("omits a saved coding model override when it is disabled or absent from the loaded catalog", async () => {
+    mocks.models = [
+      {
+        name: "openai/gpt-5.5",
+        displayName: "GPT-5.5",
+        provider: "openrouter",
+        catalogProvider: "openrouter",
+        supportsTools: true,
+        isDisabled: true,
+      } as unknown as LLMModel,
+      {
+        name: "anthropic/claude-opus-4.8",
+        displayName: "Claude Opus 4.8",
+        provider: "openrouter",
+        catalogProvider: "openrouter",
+        supportsTools: true,
+        isDisabled: false,
+      } as unknown as LLMModel,
+    ]
+    setCodeRuntime("code-user", { model: "openrouter::openai/gpt-5.5" })
+    mocks.createAgentJob.mockResolvedValue({
+      id: "job-3",
+      kgId: "kg-a",
+      status: "pending",
+      prompt: "Ship it",
+      model: "openai/gpt-6-sol",
+    })
+    renderSurface()
+
+    const result = await startCodeTaskFromComposer(input("Ship it"))
+    expect(result.status).toBe("started")
+    const submittedPayload = mocks.createAgentJob.mock.calls[0]![1] as {
+      model?: string
+    }
+    expect(submittedPayload.model).toBeUndefined()
   })
 })

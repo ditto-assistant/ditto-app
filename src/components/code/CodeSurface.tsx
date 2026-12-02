@@ -8,7 +8,7 @@ import {
   createAgentJob,
   isAgentJobStartTimeout,
 } from "@/api/agentJobs"
-import { FLAG_CODE_TASK_REPO_URLS } from "@/api/features"
+import { FLAG_CODE_TASK_REPO_URLS, FLAG_MULTI_HARNESS } from "@/api/features"
 import { AgentJobDetail } from "@/components/agent-tasks/AgentJobDetail"
 import {
   useActiveGraphState,
@@ -18,13 +18,21 @@ import {
   invalidateAgentJobScope,
   useAgentJobActions,
 } from "@/hooks/useAgentJobs"
+import { useAllServices } from "@/hooks/useAllServices"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { useDittoCodeSettings } from "@/hooks/useDittoCodeSettings"
 import { useFeature } from "@/hooks/useFeatures"
+import { useSavedKeys } from "@/hooks/useKeyStorage"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { msg, T, useT } from "@/i18n"
 import { notifyError } from "@/lib/errors"
+import {
+  HARNESS_DITTO_CODE,
+  harnessNeedsKey,
+  harnessOption,
+} from "@/lib/harness"
 import { addRecentRepo } from "@/lib/recentRepos"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import { DittoHTTPError } from "@/types/errors"
@@ -43,12 +51,14 @@ import {
 import {
   clearCodeTask,
   codeComposerFocusRequest,
+  codeRuntime,
   codeWorkspace,
   openCodeTask,
   selectedCodeTask,
 } from "./codeModeState"
 import { buildCodeTaskPayload, codeTaskRepos } from "./codeTaskPayload"
 import { repoRefFromUrl } from "./codeTasks"
+import { resolveUsableCodeModel } from "./CodeComposerHarness"
 import { CodeGateCard, useCodeGate } from "./CodeGateCard"
 import { CodeConnectedHostsStrip } from "./CodeRemotePanel"
 import { CodeSidebarPanel } from "./CodeSidebarPanel"
@@ -88,6 +98,10 @@ export function CodeSurface(props: {
   const queryClient = useQueryClient()
   const surfaces = useSurfaceCoordinator()
   const repoUrlsSupported = useFeature(FLAG_CODE_TASK_REPO_URLS)
+  const multiHarnessEnabled = useFeature(FLAG_MULTI_HARNESS)
+  const dittoCode = useDittoCodeSettings()
+  const services = useAllServices()
+  const savedKeys = useSavedKeys()
   const graph = useActiveGraphState()
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
   const gate = useCodeGate()
@@ -225,6 +239,30 @@ export function CodeSurface(props: {
       }
     }
     try {
+      const runtime = codeRuntime(account.uid)
+      const enabledProviders = new Set(
+        (savedKeys() ?? [])
+          .filter((k) => k.configured && k.enabled)
+          .map((k) => k.provider)
+      )
+      const candidateHarness = multiHarnessEnabled()
+        ? runtime.harness || dittoCode.harness || HARNESS_DITTO_CODE
+        : HARNESS_DITTO_CODE
+      const candidateOption = harnessOption(candidateHarness)
+      const candidateUnavailable =
+        Boolean(candidateOption.keyProvider) &&
+        !enabledProviders.has(candidateOption.keyProvider!)
+      const effectiveHarness = candidateUnavailable
+        ? HARNESS_DITTO_CODE
+        : candidateOption.id
+      const requestedHarness = (() => {
+        if (!multiHarnessEnabled()) return HARNESS_DITTO_CODE
+        if (candidateUnavailable) return HARNESS_DITTO_CODE
+        return runtime.harness ? candidateOption.id : undefined
+      })()
+      const requestedModel = !harnessNeedsKey(effectiveHarness)
+        ? resolveUsableCodeModel(runtime.model, services.promptModels())
+        : undefined
       const created = await createAgentJob(
         account.uid,
         buildCodeTaskPayload({
@@ -232,6 +270,8 @@ export function CodeSurface(props: {
           contextMentions: input.contextMentions,
           workspace,
           projectId: picked.projectId,
+          harness: requestedHarness,
+          model: requestedModel,
           kgID: target.kgID,
           repoUrlsSupported: repoUrlsSupported(),
         }),

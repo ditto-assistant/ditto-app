@@ -1152,3 +1152,106 @@
     transition: none;
   }
 }
+
+/* Composer harness & coding model picker */
+.code-harness-sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.code-harness-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.code-harness-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.code-harness-row.is-locked .code-harness-option {
+  opacity: 0.65;
+  cursor: default;
+}
+.code-harness-option {
+  flex: 1;
+  min-width: 0;
+}
+.code-harness-option-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  gap: 1px;
+}
+.code-harness-option-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+  color: var(--app-ink);
+}
+.code-harness-option-desc {
+  font-size: var(--app-font-meta);
+  color: var(--app-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.code-harness-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--app-raised);
+  border: 1px solid var(--app-line);
+  color: var(--app-muted);
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.code-harness-connect {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--app-line);
+  border-radius: 999px;
+  background: var(--app-raised);
+  color: var(--app-ink);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.code-harness-connect:hover {
+  background: var(--app-hover);
+}
+.code-harness-connect:focus-visible {
+  outline: 2px solid var(--app-ink);
+  outline-offset: 2px;
+}
+.code-harness-models {
+  max-height: 240px;
+  overflow-y: auto;
+}
+.code-harness-star {
+  color: var(--app-studio-accent, var(--app-ink));
+}
+.code-harness-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--app-line);
+  font-size: 12px;
+}
+@media (pointer: coarse) {
+  .code-harness-option,
+  .code-harness-connect {
+    min-height: 44px;
+  }
+}

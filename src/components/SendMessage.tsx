@@ -387,6 +387,7 @@ import {
   startCodeTaskFromComposer,
 } from "@/components/code/codeComposer"
 import { codeStartViewActive } from "@/components/code/codeModeState"
+import { CodeComposerHarness } from "@/components/code/CodeComposerHarness"
 import { CodeComposerWorkspace } from "@/components/code/CodeComposerWorkspace"
 import { activeCodeThreadId, rememberCodeThread } from "@/lib/codeThreads"
 import { cancelAgentJob, listAgentJobs } from "@/api/agentJobs"
@@ -10535,6 +10536,10 @@ export default function SendMessage(props: SendMessageProps) {
                         fallback={
                           <Show when={codeComposerActive()}>
                             <CodeComposerWorkspace triggerClass="composer-context-chip code-workspace-chip" />
+                            <CodeComposerHarness
+                              triggerClass="composer-context-chip code-harness-chip"
+                              disabled={!isContextPanelVisible()}
+                            />
                           </Show>
                         }
                       >
