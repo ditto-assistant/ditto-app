@@ -6,6 +6,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -149,7 +150,7 @@ public class DittoScreenVisibilityPlugin extends Plugin {
         payload.put("interactive", interactive);
         payload.put("keyguardLocked", keyguardLocked);
         payload.put("appInForeground", appInForeground);
-        payload.put("observedAtMs", System.currentTimeMillis());
+        payload.put("observedAtMs", SystemClock.elapsedRealtime());
         return payload;
     }
 }

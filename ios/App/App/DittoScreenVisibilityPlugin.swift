@@ -59,7 +59,7 @@ public class DittoScreenVisibilityPlugin: CAPPlugin, CAPBridgedPlugin {
         // Avoid checking UIScreen.main.brightness == 0 because a user can
         // manually dim brightness to 0 while actively viewing the screen.
         let visible = active && protectedDataAvailable
-        let observedAtMs = Int64(Date().timeIntervalSince1970 * 1000.0)
+        let observedAtMs = Int64(ProcessInfo.processInfo.systemUptime * 1000.0)
         return [
             "visible": visible,
             "source": "ios_application_state",

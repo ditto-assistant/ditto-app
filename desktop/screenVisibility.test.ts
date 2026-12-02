@@ -159,6 +159,12 @@ describe("desktop screenVisibility tracker", () => {
     failingMonitor.throwOnIdle = true
     const failingTracker = createDesktopScreenVisibilityTracker(failingMonitor)
     expect(failingTracker.snapshot().visible).toBe(false)
+    // Once Electron finishes app.whenReady() and getSystemIdleState succeeds
+    // with "active", a pre-ready throw must not remain latched as locked.
+    failingMonitor.throwOnIdle = false
+    failingMonitor.idleState = "active"
+    expect(failingTracker.snapshot().visible).toBe(true)
+    expect(failingTracker.snapshot().locked).toBe(false)
     failingTracker.dispose()
   })
 

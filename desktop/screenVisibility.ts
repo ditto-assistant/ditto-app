@@ -69,17 +69,20 @@ function queryIdleStateLocked(monitor: PowerMonitorLike): boolean {
  */
 export function createDesktopScreenVisibilityTracker(
   monitor: PowerMonitorLike,
-  nowOrOptions:
-    | (() => number)
-    | DesktopScreenVisibilityTrackerOptions = Date.now
+  nowOrOptions: (() => number) | DesktopScreenVisibilityTrackerOptions = {}
 ): DesktopScreenVisibilityTracker {
   const options: DesktopScreenVisibilityTrackerOptions =
     typeof nowOrOptions === "function" ? { now: nowOrOptions } : nowOrOptions
-  const now = options.now ?? Date.now
+  const now = options.now ?? (() => Math.round(performance.now()))
   const resumeSettleMs = options.resumeSettleMs ?? DESKTOP_RESUME_SETTLE_MS
   const systemPreferences = options.systemPreferences
 
-  let locked = queryIdleStateLocked(monitor)
+  // Do not query powerMonitor.getSystemIdleState at construction time because
+  // registerScreenVisibility runs before app.whenReady(), where a pre-ready
+  // error would otherwise latch locked=true even for an unlocked session.
+  // snapshot() re-queries OS idle/lock state on every read so pre-ready and
+  // failing queries still fail closed.
+  let locked = false
   let suspended = false
   let displayAsleep = false
   let sessionInactive = false
