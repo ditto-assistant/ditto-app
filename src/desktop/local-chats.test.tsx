@@ -2543,3 +2543,209 @@ describe("Local Discord organized directory UI", () => {
     expect(view.queryByText("Searchable DM 07")).toBeNull()
   })
 })
+
+describe("Google Messages unified sidebar list", () => {
+  afterEach(() => {
+    cleanup()
+    localStorage.clear()
+    setTestFlags({})
+    clearLocalSelection()
+    vi.clearAllMocks()
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      user: { id: "99999999", displayName: "Me", handle: "me" },
+    })
+    channelConversations.mockResolvedValue(mockConversations)
+  })
+
+  it("folds cloud Google Messages chats into the main conversation list without a Cloud history section", async () => {
+    const localRows: LocalConversation[] = [
+      {
+        id: "gm-local-new",
+        title: "Alex Rivera",
+        kind: "direct",
+        latestMessageAt: "2026-12-03T12:00:00Z",
+      },
+      {
+        id: "gm-local-old",
+        title: "Sam Taylor",
+        kind: "direct",
+        latestMessageAt: "2026-12-01T08:00:00Z",
+      },
+      {
+        id: "gm-archived-1",
+        title: "Promo Shortcode",
+        kind: "direct",
+        archived: true,
+        latestMessageAt: "2026-12-03T13:00:00Z",
+      },
+    ]
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      user: { id: "gm-user", displayName: "Me" },
+    })
+    channelConversations.mockResolvedValue(localRows)
+    await refreshChannel("googlemessages")
+
+    const cloudSessions: Session[] = [
+      {
+        id: "cloud-thread-mid",
+        type: "external",
+        title: "(555) 010-2020",
+        status: "active",
+        pinned: false,
+        createdAt: "2026-12-02T10:00:00Z",
+        updatedAt: "2026-12-02T10:00:00Z",
+        lastActivityAt: "2026-12-02T10:00:00Z",
+        metadata: { provider: "googlemessages", threadId: "gm-cloud-only" },
+      },
+      {
+        id: "cloud-thread-dup-active",
+        type: "external",
+        title: "Alex Rivera Duplicate",
+        status: "active",
+        pinned: false,
+        createdAt: "2026-12-03T11:00:00Z",
+        updatedAt: "2026-12-03T11:00:00Z",
+        metadata: { provider: "googlemessages", threadId: "gm-local-new" },
+      },
+      {
+        id: "cloud-thread-dup-archived",
+        type: "external",
+        title: "Promo Duplicate",
+        status: "active",
+        pinned: false,
+        createdAt: "2026-12-03T11:30:00Z",
+        updatedAt: "2026-12-03T11:30:00Z",
+        metadata: { provider: "googlemessages", threadId: "gm-archived-1" },
+      },
+    ]
+
+    const onOpenBotSession = vi.fn()
+    const onLoadMoreBotSessions = vi.fn()
+    const view = render(() => (
+      <LocalChatRows
+        provider="googlemessages"
+        botSessions={cloudSessions}
+        botHasMore
+        onLoadMoreBotSessions={onLoadMoreBotSessions}
+        activeBotThreadId="cloud-thread-mid"
+        onOpenBotSession={onOpenBotSession}
+      />
+    ))
+
+    await waitFor(() => {
+      expect(view.getByText("Alex Rivera")).toBeTruthy()
+      expect(view.getByText("(555) 010-2020")).toBeTruthy()
+      expect(view.getByText("Sam Taylor")).toBeTruthy()
+    })
+
+    // No separate Cloud history section or "Show more cloud chats" button.
+    expect(view.queryByText(/Cloud history/i)).toBeNull()
+    expect(view.queryByText(/Show more cloud chats/i)).toBeNull()
+
+    // Duplicate cloud sessions matching active or archived local rows are excluded.
+    expect(view.queryByText("Alex Rivera Duplicate")).toBeNull()
+    expect(view.queryByText("Promo Duplicate")).toBeNull()
+
+    // Main list is chronologically ordered in a single list before Archived (1).
+    const rowTitles = Array.from(
+      view.container.querySelectorAll(".ditto-discord-row-title")
+    ).map((el) => el.textContent)
+    expect(rowTitles).toEqual(["Alex Rivera", "(555) 010-2020", "Sam Taylor"])
+
+    const archivedToggle = view.getByRole("button", { name: "Archived (1)" })
+    const cloudBtn = view
+      .getByText("(555) 010-2020")
+      .closest("button") as HTMLButtonElement
+    expect(
+      cloudBtn.compareDocumentPosition(archivedToggle) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+
+    // Selected cloud chat reflects active selection and opens via onOpenBotSession.
+    expect(cloudBtn.getAttribute("aria-current")).toBe("page")
+    expect(cloudBtn.closest(".studio-recent-row")?.className).toContain(
+      "is-selected"
+    )
+    await fireEvent.click(cloudBtn)
+    expect(onOpenBotSession).toHaveBeenCalledWith(cloudSessions[0])
+
+    // Single "Show more chats" button loads additional cloud pages when botHasMore is true.
+    const showMoreBtn = view.getByRole("button", { name: "Show more chats" })
+    expect(
+      showMoreBtn.compareDocumentPosition(archivedToggle) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    await fireEvent.click(showMoreBtn)
+    expect(onLoadMoreBotSessions).toHaveBeenCalledTimes(1)
+
+    // Unified search filters both local and cloud chats in the single list while preserving DOM identity for unchanged rows.
+    const cloudBtnBeforeSearch = cloudBtn
+    const search = view.getByLabelText(
+      "Search Google Messages chats"
+    ) as HTMLInputElement
+    await fireEvent.input(search, { target: { value: "010-2020" } })
+    expect(view.getByText("(555) 010-2020")).toBeTruthy()
+    expect(view.getByText("(555) 010-2020").closest("button")).toBe(
+      cloudBtnBeforeSearch
+    )
+    expect(view.queryByText("Alex Rivera")).toBeNull()
+    expect(view.queryByText("Sam Taylor")).toBeNull()
+  })
+
+  it("suppresses cloud chats and Show more chats while initial local Google Messages rows are still loading", async () => {
+    channelStatus.mockResolvedValue({
+      connected: true,
+      configured: true,
+      user: { id: "gm-user", displayName: "Me" },
+    })
+    channelConversations.mockResolvedValueOnce([])
+    await refreshChannel("googlemessages")
+
+    let resolveRows!: (rows: LocalConversation[]) => void
+    channelConversations.mockImplementationOnce(
+      () =>
+        new Promise<LocalConversation[]>((resolve) => {
+          resolveRows = resolve
+        })
+    )
+
+    const flight = refreshChannel("googlemessages")
+    const view = render(() => (
+      <LocalChatRows
+        provider="googlemessages"
+        botSessions={[
+          {
+            id: "cloud-thread-1",
+            type: "external",
+            title: "(555) 010-9999",
+            status: "active",
+            pinned: false,
+            createdAt: "2026-12-02T10:00:00Z",
+            updatedAt: "2026-12-02T10:00:00Z",
+            metadata: { provider: "googlemessages", threadId: "gm-cloud-1" },
+          },
+        ]}
+        botHasMore
+        onLoadMoreBotSessions={vi.fn()}
+      />
+    ))
+
+    await waitFor(() => {
+      expect(view.getByText("Checking local chats…")).toBeTruthy()
+    })
+    expect(view.queryByText("(555) 010-9999")).toBeNull()
+    expect(view.queryByRole("button", { name: "Show more chats" })).toBeNull()
+
+    resolveRows([])
+    await flight
+
+    await waitFor(() => {
+      expect(view.getByText("(555) 010-9999")).toBeTruthy()
+      expect(view.getByRole("button", { name: "Show more chats" })).toBeTruthy()
+    })
+  })
+})
