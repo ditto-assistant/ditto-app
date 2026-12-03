@@ -2531,6 +2531,7 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const pendingFocusTimeouts = new Set<number>()
+  const pendingFocusFrames = new Set<number>()
   let initialFocusFrame: number | null = null
   let initialFocusObserver: MutationObserver | null = null
   let pendingMentionFocusFrame: number | null = null
@@ -9224,7 +9225,7 @@ export default function SendMessage(props: SendMessageProps) {
     return true
   }
 
-  const focusTextarea = () => {
+  const focusTextarea = (options?: { allowStealFrom?: Element | null }) => {
     if (!shouldAutoFocusTextarea() || isUploading() || showSalesPitch()) return
     const textarea = textAreaRef
     if (!canFocusTextareaNode(textarea)) return
@@ -9238,12 +9239,18 @@ export default function SendMessage(props: SendMessageProps) {
     // still restore focus.
     if (activeElement === textarea) return
     if (activeElement && activeElement !== textarea) {
-      if (isInteractiveElement(activeElement)) {
+      const canStealFromActive =
+        options?.allowStealFrom !== undefined &&
+        activeElement === options.allowStealFrom
+      if (!canStealFromActive && isInteractiveElement(activeElement)) {
         clearPendingFocusTimeouts()
         return
       }
     }
     textarea.focus({ preventScroll: true })
+    if (options && document.activeElement === textarea) {
+      options.allowStealFrom = undefined
+    }
   }
 
   const focusNativeComposerOnPointerDown = (
@@ -9276,16 +9283,26 @@ export default function SendMessage(props: SendMessageProps) {
       window.clearTimeout(timeoutId)
     }
     pendingFocusTimeouts.clear()
+    for (const frameId of pendingFocusFrames) {
+      cancelAnimationFrame(frameId)
+    }
+    pendingFocusFrames.clear()
   }
 
-  const scheduleTextareaFocusBurst = () => {
-    if (!shouldAutoFocusTextarea() || !textAreaRef) return
+  const scheduleTextareaFocusBurst = (options?: {
+    allowStealFrom?: Element | null
+  }) => {
+    if (!shouldAutoFocusTextarea()) return
 
-    requestAnimationFrame(focusTextarea)
+    const frameId = requestAnimationFrame(() => {
+      pendingFocusFrames.delete(frameId)
+      focusTextarea(options)
+    })
+    pendingFocusFrames.add(frameId)
     for (const delay of [0, 120, 320]) {
       const timeoutId = window.setTimeout(() => {
         pendingFocusTimeouts.delete(timeoutId)
-        focusTextarea()
+        focusTextarea(options)
       }, delay)
       pendingFocusTimeouts.add(timeoutId)
     }
@@ -9341,7 +9358,16 @@ export default function SendMessage(props: SendMessageProps) {
       return
     }
 
-    scheduleTextareaFocusBurst()
+    // Explicit desktop focus requests (such as clicking Reply or Edit on a
+    // message) intentionally move focus from the triggering control into the
+    // composer. Focus synchronously so typing can begin immediately, then
+    // retry briefly only until focus lands or the user interacts elsewhere.
+    const focusOptions: { allowStealFrom?: Element | null } = {
+      allowStealFrom: document.activeElement,
+    }
+    clearPendingFocusTimeouts()
+    focusTextarea(focusOptions)
+    scheduleTextareaFocusBurst(focusOptions)
   }
 
   createHotkey(
@@ -9571,8 +9597,10 @@ export default function SendMessage(props: SendMessageProps) {
 
   // Explicit return-focus requests and installed Android lifecycle restoration
   // keep their existing policy, independently of the once-only launch request.
+  // Register unconditionally when autofocus is enabled: ComposerRichEditor
+  // attaches textAreaRef in its own child onSettled after this effect runs.
   onSettled(() => {
-    if (!shouldAutoFocusTextarea() || !textAreaRef) return
+    if (!shouldAutoFocusTextarea()) return
 
     const onVisible = () => {
       if (document.visibilityState === "visible") {
@@ -9585,18 +9613,21 @@ export default function SendMessage(props: SendMessageProps) {
     })
 
     const handlePointerDown = (event: PointerEvent) => {
-      if (!hasComposerFocusLease()) return
       if (!(event.target instanceof Element)) {
         clearComposerFocusLease()
+        clearPendingFocusTimeouts()
         return
       }
       if (
-        event.target === textAreaRef ||
+        textAreaRef?.contains(event.target) ||
         event.target.closest("[data-repo-mention-popover]")
       ) {
         return
       }
-      clearComposerFocusLease()
+      if (hasComposerFocusLease()) {
+        clearComposerFocusLease()
+      }
+      clearPendingFocusTimeouts()
     }
 
     if (hasComposerFocusLease()) {
@@ -9676,6 +9707,9 @@ export default function SendMessage(props: SendMessageProps) {
     composerFieldInputKey = null
     composerField.attach(textarea, untrack(composerText))
     setComposerFieldElement(textarea)
+    if (shouldAutoFocusTextarea() && hasComposerFocusLease()) {
+      scheduleTextareaFocusBurst()
+    }
     textarea.addEventListener(
       "pointerdown",
       (event) => {

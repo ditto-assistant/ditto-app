@@ -21,6 +21,7 @@ interface AvatarMockProps {
 
 interface MessageActionsMockProps {
   canEdit?: boolean
+  canReply?: boolean
   canDelete?: boolean
   canCopyUnformatted?: boolean
   canCopy?: boolean
@@ -31,6 +32,7 @@ interface MessageActionsMockProps {
   modelLabel?: string
   timestampLabel?: string
   onEdit?: () => void
+  onReply?: () => void
   onDelete?: () => void
   copyUnformattedSource?: string
 }
@@ -60,11 +62,13 @@ vi.mock("@/hooks/useMemoryDeletion", () => ({
 }))
 
 const beginMessageEditMock = vi.fn()
+const beginMessageReplyMock = vi.fn()
 const focusMainInputMock = vi.fn()
 
 vi.mock("@/contexts/ComposeContext", () => ({
   useComposeContext: () => ({
     beginMessageEdit: beginMessageEditMock,
+    beginMessageReply: beginMessageReplyMock,
     focusMainInput: focusMainInputMock,
   }),
 }))
@@ -101,6 +105,11 @@ vi.mock("./MessageActions", () => ({
       data-can-copy-unformatted={String(props.canCopyUnformatted === true)}
       data-copy-source={props.copyUnformattedSource}
     >
+      {props.canReply && (
+        <button data-testid="reply-button" onClick={() => props.onReply?.()}>
+          Reply
+        </button>
+      )}
       {props.canEdit && (
         <button data-testid="edit-button" onClick={() => props.onEdit?.()}>
           Edit
@@ -902,6 +911,29 @@ describe("ChatMessage", () => {
       "Hello there"
     )
     expect(focusMainInputMock).toHaveBeenCalled()
+  })
+
+  it("starts a reply to a Ditto message and focuses the composer input", () => {
+    render(() => (
+      <ChatMessage
+        outputParts={[{ type: "text", content: "Here is your answer" }]}
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser={false}
+        canReplyToMessage
+        menuProps={{ id: "pair-reply-1" }}
+      />
+    ))
+
+    screen.getByTestId("reply-button").click()
+
+    expect(beginMessageReplyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pairID: "pair-reply-1",
+        role: "assistant",
+        preview: "Here is your answer",
+      })
+    )
+    expect(focusMainInputMock).toHaveBeenCalledTimes(1)
   })
 
   it("extracts text from inputParts for Edit when v2 parts are used", () => {
