@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Edit messages before sending",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Review and edit more chat app messages",
+          "description": "Before Ditto sends a message through Discord, GroupMe, Slack, Telegram, WhatsApp, Google Messages, or TeamSnap, you can edit its text on the approval card. The edited text is what gets sent, and you can cancel instead."
+        }
+      ]
+    }
+  ]
+}

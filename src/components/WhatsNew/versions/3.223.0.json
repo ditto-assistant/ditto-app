@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find sidebar actions in one menu",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Use consistent menus for Ditto and agents",
+          "description": "Ditto and agent rows now share the same set of actions in their menus. Open a menu from the row or by right-clicking to start a chat, edit or move an agent, or view its chat history."
+        }
+      ]
+    }
+  ]
+}
