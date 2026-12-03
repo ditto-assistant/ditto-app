@@ -35,6 +35,7 @@ import { handleMockAgentModel } from "./mockAgentModel"
 import { handleMockAgentSettings } from "./mockAgentSettings"
 import {
   getSimulatorComputersList,
+  getSimulatorEnrolledHosts,
   revokeSimulatorLocalHost,
   selectSimulatorComputer,
   stopAllSimulatorComputers,
@@ -6088,23 +6089,7 @@ const handleSimulatorRequest = (
               },
             ],
           },
-          {
-            id: "sim-host-mini",
-            name: "Mac mini",
-            displayName: "Mac mini",
-            kind: "desktop",
-            platform: "darwin",
-            online: false,
-            presence: "offline",
-            enrolled: true,
-            keyAlg: "p256",
-            keyFingerprint:
-              "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-            revoked: false,
-            computerEnabled: true,
-            lastSeenAt: "2026-04-29T21:10:00.000Z",
-            sessions: [],
-          },
+          ...getSimulatorEnrolledHosts(),
         ],
       },
     }

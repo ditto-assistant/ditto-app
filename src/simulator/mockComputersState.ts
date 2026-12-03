@@ -338,6 +338,26 @@ export function revokeSimulatorLocalHost(hostId: string) {
   }
 }
 
+export function getSimulatorEnrolledHosts() {
+  return simHosts.map((host) => ({
+    id: host.id,
+    name: host.name,
+    displayName: host.displayName || host.name,
+    kind: "desktop" as const,
+    platform: host.platform,
+    version: host.version,
+    online: host.online && !host.revoked,
+    presence: host.revoked ? "revoked" : effectiveLocalPresence(host),
+    enrolled: true,
+    keyAlg: host.keyAlg,
+    keyFingerprint: host.keyFingerprint,
+    revoked: host.revoked,
+    computerEnabled: host.enabled && !host.revoked,
+    lastSeenAt: host.lastSeenAt,
+    sessions: [],
+  }))
+}
+
 export function stopAllSimulatorComputers() {
   const disabledHostIds: string[] = []
   for (const host of simHosts) {

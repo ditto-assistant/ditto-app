@@ -95,7 +95,27 @@ export function useSelectChatComputer(
         kgId: kgId()?.trim() || "",
         computerId,
       }),
-    onSuccess: async () => {
+    onSuccess: async (response) => {
+      // Patch cached lists immediately with the server-confirmed selection so
+      // a slow or failing background refetch never snaps the picker back to
+      // the previous computer.
+      queryClient.setQueriesData<ComputersList>(
+        {
+          queryKey: computersQueryKey(response.threadId, response.kgId),
+        },
+        (prev) => {
+          if (!prev) return prev
+          return {
+            ...prev,
+            selectedComputerId: response.selectedComputerId,
+            defaultComputerId: response.defaultComputerId,
+            computers: prev.computers.map((item) => ({
+              ...item,
+              selected: item.id === response.selectedComputerId,
+            })),
+          }
+        }
+      )
       await queryClient.invalidateQueries({
         queryKey: [COMPUTERS_QUERY_KEY],
       })

@@ -165,11 +165,30 @@ export function ComputerPickerSection(props: ComputerPickerSectionProps) {
             <Show
               when={query.isError}
               fallback={
-                <div class="computer-picker__error" role="status">
-                  <span>
-                    <T>Checking computers…</T>
-                  </span>
-                </div>
+                <Show
+                  when={query.isPending}
+                  fallback={
+                    <div class="computer-picker__error" role="status">
+                      <span>
+                        <T>No computers available.</T>
+                      </span>
+                      <button
+                        type="button"
+                        class="computer-picker__action"
+                        onClick={() => void query.refetch()}
+                      >
+                        <RefreshCw size={12} aria-hidden="true" />{" "}
+                        <T>Refresh</T>
+                      </button>
+                    </div>
+                  }
+                >
+                  <div class="computer-picker__error" role="status">
+                    <span>
+                      <T>Checking computers…</T>
+                    </span>
+                  </div>
+                </Show>
               }
             >
               <div class="computer-picker__error" role="alert">
@@ -204,7 +223,11 @@ export function ComputerPickerSection(props: ComputerPickerSectionProps) {
                     data-selected={isSelected() ? "true" : "false"}
                     data-computer-kind={computer.kind}
                     data-computer-id={computer.id}
-                    data-testid={`computer-row-${computer.kind}`}
+                    data-testid={
+                      computer.kind === "cloud"
+                        ? "computer-row-cloud"
+                        : `computer-row-local-${computer.hostId ?? computer.id}`
+                    }
                   >
                     <button
                       type="button"
@@ -260,7 +283,7 @@ export function ComputerPickerSection(props: ComputerPickerSectionProps) {
                             name: label(),
                           })}
                           title={t(msg("Computer settings"))}
-                          data-testid="computer-row-settings"
+                          data-testid={`computer-row-settings-${computer.hostId ?? computer.id}`}
                           onClick={() => setSettingsComputerId(computer.id)}
                         >
                           <SlidersHorizontal size={15} aria-hidden="true" />

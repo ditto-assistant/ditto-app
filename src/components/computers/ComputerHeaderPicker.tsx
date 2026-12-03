@@ -4,6 +4,7 @@ import {
   Laptop,
   Monitor,
   OctagonX,
+  RefreshCw,
   SlidersHorizontal,
 } from "lucide-solid"
 import { createMemo, createSignal, For, Show } from "solid-js"
@@ -52,10 +53,8 @@ export function ComputerHeaderPicker(props: ComputerHeaderPickerProps) {
   const threadId = () => activeThreadId() ?? "main"
   const kgId = () => activeKgId() ?? ""
 
-  const { computers, selectedComputerId, selectedComputer } = useComputers(
-    threadId,
-    kgId
-  )
+  const { query, computers, selectedComputerId, selectedComputer } =
+    useComputers(threadId, kgId)
   const selectMutation = useSelectChatComputer(threadId, kgId)
   const stopAllMutation = useStopAllComputers(threadId, kgId)
 
@@ -196,9 +195,46 @@ export function ComputerHeaderPicker(props: ComputerHeaderPickerProps) {
             <Show
               when={computers().length > 0}
               fallback={
-                <p class="px-1 py-2 text-xs text-muted-foreground">
-                  <T>Checking computers…</T>
-                </p>
+                <Show
+                  when={query.isError}
+                  fallback={
+                    <Show
+                      when={query.isPending}
+                      fallback={
+                        <div class="computer-picker__error" role="status">
+                          <span>
+                            <T>No computers available.</T>
+                          </span>
+                          <button
+                            type="button"
+                            class="computer-picker__action"
+                            onClick={() => void query.refetch()}
+                          >
+                            <RefreshCw size={12} aria-hidden="true" />{" "}
+                            <T>Refresh</T>
+                          </button>
+                        </div>
+                      }
+                    >
+                      <p class="px-1 py-2 text-xs text-muted-foreground">
+                        <T>Checking computers…</T>
+                      </p>
+                    </Show>
+                  }
+                >
+                  <div class="computer-picker__error" role="alert">
+                    <span>
+                      <T>Couldn’t load computers.</T>
+                    </span>
+                    <button
+                      type="button"
+                      class="computer-picker__action"
+                      onClick={() => void query.refetch()}
+                    >
+                      <RefreshCw size={12} aria-hidden="true" /> <T>Retry</T>
+                    </button>
+                  </div>
+                </Show>
               }
             >
               <ul class="computer-picker__list">
