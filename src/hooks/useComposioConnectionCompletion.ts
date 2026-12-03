@@ -26,6 +26,7 @@ type Pending = {
 }
 const prefix = "apps:pending-composio:"
 const lifetime = 15 * 60_000
+const AUTH_RETRY_BACKOFF_MS = 30_000
 /**
  * How long an unreturned hosted window keeps blocking another attempt at the
  * same app. Nothing reliably reports an abandoned consent screen: once the
@@ -294,7 +295,7 @@ export function useComposioConnectionCompletion(
     }
   )
   let running = false
-  let authBlocked = false
+  let authRetryAfter = 0
   const warned = new Set<string>()
   const refresh = async () => {
     const uid = user()?.uid
@@ -390,7 +391,7 @@ export function useComposioConnectionCompletion(
             const warnKey = JSON.stringify([uid, pending.id, pending.started])
             if (isTerminalPollError(result.err)) {
               if (hasErrorStatus(result.err, 401)) {
-                authBlocked = true
+                authRetryAfter = Date.now() + AUTH_RETRY_BACKOFF_MS
                 if (!warned.has(warnKey)) {
                   warned.add(warnKey)
                   toast.error(
@@ -429,7 +430,7 @@ export function useComposioConnectionCompletion(
             }
             continue
           }
-          authBlocked = false
+          authRetryAfter = 0
           if (!result.ok || result.ok.status === "pending") continue
           // A cold catalog request can predate this verification. Cancel that
           // read before invalidating so its stale response cannot win the race.
@@ -495,10 +496,10 @@ export function useComposioConnectionCompletion(
     () => ({ revision: revision(), uid: user()?.uid, enabled: enabled() }),
     ({ uid, enabled }) => {
       if (!enabled || !uid || read(uid).length === 0) return
-      authBlocked = false
+      authRetryAfter = 0
       void refresh()
       const timer = window.setInterval(() => {
-        if (authBlocked) return
+        if (Date.now() < authRetryAfter) return
         if (
           typeof document !== "undefined" &&
           document.visibilityState === "hidden"
@@ -507,7 +508,7 @@ export function useComposioConnectionCompletion(
         void refresh()
       }, 3000)
       const wake = () => {
-        authBlocked = false
+        authRetryAfter = 0
         void refresh()
       }
       const onVisibilityChange = () => {

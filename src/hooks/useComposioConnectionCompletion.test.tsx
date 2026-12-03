@@ -698,7 +698,7 @@ it("drops a dead pending attempt on 404 instead of polling for 15 minutes", asyn
   }
 })
 
-it("pauses the 3s loop on 401 without deleting the attempt, and resumes on focus", async () => {
+it("backs off on 401 without deleting the attempt, re-arms after 30s, and wakes on focus", async () => {
   vi.useFakeTimers()
   try {
     localStorage.setItem(
@@ -712,23 +712,33 @@ it("pauses the 3s loop on 401 without deleting the attempt, and resumes on focus
         },
       ])
     )
-    mocks.complete.mockResolvedValueOnce({
-      err: new DittoHTTPError(401, "HTTP 401: Unauthorized"),
-    })
+    mocks.complete
+      .mockResolvedValueOnce({
+        err: new DittoHTTPError(401, "HTTP 401: Unauthorized"),
+      })
+      .mockResolvedValueOnce({
+        err: new DittoHTTPError(401, "HTTP 401: Unauthorized"),
+      })
     mount()
     await vi.advanceTimersByTimeAsync(0)
     expect(mocks.complete).toHaveBeenCalledTimes(1)
     expect(JSON.parse(localStorage.getItem(key)!)).toHaveLength(1)
 
+    // Backed off during the 30s window.
     await vi.advanceTimersByTimeAsync(15_000)
     expect(mocks.complete).toHaveBeenCalledTimes(1)
 
+    // Automatically re-arms after 30s even without a focus event.
+    await vi.advanceTimersByTimeAsync(18_000)
+    expect(mocks.complete).toHaveBeenCalledTimes(2)
+
+    // Still wakes immediately on focus while backed off.
     mocks.complete.mockResolvedValueOnce({
       ok: { status: "active", connectedAccountId: "ca-auth", reused: false },
     })
     window.dispatchEvent(new Event("focus"))
     await vi.advanceTimersByTimeAsync(0)
-    expect(mocks.complete).toHaveBeenCalledTimes(2)
+    expect(mocks.complete).toHaveBeenCalledTimes(3)
     expect(JSON.parse(localStorage.getItem(key)!)).toEqual([])
   } finally {
     vi.useRealTimers()

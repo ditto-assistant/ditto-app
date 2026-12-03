@@ -224,6 +224,7 @@ describe("ImportTabContent layout", () => {
     flush()
     expect(passportMocks.getPassportJob).toHaveBeenCalledTimes(1)
     expect(screen.getByText("Import failed")).toBeInTheDocument()
+    expect(screen.queryByText(/HTTP 404:/)).toBeNull()
 
     // Terminal 404 must stop the polling interval permanently.
     await vi.advanceTimersByTimeAsync(12_000)

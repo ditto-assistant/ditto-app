@@ -306,13 +306,14 @@ export default function ImportTabContent() {
           if (isTerminalPollError(result.err)) {
             cancelled = true
             window.clearInterval(handle)
-            toast.error(result.err.message)
+            const message = toUserFacingError(result.err, t).message
+            toast.error(message)
             setJob((current) =>
               current && current.id === id
                 ? {
                     ...current,
                     status: "error",
-                    error: result.err.message,
+                    error: message,
                   }
                 : current
             )
