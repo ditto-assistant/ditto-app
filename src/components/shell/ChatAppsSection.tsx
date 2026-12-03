@@ -534,9 +534,9 @@ export default function ChatAppsSection(props: {
         exitEditing()
       }
       window.addEventListener("keydown", onWindowKeyDown)
-      onCleanup(() => {
+      return () => {
         window.removeEventListener("keydown", onWindowKeyDown)
-      })
+      }
     }
   )
 
@@ -577,9 +577,9 @@ export default function ChatAppsSection(props: {
         }
       }
       document.addEventListener("pointerdown", onOutsidePointerDown, true)
-      onCleanup(() => {
+      return () => {
         document.removeEventListener("pointerdown", onOutsidePointerDown, true)
-      })
+      }
     }
   )
 

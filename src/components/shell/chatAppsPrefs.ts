@@ -190,6 +190,11 @@ function persistChatAppsPrefs(
 
 const initial = readStoredChatAppsPrefs(activeAccountUid)
 
+let currentPrefs: ChatAppsPrefs = {
+  hiddenApps: [...initial.hiddenApps],
+  order: [...initial.order],
+}
+
 const [hiddenAppsSignal, setHiddenAppsSignal] = createSignal<
   ReadonlySet<string>
 >(new Set(initial.hiddenApps))
@@ -200,15 +205,22 @@ const [appOrderSignal, setAppOrderSignal] = createSignal<readonly string[]>(
 
 function currentSnapshot(): ChatAppsPrefs {
   return {
-    hiddenApps: [...hiddenAppsSignal()],
-    order: [...appOrderSignal()],
+    hiddenApps: [...currentPrefs.hiddenApps],
+    order: [...currentPrefs.order],
   }
 }
 
-function applyLoadedChatAppsPrefs(loaded: ChatAppsPrefs): void {
+function applyLoadedChatAppsPrefs(
+  loaded: ChatAppsPrefs,
+  shouldFlush = true
+): void {
+  currentPrefs = {
+    hiddenApps: [...loaded.hiddenApps],
+    order: [...loaded.order],
+  }
   setHiddenAppsSignal(new Set(loaded.hiddenApps))
   setAppOrderSignal([...loaded.order])
-  flush()
+  if (shouldFlush) flush()
 }
 
 if (typeof window !== "undefined") {
@@ -225,11 +237,17 @@ if (typeof window !== "undefined") {
  * accounts in the same browser never carries one account's hidden apps or
  * ordering onto another account.
  */
-export function setChatAppsPrefsAccount(uid: string | null | undefined): void {
+export function setChatAppsPrefsAccount(
+  uid: string | null | undefined,
+  options?: { flush?: boolean }
+): void {
   const normalized = uid?.trim() || null
   if (normalized === activeAccountUid) return
   activeAccountUid = normalized
-  applyLoadedChatAppsPrefs(readStoredChatAppsPrefs(activeAccountUid))
+  applyLoadedChatAppsPrefs(
+    readStoredChatAppsPrefs(activeAccountUid),
+    options?.flush ?? true
+  )
 }
 
 /**
@@ -244,7 +262,8 @@ export function applyRemoteChatAppsPrefs(
         hiddenApps?: readonly string[]
       }
     | null
-    | undefined
+    | undefined,
+  options?: { flush?: boolean }
 ): void {
   const normalizedUid = uid?.trim() || null
   if (!normalizedUid || normalizedUid !== activeAccountUid) return
@@ -254,11 +273,15 @@ export function applyRemoteChatAppsPrefs(
     hiddenApps: remote.hiddenApps ? [...remote.hiddenApps] : [],
   })
   if (sameChatAppsPrefs(currentSnapshot(), parsed)) return
-  applyLoadedChatAppsPrefs(parsed)
+  applyLoadedChatAppsPrefs(parsed, options?.flush ?? true)
   persistChatAppsPrefs(parsed, normalizedUid)
 }
 
 function snapshotAndPersist(next: ChatAppsPrefs): void {
+  currentPrefs = {
+    hiddenApps: [...next.hiddenApps],
+    order: [...next.order],
+  }
   persistChatAppsPrefs(next, activeAccountUid)
   flush()
   const uid = activeAccountUid

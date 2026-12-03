@@ -559,14 +559,28 @@ describe("ChatAppsSection", () => {
     ])
 
     // Second Escape exits edit mode.
-    window.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
-    )
+    const exitEscape = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    })
+    window.dispatchEvent(exitEscape)
     flush()
+    expect(exitEscape.defaultPrevented).toBe(true)
     expect(screen.getByTestId("apps-edit-toggle")).toHaveAttribute(
       "aria-expanded",
       "false"
     )
+
+    // After exiting edit mode, the Escape listener must be detached so later
+    // Escape presses are not intercepted.
+    const postExitEscape = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    })
+    window.dispatchEvent(postExitEscape)
+    expect(postExitEscape.defaultPrevented).toBe(false)
   })
 
   it("supports iOS-style mobile press-and-hold edit mode, drag reorder, minus badge, Done and tap-outside exit", () => {
@@ -720,6 +734,20 @@ describe("ChatAppsSection", () => {
       flush()
       expect(section).not.toHaveAttribute("data-editing")
       expect(outsideClick).not.toHaveBeenCalled()
+
+      // After exiting mobile edit mode, the outside pointerdown listener must
+      // be detached so subsequent taps outside work normally.
+      vi.advanceTimersByTime(450)
+      outside.dispatchEvent(
+        makeTouchPointer("pointerdown", {
+          pointerId: 14,
+          clientX: 200,
+          clientY: 400,
+        })
+      )
+      fireEvent.click(outside)
+      flush()
+      expect(outsideClick).toHaveBeenCalledTimes(1)
 
       // Re-entering via long press and exiting with Done works cleanly too.
       const slackBtn = screen.getByRole("button", { name: /Slack/ })
