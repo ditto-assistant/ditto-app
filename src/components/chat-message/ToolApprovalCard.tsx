@@ -33,7 +33,11 @@ import {
   toolApprovalQueryKey,
   useToolApproval,
 } from "@/hooks/useToolApproval"
-import { hydratedCardState, toolApprovalCardKey } from "@/lib/chatCardState"
+import {
+  hydrateChatCardStates,
+  hydratedCardState,
+  toolApprovalCardKey,
+} from "@/lib/chatCardState"
 import { msg, T, useT } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { toUserFacingError } from "@/lib/errors"
@@ -802,7 +806,26 @@ export const ToolApprovalCard: Component<{
         )
       }
       setConfirmed(response.ok)
-      queryClient.setQueryData([...toolApprovalQueryKey(id), uid], response.ok)
+      if (response.ok.status === "applying") {
+        // Keep the hydrated state in sync with this local response. If the
+        // applying websocket frame was dropped, useToolApproval relies on this
+        // state to enable its bounded recovery polling.
+        const cardKey = toolApprovalCardKey(id)
+        hydrateChatCardStates(queryClient, uid, {
+          [cardKey]: {
+            cardKey,
+            kind: "tool_approval_proposal",
+            cardId: id,
+            status: response.ok.status,
+            toolApproval: response.ok,
+          },
+        })
+      } else {
+        queryClient.setQueryData(
+          [...toolApprovalQueryKey(id), uid],
+          response.ok
+        )
+      }
       // The response already contains the authoritative outcome. Settling it
       // must not wait for a second request on a slow or offline connection.
       setDecidedHere(true)
