@@ -404,4 +404,46 @@ describe("ContextMenuProvider", () => {
     flush()
     expect(screen.queryByRole("menu")).not.toBeInTheDocument()
   })
+
+  it("still dismisses generic openAt menus with an anchorElement when clicking the anchor", () => {
+    const onSelect = vi.fn()
+    let openMenu!: () => void
+
+    function Harness() {
+      const ctx = useContextMenu()
+      let anchorEl: HTMLButtonElement | undefined
+      openMenu = () => {
+        ctx.openAt(
+          { x: 40, y: 40 },
+          [{ kind: "item", id: "copy", label: "Copy", onSelect }],
+          {
+            ariaLabel: "Generic anchored menu",
+            anchorElement: anchorEl ?? null,
+          }
+        )
+      }
+      return (
+        <button ref={anchorEl} type="button">
+          Anchor
+        </button>
+      )
+    }
+
+    render(() => (
+      <ContextMenuProvider>
+        <Harness />
+      </ContextMenuProvider>
+    ))
+
+    openMenu()
+    flush()
+    expect(
+      screen.getByRole("menu", { name: "Generic anchored menu" })
+    ).toBeVisible()
+
+    // Pointer-down on the anchor dismisses a generic openAt menu (unlike openFromAnchor).
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Anchor" }))
+    flush()
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument()
+  })
 })

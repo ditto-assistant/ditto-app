@@ -167,6 +167,9 @@ export function NewThreadModal() {
   const [capabilityDialog, setCapabilityDialog] = createSignal<
     "projects" | "skills" | null
   >(null)
+  const [editorKgID, setEditorKgID] = createSignal<string | undefined>(
+    undefined
+  )
   // Track the thought_train_id for editing (to add/remove items via v4 API)
   const [thoughtTrainId, setThoughtTrainId] = createSignal<number | null>(null)
   // Track original item IDs for deletion
@@ -198,6 +201,7 @@ export function NewThreadModal() {
       contextGeneration++
       const session = editingSession()
       editorScope = { uid: user()?.uid, kgID: activeKgID() }
+      setEditorKgID(session?.kgID !== undefined ? session.kgID : activeKgID())
       setSubjects([])
       setMemories([])
       setNotes([])
@@ -366,9 +370,30 @@ export function NewThreadModal() {
     setAvatarCustomized(false)
     setMatchedAgentId(null)
     setCapabilityDialog(null)
+    setEditorKgID(undefined)
     modal.createCloseHandler(ModalId.newThread)()
     setEditingSession(null)
   }
+
+  createEffect(
+    () => activeKgID(),
+    (kg, previous) => {
+      if (
+        previous === undefined &&
+        kg !== undefined &&
+        editorKgID() === undefined
+      ) {
+        const session = editingSession()
+        if (session && session.kgID === undefined) {
+          setEditorKgID(kg)
+        }
+        return
+      }
+      if (previous !== undefined && kg !== previous) {
+        setCapabilityDialog(null)
+      }
+    }
+  )
 
   const handleSave = async () => {
     if (isSaving() || isLoadingItems() || contextError()) return
@@ -641,11 +666,22 @@ export function NewThreadModal() {
   }
 
   const capabilitiesTarget = () => {
-    if (!isEditing() || isEditingChat() || activeKgID() === undefined) {
+    const currentKg = activeKgID()
+    const sessionKg = editorKgID()
+    if (
+      !isEditing() ||
+      isEditingChat() ||
+      currentKg === undefined ||
+      sessionKg === undefined ||
+      currentKg !== sessionKg
+    ) {
       return null
     }
     const session = editingSession()
     if (!session) return null
+    if (session.kgID !== undefined && session.kgID !== currentKg) {
+      return null
+    }
     const rawAgentId = sessionAgentId(session) || session.id
     if (
       rawAgentId === "other-apps" ||
@@ -660,6 +696,7 @@ export function NewThreadModal() {
       agentName:
         title().trim() || (isMainAlias ? t(msg("Ditto")) : t(msg("Agent"))),
       isMain: isMainAlias,
+      kgId: currentKg,
     }
   }
 
@@ -1487,11 +1524,15 @@ export function NewThreadModal() {
             )}
           >
             <Loading fallback={null}>
-              <LazyAgentProjectsDialog
-                agentId={target().agentId}
-                agentName={target().agentName}
-                onClose={() => setCapabilityDialog(null)}
-              />
+              <Show when={`${target().kgId}:${target().agentId}`} keyed>
+                {(_scopeKey) => (
+                  <LazyAgentProjectsDialog
+                    agentId={target().agentId}
+                    agentName={target().agentName}
+                    onClose={() => setCapabilityDialog(null)}
+                  />
+                )}
+              </Show>
             </Loading>
           </Errored>
         )}
@@ -1532,11 +1573,15 @@ export function NewThreadModal() {
             )}
           >
             <Loading fallback={null}>
-              <LazyAgentSkillsDialog
-                agentId={target().agentId}
-                agentName={target().agentName}
-                onClose={() => setCapabilityDialog(null)}
-              />
+              <Show when={`${target().kgId}:${target().agentId}`} keyed>
+                {(_scopeKey) => (
+                  <LazyAgentSkillsDialog
+                    agentId={target().agentId}
+                    agentName={target().agentName}
+                    onClose={() => setCapabilityDialog(null)}
+                  />
+                )}
+              </Show>
             </Loading>
           </Errored>
         )}

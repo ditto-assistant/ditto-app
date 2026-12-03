@@ -33,6 +33,7 @@ type OpenMenuState = {
   ariaLabel?: string
   returnFocusTo: HTMLElement | null
   anchorElement: HTMLElement | null
+  toggleOnAnchorClick: boolean
 }
 
 type FocusableMenuTarget =
@@ -265,10 +266,11 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
     }
   }
 
-  const openAt = (
+  const openMenuState = (
     point: ContextMenuPoint,
     rawEntries: readonly ContextMenuEntry[],
-    options?: ContextMenuOpenOptions
+    options: ContextMenuOpenOptions | undefined,
+    toggleOnAnchorClick: boolean
   ) => {
     const entries = normalizeContextMenuEntries(rawEntries)
     if (!hasActionableEntry(entries)) {
@@ -292,7 +294,16 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
       ariaLabel: options?.ariaLabel,
       returnFocusTo: fallbackFocus,
       anchorElement: options?.anchorElement ?? null,
+      toggleOnAnchorClick,
     })
+  }
+
+  const openAt = (
+    point: ContextMenuPoint,
+    rawEntries: readonly ContextMenuEntry[],
+    options?: ContextMenuOpenOptions
+  ) => {
+    openMenuState(point, rawEntries, options, false)
   }
 
   const openFromEvent = (
@@ -307,11 +318,18 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
     event.stopPropagation()
     const trigger =
       event.currentTarget instanceof HTMLElement ? event.currentTarget : null
-    openAt({ x: event.clientX, y: event.clientY }, entries, {
-      ...options,
-      returnFocusTo:
-        options?.returnFocusTo !== undefined ? options.returnFocusTo : trigger,
-    })
+    openMenuState(
+      { x: event.clientX, y: event.clientY },
+      entries,
+      {
+        ...options,
+        returnFocusTo:
+          options?.returnFocusTo !== undefined
+            ? options.returnFocusTo
+            : trigger,
+      },
+      false
+    )
     return true
   }
 
@@ -321,19 +339,28 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
     options?: ContextMenuOpenOptions
   ): boolean => {
     const current = menu()
-    if (current && current.anchorElement === anchor) {
+    if (
+      current &&
+      current.toggleOnAnchorClick &&
+      current.anchorElement === anchor
+    ) {
       close({ restoreFocus: true })
       return false
     }
     const entries = normalizeContextMenuEntries(rawEntries)
     if (!hasActionableEntry(entries)) return false
     const rect = anchor.getBoundingClientRect()
-    openAt({ x: rect.left, y: rect.bottom + 4 }, entries, {
-      ...options,
-      anchorElement: anchor,
-      returnFocusTo:
-        options?.returnFocusTo !== undefined ? options.returnFocusTo : anchor,
-    })
+    openMenuState(
+      { x: rect.left, y: rect.bottom + 4 },
+      entries,
+      {
+        ...options,
+        anchorElement: anchor,
+        returnFocusTo:
+          options?.returnFocusTo !== undefined ? options.returnFocusTo : anchor,
+      },
+      true
+    )
     return true
   }
 
@@ -394,6 +421,7 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
         // Let the trigger button's own click handler toggle the menu closed
         // instead of closing on pointerdown and immediately reopening on click.
         if (
+          current.toggleOnAnchorClick &&
           event.target instanceof Node &&
           current.anchorElement?.contains(event.target)
         ) {
