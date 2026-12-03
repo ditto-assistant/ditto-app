@@ -10,6 +10,7 @@ Audio is mixed here in numpy: voiceover, a synthesized music bed ducked under
 it, and UI sounds placed on the recorder's events. Everything is generated
 locally, so there is nothing to license.
 """
+import importlib.util
 import json
 import subprocess
 import sys
@@ -235,7 +236,17 @@ sf.write(TMP / "mix.wav", np.stack([mix, mix], axis=1), SR)
 
 out = W / "out" / M["output"]
 out.parent.mkdir(exist_ok=True)
-run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(TMP / "video.mp4"), "-i", str(TMP / "mix.wav"), "-map", "0:v", "-map", "1:a",
-     "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-af", "loudnorm=I=-16:TP=-1.5:LRA=11", "-shortest", "-movflags", "+faststart", str(out)])
 (TMP / "timeline.json").write_text(json.dumps([{k: v for k, v in s.items() if k != "events"} for s in timeline], indent=1))
-print(f"total {TOTAL:.2f}s -> {out}")
+
+# Captions, always: an .srt beside the MP4 (upload it with the post on X) and
+# the same text as a soft subtitle track inside the MP4.
+spec = importlib.util.spec_from_file_location("captions", Path(__file__).with_name("captions.py"))
+captions = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(captions)
+srt = out.with_suffix(".srt")
+srt.write_text(captions.build_srt(M, W), encoding="utf-8")
+
+run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(TMP / "video.mp4"), "-i", str(TMP / "mix.wav"), "-i", str(srt),
+     "-map", "0:v", "-map", "1:a", "-map", "2:s", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-c:s", "mov_text",
+     "-metadata:s:s:0", "language=eng", "-af", "loudnorm=I=-16:TP=-1.5:LRA=11", "-shortest", "-movflags", "+faststart", str(out)])
+print(f"total {TOTAL:.2f}s -> {out}\ncaptions -> {srt}")
