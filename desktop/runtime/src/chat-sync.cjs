@@ -214,14 +214,8 @@ function normalizedMessage(conversation, message, provider = "") {
       };
     });
     if (
-      attachments.some((a, index) =>
-        a.url
-          ? !isSafeHttpsUrl(a.url)
-          : !(
-              allowLocalEncryptedMedia &&
-              typeof rawAttachments[index]?.url === "string" &&
-              rawAttachments[index].url.trim().startsWith("local-media://googlemessages/")
-            ),
+      attachments.some((a) =>
+        a.url ? !isSafeHttpsUrl(a.url) : !allowLocalEncryptedMedia,
       )
     )
       throw new Error("This conversation has an attachment that cannot yet sync securely.");
@@ -544,7 +538,11 @@ class DesktopChatSync {
     } catch (error) {
       if (enabled) {
         if (!status?.connected)
-          throw new Error("Connect this chat account on this Mac first.");
+          throw new Error(
+            provider === "googlemessages"
+              ? "Connect this chat account on this computer first."
+              : "Connect this chat account on this Mac first.",
+          );
         throw error;
       }
     }
@@ -650,7 +648,11 @@ class DesktopChatSync {
       target = resolveTargetAccount(provider, accountId, status);
     } catch (error) {
       if (!status?.connected)
-        throw new Error("Connect this chat account on this Mac first.");
+        throw new Error(
+          provider === "googlemessages"
+            ? "Connect this chat account on this computer first."
+            : "Connect this chat account on this Mac first.",
+        );
       throw error;
     }
     const key = digest([uid, provider, target.accountId]);

@@ -1498,3 +1498,71 @@ test("GoogleMessagesChannel preserves localCached attachments across sync upsert
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("GoogleMessagesChannel background sync uses catalog mode until conversations are populated, then switches to live mode", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-gm-bgsync-"));
+  const vault = createInMemoryVault(true);
+  vault.save({
+    accountId: "gm-acct-bg",
+    displayName: "Pixel 9",
+    session: "opaque-session",
+  });
+  const modes = [];
+  let resolveTwoSyncs;
+  const twoSyncsDone = new Promise((resolve) => {
+    resolveTwoSyncs = resolve;
+  });
+
+  const channel = new GoogleMessagesChannel({
+    stateDir: home,
+    vault,
+    syncMinIntervalMs: 0,
+    backgroundSyncIntervalMs: 15,
+    sidecar: {
+      isConfigured: () => true,
+      ensureRunning: async () => ({ port: 12345, token: "t" }),
+      stop: async () => {},
+      close: async () => {},
+      request: async (endpoint, body) => {
+        if (endpoint === "/v1/sync") {
+          modes.push(body.mode || "");
+          if (modes.length === 1) {
+            return {
+              threads: [
+                {
+                  threadId: "conv-1",
+                  threadName: "Alice",
+                  threadKind: "dm",
+                  lastMessageAt: "2026-12-03T12:00:00Z",
+                  archived: false,
+                },
+              ],
+              messages: [],
+              nextCursor: "cur-1",
+            };
+          }
+          if (modes.length >= 2) {
+            resolveTwoSyncs();
+          }
+          return { threads: [], messages: [], nextCursor: "cur-2" };
+        }
+        throw new Error(`unexpected endpoint ${endpoint}`);
+      },
+    },
+  });
+
+  try {
+    channel.ensureBackgroundSyncScheduled();
+    await Promise.race([
+      twoSyncsDone,
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error("timed out waiting for background sync ticks")), 3000),
+      ),
+    ]);
+    assert.equal(modes[0], "catalog");
+    assert.equal(modes[1], "live");
+  } finally {
+    await channel.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});

@@ -523,7 +523,10 @@ class GoogleMessagesChannel {
         this.ensureBackgroundSyncScheduled()
         return
       }
-      void this.syncNow({ mode: "live" })
+      const hasConversations = Boolean(
+        this.db.prepare("SELECT 1 FROM conversations LIMIT 1").get(),
+      )
+      void this.syncNow({ mode: hasConversations ? "live" : "catalog" })
         .catch(() => {})
         .finally(() => {
           if (!this.closed && sessionGen === this.sessionGeneration) {
