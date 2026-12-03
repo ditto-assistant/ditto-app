@@ -20,7 +20,7 @@ import {
   clearRequestedBrowserSession,
   closeBrowser,
 } from "@/hooks/useHomeScreen"
-import { DittoBackendError } from "@/types/errors"
+import { DittoBackendError, DittoHTTPError } from "@/types/errors"
 
 const browserOpenState = vi.hoisted(() => ({ current: true }))
 const browserMinimizedState = vi.hoisted(() => ({ current: false }))
@@ -1342,5 +1342,71 @@ describe("BrowserSurface computer desktop mode", () => {
       value: origWidth,
       configurable: true,
     })
+  })
+
+  it("stops tab polling after 404 until reconnect, keeps polling on 502, and pauses while hidden", async () => {
+    const desktopSession = {
+      id: "ditto-c-tabs-stop",
+      viewUrl: "/api/v5/browser/sessions/ditto-c-tabs-stop/view/?ticket=t9",
+      mode: "desktop" as const,
+      page: { title: "Desktop", url: "https://example.com" },
+    }
+    let visibility: DocumentVisibilityState = "visible"
+    const visibilitySpy = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockImplementation(() => visibility)
+    requestedSessionState.current = desktopSession
+    requestedSessionState.fresh = true
+    vi.mocked(createBrowserSession).mockResolvedValue(desktopSession)
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    onTestFinished(() => {
+      visibilitySpy.mockRestore()
+      vi.useRealTimers()
+    })
+
+    render(() => <BrowserSurface />)
+    const iframe = (await screen.findByTitle(
+      "Remote computer desktop"
+    )) as HTMLIFrameElement
+
+    // Hidden tabs must not poll remote tabs.
+    visibility = "hidden"
+    await vi.advanceTimersByTimeAsync(6_500)
+    expect(listBrowserTabs).not.toHaveBeenCalled()
+
+    // Visible again: transient 502 must not stop polling.
+    visibility = "visible"
+    vi.mocked(listBrowserTabs)
+      .mockRejectedValueOnce(new DittoHTTPError(502, "bad gateway"))
+      .mockRejectedValueOnce(new DittoHTTPError(404, "no active sandbox"))
+    await vi.advanceTimersByTimeAsync(3_100)
+    expect(listBrowserTabs).toHaveBeenCalledTimes(1)
+
+    // Second tick hits 404 (ErrNoSandbox), stopping further polls for this session.
+    await vi.advanceTimersByTimeAsync(3_100)
+    expect(listBrowserTabs).toHaveBeenCalledTimes(2)
+
+    await vi.advanceTimersByTimeAsync(9_500)
+    expect(listBrowserTabs).toHaveBeenCalledTimes(2)
+
+    // Reconnecting starts a fresh session request and resumes tab polling.
+    fireEvent(
+      window,
+      new MessageEvent("message", {
+        data: { type: "ditto-desktop-state", state: "disconnected" },
+        origin: window.location.origin,
+        source: iframe.contentWindow,
+      })
+    )
+    const reconnectBtn = await screen.findByRole("button", {
+      name: "Reconnect",
+    })
+    vi.mocked(listBrowserTabs).mockResolvedValue([
+      { id: "0", url: "https://example.com", title: "Tab 1", active: true },
+    ])
+    fireEvent.click(reconnectBtn)
+    await waitFor(() => expect(createBrowserSession).toHaveBeenCalledTimes(1))
+    await vi.advanceTimersByTimeAsync(3_100)
+    expect(listBrowserTabs).toHaveBeenCalledTimes(3)
   })
 })

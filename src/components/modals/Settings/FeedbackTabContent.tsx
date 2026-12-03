@@ -88,7 +88,7 @@ const FeedbackTabContent: Component = () => {
       .filter(([status]) => isFeedbackOpen(status))
       .reduce((sum, [, n]) => sum + n, 0)
   const closedCount = () => (counts().resolved ?? 0) + (counts().closed ?? 0)
-  const selectedReport = () => queryData(selected)
+  const selectedReport = () => queryData(selected) ?? undefined
   const startReportInChat = useStartFeedbackReport()
 
   return (

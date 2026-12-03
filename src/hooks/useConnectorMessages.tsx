@@ -30,7 +30,7 @@ import {
 } from "solid-js"
 import { toast } from "@/lib/toast"
 import type { User } from "firebase/auth"
-import { getErrorCode } from "@/types/errors"
+import { getErrorCode, getErrorStatus } from "@/types/errors"
 import {
   type Connection,
   ConnectionListSchema,
@@ -104,6 +104,13 @@ export const connectorMessagesRecoveryInterval = (
 
 const messagesQueryKey = (uid: string | undefined, sessionID: string | null) =>
   ["connector-messages", uid, sessionID] as const
+
+/** Client errors other than 408/429 (e.g. 422 inactive connection, 404) are terminal until state changes. */
+const isRetryableConnectorQueryError = (error: unknown): boolean => {
+  const status = getErrorStatus(error)
+  if (status === undefined) return true
+  return status < 400 || status >= 500 || status === 408 || status === 429
+}
 
 /**
  * The user's live connections, for the chat surface. Deliberately NOT the
@@ -478,6 +485,11 @@ export function useConnectorMessages(
     },
     enabled: !!user()?.uid && !!sessionID(),
     staleTime: 5 * 60 * 1000,
+    retry: (failureCount, error) =>
+      isRetryableConnectorQueryError(error) && failureCount < 3,
+    refetchOnWindowFocus: (query) =>
+      query.state.status !== "error" ||
+      isRetryableConnectorQueryError(query.state.error),
   }))
 
   // One logical send = {text, actionId}. The actionId is generated ONCE in
@@ -1169,6 +1181,11 @@ export function useConnectorParticipants(
     },
     enabled: !!user()?.uid && !!sessionID() && enabled(),
     staleTime: 5 * 60 * 1000,
+    retry: (failureCount, error) =>
+      isRetryableConnectorQueryError(error) && failureCount < 3,
+    refetchOnWindowFocus: (query) =>
+      query.state.status !== "error" ||
+      isRetryableConnectorQueryError(query.state.error),
   }))
 }
 

@@ -8,6 +8,7 @@
 
 import { renderHook, waitFor } from "@solidjs/testing-library"
 import {
+  focusManager,
   onlineManager,
   QueryClient,
   QueryClientProvider,
@@ -19,6 +20,7 @@ import type { ConnectorMessage, ConnectorMessagesPage } from "@/api/connectors"
 import { mergeConnectorMessagePages } from "@/lib/connectorChat"
 import { toast } from "@/lib/toast"
 import { parseDittoErrorResponse } from "@/lib/fetchDittoAPI"
+import { DittoHTTPError } from "@/types/errors"
 import {
   CONNECTOR_MESSAGE_EVENTS_CAPABILITY,
   publishChatSocketCapabilities,
@@ -32,8 +34,11 @@ const mocks = vi.hoisted(() => ({
   listConnectorMessages: vi.fn(),
   reactToConnectorMessage: vi.fn(),
   editConnectorMessage: vi.fn(),
-  listConnectorReactionOptions: vi.fn(() =>
+  listConnectorReactionOptions: vi.fn<() => Promise<unknown>>(() =>
     Promise.resolve({ ok: { reactions: [], customAllowed: false } })
+  ),
+  listConnectorParticipants: vi.fn<() => Promise<unknown>>(() =>
+    Promise.resolve({ ok: [] })
   ),
   syncConnection: vi.fn(),
   loadGroupMePage: vi.fn(),
@@ -48,6 +53,7 @@ vi.mock("@/api/connectors", () => ({
   reactToConnectorMessage: mocks.reactToConnectorMessage,
   editConnectorMessage: mocks.editConnectorMessage,
   listConnectorReactionOptions: mocks.listConnectorReactionOptions,
+  listConnectorParticipants: mocks.listConnectorParticipants,
   syncConnection: mocks.syncConnection,
   loadGroupMePage: mocks.loadGroupMePage,
 }))
@@ -87,6 +93,7 @@ import {
   connectorMessagesRecoveryInterval,
   optimisticConnectorReactions,
   useConnectorMessages,
+  useConnectorParticipants,
   useConnectorAutoSync,
   useConnectorSurfaceDecision,
 } from "./useConnectorMessages"
@@ -1368,5 +1375,92 @@ describe("connector message reactions never leak across shifted messages", () =>
       ["215375", ["❤️:1:me"]],
     ])
     cleanup()
+  })
+
+  it("does not retry or focus-refetch reaction options or participants after a 422 inactive connection error", async () => {
+    vi.useFakeTimers()
+    const retryClient = new QueryClient({
+      defaultOptions: { queries: { retryDelay: 50 } },
+    })
+    const retryWrapper = (props: { children: JSX.Element }) => (
+      <QueryClientProvider client={retryClient}>
+        {props.children}
+      </QueryClientProvider>
+    )
+    focusManager.setFocused(true)
+    mocks.listConnectorMessages.mockResolvedValue({ ok: emptyPage })
+    mocks.listConnectorReactionOptions.mockReset().mockResolvedValue({
+      err: new DittoHTTPError(
+        422,
+        "chatconnect: the googlemessages connection is not active"
+      ),
+    })
+    mocks.listConnectorParticipants.mockReset().mockResolvedValue({
+      err: new DittoHTTPError(
+        422,
+        "chatconnect: the googlemessages connection is not active"
+      ),
+    })
+
+    const { cleanup } = renderHook(
+      () => {
+        useConnectorMessages(() => "external:googlemessages-192-523c385d")
+        useConnectorParticipants(
+          () => "external:googlemessages-192-523c385d",
+          () => true
+        )
+      },
+      { wrapper: retryWrapper }
+    )
+    try {
+      await vi.advanceTimersByTimeAsync(250)
+      expect(mocks.listConnectorReactionOptions).toHaveBeenCalledTimes(1)
+      expect(mocks.listConnectorParticipants).toHaveBeenCalledTimes(1)
+
+      focusManager.setFocused(false)
+      focusManager.setFocused(true)
+      await vi.advanceTimersByTimeAsync(250)
+      expect(mocks.listConnectorReactionOptions).toHaveBeenCalledTimes(1)
+      expect(mocks.listConnectorParticipants).toHaveBeenCalledTimes(1)
+    } finally {
+      focusManager.setFocused(undefined)
+      cleanup()
+      vi.useRealTimers()
+    }
+  })
+
+  it("still retries transient 500 errors for reaction options", async () => {
+    vi.useFakeTimers()
+    const retryClient = new QueryClient({
+      defaultOptions: { queries: { retryDelay: 50 } },
+    })
+    const retryWrapper = (props: { children: JSX.Element }) => (
+      <QueryClientProvider client={retryClient}>
+        {props.children}
+      </QueryClientProvider>
+    )
+    mocks.listConnectorMessages.mockResolvedValue({ ok: emptyPage })
+    mocks.listConnectorReactionOptions
+      .mockReset()
+      .mockResolvedValueOnce({ err: new DittoHTTPError(500, "temporary") })
+      .mockResolvedValueOnce({
+        ok: {
+          reactions: [{ emoji: "👍", title: "Thumbs up" }],
+          customAllowed: false,
+        },
+      })
+
+    const { result, cleanup } = renderHook(
+      () => useConnectorMessages(() => "external:slack-retry-500"),
+      { wrapper: retryWrapper }
+    )
+    try {
+      await vi.advanceTimersByTimeAsync(150)
+      expect(mocks.listConnectorReactionOptions).toHaveBeenCalledTimes(2)
+      expect(result.reactionOptions().reactions).toHaveLength(1)
+    } finally {
+      cleanup()
+      vi.useRealTimers()
+    }
   })
 })
