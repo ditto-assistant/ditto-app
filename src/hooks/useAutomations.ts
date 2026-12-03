@@ -31,6 +31,7 @@ import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+import { isTerminalPollError } from "@/types/errors"
 
 const RUNNING_RUN_STATUSES = new Set([
   "pending",
@@ -72,7 +73,8 @@ export function useAutomationsList(opts: { enabled?: () => boolean } = {}) {
       enabled: graph.ready && !!userId && (opts.enabled?.() ?? true),
       // Serve cached data instantly on (re)navigation; refresh in the background.
       staleTime: 15_000,
-      refetchInterval: 30_000,
+      refetchInterval: (q) =>
+        isTerminalPollError(q.state.error) ? false : 30_000,
       refetchOnWindowFocus: false,
     }
   })
@@ -97,7 +99,9 @@ export function useMainAutomationsList() {
       queryFn: async () => unwrap(await listAutomations(userId as string)),
       enabled: !!userId,
       staleTime: 15_000,
-      refetchInterval: inMain ? false : 30_000,
+      refetchInterval: inMain
+        ? false
+        : (q) => (isTerminalPollError(q.state.error) ? false : 30_000),
       refetchOnWindowFocus: false,
     }
   })

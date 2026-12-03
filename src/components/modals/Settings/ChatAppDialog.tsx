@@ -198,12 +198,31 @@ export const ChatAppDialog: Component<{
 
   createEffect(openConnectionID, (connectionID) => {
     if (!connectionID) return
+    const refreshIfVisible = () => {
+      if (
+        typeof document !== "undefined" &&
+        document.visibilityState === "hidden"
+      )
+        return
+      props.onRefresh()
+    }
     props.onRefresh()
     const timer = window.setInterval(
-      props.onRefresh,
+      refreshIfVisible,
       CONNECTION_DIAGNOSTICS_REFRESH_MS
     )
-    return () => window.clearInterval(timer)
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") props.onRefresh()
+    }
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibilityChange)
+    }
+    return () => {
+      window.clearInterval(timer)
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibilityChange)
+      }
+    }
   })
 
   return (

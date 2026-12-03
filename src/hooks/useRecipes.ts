@@ -37,7 +37,7 @@ import { track } from "@/lib/analytics"
 import { notifyError, workflowInvalidReason } from "@/lib/errors"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
-import { DittoHTTPError } from "@/types/errors"
+import { DittoHTTPError, isTerminalPollError } from "@/types/errors"
 import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
@@ -79,7 +79,8 @@ export function useRecipesList(opts: { enabled?: () => boolean } = {}) {
       queryFn: async () => unwrap(await listRecipes(userId as string, kgID)),
       enabled: graph.ready && !!userId && (opts.enabled?.() ?? true),
       staleTime: 15_000,
-      refetchInterval: 30_000,
+      refetchInterval: (q) =>
+        isTerminalPollError(q.state.error) ? false : 30_000,
       refetchOnWindowFocus: false,
     }
   })
@@ -168,7 +169,8 @@ export function usePendingRecipeActions() {
       staleTime: 15_000,
       // Polled rather than pushed: an action can be parked by a scheduled run the
       // user is not watching, so the badge has to appear on its own.
-      refetchInterval: 30_000,
+      refetchInterval: (q) =>
+        isTerminalPollError(q.state.error) ? false : 30_000,
       refetchOnWindowFocus: true,
       // No `fallback`: it would mask isError, making a failed fetch indistinguish-
       // able from "nothing to approve" — the worst possible lie for this surface.

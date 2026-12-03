@@ -3,7 +3,7 @@ import { toolApprovalPath, ToolApprovalSchema } from "@/api/chatToolApprovals"
 import { useAuth } from "@/hooks/useAuth"
 import { hydratedCardState, toolApprovalCardKey } from "@/lib/chatCardState"
 import { useDittoQuery } from "@/lib/useDittoQuery"
-import { hasErrorStatus } from "@/types/errors"
+import { hasErrorStatus, isTerminalPollError } from "@/types/errors"
 
 export const toolApprovalQueryKey = (approvalId: string) =>
   ["tool-approval", approvalId] as const
@@ -46,7 +46,7 @@ export function useToolApproval(approvalId: Accessor<string>) {
       query.state.data?.status === "applying"
         ? APPLYING_RECOVERY_POLL_MS
         : false,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: (query) => !isTerminalPollError(query.state.error),
     // 404 means this viewer cannot decide the row (or it does not exist), and
     // any other failure gets a "Try again" button on the card.
     retry: false,

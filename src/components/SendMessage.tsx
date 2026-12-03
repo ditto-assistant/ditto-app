@@ -502,9 +502,11 @@ import {
   getErrorStatus,
   getModerationBlockedCategories,
   getModerationBlockedPairID,
+  hasErrorStatus,
   isGeneratedOutputModerationBlock,
   isModerationBlockedError,
   isProviderKeyUndecryptableError,
+  isTerminalPollError,
   isUsageAccessError,
 } from "@/types/errors"
 import type { Model, Vendor } from "@/types/llm"
@@ -4686,7 +4688,11 @@ export default function SendMessage(props: SendMessageProps) {
       !isLocalStreamActive() &&
       !socketHealthy(),
     placeholderData: { isStreaming: false }, // Non-blocking fallback
-    refetchInterval: 4000, // Poll for cross-device stream detection
+    refetchInterval: (query) =>
+      isTerminalPollError(query.state.error) &&
+      !hasErrorStatus(query.state.error, 404)
+        ? false
+        : 4000, // Poll for cross-device stream detection
     refetchIntervalInBackground: false, // Don't poll when tab is hidden
   }))
 

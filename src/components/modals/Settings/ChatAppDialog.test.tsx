@@ -579,6 +579,35 @@ describe("ChatAppDialog connection diagnostics", () => {
     expect(onRefresh).toHaveBeenCalledTimes(2)
   })
 
+  it("pauses connection diagnostics refresh while hidden and catches up on visibilitychange", () => {
+    vi.useFakeTimers()
+    const [app] = createSignal<ChatApp | null>(makeApp(makeConnection()))
+    const onRefresh = vi.fn()
+    renderDialog(app, onRefresh)
+    expect(onRefresh).toHaveBeenCalledTimes(1)
+
+    try {
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        value: "hidden",
+      })
+      vi.advanceTimersByTime(CONNECTION_DIAGNOSTICS_REFRESH_MS * 4)
+      expect(onRefresh).toHaveBeenCalledTimes(1)
+
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        value: "visible",
+      })
+      document.dispatchEvent(new Event("visibilitychange"))
+      expect(onRefresh).toHaveBeenCalledTimes(2)
+    } finally {
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        value: "visible",
+      })
+    }
+  })
+
   it("renders older connection responses without invented timestamps", () => {
     const [app] = createSignal<ChatApp | null>(makeApp(makeConnection()))
     renderDialog(app)

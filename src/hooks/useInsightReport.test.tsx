@@ -1,6 +1,7 @@
 import { flush } from "solid-js"
 import { cleanup, render } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { DittoHTTPError } from "@/types/errors"
 import { useInsightReport } from "./useInsightReport"
 
 const mocks = vi.hoisted(() => {
@@ -44,8 +45,13 @@ const mocks = vi.hoisted(() => {
     generateInsight: vi.fn(),
     getInsight: vi.fn(),
     getLatestInsight: vi.fn(),
+    notify: vi.fn(),
   }
 })
+
+vi.mock("@/lib/notify", () => ({
+  notify: mocks.notify,
+}))
 
 vi.mock("@tanstack/solid-query", () => ({
   useQuery: () => mocks.query,
@@ -79,10 +85,15 @@ describe("useInsightReport", () => {
     mocks.queryState.throwOnDataRead = false
     mocks.query.refetch.mockReset()
     mocks.queryClient.setQueryData.mockReset()
+    mocks.queryClient.getQueryData.mockReset()
     mocks.queryClient.invalidateQueries.mockReset()
+    mocks.generateInsight.mockReset()
+    mocks.getInsight.mockReset()
+    mocks.notify.mockReset()
   })
 
   afterEach(() => {
+    vi.useRealTimers()
     cleanup()
   })
 
@@ -108,5 +119,66 @@ describe("useInsightReport", () => {
     expect(report().report()).toBeNull()
     flush()
     expect(report().isLoading()).toBe(true)
+  })
+
+  it("stops polling on terminal error during generate and clears the pending cache stub without restoring a pending prior report", async () => {
+    vi.useFakeTimers()
+    const pendingImportReport = { id: "rep-import", status: "pending" }
+    const pendingReport = { id: "rep-1", status: "pending" }
+    let cached: unknown = pendingImportReport
+    mocks.queryClient.getQueryData.mockImplementation(() => cached)
+    mocks.queryClient.setQueryData.mockImplementation(
+      (_key: unknown, value: unknown) => {
+        cached = value
+      }
+    )
+    mocks.generateInsight.mockResolvedValue({ ok: pendingReport })
+    mocks.getInsight.mockResolvedValue({
+      err: new DittoHTTPError(403, "HTTP 403: Forbidden"),
+    })
+
+    const report = renderReport()
+    const promise = report().generate()
+    await vi.advanceTimersByTimeAsync(2_500)
+    const outcome = await promise
+
+    expect(outcome).toBeNull()
+    expect(mocks.getInsight).toHaveBeenCalledTimes(1)
+    expect(cached).toBeNull()
+    expect(mocks.notify).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "insight:rep-1:failed",
+        severity: "critical",
+        title: "Couldn't generate insights",
+      })
+    )
+  })
+
+  it("reports slow generation on timeout and keeps the pending report", async () => {
+    vi.useFakeTimers()
+    const pendingReport = { id: "rep-slow", status: "pending" }
+    let cached: unknown = null
+    mocks.queryClient.getQueryData.mockImplementation(() => cached)
+    mocks.queryClient.setQueryData.mockImplementation(
+      (_key: unknown, value: unknown) => {
+        cached = value
+      }
+    )
+    mocks.generateInsight.mockResolvedValue({ ok: pendingReport })
+    mocks.getInsight.mockResolvedValue({ ok: pendingReport })
+
+    const report = renderReport()
+    const promise = report().generate()
+    await vi.advanceTimersByTimeAsync(6 * 60 * 1000)
+    const outcome = await promise
+
+    expect(outcome).toEqual(pendingReport)
+    expect(cached).toEqual(pendingReport)
+    expect(mocks.notify).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "insight:rep-slow:slow",
+        severity: "warning",
+      })
+    )
   })
 })

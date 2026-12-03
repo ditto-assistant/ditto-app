@@ -1,4 +1,5 @@
 import { toUserFacingError } from "@/lib/errors"
+import { isTerminalPollError } from "@/types/errors"
 import { useAuth } from "@/hooks/useAuth"
 import { useQuery } from "@tanstack/solid-query"
 import { queryData } from "@/lib/queryData"
@@ -290,12 +291,34 @@ export default function ImportTabContent() {
     let cancelled = false
     let pollInFlight = false
     let consecutiveFailures = 0
-    const handle = window.setInterval(async () => {
-      if (pollInFlight) return
+    const pollOnce = async () => {
+      if (cancelled || pollInFlight) return
+      if (
+        typeof document !== "undefined" &&
+        document.visibilityState === "hidden"
+      )
+        return
       pollInFlight = true
       try {
         const result = await getPassportJob(id)
+        if (cancelled) return
         if (result.err) {
+          if (isTerminalPollError(result.err)) {
+            cancelled = true
+            window.clearInterval(handle)
+            const message = toUserFacingError(result.err, t).message
+            toast.error(message)
+            setJob((current) =>
+              current && current.id === id
+                ? {
+                    ...current,
+                    status: "error",
+                    error: message,
+                  }
+                : current
+            )
+            return
+          }
           consecutiveFailures++
           if (consecutiveFailures === 3) {
             // Surface only once per streak so we don't spam.
@@ -312,10 +335,20 @@ export default function ImportTabContent() {
       } finally {
         pollInFlight = false
       }
-    }, POLL_INTERVAL_MS)
+    }
+    const handle = window.setInterval(() => void pollOnce(), POLL_INTERVAL_MS)
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") void pollOnce()
+    }
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibilityChange)
+    }
     return () => {
       cancelled = true
       window.clearInterval(handle)
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibilityChange)
+      }
     }
   })
 

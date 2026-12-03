@@ -10,6 +10,7 @@ import { msg, useT } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 
 import { COMPOSIO_CONNECTION_COMPLETE_KEY } from "@/lib/composioConnectFlow"
+import { hasErrorStatus, isTerminalPollError } from "@/types/errors"
 
 type Pending = {
   replyTarget?: ComposioReplyTarget
@@ -25,6 +26,7 @@ type Pending = {
 }
 const prefix = "apps:pending-composio:"
 const lifetime = 15 * 60_000
+const AUTH_RETRY_BACKOFF_MS = 30_000
 /**
  * How long an unreturned hosted window keeps blocking another attempt at the
  * same app. Nothing reliably reports an abandoned consent screen: once the
@@ -293,13 +295,23 @@ export function useComposioConnectionCompletion(
     }
   )
   let running = false
+  let authRetryAfter = 0
+  let authBackoffUid: string | undefined
   const warned = new Set<string>()
   const refresh = async () => {
     const uid = user()?.uid
     if (!uid || running) return
+    const entries = read(uid)
+    if (entries.length === 0) {
+      // Bump revision so any active polling interval tears down once the
+      // 15-minute lifetime elapses, without writing [] and risking clobbering
+      // an attempt registered concurrently by another tab.
+      setRevision((n) => n + 1)
+      return
+    }
     running = true
     try {
-      for (const pending of read(uid)) {
+      for (const pending of entries) {
         if (user()?.uid !== uid) break
         const claim = JSON.stringify([uid, pending.id])
         if (verifying.has(claim)) continue
@@ -379,6 +391,39 @@ export function useComposioConnectionCompletion(
             continue
           if (result.err) {
             const warnKey = JSON.stringify([uid, pending.id, pending.started])
+            if (hasErrorStatus(result.err, 401)) {
+              authRetryAfter = Date.now() + AUTH_RETRY_BACKOFF_MS
+              if (!warned.has(warnKey)) {
+                warned.add(warnKey)
+                toast.error(
+                  t(
+                    msg(
+                      "Couldn't verify {{appName}} because your session expired. Sign in again to retry."
+                    ),
+                    { appName: pending.name ?? pending.slug }
+                  )
+                )
+              }
+              break
+            }
+            if (isTerminalPollError(result.err)) {
+              write(
+                uid,
+                read(uid).filter((row) => row.id !== pending.id)
+              )
+              if (!warned.has(warnKey)) {
+                warned.add(warnKey)
+                toast.error(
+                  t(
+                    msg(
+                      "Couldn't verify {{appName}}. Connect it again to retry."
+                    ),
+                    { appName: pending.name ?? pending.slug }
+                  )
+                )
+              }
+              continue
+            }
             if (!warned.has(warnKey)) {
               warned.add(warnKey)
               toast.error(
@@ -387,6 +432,7 @@ export function useComposioConnectionCompletion(
             }
             continue
           }
+          authRetryAfter = 0
           if (!result.ok || result.ok.status === "pending") continue
           // A cold catalog request can predate this verification. Cancel that
           // read before invalidating so its stale response cannot win the race.
@@ -452,13 +498,43 @@ export function useComposioConnectionCompletion(
     () => ({ revision: revision(), uid: user()?.uid, enabled: enabled() }),
     ({ uid, enabled }) => {
       if (!enabled || !uid || read(uid).length === 0) return
-      void refresh()
-      const timer = window.setInterval(() => void refresh(), 3000)
-      const focus = () => void refresh()
-      window.addEventListener("focus", focus)
+      if (authBackoffUid !== uid) {
+        authBackoffUid = uid
+        authRetryAfter = 0
+      }
+      if (
+        Date.now() >= authRetryAfter &&
+        (typeof document === "undefined" ||
+          document.visibilityState !== "hidden")
+      ) {
+        void refresh()
+      }
+      const timer = window.setInterval(() => {
+        if (Date.now() < authRetryAfter) return
+        if (
+          typeof document !== "undefined" &&
+          document.visibilityState === "hidden"
+        )
+          return
+        void refresh()
+      }, 3000)
+      const wake = () => {
+        authRetryAfter = 0
+        void refresh()
+      }
+      const onVisibilityChange = () => {
+        if (document.visibilityState === "visible") wake()
+      }
+      window.addEventListener("focus", wake)
+      if (typeof document !== "undefined") {
+        document.addEventListener("visibilitychange", onVisibilityChange)
+      }
       return () => {
         window.clearInterval(timer)
-        window.removeEventListener("focus", focus)
+        window.removeEventListener("focus", wake)
+        if (typeof document !== "undefined") {
+          document.removeEventListener("visibilitychange", onVisibilityChange)
+        }
       }
     }
   )

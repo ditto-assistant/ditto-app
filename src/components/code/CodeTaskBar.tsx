@@ -177,8 +177,27 @@ export function CodeTaskBar(props: { jobId: string }): JSX.Element {
     const uid = user()?.uid
     if (uid) invalidateAgentJobScope(uid, graph().kgID)
   }
-  const refresher = setInterval(refreshList, 8_000)
-  onCleanup(() => clearInterval(refresher))
+  const refreshIfVisible = () => {
+    if (
+      typeof document !== "undefined" &&
+      document.visibilityState === "hidden"
+    )
+      return
+    refreshList()
+  }
+  const refresher = setInterval(refreshIfVisible, 8_000)
+  const onVisibilityChange = () => {
+    if (document.visibilityState === "visible") refreshList()
+  }
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", onVisibilityChange)
+  }
+  onCleanup(() => {
+    clearInterval(refresher)
+    if (typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", onVisibilityChange)
+    }
+  })
   createEffect(
     () => job()?.status,
     (status, previous) => {
