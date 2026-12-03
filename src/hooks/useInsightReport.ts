@@ -185,7 +185,10 @@ export function useInsightReport(options: { poll?: boolean } = {}) {
           insightQueryKey(uid, kg)
         )
         if (current?.id === pending.id) {
-          queryClient.setQueryData(insightQueryKey(uid, kg), previous ?? null)
+          queryClient.setQueryData(
+            insightQueryKey(uid, kg),
+            previous?.status === "pending" ? null : (previous ?? null)
+          )
         }
         notify({
           id: `insight:${pending.id}:failed`,

@@ -125,8 +125,14 @@ describe("queryClient", () => {
       true
     )
     expect(retry(0, new DittoHTTPError(404, "HTTP 404: Not Found"))).toBe(false)
+    expect(
+      retry(0, new DittoHTTPError(402, "HTTP 402: Payment Required"))
+    ).toBe(false)
     expect(retry(0, new DittoHTTPError(403, "HTTP 403: Forbidden"))).toBe(false)
     expect(retry(0, new DittoHTTPError(422, "HTTP 422: Invalid"))).toBe(false)
+    expect(retry(0, new DittoHTTPError(401, "HTTP 401: Unauthorized"))).toBe(
+      true
+    )
   })
 
   it("disables index-based structuralSharing so Solid projections never alias sibling arrays", async () => {

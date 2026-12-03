@@ -121,10 +121,11 @@ describe("useInsightReport", () => {
     expect(report().isLoading()).toBe(true)
   })
 
-  it("stops polling on terminal error during generate and clears the pending cache stub", async () => {
+  it("stops polling on terminal error during generate and clears the pending cache stub without restoring a pending prior report", async () => {
     vi.useFakeTimers()
+    const pendingImportReport = { id: "rep-import", status: "pending" }
     const pendingReport = { id: "rep-1", status: "pending" }
-    let cached: unknown = null
+    let cached: unknown = pendingImportReport
     mocks.queryClient.getQueryData.mockImplementation(() => cached)
     mocks.queryClient.setQueryData.mockImplementation(
       (_key: unknown, value: unknown) => {

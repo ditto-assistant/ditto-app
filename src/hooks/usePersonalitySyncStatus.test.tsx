@@ -51,13 +51,13 @@ describe("usePersonalitySyncStatus polling", () => {
     queryClient.clear()
   })
 
-  it("polls job status only while processing or pending, then stops", async () => {
+  it("polls job status at 5s while processing and backs off to 60s once completed", async () => {
     vi.useFakeTimers()
     mocks.fetchDittoAPIOrThrow
       .mockResolvedValueOnce({
         status: { userId: "user-1", status: "processing" },
       })
-      .mockResolvedValueOnce({
+      .mockResolvedValue({
         status: { userId: "user-1", status: "completed" },
       })
 
@@ -71,6 +71,9 @@ describe("usePersonalitySyncStatus polling", () => {
 
     await vi.advanceTimersByTimeAsync(30_000)
     expect(mocks.fetchDittoAPIOrThrow).toHaveBeenCalledTimes(2)
+
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(mocks.fetchDittoAPIOrThrow).toHaveBeenCalledTimes(3)
   })
 
   it("does not poll job status when idle or after a 404 error", async () => {

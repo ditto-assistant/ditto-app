@@ -506,6 +506,7 @@ import {
   getErrorStatus,
   getModerationBlockedCategories,
   getModerationBlockedPairID,
+  hasErrorStatus,
   isGeneratedOutputModerationBlock,
   isModerationBlockedError,
   isProviderKeyUndecryptableError,
@@ -4698,7 +4699,10 @@ export default function SendMessage(props: SendMessageProps) {
       !socketHealthy(),
     placeholderData: { isStreaming: false }, // Non-blocking fallback
     refetchInterval: (query) =>
-      isTerminalPollError(query.state.error) ? false : 4000, // Poll for cross-device stream detection
+      isTerminalPollError(query.state.error) &&
+      !hasErrorStatus(query.state.error, 404)
+        ? false
+        : 4000, // Poll for cross-device stream detection
     refetchIntervalInBackground: false, // Don't poll when tab is hidden
   }))
 

@@ -7,8 +7,10 @@ import { isTerminalPollError } from "@/types/errors"
 
 /**
  * Hook to poll personality job status (processing, completed, error).
- * Polls every 5 seconds only while a job is actively pending or processing;
- * callers trigger `refetch()` when starting a new assessment.
+ * Polls every 5 seconds while a job is pending or processing (or recovering
+ * from a transient initial error), backs off to 60 seconds once settled so
+ * assessments started on another device are still discovered, and stops on
+ * terminal HTTP errors.
  */
 export function usePersonalityJobStatus() {
   return useDittoQuery({
@@ -20,7 +22,7 @@ export function usePersonalityJobStatus() {
       const status = query.state.data?.status.status
       return !status || status === "processing" || status === "pending"
         ? 5000
-        : false
+        : 60000
     },
     refetchOnMount: false, // Reduce unnecessary requests
     refetchOnWindowFocus: false, // Reduce unnecessary requests

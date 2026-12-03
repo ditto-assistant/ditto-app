@@ -303,9 +303,10 @@ export function useComposioConnectionCompletion(
     if (!uid || running) return
     const entries = read(uid)
     if (entries.length === 0) {
-      // Compact expired entries out of storage and bump revision so any active
-      // polling interval tears down once the 15-minute lifetime elapses.
-      write(uid, [])
+      // Bump revision so any active polling interval tears down once the
+      // 15-minute lifetime elapses, without writing [] and risking clobbering
+      // an attempt registered concurrently by another tab.
+      setRevision((n) => n + 1)
       return
     }
     running = true
@@ -390,22 +391,22 @@ export function useComposioConnectionCompletion(
             continue
           if (result.err) {
             const warnKey = JSON.stringify([uid, pending.id, pending.started])
-            if (isTerminalPollError(result.err)) {
-              if (hasErrorStatus(result.err, 401)) {
-                authRetryAfter = Date.now() + AUTH_RETRY_BACKOFF_MS
-                if (!warned.has(warnKey)) {
-                  warned.add(warnKey)
-                  toast.error(
-                    t(
-                      msg(
-                        "Couldn't verify {{appName}} because your session expired. Sign in again to retry."
-                      ),
-                      { appName: pending.name ?? pending.slug }
-                    )
+            if (hasErrorStatus(result.err, 401)) {
+              authRetryAfter = Date.now() + AUTH_RETRY_BACKOFF_MS
+              if (!warned.has(warnKey)) {
+                warned.add(warnKey)
+                toast.error(
+                  t(
+                    msg(
+                      "Couldn't verify {{appName}} because your session expired. Sign in again to retry."
+                    ),
+                    { appName: pending.name ?? pending.slug }
                   )
-                }
-                break
+                )
               }
+              break
+            }
+            if (isTerminalPollError(result.err)) {
               write(
                 uid,
                 read(uid).filter((row) => row.id !== pending.id)
@@ -501,7 +502,13 @@ export function useComposioConnectionCompletion(
         authBackoffUid = uid
         authRetryAfter = 0
       }
-      if (Date.now() >= authRetryAfter) void refresh()
+      if (
+        Date.now() >= authRetryAfter &&
+        (typeof document === "undefined" ||
+          document.visibilityState !== "hidden")
+      ) {
+        void refresh()
+      }
       const timer = window.setInterval(() => {
         if (Date.now() < authRetryAfter) return
         if (

@@ -476,7 +476,7 @@ describe("useDittoQuery polling and retry guards", () => {
     vi.useRealTimers()
   })
 
-  it.each([400, 401, 403, 404, 410, 422])(
+  it.each([400, 402, 403, 404, 410, 422])(
     "stops polling immediately on terminal HTTP %i responses",
     async (status) => {
       vi.useFakeTimers()
@@ -505,15 +505,54 @@ describe("useDittoQuery polling and retry guards", () => {
 
       await vi.advanceTimersByTimeAsync(0)
       expect(query.isError).toBe(true)
-      const callsAfterError = mocks.mockFetch.mock.calls.length
-      // 401 refreshes the token once inside fetchWithDittoHeaders; all other
-      // terminal statuses must not retry at all.
-      expect(callsAfterError).toBeLessThanOrEqual(status === 401 ? 2 : 1)
+      expect(mocks.mockFetch).toHaveBeenCalledTimes(1)
 
       await vi.advanceTimersByTimeAsync(20_000)
-      expect(mocks.mockFetch).toHaveBeenCalledTimes(callsAfterError)
+      expect(mocks.mockFetch).toHaveBeenCalledTimes(1)
     }
   )
+
+  it("keeps polling after a recoverable 401 so credential revalidation can recover", async () => {
+    vi.useFakeTimers()
+    mocks.authHookUser = {
+      uid: "poll-user",
+      email: "poll@test.com",
+      getIdToken: vi.fn().mockResolvedValue("token-poll"),
+    }
+    mocks.auth.currentUser = mocks.authHookUser
+    mocks.mockFetch
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ status: 401, message: "expired" }), {
+          status: 401,
+          headers: { "Content-Type": "application/json" },
+        })
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ status: "completed" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })
+      )
+
+    const query = renderQueryHook(() =>
+      useDittoQuery({
+        queryKey: ["poll-401-recovery"],
+        url: "/api/v5/items/auth-refresh",
+        schema: StatusSchema,
+        refetchInterval: (q) =>
+          q.state.data?.status === "completed" ? false : 2_000,
+      })
+    )
+
+    await vi.advanceTimersByTimeAsync(0)
+    expect(query.isError).toBe(true)
+    expect(mocks.mockFetch).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(query.isSuccess).toBe(true)
+    expect(queryData(query)?.status).toBe("completed")
+    expect(mocks.mockFetch).toHaveBeenCalledTimes(2)
+  })
 
   it("stops polling when a previously running resource becomes 404", async () => {
     vi.useFakeTimers()

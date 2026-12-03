@@ -262,14 +262,14 @@ export function hasErrorStatus(error: unknown, status: number): boolean {
   return getErrorStatus(error) === status
 }
 
-const TERMINAL_POLL_STATUSES = new Set([400, 401, 403, 404, 405, 410, 422])
+const TERMINAL_POLL_STATUSES = new Set([400, 402, 403, 404, 405, 410, 422])
 
 /**
  * True when an HTTP error is permanent for the same GET/poll request (bad
- * request, unauthenticated after token refresh, forbidden, deleted or missing
- * resource, or unprocessable entity). Repeating the same timer tick or retry
- * cannot recover from these; transient errors (network failures, 408, 429,
- * 5xx) return false so polling can keep recovering.
+ * request, payment required, forbidden, deleted or missing resource, or
+ * unprocessable entity). Repeating the same timer tick or retry cannot recover
+ * from these; transient errors (network failures, 401 while credential
+ * revalidation runs, 408, 429, 5xx) return false so polling can recover.
  */
 export function isTerminalPollError(error: unknown): boolean {
   const status = getErrorStatus(error)

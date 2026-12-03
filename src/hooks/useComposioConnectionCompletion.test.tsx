@@ -768,6 +768,8 @@ it("skips hidden-tab ticks and tears down the interval after attempts expire", a
       configurable: true,
       value: "hidden",
     })
+    // Neither interval ticks nor a queue revision while hidden may poll.
+    releaseComposioAuthorization("completion-user", "ca-expire")
     await vi.advanceTimersByTimeAsync(12_000)
     expect(mocks.complete).toHaveBeenCalledTimes(1)
 
@@ -778,7 +780,9 @@ it("skips hidden-tab ticks and tears down the interval after attempts expire", a
     // Advance past the 15-minute verification lifetime so read(uid) becomes empty.
     await vi.advanceTimersByTimeAsync(16 * 60_000)
     expect(clearSpy).toHaveBeenCalled()
-    expect(JSON.parse(localStorage.getItem(key)!)).toEqual([])
+    expect(isComposioConnectionPending("completion-user", "ca-expire")).toBe(
+      false
+    )
   } finally {
     Object.defineProperty(document, "visibilityState", {
       configurable: true,

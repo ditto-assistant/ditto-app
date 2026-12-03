@@ -241,8 +241,9 @@ export default function PersonalityAssessmentOverlay() {
         )
       )
 
-      // Refetch job status to show processing state
-      jobStatusQuery.refetch()
+      // Refetch job status and rate limit to reflect the newly started job
+      void jobStatusQuery.refetch()
+      void lastSyncQuery.refetch()
     } catch (err) {
       console.error("Failed to start personality assessment:", err)
       toast.error(
