@@ -32,7 +32,7 @@ jobs:
         run: |
           set -euo pipefail
           check_all() {
-            printf 'js=true\ndesktop_release=true\n' >> "$GITHUB_OUTPUT"
+            printf 'js=true\ndesktop_release=true\ncla=true\n' >> "$GITHUB_OUTPUT"
           }
           if [[ "${{ github.event_name }}" != "pull_request" ]]; then
             check_all
@@ -49,6 +49,9 @@ jobs:
             exit 0
           fi
           printf '%s\n' "$changed_files" | bash scripts/ci/app-change-scope.sh >> "$GITHUB_OUTPUT"
+          if grep -Fxq -e '.github/workflows/cla.yml' -e 'scripts/tests/cla-workflow.test.mjs' <<< "$changed_files"; then
+            echo "cla=true" >> "$GITHUB_OUTPUT"
+          fi
           if [[ -z "$changed_files" ]] || grep -Eq \
             -e '^\.github/workflows/(ci-fast|desktop-release|desktop-publish|firebase-hosting-merge)\.yml$' \
             -e '^(desktop/entitlements\.(mac|sidecar)\.plist|electron-builder\.yml)$' \
@@ -60,13 +63,13 @@ jobs:
           fi
 
       - name: Setup Bun
-        if: ${{ steps.changed.outputs.js == 'true' || steps.changed.outputs.desktop_release == 'true' }}
+        if: ${{ steps.changed.outputs.js == 'true' || steps.changed.outputs.desktop_release == 'true' || steps.changed.outputs.cla == 'true' }}
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.3.14
 
       - name: Install dependencies
-        if: ${{ steps.changed.outputs.js == 'true' || steps.changed.outputs.desktop_release == 'true' }}
+        if: ${{ steps.changed.outputs.js == 'true' || steps.changed.outputs.desktop_release == 'true' || steps.changed.outputs.cla == 'true' }}
         run: |
           mkdir -p .tmp .bun-cache
           TMPDIR="$PWD/.tmp" bun install --frozen-lockfile --cache-dir "${BUN_INSTALL_CACHE_DIR:-$PWD/.bun-cache}"
@@ -74,6 +77,10 @@ jobs:
       - name: Audit Desktop release workflows
         if: ${{ steps.changed.outputs.desktop_release == 'true' }}
         run: bun run test:desktop-release
+
+      - name: Test CLA workflow
+        if: ${{ steps.changed.outputs.cla == 'true' }}
+        run: node --test scripts/tests/cla-workflow.test.mjs
 
       - name: Format check (oxfmt)
         if: ${{ steps.changed.outputs.js == 'true' }}
