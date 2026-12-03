@@ -1,7 +1,6 @@
 import { createSignal, flush } from "solid-js"
 
 export interface ChatAppsPrefs {
-  showLabels: boolean
   hiddenApps: readonly string[]
 }
 
@@ -15,7 +14,6 @@ export function chatAppsPrefsStorageKey(uid?: string | null): string {
 }
 
 export const CHAT_APPS_PREFS_DEFAULTS: ChatAppsPrefs = {
-  showLabels: false,
   hiddenApps: [],
 }
 
@@ -26,13 +24,9 @@ export const aiAppKey = (agentId: string): string => `agent:${agentId}`
 
 export function parseChatAppsPrefs(value: unknown): ChatAppsPrefs {
   if (!value || typeof value !== "object") {
-    return { ...CHAT_APPS_PREFS_DEFAULTS, hiddenApps: [] }
+    return { hiddenApps: [] }
   }
   const record = value as Record<string, unknown>
-  const showLabels =
-    typeof record.showLabels === "boolean"
-      ? record.showLabels
-      : CHAT_APPS_PREFS_DEFAULTS.showLabels
   const hiddenApps = Array.isArray(record.hiddenApps)
     ? Array.from(
         new Set(
@@ -43,7 +37,7 @@ export function parseChatAppsPrefs(value: unknown): ChatAppsPrefs {
         )
       )
     : []
-  return { showLabels, hiddenApps }
+  return { hiddenApps }
 }
 
 let activeAccountUid: string | null = null
@@ -72,15 +66,11 @@ function persistChatAppsPrefs(
 
 const initial = readStoredChatAppsPrefs(activeAccountUid)
 
-const [showLabelsSignal, setShowLabelsSignal] = createSignal<boolean>(
-  initial.showLabels
-)
 const [hiddenAppsSignal, setHiddenAppsSignal] = createSignal<
   ReadonlySet<string>
 >(new Set(initial.hiddenApps))
 
 function applyLoadedChatAppsPrefs(loaded: ChatAppsPrefs): void {
-  setShowLabelsSignal(loaded.showLabels)
   setHiddenAppsSignal(new Set(loaded.hiddenApps))
   flush()
 }
@@ -96,8 +86,8 @@ if (typeof window !== "undefined") {
 
 /**
  * Scope chat-app sidebar preferences to the active signed-in UID so switching
- * accounts in the same browser never carries one account's hidden apps or
- * label preference onto another account.
+ * accounts in the same browser never carries one account's hidden apps onto
+ * another account.
  */
 export function setChatAppsPrefsAccount(uid: string | null | undefined): void {
   const normalized = uid?.trim() || null
@@ -111,20 +101,7 @@ function snapshotAndPersist(next: ChatAppsPrefs): void {
   flush()
 }
 
-export const chatAppsShowLabels = showLabelsSignal
 export const hiddenChatAppKeys = hiddenAppsSignal
-
-export function setChatAppsShowLabels(show: boolean): void {
-  setShowLabelsSignal(show)
-  snapshotAndPersist({
-    showLabels: show,
-    hiddenApps: [...hiddenAppsSignal()],
-  })
-}
-
-export function toggleChatAppsLabels(): void {
-  setChatAppsShowLabels(!showLabelsSignal())
-}
 
 export function isChatAppHidden(key: string): boolean {
   return hiddenAppsSignal().has(key)
@@ -136,7 +113,6 @@ export function hideChatApp(key: string): void {
   next.add(key)
   setHiddenAppsSignal(next)
   snapshotAndPersist({
-    showLabels: showLabelsSignal(),
     hiddenApps: [...next],
   })
 }
@@ -147,7 +123,6 @@ export function showChatApp(key: string): void {
   next.delete(key)
   setHiddenAppsSignal(next)
   snapshotAndPersist({
-    showLabels: showLabelsSignal(),
     hiddenApps: [...next],
   })
 }
@@ -157,7 +132,6 @@ export function showAllChatApps(): void {
   const next = new Set<string>()
   setHiddenAppsSignal(next)
   snapshotAndPersist({
-    showLabels: showLabelsSignal(),
     hiddenApps: [],
   })
 }
@@ -171,7 +145,7 @@ export function hydrateChatAppsPrefsForTests(): void {
 export function resetChatAppsPrefsForTests(): void {
   const prevKey = chatAppsPrefsStorageKey(activeAccountUid)
   activeAccountUid = null
-  applyLoadedChatAppsPrefs({ ...CHAT_APPS_PREFS_DEFAULTS, hiddenApps: [] })
+  applyLoadedChatAppsPrefs({ hiddenApps: [] })
   try {
     localStorage.removeItem(prevKey)
     localStorage.removeItem(CHAT_APPS_PREFS_STORAGE_KEY)

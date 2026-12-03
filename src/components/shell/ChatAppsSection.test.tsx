@@ -127,7 +127,13 @@ describe("ChatAppsSection", () => {
 
   afterEach(cleanup)
 
-  it("defaults to compact icon-only tile view and toggles visible labels on/off", () => {
+  it("always renders compact icon-only tiles with no label toggle button", () => {
+    localStorage.setItem(
+      CHAT_APPS_PREFS_STORAGE_KEY,
+      JSON.stringify({ showLabels: true, hiddenApps: [] })
+    )
+    hydrateChatAppsPrefsForTests()
+
     render(() => (
       <ContextMenuProvider>
         <ChatAppsSection apps={sampleMessagingApps} aiApps={sampleAIApps} />
@@ -152,24 +158,15 @@ describe("ChatAppsSection", () => {
       screen.getByRole("img", { name: "120 unread messages" })
     ).toHaveTextContent("99+")
 
-    // Toggle labels on.
-    const labelToggle = screen.getByTestId("apps-toggle-labels")
-    expect(labelToggle).toHaveAttribute("aria-pressed", "false")
-    fireEvent.click(labelToggle)
-    flush()
-
-    expect(labelToggle).toHaveAttribute("aria-pressed", "true")
-    expect(list).toHaveAttribute("data-labels", "shown")
-    const labels = [...list.querySelectorAll(".bot-app-tile__label")].map(
-      (el) => el.textContent
+    // Label toggle button is removed while the edit/settings toggle remains.
+    expect(screen.queryByTestId("apps-toggle-labels")).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: /(hide|show) app labels/i })
+    ).toBeNull()
+    expect(screen.getByTestId("apps-edit-toggle")).toHaveAttribute(
+      "aria-label",
+      "Edit apps"
     )
-    expect(labels).toEqual(["Telegram", "Discord", "Slack", "Claude", "Codex"])
-
-    // Toggle labels back off.
-    fireEvent.click(labelToggle)
-    flush()
-    expect(list).toHaveAttribute("data-labels", "hidden")
-    expect(list.querySelectorAll(".bot-app-tile__label")).toHaveLength(0)
   })
 
   it("renders ChatGPT/OpenAI icon for Codex and Claude's brand color for Claude", () => {
