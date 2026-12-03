@@ -106,6 +106,7 @@ class EgressTunnelClient {
     this.state = "disconnected" // "disconnected" | "connecting" | "connected"
     this.replaced = false
     this.revoked = false
+    this.authFailed = false
     this.lastCloseCode = 0
     this.streams = new Map() // streamId -> { sock, sendWindow, unackedRx, opening, pendingWrites, pendingBytes, pendingEof, idleTimer, closed }
     this.hostRateBuckets = new Map() // host -> number[] timestamps
@@ -129,6 +130,7 @@ class EgressTunnelClient {
       state: this.state,
       replaced: this.replaced,
       revoked: this.revoked,
+      authFailed: this.authFailed,
       closeCode: this.lastCloseCode,
       leaseID: this.leaseID,
       activeStreams: this.streams.size,
@@ -191,13 +193,15 @@ class EgressTunnelClient {
   stop(options = {}) {
     const replaced = Boolean(options.replaced)
     const revoked = Boolean(options.revoked)
+    const authFailed = Boolean(options.authFailed)
     const closeCode = Number.isFinite(options.closeCode) ? options.closeCode : 0
     const hadState = Boolean(
       this.socket ||
         this.leaseID ||
         this.state !== "disconnected" ||
         this.replaced !== replaced ||
-        this.revoked !== revoked
+        this.revoked !== revoked ||
+        this.authFailed !== authFailed
     )
     const socket = this.socket
     this.socket = null
@@ -211,6 +215,7 @@ class EgressTunnelClient {
     this.state = "disconnected"
     this.replaced = replaced
     this.revoked = revoked
+    this.authFailed = authFailed
     this.lastCloseCode = closeCode
     this._lastSentEnvJSON = ""
     if (this.heartbeat) {
@@ -344,7 +349,7 @@ class EgressTunnelClient {
           const handleAuthChallenge = () => {
             const failSigning = () => {
               if (this.socket !== socket) return
-              this.stop({ closeCode: 4401 })
+              this.stop({ authFailed: true, closeCode: 4401 })
             }
             if (!this.signChallenge) {
               failSigning()

@@ -161,9 +161,18 @@ export function registerDesktopIdentity(options: {
 
   void app.whenReady().then(() => {
     let screenLocked = false
+    const attendedPresence = (): DesktopPresenceState => {
+      try {
+        return powerMonitor.getSystemIdleTime() >= IDLE_THRESHOLD_SECONDS
+          ? "idle"
+          : "online"
+      } catch {
+        return "online"
+      }
+    }
     powerMonitor.on("suspend", () => updatePresence("asleep"))
     powerMonitor.on("resume", () =>
-      updatePresence(screenLocked ? "locked" : "online")
+      updatePresence(screenLocked ? "locked" : attendedPresence())
     )
     powerMonitor.on("lock-screen", () => {
       screenLocked = true
@@ -171,7 +180,7 @@ export function registerDesktopIdentity(options: {
     })
     powerMonitor.on("unlock-screen", () => {
       screenLocked = false
-      updatePresence("online")
+      updatePresence(attendedPresence())
     })
     idlePollTimer = setInterval(() => {
       if (latestPresence === "asleep" || latestPresence === "locked") return

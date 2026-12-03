@@ -23,9 +23,13 @@ export interface DevicePublicKeyInfo {
 
 export interface SecureEnclaveHelper {
   ensure(tag: string): { keyAlg: "p256"; publicKey: string } | null
+  ensureAsync?(
+    tag: string
+  ): Promise<{ keyAlg: "p256"; publicKey: string } | null>
   sign(tag: string, challenge: string): string | null
   signAsync?(tag: string, challenge: string): Promise<string | null>
   remove(tag: string): void
+  removeAsync?(tag: string): Promise<void>
 }
 
 const SECRET_NAME = "device-key-v1"
@@ -112,50 +116,69 @@ export function createMacOSSecureEnclaveHelper(
       return null
     }
   }
+  const runAsync = (
+    args: string[],
+    input?: string
+  ): Promise<Record<string, unknown> | null> =>
+    new Promise((resolve) => {
+      const child = execFile(
+        binaryPath,
+        args,
+        { encoding: "utf8", timeout: 5000 },
+        (err, stdout) => {
+          if (err) {
+            resolve(null)
+            return
+          }
+          try {
+            const parsed = JSON.parse(stdout.trim())
+            resolve(
+              parsed && typeof parsed === "object"
+                ? (parsed as Record<string, unknown>)
+                : null
+            )
+          } catch {
+            resolve(null)
+          }
+        }
+      )
+      if (input !== undefined) {
+        child.stdin?.end(input, "utf8")
+      } else {
+        child.stdin?.end()
+      }
+    })
+  const parseEnsureResult = (
+    res: Record<string, unknown> | null
+  ): { keyAlg: "p256"; publicKey: string } | null => {
+    if (res?.keyAlg === "p256" && typeof res.publicKey === "string") {
+      const raw = Buffer.from(res.publicKey, "base64")
+      if (raw.length === 65 && raw[0] === 0x04) {
+        return { keyAlg: "p256", publicKey: res.publicKey }
+      }
+    }
+    return null
+  }
   return {
     ensure(tag: string) {
-      const res = run(["ensure", tag])
-      if (res?.keyAlg === "p256" && typeof res.publicKey === "string") {
-        const raw = Buffer.from(res.publicKey, "base64")
-        if (raw.length === 65 && raw[0] === 0x04) {
-          return { keyAlg: "p256", publicKey: res.publicKey }
-        }
-      }
-      return null
+      return parseEnsureResult(run(["ensure", tag]))
+    },
+    async ensureAsync(tag: string) {
+      return parseEnsureResult(await runAsync(["ensure", tag]))
     },
     sign(tag: string, challenge: string) {
       const res = run(["sign", tag], challenge)
       return typeof res?.signature === "string" ? res.signature : null
     },
-    signAsync(tag: string, challenge: string) {
-      return new Promise<string | null>((resolve) => {
-        const child = execFile(
-          binaryPath,
-          ["sign", tag],
-          { encoding: "utf8", timeout: 5000 },
-          (err, stdout) => {
-            if (err) {
-              resolve(null)
-              return
-            }
-            try {
-              const parsed = JSON.parse(stdout.trim()) as Record<
-                string,
-                unknown
-              >
-              resolve(
-                typeof parsed?.signature === "string" ? parsed.signature : null
-              )
-            } catch {
-              resolve(null)
-            }
-          }
-        )
-        child.stdin?.end(challenge, "utf8")
-      })
+    async signAsync(tag: string, challenge: string) {
+      const res = await runAsync(["sign", tag], challenge)
+      return typeof res?.signature === "string" ? res.signature : null
     },
     remove(tag: string) {
       run(["delete", tag])
+    },
+    async removeAsync(tag: string) {
+      await runAsync(["delete", tag])
     },
   }
 }
@@ -186,6 +209,59 @@ export class DeviceKeyStore {
         !parsed.publicKey
       ) {
         return null
+      }
+      const publicKeyBytes = Buffer.from(parsed.publicKey, "base64")
+      if (publicKeyBytes.toString("base64") !== parsed.publicKey) return null
+      if (parsed.storage === "secure_enclave") {
+        if (
+          parsed.keyAlg !== "p256" ||
+          typeof parsed.seTag !== "string" ||
+          !parsed.seTag ||
+          publicKeyBytes.length !== 65 ||
+          publicKeyBytes[0] !== 0x04
+        ) {
+          return null
+        }
+        createPublicKey({
+          key: Buffer.concat([
+            Buffer.from(
+              "3059301306072a8648ce3d020106082a8648ce3d030107034200",
+              "hex"
+            ),
+            publicKeyBytes,
+          ]),
+          format: "der",
+          type: "spki",
+        })
+      } else {
+        if (
+          parsed.keyAlg !== "ed25519" ||
+          typeof parsed.privateKeyDer !== "string" ||
+          !parsed.privateKeyDer ||
+          publicKeyBytes.length !== 32
+        ) {
+          return null
+        }
+        const privateKeyBytes = Buffer.from(parsed.privateKeyDer, "base64")
+        if (privateKeyBytes.toString("base64") !== parsed.privateKeyDer) {
+          return null
+        }
+        const privateKey = createPrivateKey({
+          key: privateKeyBytes,
+          format: "der",
+          type: "pkcs8",
+        })
+        const derivedPublicKey = createPublicKey(privateKey)
+        if (derivedPublicKey.asymmetricKeyType !== "ed25519") return null
+        const derivedSpki = derivedPublicKey.export({
+          format: "der",
+          type: "spki",
+        })
+        if (
+          !derivedSpki.subarray(derivedSpki.length - 32).equals(publicKeyBytes)
+        ) {
+          return null
+        }
       }
       return parsed as StoredDeviceKeyRecord
     } catch {
@@ -282,6 +358,61 @@ export class DeviceKeyStore {
   }
 
   /**
+   * Non-blocking variant of ensureKey so Secure Enclave helper calls never
+   * block the Electron main process event loop during enrollment.
+   */
+  async ensureKeyAsync(uid: string): Promise<DevicePublicKeyInfo> {
+    const existing = this.readRecord(uid)
+    if (existing) {
+      if (existing.storage !== "secure_enclave") {
+        return this.toPublicInfo(existing)
+      }
+      if (this.seHelper && existing.seTag) {
+        const verified = this.seHelper.ensureAsync
+          ? await this.seHelper.ensureAsync(existing.seTag)
+          : this.seHelper.ensure(existing.seTag)
+        if (!verified) {
+          throw new Error(
+            "Secure Enclave helper could not verify the stored device key."
+          )
+        }
+        if (verified.publicKey === existing.publicKey) {
+          return this.toPublicInfo(existing)
+        }
+        const replaced: StoredDeviceKeyRecord = {
+          v: 1,
+          storage: "secure_enclave",
+          keyAlg: "p256",
+          publicKey: verified.publicKey,
+          seTag: existing.seTag,
+        }
+        this.vault.writeSecret(uid, SECRET_NAME, JSON.stringify(replaced))
+        return this.toPublicInfo(replaced)
+      }
+    }
+
+    const tag = accountTag(uid)
+    if (this.seHelper) {
+      const seKey = this.seHelper.ensureAsync
+        ? await this.seHelper.ensureAsync(tag)
+        : this.seHelper.ensure(tag)
+      if (seKey) {
+        const record: StoredDeviceKeyRecord = {
+          v: 1,
+          storage: "secure_enclave",
+          keyAlg: "p256",
+          publicKey: seKey.publicKey,
+          seTag: tag,
+        }
+        this.vault.writeSecret(uid, SECRET_NAME, JSON.stringify(record))
+        return this.toPublicInfo(record)
+      }
+    }
+
+    return this.ensureKey(uid)
+  }
+
+  /**
    * Signs a server-issued Ditto host authentication challenge. Refuses any
    * string that does not match `HOST_AUTH_CHALLENGE_RE`.
    */
@@ -368,6 +499,30 @@ export class DeviceKeyStore {
       this.vault.writeSecret(uid, SECRET_NAME, null)
     } catch {
       /* Vault may already be cleared or unavailable during teardown. */
+    }
+  }
+
+  /**
+   * Non-blocking variant of wipeKey: clears the vault entry immediately and
+   * removes the Secure Enclave key asynchronously without blocking the main loop.
+   */
+  async wipeKeyAsync(uid: string): Promise<void> {
+    const rec = this.readRecord(uid)
+    try {
+      this.vault.writeSecret(uid, SECRET_NAME, null)
+    } catch {
+      /* Vault may already be cleared or unavailable during teardown. */
+    }
+    if (rec?.storage === "secure_enclave" && rec.seTag) {
+      try {
+        if (this.seHelper?.removeAsync) {
+          await this.seHelper.removeAsync(rec.seTag)
+        } else {
+          this.seHelper?.remove(rec.seTag)
+        }
+      } catch {
+        /* Best effort SE cleanup. */
+      }
     }
   }
 }

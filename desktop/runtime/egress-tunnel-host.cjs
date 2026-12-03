@@ -172,6 +172,7 @@ function createEgressTunnelHost({
       connected: enabled && base.connected,
       replaced: enabled && Boolean(base.replaced),
       revoked: Boolean(base.revoked),
+      authFailed: Boolean(base.authFailed),
       deviceId: settings.deviceId,
       activeStreams: enabled ? base.activeStreams : 0,
       totalStreams: base.totalStreams,
@@ -194,7 +195,14 @@ function createEgressTunnelHost({
 
   async function connectIfEnabled() {
     const gen = connectGen
-    if (closed || !settings.enabled || !lastCreds || client.status().revoked) {
+    const current = client.status()
+    if (
+      closed ||
+      !settings.enabled ||
+      !lastCreds ||
+      current.revoked ||
+      current.authFailed
+    ) {
       return status()
     }
     if (!deviceIdPersisted) {
@@ -204,12 +212,14 @@ function createEgressTunnelHost({
         logError("Residential egress deviceId could not be saved", error)
       }
     }
+    const afterSave = client.status()
     if (
       gen !== connectGen ||
       closed ||
       !settings.enabled ||
       !lastCreds ||
-      client.status().revoked
+      afterSave.revoked ||
+      afterSave.authFailed
     ) {
       return status()
     }
@@ -235,6 +245,9 @@ function createEgressTunnelHost({
       if (!enabled) {
         connectGen += 1
         client.stop()
+      } else if (client.status().authFailed) {
+        // Explicit user action clears an auth-signing failure latch so they can retry.
+        client.stop()
       }
       await saveSettings({ enabled })
       if (!enabled) {
@@ -256,7 +269,8 @@ function createEgressTunnelHost({
         return INVALID
       }
       lastCreds = { uid, token, apiBase }
-      if (!settings.enabled || client.status().revoked) {
+      const current = client.status()
+      if (!settings.enabled || current.revoked || current.authFailed) {
         return { ok: true, value: status() }
       }
       await connectIfEnabled()
@@ -288,6 +302,7 @@ function createEgressTunnelHost({
       client.stop({
         replaced: Boolean(current.replaced),
         revoked: Boolean(current.revoked),
+        authFailed: Boolean(current.authFailed),
         closeCode: current.closeCode || 0,
       })
       publish()
@@ -299,7 +314,7 @@ function createEgressTunnelHost({
         client.refreshEnv()
         return status()
       }
-      if (current.replaced || current.revoked) {
+      if (current.replaced || current.revoked || current.authFailed) {
         return status()
       }
       // Wake from sleep: reconnect promptly if credentials are still valid, or

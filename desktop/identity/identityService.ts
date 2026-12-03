@@ -416,7 +416,7 @@ export class DesktopIdentity {
         await this.deps.tailscale.serveOff(tailnet.servePort).catch(() => {})
       this.active = null
     }
-    this.deviceKeys.wipeKey(uid)
+    await this.deviceKeys.wipeKeyAsync(uid)
     this.deps.vault.clear(uid)
     return this.publish()
   }
@@ -429,7 +429,7 @@ export class DesktopIdentity {
     await this.stopAccountServices()
     if (tailnet?.enrolled)
       await this.deps.tailscale.serveOff(tailnet.servePort).catch(() => {})
-    this.deviceKeys.wipeKey(uid)
+    await this.deviceKeys.wipeKeyAsync(uid)
     this.deps.vault.clear(uid)
     return this.publish()
   }
@@ -602,9 +602,10 @@ export class DesktopIdentity {
   /** Wipes the local device keypair and disables auto-reconnect after server revocation. */
   handleDeviceRevoked(uid: string): void {
     if (!isAccountId(uid)) return
-    this.deviceKeys.wipeKey(uid)
+    void this.deviceKeys.wipeKeyAsync(uid)
     try {
-      if (this.deps.vault.hasKey(uid)) {
+      const settings = this.deps.vault.readSettings(uid)
+      if (settings.hostId != null || settings.deviceNetworkEnabled) {
         this.deps.vault.updateSettings(uid, {
           hostId: null,
           deviceNetworkEnabled: false,
@@ -653,7 +654,7 @@ export class DesktopIdentity {
   private async startDeviceEnrollment(): Promise<unknown> {
     const uid = this.requireAccount()
     const key = this.requireKey()
-    const keyInfo = this.deviceKeys.ensureKey(uid)
+    const keyInfo = await this.deviceKeys.ensureKeyAsync(uid)
     const deviceId = this.deps.getDeviceId?.() ?? ""
     const name = hostname()
       .replace(/\.local$/, "")

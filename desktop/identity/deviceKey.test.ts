@@ -1,4 +1,8 @@
-import { createPublicKey, verify as cryptoVerify } from "node:crypto"
+import {
+  createPublicKey,
+  generateKeyPairSync,
+  verify as cryptoVerify,
+} from "node:crypto"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -105,26 +109,36 @@ describe("DeviceKeyStore", () => {
     expect(fresh.publicKey).not.toBe(info.publicKey)
   })
 
-  it("prefers Secure Enclave P-256 helper when available and falls back when helper declines", () => {
+  it("prefers Secure Enclave P-256 helper when available and falls back when helper declines", async () => {
     const vault = makeVault()
-    const fakePub = Buffer.alloc(65, 7)
-    fakePub[0] = 0x04
+    const { publicKey: ecPub } = generateKeyPairSync("ec", {
+      namedCurve: "prime256v1",
+    })
+    const spki = ecPub.export({ format: "der", type: "spki" })
+    const fakePub = spki.subarray(spki.length - 65)
     const removed: string[] = []
     const seHelper: SecureEnclaveHelper = {
       ensure: () => ({ keyAlg: "p256", publicKey: fakePub.toString("base64") }),
+      ensureAsync: async () => ({
+        keyAlg: "p256",
+        publicKey: fakePub.toString("base64"),
+      }),
       sign: (_tag, challenge) =>
         Buffer.from(`se-sig:${challenge.slice(0, 10)}`).toString("base64"),
       remove: (tag) => {
         removed.push(tag)
       },
+      removeAsync: async (tag) => {
+        removed.push(tag)
+      },
     }
 
     const store = new DeviceKeyStore(vault, seHelper)
-    const info = store.ensureKey("user-se")
+    const info = await store.ensureKeyAsync("user-se")
     expect(info.keyAlg).toBe("p256")
     expect(info.storage).toBe("secure_enclave")
     expect(store.signChallenge("user-se", VALID_CHALLENGE)).toBeTruthy()
-    store.wipeKey("user-se")
+    await store.wipeKeyAsync("user-se")
     expect(removed.length).toBe(1)
     expect(store.getKeyInfo("user-se")).toBeNull()
 
@@ -156,6 +170,24 @@ describe("DeviceKeyStore", () => {
     expect(reconciled.keyAlg).toBe("ed25519")
     expect(
       noSeStore.signChallenge("user-migrated", VALID_CHALLENGE)
+    ).toBeTruthy()
+
+    // Malformed keychain record (missing privateKeyDer) is rejected rather than returned.
+    vault.writeSecret(
+      "user-corrupt",
+      "device-key-v1",
+      JSON.stringify({
+        v: 1,
+        storage: "keychain",
+        keyAlg: "ed25519",
+        publicKey: Buffer.alloc(32, 3).toString("base64"),
+      })
+    )
+    expect(noSeStore.getKeyInfo("user-corrupt")).toBeNull()
+    const repaired = noSeStore.ensureKey("user-corrupt")
+    expect(repaired.keyAlg).toBe("ed25519")
+    expect(
+      noSeStore.signChallenge("user-corrupt", VALID_CHALLENGE)
     ).toBeTruthy()
   })
 })

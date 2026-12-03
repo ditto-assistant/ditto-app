@@ -539,7 +539,10 @@ const LocalComputerTabContent: Component = () => {
               />
             }
           >
-            <div class="settings-stack" data-testid="local-computer-remote-manage">
+            <div
+              class="settings-stack"
+              data-testid="local-computer-remote-manage"
+            >
               <LocalComputersSection />
             </div>
           </Show>
