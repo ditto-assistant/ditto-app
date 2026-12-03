@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep approval cards in sync",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See card updates across devices",
+          "description": "Approval and question cards now stay in sync across your connected devices. When you approve, answer, or update a card on one device, its current state appears on the others without leaving an outdated prompt."
+        }
+      ]
+    }
+  ]
+}
