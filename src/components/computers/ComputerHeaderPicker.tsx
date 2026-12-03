@@ -62,6 +62,7 @@ export function ComputerHeaderPicker(props: ComputerHeaderPickerProps) {
   const [settingsComputerId, setSettingsComputerId] = createSignal<
     string | null
   >(null)
+  const [minimizedForSettings, setMinimizedForSettings] = createSignal(false)
 
   const settingsComputer = createMemo<Computer | undefined>(() => {
     const id = settingsComputerId()
@@ -106,6 +107,7 @@ export function ComputerHeaderPicker(props: ComputerHeaderPickerProps) {
     // stay unobstructed without dropping the live session.
     if (typeof setBrowserMinimized === "function") {
       setBrowserMinimized(true)
+      setMinimizedForSettings(true)
     }
     setSettingsComputerId(computerId)
   }
@@ -340,7 +342,15 @@ export function ComputerHeaderPicker(props: ComputerHeaderPickerProps) {
         computer={settingsComputer()}
         open={settingsComputerId() !== null}
         onOpenChange={(open) => {
-          if (!open) setSettingsComputerId(null)
+          if (!open) {
+            setSettingsComputerId(null)
+            if (minimizedForSettings()) {
+              setMinimizedForSettings(false)
+              if (typeof setBrowserMinimized === "function") {
+                setBrowserMinimized(false)
+              }
+            }
+          }
         }}
       />
     </>
