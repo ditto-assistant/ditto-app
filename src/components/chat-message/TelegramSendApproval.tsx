@@ -1,13 +1,25 @@
-import { Check, CornerUpLeft, Info, Loader2, Paperclip, X } from "lucide-solid"
+import {
+  Check,
+  Copy,
+  CornerUpLeft,
+  Info,
+  Loader2,
+  Paperclip,
+  RotateCcw,
+  ShieldAlert,
+  X,
+} from "lucide-solid"
 import { createEffect, createMemo, createUniqueId, Show } from "solid-js"
 import type { Accessor, Component } from "solid-js"
 import type { JSX } from "@solidjs/web"
+import type { ToolApprovalDelivery } from "@/api/chatToolApprovals"
 import type { SendPresentation } from "@/api/sendPresentation"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { Button } from "@/components/ui/button"
 import { msg, T, useT } from "@/i18n"
 import {
   chatTooLong,
+  containsDiscordMassMention,
   isComposingKey,
   sendBytes,
   sendLength,
@@ -19,24 +31,26 @@ import {
 } from "./CollapsibleApprovalCard"
 
 /**
- * A Telegram, WhatsApp or Slack message Ditto drafted and is holding for the
- * person (DITTO-2469). It reads as the message it is — who it goes to and
- * what it says — not as a security prompt: the person can change the
- * wording in place and send it, or not send it.
+ * Bespoke approval cards for every connected chat app (Discord, GroupMe,
+ * Slack, Telegram, WhatsApp, Google Messages, TeamSnap), matching the calm
+ * draft-and-send style of EmailSendApproval and the SMS/Telegram cards.
  *
- * Everything shown comes from the server row's `presentation`, never the
- * chat envelope. The draft and decision state live in ToolApprovalCard, so a
- * refetch or a remount of this view never loses what the person typed.
+ * Everything shown comes from the server row's `presentation`, never the chat
+ * envelope. The draft and decision state live in the parent card, so a refetch
+ * or remount never loses what the person typed. Sends remain tap-only.
  */
 
 export type TelegramPresentation = SendPresentation
 
-/** The chat apps this view draws, by the presentation's provider. */
+/** Every chat app drawn by this card, keyed by the presentation's provider. */
 export const CHAT_SEND_APPS: Readonly<Record<string, string>> = {
+  discord: "Discord",
+  groupme: "GroupMe",
+  slack: "Slack",
   telegram: "Telegram",
   whatsapp: "WhatsApp",
-  slack: "Slack",
   googlemessages: "Google Messages",
+  teamsnap: "TeamSnap",
 }
 
 export type TelegramCardState =
@@ -54,7 +68,7 @@ export type TelegramCardState =
 /** Characters as the server counts them (Unicode code points, trimmed). */
 export const telegramLength = sendLength
 
-/** A confirmed receipt: Telegram returned the sent message as the account's own. */
+/** A confirmed receipt: Telegram/WhatsApp/Slack/Google Messages returned the sent message as the account's own. */
 export function telegramSendConfirmed(result: unknown): boolean {
   return (
     !!result &&
@@ -66,6 +80,40 @@ export function telegramSendConfirmed(result: unknown): boolean {
   )
 }
 
+/** Provider-aware confirmation check across all 7 chat apps. */
+export function chatSendConfirmed(
+  provider: string,
+  result: unknown,
+  delivery?: ToolApprovalDelivery
+): boolean {
+  switch (provider) {
+    case "discord":
+      return (
+        !!result &&
+        typeof result === "object" &&
+        "sent" in result &&
+        result.sent === true
+      )
+    case "groupme":
+      if (delivery) return delivery.status === "delivered"
+      return (
+        !!result &&
+        typeof result === "object" &&
+        "status" in result &&
+        result.status === "succeeded"
+      )
+    case "teamsnap":
+      return (
+        !!result &&
+        typeof result === "object" &&
+        "status" in result &&
+        result.status === "succeeded"
+      )
+    default:
+      return telegramSendConfirmed(result)
+  }
+}
+
 export const TelegramSendApproval: Component<{
   state: Accessor<TelegramCardState>
   presentation: Accessor<TelegramPresentation | undefined>
@@ -74,8 +122,16 @@ export const TelegramSendApproval: Component<{
   /** The envelope's draft, shown read-only until the server row loads. */
   placeholderText: Accessor<string>
   result: Accessor<unknown>
-  /** Whether the app confirmed the send; defaults to the native receipt. */
+  /** Whether the app confirmed the send; defaults to the provider's receipt check. */
   confirmed?: Accessor<boolean>
+  /** Durable provider-side delivery state when tracked (GroupMe). */
+  delivery?: Accessor<ToolApprovalDelivery | undefined>
+  /** Support reference for a failed delivery. */
+  deliveryRef?: Accessor<string | undefined>
+  onCopyRef?: () => void
+  onRetryDelivery?: () => void
+  retrying?: Accessor<boolean>
+  checkingDelivery?: Accessor<boolean>
   draft: Accessor<string | undefined>
   setDraft: (value: string | undefined) => void
   decisionError: Accessor<string>
@@ -103,6 +159,9 @@ export const TelegramSendApproval: Component<{
     props.presentation()?.editable === false
       ? serverText()
       : (props.draft() ?? serverText())
+  // Exact trimmed text that Approve will transmit (and that is locked on screen
+  // while sending so the card always shows the final text it will send).
+  const finalText = () => value().trim()
   const edited = () => {
     const draft = props.draft()
     return draft !== undefined && draft.trim() !== serverText().trim()
@@ -112,6 +171,8 @@ export const TelegramSendApproval: Component<{
   const empty = () => length() === 0
   const maxBytes = () => props.presentation()?.maxBytes ?? 0
   const tooLong = () => chatTooLong(value(), maxLength(), maxBytes())
+  const massMention = () =>
+    provider() === "discord" && containsDiscordMassMention(value())
   // Count only once it starts to matter, so a short note stays uncluttered.
   const showCount = () =>
     length() >= Math.floor(maxLength() * 0.8) ||
@@ -139,6 +200,7 @@ export const TelegramSendApproval: Component<{
     !props.refused?.() &&
     !empty() &&
     !tooLong() &&
+    !massMention() &&
     !!props.presentation() &&
     recipientKnown()
 
@@ -157,21 +219,95 @@ export const TelegramSendApproval: Component<{
     }
     return p?.recipient?.trim() || t(msg("Recipient not confirmed"))
   }
+
+  const channelContext = () => {
+    const channel = props.presentation()?.channel?.trim()
+    if (!channel || channel === recipient()) return ""
+    return channel
+  }
+
+  const accountLabel = () => props.presentation()?.account?.trim() || ""
+
+  const channelFieldLabel = () => {
+    switch (provider()) {
+      case "discord":
+        return t(msg("Server"))
+      case "teamsnap":
+        return t(msg("Team"))
+      case "slack":
+        return t(msg("Workspace"))
+      default:
+        return t(msg("Channel"))
+    }
+  }
+
+  const hasDestinationRows = () => !!channelContext() || !!accountLabel()
+
+  const delivery = () => props.delivery?.()
+
   const sent = () =>
     props.state() === "applied" &&
     (props.confirmed
       ? props.confirmed()
-      : telegramSendConfirmed(props.result()))
-  // The message itself can't be changed here (Slack blocks or attachments);
-  // it is shown and sent exactly as drafted.
-  const readOnlyReason = () =>
-    props.state() === "pending" && props.presentation()?.readOnly
-      ? t(
-          msg(
-            "This message has formatting that can't be edited here. It's sent exactly as drafted."
-          )
+      : chatSendConfirmed(provider(), props.result(), delivery()))
+
+  // The message itself can't be changed here (Slack blocks, GroupMe reminder
+  // or mentions); it is shown and sent exactly as drafted.
+  const readOnlyReason = () => {
+    if (props.state() !== "pending") return ""
+    const reason = props.presentation()?.readOnly
+    if (!reason) return ""
+    if (reason === "reminder") {
+      return t(
+        msg(
+          "Availability reminders are sent with their exact preview text and can't be edited here."
         )
-      : ""
+      )
+    }
+    if (reason === "mentions") {
+      return t(
+        msg(
+          "This message includes GroupMe mentions tied to the text, so it's sent exactly as drafted."
+        )
+      )
+    }
+    return t(
+      msg(
+        "This message has formatting that can't be edited here. It's sent exactly as drafted."
+      )
+    )
+  }
+
+  const draftStatusLine = () => {
+    const p = props.presentation()
+    switch (provider()) {
+      case "telegram":
+        return t(msg("Draft · Telegram message"))
+      case "discord":
+        if (p?.isReply) return t(msg("Draft · Discord reply"))
+        if (p?.destinationKind === "channel")
+          return t(msg("Draft · Discord channel message"))
+        if (p?.destinationKind === "dm")
+          return t(msg("Draft · Discord direct message"))
+        return t(msg("Draft · Discord message"))
+      case "groupme":
+        if (p?.readOnly === "reminder")
+          return t(msg("Draft · GroupMe availability reminder"))
+        if (p?.destinationKind === "group")
+          return t(msg("Draft · GroupMe group message"))
+        if (p?.destinationKind === "dm")
+          return t(msg("Draft · GroupMe direct message"))
+        return t(msg("Draft · GroupMe message"))
+      case "teamsnap":
+        if (p?.destinationKind === "discussion" || p?.isReply)
+          return t(msg("Draft · TeamSnap discussion reply"))
+        if (p?.destinationKind === "team")
+          return t(msg("Draft · TeamSnap team discussion"))
+        return t(msg("Draft · TeamSnap message"))
+      default:
+        return t(msg("Draft · {{app}} message"), { app: app() })
+    }
+  }
 
   const statusLine = () => {
     switch (props.state()) {
@@ -180,20 +316,19 @@ export const TelegramSendApproval: Component<{
       case "rejecting":
         return t(msg("Discarding…"))
       case "applied":
+        if (delivery()?.status === "failed") return t(msg("Not delivered"))
         return sent() ? t(msg("Sent")) : t(msg("Delivery not confirmed"))
       case "rejected":
         return t(msg("Not sent"))
       case "expired":
         return t(msg("Expired"))
       case "failed":
+        if (delivery()?.status === "failed") return t(msg("Not delivered"))
         // The footer says to check the chat: a failed row carries no
         // receipt proving nothing went out.
         return t(msg("Delivery not confirmed"))
       default:
-        // Telegram keeps its existing, already translated strings.
-        return provider() === "telegram"
-          ? t(msg("Draft · Telegram message"))
-          : t(msg("Draft · {{app}} message"), { app: app() })
+        return draftStatusLine()
     }
   }
 
@@ -259,11 +394,54 @@ export const TelegramSendApproval: Component<{
   const messageId = `telegram-message-${instanceId}`
   const hintId = `telegram-message-hint-${instanceId}`
 
-  const canCollapse = createMemo(
-    () =>
+  const canCollapse = createMemo(() => {
+    const outcome = delivery()
+    if (outcome && outcome.status !== "delivered") return false
+    return (
       (props.state() === "applied" && sent()) || props.state() === "rejected"
-  )
+    )
+  })
   const collapse = createApprovalCollapse(canCollapse, () => props.approvalId)
+
+  const destinationRows = () => (
+    <Show when={hasDestinationRows()}>
+      <div
+        class="mt-2 divide-y divide-border/60"
+        data-chat-destination-details="true"
+      >
+        <Show when={accountLabel()}>
+          {(account) => (
+            <div class="grid grid-cols-[4.5rem_1fr] items-baseline gap-x-3 py-1.5">
+              <span class="text-xs text-muted-foreground">
+                <T>From</T>
+              </span>
+              <span
+                class="min-w-0 break-words text-sm [overflow-wrap:anywhere]"
+                data-chat-account
+              >
+                {account()}
+              </span>
+            </div>
+          )}
+        </Show>
+        <Show when={channelContext()}>
+          {(channel) => (
+            <div class="grid grid-cols-[4.5rem_1fr] items-baseline gap-x-3 py-1.5">
+              <span class="text-xs text-muted-foreground">
+                {channelFieldLabel()}
+              </span>
+              <span
+                class="min-w-0 break-words text-sm [overflow-wrap:anywhere]"
+                data-chat-channel
+              >
+                {channel()}
+              </span>
+            </div>
+          )}
+        </Show>
+      </div>
+    </Show>
+  )
 
   const decidedView = () => (
     <DecidedApprovalShell
@@ -272,11 +450,13 @@ export const TelegramSendApproval: Component<{
       dataToolApproval={props.approvalId}
       dataToolApprovalKind={provider()}
       dataTelegramOutcome={props.state()}
+      dataDelivery={delivery()?.status}
       titleDataAttr
       statusRef={props.setStatusRef}
       footer={props.footer}
       icon={<ConnectorLogo provider={provider()} size={24} class="shrink-0" />}
       title={recipient()}
+      subtitle={channelContext() || undefined}
       outcome={
         <Show
           when={sent()}
@@ -296,16 +476,21 @@ export const TelegramSendApproval: Component<{
         </Show>
       }
     >
+      {destinationRows()}
       <Show
         when={
           props.presentation()?.isReply || props.presentation()?.attachments
         }
       >
-        <ul class="mb-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+        <ul class="mb-3 mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
           <Show when={props.presentation()?.isReply}>
             <li class="flex items-center gap-1">
               <CornerUpLeft size={12} aria-hidden="true" />
-              <T>Reply to an earlier message</T>
+              {provider() === "teamsnap" ? (
+                <T>Reply in this discussion</T>
+              ) : (
+                <T>Reply to an earlier message</T>
+              )}
             </li>
           </Show>
           <Show when={props.presentation()?.attachments}>
@@ -323,7 +508,7 @@ export const TelegramSendApproval: Component<{
       <p
         id={messageId}
         class={cn(
-          "whitespace-pre-wrap break-words rounded-md bg-muted/40 px-3 py-2 text-[15px] leading-snug",
+          "mt-2 whitespace-pre-wrap break-words rounded-md bg-muted/40 px-3 py-2 text-[15px] leading-snug",
           props.state() === "rejected"
             ? "text-muted-foreground"
             : "text-foreground"
@@ -341,8 +526,10 @@ export const TelegramSendApproval: Component<{
         class="my-2 rounded-lg border border-border bg-card p-4"
         data-tool-approval={props.approvalId}
         data-tool-approval-kind={provider()}
+        data-tap-only="true"
+        data-delivery={delivery()?.status}
       >
-        <div class="flex items-center gap-3">
+        <div class="flex items-center gap-3" data-chat-destination>
           <ConnectorLogo provider={provider()} size={28} class="shrink-0" />
           <div class="min-w-0 flex-1">
             <h3
@@ -363,6 +550,8 @@ export const TelegramSendApproval: Component<{
           </div>
         </div>
 
+        {destinationRows()}
+
         <Show
           when={
             props.presentation()?.isReply || props.presentation()?.attachments
@@ -372,7 +561,11 @@ export const TelegramSendApproval: Component<{
             <Show when={props.presentation()?.isReply}>
               <li class="flex items-center gap-1">
                 <CornerUpLeft size={12} aria-hidden="true" />
-                <T>Reply to an earlier message</T>
+                {provider() === "teamsnap" ? (
+                  <T>Reply in this discussion</T>
+                ) : (
+                  <T>Reply to an earlier message</T>
+                )}
               </li>
             </Show>
             <Show when={props.presentation()?.attachments}>
@@ -404,7 +597,7 @@ export const TelegramSendApproval: Component<{
                 )}
                 data-telegram-message
               >
-                {decided() ? serverText() : value()}
+                {decided() ? serverText() : finalText()}
               </p>
             }
           >
@@ -438,7 +631,9 @@ export const TelegramSendApproval: Component<{
                 }
               }}
               aria-describedby={hintId}
-              aria-invalid={empty() || tooLong() ? "true" : undefined}
+              aria-invalid={
+                empty() || tooLong() || massMention() ? "true" : undefined
+              }
               spellcheck
               class="block field-sizing-content max-h-[60vh] min-h-11 w-full resize-none overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-border bg-muted/40 px-3 py-2 text-base leading-snug text-foreground caret-foreground sm:text-[15px] transition-colors hover:border-ring/50 focus-visible:border-ring focus-visible:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
               data-telegram-message
@@ -464,40 +659,51 @@ export const TelegramSendApproval: Component<{
                       when={empty()}
                       fallback={
                         <Show
-                          when={tooLong()}
+                          when={massMention()}
                           fallback={
                             <Show
-                              when={edited()}
+                              when={tooLong()}
                               fallback={
-                                <>
-                                  <span class="pointer-coarse:hidden">
-                                    <T>Click the message to edit it.</T>
-                                  </span>
-                                  <span class="hidden pointer-coarse:inline">
-                                    <T>Tap the message to edit it.</T>
-                                  </span>
-                                </>
+                                <Show
+                                  when={edited()}
+                                  fallback={
+                                    <>
+                                      <span class="pointer-coarse:hidden">
+                                        <T>Click the message to edit it.</T>
+                                      </span>
+                                      <span class="hidden pointer-coarse:inline">
+                                        <T>Tap the message to edit it.</T>
+                                      </span>
+                                    </>
+                                  }
+                                >
+                                  <T>Edited</T>
+                                </Show>
                               }
                             >
-                              <T>Edited</T>
+                              <span class="text-destructive">
+                                {provider() === "telegram"
+                                  ? t(
+                                      msg(
+                                        "Too long for Telegram. Shorten it to send."
+                                      )
+                                    )
+                                  : t(
+                                      msg(
+                                        "Too long for {{app}}. Shorten it to send."
+                                      ),
+                                      {
+                                        app: app(),
+                                      }
+                                    )}
+                              </span>
                             </Show>
                           }
                         >
                           <span class="text-destructive">
-                            {provider() === "telegram"
-                              ? t(
-                                  msg(
-                                    "Too long for Telegram. Shorten it to send."
-                                  )
-                                )
-                              : t(
-                                  msg(
-                                    "Too long for {{app}}. Shorten it to send."
-                                  ),
-                                  {
-                                    app: app(),
-                                  }
-                                )}
+                            <T>
+                              Discord messages can't mention @everyone or @here.
+                            </T>
                           </span>
                         </Show>
                       }
@@ -644,7 +850,130 @@ export const TelegramSendApproval: Component<{
             </span>
           </Show>
 
-          <Show when={decided()}>
+          <Show
+            when={
+              decided() && delivery()?.status !== "delivered"
+                ? delivery()
+                : undefined
+            }
+          >
+            {(outcome) => (
+              <div
+                ref={(el: HTMLElement) => props.setStatusRef(el)}
+                tabindex="-1"
+                data-delivery={outcome().status}
+                data-telegram-outcome={props.state()}
+                class="flex w-full flex-col gap-2 rounded-sm text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <Show when={outcome().status === "pending"}>
+                  <span class="flex items-start gap-1 text-muted-foreground">
+                    <ShieldAlert
+                      size={14}
+                      class="mt-0.5 shrink-0"
+                      aria-hidden="true"
+                    />
+                    {t(
+                      msg(
+                        "Delivery not confirmed yet. Check the {{app}} conversation before sending again."
+                      ),
+                      { app: app() }
+                    )}
+                  </span>
+                  <div>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      class="min-h-11 sm:min-h-9"
+                      disabled={props.checkingDelivery?.()}
+                      onClick={() => props.onReload()}
+                    >
+                      <Show
+                        when={props.checkingDelivery?.()}
+                        fallback={<T>Check again</T>}
+                      >
+                        <Loader2
+                          size={14}
+                          class="animate-spin"
+                          aria-hidden="true"
+                        />{" "}
+                        <T>Checking…</T>
+                      </Show>
+                    </Button>
+                  </div>
+                </Show>
+                <Show when={outcome().status === "failed"}>
+                  <span
+                    class="flex items-start gap-1 text-destructive"
+                    role="alert"
+                  >
+                    <X size={14} class="mt-0.5 shrink-0" aria-hidden="true" />
+                    {t(
+                      msg(
+                        "{{app}} didn't deliver this message. Nothing was sent."
+                      ),
+                      { app: app() }
+                    )}
+                  </span>
+                  <Show when={props.deliveryRef?.()}>
+                    {(ref) => (
+                      <span class="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+                        <T>Reference</T>{" "}
+                        <code class="break-all font-mono">{ref()}</code>
+                        <Show when={props.onCopyRef}>
+                          {(copy) => (
+                            <button
+                              type="button"
+                              class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-sm hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-6 sm:min-w-6"
+                              aria-label={t(msg("Copy reference"))}
+                              onClick={() => copy()()}
+                            >
+                              <Copy size={12} aria-hidden="true" />
+                            </button>
+                          )}
+                        </Show>
+                      </span>
+                    )}
+                  </Show>
+                  <Show when={props.onRetryDelivery}>
+                    {(retry) => (
+                      <div>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          class="min-h-11 sm:min-h-9"
+                          disabled={props.retrying?.()}
+                          onClick={() => retry()()}
+                        >
+                          <Show
+                            when={props.retrying?.()}
+                            fallback={
+                              <>
+                                <RotateCcw size={14} aria-hidden="true" />{" "}
+                                <T>Try again</T>
+                              </>
+                            }
+                          >
+                            <Loader2
+                              size={14}
+                              class="animate-spin"
+                              aria-hidden="true"
+                            />{" "}
+                            <T>Asking Ditto…</T>
+                          </Show>
+                        </Button>
+                      </div>
+                    )}
+                  </Show>
+                </Show>
+              </div>
+            )}
+          </Show>
+
+          <Show
+            when={
+              decided() && (!delivery() || delivery()?.status === "delivered")
+            }
+          >
             <span
               ref={(el: HTMLElement) => props.setStatusRef(el)}
               tabindex="-1"
@@ -712,3 +1041,5 @@ export const TelegramSendApproval: Component<{
     </Show>
   )
 }
+
+export const ChatSendApproval = TelegramSendApproval

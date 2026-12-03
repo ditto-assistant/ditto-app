@@ -426,7 +426,7 @@ describe("connected sends after code review", () => {
       "an unknown chat app",
       {
         kind: "connected_send",
-        provider: "discord",
+        provider: "irc",
         text: "hi",
         editable: true,
         editableFields: ["text"],

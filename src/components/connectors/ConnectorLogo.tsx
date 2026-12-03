@@ -60,6 +60,7 @@ const MCP_BRAND_SVGS: Record<string, string> = {
 
 const BRAND_IMAGES: Record<string, string> = {
   groupme: "/assets/integrations/groupme.png",
+  teamsnap: "/assets/integrations/teamsnap-icon.png",
   // HighLevel's official mark (see public/assets/integrations/README.md).
   // `mcp-highlevel` is its Connectors entry and chat discovery slug.
   highlevel: "/assets/integrations/highlevel-mark.svg",
